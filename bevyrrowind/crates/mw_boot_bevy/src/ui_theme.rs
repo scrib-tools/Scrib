@@ -163,6 +163,27 @@ mod tests {
         assert_eq!(tokens(None).matches("--mw-").count(), VANILLA_COLORS.len());
     }
 
+    /// The main menu's text on its scrim, over the brightest picture there can be: 4.5:1 (WCAG AA), lit and quiet.
+    #[test]
+    fn menu_text_reads_on_the_scrim() {
+        let sheet = shipped_rules();
+        let token = |name: &str| -> Vec<f64> {
+            let line = sheet.lines().find(|l| l.trim_start().starts_with(&format!("{name}: rgb"))).unwrap_or_else(|| panic!("no {name}"));
+            let inside = line.split(['(', ')']).nth(1).expect("a colour");
+            inside.split(',').map(|n| n.trim().parse().expect("a number")).collect()
+        };
+        let luminance = |c: &[f64]| {
+            let lin = |v: f64| if v / 255.0 <= 0.04045 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) };
+            0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+        };
+        let scrim = token("--menu-scrim");
+        let over_white: Vec<f64> = scrim[..3].iter().map(|c| c * scrim[3] + 255.0 * (1.0 - scrim[3])).collect();
+        for name in ["--menu-quiet", "--menu-focus"] {
+            let ratio = (luminance(&token(name)) + 0.05) / (luminance(&over_white) + 0.05);
+            assert!(ratio >= 4.5, "{name}: {ratio:.2}");
+        }
+    }
+
     /// Windows, boxes and framed buttons are styled by role (the frame art comes from
     /// frames.css); the bronze CSS borders they replaced are gone.
     #[test]
@@ -174,10 +195,12 @@ mod tests {
         assert!(!sheet.contains("var(--mw-frame)"), "thick bronze border left");
         assert!(!sheet.contains("--mw-frame:"), "bronze token left");
         // Only the HUD bars keep a CSS border in the game's colours (not role-tagged yet); the quiet style's borders
-        // (focus square, slot mark) take its own tokens (inventory.md "Style").
+        // (focus square, slot mark) take its own tokens (inventory.md "Style"), and the marks drawn on the map's paper (pins,
+        // ring) its ink.
         assert_eq!(sheet.matches("border-color: var(--mw-").count(), 1, "a frame colour outside the HUD");
         let quiet = sheet.matches("border-color: var(--quiet-").count();
-        assert_eq!(sheet.matches("border-color:").count(), 1 + quiet, "a border of neither style");
+        let map = sheet.matches("border-color: var(--map-ink)").count();
+        assert_eq!(sheet.matches("border-color:").count(), 1 + quiet + map, "a border of no style");
         let frames: Vec<_> = crate::ui_frames::FRAME_SETS.iter().flat_map(|s| s.roles).collect();
         for role in [".sf-window", ".sf-box", ".sf-framed"] {
             assert!(frames.contains(&&role), "no frame draws {role}");

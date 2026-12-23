@@ -82,14 +82,18 @@ impl HitMaterial {
     /// The material a hit meets, `roll` the hit's hash ([`sf_combat::roll`]); `"flesh"` when the
     /// body lists none.
     pub fn of(&self, guard: GuardResult, roll: u32) -> TagId {
-        let body = || {
-            let n = u32::try_from(self.body.len()).unwrap_or(u32::MAX);
-            if n == 0 { FLESH } else { self.body[(roll % n) as usize] }
-        };
+        let body = || self.place(roll).map_or(FLESH, |n| self.body[n]);
         match guard {
             GuardResult::Unguarded => body(),
             GuardResult::Held | GuardResult::Broken => self.guard.unwrap_or_else(body),
         }
+    }
+
+    /// The covered part a hit meets, an index into `body`; `None` when the body lists none.
+    #[must_use]
+    pub fn place(&self, roll: u32) -> Option<usize> {
+        let n = u32::try_from(self.body.len()).ok().filter(|n| *n > 0)?;
+        Some((roll % n) as usize)
     }
 }
 
@@ -107,9 +111,19 @@ impl StruckMaterial<'_, '_> {
     /// peers agree.
     #[must_use]
     pub fn of(&self, h: &HitLanded) -> TagId {
+        self.materials.get(h.defender).map_or(FLESH, |m| m.of(h.guard, self.roll(h)))
+    }
+
+    /// The covered part `h` meets, an index into the defender's [`HitMaterial::body`]: the one whose material [`Self::of`]
+    /// gives for a hit past the guard. `None`: a body without parts.
+    #[must_use]
+    pub fn place(&self, h: &HitLanded) -> Option<usize> {
+        self.materials.get(h.defender).ok()?.place(self.roll(h))
+    }
+
+    fn roll(&self, h: &HitLanded) -> u32 {
         let id = |e: Entity| self.fighters.get(e).map_or(CharacterId(e.to_bits()), |c| c.fighter.id);
-        let roll = sf_combat::roll(id(h.attacker).0.rotate_left(32) ^ u64::from(h.hit), id(h.defender), self.tick.0);
-        self.materials.get(h.defender).map_or(FLESH, |m| m.of(h.guard, roll))
+        sf_combat::roll(id(h.attacker).0.rotate_left(32) ^ u64::from(h.hit), id(h.defender), self.tick.0)
     }
 }
 

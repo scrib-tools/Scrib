@@ -1,16 +1,16 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4360,
-    "T": 1179,
-    "C": 2474,
-    "?": 707
+    "rows": 4408,
+    "T": 1191,
+    "C": 2509,
+    "?": 708
   },
   "crates": {
     "bevyrrowind": {
       "T": 2,
       "?": 1,
-      "C": 5,
+      "C": 6,
       "tunables": [
         "src/perf/cli.rs GPU_BUSY_PCT",
         "src/perf/cli.rs OTHER_CPU_LIMIT"
@@ -145,6 +145,12 @@
       "T": 0,
       "?": 0,
       "C": 1,
+      "tunables": []
+    },
+    "mw_crafting": {
+      "T": 0,
+      "?": 0,
+      "C": 3,
       "tunables": []
     },
     "mw_crime": {
@@ -299,7 +305,7 @@
     "mw_nif": {
       "T": 6,
       "?": 7,
-      "C": 10,
+      "C": 14,
       "tunables": [
         "src/material.rs CUTOUT_CUTOFF",
         "src/material.rs Material.depth_test",
@@ -370,13 +376,13 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 10,
-      "C": 17,
+      "C": 26,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 5,
+      "C": 6,
       "tunables": []
     },
     "mw_script": {
@@ -551,7 +557,7 @@
     "sf_ai_bevy": {
       "T": 3,
       "?": 4,
-      "C": 46,
+      "C": 47,
       "tunables": [
         "src/gizmos.rs LINE_STEP",
         "src/gizmos.rs RING_RADIUS",
@@ -863,8 +869,8 @@
     },
     "sf_combat": {
       "T": 8,
-      "?": 4,
-      "C": 34,
+      "?": 5,
+      "C": 38,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -1468,6 +1474,12 @@
         "src/sections/mod.rs V1_DAY_MS"
       ]
     },
+    "sf_scatter_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 3,
+      "tunables": []
+    },
     "sf_scene": {
       "T": 8,
       "?": 5,
@@ -1897,16 +1909,15 @@
       "tunables": []
     },
     "sf_ui_screens": {
-      "T": 7,
+      "T": 6,
       "?": 11,
-      "C": 40,
+      "C": 50,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
         "src/loading.rs SWEEP_WIDTH",
         "src/options.rs DEFAULT_FLOAT_STEPS",
         "src/options.rs PANE_WIDTH",
-        "src/options.rs THUMB_WIDTH",
         "src/widgets.rs ScreenColors.font_size"
       ]
     },
@@ -2164,7 +2175,7 @@
     "sf_worldgen": {
       "T": 0,
       "?": 13,
-      "C": 188,
+      "C": 192,
       "tunables": []
     }
   }

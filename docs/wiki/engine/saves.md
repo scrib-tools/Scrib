@@ -46,7 +46,8 @@ screen and Continue.
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
   `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/quests` (the quest each
   player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
-  locals/globals). Stable ids only, never entity bits.
+  locals/globals), `mw/waiting` (below, "Commands under way"), `mw/ai_runs` and `mw/follow_ends` (what scripts read of an actor's packages; where their follow orders end, by actor and
+  the `DirectiveId` of `sf/ai`). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body
@@ -54,7 +55,7 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)), and the main menu asks the same check for the line under it ([ui-and-menus](ui-and-menus.md)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
   `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 
@@ -92,7 +93,15 @@ The blob (`PlayerExt`, v4): view, `PlayerIdentity` (v3, whose layout is frozen a
 saves). Every load sets them, also to none. While an unreadable blob is kept, books read meanwhile are not saved.
 
 ## Records made in play
-`sf/records` (`sf_save_bevy/src/sections/records.rs` `RecordOverlay`) holds them; it loads first (`order::RECORDS`), before bags, stores and dropped things that name a `save:` id. The game's set is `mw_rpg_bevy/src/created.rs` `replace`: the save's list replaces the running one whole. A save without the section, and a new game (the baseline), load none. `next_id` is saved, and an id somebody has is passed over. An entry the content can't take is logged and kept.
+`sf/records` (`sf_save_bevy/src/sections/records.rs` `RecordOverlay`) holds them; it loads first (`order::RECORDS`), before bags, stores, dropped things and spell books that name a `save:` id (a made spell is an effect source again in the same step). The game's set is `mw_rpg_bevy/src/created.rs` `replace`: the save's list replaces the running one whole. A save without the section, and a new game (the baseline), load none. `next_id` is saved, and an id somebody has is passed over. An entry the content can't take is logged and kept. A made record wins over content that brings the same id later. Inside, a value has the fields of the `tes3` crate's struct, none with a default: a field that crate adds would leave every older potion out, so `created_tests.rs` `the_saved_layout_of_a_potion_is_pinned` (and `.._spell_..`) holds the layout and says what to do when it changes.
+
+## Commands under way
+`StatCommand` and `EffectCommand` wait for the fixed tick, which stands while a screen is open. A save holds the players'
+unread ones (`mw/waiting`, `mw_saves_bevy/src/waiting.rs`; `EffectCommand::waiting`, `StatCommand::waiting` know where the
+tick stopped reading) and they run on the first tick after its load. A load drops the running world's unread
+ones before the sections run (`forget_commands`, `bevyrrowind/crates/mw_saves_bevy/src/lib.rs`), so a brew's skill use or a
+paid spell does not outlive it; what a section writes stays. State that waits for such a command is reset too
+(`Readied::forget_switch`).
 
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes

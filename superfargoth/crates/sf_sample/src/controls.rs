@@ -14,7 +14,7 @@ use crate::Feel;
 
 const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
-const BUTTONS: [&str; 11] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, ITEMS, ATTACK];
+const BUTTONS: [&str; 13] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, ITEMS, ATTACK, QUICKSAVE, QUICKLOAD];
 const STICKS: [&str; 2] = ["move", "look"];
 
 /// The action that uses the focused object.
@@ -23,6 +23,8 @@ const USE: &str = "use";
 const ATTACK: &str = "attack";
 /// The action that opens and closes the list of what one has.
 pub(crate) const ITEMS: &str = "items";
+pub(crate) const QUICKSAVE: &str = "quicksave";
+pub(crate) const QUICKLOAD: &str = "quickload";
 
 pub(crate) fn use_action() -> ActionRef {
     ActionRef::new(CONTEXT, USE)

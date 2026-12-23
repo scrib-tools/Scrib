@@ -1,5 +1,6 @@
 //! Morrowind walkers and physics glue, split out of the app (app-split.md slice 4).
 //! `walkers` (NPC movement on `sf_controller_bevy`) uses `physics` (`Dead`, `KnockedDown`); one-way.
+//! `moves`: which moves a walker may make on a navmesh link.
 //! `nav`: the navmesh and its baked tile ring around the player (nav.md `NV4c`).
 //! `sight`: NPC sight on the walkers' ground (`MA14`), used by `walkers`; `light_inputs`: its light
 //! exposure inputs from game state (`MA16`). `search`: walkers search at the last known position
@@ -9,6 +10,7 @@
 //! sight reads them (`MA18`). `directives`: record AI packages onto each new actor's directive stack (`MA2d1`);
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
+//! `script_fights`: `StartCombat` and `StopCombat` as hostilities.
 //! `activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
 //! `doing`: a schedule's `Do` window starts activities (LF-3).
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
@@ -42,6 +44,9 @@ pub mod door_pass;
 pub mod errand;
 pub mod fight_sight;
 pub mod flee_rating;
+mod follow;
+pub mod follow_doors;
+pub mod follow_ends;
 mod footing;
 pub mod greeting;
 pub mod held_host;
@@ -57,6 +62,7 @@ pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
 pub mod mannerism;
+pub mod moves;
 pub mod nav;
 pub mod noise_emitters;
 pub mod performer;
@@ -68,6 +74,7 @@ pub mod reactions;
 pub mod relations;
 pub mod schedule_edges;
 pub mod script_ai;
+pub mod script_fights;
 pub mod search;
 pub mod send_to;
 pub mod sight;

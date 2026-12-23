@@ -1,4 +1,4 @@
-//! Flight by the record's Flee and health (`AI37`; ai-adapter.md "Flee"): an actor nobody gave a temperament (a creature,
+//! Flight by the actor's Flee and health (`AI37`; ai-adapter.md "Flee"): an actor nobody gave a temperament (a creature,
 //! an NPC of a class without a row, everyone under the Classic rule) runs from an enemy when `OpenMW`'s flee rating says so
 //! ([`flee_rating`], [`wants_to_flee`]: `apps/openmw/mwmechanics/aicombataction.cpp` 457-503, 5f3aafb). Who has a
 //! temperament answers by it alone (a guard fights).
@@ -6,7 +6,8 @@
 //! - **When** ([`flee_by_rating`]): each fixed tick between the hits and the combat drive, for every enemy the actor is
 //!   hostile to and knows the place of: struck, on sight or by script. The request drops that hostility and
 //!   `sf_ai_bevy::flight` runs it.
-//! - **Health** from the actor's stats sheet, whole without one. Flee is the record's (scripts' `SetFlee` is not read yet).
+//! - **Health** from the actor's stats sheet, whole without one. Flee is the sheet's modified one
+//!   (`SetFlee` counts; [`FightSetting::flee`]), the record's without a sheet.
 //! - **Gaps**: what it could attack with is not weighed (as `OpenMW`'s fists, rating 0); an actor without a corridor (a
 //!   flier, a swimmer) has no way to run and fights on.
 //! - Tunables: none (`OpenMW`'s GMSTs, read from the records: [`FleeGmst::from_db`]).

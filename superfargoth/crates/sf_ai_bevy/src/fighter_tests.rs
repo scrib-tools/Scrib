@@ -205,3 +205,92 @@ fn a_fighter_with_its_back_turned_looks_to_the_steps_it_hears() {
         assert!(w.get::<NpcLook>(npc).is_none() && w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none());
     }
 }
+
+/// "Walking on": the routine's intent is the steer (a run a full stick, a walk under the run threshold), a facing on the
+/// spot the look; what it hears does not turn it; a fight takes the seam, and a walker is left with none of it.
+#[test]
+fn a_fighter_whose_routine_walks_it_is_steered_by_its_intent_until_it_fights() {
+    use crate::{AiWalking, AiWalks, AiWary};
+    use sf_controller::{Gait, LocomotionIntent};
+    use sf_controller_bevy::MoveIntent;
+    let mut app = app();
+    let npc = fighter(&mut app, 1);
+    app.world_mut().entity_mut(npc).insert(crate::AiWatchful);
+    let ask = |app: &mut App, speed: f32, gait: Gait, facing: Option<f32>| {
+        let intent = LocomotionIntent { desired_velocity: Vec3::X * speed, desired_facing: facing, gait };
+        app.world_mut().entity_mut(npc).insert((AiWalks, MoveIntent(intent)));
+        app.world_mut().write_message(crate::NoiseEvent {
+            kind: sf_ai::NoiseKindId(0),
+            at: wpos(Vec3::new(0.0, 0.0, -2.0)),
+            loudness_m: 12.0,
+            source: Some(PLAYER),
+            reveals_source: true,
+            notify: None,
+            space: None,
+            tick: 0,
+        });
+        step(app);
+    };
+    let steer = |app: &App| app.world().get::<NpcSteer>(npc).copied();
+    let threshold = CharacterParams::default().run_threshold;
+
+    for _ in 0..30 {
+        ask(&mut app, 4.0, Gait::Run, None);
+    }
+    assert_eq!(steer(&app), Some(NpcSteer { to: wpos(Vec3::X), gait: 1.0 }));
+    assert!(app.world().get::<AiWary>(npc).is_none() && app.world().get::<NpcLook>(npc).is_none(), "steps behind it do not turn it");
+    assert_eq!(app.world().get::<NpcEngage>(npc), Some(&NpcEngage { target: None }), "engaged with nobody");
+    ask(&mut app, 1.0, Gait::Walk, None);
+    let gait = steer(&app).expect("walks").gait;
+    assert!(gait > 0.0 && gait < threshold, "a walk: {gait}");
+    ask(&mut app, 0.0, Gait::Walk, Some(std::f32::consts::FRAC_PI_2));
+    assert!(steer(&app).is_none(), "stands");
+    let look = app.world().get::<NpcLook>(npc).expect("turns").0;
+    assert!(wpos(Vec3::X).delta_f32(look).length() < 1e-4, "{look:?}");
+
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    ask(&mut app, 4.0, Gait::Run, None);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    let w = app.world();
+    assert_eq!(w.get::<NpcEngage>(npc), Some(&NpcEngage { target: Some(PLAYER_ID) }), "the fight's");
+    assert_eq!(steer(&app).map(|s| s.to), Some(wpos(Vec3::new(0.0, 0.0, 3.0))), "to the foe, not where it walked");
+    assert!(w.get::<AiWalking>(npc).is_none());
+
+    let _ = app.world_mut().resource_mut::<AiHostilities>().remove(ActorKey(1));
+    steps(&mut app, 3);
+    assert_eq!(steer(&app), Some(NpcSteer { to: wpos(Vec3::X), gait: 1.0 }), "walks on");
+    app.world_mut().entity_mut(npc).remove::<(AiWalks, ActionCharacter)>();
+    step(&mut app);
+    let w = app.world();
+    assert!(w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none() && w.get::<AiWalking>(npc).is_none());
+}
+
+/// A flight takes the seam from the walk too: with no way to run (no navmesh here) it stands and looks at who it is
+/// afraid of; the walk goes on when the flight is over.
+#[test]
+fn a_fighter_in_flight_is_not_walked_by_its_routine() {
+    use crate::{AiFleeRequest, AiFlight, AiFlightConfig, AiWalking, AiWalks};
+    use sf_controller::{Gait, LocomotionIntent};
+    use sf_controller_bevy::MoveIntent;
+    let mut app = app();
+    app.world_mut().resource_mut::<AiFlightConfig>().enabled = true;
+    let npc = fighter(&mut app, 1);
+    let walk = LocomotionIntent { desired_velocity: Vec3::X * 4.0, desired_facing: None, gait: Gait::Run };
+    app.world_mut().entity_mut(npc).insert((AiWalks, MoveIntent(walk)));
+    steps(&mut app, 2);
+    let walks_on = Some(NpcSteer { to: wpos(Vec3::X), gait: 1.0 });
+    assert_eq!(app.world().get::<NpcSteer>(npc).copied(), walks_on);
+
+    let threat = wpos(Vec3::new(0.0, 0.0, 3.0));
+    app.world_mut().write_message(AiFleeRequest { victim: npc, actor: ActorKey(1), from: Some(PLAYER), at: Some(threat) });
+    steps(&mut app, 3);
+    let w = app.world();
+    assert!(w.get::<NpcSteer>(npc).is_none() && w.get::<AiWalking>(npc).is_none(), "not walked");
+    assert_eq!(w.get::<NpcLook>(npc), Some(&NpcLook(threat)));
+
+    app.world_mut().get_mut::<AiFlight>(npc).unwrap().over = true;
+    steps(&mut app, 3);
+    let w = app.world();
+    assert_eq!((w.get::<NpcSteer>(npc).copied(), w.get::<NpcLook>(npc)), (walks_on, None), "walks on");
+}

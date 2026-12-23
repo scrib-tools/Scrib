@@ -295,21 +295,26 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 
 ### MM-1: Release start: main menu with no world behind it, New game (`bevyrrowind` with no arguments)
 - Build `cargo build -p bevyrrowind --features dev`, run `target/debug/bevyrrowind.exe` (no subcommand).
-- Front end (F1 + B1, 2026-11-11): the main menu over Morrowind's looping menu video (`mw_menu.bik`, silent; log
-  `main menu: backdrop video video/mw_menu.bik`), filling the window without stretching (cover: at 16:9 the
-  4:3 video is cropped top and bottom, nothing squashed), **no world**: no terrain, sky, NPCs or HUD behind it, window title stays "Bevyrrowind" (no fps/cells line). Esc does nothing. Options, Quit as before.
+- **Switch the new menu on first:** Options > Interface > Main menu style > Modern (applies at once; Classic, the menu as it was, is the default).
+- Front end (menu lane, 2026-12-22): text entries at the lower left over a drawn dark background, **no world** behind it: no terrain, sky,
+  NPCs or HUD, window title stays "Bevyrrowind". Vanilla's small menu video shows only with "Main menu background" (the row under it) on Original
+  (Automatic takes it only if it is sharp). One entry is lit, by keys, pad or a moving mouse. Esc does nothing.
+- With a save, Continue comes first, already lit, and names the save it opens: place, date and hour, time played. With
+  `save.thumbnail.on = true` in `<user data>/tunables.toml` (off by default) and a save made since, its picture is at the lower right while Continue is lit.
+- Questions: 1. Is the menu readable and calm at your screen size? 2. Is the line under Continue the save you expected, and what it opens?
+  3. Does the picture sit well at the lower right, clear of the version text? 4. Does the menu come up at once, without a visible jump?
 - New Game: the menu closes, Seyda Neen streams in outside the Census and Excise Office, the player can walk; Esc opens
   the pause menu. Log: `main menu: new game`, then `app phase: start area resident, in game`.
 - Continue / Load Game (F3): arrive at the save's place with no glimpse of Seyda Neen; Load shows the save list over
   the menu (Back returns to it). Log: `app phase: loading`, `app phase: save loaded`, then `start area resident, in game`.
-- Pause menu (F2c): "Main menu" between Options and Quit asks Yes/No (No focused); Yes returns to the menu over the
-  video with no world left; New game from there starts fresh (log `main menu: new game from baseline`).
+- Pause menu (F2c): "Main menu" between Options and Quit asks Yes/No (No focused); Yes returns to the menu
+  with no world left; New game from there starts fresh (log `main menu: new game from baseline`).
 - Loading screen (F4): New game, Continue and Load show a random Morrowind splash (`splash/`, a new one each time)
   with a progress bar that only moves forward (a sweep until the first loads), gone the moment the world shows.
 - Dev runs (`view`, `scene`) unchanged: no menu, no loading screen, the world at once.
 - Intro (I1): first launch plays the Bethesda then Morrowind logo with sound, letterboxed; Esc, Enter or a click skips
   one. Next launch none (`intro: already seen`; delete `<user data>/intro_seen` to replay). Options > Interface.
-- Owner 2026-10-30: rejected the menu over the live world (wants title art/video). Owner 2026-11-11: flow confirmed (intro, menu, New game, Continue/Load, Main menu); look crude ("text over a gray box", "a bad html webpage"), nothing like OpenMW or Morrowind. Status: confirmed with follow-up.
+- Owner 2026-10-30: rejected the menu over the live world (wants title art/video). Owner 2026-11-11: flow confirmed (intro, menu, New game, Continue/Load, Main menu); look crude ("text over a gray box", "a bad html webpage"), nothing like OpenMW or Morrowind. Status: flow confirmed; the new look (2026-12-22) awaiting owner.
 
 ### OP-1: Options screen rows on stock widgets (S2a, PM-1 follow-up)
 - Same run, Options from the main or pause menu. Audio page: drag a volume thumb, it follows the mouse in 5 % steps,
@@ -619,3 +624,11 @@ Passed (owner 2026-12-20: "impossible to sprint when overloaded. default speed w
 ### INV-W5: drag and drop in the Character view (`cargo dev scene level-inventory`, 12:00, default flags)
 Confirmed (owner 2026-12-16: "everything is perfect"). Press I, then T. Drag from the All list onto the body and onto a slot icon (lit slots, body glow); drag a worn piece off a slot icon and off the body back onto the list (weapon, shield, ring, torch); BG-313: opened with the weapon put away, it is in the hand with its stance, also in the Weapon slot's close-up (now further back); Insert, Stage: Background. Known defects, `docs/bugs.md`: none known (the torch is fixed; a list drag beside the body wears too, owner 2026-12-16).
 Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pairs of boots, a robe, a shield, a torch and three rings.
+
+### MAP-P1: pins on the map (`cargo dev view "Seyda Neen"`, 10:00, default flags)
+- Kind: in the real world (a test level has no map), awaiting owner (2026-12-22). Needs a baked map: `bevyrrowind bake --only-map` once.
+- Do: M. Right click somewhere, then right click the pin. Then move the map with the arrow keys and press Enter, or use a pad: left stick, A. Close and open the map; save, load, open it again.
+- Look for: a small red dot with a dark rim where you clicked, staying on its place when the map moves and zooms. Bottom right one line: the button and "Pin" or "Remove pin". The thin ring in the middle is there with keys or a pad only.
+- Reach: `sf_ui_screens` `a_right_press_pins_the_spot_and_again_removes_it`, `the_ring_is_there_only_without_a_mouse`; `mw_rpg_bevy` `a_pad_pins_the_middle_of_the_map_and_takes_it_away`; `mw_saves_bevy` `a_pin_survives_save_and_load`.
+- Questions: (1) Is a pin easy to see, and to tell from the arrow and the target? (2) Does removing one work where you expect it? (3) Is it clear with a pad that the ring is where the pin goes? (4) Is right click the button you want for it?
+- Not seen by the builder.

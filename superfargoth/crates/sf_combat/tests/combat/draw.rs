@@ -154,6 +154,180 @@ fn a_draw_nobody_timed_is_never_a_full_one() {
     assert_eq!(shots, [0.25]);
 }
 
+/// The [`TWANGER`] whose click is enough, at one strength.
+fn clicker() -> String {
+    TWANGER.replace("full: 1.0", "full: 0.5, commit: true")
+}
+
+/// The ticks after the press at which a shot left.
+fn shots_after(w: &World, press: Tick) -> Vec<u32> {
+    w.log.iter().filter(|(_, e)| matches!(e, CombatEvent::ShotReleased { .. })).map(|(t, _)| t.0 - press.0).collect()
+}
+
+#[test]
+fn a_click_on_a_committed_draw_shoots_once_at_the_least_draw() {
+    // Down for `ticks`: 0 is up again within the press's own tick. The shot is where a release at the least draw has it.
+    for ticks in [0, 1, 5, 29, 30] {
+        let mut w = world_with(&clicker());
+        let mut down = press(ActionClass::Heavy);
+        if ticks == 0 {
+            down = let_go(ActionClass::Heavy);
+            down.buttons.pressed.insert(ActionClass::Heavy);
+        }
+        w.run(&[down]);
+        let start = w.tick;
+        assert!(w.started(0, w.key("draw")), "{ticks} ticks");
+        for _ in 1..ticks {
+            w.run(&[held(ActionClass::Heavy)]);
+        }
+        if ticks > 0 {
+            w.run(&[let_go(ActionClass::Heavy)]);
+        }
+        w.until_loco(0, 200);
+        assert_eq!(shots_after(&w, start), [35], "{ticks} ticks");
+    }
+}
+
+#[test]
+fn a_committed_draw_still_held_aims_until_let_go_or_until_its_button_is_lost() {
+    let mut w = world_with(&clicker());
+    assert_eq!(shoot(&mut w, 200), [(5, 1.0)]);
+    // A press during a click's draw holds it again.
+    let mut w = world_with(&clicker());
+    w.press(ActionClass::Heavy);
+    w.run(&[let_go(ActionClass::Heavy)]);
+    w.press(ActionClass::Heavy);
+    for _ in 0..60 {
+        w.run(&[held(ActionClass::Heavy)]);
+    }
+    assert_eq!(w.actors[0].state.mov, w.key("draw"));
+    w.run(&[let_go(ActionClass::Heavy)]);
+    assert_eq!(w.actors[0].state.mov, w.key("loose"));
+    // A menu takes the button, a save is loaded: no shot. The save forgets a click too.
+    for (ticks, loaded, clicked) in [(5, false, false), (90, false, false), (5, true, false), (90, true, false), (5, true, true)] {
+        let mut w = world_with(&clicker());
+        let before = w.actors[0].fighter.vitals.stamina.cur;
+        w.press(ActionClass::Heavy);
+        for _ in 1..ticks {
+            w.run(&[held(ActionClass::Heavy)]);
+        }
+        if clicked {
+            w.run(&[let_go(ActionClass::Heavy)]);
+        }
+        assert_eq!(w.actors[0].state.mov, w.key("draw"));
+        if loaded {
+            w.actors[0].fight = FightState::default();
+            w.actors[0].state = ron::from_str(&ron::to_string(&w.actors[0].state).unwrap()).unwrap();
+        }
+        w.idle();
+        assert_ne!(w.actors[0].state.mov, w.key("loose"));
+        w.until_loco(0, 100);
+        assert!(shots_after(&w, Tick(0)).is_empty(), "{ticks} ticks, loaded {loaded}, clicked {clicked}");
+        assert_eq!(w.actors[0].fighter.vitals.stamina.cur, before);
+    }
+}
+
+/// Another of the draw's buttons that went up before it, or beside the one that holds it, lets nothing go.
+#[test]
+fn an_old_click_of_the_other_button_is_no_letting_go_of_a_committed_draw() {
+    let sheet = clicker().replace("classes: [Heavy]", "classes: [Light, Heavy]");
+    for before in [true, false] {
+        for (ticks, lost) in [(1, true), (5, true), (90, true), (90, false)] {
+            let mut w = world_with(&sheet);
+            if before {
+                w.run(&[let_go(ActionClass::Light)]);
+                w.idle();
+            }
+            w.press(ActionClass::Heavy);
+            for i in 1..ticks {
+                let mut cmd = held(ActionClass::Heavy);
+                if !before && i == ticks / 2 {
+                    cmd.buttons.released.insert(ActionClass::Light);
+                }
+                w.run(&[cmd]);
+            }
+            assert_eq!(w.actors[0].state.mov, w.key("draw"));
+            if lost {
+                w.idle();
+            } else {
+                w.run(&[let_go(ActionClass::Heavy)]);
+            }
+            w.until_loco(0, 200);
+            assert_eq!(shots_after(&w, Tick(0)).len(), usize::from(!lost), "before {before}, {ticks} ticks, lost {lost}");
+        }
+    }
+}
+
+/// Loose 1 s; the reload outlasts it.
+fn slow() -> String {
+    clicker().replace("commit: true", "commit: true, reload: 2.0")
+}
+
+#[test]
+fn a_reload_refuses_the_draws_classes_for_its_seconds_from_the_shot() {
+    // Clicks every tick from the shot on; the first draw starts on the tick the reload is over.
+    for (sheet, first) in [(slow(), 120), (slow().replace("reload: 2.0", "reload: 3.0"), 180)] {
+        let mut w = world_with(&sheet);
+        w.press(ActionClass::Heavy);
+        while !matches!(w.log.last(), Some((_, CombatEvent::ShotReleased { .. }))) {
+            w.run(&[let_go(ActionClass::Heavy)]);
+        }
+        let shot = w.tick;
+        let share = |w: &World| w.actors[0].fight.reload(w.actors[0].fighter.moveset).map(sf_combat::Reload::share);
+        assert!(share(&w).unwrap() < 0.01);
+        while !w.started(0, w.key("draw")) {
+            assert!(w.tick.0 - shot.0 < 400, "never ready");
+            if w.tick.0 - shot.0 == first / 2 {
+                assert!((share(&w).unwrap() - 0.5).abs() < 0.01);
+            }
+            w.press(ActionClass::Heavy);
+        }
+        assert_eq!(w.tick.0 - shot.0, first);
+        assert_eq!(share(&w), None);
+    }
+}
+
+#[test]
+fn a_reload_runs_on_through_a_dodge_and_another_weapon() {
+    let mut w = world_with(&slow());
+    w.press(ActionClass::Heavy);
+    while !matches!(w.log.last(), Some((_, CombatEvent::ShotReleased { .. }))) {
+        w.run(&[let_go(ActionClass::Heavy)]);
+    }
+    let gate = |w: &World| gate(&*w.combat, &w.actors[0].fighter, &w.actors[0].fight);
+    assert!(gate(&w).contains(ActionClass::Heavy) && !gate(&w).contains(ActionClass::Light), "only the draw's classes");
+    for _ in 0..30 {
+        w.press(ActionClass::Dodge);
+        assert!(gate(&w).contains(ActionClass::Heavy));
+    }
+    // Another sheet in the hand is free; the first one's reload goes on meanwhile.
+    let own = w.actors[0].fighter.moveset;
+    w.actors[0].fighter.moveset = sf_action::MovesetKey::of("another");
+    assert!(!gate(&w).contains(ActionClass::Heavy));
+    for _ in 0..30 {
+        w.idle();
+    }
+    w.actors[0].fighter.moveset = own;
+    let left = w.actors[0].fight.reload(own).expect("still loading").left;
+    assert_eq!(left, sf_action::ClockTime::from_ticks(120 - 1 - 60));
+    // A load forgets it: a save keeps no fight.
+    w.actors[0].fight = FightState::default();
+    assert!(!gate(&w).contains(ActionClass::Heavy));
+}
+
+#[test]
+fn a_shot_that_never_left_needs_no_reload() {
+    let mut w = world_with(&slow());
+    w.press(ActionClass::Heavy);
+    w.run(&[let_go(ActionClass::Heavy)]);
+    let mut dodge = press(ActionClass::Dodge);
+    dodge.buttons.held.remove(ActionClass::Dodge);
+    w.run(&[dodge]);
+    w.until_loco(0, 200);
+    assert!(shots_after(&w, Tick(0)).is_empty());
+    assert!(w.actors[0].fight.reloads.is_empty());
+}
+
 #[test]
 fn a_stagger_ends_a_draw_or_a_loose_before_its_shot() {
     for loose in [false, true] {
@@ -217,6 +391,7 @@ fn draw_load_checks() {
         ("loose: \"loose\"", "loose: \"nope\"", "unknown move 'nope'"),
         ("full: 1.0", "full: 0.4", "full >= min"),
         ("full: 1.0", "full: 1.0, floor: 1.5", "floor must be in"),
+        ("full: 1.0", "full: 1.0, reload: -1.0", "reload must be"),
         ("classes: [], slots", "classes: [Heavy], slots", "only the release starts it"),
     ] {
         let err = use_sheet_with(&TWANGER.replace(from, to)).unwrap_err();

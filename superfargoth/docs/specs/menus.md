@@ -103,14 +103,42 @@ to Frontend. The save screen opens over the main menu (`DeferLoads` → `LoadCho
 
 ### 2. Backdrop and title
 
-- The content pack registers an ordered **backdrop candidate list** (adapter hook `MenuBackdropCandidates`):
-  each entry is a VFS path and a kind (`Video` or `Image`). The resolver takes the first that exists and loads
-  (a video whose decoder fails falls to the next). Mods win through the VFS (loose over archive) and may also
-  prepend candidates in their manifest (`[ui] menu_backdrop = [...]`).
-- Fit: `cover` (default), `contain` (letterbox, black), `stretch`; a setting (`sf.menu_backdrop_fit`).
+- The candidates are `ui.backdrop` records (`sf_ui/src/backdrop.rs` `BackdropDef`: kind, path, order, `sharp_px`,
+  `only_when_chosen`, `shown_at`, `named`); a mod adds one by a record file. The option `ui.backdrop.mode` chooses: *Automatic*
+  the first that exists and is sharp by its real width, else the background the theme draws; *Drawn* always that; *Original* the
+  `only_when_chosen` ones first, of any size. One that fails to open, decode or load falls to the next.
+- Fit: from 16:10 on (`ui.backdrop.cover_from`) media fills the window, cropped; narrower media is whole over the drawn
+  background, never stretched. `shown_at` maps a stored shape to the one it was drawn for (2:1 to 4:3).
 - `MainMenuModel.background` takes the resolved `Handle<Image>` (a video's frame image is a normal `Image`, see
   video.md), `title_image` an optional title image from the same hook.
 - Menu music: the pack names a cue (`MenuMusic`), played on the music bus in `Frontend`.
+
+*Two looks (2026-12-22; decided by the agents, owner to confirm):* `ui.main_menu.look` (Options > Interface > Main menu style, live).
+**Classic is the default** until the owner has passed the new one: the menu as it was, button pictures in a centred column (text
+where a file is missing), lit by hover or a visible focus, over the first `ui.backdrop` record marked `first_found` that is there,
+at any size, filling the window in its own shape. It has no background option, second line, picture, mark or scrim. **Modern** is
+the rest of this section. One screen, one list of entries, the same actions; the look is a class on the menu's root (`theme.css`
+`.classic`, `.modern`) and `MainMenuScreen::with_look`. A change replaces the root, so no styling of the old look is left.
+
+*As built, the modern look (2026-12-22; decided by the agents, owner to confirm):* entries are the theme's text, a column at the lower left, 40 px
+of 1080 lines at a 60 px pitch, 96 px from the side and 54 from the bottom, in vh: sharp at any size. Pictures of
+words belong to the classic look. Exactly one entry is lit (full bright and a marker); a moving mouse takes the focus, one at
+rest does not. Quiet and lit text keep 4.5:1 on the scrim even over white (XAG 102 as quoted in third-party notes, github.com/RoyalNoob/game-ui-design-skill).
+OpenMW draws `menu_<id>.dds` 64 units high in a centred column and has no Continue (`apps/openmw/mwgui/mainmenu.cpp`).
+Without a picture or video the theme's gradient shows. Sharp widths: 1920 for pictures (a Full HD screen), 1280 for videos (it
+moves); both guesses. Sizes come from file headers on an IO task; until then the drawn background shows.
+
+*As built, Continue's line and picture in the modern look (2026-12-22; decided by the agents, owner to confirm):* a second line names the save
+Continue opens, in the save list's words (place, in-game date and hour, time played). Its picture, 42 vh wide, stands at the lower
+right above the version text, only while Continue is focused and `save.thumbnail.on` is on.
+- *Which save:* the answer of the check Continue itself makes (`VerifyRequest(Newest)`: read, verified, migrated, decoded, on the IO
+  pool), asked when the menu opens and when the save list closes, so a damaged newest save is never named. A cheaper check
+  (`read_meta`, `verifies`) would miss damage further in, or another content pack. Saves of which none loads: the entries stay, no line.
+- *Not known yet:* no entry shows, for at most `ui.main_menu.wait_s` (0.5 s, a guess): the menu comes up whole, with Continue
+  focused, instead of moving a moment later. Past it the other entries show and Continue and Load join them; Continue then takes the
+  focus only if the player has not pressed a direction, pointed at an entry or chosen one.
+- *Limits:* a save that changes after the answer is not seen until Continue is chosen, which checks again and says so when it
+  opens another one. After a delete the old line stands until the new answer (a few frames).
 
 ### 3. Intro videos and loading screen
 

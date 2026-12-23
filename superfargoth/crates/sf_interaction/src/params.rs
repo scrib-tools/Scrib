@@ -105,6 +105,16 @@ pub struct InteractParams {
     pub impact_impulse_min_ns: f32,
     /// Impact damage per N·s of impulse past the dead zone, ratio (range 0-10).
     pub impact_damage_per_ns: f32,
+    /// Whether a thrown or falling body costs the character it hits health (`IN36`).
+    pub impact_hurts_people: bool,
+    /// Speed along the hit below which a body does not hurt a character, m/s (range 1-15, `IN36`).
+    pub impact_body_speed_min_mps: f32,
+    /// Momentum up to which a body does not hurt a character, N·s (range 0-50, `IN36`).
+    pub impact_body_impulse_min_ns: f32,
+    /// Damage to a character per N·s past that, ratio (range 0-10, `IN36`).
+    pub impact_body_damage_per_ns: f32,
+    /// Most one hit of a body costs a character (range 0-200, `IN36`).
+    pub impact_body_damage_max: f32,
     /// Impact speed under which a contact makes no noise, m/s (range 0-5).
     pub noise_min_speed_mps: f32,
     /// Impact speed at which a material is heard at its `impact_reach_m`, m/s (range 1-20).
@@ -199,11 +209,24 @@ pub struct InteractParams {
     pub activity_apart_m: f32,
     /// A thing this near its home is home, m (`interaction-activities.md` "Home poses").
     pub home_near_m: f32,
+    /// Links one use may pass on through before the chain is cut, count (range 1-32).
+    pub link_max_steps: u8,
+    /// A ladder is climbed at this speed, m/s (range 0.3-4).
+    pub ladder_speed_mps: f32,
+    /// Going down is this many times as fast (range 0.5-4).
+    pub ladder_down_mul: f32,
+    /// From where the climber stands onto the ladder, s (range 0-2).
+    pub ladder_enter_s: f32,
+    /// From a ladder's end to its standing spot, s (range 0-2).
+    pub ladder_exit_s: f32,
+    /// A use this near an end, along the ladder, gets off there, m (range 0-3).
+    pub ladder_end_m: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
 
 impl Default for InteractParams {
+    #[allow(clippy::too_many_lines)] // one line per value
     fn default() -> Self {
         Self {
             // tunables: const (bound from interact.claim.priority_ambient in sf_interaction_bevy; Guess, order from UE Smart Objects)
@@ -302,6 +325,16 @@ impl Default for InteractParams {
             impact_impulse_min_ns: 0.5,
             // tunables: const (bound from interact.impact.damage_per_ns in sf_interaction_bevy (IN4a); Guess, Source physdamagescale)
             impact_damage_per_ns: 0.5,
+            // tunables: const (bound from interact.impact.hurts_people in sf_interaction_bevy (IN36); off until the owner looked)
+            impact_hurts_people: false,
+            // tunables: const (bound from interact.impact.body_speed_min_mps in sf_interaction_bevy (IN36); Guess)
+            impact_body_speed_min_mps: 4.0,
+            // tunables: const (bound from interact.impact.body_impulse_min_ns in sf_interaction_bevy (IN36); Guess)
+            impact_body_impulse_min_ns: 2.0,
+            // tunables: const (bound from interact.impact.body_damage_per_ns in sf_interaction_bevy (IN36); Guess)
+            impact_body_damage_per_ns: 1.0,
+            // tunables: const (bound from interact.impact.body_damage_max in sf_interaction_bevy (IN36); Guess)
+            impact_body_damage_max: 20.0,
             // tunables: const (bound from interact.noise.min_speed_mps in sf_interaction_bevy (IN18a); Guess)
             noise_min_speed_mps: 1.0,
             // tunables: const (bound from interact.noise.ref_speed_mps in sf_interaction_bevy (IN18a); Guess)
@@ -384,6 +417,18 @@ impl Default for InteractParams {
             activity_apart_m: 0.9,
             // tunables: const (bound from interact.home.near_m in sf_interaction_bevy; Guess)
             home_near_m: 0.05,
+            // tunables: const (bound from interact.link.max_steps in sf_interaction_bevy (IN34); Guess)
+            link_max_steps: 8,
+            // tunables: const (bound from interact.ladder.* in sf_interaction_bevy (IN43); Guess)
+            ladder_speed_mps: 1.2,
+            // tunables: const (as above)
+            ladder_down_mul: 1.3,
+            // tunables: const (as above)
+            ladder_enter_s: 0.35,
+            // tunables: const (as above)
+            ladder_exit_s: 0.35,
+            // tunables: const (as above)
+            ladder_end_m: 0.6,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

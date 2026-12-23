@@ -164,7 +164,7 @@ fn app() -> (App, Arc<AtomicBool>) {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Image>()
-        .insert_resource(VideoDecoderRegistry(decoders))
+        .insert_resource(VideoDecoderRegistry(Arc::new(decoders)))
         .add_plugins(VideoPlugin)
         .init_resource::<Finished>()
         .init_resource::<Skipped>()

@@ -434,8 +434,8 @@ impl PlayerCamera {
         self.kick.offset_deg()
     }
 
-    /// How much wider the first-person view is now, as a share of its width (the speed layer; below 0 narrower,
-    /// aiming); 0 in third person. On the projection with [`ComfortSettings::fov_world`] (feature `projection`).
+    /// How much wider the first-person view is now, as a share of its width (the speed layer; below 0 narrower, aiming); 0
+    /// in third person. On the projection with [`ComfortSettings::fov_world`] (feature `projection`).
     pub fn fov_widening(&self) -> f32 {
         self.aiming.widening(self.feel.widening())
     }

@@ -24,6 +24,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Who is where at what hour | `sf.ai.schedule`, `mw.ai.schedule_rule` | `schedules.ron` |
 | What there is to do in a kind of place, and which places are of that kind | `sf.ai.place`, `.offer_group`; `mw.ai.place_rule` | `places.ron` |
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
+| Who may mantle, vault, drop or jump at a navmesh link, and how far | `sf.ai.moves_of` | `moves.ron` |
 | Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |
 | The clip behind a slot | none (a table) | `bevyrrowind/base/animation/sources.ron` |
 | The clip a clip starts from or ends on | `starts_from`, `ends_on` of its slot; how much gap the bake closes: the `pose_match` block | the same file |
@@ -42,7 +43,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | What a quest asks for, by stage (read once the tracked quest has its host) | `sf.quest.steps` | `quest_steps.ron` |
-| A group of the magic window (which spells, title, column) | `sf.effects.book_section` | `magic_window.ron` |
+| A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (so far the magic window's; the older ones are still in their hosts, BG-401) | `ui.screen` | `bevyrrowind/base/ui/screens.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |

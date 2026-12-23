@@ -80,7 +80,7 @@ fn hit(hook: Option<RagdollTakeover>, skeleton: &str, impulse: f32, extra: impl 
     let character = CharacterBody { body, skeleton: skeleton.to_owned(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
     let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
     let root = app.world_mut().spawn((character, mover, Transform::IDENTITY, extra)).id();
-    app.world_mut().write_message(ImpactOnCharacter { entity: root, impulse, point: WorldPos::ORIGIN.offset(Vec3::Y), direction: Vec3::X, shape: None });
+    app.world_mut().write_message(ImpactOnCharacter { entity: root, by: None, impulse, point: WorldPos::ORIGIN.offset(Vec3::Y), direction: Vec3::X, shape: None });
     app.update();
     (app, root, body)
 }
@@ -164,7 +164,7 @@ fn proxy_hits_on_a_held_body_each_reach_the_hook_with_their_joint() {
     let root = app.world_mut().spawn((character, mover, Transform::IDENTITY, Held, proxies)).id();
     let point = WorldPos::ORIGIN.offset(Vec3::Y);
     for (impulse, shape) in [(30.0, Some(1)), (20.0, Some(0)), (15.0, None)] {
-        app.world_mut().write_message(ImpactOnCharacter { entity: root, impulse, point, direction: Vec3::X, shape });
+        app.world_mut().write_message(ImpactOnCharacter { entity: root, by: None, impulse, point, direction: Vec3::X, shape });
     }
     app.update();
     assert_eq!(app.world().resource::<Got>().0, vec![(Some(17), 30.0), (Some(3), 20.0), (None, 15.0)]);
@@ -351,7 +351,7 @@ fn an_impact_on_an_action_root_never_knocks_it_down() {
     let mut app = App::new();
     app.add_message::<ImpactOnCharacter>().insert_resource(RagdollSource(Arc::new(|_| None))).insert_resource(claims_all()).add_systems(Update, knockdown);
     let (root, body) = action_root(&mut app, HUMAN);
-    app.world_mut().write_message(ImpactOnCharacter { entity: root, impulse: KNOCKDOWN_IMPULSE + 5.0, point: WorldPos::ORIGIN.offset(Vec3::Y), direction: Vec3::X, shape: None });
+    app.world_mut().write_message(ImpactOnCharacter { entity: root, by: None, impulse: KNOCKDOWN_IMPULSE + 5.0, point: WorldPos::ORIGIN.offset(Vec3::Y), direction: Vec3::X, shape: None });
     app.update();
     assert!(app.world().get::<Claimed>(root).is_none(), "no hook asked");
     assert!(app.world().get::<Ragdoll>(body).is_none(), "no powered ragdoll");
@@ -374,4 +374,23 @@ fn a_kill_request_on_an_action_root_dies_limp() {
     app.world_mut().write_message(request);
     app.update();
     assert!(limp_death(&app, body) && app.world().get::<Dead>(root).is_some(), "still dead, nothing else");
+}
+
+/// A potion made in play is not in the weights read at the start; it still falls with its own weight.
+#[test]
+fn an_item_made_in_play_has_its_own_mass() {
+    use sf_records::{RecordDb, RecordId};
+    use tes3::esp::{Alchemy, AlchemyData};
+    let id = RecordId::new("save:potion.0");
+    let mut db = RecordDb::new();
+    db.register::<Alchemy>("ALCH").unwrap();
+    let src = db.add_source("save", &[]);
+    db.define(src, id.clone(), Alchemy { data: AlchemyData { weight: 6.0, ..Default::default() }, ..Default::default() }).unwrap();
+    let mut world = World::new();
+    super::set_item_records(&world, Arc::new(RecordDb::new()));
+    let made = super::MadeItems::default();
+    world.insert_resource(made.clone());
+    assert_eq!(made.weight(&id), None);
+    super::set_item_records(&world, Arc::new(db));
+    assert_eq!(made.weight(&id), Some(6.0));
 }

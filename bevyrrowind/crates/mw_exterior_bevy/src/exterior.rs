@@ -893,6 +893,12 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::breakable::add(&mut app, mw_interaction_bevy::breakable::spill_params);
     // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
     mw_rpg_bevy::bash::add(&mut app);
+    // BG-395: fights wear the player's gear (`mw.rules.item_wear`).
+    mw_rpg_bevy::wear::add(&mut app);
+    // IN49b: what a use's record asks of the game (items, text, sound), and why a use was refused.
+    mw_rpg_bevy::use_outcome::add(&mut app);
+    // IN36: a thrown or falling thing hurts whom it hits (`interact.impact.hurts_people`, off).
+    mw_rpg_bevy::struck::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);
@@ -917,9 +923,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(sf_video_bevy::VideoPlugin);
     // The release start's main menu (`main_menu.rs`; after the pause menu, whose clock it shares),
     // over the backdrop the ini names.
-    app.insert_resource(crate::main_menu::MenuBackdropCandidates(crate::main_menu::backdrop_candidates(
-        options.movies.options_menu.as_deref(),
-    )));
+    app.insert_resource(crate::menu_backdrop::MenuBackdrops::new(options.actors.as_deref(), &options.movies));
     crate::main_menu::add(&mut app, options.start_in_main_menu);
     // Its intro videos in Boot, before the menu (`intro.rs`; release start only).
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
@@ -927,14 +931,12 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);
+    sf_save_bevy::SaveAppExt::on_load_reset(&mut app, mw_interaction_bevy::object_states::forget_restored);
     // ROADMAP 2.1: the player character, orbit camera and activation focus (`player.rs`).
     // A test scene with its own camera keeps it (F11 still turns the player on).
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);
     // The sword sheet, sparring schedule and move rules, through the VFS (a mod's layer wins; base content slice 4).
-    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs).unwrap_or_else(|e| {
-        error!("player files: {e}; the shipped base files are used");
-        mw_player_bevy::PlayerFiles::from_base()
-    }));
+    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs));
     let clips = player_clips(&options.store, &manifest, options.actors.as_deref(), &files);
     mw_player_bevy::add(&mut app, options.actors.clone(), !bench && options.screenshot.is_none() && !scene_camera, player_start, clips);
     // BG-136: each combatant's blade from the weapon model it holds (read once per model, at equip).

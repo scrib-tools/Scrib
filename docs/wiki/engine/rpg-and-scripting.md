@@ -77,7 +77,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
   Outcomes (DQ-41c): picking a check option returns `OptionPicked.check`; the host runs `checks::resolve`, then
   `DialogueSession::answer_check` answers through `check.<id>.pass/.fail` (`event.margin`). An answering rule's
-  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes) follow its line as `DialogueOutput::Effect` for the host
+  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes, quest stage) follow its line as `DialogueOutput::Effect` for the host
   to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
   (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
   Window (DQ-42): the host turns `options()` into `sf_rpg_ui::option_row`s (`[Persuasion 35/40]`, `[Failed]`,
@@ -125,12 +125,17 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
-  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`); strikes
-  and living NPCs' worn items do nothing yet.
+  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
+  in play too (`worn::follow_records`, called by `created.rs`); living NPCs' worn items do nothing yet.
+- **The dead stay dead**: an op with cause `Effect` never raises a health pool depleted before the tick's commands, or by another cause
+  (`sf_stats/src/ops.rs` `apply_within`, `Life`). Death by effects is the health after all of them (`sf_stats_bevy` `apply_commands`): a fortify that ends and starts again in one tick kills nobody.
 - **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
-  window does not list them yet.
+  window lists them ([ui-and-menus](ui-and-menus.md)).
+- **Weapons that cast when they strike** (`mw_rpg_bevy/src/cast/strikes.rs`, switch `magic.strikes.enabled`, off): each
+  `HitLanded` pays the weapon's charge and lands its entries on attacker and victim one tick later (`lands`, also the door for
+  arrows). A living NPC's charge is a `StrikeCharge` on its body until its corpse is searched, not saved.
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
   Error is inert. Native interpreter `interp.rs` walks the AST over a `Host`; step-limited. A Luau emitter (`emit.rs`)
   exists, superseded (DQ-1 2026-11-25: interpreter + one game API; deletion is its own slice).
@@ -153,10 +158,24 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
 
-**Records made in play** (`mw_rpg_bevy/src/created.rs`; no player-visible maker yet): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), `LiveRecords`. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`.
+**Brewing** (`mw_rpg_bevy/src/alchemy.rs`; off, `alchemy.enabled`, on in scene `level-alchemy`; screen `alchemy_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a tool in the bag (`item_use.rs`, `AlchemyDoor`)
+opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Rules:
+`mw_crafting/src/alchemy.rs`; looks and sounds: `mw.brewing` in `base/records/brewing.ron`. An open screen stops the fixed tick, so a
+roll must not be seeded by the tick alone. Skill gain lands when the tick runs again.
+
+**Spellmaking** (`mw_rpg_bevy/src/dialogue/spellmaking.rs`; off, `spellmaking.enabled`; screen `dialogue/spellmaking_screen.rs`, ui-and-menus.md): the service's button (`Rpg::service_offers` hides it while off, enchanting's always) opens a session in `Rpg` (`Rpg::making`), dropped wherever the service lists are and in a fight. `SpellmakingRequest` in, `SpellmakingEvent` out; `model` and `asks` are the two ends for a screen (`sf_ui_screens::compose_screen`). Buying: refusals, record, known already, gold, then `PaidSpell` as a bought spell. Rules: `mw_crafting/src/spellmaking.rs`.
+
+**Records made in play** (`mw_rpg_bevy/src/created.rs`): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), `LiveRecords`. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` (`MwStats.db`) does not see them: read `ItemRecords`. A made spell (kind `created::SPELL`) is an effect source too, under its `save:` id: `effects.rs` `show_made_spells` builds `SourceTableRes` anew from the content's sources and every made spell, in the call that hands out the records, so it can be learned at once and a load has it before the characters, whose book drops a spell without a source (`sf_effects/src/save.rs`).
 
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.
+
+**Gear wear (BG-395, off by default: `mw.rules.item_wear`)**: `bevyrrowind/crates/mw_rpg_bevy/src/wear.rs` `player_wear` (FixedUpdate, after
+`CombatSystems::Apply`), the host player only: a landed hit costs the weapon in the hand slot `raw x fWeaponDamageMult` (at least 1), a held
+blow the shield `raw`, a hurt the worn piece at the struck place `absorbed` rounded up (no creature's blow). Condition = stack attribute
+`mw.health`, absent = whole. `Piece::wear` is the one place gear breaks (bashing uses it too): at 0 the piece comes off, stays in the bag,
+`ItemBroke` -> toast; `item_use` refuses a broken piece until repaired. A worn piece works as well as a new one until then.
+Test scene: `level-gear-wear` (WR-1).
 
 **Skill use (S9)**: `mw_player_bevy/src/skill_use.rs` (`combat_uses`, `movement_uses`, `raise_toasts`, FixedUpdate): the player's hits, held blows, blows taken, run/swim seconds and jumps push `StatOp::UseSkill` (a blow taken trains armour only when it dealt damage); `mw_stats::OpenMwSkillUse` does progress, raise and the level tally; a raise pushes the `skill-raised` toast. Elsewhere: falls (`mw_rpg_bevy/src/fall.rs` `player_falls`: on the player body's `Land`, `sf_action` `BodyMemory::fall_height` in units into `mw_stats::fall_outcome`, OpenMW's GMST rule: health `PoolAdjust` and `Acrobatics_Fall` 1 when within acrobatics x fatigue term; knockdown not built, BG-345), spell casts (`mw_rpg_bevy::cast::spell_skill_uses`), Security from the crime host's `LockSkillUsed` (`mw_crime_bevy::security_uses`), Sneak (`mw_player_bevy/src/sneak_use.rs` `sneak_uses`, after the AI sight: OpenMW's `fSneakUseDelay` timer over observers within `fSneakUseDist`; an observer's `sf_ai` meter says noticed (band Alerted, or any recent contact of an unconcerned observer) or avoided (a contact within `skill_use.sneak_contact_s` of a concerned one below Alerted); `mw_ai::awareness_check` is not called). 
 

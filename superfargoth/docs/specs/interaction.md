@@ -194,9 +194,9 @@ pub enum SlotKind {
   Containers send `DoorChanged` on open and close without a leaf. Every state change becomes a `WorldChange` (IN14)
   and feeds nav's door state (NV10). **Travel (load) doors are not door slots**: their default stays the adapter's
   (Bevyrrowind: the fade in `mw_doors_bevy`, AI12).
-- **Lever** (IN34): positions, saved; the use toggles at the clip's contact event and sends its signal to the linked
-  targets (a door, a gate, a light); scripted activators stay scripts (the adapter's). `WorldChange` per toggle.
-- **Ladder** (IN43): the def's bottom-to-top points form an **edge chain** consumed by locomotion.md's
+- **Lever** (IN34): no slot kind of its own: an object whose outcome sets its state, and an `sf.interact.link` that runs a
+  verb on the targets (a door, a gate, a light); interaction-outcomes.md. Scripted activators stay scripts (the adapter's).
+- **Ladder** (IN43; the player's part as built: `interaction-ladders.md`): the def's bottom-to-top points form an **edge chain** consumed by locomotion.md's
   `MoverMode::Docked { edge, s, side, offset }`; entrances at both ends (enter clip onto the chain, exit clip off it;
   jump off mid-way releases). One user at a time (claim; `queue` optional by def). The def registers an off-mesh
   `ladder` link between its entrances (nav.md NV9) whose traversal is `UseSlot(ladder)`, so NPCs cross it (AI33).
@@ -390,6 +390,7 @@ breaks: see [(d) World rules](interaction-world-rules.md) (IN28).
 | `interact.queue.ticket_lease_s` | s | 30 | 5-300 | Guess | Gameplay |
 | `interact.focus.hold_s` | s | 0.35 | 0.1-2.0 | Guess (RDR2-style hold prompt; range IN47a) | Presentation |
 | `interact.focus.commit_hold_s` | s | 1.0 | 0.1-2.0 | Guess (IN47a: Cyberpunk car exit 1 s; interaction-actions.md) | Presentation |
+| `interact.link.max_steps` | count | 8 | 1-32 | Guess (IN34: a chain of links is cut there) | Gameplay |
 | `interact.focus.list_warn_rows` | count | 6 | 2-32 | Guess (IN47a: no published cap; def lint) | Presentation |
 | `interact.focus.switch_margin` | ratio | 0.2 | 0-1 | Guess (hysteresis against prompt flicker, gta6.md §2) | Presentation |
 | `interact.focus.switch_s` | s | 0.15 | 0-1 | Guess | Presentation |
@@ -480,7 +481,7 @@ IN27-IN30 and TV0b are stage 0). IN5 is folded into IN9 (owner 2026-11-11). The 
 | IN37 | Bash locks/doors: strength-scaled lock damage, contents risk, `Bashed`, `LockRequest::Force` + offence hook | `sf_interaction`, `mw_interaction` | IN1, IN33 | exact thresholds |
 | IN14 | `WorldChange` vocabulary + placement diff ([world-reactions.md](world-reactions.md)) | `sf_interaction` | IN1, IN6, IN33 | one event per transition |
 | IN15 | `ResetRules`, classes (+ `burnt`), ttl, cap, lazy reconcile, at-rest snap, holder link wins | `sf_interaction`, `sf/overlay` | IN1, IN30 | expiry, eviction, old saves load, mid-air save snaps |
-| IN36 | Thrown props hit people: damage/stagger by mass × speed (capped), assault when seen, Classic off | `sf_interaction_bevy`, `sf_combat` | IN4, Q2 | exact curve; owner IN-36 |
+| IN36 | Thrown props hit people: damage/stagger by mass × speed (capped), assault when seen, Classic off | `sf_interaction_bevy`, `sf_combat` | IN4, Q2 | exact curve; owner IN-THROW. As built: damage and blame (`CharacterStruck`, `body_damage`), switch `interact.impact.hurts_people` off; no stagger of its own, not through `sf_combat` (C10) |
 | IN47 (IN47a-e) | Contextual actions: primary + secondary on the prompt, hold list, hold-to-commit, per-action modes, pad (BG-41): [interaction-actions.md](interaction-actions.md) | `sf_interaction(_bevy)`, `mw_controls_bevy`, `mw_interaction_bevy`, HUD prompt | IN31 | exact per row there; owner IN-47 |
 | IN19 | `Lit`, snuff/relight verb, light follows, `LightChanged`; see [(d)](interaction-world-rules.md) | `sf_interaction(_bevy)`, `mw_interaction` | IN31 | exact events; owner IN-19 |
 | IN17 | Rules core: `InteractionRules`, states + TTL, `Wet`, budgeted wind spread; see [(d)](interaction-world-rules.md) | `sf_interaction` | IN28, IN1 | exact on a synthetic grid; rain stops it |

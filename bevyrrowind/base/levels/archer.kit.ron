@@ -1,0 +1,20 @@
+// The controls of the enemy who shoots (scene `level-archer`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+Kit(
+  title: "An enemy who shoots",
+  sections: [
+    ( name: "The archer", rows: [
+      Toggle( id: "shoots", label: "It shoots (off: it swings the bow)", tunable: "mw.combat.ranged.npc.enabled" ),
+      Slider( id: "skill", label: "Skill: reading, leading, aim", tunable: "combat.npc.skill.default", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "settle", label: "Aims on at full draw", tunable: "combat.delivery.ranged.settle_s", min: 0, max: 2, step: 0.05, unit: "s" ),
+      Slider( id: "gravity", label: "Drop (next shot; it aims for it)", tunable: "mw.combat.ranged.gravity_mult", min: 0, max: 3, step: 0.1, unit: "x" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-28", look_for: "stand still and be shot; walk and sprint across; step behind the wall; run up to it", questions: [
+      "Do you see in time that it draws, and is there time to dodge?",
+      "It hits you standing about two times in five, running less: does its aim feel fair, and which skill is right?",
+      "Does the body draw, hold and let go believably, and turn to you?",
+      "Close by it backs off and shoots on: is that the enemy you want for now?",
+    ]),
+  ],
+)

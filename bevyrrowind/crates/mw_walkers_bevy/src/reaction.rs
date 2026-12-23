@@ -64,7 +64,7 @@ use sf_ai::{
     OperatorKind, OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
 use sf_ai::{CombatConfig, CombatMethod};
-use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings};
+use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiWalks};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -661,14 +661,35 @@ fn apply_output(
 }
 
 /// Restores an owning reaction's stand (its facing) after [`NavSystems::Corridor`] reset a
-/// goal-less corridor's intent to `IDLE`.
+/// goal-less corridor's intent to `IDLE`. Not on a fighter its follow or escort walks ([`AiWalks`]): the reaction it had
+/// when it became one is frozen ([`react`] asks for a `Mover`), and its stand would hold the walk.
 #[allow(clippy::type_complexity)]
 fn apply_reaction_intent(
-    mut actors: Query<(&Reaction, &mut MoveIntent), (Without<Dormant>, Without<sf_controller_bevy::Held>)>,
+    mut actors: Query<(&Reaction, &mut MoveIntent), (Without<Dormant>, Without<sf_controller_bevy::Held>, Without<AiWalks>)>,
 ) {
     for (reaction, mut intent) in &mut actors {
         if let Some(stand) = reaction.held.filter(|_| reaction.owns()) {
             intent.0 = stand;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// A follower that was turned to a noise when a weapon near it made it a fighter walks on; a walker still stands.
+    #[test]
+    fn a_frozen_reaction_does_not_hold_a_fighter_that_follows() {
+        let mut world = World::new();
+        let reacting = || Reaction { phase: Phase::React, held: Some(LocomotionIntent::IDLE), ..Reaction::default() };
+        let walk = LocomotionIntent { desired_velocity: Vec3::X, ..LocomotionIntent::IDLE };
+        let walker = world.spawn((reacting(), MoveIntent(walk))).id();
+        let fighter = world.spawn((reacting(), MoveIntent(walk), AiWalks)).id();
+        world.run_system_once(apply_reaction_intent).unwrap();
+        let speed = |e| world.get::<MoveIntent>(e).unwrap().0.desired_velocity.length();
+        assert_eq!((speed(walker), speed(fighter)), (0.0, 1.0));
     }
 }

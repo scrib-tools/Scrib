@@ -123,6 +123,7 @@ mw_player_bevy.workspace = true
 sf_death_bevy.workspace = true
 sf_save_bevy.workspace = true
 sf_rockgen_bevy.workspace = true
+sf_scatter_bevy.workspace = true
 sf_sky_bevy.workspace = true
 # live_ab.rs `surface` switch: it writes `SurfaceSettings`.
 sf_picture_bevy.workspace = true

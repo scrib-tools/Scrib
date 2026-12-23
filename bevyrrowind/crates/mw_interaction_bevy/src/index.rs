@@ -221,6 +221,14 @@ pub(crate) fn follow_rested(mut rested: MessageReader<FurnitureRested>, mut resi
     }
 }
 
+/// Re-indexes resident `id` where it stands, with its slots on (`seats`) or off (while it is being moved).
+pub(crate) fn offer_slots(resident: &ResidentFurniture, id: PlacementId, seats: bool, out: &mut MessageWriter<IndexChange>) {
+    let Some(r) = resident.0.get(&id) else { return };
+    let Some((def, disabled)) = r.def(r.sit) else { return };
+    let disabled = if seats { disabled } else { (0..def.slots.len()).filter_map(|i| u8::try_from(i).ok()).collect() };
+    out.write(insert(id, r, def, disabled));
+}
+
 /// An indexed def as `crate::data::change` takes it.
 fn entry<'a>(e: Option<&'a (&'a Arc<InteractableDef>, SmallVec<[u8; 4]>)>) -> crate::data::Entry<'a> {
     e.map(|(d, s)| (*d, s.as_slice()))
@@ -373,5 +381,12 @@ pub(crate) fn log_indexed(mut log: ResMut<IndexLog>) {
     }
     for ((worldspace, [x, y, z]), n) in std::mem::take(&mut log.0) {
         info!("interact: indexed {n} furniture placements in {worldspace} ({x}, {y}, {z})");
+    }
+}
+
+/// No placement is resident any more ([`crate::forget_world`]).
+pub(crate) fn forget(world: &mut World) {
+    if let Some(mut r) = world.get_resource_mut::<ResidentFurniture>() {
+        r.0.clear();
     }
 }

@@ -173,6 +173,16 @@ last (IN9).
   cannot become an entity (its body moves, its visuals do not: BG-208); a data reload that binds or unbinds a prop
   class reaches resident pieces at their next activation.
 
+### As built (IN6 the player moves furniture, 2026-12-22)
+
+A slotless verb on the piece's def layer, below its other uses, asks for the move; the game loosens the piece (`LoosenFurniture`), then
+the player's carrier grabs its body (`CarryInput::GrabBody`) and picks Carry or Drag by the class's `mass_kg`. Refused with a reason
+before anything moves: the player sits, another user holds one of its slots or moves it, too heavy to drag, not loose in time. Its
+slots are off from the grab until `FurnitureRested`. A drag's `Holder::speed_scale` multiplies the holder's carry class on the body's
+mode profiles. A record bound to a prop class is kept out of the near precombine (BG-208). The game side: `mw_interaction_bevy`
+`furniture_carry.rs`, off by `mw.rules.interaction.move_furniture`. Not built: hands on the piece, a drag clip; an NPC carrying a
+piece still leaves its slots on.
+
 ### As built (IN6b loose furniture, 2026-12-03)
 
 - **Only what IN9c needs:** a listed piece becomes a dynamic body a carrier grabs, and rests again on sleep; the

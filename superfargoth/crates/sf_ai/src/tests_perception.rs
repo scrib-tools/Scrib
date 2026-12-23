@@ -250,6 +250,24 @@ fn sleepers_ignore_sight_and_wake_to_loud_noise_touch_and_damage_then_are_groggy
 }
 
 #[test]
+fn forget_drops_the_target_and_what_is_still_to_be_heard_of_it() {
+    let c = cfg();
+    let mut m = AwarenessMeter::new();
+    let lkp = LastSeen { pos: pos(4.0), tick: 0, velocity: Vec3::ZERO, confidence: 1.0 };
+    let heard = HeardNoise { source: None, reveals_source: false, at: pos(2.0), loudness_m: 40.0, distance_m: 10.0, concerned: true };
+    for target in [PLAYER, actor(9)] {
+        m.raise_to_floor(&c, target, Alerted, lkp, at(0));
+        let about = Notify { about: target, lkp: pos(4.0), lkp_tick: 0, confidence: 1.0, hops: 0 };
+        let _ = m.apply(&c, &Stimulus::Notify { noise: heard, notify: about }, at(0));
+    }
+    assert_eq!(m.pending().len(), 2);
+    assert!(m.forget(PLAYER));
+    assert!(!m.forget(PLAYER), "nothing left");
+    assert_eq!((m.band(PLAYER), m.band(actor(9))), (Unaware, Alerted));
+    assert_eq!(m.pending().iter().map(|p| p.notify.about).collect::<Vec<_>>(), [actor(9)]);
+}
+
+#[test]
 fn raise_to_floor_seeds_a_loaded_directive_band() {
     let c = cfg();
     let mut m = AwarenessMeter::new();

@@ -236,8 +236,8 @@ GetCurrentAIPackage     -                   int    ai          live     r
 GetTarget               id                  int    combat      stub     r
 GetDetected             id                  int    ai          stub     r
 GetAttacked             -                   int    combat      stub     r
-StartCombat             id                  void   combat      later    r
-StopCombat              id?                 void   combat      stub     r
+StartCombat             id                  void   combat      live     r
+StopCombat              id?                 void   combat      live     r
 Face                    num,num,num?        void   ai          later    r
 GetCollidingActor       -                   int    physics     later    r
 GetCollidingPC          -                   int    physics     later    r

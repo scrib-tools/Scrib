@@ -629,7 +629,8 @@ impl Plugin for CrimeHostPlugin {
                     .chain(),
             )
             .add_systems(FixedUpdate, judge_focus.in_set(FocusOwnedSystems))
-            .add_systems(Update, (lock_gate.in_set(ActivationSystems::Gates), crate::challenge::request_sessions.after(ActivationSystems::Default)))
+            // A lock speaks before the need of a use's record.
+            .add_systems(Update, (lock_gate.in_set(ActivationSystems::Gates).before(sf_interaction_bevy::OutcomeSystems::Gate), crate::challenge::request_sessions.after(ActivationSystems::Default)))
             .add_systems(
                 FixedUpdate,
                 (

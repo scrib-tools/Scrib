@@ -247,6 +247,12 @@ impl InventoryScreen {
         self.answers.push((stack, self.feel_variant(stack), outcome));
     }
 
+    /// The stack whose last verb was refused and why (a Fluent key or the words), while it is told.
+    #[must_use]
+    pub fn refusal(&self) -> Option<(StackId, &str)> {
+        self.refused.as_ref().map(|(stack, why)| (*stack, why.as_str()))
+    }
+
     pub(crate) fn take_answers(&mut self) -> Vec<(StackId, Option<String>, InventoryOutcome)> {
         std::mem::take(&mut self.answers)
     }
@@ -908,7 +914,7 @@ fn cell_look(equipped: bool, focused: bool, held: bool, colors: &ScreenColors) -
     )
 }
 
-/// The item tooltip: name, weight and value, stats (with deltas when compared), placed beside
+/// The item tooltip: name, weight and value, its text, stats (with deltas when compared), placed beside
 /// its cell inside the screen.
 #[derive(Debug)]
 pub(crate) struct Tooltip {
@@ -1023,6 +1029,7 @@ impl Tooltip {
                 ),
                 None,
             ));
+            lines.extend(row.info.line.clone().map(|line| (line, None)));
             let stat_name = |id: &RecordId| {
                 stat_labels
                     .iter()

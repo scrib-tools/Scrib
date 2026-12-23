@@ -16,6 +16,10 @@
 //! - **Noticing** ([`wary_fighters`], BG-428): a fighter with no fight reacts to what it hears or half sees by the rule the
 //!   walkers use ([`sf_ai::ReactState`]): Curious turns it to the place, Suspicious also steps toward it, Searching faces it ([`NpcLook`],
 //!   [`NpcSteer`], engaged with nobody). Without it a fighter with its back turned never sees who stands there.
+//! - **Walking on** ([`walk_fighters`]): a fighter whose routine still walks it (it follows somebody, it leads them) carries
+//!   the host's [`AiWalks`] while it has no fight: its [`MoveIntent`] becomes the [`NpcSteer`] (a run a full stick, a walk
+//!   its share of the stick under the run threshold), a facing asked for on the spot the [`NpcLook`]. It minds no
+//!   noticing meanwhile; a fight or a flight takes over the tick it starts, and the walk goes on when it ends.
 //! - **Flight** (`AI37`, [`crate::flight`]): a fighter in flight is engaged with nobody and steered from one point of its way
 //!   to the next, full stick up to the last; with no point left (the end, cornered) it stands and looks at the threat. It
 //!   notices nothing else meanwhile. A walker in flight is the walkers' own.
@@ -32,7 +36,10 @@ use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
+use crate::link_cross::LentBody;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
+use sf_controller::{Gait, LocomotionIntent};
+use sf_controller_bevy::{ControllerSystems, MoveIntent};
 use sf_coords::WorldPos;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -78,6 +85,15 @@ pub struct AiEngaged;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct AiWary(pub ReactState);
 
+/// The host's routine walks this fighter through its [`MoveIntent`] (module docs, "Walking on"): it puts this on a fighter
+/// without a fight and takes it off when the walk is over.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiWalks;
+
+/// The [`NpcEngage`] / [`NpcSteer`] / [`NpcLook`] on this entity are [`walk_fighters`]'.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiWalking;
+
 /// The fighter glue on `FixedUpdate`, after [`AiCombatSystems`].
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AiFighterSystems;
@@ -86,7 +102,7 @@ pub struct AiFighterSystems;
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiFighterConfig>()
         .configure_sets(FixedUpdate, AiFighterSystems.after(AiCombatSystems))
-        .add_systems(FixedUpdate, (wary_fighters, engage_fighters).chain().in_set(AiFighterSystems));
+        .add_systems(FixedUpdate, (wary_fighters, engage_fighters, walk_fighters.after(ControllerSystems::Drive)).chain().in_set(AiFighterSystems));
     let _ = app.add_tunable(&ARRIVE_M).bind_resource(|c: &mut AiFighterConfig, v| c.arrive_m = v);
 }
 
@@ -117,6 +133,7 @@ type Actors = (
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
     (Option<&'static AiFlight>, Option<&'static NpcLook>),
+    Has<LentBody>,
 );
 
 type Wary = (
@@ -124,11 +141,12 @@ type Wary = (
     &'static AiAwareness,
     AiBody,
     Has<ActionCharacter>,
-    Has<AiCombat>,
+    (Has<AiCombat>, Has<AiWalks>),
     Option<&'static NpcEngage>,
     Has<NpcLook>,
     Option<&'static mut AiWary>,
     Option<&'static AiFlight>,
+    Has<LentBody>,
 );
 
 /// Turns a fighter with no fight to what it noticed (module docs, "Noticing").
@@ -140,9 +158,11 @@ pub fn wary_fighters(
     mut actors: Query<Wary, Or<(With<ActionCharacter>, With<AiWary>)>>,
     mut commands: Commands,
 ) {
-    for (entity, meter, body, fighter, fighting, engage, looking, wary, flight) in &mut actors {
-        // A fight (the drive's, a level's, a script's), a flight or the walkers' own reaction takes over.
-        if !fighter || fighting || flight.is_some_and(|f| !f.over) || engage.is_some_and(|e| e.target.is_some()) {
+    for (entity, meter, body, fighter, (fighting, walks), engage, looking, wary, flight, lent) in &mut actors {
+        let fighter = fighter && !lent;
+        // A fight (the drive's, a level's, a script's), a flight, its routine's walk or the walkers' own reaction takes over.
+        let fleeing = flight.is_some_and(|f| !f.over);
+        if !fighter || fighting || walks || fleeing || engage.is_some_and(|e| e.target.is_some()) {
             if wary.is_some() {
                 commands.entity(entity).remove::<(AiWary, NpcLook)>();
             }
@@ -224,7 +244,8 @@ pub fn engage_fighters(
     for (a, ch, body) in &npcs {
         targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look)) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look), lent) in &actors {
+        let fighter = fighter && !lent;
         let pos = loco(body).position;
         if let Some(flight) = flight.filter(|f| fighter && !f.over) {
             let mut e = commands.entity(entity);
@@ -291,6 +312,90 @@ pub fn engage_fighters(
                 e.remove::<NpcSteer>();
             }
             _ => {}
+        }
+    }
+}
+
+/// How far ahead of the feet a direction's point lies, m.
+// tunables: const (only the direction to it counts)
+const AHEAD_M: f32 = 1.0;
+
+/// The stick length that moves `character` as `intent` asks: a run is a full stick, a walk its share of the walk's own
+/// speed under the run threshold.
+fn stick_of(character: &ActionCharacter, intent: &LocomotionIntent) -> f32 {
+    let speed = intent.desired_velocity.with_y(0.0).length();
+    if speed <= f32::EPSILON {
+        return 0.0;
+    }
+    if matches!(intent.gait, Gait::Run | Gait::Sprint) {
+        return 1.0;
+    }
+    let p = &character.params;
+    let full = p.gaits.get(Gait::Walk).forward * p.profile(character.state.mode.mode).speed_scale;
+    // tunables: const (just under the threshold: at it the rules run)
+    p.run_threshold * (speed / full.max(f32::EPSILON)).min(0.99)
+}
+
+type Walking = (
+    Entity,
+    AiBody,
+    Option<&'static ActionCharacter>,
+    &'static MoveIntent,
+    (Has<AiWalks>, Has<AiWalking>, Has<AiCombat>),
+    (Option<&'static NpcEngage>, Option<&'static AiFlight>),
+    (Has<NpcSteer>, Has<NpcLook>),
+);
+
+/// A walking fighter's [`MoveIntent`] to its [`NpcSteer`] and [`NpcLook`] (module docs, "Walking on").
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub fn walk_fighters(actors: Query<Walking, Or<(With<AiWalks>, With<AiWalking>)>>, mut commands: Commands) {
+    for (entity, body, character, intent, (walks, ours, fighting), (engage, flight), (steered, looking)) in &actors {
+        let mut e = commands.entity(entity);
+        if character.is_some() && flight.is_some_and(|f| !f.over) {
+            // The flight's: it wrote the steer and the look this tick.
+            if ours {
+                e.remove::<AiWalking>();
+            }
+            continue;
+        }
+        if fighting || engage.is_some_and(|g| g.target.is_some()) {
+            // The fight's: it wrote the seam this tick.
+            if ours {
+                e.remove::<(AiWalking, NpcLook)>();
+            }
+            continue;
+        }
+        let Some(character) = character else {
+            // A walker again: it walks on its own.
+            if ours {
+                e.remove::<(AiWalking, NpcEngage, NpcSteer, NpcLook)>();
+            }
+            continue;
+        };
+        if engage.is_none() {
+            e.insert(NpcEngage { target: None });
+        }
+        if !ours {
+            e.insert(AiWalking);
+        }
+        // The walk is over: it stands, still engaged with nobody, until it fights or is a walker again.
+        let intent = if walks { intent.0 } else { LocomotionIntent::IDLE };
+        let pos = loco(body).position;
+        let stick = stick_of(character, &intent);
+        if stick > 0.0 {
+            let to = pos.offset(intent.desired_velocity.with_y(0.0).normalize_or_zero() * AHEAD_M);
+            e.insert(NpcSteer { to, gait: stick });
+        } else if steered {
+            e.remove::<NpcSteer>();
+        }
+        match intent.desired_facing.filter(|_| stick <= 0.0) {
+            Some(yaw) => {
+                e.insert(NpcLook(pos.offset(glam::Vec3::new(yaw.sin(), 0.0, yaw.cos()) * AHEAD_M)));
+            }
+            None if looking => {
+                e.remove::<NpcLook>();
+            }
+            None => {}
         }
     }
 }

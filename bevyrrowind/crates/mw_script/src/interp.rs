@@ -342,8 +342,8 @@ pub trait Host {
         None
     }
 
-    /// An AI package function ([`AiCall`]) on `target`: a push (`AIWander`, `AITravel`,
-    /// `AIEscort[Cell]`, `AIFollow[Cell]`) or a read (`GetAIPackageDone`,
+    /// An AI function ([`AiCall`]) on `target`: a push (`AIWander`, `AITravel`,
+    /// `AIEscort[Cell]`, `AIFollow[Cell]`), a fight order (`StartCombat`, `StopCombat`) or a read (`GetAIPackageDone`,
     /// `GetCurrentAIPackage`); the call reads the returned value (reads only). `None`: this host
     /// doesn't run AI, and the call goes to [`Host::unhandled`]. Default: `None`.
     fn ai(&mut self, target: &Target, call: &AiCall) -> Option<f64> {

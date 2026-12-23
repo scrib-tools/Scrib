@@ -25,6 +25,8 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
 mw_game_core.workspace = true
+# `persist_object_states`: a use not yet in the overlay is in the save.
+mw_interaction_bevy.workspace = true
 mw_player_bevy.workspace = true
 mw_rpg.workspace = true
 mw_rpg_bevy.workspace = true
@@ -34,6 +36,7 @@ mw_world.workspace = true
 serde.workspace = true
 sf_action_bevy.workspace = true
 # Every actor's directive stack (`sf/ai`, ai.md "Saves").
+sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # `crime_save` / `crime_load`: the `sf/crime` section (LW7).
 sf_crime_bevy.workspace = true
@@ -43,6 +46,8 @@ sf_camera.workspace = true
 sf_camera_bevy.workspace = true
 sf_coords.workspace = true
 sf_death_bevy.workspace = true
+# `persist_moved_furniture`: furniture not at rest is in the save.
+sf_interaction_bevy.workspace = true
 sf_physics_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true
@@ -58,6 +63,8 @@ sf_weather_bevy.workspace = true
 sf_map_bevy.workspace = true
 # The effect instance counter (`sf/effects`) and the in-flight output reset on load.
 sf_effects_bevy.workspace = true
+# The stat commands a load drops.
+sf_stats_bevy.workspace = true
 sf_world.workspace = true
 # No saving during a trip (`gate_fade`).
 sf_travel_bevy.workspace = true
@@ -70,8 +77,6 @@ workspace-hack.workspace = true
 tempfile.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
-# The `sf/ai` round trip builds a scripted travel stack.
-sf_ai.workspace = true
 # A dead player whose rest ends (the autosave guard); already in the graph through `mw_player_bevy`.
 sf_action.workspace = true
 sf_combat.workspace = true
@@ -88,7 +93,6 @@ sf_rpg_ui.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
 # The deaths round trip dresses a body (its outfit key) to lay it out dead.
 sf_character.workspace = true
-sf_stats_bevy.workspace = true
 sf_vfs.workspace = true
 # The global scripts round trip: fixture script, start and journal records.
 tes3 = { workspace = true, features = ["esp"] }

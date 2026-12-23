@@ -35,12 +35,16 @@ pub mod restream;
 pub mod shop_locks;
 pub mod rock_materials;
 pub mod main_menu;
+pub mod menu_backdrop;
+mod menu_saves;
 pub mod pause_menu;
 pub mod phase;
 #[cfg(test)]
 mod player_view_options_tests;
 #[cfg(test)]
 mod come_back_tests;
+#[cfg(test)]
+mod fixed_schedule_tests;
 #[cfg(test)]
 mod long_life_tests;
 #[cfg(test)]

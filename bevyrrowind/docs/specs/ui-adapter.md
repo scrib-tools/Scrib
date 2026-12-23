@@ -91,7 +91,7 @@ From `Morrowind.bsa` (checked by listing the archive):
 Framework: `superfargoth/docs/specs/menus.md` and `video.md`; research
 `docs/research/menus-video-art-2026-11-11.md`. The adapter fills the framework hooks:
 
-- **Backdrop** (`MenuBackdropCandidates`, first that exists): `video/menu_background.bik` (OpenMW's name, what menu
+- **Backdrop** (`base/records/backdrops.ron`; the first that is sharp, else drawn, menus.md section 2): `video/menu_background.bik` (OpenMW's name, what menu
   mods ship), then the `[Movies] Options Menu=` file from `Morrowind.ini` (vanilla `mw_menu.bik`, 885 frames,
   640×480, silent: vanilla's own animated menu), then `textures/menu_morrowind.dds` (OpenMW's static fallback),
   then the plain theme background. Videos probe by header, so a mod's other container plugs in once a decoder
@@ -326,8 +326,11 @@ groups Powers, Spells and Magic Items, [spellview.cpp:95-138](https://github.com
 by school is ours, decided by the agents, owner to confirm). A row: name, cost, the chance only when it can fail; the
 readied one has a mark. The focused row's lines: why it would do nothing now, then each effect with its attribute or skill,
 points, seconds, area in metres and range. Choosing a row readies it and the window stays open. The way in is the pause
-menu's Magic entry; no key. Abilities and diseases are not listed, as in OpenMW. Not built: magic items (nothing casts them
-yet, A6; no empty group stands for them), deleting a spell, search, favourites, icons, percent and level units (every
+menu's Magic entry; no key. Abilities and diseases are not listed, as in OpenMW. Magic items (2026-12-22, headless
+tests, only while `magic.items.enabled` is on) stand under the powers: those with charge ("20 / 50", rounded down so that one short
+of a use reads so) and, apart from them, scrolls with their count; OpenMW has one group and shows cost/charge
+(`spellmodel.cpp` 108-165, ca5e2576). One not worn is not quiet, since choosing puts it on; of two equal ones the worn one is
+taken (decided by the agents, owner to confirm). Not built: deleting a spell, search, favourites, icons, percent and level units (every
 magnitude reads "points"). Under Sound a refused spell shows its cost without the raise (`CastPlan::Refused` has none).
 
 ## Inventory (Morrowind)

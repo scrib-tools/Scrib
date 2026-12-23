@@ -154,9 +154,9 @@ Records' AI_W/AI_T/AI_E/AI_F/AI_A (with CNDT cells) and the MWScript functions p
 | `AI_W` / `AIWander d, h, t, idles` | `StayNear { home, radius: d }` + idle table | slot activities when present, else pathgrid-node wander + Idle2-9 chances × `fIdleChanceMultiplier` (today's `mw_ai::wander` rules); `t` (time of day) stays inert as in OpenMW | `h` game hours; repeat |
 | `AI_T` / `AITravel x y z` | `GoTo(Location)` | `WorldGraph` + nav, `Traverse` through doors | within tolerance (`aitravel.cpp`) |
 | `AI_E` / `AIEscort(Cell)` | `Escort { who, to }` | lead; wait when the escorted falls behind; resume | arrival or duration (`aiescort.cpp`) |
-| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance, through doors (`followTargetThroughDoors`) | duration or arrival (`aifollow.cpp`) |
+| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `mw_walkers_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`, as built: `mw_walkers_bevy/src/follow_doors.rs`) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`); a script's end point lives in `FollowEnds` and saves as `mw/follow_ends` v1 |
 | `AI_A` / `AIActivate obj` | `Use(PlacementId)` | approach (slot if any), fire activation | activated (`aiactivate.cpp`) |
-| `StartCombat` / Fight | *Combat* drive target | C6 operators | `StopCombat`, death, target lost |
+| `StartCombat` / Fight | *Combat* drive target (as built: `AiHostilities` entry, `mw_walkers_bevy/src/script_fights.rs`) | C6 operators | `StopCombat`, death, target lost |
 | Pursue (guards), AvoidDoor, Face, Cast, Breathe | operators or drives (`aipursue.cpp`, `aiavoiddoor.cpp`, `aiface.cpp`, `aicast.cpp`, `aibreathe.cpp`) | modern | as OpenMW |
 
 AI_E/AI_F framework side (slots, catch-up, commands, Classic `FollowRules` with `commandable: false`): [followers.md](../../../superfargoth/docs/specs/followers.md).
@@ -197,10 +197,11 @@ As built (MA2d3, 2026-11-26): `player` = `ActorKey::player(HOST_KEY)` (`sf_ids`:
 
 **MWScript** (`mw_script/src/functions.txt`: "AI, combat" block, `Get/Set/Mod{$AISTATS}` 188-190, `GetLineOfSight`
 90; "later" or "stub" today): `AIWander`, `AITravel`, `AIEscort(Cell)`, `AIFollow(Cell)`, `AIActivate` push
-directives; `GetAIPackageDone`, `GetCurrentAIPackage` read the stack (MA2); `StartCombat`/`StopCombat`, `GetTarget`,
+directives; `GetAIPackageDone`, `GetCurrentAIPackage` read the stack (MA2); `StartCombat`/`StopCombat` (as built 2026-12-22: `GameOp::Fight` -> `ScriptFight`), `GetTarget`,
 `GetAttacked`, `Face` (MA2/MA10); `GetDetected` (awareness) and `GetLineOfSight` (perception via `portal_query`)
 (MA5); `Get/Set/ModHello|Fight|Flee|Alarm` on the sheet (MA4; as built MA4b 2026-11-26: Get = modified, Set/Mod write
-this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a negative base reads 0); crime's `PayFine`, `PayFineThief`, `GoToJail` (crime-adapter A3; MA6 only routes guards).
+this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a negative base reads 0;
+as built 2026-12-22: the on-sight check reads the modified Fight, NPC or creature: `fight_disposition.rs` -> `FightSetting`); crime's `PayFine`, `PayFineThief`, `GoToJail` (crime-adapter A3; MA6 only routes guards).
 
 As built (MA2d2, 2026-11-26): `mw_walkers_bevy/src/directive_drive.rs` `drive_directives` (FixedUpdate, after
 `ReactionSystems::React`, before `walkers::drive` and `NavSystems::Corridor`): `advance(now, &MorrowindPolicy)` on
@@ -315,7 +316,7 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   `mw_rpg::persuasion`.
   Wired 2026-12-22 (`mw_walkers_bevy/src/flee_rating.rs`): whoever has no temperament (creatures, a class without a row,
   all of Classic) and is hostile to someone runs once the rating reaches 100 (`sf_ai_bevy::flight`), only with `ai.flight.enabled` (off by default). Health is the sheet's,
-  Flee the record's until the sheet's modified value is read; the best action's rating counts as 0 (fists).
+  Flee the sheet's modified value (`mw_rpg_bevy` `fight_disposition.rs`), the record's without a sheet; the best action's rating counts as 0 (fists).
 - **Temperament** (AI49, Modern; `superfargoth/docs/specs/ai.md` "Temperament"): every class of the shipped content
   has an `sf.ai.temperament_of` row `class:<class>` (`bevyrrowind/base/records/temperaments.ron`): fight for guards,
   Ordinators, Armigers and combat classes (and their service variants), test for rogues, thieves, agents, acrobats,
@@ -616,7 +617,10 @@ another cell, `record_opens_doors`, a route at its walk speed with the live door
 Owner check AI-18.
 
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
-them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
+them, `stayoutside` respected) until AI38 walks them through. As built for load doors: `mw_walkers_bevy/src/follow_doors.rs`
+(module docs: who comes, who stays, how one body is kept); paid trips are the same move, and `travel_company` counts the
+fares (travel-adapter.md "Followers"). Escorts as built: `mw_walkers_bevy/src/directive_drive.rs` (module docs); they stay at a
+door, as in OpenMW. Open: pursuit through doors, a follower's own walk through one.
 
 ## Memory (Nemesis-style) for Morrowind
 

@@ -15,10 +15,12 @@
 //!   `FadeTransition` (a fade under way ends, with its black node), the player's mode (no body), `RestoreBody`, `ArrivalSpot`, `Focus`; and
 //!   `Settled` is removed, so the next world settles again.
 //! - **Sound.** The track and the player's line a script plays end ([`mw_audio_bevy::end_script_sounds`]).
+//! - **Objects in use** (`mw_interaction_bevy::forget_world`): doors, lights, states, breakage, claims and waiting uses.
 //! - **Saving** ([`save_only_in_game`]) is refused outside [`AppPhase::InGame`]: with the world gone, a
 //!   save would keep the last playthrough's character over an empty world, and two quicksaves would
 //!   rotate its good ones out. The teardown itself refuses them first (the frame's `PreUpdate` still saw the game) and
-//!   calls [`abandon_session`]: no queued save or waiting load outlives the world. A trip under way ends too.
+//!   calls [`abandon_session`]: no queued save or waiting load outlives the world. A trip under way and a rest still
+//!   waiting for the dark end too.
 //! - **Not here** (F2b): the RPG state (stats, inventory, journal), the clock, script globals and
 //!   a fresh save identity. The app-lifetime framework entities (sky lights and atmosphere,
 //!   precipitation views, the HUD root, input contexts) stay, as in the first front end.
@@ -79,6 +81,7 @@ fn tear_down(world: &mut World) {
         gate.refuse(NO_GAME);
     }
     abandon_session(world);
+    mw_saves_bevy::forget_rest(world);
     if let Some(mut trips) = world.get_resource_mut::<sf_travel_bevy::ActiveTrips>() {
         trips.clear();
     }
@@ -95,6 +98,8 @@ fn tear_down(world: &mut World) {
     world.insert_resource(Streaming::new(config));
     // With `Streaming` replaced, no cell streams out through the scene hook: reset the scene too.
     sf_scene_bevy::reset_scene(world);
+    // Nor does anything leave the interaction index: what the objects became must not meet the next world's save.
+    mw_interaction_bevy::forget_world(world);
     world.insert_resource(WorldspaceRegistry::default());
     world.insert_resource(WorldOverlay::default());
     FadeTransition::reset(world);

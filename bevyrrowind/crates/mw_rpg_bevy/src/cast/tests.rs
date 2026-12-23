@@ -24,13 +24,16 @@ use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, TARGET_SPELL, TOUCH_S
 pub(super) const HERO: StatOwner = StatOwner::Player(HOST_KEY);
 
 pub(super) fn app() -> App {
+    app_over(crate::effects::test_records::spell_db(&[("rat", 20)]))
+}
+
+fn app_over(db: std::sync::Arc<sf_records::RecordDb>) -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 60.0,
         )))
         .insert_resource(Time::<Fixed>::from_hz(60.0));
-    let db = crate::effects::test_records::spell_db(&[("rat", 20)]);
     crate::stats::add(&mut app, Some(db));
     app.update();
     app
@@ -339,6 +342,51 @@ fn a_harmful_touch_spell_is_an_attack_and_a_helpful_one_is_not() {
         app.update();
     }
     assert_eq!(app.world().resource::<Hurt>().0.last().unwrap().by, Some(body));
+}
+
+/// The spell that kills is an attack on the living: what it did reaches the sheets after the attack is told.
+#[test]
+fn the_spell_that_kills_is_still_an_attack() {
+    #[derive(Resource, Default)]
+    struct Hurt(Vec<sf_ai_bevy::AiDamaged>);
+    use tes3::esp::{AttributeId2, Effect, EffectId, EffectId2, EffectRange, MagicEffect, SkillId2, Spell, SpellData, SpellType};
+    const KILLER: &str = "made_up_killer";
+    let mut db = crate::effects::test_records::spell_db(&[("rat", 20)]);
+    let records = std::sync::Arc::get_mut(&mut db).expect("not shared yet");
+    let src = records.add_source("killer", &[]);
+    records.define(src, RecordId::new("damagehealth"), MagicEffect { effect_id: EffectId::DamageHealth, ..MagicEffect::default() }).unwrap();
+    // No duration: all of it at the landing, in the tick that reports the attack.
+    let effect = Effect {
+        magic_effect: EffectId2::DamageHealth,
+        skill: SkillId2::None,
+        attribute: AttributeId2::None,
+        range: EffectRange::OnTouch,
+        area: 0,
+        duration: 0,
+        min_magnitude: 100,
+        max_magnitude: 100,
+    };
+    let data = SpellData { spell_type: SpellType::Spell, cost: 1, ..SpellData::default() };
+    records.define(src, RecordId::new(KILLER), Spell { id: KILLER.into(), effects: vec![effect], data, ..Spell::default() }).unwrap();
+    let mut app = app_over(db);
+    app.init_resource::<Hurt>()
+        .add_systems(bevy_app::Update, |mut m: MessageReader<sf_ai_bevy::AiDamaged>, mut h: ResMut<Hurt>| h.0.extend(m.read().copied()));
+    let hero = player(&mut app);
+    let rat = app.world_mut().spawn(Character::record("CREA", RecordId::new("rat"))).id();
+    app.update();
+    let owner = app.world().get::<Effects>(rat).unwrap().owner;
+    learn(&mut app, KILLER);
+    assert!(stat(&app, rat, "health").1 > 1.0, "alive");
+    // Landing by landing: the first one kills, a second one finds it dead.
+    for landing in ["it kills", "on the dead"] {
+        cast(&mut app, PlayerId::HOST, KILLER, Some(owner));
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(stat(&app, rat, "health").1, 0.0, "{landing}");
+        let hurt: Vec<_> = app.world().resource::<Hurt>().0.iter().map(|h| (h.victim, h.by)).collect();
+        assert_eq!(hurt, [(rat, Some(hero))], "{landing}");
+    }
 }
 
 /// BG-372: a heal cast while dead does nothing.

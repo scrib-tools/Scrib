@@ -24,6 +24,15 @@
 //!   culprit is the other body's thrower, else its own (a thrown jar breaking on a wall); a body
 //!   dropped, knocked or never thrown has none.
 //!
+//! - **People** (`IN36`, `interact.impact.hurts_people`, off): a body that hits a character
+//!   ([`ImpactOnCharacter`]) is one [`CharacterStruck`] when [`body_damage`] gives something; the
+//!   host takes the health and blames the culprit. Its speed is the hit's momentum over the body's
+//!   mass. [`hitters`] notes mass and thrower on the step of the hit: a jug breaks on whom it hits,
+//!   and is gone when `Update` reports the impact ([`strikes`]). Not from debris, a `PROJECTILE`, a
+//!   `HELD` body (a carried crate pushed into someone), a ragdoll, nor the thrower's own throw. Capsule
+//!   and proxies may both report, and a body may hit twice: the strongest hit of one report counts,
+//!   once until the body rests, is held or leaves ([`Struck`]).
+//!
 //! Order: `FixedUpdate`, [`ImpactSystems`] after `PhysicsSystems::Step`, before
 //! `DestroySystems::Damage`; only with `Physics`, `PhysicsEvents` and `PhysicsStreaming`. Without
 //! `PhysicsParams::contact_report_layers` there are no contacts and nothing to do.
@@ -33,10 +42,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
-use sf_interaction::{DAMAGE_IMPACT, impact_damage};
-use sf_physics_bevy::sf_physics::{BodyId, Layer, PhysicsEvent};
+use sf_coords::WorldPos;
+use sf_interaction::{DAMAGE_IMPACT, body_damage, impact_damage};
+use sf_physics_bevy::sf_physics::{BodyId, Layer, PhysicsEvent, PhysicsWorld};
 use sf_interaction::{Tick, UserKey};
-use sf_physics_bevy::{CarryFeedback, CarryOutcome, Physics, PhysicsBody, PhysicsEvents, PhysicsStreaming, PhysicsSystems};
+use sf_physics_bevy::{ShapeSystems, CarryFeedback, CarryOutcome, ImpactOnCharacter, Physics, PhysicsBody, PhysicsEvents, PhysicsStreaming, PhysicsSystems};
 use sf_world::{PlacementId, WorldspaceId};
 
 use crate::{
@@ -80,6 +90,42 @@ impl Thrown {
     }
 }
 
+/// A body hit a character hard enough to hurt (`IN36`, module docs "People"); the host applies it.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct CharacterStruck {
+    /// The struck character (its mover's entity).
+    pub entity: Entity,
+    /// Raw damage, [`body_damage`].
+    pub amount: f32,
+    pub point: WorldPos,
+    /// The hit's direction on the character (unit, world; zero if unknown).
+    pub dir: glam::Vec3,
+    /// Who threw the body, if anyone did.
+    pub culprit: Option<UserKey>,
+}
+
+/// A body that hit something this frame, as it was on that step.
+#[derive(Clone, Copy, Debug)]
+struct Hitter {
+    mass: f32,
+    culprit: Option<UserKey>,
+}
+
+/// The frame's bodies that may hurt a character (cleared in `First`).
+#[derive(Resource, Debug, Default)]
+pub(crate) struct Hitters(BTreeMap<BodyId, Hitter>);
+
+/// Whom each body still moving has hurt, in the world it is in (module docs, "People").
+#[derive(Resource, Debug, Default)]
+pub(crate) struct Struck {
+    world: Option<WorldspaceId>,
+    pairs: BTreeSet<(BodyId, Entity)>,
+}
+
+/// Where [`CharacterStruck`] is written: `Update`, after the physics' impacts.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StrikeSystems;
+
 /// The impact step, `FixedUpdate` (module docs).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImpactSystems;
@@ -87,10 +133,19 @@ pub struct ImpactSystems;
 /// Layers whose contacts are never impacts (module docs).
 const NOT_IMPACTS: Layer = Layer::PROJECTILE.union(Layer::HELD);
 
+/// Layers of bodies that never hurt a character (module docs, "People").
+const NOT_STRIKES: Layer = NOT_IMPACTS.union(Layer::RAGDOLL).union(Layer::POWERED);
+
 pub(crate) fn build(app: &mut bevy_app::App) {
-    use bevy_app::{First, FixedUpdate};
+    use bevy_app::{First, FixedUpdate, Update};
     // Idempotent: the carry plugin registers it too (an app without carry reads none).
     app.add_message::<CarryFeedback>()
+        .add_message::<ImpactOnCharacter>()
+        .add_message::<CharacterStruck>()
+        .init_resource::<Hitters>()
+        .init_resource::<Struck>()
+        .configure_sets(Update, StrikeSystems.after(PhysicsSystems::WriteBack).after(ShapeSystems::Activate))
+        .add_systems(Update, strikes.in_set(StrikeSystems))
         .init_resource::<ImpactCursor>()
         .init_resource::<Thrown>()
         .configure_sets(
@@ -104,11 +159,78 @@ pub(crate) fn build(app: &mut bevy_app::App) {
                 .run_if(resource_exists::<PhysicsStreaming>),
         )
         .add_systems(First, reset_cursor)
-        .add_systems(FixedUpdate, (record_throws, impacts, forget_landed).chain().in_set(ImpactSystems));
+        .add_systems(FixedUpdate, (record_throws, hitters, impacts, forget_landed).chain().in_set(ImpactSystems));
 }
 
-fn reset_cursor(mut cursor: ResMut<ImpactCursor>) {
+fn reset_cursor(mut cursor: ResMut<ImpactCursor>, mut hitters: ResMut<Hitters>) {
     cursor.0 = 0;
+    hitters.0.clear();
+}
+
+/// This step's bodies that hit a character, before anything they hit or they themselves break
+/// (reads from the cursor [`impacts`] then moves).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+fn hitters(
+    settings: Res<InteractionSettings>,
+    physics: Res<Physics>,
+    events: Res<PhysicsEvents>,
+    thrown: Res<Thrown>,
+    pieces: Query<&PhysicsBody, With<DebrisPiece>>,
+    cursor: Res<ImpactCursor>,
+    mut out: ResMut<Hitters>,
+) {
+    if !settings.0.impact_hurts_people {
+        return;
+    }
+    let Some(ws) = physics.worlds.active() else { return };
+    let Some(world) = physics.world(ws) else { return };
+    for e in events.0.get(cursor.0..).unwrap_or_default() {
+        let PhysicsEvent::Hit { by, .. } = *e else { continue };
+        if world.layer(by).is_none_or(|l| l.intersects(NOT_STRIKES)) || pieces.iter().any(|p| p.id == by && &p.worldspace == ws) {
+            continue;
+        }
+        if let Some(mass) = world.mass(by).filter(|m| *m > 0.0) {
+            out.0.insert(by, Hitter { mass, culprit: thrown.get(ws, by).map(|t| t.user) });
+        }
+    }
+}
+
+/// The frame's impacts of [`Hitters`] into [`CharacterStruck`] (module docs, "People").
+#[allow(clippy::needless_pass_by_value)]
+fn strikes(
+    settings: Res<InteractionSettings>,
+    physics: Option<Res<Physics>>,
+    hitters: Res<Hitters>,
+    users: Query<&InteractionUser>,
+    mut impacts: MessageReader<ImpactOnCharacter>,
+    mut struck: ResMut<Struck>,
+    mut out: MessageWriter<CharacterStruck>,
+) {
+    let mut worst: BTreeMap<(BodyId, Entity), CharacterStruck> = BTreeMap::new();
+    for i in impacts.read() {
+        let Some((by, hitter)) = i.by.and_then(|by| Some((by, hitters.0.get(&by)?))) else { continue };
+        if hitter.culprit.is_some() && users.get(i.entity).is_ok_and(|u| Some(u.user) == hitter.culprit) {
+            continue;
+        }
+        let amount = body_damage(i.impulse, i.impulse / hitter.mass, &settings.0);
+        if amount > 0.0 && worst.get(&(by, i.entity)).is_none_or(|w| w.amount < amount) {
+            let hit = CharacterStruck { entity: i.entity, amount, point: i.point, dir: i.direction, culprit: hitter.culprit };
+            worst.insert((by, i.entity), hit);
+        }
+    }
+    if worst.is_empty() {
+        return;
+    }
+    let ws = physics.as_ref().and_then(|p| p.worlds.active());
+    if struck.world.as_ref() != ws {
+        struck.world = ws.cloned();
+        struck.pairs.clear();
+    }
+    for (pair, hit) in worst {
+        if struck.pairs.insert(pair) {
+            out.write(hit);
+        }
+    }
 }
 
 /// This step's throws by a user into [`Thrown`] (a body thrown again takes the new thrower).
@@ -138,7 +260,11 @@ fn record_throws(
 
 /// Bodies at rest, held again or gone leave [`Thrown`]; a changed active world clears it.
 #[allow(clippy::needless_pass_by_value)]
-fn forget_landed(physics: Res<Physics>, mut thrown: ResMut<Thrown>) {
+fn forget_landed(physics: Res<Physics>, mut thrown: ResMut<Thrown>, mut struck: ResMut<Struck>) {
+    if !struck.pairs.is_empty() {
+        let world = physics.worlds.active().filter(|ws| struck.world.as_ref() == Some(*ws)).and_then(|ws| physics.world(ws));
+        struck.pairs.retain(|&(id, _)| world.is_some_and(|w| in_flight(w, id)));
+    }
     if thrown.bodies.is_empty() {
         return;
     }
@@ -147,9 +273,12 @@ fn forget_landed(physics: Res<Physics>, mut thrown: ResMut<Thrown>) {
         thrown.bodies.clear();
         return;
     };
-    thrown
-        .bodies
-        .retain(|&id, _| world.is_sleeping(id) == Some(false) && world.layer(id).is_some_and(|l| !l.contains(Layer::HELD)));
+    thrown.bodies.retain(|&id, _| in_flight(world, id));
+}
+
+/// Whether `id` still moves by itself: there, awake and not held.
+fn in_flight(world: &PhysicsWorld, id: BodyId) -> bool {
+    world.is_sleeping(id) == Some(false) && world.layer(id).is_some_and(|l| !l.contains(Layer::HELD))
 }
 
 /// One gated contact: both bodies, the raw damage, where and the normal from `a` to `b`.

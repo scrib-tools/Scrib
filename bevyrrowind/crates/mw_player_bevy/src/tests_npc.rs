@@ -26,7 +26,7 @@ use crate::vitals::CombatSheet;
 use crate::vitals::testing::{HEALTH, add_stats, pool_of, sheet};
 
 /// The walker's sheet: health, magicka, fatigue (three light hits of `DEFAULT_ATTACK` 10 kill it).
-const NPC_POOLS: [f32; 3] = [25.0, 0.0, 100.0];
+pub(crate) const NPC_POOLS: [f32; 3] = [25.0, 0.0, 100.0];
 
 /// Hits and deaths, per fixed tick.
 #[derive(Resource, Default)]
@@ -896,7 +896,7 @@ fn shoot_the_peaceful(mut app: App, player: Entity, npc: Entity) {
 }
 
 /// `by`'s shot of `damage` reaches `defender`'s chest on the next combat step.
-fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
+pub(crate) fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
     use sf_combat_bevy::{CombatData, LandShot};
     let files = PlayerFiles::from_base();
     let bow = sf_combat::compile(&files.sheet(&files.movesets["bow"]).unwrap(), &|_| Some(1.4)).unwrap();
@@ -907,4 +907,29 @@ fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
     let shot = sf_combat::Shot::of(&app.world().resource::<CombatData>().movesets, &shooter, player, (bow.rule_key("loose"), 0), 1.0, sf_combat::ShotPower::new(damage)).unwrap();
     let at = app.world().get::<ActionBody>(defender).unwrap().loco.position.offset(Vec3::Y);
     app.world_mut().write_message(LandShot { shot, by, defender, at, direction: Vec3::Z });
+}
+
+/// The weapon is in the hand while a fighter has somebody to fight, and away again once it is a walker; a bystander promoted by the
+/// player's sword leaves its own away.
+#[test]
+fn a_fighter_has_its_weapon_out_from_its_first_target_to_its_demotion() {
+    use sf_character::Readiness;
+    use sf_character_bevy::CharacterReadiness;
+    use sf_combat_bevy::npc::NpcEngage;
+    let (mut app, player) = armed();
+    let out = |app: &App, who: Entity| app.world().get::<CharacterReadiness>(who).is_some_and(|r| r.0 == Readiness::Drawn);
+    let (foe, bystander) = (walker(&mut app, player, 4.0), walker(&mut app, player, 5.0));
+    let me = app.world().get::<ActionCharacter>(player).unwrap().id;
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!([foe, bystander].iter().all(|&e| app.world().get::<NpcFighter>(e).is_some() && !out(&app, e)));
+    app.world_mut().entity_mut(foe).insert(NpcEngage { target: Some(me) });
+    frames(&mut app, 3);
+    assert!(out(&app, foe) && !out(&app, bystander));
+    app.world_mut().entity_mut(foe).remove::<NpcEngage>();
+    frames(&mut app, 60);
+    assert!(out(&app, foe), "still a fighter");
+    tap_f(&mut app);
+    frames(&mut app, 60 * 8);
+    assert!(app.world().get::<NpcFighter>(foe).is_none() && !out(&app, foe), "a walker, its weapon away");
 }

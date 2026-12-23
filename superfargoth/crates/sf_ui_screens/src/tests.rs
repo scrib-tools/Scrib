@@ -1213,6 +1213,7 @@ fn inventory_tooltip_follows_focus_with_comparison() {
     assert!(screen.compare.is_some());
     let text = ui.text_of(tooltip);
     assert!(text.contains("blade 4"), "{text}");
+    assert!(text.contains("\none-handed\n"), "its text on lines of its own: {text}");
     assert!(text.contains("damage"), "{text}");
 }
 
@@ -2435,11 +2436,15 @@ fn collect_main_menu(mut events: MessageReader<MainMenuEvent>, mut out: ResMut<M
 }
 
 fn open_main_menu(model: MainMenuModel) -> (Ui, Entity) {
+    open_main_menu_as(sf_ui::MainMenuLook::default(), model)
+}
+
+fn open_main_menu_as(look: sf_ui::MainMenuLook, model: MainMenuModel) -> (Ui, Entity) {
     let mut ui = Ui::with(|app| {
         app.init_resource::<MainMenuChoices>()
             .add_systems(Update, collect_main_menu.after(ScreenSystems::Sync));
     });
-    let root = ui.open("main_menu", MainMenuScreen::new(model));
+    let root = ui.open("main_menu", MainMenuScreen::new(model).with_look(look));
     ui.frames(2);
     (ui, root)
 }
@@ -4455,6 +4460,10 @@ mod wear_drag;
 
 #[path = "tests_chargen.rs"]
 mod tests_chargen;
+#[path = "tests_craft.rs"]
+mod tests_craft;
+#[path = "tests_compose.rs"]
+mod tests_compose;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
 #[path = "tests_sheet.rs"]

@@ -183,6 +183,23 @@ it is gone (BG-218). Kit `object-use.kit.ron`: `restart` (Alt+5: he puts back wh
 validates and the cup fills its role, clips and marks on the last bake, seat facing, where he stands for the cup from the spawn and
 from the chair, the walks on the level navmesh); the round on a drawn body is `mw_walkers_bevy` `activity_tests`.
 
+## Touch lab (built, IN49b, IN34, 2026-12-22)
+
+`levels/touch-lab.ron`, scene `level-touch-lab` (noon, clear, player at `start` facing the row), visual check IN-TOUCH.
+Greybox objects 2 m apart, each a level object whose `interact:` names a def of `bevyrrowind/base/records/touch.ron`, west to east:
+stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate. What each does is its `sf.interact.outcome`
+record, what acts on what its `sf.interact.link` record (lever and gate, button and bell); there is no lab module and the kit has
+only the questions. An object whose def has a door slot (the gate) swings: `level::spawn` gives it a kinematic body and a pivot. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
+object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
+keys, the bag, pools, toasts and sounds after each).
+
+## Furniture lab (built, IN6, 2026-12-22)
+
+`levels/furniture-lab.ron`, scene `level-furniture-lab` (noon, clear, Move switched on), visual check IN-MOVE. A stool, a chair, a
+bench, a table and a bar counter as `placed` records, lightest first. No lab module; the kit has only the questions. One more piece: a
+`placed` line, and a bind in `records/object_use.ron` if its record has none. The mechanism is tested headless in `mw_interaction_bevy`
+`tests_furniture_carry.rs`; the table's `at.y` is not measured.
+
 ## Grip lab (built, OU5a, 2026-12-03)
 
 `levels/grip-lab.ron`, scene `level-grip-lab` (noon, clear, player at `start` facing the table; camera `table`),
@@ -642,6 +659,21 @@ the player in the middle, a stocked pack (`player_items`) and three items on the
 (I, pad Y). Panel rows: Add 1,000 items (one of each of the first 1,000 named item records, round-robin across classes), Fill
 past capacity (20 of each of the 10 heaviest records; no capacity until INV7), Move to a tight corner (spawn `corner`, 0.7 m
 from two walls, facing them: the camera's wide framings are blocked), Back to the middle; readout of stacks and weight.
+
+A level's `player_items` go into the pack in any level (`level/pack.rs`), its `player_worn` on the player at their condition. In the
+player's hands the worn gear takes the place of `player_held`; a sparring partner keeps that.
+
+## Brewing room (2.7 A2, 2026-12-22; awaiting owner, AL-1)
+
+Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's room without its corner and floor items; the bag holds a mortar,
+a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
+and on the panel. Proof: `level/alchemy_lab_tests.rs`.
+
+## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
+
+Scene `level-gear-wear` (`levels/gear-wear.ron` + `.kit.ron`): a 24 m floor, the sparring partner 3 m ahead, the player in iron that is nearly
+worn out (`player_worn`: sword 5, tower shield 30, cuirass 3, boots 2, helmet 1; guesses). `mw.rules.item_wear` is on in the scene and on the
+panel. It shows breaking and the refusal to put a broken piece on, not the repair: there is no smith. Proof: `level/gear_wear_lab_tests.rs`.
 
 ## Forest lab (BW-8, 2026-12-22; awaiting owner, BW-far)
 
