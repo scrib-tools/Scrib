@@ -1866,7 +1866,7 @@
     "sf_ui": {
       "T": 13,
       "?": 4,
-      "C": 2,
+      "C": 6,
       "tunables": [
         "src/notify.rs ToastConfig.base",
         "src/notify.rs ToastConfig.fade_in",
@@ -1884,14 +1884,12 @@
       ]
     },
     "sf_ui_bevy": {
-      "T": 18,
+      "T": 16,
       "?": 7,
-      "C": 3,
+      "C": 4,
       "tunables": [
         "src/lib.rs UiSettings.classic_windows",
         "src/lib.rs UiSettings.high_contrast",
-        "src/lib.rs UiSettings.hud_scale",
-        "src/lib.rs UiSettings.menu_scale",
         "src/lib.rs UiSettings.reduce_motion",
         "src/lib.rs UiSettings.text_scale",
         "src/nav.rs NavRepeat.delay",
@@ -1916,8 +1914,8 @@
     },
     "sf_ui_screens": {
       "T": 6,
-      "?": 11,
-      "C": 50,
+      "?": 13,
+      "C": 54,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",

@@ -30,7 +30,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     Question, ScreenColors, button, centred_window, classes, label, part, part_as, relabel, role,
-    set_disabled,
+    set_disabled, text_px,
 };
 use crate::{is_target, on_target, screen_of};
 
@@ -53,6 +53,9 @@ pub enum PauseChoice {
     Save,
     Load,
     Options,
+    /// Opens the HUD's edit mode ([`crate::HudEditScreen`]) on top. Not in [`PauseChoice::ALL`]: an app whose HUD stays in view
+    /// under it lists it.
+    HudLayout,
     /// Back to the app's front end (after a yes/no: unsaved progress is lost).
     MainMenu,
     Quit,
@@ -85,6 +88,7 @@ impl PauseChoice {
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
             Self::Options => &labels.options,
+            Self::HudLayout => &labels.pause_hud_layout,
             Self::MainMenu => &labels.main_menu,
             Self::Quit => &labels.quit,
         }
@@ -101,6 +105,7 @@ impl PauseChoice {
             Self::Save => "save",
             Self::Load => "load",
             Self::Options => "options",
+            Self::HudLayout => "hud-layout",
             Self::MainMenu => "main-menu",
             Self::Quit => "quit",
         }
@@ -349,7 +354,7 @@ pub(crate) fn spawn_pause_menu(
                 row_gap: Val::Px(8.0),
                 // A fixed width (menus.md §7 "Fixed window frame"); the height is the entry
                 // list's, which hover and focus never change.
-                width: Val::Px(PAUSE_WIDTH),
+                width: text_px(PAUSE_WIDTH),
                 max_width: Val::Percent(100.0),
                 max_height: Val::Percent(100.0),
                 ..Node::default()

@@ -18,7 +18,7 @@ use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, classes, framed_button, label, part, part_as, relabel, role, set_disabled, set_label};
+use crate::widgets::{ScreenColors, button, centred_window, classes, framed_button, label, part, part_as, relabel, role, set_disabled, set_label, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The window and its columns (px); layout constants, a theme may restyle them.
@@ -265,8 +265,8 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
                     flex_direction: FlexDirection::Column,
                     padding: UiRect::all(Val::Px(16.0)),
                     row_gap: Val::Px(10.0),
-                    width: Val::Px(WINDOW.x),
-                    height: Val::Px(WINDOW.y),
+                    width: text_px(WINDOW.x),
+                    height: text_px(WINDOW.y),
                     max_width: Val::Percent(96.0),
                     max_height: Val::Percent(96.0),
                     ..Node::default()
@@ -281,14 +281,14 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
         // `flex_basis` 0: the body takes what is left of the window, never its content's height.
         let body = commands.spawn((part("sf-chargen-body"), Node { flex_basis: Val::Px(0.0), ..row(1.0) }, ChildOf(window))).id();
         let entries = commands
-            .spawn((part_as("sf-chargen-entries", role::BOX), Node { flex_shrink: 0.0, ..column(Val::Px(OPTIONS_WIDTH)) }, ScrollArea, ChildOf(body)))
+            .spawn((part_as("sf-chargen-entries", role::BOX), Node { flex_shrink: 0.0, ..column(text_px(OPTIONS_WIDTH)) }, ScrollArea, ChildOf(body)))
             .id();
         let text_box = |commands: &mut Commands, name, node| {
             let holder = commands.spawn((part_as(name, role::BOX), node, ScrollArea, ChildOf(body))).id();
             commands.spawn((label("sf-chargen-text", "", &colors), ChildOf(holder))).id()
         };
         let detail = text_box(&mut commands, "sf-chargen-detail", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..column(Val::Auto) });
-        let preview = text_box(&mut commands, "sf-chargen-preview", Node { flex_shrink: 0.0, ..column(Val::Px(PREVIEW_WIDTH)) });
+        let preview = text_box(&mut commands, "sf-chargen-preview", Node { flex_shrink: 0.0, ..column(text_px(PREVIEW_WIDTH)) });
         let footer = commands.spawn((part("sf-chargen-footer"), Node { justify_content: JustifyContent::SpaceBetween, ..row(0.0) }, ChildOf(window))).id();
         let note = commands.spawn((label("sf-chargen-note", "", &colors), ChildOf(footer))).id();
         let confirm = commands.spawn((framed_button("sf-chargen-confirm", "", &colors), ChargenPart::Confirm, ChildOf(footer))).id();

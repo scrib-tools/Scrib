@@ -19,7 +19,8 @@
 //!   (the release start, which registers the main menu screen) lists it; dev runs (`view`,
 //!   `scene`) have none. Options opens the options screen on top (its Back returns
 //!   here); Save and Load open the save/load screen on top (`mw_saves_bevy::menu`, which lists
-//!   the save folder and carries the choices out; its Back returns here).
+//!   the save folder and carries the choices out; its Back returns here). HUD layout opens the HUD's edit mode on top
+//!   (`sf_ui_screens` `HudEditScreen`); `mw_player_bevy::hud` keeps the HUD in view under it.
 //! - **Options**: the settings store (`UiSettingsStore`, every `ui.setting` record, values from
 //!   the player's profile `profiles/<name>.toml` `[settings.<mod>]`, only non-defaults) is
 //!   inserted here at startup; strings come from the builtin mod's Fluent file (`controls.rs`),
@@ -52,7 +53,7 @@ use sf_tunables_bevy::{FeatureSwitches, Presets, Tunables};
 use sf_ui::{Layer, SettingValue, SettingsStore, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore, UiSystems};
 use sf_ui_screens::{
-    OptionsChange, OptionsEvent, OptionsModel, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveLoadMode,
+    HudEditScreen, OptionsChange, OptionsEvent, OptionsModel, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveLoadMode,
     ScreenSystems,
 };
 
@@ -65,6 +66,9 @@ pub const HUD: &str = mw_player_bevy::hud::HUD_SCREEN;
 pub const PAUSE: &str = "pause";
 /// The options screen's id.
 pub const OPTIONS: &str = "options";
+
+/// The screens' file in the game's base: here the HUD's edit mode.
+const FILE: &str = "ui/screens.ron";
 
 /// The game's records of these screens. TODO(ui data): with the other screens, in the
 /// builtin mod's data.
@@ -137,8 +141,10 @@ fn screens() -> UiRegistry {
     let mut db = RecordDb::new();
     sf_ui::register_kinds(&mut db).expect("UI record kinds register");
     let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("pause screens");
-    assert!(outcome.errors.is_empty(), "pause screens: {:?}", outcome.errors);
+    for (text, format) in [(SCREENS, sf_records::RecordFormat::Toml), (&*mw_base::GAME.text(FILE), sf_records::RecordFormat::Ron)] {
+        let outcome = sf_records::apply_record_file(&mut db, base, text, format).expect("pause screens");
+        assert!(outcome.errors.is_empty(), "pause screens: {:?}", outcome.errors);
+    }
     UiRegistry::build(&db).0
 }
 
@@ -149,6 +155,8 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
     }
+    let after_options = model.entries.iter().position(|e| e.choice == PauseChoice::Options).map_or(model.entries.len(), |at| at + 1);
+    model.entries.insert(after_options, sf_ui_screens::PauseEntry::new(PauseChoice::HudLayout));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Magic));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {
@@ -233,6 +241,7 @@ fn host_pause_menu(
                 }
             }
             PauseChoice::Options => open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref()),
+            PauseChoice::HudLayout => open_hud_edit(&mut commands, &mut stack, &registry),
             // Resume: the screen has closed itself.
             PauseChoice::Resume => {}
             // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
@@ -261,6 +270,18 @@ fn host_pause_menu(
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
             }
         }
+    }
+}
+
+/// Opens the HUD's edit mode on top, unless it is open; the menu under it is back when it closes.
+fn open_hud_edit(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes) {
+    const HUD_EDIT: &str = mw_player_bevy::hud::HUD_EDIT_SCREEN;
+    if stack.0.is_open(HUD_EDIT) {
+        return;
+    }
+    commands.spawn((UiScreenRoot(HUD_EDIT.into()), HudEditScreen::default()));
+    if let Err(e) = stack.0.push(&registry.0, HUD_EDIT) {
+        warn!("HUD layout: {e:?}");
     }
 }
 
@@ -558,7 +579,7 @@ pub(crate) mod tests {
         assert!(paused(&app), "the game pauses while it is open");
         let mut q = app.world_mut().query::<&PauseMenuScreen>();
         let screen = q.single(app.world()).unwrap();
-        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
+        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::HudLayout, PauseChoice::Quit];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
@@ -721,7 +742,8 @@ pub(crate) mod tests {
         assert!(paused(&app));
         assert!(app.should_exit().is_none());
 
-        // Options -> Quit; it asks (No focused); left to Yes; confirm.
+        // Options -> HUD layout -> Quit; it asks (No focused); left to Yes; confirm.
+        tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
         assert!(app.should_exit().is_none(), "Quit asks first");
@@ -784,6 +806,7 @@ pub(crate) mod tests {
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
         let mut every = PauseChoice::ALL.to_vec();
         every.splice(1..1, [PauseChoice::Character, PauseChoice::Magic]);
+        every.insert(every.len() - 2, PauseChoice::HudLayout);
         assert_eq!(screen(&mut app).model.choices(), every);
 
         // Main menu asks, No focused; No stays in game.

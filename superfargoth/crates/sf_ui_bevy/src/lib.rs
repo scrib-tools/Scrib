@@ -41,6 +41,7 @@ pub mod actions;
 pub mod device;
 pub mod display;
 pub mod font_fallback;
+pub mod hud_layout;
 pub mod keybinds;
 pub mod motion;
 pub mod nav;
@@ -50,17 +51,22 @@ pub mod reader;
 pub mod router;
 pub mod settings;
 pub mod text_measure;
+pub mod text_size;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_display;
 #[cfg(test)]
+mod tests_hud_file;
+#[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
 mod tests_settings;
 #[cfg(test)]
 mod tests_text;
+#[cfg(test)]
+mod tests_text_size;
 
 use bevy_app::{App, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -107,9 +113,12 @@ pub use router::{
     UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
     screen_z,
 };
+pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
+pub use text_size::UiTextSizeSystems;
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
-    RichTextMeasure, RichTextTheme, image_logical_size, justify,
+    RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,
+    spawn_sheet_probe,
 };
 
 /// The resolved UI registry of the current mod set.
@@ -173,9 +182,8 @@ pub struct UiLocalizer(pub Localizer);
 pub struct UiSettings {
     pub theme: ThemeId,
     pub preset: PresetId,
+    /// The player's text size (`ui.size.text`), put on every text by [`text_size`].
     pub text_scale: f32,
-    pub hud_scale: f32,
-    pub menu_scale: f32,
     pub high_contrast: bool,
     pub reduce_motion: bool,
     pub classic_windows: bool,
@@ -187,8 +195,6 @@ impl Default for UiSettings {
             theme: ThemeId::from("modern"),
             preset: PresetId::from("pc_dense"),
             text_scale: 1.0,
-            hud_scale: 1.0,
-            menu_scale: 1.0,
             high_contrast: false,
             reduce_motion: false,
             classic_windows: false,
@@ -220,6 +226,9 @@ impl Plugin for SfUiPlugin {
             && !app.world().contains_resource::<DirectionalNavigationMap>()
         {
             app.add_plugins(DirectionalNavigationPlugin);
+        }
+        if !app.is_plugin_added::<HudLayoutPlugin>() {
+            app.add_plugins(HudLayoutPlugin);
         }
         #[cfg(windows)]
         app.add_systems(PreUpdate, device::read_key_names.before(UiSystems::Device));
@@ -337,7 +346,8 @@ impl Plugin for UiTextPlugin {
         if !app.is_plugin_added::<FallbackFontPlugin>() {
             app.add_plugins(FallbackFontPlugin);
         }
-        app.init_resource::<RichTextTheme>()
+        app.add_plugins(text_size::TextSizePlugin)
+            .init_resource::<RichTextTheme>()
             .init_resource::<MeasureCache>()
             .init_resource::<RichImages>()
             .init_resource::<ReaderLabels>()
