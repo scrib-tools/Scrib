@@ -177,7 +177,7 @@ functions stubs. S5 and S6 remove these; S4 adds sheets beside them.
 - **`sf_stats_bevy`** (thin; deps `bevy_app`, `bevy_ecs`, `bevy_log`, `bevy_time`, `sf_stats`, workspace-hack):
   `Stats { owner, sheet, inputs }` (+ `Stats::apply`, the synchronous host path), `StatTableRes(Arc<StatTable>)`,
   `StatRules(Arc<Rules>)`, `StatTick` (advanced in `FixedFirst`; the `Cause::tick`), `StatCommand { owner, cause,
-  source, ops }` (a `Message`, applied next fixed tick in write order, one atomic `apply` per command; an unknown owner
+  source, ops }` (a `Message`, applied next fixed tick in write order, one atomic `apply_within` per command, death judged after all of them; an unknown owner
   is dropped with a warning), `StatMessage(StatEvent)` out, `PendingStatEvents` (synchronous steps append theirs),
   `StatIndex` (owner → entity, kept by `Insert`/`Discard` observers). Sets `Apply → Combat → Tick → Events` chained in
   `FixedUpdate`; `Combat` is empty (S5). Event order: commands' events in command order, then the tick's sorted by

@@ -4,7 +4,8 @@ A plain game on the framework crates alone: grey boxes, ground, sky, sun, one ch
 jumps, a third-person camera, a lamp to turn on and off, a door, items to pick up, hold and put down. No art, no setting, no game's data. It is what someone starting
 a new game copies. ROADMAP: SAMPLE-1.
 
-`cargo run -p sf_sample [level]` plays `levels/<level>.ron` (`start` by default).
+`cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
+`cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
 
 ## What starter templates ship (read 2026-12-22)
 
@@ -23,7 +24,7 @@ Sky and sun: `sf_sky_bevy`. Files: `sf_mods` over `sf_vfs` and `sf_records`. Spe
 `sf_ui` keymap. Objects to use: `sf_interaction_bevy` (focus, verbs, activation, `Light`, swing doors), indexed from the
 level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui_css`. Items: `sf_rpg`'s
 `CharacterRpg` (inventory; the hand is an equipment slot), `sf_world`'s `PlacementOverlay` (what was taken, what lies where),
-`sf_ui_screens`' `SheetScreen` for the list. No new system.
+`sf_ui_screens`' `SheetScreen` for the list. Jobs: `sf_rpg`'s quests, `sf_ui_screens`' quest line. No new system.
 
 ## Where it lives (decided by the agents, owner to confirm)
 
@@ -50,8 +51,8 @@ Items (decided by the agents, owner to confirm):
   (`sf_ui_screens/src/carry.rs:1`), and these items have none. The game waits while it is open.
 - Put down: ahead, a gap from the body; blocked, further round to either side; no room, it stays in the hand. It lands on
   what is below (the ground, a box) and stands still: a fixed body cannot fall through the ground.
-- For a save: `Belongings` (serde) and `WorldOverlay` (`to_bytes`); the world follows the overlay when it is replaced. A
-  level's items are keyed by their place in `placed`, as its usable objects are: reordering lines moves the changes.
+- For a save: `Belongings` (serde) and `WorldOverlay` (`to_bytes`); the world follows the overlay when it is replaced. How
+  they are keyed: "Saving".
 
 People (decided by the agents, owner to confirm):
 
@@ -72,7 +73,7 @@ Fighting (decided by the agents, owner to confirm):
 - Rules are the engine's (`StandardCombat`). No move costs stamina, as nothing shows it.
 - What is drawn in a swing is the shape that hits. A creature's body leans and falls by `body.ron`; every creature's sheet needs a
   death with such a path, checked at the start, since nothing else would show it.
-- Dead, it lies where it stood, blocks no one, and stays. It is not saved yet.
+- Dead, it lies where it stood, blocks no one, and stays.
 - A creature with `senses` attacks the player (`src/foes.rs`). Noticing, hunting, searching and giving up are the engine's
   (`sf_ai_bevy` sight, combat drive, `fighter.rs`): they need no navmesh and little host code. It sees ahead, not behind; a wall hides.
   Out of sight it looks where one was last, then goes back to its place and turns as it stood.
@@ -95,25 +96,92 @@ Dying and coming back (decided by the agents, owner to confirm):
 - Who falls out of the level dies, creatures too: at the engine's kill height (`PhysicsWorld::kill_height`, 10 m below its lowest
   part). Before, one fell on without end.
 
+Saving (decided by the agents, owner to confirm):
+
+- F5 saves, F9 loads, on no pad button, as in the other game here (`mw_controls_bevy/src/lib.rs:231`); `controls.toml` has them. They work
+  with a window open and on the death screen too. One line says what came of it.
+- The engine's files, two quicksaves kept, in the user's data folder (`src/main.rs`). No autosave: nobody asked for one yet.
+- F9 takes the newest quicksave of this playthrough; in a run that has not saved or loaded yet, of any. The death screen offers this
+  playthrough's newest, so not in such a run (the engine's rule); F9 works there.
+- Saved: where the player is and faces, their health, what they have and hold, what lies where, who is dead and where, what people
+  remember and said. The rest is as after coming back. Not saved: the lamp, the door and stamina.
+- The dead lie where they fell, so that a loaded place looks as it was left.
+- A save belongs to its level. `placed` things are keyed by their record and how-manieth they are of it: other lines may come, go and
+  move; reordering two of the same kind swaps what a save knows of them.
+
+A job (decided by the agents, owner to confirm):
+
+- A job is the engine's quest: its steps an `sf.quest.steps` record, how far it is in `WorldRpg`, its line on the HUD
+  `QuestLinePlugin`. Who gives it, what moves it on and what it pays are dialogue rules; so one file, `jobs.ron`, holds all of it.
+- Added to the engine: the dialogue effect `Stage` (a line could change no quest). The rest was there: `quest.<job>.stage`,
+  `world.dead.<creature>`.
+- **Done before it was asked for counts.** `world.dead` is how many lie dead, whenever that was, as in Morrowind (OpenMW
+  `mwdialogue/filter.cpp`, `Function_Dead`: `countDeaths`). The WoW server AzerothCore counts a kill only for quests one already has
+  (`PlayerQuest.cpp` `KilledMonsterCredit`): its creatures come back, these do not, so the job would be lost for good. It is
+  counted from the bodies, which a save has; nothing new is saved for it.
+- **What was put down is to be fetched again:** a step may go back, as AzerothCore's `ItemRemovedQuestCheck` does. It is a rule, not code.
+- Rules under `quest.next` are said by nobody and fire once they hold, asked again after a death or a change in what one has,
+  did or was told. Each has to leave the stage it asks for, else the start is refused: it would fire for ever.
+- Declined, it is offered again at the next talk. The reward and the last stage are one answer, so it is paid once.
+- The line shows the one job followed (the engine's pick: the newest one open); there is no screen of all jobs.
+- A new person, Ben, gives it: Ann stays the example of plain talk.
+
+Menus (decided by the agents, owner to confirm):
+
+- The engine's phases (`AppPhase`) and screens (`MainMenuScreen`, `PauseMenuScreen`, `SaveLoadScreen`); here `src/menu.rs`. The level is one
+  and small, so it is built once and stands still behind the menu, covered by a plain colour. No `Loading` phase.
+- **New game** is the engine's baseline (`sf_save_bevy::baseline`): what every section of a save held at the start, applied as a load.
+  What no save holds is put back beside it: lamps, doors (`LightRest`, `DoorRest`), the way people face. Its first save starts a folder of its own.
+- **Continue** loads the newest save of any playthrough, and is there only if one loads (`VerifyRequest`). Load is there with any save, a
+  damaged one too, so that it can be deleted (F, pad West).
+- Esc and pad Start pause (the engine's keys). A window that is open closes first; the dead cannot pause, their screen comes in a moment.
+- **Leaving saves first** (Main menu and Quit in the pause; `sf_save_bevy::leave`, switch `save.on_exit`), after one question that says so.
+  Nothing is lost, so Continue goes on from there, in the middle of a fight too (the creatures are whole and at their places, as after
+  any load). Endless Sky saves on quitting too, when landed (v0.10.12 `source/main.cpp:502`); engine side: `save.md` "Save on quit". A save that fails keeps
+  one in the game once; the second time one leaves without. The window's own close button saves nothing yet.
+- Save in the pause writes a new save at once, no list to pick from: nothing is overwritten. These are kept until deleted.
+- F5 is refused behind the main menu; F9 works there, as in the game.
+- The list says how long ago a save was made, not the date: the engine knows no local time zone.
+- A `SamplePlugin` without a save folder has no main menu, and a pause with Resume and Quit only.
+
+Starter guide (decided by the agents, owner to confirm):
+
+- **One's own game is a mod over the sample** (`Content::load_mod`), the engine's own format: a `mod.toml`, a file of the same path
+  replaces the sample's, records and words come on top. So six small files are enough: body, camera, keys and menus are there.
+- `--mod` is the word of the other game's `mods` command. One folder: a player's list of mods is a profile, and nobody asked for it here.
+- The guide's level is `start`, as the sample's: with no level named the same folder is a game with its own main menu.
+- Its saves are in `mods/<id>/` of the sample's save folder and carry the mod's id: neither lists, loads or counts away the other's.
+- Order: floor, walls, a thing (its record, then its place), a person, the words. Godot's first 3D game starts with the ground and the light and
+  adds creatures later ([`first_3d_game/index.rst`](https://github.com/godotengine/godot-docs/blob/master/getting_started/first_3d_game/index.rst));
+  OpenMW CS' tour defines the record first and places it after ([`tour.rst`](https://github.com/OpenMW/openmw/blob/master/docs/source/manuals/openmw-cs/tour.rst)).
+  Here every step ends in something to see.
+- The level is shown whole each time it changes: one copies files, not pieces, and the test can play every step.
+- What people say is in a words file from the first line on, as a rule's `response` cannot hold the words themselves ("What the engine lacks", 20).
+- A start that fails prints plain lines, without the table of loaded mods; what is only odd is printed too and stops nothing. New: an
+  `interact` that names no kind stops the start (before: a thing one could not use, and a line in the log).
+- Tests, `tests/it/guide.rs`: read the files and the messages out of the guide. A block's file is the path on the line above it.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
+| `mod.toml` | name, version, where the files are; a mod of one's own has one too ([starter guide](../starter-guide.md)) |
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
+| `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
 | `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
-| `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, everything people say |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk and the death, the theme; its colours |
-| `assets/controls.toml` | keys and pad buttons |
+| `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, menus, everything people say |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the theme; its colours |
+| `assets/controls.toml` | keys and pad buttons, saving and loading too |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, person, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more box, lamp, door, item, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
@@ -125,10 +193,11 @@ One more box, lamp, door, item, person, creature, moveset, topic, choice, kind o
 6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
    6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
 7. **Dying and coming back** (built, awaiting the owner's look).
-8. **Save and load.**
-9. **A small job** with a reward.
-10. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
-11. **Starter guide:** from an empty folder to a room with one item and one person, by files alone; a test follows its files.
+8. **Save and load** (built, awaiting the owner's look).
+9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
+10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b: options, keys.
+11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
+    one item and one person, by files alone; a test follows its files.
 12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
 
 ## What the engine lacks
@@ -170,3 +239,17 @@ Found only in the game part, so every new game writes it again. Most useful firs
 15. **Death host:** opening the death screen from the cycle and carrying out its choice (`bevyrrowind/crates/mw_saves_bevy/src/death.rs:92`
     `open`; here `src/death.rs`), and a creature back at its place and whole: the engine has no reset for one, so it is a new body
     (here `src/fight.rs` `place`).
+16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`bevyrrowind/crates/mw_saves_bevy/src/lib.rs:698`,
+    `:735`, `:483`; here `src/save.rs`), and the user's data folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs`).
+17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1194`,
+    `quest_track.rs:51` `tell_hud`; here `src/jobs.rs`), and rules that move a quest on by themselves (here `Host::go_on`; the other
+    game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
+18. **Lamps and doors in a save:** no section holds them. They can be set (`LightRest`, `DoorRest`; `src/usable.rs` `rest`), so it is only a section.
+19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words
+    (`bevyrrowind/crates/mw_exterior_bevy/src/main_menu.rs:449`, `pause_menu.rs:192`, `:219`, `leave.rs:65`, `teardown.rs:61`,
+    `mw_saves_bevy/src/menu.rs:188`, `:427`; here `src/menu.rs`), and stopping the game outside `InGame` (here `src/list.rs` `wait`).
+20. **Words in a rule:** `response` is a record id (`sf_rpg/src/rules/rule.rs:178`), which is folded to small letters (`sf_records/src/id.rs:14`): a
+    first line needs a words file as well. A name that is not in it is shown as it is; nothing says so at the start.
+21. **A level is one file, not records:** a mod that wants one more box in someone else's level has to replace all of it
+    (here `Content::over`), and a level file in the wrong folder shows the other one without a word.
+22. **A level has to name a camera** (`sf_level/src/lib.rs:571`), also where the host has its own.

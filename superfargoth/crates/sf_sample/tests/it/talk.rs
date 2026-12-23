@@ -12,11 +12,11 @@ use super::*;
 const WALK: KeyCode = KeyCode::CapsLock;
 
 /// The last line, the choices (words, can be picked), the topics.
-type Window = (String, Vec<(String, bool)>, Vec<String>);
+pub(super) type Window = (String, Vec<(String, bool)>, Vec<String>);
 
 impl Run {
     /// The open window.
-    fn window(&mut self) -> Option<Window> {
+    pub(super) fn window(&mut self) -> Option<Window> {
         let world = self.app.world_mut();
         let mut screen = world.query::<&mut DialogueScreen>().iter_mut(world).next()?;
         let view = &mut screen.view;
@@ -25,20 +25,20 @@ impl Run {
         Some((line.unwrap_or_default(), view.options().iter().map(|o| (o.text(), o.enabled)).collect(), topics))
     }
 
-    fn line(&mut self) -> String {
+    pub(super) fn line(&mut self) -> String {
         self.window().expect("the window is open").0
     }
 
-    fn bag(&self) -> Vec<String> {
+    pub(super) fn bag(&self) -> Vec<String> {
         self.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().map(|s| s.item.to_string()).collect()
     }
 
-    fn walk_to(&mut self, key: KeyCode, prompt: &str) {
+    pub(super) fn walk_to(&mut self, key: KeyCode, prompt: &str) {
         assert!(self.until(&[key, WALK], 600, |r| r.prompt() == Some(("E", prompt))), "{:?} at {}", self.prompt(), self.feet());
     }
 
     /// A number key as the window reads it: a real key event, pressed and released.
-    fn digit(&mut self, key: KeyCode) {
+    pub(super) fn digit(&mut self, key: KeyCode) {
         for state in [ButtonState::Pressed, ButtonState::Released] {
             let logical_key = Key::Unidentified(NativeKey::Unidentified);
             self.app.world_mut().write_message(KeyboardInput { key_code: key, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
@@ -62,7 +62,7 @@ impl Run {
     }
 }
 
-fn with(placed: &str, records: &str) -> Content {
+pub(super) fn with(placed: &str, records: &str) -> Content {
     let mut content = Content::load("start").expect("the sample's files load");
     let text = BASE.text("assets/levels/start.ron").replacen("placed: [", &format!("placed: [{placed}"), 1);
     content.level = Level::parse(&text).expect("the level parses");
@@ -85,7 +85,7 @@ fn a_stone_is_given_to_her_for_a_plank_and_she_remembers() {
     run.tap(KeyCode::KeyI);
     assert_eq!((run.feet(), run.window().is_some()), (at, true), "the game waits");
     let world = run.app.world_mut();
-    let faces = world.query_filtered::<&Transform, With<Standing>>().single(world).expect("one person").rotation * Vec3::Z;
+    let faces = world.query::<(&Transform, &Standing)>().iter(world).find(|(_, s)| s.id.as_str() == "sample/ann").expect("she stands there").0.rotation * Vec3::Z;
     assert!(faces.x < -0.9, "she faces {faces}");
 
     run.tap(KeyCode::Enter);

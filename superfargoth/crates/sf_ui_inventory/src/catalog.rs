@@ -13,7 +13,7 @@ pub struct ItemInfo {
     pub category: RecordId,
     /// Its category's place when sorting by `rank` (`inv.category` `rank`).
     pub rank: i32,
-    /// One line about it, already localised ("Long blade, one-handed").
+    /// What to know about it, already localised ("Long blade, one-handed"); more lines where there is more to say.
     pub line: Option<String>,
     /// What it feels like in the hand: the variant of the `ui.feel` rows it plays ("armor.heavy"); `None`: its category.
     pub feel: Option<RecordId>,

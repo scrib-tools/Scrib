@@ -659,6 +659,20 @@ fn goal_kinds() {
     );
     assert_eq!(cornered.status, PathStatus::Partial);
     assert!(xyz(cornered.waypoints.last().unwrap()).x > 10.0);
+    // In the farthest corner already, past every polygon's middle: it stays there.
+    let corner = loc(15.4, 0.0, 7.4);
+    let stays = path(
+        &b,
+        corner.clone(),
+        Goal::Away {
+            from: from.clone(),
+            min_dist: 100.0,
+        },
+    );
+    assert_eq!((stays.status, stays.polys.len()), (PathStatus::Partial, 1));
+    let end = xyz(stays.waypoints.last().unwrap());
+    assert!(end.distance(xyz(&loc(15.4, end.y, 7.4))) < 0.1, "{end}");
+    assert!(stays.cost < 0.1, "cost {}", stays.cost);
 
     // The cheaper of two slots, even listed second; off-mesh slots are skipped.
     let pick = path(

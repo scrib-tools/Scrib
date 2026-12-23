@@ -277,6 +277,8 @@ C2e, decision 4, owner Q5 (heavy damage, a short warped finisher, never a cutsce
 C12, decision 5, owner Q6. Fields on `Contact` and `Outcome`, no second pipeline.
 - `DamageType`, `StatusId`: content ids (`sf_ids`). Row `damage: [(DamageType, ratio)]` splits `mv`; absent, the default type.
 - `Outcome.damage` is after the rules' armour and resistances (for `HitLanded`, sound, VFX); `defender.health` is its sum.
+  As built 2026-12-22: `Outcome.raw` (the blow before guard, armour and resistances) and `Outcome.absorbed` (what armour alone took
+  off, of what the guard let through) go beside it to `HitLanded`, before the difficulty, for gear that wears.
   `Outcome.buildup` goes to `sf_effects` as `(target, status, amount, credit)`; meters, procs and ticks are its own.
 - The adapter owns resistances (C0d, C13); Buildup is adapter data, none shipped at first. 3 and 2 are capacities (consts; engine reason to state, else tunables); more types
   keep the largest, with a load warning.

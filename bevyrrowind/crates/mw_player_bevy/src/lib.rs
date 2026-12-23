@@ -51,9 +51,11 @@ pub mod combat_noise;
 pub mod defense;
 pub mod skill_use;
 pub mod sneak_use;
+pub mod use_gesture;
 mod dodge_sprint;
 pub mod dummy;
 pub mod feel;
+pub mod focus_bodies;
 pub mod fp_arms;
 mod fp_eye;
 pub mod fp_feel;
@@ -64,7 +66,10 @@ pub mod hit_tint;
 pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
+pub mod fighter_arms;
+mod link_bodies;
 pub mod npc_fighters;
+pub mod player_view;
 pub mod poise;
 mod screen_edges;
 pub mod shot_aim;
@@ -104,7 +109,7 @@ use sf_action_bevy::{
 };
 use sf_anim::{Clip, Skeleton};
 use sf_camera::Look;
-use sf_camera_bevy::{CameraAction, PlayerCamera, SfCameraPlugin, spawn_camera_actions};
+use sf_camera_bevy::{CameraAction, LookDevice, PlayerCamera, SfCameraPlugin, spawn_camera_actions};
 use sf_character_bevy::CharacterPlacement;
 use sf_combat::CompiledSheet;
 use sf_console_bevy::ConsoleOpen;
@@ -122,14 +127,11 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, FadePhase, FadeTransition, StartTravel, StreamingSystems, TravelArrived, WorldPosOf, from_grid, to_grid};
 
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
+pub use focus_bodies::{FocusBodies, FocusBody};
 pub use mw_game_core::player::{FocusUpdate, PlayerBody, PlayerMode};
 
 /// Switches between the player and the free camera.
 pub const TOGGLE_KEY: KeyCode = KeyCode::F11;
-/// Mouse look, radians per mouse count.
-const LOOK_RAD_PER_COUNT: f32 = 0.0025;
-/// Stick look at full deflection, radians per second (~150 deg/s, a common console default).
-const STICK_LOOK_RAD_PER_S: f32 = 2.6;
 /// `iMaxActivateDist` when the GMST is missing, game units (Morrowind.esm's value).
 const DEFAULT_ACTIVATE_UNITS: f32 = 192.0;
 /// A fall this far below the last ground puts the player back there, meters (a hole in the
@@ -249,6 +251,9 @@ pub struct PlayerFiles {
     pub movesets: std::collections::BTreeMap<String, String>,
     /// [`mw_combat::SWORD_1H_TACTICS_PATH`]: how an NPC fights with the sword sheet.
     pub tactics: String,
+    /// How an NPC fights with the sheets of [`Self::movesets`], by the sheet's name
+    /// ([`mw_combat::weapon_classes::tactics_path`]); those without a file are not here.
+    pub class_tactics: std::collections::BTreeMap<String, String>,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
     /// [`sf_action::SEAT_RULES_PATH`].
     pub rules: [String; 3],
@@ -315,13 +320,24 @@ impl PlayerFiles {
             let kept = sound(path, &rules[i], &with);
             rules[i] = kept;
         }
+        let table = |t: &str| sf_combat::npc::Tactics::from_ron(t).map(drop).map_err(|e| e.to_string());
+        let class_tactics = movesets
+            .keys()
+            .filter_map(|name| {
+                let path = mw_combat::weapon_classes::tactics_path(name);
+                let kept = match shipped.class_tactics.get(name) {
+                    Some(ours) => sound(&path, ours, &table),
+                    None => text(&path).ok()?,
+                };
+                Some((name.clone(), kept))
+            })
+            .collect();
         Self {
             classes,
             movesets,
+            class_tactics,
             sword_1h: sound(mw_combat::SWORD_1H_PATH, &shipped.sword_1h, &sheet),
-            tactics: sound(mw_combat::SWORD_1H_TACTICS_PATH, &shipped.tactics, &|t| {
-                sf_combat::npc::Tactics::from_ron(t).map(drop).map_err(|e| e.to_string())
-            }),
+            tactics: sound(mw_combat::SWORD_1H_TACTICS_PATH, &shipped.tactics, &table),
             rules,
             first_person: sound(mw_graphs::first_person::FIRST_PERSON_PATH, &shipped.first_person, &|t| {
                 mw_graphs::first_person::FirstPersonBody::parse(t).map(drop)
@@ -363,9 +379,11 @@ impl PlayerFiles {
     pub fn from_base() -> Self {
         let classes = mw_combat::weapon_classes::WeaponClasses::shipped();
         let own = classes.rows().filter(|r| mw_combat::weapon_classes::sheet_path(&r.sheet) != mw_combat::SWORD_1H_PATH);
+        let movesets: std::collections::BTreeMap<_, _> = own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect();
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
-            movesets: own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect(),
+            class_tactics: movesets.keys().filter_map(|name| Some((name.clone(), mw_combat::shipped_tactics(name)?))).collect(),
+            movesets,
             classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
@@ -401,12 +419,21 @@ pub struct PlayerClips {
     pub rest: Option<Arc<Clip>>,
 }
 
+/// The focus ray over the records `db` (part of [`add`]; alone for a headless test of what the player can aim at).
+pub fn add_focus(app: &mut App, db: Option<Arc<RecordDb>>) {
+    let reach_m = activate_reach_m(db.as_deref());
+    app.insert_resource(Activation { db, reach_m })
+        .init_resource::<Focus>()
+        .init_resource::<FocusBodies>()
+        .init_resource::<UsePresses>()
+        .add_systems(Update, update_focus.in_set(FocusUpdate).in_set(FocusRay).before(ScriptSlot::Update));
+}
+
 /// `clips`: the player's baked slot clips ([`PlayerClips`]).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: PlayerStart, clips: PlayerClips) {
     if !app.is_plugin_added::<EnhancedInputPlugin>() {
         app.add_plugins(EnhancedInputPlugin);
     }
-    let reach_m = activate_reach_m(db.as_deref());
     let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
     surface_fx::add::<Physics>(app, db.clone());
@@ -416,6 +443,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     defense::add(app, db.clone());
     skill_use::add(app);
     sneak_use::add(app);
+    use_gesture::add(app);
     let sheet = combat::load_sheet(&clips);
     let class_sheets = combat::PlayerCombat::new(sheet.clone(), &clips, &mw_combat::windows::WindowParams::default()).class_sheets();
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s, &clips.families)).cloned();
@@ -431,10 +459,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .insert_resource(PlayerMode { on: start_on, paused: false, body: None, last_ground: None })
         .init_resource::<RestoreBody>()
         .init_resource::<ArrivalSpot>()
-        .insert_resource(Activation { db, reach_m })
         .insert_resource(start)
-        .init_resource::<Focus>()
-        .init_resource::<UsePresses>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -455,16 +480,17 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         )
         .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
-        .add_systems(Update, update_focus.in_set(FocusUpdate).in_set(FocusRay).before(ScriptSlot::Update))
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     held::add(app);
+    add_focus(app, db);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
     if !app.is_plugin_added::<sf_character_bevy::ViewModelPlugin>() {
         app.add_plugins(sf_character_bevy::ViewModelPlugin);
     }
     avatar::add_first_person(app);
     dodge_sprint::add(app);
+    player_view::add(app);
     fp_eye::add(app, &first_person);
     fp_feel::add(app);
     fp_arms::add(app);
@@ -595,7 +621,7 @@ fn plain(_: &Binding, _: &mut EntityCommands<'_>) {}
 
 /// The player's actions on `body` (its `PlayerControls` context), bound from `keymap`
 /// (`controls.rs`).
-fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity) {
+pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity) {
     use mw_controls_bevy::{Control, bind};
     for (tag, action) in spawn_player_actions(commands, body) {
         match tag {
@@ -636,10 +662,10 @@ fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity)
             // Mouse counts are a per-frame delta already; a stick is a rate (times delta time).
             CameraAction::Look => bind(commands, keymap, Control::Look, action, |b, e| {
                 if matches!(b, Binding::MouseMotion { .. }) {
-                    e.insert((Scale::splat(LOOK_RAD_PER_COUNT), Negate::y()));
+                    LookDevice::Mouse.insert_on(e);
                 } else {
                     stick_axis(b, e);
-                    e.insert((DeltaScale::default(), Scale::splat(STICK_LOOK_RAD_PER_S)));
+                    LookDevice::Stick.insert_on(e);
                 }
             }),
             CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
@@ -1262,6 +1288,8 @@ pub struct Focus {
     /// The ray's first hit within reach, activatable or not (a nameless static such as a chair):
     /// the player's focus candidate for the interaction shell (`mw_interaction_bevy`).
     pub hit: Option<FocusHit>,
+    /// Where the ray met [`Self::hit`].
+    pub at: Option<WorldPos>,
     /// The player holds something in its hands (`mw_interaction_bevy::carry`, IN-CARRY-KEYS): no
     /// target nor hit, and the HUD prompts the carried keys (attack throws, interact puts down).
     pub carrying: bool,
@@ -1418,9 +1446,11 @@ fn update_focus(
     positions: WorldPosOf,
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
+    (listed, localizer): (Res<FocusBodies>, Option<Res<sf_ui_bevy::UiLocalizer>>),
 ) {
     focus.target = None;
     focus.hit = None;
+    focus.at = None;
     let Some(db) = activation.db.as_deref() else { return };
     if activation.is_changed() {
         names.clear(); // other records: the same id may name another thing now (a load)
@@ -1453,8 +1483,12 @@ fn update_focus(
             shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
         }
     }
-    // The hit body's placement (statics, doors, items: `PhysicsStreaming` keeps placement -> body).
+    // The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
+    // keeps placement -> body).
     let owner = |body: BodyId| {
+        if let Some(b) = listed.get(&here.worldspace, body) {
+            return Some(ScriptHandle(b.placement.0));
+        }
         let s = streaming.as_deref()?;
         placements
             .loaded
@@ -1466,6 +1500,13 @@ fn update_focus(
     let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
+    focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
+    // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
+    if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
+        let name = focus_bodies::name(b, localizer.as_deref());
+        focus.target = Some(FocusTarget { handle, record: b.record.clone(), name, verb: None, distance, extras: PromptExtras::default() });
+        return;
+    }
     let Some(placed) = placements.loaded.get(&handle) else { return };
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };
@@ -1619,6 +1660,8 @@ mod tests_hit_fx;
 mod tests_surface_fx;
 #[cfg(test)]
 mod tests_npc;
+#[cfg(test)]
+mod tests_company;
 #[cfg(test)]
 mod tests_sparring;
 #[cfg(test)]

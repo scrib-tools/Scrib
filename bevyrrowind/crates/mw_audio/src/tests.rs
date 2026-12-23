@@ -130,21 +130,10 @@ fn footsteps_follow_the_boots_weight_class() {
 }
 
 #[test]
-fn playlists_take_audio_files_from_the_music_folders() {
-    let lists = playlists(|dir| match dir {
-        "Music/Explore" => vec!["music/explore/b.mp3".into(), "music/explore/a.mp3".into(), "music/explore/readme.txt".into()],
-        "Music/Battle" => vec!["music/battle/mod_track.wav".into()],
-        _ => vec![],
-    });
-    assert_eq!(lists[0], ("explore", vec!["music/explore/a.mp3".to_owned(), "music/explore/b.mp3".to_owned()]));
-    assert_eq!(lists[1], ("battle", vec!["music/battle/mod_track.wav".to_owned()]));
-}
-
-#[test]
-fn battle_music_holds_after_combat() {
-    let mut mood = MusicMood::default();
-    assert_eq!(mood.update(0.1, false), "explore");
-    assert_eq!(mood.update(0.1, true), "battle");
-    assert_eq!(mood.update(4.0, false), "battle");
-    assert_eq!(mood.update(1.5, false), "explore");
+fn a_folders_tracks_are_its_audio_files() {
+    let files = ["b.mp3", "a.MP3", "mod_track.wav", "readme.txt", "sub/c.mp3"];
+    let src = files.iter().fold(sf_vfs::MemSource::new("test"), |src, f| src.with(&format!("music/town/{f}"), ""));
+    let vfs = sf_vfs::Vfs::builder().mount(src).build();
+    assert_eq!(vfs_tracks(&vfs, "Music/Town"), ["music/town/a.mp3", "music/town/b.mp3", "music/town/mod_track.wav"]);
+    assert!(vfs_tracks(&vfs, "music/nowhere").is_empty());
 }

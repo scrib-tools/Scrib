@@ -12,7 +12,7 @@ use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, Playe
 use mw_interaction::activation::verb;
 use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras};
 use sf_interaction::{ChangeOwner, InteractParams, TagId, VERB_SNUFF, VerbDef};
-use sf_interaction_bevy::{ActivateCommand, ChangeOwners, ChangeOwnership, InteractionClaims, InteractionSystems, PlayerFocus};
+use sf_interaction_bevy::{ActivateCommand, ChangeOwners, ChangeOwnership, InteractionClaims, InteractionSystems, PlayerFocus, TakeOffences};
 use sf_records::RecordId;
 use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
@@ -225,6 +225,33 @@ fn an_owned_def_less_item_takes_only_on_a_held_q() {
     frame(&mut app, secondary_key(PRESS), 1);
     frame(&mut app, secondary_key(HELD), commit + 1);
     assert_eq!(drain(&mut app), [(BOTTLE, None)], "the held Q takes it once (its primary use)");
+}
+
+/// The crime rule's answer ([`TakeOffences`]) is what the prompt and the hold go by, from the first tick on the target:
+/// a tap never takes it. An owned container says so though opening it is no theft, an owned door does not.
+#[test]
+fn an_owned_item_is_held_from_the_first_tick() {
+    let mut app = app();
+    watch(&mut app);
+    let ownership = ChangeOwnership { owner: Some(ChangeOwner::Group(TagId::of("census"))), home: None };
+    app.world_mut().resource_mut::<ChangeOwners>().insert(BOTTLE, ownership);
+    app.insert_resource(TakeOffences::default());
+    let state = |app: &mut App, record: &str, verb: &'static str| {
+        aim(app, BOTTLE, Some((record, verb)));
+        frame(app, InteractButtons::default(), 1);
+        app.update();
+        (app.world().resource::<PlayerFocus>().get(PLAYER_USER).unwrap().slots().secondary_commit, shown(app).extras.state)
+    };
+    assert_eq!(state(&mut app, "misc_com_bottle_01", "Take"), (false, vec![]), "its owner lets the player take it");
+    app.insert_resource(TakeOffences([(PLAYER_USER, BOTTLE)].into()));
+    app.world_mut().resource_mut::<PlayerFocus>().remove(PLAYER_USER);
+    aim(&mut app, BOTTLE, Some(("misc_com_bottle_01", "Take")));
+    frame(&mut app, use_key(TAP), 1);
+    assert_eq!(drain(&mut app).iter().filter(|(_, v)| v.is_none()).count(), 0, "the first tick's tap took it");
+    assert_eq!(state(&mut app, "misc_com_bottle_01", "Take"), (true, vec!["owned"]));
+    app.insert_resource(crate::input::ContainerRecords(Arc::new([RecordId::new("test_chest")].into())));
+    assert_eq!(state(&mut app, "test_chest", "Open"), (false, vec!["owned"]));
+    assert_eq!(state(&mut app, "test_door", "Open"), (false, vec![]));
 }
 
 #[test]

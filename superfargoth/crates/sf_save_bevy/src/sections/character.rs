@@ -141,6 +141,7 @@ pub mod legacy {
                             seat: None,
                             seat_sensed: None,
                             approach: None,
+                            let_go: sf_action::ClassSet::EMPTY,
                         },
                         locomotion: b.locomotion,
                     }

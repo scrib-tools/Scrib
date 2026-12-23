@@ -230,7 +230,7 @@ pub enum ReleaseReason {
     /// A `Medium`+ reaction or a poise break.
     Reaction,
     Death,
-    /// The physics layer took the body.
+    /// Another owner took the body: the physics layer, or whoever moves it over a link.
     Takeover,
     /// The target is lost or dead (its pools dropped).
     TargetLost,

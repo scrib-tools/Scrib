@@ -199,7 +199,7 @@ struct TickFire {
 
 /// The tick's transitions, filled by [`rule_lit`] and [`step`], drained by [`outputs`].
 #[derive(Resource, Clone, Debug, Default)]
-struct FireTick(Vec<TickFire>);
+pub(crate) struct FireTick(Vec<TickFire>);
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<FireWeather>()

@@ -201,3 +201,81 @@ fn a_fighter_engaged_with_nobody_turns_to_its_look() {
     let yaw = app.world().get::<ActionBody>(npc).unwrap().loco.motion.yaw;
     assert!(yaw.cos() < -0.9, "still {} degrees", yaw.to_degrees());
 }
+
+/// A fighter whose body another owner moves (over a link) lets go of its token at once, and a second one attacks.
+#[test]
+fn a_fighter_moved_by_another_owner_frees_its_token() {
+    const SECOND: CharacterId = CharacterId(4);
+    let mut app = fight_app(TABLE);
+    // One attacker at a time, and no hold runs out by itself.
+    let mut tuning = *app.world().resource::<NpcTuning>();
+    tuning.tokens = sf_combat::tokens::TokenTuning { caps: sf_combat::tokens::TokenCaps { melee: 1, ranged: 1, charged: 1 }, hold_max_s: 1e3, ..tuning.tokens };
+    app.insert_resource(tuning);
+    spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    let first = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 0.95), std::f32::consts::PI);
+    let second = spawn(&mut app, SECOND, Vec3::new(0.0, 0.0, -0.95), 0.0);
+    app.world_mut().entity_mut(first).insert(NpcEngage { target: Some(DUMMY) });
+    let holds = |app: &App, who| app.world().resource::<TokenLedger>().book.holds(who, DUMMY, TokenKind::Melee);
+    assert!((0..60).any(|_| {
+        app.update();
+        holds(&app, NPC)
+    }));
+    app.world_mut().entity_mut(first).insert(sf_action_bevy::Operated);
+    app.world_mut().entity_mut(second).insert(NpcEngage { target: Some(DUMMY) });
+    app.update();
+    assert!(!holds(&app, NPC) && intent(&app, first).is_none());
+    assert!((0..60).any(|_| {
+        app.update();
+        holds(&app, SECOND)
+    }));
+}
+
+/// A flyer that hovers higher than a blade's height limit over the ground its target stands on attacks all the same; a body
+/// as high up without a hover does not.
+#[test]
+fn a_hovering_fighter_attacks_who_stands_below_it() {
+    for (hovers, attacks) in [(true, true), (false, false)] {
+        let mut app = fight_app(TABLE);
+        spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+        let at = Vec3::new(0.0, 1.5, 1.0);
+        let npc = spawn(&mut app, NPC, at, std::f32::consts::PI);
+        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        let mut attacked = false;
+        for _ in 0..120 {
+            // Held in place: only what it wants counts here.
+            let mut body = app.world_mut().get_mut::<ActionBody>(npc).unwrap();
+            body.loco.position = WorldPos::ORIGIN.offset(at);
+            body.loco.mode = sf_controller::MoverMode::Fly { hover: hovers.then_some(1.5) };
+            app.update();
+            attacked |= matches!(intent(&app, npc), Some(NpcIntent::Attack { .. }));
+        }
+        assert_eq!(attacked, attacks, "hovers: {hovers}");
+    }
+}
+
+/// Someone on a crate higher than `combat.npc.pick.height_reach_m` is no safe spot: a fighter whose blade goes up that far
+/// closes in, swings and lands; one whose blade stays level does not swing.
+#[test]
+fn a_fighter_strikes_who_stands_as_high_as_its_blade_goes() {
+    for (upwards, lands) in [(1.0, true), (0.0, false)] {
+        let mut app = fight_app(TABLE);
+        let up = Vec3::new(0.0, 1.5, 0.0);
+        let dummy = spawn(&mut app, DUMMY, up, 0.0);
+        let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 3.0), std::f32::consts::PI);
+        app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.weapon.b.y = upwards;
+        app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+        let mut seen = Vec::new();
+        for _ in 0..240 {
+            // Held on its crate.
+            let mut body = app.world_mut().get_mut::<ActionBody>(dummy).unwrap();
+            (body.loco.position, body.loco.vertical_speed) = (WorldPos::ORIGIN.offset(up), 0.0);
+            app.update();
+            let now = (feet(&app, npc), intent(&app, npc));
+            if seen.last().is_none_or(|(_, i)| *i != now.1) {
+                seen.push(now);
+            }
+        }
+        let hits = &app.world().resource::<Log>().0;
+        assert_eq!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), lands, "blade up by {upwards} m: {seen:?}");
+    }
+}

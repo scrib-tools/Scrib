@@ -165,7 +165,7 @@ impl Life {
         let w = self.world();
         let traveler = w.query_filtered::<Entity, With<mw_doors_bevy::DoorUser>>().single(w).unwrap();
         let to = Location::new(to, WorldPos::new(IVec3::ZERO, Vec3::new(4.0, 2.0, 0.0)));
-        w.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+        w.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false, party: false });
         self.until("through the door", move |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0.as_ref() == Some(&to.worldspace) && quiet(w));
     }
 
