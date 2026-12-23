@@ -450,6 +450,17 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+/// What an object's own fields ask of its entity.
+fn mark(spawned: &mut EntityCommands, object: &sf_level::Object) {
+    // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
+    if object.no_shelter {
+        spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+    }
+    if let Some(sheet) = held::LevelHeld::of(object) {
+        spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
@@ -555,13 +566,7 @@ fn spawn(
             // it movable, `shadow_lab::animate_movers`).
             spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
         }
-        // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
-        if object.no_shelter {
-            spawned.insert(sf_surface_bevy::NoSurfaceShelter);
-        }
-        if let Some(sheet) = held::LevelHeld::of(object) {
-            spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
-        }
+        mark(&mut spawned, object);
     }
     spawn_dummies(&mut commands, level, entry.root);
     commands.insert_resource(FixedBodies(fixed));

@@ -159,7 +159,7 @@ use global_scripts::ScriptLocals;
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
+pub use services::{GoodsSold, SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, start_calendar, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -396,6 +396,8 @@ pub struct Rpg {
     service_events: Vec<ServiceEvent>,
     /// Vetoed deals since the last [`Rpg::take_vetoed_sales`] (crime LW-WIRE2).
     vetoed_sales: Vec<SaleVetoed>,
+    /// Goods sold since the last [`Rpg::take_goods_sold`].
+    goods_sold: Vec<GoodsSold>,
     /// Open list services (training...), by player and provider, with the rows last listed
     /// (not saved, like sessions).
     lists: Vec<services::OpenList>,
@@ -849,6 +851,7 @@ impl Rpg {
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
+            goods_sold: Vec::new(),
             lists: Vec::new(),
             making: None,
             offers_spellmaking: false,
@@ -1062,7 +1065,7 @@ impl Rpg {
     }
 
     /// What waits here for its reader and what is open, by name: a long session must come back to the same counts.
-    pub fn held(&self) -> [(&'static str, usize); 9] {
+    pub fn held(&self) -> [(&'static str, usize); 10] {
         [
             ("events", self.events.len()),
             ("journal news", self.journal_added.len()),
@@ -1071,6 +1074,7 @@ impl Rpg {
             ("trade sessions", self.sessions.len()),
             ("service events", self.service_events.len()),
             ("vetoed sales", self.vetoed_sales.len()),
+            ("goods sold", self.goods_sold.len()),
             ("open lists", self.lists.len()),
             ("actors", self.content.actors.len()),
         ]
@@ -1619,6 +1623,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()
+        .add_message::<GoodsSold>()
         .add_message::<ScriptAiPush>()
         .add_message::<ScriptFight>()
         .add_message::<CharacterDied>()

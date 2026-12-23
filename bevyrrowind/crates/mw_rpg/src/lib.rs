@@ -39,10 +39,8 @@ mod training;
 
 pub use barter::{
     ALL_ITEMS, ATTR_CHARGE, ATTR_HEALTH, ATTR_RESTOCK, BarterOptions, BoundItems, GOLD_IDS, MwItemClass, MwService, MwServiceRules,
-    MwTradeHost, ProviderFacts, SERVICE_REFUSAL_TOPIC, StolenSale, StolenVet, TradeItem, can_sell, fence_keys, gold_as_001, is_gold, is_restocking,
-    item_health,
-    mercantile_use,
-    provider_facts, record_entry_stack, trade_item,
+    MwTradeHost, ProviderFacts, SERVICE_REFUSAL_TOPIC, StolenSale, StolenVet, TradeItem, can_sell, fence_keys, gold_as_001, is_gold,
+    is_restocking, item_health, mercantile_use, provider_facts, record_entry_stack, trade_item,
 };
 pub use db::{
     DialogueLoadError, INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
