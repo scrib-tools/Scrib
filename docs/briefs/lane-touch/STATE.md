@@ -1,5 +1,6 @@
 # Lane touch: where it stands (2026-12-23, 19:00 UTC)
 
+- **After 9dea9112a:** the held page repaired after its review; clippy and the named tests are clean, its READY waits for the CI run.
 - **Row 1 (a weapon breaks a crate): done**, green at 32b70ce5b; since then `pass_on` runs after the breaks of the same tick (`BreaksApplied`).
 - **Row 2 (the map in the hands): built, headless, behind `map.hand.enabled` (off).** See the as-built rows of `superfargoth/docs/specs/map-in-hand.md`.
   Parts: `sf_ui_bevy::page` (UI on a flat page, pointer), `CameraFrame` in `sf_camera_bevy` (reading camera), `sf_held_page_bevy` (the held page: record
