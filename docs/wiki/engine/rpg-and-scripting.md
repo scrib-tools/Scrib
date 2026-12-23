@@ -145,6 +145,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   a talk, menu or message box, at any distance, `TalkCause::Script`. Dead, unloaded and creatures: dropped. It ends when the
   two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
   the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
+- **Who fights the player does not chat** (BG-377, 2026-12-23): `dialogue/in_combat.rs`, a gate in `ActivationSystems::Gates`,
+  refuses the player's talk use of a hostile person (`AiHostilities`; a script's `Activate` too) and shows
+  `sActorInCombat`. A fight with somebody else, a pursuing guard and `ForceGreeting` pass.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and

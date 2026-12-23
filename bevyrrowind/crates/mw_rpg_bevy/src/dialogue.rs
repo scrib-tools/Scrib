@@ -96,6 +96,7 @@ pub mod crime_hooks;
 pub mod exchanges;
 mod fight_disposition;
 mod global_scripts;
+mod in_combat;
 mod key_words;
 mod lab_voices;
 mod local_scripts;
@@ -1501,6 +1502,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     checks::add(app);
     crime_hooks::add(app);
     script_uses::add(app);
+    in_combat::add(app);
     talk_requests::add(app);
     look::add(app);
     words::add(app);
@@ -1803,8 +1805,8 @@ fn talk_target<'a>(
 /// The default action of activating an NPC: talk. Reads the player's approved uses (`UseApproved`:
 /// no script handled it, no gate refused it; `IN32c2`) whose target placement is an NPC
 /// record ([`talk_target`]). `OpenMW` does the same in `MWClass::Npc::activate` (apps/openmw/mwclass/npc.cpp,
-/// 0.49.0: `ActionTalk` for a living, non-hostile NPC); a dead one is searched instead (`body_loot.rs`);
-/// combat, sneak-pickpocket and hostility are not modelled yet.
+/// 0.49.0: `ActionTalk` for a living, non-hostile NPC); a dead one is searched instead (`body_loot.rs`), one who
+/// fights the player is refused before it gets here ([`in_combat`]); sneak-pickpocket is not modelled yet.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system params
 fn talk_on_activate(
     mut commands: Commands,

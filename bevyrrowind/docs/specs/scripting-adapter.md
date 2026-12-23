@@ -368,6 +368,14 @@ confirm):
 - Who waits is not saved. A script that asks every tick and never stops itself greets again after every close, as in
   OpenMW.
 
+### Talking to someone who fights you (BG-377, as built)
+
+The player's use of a person hostile to them (`AiHostilities`) is refused before a talk opens, a script's `Activate`
+included, and the content's `sActorInCombat` line shows (OpenMW 4e718b50 `mwclass/npc.cpp:798-844`): `dialogue/in_combat.rs`,
+a gate of the activation pipeline. A fight with somebody else refuses nothing. Ours (decided by the agents, owner to
+confirm): a guard who only pursues the player can still be talked to, or nobody could turn themselves in; the prompt
+still says Talk; a `ForceGreeting` still opens, and whoever was fighting keeps on while the window is up.
+
 ## The Luau layer later (parked), and OpenMW Lua mods (option)
 
 - **Luau** (`superfargoth/docs/specs/scripting.md`, parked after L3) binds the framework operations as `@sf/*` and
