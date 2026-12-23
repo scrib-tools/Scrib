@@ -61,20 +61,21 @@ pub fn law_rules(gmst: &MwCrimeGmst, classic: bool) -> CrimeLawRules {
     }
 }
 
-/// The mirror's state and the jurisdiction it last saw the player in.
-#[derive(Resource, Clone, Debug, Default)]
+/// The mirror's state and the jurisdiction it last saw the player in. Marked as changed only when it is: a change is one
+/// more step (`crate::rest`).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct MwBountyState {
     pub mirror: MwBountyMirror,
     pub current: Option<JurisdictionId>,
 }
 
 /// The single value every single-value reader reads (`MwIdx::bounty`, the `bounty` role).
-fn single_stat(table: &StatTable) -> Option<StatIdx> {
+pub(crate) fn single_stat(table: &StatTable) -> Option<StatIdx> {
     table.idx(&StatKey::new(mw_crime::CLASSIC_BOUNTY))
 }
 
 #[allow(clippy::cast_possible_truncation)] // bounty is a whole number kept as f32 on the sheet
-fn whole(v: f32) -> i32 {
+pub(crate) fn whole(v: f32) -> i32 {
     v.trunc() as i32
 }
 
@@ -109,10 +110,11 @@ pub fn sync_bounties(
     } else {
         map.0.rows.defs.iter().map(|d| (d.id.clone(), value(&d.id))).collect()
     };
+    let mut next = state.clone();
     if !map.0.classic
         && let Some(single) = single_stat(table)
     {
-        let step = state.mirror.step(&current, whole(player_stats.sheet.view(table).modified(single)), value);
+        let step = next.mirror.step(&current, whole(player_stats.sheet.view(table).modified(single)), value);
         if let Some((j, v)) = step.fold {
             if let Some(i) = map.stat(table, &j) {
                 out.write(set(owner, i, v));
@@ -125,7 +127,8 @@ pub fn sync_bounties(
             out.write(set(owner, single, v));
         }
     }
-    state.current = Some(current);
+    next.current = Some(current);
+    state.set_if_neq(next);
     view.bounties.extend(bounties.into_iter().filter(|b| b.1 != 0).map(|(j, v)| ((PlayerId::HOST, j), v)));
 }
 

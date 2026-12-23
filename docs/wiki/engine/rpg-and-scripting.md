@@ -280,6 +280,8 @@ filter as 1 (the guards' pursuit lines, full fine); elsewhere `Alarmed` is still
 specs; check each ROADMAP line for status before relying on them.
 
 ## Crime host (`sf_crime_bevy`)
+At rest neither half runs: one condition per stage (`sf_crime_bevy/src/rest.rs`) and per adapter group
+(`mw_crime_bevy/src/rest.rs`). A new system goes in the group whose condition is true whenever it has work.
 `CrimeHostPlugin` (`superfargoth/crates/sf_crime_bevy/src/host.rs`, LW6) holds lock and trap state per placement
 (`ObjectLaws`: adapter base + changed overlay) and each player's `StolenLedger`. Its `lock_gate` runs in
 `ActivationSystems::Gates`: a held key opens and disarms, a locked object refuses `locked`, a trap refuses `trap_sprung`
