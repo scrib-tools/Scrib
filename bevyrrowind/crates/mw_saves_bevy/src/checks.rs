@@ -43,6 +43,11 @@ pub(crate) struct Checks {
 }
 
 impl Checks {
+    /// [`arrive`] has rows to check or drop, or a check under way.
+    pub(crate) fn pending(&self) -> bool {
+        !self.rows.is_empty() || self.running.is_some()
+    }
+
     /// `model` lists the saves of `listed` (those whose head reads): the damaged ones known so far are marked, the others'
     /// turn comes in [`arrive`].
     pub(crate) fn show(&mut self, listed: &BTreeMap<String, SavePicture>, model: &mut SaveLoadModel, fs: &dyn SaveFs) {
@@ -66,7 +71,7 @@ fn mark(model: &mut SaveLoadModel, id: &str) {
 /// A finished check goes into its row and the next one starts; with the screen closed the rest is dropped.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn arrive(mut checks: ResMut<Checks>, storage: Res<SaveStorage>, config: Res<SaveConfig>, mut screens: Query<&mut SaveLoadScreen>) {
-    if checks.rows.is_empty() && checks.running.is_none() {
+    if !checks.pending() {
         return;
     }
     if screens.is_empty() {

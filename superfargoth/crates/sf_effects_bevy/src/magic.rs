@@ -3,7 +3,7 @@
 //! The host writes what happens to a caster ([`CastCommand`]) and in combat ([`TriggerFactMessage`]), before
 //! [`crate::EffectSystems::Commands`] for the same tick, and shows what [`CastStepMessage`] says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
@@ -13,7 +13,7 @@ use sf_effects::{
 };
 use sf_stats_bevy::Stats;
 
-use crate::{EffectCommand, EffectIndex, Effects, PendingEffectOut, Tables, TriggerLimitsRes};
+use crate::{EffectCommand, EffectIndex, Effects, PendingEffectOut, SourceTableRes, Tables, TriggerLimitsRes};
 
 /// Something that happens to a caster, for its casting clock.
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -40,9 +40,26 @@ pub struct TriggerFactMessage(pub TriggerFact);
 /// The cast a character has under way. Not saved.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct Casts {
+    /// Only [`run_casts`] starts it: a clock set to `Some` from outside is not in [`ActiveCasts`], so nobody runs it.
     pub clock: Option<CastClock>,
     /// Whom the touch entries of the next release strike. The press sets it; a host that aims anew keeps it current.
     pub contact: Option<ActorRef>,
+}
+
+/// Whose casting clocks run, by caster, so that nobody asks everybody. Every running clock is in it from the end of
+/// [`run_casts`] on; one that something else has stopped since is still in it until the next: ask [`Casts::clock`].
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActiveCasts(pub(crate) BTreeSet<(ActorRef, Entity)>);
+
+impl ActiveCasts {
+    pub fn iter(&self) -> impl Iterator<Item = (ActorRef, Entity)> + '_ {
+        self.0.iter().copied()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// When the triggers of a character may fire again. Not saved.
@@ -57,6 +74,12 @@ pub(crate) fn forget(insert: On<Insert<Effects>>, mut all: Query<(&mut Casts, &m
     }
 }
 
+/// [`run_casts`] has a command or a running clock. It reads the commands first, always: one it left unread would count again later.
+pub(crate) fn casts_wait(mut commands: MessageReader<CastCommand>, active: Res<ActiveCasts>) -> bool {
+    let commanded = commands.read().count() > 0;
+    commanded || !active.is_empty()
+}
+
 /// One tick of every casting clock, in caster order; releases join this tick's commands.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn run_casts(
@@ -64,7 +87,8 @@ pub(crate) fn run_casts(
     index: Res<EffectIndex>,
     mut commands: MessageReader<CastCommand>,
     effects: Query<(&Effects, Option<&Stats>)>,
-    mut casts: Query<(Entity, &mut Casts)>,
+    mut casts: Query<&mut Casts>,
+    mut active: ResMut<ActiveCasts>,
     mut pending: ResMut<PendingEffectOut>,
     mut release: MessageWriter<EffectCommand>,
     mut steps: MessageWriter<CastStepMessage>,
@@ -74,8 +98,10 @@ pub(crate) fn run_casts(
         return;
     };
     let mut input: BTreeMap<ActorRef, Vec<&CastCommand>> = BTreeMap::new();
-    for (e, casting) in &casts {
-        if casting.clock.is_some()
+    // Whoever cannot be asked now is parked with its place: its clock stands and goes on when it is back.
+    active.0.retain(|&(_, e)| casts.get(e).map_or(true, |c| c.clock.is_some()));
+    for (_, e) in active.iter() {
+        if casts.contains(e)
             && let Ok((fx, _)) = effects.get(e)
         {
             input.entry(fx.owner).or_default();
@@ -91,8 +117,8 @@ pub(crate) fn run_casts(
     let (tick, dt) = (tables.tick.0, tables.time.delta_secs());
     let silenced = Tag::new(SILENCED);
     for (caster, commands) in input {
-        let found = index.get(caster).and_then(|e| Some((effects.get(e).ok()?, casts.get_mut(e).ok()?)));
-        let Some(((fx, sheet), (_, mut casting))) = found else {
+        let found = index.get(caster).and_then(|e| Some((e, effects.get(e).ok()?, casts.get_mut(e).ok()?)));
+        let Some((e, (fx, sheet), mut casting)) = found else {
             warn!("effects: cast command for {caster:?}, which has no effects; dropped");
             continue;
         };
@@ -116,6 +142,11 @@ pub(crate) fn run_casts(
         }
         let answers = cast_time(&mut casting.clock, &env);
         done.extend(answers.into_iter().map(|(source, step)| (source, step, casting.contact)));
+        if casting.clock.is_some() {
+            active.0.insert((caster, e));
+        } else {
+            active.0.remove(&(caster, e));
+        }
         for (source, step, contact) in done {
             match step {
                 CastStep::Release { pulse } => {
@@ -149,6 +180,13 @@ pub(crate) fn end_failed_holds(
             steps.write(CastStepMessage { caster: *caster, source, step, tick: *tick });
         }
     }
+}
+
+/// [`run_triggers`] has a fact to answer, or some source fires by time alone. It reads the facts first, always: one it
+/// left unread would count again later.
+pub(crate) fn triggers_wait(mut written: MessageReader<TriggerFactMessage>, pending: Res<PendingEffectOut>, sources: Res<SourceTableRes>) -> bool {
+    let told = written.read().count() > 0;
+    told || !pending.0.facts.is_empty() || sources.0.has_every()
 }
 
 /// The triggers that this tick's facts and time release, as the next tick's commands: the host's facts in the order they

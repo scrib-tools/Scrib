@@ -1,6 +1,7 @@
 //! Lightning: a called strike reaches the drawn bolt, the light and the cloud glow; the flash limit; the ribbons.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bevy_app::App;
 use bevy_asset::{AssetApp, AssetPlugin, Assets};
@@ -10,11 +11,14 @@ use bevy_color::ColorToComponents;
 use bevy_math::{DVec2, Vec3};
 use bevy_mesh::{Mesh, VertexAttributeValues};
 use bevy_pbr::MeshMaterial3d;
-use bevy_transform::components::GlobalTransform;
+use bevy_time::{Real, Time};
+use bevy_transform::components::{GlobalTransform, Transform};
 use sf_atmos_bevy::{CloudCamera, FroxelFogMaterial};
+use sf_sky_bevy::sf_ids::clock::hours_ms;
 use sf_weather::bolt::{BoltShape, generate};
 use sf_weather::{StrikeLand, StrikePoint};
 
+use crate::counts::runs;
 use crate::tests::storm_app;
 use crate::*;
 
@@ -151,4 +155,125 @@ fn ribbons_keep_their_pixels_far_and_grow_near() {
     assert!((width(2000.0) - width(1000.0)).abs() < 1e-5, "one thickness on the screen");
     assert!(width(50.0) > 4.0 * width(1000.0), "thicker when near");
     assert_ne!(bolt, generate(&BoltShape::default(), 4, Vec3::ZERO, 400.0), "another seed, another bolt");
+}
+
+fn clouds() -> sf_atmos_bevy::Clouds {
+    sf_atmos_bevy::Clouds {
+        settings: sf_atmos_bevy::sf_atmos::CloudSettings::default(),
+        enabled: true,
+        shadows: false,
+        glows: [bevy_math::Vec4::ZERO; sf_atmos_bevy::GLOWS],
+        temporal: sf_atmos_bevy::sf_atmos::CloudTemporal::default(),
+    }
+}
+
+/// [`app`] with a real clock, clouds and an eye, at rest.
+fn resting_app() -> App {
+    let mut app = app();
+    app.init_resource::<Time<Real>>().insert_resource(clouds());
+    let camera = app.world_mut().query_filtered::<Entity, With<CloudCamera>>().single(app.world()).unwrap();
+    app.world_mut().entity_mut(camera).insert(sf_sky_bevy::ExposureReadout { camera_ev100: 4.0, ..Default::default() });
+    for _ in 0..3 {
+        tick(&mut app, 0);
+    }
+    app
+}
+
+/// A sixtieth of a second passes, before the frame it belongs to.
+fn tick(app: &mut App, _: u32) {
+    app.world_mut().resource_mut::<Time<Real>>().update_with_duration(Duration::from_micros(16_667));
+}
+
+fn aim(app: &mut App, seed: u64) {
+    app.world_mut().write_message(CallLightning { at: DVec2::new(250.0, 0.0), altitude: None, seed });
+}
+
+fn outdoors(app: &mut App, on: bool) {
+    app.world_mut().resource_mut::<sf_precip_bevy::Precip>().enabled = on;
+}
+
+#[test]
+fn without_lightning_nothing_of_it_runs_and_a_strike_is_drawn_in_its_own_frame() {
+    let mut app = resting_app();
+    let systems = lightning::resting();
+    let all = systems.len();
+    assert_eq!(runs(&mut app, &systems, 100, tick), 0);
+    // A strike: from its own frame until its thunder has come.
+    let struck = runs(&mut app, &systems, 1, |app, i| {
+        tick(app, i);
+        aim(app, 7);
+    });
+    assert_eq!(struck, all);
+    assert!(app.world().resource::<LightningFlash>().level > 0.0 && shown(&mut app).len() == 2);
+    let n = runs(&mut app, &systems, 6_000, tick);
+    assert!(n > 60 * all && n < 5_000 * all, "{n}: the flash and the thunder's way, then nothing");
+    assert!(app.world().resource::<LightningFlash>().live.is_empty() && shown(&mut app).is_empty());
+    assert_eq!(runs(&mut app, &systems, 100, tick), 0);
+    // Indoors: seen once. Outdoors again: the pool warms up, and one frame more hides it.
+    let turned = |app: &mut App, on: bool| {
+        runs(app, &systems, 1, |app, i| {
+            tick(app, i);
+            outdoors(app, on);
+        })
+    };
+    assert_eq!(turned(&mut app, false), all);
+    assert_eq!(runs(&mut app, &systems, 100, tick), 0);
+    assert_eq!(turned(&mut app, true), all);
+    assert_eq!(shown(&mut app).len(), 2, "drawn black");
+    assert_eq!(runs(&mut app, &systems, 100, tick), usize::try_from(lightning::WARM_FRAMES).unwrap() * all);
+    assert!(shown(&mut app).is_empty());
+}
+
+/// Everything lightning shows or says after a frame.
+fn seen(app: &mut App) -> String {
+    let mut parts: Vec<String> = app.world_mut().query::<(&BoltPart, &Transform, &Visibility)>().iter(app.world()).map(|(p, t, v)| format!("{}{} {:?} {v:?}", p.slot, p.branches, t.translation)).collect();
+    parts.sort();
+    let lights: Vec<_> = app
+        .world_mut()
+        .query_filtered::<(&bevy_light::DirectionalLight, &Transform, &Visibility), With<LightningLight>>()
+        .iter(app.world())
+        .map(|(l, t, v)| (l.illuminance, l.color, t.rotation, *v))
+        .collect();
+    let bolts = shown(app);
+    let sounds: Vec<_> = app.world_mut().resource_mut::<Messages<WeatherSound>>().drain().collect();
+    let clouds = app.world().get_resource::<sf_atmos_bevy::Clouds>().map(|c| (c.glows, c.settings.look.ambient));
+    format!("{} {bolts:?} {parts:?} {lights:?} {sounds:?} {clouds:?}", app.world().resource::<LightningFlash>().level)
+}
+
+/// Strikes near, far and by the clock, doors, a camera that sleeps and clouds that go: the same as when it runs every frame.
+#[test]
+fn what_is_seen_and_heard_is_the_same_as_when_it_runs_every_frame() {
+    let (mut rests, mut always) = (resting_app(), resting_app());
+    let mut dice = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut roll = |n: u64| {
+        dice ^= dice << 13;
+        dice ^= dice >> 7;
+        dice ^= dice << 17;
+        dice % n
+    };
+    let systems = lightning::resting();
+    let (mut slept, mut on, mut awake) = (0, true, true);
+    for i in 0..6_000_u32 {
+        let (what, seed) = (roll(900), u64::from(i));
+        for app in [&mut rests, &mut always] {
+            match what {
+                0..4 => aim(app, seed),
+                4..6 => app.world_mut().resource_mut::<GameClock>().skip(hours_ms(0.01)),
+                6..10 => outdoors(app, !on),
+                10..12 => app.world_mut().query::<&mut Camera>().single_mut(app.world_mut()).unwrap().is_active = !awake,
+                // Gone, or back again.
+                12 if app.world_mut().remove_resource::<sf_atmos_bevy::Clouds>().is_none() => {
+                    app.insert_resource(clouds());
+                }
+                _ => {}
+            }
+        }
+        on ^= (6..10).contains(&what);
+        awake ^= (10..12).contains(&what);
+        lightning::wake(always.world_mut());
+        assert_eq!(runs(&mut always, &systems, 1, tick), systems.len());
+        slept += usize::from(runs(&mut rests, &systems, 1, tick) == 0);
+        assert_eq!(seen(&mut rests), seen(&mut always), "frame {i}, {what}");
+    }
+    assert!((500..5_900).contains(&slept), "{slept}: both kinds of frames");
 }

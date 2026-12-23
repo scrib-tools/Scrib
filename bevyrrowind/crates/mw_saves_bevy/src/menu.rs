@@ -89,14 +89,39 @@ struct LoadCheck {
 
 /// After `SfSavePlugin` and the UI registry (`dialogue::add`); the app and the headless tests.
 pub fn add(app: &mut App) {
-    app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>().init_resource::<LoadCheck>().init_resource::<Shots>().init_resource::<Checks>().add_message::<VerifyRequest>().add_message::<VerifyDone>();
+    app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>().init_resource::<LoadCheck>().init_resource::<Shots>().init_resource::<Checks>().add_message::<VerifyRequest>().add_message::<VerifyDone>().add_message::<SaveLoadEvent>().add_message::<SaveDone>();
     mw_boot_bevy::ui_screens::add(app);
     app.add_systems(
         Update,
-        (display.after(PlayerCellSystems), open, host, checked, relist, pictures::arrive, checks::arrive).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
+        (
+            display.after(PlayerCellSystems).run_if(resource_exists::<UiRegistryRes>),
+            (open, host, checked, relist, pictures::arrive, checks::arrive).chain().run_if(menu_waits),
+        )
+            .chain()
+            .after(ScreenSystems::Input),
     );
     // The death screen's host rides with the menus (player-death.md).
     crate::death::add(app);
+}
+
+/// What the list's systems answer to, unread since they were last asked.
+#[derive(SystemParam)]
+struct MenuNews<'w, 's> {
+    opens: MessageReader<'w, 's, OpenSaveLoad>,
+    choices: MessageReader<'w, 's, SaveLoadEvent>,
+    checked: MessageReader<'w, 's, VerifyDone>,
+    saved: MessageReader<'w, 's, SaveDone>,
+}
+
+/// The list's systems have something to do: the screen is open, something is told to them, or a closed list's reads are
+/// still under way. Every message they read is read here, always, so none left over wakes them later.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn menu_waits(registry: Option<Res<UiRegistryRes>>, mut news: MenuNews, screens: Query<(), With<SaveLoadScreen>>, shots: Res<Shots>, checks: Res<Checks>) -> bool {
+    if registry.is_none() {
+        return false;
+    }
+    let told = [news.opens.read().count(), news.choices.read().count(), news.checked.read().count(), news.saved.read().count()];
+    told != [0; 4] || !screens.is_empty() || shots.pending() || checks.pending()
 }
 
 /// What the listing reads.
@@ -548,6 +573,13 @@ fn relist(mut saved: MessageReader<SaveDone>, folder: Folder, (mut list, mut sho
     if saved.read().count() > 0 || shots.on != folder.with_pictures() {
         refill(&folder, &mut list, (&mut shots, &mut checks), &mut screens);
     }
+}
+
+/// The systems [`menu_waits`] stands before, for the tests that count their runs.
+#[cfg(test)]
+pub(crate) fn resting() -> Vec<bevy_ecs::schedule::InternedSystemSet> {
+    use crate::counts::of;
+    vec![of(open), of(host), of(checked), of(relist), of(pictures::arrive), of(checks::arrive)]
 }
 
 #[cfg(test)]
