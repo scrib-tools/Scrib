@@ -112,6 +112,7 @@ impl Fight {
             push: 0.0,
             raw,
             absorbed,
+            note: None,
         });
         for _ in 0..3 {
             self.app.update();

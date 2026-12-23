@@ -83,7 +83,7 @@ pub fn mercantile_use(out: &HaggleOut) -> Option<ServiceEffect> {
 
 /// The dialogue topic whose first matching INFO refuses a service (`checkServiceRefused`).
 pub const SERVICE_REFUSAL_TOPIC: &str = "service refusal";
-/// Item attr marking a restocking stack (a negative inventory-list count): infinite stock.
+/// Item attr marking a restocking stack (a negative inventory-list count): infinite stock. What leaves the stack drops it.
 pub const ATTR_RESTOCK: &str = "mw.restock";
 /// Item attr holding an item's current health (condition, or uses left for tools); absent means
 /// full health (`OpenMW`'s cell-ref charge `-1`).

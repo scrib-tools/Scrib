@@ -128,6 +128,7 @@ impl Fight {
             push: 0.0,
             raw: DEFAULT_ATTACK,
             absorbed: 1.0,
+            note: None,
         });
         self.ticks(2);
     }

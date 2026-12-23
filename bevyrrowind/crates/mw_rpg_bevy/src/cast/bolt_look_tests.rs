@@ -27,7 +27,7 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_effects::MwEffects;
 use mw_world::{LightAnimation, LightInfo};
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
+use sf_combat::projectile::{Impacts, PROJECTILE_KIND, ProjectileSpec};
 use sf_combat_bevy::projectile::{ClearProjectiles, ProjectileSpawned, Projectiles};
 use sf_controller::forward;
 use sf_coords::WorldPos;
@@ -117,7 +117,7 @@ impl Rig {
         };
         db.define(src, RecordId::new("drainattribute"), effect).unwrap();
         db.define(src, RecordId::new(STATIC), Static { id: STATIC.into(), mesh: look.mesh.into(), ..Static::default() }).unwrap();
-        let flight = ProjectileSpec { radius: RADIUS, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.25 };
+        let flight = ProjectileSpec { radius: RADIUS, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.25, impact: Impacts::default() };
         db.define(src, RecordId::new(DEFAULT_BOLT), flight).unwrap();
         rig.app.insert_resource(MwEffectsRes(Arc::new(MwEffects::from_db(&db)))).insert_resource(LiveRecords(Arc::new(db)));
         rig.ticks(2);

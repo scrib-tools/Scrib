@@ -12,7 +12,7 @@
 
 use mw_rpg::{LevelledRoll, MwSheets, Target, gold_as_001, initial_items};
 use sf_records::RecordId;
-use sf_rpg::{ActorKey, Attrs, ConversationCtx, RpgCommand, RpgEvent};
+use sf_rpg::{ActorKey, Attrs, ConversationCtx, Holder, RpgCommand, RpgEvent};
 use tes3::esp::LeveledItem;
 
 use super::Rpg;
@@ -26,6 +26,13 @@ impl Rpg {
         if let Some((holder, inv)) = self.character(ctx, target, sheets) {
             for (item, count) in given {
                 events.extend(inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() }).unwrap_or_default());
+            }
+        } else if let Some(key) = holder {
+            // Nobody the talk knows (a creature): what it is given is kept, without what its record carries.
+            let store = self.state.inventories.entry(key).or_default();
+            for (item, count) in given {
+                let add = RpgCommand::AddItem { holder: Holder::Actor(key), item, count, attrs: Attrs::new() };
+                events.extend(store.apply(add).unwrap_or_default());
             }
         }
         events

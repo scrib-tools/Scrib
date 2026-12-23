@@ -81,6 +81,8 @@ Rides `sf/overlay`; spec save.md "Dead actors".
   blown-up or timed-out one), `remember_death_poses` keeps the `death_pose` blob (`sf_character_bevy::death::DeathPose`:
   `Skeleton::id`, joint locals + rig scale, ~21 B a joint, version byte 2; layout 1, a non-positive scale or a non-unit
   rotation read as no pose), cleared when the body moves again.
+  One that died with its weapon out also gets the one-byte `death_readiness` blob: `mark_died_before` draws it again
+  (`CharacterReadiness`), or the weapon would be hidden as one put away.
 - **Place:** its rig's rest place, like any actor pose: at cell unload, in the snapshot (`snapshot_overlay` -> `poses.rs`
   `persist_actor_poses`, living NPCs too) and at a cell crossing (`crossing.rs`: dead bodies, Mover-less fighters).
 - **Back:** `DiedBefore` (`sf_character_bevy/src/death.rs` `mark_died_before`) dies again where it lies, no blow, once its

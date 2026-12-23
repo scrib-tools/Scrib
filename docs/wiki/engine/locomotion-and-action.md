@@ -68,7 +68,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
-- **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
+- **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
+  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, not yet acted on), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
@@ -90,7 +91,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   In the game (`mw.combat.ranged.npc.enabled`, off): `mw_player_bevy/src/fighter_arms.rs` gives an NPC the sheet of the weapon it holds and keeps
   its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
   `thrown.ron`. People of the world: weapon and quiver come once from the record's own roll, the one its body is dressed from
-  (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`), and `AiCombatReach` brings them to the band's far edge, where a
+  (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`). For somebody placed the quiver is the count of its store
+  (`shot.rs` `sync_quivers`; `loose` takes the piece there): saved, searched, not filled again by a body spawned anew. `AiCombatReach` brings them to the band's far edge, where a
   walker is promoted.
   `sf_combat_bevy/src/shot_line.rs` (part of the projectile plugin) says what is in the way (`ShotLine`: world, ally): no draw starts
   without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
@@ -195,7 +197,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 **Shooting** (`mw.combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
 `withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
 struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
-`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is filled by
+`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. The shot carries the skill it left with (`Shot::note`, handed back as
+`HitLanded.note`, read by `mw_player_bevy/src/skill_use.rs`): what the shooter holds when it lands does not matter. `Command.aim` is filled by
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring

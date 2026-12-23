@@ -30,9 +30,10 @@
 //!   (here: the session), a failed haggle keeps it open; `haggle` 99-111: a won haggle's
 //!   Mercantile use goes on the player's sheet ([`mw_rpg::mercantile_use`], slice A2b).
 //! - `mwworld/containerstore.cpp` `fill` (the NPC's inventory list, levelled lists resolved;
-//!   negative counts restock): a merchant's stock is seeded from its record on first access
-//!   ([`seed_store`]), its armor and clothing worn (first piece per slot, as
-//!   [`mw_rpg::record_outfit`]; `OpenMW`'s `autoEquip` picks by value, not modelled).
+//!   negative counts restock): a merchant's stock is seeded from its record on first access, the
+//!   very store a search of its body opens ([`crate::body_loot::seed_body`]). What it wears and the best weapon in
+//!   its hand are not for sale, the rest of their stacks is (`mwworld/inventorystore.cpp` 226-381
+//!   `autoEquipWeapon`, `mwgui/tradeitemmodel.cpp` 182-188, openmw-0.48.0).
 //! - `mwgui/trainingwindow.cpp` `onTrainingSelected` / `onTrainingFinished` (rules in
 //!   [`mw_rpg::training_purchase`]): the skill rises as a trainer level-up
 //!   (`skillLevelUp(player, skill, "trainer")`: `IncreaseSource::Training`, which counts toward
@@ -48,12 +49,13 @@ use std::borrow::Cow;
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
+use mw_actors::NPC_KIND;
 use mw_rpg::{
-    BarterTerms, Calendar, MwRuleDialogue, MwEquipKind, MwEquipRules, MwService, MwServiceRules,
+    BarterTerms, Calendar, MwRuleDialogue, MwService, MwServiceRules,
     MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, SpellSale, TrainingSheets,
-    advance_calendar, is_gold, persuader_stats, record_entry_stack,
+    advance_calendar, persuader_stats,
 };
-use sf_records::{RecordDb, RecordId};
+use sf_records::RecordId;
 use sf_rpg::service::{
     Currency, DealVeto, EntryId, Holdings, LabelRef, MerchantMoney, OpenError, Purchase, ServiceCtx, ServiceEffect,
     ServiceEntry, ServiceEvent, ServiceEventKind, ServiceKind, ServiceOffer, ServiceRequest,
@@ -72,10 +74,10 @@ use sf_effects_bevy::EffectCommand;
 use sf_effects_bevy::sf_effects::EffectOp;
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick};
-use tes3::esp::{LeveledItem, Npc};
 
 use super::persuasion::gmst_text;
 use super::{DialogueSheets, Rpg, Talk, View, id, player_key};
+use crate::body_loot::body_store;
 use crate::inventory::GOLD;
 
 /// Morrowind's trade settings: gold (`gold_001`) is the money, and the player may haggle.
@@ -241,44 +243,6 @@ impl MwTradeHost for View<'_> {
     }
 }
 
-/// An NPC's store seeded from its record's inventory list: levelled lists skipped (no levelled
-/// items yet), a negative count a restocking stack ([`record_entry_stack`]), gold as
-/// [`GOLD`], armor and clothing worn (module docs).
-pub fn seed_store(records: &RecordDb, base: &RecordId) -> CharacterRpg {
-    let mut store = CharacterRpg::default();
-    let Some(npc) = records.get::<Npc>(base) else {
-        return store;
-    };
-    let equip = MwEquipRules::from_records(records);
-    for (count, item) in &npc.inventory {
-        let item = id(item.as_str());
-        if records.get::<LeveledItem>(&item).is_some() {
-            debug!("services: {base}'s levelled list {item} skipped (no levelled items yet)");
-            continue;
-        }
-        let (n, attrs) = record_entry_stack(*count);
-        if n == 0 {
-            continue;
-        }
-        let item = if is_gold(&item) { id(GOLD) } else { item };
-        let Ok(stack) = store.loadout.add(item.clone(), n, attrs) else {
-            continue;
-        };
-        if *count > 0
-            && let Some(kind @ (MwEquipKind::Armor(_) | MwEquipKind::Clothing(_))) =
-                equip.kind(&item)
-            && kind
-                .slots()
-                .0
-                .iter()
-                .any(|s| store.loadout.slot(s.id()).is_none())
-        {
-            let _ = equip.equip(&mut store.loadout, stack);
-        }
-    }
-    store
-}
-
 impl Rpg {
     /// Game time as the services, journal and effects read it: the game clock's instant at the
     /// last [`sync_clock`] (`GameTime::from`, rounded down to the minute; clock.md). Without a
@@ -311,14 +275,11 @@ impl Rpg {
         GameTime { day, minute }
     }
 
-    /// The provider's store, seeded from its record on first access ([`seed_store`]).
-    pub(super) fn npc_store(&mut self, key: ActorKey) -> &mut CharacterRpg {
-        let records = &self.content.records;
-        let base = self.content.actors.get(&key).map(|a| a.facts.id.clone());
-        self.state
-            .inventories
-            .entry(key)
-            .or_insert_with(|| base.map(|b| seed_store(records, &b)).unwrap_or_default())
+    /// The provider's store, seeded from its record on first access ([`crate::body_loot::seed_body`]); `None`: no NPC known here and
+    /// without a store so far. None is made for it: a search of that body would find it empty.
+    pub(super) fn npc_store(&mut self, key: ActorKey) -> Option<&mut CharacterRpg> {
+        let Some(actor) = self.content.actors.get(&key) else { return self.state.inventories.get_mut(&key) };
+        Some(body_store(&mut self.state, &self.content.records, key, NPC_KIND, &actor.facts.id))
     }
 
     /// The service context of `talk`'s player with its speaker, now.
@@ -1375,13 +1336,15 @@ pub(super) mod tests {
     use mw_game_core::player::HOST_KEY;
     use mw_rpg::ATTR_RESTOCK;
     use mw_stats::{MwGmst, MwTable, SkillInfo, openmw_rules};
+    use sf_records::RecordDb;
     use sf_rpg::service::{ServiceShape, Side};
     use sf_rpg::{AttrValue, Attrs, StackId};
     use sf_rpg_ui::ActionId;
     use sf_stats_bevy::sf_stats::{Inputs, Sheet, StatOp, StatOwner};
     use tes3::esp::{
         Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterFunction,
-        FilterType, FilterValue, GameSetting, GameSettingValue, MiscItem, ServiceFlags,
+        FilterType, FilterValue, GameSetting, GameSettingValue, LeveledItem, MiscItem, Npc, ServiceFlags,
+        Weapon,
     };
 
     use super::super::PERSUASION_ACTION;
@@ -1729,6 +1692,53 @@ pub(super) mod tests {
         assert_eq!(plain.attrs, Attrs::new());
         // Without barter terms there is no disposition effect.
         assert_eq!(rpg.state.npcs.modifier(MERCHANT), 0);
+    }
+
+    /// Bartering with somebody and searching them start from one store: levelled goods rolled, the best weapon in
+    /// hand, restocking piles marked; and a mark ends with the pile it was on.
+    #[test]
+    fn a_store_is_the_same_whoever_opens_it_first() {
+        const PEDDLER: ActorKey = ActorKey(3);
+        const NOBODY: ActorKey = ActorKey(99);
+        let mut db = records(None);
+        let src = db.add_source("more", &[]);
+        let stick = |id: &str, chop: u8| {
+            let mut w = Weapon { id: id.into(), ..Default::default() };
+            w.data.chop_max = chop;
+            w
+        };
+        db.define(src, id("flat_stick"), stick("flat_stick", 2)).unwrap();
+        db.define(src, id("good_stick"), stick("good_stick", 9)).unwrap();
+        let grab_bag = LeveledItem { id: "grab_bag".into(), items: vec![("misc_spoon".into(), 1)], ..Default::default() };
+        db.define(src, id("grab_bag"), grab_bag).unwrap();
+        let carries = [(2, "flat_stick"), (-3, "good_stick"), (-2, "grab_bag"), (-5, "misc_candle"), (40, "gold_100")];
+        let inventory = carries.iter().map(|&(n, i)| (n, String::from(i).into())).collect();
+        db.define(src, id("peddler"), Npc { id: "peddler".into(), inventory, ..Default::default() }).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(PEDDLER, &id("peddler"), "Balmora"));
+
+        rpg.apply_item_command(RpgCommand::AddItem { holder: Holder::Actor(PEDDLER), item: id("misc_bottle"), count: 1, attrs: Attrs::new() }).unwrap();
+        let bartered = rpg.state.inventories.remove(&PEDDLER).expect("its store");
+        let records = rpg.content.records.clone();
+        let searched = body_store(&mut rpg.state, &records, PEDDLER, NPC_KIND, &id("peddler"));
+        searched.loadout.add(id("misc_bottle"), 1, Attrs::new()).unwrap();
+        assert_eq!(bartered, *searched);
+
+        let stacks: Vec<_> = searched.loadout.inventory().stacks().iter().map(|s| (s.item.as_str(), s.count, mw_rpg::is_restocking(&s.attrs), searched.loadout.is_equipped(s.id))).collect();
+        let first = [("flat_stick", 2, false, false), ("good_stick", 2, true, false), ("good_stick", 1, true, true)];
+        assert_eq!(stacks, [&first[..], &[("misc_spoon", 2, true, false), ("misc_candle", 5, true, false), (GOLD, 40, false, false), ("misc_bottle", 1, false, false)]].concat());
+
+        // Taken, a restocking candle is a candle.
+        let candle = stack_of(&rpg, Holder::Actor(PEDDLER), "misc_candle");
+        crate::inventory::move_stack(&mut rpg.state, Holder::Actor(PEDDLER), PLAYER, candle, 2).unwrap();
+        let mine = stack_of(&rpg, PLAYER, "misc_candle");
+        assert_eq!(rpg.state.pc.loadout.inventory().get(mine).map(|s| (s.count, s.attrs.is_empty())), Some((2, true)));
+
+        // A script that takes from somebody the talk does not know leaves no empty store for a search to find.
+        let ctx = ConversationCtx { player: PlayerId::HOST, speaker: PEDDLER, speaker_base: id("peddler"), choice: None };
+        let take = mw_rpg::ResultEffect::RemoveItem { target: mw_rpg::Target::Ref(NOBODY.0), item: id("misc_candle"), count: 1 };
+        rpg.apply(None, &ctx, take, &NoSheets);
+        assert!(!rpg.state.inventories.contains_key(&NOBODY));
     }
 
     /// A crime host stand-in that vetoes every deal with the confiscation label.
@@ -2103,7 +2113,7 @@ mod calendar_tests {
     use std::sync::Arc;
 
     use bevy_app::{App, Update};
-    use sf_records::{RecordFormat, apply_record_file};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
     use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
     use tes3::esp::{GlobalValue, GlobalVariable};
 

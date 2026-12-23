@@ -1,4 +1,4 @@
-> **Status, 2026-12-23** (plan for C8e; the spec `superfargoth/docs/specs/combat-delivery.md` wins). Slices 1 to 3 are built (section 9), slices 4 to 6 are open. Line numbers of sections 1 to 8 are from 9fc88d984.
+> **Status, 2026-12-23** (plan for C8e; the spec `superfargoth/docs/specs/combat-delivery.md` wins). All six slices are built (1 and 2: section 9; 4 to 6: the spec, "Ranged fighters (C8e)"), never seen. Section 10 is what was open after slice 3; what is left is section 11. Line numbers of sections 1 to 8 are from 9fc88d984.
 
 # S8 / C8e: enemies that shoot. Plan, read at 9fc88d984 (nothing compiled or run)
 `SF`=superfargoth/crates, `MW`=bevyrrowind/crates, `BASE`=bevyrrowind/base. [read] = seen in code, [inferred] = check first.
@@ -101,3 +101,10 @@ Clock trap: while commands are written `state.clock.elapsed` stands at the last 
   weapon, melee too (not run). Reach: `AiCombatReach` (`sf_ai_bevy/src/combat.rs:255`) seems never to be constructed, so every NPC's reach would be 0; check.
 - **Slice 4, line of sight and allies**: the archer shoots into walls today. `Launcher` needs a `radius`.
 - **Slice 6, out of arrows or crowded**: today it goes back to the sword sheet and swings the bow. No `tactics/thrown.ron`, so throwers swing.
+
+## 11. Left, for the next builder (read at 56cdd1445, not built)
+- **A landed shot trains the wrong skill**: `combat_uses` (`mw_player_bevy/src/skill_use.rs`) asks for the weapon held when the hit lands, so a weapon changed in flight, or the last
+  thrown piece (hand-to-hand), counts wrong. Suggested: an opaque `Option<TagId>` on `sf_combat::Shot`, carried by `CombatEvent::HitLanded` (built in `sf_combat/src/step.rs`, passed on in
+  `sf_combat_bevy/src/lib.rs`) and mapped to a skill in `combat_uses`. `Flying` in `mw_rpg_bevy/src/shot.rs` knows the record. About ten places build `HitLanded`, mostly tests.
+- **Not tested**: a melee hit landed by an archer who changed weapons (the rig's made-up clips land no blade, a plain swordsman's neither), the refit of its blade, the torch in the off hand.
+- **Then**: `arrows-stick-and-sound-plan-2026-12-23.md` (A1 first), then `enemy-casters-plan-2026-12-23.md`; its decision 6 (keep the distance while a cast cools down) is not covered by slice 6.
