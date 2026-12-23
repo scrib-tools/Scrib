@@ -67,16 +67,16 @@ fn save_only_in_game(phase: Res<State<AppPhase>>, gate: Option<ResMut<SaveGate>>
     }
     *held = Some(!playing);
     if playing {
-        gate.allow(NO_GAME);
+        gate.start_game(NO_GAME);
     } else {
-        gate.refuse(NO_GAME);
+        gate.end_game(NO_GAME);
     }
 }
 
 /// `OnExit(WorldAlive)`: despawns the world and resets the world resources (module docs).
 fn tear_down(world: &mut World) {
     if let Some(mut gate) = world.get_resource_mut::<SaveGate>() {
-        gate.refuse(NO_GAME);
+        gate.end_game(NO_GAME);
     }
     abandon_session(world);
     mw_saves_bevy::forget_rest(world);

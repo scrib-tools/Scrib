@@ -38,6 +38,41 @@ fn a_held_refusal_answers_every_save_at_once_and_keeps_an_autosave_pending() {
     assert_eq!(done[0].0.as_ref().unwrap().reason, SaveReason::Auto);
 }
 
+/// BG-393: in a main menu no autosave comes up, waits or is retried, and the next game is not saved for the last one.
+#[test]
+fn without_a_running_game_no_autosave_comes_up_or_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    a.insert_resource(Time::<Virtual>::default());
+    a.world_mut().resource_mut::<Autosave>().interval = Some(Duration::from_secs(10));
+    // One pending from play, as the game ends.
+    a.world_mut().resource_mut::<SaveGate>().refuse("the player is dead");
+    a.world_mut().write_message(AutosaveTrigger::Travel);
+    a.update();
+    assert_eq!(drain::<SaveDone>(&mut a).len(), 1);
+    a.world_mut().resource_mut::<SaveGate>().allow("the player is dead");
+
+    a.world_mut().resource_mut::<SaveGate>().end_game("no game");
+    for _ in 0..30 {
+        a.world_mut().write_message(AutosaveTrigger::Rest);
+        a.world_mut().resource_mut::<Time<Virtual>>().advance_by(AUTOSAVE_RETRY);
+        a.update();
+        assert!(drain::<SaveDone>(&mut a).is_empty(), "nothing said in the menu");
+    }
+    assert_eq!(a.world().resource::<SaveSession>().play_time, Duration::ZERO, "a menu is no play time");
+    // What the player asks for is still answered.
+    a.world_mut().write_message(SaveRequest::quick());
+    a.update();
+    assert_eq!(drain::<SaveDone>(&mut a), [SaveDone(Err(SaveError::Refused("no game".into())))]);
+
+    a.world_mut().resource_mut::<SaveGate>().start_game("no game");
+    for s in 1..=10 {
+        a.world_mut().resource_mut::<Time<Virtual>>().advance_by(AUTOSAVE_RETRY);
+        a.update();
+        assert_eq!(drain::<SaveDone>(&mut a).len(), usize::from(s == 10), "a full interval of play first ({s} s)");
+    }
+}
+
 #[test]
 fn travel_and_rest_triggers_autosave_behind_their_switches() {
     let dir = tempfile::tempdir().unwrap();

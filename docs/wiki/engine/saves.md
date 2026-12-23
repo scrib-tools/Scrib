@@ -24,7 +24,8 @@ screen and Continue.
   `AutosaveTrigger` (`Travel`, `Rest`; `save.autosave.on_travel` / `on_rest`, on). Kept per playthrough:
   `save.autosave.keep` 3, `save.quick.keep` 2; only a new save of the same kind (the meta's, not the file
   name's) removes older ones, never a manual save.
-  Dropped while a load runs. `Autosave::enabled` false (`view`/`scene` runs, `leave.rs`): no automatic save, F5 and the
+  Dropped while a load runs, and while no game runs (`SaveGate::end_game`, held by `teardown.rs` outside `InGame`: play
+  time stands still, nothing waits or is retried). `Autosave::enabled` false (`view`/`scene` runs, `leave.rs`): no automatic save, F5 and the
   menu still save, so a test level becomes Continue's save only if somebody saves there. Interval, triggers and
   `save.on_exit` are rows of the Gameplay options (`base/ui/options.ron`).
 - **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
