@@ -6,7 +6,7 @@ use bevy_time::{Fixed, Time};
 use bevy_math::Vec3;
 use mw_combat::modern::ModernParams;
 use mw_interaction::breakable::{destructible_def, material};
-use mw_interaction::{BreakClass, BreakParams, Breakable, damage_rules};
+use mw_interaction::{BreakParams, Breakable, damage_rules};
 use sf_action::{CharacterId, MovesetKey, RuleKey, Tick};
 use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vitals, WeaponShape};
 use sf_coords::{WorldPos, WorldTransform};
@@ -20,6 +20,13 @@ use tes3::esp::{WeaponData, WeaponType};
 
 use super::*;
 use crate::bash::PLAYER_USER;
+
+/// A class of the shipped records.
+fn class(name: &str) -> Arc<mw_interaction::BreakClass> {
+    let (classes, issues) = mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]);
+    assert!(issues.is_empty(), "{issues:?}");
+    classes.get(name).cloned().expect("a shipped class")
+}
 
 const CRATE: PlacementId = PlacementId(7);
 
@@ -56,7 +63,7 @@ fn yard(held: Option<&str>) -> (App, Entity) {
     physics.world_mut(&ws).expect("a world").refresh_queries();
     app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, CRATE, body);
     let id = RecordId::new("t_crate");
-    let destructible = destructible_def(&id, Breakable { class: BreakClass::Crate, spills: true }, &BreakParams::default());
+    let destructible = destructible_def(&id, &Breakable { class: class("crate"), spills: true }, &BreakParams::default());
     let def = InteractableDef { id, slots: Vec::new(), verbs: Default::default(), material: Some(material::WOOD), destructible, carry: None, adverts: Vec::new() };
     app.world_mut().write_message(IndexChange::Insert { placement: CRATE, def: Arc::new(def), object: Frame::default(), owner: Entity::PLACEHOLDER, disabled: Default::default() });
     app.world_mut().run_schedule(FixedUpdate);

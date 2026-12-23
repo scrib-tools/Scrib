@@ -80,6 +80,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   tick) and queues each crossed stage; `Release` sends at most `breaks_per_tick` `Destroyed` (hit tick, `break_seed`)
   and `Remove { OwnerDestroyed }` for a removing stage of a resident object (claims end next tick). `DestructRest`
   restores clamped, no event. Drops: gone, factor <= 0, non-script kinds on `ignore_external`.
+- **What breaks** is records (`mw_interaction/src/break_class.rs`, `base/records/breakables.ron`): classes with material, health, pieces
+  and name rules, single objects, what stays whole; the bake asks the same ones. A dev reload indexes what stands again (`breakable.rs` `rebuild`).
 - **Game breakables.** `mw_interaction_bevy/src/breakable.rs` (IN38b1): `BreakablesTable` (CONT + MISC + STAT records,
   `classify`: a `CONT` by its model's file stem (`contain_crate*`, ...; BG-42), script facts: own script with an
   `OnActivate`-like block, or named by any script/dialogue token other than as a `->Disable` target, refuses; STAT urns and pots listed since IN38c2, their ids made live by the host as `mw_scripts_bevy::LiveStatics`:

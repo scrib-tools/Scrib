@@ -27,8 +27,13 @@ fn seyda_neen_dock_crates_are_breakable() {
         return;
     };
     let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    let db = &content.db;
+    let mut content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &mut content.db;
+    mw_interaction::break_class::register_kinds(db).unwrap();
+    let source = db.add_source("breakables", &[]);
+    let shipped = mw_base::GAME.text("records/breakables.ron");
+    sf_records::apply_record_file(db, source, &shipped, sf_records::RecordFormat::Ron).unwrap();
+    let db = &*db;
 
     // The table as the game inserts it (the startup log line's counts).
     let mut app = App::new();
@@ -41,12 +46,12 @@ fn seyda_neen_dock_crates_are_breakable() {
     for (id, b) in table.0.iter() {
         if db.get::<Container>(id).is_some() {
             assert!(b.spills, "{}", id.as_str());
-            *containers.entry(format!("{:?}", b.class)).or_default() += 1;
+            *containers.entry(b.class.id.as_str().to_owned()).or_default() += 1;
         }
     }
     eprintln!("CONT listed per class: {containers:?}");
-    let logged: BTreeMap<String, u32> = counts.breakable.iter().map(|(c, n)| (format!("{c:?}"), *n)).collect();
-    for class in ["Crate", "Barrel", "Urn", "Sack"] {
+    let logged: BTreeMap<String, u32> = counts.breakable.iter().map(|(c, n)| (c.as_str().to_owned(), *n)).collect();
+    for class in ["crate", "barrel", "urn", "sack"] {
         assert!(containers.get(class).copied().unwrap_or(0) > 0, "no {class} container listed");
         assert_eq!(logged.get(class), containers.get(class), "{class} count in the log line");
     }
@@ -69,9 +74,9 @@ fn seyda_neen_dock_crates_are_breakable() {
     }
     // Chargen's four crates and three barrels (only ever `Disable`d by `CharGenClassNPC`) and the
     // fatigue barrel: every one listed, and the index hook's def breaks it.
-    let class_names: Vec<String> = docks.iter().map(|(_, _, _, l)| l.map_or_else(|| "unlisted".to_owned(), |b| format!("{:?}", b.class))).collect();
-    assert_eq!(class_names.iter().filter(|c| *c == "Crate").count(), 4, "{docks:?}");
-    assert_eq!(class_names.iter().filter(|c| *c == "Barrel").count(), 4, "{docks:?}");
+    let class_names: Vec<String> = docks.iter().map(|(_, _, _, l)| l.as_ref().map_or_else(|| "unlisted".to_owned(), |b| b.class.id.as_str().to_owned())).collect();
+    assert_eq!(class_names.iter().filter(|c| *c == "crate").count(), 4, "{docks:?}");
+    assert_eq!(class_names.iter().filter(|c| *c == "barrel").count(), 4, "{docks:?}");
     assert_eq!(docks.len(), 8, "{docks:?}");
     for (_, base, ..) in &docks {
         let def = attach(app.world(), base, None).unwrap_or_else(|| panic!("{} gets no def", base.as_str()));

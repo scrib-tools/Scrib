@@ -127,6 +127,7 @@ pub fn base_record_db() -> RecordDb {
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
+    mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -567,6 +568,8 @@ impl ContentAdapter for MwAdapter {
         mw_world::changes::register_kinds(db).expect("placement change kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
+        // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
+        mw_interaction::break_class::register_kinds(db).expect("breakable kinds register once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");

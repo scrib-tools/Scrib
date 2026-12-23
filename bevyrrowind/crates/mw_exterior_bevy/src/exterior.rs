@@ -1523,6 +1523,9 @@ fn follow_player(
 fn reload_interaction_data(world: &mut World) {
     let db = Arc::clone(&world.resource::<mw_boot_bevy::hot_reload::LiveRecords>().0);
     mw_interaction_bevy::data::rebuild(world, &db);
+    if let Some(statics) = mw_interaction_bevy::breakable::rebuild(world, &db) {
+        world.insert_resource(mw_scripts_bevy::LiveStatics(Arc::new(statics)));
+    }
 }
 
 /// `--use-door`: marks the start as streamed in.

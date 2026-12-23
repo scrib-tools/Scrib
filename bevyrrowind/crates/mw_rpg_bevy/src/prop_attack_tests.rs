@@ -74,9 +74,10 @@ fn yard_with(weapon: &str, ammo: &str, half: f32, z: f32) -> Rig {
     physics.world_mut(&ws()).unwrap().refresh_queries();
     app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws(), BOX, body);
     let facts = BreakFacts { source: BreakSource::Container, id: "old_box", model: MODEL, organic: false, activate_script: false, named_by_script: false };
-    let Eligibility::Breakable(breakable) = mw_interaction::breakable::classify(&facts) else { panic!("a crate's model") };
+    let (classes, _) = mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]);
+    let Eligibility::Breakable(breakable) = classes.classify(&facts) else { panic!("a crate's model") };
     let id = RecordId::new("old_box");
-    let destructible = destructible_def(&id, breakable, &BreakParams::default());
+    let destructible = destructible_def(&id, &breakable, &BreakParams::default());
     let def = InteractableDef { id: id.clone(), slots: Vec::new(), verbs: Default::default(), material: Some(material::WOOD), destructible, carry: None, adverts: Vec::new() };
     app.world_mut().write_message(IndexChange::Insert { placement: BOX, def: Arc::new(def), object: Frame::default(), owner: Entity::PLACEHOLDER, disabled: Default::default() });
     let cell_entity = app.world_mut().spawn_empty().id();

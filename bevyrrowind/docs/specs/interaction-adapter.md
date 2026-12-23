@@ -201,7 +201,7 @@ noise: crime emits it, `sf_crime_bevy`, crime-locks.md).
 
 ## Breakables (IN38; bash IN37)
 
-- **Set** (owner: everything breakable breaks, pottery too): `CONT` crates, barrels, clay urns and sacks
+- **Set** (owner: everything breakable breaks, pottery too; records since 2026-12-23: `base/records/breakables.ron`, `mw_interaction` `break_class.rs`): `CONT` crates, barrels, clay urns and sacks
   by their model (`contain_crate*`, `contain_de_crate*`, `contain_barrel*`, `contain_urn*`, `contain_sack*`,
   `contain_com_sack*`; BG-42: the ids are `crate_01`, `CharGen_crate_01`, `com_sack_02`...), `MISC` pottery and glass (redware, pots,
   plates, bottles: baked shard sets), decorative `STAT` urns and pots (promoted on the break). A data table in

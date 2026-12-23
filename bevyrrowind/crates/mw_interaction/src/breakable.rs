@@ -3,16 +3,9 @@
 //! shell's `DestructionRules` holds. Pure: the game shell reads the record into [`BreakFacts`] and
 //! attaches the def to the placement (`IN38b1`).
 //!
-//! - **Set** (owner: everything breakable breaks, pottery too). `CONT` by the file stem of its model
-//!   (what the player sees; ids are free editor names: `crate_01`, `CharGen_crate_01`, `com_sack_02`,
-//!   `bm_karstaag_crate` all wear `o\contain_crate_01.nif` or kin, BG-42): `contain_crate*`,
-//!   `contain_de_crate*`, `contain_barrel*`, `contain_urn*`, `contain_sack*`, `contain_com_sack*` (a
-//!   Dwemer barrel is `contain_dwrv_barrel*`: metal, out); `MISC` pottery and glass by id
-//!   token (`redware`, `pottery`, `pot`, `urn`, `vase`, `jug`, `pitcher`, `bowl`, `cup`, `plate`;
-//!   `glass`, `bottle`, `flask`); decorative `STAT` urns and pots by the clay tokens, never
-//!   architecture (`ex_*`, `in_*`). A metal, wood, bone or stone token (`metal`, `silverware`,
-//!   `dwrv`, `wood`, ...) rules a `MISC` or `STAT` out first, so a silver cup or a wooden bowl stays
-//!   whole. Chests, closets, desks, corpses and everything else match nothing: [`Eligibility::Not`].
+//! - **Set** (owner: everything breakable breaks, pottery too): records ([`crate::break_class`], `base/records/breakables.ron`):
+//!   classes of `CONT` by the file stem of the model (what the player sees; ids are free editor names, BG-42), of `MISC` and
+//!   decorative `STAT` by the words of the id, what stays whole, and single objects. No match: [`Eligibility::Not`].
 //! - **Refused** (reported by the cook's counts): an organic container (it respawns its contents),
 //!   a record whose script runs on activation or death, or one any script names (quest containers
 //!   must not vanish). A script that only hides a record (`"id"->Disable`) does not count
@@ -23,10 +16,10 @@
 //! - **Def** ([`destructible_def`]): one stage at health fraction 0 that removes the object (no
 //!   broken model yet), the base's own debris set ([`crate::debris::debris_set`], cut from its
 //!   bounds, `IN1d`), contents spilled for containers only; health
-//!   per class from the `mw.rules.interaction.break_*_hp` `Guess` tunables. `ignore_external` stays
+//!   per class (its record: points, or a `mw.rules.interaction.break_*_hp` tunable). `ignore_external` stays
 //!   off (refused records get no def at all), no loot or salvage (the contents are the loot).
 //! - **Damage** ([`damage_rules`]): `(kind, material) -> factor` rows: blunt full, blades x0.5,
-//!   arrows x0.25 (a barrel takes a few arrows), hand to hand x0.25 on every breakable material;
+//!   arrows x0.25 (a barrel takes a few arrows), hand to hand x0.25 on every [`Material`];
 //!   fire on wood x1.5. Absent pairs are 1 in the shell.
 //! - **Spill** (`IN38b3c`, interaction-destruction.md "Spill"): a broken container's stacks land on the
 //!   floor. Per stack, [`spill_draw`]s off the break's seed: [`lost_fraction`] of the overkill,
@@ -35,11 +28,16 @@
 //!   reads. The `mw.rules.interaction.break_spill_*` tunables ([`SpillParams`]).
 //! - **Switch off** (`mw.rules.interaction.break`, Classic): no def and no rows, nothing breaks.
 
+use std::sync::Arc;
+
 use glam::{Quat, Vec3};
+use serde::{Deserialize, Serialize};
 use sf_interaction::{BreakAction, DestructibleDef, Stage, TagId, splitmix64};
 use sf_records::RecordId;
 use smallvec::{SmallVec, smallvec};
 
+use crate::break_class::BreakClass;
+use crate::material::Material;
 use crate::tunables::{BreakParams, SpillParams};
 
 /// Material tags (the IN41 material rows' names).
@@ -50,8 +48,6 @@ pub mod material {
     pub const CLAY: TagId = TagId::of("clay");
     pub const GLASS: TagId = TagId::of("glass");
     pub const CLOTH: TagId = TagId::of("cloth");
-    /// Every material a breakable can have, for [`super::damage_rules`].
-    pub const BREAKABLE: [TagId; 4] = [WOOD, CLAY, GLASS, CLOTH];
 }
 
 /// `PropDamage` kind tags the adapter's sources write (combat C14 folds its damage type and hit
@@ -67,7 +63,8 @@ pub mod kind {
 }
 
 /// Which record type a breakable candidate is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     /// `CONT`.
     Container,
@@ -93,34 +90,10 @@ pub struct BreakFacts<'a> {
     pub named_by_script: bool,
 }
 
-/// A breakable's class: its health and material.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum BreakClass {
-    Crate,
-    Barrel,
-    Urn,
-    Sack,
-    Pottery,
-    Glass,
-}
-
-impl BreakClass {
-    /// The class's material tag.
-    #[must_use]
-    pub const fn material(self) -> TagId {
-        match self {
-            Self::Crate | Self::Barrel => material::WOOD,
-            Self::Urn | Self::Pottery => material::CLAY,
-            Self::Glass => material::GLASS,
-            Self::Sack => material::CLOTH,
-        }
-    }
-}
-
 /// A breakable record: its class, and whether it spills contents (containers only).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Breakable {
-    pub class: BreakClass,
+    pub class: Arc<BreakClass>,
     pub spills: bool,
 }
 
@@ -133,64 +106,13 @@ pub enum Refusal {
 }
 
 /// The adapter's verdict on one record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Eligibility {
     /// Not in the breakable set.
     Not,
     /// In the set but kept whole.
-    Refused(BreakClass, Refusal),
+    Refused(Arc<BreakClass>, Refusal),
     Breakable(Breakable),
-}
-
-/// Tokens of an id that rule a `MISC` or `STAT` out (metal, wood, bone, stone).
-const HARD_TOKENS: &[&str] = &[
-    "metal", "silver", "silverware", "gold", "brass", "iron", "steel", "dwrv", "dwemer", "ebony", "wood", "wooden",
-    "bone", "stone", "daedric",
-];
-const GLASS_TOKENS: &[&str] = &["glass", "bottle", "flask"];
-const CLAY_TOKENS: &[&str] = &["redware", "pottery", "pot", "urn", "vase", "jug", "pitcher", "bowl", "cup", "plate"];
-/// `CONT` model file stems (lowercase prefixes) per class (module docs, "Set").
-const CONTAINER_MODELS: &[(&str, BreakClass)] = &[
-    ("contain_crate", BreakClass::Crate),
-    ("contain_de_crate", BreakClass::Crate),
-    ("contain_barrel", BreakClass::Barrel),
-    ("contain_urn", BreakClass::Urn),
-    ("contain_sack", BreakClass::Sack),
-    ("contain_com_sack", BreakClass::Sack),
-];
-
-/// The lowercase file stem of a model path (`o\Contain_crate_01.NIF` -> `contain_crate_01`).
-fn model_stem(model: &str) -> String {
-    let file = model.rsplit(['\\', '/']).next().unwrap_or(model);
-    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
-    stem.to_ascii_lowercase()
-}
-
-fn has_token(tokens: &[&str], set: &[&str]) -> bool {
-    tokens.iter().any(|t| set.contains(t))
-}
-
-/// The class of a record (module docs, "Set"), before the refusals: a `CONT` by its `model`'s file
-/// stem, a `MISC` or `STAT` by its `id`'s tokens.
-#[must_use]
-pub fn class_of(source: Source, id: &str, model: &str) -> Option<(BreakClass, bool)> {
-    if source == Source::Container {
-        let stem = model_stem(model);
-        return CONTAINER_MODELS.iter().find(|(p, _)| stem.starts_with(p)).map(|&(_, c)| (c, true));
-    }
-    let id = id.to_ascii_lowercase();
-    let tokens: Vec<&str> = id.split('_').collect();
-    if has_token(&tokens, HARD_TOKENS) {
-        return None;
-    }
-    let class = match source {
-        Source::Misc if has_token(&tokens, GLASS_TOKENS) => BreakClass::Glass,
-        Source::Static if id.starts_with("ex_") || id.starts_with("in_") => return None,
-        Source::Static if tokens.contains(&"urn") => BreakClass::Urn,
-        _ if has_token(&tokens, CLAY_TOKENS) => BreakClass::Pottery,
-        _ => return None,
-    };
-    Some((class, false))
 }
 
 /// Whether `b` can be part of a bare (unquoted) script id.
@@ -246,33 +168,11 @@ pub fn without_disable_calls(text: &str) -> String {
     out
 }
 
-/// The adapter's verdict on `facts` (module docs, "Set" and "Refused"); the switch does not change
-/// it (the cook's counts stay the same in Classic), [`destructible_def`] does.
-#[must_use]
-pub fn classify(facts: &BreakFacts) -> Eligibility {
-    let Some((class, spills)) = class_of(facts.source, facts.id, facts.model) else {
-        return Eligibility::Not;
-    };
-    let refusal = if facts.organic && facts.source == Source::Container {
-        Some(Refusal::Organic)
-    } else if facts.activate_script {
-        Some(Refusal::ActivateScript)
-    } else if facts.named_by_script {
-        Some(Refusal::NamedByScript)
-    } else {
-        None
-    };
-    match refusal {
-        Some(r) => Eligibility::Refused(class, r),
-        None => Eligibility::Breakable(Breakable { class, spills }),
-    }
-}
-
 /// The def of breakable `base` (module docs, "Def"); `None` with the switch off.
 #[must_use]
-pub fn destructible_def(base: &RecordId, b: Breakable, p: &BreakParams) -> Option<DestructibleDef> {
+pub fn destructible_def(base: &RecordId, b: &Breakable, p: &BreakParams) -> Option<DestructibleDef> {
     p.enabled.then(|| DestructibleDef {
-        health: p.health(b.class),
+        health: b.class.hit_points(p),
         stages: smallvec![Stage {
             at: 0.0,
             model: None,
@@ -296,7 +196,7 @@ pub fn damage_rules(p: &BreakParams) -> Vec<(TagId, TagId, f32)> {
     }
     let mut rows = Vec::new();
     for (k, f) in [(kind::BLUNT, p.blunt), (kind::BLADE, p.blade), (kind::ARROW, p.arrow), (kind::HAND, p.hand)] {
-        rows.extend(material::BREAKABLE.iter().map(|&m| (k, m, f)));
+        rows.extend(Material::ALL.iter().map(|m| (k, m.tag(), f)));
     }
     rows.push((kind::FIRE, material::WOOD, p.fire_wood));
     rows

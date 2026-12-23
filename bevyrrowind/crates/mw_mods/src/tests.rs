@@ -611,3 +611,29 @@ fn a_damaged_plugin_keeps_its_readable_records() {
         assert!(said.iter().any(|line| line.to_ascii_lowercase().contains(name)), "{name}: {said:#?}");
     }
 }
+
+/// What breaks is records: a mod's file makes one more object breakable, through the game's own load.
+#[test]
+fn a_mods_record_makes_one_more_object_breakable() {
+    use mw_interaction::{BreakClasses, breakable::Source};
+    let dir = tempfile::tempdir().unwrap();
+    let user = UserDirs::new(dir.path().join("user"));
+    let install = install(dir.path());
+    let class = |profile: &Profile, id: &str| {
+        profile.save(&user.profiles()).unwrap();
+        let mods = Mods::open(MwAdapter::new(install.clone(), builtin()), user.clone(), DEFAULT_PROFILE).unwrap();
+        let (classes, issues) = BreakClasses::from_db(&mods.load(&api()).records);
+        assert!(issues.is_empty(), "{issues:?}");
+        classes.class_of(Source::Misc, id, "").map(|c| c.id.as_str().to_owned())
+    };
+    let mut profile = default_profile(&install);
+    assert_eq!(class(&profile, "quux_kettle").as_deref(), None);
+    assert_eq!(class(&profile, "made_up_bottle").as_deref(), Some("glass"));
+    let file = r#"[define(kind: "mw.break.object", id: "quux_kettle", value: (class: "pottery"))]"#;
+    write_mod(&user, "kettle_breaks", &[("records/kettles.ron", file)]);
+    let manifest = user.mods().join("kettle_breaks/mod.toml");
+    let text = fs::read_to_string(&manifest).unwrap() + "records = [\"records/kettles.ron\"]\n";
+    fs::write(manifest, text).unwrap();
+    profile.enabled.push(ModId::new("kettle_breaks").unwrap());
+    assert_eq!(class(&profile, "quux_kettle").as_deref(), Some("pottery"));
+}
