@@ -261,6 +261,7 @@ fn a_fighter_moved_by_another_owner_frees_its_token() {
 /// tall both really are and how high each stands or hovers.
 #[test]
 fn a_fighter_swings_at_a_target_its_body_is_level_with() {
+    const TALL: f32 = 1.8;
     // Who hovers or stands (on a crate) how high and how tall each is: the fighter, its target.
     let swings = |npc_at: (f32, f32), dummy_at: (f32, f32), hover: bool| {
         // Its strike has no baked track here, so no blade is measured.
@@ -295,7 +296,6 @@ fn a_fighter_swings_at_a_target_its_body_is_level_with() {
         assert_eq!(stands, swung, "{npc_at:?} against {dummy_at:?}");
         swung
     };
-    const TALL: f32 = 1.8;
     assert!(swings((1.5, 1.2), (0.0, TALL), true), "hovering over one on the ground");
     assert!(swings((0.0, TALL), (1.3, TALL), false) && swings((1.3, TALL), (0.0, TALL), false), "one of them on a crate");
     assert!(!swings((0.0, TALL), (2.5, TALL), false) && !swings((2.5, TALL), (0.0, TALL), false), "a storey apart");
