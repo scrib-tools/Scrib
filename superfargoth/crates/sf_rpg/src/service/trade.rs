@@ -299,6 +299,21 @@ impl TradeSession {
         }
     }
 
+    /// Quotes every staged line again, for what the prices hang on besides the lines (a stat, a standing) having moved; a
+    /// haggled balance keeps its margin. Returns whether a price changed.
+    pub fn requote_all(&mut self, env: &TradeEnv<'_>) -> bool {
+        let mut changed = false;
+        for i in 0..self.lines.len() {
+            let old = self.lines[i].price;
+            self.requote(env, i);
+            changed |= self.lines[i].price != old;
+        }
+        if changed {
+            self.update_offer();
+        }
+        changed
+    }
+
     fn requote(&mut self, env: &TradeEnv<'_>, index: usize) {
         let l = &self.lines[index];
         let same = self.lines[..index].iter().filter(|e| e.side == l.side && e.item == l.item);

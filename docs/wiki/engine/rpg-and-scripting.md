@@ -213,7 +213,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **What a script tick may cost**: a run that only reads copies nothing. `GameRun::checkpoint` shares the tick's writes until one
   follows (`mw_rpg/src/api.rs`), and the bag's scripts are looked up only when a stack
   came or went (`LocalScripts::sync_stacks`). Still paid in every tick: an id copied per variable read, all loaded actors' places.
-- **Prices in an open trade window** follow both sheets, which do not mark `Rpg`: `trade_events` compares `BarterTerms` each frame.
+- **Prices in an open trade window**, the staged deal's too, follow both sheets, which do not mark `Rpg`: `host_trade` compares
+  `BarterTerms` each frame and quotes again (`Rpg::requote_trade`: `TradeQuoted`, a haggled margin stays).
+- **Dispositions for the Fight check** (`dialogue/fight_disposition.rs`) rest until `Rpg` or the player's standing changed; whoever was
+  parked with the exterior then (`Disabled`) catches up on the first tick back.
 - **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
   `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
   (`dialogue/script_audio.rs`); `mw_audio_bevy/src/script_sound.rs` plays them, off in the game (`audio.script.enabled`).
