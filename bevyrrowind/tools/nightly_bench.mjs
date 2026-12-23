@@ -15,7 +15,9 @@
 // Slower: the median frame, a thread, the timed GPU or a budget line more than LIMIT_MS over the last good night. The worst case is
 // then run again with the old and the new program in turn (old, new, old, new). Slower in both pairs and by more than LIMIT_MS in
 // the mean: confirmed, one line in docs/bugs.md, and the night's numbers become the baseline. Not confirmed: the old one stays.
-// Disturbed while confirming: the same program is benched again the next night.
+// Disturbed while confirming: the same program is benched again the next night, against the same old one, and what was suspected
+// then is confirmed first. An old program that is gone or no longer runs can confirm nothing: the night is the new baseline.
+// A night that measured only some cases is `partial`: said by --brief, and run again.
 //
 // Writes target/perf/nightly_<time>/ (the suite's reports), target/perf/nightly/history.csv, .sessions/NIGHTLY.md.
 
@@ -78,7 +80,10 @@ function numbers(report) {
 function readSuite(dir) {
   const kept = new Map(), out = [];
   let stopped = false;
-  if (!existsSync(join(dir, "summary.md"))) return { kept, out, stopped };
+  if (!existsSync(join(dir, "summary.md"))) { // no run was kept: the log says whether the game failed or the machine was in use
+    const file = join(dir, "suite.log"), text = existsSync(file) ? readFileSync(file, "utf8") : "";
+    return { kept, out, stopped, failed: !/^ *(not started|stopped): |; dropped after /m.test(text) };
+  }
   const summary = readFileSync(join(dir, "summary.md"), "utf8");
   stopped = summary.includes("\n- **stopped early**: ");
   const dropped = [...summary.matchAll(/^- \*\*dropped\*\*: (.*)$/gm)].map((m) => m[1]);
@@ -165,6 +170,8 @@ function night(env, dryRun = false) {
 
   if (!dryRun && env.locked()) return end("skipped", "another bench holds the lock");
 
+  const sameCase = (r, c) => r.scenario === c.scenario && r.preset === c.preset;
+  const lastGood = (list, c, not) => list.filter((r) => GOOD.includes(r.status) && r.exe_sha256 !== not && sameCase(r, c)).pop();
   const copyOf = (s) => join(dirname(exe), `nightly-${s.slice(0, 12)}${exe.endsWith(".exe") ? ".exe" : ""}`);
   const mine = copyOf(sha), built = statSync(exe).mtime.toISOString();
   if (dryRun) { log(`${mine} ${nightArgs(tag, mine, perf).join(" ")}`); return "dry"; }
@@ -194,44 +201,68 @@ function night(env, dryRun = false) {
     const report = kept.get(cellName(c));
     if (!report) continue;
     const row = { ...base, ...c, ...numbers(report), status: "ok", note: "" };
-    const before = rows.filter((r) => GOOD.includes(r.status) && r.scenario === c.scenario && r.preset === c.preset).pop();
-    if (!before) row.status = "first";
+    // Benched again (a disturbed or partial night): against the program before it, never against itself.
+    const own = rows.filter((r) => r.exe_sha256 === sha && sameCase(r, c));
+    const before = lastGood(rows, c, sha);
+    if (own.some((r) => ["first", "regressed"].includes(r.status))) row.note = "already the baseline";
+    else if (!before) row.status = "first";
     else if (before.setup !== row.setup) Object.assign(row, { status: "first", note: `another setup than before (${before.setup})` });
     else {
       const worse = slower(row, before);
-      if (worse.length) { row.status = "unconfirmed"; suspects.push({ row, before, worse }); }
+      if (worse.length) { row.status = "unconfirmed"; suspects.push({ row, before, worse, again: own.some((r) => r.status === "disturbed") }); }
     }
     result.push(row);
   }
 
   const report = [];
-  let status = suspects.length ? "unconfirmed" : "ok", text = `${result.length} of ${cells().length} cases measured, none slower by more than ${LIMIT_MS} ms`;
+  let status = "ok", text = `${result.length} of ${cells().length} cases measured, none slower by more than ${LIMIT_MS} ms`;
+  if (result.length < cells().length) {
+    status = "partial";
+    if (out.length) text += `; left out: ${out[0]}`;
+  }
   if (suspects.length) {
-    suspects.sort((a, b) => b.worse[0].delta - a.worse[0].delta);
-    const { row, before, worse } = suspects[0];
+    status = "unconfirmed";
+    // What an earlier night already suspected goes first, else noise in another case could hide it for good.
+    suspects.sort((a, b) => b.again - a.again || b.worse[0].delta - a.worse[0].delta);
+    const newBaseline = (list) => { for (const s of list) s.row.status = "first"; }; // nothing can ever confirm against it
+    const gone = suspects.filter((s) => !existsSync(copyOf(s.before.exe_sha256)));
+    newBaseline(gone);
+    const { row, before, worse } = suspects.find((s) => !gone.includes(s)) ?? suspects[0];
     const top = worse[0], old = copyOf(before.exe_sha256);
     text = `${cellName(row)}: ${top.what} ${top.from.toFixed(2)} to ${top.to.toFixed(2)} ms (${signed(top.delta)})`;
     const disturbed = (why) => {
       status = "disturbed";
-      for (const s of suspects) s.row.status = "disturbed";
+      for (const s of suspects) if (!gone.includes(s)) s.row.status = "disturbed";
       text += `; not confirmed, ${why}; the next night tries again`;
     };
-    if (!existsSync(old)) {
-      row.status = "first"; // nothing can ever confirm against it
+    if (gone.length === suspects.length) {
       text += "; not confirmed, the program of that night is gone; this night is the new baseline";
     } else if (stopped) {
       disturbed("somebody uses the machine");
     } else {
       const seen = [];
+      let why = "", broken = "";
       for (const [i, program] of [old, mine, old, mine].entries()) {
-        const name = `${tag}_confirm${i + 1}`;
-        const r = suite(name, confirmArgs(name, row, program, perf)).kept.get(row.scenario);
-        const v = r && valueOf(numbers(r), top.key);
+        let v;
+        // A run that failed by itself is tried once more; one that was disturbed is not.
+        for (const more of ["", "b"]) {
+          if (env.locked()) { why = "another bench holds the lock"; break; }
+          const name = `${tag}_confirm${i + 1}${more}`;
+          const s = suite(name, confirmArgs(name, row, program, perf)), r = s.kept.get(row.scenario);
+          v = r && valueOf(numbers(r), top.key);
+          if (v !== undefined) break;
+          if (!s.failed) { why = `only ${seen.length} of 4 runs of old and new in turn were clean`; break; }
+          if (more) broken = program;
+        }
         if (v === undefined) break;
         seen.push(v);
       }
       const shown = seen.map((v) => v.toFixed(2)).join(", ");
-      if (seen.length < 4) disturbed(`only ${seen.length} of 4 runs of old and new in turn were clean`);
+      if (why) disturbed(why);
+      else if (broken === old) {
+        newBaseline(suspects.filter((s) => s.before.exe_sha256 === before.exe_sha256));
+        text += "; not confirmed, the program of that night no longer runs; this night is the new baseline";
+      } else if (broken) text += "; not confirmed, the new program failed twice when run again";
       else if (!confirmed(seen)) text += `; not confirmed: old, new, old, new gave ${shown} ms`;
       else {
         status = "regressed";
@@ -243,14 +274,17 @@ function night(env, dryRun = false) {
     }
     row.note = text;
     for (const s of suspects) for (const w of s.worse) report.push(`- ${cellName(s.row)}: ${w.what} ${w.from.toFixed(2)} to ${w.to.toFixed(2)} ms (${signed(w.delta)})`);
-    if (suspects.length > 1) report.push("", "Only the worst case was run again.");
+    if (suspects.length > 1) report.push("", "Only the case named first was run again.");
+    if (gone.length) report.push("", `New baseline, the old program is gone: ${gone.map((s) => cellName(s.row)).join(", ")}.`);
   }
   report.push(...out.map((o) => `- left out: ${o}`));
   writeHistory(history, result);
 
   // Keep the programs the next night may need.
   const all = [...rows, ...result];
-  const keep = new Set([basename(mine), ...cells().map((c) => all.filter((r) => GOOD.includes(r.status) && r.scenario === c.scenario && r.preset === c.preset).pop()).filter(Boolean).map((r) => basename(copyOf(r.exe_sha256)))]);
+  const again = !cells().every((c) => all.some((r) => r.exe_sha256 === sha && r.status !== "disturbed" && sameCase(r, c)));
+  const needed = cells().flatMap((c) => [lastGood(all, c), again && lastGood(all, c, sha)]).filter(Boolean);
+  const keep = new Set([basename(mine), ...needed.map((r) => basename(copyOf(r.exe_sha256)))]);
   for (const f of readdirSync(dirname(exe))) if (COPY.test(f) && !keep.has(f)) rmSync(join(dirname(exe), f), { force: true });
   return tell(status, text, report);
 }
@@ -287,9 +321,9 @@ function selfTest() {
         const arms = args.flatMap((a, i) => (a === "--arm" ? [args[i + 1].split(":")[0]] : []));
         const names = args.slice(3, args.indexOf("--resolution"));
         if (w.busy) return writeFileSync(logFile, "    not started: the machine stayed busy (GPU 80%); the suite ends here\n");
-        if (w.broken) return writeFileSync(logFile, "error: no such flag\n");
+        if (w.broken || w.crash?.(measured, arms.length > 0)) return writeFileSync(logFile, w.broken ? "error: no such flag\n" : "    failed: no report (exit 101)\n");
         const lost = w.lostFocus?.(w.launches.length) ? ["- **stopped early**: the window lost the focus, 1 times in a row"] : [];
-        if (lost.length && !arms.length) return;
+        if (lost.length && !arms.length) return writeFileSync(logFile, "    stopped: the window lost the focus; giving up the suite after 0 retries\n");
         for (const s of names) for (const p of arms.length ? arms : [args.at(-1).split("=")[1]]) {
           const run = arms.length ? `${s}@${RESOLUTION}_arm=${p}-1` : `${s}@${RESOLUTION}_--quality_${p}-1`;
           mkdirSync(join(dir, run), { recursive: true });
@@ -355,7 +389,8 @@ function selfTest() {
     w.build("one"); w.busy = true;
     is("a busy machine", [night(w), w.history().length, w.history()[0].note], ["skipped", 1, "the machine stayed busy (GPU 80%)"]);
     w.busy = false; w.drop = (s, p) => s === "balmora" && p === "high";
-    is("tried again, a dropped run is no result", [w.next(), w.history().filter((r) => r.scenario).length], ["ok", 5]);
+    is("tried again, a dropped run is no result", [w.next(), w.history().filter((r) => r.scenario).length], ["partial", 5]);
+    is("a partly measured night is said", brief(w.root).includes("5 of 6 cases measured"), true);
     w.drop = null;
     is("a night with a hole is run again", w.next(), "ok");
     w.build("two"); w.broken = true;
@@ -380,6 +415,47 @@ function selfTest() {
     w.lostFocus = null;
     is("the same program, confirmed at last", [w.next(), w.launches.length], ["regressed", 10]);
     is("no run is repeated by itself", w.launches.every((a) => a[a.indexOf("--retries") + 1] === "0"), true);
+  });
+  world((w) => {
+    // A bench that starts between two confirming runs is not waited for.
+    w.ms = () => 10;
+    w.build("one"); night(w);
+    w.build("two"); w.ms = (p) => (p === "two" ? 12 : 10);
+    let asked = 0;
+    w.locked = () => ++asked === 3;
+    is("the lock taken while confirming", [w.next(), w.launches.length], ["disturbed", 3]);
+  });
+  world((w) => {
+    // An old program that crashes is no disturbance: said once, then the new one is the baseline.
+    w.ms = () => 10;
+    w.build("one"); night(w);
+    w.build("two"); w.ms = (p) => (p === "two" ? 12 : 10); w.crash = (p, whole) => p === "one" && !whole;
+    is("the old program no longer runs", [w.next(), w.launches.length, brief(w.root).includes("no longer runs")], ["unconfirmed", 4, true]);
+    is("and is not tried every night", [w.next(), w.launches.length], ["same", 4]);
+    w.build("three"); w.crash = (p, whole) => p === "three" && !whole; w.ms = (p) => (p === "three" ? 14 : 12);
+    is("a new program that crashes keeps the old baseline", [w.next(), w.history().at(-1).status], ["unconfirmed", "unconfirmed"]);
+  });
+  world((w) => {
+    // A suspicion survives a disturbed night, and noise in another case does not hide it.
+    w.ms = () => 10;
+    w.build("one"); night(w);
+    w.build("two");
+    const slow = (p, s, q) => p === "two" && s === "balmora" && q === "high";
+    w.ms = (p, s, q) => (slow(p, s, q) ? 11 : 10); w.lostFocus = (n) => n === 3;
+    is("disturbed", [w.next(), w.copies()], ["disturbed", 2]);
+    w.lostFocus = null;
+    w.ms = (p, s, q, n) => (slow(p, s, q) ? 11 : n === 4 && s === "seyda_neen" ? 13 : 10);
+    is("the old suspicion first", [w.next(), brief(w.root).includes("balmora high: median frame")], ["regressed", true]);
+  });
+  world((w) => {
+    // The old program is gone: every case gets the new baseline, not only the worst.
+    w.ms = () => 10;
+    w.build("one"); night(w);
+    for (const f of readdirSync(dirname(w.exe))) if (COPY.test(f)) rmSync(join(dirname(w.exe), f));
+    w.build("two"); w.ms = () => 12;
+    is("the program is gone", [w.next(), w.history().slice(-6).every((r) => r.status === "first")], ["unconfirmed", true]);
+    w.build("three");
+    is("and is not said again", w.next(), "ok");
   });
   is("both pairs and the mean", [[10, 11, 10, 11], [10, 11.5, 10, 9.9], [10, 10.4, 10, 10.4]].map(confirmed), [true, false, false]);
   console.log(failed ? `${failed} failed` : "nightly_bench: self-test ok");
