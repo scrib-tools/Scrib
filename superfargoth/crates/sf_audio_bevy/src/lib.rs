@@ -646,19 +646,39 @@ fn duck_buses(
     if ducking.0.rules().is_empty() {
         return;
     }
-    let mut playing = [false; Bus::COUNT];
     let ear = listener_pos(&listener);
-    for (v, place) in &voices {
-        let near = place.zip(ear).is_none_or(|((s, at), ear)| s.0.gain(at.translation().distance(ear)) > 0.0);
-        playing[v.bus as usize] |= near && v.level > 0.0;
-    }
-    playing[Bus::Music as usize] |= music.0.voices().any(|(_, level)| level > 0.0);
+    let near = |place: Option<(&SpatialVoice, &GlobalTransform)>| {
+        place.zip(ear).is_none_or(|((s, at), ear)| s.0.gain(at.translation().distance(ear)) > 0.0)
+    };
+    let tracks = music.0.voices().map(|(_, level)| (Bus::Music, level, None));
+    let playing = triggers_playing(ducking.0.rules(), voices.iter().map(|(v, place)| (v.bus, v.level, place)).chain(tracks), near);
     ducking.0.tick(time.delta_secs(), |bus| playing[bus as usize]);
     let mut next = mixer.0.clone();
     ducking.0.apply(&mut next);
     if next != mixer.0 {
         mixer.0 = next;
     }
+}
+
+/// The buses a rule waits for that sound now. Whether a voice `(bus, level, place)` is `near` is asked only on such a bus,
+/// and only until one is.
+fn triggers_playing<T>(rules: &[sf_audio::DuckRule], voices: impl Iterator<Item = (Bus, f32, T)>, near: impl Fn(T) -> bool) -> [bool; Bus::COUNT] {
+    let mut waits = [false; Bus::COUNT];
+    for rule in rules {
+        if let sf_audio::DuckTrigger::Bus(bus) = rule.trigger {
+            waits[bus as usize] = true;
+        }
+    }
+    let mut playing = [false; Bus::COUNT];
+    if waits != playing {
+        for (bus, level, place) in voices {
+            let i = bus as usize;
+            if waits[i] && !playing[i] && level > 0.0 {
+                playing[i] = near(place);
+            }
+        }
+    }
+    playing
 }
 
 /// Eases the mixer's outdoor exposure toward the listener's space.
@@ -734,6 +754,8 @@ fn log_events(mut events: MessageReader<AudioEvent>) {
     }
 }
 
+#[cfg(test)]
+mod duck_tests;
 #[cfg(test)]
 mod long_life_tests;
 #[cfg(test)]
