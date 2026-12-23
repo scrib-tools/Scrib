@@ -156,6 +156,7 @@ pub fn run(
     let ((bodies, items), scripts, (delight, cook)) = (ended(items), ended(scripts), ended(images));
     let ((scene, chains, demand), catalog) = (ended(still), ended(catalog));
     print_actors(&actors);
+    finishing.left.passing.extend(actors.unread);
     let anim = actors.anim;
     // The point from which the game may start (`mw_bake::early`): what follows it runs without. `run` saves again at its end.
     let fingerprint = sf_bake::Digest(fingerprint);
@@ -548,6 +549,7 @@ struct Actors {
     bodies: usize,
     rig_failures: Vec<(sf_bake::ProductKey, Arc<sf_bake::BakeError>)>,
     ragdolls: mw_bake::ragdoll::RagdollReport,
+    unread: Vec<String>,
 }
 
 /// What a chain put into its cell.
@@ -570,7 +572,7 @@ fn bake_actors(
     keys.extend(held_rest_keys(db, vfs));
     let report = baker.bake(&keys);
     let rig_failures = report.failures().map(|(k, e)| (k.clone(), e.clone())).collect();
-    Actors { anim, rig_keys, bodies: sets.bodies.len(), rig_failures, ragdolls: mw_bake::ragdoll::bake_ragdolls(baker, &sets) }
+    Actors { anim, rig_keys, bodies: sets.bodies.len(), rig_failures, ragdolls: mw_bake::ragdoll::bake_ragdolls(baker, &sets), unread: sets.unread }
 }
 
 /// The creature rigs' line with their first failures, then the ragdolls.
