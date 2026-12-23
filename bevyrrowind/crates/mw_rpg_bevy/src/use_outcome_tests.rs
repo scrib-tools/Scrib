@@ -30,8 +30,12 @@ const BASE: &str = r#"[
     define(kind: "sf.interact.verb", id: "bless", value: (label: "Bless")),
     define(kind: "sf.interact.verb", id: "guarded", value: (label: "Guarded")),
     define(kind: "sf.interact.verb", id: "odd", value: (label: "Odd")),
+    define(kind: "sf.interact.verb", id: "browse", value: (label: "Browse")),
+    define(kind: "sf.interact.verb", id: "peer", value: (label: "Peer")),
+    define(kind: "sf.interact.outcome", id: "browse", value: (verb: "browse", opens: "made_up_screen")),
+    define(kind: "sf.interact.outcome", id: "peer", value: (verb: "peer", opens: "no_such_screen")),
     define(kind: "sf.interact.def", id: "basins", value: (verbs: {
-        "fill": (), "drink": (), "bless": (), "guarded": (), "odd": (),
+        "fill": (), "drink": (), "bless": (), "guarded": (), "odd": (), "browse": (), "peer": (),
     })),
     define(kind: "sf.interact.bind", id: "basins", value: (match: (prefix: "basin_"), def: "basins")),
     define(kind: "sf.interact.outcome", id: "fill", value: (
@@ -228,6 +232,26 @@ fn an_effect_plays_at_the_object_and_only_the_players_own_use_is_a_gesture() {
     frames(&mut app);
     let shown = app.world().resource::<Shown>();
     assert_eq!((shown.0.len(), shown.1.as_slice()), (0, [effect.clone(), effect].as_slice()));
+}
+
+/// Only a screen somebody gave its name to, and only for the player's own hand.
+#[test]
+fn a_screen_is_asked_for_by_the_players_own_use_alone() {
+    #[derive(Resource, Default)]
+    struct Asked(Vec<UseScreenAsked>);
+    let mut app = app();
+    app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<UseScreenAsked>, mut asked: ResMut<Asked>| asked.0.extend(m.read().cloned()));
+    use_it(&mut app, "browse");
+    assert!(app.world().resource::<Asked>().0.is_empty(), "no such screen yet");
+    add_screen(&mut app, "made_up_screen");
+    use_it(&mut app, "browse");
+    let asked = UseScreenAsked { player: PlayerId::HOST, screen: "made_up_screen".into(), target: BASIN };
+    assert_eq!(app.world().resource::<Asked>().0, [asked]);
+    use_it(&mut app, "peer");
+    press(&mut app, NPC_HANDLE, "browse");
+    app.world_mut().write_message(ScriptActivate { target: Handle(BASIN.0), actor: PLAYER, verb: Some(TagId::of("browse")) });
+    frames(&mut app);
+    assert_eq!(app.world().resource::<Asked>().0.len(), 1);
 }
 
 #[test]

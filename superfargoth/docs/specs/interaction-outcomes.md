@@ -89,7 +89,7 @@ A chain of links ends after a tunable number of steps.
 - **Done**: `takes` refused before the use when the bag lacks them, then `takes`, `gives`, `stats` (pools), `say` as a
   toast, `sound` at the object (anyone's use); each refusal's text; states saved to the overlay and restored once per stay; lock
   and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
-- **Not yet**: `opens` (one logged issue per record). `effect` and `clip`: "As built (gesture)" below.
+- `opens`: "As built (screens)" below. `effect` and `clip`: "As built (gesture)" below.
 - **Test level `touch-lab`**: nine objects (four of them IN34's), all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
   exchange (`mw_exterior_bevy` `level::touch_lab_tests`). A price the player cannot pay has no text of its own in the record:
   the game's general one is told.
@@ -110,6 +110,15 @@ A chain of links ends after a tunable number of steps.
   script answers the press and activates it itself shows none either.
 - **Tunables** `mw.use_gesture.*` (times, share of the arm, angles, blends; all guesses) with the switch `enabled`, on.
 - Not built: fingers and palm of the reach, a hand that stays on a lever as it moves, characters.
+
+**As built (screens, 2026-12-23).** `opens` names a screen of the host's. (decided by the agents, owner to confirm)
+- **Who**: only a use by the player's own hand (`by_hand`): `mw_rpg_bevy::use_outcome` writes one `UseScreenAsked { player, screen, target }`.
+  A link's, a script's and anyone else's use opens nothing.
+- **Names**: each screen's own file says its name (`use_outcome::add_screen`) and turns the message into its own: `rest` (`rest.rs`, as a
+  bed: sleep is offered where the place forbids it) and `alchemy` (`alchemy.rs`). An unknown name is one logged issue per record.
+- **The screen's rules stay**: brewing still needs a mortar in the bag, `alchemy.enabled` (off) and no fight; a refusal is a toast. Whether
+  a station brings its own tools is open (owner).
+- **Shown in `touch-lab`**: a mat and a brewing table; only records.
 
 **As built (IN34, core and shell, 2026-12-22).** Core `sf_interaction::link`, shell `sf_interaction_bevy::link`.
 - **Record**: `define(kind: "sf.interact.link", id: "mill_gate", value: (from: "level:mill/crank", to: ["level:mill/gate"],

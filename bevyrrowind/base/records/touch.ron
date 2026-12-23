@@ -3,6 +3,7 @@
 // (`interact: Some("touch/bell")`). One more object: a def and its outcomes here, an object in
 // `levels/touch-lab.ron`, its name `object-touch-<id>` and its texts `touch-...` in `l10n/en/bevyrrowind.ftl`.
 // `clip`: a slot of `animation/sources.ron` the player's body plays; without one the free hand reaches to the object.
+// `opens`: a screen of the game, by the name it gave itself (`rest`, `alchemy`); it keeps its own rules.
 // `effect`: a `records/fx/` record, at the object. A dev build takes a saved change while it runs.
 [
   define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring", priority: 1)),
@@ -120,6 +121,19 @@
     verb: "pull", def: Some("touch/stuck_lever"),
     needs: [(tags: (all: ["thrown"]), say: "touch-stuck-lever-stuck")],
     removes: ["thrown"],
+  )),
+
+  // Two objects that open a screen of the game. The mat counts as a bed. The table brings no tools: brewing still needs a
+  // mortar in the bag, and is refused while it is switched off (`alchemy.enabled`).
+  define(kind: "sf.interact.verb", id: "lie_down", value: (label: "Rest", priority: 1)),
+  define(kind: "sf.interact.verb", id: "brew", value: (label: "Brew", priority: 1)),
+  define(kind: "sf.interact.def", id: "touch/mat", value: (verbs: { "lie_down": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/mat_rest", value: (
+    verb: "lie_down", def: Some("touch/mat"), opens: Some("rest"),
+  )),
+  define(kind: "sf.interact.def", id: "touch/brewing_table", value: (verbs: { "brew": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/brewing_table_brew", value: (
+    verb: "brew", def: Some("touch/brewing_table"), opens: Some("alchemy"),
   )),
 
   // What acts on what: `level:<level>/<object's name in the level file>`, or `ref:<content file>#<index>` for a

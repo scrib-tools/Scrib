@@ -7,9 +7,10 @@
 //!   nothing of these.
 //! - **For all to notice** ([`present`]), whoever used it: `sound` and `effect`, at the object. The player's own hand on it
 //!   (not a link's use) asks for the gesture (`clip`, or a reach: `mw_player_bevy::use_gesture`).
+//! - **Screens** (`opens`): only the player's own hand opens one, as [`UseScreenAsked`]. Each screen gives its name
+//!   ([`add_screen`]) and reads the message in its own file, where its own rules may still refuse, on screen.
 //! - **Refusals** ([`tell`]): the record's text, else the game's for a lock, a trap and an unpaid price.
 //! - A name nobody knows is logged once per record and left out; an unknown item in `takes` can never be paid.
-//! - Not built: `opens` (logged once per record).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,8 +59,29 @@ const REASONS: [(&str, &str); 11] = [
 ];
 const UNPAID: &str = "use-refused-unpaid";
 
+/// The player's own use of an object whose record `opens` a screen: that screen's owner opens it, or says why not.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct UseScreenAsked {
+    pub player: PlayerId,
+    /// The name the record gives: one of [`UseScreens`].
+    pub screen: String,
+    pub target: PlacementId,
+}
+
+/// The screens a record's `opens` can name: each owner's own word ([`add_screen`]).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct UseScreens(BTreeSet<&'static str>);
+
+/// `screen` can be named by a record; who calls this reads [`UseScreenAsked`].
+pub fn add_screen(app: &mut App, screen: &'static str) {
+    app.add_message::<UseScreenAsked>().init_resource::<UseScreens>();
+    app.world_mut().resource_mut::<UseScreens>().0.insert(screen);
+}
+
 pub fn add(app: &mut App) {
-    app.add_message::<PlaySound>()
+    app.init_resource::<UseScreens>()
+        .add_message::<UseScreenAsked>()
+        .add_message::<PlaySound>()
         .add_message::<StatCommand>()
         .add_message::<FxRequest>()
         .add_message::<UseGestureAsked>()
@@ -115,9 +137,9 @@ fn afford(
     }
 }
 
-type Texts<'w> = (Option<ResMut<'w, Toasts>>, Option<Res<'w, UiLocalizer>>);
+pub(crate) type Texts<'w> = (Option<ResMut<'w, Toasts>>, Option<Res<'w, UiLocalizer>>);
 
-fn toast((toasts, localizer): &mut Texts<'_>, key: &str) {
+pub(crate) fn toast((toasts, localizer): &mut Texts<'_>, key: &str) {
     if let (Some(t), Some(l)) = (toasts.as_mut(), localizer.as_ref()) {
         t.push(l.0.format(key, None).into_owned());
     }
@@ -192,6 +214,7 @@ fn present(
     (frames, origin): (Res<InteractionFrames>, Option<Res<WorldOrigin>>),
     focus: Option<Res<Focus>>,
     (mut sounds, mut effects, mut gestures): (MessageWriter<PlaySound>, MessageWriter<FxRequest>, MessageWriter<UseGestureAsked>),
+    (screens, mut opened): (Res<UseScreens>, MessageWriter<UseScreenAsked>),
     mut logged: Logged,
 ) {
     for o in asked.read() {
@@ -218,7 +241,11 @@ fn present(
             }
         }
         if let Some(name) = &e.opens {
-            issue(&mut logged, &o.outcome, format!("opens: {name:?} is not carried out by the game yet"));
+            if !screens.0.contains(name.as_str()) {
+                issue(&mut logged, &o.outcome, format!("opens: no screen {name:?} (known: {:?})", screens.0));
+            } else if o.actor == PLAYER && o.by_hand {
+                opened.write(UseScreenAsked { player: PlayerId::HOST, screen: name.clone(), target: o.target });
+            }
         }
     }
 }

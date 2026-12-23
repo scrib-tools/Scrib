@@ -208,7 +208,7 @@ fn the_labs_records_and_texts_have_no_issue() {
     let data = app.world().resource::<InteractionData>();
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
-    assert_eq!(kit.checks.len(), 3);
+    assert_eq!(kit.checks.len(), 4);
     let words = &app.world().resource::<UiLocalizer>().0;
     for p in sf_level_bevy::points::points(&shipped()) {
         assert!(words.has(&mw_player_bevy::focus_bodies::name_key(p.def.as_str())), "{}: a name", p.def);
@@ -547,6 +547,65 @@ fn the_button_asks_for_one_gesture_and_its_bell_for_none() {
     face(&mut app, "bell");
     tap(&mut app, false);
     assert_eq!(app.world().resource::<Asked>().0.len(), 1, "its own button");
+}
+
+/// The lab with the game's screens that its records open.
+fn lab_with_screens() -> App {
+    use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
+    let mut app = lab();
+    app.insert_resource(UiRegistryRes(sf_ui::UiRegistry::default())).init_resource::<ScreenStackRes>();
+    app.add_message::<sf_ui_screens::RestScreenEvent>();
+    mw_rpg_bevy::alchemy::add(&mut app);
+    mw_rpg_bevy::alchemy_screen::add(&mut app);
+    mw_rpg_bevy::rest::add(&mut app);
+    app
+}
+
+fn screen_open(app: &App, screen: &str) -> bool {
+    app.world().resource::<sf_ui_bevy::ScreenStackRes>().0.is_open(screen)
+}
+
+#[test]
+fn the_mat_opens_the_rest_screen_as_a_bed() {
+    let mut app = lab_with_screens();
+    app.insert_resource(mw_rpg_bevy::rest::RestPlace { sleep_allowed: false });
+    face(&mut app, "mat");
+    assert_eq!(prompt(&app), offers("Rest", "Sleeping mat", None));
+    tap(&mut app, false);
+    assert!(screen_open(&app, mw_rpg_bevy::rest::REST));
+    let screen = app.world_mut().query::<&sf_ui_screens::RestScreen>().single(app.world()).expect("one screen");
+    assert!(screen.model.can_sleep && !screen.model.refused, "{:?}", screen.model);
+}
+
+/// Off, the table says so; on, the brewing screen opens, and the mortar is still asked for there.
+#[test]
+fn the_brewing_table_opens_the_brewing_screen_by_that_screens_rules() {
+    use mw_rpg_bevy::alchemy::{AlchemyEvent, AlchemyRequest, AlchemySession, Refusal};
+    use sf_ai_bevy::{AiActor, AiHostilities};
+    use sf_tunables_bevy::{SetTunable, sf_tunables::SetBy};
+    let mut app = lab_with_screens();
+    face(&mut app, "brewing table");
+    assert_eq!(prompt(&app), offers("Brew", "Brewing table", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You can't use this", None));
+    assert!(!screen_open(&app, "alchemy"));
+
+    app.world_mut().write_message(SetTunable::new("alchemy.enabled", "true", SetBy::Console));
+    let (key, now) = (sf_rpg::ActorKey(7), sf_ai::PerceptClock { tick: 0, tick_s: 1.0 / 60.0 });
+    let (mut foes, cfg) = (AiHostilities::default(), sf_ai_bevy::AiCombatConfig::default().0);
+    let _ = foes.entry(key).add(sf_ai::PerceptTarget::Player(HOST_KEY), sf_ai::HostileReason::Script, now, &cfg);
+    app.insert_resource(foes);
+    let foe = app.world_mut().spawn(AiActor(key)).id();
+    frames(&mut app, 2);
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You can't brew while enemies are fighting you", None));
+    app.world_mut().despawn(foe);
+    tap(&mut app, false);
+    assert!(screen_open(&app, "alchemy") && noticed(&mut app).0.is_empty());
+    app.world_mut().write_message(AlchemyRequest::Brew);
+    frames(&mut app, 2);
+    let note = app.world().resource::<AlchemySession>().open.as_ref().and_then(|b| b.note.clone());
+    assert_eq!(note, Some(AlchemyEvent::Refused(Refusal::NoMortar)));
 }
 
 /// Every `clip` of the lab is a slot of the shipped table, every `effect` a shipped file.

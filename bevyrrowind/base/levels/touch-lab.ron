@@ -8,7 +8,7 @@
 // The lever works the gate, the button the bell: the links are records too, and name the objects as they are named here.
 (
     name: "touch-lab",
-    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate, one that is stuck and a ladder onto a platform; each does what its record says when used",
+    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate, one that is stuck, a ladder onto a platform, and behind the row a mat and a brewing table that each open a screen; each does what its record says when used",
     hour: Some(12.0),
     weather: Some("clear"),
     cameras: [
@@ -34,6 +34,8 @@
         (name: "ladder", shape: Box(size: (0.6, 3.45, 0.1)), at: (0.0, 0.0, -3.95), material: Yellow, interact: Some("touch/ladder")),
         (name: "ladder post west", shape: Box(size: (0.08, 4.2, 0.08)), at: (-0.36, 0.0, -3.95), material: Orange),
         (name: "ladder post east", shape: Box(size: (0.08, 4.2, 0.08)), at: (0.36, 0.0, -3.95), material: Orange),
+        (name: "mat", shape: Box(size: (1.0, 0.12, 2.0)), at: (-6.0, 0.0, -5.0), material: Blue, interact: Some("touch/mat")),
+        (name: "brewing table", shape: Box(size: (1.2, 0.9, 0.7)), at: (-3.5, 0.0, -5.0), material: Purple, interact: Some("touch/brewing_table")),
         (name: "gate post east", shape: Box(size: (0.15, 2.2, 0.15)), at: (9.1, 0.0, 0.0), material: Dark),
         // What stands still under and around the things that move.
         (name: "lever base", shape: Box(size: (0.4, 0.2, 0.4)), at: (6.0, 0.0, 0.0), material: Dark),

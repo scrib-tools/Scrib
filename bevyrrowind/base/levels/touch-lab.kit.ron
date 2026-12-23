@@ -12,6 +12,9 @@ Kit(
       Slider( id: "motion_s", label: "Lever's way over and back", tunable: "interact.motion.move_s", min: 0, max: 2, step: 0.05, unit: "s" ),
       Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
     ]),
+    ( name: "Screens", rows: [
+      Toggle( id: "brewing", label: "The brewing table works", tunable: "alchemy.enabled" ),
+    ]),
   ],
   checks: [
     ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key; pull the lever and push it back while you watch the gate, and press the button while the bell is still; open the gate by hand as well and look at the lever", questions: [
@@ -30,6 +33,11 @@ Kit(
       "Is the speed right, up and down?",
       "Does the body climb: it moves with you, is still when you stop, and the weapon is away?",
       "Do you fall when you jump off halfway?",
+    ]),
+    ( id: "IN-SCREEN", look_for: "behind the row, west of the ladder: rest on the mat; use the brewing table with the switch on this panel off, then on", questions: [
+      "Does the mat open the rest screen, and is the lab as you left it when you close it?",
+      "With the switch off, does the brewing table say that you can't use it? With it on, does the brewing screen open?",
+      "Is it clear in the brewing screen that you still need a mortar of your own?",
     ]),
   ],
 )

@@ -80,7 +80,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - **PASS (owner 2026-12-07, e8133681):** the round run from the activity record, "everything is exactly as before" (the tankard and chair scene approved earlier that day). Live log: two full rounds, each `is over: done`, no refusal. The start view has the player between the camera and the table.
 
 ### IN-TOUCH: Touch lab, objects that do what their record says, also to each other (`owner_launch.sh scene level-touch-lab --sound`; IN49b, IN34)
-- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 10 to aim at`, nine `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
+- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 12 to aim at`, twelve `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
 - Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (the shipped level, records and texts, the game's focus ray and prompt, taps of both keys, then the bag, the pools, the messages and the sounds asked for; the gate's body and mesh after the lever, and after a load).
 - Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever. Saving `base/records/touch.ron` in a dev build changes them while it runs.
 - Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: they and the bell move, the gate follows its lever and the lever its gate?
@@ -93,6 +93,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: use the objects in both views, weapon away and drawn. Crate, basin (drink) and cookpot play a clip, the others get the hand; the shrine has an effect. Switch and times are on the panel (Insert).
 - Ask (yes/no): (1) Does your hand go to what you use? (2) Is it quick enough not to be in the way? (3) Do drinking, taking from the crate and cooking look like what they are?
 - Known, not part of this check: no finger pose; the kneeling clip moves the upper body only.
+- Status: awaiting owner (2026-12-23; never run in the game).
+
+### IN-SCREEN: An object opens a screen (`owner_launch.sh scene level-touch-lab`; IN49)
+- Kind: test scene `level-touch-lab`; behind the row, west of the ladder: a blue mat on the floor and a purple table. The switch "The brewing table works" (`alchemy.enabled`, off) is on the panel.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_mat_opens_the_rest_screen_as_a_bed`, `::the_brewing_table_opens_the_brewing_screen_by_that_screens_rules` (the shipped level and records, the prompt, a tap, the open screen).
+- Do: `E` on the mat, close it; `E` on the table with the switch off, then on.
+- Ask (yes/no): (1) Does the mat open the rest screen, and is the lab as you left it when you close it? (2) With the switch off, does the table say that you can't use it, and with it on, does the brewing screen open? (3) Is it clear there that you still need a mortar of your own?
+- Known, not part of this check: grey shapes; the table has no tools of its own.
 - Status: awaiting owner (2026-12-23; never run in the game).
 
 ### IN-LADDER: The player climbs a ladder (`owner_launch.sh scene level-touch-lab`; IN43)
