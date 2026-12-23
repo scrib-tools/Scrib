@@ -73,12 +73,13 @@ pub fn base_records() -> &'static RecordDb {
     DB.get_or_init(mw_mods::base_record_db)
 }
 
-/// Writes `db`'s `sf.tunable` records at the `Mod` layer, replacing what the layer held (load order:
-/// the later mod wins). Returns the refused ones (unknown names, bad values).
+/// Writes `db`'s `sf.tunable` records at the `Mod` layer in place of the records written there before (load
+/// order: the later mod wins). A value other code set there (a game setting: the breath, the swim depth) stays
+/// unless a record names its tunable. Returns the refused ones (unknown names, bad values).
 pub fn apply_mod_records(tunables: &mut Tunables, db: &RecordDb) -> Vec<String> {
-    tunables.clear_layer(SetBy::Mod);
     let values = sf_tunables_bevy::presets::mod_values(db);
-    sf_tunables_bevy::sf_tunables::presets::apply_mod_values(tunables, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())))
+    let records = values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str()));
+    sf_tunables_bevy::sf_tunables::presets::reload_mod_values(tunables, records, &[]).refused
 }
 
 /// Bevyrrowind's lamp shadow fade band, m: the builtin mod's `shadow.lamp.fade_m` (over the

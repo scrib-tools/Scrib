@@ -669,6 +669,28 @@ mod tests {
         assert_eq!(seen, [4.0, 6.5, 6.5, 3.0]);
     }
 
+    /// What a plugin sets on the `Mod` layer while it is built (a game setting: the breath, the swim depth) stands after
+    /// the records are written again at the start; a record that names the tunable wins.
+    #[test]
+    fn values_plugins_set_on_the_mod_layer_outlive_the_start() {
+        const HOLD: Def<f32> = sf_tunables_bevy::sf_tunables::def!(float "kite.hold_s" = 20.0).range(1.0, 600.0);
+        const PULL: Def<f32> = sf_tunables_bevy::sf_tunables::def!(float "kite.pull_n" = 3.0).range(0.0, 50.0);
+        let mut db = RecordDb::new();
+        sf_tunables_bevy::presets::register_kinds(&mut db).unwrap();
+        let source = db.add_source("mine", &[]);
+        let record = tp::TunableRecord { value: tp::RecordValue::Float(4.0), source: String::new(), at: String::new() };
+        db.define(source, sf_records::RecordId::new("kite.pull_n"), record).unwrap();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, sf_tunables_bevy::TunablesPlugin)).register_tunables(&[&HOLD, &PULL]);
+        reapply_mod_records(&mut app, Some(std::sync::Arc::new(db)));
+        for (def, value) in [(&HOLD, 30.0), (&PULL, 9.0)] {
+            mw_environment_bevy::shadow_tunables::set_layer(&mut app.world_mut().resource_mut::<Tunables>(), def, value, SetBy::Mod, "fKite");
+        }
+        app.update();
+        let t = app.world().resource::<Tunables>();
+        assert_eq!([&HOLD, &PULL].map(|def| t.read(t.id_of(def).unwrap())), [30.0, 4.0]);
+    }
+
     fn console(app: &mut App, name: &str, value: &str) {
         app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, SetBy::Console));
         app.update();
