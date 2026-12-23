@@ -217,6 +217,10 @@ pub struct CrimeArrests {
 }
 
 impl CrimeArrests {
+    pub(crate) fn at_rest(&self) -> bool {
+        self.sessions.is_empty() && self.warnings.is_empty()
+    }
+
     /// The player's open session: the arrest dialogue lists its options.
     #[must_use]
     pub fn session(&self, player: PlayerId) -> Option<&ArrestSession> {

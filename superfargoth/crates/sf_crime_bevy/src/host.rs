@@ -50,7 +50,7 @@ use sf_ids::{ActorKey, PlayerId, PlayerKey};
 use sf_interaction::{TagId, UserKey};
 use sf_interaction_bevy::{
     ActivationSystems, BashSystems, Bashed, FocusCandidates, FocusOwnedSystems, FocusState, InteractionStateTags, InteractionTick,
-    InteractionUser, PendingUses, PlayerFocus, TakeOffences,
+    InteractionUser, PendingUses, PlayerFocus, TakeOffences, UseApproved,
 };
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::Holder;
@@ -61,6 +61,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
 
 use crate::pursuit;
+use crate::rest::{LawStage, ReportStage, apply_awake, jail_awake, law_awake, reports_awake, tags_awake};
 use crate::reports::{
     CrimeLaw, CrimeLawRules, CrimeReportSettings, DESCRIBE_AT, IDENTIFY_AT, LawCommand, LawEffect, OffenceAssessed,
     OffenceCommitted, REPORT_TIMEOUT_S, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
@@ -305,6 +306,10 @@ impl ObjectLaws {
         self.dirty.insert(object);
     }
 
+    pub(crate) fn is_dirty(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+
     /// The object's law now (changed, else content).
     #[must_use]
     pub fn get(&self, object: PlacementId) -> Option<&ObjectLaw> {
@@ -426,6 +431,12 @@ impl StolenLedgers {
 /// Gate settlements waiting for the next fixed tick (host-internal).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct GateWork(Vec<(PlacementId, Handle, Gate)>);
+
+impl GateWork {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 
 // --- Messages -------------------------------------------------------------------------------------
 
@@ -652,9 +663,9 @@ impl Plugin for CrimeHostPlugin {
                 )
                     .chain(),
             )
+            // The stages of a tick without a crime do not run (`crate::rest`).
+            .configure_sets(FixedUpdate, (ReportStage.run_if(reports_awake), LawStage.run_if(law_awake)))
             .add_systems(FixedUpdate, judge_focus.in_set(FocusOwnedSystems))
-            // A lock speaks before the need of a use's record.
-            .add_systems(Update, (lock_gate.in_set(ActivationSystems::Gates).before(sf_interaction_bevy::OutcomeSystems::Gate), crate::challenge::request_sessions.after(ActivationSystems::Default)))
             .add_systems(
                 FixedUpdate,
                 (
@@ -665,16 +676,17 @@ impl Plugin for CrimeHostPlugin {
                     apply_takes,
                 )
                     .chain()
-                    .in_set(CrimeHostSystems::Apply),
+                    .in_set(CrimeHostSystems::Apply)
+                    .run_if(apply_awake),
             )
-            .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
+            .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports).in_set(ReportStage))
             .add_systems(
                 FixedUpdate,
-                (crate::arrest::advance_arrests, crate::decay::decay_bounties).chain().in_set(CrimeHostSystems::Arrest),
+                (crate::arrest::advance_arrests, crate::decay::decay_bounties).chain().in_set(CrimeHostSystems::Arrest).in_set(LawStage),
             )
-            .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
-            .add_systems(FixedUpdate, crate::jail::advance_jail.in_set(CrimeHostSystems::Jail))
-            .add_systems(FixedUpdate, (mirror_lock_tags, mirror_key_tags).chain().in_set(CrimeHostSystems::Tags));
+            .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern).in_set(LawStage))
+            .add_systems(FixedUpdate, crate::jail::advance_jail.in_set(CrimeHostSystems::Jail).run_if(jail_awake))
+            .add_systems(FixedUpdate, (mirror_lock_tags, mirror_key_tags).chain().in_set(CrimeHostSystems::Tags).run_if(tags_awake));
         let _ = app
             .add_tunable(&crate::concern::WANTED_FROM)
             .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.wanted_from = v);
@@ -687,6 +699,7 @@ impl Plugin for CrimeHostPlugin {
             .add_tunable(&crate::jail::SCENE_S)
             .bind_resource(|s: &mut crate::jail::CrimeJailSettings, v| s.scene_s = v);
         pursuit::add(app);
+        add_gate(app);
         crate::walk_report::add(app);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
@@ -696,6 +709,20 @@ impl Plugin for CrimeHostPlugin {
         let _ = app.add_tunable(&COOL_DISTANCE_M).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_distance_m = v);
         bind_fences(app);
     }
+}
+
+/// The gate and the approved picks; no frame without a use runs them.
+fn add_gate(app: &mut App) {
+    // A lock speaks before the need of a use's record.
+    app.add_systems(Update, (
+                lock_gate
+                    .in_set(ActivationSystems::Gates)
+                    .before(sf_interaction_bevy::OutcomeSystems::Gate)
+                    .run_if(|p: Res<PendingUses>| !p.uses().is_empty()),
+                crate::challenge::request_sessions
+                    .after(ActivationSystems::Default)
+                    .run_if(|m: Res<Messages<UseApproved>>| !m.is_empty()),
+            ));
 }
 
 /// The lock rules in force: the game's, else the standard ones over the settings.

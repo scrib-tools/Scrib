@@ -36,6 +36,7 @@ pub mod host;
 pub mod jail;
 pub mod pursuit;
 pub mod reports;
+mod rest;
 pub mod save;
 pub mod say;
 pub mod walk_report;
@@ -53,6 +54,8 @@ mod tests_coop;
 mod tests_decay;
 #[cfg(test)]
 mod tests_host;
+#[cfg(test)]
+mod tests_idle;
 #[cfg(test)]
 mod tests_jail;
 #[cfg(test)]

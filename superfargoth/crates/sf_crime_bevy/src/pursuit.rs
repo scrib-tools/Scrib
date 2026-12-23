@@ -46,6 +46,7 @@ use sf_world::Location;
 
 use crate::arrest::{ArrestRequest, CrimeArrests, LawQuery, ticks_of};
 use crate::host::{CrimeHostSystems, CrimePlayer, CrimeView};
+use crate::rest::{LawStage, ReportStage};
 use crate::reports::{CrimeLaw, LawCommand, LawEffect, OffenceAssessed, ReportUpdate};
 use crate::walk_report::{drop_saved, reports_walked};
 
@@ -127,15 +128,17 @@ pub(crate) fn add(app: &mut App) {
             FixedUpdate,
             (apply_reactions, apply_law_fights, pursue)
                 .chain()
+                .in_set(LawStage)
                 .after(CrimeHostSystems::Arrest)
                 .before(CrimeHostSystems::Concern)
                 .run_if(resource_exists::<AiHostilities>)
                 .run_if(resource_exists::<AiPerceptClock>),
         )
-        .add_systems(FixedUpdate, seek_wanted.after(CrimeHostSystems::Arrest).before(CrimeHostSystems::Concern))
+        .add_systems(FixedUpdate, seek_wanted.in_set(LawStage).after(CrimeHostSystems::Arrest).before(CrimeHostSystems::Concern))
         .add_systems(
             FixedUpdate,
             carry_reports
+                .in_set(ReportStage)
                 .after(CrimeHostSystems::Assess)
                 .before(CrimeHostSystems::Reports)
                 .run_if(witnesses_on)
@@ -184,6 +187,10 @@ impl CrimePursuits {
         self.chases.clear();
         self.not_before.clear();
         self.loaded = true;
+    }
+
+    pub(crate) fn at_rest(&self) -> bool {
+        self.chases.is_empty() && !self.loaded
     }
 
     #[must_use]
