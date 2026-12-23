@@ -261,7 +261,14 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
   session: a host may run independent chains at once, each on its own thread outside the pool (`std::thread::scope`). All
   share the pool, so it gains only while a chain works on its own thread or ends in one long product (`docs/ledger/build.md`
   2026-12-23), not for two wide chains or products that wait on the disk. A chain starts after those it reads from have
-  ended. A retry after a disk fault forgets only what its own call met. The game's bake does not use it yet.
+  ended. A retry after a disk fault forgets only what its own call met. `sf_bake::run_chains` runs a list of named chains,
+  each after those it names, at most `bake.chains_at_once` at once (4; 1 = one after another in the order of the list, the
+  A/B arm; not in the stamp). The game's bake uses it: `mw_boot_bevy/src/bake.rs` `run` has the list and why each waits.
+- **Memory of overlaps** (by reading, 16 threads). `terrain.layers` holds its layers while its threads take other work, so
+  what runs beside it adds up: about 2.3 GiB (142 layers), and `texture.cook` holds the source, its RGBA8, a mip level as
+  four floats a texel, the chain and the blocks: some 32 bytes a texel, 130 MiB at 2048², 530 MiB at 4096², on 16 threads
+  2.1 and 8.3 GiB. Together over 8 GiB with 4096² packs: the textures wait for the ground. Beside navmesh (caches of
+  288 MiB, tiles of one thread each) and items the threads are shared, not added.
 - **Nothing changed** (2026-12-23, `sf_bake::finish`). A host that can name everything its bake reads in one cheap digest
   skips the traces: `profiles/<p>.finish` holds that stamp, the manifest's hash, the files beside the objects and what was
   refused, written last by a run without a failure and removed before the next one writes. The stamp holds the
