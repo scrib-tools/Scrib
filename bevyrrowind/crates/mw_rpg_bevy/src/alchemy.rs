@@ -27,9 +27,6 @@ use mw_crafting::brewing::{Brewing, POTION};
 use mw_effects::{effect_label, flag};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use mw_stats::attr;
-use mw_walkers_bevy::physics::Dead;
-use sf_ai::PerceptTarget;
-use sf_ai_bevy::{AiActor, AiHostilities};
 use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_effects_bevy::sf_effects::{RollSeed, roll};
 use sf_records::RecordId;
@@ -46,6 +43,7 @@ use tes3::esp::{Apparatus, Ingredient};
 use crate::character_sheet::{stat_name, text};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
+use crate::fight_gate::FightGate;
 use crate::inventory_ui::CarryRecords;
 use crate::magic_window::{say, unmarked};
 use crate::stats::MwStats;
@@ -174,8 +172,7 @@ pub fn add(app: &mut App) {
 #[derive(SystemParam)]
 pub struct AlchemyDoor<'w, 's> {
     settings: Option<Res<'w, AlchemySettings>>,
-    hostilities: Option<Res<'w, AiHostilities>>,
-    actors: Query<'w, 's, &'static AiActor, Without<Dead>>,
+    fight: FightGate<'w, 's>,
     opened: MessageWriter<'w, AlchemyOpen>,
 }
 
@@ -187,8 +184,7 @@ impl AlchemyDoor<'_, '_> {
 
     /// Opens a session for `player`, unless somebody is fighting them.
     pub fn open(&mut self, player: PlayerId) -> InventoryOutcome {
-        let host = PerceptTarget::Player(HOST_KEY);
-        if self.hostilities.as_ref().is_some_and(|h| self.actors.iter().any(|a| h.hostile(a.0, host))) {
+        if self.fight.fighting() {
             return InventoryOutcome::Refused("alchemy-refuse-combat".to_owned());
         }
         self.opened.write(AlchemyOpen { player });
@@ -441,6 +437,6 @@ fn make(world: &mut World, brewers: &mut SystemState<Brewer<'static, 'static>>, 
 
 /// A roll in [0, 1) as 0 to 99 (`Misc::Rng::roll0to99`).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a roll in [0, 1) times 100")]
-fn percent(roll: f32) -> u32 {
+pub(crate) fn percent(roll: f32) -> u32 {
     ((roll * 100.0) as u32).min(99)
 }

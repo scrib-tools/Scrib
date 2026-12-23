@@ -157,6 +157,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
 
+**Repairing one's own gear** (`mw_rpg_bevy/src/self_repair.rs`; off, `self_repair.enabled`; **no screen yet**): Use on a hammer in the
+bag opens a `RepairSession`; `RepairRequest` in, `RepairEvent` out, `bench` tells the tool and the damaged pieces. Rules:
+`mw_rpg/src/self_repair.rs`; sounds: `base/records/self_repair.ron`. A tool's uses and a piece's condition are the same attribute,
+`mw_rpg::ATTR_HEALTH`; none means whole. `Rpg::set_carried_local` tells a carried item's script what happened to it.
+
 **Brewing** (`mw_rpg_bevy/src/alchemy.rs`; off, `alchemy.enabled`, on in scene `level-alchemy`; screen `alchemy_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a tool in the bag (`item_use.rs`, `AlchemyDoor`)
 opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Rules:
 `mw_crafting/src/alchemy.rs`; looks and sounds: `mw.brewing` in `base/records/brewing.ron`. An open screen stops the fixed tick, so a

@@ -23,6 +23,7 @@ mod created_tests;
 pub mod dialogue;
 pub mod effects;
 pub mod fall;
+mod fight_gate;
 pub mod flight_look;
 pub mod inventory;
 pub mod inventory_ui;
@@ -42,6 +43,9 @@ pub mod reading;
 #[cfg(test)]
 mod reading_tests;
 pub mod rest;
+pub mod self_repair;
+#[cfg(test)]
+mod self_repair_tests;
 pub mod shot;
 pub mod shot_look;
 pub mod stage_idle;

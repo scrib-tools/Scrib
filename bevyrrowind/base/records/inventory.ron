@@ -24,7 +24,7 @@
   define(kind: "inv.category", id: "light", value: (rank: 6, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "lockpick", value: (rank: 7, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "probe", value: (rank: 8, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
-  define(kind: "inv.category", id: "repair", value: (rank: 9, more: [(verb: Drop, label: "inventory-verb-drop")])),
+  define(kind: "inv.category", id: "repair", value: (rank: 9, verbs: [(verb: Use, label: "inventory-verb-repair", needs: Some("self_repair.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "apparatus", value: (rank: 10, verbs: [(verb: Use, label: "inventory-verb-mix", needs: Some("alchemy.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "misc", value: (rank: 11, more: [(verb: Drop, label: "inventory-verb-drop")])),
 

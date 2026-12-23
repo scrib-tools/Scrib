@@ -273,6 +273,18 @@ in a fight: sInventoryMessage2, no window
 `mw_rpg::damaged`, which the smith's rows are made from too. Whole again means no condition attribute, as the smith
 leaves it, so the piece stacks with whole ones. A damaged stack is mended as one, as at the smith and in OpenMW.
 
+**As built (RP2, host, 2026-12-23; decided by the agents, owner to confirm).** `mw_rpg_bevy/src/self_repair.rs`, off
+(`self_repair.enabled`): Use on a tool opens a session (`RepairOpen`), `RepairRequest::Mend(stack)` is one try,
+`RepairEvent` its answer and the session's note, `bench` what a screen shows. The bag's "Repair" verb needs the switch.
+**No screen yet (RP3):** with the switch on, Use opens a session nobody sees.
+
+- A fight refuses every try as well as the opening (OpenMW: the opening only).
+- Nothing to choose the tool with, only the next of the same record is taken up (OpenMW: also a click on the tool).
+- With no tool left the session stays open and refuses (as OpenMW's window does).
+- The roll counts the tries as well as the tick, as for a brew: an open screen stops the tick.
+- `onpcrepair` is set on the script of the stack that holds the piece (`Rpg::set_carried_local`).
+- The sounds are `ui.feel` rows in `records/self_repair.ron`. Invisibility is not broken, as by no use of an item yet.
+
 ### Recharge (`mw.recharge`)
 
 Self only; pick an enchanted item with a soul gem staged (`mwgui/recharge.cpp` 107-141). Rule `mw.recharge.result`
