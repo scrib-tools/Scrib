@@ -455,6 +455,9 @@ the trade back to the dialogue, as before, with the reason as a toast. Text: the
 - *Price:* `plain(honest) + fence_price(plain(hot))`, at least 1 a hot piece and never above the honest price (goods worth
   nothing: 0), asked through the game's veto seam (`mw_rpg::StolenVet::price`) at every
   quote, so the window shows what Accept pays. The price column quotes each stack as if sold alone.
+- *Sold is gone:* when a deal settles, the game reports each item sold with the count held before it (`GoodsSold`), and those
+  hot pieces leave the ledger (`StolenLedger::leave`, the same count as the price). An honest piece bought in that deal
+  stays honest. Classic: stolen forever.
 - The victim takes its goods back though it is a fence. `VictimOnly` (Classic) knows no hot goods: plain price.
 - *Switch:* `crime.fence.enabled`, off by default: nobody is a fence, prices and refusals as before.
   `CrimeHostRules::fences` = `Some` replaces records and switch. Flipped while a trade is open, lines already on the table
