@@ -1,7 +1,7 @@
-> **Status, 2026-12-23** (plan for S5 and S7 of C8b, read only, nothing built; the spec `superfargoth/docs/specs/combat-delivery.md` wins). All decisions by the agents, owner to confirm.
+> **Status, 2026-12-23** (plan for S5 and S7 of C8b; **built: A1, A2** (section D), A3 onwards not; the spec `superfargoth/docs/specs/combat-delivery.md` wins). All decisions by the agents, owner to confirm.
 
 # Plan: arrows that stick (S5), shot and bolt sounds (S7)
-Nothing built or run. `RPG` = bevyrrowind/crates/mw_rpg_bevy/src, `PL` = .../mw_player_bevy/src, `SC` = superfargoth/crates. OpenMW: raw files of
+Written before anything was built. `RPG` = bevyrrowind/crates/mw_rpg_bevy/src, `PL` = .../mw_player_bevy/src, `SC` = superfargoth/crates. OpenMW: raw files of
 https://github.com/OpenMW/openmw/tree/ca5e2576. Every decision: (decided by the agents, owner to confirm). Game wikis are blocked here: Skyrim etc. rest on search summaries = guess.
 
 ## A. Stick and pick up
@@ -94,3 +94,35 @@ patched record counts at the next shot; a bolt's loop ends with its flight and o
 Not here (bugs.md): melee swish, NPC cast sound, hit_feel ids in Rust.
 
 **Order**: A1 A2 A3 A4, owner looks, B1 B2 B3, A5 B4 B5 A6.
+
+## C. Part A checked against the code at b6ffba8a2 (reading only). Where it differs from A, this wins
+`PJ` = sf_combat/src/projectile.rs, `SH` = sf_combat_bevy/src/projectile.rs, `ST` = sf_physics_bevy/src/stream.rs.
+**Holes in part A**
+- **A4 would freeze the arrow short of the wall**: an ended flight has left `Projectiles`, so `FlightLook.curr` is the last tick's position, up to 0.8 m back. Move the look to the final pose.
+- **Layer**: `item_layer` (ST:759) makes an item of 0.6 m or more a `PROP`, which feet and probes hit: later arrows would stick to an arrow in mid-air. A stuck one must be `DEBRIS` (still in `FOCUS_LAYERS`).
+- **Breakables are fixed bodies**: `hit.body` is `None`, so arrows stick in crates and hang in the air once the crate is gone.
+- **Condition is lost**: `loose` drops what `loadout.take` returns; read health and charge from the stack before it.
+- `sf_combat` has no `sf_controller`: carry the surface as a plain `u16`, named through `Surfaces` (sf_controller_bevy). combat-delivery.md:48 and :63 say `on_impact`, `stick_depth_m`, `StuckSet`: update them.
+
+**A1** `PJ::step`'s closure returns `Option<WorldHit { distance, normal, surface: u16, on_mover: bool }>`; `Ended` gains both; `ProjectileSpec.impact` defaults to Vanish; `burst` only reads `Ended`. Literals and closures to fix
+are in the tests of sf_combat, sf_combat_bevy, `cast/bolt_look_tests`, `cast/bolts_tests`, `effects.rs`.
+**A2, first try without it**: an item placed with no `physics` blob goes in as `Dynamic { asleep: true }` (motion_tests.rs:151) and stays until touched. Prove it first: 8 cm deep in a static box, 120 ticks, also after an
+engine wake, moved < 1 mm. The layer still needs a per-placement word. If it fails: `HOLD_OWNER = "physics.hold"` read beside `motion` (ST:447), cleared by `write_moved`.
+**A3** `place_loose(.., lie: Lie)` (`Falls`, `Stays`); `land` writes `ShotStopped` for `End::World` only; exclusive `stick` after `land`, before `follow_flights` (a new set), shaped as `apply_item_drops`; one `stuck_pose(at, dir,
+depth)`. Evict by `breakable::remove_broken`, never one still queued (cap at least 8). Next number = the highest in the overlay + 1.
+**A4** `stick` records token -> (placement, final pose) only when it placed something; the look goes in the frame its `ItemPivot` exists, or after `handoff_s` (2 s rather than 0.5).
+**Later**: a removing `Destroyed` frees arrows stuck in the broken body. The focus is one thin ray: a 2 cm shaft may be hard to aim at, test the tolerance.
+
+## D. State and what A3 and A4 need (2026-12-23, after building A1 and A2)
+**Built.** A1: `sf_combat::projectile::{WorldHit, Impact, Impacts}`, `Ended.{surface, on_mover}`, `ProjectileSpec.impact`; `projectiles.ron` has no `impact` yet, so nothing changes in play.
+A2: no hold blob needed (a test shows it). `sf_physics_bevy::SMALL_STATE_OWNER` (`physics.small`, empty blob) = `DEBRIS`.
+**A3**, checked in the code, nothing written:
+- `loose` (RPG/shot.rs) reads the piece's `Attrs`: the player's from what `loadout.take` returns; an NPC's from a copy of its stacks taken before `remove`, by the first `StackId` that returns.
+  `Flying` keeps `impact`, `radius` and `Option<LooseItem>`; share the attribute check of `drop_stack` (an NPC's `ATTR_RESTOCK` is ignored, any other extra property: the arrow breaks).
+- `land` queues the `End::World` ones (a clear empties the queue); exclusive `stick`, run only with a queue, after `land`, before `follow_flights`. Roll = `spill_draw(token, 0, 0)`.
+- **Depth from the tip**: the model's front bound is `-shape.aabb[0].z` of `PhysicsBodySource.loader(model)`: a file read, so on the task pool, kept per model, the shot waits in the queue. So the model's origin does not matter.
+- **Grazing hits would float**: `at` is the sphere's centre, `radius` off the surface. Tip = `at + dir * (radius / max(-dir . normal, 0.1) + depth_m)`; a `Drop` puts the tip at `at` and falls (`DROPPED`), so it is never inside what it hit.
+- Cap: remove the lowest `mw.shot` numbers by `remove_broken`, never more than leaves `Streaming::pending_spawns()` of the newest: one still queued would come back as a ghost.
+- `stick.enabled` stays off until A4 is in.
+**A4**: `FlightLook` keeps its last tick's place; `stick` leaves token -> (final pose, placement, ticks left) for looks that exist. `follow_flights` moves the look there (`prev = curr`, `curr` = final) and drops it on the first
+tick that finds the `ItemPivot`: a frame of both at one pose instead of a gap. A clear drops the entries. The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.

@@ -1,0 +1,19 @@
+// The map hold's controls (scene `level-map-hold`; test-scene-kit.md). Open the panel with Insert (pad L3+R3). Action: level/held.rs.
+Kit(
+  title: "Map hold",
+  sections: [
+    ( name: "Sheet", rows: [
+      Toggle( id: "hold", label: "Hold the sheet (off: let go)", action: "hold" ),
+      Slider( id: "reach", label: "Hands reach the sheet in", tunable: "interact.use.reach_s", min: 0.05, max: 1, step: 0.05, unit: "s" ),
+      Slider( id: "let-go", label: "Hands let go, half-life", tunable: "interact.use.let_go_halflife_s", min: 0.02, max: 0.5, step: 0.02, unit: "s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-MAP-hold", look_for: "panel: Hold the sheet on; walk round yourself and the NPC, Tab for first person; then off", questions: [
+      "Third person: does the sheet look held in both of your hands, rather than floating in front of you?",
+      "First person: do you see your hands holding the sheet, and is it where you would hold a map?",
+      "Does the NPC look like someone reading a map?",
+      "When you switch it off, do the arms go back down naturally, on you and on the NPC?",
+    ]),
+  ],
+)

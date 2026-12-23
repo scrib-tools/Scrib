@@ -31,7 +31,6 @@ pub mod activity;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
-mod body_block;
 mod body_lost;
 pub mod concerns;
 pub mod crossing;

@@ -18,7 +18,7 @@ use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_ui::ScreenId;
 use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
-use crate::widgets::{ScreenColors, StatBar, button, classes, label, part, relabel, set_label, spawn_bar};
+use crate::widgets::{ScreenColors, StatBar, button, classes, label, part, relabel, set_label, spawn_bar, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The lines the detail keeps free under the rows, so they stay where they are from row to row.
@@ -196,7 +196,7 @@ pub(crate) fn spawn_sheet_screen(mut commands: Commands, colors: Res<ScreenColor
         let grow = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: Val::Percent(4.0), ..Node::default() };
         let body = commands.spawn((part("sf-sheet-body"), grow, ChildOf(root))).id();
         let detail = commands.spawn((label("sf-sheet-detail", "", &colors), ChildOf(root))).id();
-        commands.entity(detail).insert(Node { flex_shrink: 0.0, min_height: Val::Px(colors.font_size * LINE_HEIGHT * DETAIL_LINES), ..Node::default() });
+        commands.entity(detail).insert(Node { flex_shrink: 0.0, min_height: text_px(colors.font_size * LINE_HEIGHT * DETAIL_LINES), ..Node::default() });
         commands.entity(root).insert(SheetScreenParts { heading, about, body, detail, rows: HashMap::new(), seen: None });
     }
 }

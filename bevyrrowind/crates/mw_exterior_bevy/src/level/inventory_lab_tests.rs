@@ -226,7 +226,7 @@ fn real_install_the_body_wears_the_starting_clothes_and_the_packs_cuirass() {
 }
 
 /// Every bone an `inv.framing` row names is on the player's own skeleton, and at rest its shot shows that bone in the left
-/// third of a 16:9 picture, as the whole-body shots do.
+/// third of a 16:9 picture, as the whole-body shots do. (The creation screen's rows have a column of their own.)
 #[test]
 fn real_install_every_framing_finds_its_bone_and_holds_it_on_the_left() {
     use glam::Vec3;
@@ -239,7 +239,7 @@ fn real_install_every_framing_finds_its_bone_and_holds_it_on_the_left() {
     let rest = rig.skeleton.rest_model();
     // Body space: x to the body's right, which is -x of the engine's axes.
     let bone = |name: &str| rig.skeleton.find(name).map(|j| Vec3::from(rest[j].translation) * player.scale * Vec3::new(-1.0, 1.0, 1.0));
-    let rows: Vec<_> = game.db.iter::<sf_ui_inventory::FramingDef>().filter(|(_, f)| f.bone.is_some()).collect();
+    let rows: Vec<_> = game.db.iter::<sf_ui_inventory::FramingDef>().filter(|(_, f)| f.bone.is_some() && !f.slots[0].as_str().starts_with("chargen")).collect();
     let parts = ["head", "chest", "left_hand", "right_hand", "legs", "feet", "weapon", "shield"];
     assert!(parts.iter().all(|p| rows.iter().any(|(id, _)| id.as_str() == *p)), "{rows:?}");
     for (id, row) in rows {

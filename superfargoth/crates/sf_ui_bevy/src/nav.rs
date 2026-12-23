@@ -41,6 +41,8 @@ pub struct UiOwnsFocus;
 pub struct UiNavEvent {
     pub direction: CompassOctant,
     pub screen: sf_ui::ScreenId,
+    /// The direction is held, and this is not its first step.
+    pub repeated: bool,
 }
 
 /// Stick deflection that counts as a direction.
@@ -154,6 +156,7 @@ pub(crate) fn navigate(
     );
     let held = held_direction(digital, stick);
     // Real time: menus open over a paused game (Time<Virtual> paused) still repeat.
+    let repeated = state.repeat.held == held;
     let Some(direction) = state.repeat.update(held, time.delta_secs()) else {
         return;
     };
@@ -168,6 +171,7 @@ pub(crate) fn navigate(
         events.write(UiNavEvent {
             direction,
             screen: screen.clone(),
+            repeated,
         });
     } else {
         // No neighbour that way (an edge) is fine: focus stays.

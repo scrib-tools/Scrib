@@ -27,8 +27,8 @@
         (name: "wall", shape: Box(size: (4.0, 3.0, 0.3)), at: (4.0, 0.0, 20.0), material: Grey),
     ],
     actors: [
-        (id: "vodunius nuccius", spawn: "near"),
-        (id: "elone", spawn: "middle"),
-        (id: "fargoth", spawn: "far"),
+        (id: "vodunius nuccius", spawn: "near", temperament: "freeze"),
+        (id: "elone", spawn: "middle", temperament: "freeze"),
+        (id: "fargoth", spawn: "far", temperament: "freeze"),
     ],
 )

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two themes, sketched</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#33373b;color:#ddd;font:16px/1.5 system-ui,sans-serif;padding:16px}
+.w{max-width:1100px;margin:0 auto 16px}
+.bar button{font:15px system-ui;padding:7px 14px;margin:0 6px 6px 0;background:#22252a;color:#eee;border:1px solid #666;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:#f0b45c;color:#f0b45c}
+h2{font-size:17px;margin:0 0 6px}
+.world{background:linear-gradient(#8fa3b5,#b7a88c 55%,#5c5647 56%,#3b382f);padding:24px;display:flex;justify-content:center;overflow:hidden}
+.world *{font-family:Georgia,serif}
+.win{width:100%;max-width:640px;padding:12px;color:var(--normal);background:var(--panel)}
+.box{padding:8px;margin:8px 0}
+.b{display:flex;justify-content:space-between;gap:12px;width:100%;background:none;border:0;padding:4px 10px;font-size:18px;color:var(--normal);cursor:pointer;text-align:left}
+.b:hover{color:var(--over)}
+.b[disabled]{color:var(--dead);cursor:default}
+.f{display:inline-flex;width:auto;min-width:120px;justify-content:center;margin:4px 6px 4px 0}
+.tabs .b{display:inline-flex;width:auto}
+.head{color:var(--header)}.link{color:var(--link)}.answer{color:var(--answer)}.notify{color:var(--notify)}
+.cells{display:flex;flex-wrap:wrap;gap:6px}
+.cell{width:64px;height:64px;padding:0;border:0;position:relative;background:var(--cell);cursor:pointer}
+.cell i{position:absolute;inset:12px;border-radius:40% 60% 50% 50%;background:#8d8a80}
+.book{width:100%;max-width:848px;display:grid;grid-template-columns:1fr 1fr;gap:4.4%;padding:3.9% 5.3% 1.4%;color:var(--ink);font-size:clamp(12px,1.9vw,18px);line-height:1.35}
+.book p{margin:0 0 .6em}.book h3{margin:0 0 .4em;font-size:1em;color:var(--heading)}
+.nav{grid-column:1/3;display:flex;justify-content:center;gap:24px}
+.nav .b{width:auto;color:var(--ilink)}
+/* the base: stand-ins for the original art, drawn here, none of it copied */
+.classic{--panel:rgba(0,0,0,.78);--normal:rgb(202,165,96);--over:rgb(223,201,159);--picked:rgb(243,237,221);--header:rgb(223,201,159);--link:rgb(112,126,207);--answer:rgb(150,50,30);--notify:rgb(223,201,159);--dead:rgb(110,102,84);--cell:rgba(51,46,38,.9);--ink:#000;--ilink:rgb(37,49,112);--heading:rgb(150,50,30)}
+.classic .win{border:4px double #7a6238}
+.classic .box{border:2px solid #60502f}
+.classic .f{border:3px double #7a6238}
+.classic .b.on,.classic .b:focus-visible{outline:0;color:var(--picked)}
+.classic .cell.eq{background:repeating-conic-gradient(#7a6238 0 25%,#3a3020 0 50%) 0 0/16px 16px}
+.classic .cell:focus-visible{outline:2px solid rgb(223,201,159);outline-offset:-2px}
+.classic .book{background:repeating-conic-gradient(#c7b48a 0 25%,#bda97e 0 50%) 0 0/24px 24px;border:10px solid #5a3d22}
+.classic .nav .b:focus-visible{color:rgb(58,77,175)}
+/* the colours of ui/themes/quiet/theme.css */
+.quiet{--panel:rgba(8,8,12,.9);--normal:rgb(214,216,222);--over:rgb(255,250,238);--picked:rgb(255,250,238);--header:rgb(255,250,238);--link:rgb(150,186,240);--answer:rgb(170,214,196);--notify:rgb(206,196,174);--dead:rgb(116,118,126);--cell:rgb(27,27,33);--line:rgba(238,240,244,.22);--text:rgb(238,240,244);--accent:rgb(240,180,92);--paper:rgb(233,227,213);--shade:rgb(207,200,184);--edge:rgb(120,110,92);--ink:rgb(28,26,24);--ilink:rgb(30,60,118);--heading:rgb(116,40,20);--pfocus:rgb(120,60,0)}
+.quiet .win,.quiet .box,.quiet .f{outline:1px solid var(--line);outline-offset:-1px}
+.quiet .b.on{color:var(--picked);background:linear-gradient(to top,var(--text) 2px,transparent 2px)}
+.quiet .b:focus-visible{color:var(--accent);background:linear-gradient(to right,var(--accent) 3px,transparent 3px)}
+.quiet .f:focus-visible{outline-color:var(--accent)}
+.quiet .b:not(.f):focus-visible{outline:0}
+.quiet .cell.eq{background:linear-gradient(to top,var(--text) 3px,var(--cell) 3px)}
+.quiet .cell:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.quiet .book{background:linear-gradient(to right,var(--shade),var(--paper) 4%,var(--paper) 46%,var(--shade) 50%,var(--paper) 54%,var(--paper) 96%,var(--shade));outline:1px solid var(--edge)}
+.quiet .nav .b:focus-visible{color:var(--pfocus);background:linear-gradient(to right,var(--pfocus) 3px,transparent 3px)}
+</style></head><body>
+<div class="w"><p>This is a sketch, not a picture of the game. The letters are your browser's, and where Classic shows original art (frames, book, the mark on a worn piece) there is a plain stand-in; no game picture is copied here. Quiet uses the colours of its real style sheet. Press Tab to see which part has the focus.</p>
+<div class="bar"><button data-t="classic">Classic (the default)</button><button data-t="quiet">Quiet (new)</button></div></div>
+<div id="t">
+<div class="w"><h2>Options</h2><div class="world"><div class="win"><div class="tabs"><button class="b">Display</button><button class="b on">Interface</button><button class="b">Audio</button></div>
+<div class="box"><button class="b"><span>Theme</span><span id="n"></span></button><button class="b"><span>Main menu style</span><span>Classic</span></button><button class="b" disabled><span>A row that cannot be picked</span><span>Off</span></button></div>
+<button class="b f">Back</button></div></div></div>
+<div class="w"><h2>Message box, and the kinds of text</h2><div class="world"><div class="win" style="max-width:480px;text-align:center"><p>Leave without saving?</p><p><span class="head">a heading</span>, <span class="link">a link</span>, <span class="answer">an answer</span>, <span class="notify">a notice</span></p><button class="b f">Yes</button><button class="b f">No</button></div></div></div>
+<div class="w"><h2>An open book</h2><div class="world"><div class="book"><div><h3>Day 12</h3><p>The ferry came in late. I asked at the harbour gate and was told to wait for morning.</p><p>The page has the same size in both themes, so a book turns its pages at the same words.</p></div><div><h3>Day 13</h3><p>The smith knows more than he says. I will go back when the lamps are lit.</p></div><div class="nav"><button class="b">Previous</button><button class="b">Next</button><button class="b">Close</button></div></div></div></div>
+<div class="w"><h2>Inventory cells</h2><div class="world"><div class="win"><div class="cells"><button class="cell eq" aria-label="worn"><i></i></button><button class="cell" aria-label="item"><i></i></button><button class="cell eq" aria-label="worn"><i></i></button><button class="cell" aria-label="item"><i></i></button><button class="cell" aria-label="item"><i></i></button><button class="cell" aria-label="empty"></button></div><p>The first and the third are worn.</p></div></div></div>
+</div>
+<div class="w"><p>Not changed by Quiet: item icons while the drawn item is not ready yet, pictures inside books, the intro and menu videos, and the main menu, which has its own setting.</p></div>
+<script>
+const t=document.getElementById('t'),bs=[...document.querySelectorAll('.bar button')];
+function pick(k){t.className=k;document.getElementById('n').textContent=k==='quiet'?'Quiet':'Classic';bs.forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===k))}
+bs.forEach(b=>b.onclick=()=>pick(b.dataset.t));pick('quiet');
+</script></body></html>

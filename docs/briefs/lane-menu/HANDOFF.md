@@ -1,18 +1,46 @@
-# Handoff of the menu lane (2026-12-22, 17:30 UTC)
+# Handoff of the menu lane (2026-12-23, 00:25 UTC)
 
-Row 1 (main menu) is built, behind `ui.main_menu.look` (Options > Interface > Main menu style): `classic`, the menu as on main, is the default; `modern` is the new one. Rows 2 to 6 are not started. Goes away with this folder in the lane's last slice.
+Built, all behind options with today's look as the default, none seen running:
+- Row 1, main menu: `ui.main_menu.look`.
+- Row 3, theme list: `ui.theme.active`, `ui.theme` records (`base/records/ui_themes.ron`, `based_on`, `shows_focus`, `styles_loading`), mods' own sheets.
+- Row 2, theme `quiet`: `base/ui/themes/quiet/theme.css`.
+- Row 4: the HUD layout's engine, the player's file, the setting, and parts a mod adds (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`, `sf_ui_screens/src/hud_shown.rs`, `base/framework/records/hud_parts.ron`), and the edit mode by keys, pad and mouse (pause menu, HUD layout; check HL-1).
 
-- `AUDIT.md`: where the interface enlarges original pictures, how themes work and what is missing, every HUD part, how scales work (read from code before row 1; its main menu lines are out of date).
-- `RESEARCH.md`: sourced findings and values for menus, HUD editing, interface and text size. `[S]` = seen only as a search result: open the source before a spec quotes it.
+- `AUDIT.md`, `RESEARCH.md`: read from code and sources before row 1; `[S]` = seen only as a search result.
+- `DESIGN-HUD.md`, `DESIGN-SIZES.md`: what to build next, slice by slice.
 
 ## How to work here
 - A first build takes about 22 minutes on the cloud machine, the game crate's tests 12 more. Start `cargo test --no-run` for the crates of the row in the background first. Environment: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; clang and lld are installed.
 - `tools/work_gate.mjs` stops an agent at 260k tokens. The first builder spent all of it reading whole documents. Give an agent one deliverable, the line numbers, and tell it to grep.
 - Run clippy with `--all-targets` before a push: CI refused two small things here.
 
-## Next rows, with what was found
-2. Stretched pictures. Enlarged today: book and journal page (`tx_menubook.dds`, about 2x), scroll, equipped frame of window cells, small icons until the item's own picture is ready, loading splashes, intro videos. Frames are 1:1 and tiled. The dark journal inks are made for the paper art: replace both together. The main menu's classic look is back through `ui.main_menu.look` (rules `.classic` in `theme.css`), not through a theme; `ThemeDef::menu_art` is gone. The other screens' classic look still needs its own `ui.theme` record and sheet.
-3. Theme list. `UiRegistry::extend_themes` exists. Missing: `UiCssSheets.mods` is never filled in the game, so a mod's sheet is never loaded; `ui.theme` records of mods are not read into the game's registry; no setting; `ThemeDef.fonts` has no reader; the focus ring is switched off at start for every theme. The options code has run-time lists (`options_from`, `offer_options`).
-4. HUD layout. Toasts, enemy bars and the lock marker are roots of their own, not children of the HUD. Bevy UI has no opacity per node: a fade multiplies each colour. Suggested storage: one of 9 anchors, offset from the safe area in 1080-line units, scale, opacity, shown always / automatic / never, and whether it was moved at all. The keys and pad bindings of the edit mode need care: CONTRIBUTING keeps new keys for the owner, so use the existing interface actions.
-5. Sizes. `UiScale` is never set, `hud_scale` and `menu_scale` have no reader, `text_scale` no writer; most screens use a fixed 18 px. The main menu and the Carry view size in vh, which `UiScale` does not reach: the tokens `--menu-*` in `theme.css` are the one place to change.
-6. Modders' page: not started. `ui.backdrop` (row 1) has a test with a made-up mod to copy from (`mw_mods` `menu_background`).
+- After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
+
+## Next, in order
+At work since 2026-12-23 05:55 UTC: slice 2 (a), (b), (c) of row 5, then slice 3.
+
+Row 4 is built; its notes that still hold:
+   - A mod cannot patch one part inside a `ui.hud_layout` (dots in the ids split the path): it defines a layout of its own. A mod's own `.ftl` is not read
+     by the game (`mw_controls_bevy` `strings`, TODO there), so its labels are the text itself.
+   - The quest line stays right-aligned at a left anchor; a reply panel set to Never still lifts the toasts.
+   - A part in the middle of the panel's own edge is under the panel: keys or the arrows pick it. Each wheel notch is one undo.
+   - Mouse tests need real picking: `Mouse` in `tests_hud_edit.rs` (a window, a pointer, visibility set by hand).
+   - From the review of 04:04 UTC (2026-12-23), open: Back with a part held undoes one step only, so after a turn of the wheel the size goes back and the place stays
+     (`sf_ui_screens/src/hud_edit.rs`, the wheel marks the draft again); a layout file that does not read is told to the log only, not to the player.
+   - A push cancels the CI run before it, and the Windows tests take about 35 minutes: hold pushes until a run you need has ended.
+1. **Row 5, `DESIGN-SIZES.md`.** Slice 1 (text pass, row `ui.size.text`, books cut for the sheet's font) is built. Left, in order:
+   - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, table `scr/demo/sizes.rs`, check `scr/demo/clip.rs`; made-up 20 px sheet, 1920x1080 only). `SIZES_LIST=1 ... tests_sizes --nocapture` prints
+     the list `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored` writes every node's place at 100 %, for a diff before and after. Still faulty, at the size named and every larger one:
+     - `journal`: `sf-journal-tab` and `sf-journal-filter` from 75 % in long words (`flex_wrap` moves them at 100 % in everyday words, so wrap only when the text is larger, or widen the side by `text_px`); `sf-journal-block`
+       from 125 % in everyday words, 13 px below `sf-reader-page-body` (perhaps only the unseen start of the next page, see `mw_boot_bevy` `ui_theme_book_tests.rs`: check before mending).
+     - `sheet`: `sf-sheet-detail` from 100 %, a 400 letter description. `creation text`: `sf-chargen-input` from 75 %, a 60 letter name wraps in a one-line field.
+     - `inventory`, `inventory count`, `container`: `sf-inventory-name` from 75 %, a name wider than its cell; the tooltip has it whole. Mending it changes the picture at 100 %: the owner's call.
+   - **Slice 2, not started:** (a) the same table under the shipped sheets (`morrowind`, `quiet`) in `mw_boot_bevy`: `sizes::check(cases, screen, known, app)` takes any app; give it `sizes::registry()`, `JournalUiPlugin::<DemoWorld>`,
+     `QuestLinePlugin` and wait for the sheet's font. No fault of the game's sheets is known or excluded, their px boxes (`.sf-journal-index`, main menu entry and version) are untouched. (b) 1280x720. (c) A maximum of 96 / 94 % for windows that
+     have none (`trade`, `container`, `inventory`, `service list`): at 150 % trade is 1650x900, too large for 1280x720. (d) `max_width` for the HUD's prompt, list and marks: whole at 1920 in the table, so not changed.
+   - A second factor (interface scale) goes into `Sizes` and `SIZES` of `scr/demo/sizes.rs`; `Known` holds the text size only.
+   - Slices 3 and 4 as designed. In slice 3 `vh` fonts need text x interface in `sf_ui_bevy/src/text_size.rs` `enlarged` and in the measurer. The marker and enemy bar fix for `UiScale` is done already.
+   - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`); no `ui.size.interface` yet.
+   - The size goes on every `TextFont`, so developer panels grow too.
+2. **Row 6**, the modders' page. Tests with made-up mods to copy: `mw_mods` `menu_background`, `mw_boot_bevy/src/ui_theme_mod_tests.rs`.
+3. Untested in row 3: the step from the loaded profile (`mods::load`) to `UiCssSheets.mods`. Two theme switches within one reload may still leave a value of the first (not seen, by reading `sf_ui_css/src/plugin.rs` `attribute_errors`).

@@ -10,7 +10,7 @@
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{InputFocus, InputFocusVisible};
-use bevy_text::{EditableText, FontSize, TextColor, TextFont};
+use bevy_text::{EditableText, FontSize, LineBreak, TextColor, TextFont, TextLayout};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, InteractionDisabled};
 use bevy_ui_widgets::{Button, ScrollIntoView, Slider, SliderOrientation, SliderRange, SliderStep, SliderThumb, SliderValue, TextInput, TrackClick};
@@ -89,9 +89,10 @@ pub struct ScreenColors {
     pub map_cover: Color,
     /// A pin the player put on the map.
     pub map_pin: Color,
-    /// Outline of the focused part while focus is visible; `None` for a theme that shows focus
-    /// itself (`:focus-visible`).
+    /// Outline of the focused part while focus is visible; `None`: never.
     pub focus_ring: Option<Color>,
+    /// The theme in force shows focus itself (`:focus-visible`), so there is no outline ([`crate::ThemePlugin`] keeps it).
+    pub theme_shows_focus: bool,
     pub font_size: f32,
     /// The HUD's aiming reticle: its size with nothing drawn, its line (px), and its size at full draw as a share of the first.
     pub reticle: f32,
@@ -122,6 +123,7 @@ impl Default for ScreenColors {
             map_cover: Color::srgb(0.89, 0.82, 0.66),
             map_pin: Color::srgb(0.69, 0.17, 0.13),
             focus_ring: Some(Color::srgb(0.98, 0.82, 0.45)),
+            theme_shows_focus: false,
             font_size: 18.0,
             reticle: 48.0,
             reticle_line: 2.0,
@@ -137,6 +139,17 @@ impl ScreenColors {
             ..TextFont::default()
         }
     }
+}
+
+/// A length for a box that holds text: `px` at the text size 100 %, and more or less with the player's text size (`RemSize`).
+pub const fn text_px(px: f32) -> Val {
+    Val::Rem(px / bevy_text::DEFAULT_REM_SIZE_PX)
+}
+
+/// A line breaks inside a word that has no room of its own, so a long word stays in its box. A button's words have it; a
+/// [`label`] takes it next to its bundle.
+pub fn breaks_words() -> TextLayout {
+    TextLayout::linebreak(LineBreak::WordOrCharacter)
 }
 
 /// A text part in another colour than the default.
@@ -197,7 +210,7 @@ fn button_with(part: (Name, UiPart, UiClass), text: impl Into<String>, colors: &
         },
         Button,
         UiFocusable,
-        children![(Text::new(text), colors.font(1.0), TextColor(colors.text))],
+        children![(Text::new(text), colors.font(1.0), TextColor(colors.text), breaks_words())],
     )
 }
 
@@ -230,6 +243,7 @@ pub fn spawn_button(
             Text::new(text),
             colors.font(1.0),
             TextColor(colors.text),
+            breaks_words(),
             ChildOf(button),
         ))
         .id();
@@ -307,15 +321,15 @@ pub struct WindowFrame {
 }
 
 impl WindowFrame {
-    /// `width` x `height` percent of the viewport, clamped to `min` and `max` px.
+    /// `width` x `height` percent of the viewport, clamped to `min` and `max` px at the text size 100 %.
     pub const fn share(width: f32, height: f32, min: [f32; 2], max: [f32; 2]) -> Self {
         Self {
             width: Val::Percent(width),
             height: Val::Percent(height),
-            min_width: Val::Px(min[0]),
-            min_height: Val::Px(min[1]),
-            max_width: Val::Px(max[0]),
-            max_height: Val::Px(max[1]),
+            min_width: text_px(min[0]),
+            min_height: text_px(min[1]),
+            max_width: text_px(max[0]),
+            max_height: text_px(max[1]),
         }
     }
 }
@@ -501,6 +515,18 @@ pub fn spawn_bar(
     bar: StatBar,
     colors: &ScreenColors,
 ) -> Entity {
+    spawn_bar_in(commands, parent, name, bar, colors.bar_fill, colors)
+}
+
+/// [`spawn_bar`] with another fill than the default.
+pub fn spawn_bar_in(
+    commands: &mut Commands,
+    parent: Entity,
+    name: &'static str,
+    bar: StatBar,
+    fill: Color,
+    colors: &ScreenColors,
+) -> Entity {
     commands
         .spawn((
             part(name),
@@ -520,7 +546,7 @@ pub fn spawn_bar(
                     height: Val::Percent(100.0),
                     ..Node::default()
                 },
-                BackgroundColor(colors.bar_fill),
+                BackgroundColor(fill),
             )],
         ))
         .id()
@@ -624,7 +650,7 @@ pub(crate) fn sync_bars(
 
 /// The fallback focus ring: an outline on the focused part while focus is visible (pad or key
 /// navigation, never after the mouse: `InputFocusVisible`). Themes restyle `:focus-visible`;
-/// [`ScreenColors::focus_ring`] `None` turns the outline off for a theme that does.
+/// [`ScreenColors::theme_shows_focus`] turns the outline off for a theme that does.
 pub(crate) fn focus_ring(
     mut commands: Commands,
     focus: Res<InputFocus>,
@@ -633,7 +659,7 @@ pub(crate) fn focus_ring(
     parts: Query<(), With<UiPart>>,
     mut ringed: Local<Option<Entity>>,
 ) {
-    let shown = colors.focus_ring.is_some() && visible.is_some_and(|v| v.0);
+    let shown = colors.focus_ring.is_some() && !colors.theme_shows_focus && visible.is_some_and(|v| v.0);
     let now = focus
         .get()
         .filter(|e| shown && parts.contains(*e));

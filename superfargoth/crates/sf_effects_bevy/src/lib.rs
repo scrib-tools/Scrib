@@ -43,14 +43,30 @@ use bevy_log::warn;
 use bevy_time::Time;
 pub use sf_effects;
 use sf_effects::{
-    ActiveSet, ActorRef, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut,
-    EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, SourceRef, SourceTable, SpellBook, WornSource,
+    ActiveSet, ActorRef, Body, Carried, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut,
+    EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, Limits, SourceRef, SourceTable, SpellBook, Tag, Tagged,
+    WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE, WORDS_REPEAT_SHARE, WornSource, count,
 };
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, StatTick, Stats};
 
 #[cfg(test)]
 mod tests;
+
+/// What a sentence of words keeps to, bound from the `magic.words.*` tunables: the content builds its
+/// `sf_effects::MagicTables` with these, and again when they change.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WordLimits(pub Limits);
+
+fn bind_limits(app: &mut App) {
+    use WordLimits as L;
+    app.init_resource::<L>().register_tunables(sf_effects::TUNABLES);
+    let _max = app.add_tunable(&WORDS_MAX).bind_resource(|l: &mut L, v| l.0.max = count(v));
+    let _then = app.add_tunable(&WORDS_MAX_THEN).bind_resource(|l: &mut L, v| l.0.max_then = count(v));
+    let _repeat = app.add_tunable(&WORDS_REPEAT_SHARE).bind_resource(|l: &mut L, v| l.0.repeat_share = v);
+    let _cost = app.add_tunable(&WORDS_MIN_COST_SHARE).bind_resource(|l: &mut L, v| l.0.min_cost_share = v);
+}
 
 /// The effect definitions (content data), shared.
 #[derive(Resource, Clone, Debug)]
@@ -79,15 +95,24 @@ pub struct Effects {
     pub owner: ActorRef,
     pub active: ActiveSet,
     pub book: SpellBook,
+    /// The tags content gives the character itself (what it is made of, whose side); content sets them again after a load.
+    pub tags: Vec<Tag>,
 }
 
 impl Effects {
+    /// It carries `tag` or a narrower one: its own, or granted by a running effect.
+    #[must_use]
+    pub fn has_tag(&self, defs: &EffectTable, tag: &Tag) -> bool {
+        Carried { own: &self.tags, active: &self.active, defs }.has(tag)
+    }
+
     /// Nothing active, an empty book.
     pub fn new(owner: ActorRef) -> Self {
         Self {
             owner,
             active: ActiveSet::new(),
             book: SpellBook::new(),
+            tags: Vec::new(),
         }
     }
 
@@ -123,6 +148,7 @@ impl Effects {
                 owner,
                 active,
                 book,
+                tags: Vec::new(),
             },
             ops,
         )
@@ -227,6 +253,7 @@ impl Plugin for SfEffectsPlugin {
         if !app.is_plugin_added::<sf_stats_bevy::SfStatsPlugin>() {
             app.add_plugins(sf_stats_bevy::SfStatsPlugin);
         }
+        bind_limits(app);
         app.init_resource::<SourceTableRes>()
             .init_resource::<EffectRulesRes>()
             .init_resource::<EffectIds>()
@@ -342,7 +369,11 @@ fn run_commands(
     };
     let (tick, dt) = (tables.tick.0, tables.time.delta_secs());
     for c in read.0.read(&commands) {
-        let Some((mut fx, sheet)) = index.get(c.target).and_then(|e| effects.get_mut(e).ok())
+        let entity = index.get(c.target);
+        // The target's set and book leave the component for the step, so that the step may ask about others.
+        let Some((mut active, mut book)) = entity
+            .and_then(|e| effects.get_mut(e).ok())
+            .map(|(mut fx, _)| (std::mem::take(&mut fx.active), std::mem::take(&mut fx.book)))
         else {
             warn!(
                 "effects: command for {:?}, which has no effects; dropped",
@@ -350,30 +381,35 @@ fn run_commands(
             );
             continue;
         };
-        let sheet = sheet.map(|s| s.view(&stats.0));
-        let env = EffectEnv::new(
-            &defs.0,
-            &stats.0,
-            &tables.sources.0,
-            &tables.rules.0,
-            sheet,
-            tables.clock.0,
-        );
-        let mut ctx = EffectCtx {
-            target: c.target,
-            tick,
-            dt,
-            ids: &mut ids.0,
-        };
-        let fx = &mut *fx;
-        sf_effects::apply_book(
-            &env,
-            &mut fx.active,
-            &mut fx.book,
-            &c.ops,
-            &mut ctx,
-            &mut pending.0,
-        );
+        {
+            let body = |who: ActorRef| {
+                let (fx, sheet) = effects.get(index.get(who)?).ok()?;
+                Some(Body { sheet: sheet.map(|s| s.view(&stats.0)), tags: &fx.tags, active: &fx.active })
+            };
+            let me = body(c.target);
+            let env = EffectEnv {
+                tags: me.map_or(&[], |b| b.tags),
+                others: &body,
+                ..EffectEnv::new(
+                    &defs.0,
+                    &stats.0,
+                    &tables.sources.0,
+                    &tables.rules.0,
+                    me.and_then(|b| b.sheet),
+                    tables.clock.0,
+                )
+            };
+            let mut ctx = EffectCtx {
+                target: c.target,
+                tick,
+                dt,
+                ids: &mut ids.0,
+            };
+            sf_effects::apply_book(&env, &mut active, &mut book, &c.ops, &mut ctx, &mut pending.0);
+        }
+        if let Some((mut fx, _)) = entity.and_then(|e| effects.get_mut(e).ok()) {
+            (fx.active, fx.book) = (active, book);
+        }
     }
 }
 

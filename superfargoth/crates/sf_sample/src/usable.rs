@@ -87,7 +87,7 @@ pub(crate) fn add(app: &mut App, content: &Content) {
         .init_resource::<HudView>()
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, press.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
-        .add_systems(Update, prompt.after(ActivationSystems::Default).before(ScreenSystems::Sync));
+        .add_systems(Update, prompt.after(ActivationSystems::Default).after(crate::items::lay).before(ScreenSystems::Sync));
 }
 
 /// Lights and doors as their records have them at the start.
@@ -179,8 +179,9 @@ fn prompt(
             let words = data.vocabulary();
             let key = format!("verb-{}", words.verb_name(choice.verb)?);
             let verb = strings.0.text(&key).or_else(|| words.label(choice.verb).map(str::to_owned))?;
-            let name = usables.0.iter().find(|u| Some(u.placement) == state.target()).and_then(|u| u.name.as_ref());
-            (verb, name.map(called))
+            // Just taken away: the focus hears of it with the next tick.
+            let target = usables.0.iter().find(|u| Some(u.placement) == state.target())?;
+            (verb, target.name.as_ref().map(called))
         };
         // The action layer has no say here: a press always reaches `press`.
         Some(UsePrompt { verb, target, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })

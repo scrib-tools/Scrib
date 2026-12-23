@@ -5,6 +5,13 @@ through `StatOp` with `SourceId`s) and [rule-hooks.md](rule-hooks.md) "Declaring
 mapping: `../../../bevyrrowind/docs/specs/effects-adapter.md`. Blocks: spells, potions, alchemy, enchanting, spellmaking,
 MWScript `AddSpell`/`Cast`, stats S8 (source re-registration).
 
+**Extended by [magic.md](magic.md)** (2026-12-23, design): tags, conditions, triggers, travel shapes, ways of casting, the resource a cost
+names, and spells as sentences of words that compile into the `SourceDef`s below. Where the two differ, magic.md wins.
+
+**Code against this page** (read 2026-12-23): no record kind for effects exists yet, content builds every `EffectDef`; the def has no `school`,
+`presentation`, `period`, `ranges` or `crafting`; the school's skill is `SourceDef::skill`; the self range is `Range::OnSelf`; the ops
+`Equip`, `Unequip`, `EndByCaster` and `Clear` and `RequestPhase::Tick` do not exist; a cast always pays from `Role::Mana`.
+
 ## Goal
 
 One runtime for everything that puts a timed or permanent effect on a character: cast spells, innate abilities,
@@ -46,7 +53,7 @@ records), `sf_rules`, `sf_ids` (keys, seeded rolls), `sf_rpg::GameTime` (world c
 
 All types `Clone, Debug, PartialEq, Serialize, Deserialize`; shell types also `Reflect`.
 
-### Effect definitions (`EffectDef`, record kind `effect`)
+### Effect definitions (`EffectDef`; as a file `sf.effects.effect`, magic.md)
 
 `EffectDef { key: EffectKey, archetype: Archetype, arg: ArgKind /* None | Stat(group) | Record(kind) */, flags,
 school: TagId, base_cost: f32, resisted_by: SmallVec<[StatKey; 2]>, weakened_by: SmallVec<[StatKey; 1]>,
@@ -321,8 +328,8 @@ Printed by `#[ignore = "measurement"]` tests. An `ActiveSource` with 4 inline ef
 
 | Engine | What it does | Us |
 |---|---|---|
-| UE GAS ([Epic](https://dev.epicgames.com/documentation/en-us/unreal-engine/gameplay-effects-for-the-gameplay-ability-system-in-unreal-engine), [tranek](https://github.com/tranek/GASDocumentation)) | Instant / duration / infinite, period, stacking (source or target, limit, refresh), magnitude calcs, executions, tags, immunity, removal by handle, prediction | **Match**: spec vs instance, policies, period, stacking with limit and refresh, removal by handle and query, caller-supplied rolls. **Differ**: no tags or immunity (gap, medium: resist and `CureFilter` cover the first pack); no prediction (host-only) |
-| Creation ([CK: Magic Effect](https://ck.uesp.net/wiki/Magic_Effect)) | Archetyped `MagicEffect`s, flags, casting type, delivery, resist value, conditions; spell types; Papyrus events | **Match**: archetype enum, flags, actor-value resistance, spell types as source classes, scripts via `Request`. **Differ**: no per-effect conditions (gap, low); no concentration casting (gap, medium: periodic effect refreshed while held) |
+| UE GAS ([Epic](https://dev.epicgames.com/documentation/en-us/unreal-engine/gameplay-effects-for-the-gameplay-ability-system-in-unreal-engine), [tranek](https://github.com/tranek/GASDocumentation)) | Instant / duration / infinite, period, stacking (source or target, limit, refresh), magnitude calcs, executions, tags, immunity, removal by handle, prediction | **Match**: spec vs instance, policies, period, stacking with limit and refresh, removal by handle and query, caller-supplied rolls. **Differ**: no tags or immunity yet (designed: magic.md "Tags", `needs`); no prediction (host-only) |
+| Creation ([CK: Magic Effect](https://ck.uesp.net/wiki/Magic_Effect)) | Archetyped `MagicEffect`s, flags, casting type, delivery, resist value, conditions; spell types; Papyrus events | **Match**: archetype enum, flags, actor-value resistance, spell types as source classes, scripts via `Request`. **Differ**: no per-effect conditions and no concentration casting yet (designed: magic.md "Conditions", "Casting") |
 | OpenMW ([`activespells.cpp`](https://github.com/OpenMW/openmw/blob/ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f/apps/openmw/mwmechanics/activespells.cpp)) | `ActiveSpellParams` of `ActiveEffect`s, mutate-and-invert, abilities re-synced each frame | **Match**: two-level model, flags, stacking key (source, caster, item), clipped last tick, reflect/absorb before resist. **Differ**: aggregation; magnitude rolled once (OpenMW re-rolls rates); host op, not re-sync; NPC effects kept across unload |
 
 ## Tests

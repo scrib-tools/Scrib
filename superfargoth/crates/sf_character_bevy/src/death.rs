@@ -17,6 +17,8 @@
 //!   `PoseAtRest`, cleared when the body moves again). A placement spawned with it gets [`RestPoseBefore`]: the host
 //!   shows that pose at once and hands the body to its physics layer lying still (no fall). Without it (an older save,
 //!   a save taken while the body still fell) the host lays the body out as before.
+//! - **What it had out** ([`DEATH_READINESS_STATE_OWNER`]): one that died with its weapon out has it out when spawned
+//!   again ([`CharacterReadiness`]); without the blob (an older save, too) it has it put away.
 //!
 //! What `OpenMW` saves of a dead actor (components/esm3/creaturestats.hpp 55-88, cpp 233-285, commit bbd200cd): the
 //! dead flags, the death animation's index and the time of death; health stays 0. Here: the fact and its time, and
@@ -27,11 +29,12 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
 use sf_anim::Trs;
+use sf_character::Readiness;
 use sf_records::RecordId;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass};
 use sf_world_bevy::WorldOverlay;
 
-use crate::CharacterPlacement;
+use crate::{CharacterPlacement, CharacterReadiness};
 
 /// The overlay state blob of a dead actor ([`DeathFact`]).
 pub const DEATH_STATE_OWNER: &str = "death";
@@ -84,6 +87,28 @@ pub fn record_death(overlay: &mut PlacementOverlay, id: PlacementId, fact: Death
 #[must_use]
 pub fn death_of(overlay: &PlacementOverlay, id: PlacementId) -> Option<DeathFact> {
     overlay.state(id, DEATH_STATE_OWNER).map(DeathFact::decode)
+}
+
+/// The overlay state blob of a dead actor that had its weapon out: one byte, [`DRAWN`].
+pub const DEATH_READINESS_STATE_OWNER: &str = "death_readiness";
+
+// tunables: const (format value)
+const DRAWN: u8 = 1;
+
+/// Keeps what placement `id` had out as it died (module docs); written beside its [`record_death`], only for drawn.
+pub fn record_death_readiness(overlay: &mut PlacementOverlay, id: PlacementId, readiness: Readiness) {
+    if readiness == Readiness::Drawn {
+        overlay.set_state(id, DEATH_READINESS_STATE_OWNER, vec![DRAWN]);
+    }
+}
+
+/// Whether dead placement `id` had its weapon out.
+#[must_use]
+pub fn death_readiness_of(overlay: &PlacementOverlay, id: PlacementId) -> Readiness {
+    match overlay.state(id, DEATH_READINESS_STATE_OWNER) {
+        Some([DRAWN]) => Readiness::Drawn,
+        _ => Readiness::Sheathed,
+    }
 }
 
 /// The overlay state blob of a dead actor's rest pose ([`DeathPose`]).
@@ -238,8 +263,8 @@ pub struct DiedBefore(pub DeathFact);
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct RestPoseBefore(pub Arc<DeathPose>);
 
-/// New placement characters whose placement holds a [`DeathFact`] get [`DiedBefore`] (any spawner: the stock one,
-/// a level's, a test's).
+/// New placement characters whose placement holds a [`DeathFact`] get [`DiedBefore`] and what they had out (any
+/// spawner: the stock one, a level's, a test's).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn mark_died_before(mut commands: Commands, fresh: Query<(Entity, &CharacterPlacement), Added<CharacterPlacement>>, overlay: Option<Res<WorldOverlay>>) {
     let Some(overlay) = overlay else { return };
@@ -250,6 +275,9 @@ pub fn mark_died_before(mut commands: Commands, fresh: Query<(Entity, &Character
     for (entity, placement) in &fresh {
         if let Some(fact) = death_of(&overlay, placement.0) {
             commands.entity(entity).try_insert(DiedBefore(fact));
+            if death_readiness_of(&overlay, placement.0) == Readiness::Drawn {
+                commands.entity(entity).try_insert(CharacterReadiness(Readiness::Drawn));
+            }
             if let Some(pose) = death_pose_of(&overlay, placement.0) {
                 commands.entity(entity).try_insert(RestPoseBefore(Arc::new(pose)));
             }

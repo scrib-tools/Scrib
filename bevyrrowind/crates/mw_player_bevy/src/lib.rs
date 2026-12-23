@@ -65,6 +65,7 @@ pub mod held;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
+mod menu_cursor;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod fighter_arms;
@@ -123,9 +124,9 @@ use sf_physics_bevy::{Physics, PhysicsStreaming};
 use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
-use sf_world::{PlacementId, WorldspaceId};
+use sf_world::{Location, PlacementId, WorldspaceId};
 use sf_world_bevy::big_space::prelude::CellCoord;
-use sf_world_bevy::{ActiveWorldspace, FadePhase, FadeTransition, StreamingSystems, TravelArrived, WorldPosOf, from_grid, to_grid};
+use sf_world_bevy::{ActiveWorldspace, FadePhase, FadeTransition, StartTravel, StreamingSystems, TravelArrived, WorldPosOf, from_grid, to_grid};
 
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
 pub use focus_bodies::{FocusBodies, FocusBody};
@@ -149,6 +150,12 @@ const ARRIVAL_WAIT_MAX_SECS: f32 = 10.0;
 const PLACE_ABOVE_M: f32 = 1.0;
 /// ... and looks this far below the feet, meters (further down, the fall guards take over).
 const PLACE_BELOW_M: f32 = 5.0;
+/// An arrival over nothing at all looks for ground this far around it, meters ([`near_ground`]).
+// tunables: const (a safety net for broken content, runs once at full black)
+const HOLE_SEARCH_M: f32 = 32.0;
+/// ... on circles, and at points along them, this far apart, meters.
+// tunables: const (about a body's width, see HOLE_SEARCH_M)
+const HOLE_STEP_M: f32 = 1.0;
 /// Placed feet sit this far above the found ground, meters (`OpenMW` `sGroundOffset`, 1 unit).
 const GROUND_OFFSET_M: f32 = 0.02;
 /// The swept shape's ground stands unless the thin ray's differs by more, meters (`OpenMW`
@@ -431,6 +438,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     }
     let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
+    hud::add_layout(app, db.as_deref());
     surface_fx::add::<Physics>(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);
@@ -467,10 +475,11 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 respawn_on_load.before(sf_death_bevy::DeathSystems),
                 arrive,
                 follow_worldspace,
-                guard_fall,
+                fall_guard(),
                 obstacle,
                 controls_active,
                 grab_cursor,
+                menu_cursor::hide_menu_cursor,
             )
                 .chain(),
         )
@@ -666,6 +675,16 @@ pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Ent
             }),
             CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
                 e.insert(SwizzleAxis::YXZ);
+            }),
+            CameraAction::ZoomHold => bind(commands, keymap, Control::ZoomHold, action, plain),
+            // The look stick's vertical axis; the sideways one goes to Y, which a single number drops.
+            CameraAction::ZoomStick => bind(commands, keymap, Control::Look, action, |b, e| {
+                e.insert(DeadZone::default());
+                if matches!(b, Binding::MouseMotion { .. }) {
+                    e.insert(Scale::splat(0.0));
+                } else if !sf_ui_bevy::is_vertical_axis(b) {
+                    e.insert(SwizzleAxis::YXZ);
+                }
             }),
             CameraAction::ToggleView => bind(commands, keymap, Control::ToggleView, action, plain),
             CameraAction::SwapShoulder => {}
@@ -875,9 +894,10 @@ pub struct RestoreBody(pub Option<(ActionState, Locomotion)>);
 
 /// The last arrival pose, feet and yaw (door marker, save-load position or first spawn; the
 /// ground placement on release refines it): where the fall guards return the player when no
-/// ground is known ([`guard_fall`]).
-#[derive(Resource, Default, Clone, Copy, Debug)]
-pub struct ArrivalSpot(pub Option<(WorldPos, f32)>);
+/// ground is known ([`guard_fall`]). Second: where the player last stood in this life, whatever the
+/// worldspace: an arrival with no ground around it goes back there ([`await_ground`]).
+#[derive(Resource, Default, Clone, Debug)]
+pub struct ArrivalSpot(pub Option<(WorldPos, f32)>, pub(crate) Option<(Location, f32)>);
 
 /// A load's arrival replaces the player's body (save.md "Loading": a load is a full replace, never
 /// a merge; player-death.md "Revive"): the old body goes and a fresh one takes its place, as
@@ -949,6 +969,9 @@ pub fn arrive(
         camera.set_look(Look::new(look.yaw, 0.0));
         mode.last_ground = None;
         spot.0 = Some((body.loco.position, body.loco.motion.yaw));
+        if travel.reload {
+            spot.1 = None; // another life's place
+        }
         // The cut re-streams the collision (a load reloads every resident cell): hold the body
         // until the floor under it is in (`await_ground`).
         commands.entity(camera.follow).insert(AwaitingGround);
@@ -958,8 +981,11 @@ pub fn arrive(
 /// Releases the arrived body ([`AwaitingGround`]) once the collision around its feet is in and
 /// the fade's destination is ready; keeps the screen black meanwhile, so the frozen frames
 /// never show. Gives up after [`ARRIVAL_WAIT_MAX_SECS`]. On release the feet go onto the ground
-/// below ([`ground_below`]), which seeds `last_ground` and the [`ArrivalSpot`]; no ground in
-/// reach leaves the body as is (the fall guards catch it).
+/// below ([`ground_below`]), which seeds `last_ground` and the [`ArrivalSpot`]. Ground further down
+/// leaves the body as is (it falls, or swims). Nothing below at all, a hole or a floor that never
+/// loaded (BG-33): onto the nearest ground in sight ([`near_ground`]), else back to where the
+/// player last stood (once: that place is forgotten until they stand again), else onto any ground
+/// near.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn await_ground<P: GroundProbe + Resource>(
     mut commands: Commands,
@@ -971,9 +997,14 @@ fn await_ground<P: GroundProbe + Resource>(
     mut mode: ResMut<PlayerMode>,
     mut spot: ResMut<ArrivalSpot>,
     mut fade: ResMut<FadeTransition>,
+    mut travel: MessageWriter<StartTravel>,
+    cams: Query<(Entity, &PlayerCamera)>,
     // The player body (`arrive`, `guard_fall`); a training dummy waits on its own (`dummy.rs`).
     mut bodies: Query<(Entity, &mut ActionBody), (With<AwaitingGround>, With<PlayerBody>)>,
 ) {
+    if fade.departing().is_some() {
+        return; // held until it is there
+    }
     let Some((entity, mut body)) = bodies.iter_mut().next() else {
         *waited = 0.0;
         return;
@@ -993,9 +1024,31 @@ fn await_ground<P: GroundProbe + Resource>(
     }
     commands.entity(entity).remove::<AwaitingGround>();
     *waited = 0.0;
-    let Some(ground) = ground_below(&*probe, feet, &body.params) else { return };
+    let ground = if let Some(ground) = ground_below(&*probe, feet, &body.params) {
+        feet.offset(Vec3::Y * ground)
+    } else if probe.probe_one(ProbeQuery::down(feet, FLOOR_SEARCH_M)).is_some() {
+        return;
+    } else if let Some(near) = near_ground(&*probe, feet, &body.params, true) {
+        warn!("player: nothing below {:.1?}; onto the ground at {:.1?}", feet.to_f64(), near.to_f64());
+        near
+    } else if let Some((to, yaw)) = spot.1.take()
+        && let Some((cam, _)) = cams.iter().find(|(_, c)| c.follow == entity)
+    {
+        warn!("player: no ground around {:.1?}; back to {:.1?} in {}", feet.to_f64(), to.pos.to_f64(), to.worldspace.as_str());
+        let to = Location::new(to.worldspace, to.pos.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
+        // `Look` faces +Z at yaw 0, a rotation -Z.
+        travel.write(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(yaw + std::f32::consts::PI), reload: false, party: true });
+        commands.entity(entity).insert(AwaitingGround);
+        return;
+    } else if let Some(near) = near_ground(&*probe, feet, &body.params, false) {
+        warn!("player: no ground in sight of {:.1?}; onto the ground at {:.1?}", feet.to_f64(), near.to_f64());
+        near
+    } else {
+        warn!("player: no ground around {:.1?} and no place to go back to", feet.to_f64());
+        return;
+    };
     let mut loco = body.loco.clone();
-    loco.position = feet.offset(Vec3::Y * (ground + GROUND_OFFSET_M));
+    loco.position = ground.offset(Vec3::Y * GROUND_OFFSET_M);
     loco.vertical_speed = 0.0;
     mode.last_ground = Some(loco.position);
     spot.0 = Some((loco.position, loco.motion.yaw));
@@ -1021,6 +1074,51 @@ pub(crate) fn ground_below(probe: &impl GroundProbe, feet: WorldPos, params: &Mo
         (Some(s), _) => Some(height(s)),
         (None, r) => r.map(height),
     }
+}
+
+/// The nearest place around `feet` where a body can stand: circles outward to [`HOLE_SEARCH_M`], at
+/// the feet's height first ([`ground_below`]), then on whatever is further down. `in_sight`: only over
+/// points a straight level line from the spot reaches, so not behind a wall or outside the room.
+fn near_ground(probe: &impl GroundProbe, feet: WorldPos, params: &MoverParams, in_sight: bool) -> Option<WorldPos> {
+    let chest = feet.offset(Vec3::Y * (params.height * 0.5));
+    let stands = |at: WorldPos| {
+        let on = ProbeQuery::sphere(at.offset(Vec3::Y * PLACE_ABOVE_M), Vec3::NEG_Y, PLACE_ABOVE_M + SHAPE_RAY_TOLERANCE_M, params.radius);
+        let flat = probe.probe_one(on).is_some_and(|h| h.distance > 1e-3 && h.walkable(params.min_normal_y()));
+        // Ground on every side too: at an edge the body would slide off, back into the hole.
+        let held = || {
+            [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().all(|side| {
+                let from = at.offset(side * params.radius + Vec3::Y * PLACE_ABOVE_M);
+                probe.probe_one(ProbeQuery::down(from, PLACE_ABOVE_M + SHAPE_RAY_TOLERANCE_M)).is_some()
+            })
+        };
+        let room = || probe.probe_one(ProbeQuery::ray(at.offset(Vec3::Y * GROUND_OFFSET_M), Vec3::Y, params.height)).is_none();
+        flat && held() && room()
+    };
+    for deep in [false, true] {
+        let mut radius = HOLE_STEP_M;
+        while radius <= HOLE_SEARCH_M {
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few hundred points at most")]
+            let points = (std::f32::consts::TAU * radius / HOLE_STEP_M).ceil() as u16;
+            for i in 0..points {
+                let (sin, cos) = (std::f32::consts::TAU * f32::from(i) / f32::from(points)).sin_cos();
+                let dir = Vec3::new(sin, 0.0, cos);
+                if in_sight && probe.probe_one(ProbeQuery::ray(chest, dir, radius + params.radius)).is_some() {
+                    continue;
+                }
+                let over = feet.offset(dir * radius);
+                let ground = if deep {
+                    probe.probe_one(ProbeQuery::down(over, FLOOR_SEARCH_M)).filter(|h| h.distance > 1e-3).map(|h| h.point)
+                } else {
+                    ground_below(probe, over, params).map(|y| over.offset(Vec3::Y * y))
+                };
+                if let Some(at) = ground.filter(|at| stands(*at)) {
+                    return Some(at);
+                }
+            }
+            radius += HOLE_STEP_M;
+        }
+    }
+    None
 }
 
 /// The body lives on the camera's worldspace grid (doors move the camera between grids).
@@ -1061,7 +1159,7 @@ fn regrid(mut bodies: Query<(&mut ActionBody, &mut CellCoord, &mut Transform), W
 fn guard_fall(
     mut commands: Commands,
     mut mode: ResMut<PlayerMode>,
-    spot: Res<ArrivalSpot>,
+    mut spot: ResMut<ArrivalSpot>,
     physics: Res<Physics>,
     active: Res<ActiveWorldspace>,
     mut bodies: Query<(&mut ActionBody, Has<AwaitingGround>), With<PlayerBody>>,
@@ -1071,6 +1169,13 @@ fn guard_fall(
     let here = body.loco.render_position();
     if body.loco.grounded.is_some() {
         mode.last_ground = Some(here);
+        if let Some(ws) = active.0.as_ref().filter(|_| !waiting) {
+            let yaw = body.loco.motion.yaw;
+            match &mut spot.1 {
+                Some((stood, facing)) if stood.worldspace == *ws => (stood.pos, *facing) = (here, yaw),
+                other => *other = Some((Location::new(ws.clone(), here), yaw)),
+            }
+        }
         return;
     }
     if waiting {
@@ -1104,6 +1209,12 @@ fn guard_fall(
     body.teleport(feet, yaw);
     body.frame_origin = from_grid(&to_grid(feet).0, &Transform::IDENTITY);
     commands.entity(entity).insert(AwaitingGround);
+}
+
+/// [`guard_fall`] in its place: before the fade makes the next worldspace the active one, while the body still stands in
+/// the old one.
+fn fall_guard() -> bevy_ecs::schedule::ScheduleConfigs<bevy_ecs::system::ScheduleSystem> {
+    guard_fall.before(StreamingSystems::Transition)
 }
 
 /// NPCs steer around the player (ORCA obstacle, `walkers.rs`).
@@ -1179,6 +1290,20 @@ struct Activation {
     db: Option<Arc<RecordDb>>,
     /// `iMaxActivateDist`, meters.
     reach_m: f32,
+}
+
+/// The records a fighter's weapon and armour are read from, replaced (items made in play). Not a change to who builds
+/// tables from them: the content is the same.
+pub fn set_item_records(world: &mut World, records: Arc<RecordDb>) {
+    if let Some(mut defense) = world.get_resource_mut::<defense::DefenseRecords>() {
+        defense.bypass_change_detection().db = records.clone();
+    }
+    if let Some(mut feel) = world.get_resource_mut::<hit_feel::HitFeelRecords>() {
+        feel.bypass_change_detection().db = records.clone();
+    }
+    let Some(mut poise) = world.get_resource_mut::<poise::PoiseRecords>() else { return };
+    let old = std::mem::replace(&mut poise.bypass_change_detection().db, records.clone());
+    poise::redress_replaced(world, &old, &records);
 }
 
 /// The records the focus prompt names things from, replaced (records made in play); nothing in a run without records.
@@ -1552,6 +1677,12 @@ pub(crate) fn floor_below(world: &PhysicsWorld, eye: WorldPos, head_room: f32) -
 mod tests;
 #[cfg(test)]
 mod tests_avatar;
+#[cfg(test)]
+mod tests_held;
+#[cfg(test)]
+mod tests_zoom;
+#[cfg(test)]
+mod tests_menu_cursor;
 #[cfg(test)]
 mod tests_body_lab;
 #[cfg(test)]

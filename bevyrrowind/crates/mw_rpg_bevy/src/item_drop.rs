@@ -1,13 +1,14 @@
 //! Dropping an item of the player's on the ground (superfargoth `inventory.md` "Verbs", INV4), the host's part: the
 //! pieces leave the bag and lie in the world as one loose placement, the kind a broken crate spills
 //! ([`place_loose`]), in one step, so no save ever sees them in both places or in neither. The normal take
-//! (`inventory::apply_takes`) brings them back with their count and condition.
+//! (`inventory::apply_takes`) brings them back with their count, condition and charge, and whose soul a gem holds.
 //!
 //! What a player drops is never cleared: the placement has no reset stamp, unlike a spill's.
 //!
 //! - **Request, then host**: the screen's `Drop` becomes a [`DropItemRequest`]; [`apply_item_drops`] checks it, finds the
 //!   place ([`drop_place`]) and answers the screen, with the reason when it refuses.
 //! - **What its script remembers** lies there with it (`dialogue/item_memory.rs`).
+//! - **Its name in the use prompt** ([`name_lying`]): a filled soul gem says whose soul it holds, as in the bag.
 //! - **The stolen mark** travels with the pieces: [`LooseMark`], which the crime host installs.
 
 use std::sync::PoisonError;
@@ -17,9 +18,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 use bevy_log::{info, warn};
 use bevy_math::{Quat, Vec3};
-use mw_game_core::player::PlayerBody;
-use mw_interaction::LooseItem;
-use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH};
+use mw_game_core::player::{FocusUpdate, PlayerBody};
+use mw_interaction::{LOOSE_STATE_OWNER, LooseItem};
+use mw_player_bevy::{Focus, FocusRay};
+use mw_rpg::ATTR_HEALTH;
 use sf_action_bevy::ActionBody;
 use sf_controller::{GroundProbe, ProbeQuery, forward};
 use sf_coords::{WorldPos, WorldTransform};
@@ -32,9 +34,10 @@ use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, Inventory
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
-use crate::breakable::{charge_left, place_loose, spawn_live};
+use crate::breakable::{charge_left, loose_extra, place_loose, spawn_live};
 use crate::dialogue::{Rpg, item_memory};
 use crate::inventory::ItemRecords;
+use crate::inventory_ui::with_soul;
 
 macro_rules! drop_distance {
     ($name:ident, $id:literal, $default:literal, $min:literal, $max:literal, $doc:literal) => {
@@ -113,12 +116,23 @@ pub struct LooseMark {
 /// The tunables, the request and its host side; `item_use::add` orders the systems with its own.
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<DropSettings>().init_resource::<DropSpots>().register_tunables(TUNABLES).add_message::<DropItemRequest>();
+    app.add_systems(Update, name_lying.in_set(FocusUpdate).after(FocusRay));
     let _ = app.add_tunable(&SPACING_M).bind_resource(|s: &mut DropSettings, v| s.spacing = v);
     let _ = app.add_tunable(&AHEAD_M).bind_resource(|s: &mut DropSettings, v| s.ahead = v);
     let _ = app.add_tunable(&HAND_M).bind_resource(|s: &mut DropSettings, v| s.hand = v);
     let _ = app.add_tunable(&ROOM_M).bind_resource(|s: &mut DropSettings, v| s.room = v);
     let _ = app.add_tunable(&LIFT_M).bind_resource(|s: &mut DropSettings, v| s.lift = v);
     let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut DropSettings, v| s.reach = v);
+}
+
+/// What lies in focus is named by its own pieces, not by its record alone. The focus ray names its target afresh each frame.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn name_lying(focus: Option<ResMut<Focus>>, overlay: Option<Res<WorldOverlay>>, records: Option<Res<ItemRecords>>) {
+    let (Some(mut focus), Some(overlay), Some(records)) = (focus, overlay, records) else { return };
+    let Some(target) = focus.target.as_mut() else { return };
+    let overlay = overlay.0.read().unwrap_or_else(PoisonError::into_inner);
+    let Some(loose) = overlay.state(PlacementId(target.handle.0), LOOSE_STATE_OWNER).and_then(LooseItem::decode) else { return };
+    target.name = with_soul(&records.0, &loose.extra, std::mem::take(&mut target.name));
 }
 
 /// The inventory screen's `Drop` on the player's own inventory.
@@ -243,30 +257,25 @@ pub fn drop_place_beside(probe: &impl GroundProbe, feet: WorldPos, yaw: f32, s: 
 }
 
 /// Drops `count` pieces of the player's `stack` at `at`; what was worn comes off with its last piece. `None`: nothing
-/// changed (no such stack, not that many, nothing to lie on the ground, or a property the loose item cannot carry).
+/// changed (no such stack, not that many, nothing to lie on the ground, or a condition that is no number).
 pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &WorldspaceId, at: WorldTransform) -> Option<PlacementId> {
     let db = world.get_resource::<ItemRecords>()?.0.clone();
     let held = world.get_resource::<Rpg>()?.state.pc.loadout.inventory().get(stack)?.clone();
     if count == 0 || count > held.count {
         return None;
     }
-    let key = RecordId::new(ATTR_HEALTH);
-    let health = match held.attrs.get(&key) {
+    let health = match held.attrs.get(&RecordId::new(ATTR_HEALTH)) {
         Some(AttrValue::Int(h)) => Some(i32::try_from(*h).ok()?),
         Some(_) => return None,
         None => None,
     };
-    let charge = charge_left(&held.attrs);
-    if held.attrs.iter().any(|(k, _)| *k != key && !(charge.is_some() && k.as_str() == ATTR_CHARGE)) {
-        warn!("drop {}: it has a property a loose item cannot carry, kept", held.item);
-        return None;
-    }
+    let loose = LooseItem { count, owned: false, health, charge: charge_left(&held.attrs), extra: loose_extra(&held.attrs) };
     let overlay = world.get_resource::<WorldOverlay>()?.0.clone();
     let memory = world.resource::<Rpg>().stack_memory(stack).and_then(|m| m.encode());
     let had = u32::try_from(world.resource::<Rpg>().state.pc.loadout.count(&held.item)).unwrap_or(u32::MAX);
     let placement = {
         let mut overlay = overlay.write().unwrap_or_else(PoisonError::into_inner);
-        let placement = place_loose(&mut overlay, &db, worldspace, &held.item, &LooseItem { count, owned: false, health, charge }, at)?;
+        let placement = place_loose(&mut overlay, &db, worldspace, &held.item, &loose, at)?;
         if let Err(e) = world.resource_mut::<Rpg>().state.pc.loadout.take(stack, count) {
             warn!("drop {}: {e:?}", held.item);
             overlay.remove(placement.id);

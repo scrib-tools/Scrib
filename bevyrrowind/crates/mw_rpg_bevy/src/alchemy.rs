@@ -13,7 +13,9 @@
 //!   suggested name is empty in that case, and the player is told the real reason.
 //! - **The name** starts as the first effect the brewer can tell ([`Plan::suggested`]) and follows the ingredients until
 //!   the player types one.
-//! - **Off** (`alchemy.enabled`) until the owner has seen it: a mortar then does nothing.
+//! - **An object that opens [`STATION`]** (a record's `opens`, `use_outcome`) opens the same session by the same rules: the
+//!   tools are still the bag's. A refusal is a toast.
+//! - **Off** (`alchemy.enabled`) until the owner has seen it: a mortar then does nothing, such an object says so.
 //!
 //! Behaviour from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f` `apps/openmw/mwmechanics/alchemy.cpp` (`create`,
 //! `createSingle`, `getReadyStatus`) and `apps/openmw/mwworld/actionalchemy.cpp` (not in a fight).
@@ -27,9 +29,6 @@ use mw_crafting::brewing::{Brewing, POTION};
 use mw_effects::{effect_label, flag};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use mw_stats::attr;
-use mw_walkers_bevy::physics::Dead;
-use sf_ai::PerceptTarget;
-use sf_ai_bevy::{AiActor, AiHostilities};
 use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_effects_bevy::sf_effects::{RollSeed, roll};
 use sf_records::RecordId;
@@ -46,9 +45,11 @@ use tes3::esp::{Apparatus, Ingredient};
 use crate::character_sheet::{stat_name, text};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
+use crate::fight_gate::FightGate;
 use crate::inventory_ui::CarryRecords;
 use crate::magic_window::{say, unmarked};
 use crate::stats::MwStats;
+use crate::use_outcome::{Texts, UseScreenAsked, add_screen, toast};
 
 /// Salt bit of a brew's rolls, apart from a drink's and a meal's (`item_use`).
 const BREW_SEED_SALT: u64 = 1 << 61; // tunables: const (seed layout)
@@ -59,9 +60,12 @@ const ALCHEMY: usize = 16; // tunables: const (ESM skill order, `mw_stats::SKILL
 /// The skill's use for a potion made (`loadskil.hpp` 59-64: `CreatePotion`).
 const CREATE_POTION: u8 = 0; // tunables: const (ESM order of a skill's uses)
 
+/// The name of brewing in a record's `opens`.
+pub const STATION: &str = "alchemy";
+
 /// `alchemy.enabled`: brewing is offered.
 pub const ENABLED: Def<bool> = def!(bool "alchemy.enabled" = false)
-    .help("A mortar in the bag opens the brewing screen; off: it cannot be used")
+    .help("A mortar in the bag or a brewing table opens the brewing screen; off: neither it nor a brewing table can be used")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -158,6 +162,7 @@ pub struct Plan {
 
 /// After the stats, the records and the item use (`inventory_ui::add`).
 pub fn add(app: &mut App) {
+    add_screen(app, STATION);
     app.init_resource::<AlchemySettings>()
         .init_resource::<AlchemySession>()
         .register_tunables(TUNABLES)
@@ -166,7 +171,7 @@ pub fn add(app: &mut App) {
         .add_message::<AlchemyEvent>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>()
-        .add_systems(Update, (open_session, apply_requests).chain().after(crate::item_use::apply_item_use).after(ScreenSystems::Input).before(crate::inventory_ui::sync_open));
+        .add_systems(Update, (use_station, open_session, apply_requests).chain().after(crate::item_use::apply_item_use).after(ScreenSystems::Input).before(crate::inventory_ui::sync_open));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut AlchemySettings, v| s.enabled = v);
 }
 
@@ -174,8 +179,7 @@ pub fn add(app: &mut App) {
 #[derive(SystemParam)]
 pub struct AlchemyDoor<'w, 's> {
     settings: Option<Res<'w, AlchemySettings>>,
-    hostilities: Option<Res<'w, AiHostilities>>,
-    actors: Query<'w, 's, &'static AiActor, Without<Dead>>,
+    fight: FightGate<'w, 's>,
     opened: MessageWriter<'w, AlchemyOpen>,
 }
 
@@ -187,8 +191,7 @@ impl AlchemyDoor<'_, '_> {
 
     /// Opens a session for `player`, unless somebody is fighting them.
     pub fn open(&mut self, player: PlayerId) -> InventoryOutcome {
-        let host = PerceptTarget::Player(HOST_KEY);
-        if self.hostilities.as_ref().is_some_and(|h| self.actors.iter().any(|a| h.hostile(a.0, host))) {
+        if self.fight.fighting() {
             return InventoryOutcome::Refused("alchemy-refuse-combat".to_owned());
         }
         self.opened.write(AlchemyOpen { player });
@@ -326,6 +329,16 @@ impl Brewer<'_, '_> {
     }
 }
 
+/// The player used an object that opens [`STATION`] (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn use_station(mut asked: MessageReader<UseScreenAsked>, mut door: AlchemyDoor, mut texts: Texts) {
+    let Some(ask) = asked.read().filter(|a| a.screen == STATION).last() else { return };
+    let outcome = if door.enabled() { door.open(ask.player) } else { InventoryOutcome::Refused("inventory-refuse-cannot".to_owned()) };
+    if let InventoryOutcome::Refused(why) = outcome {
+        toast(&mut texts, &why);
+    }
+}
+
 /// An [`AlchemyOpen`] of the host player starts an empty session; one that is open goes on (Use repeats while held).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn open_session(mut asks: MessageReader<AlchemyOpen>, mut session: ResMut<AlchemySession>) {
@@ -441,6 +454,6 @@ fn make(world: &mut World, brewers: &mut SystemState<Brewer<'static, 'static>>, 
 
 /// A roll in [0, 1) as 0 to 99 (`Misc::Rng::roll0to99`).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a roll in [0, 1) times 100")]
-fn percent(roll: f32) -> u32 {
+pub(crate) fn percent(roll: f32) -> u32 {
     ((roll * 100.0) as u32).min(99)
 }
