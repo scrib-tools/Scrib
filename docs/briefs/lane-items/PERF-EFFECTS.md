@@ -14,7 +14,7 @@ Several `.run_if` are all evaluated; `and_then`/`or_else` short-circuit and leav
 4. [ ] `run_triggers`: unread `TriggerFactMessage`, or `pending.facts` not empty, or `sources.has_every()`.
 5. [ ] `wear`: both tables exist `.and_then(` a non-empty `Query<(), (With<WornSources>, Or<(Changed<Effects>, Changed<WornSources>)>)>`. As separate `.run_if`s the change would be used up while tables are missing (test that).
    Not `WornStarted`; no `Changed` filter inside `wear`.
-6. [ ] `mw_rpg_bevy/src/cast/words.rs:47` (needs 3; named by two reviews): `gone` on an unread `TravelArrived` or `ActiveCasts` not empty (reading first: an old arrival must not break a later cast), looping over `ActiveCasts`;
+6. [x] `mw_rpg_bevy/src/cast/words.rs:47` (needs 3; named by two reviews): `gone` on an unread `TravelArrived` or `ActiveCasts` not empty (reading first: an old arrival must not break a later cast), looping over `ActiveCasts`;
    `aim` on `ActiveCasts`; `report_blows` on `HitLanded`, never on the switch; `let_go` while holding; `tell_broken` on `CastStepMessage`. Tests to add: the switch goes off during a cast; an arrival a tick before the press.
 
 Counting test: after each update walk `get_schedule(FixedUpdate)`'s systems and count changes of `get_last_run()` (precedent `sf_view_picture_bevy/src/tests.rs:191`). 500 characters at rest, 100 ticks: 0 runs.
