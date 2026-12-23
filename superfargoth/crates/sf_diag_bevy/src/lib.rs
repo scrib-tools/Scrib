@@ -41,6 +41,8 @@ pub use churn::{ChurnPlugin, ENTITIES, ENTITIES_DELTA, short_type_name};
 mod levels;
 pub use levels::Levels;
 
+pub mod still;
+
 mod phases;
 pub use phases::FramePhasePlugin;
 #[cfg(feature = "render")]
