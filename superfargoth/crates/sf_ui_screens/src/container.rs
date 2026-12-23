@@ -467,7 +467,8 @@ pub(crate) fn sync_container(
 ) {
     let colors = &*colors;
     for (root_entity, root, mut screen, mut parts) in &mut screens {
-        let screen = &mut *screen;
+        // The focus and the grids settle and are drawn right here: no change that anyone waits for.
+        let screen = screen.bypass_change_detection();
         let parts = &mut *parts;
         // An emptied pane hands the pad to the other one.
         let active = screen.active;

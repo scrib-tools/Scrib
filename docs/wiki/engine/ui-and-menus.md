@@ -28,9 +28,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
-- **A closed screen runs nothing**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!`; its systems go `.in_set(Open::<Row>)`, one
-  condition per screen (22 a frame). A message a screen's input reads goes into `Arrived`, or the opened screen answers to the press
-  that opened it. The HUD's parts run on a change of what they show.
+- **A closed screen runs nothing, an open one nobody touches neither**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!` (component, its
+  `*Parts`, own causes). Its systems go `.in_set(New::<Row>)` (makes nodes: the screen came), `Told` (input: a message in `Arrived` came) or `Moved`
+  (draws: the component, words, colours, keys, focus or stack changed, and one frame more). Whatever else a system reads is a cause in the row:
+  time while it runs, `laid_out` for computed sizes, `key_pressed` for glyphs. A draw system that borrows its screen mutably each run stays awake.
+  A loading bar without a known progress runs each frame. `tests_idle.rs` `ROWS` opens every screen: a new one gets a line. The HUD's parts run on a change.
 - **The UI at rest starts one system** of `sf_ui_bevy`, `track_input_mode`, and none of `sf_ui_css` (`sf_ui_css/src/rest.rs`). There `styles_moved` also holds
   back the nine sets of `bevy_flair` that work on marked nodes; its first three, which look for what changed, run every frame.
   Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `toasts_live`, `parts_moved`, `display_moved`, `profile_due`).

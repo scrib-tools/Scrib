@@ -4,7 +4,8 @@ use bevy::ecs::schedule::{InternedSystemSet, SystemSet};
 use sf_ui_bevy::{UiAction, UiActionEvent};
 
 use super::*;
-use crate::open::Open;
+use crate::demo::sizes::{self, SizeCase};
+use crate::open::{Moved, Open, Told};
 
 /// How many systems of `sets` started in one more frame.
 fn started(ui: &mut Ui, sets: &[InternedSystemSet]) -> usize {
@@ -55,8 +56,10 @@ fn an_open_screen_starts_only_its_own_systems() {
     let others = [Open::Dialogue, Open::Journal, Open::Container, Open::Trade, Open::Map, Open::Options, Open::Loading].map(|set| set.intern());
     for _ in 0..20 {
         assert_eq!(started(&mut ui, &others), 0);
-        assert!(started(&mut ui, &[Open::Inventory.intern()]) > 0);
     }
+    // Untouched it rests, too (`an_open_screen_nobody_touches_starts_no_system`).
+    ui.world_mut().resource_mut::<ScreenColors>().set_changed();
+    assert!(started(&mut ui, &[Open::Inventory.intern()]) > 0);
 }
 
 /// A press from before a screen was there is not for it.
@@ -88,4 +91,162 @@ fn a_screen_opened_again_works() {
         assert!(ui.world().get_entity(root).is_err());
         assert_eq!(started(&mut ui, &all()), 0);
     }
+}
+
+/// Every row of `screens!`: its case of `demo::sizes`, and the systems it owns.
+const ROWS: &[(&str, Open, Told, Moved)] = &[
+    ("dialogue", Open::Dialogue, Told::Dialogue, Moved::Dialogue),
+    ("inventory", Open::Inventory, Told::Inventory, Moved::Inventory),
+    ("inventory count", Open::Inventory, Told::Inventory, Moved::Inventory),
+    ("carry", Open::Inventory, Told::Inventory, Moved::Inventory),
+    ("wear", Open::Inventory, Told::Inventory, Moved::Inventory),
+    ("container", Open::Container, Told::Container, Moved::Container),
+    ("trade", Open::Trade, Told::Trade, Moved::Trade),
+    ("service list", Open::ServiceList, Told::ServiceList, Moved::ServiceList),
+    ("keybinds", Open::Keybinds, Told::Keybinds, Moved::Keybinds),
+    ("save", Open::SaveLoad, Told::SaveLoad, Moved::SaveLoad),
+    ("pause", Open::Pause, Told::Pause, Moved::Pause),
+    ("death", Open::Death, Told::Death, Moved::Death),
+    ("rest", Open::Rest, Told::Rest, Moved::Rest),
+    ("level up", Open::LevelUp, Told::LevelUp, Moved::LevelUp),
+    ("sheet", Open::Sheet, Told::Sheet, Moved::Sheet),
+    ("map", Open::Map, Told::Map, Moved::Map),
+    ("hud edit", Open::HudEdit, Told::HudEdit, Moved::HudEdit),
+    ("creation text", Open::Chargen, Told::Chargen, Moved::Chargen),
+    ("creation options", Open::Chargen, Told::Chargen, Moved::Chargen),
+    ("craft", Open::Craft, Told::Craft, Moved::Craft),
+    ("compose", Open::Compose, Told::Compose, Moved::Compose),
+    ("compose question", Open::Compose, Told::Compose, Moved::Compose),
+    ("sweet spot", Open::SweetSpot, Told::SweetSpot, Moved::SweetSpot),
+    ("main menu classic", Open::MainMenu, Told::MainMenu, Moved::MainMenu),
+    ("main menu modern", Open::MainMenu, Told::MainMenu, Moved::MainMenu),
+    ("options", Open::Options, Told::Options, Moved::Options),
+    ("loading", Open::Loading, Told::Loading, Moved::Loading),
+    ("journal", Open::Journal, Told::Journal, Moved::Journal),
+];
+
+/// `case` open over the HUD, standing still.
+fn resting(case: &str) -> Ui {
+    // Its case opens the HUD itself.
+    let mut ui = if case == "hud edit" { Ui::with(|app| _ = app.add_plugins(QuestLinePlugin)) } else { playing() };
+    ui.world_mut().insert_resource(UiRegistryRes(sizes::registry()));
+    let table = [sizes::WINDOWS, sizes::VIEWS, sizes::MENUS, sizes::SMALL];
+    let found: &SizeCase = table.into_iter().flatten().find(|c| c.name == case).unwrap_or_else(|| panic!("no case {case}"));
+    found.show(&mut ui.app, false);
+    if case == "loading" {
+        // Without a known progress its bar sweeps: the one screen that never rests.
+        let mut screens = ui.world_mut().query::<&mut LoadingScreen>();
+        screens.iter_mut(ui.app.world_mut()).for_each(|mut s| s.model.progress = Some(0.25));
+    }
+    ui.frames(60);
+    ui
+}
+
+/// The three sets, and what a screen has outside of them. Of the HUD editor only its own: over the HUD of `demo::sizes` two of the
+/// HUD's systems run each frame (`hud::to_fill` stays true there), with or without the editor's.
+fn everything(case: &str) -> Vec<InternedSystemSet> {
+    if case == "hud edit" {
+        return vec![Open::HudEdit.intern()];
+    }
+    let mut sets = all().to_vec();
+    sets.push(Open::Inventory.intern()); // `slide::advance_leaving`
+    sets
+}
+
+#[test]
+fn an_open_screen_nobody_touches_starts_no_system() {
+    let mut awake = Vec::new();
+    for (case, open, ..) in ROWS {
+        let mut ui = resting(case);
+        let count: usize = (0..20).map(|_| started(&mut ui, &everything(case))).sum();
+        let own = ui.world().resource::<Schedules>().get(Update).unwrap().graph().systems_in_set(open.intern()).unwrap().len();
+        println!("{case}: {own} systems of its own, {count} starts in 20 frames");
+        if count > 0 {
+            awake.push((*case, count));
+        }
+    }
+    assert!(awake.is_empty(), "{awake:?}");
+}
+
+/// What every screen shows, changed after a long rest, reaches it in the same frame, and it rests again.
+#[test]
+fn a_resting_screen_hears_every_cause() {
+    type Cause = (&'static str, fn(&mut World));
+    let causes: [Cause; 6] = [
+        ("words", |w| w.resource_mut::<ScreenLabels>().set_changed()),
+        ("colours", |w| w.resource_mut::<ScreenColors>().set_changed()),
+        ("keys", |w| w.resource_mut::<UiKeymap>().set_changed()),
+        ("device", |w| w.resource_mut::<InputMode>().set_changed()),
+        ("text size", |w| w.resource_mut::<UiSettings>().text_scale = 1.25),
+        ("focus", |w| w.resource_mut::<InputFocus>().clear()),
+    ];
+    for (case, _, told, moved) in ROWS.iter().filter(|r| r.0 != "journal") {
+        let mut ui = resting(case);
+        for (cause, change) in causes {
+            change(ui.world_mut());
+            assert!(started(&mut ui, &[moved.intern()]) > 0, "{case}: {cause}");
+            ui.frames(40);
+            assert_eq!(started(&mut ui, &everything(case)), 0, "{case} rests again after: {cause}");
+        }
+        ui.world_mut().write_message(sf_ui_bevy::UiNavEvent { screen: "nobody".into(), direction: bevy_math::CompassOctant::South, repeated: false });
+        assert!(*case == "loading" || started(&mut ui, &[told.intern()]) > 0, "{case}: a press"); // it takes no input
+    }
+}
+
+/// The sweep of an unknown progress is time: it runs, and stops with the first number.
+#[test]
+fn a_loading_bar_runs_only_while_it_sweeps() {
+    let mut ui = resting("loading");
+    let set = |ui: &mut Ui, progress| {
+        let mut screens = ui.world_mut().query::<&mut LoadingScreen>();
+        screens.iter_mut(ui.app.world_mut()).for_each(|mut s| s.model.progress = progress);
+    };
+    set(&mut ui, None);
+    assert!((0..20).all(|_| started(&mut ui, &[Moved::Loading.intern()]) == 1));
+    set(&mut ui, Some(0.5));
+    let fill = {
+        let mut parts = ui.world_mut().query::<&LoadingParts>();
+        parts.single(ui.world()).unwrap().fill()
+    };
+    ui.frames(1);
+    assert_eq!(ui.world().get::<Node>(fill).unwrap().width, Val::Percent(50.0));
+    ui.frames(2);
+    assert_eq!(started(&mut ui, &all()), 0);
+}
+
+/// After a rest: a hovered slot is chosen when its time is up, and a view slid out is gone when it arrived.
+#[test]
+fn what_runs_on_time_in_a_resting_bag_ends() {
+    let mut ui = resting("wear");
+    let of = |ui: &mut Ui| {
+        let mut screens = ui.world_mut().query_filtered::<Entity, With<InventoryScreen>>();
+        screens.single(ui.world()).unwrap()
+    };
+    let root = of(&mut ui);
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().wear.hover = Some((1, 0.1));
+    ui.frames(3);
+    assert!(ui.world().get::<InventoryScreen>(root).unwrap().wear.hover.is_some());
+    ui.frames(10);
+    let screen = ui.world().get::<InventoryScreen>(root).unwrap();
+    assert!(screen.wear.hover.is_none() && screen.wear.slot == 1);
+
+    ui.frames(60);
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().switch_view();
+    ui.frames(1);
+    assert!(ui.world().get::<InventoryParts>(root).is_some(), "the other page is made in the same frame");
+    ui.frames(120);
+    assert!(!slide::leaves_of(ui.world().get::<ViewSlide>(root).unwrap()), "the page that left is gone");
+    assert_eq!(started(&mut ui, &everything("wear")), 0);
+}
+
+/// A pin set by the game shows in the same frame after a rest, at its place on the map.
+#[test]
+fn a_resting_map_shows_a_new_pin() {
+    let mut ui = resting("map");
+    let mut screens = ui.world_mut().query::<&mut MapScreen>();
+    let pins = screens.single(ui.world()).unwrap().pins.len();
+    screens.single_mut(ui.app.world_mut()).unwrap().pins.push((sf_map::PinId(987_654), Vec2::ZERO));
+    let shown = |ui: &mut Ui| ui.world_mut().query::<&sf_ui_bevy::UiPart>().iter(ui.world()).filter(|p| p.0 == "sf-map-pin").count();
+    ui.frames(1);
+    assert_eq!(shown(&mut ui), pins + 1);
 }

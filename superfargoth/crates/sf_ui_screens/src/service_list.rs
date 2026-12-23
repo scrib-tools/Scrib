@@ -407,7 +407,8 @@ pub(crate) fn sync_service_list(
     let colors = &*colors;
     let service = &*service;
     for (root, mut screen, mut parts) in &mut screens {
-        let screen = &mut *screen;
+        // The focus and the toast are taken and drawn right here: no change that anyone waits for.
+        let screen = screen.bypass_change_detection();
         let parts = &mut *parts;
         let view = &mut screen.view;
 
@@ -533,6 +534,11 @@ fn intent_of(outcome: ListOutcome) -> ServiceIntent {
         ListOutcome::Request(request) => ServiceIntent::Request(request),
         ListOutcome::Close => ServiceIntent::Close,
     }
+}
+
+/// Run condition: a list closed (by a click, too) and its screen did not yet.
+pub(crate) fn closes(screens: Query<&ServiceListScreen>) -> bool {
+    screens.iter().any(|s| s.view.is_closed() && !s.close_sent)
 }
 
 /// Up/down move, left/right pick the answer, LB/RB page, B dismisses or closes; closes the

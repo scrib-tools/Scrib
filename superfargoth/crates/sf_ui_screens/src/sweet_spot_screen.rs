@@ -232,6 +232,20 @@ pub(crate) fn sync_sweet_spot(
     }
 }
 
+/// Run condition: a key, a stick or the mouse aims or turns, or did in the frame before (the hands must hear that they let go).
+pub(crate) fn hands_move(
+    motion: Option<Res<AccumulatedMouseMotion>>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    pressed: Query<(&UiActionTag, &ActionValue)>,
+    mut before: Local<bool>,
+) -> bool {
+    let aims = [UiAction::NavLeft, UiAction::NavRight, UiAction::NavStick, UiAction::Confirm];
+    let now = motion.is_some_and(|m| m.delta.x != 0.0)
+        || mouse.is_some_and(|m| m.pressed(MouseButton::Left))
+        || pressed.iter().any(|(tag, value)| aims.contains(&tag.0) && value.as_bool());
+    std::mem::replace(&mut *before, now) || now
+}
+
 /// Mouse, stick and keys → [`SweetSpotEvent`]s, while the screen has the input.
 #[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn sweet_spot_input(

@@ -661,6 +661,25 @@ type EntryArtState = (
     Option<&'static Children>,
 );
 
+/// What changes an entry's art besides the focus.
+type ArtMoved = (With<MainMenuEntryArt>, Or<(Changed<MainMenuEntryArt>, Changed<Hovered>, Added<Pressed>)>);
+
+/// Run condition: an entry is new, hovered, pressed or let go, or the focus or the stack moved.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn art_moved(
+    entries: Query<(), With<MainMenuEntryArt>>,
+    moved: Query<(), ArtMoved>,
+    mut released: RemovedComponents<Pressed>,
+    focus: Res<InputFocus>,
+    visible: Option<Res<InputFocusVisible>>,
+    stack: Res<ScreenStackRes>,
+    mut version: Local<u64>,
+) -> bool {
+    // Both are taken: no `||`.
+    let own = (released.read().count() > 0) | (std::mem::replace(&mut *version, stack.0.version()) != stack.0.version());
+    !entries.is_empty() && (own || !moved.is_empty() || focus.is_changed() || visible.is_some_and(|v| v.is_changed()))
+}
+
 /// Entry art: the image for the entry's state (pressed, else lit: over, else normal) on its
 /// image part, the label hidden while art shows; an entry without art shows its label. Writes only when the state or the art changes.
 #[allow(clippy::too_many_arguments)]

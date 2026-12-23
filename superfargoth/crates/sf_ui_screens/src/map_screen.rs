@@ -395,6 +395,11 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
     }
 }
 
+/// Run condition: the pointer is elsewhere (the hint tells what the right button does there).
+pub(crate) fn pointer_moved(pointers: Query<(), Changed<PointerLocation>>, scale: Option<Res<UiScale>>) -> bool {
+    !pointers.is_empty() || scale.is_some_and(|s| s.is_changed())
+}
+
 pub(crate) fn map_screen_input(
     mut navs: MessageReader<UiNavEvent>,
     mut actions: MessageReader<UiActionEvent>,
@@ -419,7 +424,9 @@ pub(crate) fn map_screen_input(
         .sum();
     let mouse = pointers.iter().find(|(id, _)| **id == PointerId::Mouse).and_then(|(_, l)| l.location()).map(|l| l.position / scale.map_or(1.0, |s| s.0));
     for (entity, root, mut screen) in &mut screens {
-        screen.mouse = mouse;
+        if screen.mouse != mouse {
+            screen.mouse = mouse;
+        }
         if notches != 0.0 {
             screen.zoom(notches, mouse);
             screen.by_keys = false;
@@ -560,6 +567,12 @@ fn put(node: &mut Mut<Node>, min: Vec2, size: Option<Vec2>) {
         (want.width, want.height) = (Val::Px(size.x), Val::Px(size.y));
     }
     node.set_if_neq(want);
+}
+
+/// Run condition: a picture came: it may be a tile the map waits for.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn tile_came(images: Res<Assets<Image>>) -> bool {
+    images.is_changed()
 }
 
 /// The view and the marks → nodes.
