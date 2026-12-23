@@ -29,8 +29,12 @@ pub(crate) fn words() -> Localizer {
 }
 
 /// A machine with a complete copy (`game`), one without its archive (`half`) and no copy at all (`empty`).
+/// One machine at a time: `mods::profile_identity` is the process's last content, and a second test's would take its place.
+static ALONE: Mutex<()> = Mutex::new(());
+
 pub(crate) struct Machine {
     dir: TempDir,
+    _alone: MutexGuard<'static, ()>,
     /// Bakes that ran, and what the next ones say.
     baked: Arc<AtomicU32>,
     fault: Option<&'static str>,
@@ -39,6 +43,7 @@ pub(crate) struct Machine {
 impl Machine {
     pub(crate) fn new() -> Self {
         LazyLock::force(&USER);
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = TempDir::new().unwrap();
         for (folder, files) in [("game", vec!["Morrowind.esm", "Morrowind.bsa"]), ("half", vec!["Morrowind.esm"]), ("empty", vec![])] {
             let data = dir.path().join(folder).join("Data Files");
@@ -47,7 +52,7 @@ impl Machine {
                 fs::write(data.join(file), "").unwrap();
             }
         }
-        Self { dir, baked: Arc::default(), fault: None }
+        Self { dir, _alone: alone, baked: Arc::default(), fault: None }
     }
 
     pub(crate) fn at(&self, path: &str) -> PathBuf {
