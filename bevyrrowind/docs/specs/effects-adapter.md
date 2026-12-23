@@ -224,7 +224,7 @@ run in game. `mw_effects/src/book.rs`: `MwSource::source_def` (affliction → cu
 picks the caster's weakest school per cast; `cost` stays `calcSpellCost`, `auto_cost` the record flag),
 `source_table` (every SPEL in record order, first record of an id) and `start_spells` (lists in order, each id once,
 ids without a SPEL skipped and warned: `spells.cpp` `addSpell` 85-89, `addAllToInstance` 317-326). Glue:
-`effects::add` inserts `SourceTableRes`; `EffectLoad::learn` / `learn_in_world` run `Learn` ops through
+`effects::add` inserts `SourceTableRes` (spells made in play join it: `show_made_spells`); `EffectLoad::learn` / `learn_in_world` run `Learn` ops through
 `apply_book` at spawn and return the owner's modifiers, applied on the building sheet before it settles (new
 character: full pools at the fortified max, as `buildPlayer`'s current = modified). Lists (`stats::MwStats`):
 `actor_spells` = NPC race powers then record spells (`npc.cpp` 311-374), creature record spells (`creature.cpp`

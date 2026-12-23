@@ -175,6 +175,11 @@ impl CastItems<'_> {
         self.get(stack.id).filter(|i| i.at_hand).or_else(|| self.iter().find(|i| i.at_hand && i.stack.is_same_kind(&stack.item, &stack.attrs)))
     }
 
+    /// The spell `id` for the player, one made in play too; `None` without a record.
+    pub fn spell_name(&self, id: &RecordId) -> Option<String> {
+        self.records.as_ref()?.0.get::<tes3::esp::Spell>(id).map(|s| s.name.clone())
+    }
+
     /// Its name for the player.
     pub fn name(&self, item: &RecordId) -> String {
         self.records.as_ref().and_then(|r| item_name(&r.0, item)).unwrap_or_else(|| item.to_string())

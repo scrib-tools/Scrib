@@ -152,6 +152,10 @@ a spell more than once, also with the same one (as OpenMW), any other once (`sOn
 refused (`sNotifyMessage28`); raising the lowest magnitude raises the highest, which stops at the lowest; a name of blanks
 only is no name. No game code uses it yet.
 
+**As built (made spells are real, 2026-12-23).** A SPEL record made with `created::get_or_create` is an effect source under its
+`save:` id at once: learned with `EffectOp::Learn`, readied and cast as any other, named in the HUD and the magic window, there
+after save and load, gone in a game without it (`mw_rpg_bevy/src/effects.rs` `show_made_spells`). No shop makes one yet.
+
 NPC service (0x08000). `EditorLimits { max_entries 8 (dialog 885), distinct_effects, magnitude 1..100, duration 1..1440,
 area 0..50 }` (slider ranges 100/100/1440/51 in `files/data/mygui/openmw_edit_effect.layout` 41, 53, 77, 100).
 

@@ -17,18 +17,24 @@ use super::*;
 const PLAYER: StatOwner = StatOwner::Player(HOST_KEY);
 
 /// A game with sheets and magic, its time running.
-fn game(name: &str) -> (App, PathBuf) {
-    let (root, db) = (temp_root(name), test_records::spell_db(&[]));
-    let mut app = drop_app(root.clone(), &db);
+pub(super) fn game(name: &str) -> (App, PathBuf) {
+    let root = temp_root(name);
+    (game_in(root.clone()), root)
+}
+
+/// [`game`] with its saves in `root`: started again, when they are another game's.
+pub(super) fn game_in(root: PathBuf) -> App {
+    let db = test_records::spell_db(&[]);
+    let mut app = drop_app(root, &db);
     if !app.world().contains_resource::<StatTableRes>() {
         mw_rpg_bevy::stats::add(&mut app, Some(db));
     }
     app.add_plugins(TimePlugin).insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
     ticks(&mut app);
-    (app, root)
+    app
 }
 
-fn ticks(app: &mut App) {
+pub(super) fn ticks(app: &mut App) {
     app.world_mut().resource_mut::<Time<Virtual>>().unpause();
     for _ in 0..4 {
         app.update();
@@ -45,16 +51,16 @@ fn alchemy(app: &mut App) -> f32 {
     stats.sheet.view(&table).base(table.find("alchemy").unwrap())
 }
 
-fn book(app: &mut App) -> (Vec<String>, Option<String>) {
+pub(super) fn book(app: &mut App) -> (Vec<String>, Option<String>) {
     let book = &app.world_mut().query::<&Effects>().single(app.world()).unwrap().book;
     (book.known().iter().map(|id| id.as_str().to_owned()).collect(), book.selected().map(|id| id.as_str().to_owned()))
 }
 
-fn ask(app: &mut App, ops: Vec<EffectOp>) {
+pub(super) fn ask(app: &mut App, ops: Vec<EffectOp>) {
     app.world_mut().write_message(EffectCommand::new(PLAYER, ops));
 }
 
-fn learn(spell: &str) -> EffectOp {
+pub(super) fn learn(spell: &str) -> EffectOp {
     EffectOp::Learn { source: RecordId::new(spell) }
 }
 

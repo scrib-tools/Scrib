@@ -7,7 +7,8 @@
 //!   `Alchemy::getRecord`, 4e718b5), so making something can't mint a quest item.
 //! - **Who sees it:** everybody who reads [`ItemRecords`], [`Rpg::records`], the focus prompt's records
 //!   (`mw_player_bevy::set_focus_records`), the physics' weights (`mw_walkers_bevy::physics::set_item_records`) or
-//!   [`LiveRecords`]: [`publish`] replaces them all. The layer is built
+//!   [`LiveRecords`]: [`publish`] replaces them all. A spell is a source to learn and cast as well
+//!   (`effects::show_made_spells`). The layer is built
 //!   whole each time, so a load can't leave the last game's records behind. A host that keeps the content's own
 //!   `Arc` from the start does not see them.
 //! - **Change detection:** only [`Rpg`] counts as changed. The content did not change, so nothing that builds a
@@ -26,9 +27,13 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use serde::Serialize;
 use sf_records::{RecordDb, RecordId, SourceId, Value};
 use sf_save_bevy::sections::{RecordOverlay, SavedValue, Skipped};
+use tes3::esp::Spell;
 
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
+
+/// The kind of a spell ([`get_or_create`]).
+pub const SPELL: &str = "SPEL";
 
 /// The records made in this game, and the content they lie over.
 #[derive(Resource)]
@@ -158,6 +163,11 @@ pub fn publish(world: &mut World) {
 
 /// Hands `db` (the content with the created records) to all who must see them (module docs).
 fn show(world: &mut World, db: Arc<RecordDb>) {
+    if let Some(created) = world.get_resource::<CreatedRecords>() {
+        let spells = created.overlay.created.iter().filter(|c| c.kind == SPELL);
+        let made: Vec<_> = spells.filter_map(|c| Some((c.id.clone(), db.get::<Spell>(&c.id)?.clone()))).collect();
+        crate::effects::show_made_spells(world, &made);
+    }
     let in_live = world.get_resource::<LiveRecords>().map(|l| l.0.clone());
     if let (Some(found), Some(mut created)) = (in_live, world.get_resource_mut::<CreatedRecords>()) {
         // A record file may have been read again since the last time: that content counts, not the one before it.

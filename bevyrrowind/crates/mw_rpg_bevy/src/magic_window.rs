@@ -27,6 +27,7 @@ use crate::cast::bolts::BoltSettings;
 use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, reason_key};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
+use crate::inventory::ItemRecords;
 use crate::stats::MwStats;
 
 /// The window's screen id.
@@ -123,6 +124,7 @@ fn pick(
 pub(crate) struct SpellTexts<'w> {
     stats: Option<Res<'w, MwStats>>,
     live: Option<Res<'w, mw_boot_bevy::hot_reload::LiveRecords>>,
+    records: Option<Res<'w, ItemRecords>>,
     sources: Option<Res<'w, SourceTableRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
     fx: Option<Res<'w, MwEffectsRes>>,
@@ -135,7 +137,8 @@ impl SpellTexts<'_> {
     pub(crate) fn page(&self) -> Option<Page<'_>> {
         let stats = self.stats.as_deref()?;
         Some(Page {
-            db: self.live.as_ref().map_or(&*stats.db, |l| &*l.0),
+            // The start's own content (`stats.db`) lacks the spells made in play.
+            db: self.live.as_ref().map(|l| &*l.0).or(self.records.as_ref().map(|r| &*r.0)).unwrap_or(&stats.db),
             l: self.localizer.as_deref().map(|l| &l.0),
             stats,
             sources: &self.sources.as_ref()?.0,
@@ -229,8 +232,13 @@ impl Page<'_> {
         SheetScreenModel { heading: say(self.l, "magic-title", &[]), about, columns }
     }
 
+    /// What the player calls the spell `id`.
+    pub(crate) fn name(&self, id: &RecordId) -> String {
+        self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string())
+    }
+
     fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> SheetRow {
-        let name = self.db.get::<Spell>(&def.id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| def.id.to_string());
+        let name = self.name(&def.id);
         // A refused plan names no cost: the content's own.
         let (cost, chance) = match plan {
             Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),

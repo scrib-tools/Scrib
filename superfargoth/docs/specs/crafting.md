@@ -169,8 +169,9 @@ stand, without `sf_crafting`:
   fingerprint index until a measurement asks for one. A value that does not read back as itself is refused.
 - `publish` reaches the bag, the trade, use, drop, pickup and the focus prompt. A created potion needs no `SourceDef`:
   drinking maps the record on use.
-- Waiting: `Derived` drafts (enchanted items), `SourceDef` entries for created spells (before the characters load),
-  hosts that keep the content's own `Arc` (the crime host values a stolen created item at 0), clean-up of unused records.
+- A created spell is an effect source from the call that makes or loads it (2026-12-23): `publish` and `get_or_create`
+  rebuild the source table, before the characters load.
+- Waiting: `Derived` drafts (enchanted items), hosts that keep the content's own `Arc` (the crime host values a stolen created item at 0), clean-up of unused records.
 
 The full design:
 

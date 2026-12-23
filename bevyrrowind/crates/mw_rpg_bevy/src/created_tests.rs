@@ -3,14 +3,20 @@
 use std::sync::Arc;
 
 use bevy_app::App;
+use bevy_ecs::message::Messages;
+use bevy_ecs::system::RunSystemOnce;
 use mw_boot_bevy::hot_reload::LiveRecords;
+use mw_game_core::player::HOST_KEY;
+use sf_effects_bevy::sf_effects::{EffectEvent, EffectOp, SourceClass, SourceTable};
+use sf_effects_bevy::{EffectCommand, EffectMessage, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::Attrs;
-use tes3::esp::{Alchemy, AlchemyData};
+use sf_stats_bevy::sf_stats::StatOwner;
+use tes3::esp::{Alchemy, AlchemyData, AttributeId2, Effect, EffectId2, EffectRange, SkillId2, Spell, SpellData};
 
-use crate::created::{CreateError, CreatedRecords, get_or_create};
+use crate::created::{CreateError, CreatedRecords, SPELL, get_or_create};
 use crate::dialogue::Rpg;
-use crate::effects::test_records::{self, RESTORE_HEALTH_POTION};
+use crate::effects::test_records::{self, HEAL_SPELL, RESTORE_HEALTH_POTION};
 use crate::inventory::{ItemRecords, TakeKind};
 use crate::inventory_ui::item_info;
 
@@ -139,7 +145,6 @@ fn a_record_made_right_after_a_reload_keeps_the_new_content() {
 /// only then change the text here.
 #[test]
 fn the_saved_layout_of_a_potion_is_pinned() {
-    use tes3::esp::{AttributeId2, Effect, EffectId2, EffectRange, SkillId2};
     let (mut app, _) = app();
     let effect = Effect { magic_effect: EffectId2::DrainSkill, skill: SkillId2::Alchemy, attribute: AttributeId2::Luck, range: EffectRange::OnSelf, area: 1, duration: 2, min_magnitude: 3, max_magnitude: 4 };
     make(&mut app, &Alchemy { script: "s".into(), effects: vec![effect], ..brew("Tonic", 9) });
@@ -189,3 +194,156 @@ fn time_one_more_record() {
     make(&mut app, &brew("Tonic", 500));
     println!("one more over 500: {:?}", start.elapsed());
 }
+
+// ---- spells
+
+/// On self: Restore Health `magnitude` for a second, for 3 magicka.
+fn mercy(name: &str, magnitude: u32) -> Spell {
+    let effect = Effect {
+        magic_effect: EffectId2::RestoreHealth,
+        skill: SkillId2::None,
+        attribute: AttributeId2::None,
+        range: EffectRange::OnSelf,
+        area: 0,
+        duration: 1,
+        min_magnitude: magnitude,
+        max_magnitude: magnitude,
+    };
+    Spell { id: "the caller's own".into(), name: name.into(), effects: vec![effect], data: SpellData { cost: 3, ..SpellData::default() }, ..Spell::default() }
+}
+
+/// The player with the real effects layer.
+fn magic_app() -> App {
+    use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+    let db = test_records::spell_db(&[]);
+    let mut app = App::new();
+    app.add_plugins(TimePlugin)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(Time::<Fixed>::from_hz(60.0));
+    app.insert_resource(Rpg::new(db.clone()).unwrap());
+    crate::inventory::add(&mut app, Some(db.clone()));
+    crate::stats::add(&mut app, Some(db));
+    app.update();
+    app
+}
+
+fn make_spell(app: &mut App, spell: &Spell) -> RecordId {
+    get_or_create(app.world_mut(), SPELL, "spell", spell).unwrap()
+}
+
+fn sources(app: &App) -> Arc<SourceTable> {
+    app.world().resource::<SourceTableRes>().0.clone()
+}
+
+/// Learns `spell`; whether the player knows it then.
+fn learn(app: &mut App, spell: &RecordId) -> bool {
+    let op = EffectOp::Learn { source: spell.clone() };
+    app.world_mut().write_message(EffectCommand::new(StatOwner::Player(HOST_KEY), vec![op]));
+    (0..3).for_each(|_| app.update());
+    app.world_mut().query::<&Effects>().single(app.world()).unwrap().book.knows(spell)
+}
+
+#[test]
+fn a_made_spell_is_a_source_under_its_save_id() {
+    let mut app = magic_app();
+    let content = sources(&app);
+    let id = make_spell(&mut app, &mercy("Small Mercy", 4));
+    assert_eq!(id.as_str(), "save:spell.0");
+    let now = sources(&app);
+    let made = now.get(&id).expect("a source");
+    assert_eq!((&made.id, made.class, made.cost, made.effects[0].magnitude), (&id, SourceClass::Cast, Some(3.0), (4.0, 4.0)));
+    assert_eq!(now.len(), content.len() + 1, "and the content's own");
+    assert!(content.defs().iter().all(|d| now.get(&d.id) == Some(d)));
+    // An item made in play is none.
+    make(&mut app, &brew("Tonic", 9));
+    assert_eq!(sources(&app).len(), content.len() + 1);
+}
+
+#[test]
+#[allow(clippy::float_cmp, reason = "whole numbers, read back")]
+fn two_made_spells_do_not_collide() {
+    let mut app = magic_app();
+    let ids = [make_spell(&mut app, &mercy("Small Mercy", 4)), make_spell(&mut app, &mercy("Great Mercy", 40))];
+    assert_ne!(ids[0], ids[1]);
+    let now = sources(&app);
+    assert_eq!(ids.each_ref().map(|id| now.get(id).unwrap().effects[0].magnitude.0), [4.0, 40.0]);
+    assert_eq!(make_spell(&mut app, &mercy("Small Mercy", 4)), ids[0], "the same spell again is the same record");
+    assert_eq!(sources(&app).len(), now.len());
+}
+
+#[test]
+fn a_made_spell_can_be_learned_and_cast() {
+    let mut app = magic_app();
+    let id = make_spell(&mut app, &mercy("Small Mercy", 4));
+    assert!(learn(&mut app, &id));
+    let mut seen = app.world_mut().resource_mut::<Messages<EffectMessage>>().get_cursor_current();
+    app.world_mut().write_message(crate::cast::CastRequest { player: sf_rpg::PlayerId::HOST, source: id.clone(), target: None });
+    let mut cast = false;
+    for _ in 0..3 {
+        app.update();
+        let events = app.world().resource::<Messages<EffectMessage>>();
+        cast |= seen.read(events).any(|m| matches!(&m.0, EffectEvent::CastSucceeded { source, .. } if *source == id));
+    }
+    assert!(cast);
+}
+
+/// On the HUD after a switch, and in the magic window.
+#[test]
+fn a_made_spell_is_called_by_its_name() {
+    let mut app = magic_app();
+    let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+    let words = sf_ui::L10nSource { mod_id: "made-up".into(), locale: en.clone(), path: "words.ftl".into(), text: "spell-readied = Ready: { $name }".into() };
+    app.insert_resource(sf_ui_bevy::UiLocalizer(sf_ui::Localizer::build(&[en], &[words], false).0));
+    let id = make_spell(&mut app, &mercy("Small Mercy", 4));
+    learn(&mut app, &id);
+    app.world_mut().write_message(crate::cast::readied::PickSpell(id.clone()));
+    app.update();
+    let spell = id.clone();
+    let name = move |texts: crate::magic_window::SpellTexts| texts.page().unwrap().name(&spell);
+    assert_eq!(app.world_mut().run_system_once(name).unwrap(), "Small Mercy");
+    let marks = &app.world().resource::<sf_ui_screens::HudMarks>().0;
+    assert!(marks.values().any(|m| m.contains("Small Mercy")) && marks.values().all(|m| !m.contains("save:")), "{marks:?}");
+}
+
+#[test]
+fn loading_a_game_without_it_forgets_the_source() {
+    let mut app = magic_app();
+    let content = sources(&app);
+    let id = make_spell(&mut app, &mercy("Small Mercy", 4));
+    let saved = app.world().resource::<CreatedRecords>().overlay().clone();
+    crate::created::replace(app.world_mut(), sf_save_bevy::sections::RecordOverlay::default());
+    assert_eq!(sources(&app).get(&id), None);
+    assert!(Arc::ptr_eq(&sources(&app), &content));
+    assert!(!learn(&mut app, &id));
+    crate::created::replace(app.world_mut(), saved);
+    assert!(sources(&app).get(&id).is_some() && learn(&mut app, &id));
+}
+
+/// A mod that brings a spell under the id of one in the save: the player's stays what was made (as the bag's potion does).
+#[test]
+fn content_with_the_id_of_a_made_spell_does_not_replace_it() {
+    let mut app = magic_app();
+    let id = RecordId::new(HEAL_SPELL);
+    let count = sources(&app).len();
+    crate::effects::show_made_spells(app.world_mut(), &[(id.clone(), mercy("Small Mercy", 4))]);
+    assert_eq!((sources(&app).len(), sources(&app).get(&id).unwrap().cost), (count, Some(3.0)));
+}
+
+/// As [`the_saved_layout_of_a_potion_is_pinned`]: a made spell of an old save reads as long as this stands.
+#[test]
+fn the_saved_layout_of_a_spell_is_pinned() {
+    let (mut app, _) = app();
+    let mut spell = mercy("Small Mercy", 4);
+    spell.effects[0] = Effect { magic_effect: EffectId2::DrainSkill, skill: SkillId2::Alchemy, attribute: AttributeId2::Luck, range: EffectRange::OnTarget, area: 1, duration: 2, min_magnitude: 3, max_magnitude: 4 };
+    make_spell(&mut app, &spell);
+    let value = &app.world().resource::<CreatedRecords>().overlay().created[0].value;
+    assert_eq!(format!("{value:?}"), SPELL_LAYOUT);
+}
+
+const SPELL_LAYOUT: &str = concat!(
+    r#"Struct([("flags", String("")), ("id", String("")), ("name", String("Small Mercy")), ("effects", Seq([Struct(["#,
+    r#"("magic_effect", Enum { variant: "DrainSkill", payload: None }), ("skill", Enum { variant: "Alchemy", payload: None }), "#,
+    r#"("attribute", Enum { variant: "Luck", payload: None }), ("range", Enum { variant: "OnTarget", payload: None }), "#,
+    r#"("area", U64(1)), ("duration", U64(2)), ("min_magnitude", U64(3)), ("max_magnitude", U64(4))])])), "#,
+    r#"("data", Struct([("spell_type", Enum { variant: "Spell", payload: None }), ("cost", U64(3)), ("flags", String(""))]))])"#,
+);

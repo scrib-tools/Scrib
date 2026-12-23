@@ -802,6 +802,7 @@ mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
 
     mod commands;
+    mod spells;
 
     use bevy_ecs::message::Messages;
     use sf_save_bevy::sf_save::SaveMode;
