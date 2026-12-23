@@ -45,7 +45,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::debug;
 use bevy_math::Vec3;
 use sf_ai::{DirectiveKind, DirectiveSource, LampEnv, ShelterEnv};
-use sf_ai_bevy::{AiActor, AiAmbientSystems, AiAmbientTick, AiDirectives, AiPerceptionSettings, AiRays, AmbientSeams};
+use sf_ai_bevy::{AiActor, AiAmbient, AiAmbientSystems, AiAmbientTick, AiDirectives, AiPerceptionSettings, AiRays, AmbientSeams};
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
@@ -391,8 +391,12 @@ impl<'a> CoverProbe<'a> {
     }
 }
 
-/// The spots shelterers hold: every `Ambient` `StayNear` home.
-fn held_spots(directives: &AiDirectives) -> Vec<Location> {
+/// The spots shelterers hold: every `Ambient` `StayNear` home. None in weather that sends nobody for cover: a covered spot is
+/// searched for only while the keys shelter ([`sf_ai::FreeTime::pick`]).
+pub(crate) fn held_spots(ambient: Option<&AiAmbient>, directives: &AiDirectives) -> Vec<Location> {
+    if !ambient.and_then(AiAmbient::keys).is_some_and(|k| k.sheltering()) {
+        return Vec::new();
+    }
     directives
         .iter()
         .flat_map(|s| s.iter())
@@ -471,7 +475,7 @@ impl LampEnv for NoLamps {
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn apply_ambient(
     world: Tier0World,
-    mut tick: AiAmbientTick,
+    (mut tick, ambient): (AiAmbientTick, Option<Res<AiAmbient>>),
     shelters: (Option<Res<AmbientShelters>>, Option<Res<ShelterSettings>>),
     ground: (Option<Res<MwGround>>, Option<Res<sf_physics_bevy::Physics>>, Option<Res<GroundOnPhysics>>, Option<Res<NavMeshes>>),
     rays: (Option<ResMut<AiRays>>, Option<Res<AiPerceptionSettings>>),
@@ -509,7 +513,7 @@ pub(crate) fn apply_ambient(
     let max_rays = perception.as_deref().map_or(sf_ai_bevy::perception::MAX_RAYS_PER_TICK.default_value(), |p| p.budget.max_rays_per_tick);
     let budget = max_rays.saturating_sub(ai_rays.as_deref().map_or(0, |r| r.light_cast));
     let cover = probe.zip(meshes.as_deref()).map(|(probe, nav)| {
-        let held = held_spots(tick.directives());
+        let held = held_spots(ambient.as_deref(), tick.directives());
         CoverProbe::new(probe, &*nav.0, &body, settings.cover, budget, held, std::mem::take(&mut searches.0))
     });
     let shelter = GameShelter {

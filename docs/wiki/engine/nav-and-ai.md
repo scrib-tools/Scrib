@@ -305,7 +305,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 **Idle costs** (`mw_walkers_bevy`): a wanderer asks the navmesh whether it stands on it only when its body, corridor filter or
 the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). `activity::drive_activities` reads a whole body only of those
 that run an activity or are to start one (`ActivityBodiesRead`); a host asks for a body part through `performer::ask_for`, which writes
-`WalkerBody` only for another ask. A system that waits for an ask or a component
+`WalkerBody` only for another ask. `ambient::apply_ambient` gathers the held cover spots only while the weather keys shelter. A system that waits for an ask or a component
 (`StartErrand`, `WalkerErrand`, `MannerismRun`, `UseAlign`, `AiLinkCrossed`, ...) has a run condition for it; new ones get one too
 and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which reads each system's last run (the ones that would run there without their condition).
 
