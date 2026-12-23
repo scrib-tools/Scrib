@@ -6,7 +6,8 @@
 //!   `app.register_tunables(TUNABLES)`, or `app.add_tunable(&DEF)` and **bind** it into a field
 //!   of a settings resource or component the systems already read
 //!   (`.bind_resource(|b: &mut Budget, v| b.fade_start = v)`). A binding writes only when the
-//!   effective value changed, so Bevy's change detection fires once per change.
+//!   effective value changed, so Bevy's change detection fires once per change. In a frame with no change the
+//!   resource bindings do not run at all (one condition on their set).
 //! - Anyone writes [`SetTunable`] / [`PeelTunable`] (a layer's value by name, as text); they apply
 //!   in `PreUpdate` ([`TunableSystems::Apply`]), then every effective change of the last frame goes
 //!   out as [`TunableChanged`], then bindings run ([`TunableSystems::Bind`]). A refused request is
@@ -58,6 +59,7 @@ impl Plugin for TunablesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Tunables>()
             .init_resource::<FeatureSwitches>()
+            .init_resource::<BindWork>()
             .add_message::<SetTunable>()
             .add_message::<PeelTunable>()
             .add_message::<TunableChanged>()
@@ -67,6 +69,7 @@ impl Plugin for TunablesPlugin {
                 PreUpdate,
                 (TunableSystems::Apply, TunableSystems::Bind).chain(),
             )
+            .configure_sets(PreUpdate, ResourceBinding.in_set(TunableSystems::Bind).run_if(binds_due))
             .add_systems(
                 PreUpdate,
                 (apply_requests, report_changes, feature::report_toggles)
@@ -450,6 +453,22 @@ fn register_or_check(tunables: &mut Tunables, def: &dyn AnyDef) -> Option<Tunabl
     }
 }
 
+/// The systems that copy tunables into resources, about 200 in a game. One condition holds them all: they run only in a
+/// frame in which a binding can have something to do ([`binds_due`]).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct ResourceBinding;
+
+/// Counts what makes a binding due besides a changed value: a new binding, and a bound resource that appeared.
+#[derive(Resource, Default)]
+struct BindWork(u64);
+
+/// Run condition of [`ResourceBinding`]: a value changed, a binding was added or a bound resource appeared since it last
+/// ran (true on its first run).
+fn binds_due(tunables: Option<Res<Tunables>>, work: Res<BindWork>, mut seen: Local<Option<(u64, u64)>>) -> bool {
+    let now = Some((tunables.map_or(0, |t| t.revision()), work.0));
+    std::mem::replace(&mut *seen, now) != now
+}
+
 /// One [`TunableBuilder::bind_resource`] binding: copies its tunable into `R` when the value's
 /// generation is not the one it last applied (never applied: due).
 type ResourceBind<R> = Box<dyn for<'w> FnMut(&sf_tunables::Tunables, &mut ResMut<'w, R>) + Send + Sync>;
@@ -508,8 +527,10 @@ impl<T: Type + Sync + Send> TunableBuilder<'_, T> {
         if !self.app.world().contains_resource::<ResourceBinds<R>>() {
             self.app.insert_resource(ResourceBinds::<R>(Vec::new()));
             self.app
-                .add_systems(PreUpdate, run_resource_binds::<R>.in_set(TunableSystems::Bind));
+                .add_systems(PreUpdate, run_resource_binds::<R>.in_set(ResourceBinding).in_set(TunableSystems::Bind))
+                .add_observer(|_: On<Add<R>>, mut work: ResMut<BindWork>| work.0 += 1);
         }
+        self.app.world_mut().get_resource_or_init::<BindWork>().0 += 1;
         self.app.world_mut().resource_mut::<ResourceBinds<R>>().0.push(bind);
         self
     }
