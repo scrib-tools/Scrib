@@ -165,6 +165,26 @@ fn a_live_break_cuts_its_set_from_the_visuals_in_model_space_and_dresses_every_p
     }
 }
 
+/// BG-527: a pot is an item, its visuals hang under its [`ItemPivot`] and the world gives it no size of its own.
+#[test]
+fn a_broken_item_leaves_pieces_cut_from_its_own_visuals() {
+    let (mut app, _) = debris_app();
+    let mut p = placement(POT, POT_BASE, DVec3::new(0.5, 0.0, 0.0), Quat::IDENTITY);
+    p.radius = 0.0;
+    let opaque = material(&mut app, AlphaMode::Opaque);
+    let item = app.world_mut().spawn((sf_physics_bevy::ItemPivot { worldspace: ws(), id: POT, origin: WorldPos::ORIGIN }, Transform::from_xyz(0.5, 0.0, 0.0))).id();
+    let bounds = Aabb { center: Vec3A::ZERO, half_extents: Vec3A::splat(0.1) };
+    app.world_mut().spawn((Transform::default(), bounds, MeshMaterial3d(opaque.clone()), ChildOf(item)));
+    activate(&mut app, &p);
+    smash(&mut app, POT);
+    let want = expected(Vec3::splat(0.1), Vec3::ZERO, "pottery");
+    assert_eq!(want.len(), 5, "no lid");
+    assert!(close(&set_of(&app, &debris_set(&RecordId::new(POT_BASE))), &want));
+    let spawned = pieces(&mut app);
+    assert_eq!(spawned.len(), 5);
+    assert!(spawned.iter().all(|(_, (mesh, mat, ..))| mesh.is_some() && *mat == Some(opaque.clone())), "the pot's own surface");
+}
+
 #[test]
 fn a_break_with_no_live_visuals_cuts_a_radius_cube_in_the_flat_colour() {
     let (mut app, root) = debris_app();

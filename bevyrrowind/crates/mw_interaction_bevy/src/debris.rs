@@ -5,7 +5,7 @@
 //! - **Capture** ([`capture`], `FixedUpdate`, after `DestroySystems::Release`, before
 //!   `DebrisSystems::Spawn`): a released break whose crossed stage names its base's set
 //!   (`mw_interaction::debris_set`) that [`DebrisSets`] lacks builds it once per base. Its bounds are
-//!   the merged Bevy `Aabb`s of the placement's `LiveRoot` subtree, each through its transform
+//!   the merged Bevy `Aabb`s of the placement's `LiveRoot` (an item's `ItemPivot`) subtree, each through its transform
 //!   relative to the root (the root carries the pose, the visuals the scale), divided by the
 //!   placement's scale: sets are in model space, so every client cuts the same set whatever
 //!   instance broke first. The cut is `mw_interaction::shell_pieces` on those half extents
@@ -43,7 +43,7 @@ use mw_interaction::{DebrisParams, debris_set, shell_pieces};
 use mw_scripts_bevy::LiveRoot;
 use sf_interaction::Frame;
 use sf_interaction_bevy::{DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems, DestroySystems, Destroyed, Destructibles};
-use sf_physics_bevy::PhysicsBody;
+use sf_physics_bevy::{ItemPivot, PhysicsBody};
 use sf_physics_bevy::sf_physics::ShapeRef;
 use sf_records::RecordId;
 use sf_world::PlacementId;
@@ -153,10 +153,14 @@ type Visual<'a> = (
     Option<&'a Children>,
 );
 
-/// The bounds (in the root's frame) and first opaque surface of every `LiveRoot` of `placement`.
+/// What a placement's visuals hang under: a container's or a static's [`LiveRoot`], an item's [`ItemPivot`] (a pot, a cup:
+/// without it they left no pieces, BG-527). Both carry the pose, the visuals below them the scale.
+type Roots<'w, 's> = Query<'w, 's, (Entity, Option<&'static LiveRoot>, Option<&'static ItemPivot>), Or<(With<LiveRoot>, With<ItemPivot>)>>;
+
+/// The bounds (in the root's frame) and first opaque surface of every root of `placement`.
 fn live_bounds(
     placement: PlacementId,
-    roots: &Query<(Entity, &LiveRoot)>,
+    roots: &Roots,
     visuals: &Query<Visual<'_>>,
     materials: Option<&Assets<StandardMaterial>>,
 ) -> (Option<(Vec3A, Vec3A)>, Option<Handle<StandardMaterial>>) {
@@ -165,7 +169,7 @@ fn live_bounds(
     let opaque = |h: &MeshMaterial3d<StandardMaterial>| {
         materials.and_then(|m| m.get(&h.0)).is_some_and(|m| matches!(m.alpha_mode, AlphaMode::Opaque))
     };
-    for (root, _) in roots.iter().filter(|(_, r)| r.0 == placement) {
+    for (root, ..) in roots.iter().filter(|(_, live, item)| live.is_some_and(|r| r.0 == placement) || item.is_some_and(|i| i.id == placement)) {
         // Depth first from the root's children, each with its transform relative to the root.
         let mut stack: Vec<(Entity, Affine3A)> = Vec::new();
         let push_children = |stack: &mut Vec<(Entity, Affine3A)>, children: Option<&Children>, to_root: Affine3A| {
@@ -201,7 +205,7 @@ pub fn capture(
     mut sets: ResMut<DebrisSets>,
     mut looks: ResMut<DebrisLooks>,
     mut materials: Option<ResMut<Assets<StandardMaterial>>>,
-    roots: Query<(Entity, &LiveRoot)>,
+    roots: Roots,
     visuals: Query<Visual<'_>>,
 ) {
     for Destroyed(b) in breaks.read() {
@@ -220,7 +224,10 @@ pub fn capture(
             let (lo, hi) = (Vec3::from(lo) / scale, Vec3::from(hi) / scale);
             Capture { centre: (lo + hi) * 0.5, half: (hi - lo) * 0.5, surface, from: BoundsFrom::Bounds }
         } else {
-            let Some(radius) = extent.map(|e| e.radius_m).filter(|r| *r > 0.0) else { continue };
+            let Some(radius) = extent.map(|e| e.radius_m).filter(|r| *r > 0.0) else {
+                info!("interact: debris: {} not cut: no visuals and no size known", set.as_str());
+                continue;
+            };
             Capture { centre: Vec3::ZERO, half: Vec3::splat(radius / 3f32.sqrt()), surface: None, from: BoundsFrom::Radius }
         };
         if (scale - 1.0).abs() > f32::EPSILON {

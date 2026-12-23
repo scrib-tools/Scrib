@@ -173,7 +173,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the game's focus ray (`mw_player_bevy` `update_focus`) shows no prompt.
 - **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less, class verb take or read)
   gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
-  Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::Grab(body)`. While the body's
+  Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::GrabAt` the prompt's target (`Grab`, the holder's own ray, only when that has no body). While the body's
   `Holder` holds something, `hide_focus` clears the focus (`Focus::carrying`; HUD `<attack> Throw  <interact> Put down`),
   `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
   command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
