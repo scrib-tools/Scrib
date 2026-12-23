@@ -436,7 +436,7 @@ fn an_override_changes_what_words_may_do() {
         words.insert(id.into(), data);
     };
     word("me", Word::Travels { shape: Shape::OnSelf, casting: None }, 1.0);
-    word("hum", Word::Does { effect: "hum".into(), magnitude: (8.0, 8.0), duration_s: 0.0, area_m: 0.0 }, 1.0);
+    word("hum", Word::Does { effect: "hum".into(), arg: None, magnitude: (8.0, 8.0), duration_s: 0.0, area_m: 0.0 }, 1.0);
     word("free", Word::Changes { fits: vec![], what: vec![] }, 0.0);
     word("then", Word::Then { effect: "hum".into(), duration_s: 1.0, on: When::Struck, to: Toward::Me, when: vec![], chance: 1.0, cooldown_s: 1.0 }, 1.0);
     let table = EffectTable::new(vec![EffectDef::new("hum", Archetype::Mark)]).unwrap();

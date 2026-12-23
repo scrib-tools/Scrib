@@ -159,3 +159,99 @@ fn every_message_names_record_field_and_cure() {
     assert_eq!(effect(r#"Pool(pool: Fixed("luck"), mode: Hurt)"#), "sf.effects.effect `e`: does: there is no stat `luck` (mod1)");
     assert_eq!(effect(r#"Mark, needs: ["sky.blue present"]"#), "sf.effects.effect `e`: needs[0] `sky.blue present`: nobody answers `sky.blue` (mod1)");
 }
+
+#[test]
+fn a_word_names_what_its_effect_acts_on() {
+    let chill = r#"define(kind: "sf.effects.effect", id: "chill", value: (does: Pool(pool: Arg, mode: Hurt), arg: Stat("pool"))),"#;
+    let word = |arg: &str| format!(r#"{chill} define(kind: "sf.effects.word", id: "sap", value: (word: Does(effect: "chill", magnitude: (6.0, 6.0){arg})))"#);
+    let spell = r#", define(kind: "sf.effects.spell", id: "tap", value: (words: ["self", "sap"]))"#;
+    let (t, issues) = built(&[CONTENT, &format!("[{}{spell}]", word(r#", arg: Stat("power")"#))], &Limits::default());
+    assert_eq!(issues, Vec::<String>::new());
+    let mut lab = Lab::new(EffectTable::new(t.effects).unwrap(), SourceTable::new(t.sources).unwrap());
+    lab.run(ME, &[EffectOp::Learn { source: "tap".into() }, EffectOp::Cast { source: "tap".into(), target: None, rolls: RollSeed(1) }]);
+    assert_eq!((lab.now(ME, POWER), lab.now(ME, LIFE)), (94.0, 100.0));
+    let bad = |arg: &str| issue(&word(arg));
+    assert_eq!(bad(""), "sf.effects.word `sap`: arg: effect `chill` acts on a stat of the group `pool`; name it, as `arg: Stat(\"<stat>\")` (mod1)");
+    assert_eq!(bad(r#", arg: Record("a_rock")"#), bad(""));
+    assert_eq!(bad(r#", arg: Stat("luck")"#), "sf.effects.word `sap`: arg: there is no stat `luck` (mod1)");
+    let extra = r#"define(kind: "sf.effects.word", id: "sap", value: (word: Does(effect: "lab_burn", arg: Stat("life"))))"#;
+    assert_eq!(issue(extra), "sf.effects.word `sap`: arg: effect `lab_burn` takes none; leave it out (mod1)");
+    let loose = r#"define(kind: "sf.effects.effect", id: "chill", value: (does: Pool(pool: Arg, mode: Hurt)))"#;
+    assert!(issue(loose).contains("say of which group, as `arg: Stat(\"<group>\")`"));
+}
+
+#[test]
+fn a_repeated_word_winds_up_less_and_each_sentence_counts_anew() {
+    let more = r#"[
+      define(kind: "sf.effects.word", id: "slow", value: (word: Changes(what: [(of: WindUp, plus: 1.0)]), max: 3)),
+      define(kind: "sf.effects.spell", id: "x", value: (words: ["self", "flame", "slow", "slow"])),
+      define(kind: "sf.effects.spell", id: "y", value: (words: ["self", "when_struck", "slow", "touch", "flame", "slow"])),
+    ]"#;
+    let (t, issues) = built(&[CONTENT, more], &Limits::default());
+    assert_eq!(issues, Vec::<String>::new());
+    let winds = |id: &str, limits: &Limits| match source(&built(&[CONTENT, more], limits).0, id).casting {
+        Some(Casting::WindUp { seconds, .. }) => seconds,
+        other => panic!("{other:?}"),
+    };
+    near(winds("x", &Limits::default()), 1.7);
+    near(winds("x", &Limits { repeat_share: 0.5, ..Limits::default() }), 1.5);
+    near(winds("y", &Limits::default()), 2.0);
+    assert_eq!(source(&t, "y/then").casting, Some(Casting::Instant));
+}
+
+#[test]
+fn numbers_that_make_no_sense_are_refused_by_name() {
+    let value = |kind: &str, value: &str| issue(&format!(r#"define(kind: "sf.effects.{kind}", id: "n", value: ({value}))"#));
+    let does = |rest: &str| value("word", &format!(r#"word: Does(effect: "lab_burn", {rest})"#));
+    let then = |rest: &str| value("word", &format!(r#"word: Then(effect: "lab_ward", on: Struck, to: Me, {rest})"#));
+    let held = |rest: &str| value("spell", &format!(r#"words: ["self", "mend"], casting: Held({rest})"#));
+    let cases = [
+        (value("effect", "does: Mark, base_cost: -1.0"), "effect `n`: base_cost: must be 0 or more, not -1"),
+        (value("word", "word: Changes(what: []), cost: -3.0"), "word `n`: cost: must be 0 or more, not -3"),
+        (value("word", "word: Changes(what: []), cost_times: NaN"), "word `n`: cost_times: must be 0 or more, not NaN"),
+        (value("word", "word: Changes(what: [(of: Area, times: -1.0)])"), "word `n`: times: must be 0 or more, not -1"),
+        (value("word", "word: Changes(what: [(of: Area, plus: inf)])"), "word `n`: plus: must be a number, not inf"),
+        (does("magnitude: (-1.0, 2.0)"), "word `n`: magnitude: must be 0 or more, not -1"),
+        (does("magnitude: (3.0, 2.0)"), "word `n`: magnitude: goes from 3 down to 2; the lower one comes first"),
+        (does("duration_s: inf"), "word `n`: duration_s: must be 0 or more, not inf"),
+        (does("area_m: -2.0"), "word `n`: area_m: must be 0 or more, not -2"),
+        (then("duration_s: 0.0"), "word `n`: duration_s: must be over 0, not 0"),
+        (then("duration_s: 1.0, cooldown_s: -1.0"), "word `n`: cooldown_s: must be 0 or more, not -1"),
+        (then("duration_s: 1.0, chance: 1.5"), "word `n`: chance: must be from 0 to 1, not 1.5"),
+        (value("spell", r#"words: ["self", "mend"], cost: -1.0"#), "spell `n`: cost: must be 0 or more, not -1"),
+        (value("spell", r#"words: ["self", "mend"], cooldown_s: NaN"#), "spell `n`: cooldown_s: must be 0 or more, not NaN"),
+        (value("spell", r#"words: ["self", "mend"], casting: WindUp(seconds: -1.0)"#), "spell `n`: casting: `seconds`: must be 0 or more, not -1"),
+        (held("wind_up_s: -1.0, every_s: 1.0, longest_s: 1.0"), "spell `n`: casting: `wind_up_s`: must be 0 or more, not -1"),
+        (held("every_s: 0.0, longest_s: 1.0"), "spell `n`: casting: `every_s`: must be over 0, not 0"),
+        (held("every_s: 1.0, longest_s: inf"), "spell `n`: casting: `longest_s`: must be over 0, not inf"),
+    ];
+    for (issue, message) in cases {
+        assert_eq!(issue, format!("sf.effects.{message} (mod1)"));
+    }
+    let less = r#"define(kind: "sf.effects.word", id: "less", value: (word: Changes(what: [(of: Duration, plus: -30.0), (of: Area, plus: -9.0)])))"#;
+    let spell = |words: &str| format!(r#"[{less}, define(kind: "sf.effects.spell", id: "x", value: (words: [{words}]))]"#);
+    let (t, _) = built(&[CONTENT, &spell(r#""self", "mend", "less""#)], &Limits::default());
+    assert_eq!((source(&t, "x").effects[0].duration, source(&t, "x").effects[0].area), (0.0, 0.0), "a change goes down to 0");
+    let (_, issues) = built(&[CONTENT, &spell(r#""self", "when_struck", "less", "self", "mend""#)], &Limits::default());
+    assert_eq!(issues, ["sf.effects.spell `x`: word 2 `when_struck` waits for 0 seconds after its changes; it needs more (mod1)"]);
+    let huge = r#"[define(kind: "sf.effects.word", id: "huge", value: (word: Changes(what: [(of: Magnitude, times: 3e38)]))), define(kind: "sf.effects.spell", id: "x", value: (words: ["self", "flame", "huge"]))]"#;
+    let (_, issues) = built(&[CONTENT, huge], &Limits::default());
+    assert_eq!(issues, ["sf.effects.spell `x`: word 2 `flame` and its changes come to numbers without end; make them smaller (mod1)"]);
+}
+
+#[test]
+fn a_spell_named_like_a_released_sentence_is_refused_alone() {
+    // It is read before the spell whose name it takes.
+    let first = r#"[define(kind: "sf.effects.spell", id: "ember_ward/then", value: (words: ["self", "mend"]))]"#;
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    for (name, text) in [("odd", first), ("base", CONTENT)] {
+        let source = db.add_source(name, &[]);
+        assert_eq!(apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap().errors, []);
+    }
+    let (t, issues) = MagicTables::build(&db, &stats(), &Limits::default());
+    let issues: Vec<String> = issues.iter().map(ToString::to_string).collect();
+    assert_eq!(issues, ["sf.effects.spell `ember_ward/then`: another spell releases a sentence of this name; give this one another id"]);
+    assert_eq!(source(&t, "ember_ward/then").effects[0].effect.as_str(), "lab_burn");
+    assert!(SourceTable::new(t.sources).is_ok());
+}

@@ -90,3 +90,5 @@ mod tests_lab;
 mod tests_tags;
 #[cfg(test)]
 mod tests_words;
+#[cfg(test)]
+mod tests_ops;
