@@ -27,6 +27,7 @@ edit_tunable!(HUD_SCALE_STEP, "ui.hud.scale_step" = 10.0, 1.0..50.0, "One step o
 edit_tunable!(HUD_OPACITY_MIN, "ui.hud.opacity_min" = 20.0, 0.0..100.0, "How faint the player can make a HUD part without hiding it, in percent");
 edit_tunable!(HUD_OPACITY_STEP, "ui.hud.opacity_step" = 5.0, 1.0..50.0, "One step of a HUD part's opacity, in percent");
 edit_tunable!(HUD_GRID, "ui.hud.grid_px" = 20.0, 5.0..200.0, "The spacing of the lines the HUD's edit screen can show, from the middle, in 1/1080 of the screen's height");
+edit_tunable!(HUD_SNAP, "ui.hud.snap_px" = 8.0, 0.0..100.0, "How near a dragged HUD part comes to an edge, the middle, another part or a line of the shown grid before it jumps onto it, in 1/1080 of the screen's height; 0: never");
 
 /// `value` a step up or down on the multiples of `step`, within `min` and `max`. All in percent.
 #[must_use]
@@ -36,6 +37,42 @@ pub fn stepped(value: f32, up: bool, step: f32, min: f32, max: f32) -> f32 {
     let steps = value / step;
     let next = if up { (steps + 0.01).floor() + 1.0 } else { (steps - 0.01).ceil() - 1.0 };
     (next * step).clamp(min.min(max), max)
+}
+
+/// What a dragged part lines up with on one axis, in any unit of length.
+#[derive(Clone, Copy, Debug)]
+pub struct SnapAxis<'a> {
+    /// The screen's.
+    pub length: f32,
+    /// The margin at both ends.
+    pub safe: f32,
+    /// Where the other parts begin and end.
+    pub others: &'a [(f32, f32)],
+    /// The spacing of the grid's lines from the middle, while they show.
+    pub grid: Option<f32>,
+}
+
+/// Where a part `extent` long that is dragged to `start` begins: on the nearest of the safe edges, the middle and the other
+/// parts' edges and middles within `within`, else on the nearest line of the grid within it, else at `start`.
+#[must_use]
+pub fn snapped(start: f32, extent: f32, within: f32, axis: &SnapAxis) -> f32 {
+    let (middle, end) = (extent / 2.0, extent);
+    // Where it would begin for each thing to line up with.
+    let own = [axis.safe, axis.length / 2.0 - middle, axis.length - axis.safe - end];
+    let others = axis.others.iter().flat_map(|&(from, to)| [from, to, from - end, to - end, from.midpoint(to) - middle]);
+    let nearest = |starts: &mut dyn Iterator<Item = f32>| {
+        starts.filter(|s| (s - start).abs() <= within).min_by(|a, b| (a - start).abs().total_cmp(&(b - start).abs()))
+    };
+    let lines = axis.grid.filter(|g| *g > 0.0).map(|grid| {
+        [0.0, middle, end].map(|point| {
+            let from_middle = start + point - axis.length / 2.0;
+            axis.length / 2.0 + (from_middle / grid).round() * grid - point
+        })
+    });
+    if within <= 0.0 {
+        return start;
+    }
+    nearest(&mut own.into_iter().chain(others)).or_else(|| nearest(&mut lines.into_iter().flatten())).unwrap_or(start)
 }
 
 /// The player's arrangement while it is changed. Nothing is written: the screen shows [`Self::draft`] and keeps it at the end.

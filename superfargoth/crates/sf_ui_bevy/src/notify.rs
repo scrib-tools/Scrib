@@ -15,6 +15,7 @@
 //! Parts carry `Name`s and [`UiPart`]s for theme sheets; text uses the
 //! [`RichTextTheme`] body face at the player's text scale.
 
+use bevy_picking::Pickable;
 use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
 use bevy_text::{TextColor, TextLayout, TextSpan};
@@ -425,6 +426,8 @@ pub(crate) fn sync_toasts(
                         ..Node::default()
                     },
                     GlobalZIndex(TOAST_Z),
+                    // Over every menu, and nothing to press: the menu under it gets the pointer.
+                    Pickable::IGNORE,
                 ))
                 .id()
         });
@@ -450,6 +453,7 @@ pub(crate) fn sync_toasts(
             let opacity = toast.opacity(&config);
             commands.spawn((
                 part("sf-toast"),
+                Pickable::IGNORE,
                 ToastView(toast.id),
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
@@ -465,6 +469,7 @@ pub(crate) fn sync_toasts(
                     Text::new(toast.label()),
                     font.clone(),
                     TextColor(colors.text.with_alpha(colors.text.alpha() * opacity)),
+                    Pickable::IGNORE,
                 )],
             ));
         }

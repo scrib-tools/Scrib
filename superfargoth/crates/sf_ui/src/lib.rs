@@ -74,6 +74,8 @@ mod tests;
 #[cfg(test)]
 mod tests_backdrop;
 #[cfg(test)]
+mod tests_hud_edit;
+#[cfg(test)]
 mod tests_hud_layout;
 #[cfg(test)]
 mod tests_list;

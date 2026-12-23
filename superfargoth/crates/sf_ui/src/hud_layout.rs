@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
-use crate::hud_edit::{HUD_GRID, HUD_OPACITY_MIN, HUD_OPACITY_STEP, HUD_SCALE_MAX, HUD_SCALE_MIN, HUD_SCALE_STEP, HUD_STEP, HUD_STEP_FAST};
+use crate::hud_edit::{HUD_GRID, HUD_OPACITY_MIN, HUD_OPACITY_STEP, HUD_SCALE_MAX, HUD_SCALE_MIN, HUD_SCALE_STEP, HUD_SNAP, HUD_STEP, HUD_STEP_FAST};
 
 /// Record kind of [`HudPartDef`].
 pub const HUD_PART_KIND: &str = "ui.hud_part";
@@ -56,6 +56,7 @@ pub const HUD_LAYOUTS: &str = "hud.layouts";
 pub const HUD_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &HUD_SAFE_PCT,
     &HUD_LAYOUT_ACTIVE,
+    &HUD_SNAP,
     &HUD_STEP,
     &HUD_STEP_FAST,
     &HUD_SCALE_MIN,
