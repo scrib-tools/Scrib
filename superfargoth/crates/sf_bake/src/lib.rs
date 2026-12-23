@@ -24,6 +24,7 @@
 
 mod decoded;
 mod digest;
+mod early;
 mod finish;
 mod handover;
 mod memo;

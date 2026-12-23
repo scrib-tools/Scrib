@@ -30,6 +30,7 @@ pub mod collision;
 pub mod cook;
 pub mod delight;
 pub mod demand;
+pub mod early;
 pub mod interact;
 pub mod lamps;
 pub mod map;
