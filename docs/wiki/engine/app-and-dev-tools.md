@@ -34,6 +34,8 @@ a console and BRP for agents.
   `<out>/<tag>/`; `--bench` runs take `--bench-out`, `--bench-baseline`, `--bench-seconds`, `--resolution WxH`. Run the profiling build
   from the repo root. A scenario's `budgets` name one gate file per graphics preset (`sf_diag` `Scenario::load`, `gates_at`;
   `benchmarks/budget.<level>.json`). Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+- **Nightly check:** `bevyrrowind/tools/nightly_bench.mjs` benches the built profiling exe against the last good night and logs a confirmed
+  loss over 0.5 ms (`frame-budget.md` section 6). Nothing starts it by itself yet.
 - **Work without a cause:** `sf_diag_bevy::still::Still` watches the systems of the main and fixed schedules (not `RunFixedMainLoop`, state transitions or the render world) in a headless app and counts those
   that ran and changed nothing, and those that mark something every frame. Over the whole game: `mw_exterior_bevy` `still_world`
   (`--features bevy/debug`, ignored: a measurement).
