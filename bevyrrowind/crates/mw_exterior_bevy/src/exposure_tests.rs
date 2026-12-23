@@ -91,7 +91,7 @@ impl Lab {
     /// Through a door, until the screen shows the other side.
     fn travel(&mut self, to: &WorldspaceId) {
         let to = Location::new(to.clone(), sf_coords::WorldPos::ORIGIN);
-        self.app.world_mut().write_message(StartTravel { traveler: self.camera, to, rotation: Quat::IDENTITY, reload: false });
+        self.app.world_mut().write_message(StartTravel { traveler: self.camera, to, rotation: Quat::IDENTITY, reload: false, party: false });
         self.app.update();
         for _ in 0..500 {
             self.app.update();

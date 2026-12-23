@@ -502,7 +502,7 @@ reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later di
 
 ## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
 
-`levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true`; the
+`levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true --set ai.flight.enabled=true`; the
 labels: `superfargoth/docs/specs/ai-debug.md`). Every AI owner check runs here from now on (lane roadmap AIL rows);
 real towns are the later in-context check. NPCs come from the real records and the game's own AI drives them
 (schedules, free time, slots, doors), nothing scripted.
@@ -618,7 +618,7 @@ the first world link into it. Cast (from the real Balmora schedule report, vetoe
 
 As built (AIL-2b1, 2026-12-01): `levels/ai-lab.ron` (six stations as tabled, real furniture records checked on the
 install: `active_de_r_bed_01` beds, `in_hlaalu_door` swing + locked, `ex_common_door_01` load door, `furn_de_r_table_03`
-counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), scene `level-ai` (`--set ai.labels=true`).
+counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), scene `level-ai` (`--set ai.labels=true --set ai.flight.enabled=true`).
 `level::ai_lab::wire` runs at the end of the app build (after `mw_doors_bevy::add`): feed into `ScheduleSwitch`'s index,
 `DoorLinks`, `NpcRefusedDoors`; free time via the new `ai_ambient::AmbientBuild` (lab round + `shelter_veto` shelterers,
 `AiAmbient` rebuilt); `AmbientShelters::also_outdoors` (empty in the game) holds the lab worldspace.
@@ -660,12 +660,33 @@ the player in the middle, a stocked pack (`player_items`) and three items on the
 past capacity (20 of each of the 10 heaviest records; no capacity until INV7), Move to a tight corner (spawn `corner`, 0.7 m
 from two walls, facing them: the camera's wide framings are blocked), Back to the middle; readout of stacks and weight.
 
+A level's `player_items` go into the pack in any level (`level/pack.rs`), its `player_worn` on the player at their condition. In the
+player's hands the worn gear takes the place of `player_held`; a sparring partner keeps that.
+
+## Brewing room (2.7 A2, 2026-12-22; awaiting owner, AL-1)
+
+Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's room without its corner and floor items; the bag holds a mortar,
+a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
+and on the panel. Proof: `level/alchemy_lab_tests.rs`.
+
+## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
+
+Scene `level-gear-wear` (`levels/gear-wear.ron` + `.kit.ron`): a 24 m floor, the sparring partner 3 m ahead, the player in iron that is nearly
+worn out (`player_worn`: sword 5, tower shield 30, cuirass 3, boots 2, helmet 1; guesses). `mw.rules.item_wear` is on in the scene and on the
+panel. It shows breaking and the refusal to put a broken piece on, not the repair: there is no smith. Proof: `level/gear_wear_lab_tests.rs`.
+
 ## Forest lab (BW-8, 2026-12-22; awaiting owner, BW-far)
 
 Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`waves`) with a `scatter` of two species, a 900 m clearing and
 bare tops above 425 m; cameras `ridge`, `clearing`, `skyline`, `wood`, `overview`. Any level with a `scatter` gets a `CanopyForest` over its
 own trees (`level/scatter.rs`), made anew when `bigworld.density_scale` changes; the game never has one. `CanopyPlugin` runs in the game,
 off by default. Near trees (`NearTreesPlugin`, also off by default) stand to about 200 m, cards (`TreeImpostorsPlugin`, off by default too) from there to where the far forest is complete. Proof: `level/forest_lab_tests.rs`.
+
+## Fight music level (row 6b, 2026-12-22; awaiting owner, AU-7)
+
+Scene `level-fight-music` (`levels/fight-music.ron` + `.kit.ron`): a 40 m floor, the player with a sword, one guard of the
+game's own AI 6 m ahead, `audio.music.battle` and `audio.script.enabled` on. No Rust of its own; the panel's rows are the tunables and three buttons that run
+console lines (AU-8). Any kit has such buttons: `action: "console <line>"` (`level/kit.rs` `console_rows`).
 
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 

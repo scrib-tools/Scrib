@@ -1081,8 +1081,9 @@ impl Streaming {
         }
     }
 
-    /// A stage of `cell` is in flight: some request on it holds engine work.
-    fn in_flight(&self, ws: &WorldspaceId, cell: IVec3) -> bool {
+    /// A stage of `cell` is in flight: some request on it holds engine work, so [`Self::spawn_into`] and
+    /// [`Self::despawn_from`] refuse it for now (a refusal of a cell without one is for good).
+    pub fn in_flight(&self, ws: &WorldspaceId, cell: IVec3) -> bool {
         self.rt.work.keys().filter_map(|id| self.scheduler.request(*id)).any(|r| r.cell == cell && r.worldspace == *ws)
     }
 

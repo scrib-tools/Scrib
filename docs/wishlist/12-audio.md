@@ -77,7 +77,7 @@ wiring read or grepped, not run or heard), `D` = docs only. Web sources marked *
 | NPC voices and idle chatter | RDR2 | partial | `mw_audio/src/voice.rs`, `VoicePlugin` | V | `dev` feature only; range too short (AU-3); no line of sight | S | owner check |
 | Bark priority and overlap control | RDR2, CP2077 | partial | one line per NPC, `SayVoice` | V | no crowd-level limit or priority | M | DQ-25 |
 | Movie audio | all | built | `sf/sf_video_bevy/src/control.rs`, Movie bus | V | | - | |
-| Mood music, shuffle, crossfade | all | partial | `sf_audio/src/music.rs`, `CombatMusic` | V | nothing sets combat | S | combat |
+| Mood music, shuffle, crossfade | all | partial | `sf_audio/src/music.rs`, `mood.rs` | V | battle music built, off (AU-7) | S | combat |
 | Adaptive music: segments, stems, beat sync, stingers | KCD2, CP2077, RDR2 | missing | "no beat-synced transitions" in spec | D | | L | sample-accurate clock |
 | Diegetic music: radio, bards, instruments | GTA VI, RDR2, KCD2 | missing | | D | framework seam: station = playlist emitter | M | |
 | Vehicle, mount and machine audio | GTA VI, CP2077 | missing | | D | no vehicles yet | L | 06, granular synth |
@@ -113,7 +113,7 @@ wiring read or grepped, not run or heard), `D` = docs only. Web sources marked *
 4. **One surface material id** shared by footsteps, impacts, particles and decals (09), supplied by records.
 5. **Propagation:** reuse the portal and door graph AI hearing already uses for what the player hears; navmesh legs for
    both. Defer baked wave acoustics and ray-traced audio to an Ultra experiment.
-6. **With combat:** threat telegraphs, `CombatMusic`, bark priority.
+6. **With combat:** threat telegraphs, bark priority.
 7. **Audio as records:** cues, surface maps, duck rules, ambience layers and music rules authored by any mod.
 8. **Then** voice virtualisation (before dense cities), segment-based adaptive music, HRTF, loudness metering.
 9. Net-ready: keep audio presentation-only and AI noise on host simulation state, as built.

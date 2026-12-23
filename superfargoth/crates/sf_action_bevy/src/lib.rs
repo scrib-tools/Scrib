@@ -379,6 +379,11 @@ impl ActionBody {
         self.loco.motion.velocity = Vec3::ZERO;
     }
 
+    /// Whether a traversal moves the body without collision: it may be inside what it is crossing.
+    pub fn traversing(&self) -> bool {
+        self.traversal_to.is_some()
+    }
+
     /// The previous and current tick poses the interpolation blends.
     pub fn poses(&self) -> (TickPose, TickPose) {
         (self.prev, self.curr)

@@ -12,9 +12,8 @@ doctest = false
 [features]
 # NPC voices, boots-weighted footsteps: dev builds until the owner hears
 # them (visual-checks AU-3..AU-5); the app's `dev` turns it on.
-# `sf_rpg/bevy`: the bark messages and queue (DQ-25b); `sf_character_bevy/world`: actors by placement
-# key, as the RPG host keys them. Both are on in the app through `mw_rpg_bevy`.
-dev = ["dep:bevy_tasks", "dep:mw_actors", "dep:mw_rpg", "dep:mw_walkers_bevy", "dep:sf_rpg", "dep:tes3", "sf_character_bevy/world", "sf_rpg/bevy"]
+# `sf_rpg/bevy`: the bark messages and queue (DQ-25b), on in the app through `mw_rpg_bevy`.
+dev = ["dep:bevy_tasks", "dep:mw_actors", "dep:mw_rpg", "dep:mw_walkers_bevy", "dep:sf_rpg", "dep:tes3", "sf_rpg/bevy"]
 
 [dependencies]
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).
@@ -31,26 +30,40 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 mw_actors = { workspace = true, optional = true }
 mw_anim.workspace = true
 mw_audio.workspace = true
+# The records as last saved (dev builds): the music's moods.
+mw_boot_bevy.workspace = true
 mw_doors_bevy.workspace = true
+# The player's key: who fights the player.
+mw_game_core.workspace = true
 # Door sounds play on approved uses (IN32c2b).
 mw_interaction.workspace = true
 mw_rpg = { workspace = true, optional = true }
+# A script's `Say` and `StreamMusic` (DQ-14's messages), and how the RPG host keys actors.
+mw_rpg_bevy.workspace = true
 # The walker greeting asks the voices for its Hello (MA4c2, mw_walkers_bevy::greeting).
 mw_walkers_bevy = { workspace = true, optional = true }
 mw_world.workspace = true
 # The player and fighters walk as action bodies, everybody else as movers.
 sf_action_bevy.workspace = true
+# Who fights whom, and the player's death: the music's moods.
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
 sf_anim_bevy.workspace = true
 sf_audio.workspace = true
 sf_audio_bevy = { workspace = true, features = ["settings"] }
 # Whose step an animator's event is: a first-person view's own arms step for nobody.
-sf_character_bevy.workspace = true
+sf_character_bevy = { workspace = true, features = ["world"] }
+sf_combat_bevy.workspace = true
 sf_controller_bevy.workspace = true
+sf_death_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg = { workspace = true, optional = true }
+# A loaded game ends what the old one's scripts played.
+sf_save_bevy.workspace = true
 sf_script.workspace = true
 sf_script_bevy.workspace = true
+sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
@@ -58,6 +71,10 @@ tes3 = { workspace = true, features = ["esp"], optional = true }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+bevy = { workspace = true }
+mw_base.workspace = true
+mw_records.workspace = true
+sf_ids.workspace = true
 bevy_camera.workspace = true
 sf_anim.workspace = true
 sf_controller.workspace = true

@@ -62,7 +62,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_player_bevy/src/fp_eye.rs` and `fp_feel.rs`. Steps per frame: `RunFixedMainLoop` Gather: `combat.rs` `face_view` sets
   `Command::turn_with_view` in first person; `FixedUpdate`: `fp_eye::tune_facing` writes `move.view.*`, `sf_action` `step.rs`
   `view_facing` (after `lock_facing`) turns the body to the view, then `fp_feel::landings` reads the fall; `Update`: `tune`,
-  `near_plane`, `widen`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
+  `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
@@ -79,7 +79,20 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (`SheetDef::resolve`; the game reads every sheet through `mw_player_bevy::PlayerFiles::sheet`). The bow
   (`bevyrrowind/base/combat/movesets/bow.ron`) plays `shoot.bow.draw|hold|loose`, cut at `Max Attack` (`mw_graphs` `attack_part`) and timed from the
   clips' keys (`mw_combat::windows::cook_shot`). An upper-body clip stays on its last frame until its move ends (`SlotRequest.hold_end`),
-  so the one-frame hold keeps the bow bent.
+  so the one-frame hold keeps the bow bent. A draw's `commit` lets a click shoot at `min` (`ActionState.let_go`), its `reload` refuses
+  its classes after the shot (`FightState.reloads`, read by `gate`): the crossbow (`crossbow.ron`).
+- **Fighters that shoot** (C8e): `sf_combat_bevy/src/npc_shot.rs` draws, holds, aims and
+  lets go for `npc.rs`; `sf_combat/src/lead.rs` solves the lead with the projectiles' own integrator. A move's clock stands at the last
+  tick's start as commands are written: `npc_shot::played` is how far it got.
+  In the game (`mw.combat.ranged.npc.enabled`, off): `mw_player_bevy/src/fighter_arms.rs` gives an NPC the sheet of the weapon it holds and keeps
+  its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
+  `thrown.ron`. People of the world: weapon and quiver come once from the record's own roll, the one its body is dressed from
+  (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`), and `AiCombatReach` brings them to the band's far edge, where a
+  walker is promoted.
+  `sf_combat_bevy/src/shot_line.rs` (part of the projectile plugin) says what is in the way (`ShotLine`: world, ally): no draw starts
+  without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
+  Out of arrows, or its target within 3 m for 1.5 s (`mw.combat.ranged.npc.melee_{m,s}`): `feel_crowd` and `arm_fighters` put the launcher
+  away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
@@ -110,7 +123,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   A tactics table's lint (`sf_combat/src/lint.rs` `telegraph`) names every move its sheet lacks, in a row or in its `chain`.
   **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
   3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
-  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
+  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup). `HitLanded.raw` is the blow before
+  the defender's guard, armour and resistances, `absorbed` what the armour alone took off; the difficulty scales neither (for
+  gear that wears: `bevyrrowind/crates/mw_rpg_bevy/src/wear.rs`). `StruckMaterial::place` is the part of the body a hit met, the same roll as its material.
   Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
   absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
   swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until
@@ -136,11 +151,13 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `backstep` (`pose:backstep`) on a neutral Shift tap. **Roll by load** (C27, `combat-load.md`): a sheet move's
   `load: [..]` (`Entry::load`) starts only in those `LoadClass`es (else `Refused::Load`); the combat gate classifies the
   content's `EquipLoad` ratio by `CombatLoadTiers` (`combat.load.*` 0.30 / 0.70 / 1.0) into `ActionLoad` -> `Sense::load`
-  each tick (absent = Light). Sheets with no `load` roll as before. **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
+  each tick (absent = Light). Sheets with no `load` roll as before. **A fighter's weapon** shows from its first target to its demotion
+  (`bring_out`, `mw_player_bevy/src/npc_fighters.rs`). **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
-  the walkers rebuild it. **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
+  the walkers rebuild it. One that follows or leads somebody walks on as a fighter until it has a fight (nav-and-ai.md, `AiWalks`).
+  **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from
   their keys, reach measured straight ahead from the strike joint's track, `MoveGeometry::measure`; the strike joint is the one that moves most in front of the body); a rig with no attacks is a
   reactions-only target; one whose sheet fails stays a walker.
@@ -179,14 +196,20 @@ struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is droppe
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring
-(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one). Seen in scene `level-archery`.
+(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one).
+A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supply` in `shot.rs` picks that stack, only while it is the
+`Wielded` one; `LeftHand` (`shot_look.rs`) hides its prop until the throw's move ends (the arms' copy follows); after the last piece
+`arm` goes back to the default class. Seen in scene `level-archery`.
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
-`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but the bow play the sword sheet) and waits for the
+`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but bow, crossbow and thrown play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
+- **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/player_view.rs` `tune` ->
+  `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
+  `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

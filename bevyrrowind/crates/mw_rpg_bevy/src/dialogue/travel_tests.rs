@@ -296,3 +296,51 @@ fn no_trip_is_sold_while_an_enemy_fights_the_player() {
     t.step();
     assert_eq!(rows(&t)[0].state, EntryState::Available, "the fight is over");
 }
+
+/// A body `x` metres from the player with a script's order to follow them.
+fn follower(app: &mut App, key: u128, x: f32) {
+    use mw_walkers_bevy::walkers::ActorSpace;
+    use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, ModernPolicy};
+    use sf_ai_bevy::{AiActor, AiDirectives};
+    use sf_controller_bevy::{Mover, MoverParams};
+
+    let at = WorldPos::ORIGIN.offset(Vec3::X * x);
+    let placement = sf_character_bevy::CharacterPlacement(sf_world::PlacementId(key));
+    let mover = Mover::new(at, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+    app.world_mut().spawn((AiActor(ActorKey(key)), placement, mover, ActorSpace(mw_world::ids::exterior())));
+    let mut stack = DirectiveStack::new(ActorKey(key), GameTime::default());
+    let follow = DirectiveKind::Follow(ActorKey::player(HOST_KEY));
+    stack.push(DirectiveSpec::new(follow, DirectiveSource::Script), GameTime::default(), &ModernPolicy, &mut Vec::new());
+    app.init_resource::<AiDirectives>();
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+}
+
+#[test]
+fn a_follower_near_the_player_doubles_the_fare_and_comes_along() {
+    use mw_game_core::player::PlayerBody;
+    use sf_controller_bevy::MoverParams;
+
+    let (_, alone) = Trip::new(5000).open();
+    let mut t = Trip::new(5000);
+    t.app.insert_resource(sf_world_bevy::ActiveWorldspace(Some(mw_world::ids::exterior())));
+    let body = sf_action_bevy::ActionBody::new(sf_controller::Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    t.app.world_mut().spawn((PlayerBody, body));
+    follower(&mut t.app, 71, 3.0);
+    follower(&mut t.app, 72, 40.0);
+    let (list, _) = t.open();
+    t.step();
+    let row = t.rpg().service_list(PlayerId::HOST, t.pilot).unwrap().entries[0].clone();
+    assert_eq!(row.price, 2 * alone.price, "one comes along, one is too far");
+    let gold = t.gold();
+    t.buy(list, &row);
+    let mut party = None;
+    for _ in 0..1000 {
+        t.step();
+        party = party.or(t.app.world().resource::<FadeTransition>().departing().map(|m| m.party));
+        if party.is_some() && t.app.world().resource::<ActiveTrips>().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(party, Some(true), "the move asks for the player's followers");
+    assert_eq!(t.gold(), gold - row.price, "both seats are paid");
+}

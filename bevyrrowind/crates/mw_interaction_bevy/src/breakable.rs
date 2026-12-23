@@ -164,6 +164,7 @@ pub fn insert_records(app: &mut bevy_app::App, db: &RecordDb) -> HashSet<String>
     );
     let statics = table.static_ids(db);
     app.insert_resource(table);
+    app.insert_resource(crate::input::ContainerRecords(Arc::new(db.iter::<Container>().map(|(id, _)| id.clone()).collect())));
     // The bash hooks' organic containers (`crate::bash`), from the same records.
     let organic = db.iter::<Container>().filter(|(_, c)| c.container_flags.contains(ContainerFlags::ORGANIC));
     app.insert_resource(crate::bash::OrganicContainers(Arc::new(organic.map(|(id, _)| id.clone()).collect())));

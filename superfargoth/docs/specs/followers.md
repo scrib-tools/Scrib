@@ -182,6 +182,27 @@ In `sf/ai` (ai.md "Saves"): the directive with `FollowParams` (mode, wait or hol
 saved: slots, `Trail`, yield, timers, `FollowerView`. On load, followers in mode `Follow` within
 `travel.follow.radius_m` of their leader are placed on the navmesh behind it by the promotion resolve.
 
+## Following as built (before the slots of AI38)
+
+`sf_ai::follow` keeps a follower by distance alone: stand, walk, run, each with a hysteresis (`OpenMW` `aifollow.cpp`), and
+two rules of ours: it runs on while the leader is faster than its walk, and close behind it takes the leader's speed, so the gap
+holds. The host re-aims the path only once the leader moved on. As built: `stand_m` 3.66, `band_m` 0.43, `run_m` 6.43, `walk_m`
+4.64, `next_m` 2.74 (the second follower on), `join_m` 5.49, `run_ratio` 2, `catch_up_ratio` 1.15, `max_mps` 7.5, `match_share`
+0.5, `reaim_m` 1, `reaim_share` 0.1, `face_deg` 45 (sources on the tunables, `sf_ai_bevy/src/follow.rs`). `run_m` below is a
+distance to a slot: AI38 takes it over with the slots.
+
+**A fighter as built:** a follower or an escort the host made an action character (near a drawn weapon) and that has no fight goes
+on under its directive: the same walk, its intent steered into its own commands (`sf_ai_bevy::fighter`, `AiWalks`). It stays a body a
+swing can strike, and a fight takes over the tick it starts.
+
+**Through doors as built:** the game moves followers near the leader at the fade's cut, not by a walk: `StartTravel::party` says
+whether a travel takes them, the host takes each body out of its cell (`Streaming::despawn_from`), keeps it at the landing and
+brings it in there under the black screen, on a clear navmesh spot behind or beside the leader. Never as tier 0, which gets a body
+only unseen. The slots of AI38 take over the spots.
+
+**Escorts as built:** `sf_ai::follow::EscortTuning`, a hysteresis on the distance to the one led: `ai.escort.wait_m` 6.43,
+`ai.escort.resume_m` 3.57, each plus half the escort's size. The walk is the host's `GoTo`; tier 0 holds an escort of a player.
+
 ## Tunables (`ai.follow.*`, net `Gameplay`, scope `Dev`; all `Guess`; name (unit, range, default))
 
 Slots: `trail_step_m` (m, 0.25-2, 0.5), `heading_min_speed` (m/s, 0.1-2, 0.5), `reassign_gain_m` (m, 0-5, 1.5),

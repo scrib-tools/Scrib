@@ -18,12 +18,17 @@
 //!   (latched key edges, list scroll, back, the player's modes) runs one
 //!   [`sf_interaction::GestureMachine`] per player against the target's [`PromptSlots`]
 //!   (primary, secondary, list; a verb whose [`InteractionCommits`] rule holds for this target,
-//!   owned or not by [`ChangeOwners`], is held to commit). [`FocusState::gesture`] is this tick's
+//!   owned or not by [`FocusState::owned`], is held to commit). [`FocusState::gesture`] is this tick's
 //!   ask, [`FocusState::gesture_command`] its command. A def-less target prompts the host's class
 //!   verb (`InteractInput::class_verb`), its command the primary use, as before; a second class
 //!   verb (`InteractInput::class_second`, a loose item's `carry`) goes on the secondary key, or on
 //!   the primary while the first must be held to commit ([`class_slots`]). No input message this
 //!   tick = idle keys.
+//!
+//! **Owned** ([`FocusState::owned`]): whether taking the target would be an offence for this player. A crime system answers
+//! it in [`TakeOffences`], written in [`FocusOwnedSystems`] (inside `Focus`, before the focus step) for this tick's
+//! candidates, so a target is judged on the tick it is first focused; with no such resource it is whether
+//! [`ChangeOwners`] names an owner.
 //!
 //! The host's input turns a state into the [`ActivateCommand`] it writes with
 //! [`FocusState::gesture_command`] (or [`FocusState::command`]: best verb, or a list choice), so
@@ -31,7 +36,7 @@
 //! `.after(InteractionSystems::Focus).before(InteractionSystems::Activate)` gets it validated in
 //! the same tick.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use sf_interaction::{
@@ -74,6 +79,15 @@ pub struct InteractInput {
     pub class_second: Option<TagId>,
 }
 
+/// The placements whose taking would be an offence, by player: the crime rule's own answer for this tick's
+/// [`FocusCandidates`] and the current targets (module docs). Absent: nobody judges, an owner alone counts.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct TakeOffences(pub BTreeSet<(UserKey, PlacementId)>);
+
+/// Where [`TakeOffences`] is written: inside [`crate::InteractionSystems::Focus`], before the focus step.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FocusOwnedSystems;
+
 /// The pack's commit rule per verb (interaction-actions.md: take `IfOwned`).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct InteractionCommits(pub CommitRules);
@@ -93,6 +107,8 @@ pub struct FocusState {
     commit_progress: Option<f32>,
     /// A def-less target's second class verb ([`InteractInput::class_second`]), frozen with the verbs.
     class_second: Option<TagId>,
+    /// Taking the target would be an offence (module docs), frozen with the verbs.
+    owned: bool,
 }
 
 impl Default for FocusState {
@@ -110,6 +126,7 @@ impl Default for FocusState {
             gesture: None,
             commit_progress: None,
             class_second: None,
+            owned: false,
         }
     }
 }
@@ -119,6 +136,12 @@ impl FocusState {
     #[must_use]
     pub const fn target(&self) -> Option<PlacementId> {
         self.target
+    }
+
+    /// Taking the target would be an offence for this player (module docs).
+    #[must_use]
+    pub const fn owned(&self) -> bool {
+        self.owned
     }
 
     /// The target's offered verbs, best first (frozen while interact is held; empty for a
@@ -240,7 +263,7 @@ pub(crate) fn focus(
     index: Res<InteractionIndex>,
     clips: Option<Res<crate::SeatClipSets>>,
     commits: Res<InteractionCommits>,
-    owners: Option<Res<ChangeOwners>>,
+    (owners, offences): (Option<Res<ChangeOwners>>, Option<Res<TakeOffences>>),
     (users, rules): (Query<(&InteractionUser, &ActionCharacter)>, Option<Res<ActionRules>>),
 ) {
     // A player whose body is down (a knockdown or a death under physics: `ActionRules::down`) can do nothing: it is
@@ -271,7 +294,11 @@ pub(crate) fn focus(
                 .unwrap_or_default();
             f.priority = m.priority;
             f.tags.clone_from(&m.tags);
-            let owned = target.is_some_and(|t| owners.as_ref().is_some_and(|o| o.get(t).owner.is_some()));
+            let owned = target.is_some_and(|t| match &offences {
+                Some(o) => o.0.contains(&(player, t)),
+                None => owners.as_ref().is_some_and(|o| o.get(t).owner.is_some()),
+            });
+            f.owned = owned;
             f.class_second = input.and_then(|i| i.class_second);
             f.slots = match (target, input.and_then(|i| i.class_verb)) {
                 (None, _) => PromptSlots::default(),

@@ -76,11 +76,19 @@ impl CompileSource for OneClip {
 
 /// A walk under the full-body montage slot, with `seat_loop` as its one slot clip.
 pub(super) fn asset(seat_loop: &str) -> Arc<AnimAsset> {
+    asset_of(&[seat_loop], |_| {})
+}
+
+/// [`asset`] with these slot clips, every clip changed by `edit`.
+pub(super) fn asset_of(slots: &[&str], edit: impl Fn(&mut sf_anim::Clip)) -> Arc<AnimAsset> {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
-    let clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
+    let mut clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
+    edit(&mut clip);
+    // Plain quotes: a caller may put several names in one (`a", "b`).
+    let slots = slots.join("\", \"");
     let ron = format!(
-        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["{seat_loop}"])"#,
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["{slots}"])"#,
         mw_graphs::names::slots::FULL
     );
     let graph = compile_str("npc", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();

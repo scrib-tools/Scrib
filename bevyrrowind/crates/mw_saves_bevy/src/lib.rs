@@ -16,7 +16,7 @@
 //!   - `sf/character/<host key>`: the host character: worldspace + feet position, facing, the
 //!     gameplay body (`ActionState`, `Locomotion`; restored through `RestoreBody`), the
 //!     inventory (`RpgState::pc`), and an `mw` extension blob ([`PlayerExt`]: first / third
-//!     person).
+//!     person, who the player is, the skill books that taught them).
 //!   - Effects: the player's in its `CharacterSave` (`effects`, v4), an NPC's or creature's in
 //!     the overlay `effects` blob beside its `stats` blob (`mw_rpg_bevy::effects`); `sf/effects`
 //!     holds the effect instance counter. Older saves load with none active.
@@ -35,6 +35,10 @@
 //!     (`mw_walkers_bevy::script_ai::AiRuns`: `GetAIPackageDone`, `GetCurrentAIPackage`), as
 //!     `OpenMW` saves `AiSequence::mDone` / `mLastAiPackage`; placement-id actors only. A save from
 //!     before the section loads with none (not done, no package until the next AI tick).
+//!   - `mw/follow_ends` ([`FollowEndsSave`]): where the follow orders scripts gave end
+//!     (`mw_walkers_bevy::follow_ends::FollowEnds`), by actor and the directive id `sf/ai` saves; placement-id actors
+//!     only. In a save from before the section such an order has no end point: it runs until its hours are over or a
+//!     script gives another.
 //!   - `mw/scripts` (DQ-4b2b, v2 DQ-5c): the global script instances, running or stopped, and the
 //!     local (object) ones, live and parked, with their locals by name and type
 //!     (`mw_rpg_bevy::dialogue::GlobalScripts::snapshot`; a v1 save loads with no local). Load replaces
@@ -66,7 +70,7 @@
 //! - Not yet (leftovers): the load-side identity check and mod diff (S3), a save during dialogue, the host's profile `PlayerKey`
 //!   (a constant for now), localized notices.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
@@ -82,12 +86,13 @@ use mw_rpg_bevy::created::CreatedRecords;
 use serde::{Deserialize, Serialize};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
+use sf_ai::DirectiveId;
 use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
 use sf_rpg::{ActorKey, CharacterRpg};
 use mw_boot_bevy::mods::ProfileIdentity;
-use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds};
+use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds, parse_file_name};
 use sf_save_bevy::{
     LoadDone, LoadRequest, LoadSource, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
     SaveStorage, SfSavePlugin, sections,
@@ -104,6 +109,8 @@ use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::RestoreBody;
 use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
+use mw_rpg_bevy::reading::{BooksUsed, set_books_used};
+use mw_walkers_bevy::follow_ends::FollowEnds;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 mod capture;
@@ -111,7 +118,9 @@ pub mod death;
 pub mod menu;
 mod pictures;
 mod quests;
+mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
+pub use pictures::PictureRead;
 
 /// The adapter's section owner.
 pub const OWNER: &str = "mw";
@@ -129,11 +138,15 @@ pub const DEATHS_VERSION: u32 = 1;
 /// `mw/ai_runs`: [`AiRunsSave`].
 pub const AI_RUNS: &str = "ai_runs";
 pub const AI_RUNS_VERSION: u32 = 1;
+/// `mw/follow_ends`: [`FollowEndsSave`].
+pub const FOLLOW_ENDS: &str = "follow_ends";
+pub const FOLLOW_ENDS_VERSION: u32 = 1;
 /// Version of the host character's `mw` extension blob ([`PlayerExt`]). v2: the player's starting
 /// clothes are in the bag (v1's shape; the version is the mark that they were given, so a v1 save
 /// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
-/// older save has none and loads as the `player` record.
-pub const PLAYER_EXT_VERSION: u32 = 3;
+/// older save has none and loads as the `player` record. v4: the skill books that already taught them
+/// ([`BooksUsed`]); an older save has read none.
+pub const PLAYER_EXT_VERSION: u32 = 4;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -212,11 +225,28 @@ impl AiRunsSave {
     }
 }
 
+/// `mw/follow_ends`: the end point of each follow order a script gave a placement-id actor.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FollowEndsSave {
+    pub ends: BTreeMap<(ActorKey, DirectiveId), Location>,
+}
+
+impl FollowEndsSave {
+    pub fn of(ends: &FollowEnds) -> Self {
+        Self { ends: ends.iter().filter(|(k, ..)| stable(*k)).map(|(k, id, end)| ((k, id), end.clone())).collect() }
+    }
+
+    pub fn into_ends(self) -> FollowEnds {
+        self.ends.into_iter().map(|((k, id), end)| (k, id, end)).collect()
+    }
+}
+
 /// The host character's `mw` extension blob.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerExt {
     pub view: ViewChoice,
     pub identity: Option<PlayerIdentity>,
+    pub books_used: BTreeSet<RecordId>,
 }
 
 /// The first version of [`PlayerExt`] that says who the player is.
@@ -228,6 +258,33 @@ struct PlayerExtV2 {
     view: ViewChoice,
 }
 
+/// [`PlayerExt`] at v3.
+#[derive(Serialize, Deserialize)]
+struct PlayerExtV3 {
+    view: ViewChoice,
+    identity: Option<PlayerIdentityV3>,
+}
+
+/// [`PlayerIdentity`] at v3: its own struct, so a field added to today's leaves v3 saves readable.
+#[derive(Serialize, Deserialize)]
+struct PlayerIdentityV3 {
+    name: String,
+    race: RecordId,
+    female: bool,
+    class: RecordId,
+    birthsign: Option<RecordId>,
+}
+
+impl From<PlayerExtV3> for PlayerExt {
+    fn from(old: PlayerExtV3) -> Self {
+        let identity = old.identity.map(|i| {
+            let PlayerIdentityV3 { name, race, female, class, birthsign } = i;
+            PlayerIdentity { name, race, female, class, birthsign }
+        });
+        Self { view: old.view, identity, ..Self::default() }
+    }
+}
+
 /// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
 /// writes it back unchanged, so a build that can read it still finds the name, race and class.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -236,7 +293,8 @@ struct UnreadPlayer(Option<(String, sections::VersionedBlob)>);
 /// The saved blob at its own version's shape; `None`: a newer or broken one.
 fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
     let decoded = match blob.version {
-        ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, identity: None }),
+        ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, ..PlayerExt::default() }),
+        3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(PlayerExt::from),
         PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
         newer => {
             warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
@@ -318,10 +376,28 @@ fn deaths_section() -> SaveSection {
     )
 }
 
+fn follow_ends_section() -> SaveSection {
+    SaveSection::value(
+        SectionKey::new(OWNER, FOLLOW_ENDS).expect("valid key"),
+        FOLLOW_ENDS_VERSION,
+        |w: &World| w.get_resource::<FollowEnds>().map(FollowEndsSave::of).filter(|s| !s.ends.is_empty()),
+        |w: &mut World, v: FollowEndsSave| {
+            *w.get_resource_or_insert_with(FollowEnds::default) = v.into_ends();
+        },
+    )
+}
+
 /// `sf/records`: the records made in play. First of all sections (`order::RECORDS`): bags, stores and dropped things
 /// name their ids.
 fn records_section() -> SaveSection {
     sections::records(|w| w.get_resource::<CreatedRecords>().map(|c| c.overlay().clone()), mw_rpg_bevy::created::replace)
+}
+
+/// What the effects of the world before a load were about to do.
+fn forget_effect_out(world: &mut World) {
+    if let Some(mut pending) = world.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
+        pending.0.clear();
+    }
 }
 
 /// Registers the game's sections (after `SfSavePlugin`; the app and the headless test) and the
@@ -335,11 +411,8 @@ pub fn register(app: &mut App) {
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::effects::EFFECTS_BLOB, mw_rpg_bevy::effects::EFFECTS_BLOB_VERSION);
-    app.on_load_reset(|w: &mut World| {
-        if let Some(mut pending) = w.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
-            pending.0.clear();
-        }
-    });
+    app.on_load_reset(forget_effect_out);
+    app.on_load_reset(forget_commands);
     app.add_save_section(sections::overlay(
         snapshot_overlay,
         set_overlay,
@@ -412,6 +485,10 @@ pub fn register(app: &mut App) {
             *w.get_resource_or_insert_with(AiRuns::default) = v.into_runs();
         },
     ))
+    // Where the follow orders scripts gave end, by the directive ids of the stacks above.
+    .add_save_section(follow_ends_section())
+    // What the players' sheets and effects were asked for and no fixed tick carried out.
+    .add_save_section(waiting::section())
     // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
     .add_save_section(deaths_section())
     .add_save_section(sections::characters(host_character, restore_characters))
@@ -545,7 +622,8 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
     let unread = world.get_resource::<UnreadPlayer>().and_then(|u| u.0.clone()).filter(|_| identity.is_none());
     let (name, blob) = unread.unwrap_or_else(|| {
         let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
-        let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
+        let books_used = world.get_resource::<BooksUsed>().map(|b| b.0.clone()).unwrap_or_default();
+        let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity, books_used });
         (name, sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })
     });
     let ext = BTreeMap::from([(OWNER.to_owned(), blob)]);
@@ -581,6 +659,8 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
     if let (Some(blob), None) = (saved.filter(|b| b.version >= IDENTITY_SINCE), &ext) {
         world.insert_resource(UnreadPlayer(Some((host.name.clone(), blob.clone()))));
     }
+    // Always, so the books of the character that was playing teach the loaded one again.
+    set_books_used(world, ext.as_ref().map(|e| e.books_used.clone()).unwrap_or_default());
     // Before the sheet: stats and spells the save lacks come from who the player is. None saved: the `player` record.
     match ext.as_ref().and_then(|e| e.identity.clone()) {
         Some(identity) => world.insert_resource(identity),
@@ -607,7 +687,7 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
     }
     // Runs at the blackout's cut (`load_behind_fade`): the fade executes this travel in the same
     // frame, and `reload` respawns the resident cells from the loaded overlay (save.md "Loading").
-    world.write_message(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(host.facing), reload: true });
+    world.write_message(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(host.facing), reload: true, party: false });
 }
 
 /// The app: the plugin with the user-data folder, the sections, keys, notices and the gate.
@@ -652,8 +732,22 @@ fn autosave_on_rest(
     }
 }
 
-/// A rest still waiting for its cut, or just over, belongs to the world a load replaces.
-fn forget_rest(world: &mut World) {
+/// What the last game asked of the sheets and spell books and no fixed tick carried out yet (the tick stands while a
+/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too; the save's
+/// own come back from it ([`waiting`]).
+/// Bevy's `Messages::clear` moves the start of both buffers up to the message count, so no reader finds the old ones,
+/// and one written afterwards still reaches it: the resets run before the sections, whose commands stay.
+fn forget_commands(world: &mut World) {
+    if let Some(mut stats) = world.get_resource_mut::<Messages<sf_stats_bevy::StatCommand>>() {
+        stats.clear();
+    }
+    if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
+        effects.clear();
+    }
+}
+
+/// A rest still waiting for its cut, or just over, belongs to the world a load replaces or the main menu ends.
+pub fn forget_rest(world: &mut World) {
     if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
         pending.0 = None;
     }
@@ -726,10 +820,15 @@ fn keys(
     loads.write(LoadRequest(if session.world_id == 0 { LoadSource::Newest(quick) } else { LoadSource::Latest(quick) }));
 }
 
-/// There is a save file of any world, readable or not: Continue and Load are offered.
+/// There is a save of any world, readable or not, or the backup of one: by the files' names, none is opened.
 pub fn any_save(storage: &SaveStorage, config: &SaveConfig) -> bool {
     let fs = &*storage.0;
-    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| !dir.list(fs).is_empty())
+    let is_save = |file: &PathBuf| {
+        let backup = file.extension().is_some_and(|e| e == "bak");
+        let save = if backup { file.with_extension("") } else { file.clone() };
+        parse_file_name(&save).is_some()
+    };
+    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| fs.list(dir.dir()).unwrap_or_default().iter().any(is_save))
 }
 
 /// `A` started this frame.
@@ -792,6 +891,9 @@ fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
 #[cfg(test)]
 mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
+
+    mod commands;
+    mod spells;
 
     use bevy_ecs::message::Messages;
     use sf_save_bevy::sf_save::SaveMode;
@@ -917,7 +1019,7 @@ mod tests {
         let camera = app.world_mut().spawn_empty().id();
         let to = Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
         let go = |app: &mut App, reload: bool| {
-            app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload });
+            app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload, party: false });
         };
         let arrive = |app: &mut App, reload: bool| {
             app.world_mut().write_message(TravelArrived { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload });
@@ -1278,11 +1380,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The `mw` blob as version 3 wrote it, byte for byte: third person, then the identity. Written down, not encoded here, so
+    /// the older layout stays readable whatever happens to today's types.
+    const V3_BLOB: &[u8] = b"\x01\x01\x07Made Up\x08zorpfolk\x01\x07zorpist\x01\x08zorpsign";
+
+    fn used(app: &App) -> Vec<&str> {
+        app.world().resource::<BooksUsed>().0.iter().map(RecordId::as_str).collect()
+    }
+
+    /// The books that taught the player come back with them, and only theirs: a save that read nothing empties the set.
+    #[test]
+    fn used_books_come_back_with_the_character() {
+        let root = temp_root("books");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let mut app = app(root.clone(), Rpg::new(db).unwrap());
+        let before = save_file(&mut app);
+        set_books_used(app.world_mut(), ["Zorp Tome", "zorp note"].map(RecordId::new).into());
+        let after = save_file(&mut app);
+        load_file(&mut app, before.clone());
+        assert!(used(&app).is_empty(), "a save without them, over a player with them: {:?}", used(&app));
+        load_file(&mut app, after.clone());
+        assert_eq!(app.world().resource::<BooksUsed>().0, ["zorp tome", "ZORP NOTE"].map(RecordId::new).into());
+        assert_ne!(before, after, "two files");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Version 3 knew the player and no books: they stay who they are, and every book can still teach.
+    #[test]
+    fn a_save_before_books_loads_with_none() {
+        let blob = sections::VersionedBlob { version: 3, bytes: V3_BLOB.to_vec() };
+        let who = PlayerIdentity {
+            name: "Made Up".into(),
+            race: RecordId::new("zorpfolk"),
+            female: true,
+            class: RecordId::new("zorpist"),
+            birthsign: Some(RecordId::new("zorpsign")),
+        };
+        let id = RecordId::new;
+        let identity = PlayerIdentityV3 { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")) };
+        let v3 = PlayerExtV3 { view: ViewChoice::ThirdPerson, identity: Some(identity) };
+        assert_eq!(sf_save_bevy::sf_save::encode(&v3), V3_BLOB, "what this build takes for version 3");
+        let root = temp_root("before-books");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let mut app = app(root.clone(), Rpg::new(db).unwrap());
+        set_books_used(app.world_mut(), [RecordId::new("zorp tome")].into());
+        let mut old = host_character(app.world());
+        old[0].ext.insert(OWNER.to_owned(), blob);
+        restore_characters(app.world_mut(), old);
+        assert!(used(&app).is_empty(), "{:?}", used(&app));
+        assert_eq!(app.world().get_resource::<PlayerIdentity>(), Some(&who));
+        assert_eq!(app.world().resource::<UnreadPlayer>(), &UnreadPlayer::default());
+        // Written again, it is today's version and still the same player.
+        let blob = host_character(app.world())[0].ext[OWNER].clone();
+        assert_eq!(blob.version, PLAYER_EXT_VERSION);
+        assert_eq!(decode_player_ext(&blob).unwrap().identity, Some(who));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// BG-388: a save whose player this build cannot read (a newer version, broken bytes) loads as nobody, and every save
     /// after it still holds those bytes and the name. A new identity or a good load ends that.
     #[test]
     fn who_the_player_is_survives_a_build_that_cannot_read_it() {
-        let whole = sf_save_bevy::sf_save::encode(&PlayerExt { view: ViewChoice::default(), identity: Some(PlayerIdentity { name: "Made Up".into(), ..Default::default() }) });
+        let whole = sf_save_bevy::sf_save::encode(&PlayerExt { view: ViewChoice::default(), identity: Some(PlayerIdentity { name: "Made Up".into(), ..Default::default() }), ..Default::default() });
         let cut = whole[..whole.len() / 2].to_vec();
         for (n, blob) in [(PLAYER_EXT_VERSION + 1, vec![7, 0, 255, 3]), (PLAYER_EXT_VERSION, cut)].into_iter().enumerate() {
             let blob = sections::VersionedBlob { version: blob.0, bytes: blob.1 };
@@ -1608,6 +1767,136 @@ mod tests {
         db.get::<tes3::esp::Alchemy>(id).map(|p| format!("meshes/{}", p.mesh.replace('\\', "/")))
     }
 
+    /// Brewed by the game's own host, not only stored: the name, the effects and the count come back in a new process.
+    #[test]
+    fn a_brewed_potion_survives_save_and_load() {
+        use mw_game_core::player::HOST_KEY;
+        use mw_rpg_bevy::alchemy::{self, AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession};
+        use mw_rpg_bevy::effects::test_records;
+        use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+        use sf_stats_bevy::{StatCommand, StatTableRes};
+        use tes3::esp::{Alchemy, Apparatus, ApparatusData, EffectId, Ingredient, IngredientData, MagicEffect, MagicEffectData};
+        let root = temp_root("brewed");
+        let mut db = test_records::db(&[]);
+        {
+            let db = Arc::get_mut(&mut db).unwrap();
+            let src = db.add_source("brewing", &[]);
+            let heal = MagicEffectData { base_cost: 5.0, speed: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("restorehealth"), MagicEffect { effect_id: EffectId::RestoreHealth, data: heal, ..Default::default() }).unwrap();
+            for id in ["leaf", "root"] {
+                let none = EffectId::None;
+                let data = IngredientData { effects: [EffectId::RestoreHealth, none, none, none], weight: 0.2, ..Default::default() };
+                db.define(src, RecordId::new(id), Ingredient { id: id.into(), data, ..Default::default() }).unwrap();
+            }
+            let data = ApparatusData { quality: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("mortar"), Apparatus { id: "mortar".into(), data, ..Default::default() }).unwrap();
+        }
+        let start = |root: PathBuf| {
+            let mut app = drop_app(root, &db);
+            if !app.world().contains_resource::<StatTableRes>() {
+                mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            }
+            alchemy::add(&mut app);
+            app.add_plugins(bevy_time::TimePlugin).insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+            app.update();
+            app
+        };
+        let mut app = start(root.clone());
+        let table = app.world().resource::<StatTableRes>().0.clone();
+        let ops = ["alchemy", "intelligence", "luck"].map(|k| StatOp::SetBase { stat: table.find(k).unwrap(), value: 100.0 });
+        app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops.to_vec()));
+        let stacks = ["mortar", "leaf", "root"].map(|i| app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new(i), 2, sf_rpg::Attrs::new()).unwrap());
+        app.update();
+        app.update();
+        app.world_mut().write_message(AlchemyOpen { player: PlayerId::HOST });
+        app.update();
+        let steps = [AlchemyRequest::Fill(stacks[1]), AlchemyRequest::Fill(stacks[2]), AlchemyRequest::Name("Mine".into()), AlchemyRequest::Count(2), AlchemyRequest::Brew];
+        for step in steps {
+            app.world_mut().write_message(step);
+            app.update();
+        }
+        let note = app.world().resource::<AlchemySession>().open.as_ref().and_then(|b| b.note.clone());
+        let Some(AlchemyEvent::Brewed { made: 2, potion: Some(id), .. }) = note else { panic!("{note:?}") };
+        let record = |app: &App| app.world().resource::<mw_rpg_bevy::inventory::ItemRecords>().0.get::<Alchemy>(&id).cloned();
+        let before = (record(&app), count(&app).bag);
+        assert_eq!(before.0.as_ref().map(|p| (p.name.as_str(), p.effects.len())), Some(("Mine", 1)));
+        let file = save_file(&mut app);
+
+        let mut app = start(root.clone());
+        assert_eq!(record(&app), None);
+        load_file(&mut app, file);
+        assert_eq!((record(&app), count(&app).bag), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A ring made and enchanted in play, saved while worn and loaded in a new process: it acts there, once.
+    #[test]
+    #[allow(clippy::float_cmp, reason = "exact values: saves are logic")]
+    fn a_worn_ring_enchanted_in_play_acts_once_after_a_load() {
+        use std::time::Duration;
+
+        use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+        use mw_rpg_bevy::created::get_or_create;
+        use mw_rpg_bevy::worn::WornSettings;
+        use sf_effects_bevy::Effects;
+        use sf_stats_bevy::sf_stats::StatOwner;
+        use sf_stats_bevy::{StatTableRes, Stats};
+        use tes3::esp::{AttributeId2, Clothing, ClothingType, Effect, EffectId2, EffectRange, EnchantType, Enchanting, SkillId2};
+
+        let root = temp_root("worn-created");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let start = || {
+            let mut app = drop_app(root.clone(), &db);
+            app.add_plugins(TimePlugin)
+                .insert_resource(Time::<Fixed>::from_hz(60.0))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+            mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            mw_rpg_bevy::item_use::add(&mut app);
+            // The first frame writes the tunables' defaults.
+            app.update();
+            app.world_mut().resource_mut::<WornSettings>().enabled = true;
+            app
+        };
+        // Strength and the number of running sources, some ticks on.
+        let read = |app: &mut App| {
+            for _ in 0..4 {
+                app.update();
+            }
+            let table = app.world().resource::<StatTableRes>().0.clone();
+            let mut q = app.world_mut().query::<(&Stats, &Effects)>();
+            let (s, fx) = q.iter(app.world()).find(|(s, _)| s.owner == StatOwner::Player(HOST_KEY)).expect("the player");
+            (s.view(&table).modified(table.find("strength").unwrap()), fx.active.sources().len())
+        };
+        let mut app = start();
+        let (base, innate) = read(&mut app);
+        let might = Effect {
+            magic_effect: EffectId2::FortifyAttribute,
+            skill: SkillId2::None,
+            attribute: AttributeId2::Strength,
+            range: EffectRange::OnSelf,
+            area: 0,
+            duration: 1,
+            min_magnitude: 11,
+            max_magnitude: 11,
+        };
+        let mut ench = Enchanting { effects: vec![might], ..Default::default() };
+        ench.data.enchant_type = EnchantType::ConstantEffect;
+        let ench = get_or_create(app.world_mut(), "ENCH", "enchantment", &ench).unwrap();
+        let mut ring = Clothing { enchanting: ench.as_str().into(), ..Default::default() };
+        ring.data.clothing_type = ClothingType::Ring;
+        let ring = get_or_create(app.world_mut(), "CLOT", "ring", &ring).unwrap();
+        let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(ring, 1, sf_rpg::Attrs::new()).unwrap();
+        app.world_mut().write_message(mw_rpg_bevy::item_use::UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let file = save_file(&mut app);
+
+        let mut app = start();
+        assert_eq!(read(&mut app), (base, innate));
+        load_file(&mut app, file);
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Another save's records replace this game's, and a new game starts with none.
     #[test]
     fn loading_an_older_save_forgets_created_records() {
@@ -1643,6 +1932,49 @@ mod tests {
         assert!(has_section(&save_file(&mut app)), "a save of today has it");
         load_file(&mut app, file);
         assert_eq!((called(&app, &id), count(&app).bag), (None, BTreeMap::from([("misc_bottle".to_owned(), 3)])));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Loaded with other mods: the potion is there. Without the kind of record it is (stands for a mod that is gone) it
+    /// is kept in the save and is back when the kind is.
+    #[test]
+    fn a_created_potion_survives_a_changed_mod_list() {
+        let (root, db) = (temp_root("created-mods"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+
+        let mut bare = sf_records::RecordDb::new();
+        bare.register::<tes3::esp::MiscItem>("MISC").unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(bare));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id), None);
+        let file = save_file(&mut app);
+
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("another mod", &[]);
+        more.define(src, RecordId::new("p_theirs"), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &id).as_deref(), called(&app, &RecordId::new("p_theirs")).as_deref()), (Some("Tonic"), Some("Theirs")));
+        assert_eq!(count(&app).bag, BTreeMap::from([(id.as_str().to_owned(), 1)]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A mod that brings a record under the id of a potion in the save: the bag's potion stays what the player made.
+    #[test]
+    fn content_with_the_id_of_a_created_potion_does_not_replace_it() {
+        let (root, db) = (temp_root("created-clash"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("a mod", &[]);
+        more.define(src, id.clone(), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id).as_deref(), Some("Tonic"));
+        assert_ne!(make(&mut app, "Second"), id);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1752,6 +2084,52 @@ mod tests {
         assert_eq!(runs.get(BARREL), AiRun { done: false, last: Some(AiPackageKind::Travel) });
         assert_eq!(runs.0.len(), 2, "the entity-bits key is not saved");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `mw/follow_ends` through the game's registration: the end points of script follows come back under the ids of
+    /// their directives, a load replaces them, an entity-bits key is left out. A save made before the section existed
+    /// holds none (an empty store writes no section) and loads without one.
+    #[test]
+    fn the_end_points_of_script_follows_round_trip_and_an_older_save_loads_none() {
+        let root = temp_root("follow-ends");
+        let mut app = bare_app(root.clone());
+        let end = |x: f64| Location::new(WorldspaceId::new("made_up_hall"), WorldPos::from_f64(bevy_math::DVec3::new(x, 1.5, -4.0)));
+        let ends: FollowEnds =
+            [(FARGOTH, DirectiveId(3), end(12.0)), (BARREL, DirectiveId(1), end(-7.25))].into_iter().collect();
+        let mut live = ends.clone();
+        live.insert(ActorKey(42), DirectiveId(1), end(0.0));
+
+        save(&mut app);
+        app.insert_resource(live.clone());
+        load(&mut app);
+        assert!(app.world().resource::<FollowEnds>().is_empty(), "an older save has no end points");
+
+        app.insert_resource(live);
+        save(&mut app);
+        app.insert_resource([(FARGOTH, DirectiveId(9), end(1.0))].into_iter().collect::<FollowEnds>());
+        load(&mut app);
+        assert_eq!(*app.world().resource::<FollowEnds>(), ends);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The bytes of a `mw/follow_ends` v1 section: what saves on disk hold. A change of its shape needs a new version and
+    /// a migration, not a new array here.
+    #[test]
+    fn the_first_version_of_the_follow_ends_still_reads() {
+        #[rustfmt::skip]
+        let v1: &[u8] = &[
+            1, 5, 3, // one end point: the actor, the directive
+            12, 109, 97, 100, 101, 95, 117, 112, 95, 104, 97, 108, 108, // the worldspace's name
+            0, 0, 0, 0, 0, 64, 65, 0, 0, 192, 63, 0, 0, 128, 192, // where in it
+        ];
+        let save = FollowEndsSave {
+            ends: BTreeMap::from([(
+                (ActorKey(5), DirectiveId(3)),
+                Location::new(WorldspaceId::new("made_up_hall"), WorldPos::from_f64(bevy_math::DVec3::new(12.0, 1.5, -4.0))),
+            )]),
+        };
+        assert_eq!(sf_save_bevy::sf_save::encode(&save), v1);
+        assert_eq!(sf_save_bevy::sf_save::decode::<FollowEndsSave>(v1).expect("v1 reads"), save);
     }
 
     /// A piece of furniture held in the air when the game is saved stands on the floor below after the load.
@@ -2779,6 +3157,30 @@ End
         assert_eq!(known(&app, far), (true, false));
         let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).unwrap();
         assert_eq!(map.last_stamp, Some((land(), MILL)), "where the arrow goes when this is a load indoors");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pin_survives_save_and_load() {
+        use sf_map::{MapCommand, NewPin, PinOp};
+        let root = temp_root("map-pin");
+        let mut app = map_app(root.clone());
+        app.update();
+        let pinned = |app: &App| app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).map_or_else(Vec::new, |p| p.pins.pins().to_vec());
+        let ask = |app: &mut App, op| {
+            app.world_mut().write_message(sf_map_bevy::MapCommandMsg(MapCommand::Pin(PlayerId::HOST, op)));
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+        let new = |pos| PinOp::Add(NewPin { layer: land(), pos, icon: RecordId::new("dot"), text: None, tracked: false });
+        ask(&mut app, new(MILL));
+        let saved = pinned(&app);
+        assert!(matches!(&saved[..], [p] if p.pos == MILL), "{saved:?}");
+        let file = save_file(&mut app);
+        // Taken away and another put elsewhere: the load brings back the saved one only.
+        ask(&mut app, PinOp::Remove(saved[0].id));
+        ask(&mut app, new(Vec2::splat(20.0)));
+        load_file(&mut app, file);
+        assert_eq!(pinned(&app), saved);
         let _ = std::fs::remove_dir_all(&root);
     }
 

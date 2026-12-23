@@ -1,10 +1,10 @@
-//! `MA10a`: the Fight rating as hostility on sight, headless on the search harness (synthetic settings, no records).
+//! `MA10a`: the Fight rating as hostility on sight, and `AI37` the Flee rating as flight, headless on the search harness (synthetic settings, no records).
 
 use bevy_app::App;
 use bevy_math::Vec3;
 use mw_ai::settings::FightGmst;
 use sf_ai::{AwarenessBand, HostileReason};
-use sf_ai_bevy::{AiCombat, AiConcernPlugin, AiHostilities, Perceivable, PerceivablePose};
+use sf_ai_bevy::{AiCombat, AiConcernPlugin, AiFlight, AiHostilities, Perceivable, PerceivablePose};
 use sf_ids::ActorKey;
 
 use super::drive_tests::{Floor, home};
@@ -15,7 +15,7 @@ const AGGRESSIVE: u128 = 3;
 const PEACEFUL: u128 = 4;
 
 fn setting(fight: i32) -> FightSetting {
-    FightSetting { fight, disposition: 50, npc: true, ignore_height: false }
+    FightSetting { fight, flee: 0, disposition: 50, npc: true, ignore_height: false }
 }
 
 fn app() -> App {
@@ -93,4 +93,57 @@ fn an_aggressive_actor_nobody_put_on_watch_attacks_on_sight() {
         assert!(!h.hostile(ActorKey(PEACEFUL), TARGET));
         assert!(app.world().get::<sf_ai_bevy::AiWatchful>(p).is_none());
     }
+}
+
+#[test]
+fn the_flee_rating_runs_at_100_and_health_counts_as_the_records_weigh_it() {
+    let g = mw_ai::settings::FleeGmst::default();
+    let flees = |flee: i32, health: (f32, f32), g: &_| crate::flee_rating::flees_of(&FightSetting { flee, npc: false, ..setting(90) }, health, 100.0, g);
+    assert!(flees(100, (20.0, 20.0), &g), "Flee 100 runs unhurt");
+    assert!(!flees(99, (1.0, 20.0), &g), "the shipped weights never reach 100 below it");
+    let timid = mw_ai::settings::FleeGmst { health_mult: 120.0, ..g };
+    assert!(flees(0, (1.0, 20.0), &timid) && !flees(0, (18.0, 20.0), &timid), "wounded it runs, whole it does not");
+}
+
+/// `AI37`: struck by the player, a creature with Flee 100 runs; one with Flee 0 and a guard (its temperament fights, whatever
+/// its record's Flee) fight back.
+#[test]
+fn a_creature_with_flee_100_runs_a_guard_does_not() {
+    const TIMID: u128 = 5;
+    const BOLD: u128 = 6;
+    const GUARD: u128 = 7;
+    struct Guard(sf_ai::TemperamentId);
+    impl sf_ai::RelationOf for Guard {
+        fn relation(&self, _: ActorKey, _: &sf_ai::Concern) -> sf_ai::ConcernRelation {
+            sf_ai::ConcernRelation::Stranger
+        }
+
+        fn temperament(&self, observer: ActorKey) -> Option<sf_ai::TemperamentId> {
+            (observer == ActorKey(GUARD)).then_some(self.0)
+        }
+    }
+    let mut app = app();
+    let fights = app.world().resource::<sf_ai_bevy::AiConcernRules>().0.temperaments().id("fight").expect("a shipped temperament");
+    app.insert_resource(sf_ai_bevy::AiRelations(Box::new(Guard(fights))));
+    let of = |flee: i32, npc: bool| FightSetting { flee, npc, ..setting(0) };
+    let all = [(TIMID, of(100, false)), (BOLD, of(0, false)), (GUARD, of(100, true))].map(|(key, s)| {
+        let e = spawn_stationary_at(&mut app, home(), 0.0, key);
+        app.world_mut().entity_mut(e).insert(s);
+        e
+    });
+    let player = app.world_mut().query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<Perceivable>>().single(app.world()).unwrap();
+    run(&mut app, 1);
+    app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>().enabled = true;
+    for victim in all {
+        app.world_mut().write_message(sf_ai_bevy::AiDamaged { victim, by: Some(player), at: home(), harm: 0.2 });
+    }
+    for _ in 0..HZ {
+        app.update();
+        assert!(app.world().get::<AiCombat>(all[0]).is_none(), "never a fight");
+    }
+    let w = app.world();
+    let runs = all.map(|e| w.get::<AiFlight>(e).is_some_and(|f| f.flees(TARGET)));
+    assert_eq!(runs, [true, false, false]);
+    let hostile = [TIMID, BOLD, GUARD].map(|k| w.resource::<AiHostilities>().hostile(ActorKey(k), TARGET));
+    assert_eq!(hostile, [false, true, true]);
 }

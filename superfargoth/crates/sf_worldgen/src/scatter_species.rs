@@ -306,6 +306,8 @@ pub struct Species {
     pub tilt_jitter_deg: f64,
     pub offset_m: f64,
     pub hats: Hats,
+    /// How a stand-in is drawn ([`crate::standin`]); `None` = the layer's.
+    pub look: Option<crate::standin::StandinLook>,
 }
 
 /// The scatter-wide v2 values (see [`declared`] for units and meaning).
@@ -693,6 +695,8 @@ struct RawSpecies {
     hat_altitude_m: Option<[f64; 4]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hat_water_distance_m: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    look: Option<crate::standin::StandinLook>,
 }
 
 impl RawSpecies {
@@ -818,6 +822,9 @@ fn species_row(raw: &RawSpecies, columns: &BTreeMap<String, ColumnDecl>) -> Resu
     if raw.model.as_deref() == Some("") {
         return Err(Error::Invalid(format!("scatter species: {name:?} has an empty model")));
     }
+    if let Some(l) = &raw.look {
+        l.check(name)?;
+    }
     Ok(Species {
         name: name.clone(),
         layer: raw.layer,
@@ -847,6 +854,7 @@ fn species_row(raw: &RawSpecies, columns: &BTreeMap<String, ColumnDecl>) -> Resu
             altitude_m: hats.get("hat_altitude_m").copied(),
             water_distance_m: hats.get("hat_water_distance_m").copied(),
         },
+        look: raw.look,
     })
 }
 
@@ -1212,6 +1220,7 @@ impl SpeciesFile {
                 hat_slope_deg: s.hats.slope_deg.map(Hat::to_array),
                 hat_altitude_m: s.hats.altitude_m.map(Hat::to_array),
                 hat_water_distance_m: s.hats.water_distance_m.map(Hat::to_array),
+                look: s.look,
             })
             .collect();
         let row = |c: RockContext| {

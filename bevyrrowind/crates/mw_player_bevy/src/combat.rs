@@ -174,7 +174,8 @@ impl PlayerCombat {
 }
 
 /// The weapon the player's moves and damage follow (on the body; [`arm`]): a change of the held weapon arrives here
-/// once the running move, draw or sheathe has ended. `class` indexes [`PlayerCombat::classes`].
+/// once the running move, draw or sheathe has ended. An NPC fighter has it while its class has a sheet of its own
+/// ([`crate::fighter_arms`]). `class` indexes [`PlayerCombat::classes`].
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Wielded {
     pub weapon: Option<sf_records::RecordId>,
@@ -233,6 +234,11 @@ pub struct CombatTuning {
     /// Launchers play their own sheet and shoot ([`mw_combat::ranged::ENABLED`]). A draw or a flight under way when it goes
     /// off is finished.
     pub ranged: bool,
+    /// NPCs shoot theirs too ([`mw_combat::ranged::NPC_ENABLED`]); see [`Self::npcs_shoot`].
+    pub ranged_npc: bool,
+    /// When those fight hand to hand instead: the target nearer than this, m, for so long, s ([`mw_combat::ranged::NPC_MELEE_M`],
+    /// [`mw_combat::ranged::NPC_MELEE_S`]; `crate::fighter_arms`).
+    pub ranged_npc_melee: (f32, f32),
     /// Creatures are hit on their own limbs instead of a capsule ([`mw_combat::modern::CREATURE_LIMBS`]; `crate::creature_fighters`).
     pub creature_limbs: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
@@ -260,6 +266,8 @@ impl Default for CombatTuning {
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
             creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
             ranged: mw_combat::ranged::ENABLED.default_value(),
+            ranged_npc: mw_combat::ranged::NPC_ENABLED.default_value(),
+            ranged_npc_melee: (mw_combat::ranged::NPC_MELEE_M.default_value(), mw_combat::ranged::NPC_MELEE_S.default_value()),
             creature_limbs: mw_combat::modern::CREATURE_LIMBS.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
@@ -272,6 +280,12 @@ impl Default for CombatTuning {
 }
 
 impl CombatTuning {
+    /// Fighters with a launcher shoot: both switches are on.
+    #[must_use]
+    pub fn npcs_shoot(&self) -> bool {
+        self.ranged && self.ranged_npc
+    }
+
     /// The window params the cook uses: [`Self::windows`], every phase and reaction rate 1 for [`ClipSource::Raw`].
     pub fn cook_params(&self) -> mw_combat::windows::WindowParams {
         let mut p = self.windows;
@@ -294,6 +308,7 @@ impl CombatTuning {
         self.load = mw_combat::load::LoadParams::from_values(&read);
         self.load_tiers = sf_combat::LoadTiers::from_values(&read);
         self.lunge_m = read(&sf_combat::creature::LUNGE_M);
+        self.ranged_npc_melee = (read(&mw_combat::ranged::NPC_MELEE_M), read(&mw_combat::ranged::NPC_MELEE_S));
     }
 }
 
@@ -374,6 +389,7 @@ pub fn read_tunables(
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
     next.ranged = switch(&mw_combat::ranged::ENABLED);
+    next.ranged_npc = switch(&mw_combat::ranged::NPC_ENABLED);
     next.creature_limbs = switch(&mw_combat::modern::CREATURE_LIMBS);
     if next != *tuning {
         *tuning = next;
@@ -659,14 +675,28 @@ pub fn rig_limbs(skeleton: &sf_anim::Skeleton, ragdoll: &sf_physics_bevy::sf_rag
     sf_combat::HurtSet::from_capsules(shapes.capsules(), ragdoll.regions.clone(), &rest)
 }
 
-/// Adds `sheet`'s NPC tactics table (the file's `text`, [`mw_combat::SWORD_1H_TACTICS_PATH`] as the VFS serves it) to the
-/// fighters' book; the telegraph lint (C6d) goes to the log. A table that doesn't parse is logged and its fighters only
-/// steer.
-pub(crate) fn load_npc_tactics(app: &mut App, sheet: &CompiledSheet, text: &str) {
+/// Adds `sheet`'s NPC tactics table (the `text` of the file at `path`, as the VFS serves it) to the fighters' book; the
+/// telegraph lint (C6d) goes to the log. A table that doesn't parse is logged; without the sword's its fighters only steer.
+pub(crate) fn load_npc_tactics(app: &mut App, sheet: &CompiledSheet, path: &str, text: &str) {
     let floors = sf_combat::lint::TelegraphFloors::default();
-    let Some(tactics) = sf_combat_bevy::npc::load_tactics(mw_combat::SWORD_1H_TACTICS_PATH, text, sheet, &floors) else { return };
+    let Some(tactics) = sf_combat_bevy::npc::load_tactics(path, text, sheet, &floors) else { return };
     info!("combat: tactics for {} with {} rows", sheet.id, tactics.rows.len());
     app.world_mut().get_resource_or_init::<sf_combat_bevy::npc::TacticsBook>().insert(sheet, tactics);
+}
+
+/// The tactics tables of `classes`' own sheets, those that have a file ([`crate::PlayerFiles::class_tactics`]).
+pub fn load_class_tactics(app: &mut App, classes: &[ArmedClass], files: &crate::PlayerFiles) {
+    let mut seen = std::collections::HashSet::new();
+    for class in classes {
+        let name = &class.row.sheet;
+        // A class whose sheet is missing plays the sword's, which has its own table.
+        if class.sheet.id != *name || !seen.insert(name) {
+            continue;
+        }
+        if let Some(text) = files.class_tactics.get(name) {
+            load_npc_tactics(app, &class.sheet, &mw_combat::weapon_classes::tactics_path(name), text);
+        }
+    }
 }
 
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].
@@ -722,11 +752,13 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
             data.movesets.insert(s);
         }
         info!("combat: sheet {} with {} slots, {} moves", sheet.id, sheet.slots.len(), sheet.moves.moves.len());
-        load_npc_tactics(app, sheet, &clips.files.tactics);
+        load_npc_tactics(app, sheet, mw_combat::SWORD_1H_TACTICS_PATH, &clips.files.tactics);
+        load_class_tactics(app, &combat.classes, &clips.files);
     }
     crate::vitals::add(app);
     crate::takeover::add(app);
     crate::npc_fighters::add(app);
+    crate::fighter_arms::add(app);
     crate::shot_aim::add::<Physics>(app);
     app.insert_resource(combat)
         .insert_resource(SheetClips(clips.clone()))
@@ -802,36 +834,38 @@ pub fn fit_blades(
     points: Option<Res<HeldPoints>>,
     data: Res<CombatData>,
     mut fits: ResMut<BladeFits>,
-    held: Query<(Entity, Ref<sf_character_bevy::HeldProps>, Option<&ChildOf>)>,
-    mut combatants: Query<&mut Combatant>,
+    held: Query<Ref<sf_character_bevy::HeldProps>>,
+    mut combatants: Query<(Entity, &mut Combatant, Option<&Children>)>,
 ) {
     let Some(points) = points else { return };
     let BladeFits { fits, worn } = &mut *fits;
     worn.retain(|&e, _| combatants.contains(e));
-    for (entity, props, parent) in &held {
-        let owner = if combatants.contains(entity) { entity } else if let Some(p) = parent.filter(|p| combatants.contains(p.parent())) { p.parent() } else { continue };
-        let Ok(mut c) = combatants.get_mut(owner) else { continue };
-        let moveset = c.fighter.moveset;
-        if !props.is_changed() && worn.get(&owner) == Some(&moveset) {
-            continue;
-        }
-        let Some(sheet) = data.movesets.sheets.get(&moveset).map(|s| s.weapon) else { continue };
-        worn.insert(owner, moveset);
-        let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
-        let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
-        let weapon = main.map_or(sheet, |item| {
-            *fits.entry((moveset, format!("{}|{}", item.item, item.model))).or_insert_with(|| {
-                let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
-                if let Some(id) = fitted {
-                    info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
-                } else {
-                    info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
-                }
-                w
-            })
-        });
-        if c.fighter.weapon != weapon {
-            c.fighter.weapon = weapon;
+    // The combatants, not the holders: a street holds things, a handful fight.
+    for (owner, mut c, children) in &mut combatants {
+        for holder in std::iter::once(owner).chain(children.into_iter().flat_map(RelationshipTarget::iter)) {
+            let Ok(props) = held.get(holder) else { continue };
+            let moveset = c.fighter.moveset;
+            if !props.is_changed() && worn.get(&owner) == Some(&moveset) {
+                continue;
+            }
+            let Some(sheet) = data.movesets.sheets.get(&moveset).map(|s| s.weapon) else { continue };
+            worn.insert(owner, moveset);
+            let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
+            let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
+            let weapon = main.map_or(sheet, |item| {
+                *fits.entry((moveset, format!("{}|{}", item.item, item.model))).or_insert_with(|| {
+                    let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
+                    if let Some(id) = fitted {
+                        info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
+                    } else {
+                        info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
+                    }
+                    w
+                })
+            });
+            if c.fighter.weapon != weapon {
+                c.fighter.weapon = weapon;
+            }
         }
     }
 }
@@ -944,12 +978,12 @@ pub struct ReadiedShot {
     pub ammo: Option<sf_records::RecordId>,
 }
 
-/// Fixed tick, before the combat gate: a launcher without a [`ReadiedShot`] is not drawn. While the weapon is not drawn the
-/// attacks are the stance's ([`set_stance`]). A draw under way goes on: only a start asks the gate.
+/// Fixed tick, before the combat gate: a launcher without a [`ReadiedShot`] is not drawn. While the player's weapon is not
+/// drawn the attacks are the stance's ([`set_stance`]); a fighter without a [`Stance`] has its weapon out. A draw under way goes on: only a start asks the gate.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn withhold_shot(combat: Res<PlayerCombat>, mut bodies: Query<(&Stance, &Wielded, Option<&ReadiedShot>, &mut Combatant), With<PlayerBody>>) {
+pub fn withhold_shot(combat: Res<PlayerCombat>, mut bodies: Query<(Option<&Stance>, &Wielded, Option<&ReadiedShot>, &mut Combatant)>) {
     for (stance, wielded, readied, mut combatant) in &mut bodies {
-        if *stance != Stance::Drawn {
+        if stance.is_some_and(|s| *s != Stance::Drawn) {
             continue;
         }
         let empty = readied.is_none_or(|r| r.ammo.is_none()) && combat.classes.get(wielded.class).is_some_and(ArmedClass::shoots);
@@ -959,7 +993,7 @@ pub fn withhold_shot(combat: Res<PlayerCombat>, mut bodies: Query<(&Stance, &Wie
 }
 
 /// Writes `class`'s withheld bit, only when it changes.
-fn withhold(combatant: &mut Mut<Combatant>, class: ActionClass, refuse: bool) {
+pub(crate) fn withhold(combatant: &mut Mut<Combatant>, class: ActionClass, refuse: bool) {
     if refuse != combatant.withheld.contains(class) {
         if refuse {
             combatant.withheld.insert(class);

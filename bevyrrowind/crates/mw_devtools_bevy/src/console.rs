@@ -363,7 +363,7 @@ fn center_on_cell(world: &mut World, cell: &str) -> Result<String, String> {
     let (to, rotation, text) = interior.or_else(exterior).ok_or_else(|| {
         format!("{cell}: no cell by that name (an interior with a door into it, an exterior cell or region, or grid x y)")
     })?;
-    let travel = sf_world_bevy::StartTravel { traveler: Entity::PLACEHOLDER, to, rotation, reload: false };
+    let travel = sf_world_bevy::StartTravel { traveler: Entity::PLACEHOLDER, to, rotation, reload: false, party: false };
     let cam = world
         .query_filtered::<Entity, With<mw_game_core::doors::DoorUser>>()
         .iter(world)
