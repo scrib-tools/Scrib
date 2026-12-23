@@ -40,7 +40,12 @@ const LEVEL: &str = r"[(t: 0.0, at: (-0.3, 1.25, 0.2), turn: (110.0, 0.0, 0.0)),
 
 /// The player with `weapon` in hand, the box `half` big standing on the ground with its middle `z` m ahead, somebody 1.3 m ahead.
 fn yard(weapon: &str, half: f32, z: f32) -> Rig {
-    let mut rig = Rig::armed(weapon, true, "blunt_twig", |app, _| {
+    yard_with(weapon, "blunt_twig", half, z)
+}
+
+/// The same with 3 of `ammo`.
+fn yard_with(weapon: &str, ammo: &str, half: f32, z: f32) -> Rig {
+    let mut rig = Rig::armed(weapon, true, ammo, |app, _| {
         app.add_plugins(InteractionPlugin)
             .init_resource::<Physics>()
             .init_resource::<PhysicsStreaming>()
@@ -158,4 +163,64 @@ fn a_level_swing_passes_over_it_without_the_fan_under_the_blade() {
     rig.set("interact.blow.low_m", 0.0);
     rig.swing();
     assert!(rig.app.world().resource::<Broken>().0.is_empty(), "measured: the blade's own way misses a low crate");
+}
+
+/// `n` more of `item` in the player's pack.
+fn give(rig: &mut Rig, item: &str, count: u32) {
+    let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item: RecordId::new(item), count, attrs: Attrs::new() };
+    rig.app.world_mut().resource_mut::<Rpg>().state.pc.apply(add).unwrap();
+}
+
+/// Shoots until the box is gone; how many it took. Each one is a blow, over however many ticks it flies.
+fn shots(rig: &mut Rig) -> usize {
+    for n in 1..40 {
+        rig.draw(90);
+        rig.ticks(60);
+        assert_eq!(rig.flying(), 0);
+        assert_eq!(rig.app.world().resource::<Broken>().0.len(), n, "a shot is one blow");
+        if rig.gone() {
+            return n;
+        }
+    }
+    panic!("it never breaks");
+}
+
+#[test]
+fn arrows_and_throws_that_strike_a_crate_break_it() {
+    for (weapon, ammo) in [("bent_stick", "blunt_twig"), ("flung_stick", "flung_stick")] {
+        // The box is 1.8 m high, its near side what stops the flight; whoever stands behind it feels nothing.
+        let mut rig = yard_with(weapon, ammo, 0.9, 5.0);
+        rig.app.world_mut().get_mut::<ActionBody>(rig.target).unwrap().loco.position = WorldPos::ORIGIN.offset(Vec3::Z * 8.0);
+        rig.app.insert_resource(Yard(Some(4.1)));
+        give(&mut rig, ammo, 40);
+        let n = shots(&mut rig);
+        rig.check_the_broken_box();
+        assert_eq!(rig.lost(), 0.0);
+        assert!(rig.app.world().resource::<Broken>().0.iter().all(|l| l.kind == mw_interaction::breakable::kind::ARROW && l.normal.z < -0.9));
+        println!("{weapon}: {n} shots");
+    }
+}
+
+#[test]
+fn an_arrow_breaks_what_it_passes_and_flies_on() {
+    // Nothing stops this flight: how it is with a light loose thing.
+    let mut rig = yard_with("bent_stick", "blunt_twig", 0.9, 5.0);
+    rig.app.world_mut().get_mut::<ActionBody>(rig.target).unwrap().loco.position = WorldPos::ORIGIN.offset(Vec3::Z * 8.0);
+    rig.draw(90);
+    rig.ticks(60);
+    assert_eq!(rig.app.world().resource::<Broken>().0.len(), 1);
+    assert!((rig.lost() - 15.0).abs() < 1e-3, "{}", rig.lost());
+    // Behind the last one it reached, or cleared away: no blow.
+    let mut rig = yard_with("bent_stick", "blunt_twig", 0.9, 12.0);
+    rig.app.world_mut().get_mut::<ActionBody>(rig.target).unwrap().loco.position = WorldPos::ORIGIN.offset(Vec3::Z * 8.0);
+    rig.draw(90);
+    rig.ticks(60);
+    assert!(rig.lost() > 0.0 && rig.app.world().resource::<Broken>().0.is_empty());
+    let mut rig = yard_with("bent_stick", "blunt_twig", 0.9, 12.0);
+    rig.app.world_mut().get_mut::<ActionBody>(rig.target).unwrap().loco.position = WorldPos::ORIGIN.offset(Vec3::Z * -8.0);
+    rig.draw(90);
+    assert_eq!(rig.flying(), 1);
+    rig.app.world_mut().write_message(ClearProjectiles);
+    rig.ticks(60);
+    assert!(rig.app.world().resource::<Broken>().0.is_empty());
 }

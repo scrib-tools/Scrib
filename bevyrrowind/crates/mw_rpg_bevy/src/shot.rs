@@ -349,7 +349,7 @@ fn loose(
 
 /// A flight that ended: its arrow goes, and hits the body it struck, if any (module docs, "Land").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn land(
+pub(crate) fn land(
     mut commands: Commands,
     mut ended: MessageReader<ProjectileEnded>,
     mut clears: MessageReader<ClearProjectiles>,
