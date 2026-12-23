@@ -54,17 +54,17 @@ fn folder(install: &MorrowindInstall, vfs: &sf_vfs::Vfs, name: &str, files: &[St
         let skill = Skill::read(vfs, &play.skill).map_err(|e| e.to_string())?;
         Ok((play, skill))
     };
-    let listed: Vec<Listed> = files.iter().map(|file| (file.clone(), read(file))).collect();
-    println!("playtest {name}: {} playthroughs", listed.len());
-    let lines = batch(&listed, Path::new(FOLDER), AFTER, |play| Game::new(install, &play.start, user), |line| println!("playtest {line}"));
+    let quests: Vec<Listed> = files.iter().map(|file| (file.clone(), read(file))).collect();
+    println!("playtest {name}: {} playthroughs", quests.len());
+    let lines = batch(&quests, Path::new(FOLDER), AFTER, |play| Game::new(install, &play.start, user), |line| println!("playtest {line}"));
     // Once more together: the game's own log stands between them.
     println!("\nplaytest {name}:");
     for line in &lines {
         println!("  {line}");
     }
-    let red = lines.iter().filter(|l| !l.passed()).count();
-    if red > 0 {
-        return Err(format!("{name}: {red} of {} are red; their pages: {FOLDER}/{name}/", lines.len()).into());
+    let failed = lines.iter().filter(|l| !l.passed()).count();
+    if failed > 0 {
+        return Err(format!("{name}: {failed} of {} are red; their pages: {FOLDER}/{name}/", lines.len()).into());
     }
     println!("playtest {name}: all {} passed", lines.len());
     Ok(())
