@@ -119,6 +119,14 @@
     value: "off",
     source: "owner: 2026-12-21: the shore is not finished, and this is the one part of it that reaches the game's beaches: sand keeps its own texture (framework default swash)",
   )),
+  define(kind: "sf.tunable", id: "camera.fp.ahead_least_m", value: (
+    value: "0.25",
+    source: "measurement: 2026-12-23 `measure_the_eye_through_a_run_and_a_stop`: a stop after a run takes the eye back 0.08 m, not 0.26 (0.12, not 0.37, with a two-handed weapon); standing it is 0.39 m ahead of the feet, not 0.21 (BG-529; framework default 0). Waits for the owner's look",
+  )),
+  define(kind: "sf.tunable", id: "camera.fp.feel.travel", value: (
+    value: "0.35",
+    source: "guess: about a third of the steps, leans and nods of walking and running (owner 2026-12-23: very wobbly, BG-529; framework default 1). Waits for the owner's look: the panel's row has both",
+  )),
   define(kind: "sf.tunable", id: "quests.hud.tracked_line", value: (
     value: "off",
     source: "decision: the followed quest's line on the HUD waits for the owner's look (DJ-17, 2026-12-22; framework default always)",

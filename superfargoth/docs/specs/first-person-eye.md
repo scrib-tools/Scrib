@@ -125,7 +125,7 @@ longer rises through what is above it. Open: the same rule in rolls, with the le
 **Calmer, and no pull back at a stop** (BG-529, owner 2026-12-23: "terrible, very wobbly"; built the same day, not seen). `camera.fp.feel.travel`
 scales the step, the rolls, the lean, the nod, the push and the run's share of the wider view; landings, the sprint's width and sneaking keep theirs.
 `camera.fp.ahead_least_m`: the eye goes by a head at least this far ahead of the feet, so the lean of a run, gone at a stop, takes nothing back. Chosen over
-moving the drawn body back under the eye: no chest can come into view and nothing else moves. Both are neutral in the framework.
+moving the drawn body back under the eye: no chest can come into view and nothing else moves. Both are neutral in the framework; the game sets 0.35 and 0.25 (`bevyrrowind/base/records/tunables.ron`, measured there), waiting for the owner's look.
 
 **FR2. Arms** (owner 2026-12-17: "the industry standard version"). First person has its own arms and its own animations, as Avowed
 (["a whole completely different set of animations"](https://www.cgmagonline.com/interviews/avowed-first-third-person/), its shadows still from the
