@@ -860,8 +860,8 @@ fn limbs_take_the_hit_the_capsule_would_misjudge() {
     w.sockets = Box::new(limbed_sockets(false));
     swing(&mut w);
     assert!(w.landings().is_empty(), "{:?}", w.log);
-    // The blade reaches 1.35 m, the torso begins at 1.45 m: the whiff names it and its own gap. The bounding capsule of the
-    // limbs, 0.1 mm away at another moment, is no part of the body and does not count (BG-454).
+    // The blade's tip comes within 0.1 mm of the limbs' bounding capsule (reach 0.26 m: the hanging arm), but what
+    // counts is the nearest limb: the torso, 10 cm away.
     let [(_, CombatEvent::Whiff { reason: WhiffReason::Gap { gap, shape: Some(0) }, .. })] = w.whiffs[..] else { panic!("{:?}", w.whiffs) };
     assert!((gap - 0.1).abs() < 1e-3, "{gap}");
 }
