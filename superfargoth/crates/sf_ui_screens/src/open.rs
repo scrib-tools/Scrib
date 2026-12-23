@@ -59,6 +59,7 @@ screens! {
     MainMenu: crate::MainMenuScreen,
     Options: crate::OptionsScreen,
     Loading: crate::LoadingScreen,
+    Setup: crate::SetupScreen,
 }
 
 /// Every set of [`Open`].

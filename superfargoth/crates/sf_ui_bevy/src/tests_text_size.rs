@@ -3,6 +3,7 @@
 use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use bevy::text::{FontSize, RemSize, TextLayoutInfo};
+use bevy_ui_widgets::SliderDragState;
 
 use crate::tests_text::ui_app;
 use crate::{Toasts, UiSettings};
@@ -61,6 +62,43 @@ fn every_text_grows_and_is_its_own_size_again_at_1() {
     assert_eq!(texts.map(|e| size(&app, e)), sizes);
     assert_eq!(texts.map(|e| width(&app, e).to_bits()), before.map(f32::to_bits));
     assert!((app.world().resource::<RemSize>().0 - 20.0).abs() < 1e-6);
+}
+
+/// At another interface size a text is drawn that many times larger whatever its unit; only a font in `vh` is written for it, as Bevy's scale has the
+/// others. Both sizes multiply.
+#[test]
+fn the_interface_size_is_put_once_on_every_text() {
+    let mut app = ui_app(1.0);
+    let sizes = [FontSize::Px(20.0), FontSize::Vh(2.0), FontSize::Rem(1.0)];
+    let texts = sizes.map(|s| text(&mut app, s));
+    app.update();
+    let before = texts.map(|e| width(&app, e));
+    let set = |app: &mut App, interface: f32| {
+        app.world_mut().resource_mut::<UiSettings>().interface_scale = interface;
+        app.update();
+    };
+    set(&mut app, 1.5);
+    assert_eq!(texts.map(|e| size(&app, e)), [FontSize::Px(20.0), FontSize::Vh(3.0), FontSize::Rem(1.0)]);
+    let grown = |app: &App, by: f32| {
+        for (now, then) in texts.map(|e| width(app, e)).into_iter().zip(before) {
+            assert!((now / then - by).abs() < 0.05, "drawn {now}, before {then}, not {by} times");
+        }
+    };
+    grown(&app, 1.5);
+    scale(&mut app, 1.5);
+    grown(&app, 2.25);
+    assert!((app.world().resource::<RemSize>().0 - 30.0).abs() < 1e-6, "Bevy's scale has the rest");
+    scale(&mut app, 1.0);
+    // While a slider is dragged the interface stays as it is: it may be the slider of this very size.
+    let slider = app.world_mut().spawn(SliderDragState::default()).id();
+    app.world_mut().get_mut::<SliderDragState>(slider).unwrap().dragging = true;
+    set(&mut app, 1.0);
+    grown(&app, 1.5);
+    app.world_mut().get_mut::<SliderDragState>(slider).unwrap().dragging = false;
+    app.update();
+    app.update();
+    assert_eq!(texts.map(|e| size(&app, e)), sizes);
+    assert_eq!(texts.map(|e| width(&app, e).to_bits()), before.map(f32::to_bits));
 }
 
 /// Code reads and writes a text's own size while it is enlarged, whenever in the frame it does.

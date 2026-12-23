@@ -97,7 +97,7 @@ const PANE_WIDTH: f32 = 280.0;
 /// The options window's frame (menus.md §7 "Fixed window frame"): 60% x 70% of the viewport
 /// (1152 x 756 at 1080p, a little larger than the content-sized window it replaces), clamped.
 pub const OPTIONS_FRAME: WindowFrame =
-    WindowFrame::share(60.0, 70.0, [640.0, 420.0], [1280.0, 900.0]);
+    WindowFrame::share(60.0, 70.0, [720.0, 420.0], [1280.0, 900.0]);
 
 /// The value column's width (px): the longest choice label at 1080p fits; longer ones clip, on
 /// one line, so a value change never resizes its row.

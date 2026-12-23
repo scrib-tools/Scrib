@@ -89,6 +89,9 @@ pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod map_screen;
+mod setup_labels;
+mod setup_run;
+pub mod setup_screen;
 pub mod sheet_screen;
 pub mod slide;
 mod stock_words;
@@ -122,7 +125,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
 use open::Open;
-use sf_ui_bevy::{GamepadFamily, InputMode, ScreenStackRes, UiKeymap, UiScreenRoot, UiSettings, UiSystems, UiTextSystems};
+use sf_ui_bevy::{GamepadFamily, InputMode, InterfaceLimits, ScreenStackRes, UiKeymap, UiScreenRoot, UiSettings, UiSystems, UiTextSystems};
 use sf_tunables_bevy::TunablesAppExt;
 
 pub use carry::CarryView;
@@ -161,6 +164,11 @@ pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
 pub use map_screen::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
+pub use setup_labels::SetupLabels;
+pub use setup_run::{SetupDriver, SetupEvent, SetupPlugin, SetupRules};
+pub use setup_screen::{
+    SetupAct, SetupFolder, SetupFolderPage, SetupIntent, SetupPage, SetupPart, SetupScreen, SetupScreenEvent, SetupScreenModel, SetupScreenParts,
+};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -213,14 +221,18 @@ impl Plugin for SfScreensPlugin {
             app.add_plugins(bevy_ui_widgets::CheckboxPlugin);
         }
         hud_edit::add_tuning(app);
-        app.init_resource::<UiSettings>();
+        app.init_resource::<UiSettings>().init_resource::<InterfaceLimits>();
         let _ = app.add_tunable(&sf_ui::TEXT_SIZE).bind_resource(|s: &mut UiSettings, v| s.text_scale = v);
+        let _ = app.add_tunable(&sf_ui::INTERFACE_SIZE).bind_resource(|s: &mut UiSettings, v| s.interface_scale = v);
+        let _ = app.add_tunable(&sf_ui::INTERFACE_MIN_WIDTH).bind_resource(|l: &mut InterfaceLimits, v| l.min_width = v);
+        let _ = app.add_tunable(&sf_ui::INTERFACE_MIN_HEIGHT).bind_resource(|l: &mut InterfaceLimits, v| l.min_height = v);
         app.init_resource::<ScreenColors>()
             .init_resource::<ScreenLabels>()
             .init_resource::<LegendShown>()
             .init_resource::<LegendLabels>()
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
+            .init_resource::<SetupLabels>()
             .init_resource::<sf_ui_bevy::HudLayout>()
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
@@ -238,6 +250,8 @@ impl Plugin for SfScreensPlugin {
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
+            .add_message::<SetupScreenEvent>()
+            .add_message::<sf_ui_bevy::FileDragAndDrop>()
             .add_message::<SheetRowChosen>()
             .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
@@ -267,6 +281,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(compose_screen::on_compose_part)
             .add_observer(compose_screen::on_compose_slider)
             .add_observer(compose_screen::on_compose_press)
+            .add_observer(setup_screen::on_setup_part)
+            .add_observer(setup_screen::on_setup_press)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(main_menu::on_main_menu_point)
             .add_observer(options::on_options_part)
@@ -357,6 +373,7 @@ impl Plugin for SfScreensPlugin {
                         options::spawn_options.in_set(Open::Options),
                         loading::spawn_loading.in_set(Open::Loading),
                         hud_edit::spawn_hud_edit.in_set(Open::HudEdit),
+                        setup_screen::spawn_setup_screen.in_set(Open::Setup),
                     ),
                 )
                     .in_set(ScreenSystems::Spawn),
@@ -385,6 +402,7 @@ impl Plugin for SfScreensPlugin {
                         main_menu::main_menu_input.in_set(Open::MainMenu),
                         options::options_input.in_set(Open::Options),
                         hud_edit::hud_edit_input.in_set(Open::HudEdit),
+                        setup_screen::setup_screen_input.in_set(Open::Setup),
                         stick_scroll::scroll_by_stick.run_if(on_message::<sf_ui_bevy::UiScrollEvent>),
                     ),
                 )
@@ -429,6 +447,7 @@ impl Plugin for SfScreensPlugin {
                         craft_screen::sync_craft_screen.in_set(Open::Craft),
                         compose_screen::sync_compose_screen.in_set(Open::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Open::SweetSpot),
+                        setup_screen::sync_setup_screen.in_set(Open::Setup),
                     ),
                     main_menu::sync_main_menu.in_set(Open::MainMenu),
                     main_menu::main_menu_entry_art.run_if(any_with_component::<MainMenuEntryArt>),

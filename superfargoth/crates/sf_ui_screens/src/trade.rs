@@ -55,7 +55,7 @@ use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, label_in, panel_as, part, part_as, relabel, role,
-    set_disabled, show, spawn_button, spawn_framed_button, text_px, breaks_words,
+    set_disabled, show, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, breaks_words,
 };
 use crate::{is_target, screen_of};
 
@@ -523,8 +523,8 @@ pub(crate) fn spawn_trade(
                 row_gap: Val::Px(8.0),
                 width: text_px(1100.0),
                 height: text_px(600.0),
-                max_width: Val::Percent(100.0),
-                max_height: Val::Percent(100.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             },
             colors,
