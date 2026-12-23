@@ -14,6 +14,7 @@ use sf_ui::hud_layout::{Anchor9, HudShown};
 use sf_ui::{HudLayoutDef, UiRegistry};
 use sf_tunables_bevy::{SetBy, Tunables, Value};
 use sf_ui_bevy::{HudLayout, ScreenStackRes, UiPart, UiProfile, UiRegistryRes, UiScreenRoot};
+use sf_ui_css::UiClass;
 
 use crate::tests_hud_layout::{PARTS, SCREENS, app as hud_app, drawn, frames, set_records};
 use crate::*;
@@ -199,6 +200,21 @@ fn a_fixed_part_offers_only_what_it_allows() {
     assert!(!screen(&mut app).holds());
     tap(&mut app, KeyCode::ArrowDown);
     assert_eq!(screen(&mut app).focus(), HudEditStop::Opacity);
+}
+
+#[test]
+fn only_a_box_with_nothing_to_see_carries_its_name() {
+    let mut app = editing(UVec2::new(1920, 1080));
+    let mut boxes = app.world_mut().query::<(&HudEditBox, &UiClass, &Children)>();
+    let world = app.world();
+    let (mut bare, mut named) = (0, 0);
+    for (part, class, children) in boxes.iter(world) {
+        let text = children.iter().find_map(|child| world.get::<Text>(child)).expect("a name's node");
+        let unseen = class.0.split(' ').any(|c| c == "empty" || c == "hidden");
+        assert_eq!(!text.0.is_empty(), unseen, "{}: {:?}, {}", part.0, text.0, class.0);
+        *(if unseen { &mut named } else { &mut bare }) += 1;
+    }
+    assert!(bare > 0 && named > 0, "both kinds: {bare} shown, {named} empty");
 }
 
 #[test]

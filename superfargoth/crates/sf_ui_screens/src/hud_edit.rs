@@ -1011,7 +1011,8 @@ fn sync_boxes(
             let fill = if picked { colors.highlight } else { colors.plate };
             commands.entity(node).insert((class, ZIndex(z), BorderColor::all(edge), BackgroundColor(fill)));
         }
-        let mut text_now = part_name(id, part, words);
+        // Over a part that shows, its name would cover it; the panel names the picked one.
+        let mut text_now = if shows && !hidden(&place) { String::new() } else { part_name(id, part, words) };
         if hidden(&place) {
             text_now = format!("{text_now} ({})", name("hud-edit-hidden", words));
         }

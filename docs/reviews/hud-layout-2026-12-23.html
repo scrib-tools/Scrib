@@ -75,7 +75,7 @@ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{said='';act[b.da
 addEventListener('keydown',v=>{if(v.key==='t'||v.key==='T'){grid=!grid;draw()}});
 function draw(){const f=w.clientHeight/H;for(const k in el){const e=el[k],p=d[k],[a,b]=size(k);e.className='p'+(k===on?' on':'')+(p.v?'':' off');
   e.style.cssText=`left:${p.x*f}px;top:${p.y*f}px;width:${a*f}px;height:${b*f}px;z-index:${k===on?2:1}`;
-  e.firstChild.textContent=start[k].n+(p.v?'':' (hidden)');e.lastChild.style.opacity=p.o}
+  e.firstChild.textContent=p.v?'':start[k].n+' (hidden)';e.lastChild.style.opacity=p.o}
  $('n').className='panel'+(d[on].y+size(on)[1]/2>H/2?' top':'')+(drag&&drag.go?' away':'');$('n').style.zIndex=3;
  $('vp').textContent=start[on].n;$('vs').textContent=Math.round(d[on].s*100)+' %';$('vo').textContent=Math.round(d[on].o*100)+' %';
  $('vh').textContent=d[on].v?'Yes':'hidden';$('u').disabled=!undo.length;

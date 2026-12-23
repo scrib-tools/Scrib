@@ -369,7 +369,7 @@ The HUD's parts stand where a layout puts them (2026-12-22; the player's file, t
   `.sf-hud-image`. It always has a place: without an anchor top left, and `move: false` or `resize: false` keep the record's own.
   Records reloaded live add and remove it. `shows` belongs under a new id: on a part code draws it adds a second node.
 - **Edit mode** (2026-12-23, `sf_ui/src/hud_edit.rs`, `sf_ui_screens/src/hud_edit.rs`, screen record `hud_edit`): a full screen over
-  the HUD, which stays in view. A named box per part, as drawn or as large as `sample`. Rows: part, size, opacity, shown; reset part,
+  the HUD, which stays in view. A box per part, as drawn or as large as `sample`, with its name when it is empty or hidden. Rows: part, size, opacity, shown; reset part,
   reset all (asks), undo, keep, back (asks when changed). Q E / bumpers pick a part, confirm takes hold and lets go, the directions
   move it (`ui.hud.step`, held `ui.hud.step_fast`), R / Y resets it, T / LT shows the grid. Mouse: a press
   picks, a drag moves and lines up (`ui.hud.snap_px`: safe edges, middle, other parts, then the grid while it shows; the keys never
