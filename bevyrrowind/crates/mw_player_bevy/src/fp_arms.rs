@@ -80,7 +80,7 @@ fn keep(
 }
 
 /// The followed body, as far as it decides what the arms play.
-type Deciding<'a> = (&'a Transform, &'a PlayerFeed, &'a ActionBody, &'a ActionCharacter, Has<HeldHost>, Has<ActiveUse>);
+type Deciding<'a> = (&'a Transform, &'a PlayerFeed, &'a ActionBody, &'a ActionCharacter, Option<&'a HeldHost>, Has<ActiveUse>);
 
 /// What the arms play this frame, from the file, the body's move and the camera's final eye.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // a system's parameters
@@ -101,7 +101,8 @@ fn drive(
     for (view, on_body, dressed, mut clips) in &mut arms {
         let camera = cameras.iter().find(|c| c.follow == on_body.parent());
         let pose = camera.and_then(PlayerCamera::pose).filter(|p| p.view == ViewChoice::FirstPerson && !staged.contains(view.of));
-        let Ok((root, feed, body, character, carrying, using)) = bodies.get(on_body.parent()) else { continue };
+        let Ok((root, feed, body, character, host, using)) = bodies.get(on_body.parent()) else { continue };
+        let carrying = host.is_some_and(HeldHost::busy);
         let animator = feed.animator.and_then(|e| animators.get(e).ok());
         let mut next = clips.clone();
         next.eye = pose.map(|p| {

@@ -163,6 +163,7 @@ impl Rig {
         self.app.world_mut().write_message(HitLanded {
             raw: 0.0,
             absorbed: 0.0,
+            note: None,
             attacker,
             defender,
             hit: 0,

@@ -131,13 +131,38 @@ fn static_scripted_referenced_door_and_marker() {
     assert!(!facts.has_script(0));
 }
 
+/// A made-up static a use moves stays an entity, whether its own record or a layer added over it says so; the set is in
+/// the key only when there is one.
+#[test]
+fn what_a_use_moves_stays_an_entity() {
+    const MOTIONS: &str = r#"motions: { "sink": Some((while: (all: ["wet"]), move: Some((0.0, -0.1, 0.0)))) }"#;
+    let source = |records: &str| {
+        let mut db = db();
+        mw_interaction::data::register_kinds(&mut db).unwrap();
+        let mods = db.add_source("mod", &[]);
+        assert!(sf_records::apply_record_file(&mut db, mods, records, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+        MwSceneSource::build(&db, leaf_and_glass())
+    };
+    let define = |id: &str| format!(r#"define(kind: "sf.interact.def", id: "{id}", value: ({MOTIONS})),"#);
+    let added = r#"define(kind: "sf.interact.bind", id: "t/windows", value: (match: (record: "window"), def: "t/sinks", adds: true)),"#;
+    let placements = ["window", "rock"].map(|id| placement("STAT", id, PlacementClass::Static, PlacementFlags::empty()));
+    let models = [opaque(), opaque()];
+    for records in [format!("[{}]", define("window")), format!("[{} {added}]", define("t/sinks"))] {
+        let source = source(&records);
+        let facts = source.eligibility(CellFacts { placements: &placements, models: &models });
+        assert_eq!([classify(&*facts, 0), classify(&*facts, 1)], [Eligibility::Entity(EntityReason::Animated), Eligibility::Scene]);
+        assert_ne!(source.fingerprint(), self::source().fingerprint());
+    }
+    assert_eq!(source(&format!("[{}]", define("t/sinks"))).fingerprint(), self::source().fingerprint(), "no re-bake for nothing");
+}
+
 fn mw_world_container() -> PlacementClass {
     PlacementClass::Custom(1)
 }
 
 #[test]
 fn fingerprint_follows_scripts_rules_and_texture_classes() {
-    let parts = |scripted: Vec<String>, tokens: Vec<String>, textures| MwSceneSource::from_parts(scripted, tokens, textures);
+    let parts = |scripted: Vec<String>, tokens: Vec<String>, textures| MwSceneSource::from_parts(scripted, tokens, BTreeSet::new(), textures);
     let lever = || vec!["lever".to_owned()];
     let rock = || vec!["named_rock".to_owned()];
     let a = parts(lever(), rock(), leaf_and_glass());

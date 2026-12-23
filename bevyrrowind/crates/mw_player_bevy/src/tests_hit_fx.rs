@@ -112,6 +112,33 @@ fn guard_uses_its_material() {
     }
 }
 
+/// `npc`'s drawn body carries `items`, nothing was given: what dressing a record with its own loadout leaves on it.
+fn carries(app: &mut App, npc: Entity, items: &[&str]) {
+    use sf_character::{Hand, HeldItem};
+    let item = |id: &&str| HeldItem { item: RecordId::new(id), model: sf_vfs::VfsPath::new("a.nif").unwrap(), hand: Hand::Main, drawn: None, sheathed: None, light: None };
+    let props = items.iter().map(|i| sf_character_bevy::HeldProp::bare(item(i), Entity::PLACEHOLDER)).collect();
+    let mut held = sf_character_bevy::HeldProps::default();
+    held.props = props;
+    app.world_mut().entity_mut(npc).insert(held);
+}
+
+/// BG-417: an NPC whose weapon is its record's own guards with it; one with nothing (or no weapon) in hand with its body.
+/// Its blows keep their numbers: the attack still asks the given weapon only.
+#[test]
+fn an_npc_guards_with_its_records_own_weapon() {
+    let (mut app, _, npc) = fight();
+    let hit = strike(&mut app, npc, 1, 6)[0].1;
+    asked(&mut app);
+    for (items, effect) in [(vec![], "hit_flesh"), (vec!["zorp_lamp"], "hit_flesh"), (vec!["zorp_lamp", "zorp_blade"], "hit_metal"), (vec!["zorp_bow"], "hit_wood")] {
+        carries(&mut app, npc, &items);
+        assert_eq!(blow(&mut app, hit, GuardResult::Held), [effect], "{items:?}");
+        assert_eq!(blow(&mut app, hit, GuardResult::Broken), [effect], "{items:?}");
+        assert_eq!(blow(&mut app, hit, GuardResult::Unguarded), ["hit_flesh"], "past the guard, {items:?}");
+        let character = app.world().get::<Character>(npc).unwrap();
+        assert!(defense::held_weapon(&records("[]"), character).is_none(), "nothing was given");
+    }
+}
+
 /// A material no code knows gets a look by a saved file; an effect that is not there, "none" and no row ask for nothing.
 #[test]
 fn one_more_material_needs_only_a_saved_file() {

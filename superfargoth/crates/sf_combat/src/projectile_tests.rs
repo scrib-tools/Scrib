@@ -2,14 +2,14 @@ use glam::Vec3;
 use sf_action::CharacterId;
 use sf_coords::WorldPos;
 
-use super::{End, Ended, Launch, ProjectileSet, ProjectileSpec, Target};
+use super::{End, Ended, Impact, Impacts, Launch, ProjectileSet, ProjectileSpec, Target, WorldHit};
 use crate::shape::HurtShape;
 
 const DT: f32 = 1.0 / 60.0;
 const CASTER: CharacterId = CharacterId(1);
 
 fn spec() -> ProjectileSpec {
-    ProjectileSpec { radius: 0.1, speed: (10.0, 30.0), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.1 }
+    ProjectileSpec { radius: 0.1, speed: (10.0, 30.0), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.1, impact: Impacts::default() }
 }
 
 fn at(z: f32) -> WorldPos {
@@ -26,10 +26,10 @@ fn bolt(token: u64, z: f32, speed: f32) -> Launch {
 }
 
 /// An endless wall whose near face is at `wall` on Z.
-fn wall_at(wall: f32) -> impl Fn(WorldPos, Vec3, f32, f32) -> Option<(f32, Vec3)> {
+fn wall_at(wall: f32) -> impl Fn(WorldPos, Vec3, f32, f32) -> Option<WorldHit> {
     move |from, dir, len, r| {
         let d = (wall - r - WorldPos::ORIGIN.delta_f32(from).z) / dir.z;
-        (dir.z > 0.0 && (0.0..=len).contains(&d)).then_some((d, Vec3::NEG_Z))
+        (dir.z > 0.0 && (0.0..=len).contains(&d)).then_some(WorldHit { distance: d, normal: Vec3::NEG_Z, surface: 4, on_mover: true })
     }
 }
 
@@ -139,12 +139,34 @@ fn what_strikes_says_where_it_bursts_and_what_does_not_strike_never_bursts() {
     let burst = |l: Launch| Launch { burst_m: 4.0, ..l };
     let wall = fly(burst(bolt(1, 0.0, 10.0)), &[], 5.0, 60).0[0];
     assert_eq!((wall.end, wall.normal, wall.burst_m), (End::World, Vec3::NEG_Z, 4.0));
+    assert_eq!((wall.surface, wall.on_mover), (4, true), "what it struck is the host's word");
     let hit = fly(burst(bolt(1, 0.0, 10.0)), &[body(2, 5.0)], 99.0, 60).0[0];
     assert_eq!((hit.end, hit.normal, hit.burst_m), (End::Character(CharacterId(2)), Vec3::NEG_Z, 4.0));
+    assert_eq!((hit.surface, hit.on_mover), (0, false));
     let expired = fly(burst(bolt(1, 0.0, 10.0)), &[], 99.0, 130).0[0];
     assert_eq!((expired.end, expired.burst_m), (End::Expired, 0.0));
     let (mut set, mut out) = (ProjectileSet::default(), Vec::new());
     set.launch(burst(bolt(1, 0.0, 10.0)), 8, &mut out);
     set.clear(&mut out);
     assert_eq!((out[0].end, out[0].burst_m), (End::Cleared, 0.0));
+}
+
+/// What is left of a projectile is its record's word for the surface; left out, nothing is.
+#[test]
+fn a_record_says_what_is_left_on_each_surface() {
+    let stick = Impact::Stick { depth_m: 0.08 };
+    let spec: ProjectileSpec = ron::from_str(
+        r#"(radius: 0.03, life_s: 1.0, owner_grace_s: 0.1, impact: (default: Stick(depth_m: 0.08), surfaces: {"zorpstuff": Break, "goo": Drop}, keep: 0.5))"#,
+    )
+    .unwrap();
+    let on = |surface, mover, roll| spec.impact.on(surface, mover, roll);
+    assert_eq!([on("default", false, 0.0), on("Zorpstuff", false, 0.0), on("goo", false, 0.0)], [stick, Impact::Break, Impact::Drop]);
+    assert_eq!([on("default", true, 0.0), on("zorpstuff", true, 0.0)], [Impact::Drop, Impact::Break], "in what moves nothing stays");
+    assert_eq!([on("default", false, 0.49), on("default", false, 0.5), on("goo", false, 0.5)], [stick, Impact::Break, Impact::Break], "half are lost");
+
+    let plain: ProjectileSpec = ron::from_str("(radius: 0.15, life_s: 1.0, owner_grace_s: 0.1)").unwrap();
+    assert_eq!(plain.impact, Impacts::default());
+    assert_eq!(plain.impact.on("default", false, 0.0), Impact::Vanish);
+    let only: ProjectileSpec = ron::from_str("(radius: 0.15, life_s: 1.0, owner_grace_s: 0.1, impact: (default: Drop))").unwrap();
+    assert_eq!(only.impact.on("default", false, 0.999), Impact::Drop, "all are kept unless it says less");
 }

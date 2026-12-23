@@ -14,13 +14,15 @@ use std::sync::Arc;
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
+use bevy_camera::Camera;
 use bevy_math::Vec3;
+use bevy_transform::components::GlobalTransform;
 use mw_bake::nav::{HUMANOID, REGION, REGION_ORIGIN, classes};
 use sf_bake::{Manifest, ProductKey, Store};
 use sf_coords::WorldPos;
 use sf_nav::{ClassTiling, RegionFrame, RingLayout};
 use sf_nav_bevy::{
-    NavCorridorPlugin, NavDrawFrame, NavMeshes, NavPlugin, NavQueryPlugin, NavRingPlugin,
+    DrawEye, NavCorridorPlugin, NavDrawFrame, NavMeshes, NavPlugin, NavQueryPlugin, NavRingPlugin,
     NavSystems,
 };
 use sf_nav_recast::{RecastBackend, RecastConfig};
@@ -31,6 +33,7 @@ use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
 pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
 pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
+pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
 pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
 pub use sf_nav_bake::routes::TUNABLES as ROUTE_BAKE_TUNABLES;
@@ -83,12 +86,18 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>) {
         .add_systems(PostUpdate, draw_frame.after(WorldOriginSystems).before(NavSystems::Draw));
 }
 
-/// Debug draw in the floating origin's frame, active worldspace only.
-fn draw_frame(origin: Option<Res<WorldOrigin>>, mut frame: ResMut<NavDrawFrame>) {
+/// Debug draw in the floating origin's frame, active worldspace only, seen from the player's camera.
+fn draw_frame(
+    origin: Option<Res<WorldOrigin>>,
+    cameras: Query<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>,
+    mut frame: ResMut<NavDrawFrame>,
+) {
     let Some(o) = origin else {
         return;
     };
-    frame.set_if_neq(NavDrawFrame { worldspace: o.worldspace.clone(), origin: WorldPos::new(o.cell, Vec3::ZERO) });
+    let eye = cameras.iter().filter(|(c, _)| c.is_active).max_by_key(|(c, _)| c.order);
+    let eye = eye.map(|(_, t)| DrawEye { at: t.translation(), facing: t.rotation() });
+    frame.set_if_neq(NavDrawFrame { worldspace: o.worldspace.clone(), origin: WorldPos::new(o.cell, Vec3::ZERO), eye });
 }
 
 #[cfg(test)]

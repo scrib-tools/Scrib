@@ -82,7 +82,7 @@ pub const TORCH_SHADOW_PRIORITY: f32 = 1.0;
 #[derive(Component, Clone, Copy, Debug)]
 pub struct HeldTorch;
 
-/// Items an `NPC_` character holds equipped by hand (record ids, in equip
+/// Items a character holds equipped by hand (record ids, in equip
 /// order): its held items follow them, not the auto-equip and dark rules
 /// (module docs). The player's equipment until an equip screen writes it.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
@@ -294,7 +294,7 @@ fn carry_lights_when_dark(
         let held = match &equipped {
             Some(e) => {
                 let items: Vec<&str> = e.0.iter().map(String::as_str).collect();
-                rules.0.actors().held_equipped(id, state.person.as_ref(), &items).inspect_err(|err| bevy_log::warn!("held items of {kind}:{id}: {err}")).ok()
+                rules.0.actors().held_equipped(kind, id, state.person.as_ref(), &items).inspect_err(|err| bevy_log::warn!("held items of {kind}:{id}: {err}")).ok()
             }
             None => held_override(&rules.0, kind, id, dark),
         };
@@ -577,6 +577,34 @@ mod tests {
         assert_eq!(held(&mut app), Some(0), "nothing in its hands");
         app.world_mut().entity_mut(who).remove::<EquippedHeld>();
         assert_eq!(held(&mut app), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A creature that carries weapons, and a levelled list that shows it, hold what they are given: nothing, when that is nothing.
+    #[test]
+    fn a_creature_given_nothing_to_hold_holds_nothing() {
+        use tes3::esp::{Creature, CreatureFlags, LeveledCreature, Weapon};
+        let dir = std::env::temp_dir().join(format!("mw_actors_bevy_held_zorp_{}", std::process::id()));
+        let mut db = RecordDb::new();
+        db.register::<Creature>("CREA").unwrap();
+        db.register::<LeveledCreature>("LEVC").unwrap();
+        db.register::<Weapon>("WEAP").unwrap();
+        let src = db.add_source("creatures", &[]);
+        let id = RecordId::new;
+        let zorp = Creature { id: "zorp".into(), creature_flags: CreatureFlags::WEAPON_AND_SHIELD, inventory: vec![(1, tes3::esp::FixedString("flat_stick".into()))], ..Default::default() };
+        db.define(src, id("zorp"), zorp).unwrap();
+        db.define(src, id("zorps"), LeveledCreature { id: "zorps".into(), creatures: vec![("zorp".into(), 1)], ..Default::default() }).unwrap();
+        db.define(src, id("flat_stick"), Weapon { id: "flat_stick".into(), ..Default::default() }).unwrap();
+        let vfs = Arc::new(sf_vfs::Vfs::builder().build());
+        let content = MwCharacters::new(Arc::new(db), vfs, sf_bake::Store::open(&dir).unwrap(), sf_bake::Manifest::default(), mw_physics::ClothMode::default());
+        let mut app = App::new();
+        app.insert_resource(HeldRules(Arc::new(content))).init_resource::<HeldDarkness>().init_resource::<HeldDayCycle>().add_systems(Update, carry_lights_when_dark);
+        let holders = [("CREA", "zorp"), ("LEVC", "zorps")].map(|(kind, name)| app.world_mut().spawn((Character::record(kind, id(name)), EquippedHeld::default())).id());
+        app.update();
+        for who in holders {
+            let Character::Record { state, id, .. } = app.world().get(who).unwrap() else { unreachable!() };
+            assert_eq!(state.held.as_ref().map(Vec::len), Some(0), "{id}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

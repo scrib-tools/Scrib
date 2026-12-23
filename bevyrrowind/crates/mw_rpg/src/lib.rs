@@ -27,6 +27,7 @@ mod script_ai;
 mod script_host;
 mod script_stats;
 mod repair;
+pub mod self_repair;
 mod services;
 mod souls;
 mod spell_sale;
@@ -38,7 +39,7 @@ mod training;
 
 pub use barter::{
     ALL_ITEMS, ATTR_CHARGE, ATTR_HEALTH, ATTR_RESTOCK, BarterOptions, BoundItems, GOLD_IDS, MwItemClass, MwService, MwServiceRules,
-    MwTradeHost, ProviderFacts, SERVICE_REFUSAL_TOPIC, StolenVet, TradeItem, can_sell, gold_as_001, is_gold, is_restocking, item_health,
+    MwTradeHost, ProviderFacts, SERVICE_REFUSAL_TOPIC, StolenSale, StolenVet, TradeItem, can_sell, fence_keys, gold_as_001, is_gold, is_restocking, item_health,
     mercantile_use,
     provider_facts, record_entry_stack, trade_item,
 };
@@ -79,7 +80,7 @@ pub use services::{
 pub use state::NpcStates;
 pub use checks::{DialoguePack, MwSkillCheckRules};
 pub use stats::{MwSheets, NoSheets, player_rank, sheet_function, stat_function};
-pub use repair::{repair_entries, repair_entry, repair_purchase};
+pub use repair::{Damaged, damaged, repair_entries, repair_entry, repair_purchase};
 pub use spell_sale::{SpellSale, spell_effects_label, spell_entries, spell_purchase};
 pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
@@ -116,6 +117,8 @@ mod tests_script_stats;
 mod tests_script_ai;
 #[cfg(test)]
 mod tests_repair;
+#[cfg(test)]
+mod tests_self_repair;
 #[cfg(test)]
 mod tests_services;
 #[cfg(test)]

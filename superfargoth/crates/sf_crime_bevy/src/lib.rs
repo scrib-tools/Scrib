@@ -38,6 +38,7 @@ pub mod pursuit;
 pub mod reports;
 pub mod save;
 pub mod say;
+pub mod walk_report;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -55,9 +56,13 @@ mod tests_host;
 #[cfg(test)]
 mod tests_jail;
 #[cfg(test)]
+mod tests_pursuit;
+#[cfg(test)]
 mod tests_reports;
 #[cfg(test)]
 mod tests_save;
+#[cfg(test)]
+mod tests_walk_report;
 
 pub use arrest::{
     ARREST_TUNABLES, ArrestEvent, ArrestRequest, CrimeArrestSettings, CrimeArrests, CrimeJurisdictions, LawQuery,
@@ -72,9 +77,10 @@ pub use challenge::{
 };
 pub use decay::{CrimeDecayClock, decay_bounties};
 pub use host::{
-    CrimeCommand, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
+    CrimeCommand, CrimeFences, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
     HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockTools, LockAttempted, LockChanged, LockSkillUsed, LockRequest, ObjectLaws,
-    OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate, take_verdict,
+    OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, fence_rules, load_fences, lock_gate,
+    take_verdict,
     mirror_key_tags, mirror_lock_tags,
 };
 pub use jail::{CrimeJailSettings, CrimeSentences, JAIL_TUNABLES, JailRequest, Serving, advance_jail};
@@ -85,6 +91,7 @@ pub use reports::{
 };
 pub use say::say_reactions;
 pub use save::{HeldLaw, adopt_held_law, crime_load, crime_save};
+pub use walk_report::{CrimeReportWalks, CrimeSpace, CrimeWalkSettings, ReportExits, WALK_TUNABLES, reports_walked, walk_reports};
 
 // --- Tunables ---------------------------------------------------------------------------------
 

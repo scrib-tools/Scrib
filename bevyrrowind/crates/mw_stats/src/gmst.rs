@@ -111,6 +111,8 @@ gmsts! {
     mages_guild_travel: "fMagesGuildTravel" = 10.0,
     spell_value_mult: "fSpellValueMult" = 10.0,
     repair_mult: "fRepairMult" = 1.0,
+    // The player's own repairs (`mw_rpg::self_repair`), from the same file (line 1794).
+    repair_amount_mult: "fRepairAmountMult" = 3.0,
     // Bashing (interaction-adapter.md "Bashing (IN37c)"): the strength term of a blow (`OpenMW`
     // `adjustWeaponDamage`) and the weapon wear per force (`reduceWeaponCondition`).
     damage_strength_base: "fDamageStrengthBase" = 0.5,

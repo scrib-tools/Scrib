@@ -165,6 +165,8 @@ pub fn add(app: &mut App, open_at_start: bool) {
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
     crate::rest::add(app);
+    crate::self_repair::add(app);
+    crate::self_repair_screen::add(app);
     crate::reading::add(app);
     crate::level_up::add(app);
     crate::character_sheet::add(app);
@@ -204,15 +206,18 @@ pub(crate) fn bind_camera_settings(app: &mut App) {
 /// `wear_camera::BodyBones`). `None` when no row is left (the caller keeps its last shot).
 #[must_use]
 pub fn framing_shot(db: &RecordDb, slot: Option<&RecordId>, bone: impl Fn(&str) -> Option<Vec3>) -> Option<StageShot> {
-    sf_ui_inventory::framings(db, slot).iter().find_map(|f| {
-        let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
-        // The body itself, not the point beside it that puts it on the left.
-        let (from, shown) = match &f.bone {
-            Some(name) => bone(name).map(|at| (at, at))?,
-            None => (Vec3::ZERO, Vec3::Y * aim.y),
-        };
-        Some(StageShot { eye: from + offset, shown, aim: from + aim, fov_deg: f.fov_deg })
-    })
+    sf_ui_inventory::framings(db, slot).iter().find_map(|f| shot_of(f, &bone))
+}
+
+/// The shot of one row; `None` without its bone.
+pub(crate) fn shot_of(f: &sf_ui_inventory::FramingDef, bone: impl Fn(&str) -> Option<Vec3>) -> Option<StageShot> {
+    let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
+    // The body itself, not the point beside it that puts it on the left.
+    let (from, shown) = match &f.bone {
+        Some(name) => bone(name).map(|at| (at, at))?,
+        None => (Vec3::ZERO, Vec3::Y * aim.y),
+    };
+    Some(StageShot { eye: from + offset, shown, aim: from + aim, fov_deg: f.fov_deg })
 }
 
 /// The player's gold, the footer's money.

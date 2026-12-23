@@ -24,7 +24,7 @@
   define(kind: "inv.category", id: "light", value: (rank: 6, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "lockpick", value: (rank: 7, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "probe", value: (rank: 8, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
-  define(kind: "inv.category", id: "repair", value: (rank: 9, more: [(verb: Drop, label: "inventory-verb-drop")])),
+  define(kind: "inv.category", id: "repair", value: (rank: 9, verbs: [(verb: Use, label: "inventory-verb-repair", needs: Some("self_repair.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "apparatus", value: (rank: 10, verbs: [(verb: Use, label: "inventory-verb-mix", needs: Some("alchemy.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "misc", value: (rank: 11, more: [(verb: Drop, label: "inventory-verb-drop")])),
   // The miscellaneous items that hold souls (`records/soul_gems.ron`).
@@ -142,6 +142,10 @@
   // The weapon is drawn there, its blade up from the hand: aimed above the hand and far enough for a two-hander's middle.
   define(kind: "inv.framing", id: "weapon", value: (slots: ["carried_right"], bone: Some("Bip01 R Hand"), offset: (0.4, 0.4, 1.75), aim: (-0.77, 0.3, 0.18), fov_deg: 40.0)),
   define(kind: "inv.framing", id: "shield", value: (slots: ["carried_left"], bone: Some("Shield Bone"), offset: (-0.3, 0.15, 1.3), aim: (-0.56, 0.0, -0.13), fov_deg: 40.0)),
+  // The creation screen's figure stands in the middle of a column of its own. Slot `chargen`: the whole body;
+  // `chargen_<step id>` (records/chargen.ron): the shot while that step's tab is open. One more close shot is one more row.
+  define(kind: "inv.framing", id: "chargen_body", value: (slots: ["chargen"], offset: (0.0, 1.0, 4.4), aim: (0.0, 1.0, 0.0), fov_deg: 30.0)),
+  define(kind: "inv.framing", id: "chargen_head", value: (slots: ["chargen_head", "chargen_hair"], bone: Some("Bip01 Head"), offset: (0.0, 0.08, 1.0), aim: (0.0, 0.05, 0.0), fov_deg: 40.0)),
   // `inv.stage_idle`: how the character on the Wear view's stage stands. The first row by `order` whose `when` fits the
   // character's animation graph plays; `follow` keeps what it holds, `gestures` come now and then (`idle_variant` picks the
   // graph's `idle2`..`idle9`), `every_s` is the shortest and longest wait between them. The graph has gestures for empty

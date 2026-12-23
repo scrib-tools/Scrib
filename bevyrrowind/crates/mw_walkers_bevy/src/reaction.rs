@@ -430,6 +430,8 @@ pub(crate) fn add(app: &mut App) {
                 .in_set(ReactionSystems::React)
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
+                // It drops a walker's failed way; that is what asks for its promotion.
+                .after(sf_ai_bevy::fighter::engage_fighters)
                 .before(NavSystems::Corridor),
             apply_reaction_intent.in_set(ReactionSystems::Apply),
         ),

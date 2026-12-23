@@ -6,7 +6,8 @@
 use bevy_time::{Time, TimePlugin, TimeUpdateStrategy, Virtual};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg_bevy::cast::readied::{PickSpell, Readied};
-use mw_rpg_bevy::effects::test_records::{self, HEAL_SPELL, NPC_SPELL, TOUCH_SPELL};
+use mw_rpg_bevy::effects::test_records::{self, FORTIFY_STRENGTH_POTION, HEAL_SPELL, NPC_SPELL, TOUCH_SPELL};
+use mw_rpg_bevy::item_use::{self, UseItemRequest};
 use sf_effects_bevy::sf_effects::{ArgRef, EffectEntry, EffectKey, EffectOp, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
@@ -155,7 +156,7 @@ fn what_waits_for_the_tick_when_a_save_is_made_is_in_it() {
     stand_still(&mut app);
     let might = EffectEntry { effect: EffectKey::new("FortifyAttribute"), arg: Some(ArgRef::Stat("strength".into())), range: Range::OnSelf, area: 0.0, duration: 60.0, magnitude: (10.0, 10.0) };
     let drink = EffectOp::Inflict {
-        source: SourceRef { record: RecordId::new(test_records::FORTIFY_STRENGTH_POTION), item: None },
+        source: SourceRef { record: RecordId::new(FORTIFY_STRENGTH_POTION), item: None },
         class: SourceClass::Consumable,
         caster: None,
         entries: std::iter::once(might).collect(),
@@ -206,4 +207,57 @@ fn a_press_and_a_blow_under_way_do_not_outlive_a_load() {
     // Even a press that is refused says so.
     assert_eq!(steps.read(app.world().resource::<Messages<CastStepMessage>>()).count(), 0);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The potions in the bag, and per potion at work how many ticks it has run; the player's Strength.
+fn drunk(app: &mut App) -> (u32, Vec<u32>, f32) {
+    let table = app.world().resource::<StatTableRes>().0.clone();
+    let (stats, fx) = app.world_mut().query::<(&Stats, &Effects)>().single(app.world()).unwrap();
+    let potion = RecordId::new(FORTIFY_STRENGTH_POTION);
+    let running = fx.active.sources().iter().filter(|s| s.source.record == potion).map(|s| s.effects[0].elapsed).collect();
+    let strength = stats.sheet.view(&table).modified(table.find("strength").unwrap());
+    let bag = app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().iter().filter(|s| s.item == potion).map(|s| s.count).sum();
+    (bag, running, strength)
+}
+
+/// [`game`] with two potions in the bag, and one of them drunk through the bag's own Use while the tick stands.
+fn drink(name: &str) -> (App, PathBuf) {
+    let (mut app, root) = game(name);
+    app.add_message::<UseItemRequest>()
+        .add_message::<item_use::ItemUsed>()
+        .add_message::<item_use::IngredientFizzled>()
+        .add_message::<mw_rpg_bevy::reading::ReadOpen>()
+        .add_message::<mw_rpg_bevy::alchemy::AlchemyOpen>()
+        .add_message::<mw_rpg_bevy::self_repair::RepairOpen>()
+        .add_message::<mw_rpg_bevy::recharge::RechargeOpen>()
+        .add_systems(Update, item_use::apply_item_use);
+    let potion = RecordId::new(FORTIFY_STRENGTH_POTION);
+    let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(potion, 2, sf_rpg::Attrs::new()).unwrap();
+    stand_still(&mut app);
+    app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+    app.update();
+    assert_eq!(drunk(&mut app).0, 1, "it is out of the bag at once");
+    (app, root)
+}
+
+/// Drunk with the bag open and saved twice there: each save gives the potion's effect back, once and with its whole time.
+#[test]
+fn a_potion_drunk_before_the_save_works_after_the_load() {
+    let (mut app, other) = drink("potion-unsaved");
+    let before = drunk(&mut app).2;
+    ticks(&mut app);
+    let unsaved = drunk(&mut app);
+    assert_eq!((unsaved.0, unsaved.1.len(), unsaved.2), (1, 1, before + 10.0));
+
+    let (mut app, root) = drink("potion-saved");
+    let files = [save_file(&mut app), save_file(&mut app)];
+    ticks(&mut app);
+    assert_eq!(drunk(&mut app), unsaved, "the game goes on after the saves: not a second time");
+    for file in files {
+        stand_still(&mut app);
+        load_file(&mut app, file);
+        ticks(&mut app);
+        assert_eq!(drunk(&mut app), unsaved);
+    }
+    let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&other));
 }

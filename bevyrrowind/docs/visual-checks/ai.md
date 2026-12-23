@@ -202,3 +202,20 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q1: after dusk, does the lamplighter walk the lamp row and light all six lamps one by one? (expected yes; was AI-21 Q4)
 - Q2: after dawn, does the lamplighter walk the row again and put all six lamps out one by one? (expected yes)
 - Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Dusk not pressable (panel, BG-128); time set to 19:00 by hand, the lamplighter did nothing (BG-158); dawn: nothing either.
+
+### AI-CLIMB: people climb onto ledges and drop off, a creature goes round or gives up (NV9, 2026-12-23)
+- Kind: game test scene, dev build. `owner_launch.sh scene level-climb` (level `climb-lab`, camera `overview`, 10:00, clear). Opens on the
+  free camera; F11 puts the player under it. Insert opens the panel, no keys. Green 1 m and red 5 m have no ramp, yellow 2 m and orange
+  3 m have one behind.
+- Do: (1) from the free camera, watch the climber go round the three tops for about 3 minutes, a new top every minute. (2) Fly behind the
+  tops to the ramps, F11, run up the yellow ramp, stand in the middle of the top until both enemies have come (if one does not notice you,
+  go near it and run back up). (3) The same in the middle of the green top: at its edge an enemy below can hit you. (4) Panel, first switch on.
+- Q1: does the climber get onto the green and the yellow top with a real climbing move, and drop off again without a jerk? (expected yes)
+- Q2: on the yellow top, does the person who attacks you climb up while the animal runs round to the ramp? (expected yes)
+- Q3: in the middle of the green top, does the animal give up, go well away and stand facing you, not push against the wall? (expected yes)
+- Q4: with the switch on, can you tell where people may climb, and why nobody gets onto the red pillar? (expected yes)
+- Good to know: to the orange top the climber may climb onto the side of its ramp where it is low, and it crosses the yellow top on its way
+  back. "Fill health" on the panel heals you and the enemies.
+- Log: `nav: level tiles`, and with the switch on `nav.draw links: N tiles, ...`.
+- Reach: `level/climb_lab_tests.rs` (ways, hours, start places, panel) headless; the cast's records only with an install (its ignored test).
+- Status: awaiting owner.

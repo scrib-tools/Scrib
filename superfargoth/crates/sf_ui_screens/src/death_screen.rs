@@ -22,7 +22,7 @@ use sf_ui_bevy::{ScreenStackRes, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScree
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, button, centred_window, label, part, part_as, role};
+use crate::widgets::{ScreenColors, button, centred_window, label, part, part_as, role, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The death window's width (px); a layout constant.
@@ -173,7 +173,7 @@ pub(crate) fn spawn_death_screen(
                     align_items: AlignItems::Stretch,
                     padding: UiRect::all(Val::Px(16.0)),
                     row_gap: Val::Px(8.0),
-                    width: Val::Px(DEATH_WIDTH),
+                    width: text_px(DEATH_WIDTH),
                     max_width: Val::Percent(100.0),
                     max_height: Val::Percent(100.0),
                     ..Node::default()

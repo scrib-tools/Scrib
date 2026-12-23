@@ -412,12 +412,24 @@ impl MwActors {
         }
     }
 
-    /// The held items of an `NPC_` that holds `items` equipped by hand
-    /// ([`held::equipped`]: the player), as `CharacterState::held` takes
-    /// them; `person`, else the record, gives the sex (the shield's part).
-    pub fn held_equipped(&self, id: &RecordId, person: Option<&Person>, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
-        let npc = self.db.get::<Npc>(id).ok_or_else(|| CharacterError::UnknownBase { kind: NPC_KIND.to_owned(), id: id.clone() })?;
-        Ok(self.held_items(&held::equipped(&self.items(), items), as_person(npc, person).npc_flags.contains(NpcFlags::FEMALE)))
+    /// The held items of an actor (`NPC_`, `CREA`, `LEVC`) that holds `items`
+    /// equipped by hand ([`held::equipped`]: the player, a fighter, a searched
+    /// body), as `CharacterState::held` takes them; `person`, else an NPC's
+    /// record, gives the sex (the shield's part).
+    pub fn held_equipped(&self, kind: &str, id: &RecordId, person: Option<&Person>, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
+        let unknown = || CharacterError::UnknownBase { kind: kind.to_owned(), id: id.clone() };
+        let female = if kind.eq_ignore_ascii_case(NPC_KIND) {
+            as_person(self.db.get::<Npc>(id).ok_or_else(unknown)?, person).npc_flags.contains(NpcFlags::FEMALE)
+        } else if kind.eq_ignore_ascii_case(CREATURE_KIND) {
+            self.db.get::<Creature>(id).ok_or_else(unknown)?;
+            false
+        } else if kind.eq_ignore_ascii_case(LEVELED_CREATURE_KIND) {
+            let (kind, id) = leveled_pick(&self.db, id).ok_or_else(unknown)?;
+            return self.held_equipped(kind, &id, person, items);
+        } else {
+            return Err(unknown());
+        };
+        Ok(self.held_items(&held::equipped(&self.items(), items), female))
     }
 
     /// A loadout as framework held items: models from the VFS (missing
@@ -614,25 +626,52 @@ fn as_person<'a>(npc: &'a Npc, person: Option<&Person>) -> Cow<'a, Npc> {
     Cow::Owned(npc)
 }
 
-/// The person of `race` and sex with the first head and hair a player may have, in id order (a creation
-/// flow that asks for neither).
+/// Which looks a player may pick for a person of a race and sex ([`looks`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Head,
+    Hair,
+}
+
+/// A race's own body part that could be a person's `look`: skin, not a vampire's, not a first-person part.
+fn is_look(id: &RecordId, b: &Bodypart, race: &RecordId, look: Look) -> bool {
+    b.data.part == match look { Look::Head => BodypartId::Head, Look::Hair => BodypartId::Hair }
+        && b.data.bodypart_type == BodypartType::Skin
+        && !b.data.vampire
+        && b.race.eq_ignore_ascii_case(race.as_str())
+        && !id.as_str().ends_with("1st")
+}
+
+/// The heads or hairs a player of `race` and sex may pick, in id order. The rule is `OpenMW`'s race dialogue
+/// (`apps/openmw/mwgui/race.cpp` `getBodyParts` @ 5ce1fd4: playable skin of that part, sex and race, no first-person
+/// part), less vampires' parts.
 #[must_use]
-pub fn stock_person(db: &RecordDb, race: &RecordId, female: bool) -> Person {
-    let first = |part: BodypartId| {
-        db.iter::<Bodypart>()
-            .filter(|(id, b)| {
-                b.data.part == part
-                    && b.data.bodypart_type == BodypartType::Skin
-                    && !b.data.flags.contains(BodypartFlags::NOT_PLAYABLE)
-                    && !b.data.vampire
-                    && b.data.flags.contains(BodypartFlags::FEMALE) == female
-                    && b.race.eq_ignore_ascii_case(race.as_str())
-                    && !id.as_str().ends_with("1st")
-            })
-            .map(|(id, _)| id.clone())
-            .min()
+pub fn looks(db: &RecordDb, race: &RecordId, female: bool, look: Look) -> Vec<RecordId> {
+    let mut ids: Vec<RecordId> = db
+        .iter::<Bodypart>()
+        .filter(|(id, b)| is_look(id, b, race, look))
+        .filter(|(_, b)| !b.data.flags.contains(BodypartFlags::NOT_PLAYABLE) && b.data.flags.contains(BodypartFlags::FEMALE) == female)
+        .map(|(id, _)| id.clone())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// The person of `race` and sex with this head and hair. One that is not to be had (nothing picked, another race's, its
+/// mod gone) is the first of [`looks`]. A race without a head for that sex takes any head of its own, the same sex and
+/// playable ones first: nobody goes without one.
+#[must_use]
+pub fn person(db: &RecordDb, race: &RecordId, female: bool, head: Option<&RecordId>, hair: Option<&RecordId>) -> Person {
+    let pick = |look, wanted: Option<&RecordId>| {
+        let all = looks(db, race, female, look);
+        wanted.filter(|w| all.contains(w)).or(all.first()).cloned()
     };
-    Person { race: race.clone(), female, head: first(BodypartId::Head), hair: first(BodypartId::Hair) }
+    let any_head = || {
+        let heads = db.iter::<Bodypart>().filter(|(id, b)| is_look(id, b, race, Look::Head));
+        let key = |b: &Bodypart| (b.data.flags.contains(BodypartFlags::FEMALE) != female, b.data.flags.contains(BodypartFlags::NOT_PLAYABLE));
+        heads.min_by_key(|(id, b)| (key(b), (*id).clone())).map(|(id, _)| id.clone())
+    };
+    Person { race: race.clone(), female, head: pick(Look::Head, head).or_else(any_head), hair: pick(Look::Hair, hair) }
 }
 
 /// Skin parts per (race, female, first person), from `BODY` records of type

@@ -121,12 +121,15 @@ pub fn base_record_db() -> RecordDb {
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     sf_crime::challenge::register_kinds(&mut db).expect("challenge kinds register once");
+    sf_crime::stolen::register_kinds(&mut db).expect("fence kind registers once");
     sf_travel::register_kinds(&mut db).expect("travel network kind registers once");
     sf_travel::register_gate_kinds(&mut db).expect("travel gate kind registers once");
     mw_rpg::travel::register_kinds(&mut db).expect("travel kind kind registers once");
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
+    sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
+    sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -551,6 +554,8 @@ impl ContentAdapter for MwAdapter {
         sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
         // Minigames as data (`sf.challenge.kind` / `.slot`; any mod may add or patch them, crime-locks.md "The pick seam").
         sf_crime::challenge::register_kinds(db).expect("challenge kinds register once");
+        // Who buys stolen goods (`sf.crime.fence`; any mod may add or patch rows, crime.md "Fences and stolen goods in services").
+        sf_crime::stolen::register_kinds(db).expect("fence kind registers once");
         // Travel networks (`sf.travel.network`) and Morrowind's kinds of transport (`mw.travel.kind`; any mod may add them, TV5).
         sf_travel::register_kinds(db).expect("travel network kind registers once");
         sf_travel::register_gate_kinds(db).expect("travel gate kind registers once");
@@ -592,6 +597,10 @@ impl ContentAdapter for MwAdapter {
         register_hit_feel_kind(db).expect("hit feel kind registers once");
         // What may lie behind the main menu (`ui.backdrop`; any mod may add or patch them, menus.md section 2).
         sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
+        // The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; any mod may add or patch them, ui.md "HUD layout").
+        sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
+        // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
+        sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch

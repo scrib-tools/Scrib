@@ -219,7 +219,7 @@ fn every_playable_person_has_a_whole_body() {
     assert!(races.len() >= 10, "{}", races.len());
     for (race, height) in races {
         for female in [false, true] {
-            let person = mw_actors::stock_person(a.db(), &race, female);
+            let person = mw_actors::person(a.db(), &race, female, None, None);
             assert!(person.head.is_some() && person.hair.is_some(), "{person:?}");
             let state = CharacterState { worn: Some(Vec::new()), held: None, person: Some(person.clone()) };
             let recipe = a.recipe("NPC_", &RecordId::new("player"), &state).unwrap();

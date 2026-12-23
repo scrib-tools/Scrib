@@ -9,6 +9,7 @@ never Rust"): can you change it, **and add one more**, by saving a file while a 
 |---|---|
 | verbs (walk, sit, take, put back, use), solvers (IK, inertialization, paths) | which verb, on what, in what order, until when |
 | kinds of condition, the runner that steps through a list | the conditions and the list |
+| what a test player can do and see (`sf_playtest`) | a playthrough (`playtests/<name>.ron`), a skill (`playtests/skill/<name>.ron`) |
 | file formats, record types | every record: clips, kinds of object, marks, blend times, who, where, how often |
 
 ## Which file
@@ -39,9 +40,11 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The order of the options screen's pages; where a mod's own page stands | `ui.option_page` | `superfargoth/base/framework/records/option_pages.ron` |
 | The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
 | A font for signs the theme's font lacks | none (a font file each) | `superfargoth/base/framework/ui/fonts/fallback/`, or a mod's `framework/ui/fonts/fallback/` |
+| One more UI theme the player can pick | `ui.theme` | `bevyrrowind/base/records/ui_themes.ron`, its sheet in `base/ui/themes/<id>/theme.css` |
 | The UI theme's rules, the game's English strings | none (a file each) | `bevyrrowind/base/ui/morrowind/theme.css`, `base/l10n/en/bevyrrowind.ftl` |
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
+| Who buys stolen goods, and at what part of the price (counts while `crime.fence.enabled` is on) | `sf.crime.fence` | `fences.ron` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | What a quest asks for, by stage (read once the tracked quest has its host) | `sf.quest.steps` | `quest_steps.ron` |
 | A magic effect, a word, a spell made of words (read by the engine, no game registers the kinds yet) | `sf.effects.effect`, `sf.effects.word`, `sf.effects.spell` | `superfargoth/docs/specs/magic.md` M1 |

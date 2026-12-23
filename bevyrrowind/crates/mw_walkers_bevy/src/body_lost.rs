@@ -8,6 +8,7 @@
 //! - **The hands** ([`EmptyHands`]): a running held use ends by its `on_interrupt`, what is still held after it is dropped.
 //!   An errand's prop too: its errand fetches it again. An activity that is pre-empted with its body still the walker's
 //!   lets go the same way.
+//! - **The hands' and the trunk's reach** (`hand_ik_*`, `hand_body_*`) are cleared with the [`Mover`], whatever the body was at.
 
 use bevy_ecs::prelude::*;
 use bevy_log::info;
@@ -22,7 +23,7 @@ use sf_physics_bevy::{CarryInput, Holder};
 
 use crate::activity::{ActivityOver, Outcome, WalkerActivity};
 use crate::errand::WalkerErrand;
-use crate::held_host::{HeldDrawn, HeldHost};
+use crate::held_host::HeldHost;
 use crate::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
 use crate::performer::{Part, WalkerBody};
 use crate::slot_use::WalkerSlotUse;
@@ -80,8 +81,21 @@ impl Lost<'_, '_> {
     }
 }
 
-/// A fight took the body, or it despawns. One lent for a link ([`LentBody`]) comes back to what it was at.
-pub(crate) fn on_mover_gone(removed: On<Remove<Mover>>, lent: Query<(), With<LentBody>>, mut lost: Lost) {
+/// A fight took the body, or it despawns. The walkers' hand feed (`held_host::walker_hands`) ends with the mover: what it
+/// wrote goes with it (no other feed clears the trunk's reach), also from a body lent for a link ([`LentBody`]), which
+/// comes back to what it was at.
+pub(crate) fn on_mover_gone(
+    removed: On<Remove<Mover>>,
+    lent: Query<(), With<LentBody>>,
+    mut lost: Lost,
+    movers: Query<&Mover>,
+    mut animators: Query<&mut Animator>,
+) {
+    if let Some(mut a) = movers.get(removed.entity).ok().and_then(|m| animators.get_mut(m.animator?).ok()) {
+        for weight in [params::HAND_IK_L, params::HAND_IK_R, params::HAND_BODY_L, params::HAND_BODY_R] {
+            a.set_float(weight, 0.0);
+        }
+    }
     if lent.contains(removed.entity) {
         return;
     }
@@ -119,27 +133,19 @@ type Emptying = (
     Option<&'static Holder>,
     Has<ActiveUse>,
     Option<&'static mut HeldHost>,
-    Option<&'static HeldDrawn>,
-    Has<Mover>,
 );
 
 /// `Update`, after the asks and before the carriers: each [`EmptyHands`] body lets go (module docs).
 pub(crate) fn empty_hands(
     mut commands: Commands,
     mut bodies: Query<Emptying>,
-    mut animators: Query<&mut Animator>,
     mut interrupt: MessageWriter<InterruptUse>,
     mut carry: MessageWriter<CarryInput>,
 ) {
-    for (e, mut hands, holder, active, host, drawn, mover) in &mut bodies {
+    for (e, mut hands, holder, active, host) in &mut bodies {
         commands.entity(e).remove::<(PendingHold, PendingHeldUse, PendingGive, UseAlign)>();
         if let Some(mut host) = host.filter(|_| !active) {
             host.cut_follow_through();
-        }
-        if let Some(mut a) = drawn.filter(|_| !mover).and_then(|d| animators.get_mut(d.animator).ok()) {
-            // The walkers' hand feed is off without a mover, and no other feed clears the trunk's reach.
-            a.set_float(params::HAND_BODY_L, 0.0);
-            a.set_float(params::HAND_BODY_R, 0.0);
         }
         if holder.is_none_or(|h| h.carrier.held().is_none()) {
             hands.empty += 1;
