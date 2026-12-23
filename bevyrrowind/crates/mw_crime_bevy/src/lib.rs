@@ -31,6 +31,8 @@
 //!   (the veto is pure); the victim's pieces move from the player to the merchant's store and
 //!   `StolenConfiscated` goes to the host (lots given back, then a theft against the merchant, as
 //!   `OpenMW`'s `confiscateStolenItemToOwner`).
+//! - **Sales** ([`forget_sold`], Modern only): the stolen pieces of a settled deal leave the ledger with it, those a fence
+//!   paid as hot, so an honest piece bought in the same deal stays honest.
 //! - **Reconcile** ([`reconcile_held`], Modern only, [`MwStolenMode`]): every fixed tick, each item
 //!   the ledger holds more of than the player's inventory gets a `HeldChanged`. Polling the ledger's
 //!   few items covers every path that removes pieces (sale, drop, use, script `RemoveItem`) without
@@ -62,7 +64,7 @@ use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info, warn};
 use mw_crime::{MwOffence, RefLaw, STOLEN_GOODS, clean, is_gold, merchant_view};
-use mw_rpg_bevy::dialogue::SaleVetoed;
+use mw_rpg_bevy::dialogue::{GoodsSold, SaleVetoed};
 use mw_rpg_bevy::inventory::move_stack;
 use mw_rpg_bevy::item_drop::LooseMark;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
@@ -256,10 +258,11 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_message::<Broke>()
         .add_message::<CameOut>()
         .add_message::<SaleVetoed>()
+        .add_message::<GoodsSold>()
         .add_systems(Update, sync_view.before(ActivationSystems::Gates))
         .add_systems(
             FixedUpdate,
-            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on, forward_takes, forward_breaks, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
+            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on, forward_takes, forward_breaks, confiscate_vetoed, forget_sold, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
         .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses, locks::apply_tool_wear).after(CrimeHostSystems::Apply))
         .add_systems(
@@ -638,6 +641,19 @@ fn stolen_back(world: &mut World, player: PlayerId, item: &RecordId, blob: &[u8]
         return;
     };
     ledgers.of_mut(player).put_back(item, lots);
+}
+
+/// The stolen pieces the player sold leave its ledger, honest copies first as the fence's price counted them
+/// ([`sf_crime::hot_pieces`]). Before [`reconcile_held`], which then finds the ledger within what is held. Classic: stolen
+/// forever.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn forget_sold(mode: Res<MwStolenMode>, mut sold: MessageReader<GoodsSold>, mut ledgers: ResMut<StolenLedgers>) {
+    for s in sold.read() {
+        // Asked first: a write makes the barter's snapshot new ([`publish_vet`]).
+        if mode.reconcile && ledgers.get(s.player).is_some_and(|l| l.stolen_count(&s.item) > 0) {
+            let _ = ledgers.of_mut(s.player).leave(&s.item, s.count, s.held);
+        }
+    }
 }
 
 /// Modern reconcile: `HeldChanged` for each item the ledger holds more of than the player (module docs).

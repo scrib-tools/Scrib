@@ -1,9 +1,9 @@
 //! The game's navmesh (nav.md `NV4c`, ai-adapter.md "Navigation"): `sf_nav_bevy`'s [`NavPlugin`]
-//! with a Recast backend over Morrowind's two agent classes, and its baked ring
+//! with a Recast backend over the records' walking agents, and its baked ring
 //! ([`NavRingPlugin`]) fed from this session's bake store. The world streaming scheduler plans the
 //! ring from its own anchors (the player's `Gameplay` streaming anchor, open doors), so nothing
-//! here feeds it. Region and classes are `mw_bake::nav`'s, so the ring reads the subjects the bake
-//! wrote. Only the humanoid class is kept resident: no actor paths on the large mesh yet.
+//! here feeds it. Region and agents are `mw_bake::nav`'s, so the ring reads the subjects the bake
+//! wrote. Every agent's tiles are kept resident.
 //!
 //! Debug: `nav.draw tiles` draws the resident tiles in the floating origin's frame
 //! ([`NavDrawFrame`], from [`WorldOrigin`]); `nav.stats` prints the counts.
@@ -12,26 +12,28 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy_app::{App, PostUpdate};
+use bevy_camera::Camera;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
-use bevy_camera::Camera;
 use bevy_math::Vec3;
 use bevy_transform::components::GlobalTransform;
-use mw_bake::nav::{HUMANOID, REGION, REGION_ORIGIN, classes};
+use mw_bake::nav::{REGION, REGION_ORIGIN, agents, build_configs};
 use sf_bake::{Manifest, ProductKey, Store};
 use sf_coords::WorldPos;
-use sf_nav::{ClassTiling, RegionFrame, RingLayout};
+use sf_nav::{BuildConfig, ClassTiling, RegionFrame, RingLayout};
 use sf_nav_bevy::{
     DrawEye, NavCorridorPlugin, NavDrawFrame, NavMeshes, NavPlugin, NavQueryPlugin, NavRingPlugin,
     NavSystems,
 };
 use sf_nav_recast::{RecastBackend, RecastConfig};
+use sf_records::RecordDb;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
 
 /// The framework navmesh plugins' tunables this module registers (for the game's tunables catalog).
 pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
 pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
+pub use sf_nav_bevy::rebuild::TUNABLES as REBUILD_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
@@ -55,15 +57,32 @@ fn register(app: &mut App) {
         .register_tunables(sf_ai_bevy::link_cross::TUNABLES);
 }
 
-/// Adds the navmesh and its baked ring. Without baked tiles (an incomplete bake)
-/// it logs one line and adds nothing.
-pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>) {
+/// What the ring keeps around the player: the tiles of every one of `classes`.
+fn layout(classes: &[BuildConfig]) -> RingLayout {
+    RingLayout {
+        classes: classes.iter().map(ClassTiling::of).collect(),
+        regions: BTreeMap::new(),
+        default_regions: vec![RegionFrame { region: REGION, origin: REGION_ORIGIN }],
+    }
+}
+
+/// Adds the navmesh and its baked ring for the walking agents of `db` (the shipped ones without it). Without baked tiles
+/// (an incomplete bake) or without an agent it logs one line and adds nothing.
+pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, db: Option<&RecordDb>) {
     register(app);
+    let agents = agents(db);
+    for (id, why) in &agents.refused {
+        warn!("nav: walking agent {:?} left out: {why}", id.as_str());
+    }
     if !has_tiles(&manifest) {
         info!("nav: the bake has no navmesh tiles: no navmesh this run");
         return;
     }
-    let classes = classes();
+    if agents.list.is_empty() {
+        warn!("nav: no walking agent in the records ({}): no navmesh this run", sf_nav::agents::KIND);
+        return;
+    }
+    let classes = build_configs(&agents.list, None);
     let backend = match RecastBackend::new(RecastConfig::new(classes.clone())) {
         Ok(b) => b,
         Err(e) => {
@@ -71,16 +90,12 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>) {
             return;
         }
     };
-    let layout = RingLayout {
-        classes: classes.iter().filter(|c| c.class.id == HUMANOID).map(ClassTiling::of).collect(),
-        regions: BTreeMap::new(),
-        default_regions: vec![RegionFrame { region: REGION, origin: REGION_ORIGIN }],
-    };
+    let layout = layout(&classes);
     app.add_plugins((
         NavPlugin,
         NavQueryPlugin,
         NavCorridorPlugin,
-        NavRingPlugin { store, manifest, layout },
+        NavRingPlugin { store, manifest, layout, live: None },
     ))
         .insert_resource(NavMeshes(Box::new(backend)))
         .add_systems(PostUpdate, draw_frame.after(WorldOriginSystems).before(NavSystems::Draw));
@@ -118,6 +133,50 @@ mod tests {
         assert!(app.world().get_resource::<sf_tunables_bevy::OverrideRefusals>().is_none_or(|r| r.0.is_empty()));
         let t = app.world().resource::<sf_tunables_bevy::Tunables>();
         assert!(t.read(t.id_of(&sf_nav_bake::links::LINK_ENABLED).unwrap()));
+    }
+
+    /// A database with these walking agents: (name, class, radius).
+    fn db(made_up: &[(&str, u8, f32)]) -> RecordDb {
+        let mut db = RecordDb::new();
+        sf_nav::agents::register_kinds(&mut db).unwrap();
+        let source = db.add_source("made up", &[]);
+        for &(name, class, radius) in made_up {
+            let def = sf_nav::agents::AgentDef {
+                class,
+                radius,
+                height: 2.0,
+                max_climb: 0.4,
+                max_slope_deg: None,
+                can_swim: false,
+                links: false,
+                cell_size: 0.5,
+                cell_height: 0.2,
+                tile_cells: 64,
+            };
+            db.define(source, sf_records::RecordId::new(name), def).unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn the_ring_keeps_every_agent_of_the_records() {
+        let of = |db: Option<&RecordDb>| layout(&build_configs(&agents(db).list, None)).classes.iter().map(|c| c.class.0).collect::<Vec<_>>();
+        assert_eq!(of(None), [0], "the shipped one");
+        assert_eq!(of(Some(&db(&[("ox", 5, 1.0), ("cat", 2, 0.2)]))), [2, 5]);
+    }
+
+    #[test]
+    fn without_an_agent_there_is_no_navmesh_and_the_game_runs() {
+        let mut manifest = Manifest::default();
+        manifest.products.insert(ProductKey::new(sf_nav_bake::TILES, "0/0/1/2/ws"), Digest::of(b"x"));
+        let dir = std::env::temp_dir().join(format!("scrib-nav-agents-{}", std::process::id()));
+        for db in [db(&[]), db(&[("nobody", 0, f32::NAN)])] {
+            let mut app = App::new();
+            app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+            add(&mut app, Store::open(&dir).unwrap(), Arc::new(manifest.clone()), Some(&db));
+            assert!(!app.world().contains_resource::<NavMeshes>());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -119,6 +119,7 @@ pub fn base_record_db() -> RecordDb {
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
     sf_ai::register_move_kinds(&mut db).expect("move kind registers once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
+    sf_nav::agents::register_kinds(&mut db).expect("walking agent kind registers once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     sf_crime::challenge::register_kinds(&mut db).expect("challenge kinds register once");
     sf_crime::stolen::register_kinds(&mut db).expect("fence kind registers once");
@@ -551,6 +552,8 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_move_kinds(db).expect("move kind registers once");
         // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
+        // The bodies that walk, a navmesh each (`sf.nav.agent`; any mod may add them, nav.md "Data model").
+        sf_nav::agents::register_kinds(db).expect("walking agent kind registers once");
         // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
         sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
         // Minigames as data (`sf.challenge.kind` / `.slot`; any mod may add or patch them, crime-locks.md "The pick seam").

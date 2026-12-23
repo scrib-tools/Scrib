@@ -46,6 +46,7 @@
 //!   at once; `OpenMW` steps them 1/60 s apart under a 0.2 s fade).
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
@@ -129,6 +130,18 @@ impl SaleVetoed {
             reason: veto.reason.0.clone(),
         }
     }
+}
+
+/// Pieces of one item the player sold in a deal that settled, for the crime host: which of them were stolen follows from
+/// what it held before (the goods bought in the same deal do not count).
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct GoodsSold {
+    pub player: PlayerId,
+    pub item: RecordId,
+    /// Over all of the deal's lines.
+    pub count: u32,
+    /// What the player held of the item before the deal.
+    pub held: u32,
 }
 
 /// An open list service: who, with whom, which service, and the rows last listed
@@ -482,6 +495,11 @@ impl Rpg {
         std::mem::take(&mut self.vetoed_sales)
     }
 
+    /// Goods sold since the last call ([`GoodsSold`]).
+    pub fn take_goods_sold(&mut self) -> Vec<GoodsSold> {
+        std::mem::take(&mut self.goods_sold)
+    }
+
     /// An open trade session.
     pub fn trade_session(&self, id: SessionId) -> Option<&TradeSession> {
         self.sessions.get(id)
@@ -810,6 +828,7 @@ impl Rpg {
         self.service_events.push(event(ctx, kind));
         match result {
             Ok(Some(settlement)) => {
+                self.note_sold(id);
                 self.sessions.close(id);
                 self.settle(talk, ctx, settlement, sheets);
             }
@@ -840,6 +859,20 @@ impl Rpg {
         if veto.closes {
             self.sessions.close(id);
         }
+    }
+
+    /// The goods the player sells in accepted deal `id`, before anything moves ([`GoodsSold`]).
+    fn note_sold(&mut self, id: SessionId) {
+        let Some(session) = self.sessions.get(id) else { return };
+        let mut sold: BTreeMap<&RecordId, u32> = BTreeMap::new();
+        for line in session.lines.iter().filter(|l| l.side == Side::Sell) {
+            *sold.entry(&line.item).or_default() += line.count;
+        }
+        let player = session.player;
+        self.goods_sold.extend(sold.into_iter().map(|(item, count)| {
+            let held = u32::try_from(self.state.pc.loadout.count(item)).unwrap_or(u32::MAX);
+            GoodsSold { player, item: item.clone(), count, held }
+        }));
     }
 
     /// An accepted deal, in the settlement's order: item and gold commands, the purse, effects.
@@ -1321,8 +1354,9 @@ pub(super) fn send_service_events(
     mut rpg: ResMut<Rpg>,
     mut messages: MessageWriter<ServiceEventMessage>,
     mut vetoed: MessageWriter<SaleVetoed>,
+    mut sold: MessageWriter<GoodsSold>,
 ) {
-    if rpg.service_events.is_empty() && rpg.vetoed_sales.is_empty() {
+    if rpg.service_events.is_empty() && rpg.vetoed_sales.is_empty() && rpg.goods_sold.is_empty() {
         return;
     }
     for e in rpg.take_service_events() {
@@ -1330,6 +1364,7 @@ pub(super) fn send_service_events(
         messages.write(ServiceEventMessage(e));
     }
     vetoed.write_batch(rpg.take_vetoed_sales());
+    sold.write_batch(rpg.take_goods_sold());
 }
 
 #[cfg(test)]
@@ -1697,6 +1732,8 @@ pub(super) mod tests {
         assert_eq!(plain.attrs, Attrs::new());
         // Without barter terms there is no disposition effect.
         assert_eq!(rpg.state.npcs.modifier(MERCHANT), 0);
+        let spoon = GoodsSold { player: PlayerId::HOST, item: id("misc_spoon"), count: 1, held: 1 };
+        assert_eq!(rpg.take_goods_sold(), [spoon], "what was sold, not what was bought");
     }
 
     /// Bartering with somebody and searching them start from one store: levelled goods rolled, the best weapon in

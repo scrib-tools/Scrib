@@ -111,7 +111,7 @@ impl Step for BodyCookStep {
         BODY_COOK
     }
     fn version(&self) -> u32 {
-        1
+        2
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         cx.product(MeshCookStep::ID, subject);
