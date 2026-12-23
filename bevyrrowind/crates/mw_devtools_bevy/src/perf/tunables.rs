@@ -164,6 +164,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::cast::bolts", mw_rpg_bevy::cast::bolts::TUNABLES),
     ("mw_rpg_bevy::cast::bolt_look", mw_rpg_bevy::cast::bolt_look::TUNABLES),
     ("sf_rpg::level_up", mw_rpg_bevy::level_up::TUNABLES),
+    ("mw_player_bevy::dummy", mw_player_bevy::dummy::TUNABLES),
     ("mw_player_bevy::sneak_use", mw_player_bevy::sneak_use::TUNABLES),
     ("sf_ui::backdrop", mw_rpg_bevy::player_options::BACKDROP_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),

@@ -232,3 +232,58 @@ fn a_second_file_adds_a_word_and_a_spell() {
     let table = &r.app.world().resource::<SourceTableRes>().0;
     assert!(!is_word(table.get(&RecordId::new(taken)).unwrap()) && table.get(&RecordId::new("made")).is_some());
 }
+
+/// Death and travel break a cast under way, for nothing; the dead start none.
+#[test]
+fn death_and_travel_break_a_cast() {
+    use sf_stats_bevy::StatCommand;
+    use sf_stats_bevy::sf_stats::{CauseKind, StatOp};
+    let mut r = rig(true, &[], &["great_ember"]);
+    assert!(r.press("great_ember") && r.casting());
+    let arrived = TravelArrived {
+        traveler: r.body,
+        to: sf_world::Location::new(crate::cast::bolts_tests::space("here"), WorldPos::ORIGIN),
+        rotation: bevy_math::Quat::IDENTITY,
+        reload: false,
+    };
+    r.app.world_mut().write_message(arrived);
+    r.ticks(2);
+    assert!(!r.casting(), "it does not travel along");
+    let paid = r.magicka();
+    assert!(r.press("great_ember") && r.casting());
+    let health = r.app.world().resource::<StatTableRes>().0.find("health").unwrap();
+    r.app.world_mut().write_message(StatCommand::new(HERO, CauseKind::Debug, vec![StatOp::PoolSetCurrent { pool: health, value: 0.0 }]));
+    r.ticks(3);
+    assert!(!r.casting(), "the dead cast nothing");
+    r.app.world_mut().write_message(CastCommand { caster: HERO, input: CastInput::Press(RecordId::new("great_ember")), target: None });
+    r.ticks(100);
+    assert!(!r.casting() && r.magicka() >= paid, "nor start anything");
+}
+
+/// What a ward releases flies at the attacker, though its carrier looks the other way.
+#[test]
+fn a_released_bolt_flies_at_the_attacker() {
+    let file = r#"[define(kind: "sf.effects.spell", id: "spit_ward", value: (words: ["self", "when_struck", "bolt", "flame"], casting: Instant))]"#;
+    let mut r = rig(true, &[file], &["spit_ward"]);
+    let away = sf_action::ViewDir { yaw: std::f32::consts::PI, pitch: 0.0 };
+    r.app.world_mut().get_mut::<sf_action_bevy::ActionCharacter>(r.body).unwrap().command.view = away;
+    assert!(r.press("spit_ward"));
+    let well = r.rat_health();
+    r.struck(Tier::Small);
+    r.ticks(60);
+    assert!(r.rat_health() < well);
+}
+
+/// A held touch strikes who stands in front at each pulse.
+#[test]
+fn a_held_touch_follows_a_new_target() {
+    let file = r#"[define(kind: "sf.effects.spell", id: "hot_hand", value: (words: ["touch", "flame"], casting: Held(every_s: 0.5, longest_s: 8.0), cost: 1.0))]"#;
+    let mut r = rig(true, &[file], &["hot_hand"]);
+    assert!(r.press("hot_hand"));
+    let well = r.rat_health();
+    r.ticks(35);
+    assert!(r.casting() && r.rat_health() >= well, "nobody in reach");
+    r.app.world_mut().get_mut::<ActionBody>(r.rat).unwrap().loco.position = WorldPos::ORIGIN.offset(bevy_math::Vec3::Z);
+    r.ticks(35);
+    assert!(r.casting() && r.rat_health() < well);
+}

@@ -1148,9 +1148,9 @@
             name: "level-spell-words",
             level: "spell-words",
             hour: 14.0,
-            description: "Greybox for spells made of words: the player knows four of them, a living target 10 m ahead, an attacker 3 m to the left (cameras: range, side; X cast, hold it for Mending Breath, Tab view, Insert kit panel)",
-            look_for: "Ember Dart flies at once, Great Ember 1.5 s after the press, Mending Breath heals while X is held; a blow breaks a hold, a staggering one also Great Ember; under Ember Ward whoever strikes you is burnt",
-            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true"],
+            description: "Greybox for spells made of words: the player knows four of them, a living target 10 m ahead, an attacker 3 m to the left who stands until the panel switches it on (cameras: range, side; X cast, hold it for Mending Breath, Tab view, Insert kit panel)",
+            look_for: "Ember Dart flies at once, Great Ember 1.5 s after the press, Mending Breath heals while X is held; with the attacker on (panel), a blow breaks a hold, a staggering one also Great Ember; under Ember Ward whoever strikes you is burnt",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true", "--set", "mw.combat.sparring.enabled=false"],
             checks: ["CB-WORDS"],
         ),
         (

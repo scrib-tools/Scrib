@@ -38,8 +38,8 @@ use mw_effects::{MwEffectGmst, MwEffects, MwModernEffectRules};
 use mw_game_core::player::PlayerCharacter;
 use sf_character_bevy::CharacterPlacement;
 use sf_effects_bevy::sf_effects::{
-    EFFECT_RECORD, EffectCtx, EffectDef, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectTable, EffectsSave,
-    GameMinutes, Limits, MagicIssue, MagicTables, SPELL_RECORD, SourceDef, SourceTable, refuse_rings,
+    EffectCtx, EffectDef, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectTable, EffectsSave,
+    GameMinutes, Limits, MagicTables, SourceDef, SourceTable, refuse_rings,
 };
 use sf_effects_bevy::{
     EffectClock, EffectIds, EffectRulesRes, EffectSystems, EffectTableRes, Effects, LoadTables,
@@ -146,26 +146,12 @@ fn read_words(world: &mut World) {
     };
     let limits = world.resource::<WordLimits>().0;
     let Some(mut content) = world.get_resource_mut::<ContentSources>() else { return };
-    let (magic, mut issues) = MagicTables::build(&db, &stats, &limits);
-    let same = content.words.as_ref().map_or(magic == MagicTables::default(), |(_, was)| *was == magic);
-    let mut defs: Vec<EffectDef> = fx.table().defs().map(|(_, d)| d.clone()).collect();
-    let taken = |kind, id: &str| MagicIssue { kind, id: RecordId::new(id), message: "the game has one of this name; give this one another id".to_owned(), by: String::new() };
-    for def in &magic.effects {
-        if fx.table().get(&def.key).is_some() {
-            issues.push(taken(EFFECT_RECORD, def.key.as_str()));
-        } else {
-            defs.push(def.clone());
-        }
-    }
+    let (mut magic, mut issues) = MagicTables::build(&db, &stats, &limits);
     let own = content.own.clone();
-    let mut all: Vec<SourceDef> = own.defs().to_vec();
-    for def in &magic.sources {
-        if own.get(&def.id).is_some() {
-            issues.push(taken(SPELL_RECORD, def.id.as_str()));
-        } else {
-            all.push(def.clone());
-        }
-    }
+    issues.extend(magic.refuse_taken(&db, |key| fx.table().get(key).is_some(), |id| own.get(id).is_some()));
+    let same = content.words.as_ref().map_or(magic == MagicTables::default(), |(_, was)| *was == magic);
+    let defs: Vec<EffectDef> = fx.table().defs().map(|(_, d)| d.clone()).chain(magic.effects.iter().cloned()).collect();
+    let mut all: Vec<SourceDef> = own.defs().iter().chain(&magic.sources).cloned().collect();
     issues.extend(refuse_rings(&mut all));
     for issue in &issues {
         warn!("magic: {}: {issue}", if issue.by.is_empty() { "content" } else { &issue.by });

@@ -1,6 +1,6 @@
 // Synthetic test level (docs/specs/test-levels.md): spells made of words (superfargoth magic.md M1; visual check CB-WORDS). Meters, y up,
 // x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn `start`); a living target 10 m ahead,
-// and a sparring partner (mw_player_bevy `dummy.rs`) 3 m to the left who fights at once: it sets off the ward and breaks casts.
+// and a sparring partner (mw_player_bevy `dummy.rs`) 3 m to the left who stands until the panel switches it on: then it sets off the ward and breaks casts.
 // Open with `bevyrrowind scene level-spell-words`.
 (
     name: "spell-words",

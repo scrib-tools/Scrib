@@ -33,6 +33,7 @@ use bevy_log::info;
 use bevy_math::Vec3;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
+use mw_player_bevy::vitals::CombatSheet;
 use mw_walkers_bevy::physics::Dead;
 use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action::CharacterId;
@@ -155,9 +156,10 @@ fn spec<'a>(db: &'a RecordDb, effect: &str) -> Option<&'a ProjectileSpec> {
     db.get(&RecordId::new(effect)).or_else(|| db.get(&RecordId::new(DEFAULT_BOLT)))
 }
 
-/// Whose stats an entity in the world stands for: the player's body has none of its own.
-fn owner_of(stats: Option<&Stats>, player: bool) -> Option<StatOwner> {
-    if player { Some(StatOwner::Player(HOST_KEY)) } else { stats.map(|s| s.owner) }
+/// Whose stats an entity in the world stands for: the player's body has none of its own, and a fighter's may be on its
+/// dressed character (its [`CombatSheet`] names them).
+fn owner_of(stats: Option<&Stats>, sheet: Option<&CombatSheet>, player: bool) -> Option<StatOwner> {
+    if player { Some(StatOwner::Player(HOST_KEY)) } else { stats.map(|s| s.owner).or_else(|| sheet.map(|s| s.owner)) }
 }
 
 /// Where a body stands, by whose it is: a fighter's action body or a walker's mover.
@@ -175,7 +177,7 @@ pub struct Launcher<'w, 's> {
     enchantments: Option<Res<'w, Enchantments>>,
     fx: Option<Res<'w, MwEffectsRes>>,
     gmst: Option<Res<'w, MwEffectGmstRes>>,
-    casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Has<PlayerBody>)>,
+    casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Option<&'static CombatSheet>, Has<PlayerBody>)>,
     standing: Query<'w, 's, Standing>,
     bolts: ResMut<'w, BoltsInFlight>,
     tokens: ResMut<'w, ProjectileTokens>,
@@ -185,7 +187,7 @@ pub struct Launcher<'w, 's> {
 impl Launcher<'_, '_> {
     /// The middle of `who`'s body.
     fn middle(&self, who: StatOwner) -> Option<WorldPos> {
-        let fighter = self.casters.iter().find(|(_, _, stats, player)| owner_of(*stats, *player) == Some(who)).map(|(_, b, ..)| (b.loco.position, b.params.height));
+        let fighter = self.casters.iter().find(|(_, _, stats, sheet, player)| owner_of(*stats, *sheet, *player) == Some(who)).map(|(_, b, ..)| (b.loco.position, b.params.height));
         let (feet, height) = fighter.or_else(|| {
             let (_, fighter, walker) = self.standing.iter().find(|(s, ..)| s.owner == who)?;
             fighter.map(|b| (b.loco.position, b.params.height)).or_else(|| walker.map(|m| (m.loco.position, m.params.height)))
@@ -203,7 +205,7 @@ impl Launcher<'_, '_> {
         }
         let first = d.entries.first().ok_or("no target entries")?;
         let (character, body, ..) =
-            self.casters.iter().find(|(_, _, stats, player)| owner_of(*stats, *player) == Some(d.caster)).ok_or("the caster has no body to cast from")?;
+            self.casters.iter().find(|(_, _, stats, sheet, player)| owner_of(*stats, *sheet, *player) == Some(d.caster)).ok_or("the caster has no body to cast from")?;
         let db = self.live.as_ref().map(|l| &l.0).or_else(|| self.stats.as_ref().map(|s| &s.db)).ok_or("no records")?;
         let source = self.sources.as_ref().filter(|_| d.source.item.is_none()).and_then(|s| s.0.get(&d.source.record));
         let named = source.and_then(|s| s.travel.as_ref());
@@ -292,14 +294,14 @@ pub(super) fn land(
     settings: Res<BoltSettings>,
     mut ended: MessageReader<ProjectileEnded>,
     mut bolts: ResMut<BoltsInFlight>,
-    who: Query<(Option<&Stats>, Has<PlayerBody>)>,
+    who: Query<(Option<&Stats>, Option<&CombatSheet>, Has<PlayerBody>)>,
     mut commands: MessageWriter<EffectCommand>,
 ) {
     for end in ended.read() {
         // Not a spell's: whoever launched it answers for it.
         let Some(d) = bolts.by_token.remove(&end.ended.token) else { continue };
         let hit = end.hit.filter(|_| matches!(end.ended.end, End::Character(_)));
-        let owner = |e| who.get(e).ok().and_then(|(stats, player)| owner_of(stats, player));
+        let owner = |e| who.get(e).ok().and_then(|(stats, sheet, player)| owner_of(stats, sheet, player));
         let target = hit.and_then(owner);
         let around: Vec<(StatOwner, Delivery)> = end
             .reached

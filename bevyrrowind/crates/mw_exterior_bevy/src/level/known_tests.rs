@@ -72,6 +72,8 @@ fn open(level: Level, db: Arc<sf_records::RecordDb>) -> Range {
         // As `exterior::run` starts a level.
         .insert_resource(ActiveWorldspace(Some(ws.clone())));
     mw_rpg_bevy::stats::add(&mut app, Some(db));
+    // The sparring partners', as the player's plugin has them.
+    sf_tunables_bevy::TunablesAppExt::register_tunables(&mut app, mw_player_bevy::dummy::TUNABLES);
     app.add_plugins(SfProjectilePlugin::<Physics>::default());
     add(&mut app, &level);
     let kit = crate::level::kit::find(&level.name).expect("the kit parses").expect("the level has a kit");

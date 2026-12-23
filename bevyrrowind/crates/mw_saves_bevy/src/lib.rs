@@ -752,6 +752,13 @@ fn forget_commands(world: &mut World) {
     if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
         effects.clear();
     }
+    // A press or a blow of the last game, for its casting clocks and its triggers.
+    if let Some(mut casts) = world.get_resource_mut::<Messages<sf_effects_bevy::CastCommand>>() {
+        casts.clear();
+    }
+    if let Some(mut facts) = world.get_resource_mut::<Messages<sf_effects_bevy::TriggerFactMessage>>() {
+        facts.clear();
+    }
 }
 
 /// A rest still waiting for its cut, or just over, belongs to the world a load replaces or the main menu ends.
