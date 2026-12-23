@@ -24,7 +24,7 @@ use sf_ui_screens::{InventoryLayout, InventoryScreen, STAGE_SHARE, ScreenSystems
 use crate::inventory_ui::{CarryRecords, InventoryCameraSettings, framing_shot};
 
 /// The `inv.light_set` of the body on the stage.
-const LIGHTS: &str = "stage";
+pub(crate) const LIGHTS: &str = "stage";
 
 /// The stage follows the Wear view of an open inventory, on the frame the view or the slot changes.
 pub fn add(app: &mut App) {
@@ -57,14 +57,15 @@ pub fn backdrop_list(world: &World) -> Vec<(RecordId, String)> {
     db.map(|db| sf_ui_inventory::backdrops(&db).into_iter().map(|(id, row)| { let name = if row.label.is_empty() { id.as_str().to_owned() } else { row.label }; (id, name) }).collect()).unwrap_or_default()
 }
 
-fn srgb(c: [f32; 3]) -> Color {
+pub(crate) fn srgb(c: [f32; 3]) -> Color {
     Color::srgb(c[0], c[1], c[2])
 }
 
 /// Where the bones of the player's body on the stage are, for the framings that name one.
 #[derive(SystemParam)]
 pub struct BodyBones<'w, 's> {
-    avatars: Query<'w, 's, (&'static GlobalTransform, &'static CharacterBody, Option<&'static StageDouble>), With<PlayerAvatar>>,
+    avatars: Query<'w, 's, Entity, (With<PlayerAvatar>, With<CharacterBody>)>,
+    bodies: Query<'w, 's, (&'static GlobalTransform, &'static CharacterBody, Option<&'static StageDouble>)>,
     rigs: Query<'w, 's, (&'static Animator, &'static SkeletonBinding)>,
     places: Query<'w, 's, &'static GlobalTransform>,
 }
@@ -74,7 +75,13 @@ impl BodyBones<'_, '_> {
     /// body is dressed, or without that bone.
     #[must_use]
     pub fn find(&self, name: &str) -> Option<Vec3> {
-        let (root, dressed, double) = self.avatars.iter().next()?;
+        self.find_on(self.avatars.iter().next()?, name)
+    }
+
+    /// [`Self::find`] on another character.
+    #[must_use]
+    pub fn find_on(&self, character: Entity, name: &str) -> Option<Vec3> {
+        let (root, dressed, double) = self.bodies.get(character).ok()?;
         // What the stage shows: the double, when there is one.
         let body = double.and_then(StageDouble::body).filter(|&b| self.rigs.contains(b)).unwrap_or(dressed.body);
         let (animator, binding) = self.rigs.get(body).ok()?;
@@ -86,7 +93,7 @@ impl BodyBones<'_, '_> {
 }
 
 /// Whether `now` is `last` again, its bone moved by no more than `slack` metres: the camera stays where it is.
-fn settles(last: &StageShot, now: &StageShot, slack: f32) -> bool {
+pub(crate) fn settles(last: &StageShot, now: &StageShot, slack: f32) -> bool {
     const SAME: f32 = 1e-3; // tunables: const (equal offsets, up to rounding)
     let same_row = (last.aim - last.eye).distance(now.aim - now.eye) < SAME && (last.fov_deg - now.fov_deg).abs() < SAME;
     same_row && last.eye.distance(now.eye) <= slack

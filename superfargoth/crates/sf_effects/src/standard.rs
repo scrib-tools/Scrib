@@ -9,7 +9,7 @@
 //! [`StandardEffectRules`] gathers the numbers from the queries and calls the rules.
 
 use serde::{Deserialize, Serialize};
-use sf_stats::{Role, SheetRead, StatIdx, StatKey};
+use sf_stats::{SheetRead, StatIdx, StatKey};
 use smallvec::SmallVec;
 
 use crate::active::SourceClass;
@@ -82,7 +82,7 @@ pub struct CastIn {
     pub free: bool,
     /// The caster's school skill (0 when none).
     pub skill: f32,
-    /// The caster's current `Mana`.
+    /// What the pool that pays holds.
     pub mana: f32,
     pub silenced: bool,
     /// The book's cooldown or recharge has not run out.
@@ -255,7 +255,7 @@ impl CastModel for StandardEffectRules {
             entries: cost_entries(q.defs, q.entries),
             free: q.class == SourceClass::Power,
             skill: skill_value(Some(caster), q.skill),
-            mana: caster.role(Role::Mana).map_or(0.0, |i| caster.current(i)),
+            mana: q.paid_from(),
             silenced: stat_value(caster, self.silence.as_ref()) > 0.0,
             recharging: q.ready_at.is_some_and(|t| q.tick < t),
             cooldown: q.cooldown,

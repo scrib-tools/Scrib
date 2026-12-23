@@ -127,6 +127,12 @@ fn cooked_parts_are_marked_by_class_and_the_shared_batch_is_not() {
     world.entity_mut(pivot).insert(sf_physics_bevy::ItemPivot { worldspace: sf_world::WorldspaceId::new("test"), id: sf_world::PlacementId(7), origin: sf_coords::WorldPos::ORIGIN });
     let item = spawn_marked(&mut world, pivot, PlacementClass::Dynamic);
     assert!(item.iter().all(|e| mark(&world, *e).is_none()), "an item's parts follow the pivot");
+
+    // So does what a use moves (a lever: `motions` of its record).
+    let rest = bevy::prelude::Transform::IDENTITY;
+    let pivot = world.spawn((rest, sf_interaction_bevy::MotionPivot { id: sf_world::PlacementId(8), rest, scale: rest.scale })).id();
+    let lever = spawn_marked(&mut world, pivot, mw_world::source::ACTIVATOR);
+    assert!(lever.iter().all(|e| mark(&world, *e).is_none()), "a lever's parts move with their pivot");
 }
 
 

@@ -9,6 +9,7 @@ use crate::tokens::{TokenEventKind, step as token_step};
 const ME: CharacterId = CharacterId(10);
 const PLAYER: CharacterId = CharacterId(1);
 const RADIUS: f32 = 0.4;
+const TALL: f32 = 1.8;
 
 const TABLE: &str = r#"Tactics(
   sheet: "sword_1h", skill: 0.5,
@@ -31,7 +32,7 @@ fn tactics() -> Tactics {
 
 /// light: hits after 10 ticks, 1.2 + 0.3 m (1.9 m with the radius), 90°; heavy 30 ticks, 2.2 m, 60°; lunge 25 ticks.
 fn reach(mov: &str) -> Option<MoveReach> {
-    let r = |startup_ticks, sweep_m, travel_m, arc_deg| MoveReach { startup_ticks, active_ticks: 6, recovery_ticks: 20, travel_m, sweep_m, arc_deg, rise_m: 0.0 };
+    let r = |startup_ticks, sweep_m, travel_m, arc_deg| MoveReach { startup_ticks, active_ticks: 6, recovery_ticks: 20, travel_m, sweep_m, arc_deg, rise_m: 0.0, drop_m: 0.0 };
     match mov {
         "light1" | "light2" | "finisher" => Some(r(10, 1.2, 0.3, 90.0)),
         "heavy" => Some(r(30, 1.4, 0.4, 60.0)),
@@ -109,24 +110,51 @@ fn band_and_arc_from_the_reach() {
     }
 }
 
-/// A target in reach seen from above, on a ledge or in a pit: nothing to swing at, it closes in.
-#[test]
-fn a_target_far_above_or_below_is_closed_in_on_not_attacked() {
-    let t = tactics();
+/// What a fighter `own_m` tall does about a target `target_m` tall in reach seen from above, `height_m` over it. Its strikes go as
+/// high as its own body and as low as the target's head at its feet, as the host says of one without a measured blade.
+fn at_height(height_m: f32, own_m: f32, target_m: f32, tune: &PickTuning) -> NpcIntent {
     let all = book(&[TokenKind::Melee]);
-    let at = |height_m: f32, tune: &PickTuning| {
-        let v = TargetView { height_m, ..view(1.5) };
-        pick(&input(&all, v, 0), &t, &mut NpcState::default(), tune, &TokenTuning::default()).0
-    };
+    let v = TargetView { height_m, ..view(1.5) };
+    let reach = |m: &str| reach(m).map(|r| MoveReach { rise_m: own_m, drop_m: target_m, ..r });
+    pick(&PickInput { reach: &reach, ..input(&all, v, 0) }, &tactics(), &mut NpcState::default(), tune, &TokenTuning::default()).0
+}
+
+/// It swings at whoever stands or hovers level with some part of its own body, and closes in on one a storey away.
+#[test]
+fn a_fighter_attacks_across_a_height_its_body_covers_and_closes_in_past_it() {
     let tune = PickTuning::default();
-    for near in [0.0, 1.1, -1.1] {
-        assert!(matches!(at(near, &tune), NpcIntent::Attack { .. }), "{near}: {:?}", at(near, &tune));
+    // Height over it, own height, the target's height.
+    let reached = [(0.0, TALL, TALL), (1.3, TALL, TALL), (-1.3, TALL, TALL), (-1.5, 1.2, TALL), (1.5, TALL, 1.2), (2.5, 3.0, TALL), (-2.5, TALL, 3.0), (1.0, 0.5, TALL)];
+    for (h, own, target) in reached {
+        assert!(matches!(at_height(h, own, target, &tune), NpcIntent::Attack { .. }), "{h} over, {own} m against {target} m");
     }
-    for far in [2.5, -2.5] {
-        assert!(matches!(at(far, &tune), NpcIntent::Close { .. }), "{far}: {:?}", at(far, &tune));
+    for (h, own, target) in [(2.5, TALL, TALL), (-2.5, TALL, TALL), (-1.5, 3.0, 0.5), (1.5, 0.5, 3.0)] {
+        assert!(matches!(at_height(h, own, target, &tune), NpcIntent::Close { .. }), "{h} over, {own} m against {target} m");
     }
-    let tall = PickTuning::from_values(|d| if d.name() == HEIGHT_REACH_M.name() { 3.0 } else { d.default_value() }, Def::default_value);
-    assert!(matches!(at(2.5, &tall), NpcIntent::Attack { .. }));
+}
+
+#[test]
+fn how_far_past_its_body_a_fighter_reaches_is_the_tunables() {
+    let up_to = |m: f32| PickTuning::from_values(|d| if d.name() == HEIGHT_REACH_M.name() { m } else { d.default_value() }, Def::default_value);
+    for h in [2.5, -2.5] {
+        assert!(matches!(at_height(h, TALL, TALL, &up_to(2.6)), NpcIntent::Attack { .. }));
+        assert!(matches!(at_height(h, TALL, TALL, &up_to(2.4)), NpcIntent::Close { .. }));
+    }
+}
+
+/// Where it stands for good its openers reach by their sweep alone, and only those whose band begins that near.
+#[test]
+fn the_reach_of_a_standing_fighter_leaves_out_travel_and_far_bands() {
+    let mut t = tactics();
+    let hits = |t: &Tactics, dist_m: f32, height_m: f32| standing(t, &reach, RADIUS).any(|s| s.hits(dist_m, height_m, 1.2));
+    assert!(hits(&t, 1.79, 0.0) && !hits(&t, 1.81, 0.0), "heavy: 1.4 m and the radius");
+    assert!(hits(&t, 1.0, -1.1) && !hits(&t, 1.0, 1.3), "the picker's heights");
+    t.rows.retain(|r| r.mov == "lunge" || r.chain_only);
+    assert_eq!(standing(&t, &reach, RADIUS).count(), 0);
+    // Its shot goes as far as its band does, to any height.
+    t.rows.retain(|r| r.mov == "lunge");
+    t.rows[0].shoots = true;
+    assert!(hits(&t, 4.9, 9.0) && !hits(&t, 5.1, 0.0));
 }
 
 /// Someone on a crate over the tunable's height is struck by the moves that go up that far, and only by those.
@@ -143,6 +171,10 @@ fn a_strike_that_goes_higher_reaches_a_target_higher_up() {
     assert_eq!(ready(&at(1.6)), ["heavy"]);
     assert!(ready(&at(1.8)).is_empty());
     assert!(ready(&at(-1.6)).is_empty(), "upwards only");
+    let low = |m: &str| reach(m).map(|r| MoveReach { drop_m: if m == "heavy" { 1.7 } else { 0.4 }, ..r });
+    let below = |height_m: f32| candidates(&PickInput { reach: &low, ..input(&all, TargetView { height_m, ..view(1.5) }, 0) }, &t, &NpcState::default(), &tune);
+    assert_eq!(ready(&below(-1.6)), ["heavy"]);
+    assert!(ready(&below(-1.8)).is_empty() && ready(&below(1.6)).is_empty(), "downwards only");
 }
 
 /// Filters: a cooling move, a failed gate (heavy never into a guard), a move the sheet can't start now.

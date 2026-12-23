@@ -611,6 +611,7 @@ fn the_cast_school_is_the_weakest() {
         class: src.class,
         entries: &src.effects,
         cost: src.cost,
+        pool: None,
         always_succeeds: false,
         cooldown: 0,
         ready_at: None,

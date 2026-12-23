@@ -16,11 +16,11 @@ use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_text::TextColor;
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::Activate;
+use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, classes, label, part, part_as, relabel, role, set_disabled};
+use crate::widgets::{ScreenColors, button, centred_window, classes, label, part, part_as, relabel, role, set_disabled, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The level-up window's width (px); a layout constant.
@@ -170,7 +170,7 @@ pub(crate) fn spawn_level_up_screen(mut commands: Commands, colors: Res<ScreenCo
                     align_items: AlignItems::Stretch,
                     padding: UiRect::all(Val::Px(16.0)),
                     row_gap: Val::Px(8.0),
-                    width: Val::Px(LEVEL_UP_WIDTH),
+                    width: text_px(LEVEL_UP_WIDTH),
                     max_width: Val::Percent(100.0),
                     max_height: Val::Percent(100.0),
                     ..Node::default()
@@ -182,7 +182,7 @@ pub(crate) fn spawn_level_up_screen(mut commands: Commands, colors: Res<ScreenCo
         let heading = commands.spawn((label("sf-level-up-heading", screen.model.heading.clone(), &colors), ChildOf(window))).id();
         let note = commands.spawn((label("sf-level-up-note", screen.model.note.clone(), &colors), ChildOf(window))).id();
         let list = commands
-            .spawn((part("sf-level-up-entries"), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..Node::default() }, ChildOf(window)))
+            .spawn((part("sf-level-up-entries"), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), overflow: Overflow::scroll_y(), ..Node::default() }, ScrollArea, ChildOf(window)))
             .id();
         commands.entity(root).insert(LevelUpScreenParts { heading, note, entries: KeyedChildren::new(list), seen: None });
     }

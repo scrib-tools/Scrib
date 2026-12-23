@@ -542,7 +542,8 @@ built). Until then a level whose `player_items` hold `p_restore_health_s` (`leve
 Host details (review C32-R, 2026-12-01, against the code):
 - **Key**: no control presses `Item` yet (`mw_controls_bevy::Control` has none). C32b adds `UseItem`: default X on
   keyboard (Cyberpunk 2077's "Use Consumable"; Elden Ring's R is our heavy attack), d-pad down on a gamepad (Guess: the
-  face buttons and bumpers are taken), hold-free tap.
+  face buttons and bumpers are taken; since 2026-12-23 it draws and sheathes the weapon, so `UseItem` needs another one:
+  [ui-adapter.md](ui-adapter.md) "Gamepad in play"), hold-free tap.
 - **Upper slot**: the avatar plays action moves in the full-body slot (`avatar.rs` `start`, `TRAVERSAL_SLOT`); a
   `layer: Upper` move goes to the graph's `upper` slot on its slot playhead (a Sim move has no warp or clip progress).
   The player's body plays the humanoid graph in both views (first person hides the head), so the slot is in

@@ -236,19 +236,27 @@ pub struct RigHost<'w> {
 }
 
 /// The builds that ended this frame are registered, then the action rules are rebuilt once for all of them.
+/// Without one nothing is borrowed mutably: whoever reads the rules' change (`mw_walkers_bevy` `moves`) would else run every frame.
 pub(crate) fn finish_rig_builds(mut host: RigHost) {
-    let RigHost { rigs, rig_rules, data, book, avatar, rules, clips, player } = &mut host;
-    let (Some(clips), Some(data), Some(book), Some(rules)) = (clips.as_deref(), data.as_deref_mut(), book.as_deref_mut(), rules.as_deref_mut()) else {
+    let ready = host.clips.is_some() && host.data.is_some() && host.book.is_some() && host.rules.is_some();
+    if !ready || !host.rigs.by_skeleton.values().any(|s| matches!(s, RigState::Building(_))) {
         return;
-    };
+    }
     let mut ended = Vec::new();
-    for (skeleton, state) in &mut rigs.by_skeleton {
+    for (skeleton, state) in &mut host.rigs.by_skeleton {
         if let RigState::Building(task) = state
             && let Some(result) = check_ready(task)
         {
             ended.push((skeleton.clone(), result));
         }
     }
+    if ended.is_empty() {
+        return;
+    }
+    let RigHost { rigs, rig_rules, data, book, avatar, rules, clips, player } = &mut host;
+    let (Some(clips), Some(data), Some(book), Some(rules)) = (clips.as_deref(), data.as_deref_mut(), book.as_deref_mut(), rules.as_mut()) else {
+        return;
+    };
     let mut joined = false;
     for (skeleton, result) in ended {
         let build = match result {
@@ -289,6 +297,33 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         let all: Vec<SlotClip> = clips.0.slots.iter().chain(&rig_rules.clips).cloned().collect();
         let mut sheets = player.as_deref().map(PlayerCombat::class_sheets).unwrap_or_default();
         sheets.extend(rig_rules.sheets.iter().cloned());
-        *rules = rules_with_rigs(&clips.0.files, &all, player.as_deref().and_then(|p| p.sheet.as_ref()), &sheets);
+        **rules = rules_with_rigs(&clips.0.files, &all, player.as_deref().and_then(|p| p.sheet.as_ref()), &sheets);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// A frame in which no rig ended leaves the shared data unmarked: `mw_walkers_bevy` `moves` gives every walker
+    /// its link rules again when `ActionRules` changed, which was every frame.
+    #[test]
+    fn a_frame_without_a_finished_rig_changes_nothing() {
+        let mut world = World::new();
+        world.insert_resource(SheetClips(crate::PlayerClips::default()));
+        world.insert_resource(crate::rules(&[], None));
+        world.init_resource::<CombatData>();
+        world.init_resource::<TacticsBook>();
+        world.init_resource::<RigRules>();
+        world.init_resource::<CreatureRigs>();
+        world.resource_mut::<CreatureRigs>().by_skeleton.insert("rat".into(), RigState::None);
+        world.clear_trackers();
+        world.run_system_once(finish_rig_builds).unwrap();
+        assert!(!world.is_resource_changed::<ActionRules>());
+        assert!(!world.is_resource_changed::<CombatData>());
+        assert!(!world.is_resource_changed::<TacticsBook>());
+        assert!(!world.is_resource_changed::<CreatureRigs>());
     }
 }

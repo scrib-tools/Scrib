@@ -1150,7 +1150,7 @@
             hour: 12.0,
             description: "Greybox range for bow, crossbow and throwing knives at noon: the player with a bow and arrows equipped, the others in the pack, townspeople 5, 15 and 40 m ahead, a wall right of the line of fire (cameras: range, side; F draws the weapon, hold and let go LMB shoots, hold RMB aims, X cast, Tab view, Insert kit panel: weapon and settings)",
             look_for: "F, then hold LMB about a second and let go: an arrow flies to what the middle of the screen covers, points along its way and is gone where it hits; the pose holds while the button is held. Then the crossbow with its bolts and the knives, from the panel: a click shoots too",
-            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true"],
+            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true", "--set", "ai.flight.enabled=true"],
             checks: ["CB-26"],
         ),
         (
@@ -1205,6 +1205,24 @@
             look_for: "the mortar in the bag offers Mix; the brewing screen lists the ingredients, four places, what the potion does, the chance, a name and an amount; Brew makes the potion or says what is missing",
             flags: ["--set", "alchemy.enabled=true"],
             checks: ["AL-1"],
+        ),
+        (
+            name: "level-spellmaking",
+            level: "spellmaking",
+            hour: 12.0,
+            description: "Greybox room for having a spell made: a spellmaker (Estirdalin) 3 m in front of the player, who has 5,000 gold and knows Fire Damage, Fortify Attribute and Restore Health; spellmaking and target spells switched on (camera: room; talk to them, then Spellmaking; Insert kit panel: Spellmaking on / off)",
+            look_for: "the conversation offers Spellmaking; the screen lists the effects you know, the ones in the spell with their values, what it costs to cast, the price and a name; Buy takes the gold and teaches the spell, or says what is missing",
+            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true"],
+            checks: ["SPM-1"],
+        ),
+        (
+            name: "level-self-repair",
+            level: "self-repair",
+            hour: 12.0,
+            description: "Greybox room for repairing one's own gear: the player in damaged iron (sword, cuirass, helmet, boots) with two repair hammers in the bag, repairing switched on (camera: room; open the bag, the hammer's Repair; Insert kit panel: Repair with a hammer on / off)",
+            look_for: "the hammer's Repair opens a screen with the damaged pieces, their condition as number and line, and the hammer's uses and quality; each try says what came of it and takes one use; a whole piece leaves the list; a used-up hammer is replaced by the second",
+            flags: ["--set", "self_repair.enabled=true"],
+            checks: ["SR-1"],
         ),
         (
             name: "level-gear-wear",
@@ -1529,8 +1547,8 @@
             hour: 12.0,
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
-            flags: ["--weather", "clear"],
-            checks: ["DJ-15"],
+            flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
+            checks: ["DJ-15", "DJ-19"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (
@@ -1553,6 +1571,16 @@
             flags: ["--weather", "clear"],
             checks: ["IN-OU-grip"],
         ),
+        // ---- Map hold (levels/map-hold.ron, superfargoth map-in-hand.md H2b; controls levels/map-hold.kit.ron) ----
+        (
+            name: "level-map-hold",
+            level: "map-hold",
+            hour: 12.0,
+            description: "Map hold (H2b): the player and an NPC facing them each take a plain sheet of a map's size from a table and hold it up in both hands; switch on the panel (Insert); third person; noon, clear",
+            look_for: "the sheet looks held in both hands, yours in third and in first person (Tab) and the NPC's; switched off, the arms go back down and the sheet lies on its table again",
+            flags: ["--weather", "clear"],
+            checks: ["IN-MAP-hold"],
+        ),
         // ---- Object-use lab (levels/object-use.ron, OU5; controls levels/object-use.kit.ron) ----
         (
             name: "level-object-use",
@@ -1571,7 +1599,7 @@
             description: "Touch lab (IN49b, IN34): a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that opens and closes a gate and one that is stuck; the player uses each through its prompt, and each does what its record says; noon, clear",
             look_for: "each object shows its name and its action when aimed at; after a use a message, a sound or the thing it works says what happened; a refused use says why; the gate swings away from the row and stays as the lever left it",
             flags: ["--weather", "clear", "--set", "fx.enabled=true"],
-            checks: ["IN-TOUCH", "IN-GESTURE"],
+            checks: ["IN-TOUCH", "IN-GESTURE", "IN-SCREEN", "IN-HELD"],
         ),
         // ---- Furniture lab (levels/furniture-lab.ron, IN6; what moves: records/object_use.ron) ----
         (
@@ -1692,7 +1720,7 @@
             hour: 12.0,
             description: "Screen edges: an open floor to sprint on, one watchful guard seen from behind, a wall ahead of him; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it, then Tab for first person. Insert opens the panel: blows from four sides, low and full health, the three strengths, the hour",
             look_for: "a soft blur at the edges in a first-person sprint; red on the side of a blow, a faint ring at low health; dark grey edges while sneaking unseen, gone when the guard sees you; nothing in the middle of the picture",
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["FR-1"],
         ),
         // ---- Body lab (levels/body-lab.ron; controls levels/body-lab.kit.ron) ----
@@ -1713,8 +1741,19 @@
             hour: 12.0,
             description: "AI lab (AIL): six stations (seats + bed, doors, a load door to the Eight Plates, a storm shed, a lamp row, a two-house street) and five NPCs from the real records driven by the game's own AI, labels on; noon, clear",
             look_for: "every NPC's label says what it does, where to and why; they keep their hours, sit, use the doors, shelter in a storm and light the lamps at dusk",
-            flags: ["--weather", "clear", "--set", "ai.labels=true", "--set", "ai.flight.enabled=true"],
+            flags: ["--weather", "clear", "--set", "ai.labels=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["AI-21", "AI-18", "AI-20"],
+        ),
+        // ---- Climb lab (levels/climb-lab.ron, NV9; controls levels/climb-lab.kit.ron) ----
+        (
+            name: "level-climb",
+            level: "climb-lab",
+            camera: "overview",
+            hour: 10.0,
+            description: "Climb lab (NV9): tops at 1 m (green), 2 m (yellow) and 3 m (orange), ramps behind the high two, a 5 m pillar (red); a climber on rounds, a creature that cannot climb, a hostile fighter; morning, clear. Opens on the free camera, F11 puts the player under it",
+            look_for: "people climb and drop, the creature takes the ramp or gives up below",
+            flags: ["--weather", "clear"],
+            checks: ["AI-CLIMB"],
         ),
         (
             name: "level-water-fog",
@@ -1748,7 +1787,7 @@
             hour: 23.0,
             description: "Greybox perception lab at night, clear (AI47): six still Imperial guards; areas 40 m apart: light (two lanes, one under two street lights, one dark), cover (3 m wall with two gaps), hearing (lanes 4/8/14 m behind a guard), search yard, crate stack (cameras overview, light, cover, hearing, search, impacts; F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "every guard shows his sight cone and awareness band; walking into a cone raises the band (Unaware, Curious, ...) faster where the light is (lit lane, cover walk, search yard) than in the dark; the last known position marker lands where the player was last perceived; each footstep shows a noise ring of its reach",
-            flags: ["--set", "ai.perception=true"],
+            flags: ["--set", "ai.perception=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
         ),
         (
             name: "level-perception-light",
@@ -1757,7 +1796,7 @@
             hour: 23.0,
             description: "Perception lab, light vs shadow: from the north end walk down each lane (z -12 to -4, posts at 12 and 4 m) toward its guard: east lane under two street lights (7.3 m reach), west lane dark, a wall between (F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "in the lit lane the band climbs early (near the 12 m post) and fast; in the dark lane later (closer to the guard) or not at all; the cone edges match where the band starts rising; the light gizmo at the player reads higher in the lit lane; sneaking (Ctrl) slows both",
-            flags: ["--set", "ai.perception=true"],
+            flags: ["--set", "ai.perception=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
         ),
         (
             name: "level-perception-cover",
@@ -1766,7 +1805,7 @@
             hour: 23.0,
             description: "Perception lab, cover: walk the white line (z = -10) east-west 2 m behind a 3 m wall 8 m ahead of the guard; 1.5 m gaps at x = -24 and -16; two street lights behind the wall light the line (F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "behind the wall the band stays down (no sight ray through it); in line with a gap (a step outward of it, about x = -25 and -15) the band rises; stepping back behind the wall leaves the last known position marker at the gap",
-            flags: ["--set", "ai.perception=true"],
+            flags: ["--set", "ai.perception=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
         ),
         (
             name: "level-perception-hearing",
@@ -1775,7 +1814,7 @@
             hour: 23.0,
             description: "Perception lab, hearing: the guard faces south, away from three lanes north of him at 4 (green), 8 (yellow) and 14 m (red); cross each lane running, sneaking (Ctrl) and sprinting (Shift); open-air reaches: sneak 2, walk 6, run 12, sprint 18 m, before the listener's hearing (F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "each footstep draws a noise ring of its reach: run heard at 4 and 8 m, not at 14; sneak heard at none; sprint heard at 14; a heard step raises the band to Curious at most (hearing alone never alerts) and puts the last known position marker at the step; walk (6 m: gamepad half stick) heard at 4 m only",
-            flags: ["--set", "ai.perception=true"],
+            flags: ["--set", "ai.perception=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
         ),
         (
             name: "level-perception-search",
@@ -1784,7 +1823,7 @@
             hour: 23.0,
             description: "Perception lab, search: a lit yard ahead of a guard with boxes and pillars; get noticed, then break line of sight behind a box (F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "the band rises to Searching and the last known position marker stays where he last saw the player; KNOWN GAP: he does not walk his search here (level actors drop the walker, and a level has no navmesh; the search runs only on the navmesh)",
-            flags: ["--set", "ai.perception=true"],
+            flags: ["--set", "ai.perception=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
         ),
         (
             name: "level-perception-impacts",
@@ -1793,7 +1832,7 @@
             hour: 23.0,
             description: "Perception lab, impacts: a stack of three 5 kg crates and two loose ones 6 m ahead of a guard by a street light; from behind him, throw V balls at the stack or walk into it (F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "the crates topple; object impact noises are not built yet (IN18): no noise ring and no band change from a crate or a ball, only the player's own footsteps register (setup kept ready for IN18)",
-            flags: ["--set", "ai.perception=true"],
+            flags: ["--set", "ai.perception=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
         ),
         (
             name: "level-perception-throw",

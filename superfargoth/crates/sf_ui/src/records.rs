@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
 
 use crate::conditions::Condition;
-use crate::ids::{InputContextId, ListId, PresetId, SlotId, TemplateId};
+use crate::ids::{InputContextId, ListId, PresetId, SlotId, TemplateId, ThemeId};
 use crate::settings::SettingValue;
 
 /// Record kind names.
@@ -36,11 +36,18 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ScreenDef>(SCREEN_KIND)?;
     db.register_serde::<SlotContribution>(SLOT_KIND)?;
     db.register_serde::<ColumnDef>(COLUMN_KIND)?;
-    db.register_serde::<ThemeDef>(THEME_KIND)?;
-    db.register_serde::<PresetDef>(PRESET_KIND)?;
+    register_look_kinds(db)?;
     db.register_serde::<SettingDef>(SETTING_KIND)?;
     db.register_serde::<SettingPresetDef>(SETTING_PRESET_KIND)?;
+    crate::hud_layout::register_hud_kinds(db)?;
     crate::backdrop::register_backdrop_kind(db)
+}
+
+/// Registers only the kinds that say how the UI looks (`ui.theme`, `ui.preset`): for a game that takes those from its mods
+/// and builds its screens and settings itself ([`crate::UiRegistry::set_looks`]).
+pub fn register_look_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<ThemeDef>(THEME_KIND)?;
+    db.register_serde::<PresetDef>(PRESET_KIND)
 }
 
 /// UI layers, bottom to top (Unreal Common UI). The order is fixed.
@@ -201,10 +208,22 @@ pub struct ColumnDef {
 /// `ui.theme`: a look, swappable live. Tokens are CSS custom properties in its stylesheet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThemeDef {
-    /// Fluent key of the display name.
+    /// Fluent key of the display name; without a string for it, the name itself.
     pub name: String,
     /// VFS path of the theme stylesheet (`ui/themes/<id>/theme.css`).
     pub stylesheet: String,
+    /// The theme this one changes: its sheets apply first, then this one's, so a rule here replaces a rule there of the same
+    /// weight. An unknown one is left out, a circle ends where it closes ([`crate::UiConflict::ThemeBase`]).
+    #[serde(default)]
+    pub based_on: Option<ThemeId>,
+    /// The sheet shows which part has the focus (`:focus-visible`), so the framework's ring stays off. Not said: as the theme
+    /// it is based on, else the ring shows.
+    #[serde(default)]
+    pub shows_focus: Option<bool>,
+    /// The sheet also draws the loading screen (`.sf-loading`, `.sf-loading-backdrop`, ...), which keeps the framework's plain
+    /// look without this. Not said: as the theme it is based on, else no.
+    #[serde(default)]
+    pub styles_loading: Option<bool>,
     /// Font family lists with fallbacks, by role (`body`, `display`, `mono`).
     #[serde(default)]
     pub fonts: BTreeMap<String, Vec<String>>,

@@ -50,8 +50,22 @@ pub const FOV_DEG: Def<f32> = def!(float "camera.fov_deg" = 70.0)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
-/// The player's view settings (`camera.look.*`, `camera.fov_deg`).
-pub const TUNABLES: &[&dyn AnyDef] = &[&MOUSE_RAD_PER_COUNT, &STICK_RAD_PER_S, &MOUSE_SENSITIVITY, &STICK_SENSITIVITY, &INVERT_Y, &FOV_DEG];
+knob!(/// Zoom by the look stick while the zoom button is held, at full deflection.
+    ZOOM_STICK_RATE, "camera.zoom.stick_rate" = 8.0, 0.5..50.0, None, "Zoom steps (one wheel notch each) a second at full stick, while the zoom button is held");
+
+/// Up to here a press of the zoom button is a tap.
+pub const ZOOM_TAP_S: Def<f32> = def!(float "camera.zoom.tap_s" = 0.25)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("The zoom button let go within this time switches first and third person; held longer, the look stick zooms")
+    .source(Source::Industry("OpenMW (files/data/scripts/omw/camera/camera.lua, 4e718b50)"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The player's view settings (`camera.look.*`, `camera.fov_deg`) and the zoom button's (`camera.zoom.*`).
+pub const TUNABLES: &[&dyn AnyDef] =
+    &[&MOUSE_RAD_PER_COUNT, &STICK_RAD_PER_S, &MOUSE_SENSITIVITY, &STICK_SENSITIVITY, &INVERT_Y, &FOV_DEG, &ZOOM_STICK_RATE, &ZOOM_TAP_S];
 
 /// How the look input is read.
 #[derive(Clone, Copy, Debug, PartialEq)]

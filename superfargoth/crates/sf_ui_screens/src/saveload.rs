@@ -29,7 +29,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     Question, ScreenColors, WindowFrame, classes, framed_button, framed_window, label, label_in,
-    part, part_as, relabel, role, set_disabled, show,
+    part, part_as, relabel, role, set_disabled, show, text_px, breaks_words,
 };
 use crate::{is_target, screen_of};
 
@@ -37,12 +37,12 @@ use crate::{is_target, screen_of};
 /// 70% of the viewport high clamped to 360..800 px; the list scrolls in what the title and
 /// footer leave. Layout constants.
 pub const SAVELOAD_FRAME: WindowFrame = WindowFrame {
-    width: Val::Px(720.0),
+    width: text_px(720.0),
     height: Val::Percent(70.0),
     min_width: Val::Auto,
-    min_height: Val::Px(360.0),
+    min_height: text_px(360.0),
     max_width: Val::Percent(100.0),
-    max_height: Val::Px(800.0),
+    max_height: text_px(800.0),
 };
 
 /// What the screen is for.
@@ -482,6 +482,7 @@ fn draw_row(
     };
     commands.spawn((
         label_in("sf-saveload-reason", reason, colors.muted, colors),
+        breaks_words(),
         ChildOf(row),
     ));
 }

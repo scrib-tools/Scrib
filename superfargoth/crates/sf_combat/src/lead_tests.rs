@@ -5,7 +5,7 @@ use sf_action::CharacterId;
 use sf_coords::WorldPos;
 
 use super::*;
-use crate::projectile::{End, Launch, ProjectileSet, Target};
+use crate::projectile::{End, Impacts, Launch, ProjectileSet, Target};
 use crate::shape::HurtShape;
 
 const ITERS: u32 = 5;
@@ -14,7 +14,7 @@ const TARGET: CharacterId = CharacterId(2);
 
 fn arrow() -> ProjectileSpec {
     // 9.81 x 0.3466 = 3.4 m/s2.
-    ProjectileSpec { radius: 0.02, speed: (42.0, 42.0), gravity_scale: 0.3466, drag: 0.0, life_s: 6.0, owner_grace_s: 0.1 }
+    ProjectileSpec { radius: 0.02, speed: (42.0, 42.0), gravity_scale: 0.3466, drag: 0.0, life_s: 6.0, owner_grace_s: 0.1, impact: Impacts::default() }
 }
 
 fn body(feet: Vec3, prev: Vec3) -> Target {

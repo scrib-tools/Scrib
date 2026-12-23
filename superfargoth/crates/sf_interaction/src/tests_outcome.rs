@@ -4,7 +4,7 @@
 use sf_records::{RecordDb, RecordFormat, RecordId, SourceId, apply_record_file};
 
 use crate::data::{DataIssue, ObjectFacts, Problem, VerbData, Vocabulary, register_kinds};
-use crate::outcome::{NOISE_USE, NoiseMade, Outcomes};
+use crate::outcome::{HoldEnd, NOISE_USE, NoiseMade, Outcomes};
 use crate::{LIT, TagId, Ttl};
 
 fn vocab() -> Vocabulary {
@@ -138,4 +138,21 @@ fn a_bad_entry_is_one_issue_and_only_what_bounds_a_use_takes_the_record_with_it(
     for (text, kind, field) in dropped {
         assert_eq!(judged(text), (vec![(kind, field.to_owned())], false), "{text}");
     }
+}
+
+/// A use that goes on lasts as long as a state it adds: without one the record is dropped.
+#[test]
+fn a_held_use_needs_a_state_and_ends_by_all_three_unless_it_says_which() {
+    let (o, issues) = load(&[r#"[
+        define(kind: "sf.interact.outcome", id: "plain", value: (verb: "hum", adds: { "humming": UntilRemoved }, held: ())),
+        define(kind: "sf.interact.outcome", id: "jump", value: (verb: "hum", adds: { "humming": Secs(9.0) }, held: (until: [Jump]))),
+        define(kind: "sf.interact.outcome", id: "bare", value: (verb: "hum", say: "a", held: ())),
+        define(kind: "sf.interact.outcome", id: "once", value: (verb: "hum", say: "a")),
+    ]"#]);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!((issues[0].field.as_str(), &issues[0].kind), ("held", &Problem::BadValue));
+    let until = |id: &str| o.get(&RecordId::new(id)).map(|o| o.held.as_ref().map(|h| h.until.clone()));
+    assert_eq!(until("plain"), Some(Some(vec![HoldEnd::Move, HoldEnd::Jump, HoldEnd::Hit])));
+    assert_eq!(until("jump"), Some(Some(vec![HoldEnd::Jump])));
+    assert_eq!((until("bare"), until("once")), (None, Some(None)));
 }

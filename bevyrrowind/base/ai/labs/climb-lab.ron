@@ -1,0 +1,9 @@
+// The AI side of the climb lab (levels/climb-lab.ron; docs/specs/test-levels.md "Climb lab"; parsed by mw_ai::lab): who goes round the tops.
+// The stops and their hours are in records/climb_lab.ron. One more climber is a line here and an actor in the level.
+(
+    // The AI lab's "next edge" key only.
+    edge_lead_min: 2,
+    schedules: [
+        (actor: "dralcea arethi", pattern: "climb.rounds"),
+    ],
+)

@@ -537,7 +537,7 @@ fn away_slice(
             if q.nav().off_mesh_connection_by_ref(r).is_some() {
                 continue;
             }
-            let c = centroid(q, r);
+            let c = far_place(q, r, from, min_dist);
             let d = Vec3::from_array(c).distance(from);
             if d >= min_dist {
                 return Ok(Some((r, c, PathStatus::Complete)));
@@ -555,20 +555,39 @@ fn away_slice(
     }
 }
 
-/// A polygon's vertex centroid, on its detail surface.
-fn centroid(q: &NavMeshQuery<'_>, r: detour::PolyRef) -> [f32; 3] {
+/// Where in a polygon to stand off `from`: its middle when that is `min_dist` off, else as far from the middle toward its
+/// farthest corner as that takes, or that corner. A flat field is one polygon, and its middle may be the wrong way.
+fn far_place(q: &NavMeshQuery<'_>, r: detour::PolyRef, from: Vec3, min_dist: f32) -> [f32; 3] {
+    let (c, corners) = middle(q, r);
+    let mid = Vec3::from_array(c);
+    let off = |v: &Vec3| v.distance_squared(from);
+    let Some(corner) = corners.into_iter().max_by(|a, b| off(a).total_cmp(&off(b))) else { return c };
+    if off(&mid) >= min_dist * min_dist || off(&corner) <= off(&mid) {
+        return c;
+    }
+    let (w, e) = (mid - from, corner - mid);
+    let (a, b) = (e.length_squared(), w.dot(e));
+    let t = ((b * b - a * (w.length_squared() - min_dist * min_dist)).max(0.0).sqrt() - b) / a;
+    // tunables: const (rounding: a hair past the distance asked for)
+    let p = (mid + e * (t + 1e-3).min(1.0)).to_array();
+    q.closest_point_on_poly(r, &p).map_or(p, |(p, _)| p)
+}
+
+/// A polygon's vertex centroid, on its detail surface, and its corners.
+fn middle(q: &NavMeshQuery<'_>, r: detour::PolyRef) -> ([f32; 3], Vec<Vec3>) {
     let Ok((tile, poly)) = q.nav().tile_and_poly_by_ref(r) else {
-        return [f32::NAN; 3];
+        return ([f32::NAN; 3], Vec::new());
     };
     let n = usize::from(poly.vert_count).max(1);
-    let sum: Vec3 = poly.verts[..usize::from(poly.vert_count)]
+    let corners: Vec<Vec3> = poly.verts[..usize::from(poly.vert_count)]
         .iter()
         .map(|&v| {
             let i = usize::from(v) * 3;
             Vec3::new(tile.verts[i], tile.verts[i + 1], tile.verts[i + 2])
         })
-        .sum();
+        .collect();
+    let sum: Vec3 = corners.iter().sum();
     #[allow(clippy::cast_precision_loss, reason = "at most 6 vertices")]
     let c = (sum / n as f32).to_array();
-    q.closest_point_on_poly(r, &c).map_or(c, |(p, _)| p)
+    (q.closest_point_on_poly(r, &c).map_or(c, |(p, _)| p), corners)
 }

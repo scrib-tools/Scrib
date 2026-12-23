@@ -39,6 +39,7 @@ fn offer() -> ReplyOffer {
         slot: id(slot),
         rule: id(&format!("reply.guard.{slot}")),
         label: Some(LineRef { topic: id("reply"), response: id(&format!("reply.guard.{slot}")) }),
+        too_far: false,
     };
     ReplyOffer {
         id: 9,
@@ -212,6 +213,30 @@ fn an_ignore_fades_then_closes() {
     ui.frames(10);
     assert!(ui.app.world().resource::<ReplyPanelView>().panel.is_none());
     assert_eq!(ui.display(ui.panel), Display::None);
+}
+
+#[test]
+fn a_row_out_of_reach_is_muted_until_the_player_is_near() {
+    let mut ui = Ui::new();
+    ui.app.insert_resource(ReplyPanelView { panel: Some(panel()), now: DialogueTick(100), context: CONTEXT.into() });
+    ui.frames(2);
+    let look = |ui: &Ui| {
+        let w = ui.app.world();
+        let row = w.get::<Children>(ui.parts().rows()).expect("rows")[2];
+        let label = w.get::<Children>(row).expect("row parts")[1];
+        let disabled = w.get::<sf_ui_css::UiClass>(row).is_some_and(|c| c.0.contains("disabled"));
+        (w.get::<TextColor>(label).expect("color").0, disabled)
+    };
+    let near = look(&ui);
+    assert!(!near.1);
+    let mut far = offer();
+    far.options[2].too_far = true;
+    ui.view().panel.as_mut().expect("panel").refresh(&far);
+    ui.frames(1);
+    assert_eq!(look(&ui), (ui.app.world().resource::<ScreenColors>().muted, true));
+    ui.view().panel.as_mut().expect("panel").refresh(&offer());
+    ui.frames(1);
+    assert_eq!(look(&ui), near);
 }
 
 #[test]

@@ -41,6 +41,9 @@ dlss = ["bevy/dlss", "sf_sky_bevy/dlss", "mw_environment_bevy/dlss", "mw_devtool
 # CPU time per system: Chrome trace (`TRACE_CHROME=<file>`; `perf trace`), or Tracy.
 # Build into its own profile so the plain profiling exe stays: docs/perf.md.
 trace = ["bevy/trace_chrome"]
+# The same spans without the trace file: `BEVYRROWIND_SYSTEM_TIMES=<file>` sums them per system
+# (`sf_diag_bevy::system_times`, docs/perf.md).
+system-times = ["bevy/trace"]
 tracy = ["bevy/trace_tracy"]
 
 [dependencies]

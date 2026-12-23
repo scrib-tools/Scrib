@@ -54,25 +54,22 @@ Paths: C = `mw_controls_bevy/src/lib.rs`, U = `sf_ui_bevy/src`, S = `sf_ui_scree
 - No new keyboard key.
 
 ## Slices (a commit each)
-1. **D-down** (Morrowind). C: `ReadyWeapon => button(&["key:KeyF","pad:DPadDown"])`; fix the C header ("no ready-weapon default").
-   Tests `mw_controls_bevy`: `every_play_action_has_a_pad_way` (binding, or named in a menu list), `no_two_pad_defaults_clash_in_play`.
-2. **Journal** (both). S `pause_menu.rs`: `PauseChoice::Journal`, not in `ALL`; label, Fluent. `pause_menu.rs` `model`, `host_pause_menu`;
-   `JournalOpen` message beside `RestOpen`; `Control::Journal` on the use context (live while paused, so J still closes it), drop
-   `JOURNAL_KEY`. **Shift+J is a dev key** (`mw_walkers_bevy/src/walkers.rs:1248`): keep the shift guard.
-   Tests: `the_start_menu_opens_the_journal`, `shift_j_opens_no_journal` (`mw_rpg_bevy`), pause entry (`mw_exterior_bevy`).
-3. **Zoom**. `sf_camera_bevy/src/input.rs`: action `ZoomHold`; `lib.rs:508` `update_look`: while held, stick y ×
-   `camera.zoom.stick_rate` (steps/s) × dt goes to `zoom_by`, look delta 0; `toggle_view` fires on release if shorter than
-   `camera.zoom.tap_s` (0.25, OpenMW) and nothing zoomed. Keyboard Tab must still switch **on press**: only the pad binding feeds
-   the hold. `Control::ZoomHold` = `pad:DPadUp`, declared shared by `keymap.allow_shared`. Third person only, as the wheel.
-   Tests `sf_camera_bevy`: `a_tap_switches_the_view_a_hold_zooms`, `the_look_holds_still_while_zooming`,
-   `tab_switches_on_press`, `a_changed_tap_time_changes_the_split`.
-4. **Right-stick scroll, cursor** (engine + one line). U: `UiAction::ScrollStick` (`stick:Right`, never on the HUD); S: moves the
-   focused element's `ScrollArea` (else the screen's first), `ui.scroll.stick_speed`, real time; map: smooth pan. `grab_cursor`:
-   hidden while a menu is open on a pad, back on mouse use.
-   Tests: `the_right_stick_scrolls_a_long_list`, `it_scrolls_while_the_game_is_paused` (S), `the_pad_hides_the_menu_cursor` (`mw_player_bevy`).
+1 to 4 are built (c75e6d4c3, d5f7cf89e, 7f03e895c, 375895fa8; how it is: `ui-adapter.md` "Gamepad in play"), so the tables above are out of date for them.
 5. **Legend** (engine). Lift Carry's hint row into `widgets.rs`; screens return `(UiAction, label)`; shown for a pad only, `ui.theme` tokens.
    Tests: `the_legend_names_the_bound_buttons`, `a_rebind_changes_the_legend`.
 6. **Pad-only pass**: made-up screens in S `demo.rs`: `every_stock_screen_opens_moves_confirms_and_closes_by_pad`.
+
+**Found for 5 (23 December, not built).** Own file `sf_ui_screens/src/legend.rs`, not `widgets.rs` (lane-combat edits it). Move out of `carry.rs`:
+`Hint`, `spawn_hint`, `spawn_key`, `glyphs` and the hint loop of `Footer::sync` (`wear.rs`, `slide.rs` use them too; theme classes `.sf-carry-verb`,
+`.sf-carry-glyph` in `bevyrrowind/base/ui/morrowind/theme.css`; `tests.rs` names carry classes in three places). One bar, its own UI root at the
+bottom, above the open screen's z (`screen_z`), below `MESSAGE_BOX_Z`; shown while `InputMode` is the pad and the input target is not on the HUD layer.
+Carry and Wear keep their footer. Words: `ScreenLabels` holds the English, `localize_labels` (`mw_exterior_bevy/src/pause_menu.rs`) fills them from Fluent.
+Buttons besides A and B: character creation LB/RB tabs; save / load X delete; options LB/RB pages; key bindings X; journal LB/RB pages, X side list;
+container LB/RB panes, X count, Y take all; trade LB/RB, X, Y, L3, R3; services LB/RB pages; lockpick X auto, hold A; map LB/RB zoom.
+
+**For 6.** Unchecked: leaving a running key capture by pad (`sf_ui_bevy/src/keybinds.rs` `drive_rebind`, `sf_ui_screens/src/keybinds.rs`). A modal in tests:
+`registry_with_modal()` in `tests.rs`; right stick: `tilt` in `tests_stick.rs`. Next free look id: KM-6.
+
 No on-screen keyboard in this row: "suggest a name" finishes creation. Tell the owner.
 
 ## Risks

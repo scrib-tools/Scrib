@@ -26,7 +26,7 @@ use sf_world_bevy::{WorldspaceId, WorldspaceRoot, to_grid, world_grid};
 
 use crate::effects::Variant;
 use crate::pool::Births;
-use crate::{FxKey, FxLibrary, FxPlace, FxPlugin, FxRequest, FxStats, PlayFx};
+use crate::{FxKey, FxLibrary, FxPlace, FxPlugin, FxRequest, FxStats, ParticlesPlugin, PlayFx};
 
 const SIZE: UVec2 = UVec2::new(240, 160);
 /// The eye, far from the world's origin, looking along -Z. The picture is 12 m by 8 m in the plane 10 m before it.
@@ -458,4 +458,14 @@ fn the_budget_keeps_the_nearest() {
     stage.tune("fx.max_particles", "20");
     stage.run(2);
     assert_eq!((stage.stats().running, stage.instances()), (1, 1));
+}
+
+/// A test player's app has no renderer: the particles must not ask for one when the app is finished.
+#[test]
+fn an_app_without_a_renderer_can_be_finished() {
+    let mut app = App::new();
+    app.add_plugins(AssetPlugin::default()).init_asset::<Mesh>().init_asset::<Image>().init_asset::<Shader>();
+    app.add_plugins(ParticlesPlugin);
+    app.finish();
+    app.cleanup();
 }
