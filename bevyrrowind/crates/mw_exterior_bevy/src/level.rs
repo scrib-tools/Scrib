@@ -450,6 +450,13 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+/// Moves a mesh's points down, so it sits about its body's center.
+fn lower(positions: &mut [[f32; 3]], by_m: f32) {
+    for p in positions {
+        p[1] -= by_m;
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
@@ -489,9 +496,7 @@ fn spawn(
         // to match); `PhysicsBody` writes its pose back to the entity.
         if let (Some(mass), Shape::Box { size }, Some(physics)) = (object.dynamic, &object.shape, physics.as_deref_mut()) {
             let center = at.offset(Vec3::Y * 0.5 * size.y);
-            for p in &mut data.positions {
-                p[1] -= 0.5 * size.y;
-            }
+            lower(&mut data.positions, 0.5 * size.y);
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));

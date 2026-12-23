@@ -313,6 +313,12 @@ fn spawned_npcs_get_their_class_temperament_and_classic_turns_it_off() {
     };
     assert_eq!(rung(&app), Rung::Flee);
 
+    // A level's word for one body wins over its record's class; the other keeps its own.
+    let guard = app.world_mut().query::<(bevy_ecs::entity::Entity, &AiActor)>().iter(app.world()).find(|(_, a)| a.0 == GUARD).unwrap().0;
+    app.world_mut().entity_mut(guard).insert(crate::relations::GivenTemperament("freeze".into()));
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(names(&app), [Some("freeze".to_owned()), Some("flee".to_owned())]);
+
     app.world_mut().write_message(SetTunable::new("mw.rules.ai.temperament", "false", SetBy::Console));
     app.update();
     app.world_mut().run_schedule(FixedUpdate);

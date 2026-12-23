@@ -2,6 +2,11 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Character creation asks for a face and hair and shows the body being made; a mod's new head is one more record, older saves keep their look (CHAIN-1; not yet seen in the game).
+- 2026-12-23 A merchant who refuses stolen goods says why and keeps the offer open (BG-144); a person guards with their own weapon (BG-417); a guard saved in mid-chase goes back to its routine after a load.
+- 2026-12-23 Off until their look: guards notice a wanted player sooner (BG-378), a witness walks to a guard or the shop door to report and can be stopped (`crime.report.walk`, BG-381), who buys stolen goods is a record (`crime.fence.enabled`).
+- 2026-12-23 Walkers and fighters can climb, drop and jump with the player's moves and back off from who they cannot reach (NV9a, both off); who may is a record (`moves.ron`). Always on: a strike counts its measured height downwards too. Test level `level-climb`; `nav.draw links` shows where the navmesh has climbs and why not elsewhere.
+- 2026-12-23 A test level where you and another person hold a map-sized sheet in both hands (H2, `level-map-hold`).
 - 2026-12-23 People no longer walk into the player or a fighter who stands still: both sides block each other, by the engine (BG-431).
 - 2026-12-23 Bows, crossbows and knives get their clips from a bake over an older one (BG-473); the synthetic test levels start again (BG-480).
 - 2026-12-23 A hit deals the held weapon's own damage, with Strength, skill and weight (`mw.combat.weapon_damage.enabled`, on; the owner agreed). The rat hunt was played with it from New Game to the pay and through a restart.

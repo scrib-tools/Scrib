@@ -104,7 +104,7 @@ playthrough goes before new features. State per step: [`specs/player-chain.md`](
 
 The player can: make a character, wake up in the world, save, quit, come back to the same world.
 
-- [~] CHAIN-1 **Character creation** (steps 2, 3; rules, quick start and the screen built 2026-12-22, seen from New Game; the body, arms, height and dialogue follow the choice; a start weapon by class; next: choosing head and hair): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
+- [~] CHAIN-1 **Character creation** (steps 2, 3; rules, quick start and the screen built 2026-12-22, seen from New Game; the body, arms, height and dialogue follow the choice; a start weapon by class; face and hair steps and a figure of the body merged 2026-12-23, to be seen in New Game): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
   owner's design first.** Stats side built (`specs/stats-adapter.md`).
 - [~] 2.1e **Walk input** (step 4): built and run in the game 2026-12-22: Caps Lock, held by default, toggle in the keybinds screen; a light stick walks by itself.
   Left: a look in the running game (WALK-0 can be judged with it).
@@ -127,8 +127,8 @@ The player can: get a quest, find the way with journal and map, solve it, get pa
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
   Merged 2026-12-22: tiles, arrow, places discovered and saved. Cover over unexplored land merged. Pins merged 2026-12-23 (MAP-P1 awaiting owner).
-- [ ] CHAIN-5b **Map, then books, in the hands** (owner 2026-12-22: right after this milestone). In order: H2, the sheet in both hands in a small
-  test level (owner look first), MAP3b2, MAP3b3 (`superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
+- [ ] CHAIN-5b **Map, then the journal, then books, in the hands** (owner 2026-12-23: a priority, journal and map as real objects; lane touch, for V1). In order: H2, the sheet in both hands in a small
+  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (`superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
   `book.read` grip record exists: a short design first). The flat screens stay until then.
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; ownership and theft prompts, container weight built 2026-12-23, look owed.
 - [~] 2.3 **Text**: built; left: a script gets the answer of a box with buttons. `superfargoth/docs/specs/ui-text.md`.
@@ -166,7 +166,7 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 The player can: do the same job by fighting, sneaking, stealing, talking or magic, and the world reacts.
 
 - [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); both run in the game 2026-12-22; LW11b sweet spot built, off (`lock.by_hand`) until the owner tried it; next a locks scene, LW8 prompt,
-  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378; a theft's witness speaks since 2026-12-23); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
+  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378; a theft's witness speaks since 2026-12-23); a witness walks to report, fences as records: merged 2026-12-23, off; then sneak eye. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
 - Also here: NPC reactions (3.10 in section 5), persuasion and dialogue gates (2.4), spells outside a fight (CHAIN-2).
 
 ### 6. One evening of play
@@ -197,7 +197,7 @@ The whole game is a goal (owner 2026-12-21). Rule ports go on beside the chain w
 - [~] Quests and scripts that break, one by one: `docs/roadmaps/dialogue-quests.md`.
 - [~] Magic effects E5 and on, levelled lists, factions, diseases: `superfargoth/docs/specs/effects.md`, `docs/wiki/engine/rpg-and-scripting.md`.
 - [~] 3.10 **NPC AI**: next MA2 (packages and script AI become directives), MA4 (hello, fight, flee), AI8-AI13. `specs/ai.md`.
-- [~] 3.9 **Navigation**: NV-1, NV-2 wait; next NV5 per class on demand, NV7b, NV9-NV12 (NV9a: walkers cross ledges, merged 2026-12-23, off). `specs/nav.md`.
+- [~] 3.9 **Navigation**: NV-1, NV-2 wait; next NV5 per class on demand, NV7b, NV9-NV12 (NV9a: walkers and fighters climb, drop and jump, merged 2026-12-23, off, look and cost open). `specs/nav.md`.
 - [~] 1.17 **Game clock and calendar**: later, seasons that follow the months. `superfargoth/docs/specs/clock.md`.
 - [p] Setup screen (owner 2026-10-26): Morrowind path, mods, bake queue. `specs/setup.md`.
 
@@ -246,7 +246,8 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] 3.3 **Physics follow-ups**: PH-11, PH-18 wait; slice 13. `specs/physics-fix-plan.md`.
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
-- [~] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
+- [~] 3.11 **World interactivity**: IN0 core. `superfargoth/docs/specs/interaction.md`. **Priority (owner 2026-12-23): a weapon breaks a crate**
+  (C14, never built: only the dev key, falls, throws, fire and lock bashing damage objects); lane touch, for V1. With it BG-139, BG-155, BG-156.
   IN49a and b, levers and links (IN34), ladders (IN43), furniture (IN6) and hurting throws (IN36, both off) merged 2026-12-23, scene `level-touch-lab`; levers, buttons and the bell move. Left: first records for real objects.
 - [p] 3.11b **NPC life**: stopped by the owner 2026-12-09. `docs/roadmaps/life.md`.
 - [ ] Skin shading: one research pass first. Full row. Particles on `bevy_hanabi`: CHAIN-2b, section 3.
