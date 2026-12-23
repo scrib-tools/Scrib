@@ -8,7 +8,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements};
 use sf_coords::WorldTransform;
-use sf_records::{RecordDb, RecordId};
+use sf_records::RecordDb;
 use sf_rpg::{Attrs, PlayerId, StackId};
 use sf_world::{IndexedPlacement, PlacementId, PlacementOverlay, WorldspaceId};
 use sf_world_bevy::WorldOverlay;
