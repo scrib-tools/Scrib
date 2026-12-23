@@ -49,7 +49,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
 | What a swing throws up on a wall, a tree or a rock, by the surface's name | `sf.fx.surface` | `surface_fx.ron` |
 | What a landed hit shows (and may override in its feel), by weapon weight, tier and struck material | `sf.combat.hit_feel` | `hit_feel.ron` |
-| A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
+| A feel number of a system | `sf.tunable` over a declared tunable | the base game: `tunables.ron`; a mod: a line `name = value  # why` in its `tunables/<anything>.toml` (no manifest entry; spec `tunables.md`). Both live when saved in a dev build |
 
 ## How it works
 
@@ -59,7 +59,8 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 - **A missing word in a format** (a condition, a step) is added once, generic, with a test that uses it under a made-up
   name. Never a host, a state machine or a name test for one routine.
 - **Live edits, dev builds only.** A watcher publishes changed files; record files re-run the record step
-  (`mw_boot_bevy/src/hot_reload.rs:1`). Clip sources and graphs re-bake on a worker and swap
+  (`mw_boot_bevy/src/hot_reload.rs:1`), and tunables follow (`mw_exterior_bevy/src/quality_presets.rs`
+  `reload_mod_records`: a preset's value outranks a mod's, the log says so). Clip sources and graphs re-bake on a worker and swap
   (`mw_exterior_bevy/src/anim_hot.rs`); an animation that was playing restarts.
 
 ## Switches and counters

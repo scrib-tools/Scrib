@@ -50,9 +50,16 @@ pub struct LiveRecords(pub Arc<sf_records::RecordDb>);
 pub struct RecordsChanged {
     /// The changed record files (VFS paths).
     pub files: Vec<String>,
-    /// The reload's record errors (a file that failed to parse applies nothing): consumers that
+    /// The reload's record errors, each `<mod>: <what>` (a file that failed to parse applies nothing): consumers that
     /// can keep what they built before do so when this isn't empty (AIX-3, the AI's schedules).
     pub errors: Vec<String>,
+}
+
+impl RecordsChanged {
+    /// The mods with an error among [`Self::errors`]: a record of theirs may be missing for it alone.
+    pub fn broken_mods(&self) -> Vec<&str> {
+        self.errors.iter().filter_map(|e| e.split_once(": ").map(|(owner, _)| owner)).collect()
+    }
 }
 
 /// Data files that are neither records, scripts nor styles changed (a system's own `.ron`, AIX-3b): the
@@ -227,6 +234,8 @@ mod dev {
             .filter(|i| i.kind.area() == sf_mods::Area::Records && i.severity() == sf_mods::Severity::Error)
             .map(|i| format!("{}: {}", i.mod_id.as_ref().map(ToString::to_string).unwrap_or_default(), i.kind))
             .collect();
+        // Not in `errors`: the rest of the file applied, so nobody has to keep what they had.
+        let skipped = crate::mods::skipped_lines(&loaded.report);
         let db = Arc::new(std::mem::replace(&mut loaded.records, sf_records::RecordDb::new()));
         drop(guard);
         let names: Vec<String> = files.iter().map(|(owner, path)| format!("{path} ({owner})")).collect();
@@ -237,6 +246,9 @@ mod dev {
         );
         for e in &errors {
             warn!("hot reload: record error {e}");
+        }
+        for line in &skipped {
+            warn!("hot reload: line skipped, {line}");
         }
         world.insert_resource(LiveRecords(db));
         world.write_message(RecordsChanged { files: files.iter().map(|(_, p)| p.as_str().to_owned()).collect(), errors });
@@ -251,6 +263,73 @@ mod dev {
                     info!("hot reload: texture reloaded: {path}");
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::path::Path;
+        use std::time::{Duration, Instant};
+
+        use bevy::prelude::{AssetPlugin, AssetApp, MinimalPlugins};
+        use sf_tunables::presets::{RecordValue, TunableRecord};
+
+        use super::install as install_source;
+        use super::*;
+
+        fn write(path: &Path, text: &str) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        /// The watcher sees a mod's `tunables/` folder: a file saved, added and removed on disk comes out as
+        /// `RecordsChanged` with the value in `LiveRecords`; a bad line is not one of its errors.
+        #[test]
+        fn a_saved_tunables_file_reaches_the_live_records() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (game, user) = (tmp.path().join("game"), tmp.path().join("user"));
+            write(&game.join("Data Files/Morrowind.esm"), "");
+            let mine = user.join("mods/mine");
+            write(&mine.join("mod.toml"), "id = \"mine\"\nname = \"Mine\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\n");
+            let file = mine.join("assets/tunables/kite.toml");
+            write(&file, "kite.pull_n = 4.5\n");
+            write(&user.join("profiles/test.toml"), "enabled = [\"mine\"]\n");
+            let install = mw_install::MorrowindInstall::open(&game).unwrap();
+            let adapter = mw_mods::MwAdapter::new(install, Vec::new());
+            let mods = mw_mods::Mods::open(adapter, mw_mods::UserDirs::new(&user), "test").unwrap();
+            let loaded = mods.load(&sf_script::API_VERSION);
+            let vfs = loaded.vfs.clone();
+            assert!(loaded.mods.iter().any(|m| m.id().as_str() == "mine"), "{:?}", loaded.report.issues);
+            super::super::keep_profile(mods, loaded);
+
+            let mut app = App::new();
+            let source = install_source(&mut app, vfs);
+            app.register_asset_source(bevy_asset::io::AssetSourceId::Default, source);
+            app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>();
+            let mut saved = |change: &dyn Fn()| {
+                change();
+                let start = Instant::now();
+                loop {
+                    app.update();
+                    let sent: Vec<RecordsChanged> = app.world_mut().resource_mut::<Messages<RecordsChanged>>().drain().collect();
+                    if let Some(last) = sent.into_iter().next_back() {
+                        let live = app.world().resource::<LiveRecords>().0.clone();
+                        let get = |name: &str| live.get::<TunableRecord>(&sf_records::RecordId::new(name)).map(|r| r.value.clone());
+                        return (last, get("kite.pull_n"), get("kite.new"));
+                    }
+                    assert!(start.elapsed() < Duration::from_secs(20), "the watcher never told of the change");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            let pull = Some(RecordValue::Float(6.25));
+            let (sent, got, _) = saved(&|| write(&file, "kite.pull_n = 6.25 # stronger\nkite.oops\n"));
+            assert_eq!((got, sent.files.as_slice()), (pull.clone(), ["tunables/kite.toml".to_owned()].as_slice()));
+            assert!(!sent.errors.iter().any(|e| e.contains("kite.toml")), "{:?}", sent.errors);
+            let new = mine.join("assets/tunables/new.toml");
+            let (_, got, added) = saved(&|| write(&new, "kite.new = true\n"));
+            assert_eq!((got, added), (pull.clone(), Some(RecordValue::Bool(true))));
+            let (_, got, added) = saved(&|| std::fs::remove_file(&new).unwrap());
+            assert_eq!((got, added), (pull, None));
         }
     }
 }

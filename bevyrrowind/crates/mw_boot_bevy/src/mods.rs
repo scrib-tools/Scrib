@@ -145,11 +145,20 @@ pub fn load(mods: &Mods) -> LoadedProfile {
     for issue in &errors {
         eprintln!("error: {}{}", issue.mod_id.as_ref().map(|m| format!("{m}: ")).unwrap_or_default(), issue.kind);
     }
+    for line in skipped_lines(&loaded.report) {
+        eprintln!("warning: line skipped, {line}");
+    }
     let warnings = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Warning).count();
     if !errors.is_empty() || warnings > 0 {
         eprintln!("mods: {} errors, {warnings} warnings (`bevyrrowind mods report`)", errors.len());
     }
     loaded
+}
+
+/// The lines of tunables files that could not be read, each with its mod, file and line.
+pub(crate) fn skipped_lines(report: &sf_mods::ModReport) -> Vec<String> {
+    let skipped = report.issues.iter().filter(|i| matches!(i.kind, sf_mods::IssueKind::SkippedLine { .. }));
+    skipped.map(|i| format!("{}: {}", i.mod_id.as_ref().map(ToString::to_string).unwrap_or_default(), i.kind)).collect()
 }
 
 /// The VFS of the selected profile (no records).

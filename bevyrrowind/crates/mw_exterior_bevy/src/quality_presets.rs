@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use bevy::log::warn;
 use bevy::pbr::{DepthOnlyMaterialSettings, SkinUploadSettings};
 use bevy::prelude::*;
+use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use mw_devtools_bevy::perf::{Off, Part};
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 use sf_records::RecordDb;
@@ -35,7 +36,7 @@ use sf_sky_bevy::quality as q;
 use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
 use sf_tunables_bevy::sf_tunables::presets::{self as tp, MergedPresets, MergedValue, PresetBook, PresetRecord};
 use sf_tunables_bevy::sf_tunables::Def;
-use sf_tunables_bevy::{Presets, SetBy, Tunables, TunablesAppExt, Value};
+use sf_tunables_bevy::{Presets, SetBy, TunableSystems, Tunables, TunablesAppExt, Value};
 use sf_texture_bevy::sf_texture::stream as texture_stream;
 
 pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
@@ -133,7 +134,8 @@ fn off_values() -> [(Part, &'static str, Value); 9] {
 
 /// Writes the profile's `sf.tunable` values at the `Mod` layer again in `PreStartup`, after every plugin
 /// registered its tunables (the combat ones register with the player, BG-126), and warns about the
-/// ones refused (unknown names, bad values). Bindings pick the values up on the first frame.
+/// ones refused (unknown names, bad values). Bindings pick the values up on the first frame. A record
+/// file saved while the game runs (dev builds) brings the layer up to date ([`reload_mod_records`]).
 pub fn reapply_mod_records(app: &mut App, db: Option<std::sync::Arc<RecordDb>>) {
     let Some(db) = db else { return };
     app.add_systems(PreStartup, move |mut tunables: ResMut<Tunables>| {
@@ -141,6 +143,15 @@ pub fn reapply_mod_records(app: &mut App, db: Option<std::sync::Arc<RecordDb>>) 
             warn!("{refused}");
         }
     });
+    app.add_message::<RecordsChanged>()
+        .add_systems(PreUpdate, reload_mod_records.run_if(on_message::<RecordsChanged>).before(TunableSystems::Apply));
+}
+
+/// The `sf.tunable` records of the reloaded profile, live (a mod's `tunables/*.toml`, `records/*.ron`). A
+/// tunable the graphics preset writes keeps the preset's value; the log says so.
+fn reload_mod_records(mut changed: MessageReader<RecordsChanged>, live: Option<Res<LiveRecords>>, mut tunables: ResMut<Tunables>) {
+    let (Some(last), Some(live)) = (changed.read().last(), live) else { return };
+    sf_tunables_bevy::presets::reload_mod_values(&mut tunables, &live.0, &last.broken_mods());
 }
 
 fn set(tunables: &mut Tunables, name: &str, value: Value, layer: SetBy, note: String) {
@@ -568,6 +579,38 @@ mod tests {
         bind_live(&mut app);
         app.update();
         app
+    }
+
+    /// A saved record file (`RecordsChanged` with `LiveRecords`, as the dev watcher sends them) sets the value
+    /// the same frame; a line that is gone uncovers the default; a mod whose file broke keeps its values.
+    #[test]
+    fn a_saved_tunables_file_is_live() {
+        const PULL: Def<f32> = sf_tunables_bevy::sf_tunables::def!(float "kite.pull_n" = 3.0).range(0.0, 50.0);
+        #[derive(Resource, Default)]
+        struct Kite(f32);
+        let db = |value: Option<f64>| {
+            let mut db = RecordDb::new();
+            sf_tunables_bevy::presets::register_kinds(&mut db).unwrap();
+            let source = db.add_source("mine", &[]);
+            if let Some(x) = value {
+                let record = tp::TunableRecord { value: tp::RecordValue::Float(x), source: String::new(), at: "tunables/kite.toml:1".into() };
+                db.define(source, sf_records::RecordId::new("kite.pull_n"), record).unwrap();
+            }
+            std::sync::Arc::new(db)
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, sf_tunables_bevy::TunablesPlugin)).init_resource::<Kite>();
+        let _ = app.add_tunable(&PULL).bind_resource(|k: &mut Kite, v| k.0 = v);
+        reapply_mod_records(&mut app, Some(db(Some(4.0))));
+        app.update();
+        let mut seen = vec![app.world().resource::<Kite>().0];
+        for (value, errors) in [(Some(6.5), vec![]), (None, vec!["mine: record file x.ron: broken".to_owned()]), (None, vec!["other: broken".to_owned()])] {
+            app.insert_resource(LiveRecords(db(value)));
+            app.world_mut().write_message(RecordsChanged { files: Vec::new(), errors });
+            app.update();
+            seen.push(app.world().resource::<Kite>().0);
+        }
+        assert_eq!(seen, [4.0, 6.5, 6.5, 3.0]);
     }
 
     fn console(app: &mut App, name: &str, value: &str) {
