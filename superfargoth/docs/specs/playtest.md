@@ -1,6 +1,6 @@
 # Playtest: a test player inside the game
 
-Status: **spec, 2026-12-23; nothing built.** Crates (planned): `sf_playtest` (no Bevy: step format, runner), `sf_playtest_bevy`
+Status: **PT-1 being built, 2026-12-23 (cloud lane); nothing usable yet.** Crates (planned): `sf_playtest` (no Bevy: step format, runner), `sf_playtest_bevy`
 (the test player on the fixed tick), an adapter in `bevyrrowind/`. Replaces `bevyrrowind/tools/play/*.py` once PT-4 stands.
 
 ## Why
