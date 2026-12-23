@@ -54,7 +54,9 @@ use ngx::*;
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     path::PathBuf,
-    ptr, thread,
+    ptr,
+    sync::atomic::{AtomicU32, Ordering},
+    thread,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -63,6 +65,15 @@ use std::{
 #[unsafe(no_mangle)]
 pub extern "C" fn sf_dlss_abi_version() -> u32 {
     abi::ABI_VERSION
+}
+
+/// The network of the Super Resolution features created from now on ([`abi::SYMBOL_SET_MODEL`]).
+static MODEL: AtomicU32 = AtomicU32::new(0);
+
+/// See [`abi::SYMBOL_SET_MODEL`].
+#[unsafe(no_mangle)]
+pub extern "C" fn sf_dlss_set_model(preset: u32) {
+    MODEL.store(preset, Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
@@ -491,6 +502,18 @@ unsafe extern "C" fn create_super_resolution(
         InFeatureCreateFlags: create_flags(p.flags),
         InEnableOutputSubrects: p.output_subrects != 0,
     };
+    // One hint per mode; 0 is NGX's own default, so a feature after a hinted one is not left with the hint.
+    let model = MODEL.load(Ordering::Relaxed);
+    for name in [
+        NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA.as_ptr(),
+        NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality.as_ptr(),
+        NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced.as_ptr(),
+        NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance.as_ptr(),
+        NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance.as_ptr(),
+        NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality.as_ptr(),
+    ] {
+        NVSDK_NGX_Parameter_SetUI(sdk.cast(), name.cast(), model);
+    }
     let mut feature = ptr::null_mut();
     ngx!(NGX_VULKAN_CREATE_DLSS_EXT(
         command_buffer,

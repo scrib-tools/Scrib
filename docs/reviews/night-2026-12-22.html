@@ -26,7 +26,7 @@
 <li><b>Cast spells.</b> X casts, Z (the key marked W on your keyboard) changes spell. On yourself and by touch.</li>
 <li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out with the reason and not sold.</li>
 <li><b>Pick locks and disarm traps</b> with the tool in hand, on E. The chance is Morrowind's.</li>
-<li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. The scripted player did all of it in one run on 23 December at 14:52, on the next batch.</li>
+<li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. The scripted player did all of it in one run on 23 December, at 14:52 and again at 17:27; that version is now on main.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
 <li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open (seen 23 December, 12:14).</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
@@ -83,7 +83,7 @@
 <li><b>Bows shoot with the real game data since 23 December, 12:10</b> (one arrow, in the archery test level; it hit). Crossbows and throwing knives have their animations too but were not tried. All three are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it twice (the last time on 23 December, 14:52) and lost four times in between. Why its swings miss is not known (BG-456).</li>
+<li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (the last time on 23 December, 17:27) and lost four times in between. Why its swings miss is not known (BG-456).</li>
 <li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). One cause is gone: the paths of every house behind a nearby door were planned again some 80 times a walk, now never (BG-497); the number of slow frames did not fall with it. Near a lamp, all lamp shadows are still redrawn at once. A limit of 4 a frame left 1 and 6 frames over 25 ms on Medium, against 14 and 9 without; lamp shadows may then come a few frames late, so it stays off until you have looked (<code>shadow.lamp.static_faces_per_frame</code>).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>

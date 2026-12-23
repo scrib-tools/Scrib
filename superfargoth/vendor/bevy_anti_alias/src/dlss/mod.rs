@@ -223,6 +223,9 @@ pub struct Dlss<F: DlssFeature = DlssSuperResolutionFeature> {
     /// After setting this to true, it will automatically be toggled
     /// back to false at the end of the frame.
     pub reset: bool,
+    // superfargoth patch (own: DLSS model)
+    /// The Super Resolution network, by NGX's preset number (`nvsdk_ngx_defs.h`); 0 = NVIDIA's choice for the mode.
+    pub model: u32,
     #[reflect(ignore)]
     pub _phantom_data: PhantomData<F>,
 }
@@ -232,6 +235,7 @@ impl<F: DlssFeature> Default for Dlss<F> {
         Self {
             perf_quality_mode: Default::default(),
             reset: Default::default(),
+            model: 0,
             _phantom_data: Default::default(),
         }
     }
@@ -256,6 +260,7 @@ pub trait DlssFeature: Reflect + Clone + Default {
         upscaled_resolution: UVec2,
         perf_quality_mode: DlssPerfQualityMode,
         feature_flags: dlss_wgpu::DlssFeatureFlags,
+        model: u32,
         sdk: Arc<Mutex<dlss_wgpu::DlssSdk>>,
         device: &RenderDevice,
         queue: &RenderQueue,
@@ -297,6 +302,7 @@ impl DlssFeature for DlssSuperResolutionFeature {
         upscaled_resolution: UVec2,
         perf_quality_mode: DlssPerfQualityMode,
         feature_flags: dlss_wgpu::DlssFeatureFlags,
+        model: u32,
         sdk: Arc<Mutex<dlss_wgpu::DlssSdk>>,
         device: &RenderDevice,
         queue: &RenderQueue,
@@ -305,6 +311,7 @@ impl DlssFeature for DlssSuperResolutionFeature {
             upscaled_resolution.to_array(),
             perf_quality_mode,
             feature_flags,
+            model,
             sdk,
             device.wgpu_device(),
             queue.deref(),
@@ -347,6 +354,7 @@ impl DlssFeature for DlssRayReconstructionFeature {
         upscaled_resolution: UVec2,
         perf_quality_mode: DlssPerfQualityMode,
         feature_flags: dlss_wgpu::DlssFeatureFlags,
+        _model: u32,
         sdk: Arc<Mutex<dlss_wgpu::DlssSdk>>,
         device: &RenderDevice,
         queue: &RenderQueue,
