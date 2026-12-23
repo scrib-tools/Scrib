@@ -546,7 +546,8 @@ fn a_damaged_plugin_keeps_its_readable_records() {
     assert!(loaded.records.get::<Static>(&RecordId::new("zz_kept")).is_some());
     assert!(loaded.records.get::<Static>(&RecordId::new("zz_lost")).is_none());
     assert_eq!(loaded.records.get::<Static>(&RecordId::new("rock")).unwrap().mesh, "r2.nif");
-    let said: Vec<String> = loaded.report.issues.iter().map(ToString::to_string).collect();
+    // Errors: the start prints those, and only counts the warnings.
+    let said: Vec<String> = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Error).map(ToString::to_string).collect();
     for name in ["cut.esp", "huge.esp", "empty.esp"] {
         assert!(said.iter().any(|line| line.to_ascii_lowercase().contains(name)), "{name}: {said:#?}");
     }
