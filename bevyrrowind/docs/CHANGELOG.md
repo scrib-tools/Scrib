@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 First person (BG-529): empty hands show in a sprint only and wider apart; one value calms walking and running, one keeps the view still at a stop, both neutral until measured. Not run in the game yet.
 - 2026-12-23 Preparing the game's data: ends at once when nothing changed (`--full` looks at everything), each source and each cooked model is read once, ground textures at the size the graphics preset loads (`bake --quality`, `terrain.layers.bake_floor_px`). Not timed on a cold bake yet.
 - 2026-12-23 Less work where nothing happens, second part: closed screens, the crime rules, people who did not change and what follows the RPG state rest until something changes. Counted headless.
 - 2026-12-23 Scripts hide and show things that have no script of their own, by name; a new game hides whom the skipped character generation hides (DQ-7 part). The use prompt keeps its words while you look at the same thing.

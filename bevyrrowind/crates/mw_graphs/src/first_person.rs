@@ -258,6 +258,9 @@ pub struct StrideOver {
     pub plays: Option<String>,
     pub raise: f32,
     pub swing: f32,
+    /// Hands outward, each to its own side.
+    #[serde(default)]
+    pub apart: f32,
     /// Both arms as one, not in turn.
     #[serde(default)]
     pub together: bool,
@@ -283,7 +286,7 @@ impl ArmsMotion {
         if let Some(name) = stances.into_iter().find(|name| stance_value(name).is_none()) {
             return Err(format!("{FIRST_PERSON_PATH}: no stance {name}"));
         }
-        let finite = self.strides.iter().all(|s| s.raise.is_finite() && s.swing.is_finite());
+        let finite = self.strides.iter().all(|s| [s.raise, s.swing, s.apart].iter().all(|a| a.is_finite()));
         if finite && !self.camera.is_empty() && !self.arms.is_empty() { Ok(()) } else { Err(format!("{FIRST_PERSON_PATH}: motion: a camera joint, arms and finite angles")) }
     }
 }
@@ -333,12 +336,12 @@ mod tests {
         let shipped = FirstPersonBody::parse(&text).unwrap().motion;
         assert!(shipped.has_clips("loco") && shipped.has_clips("air.fall") && shipped.has_clips("land.hard"));
         assert!(!shipped.has_clips("loco.swim") && !shipped.has_clips("juggle.three"), "unnamed: the body's pose");
-        let more = text.replacen("clips: [", "clips: [\"juggle.*\", ", 1).replacen("strides: [", "strides: [(gait: Sneak, stances: [\"spell\"], raise: 1, swing: 2),", 1);
+        let more = text.replacen("clips: [", "clips: [\"juggle.*\", ", 1).replacen("strides: [", "strides: [(gait: Sneak, stances: [\"spell\"], raise: 1, swing: 2, apart: 3),", 1);
         let more = FirstPersonBody::parse(&more).unwrap().motion;
         assert!(more.has_clips("juggle.three"));
         let spell = stance_value("spell").unwrap();
         assert!(shipped.stride(StrideGait::Sneak, spell).is_none());
-        assert_eq!(more.stride(StrideGait::Sneak, spell).map(|s| s.swing), Some(2.0));
+        assert_eq!(more.stride(StrideGait::Sneak, spell).map(|s| (s.swing, s.apart)), Some((2.0, 3.0)));
         assert!(more.stride(StrideGait::Sneak, 0.0).is_none());
         assert!(FirstPersonBody::parse(&text.replacen("plays: Some(\"hh\")", "plays: Some(\"made up\")", 1)).is_err());
     }

@@ -175,7 +175,7 @@ fn measure_the_hands_on_screen() {
 const ALL: [Does; 8] = [Does::Idle, Does::Walk, Does::Run, Does::Sprint, Does::Sneak, Does::Turn, Does::Jump, Does::Fall];
 
 /// With a weapon out, in every move, the hand that holds it (the right one; both for fists and a spell) is ahead of the eye
-/// and on screen. Running and sprinting with empty hands, each fist comes into view in turn.
+/// and on screen. Sprinting with empty hands, each fist comes into view in turn; at any other pace neither does.
 #[test]
 fn hands_are_in_view_with_a_weapon_out_and_running() {
     for stance in Stance::ALL {
@@ -188,9 +188,10 @@ fn hands_are_in_view_with_a_weapon_out_and_running() {
             let (left, right) = (seen("Bip01 L Finger1"), seen("Bip01 R Finger1"));
             let always = shots.len();
             match (stance, does) {
-                (Stance::None, Does::Run | Does::Sprint) => {
+                (Stance::None, Does::Sprint) => {
                     assert!(left > 10 && right > 10, "{does:?}: left {left}, right {right} of {always}");
                 }
+                (Stance::None, Does::Walk | Does::Run) => assert_eq!((left, right), (0, 0), "{does:?}: empty hands stay out of view"),
                 (Stance::None, _) => {}
                 (_, Does::Sprint) => assert!(right > always / 4, "{does:?} {}: right {right} of {always}", stance.name()),
                 (Stance::HandToHand | Stance::Spell, _) => assert_eq!((left, right), (always, always), "{does:?} {}", stance.name()),
@@ -617,4 +618,49 @@ fn the_hand_is_in_view_for_most_of_a_draw_and_a_put_away() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The real body stands, walks, runs, sprints and stops, with nothing of the feel layers: where the drawn head is ahead of the feet,
+/// and what of it the eye takes. What the eye still moves here is the rig's own.
+#[test]
+#[ignore = "measurement: the eye ahead of the feet per gait and after a stop, and its rest of motion"]
+fn measure_the_eye_through_a_run_and_a_stop() {
+    for stance in [Stance::None, Stance::OneHand, Stance::TwoWide] {
+        let Some(mut sim) = Sim::new() else { return };
+        sim.stance = stance;
+        for does in [Does::Idle, Does::Walk, Does::Idle, Does::Run, Does::Idle, Does::Sprint, Does::Idle] {
+            sim.does = does;
+            let change: Vec<Vec3> = sim.run(45).iter().map(|s| s.eye).collect();
+            let steady: Vec<Vec3> = sim.run(180).iter().map(|s| s.eye).collect();
+            let (low, high) = steady.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), e| (l.min(*e), h.max(*e)));
+            let head = (0..90).fold((f32::MAX, f32::MIN), |(l, h), _| {
+                sim.step();
+                let z = crate::fp_eye::drawn_body(&sim.body, &sim.file, |p| p).expect("a head").0.z;
+                (l.min(z), h.max(z))
+            });
+            println!(
+                "{} {does:?}: head {:.3} to {:.3} m ahead; eye {:.3} m; in the first 0.75 s it moved {:.3} m ahead or back; then range side {:.4} up {:.4} ahead {:.4}",
+                stance.name(), head.0, head.1, high.z, (change[44].z - change[0].z).abs(), (high - low).x, (high - low).y, (high - low).z,
+            );
+        }
+    }
+}
+
+/// `apart` in the file takes each hand outward to its own side, and only while the body strides.
+#[test]
+fn hands_go_apart_by_the_files_word() {
+    let wide = |apart: f32| -> Option<f32> {
+        let mut sim = Sim::new()?;
+        sim.does = Does::Sprint;
+        for s in &mut sim.file.motion.strides {
+            s.apart = apart;
+        }
+        sim.run(60);
+        let shots = sim.run(60);
+        let frames = u16::try_from(shots.len()).ok()?;
+        Some(shots.iter().map(|s| sim.at(s, "Bip01 L Hand").distance(sim.at(s, "Bip01 R Hand"))).sum::<f32>() / f32::from(frames))
+    };
+    let (Some(together), Some(apart)) = (wide(0.0), wide(10.0)) else { return };
+    println!("hands {together:.3} m from each other, {apart:.3} with 10 degrees");
+    assert!(apart > together + 0.05, "{together} {apart}");
 }
