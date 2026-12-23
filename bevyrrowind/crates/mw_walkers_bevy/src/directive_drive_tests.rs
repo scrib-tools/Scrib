@@ -14,7 +14,9 @@ use mw_ai::packages::PackageExtra;
 use mw_world::convert::UNIT_METERS_F64;
 use sf_ai::{
     DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus, GameTime, Limit,
+    ModernPolicy,
 };
+use sf_ai_bevy::body::AiHurry;
 use sf_ai_bevy::{AiActor, AiDirectives};
 use sf_controller_bevy::{MoveIntent, Mover, MoverParams};
 use sf_coords::WorldPos;
@@ -398,4 +400,73 @@ fn an_investigation_walks_to_its_place_and_stands_there() {
     assert_eq!((drive.stats.goto_started, drive.stats.goto_finished), (1, 0));
     assert!(app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the investigation owns the actor");
     assert_eq!(app.world().get::<Walker>(e).unwrap().driver.arrival_count(), 0, "the wander stayed paused");
+}
+
+/// A witness's walk to a guard as `sf_crime_bevy::walk_report` gives it (an `Investigate` of source `Reaction` and origin
+/// `crime.report`, and an [`AiHurry`]), in the middle of the actor's wander: its body gets within reach faster than it
+/// walks and stands there; taken back, it wanders on around its old home.
+#[test]
+fn a_crime_report_is_walked_in_a_hurry_and_then_the_wander_goes_on() {
+    let mut app = app_with(|_| {});
+    let (e, ids) = spawn(&mut app, 1, Vec::new());
+    let stay = ids[0];
+    for _ in 0..(5 * HZ) {
+        app.update();
+    }
+    let wanders = |app: &App| app.world().get::<Walker>(e).unwrap().driver.arrival_count();
+    let (from, before) = (position(&app, e), wanders(&app));
+    let guard = from.offset(TRAVEL);
+    let report = {
+        let mut stacks = app.world_mut().resource_mut::<AiDirectives>();
+        let stack = stacks.get_mut(ActorKey(1)).unwrap();
+        let to = DirectiveKind::Investigate(Location::new(nav_ws(), guard));
+        let spec = DirectiveSpec::new(to, DirectiveSource::Reaction).origin("crime.report");
+        let clock = stack.clock();
+        stack.push(spec, clock, &ModernPolicy, &mut Vec::new())
+    };
+    app.world_mut().entity_mut(e).insert(AiHurry(1.5));
+    let mut arrived = None;
+    for tick in 0..(20 * HZ) {
+        app.update();
+        assert_eq!(stack(&app, 1).status(report), DirectiveStatus::Serving, "tick {tick}");
+        // The report arrives within 2 m of the guard (`crime.report.reach_m`).
+        if planar(position(&app, e), guard) <= 2.0 {
+            arrived = Some(tick);
+            break;
+        }
+    }
+    let ticks = arrived.expect("the witness never got to the guard");
+    let walked = SPEED * ticks as f32 / HZ as f32;
+    assert!(walked < planar(from, guard) - 2.0, "no faster than its walk: {ticks} ticks");
+
+    // It comes to rest and stays while the directive serves.
+    for _ in 0..(5 * HZ) {
+        app.update();
+    }
+    let at = position(&app, e);
+    for _ in 0..(5 * HZ) {
+        app.update();
+    }
+    assert!(planar(at, guard) <= 2.0 && planar(position(&app, e), at) < 0.1, "it does not stand");
+    assert_eq!((stack(&app, 1).status(report), wanders(&app)), (DirectiveStatus::Serving, before));
+
+    // The walk is over: the directive and the hurry go.
+    {
+        let mut stacks = app.world_mut().resource_mut::<AiDirectives>();
+        let stack = stacks.get_mut(ActorKey(1)).unwrap();
+        let clock = stack.clock();
+        stack.cancel(report, clock, &ModernPolicy, &mut Vec::new());
+    }
+    app.world_mut().entity_mut(e).remove::<AiHurry>();
+    let mut far_late = 0.0_f32;
+    for tick in 0..(60 * HZ) {
+        app.update();
+        if tick >= 20 * HZ {
+            far_late = far_late.max(planar(position(&app, e), home()));
+        }
+    }
+    assert_eq!(stack(&app, 1).status(stay), DirectiveStatus::Serving);
+    assert!(wanders(&app) >= before + 2, "{} wander arrivals after the report, {before} before", wanders(&app));
+    let radius = app.world().get::<Walker>(e).unwrap().driver.planner.wander.distance;
+    assert!(far_late <= radius + 1.0, "wanders {far_late} m from its home (radius {radius})");
 }
