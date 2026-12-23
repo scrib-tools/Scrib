@@ -1081,7 +1081,8 @@ fn run(cli: Cli) -> Result {
         Command::Info { conflicts } => info(&install, &origin, conflicts),
         Command::Bake { cache, only_map: false, set, tunables, .. } => {
             use mw_devtools_bevy::perf::tunables::{run_overrides, store_with};
-            mw_boot_bevy::bake::run(&install, cache, &store_with(&run_overrides(&set, &tunables, true, None)?)?)
+            let tunables = store_with(&run_overrides(&set, &tunables, true, None)?)?;
+            mw_boot_bevy::bake::run(&install, cache, &tunables, &mw_boot_bevy::prepare::printed())
         }
         Command::Bake { cache, only_map: true, map_out, map_png, .. } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),

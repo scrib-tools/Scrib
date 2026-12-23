@@ -11,18 +11,22 @@ use mw_bake::{BakeSummary, VfsInputs, world};
 use mw_install::MorrowindInstall;
 use mw_world::MwTerrainSource;
 use sf_bake::Store;
+use sf_ui::progress::Progress;
 
 use crate::Result;
+use crate::prepare::{Gate, Stopped, counting};
 
 /// The cache root: `--cache`, else the platform's local data dir.
 pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
     explicit.or_else(mw_bake::default_cache_root).ok_or_else(|| "no local data directory; pass --cache".into())
 }
 
+/// `progress`: told each phase (`prepare.rs` says how it is asked to stop: [`crate::prepare::Stopped`]).
 /// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`).
 #[allow(clippy::too_many_lines)]
-pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tunables::Tunables) -> Result {
+pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tunables::Tunables, progress: &Progress) -> Result {
     let started = Instant::now();
+    progress.begin("content", 0);
     let root = cache_root(cache)?;
     let (vfs, content, fingerprint, textures) = crate::mods::load_content(install, false)?;
     let loaded = started.elapsed();
@@ -68,55 +72,84 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     );
     let prepared = prepare.elapsed();
 
-    let mut baker = mw_bake::model_baker(store.clone(), inputs.clone());
+    // Each phase asks first whether to stop: what is kept stays, the manifest is the old one. `stops`: also on the way
+    // (`Gate`), for the phases whose steps hand on every error; one that goes on without a product would keep the result.
+    let gate = Arc::new(Gate::new(inputs.clone(), progress.clone()));
+    let phase = |id: &str, total: usize, stops: bool| -> Result {
+        gate.shut(false);
+        if progress.stopped() {
+            inputs.save()?;
+            return Err(Stopped.into());
+        }
+        gate.shut(stops);
+        progress.begin(id, total as u64);
+        Ok(())
+    };
+    let mut baker = mw_bake::model_baker(store.clone(), gate.clone());
     // Meshes + LODs, and each model's static collision source (bake-adapter.md).
     let mut keys = mw_bake::model_keys(&paths);
     keys.extend(mw_bake::collision::collision_keys(&paths));
-    let report = baker.bake(&keys);
+    phase("models", keys.len(), true)?;
+    let report = counting(&baker, &keys, progress, || baker.bake(&keys));
+    phase("ground", 0, false)?;
     let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths);
     // Navmeshes (nav.md "Bake"): after the collision cook and the terrain, which the tiles read.
     let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
+    phase("nav", 0, true)?;
     let nav = mw_bake::nav::bake_nav(&mut baker, &db, &paths, nav_setup);
     // Furniture interactable defs (interaction-adapter.md "Defs from the census"): census models measured.
+    phase("objects", 0, false)?;
     let interact = mw_bake::interact::bake_interact(&mut baker, &db);
     // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
     let lamps = mw_bake::lamps::bake_lamp_emitters(&mut baker, &db);
     // Far field (far-field.md): L1-L3 proxies and impostors over the exterior.
+    phase("far", 0, false)?;
     let far = mw_bake::far::bake_far(&mut baker, &db, &[world::exterior()]);
     // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
+    phase("actors", 0, false)?;
     let (anim, rig_keys) = bake_actors(&mut baker, &db, &vfs, &anim_sources);
     // Item bodies and the settle test of placed items (physics-adapter.md "Items").
+    phase("items", 0, false)?;
     let bodies = mw_bake::body::bake_bodies(&baker, &db, &paths);
     let items = mw_bake::body::check_items(&mut baker, &db);
     // Legacy scripts (scripting-adapter.md, M5 W2): MWScript -> Luau modules + bytecode, coverage report.
+    phase("scripts", 0, false)?;
     let scripts = mw_bake::script::bake_scripts(&mut baker, &store, &db);
     // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
+    phase("light", 0, true)?;
     let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
     // Texture cook (textures.md §5): every other referenced texture as BCn KTX2, after de-light (it skips de-lit ones).
+    phase("textures", 0, true)?;
     let cook = mw_bake::cook::bake_cook(&mut baker, &vfs, &delight, &textures);
     // Static scene (static-scene.md, scene-runtime-plan.md §3.3): one `scene.cells` table per
     // exterior cell, then the geometry of every chain they name. After the terrain (each cell's
     // land minimum) and the de-light (per-texture alpha classes): `bake_scene` refuses otherwise.
     let ext = [world::exterior()];
+    phase("scene", 0, false)?;
     let scene = mw_bake::scene::bake_scene(&mut baker, &db, &ext);
     let chains = scene.as_ref().ok().map(|_| mw_bake::scene::bake_chains(&baker, &ext));
     // Texture demand (textures.md §6, S3b): UV density per model + clusters per cell, after the cook (companions).
+    phase("demand", 0, false)?;
     let demand = mw_bake::demand::bake_demand(&mut baker, &ext);
     // Pipeline warm-up catalog (pipeline-warmup.md §7, W4a): the distinct specimens of the cooked
     // models and rigs, after the texture bake (alpha classes, companions).
+    phase("warmup", 0, false)?;
     let catalog_models = mw_bake::catalog::catalog_models(&db, &paths, &rig_keys);
     let catalog = mw_bake::catalog::bake_catalog(&mut baker, mw_bake::catalog::MwCatalogSource::new(catalog_models));
     // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
+    phase("rocks", 0, false)?;
     let rocks = bake_rock_libraries(&mut baker);
     // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
     // cannot bake is reported, never a failed bake (the game starts without one).
     let mut manifest = baker.manifest();
+    phase("map", 0, false)?;
     let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None);
     if let Some(m) = &map {
         manifest.merge(m);
     }
     // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
     // store for the game.
+    phase("water", 0, false)?;
     let waters = Instant::now();
     mw_bake::water::register(&mut baker, &db, nav.world.clone());
     let baker = Arc::new(baker);
@@ -131,6 +164,7 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     });
     // The tiles of solids the solves asked for: the game lays the same ones on its ground.
     manifest.merge(&baker.manifest());
+    phase("finish", 0, false)?;
     let save = Instant::now();
     inputs.save()?;
     store.save_manifest(&profile, &manifest)?;

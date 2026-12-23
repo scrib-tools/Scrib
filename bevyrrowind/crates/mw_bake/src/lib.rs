@@ -159,7 +159,7 @@ pub fn bake_models(store: Store, inputs: Arc<VfsInputs>, models: &[String]) -> (
 /// nothing: callers pick the keys ([`model_keys`],
 /// [`collision::collision_keys`]). The mesh steps give every material a
 /// tangent basis ([`cook::tangent_rule`]), whatever the texture profiles.
-pub fn model_baker(store: Store, inputs: Arc<VfsInputs>) -> Baker {
+pub fn model_baker(store: Store, inputs: Arc<dyn sf_bake::Inputs>) -> Baker {
     let mut baker = Baker::new(store, inputs);
     let tangents = || Some(cook::tangent_rule());
     baker
