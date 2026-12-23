@@ -215,6 +215,11 @@ leaves the focus where it is, `ui.scroll.stick_speed` times the visible height a
 have more than they show, a text goes first (nothing in it takes focus, so nothing else can reach it), then the list that holds
 the focus, then the first. A map pans under it in both directions. The next step of the d-pad brings the focus back in view.
 
+**Button legend** (off, `ui.legend.enabled`). With a pad in use, one line at the bottom of the open menu names its buttons and what they do in
+its present state, a trade's count dialog for one; a button that does nothing now is left out. The glyphs come from the live keymap and the
+pad's family, so a rebind shows at once; the words are the screens' own labels, localized. No line for mouse and keyboard, over play, or
+while an input is captured. A screen whose footer names its verbs already gives no list.
+
 **Keybinds screen (U6).** One keymap holds the UI actions and whatever a game registers
 (gameplay context), each with slots per device (keyboard/mouse, gamepad), defaults and the
 scopes where it is live. The screen lists rows per context and device, captures an input for a
@@ -505,11 +510,13 @@ diacritic-folding search, barter prices.
 `sf_ui` (`input`, `keymap`, `rebind`), `sf_ui_bevy` (`actions`, `keybinds`, `profile`), screen in
 `sf_ui_screens`. Over `bevy_enhanced_input` (no per-device slots, scopes or capture there). Bindings live
 only in `Profile::bindings` (not BEI's `SettingsGroup`), per action only the devices that differ
-(`confirm = { kbm = ["key:Space"] }`); unregistered actions' entries pass through. Input names are the model
+(`confirm = { kbm = ["key:Space"] }`); unregistered actions' entries pass through. A default the
+profile does not name gives way to the same input saved on a conflicting action (a new action on a button the player uses): unbound
+until the player frees the input, not written down; a required action keeps its last one; "keep both" saves both. Input names are the model
 (`key:Ctrl+KeyS`, `pad:South`, `stick:Left`), validated by the engine. `sf_ui::Keymap` (`ActionDef` with
 slots, defaults, `required`, scopes): conflicts when scopes meet and inputs overlap (partial included),
 `propose` → `apply(Swap | Unbind | KeepBoth)`, required actions keep a binding per device, resets,
-`rows(context)`. Capture (`Rebinder`) arms after release, has no cancel input (5 s timeout), and blocks UI
+`rows(context)`. Capture (`Rebinder`) arms after release, has no cancel input (5 s timeout, real time: menus pause the game's), and blocks UI
 actions until release. `UiKeymap` is the source of truth (games link their scope to `HUD_SCOPE`); glyphs per
 `GamepadFamily`. Key glyphs say what the player's
 keyboard prints (`sf_ui::KeyNames`: the Windows layout at start, then each letter typed). Leftover: per-pad bindings for local co-op.

@@ -11,7 +11,7 @@ use bevy_math::{Affine3A, DVec3, IVec3, Quat, Vec2, Vec3};
 use bevy_mesh::MeshPlugin;
 use bevy_pbr::StandardMaterial;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
-use mw_interaction::{LightFacts, SpillParams};
+use mw_interaction::LightFacts;
 use mw_interaction_bevy::{DoorHook, LightAnchor, LightFactsTable, LightHook, TravelDoors};
 use mw_scripts_bevy::{ActivePlacements, LiveStatics, hook_placements};
 use sf_coords::{WorldPos, WorldTransform};
@@ -166,7 +166,7 @@ fn place_with(solid: bool) -> App {
         .add_systems(PostStartup, (hook_placements, hook_the_rest));
     mw_walkers_bevy::hidden::add(&mut app);
     add(&mut app);
-    crate::breakable::add(&mut app, |_| SpillParams::default());
+    crate::breakable::add(&mut app, crate::breakable::SpillHost::default());
     app.finish();
     app.cleanup();
     let mut spawners = PlacementSpawners::default();

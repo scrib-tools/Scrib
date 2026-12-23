@@ -251,7 +251,10 @@ fn name_soul(db: &RecordDb, stack: &ItemStack, info: ItemInfo) -> ItemInfo {
 /// Item display data from the records: Morrowind's item classes share name, icon, weight, value.
 impl ItemCatalog for ItemRecords {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        name_soul(&self.0, stack, item_info(&self.0, &stack.item))
+        // The bag's model and keywords: a chest's cells show the same rendered picture from the same side. Without the
+        // numbers and the line, which these windows have no words for.
+        let info = ItemInfo { stats: Vec::new(), line: None, ..carry_info(&self.0, &InventoryData::default(), &stack.item) };
+        name_soul(&self.0, stack, info)
     }
 
     fn stats(&self) -> &[StatDef] {
@@ -456,7 +459,9 @@ pub fn container_view(db: &RecordDb, items: &dyn ItemCatalog, slots: &SlotTable,
 /// The container window's title: the CONT record's name (`OpenMW` `ContainerWindow::setPtr`:
 /// `getClass().getName`), the id when it has none.
 pub fn container_title(db: &RecordDb, record: &RecordId) -> String {
-    // A container's name, or a searched body's (`body_loot.rs`).
+    // A container's name, or a searched body's (`body_loot.rs`); one placed by a list has the name of what the list shows.
+    let picked = db.get::<tes3::esp::LeveledCreature>(record).and_then(|_| mw_actors::leveled_pick(db, record));
+    let record = picked.as_ref().map_or(record, |(_, id)| id);
     let name = db
         .get::<Container>(record)
         .map(|c| c.name.clone())

@@ -13,7 +13,7 @@
 //!   `find_path`, `raycast`, polygon state patches) and [`NavError`]; NV3 adds the read-only
 //!   [`TileSummary`] and [`TileGeometry`] accessors for stats and debug draw (`sf_nav_bevy`).
 //! - [`baked`] (NV4a): the bake's products as the runtime reads them ([`BakedTile`] with its
-//!   [`DoorPolys`], [`NavLinks`], [`CoarseGraph`]); the steps are `sf_nav_bake`. The trait's
+//!   [`DoorPolys`], [`NavLinks`]); the steps are `sf_nav_bake`. The trait's
 //!   bake-side [`NavBackend::read_tile_blob`] decodes a blob into [`BlobTile`].
 //! - [`ring`] (`NV4c`, `NV5`): [`NavRing`], the resident tiles' outcomes and the layout mapping
 //!   them to the streaming scheduler's grid products, which plan residency around every gameplay
@@ -39,6 +39,7 @@
 //! (NV10). The navmesh-rs
 //! backend is `sf_nav_recast` (NV2).
 
+pub mod agents;
 pub mod backend;
 pub mod baked;
 pub mod corridor;
@@ -59,8 +60,7 @@ pub use backend::{
     NavError, PolyEdge, SurfaceMove, TileGeometry, TileInput, TileSide, TileSummary,
 };
 pub use baked::{
-    BakedTile, CoarseEdge, CoarseGraph, CoarseNode, CoarseNodeKind, DoorApproach, DoorPolys,
-    NavLinks,
+    BakedTile, DoorApproach, DoorPolys, NavLinks,
 };
 pub use corridor::{
     CorridorLink, CORNER_PRUNE_DIST_M, CorridorConfig, CorridorStep, PathCorridor, merge_shortcut,

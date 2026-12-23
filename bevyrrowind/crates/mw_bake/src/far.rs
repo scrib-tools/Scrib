@@ -18,7 +18,7 @@
 //!   `SetPos`, `Position`…, so it stays its own entity. A token match, so a
 //!   false positive (an id that is also a variable name) only keeps an object
 //!   out of the merge. Decorative breakable statics (urns and pots,
-//!   `mw_interaction::breakable::classify`, interaction-destruction.md
+//!   `mw_interaction::BreakClasses`, interaction-destruction.md
 //!   "Static removal", `IN38c3`) stay out too, whatever the runtime rule
 //!   switch: a break removes one placement, which a merged mesh cannot drop. So does movable furniture (a record
 //!   the interaction records bind to a prop class: chairs, stools; BG-208): its body moves, a merged mesh does not. So
@@ -38,14 +38,14 @@ use mw_world::source::collect_script_tokens;
 pub(crate) use mw_world::source::script_tokens;
 use sf_bake::{Baker, BakeReport, Digest};
 use sf_lod::bake::FarBake;
-use sf_lod::{FarBakeSettings, FarLight, FarPolicy, FarSource, ModelSummary, TextureDecoder, TextureImage};
+use sf_lod::{FarBakeSettings, FarLight, FarPolicy, FarSource, MeanTexels, ModelSummary, TextureDecoder, TextureImage, mean_stride};
 use sf_records::{RecordDb, RecordId};
 use sf_world::{Placement, WorldspaceId};
 use mw_interaction::breakable::Source;
-use mw_interaction::{BreakFacts, Eligibility};
+use mw_interaction::{BreakClasses, BreakFacts, Eligibility};
 use tes3::esp::{Activator, Light, LightFlags, Static};
 
-use crate::textures::decode_rgba;
+use crate::textures::{decode_rgba, decode_texels};
 
 /// Flora at least this tall (meters) is drawn as an impostor.
 pub const IMPOSTOR_MIN_HEIGHT: f32 = 3.0;
@@ -150,10 +150,11 @@ impl MwFarSource {
 /// game's `BreakablesTable` (a `STAT` has no script; one a script names is already vetoed by its
 /// token, so `named_by_script` stays false here).
 fn breakable_statics(db: &RecordDb) -> BTreeSet<String> {
+    let (classes, _) = BreakClasses::from_db(db);
     db.iter::<Static>()
         .filter(|(id, _)| {
             let facts = BreakFacts { source: Source::Static, id: id.as_str(), model: "", organic: false, activate_script: false, named_by_script: false };
-            matches!(mw_interaction::breakable::classify(&facts), Eligibility::Breakable(_))
+            matches!(classes.classify(&facts), Eligibility::Breakable(_))
         })
         .map(|(id, _)| id.as_str().to_ascii_lowercase())
         .collect()
@@ -262,6 +263,10 @@ impl TextureDecoder for MwTextures {
         let img = decode_rgba(path, bytes).ok()?;
         Some(TextureImage { width: img.width, height: img.height, rgba: img.rgba })
     }
+
+    fn mean_texels(&self, path: &str, bytes: &[u8]) -> Option<MeanTexels> {
+        decode_texels(path, bytes, mean_stride).ok().map(MeanTexels)
+    }
 }
 
 /// Summary of blended far-field proxy submeshes baked into L1/L2 nodes (B5).
@@ -313,8 +318,9 @@ pub fn blended_proxy_summary(manifest: &sf_bake::Manifest, store: &sf_bake::Stor
 /// world steps) and bakes the far field of `worldspaces`.
 pub fn bake_far(baker: &mut Baker, db: &RecordDb, worldspaces: &[WorldspaceId]) -> BakeReport {
     let source = Arc::new(MwFarSource::build(db));
-    FarBake::with_textures(source, FarBakeSettings::default(), Arc::new(MwTextures)).register(baker);
-    FarBake::bake_worldspaces(baker, worldspaces)
+    let far = FarBake::with_textures(source, FarBakeSettings::default(), Arc::new(MwTextures));
+    far.register(baker);
+    far.bake_worldspaces(baker, worldspaces)
 }
 
 #[cfg(test)]
@@ -385,6 +391,9 @@ mod breakable_tests {
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).unwrap();
         let source = db.add_source("test", &[]);
+    mw_interaction::break_class::register_kinds(&mut db).unwrap();
+    let shipped = mw_base::GAME.text("records/breakables.ron");
+    sf_records::apply_record_file(&mut db, source, &shipped, sf_records::RecordFormat::Ron).unwrap();
         for id in statics {
             db.define(source, RecordId::new(id), Static { id: (*id).into(), mesh: format!("x/{id}.nif"), ..Default::default() }).unwrap();
         }

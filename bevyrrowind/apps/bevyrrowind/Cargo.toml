@@ -43,7 +43,7 @@ dlss = ["bevy/dlss", "sf_sky_bevy/dlss", "mw_environment_bevy/dlss", "mw_devtool
 trace = ["bevy/trace_chrome"]
 # The same spans without the trace file: `BEVYRROWIND_SYSTEM_TIMES=<file>` sums them per system
 # (`sf_diag_bevy::system_times`, docs/perf.md).
-system-times = ["bevy/trace"]
+system-times = ["bevy/trace", "bevy/debug"]
 tracy = ["bevy/trace_tracy"]
 
 [dependencies]

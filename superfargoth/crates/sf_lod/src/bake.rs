@@ -2,7 +2,8 @@
 //!
 //! | Step | Subject | Reads | Output |
 //! |---|---|---|---|
-//! | `lod.policy` | model path | `mesh.cook`, else `mesh.rest` | `(FarPolicy, ModelSummary)` |
+//! | `lod.texture` | `<kind>/<texture path>` | the texture file | the texture's averages, `None` without a readable file |
+//! | `lod.policy` | model path | `mesh.cook`, else `mesh.rest`; *dynamic*: `lod.texture` | `(FarPolicy, ModelSummary)` |
 //! | `lod.impostor` | model path | `mesh.cook`, else `mesh.rest` | [`ImpostorAtlas`] |
 //! | `lod.l1` | `<ws>/<x>,<y>,<z>` (cell) | `world.page`; *dynamic*: `lod.policy`, `mesh.cook` | [`NodeBlob`] |
 //! | `lod.l2` | `<ws>/<x>,<y>,<z>` (node) | `world.dir`; *dynamic*: child `lod.l1` | [`NodeBlob`] |
@@ -11,17 +12,21 @@
 //! | `lod.near` | `<ws>/<x>,<y>,<z>` (cell) | `world.page`; *dynamic*: `mesh.cook` | [`NearCombine`] (precombine.md) |
 //!
 //! Every key includes [`FarBakeSettings::key_bytes`] and the adapter's
-//! [`FarSource::fingerprint`]. [`FarBake::bake_worldspaces`] bakes level by
-//! level, each level's nodes in parallel.
+//! [`FarSource::fingerprint`] (`lod.texture`: the decoder's version only).
+//! [`FarBake::bake_worldspaces`] bakes the texture averages, then the policies,
+//! then level by level, each level's nodes in parallel.
 
-use std::collections::BTreeMap;
+mod texture_mean;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{IVec3, Vec2, Vec3, Vec4};
-use sf_bake::{BakeError, BakeReport, Baker, PlanCx, ProductKey, RunCx, Step};
+use rayon::prelude::*;
+use sf_bake::{BakeError, BakeReport, Baker, Digest, PlanCx, ProductKey, RunCx, Step};
 use sf_model::steps::{MeshCookStep, MeshRestStep};
-use sf_model::{AlphaMode, Cooked, CookedModel};
+use sf_model::{AlphaMode, Cooked, CookedModel, Material};
 use sf_vfs::VfsPath;
 use sf_world::bake::{DIR_STEP, PAGE_STEP, page_subject, worldspace_subject};
 use sf_world::{CellDirectory, IndexPage, Partition, WorldspaceId};
@@ -32,7 +37,8 @@ use crate::impostor::{CaptureMesh, capture};
 use crate::node::NodeKey;
 use crate::policy::{FarPolicy, FarSource, ModelSummary, default_policy};
 use crate::texture::{TextureDecoder, TextureImage};
-pub use crate::products::{DIR_STEP as DIR_STEP_LOD, IMPOSTOR_STEP, L1_STEP, L2_STEP, L3_STEP, NEAR_STEP, POLICY_STEP, level_step, node_subject};
+pub use crate::products::{DIR_STEP as DIR_STEP_LOD, IMPOSTOR_STEP, L1_STEP, L2_STEP, L3_STEP, NEAR_STEP, POLICY_STEP, TEXTURE_STEP, level_step, node_subject};
+pub use texture_mean::{MeanKind, TextureStep};
 use crate::near::{NearCombine, build_near};
 use crate::products::parse_node;
 
@@ -76,8 +82,18 @@ impl FarBake {
         Ok(None)
     }
 
+    /// The `lod.texture` product a material's proxy albedo reads: none without a texture or a decoder.
+    fn mean_key(&self, m: &Material) -> Option<ProductKey> {
+        self.textures.as_ref()?;
+        let kind = match m.alpha {
+            AlphaMode::Blend => MeanKind::Blended,
+            alpha => MeanKind::passing(cutoff(alpha).max(0.01)),
+        };
+        Some(kind.key(m.base_color_texture.as_deref()?))
+    }
+
     /// Each material's texture (`None` without one or without a decoder).
-    fn material_textures(&self, cx: &mut RunCx<'_>, model: &CookedModel) -> Result<Vec<Option<TextureImage>>, BakeError> {
+    pub(crate) fn material_textures(&self, cx: &mut RunCx<'_>, model: &CookedModel) -> Result<Vec<Option<TextureImage>>, BakeError> {
         let mut out = Vec::with_capacity(model.materials.len());
         for m in &model.materials {
             out.push(match &m.base_color_texture {
@@ -92,10 +108,11 @@ impl FarBake {
         &self.settings
     }
 
-    /// Registers the seven steps (the baker also needs `mesh.cook` and the
+    /// Registers the eight steps (the baker also needs `mesh.cook` and the
     /// `world.*` steps).
     pub fn register(self: &Arc<Self>, baker: &mut Baker) {
         baker
+            .register(TextureStep(self.textures.clone()))
             .register(PolicyStep(self.clone()))
             .register(ImpostorStep(self.clone()))
             .register(NodeStep { far: self.clone(), level: 1 })
@@ -110,10 +127,11 @@ impl FarBake {
         ProductKey::new(DIR_STEP_LOD, worldspace_subject(ws))
     }
 
-    /// Bakes whole worldspaces: every L1 node in parallel, then L2, then
-    /// L3, then the directory and the impostor atlases it names. The world
-    /// index (`world.dir`) must be bakeable on the same baker.
-    pub fn bake_worldspaces(baker: &Baker, worldspaces: &[WorldspaceId]) -> BakeReport {
+    /// Bakes whole worldspaces: the texture averages, the policies, every L1
+    /// node in parallel, then L2, then L3, then the directory and the impostor
+    /// atlases it names. The world index (`world.dir`) must be bakeable on the
+    /// same baker.
+    pub fn bake_worldspaces(&self, baker: &Baker, worldspaces: &[WorldspaceId]) -> BakeReport {
         let started = Instant::now();
         let mut products = Vec::new();
         let mut cells: BTreeMap<WorldspaceId, Vec<IVec3>> = BTreeMap::new();
@@ -128,6 +146,7 @@ impl FarBake {
                 Err(e) => products.push((key, Err(Arc::new(e)))),
             }
         }
+        self.bake_policies(baker, &cells);
         for level in 1..=3 {
             let keys: Vec<ProductKey> =
                 cells.iter().flat_map(|(ws, c)| nodes_of(level, c).into_iter().map(move |k| node_key(ws, k))).collect();
@@ -154,6 +173,38 @@ impl FarBake {
         atlases.dedup();
         products.extend(baker.bake(&atlases).products);
         BakeReport { products, steps: baker.step_stats(), elapsed: started.elapsed() }
+    }
+
+    /// The policies the L1 nodes of `cells` read, and before them the texture averages those read. The nodes would bake
+    /// both on demand, but neighbours share models and models share textures, and nothing ever waits for a product
+    /// another thread makes: each would be made several times at once (`StepStats::duplicates`). What fails here is
+    /// told by whoever needs it.
+    fn bake_policies(&self, baker: &Baker, cells: &BTreeMap<WorldspaceId, Vec<IVec3>>) {
+        let pages: BTreeSet<ProductKey> = cells
+            .iter()
+            .flat_map(|(ws, c)| c.iter().map(move |c| ProductKey::new(PAGE_STEP, page_subject(ws, Partition::page_of(*c)))))
+            .collect();
+        let pages: Vec<Digest> = baker.bake(&Vec::from_iter(pages)).products.into_iter().filter_map(|(_, d)| d.ok()).collect();
+        let models: BTreeSet<VfsPath> = pages
+            .par_iter()
+            .filter_map(|d| IndexPage::from_bytes(&baker.store().get(d).ok()?).ok())
+            .flat_map_iter(|page| page.cells)
+            .flat_map_iter(|cell| cell.placements)
+            .filter(|p| crate::far_eligible(&p.placement))
+            .filter_map(|p| p.placement.model)
+            .collect();
+        if self.textures.is_some() {
+            let means: BTreeSet<ProductKey> = models
+                .par_iter()
+                .filter_map(|m| cooked_with(m.as_str(), |step, model| {
+                    let digest = baker.product(&ProductKey::new(step, model))?;
+                    Ok(baker.store().get(&digest)?)
+                }).ok()?)
+                .flat_map_iter(|model| model.materials.iter().filter_map(|m| self.mean_key(m)).collect::<Vec<_>>())
+                .collect();
+            baker.bake(&Vec::from_iter(means));
+        }
+        baker.bake(&models.iter().map(|m| ProductKey::new(POLICY_STEP, m.as_str())).collect::<Vec<_>>());
     }
 
     fn plan_common(&self, cx: &mut PlanCx) {
@@ -184,13 +235,18 @@ fn cutoff(alpha: AlphaMode) -> f32 {
 /// A model's cooked form for far use: `mesh.cook`, or, when that skipped
 /// the model because something animates, its rest pose (`mesh.rest`,
 /// weather.md bug B2). `None` when neither is static (skinned).
-fn cooked(cx: &mut RunCx<'_>, model: &str) -> Result<Option<CookedModel>, BakeError> {
-    let bytes = cx.product(MeshCookStep::ID, model)?;
+pub(crate) fn cooked(cx: &mut RunCx<'_>, model: &str) -> Result<Option<CookedModel>, BakeError> {
+    cooked_with(model, |step, model| cx.product(step, model))
+}
+
+/// [`cooked`] through `product` (step, model).
+fn cooked_with(model: &str, mut product: impl FnMut(&str, &str) -> Result<Vec<u8>, BakeError>) -> Result<Option<CookedModel>, BakeError> {
+    let bytes = product(MeshCookStep::ID, model)?;
     match Cooked::from_bytes(&bytes).map_err(|e| step_err(MeshCookStep::ID, model, e))? {
         Cooked::Static(m) => Ok(Some(m)),
         // Deforming (skinned or morphed): only a rest pose could join the far field.
         Cooked::Skipped { .. } | Cooked::Skinned(_) => {
-            let bytes = cx.product(MeshRestStep::ID, model)?;
+            let bytes = product(MeshRestStep::ID, model)?;
             match Cooked::from_bytes(&bytes).map_err(|e| step_err(MeshRestStep::ID, model, e))? {
                 Cooked::Static(m) => Ok(Some(m)),
                 Cooked::Skipped { .. } | Cooked::Skinned(_) => Ok(None),
@@ -214,7 +270,7 @@ impl Step for PolicyStep {
     }
     fn version(&self) -> u32 {
         // 4 (B5a): `ModelSummary::masked_area` counts `Mask` only (not `Blend`),
-        // and `Blend` albedo uses alpha-weighted mean (`TextureImage::average_blended`).
+        // and `Blend` albedo uses alpha-weighted mean (`MeanTexels::average_blended`).
         4
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
@@ -227,20 +283,15 @@ impl Step for PolicyStep {
             Some(model) => {
                 let summary = ModelSummary::of(&model);
                 let policy = self.0.source.policy(subject, &summary).unwrap_or_else(|| default_policy(&summary));
-                let textures = self.0.material_textures(cx, &model)?;
-                let albedo = model
-                    .materials
-                    .iter()
-                    .zip(&textures)
-                    .map(|(m, t)| {
-                        let base = Vec4::from_array(m.base_color);
-                        let tex = t.as_ref().map_or(Vec4::ONE, |t| match m.alpha {
-                            AlphaMode::Blend => t.average_blended(),
-                            _ => t.average(cutoff(m.alpha).max(0.01)),
-                        });
-                        (base * Vec4::new(tex.x, tex.y, tex.z, 1.0)).truncate().extend(tex.w).to_array()
-                    })
-                    .collect();
+                let mut albedo = Vec::with_capacity(model.materials.len());
+                for m in &model.materials {
+                    let base = Vec4::from_array(m.base_color);
+                    let tex = match self.0.mean_key(m) {
+                        Some(key) => texture_mean::read(&key, &cx.product(&key.step, &key.subject)?)?.unwrap_or(Vec4::ONE),
+                        None => Vec4::ONE,
+                    };
+                    albedo.push((base * Vec4::new(tex.x, tex.y, tex.z, 1.0)).truncate().extend(tex.w).to_array());
+                }
                 PolicyProduct { policy, summary, albedo }
             }
             // Neither cooked nor rest-cookable (skinned): not in the far field.

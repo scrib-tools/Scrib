@@ -4,12 +4,13 @@
 use std::sync::Arc;
 
 use mw_actors::Look::{Hair, Head};
+use mw_actors::{MwActors, PartModel, wearable_id};
 use mw_game_core::player::PlayerAvatar;
 use sf_character::Person;
 use sf_character_bevy::Character;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_ui_screens::ChargenPart;
-use tes3::esp::{Bodypart, BodypartData, BodypartFlags, BodypartId, BodypartType, ClassData, RaceData};
+use tes3::esp::{Armor, BipedObject, BipedObjectType, Bodypart, BodypartData, BodypartFlags, BodypartId, BodypartType, ClassData, RaceData};
 
 use super::*;
 use crate::chargen::tests::game;
@@ -150,8 +151,14 @@ fn a_head_is_called_by_its_number() {
     assert_eq!((tr(Some(&l), "chargen-step-head"), tr(Some(&l), "chargen-step-hair")), ("Face".to_owned(), "Hair".to_owned()));
 }
 
-/// Character content without a single model: a recipe names what it was asked for, no body is ever built.
-struct Names(sf_character::SlotRegistry);
+/// Character content without a single model: a recipe names what it was asked for, no body is ever built. What an item
+/// covers is the game's own answer.
+struct Names(MwActors);
+
+fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
+    let actors = MwActors::with_probe(db, Arc::new(sf_vfs::Vfs::builder().build()), Box::new(|_| Some(PartModel::new(true))));
+    sf_character_bevy::Characters::new(Arc::new(Names(actors)))
+}
 
 impl sf_character::CharacterSource for Names {
     fn recipe(&self, _: &str, _: &RecordId, state: &sf_character::CharacterState) -> Result<sf_character::CharacterRecipe, sf_character::CharacterError> {
@@ -163,7 +170,7 @@ impl sf_character::CharacterSource for Names {
             base: vec![person.race],
             head: person.head,
             hair: person.hair,
-            worn: state.worn.clone().unwrap_or_default(),
+            worn: state.worn.iter().flatten().map(|id| wearable_id(id.as_str(), person.female)).collect(),
             held: state.held.clone().expect("empty hands"),
             scale: bevy_math::Vec3::ONE,
             graph: path("a.ron"),
@@ -177,24 +184,15 @@ impl sf_character::CharacterSource for Names {
     }
 }
 
-impl sf_character::PartLookup for Names {
-    fn part(&self, _: &RecordId) -> Option<&sf_character::BodyPart> {
-        None
-    }
-    fn wearable(&self, _: &RecordId) -> Option<std::borrow::Cow<'_, sf_character::Wearable>> {
-        None
-    }
-}
-
 impl sf_character_bevy::CharacterContent for Names {
     fn source(&self) -> &dyn sf_character::CharacterSource {
         self
     }
     fn parts(&self) -> &dyn sf_character::PartLookup {
-        self
+        &self.0
     }
     fn slots(&self) -> &sf_character::SlotRegistry {
-        &self.0
+        self.0.slots()
     }
     fn cooked(&self, _: &sf_vfs::VfsPath) -> Result<sf_model::Cooked, String> {
         Err("no models".into())
@@ -221,7 +219,7 @@ fn figures(app: &mut App) -> Vec<(Option<String>, Option<String>)> {
 fn the_figure_has_the_picks_and_goes_with_the_screen() {
     let (mut app, avatar) = app(&[]);
     app.world_mut().despawn(avatar);
-    app.insert_resource(sf_character_bevy::Characters::new(Arc::new(Names(sf_character::SlotRegistry::new()))));
+    app.insert_resource(names(db(&[])));
     app.update();
     let before = app.world().entities().count_spawned();
     let screen = open_screen(&mut app, true);
@@ -245,6 +243,43 @@ fn the_figure_has_the_picks_and_goes_with_the_screen() {
     app.world_mut().despawn(screen);
     app.update();
     assert_eq!(app.world().entities().count_spawned(), before);
+}
+
+/// Over a running game the figure wears what the player wears, but for what covers the head or the hair being picked. The
+/// player keeps it all on.
+#[test]
+fn the_figure_takes_off_what_covers_head_or_hair_and_the_player_does_not() {
+    let mut shared = db(&[]);
+    let records = Arc::get_mut(&mut shared).unwrap();
+    let src = records.add_source("wardrobe", &[]);
+    let of = |part, body: &str| BipedObject { biped_object_type: part, male_bodypart: body.into(), female_bodypart: String::new() };
+    let wardrobe = [
+        ("pot helmet", vec![of(BipedObjectType::Head, "hill_face_helmet")]),
+        ("closed helmet", vec![of(BipedObjectType::Head, "")]),
+        ("hair net", vec![of(BipedObjectType::Hair, "")]),
+        ("mail shirt", vec![of(BipedObjectType::Chest, ""), of(BipedObjectType::Neck, "hill_neck")]),
+    ];
+    for (id, biped_objects) in wardrobe.clone() {
+        records.define(src, RecordId::new(id), Armor { id: id.into(), biped_objects, ..Armor::default() }).unwrap();
+    }
+    let worn: Vec<RecordId> = wardrobe.iter().map(|(id, _)| RecordId::new(id)).collect();
+    let (mut app, avatar) = app_over(shared.clone());
+    app.insert_resource(names(shared));
+    let mut body = app.world_mut().get_mut::<Character>(avatar).unwrap();
+    let Character::Record { state, .. } = &mut *body else { panic!("a record character") };
+    state.worn = Some(worn.clone());
+    let screen = open_screen(&mut app, false);
+    app.update();
+    let figure = |app: &mut App| {
+        let Character::Recipe(r) = app.world_mut().query_filtered::<&Character, With<crate::chargen_figure::ChargenFigure>>().single(app.world()).unwrap() else { panic!("a recipe") };
+        r.worn.clone()
+    };
+    assert_eq!(figure(&mut app), [wearable_id("mail shirt", false)]);
+    pick(&mut app, screen, "sex", 0);
+    app.update();
+    assert_eq!(figure(&mut app), [wearable_id("mail shirt", true)]);
+    let Some(Character::Record { state, .. }) = app.world().get::<Character>(avatar) else { panic!("a record character") };
+    assert_eq!(state.worn.as_ref(), Some(&worn));
 }
 
 /// The open tab's own row, then the whole body's; a row for a slot of the inventory is never one.

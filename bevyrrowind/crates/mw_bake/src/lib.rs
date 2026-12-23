@@ -12,6 +12,7 @@
 //!   `StaticProbe`), registered by [`model_baker`].
 //! - [`delight`]: albedo de-lighting (`texture.roles`, `texture.delight` and
 //!   its index) and the runtime VFS layer serving the de-lit KTX2s.
+//! - [`finish`]: when a bake has nothing to do.
 //! - [`catalog`]: the `pipeline.catalog` enumeration (pipeline warm-up W4a).
 //! - [`scene`]: the static scene's eligibility rules and material map
 //!   (`scene.cells`, `superfargoth/docs/specs/static-scene.md` S1b).
@@ -32,6 +33,7 @@ pub mod demand;
 pub mod interact;
 pub mod lamps;
 pub mod map;
+pub mod finish;
 mod importer;
 mod inputs;
 pub mod nav;

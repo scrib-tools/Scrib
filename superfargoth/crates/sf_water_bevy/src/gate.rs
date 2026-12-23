@@ -173,12 +173,14 @@ pub(crate) fn gate_views(
     cameras: Query<(Entity, &GlobalTransform, Option<&Frustum>, Has<WaterGate>), With<WaterCamera>>,
     surfaces: Surfaces<'_, '_>,
 ) {
-    // The shown bodies: the ocean while the frame shows it, the others while visible.
+    // The shown bodies: the ocean while the frame shows it, the others while visible. A hidden tile of a water that slopes
+    // counts while the ocean is shown: the level map may hand its water to the ocean's own surface (`RestBodies::set_drawn`).
     let bodies: Vec<Body> = surfaces
         .iter()
         .filter_map(|(surface, ocean, mesh, inherited)| match WaterBody::of(surface, ocean, mesh) {
             WaterBody::Ocean if frame.enabled => Some(Body::Ocean),
             WaterBody::Surface(w) if inherited.get() => Some(Body::Surface(w)),
+            WaterBody::Mesh(_, world) if frame.enabled && mesh.0.is_some_and(|m| m.levels.is_some()) => Some(Body::Mesh(world)),
             WaterBody::Mesh(_, world) | WaterBody::Fall(_, world) if inherited.get() => Some(Body::Mesh(world)),
             _ => None,
         })

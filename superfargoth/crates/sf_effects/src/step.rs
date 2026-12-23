@@ -23,6 +23,7 @@ use crate::rules::{
     roll,
 };
 use crate::tags::{Carried, SILENCED, Tagged};
+use crate::trigger::{TriggerFact, When};
 
 /// What the step reads besides the active set and the book: content tables, the rules, the
 /// target's own sheet (the caster of `Cast`) and the world clock (power recharges).
@@ -130,9 +131,25 @@ pub fn apply_book(
         match op {
             EffectOp::Inflict { source, class, caster, entries, flags, rolls } => {
                 let landing =
-                    Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls };
+                    Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls, depth: 0 };
                 let cured = step.inflict(env, set, &landing, ctx.ids, out);
                 step.unlearn(book, &cured, out);
+            }
+            EffectOp::Land { source, class, caster, entries, flags, rolls, depth } => {
+                let landing =
+                    Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls, depth: *depth };
+                let cured = step.inflict(env, set, &landing, ctx.ids, out);
+                step.unlearn(book, &cured, out);
+            }
+            EffectOp::Release { source, item, target, rolls, depth } => {
+                let Some(def) = env.sources.get(source) else {
+                    step.book_reject(source, BookRejection::UnknownSource, out);
+                    continue;
+                };
+                let source = SourceRef { item: *item, ..def.source_ref() };
+                let (class, entries, target) = (def.class, &def.effects, *target);
+                let leaving = Leaving { source: &source, class, entries, target, aim: target, rolls: *rolls, depth: *depth };
+                step.deliver(env, set, book, &leaving, ctx.ids, out);
             }
             EffectOp::End { instance, reason } => step.end_instance(set, *instance, *reason, out),
             EffectOp::EndBySource { record } => {
@@ -144,12 +161,16 @@ pub fn apply_book(
             }
             EffectOp::Skip { seconds } => step.advance(set, ticks_for(*seconds, ctx.dt), out),
             EffectOp::Cast { source, target, rolls } => {
-                let cast = CastOp { source, target: *target, rolls: *rolls };
+                let cast = CastOp { source, target: *target, rolls: *rolls, pulse: 0 };
+                step.cast(env, set, book, &cast, ctx.ids, out);
+            }
+            EffectOp::Pulse { source, target, rolls, pulse } => {
+                let cast = CastOp { source, target: *target, rolls: *rolls, pulse: *pulse };
                 step.cast(env, set, book, &cast, ctx.ids, out);
             }
             EffectOp::UseItem { item, source, entries, cost, charge, target, rolls } => {
                 let source = SourceRef { record: source.clone(), item: Some(*item) };
-                let cast = Leaving { source: &source, class: SourceClass::ItemCast, entries, target: *target, rolls: *rolls };
+                let cast = Leaving { source: &source, class: SourceClass::ItemCast, entries, target: *target, aim: None, rolls: *rolls, depth: 0 };
                 step.use_item(env, set, book, &cast, (*cost, *charge), ctx.ids, out);
             }
             EffectOp::Learn { source } => step.learn(env, set, book, source, ctx.ids, out),
@@ -205,7 +226,7 @@ pub(crate) fn start_ops(
 
 /// `round(seconds / dt)`; float-to-int `as` saturates (negative and NaN give 0).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "saturating float-to-int cast")]
-fn ticks_for(seconds: f32, dt: f32) -> u32 {
+pub(crate) fn ticks_for(seconds: f32, dt: f32) -> u32 {
     if dt > 0.0 { (seconds / dt).round() as u32 } else { 0 }
 }
 
@@ -224,20 +245,91 @@ struct Step<'a> {
     dt: f32,
 }
 
-/// One `Cast` op's fields.
+/// One `Cast` or `Pulse` op's fields.
 struct CastOp<'a> {
     source: &'a RecordId,
     target: Option<ActorRef>,
     rolls: RollSeed,
+    pulse: u16,
 }
 
-/// What leaves the caster's hand: a cast's entries, or a used item's.
+/// A cast nothing forbids.
+struct Planned<'a> {
+    def: &'a SourceDef,
+    /// Who pays; `None`: nobody has to.
+    pool: Option<StatIdx>,
+    cost: f32,
+    chance: f32,
+    cooldown: u32,
+}
+
+/// Why the caster cannot release `source` on `tick` as this pulse of a cast; `None`: it can, unless it fizzles.
+/// `env`, `set` and `book` are the caster's.
+pub fn refusal(env: &EffectEnv<'_>, set: &ActiveSet, book: &SpellBook, source: &RecordId, pulse: u16, tick: u32) -> Option<CastFailReason> {
+    plan(env, set, book, source, pulse, tick).err()
+}
+
+/// Everything that can refuse a cast before it costs anything. Pulses after the first of a held cast have no cooldown
+/// and no recharge to wait for: the pulse before them started it.
+fn plan<'a>(
+    env: &EffectEnv<'a>,
+    set: &ActiveSet,
+    book: &SpellBook,
+    source: &RecordId,
+    pulse: u16,
+    tick: u32,
+) -> Result<Planned<'a>, CastFailReason> {
+    let def = env.sources.get(source).ok_or(CastFailReason::UnknownSource)?;
+    if !book.knows(source) {
+        return Err(CastFailReason::NotKnown);
+    }
+    if (Carried { own: env.tags, active: set, defs: env.defs }).has(&Tag::new(SILENCED)) {
+        return Err(CastFailReason::Silenced);
+    }
+    let sheet = env.sheet.filter(|_| def.is_castable()).ok_or(CastFailReason::NotCastable)?;
+    if pulse == 0 && book.recharging(source, def.recharge, env.time) {
+        return Err(CastFailReason::Recharging);
+    }
+    // `None` twice: a pool that is named and not there pays nothing, so it casts nothing.
+    let named = def.cost_of.as_ref().map(|k| env.stats.idx(k));
+    if named == Some(None) {
+        return Err(CastFailReason::NotCastable);
+    }
+    let pool = named.flatten();
+    let query = CastQuery {
+        defs: env.defs,
+        source: &def.id,
+        class: def.class,
+        entries: &def.effects,
+        cost: def.cost,
+        pool,
+        always_succeeds: def.flags.always_succeeds,
+        cooldown: def.cooldown,
+        ready_at: book.ready_at(source).filter(|_| pulse == 0),
+        tick,
+        caster: sheet,
+        skill: def.skill.as_ref().and_then(|k| env.stats.idx(k)),
+    };
+    match env.cast.plan(&query) {
+        CastPlan::Refused(reason) => Err(reason),
+        CastPlan::Ready { cost, chance, cooldown } => {
+            let pool = pool.or_else(|| env.stats.role(Role::Mana)).filter(|_| cost > 0.0);
+            Ok(Planned { def, pool, cost, chance, cooldown })
+        }
+    }
+}
+
+/// What leaves the caster's hand: a cast's entries, a used item's, or what a trigger releases.
 struct Leaving<'a> {
     source: &'a SourceRef,
     class: SourceClass,
     entries: &'a [EffectEntry],
+    /// Whom touch entries strike.
     target: Option<ActorRef>,
+    /// Whom target entries fly at.
+    aim: Option<ActorRef>,
     rolls: RollSeed,
+    depth: u8,
 }
 
 /// The entries by range: self entries land now on the caster, the rest leave as requests
@@ -251,7 +343,8 @@ fn split_delivery(c: &Leaving<'_>, caster: ActorRef) -> (EffectList, SmallVec<[E
             Range::Target => far.push(e.clone()),
         }
     }
-    let delivery = |entries| Delivery { source: c.source.clone(), class: c.class, caster, entries, rolls: c.rolls };
+    let delivery =
+        |entries| Delivery { source: c.source.clone(), class: c.class, caster, entries, rolls: c.rolls, aim: c.aim, depth: c.depth };
     let mut requests = SmallVec::new();
     if let Some(target) = c.target
         && !touch.is_empty()
@@ -272,6 +365,8 @@ struct Landing<'a> {
     entries: &'a [EffectEntry],
     flags: InstanceFlags,
     rolls: RollSeed,
+    /// How many releases led to it.
+    depth: u8,
 }
 
 impl Landing<'_> {
@@ -652,6 +747,17 @@ impl Step<'_> {
         if kept.is_empty() {
             return cured;
         }
+        if let Some(carrier) = l.caster {
+            out.facts.push(TriggerFact {
+                on: When::Lands,
+                carrier,
+                other: Some(target),
+                source: Some(l.source.clone()),
+                amount: Some(kept.iter().map(|(.., magnitude)| magnitude).sum()),
+                distance_m: None,
+                depth: l.depth,
+            });
+        }
         let id = ids.alloc();
         let who = Owner { id, class: l.class, caster: l.caster };
         let mut src = ActiveSource {
@@ -823,7 +929,7 @@ impl Step<'_> {
             let flags = InstanceFlags { ignore_resist: true, ..InstanceFlags::default() };
             let rolls = RollSeed(ids.next);
             let landing =
-                Landing { source: &sref, class: def.class, caster: Some(owner), entries: &def.effects, flags, rolls };
+                Landing { source: &sref, class: def.class, caster: Some(owner), entries: &def.effects, flags, rolls, depth: 0 };
             let cured = self.inflict(env, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }
@@ -876,44 +982,11 @@ impl Step<'_> {
         let fail = |out: &mut EffectOut, reason| {
             out.events.push(EffectEvent::CastFailed { caster, source: c.source.clone(), reason, tick });
         };
-        let Some(def) = self.src_defs.get(c.source) else { return fail(out, CastFailReason::UnknownSource) };
-        if !book.knows(c.source) {
-            return fail(out, CastFailReason::NotKnown);
-        }
-        if (Carried { own: env.tags, active: set, defs: self.defs }).has(&Tag::new(SILENCED)) {
-            return fail(out, CastFailReason::Silenced);
-        }
-        let Some(sheet) = env.sheet.filter(|_| def.is_castable()) else { return fail(out, CastFailReason::NotCastable) };
-        if book.recharging(c.source, def.recharge, env.time) {
-            return fail(out, CastFailReason::Recharging);
-        }
-        // `None` twice: a pool that is named and not there pays nothing, so it casts nothing.
-        let named = def.cost_of.as_ref().map(|k| self.stats.idx(k));
-        if named == Some(None) {
-            return fail(out, CastFailReason::NotCastable);
-        }
-        let pool = named.flatten();
-        let query = CastQuery {
-            defs: self.defs,
-            source: &def.id,
-            class: def.class,
-            entries: &def.effects,
-            cost: def.cost,
-            pool,
-            always_succeeds: def.flags.always_succeeds,
-            cooldown: def.cooldown,
-            ready_at: book.ready_at(c.source),
-            tick,
-            caster: sheet,
-            skill: def.skill.as_ref().and_then(|k| self.stats.idx(k)),
+        let Planned { def, pool, cost, chance, cooldown } = match plan(env, set, book, c.source, c.pulse, tick) {
+            Err(reason) => return fail(out, reason),
+            Ok(planned) => planned,
         };
-        let (cost, chance, cooldown) = match env.cast.plan(&query) {
-            CastPlan::Refused(reason) => return fail(out, reason),
-            CastPlan::Ready { cost, chance, cooldown } => (cost, chance, cooldown),
-        };
-        if cost > 0.0
-            && let Some(pool) = pool.or_else(|| self.stats.role(Role::Mana))
-        {
+        if let Some(pool) = pool {
             let spend = StatOp::PoolAdjust { pool, delta: -cost, below_zero: false, above_max: false };
             out.stat_ops.push((caster, spend, Cause { kind: CauseKind::Effect, source: None, tick }));
         }
@@ -930,7 +1003,7 @@ impl Step<'_> {
         }
         out.events.push(EffectEvent::CastSucceeded { caster, source: def.id.clone(), tick });
         let source = def.source_ref();
-        let leaving = Leaving { source: &source, class: def.class, entries: &def.effects, target: c.target, rolls: c.rolls };
+        let leaving = Leaving { source: &source, class: def.class, entries: &def.effects, target: c.target, aim: None, rolls: c.rolls, depth: 0 };
         self.deliver(env, set, book, &leaving, ids, out);
     }
 
@@ -948,7 +1021,7 @@ impl Step<'_> {
         if !own.is_empty() {
             let flags = InstanceFlags::default();
             let landing =
-                Landing { source: c.source, class: c.class, caster: Some(self.target), entries: &own, flags, rolls: c.rolls };
+                Landing { source: c.source, class: c.class, caster: Some(self.target), entries: &own, flags, rolls: c.rolls, depth: c.depth };
             let cured = self.inflict(env, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }

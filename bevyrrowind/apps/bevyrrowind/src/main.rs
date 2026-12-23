@@ -314,6 +314,9 @@ enum Command {
         /// Cache root (default: `<local data dir>/bevyrrowind/bake`).
         #[arg(long)]
         cache: Option<PathBuf>,
+        /// Look at every product even when nothing changed since the last bake.
+        #[arg(long, conflicts_with = "only_map")]
+        full: bool,
         /// Bake only the world map (reads the terrain and routes of the last bake, changes nothing else).
         #[arg(long)]
         only_map: bool,
@@ -1092,10 +1095,10 @@ fn run(cli: Cli) -> Result {
             unreachable!()
         }
         Command::Info { conflicts } => info(&install, &origin, conflicts),
-        Command::Bake { cache, only_map: false, set, tunables, .. } => {
+        Command::Bake { cache, only_map: false, full, set, tunables, .. } => {
             use mw_devtools_bevy::perf::tunables::{run_overrides, store_with};
             let tunables = store_with(&run_overrides(&set, &tunables, true, None)?)?;
-            mw_boot_bevy::bake::run(&install, cache, &tunables, &mw_boot_bevy::prepare::printed())
+            mw_boot_bevy::bake::run(&install, cache, &tunables, full, &mw_boot_bevy::prepare::printed())
         }
         Command::Bake { cache, only_map: true, map_out, map_png, .. } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),
@@ -1487,6 +1490,11 @@ fn play(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Re
     mw_exterior_bevy::exterior::run(vfs, options)
 }
 
+/// The flags of a start without any.
+fn default_flags() -> ViewFlags {
+    DefaultFlags::parse_from(["bevyrrowind"]).flags
+}
+
 /// The game as a player starts it, on its main menu; over `content` when it was read before.
 fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = content.map_or_else(|| load(install, false), Ok)?;
@@ -1496,7 +1504,7 @@ fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)
         .map(mw_world::ids::worldspace_of)
         .ok_or_else(|| format!("no interior {START_CELL:?}"))?;
     let (_, center) = exterior_place(&content.db, "Seyda Neen").ok_or("no exterior place \"Seyda Neen\"")?;
-    let flags = DefaultFlags::parse_from(["bevyrrowind"]).flags;
+    let flags = default_flags();
     let mut options = flags.exterior_options(install, &content.db, "Bevyrrowind".to_owned(), StreamStart::Exterior(center))?;
     // The office's doors into the exterior: their destination markers (DODT) are the arrivals.
     let exterior = mw_world::ids::exterior();

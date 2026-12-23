@@ -8,7 +8,7 @@ use bevy::window::Ime;
 use super::*;
 use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab};
 
-fn model() -> ChargenScreenModel {
+pub(super) fn model() -> ChargenScreenModel {
     let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}") }).collect();
     let tab = |title: &str, body| ChargenTab { title: title.into(), missing: false, must_see: false, body };
     ChargenScreenModel {

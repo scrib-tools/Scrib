@@ -34,6 +34,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
+- **A closed screen runs nothing**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!`; its systems go `.in_set(Open::<Row>)`, and one
+  condition answers for all while none is open. A message a screen's input reads goes into `Arrived`, or the opened screen answers to the press
+  that opened it. The HUD's parts run on a change of what they show.
 - **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
   Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
   the word as it is. No list in the game. One more word = field, row, line in the game's `.ftl`; without the row the crate does not compile, without the
@@ -152,6 +155,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
   the look stick zoom (locomotion-and-action.md); Toggle POV keeps Tab and an empty pad slot. The journal
   opens by its action (J, no pad button) or the pause menu's Journal entry (`mw_rpg_bevy/src/dialogue/journal_open.rs`, `JournalOpen`).
+- **Button legend (pad)**: `sf_ui_screens/src/legend.rs`: one bar of its own at the bottom (`sf-legend`), over the input target (a message box too),
+  only on a pad and never for the HUD layer; the buttons come from `UiKeymap`. `ui.legend.enabled`,
+  off by default. Every stock screen, books and message boxes give a list from their live state: in `legend_of`, or `legend()` beside the screen's
+  input function (change both together). A button that does nothing now is left out. Carry and Wear name theirs in their own footer.
+  A new screen: `legend()`, an arm in `legend_of`, a line in the table `STOCK` (`tests_legend.rs`), which
+  `tests_pad.rs` also opens, moves in, confirms and closes with a pad alone.
 - **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
   (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
@@ -192,7 +201,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
   through `point_at` and never scroll; a stack that leaves hands focus to the one now at its place (`settle_focus`).
   The wheel glides (`glide_by`, `ui.inventory.scroll_ease_s`); the scrollbar strip drags and jumps (`GridScrollbar`).
-- **Container window** (`sf_ui_screens/src/container.rs`): `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
+- **Container window** (`sf_ui_screens/src/container.rs`): both panes use the bag's quiet cells (`GridPane::spawn_quiet`, size
+  `ui.inventory.cell_px`; the name is in the focused stack's tooltip, BG-365), each scrolls alone. `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
   the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
   `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
@@ -202,6 +212,14 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   `read_key_names` (Windows layout, real window only) and `learn_key_names`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
 - **Reserved inputs:** `Keymap::reserve("ui", "mouse:Left")` (`sf_ui_bevy/src/actions.rs`): no menu action takes the click; a
   saved binding that has it falls back to its default, a capture waits for another input.
+- **Saved bindings against new defaults:** a default the profile does not name gives way to the same input saved on an action it conflicts
+  with (`Keymap::load_tables`, `register`): that action starts unbound there, one warning a start; it is not written to the profile, so
+  freeing the input brings the default back at the next start. A `required` action keeps its last input and the conflict shows. "Keep
+  both" writes both actions down.
+- **A context switched off while its button is down** (`require_reset`): the switch runs before `EnhancedInputSystems::Prepare`, else play
+  hears the button for one frame (`mw_rpg_bevy/src/dialogue/replies.rs` `sync_context`).
+- **A key capture ends by itself** after 5 s without a valid input, in real time (menus pause `Time<Virtual>`): a pad player's way out of
+  a keyboard slot.
 - **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and
   drag are the window layout's only.
 - **Load (INV7, 2026-12-20):** the bar shows carried / limit once the game calls `set_capacity`: `inventory_ui::feed_capacity`
@@ -212,8 +230,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   to `ItemInfo::line` (several lines) in every window that lists items; words from the magic window's `Page::item`. While the switch of
   its kind is off, or nothing carries it there (a target spell while `magic.bolt.enabled` is off; ammunition), the first line says it does nothing yet. A new item window wraps its catalog too.
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
-  item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
-  trade windows keep the window cells and the same tabs without Equipped.
+  item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). The
+  container window has no tabs; the trade window has its own rows and the same tabs without Equipped.
 - **Feel** (C2): a screen writes `UiFeelEvent { action, variant, on, from }` (`sf_ui_bevy/src/motion.rs`); the `ui.feel` row of the
   action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
   `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put

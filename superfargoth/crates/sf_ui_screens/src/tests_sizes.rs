@@ -32,8 +32,6 @@ const SHEET: &str = ":root { font-size: 20px; }";
 /// The faults left: screen, node, the smallest text size (percent) it shows at, the words it shows in. A name in a cell of the item windows is a tag: the tooltip has it
 /// whole. `SIZES_LIST=1` with `--nocapture` prints the list as it should stand.
 const KNOWN: &[Known] = &[
-    ("container", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("container", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
@@ -47,8 +45,6 @@ const KNOWN: &[Known] = &[
 const KNOWN_SMALLEST: &[Known] = &[
     ("carry", "sf-carry-tab-word", 150, Everyday), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
     ("carry", "sf-carry-tab-word", 150, Long), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
-    ("container", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("container", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("craft", "sf-craft-amount", 150, Long), // the right column is fuller than the window is high
     ("craft", "sf-craft-step", 150, Long), // the right column is fuller than the window is high
     ("craft", "sf-craft-text", 150, Long), // the right column is fuller than the window is high

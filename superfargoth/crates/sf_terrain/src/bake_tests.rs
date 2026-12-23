@@ -19,6 +19,8 @@ use crate::{
 const QUADS: u32 = 64;
 #[path = "ground_shapes_tests.rs"]
 mod ground_shapes_tests;
+#[path = "layer_table_tests.rs"]
+mod layer_table_tests;
 
 const SPACING: f32 = 2.0;
 const N: i64 = 6;

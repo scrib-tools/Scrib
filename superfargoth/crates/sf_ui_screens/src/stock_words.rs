@@ -1,5 +1,5 @@
 //! Which Fluent message says each fixed word of the stock screens: one table per label struct ([`ScreenLabels`],
-//! [`ServiceLabels`], [`SetupLabels`]). [`localize`] fills them from [`UiLocalizer`] whenever it changes; a message no mod ships leaves
+//! [`ServiceLabels`], [`LegendLabels`], [`SetupLabels`]). [`localize`] fills them from [`UiLocalizer`] whenever it changes; a message no mod ships leaves
 //! the word as it is (at first the English of the struct's `Default`).
 //!
 //! One more word: a field with its English, its row here, its line in the game's `.ftl`. A field without a row does not
@@ -12,6 +12,7 @@ use sf_ui::Localizer;
 use sf_ui_bevy::UiLocalizer;
 
 use crate::labels::ScreenLabels;
+use crate::legend::LegendLabels;
 use crate::setup_labels::SetupLabels;
 use crate::trade::ServiceLabels;
 
@@ -134,6 +135,21 @@ stock_words!(ScreenLabels {
     keep: "options-keep",
 });
 
+stock_words!(LegendLabels {
+    select: "legend-select",
+    previous: "legend-previous",
+    next: "legend-next",
+    zoom_in: "legend-zoom-in",
+    zoom_out: "legend-zoom-out",
+    less: "legend-less",
+    more: "legend-more",
+    clear: "legend-clear",
+    deal: "legend-deal",
+    move_item: "legend-move",
+    turn: "legend-turn",
+    auto: "legend-auto",
+});
+
 // `texts` are the host's, by the label keys its rows carry.
 stock_words!(ServiceLabels, not texts {
     item: "service-item",
@@ -232,8 +248,9 @@ fn holes(english: &str) -> Vec<&str> {
 
 /// In `PreUpdate`, so what a host words for itself in `Update` stays.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut setup: ResMut<SetupLabels>) {
+pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut legend: ResMut<LegendLabels>, mut setup: ResMut<SetupLabels>) {
     screens.localize(&strings.0);
     services.localize(&strings.0);
+    legend.localize(&strings.0);
     setup.localize(&strings.0);
 }

@@ -163,6 +163,44 @@ fn held_tiles_drop_without_main_thread_work() {
 }
 
 #[test]
+fn a_held_tile_whose_content_comes_late_is_attached_and_ranked_by_the_last_plan() {
+    let mut s = scheduler(64, 0.0);
+    let player = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];
+    let first = tick(&mut s, 0.0, &player);
+    // Nothing is there yet for any of them.
+    for t in &first.start {
+        assert!(s.product_fetched(P, t, false));
+    }
+    let (near, far) = (tile("w", 1, 0), tile("w", 3, 0));
+    assert_eq!((s.product_rank(P, &near), s.product_rank(P, &far)), (Some((0, 0.0)), Some((0, 12.0))));
+    let plans = s.product_plans(P);
+    tick(&mut s, 1.0, &player);
+    assert_eq!(s.product_plans(P), plans, "the anchor moved to no other tile");
+    // A step along: held tiles are ranked again.
+    let on = [at("w", 20.0, 4.0, AnchorRole::Gameplay)];
+    tick(&mut s, 20.0, &on);
+    tick(&mut s, 20.1, &on);
+    assert!(s.product_plans(P) > plans);
+    assert_eq!((s.product_rank(P, &near), s.product_rank(P, &far)), (Some((0, 4.0)), Some((0, 4.0))));
+
+    let held = s.product_counts(P).held;
+    assert!(s.product_late(P, &far) && !s.product_late(P, &far), "once");
+    let c = s.product_counts(P);
+    assert_eq!((c.held, c.attaching, c.attached), (held - 1, 1, 0), "counted as they change");
+    let mut attached = Vec::new();
+    s.run_product_stage(P, Stage::Activate, &mut |t| {
+        attached.push(t.clone());
+        StageStep { cost: 0.0, done: true }
+    });
+    assert_eq!(attached, std::slice::from_ref(&far));
+    assert_eq!(phase_of(&s, 3, 0), Some(TilePhase::Attached));
+    let c = s.product_counts(P);
+    assert_eq!((c.held, c.attaching, c.attached), (held - 1, 0, 1));
+    // Late for a tile nobody wants any more, or an attached one: nothing.
+    assert!(!s.product_late(P, &far) && !s.product_late(P, &tile("w", 90, 0)));
+}
+
+#[test]
 fn attaches_share_the_frame_budget_and_burst_lifts_it() {
     let mut s = scheduler(64, 0.0);
     let player = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];

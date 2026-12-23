@@ -34,7 +34,7 @@ pub const OWNER: &str = "object_states";
 
 /// The placements whose saved states were restored in this stay.
 #[derive(Resource, Debug, Default)]
-struct Restored(BTreeSet<PlacementId>);
+pub(crate) struct Restored(BTreeSet<PlacementId>);
 
 /// Nobody's states are saved until they enter (again): the world is left, or a loaded save just replaced the overlay and
 /// what still stands is the old world's. Its changes no system wrote to the overlay yet are dropped.
@@ -56,11 +56,11 @@ fn unread<M: Message>(world: &mut World) {
 
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<Restored>()
-        .add_systems(FixedUpdate, (restore.before(ObjectStateSystems).before(InteractionSystems::Apply), save.after(ObjectStateSystems)));
+        .add_systems(FixedUpdate, (restore.before(ObjectStateSystems).before(InteractionSystems::Apply).run_if(on_message::<IndexChange>), save.after(ObjectStateSystems)));
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn restore(
+pub(crate) fn restore(
     mut index: MessageReader<IndexChange>,
     overlay: Option<Res<WorldOverlay>>,
     swing: Option<Res<SwingDoors>>,

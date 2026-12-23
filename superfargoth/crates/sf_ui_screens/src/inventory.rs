@@ -51,6 +51,7 @@ use crate::carry::{self, CarryParts, CarryView};
 use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role, show,
     spawn_bar, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
@@ -1905,6 +1906,30 @@ pub(crate) fn weight_text(labels: &ScreenLabels, enc: Encumbrance) -> String {
     }
 }
 
+impl InventoryScreen {
+    /// What the buttons do now in the window (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
+    /// The Carry and Wear views name theirs in their own footer.
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        if self.layout != InventoryLayout::Window {
+            return Words::new();
+        }
+        if self.count.is_some() {
+            return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        let focused = self.view.focus().and_then(|s| self.view.row(s));
+        let (tabs, held) = (self.view.tabs().len() > 1, self.held.is_some());
+        words([
+            (focused.is_some(), UiAction::Confirm, &own.select),
+            (tabs, UiAction::TabPrev, &own.previous),
+            (tabs, UiAction::TabNext, &own.next),
+            (focused.is_some_and(|r| r.stack.count > 1), UiAction::Context1, &labels.split),
+            (focused.is_some() && !held, UiAction::Context2, &own.move_item),
+            // It puts a held stack back first.
+            (true, UiAction::Back, if held { &labels.cancel } else { &labels.back }),
+        ])
+    }
+}
+
 /// Directions, tabs, split, pick up / put down, back, the wheel.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn inventory_input(
@@ -2098,7 +2123,31 @@ fn along(track: (&ComputedNode, &UiGlobalTransform), pointer: Vec2, ui_scale: Op
     (pointer.y / ui_scale.map_or(1.0, |s| s.0) - top) / height
 }
 
-type Tracks<'w, 's> = Query<'w, 's, (&'static mut GridScrollbar, &'static ComputedNode, &'static UiGlobalTransform)>;
+/// The scrollbar is pressed at `pointer` while its bar covers `thumb` (start and length, fractions of the strip): it is
+/// held there. Pressed beside the bar: where the bar goes, its middle under the pointer.
+pub(crate) fn press_bar(
+    (bar, node, at): (&mut GridScrollbar, &ComputedNode, &UiGlobalTransform),
+    pointer: Vec2,
+    ui_scale: Option<&UiScale>,
+    (start, length): (f32, f32),
+) -> Option<f32> {
+    let y = along((node, at), pointer, ui_scale);
+    let on_bar = (start..=start + length).contains(&y);
+    let grab = if on_bar { y - start } else { length / 2.0 };
+    bar.grab = Some(grab);
+    (!on_bar).then_some(y - grab)
+}
+
+/// Where the held scrollbar goes with the pointer at `pointer` (`None`: it is not held).
+pub(crate) fn drag_bar(
+    (bar, node, at): (&GridScrollbar, &ComputedNode, &UiGlobalTransform),
+    pointer: Vec2,
+    ui_scale: Option<&UiScale>,
+) -> Option<f32> {
+    Some(along((node, at), pointer, ui_scale) - bar.grab?)
+}
+
+pub(crate) type Tracks<'w, 's> = Query<'w, 's, (&'static mut GridScrollbar, &'static ComputedNode, &'static UiGlobalTransform)>;
 
 pub(crate) fn on_scrollbar_press(
     press: On<PointerPress>,
@@ -2116,15 +2165,11 @@ pub(crate) fn on_scrollbar_press(
     let Ok(mut screen) = screens.get_mut(root) else {
         return;
     };
-    let Some((start, length)) = screen.list_thumb() else {
+    let Some(thumb) = screen.list_thumb() else {
         return;
     };
-    let y = along((node, at), press.pointer.position, ui_scale.as_deref());
-    let on_bar = (start..=start + length).contains(&y);
-    let grab = if on_bar { y - start } else { length / 2.0 };
-    bar.grab = Some(grab);
-    if !on_bar {
-        screen.list_thumb_to(y - grab);
+    if let Some(to) = press_bar((&mut bar, node, at), press.pointer.position, ui_scale.as_deref(), thumb) {
+        screen.list_thumb_to(to);
     }
 }
 
@@ -2135,15 +2180,14 @@ pub(crate) fn on_scrollbar_drag(
     ui_scale: Option<Res<UiScale>>,
     mut screens: Query<&mut InventoryScreen>,
 ) {
-    let Ok((GridScrollbar { grab: Some(grab), .. }, node, at)) = tracks.get(drag.entity) else {
+    let Some(to) = tracks.get(drag.entity).ok().and_then(|bar| drag_bar(bar, drag.pointer.position, ui_scale.as_deref())) else {
         return;
     };
     let Some(root) = screen_of(drag.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
     if let Ok(mut screen) = screens.get_mut(root) {
-        let y = along((node, at), drag.pointer.position, ui_scale.as_deref());
-        screen.list_thumb_to(y - grab);
+        screen.list_thumb_to(to);
     }
 }
 

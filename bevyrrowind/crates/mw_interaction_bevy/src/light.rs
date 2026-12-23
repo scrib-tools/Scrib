@@ -502,8 +502,18 @@ fn apply(
     }
 }
 
+/// How many entities [`apply_anchors`] has asked whether they are a newly arrived part.
+#[cfg(test)]
+#[derive(Resource, Default)]
+pub(crate) struct PartsLookedAt(pub(crate) usize);
+
+/// The parts of a light that arrived since the last run.
+type Arrived = Or<(Added<PointLight>, Added<MeshMaterial3d<StandardMaterial>>, Added<MeshMaterial3d<ParticleMaterial>>)>;
+
 /// An anchor's state reaches its visuals: every part under a changed anchor, and each part that
-/// appears under an anchor (module docs, "Light hook").
+/// appears under an unlit one (module docs, "Light hook"). Late parts are looked for under the unlit
+/// anchors, never among all the meshes that arrive: with every light burning no part is looked at.
+/// Runs every frame all the same (no `run_if`), so "arrived" always means since the last frame.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 pub(crate) fn apply_anchors(
     mut commands: Commands,
@@ -511,21 +521,35 @@ pub(crate) fn apply_anchors(
     children: Query<&Children>,
     parents: Query<&ChildOf>,
     anchors: Query<&LightAnchor>,
+    roots: Query<(Entity, &LightAnchor)>,
     // The added parts' filter reads what the parts query writes: one at a time.
-    mut set: ParamSet<(Query<Entity, Or<(Added<PointLight>, Added<MeshMaterial3d<StandardMaterial>>, Added<MeshMaterial3d<ParticleMaterial>>)>>, Parts)>,
+    mut set: ParamSet<(Query<(), Arrived>, Parts)>,
     mut materials: Option<ResMut<Assets<StandardMaterial>>>,
     mut dark: ResMut<DarkMaterials>,
+    #[cfg(test)] mut looked_at: Option<ResMut<PartsLookedAt>>,
 ) {
-    let added: Vec<(Entity, bool)> =
-        set.p0().iter().filter_map(|part| anchor_of(part, &parents, &anchors).filter(|a| !a.lit).map(|a| (part, a.lit))).collect();
+    let mut late: Vec<Entity> = Vec::new();
+    for (root, _) in roots.iter().filter(|(_, a)| !a.lit) {
+        let arrived = set.p0();
+        for part in std::iter::once(root).chain(children.iter_descendants(root)) {
+            #[cfg(test)]
+            if let Some(n) = looked_at.as_mut() {
+                n.0 += 1;
+            }
+            // The nearest anchor decides, should one stand under another.
+            if arrived.contains(part) && anchor_of(part, &parents, &anchors).is_some_and(|a| !a.lit) {
+                late.push(part);
+            }
+        }
+    }
     let mut parts = set.p1();
     for (root, anchor) in &changed {
         for part in children.iter_descendants(root) {
             apply(part, anchor.lit, &mut parts, &mut commands, materials.as_deref_mut(), &mut dark);
         }
     }
-    for (part, lit) in added {
-        apply(part, lit, &mut parts, &mut commands, materials.as_deref_mut(), &mut dark);
+    for part in late {
+        apply(part, false, &mut parts, &mut commands, materials.as_deref_mut(), &mut dark);
     }
 }
 

@@ -32,7 +32,9 @@ fn the_uniform_puts_every_levels_origin_under_the_floating_origin() {
         assert!((f64::from(got.x) - low.x).abs() < 1e-3, "level {level} x: {} vs {}", got.x, low.x);
         assert!((f64::from(got.y) - low.y).abs() < 1e-3, "level {level} z: {} vs {}", got.y, low.y);
         assert!((f64::from(got.z) - t).abs() < 1e-6);
-        assert!((f64::from(got.w) - l.side(level)).abs() < 1e-3);
+        let address = l.address(level, eye, [0, 0]);
+        assert_eq!(u.address(level, [0, 0]), address);
+        assert_eq!(u.address(level, [15, 3]), l.address(level, eye, [15, 3]));
         // The eye lies in the centre texel (texels / 2) of the level.
         let local = l.world_to_texel(level, eye, eye);
         let half = f64::from(l.texels / 2);

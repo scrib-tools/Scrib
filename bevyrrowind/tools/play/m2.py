@@ -180,16 +180,8 @@ def ride(operator, town):
     step(f'ride to {town}', click(town) and click('Yes', True) and until(lambda: in_world() and math.dist(before, feet()) > 200, 60), f'at {feet()}')
 
 
-if __name__ == '__main__':
-    lines, fair = [a for a in sys.argv[1:] if a != 'fair'], 'fair' in sys.argv[1:]
-    how = 'fair' if fair else f'cheated: {HEALTH} health'
-    print(f'RUN ({how}; BG-433 is open)', flush=True)
-    to_menu()
-    new_game()
-    if not fair:
-        cheat_health()
-    for line in lines:
-        print('CONSOLE', line, console(line), flush=True)
+def job(fair):
+    """From the first village to the pay: the ride, the guild joined, three rats, 100 gold. Ends in the guild's hall."""
     ride('darvame hleran', 'Balmora')
     enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')
@@ -225,6 +217,19 @@ if __name__ == '__main__':
     talk('eydis fire-eye')
     ask('cave rat', 'journal has been updated')
     goodbye()
+
+
+if __name__ == '__main__':
+    lines, fair = [a for a in sys.argv[1:] if a != 'fair'], 'fair' in sys.argv[1:]
+    how = 'fair' if fair else f'cheated: {HEALTH} health'
+    print(f'RUN ({how}; BG-433 is open)', flush=True)
+    to_menu()
+    new_game()
+    if not fair:
+        cheat_health()
+    for line in lines:
+        print('CONSOLE', line, console(line), flush=True)
+    job(fair)
     first = facts()
     save_and_quit()
     carry_on()

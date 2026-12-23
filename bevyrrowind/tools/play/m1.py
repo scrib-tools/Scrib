@@ -24,10 +24,24 @@ def new_game():
         pass
 
 
-def save_and_quit():
+def opens(row, sign, tries=4):
+    """Clicks a menu row until `sign` shows. A click can be lost (12:37 on the 23rd: "Save game" stayed unpressed); each lost one is said."""
+    for n in range(tries):
+        if click(row, True, wait=4) and until(lambda: find(sign, True), 3):
+            return True
+        print('LOST CLICK', row, n + 1, flush=True)
+    return False
+
+
+def save():
+    """Saves from the pause menu and stays in it."""
     key('Escape')
-    step('save', click('Save game', True) and click('Save', True) and until(lambda: find('Saved', True), 10))
+    step('save', opens('Save game', 'Save') and click('Save', True) and until(lambda: find('Saved', True), 10))
     click('Back', True)
+
+
+def save_and_quit():
+    save()
     step('quit to the desktop', click('Quit', True) and click('Yes', True) and until(lambda: not alive(), 20))
 
 

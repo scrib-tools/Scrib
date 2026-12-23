@@ -738,6 +738,23 @@ magic-cost = { $cost }
 magic-cost-chance = { $cost } · { $chance }%
 magic-not-yet = Spells that fly at a target cannot be cast yet.
 magic-no-effect = This does nothing yet.
+magic-words-off = Spells made of words are switched off.
+# Magic made of words (records/magic_words.ron): effects, words, spells.
+effect-lab-burn = Burn
+effect-lab-mend = Mend
+effect-lab-ward = Ward
+word-self = Self
+word-bolt = Bolt
+word-touch = Touch
+word-flame = Flame
+word-mend = Mend
+word-stronger = Stronger
+word-wide = Wide
+word-when-struck = When struck
+spell-ember-dart = Ember Dart
+spell-great-ember = Great Ember
+spell-mending-breath = Mending Breath
+spell-ember-ward = Ember Ward
 magic-effect-stat = { $effect }: { $stat }
 magic-effect-nothing = { $effect } (does nothing yet)
 magic-effect-points = { $points ->
@@ -860,6 +877,20 @@ spellmaking-refuse-combat = Not while enemies are fighting you
 # Bows (mw.combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped
 shot-wrong-ammo = This ammunition does not fit your weapon
+
+# The menus' button legend (pad)
+legend-select = Select
+legend-previous = Previous
+legend-next = Next
+legend-zoom-in = Zoom in
+legend-zoom-out = Zoom out
+legend-less = Less
+legend-more = More
+legend-clear = Clear
+legend-deal = The deal
+legend-move = Move
+legend-turn = Turn (hold)
+legend-auto = Try your luck
 
 # The fixed words of the engine's screens (sf_ui_screens stock_words.rs has each one's id; those not here are with their
 # screen above).

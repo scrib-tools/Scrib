@@ -9,7 +9,7 @@
 //!   ([`BRP_STATS_METHOD`]) for the app that owns BRP.
 //! - `nav.draw <layer> [actor]`: toggles a debug draw layer ([`NavDraw`]). Built: `tiles` (every
 //!   resident tile's polygons, walls brighter) and `paths [actor]` (paths recorded in
-//!   [`NavDebugPaths`], one actor's or all). `links`, `doors`, `obstacles`, `boundary`, `coarse` and
+//!   [`NavDebugPaths`], one actor's or all). `links`, `doors`, `obstacles`, `boundary` and
 //!   `graph` print which slice builds their data. `nav.draw off` clears every layer.
 //! - Feature `debug`: the layers as immediate-mode gizmos (UE's navmesh show flag, Detour's
 //!   `duDebugDrawNavMesh`), drawn only when the app has Bevy's gizmo plugin; positions go through
@@ -18,7 +18,8 @@
 //! - `NV4c`/`NV5`, [`NavRingPlugin`] (module [`residency`]): baked `nav.tiles` products streamed
 //!   into [`NavMeshes`] as a grid product of the world streaming scheduler (every gameplay and
 //!   open-portal anchor, hysteresis, reads on the IO pool, `add_tile`/`remove_tile` in the
-//!   scheduler's budgets); `nav.stats` adds its counts ([`RingStats`]).
+//!   scheduler's budgets); `nav.stats` adds its counts ([`RingStats`]). Tiles the bake left out are
+//!   built off the frame when the host can ([`LiveTiles`], module [`rebuild`], `NV10c`).
 //! - NV6, [`NavQueryPlugin`] (module [`queries`]): the path query service on the fixed tick.
 //!   Callers request through [`NavQueries`] and take replies published at the next tick boundary;
 //!   `nav.stats` shows the queue, running jobs and the last tick's run (`queue 3 (1 running), tick
@@ -44,6 +45,7 @@ pub mod corridor;
 mod gizmos;
 pub mod link_view;
 pub mod queries;
+pub mod rebuild;
 pub mod residency;
 pub mod world_graph;
 
@@ -55,6 +57,8 @@ mod link_tests;
 mod link_view_tests;
 #[cfg(test)]
 mod queries_tests;
+#[cfg(test)]
+mod rebuild_tests;
 #[cfg(test)]
 mod residency_tests;
 #[cfg(test)]
@@ -71,6 +75,7 @@ pub use corridor::{
 };
 pub use link_view::{NavLinkReports, NavLinkView};
 pub use queries::{NavQueries, NavQueryPlugin, NavQuerySettings};
+pub use rebuild::{LiveTiles, MadeTile, NavBuildSettings, NoTile, make_tile};
 pub use residency::{
     BakedNavRing, NAV_TILES, NavRingPlugin, NavRingSettings, RING_LOAD_M, RING_READS_IN_FLIGHT,
     RING_UNLOAD_M, RingStats,
@@ -303,8 +308,8 @@ impl NavStats {
         let na = |v: Option<String>| v.unwrap_or_else(|| "n/a".to_owned());
         let ring = self.ring.as_ref().map_or_else(String::new, |r| {
             format!(
-                "; ring: {} pending, {} empty, {} unbaked, {} failed, {} loaded, {} dropped, last {:.2} ms",
-                r.pending, r.empty, r.unbaked, r.failed, r.loads, r.drops, r.last_ms
+                "; ring: {} pending, {} empty, {} unbaked, {} waiting, {} building, {} built, {} failed, {} loaded, {} dropped, last {:.2} ms",
+                r.pending, r.empty, r.unbaked, r.waiting, r.building, r.built, r.failed, r.loads, r.drops, r.last_ms
             )
         });
         let running = self

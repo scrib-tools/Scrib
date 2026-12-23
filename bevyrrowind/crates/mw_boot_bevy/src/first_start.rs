@@ -198,7 +198,7 @@ struct Host {
 /// begins. The profile must be selected ([`mods::select`]).
 #[must_use]
 pub fn plan(morrowind: Option<&Path>, again: bool, tunables: impl Fn() -> Result<Tunables> + Send + Sync + 'static) -> (SetupPlan, Prepared) {
-    let bake = move |install: &MorrowindInstall, progress: &Progress| crate::bake::run(install, None, &tunables()?, progress);
+    let bake = move |install: &MorrowindInstall, progress: &Progress| crate::bake::run(install, None, &tunables()?, again, progress);
     plan_on(Host { user: mods::user_data(), cache: None, candidates: mw_install::candidates(morrowind), bake: Box::new(bake) }, again)
 }
 

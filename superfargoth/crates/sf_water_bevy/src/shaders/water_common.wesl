@@ -134,8 +134,8 @@ struct WaterParams {
     // frame and depths, on 0/1 (`frame.w`). All zero and off: the FFT swell and shore trains alone.
     local_swell: LocalSwell,
     // The water level map's uniform (M2-M4, `sf_water_bevy::level_map::LevelMapUniform`): per level, render-space XZ
-    // of the low corner of local texel (0, 0), its texel size m and its side m; then (levels, texels, finest m, sea
-    // level render-space Y). `map_shape.x == 0`: no map, the sea's analytic function alone.
+    // of the low corner of local texel (0, 0), its texel size m and the texture address of that
+    // texel (`map_address`); then (levels, texels, finest m, sea level render-space Y). `map_shape.x == 0`: no map, the sea's analytic function alone.
     map_origins: array<vec4<f32>, 14>,
     map_shape: vec4<f32>,
     // Swash's foam look inside the shore window (F1, `foam_swash.rs`): (drift phase B blend weight, window fade 0..1;
@@ -749,12 +749,16 @@ struct MapSample {
     sea_share: f32,
 }
 
-fn map_wrap(c: vec2<i32>, n: i32) -> vec2<i32> {
-    return ((c % n) + n) % n;
+// The texture address of local texel `cell` (`0..n` on both axes) of the level with uniform row `origin`: its world
+// texel coordinates modulo `n` (`LevelMapLayout::address`).
+fn map_address(cell: vec2<i32>, origin: vec4<f32>, n: i32) -> vec2<i32> {
+    let packed = i32(origin.w);
+    let c = cell + vec2<i32>(packed & 4095, packed >> 12u);
+    return select(c, c - n, c >= vec2<i32>(n));
 }
 
-// The texel after the wrapped texel `c` on each axis: `map_wrap(c + 1, n)` without the divisions, which are slow (by a
-// run-time `n`) and run for every water vertex and pixel (BG-358).
+// The texel after address `c` on each axis (no divisions: they are slow by a run-time `n` and this runs for every
+// water vertex and pixel, BG-358).
 fn map_next(c: vec2<i32>, n: i32) -> vec2<i32> {
     return select(c + 1, vec2<i32>(0), c + 1 == vec2<i32>(n));
 }
@@ -766,7 +770,7 @@ fn map_texel(t: texture_2d_array<f32>, level: u32, xz: vec2<f32>, origin: vec4<f
     let q = (xz - origin.xy) / origin.z - 0.5;
     let i = vec2<i32>(floor(q));
     let f = q - vec2<f32>(i);
-    let lo = map_wrap(i, n);
+    let lo = map_address(i, origin, n);
     let hi = map_next(lo, n);
     let c00 = textureLoad(t, lo, i32(level), 0);
     let c10 = textureLoad(t, vec2<i32>(hi.x, lo.y), i32(level), 0);
@@ -786,7 +790,7 @@ fn map_texels(ta: texture_2d_array<f32>, tb: texture_2d_array<f32>, level: u32, 
     let q = (xz - origin.xy) / origin.z - 0.5;
     let i = vec2<i32>(floor(q));
     let f = q - vec2<f32>(i);
-    let lo = map_wrap(i, n);
+    let lo = map_address(i, origin, n);
     let hi = map_next(lo, n);
     let l = i32(level);
     let a = mix(
@@ -890,7 +894,7 @@ fn map_depth_smooth(map_a: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>,
             for (var dz = 0; dz < 4; dz++) {
                 var row = 0.0;
                 for (var dx = 0; dx < 4; dx++) {
-                    let a = textureLoad(map_a, map_wrap(c + vec2<i32>(dx - 1, dz - 1), i32(n)), i32(l), 0);
+                    let a = textureLoad(map_a, map_address(c + vec2<i32>(dx - 1, dz - 1), o, i32(n)), i32(l), 0);
                     row += wx[dx] * (a.x - a.y);
                 }
                 depth += wz[dz] * row;
