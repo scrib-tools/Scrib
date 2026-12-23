@@ -1022,7 +1022,7 @@ fn await_ground<P: GroundProbe + Resource>(
         warn!("player: no ground around {:.1?}; back to {:.1?} in {}", feet.to_f64(), to.pos.to_f64(), to.worldspace.as_str());
         let to = Location::new(to.worldspace, to.pos.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
         // `Look` faces +Z at yaw 0, a rotation -Z.
-        travel.write(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(yaw + std::f32::consts::PI), reload: false });
+        travel.write(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(yaw + std::f32::consts::PI), reload: false, party: true });
         commands.entity(entity).insert(AwaitingGround);
         return;
     } else if let Some(near) = near_ground(&*probe, feet, &body.params, false) {
