@@ -413,6 +413,7 @@ fn the_player_locks_on_to_a_fighter() {
     });
     app.world_mut().write_message(SetTunable::new("combat.lock.view_back", "2.5", SetBy::Console));
     app.world_mut().write_message(SetTunable::new("combat.step.reach_inset_m", "0.4", SetBy::Console));
+    app.world_mut().write_message(SetTunable::new("combat.soft_aim.cone_deg", "45", SetBy::Console));
     let npc = walker(&mut app, player, 4.0);
     let press = |app: &mut App| {
         app.world_mut().get_mut::<PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
@@ -431,6 +432,7 @@ fn the_player_locks_on_to_a_fighter() {
     assert!(aim > 0.6 * height && aim < 0.8 * height, "{aim} of {height}");
     assert!((app.world().resource::<sf_combat_bevy::LockConfig>().params.view_back - 2.5).abs() < 1e-6);
     assert!((app.world().resource::<sf_combat_bevy::LockConfig>().step_inset - 0.4).abs() < 1e-6);
+    assert!((app.world().resource::<sf_combat_bevy::LockConfig>().soft.cone - 45f32.to_radians()).abs() < 1e-6);
 }
 
 #[test]
