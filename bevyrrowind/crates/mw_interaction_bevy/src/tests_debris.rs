@@ -45,6 +45,8 @@ const CRATE: PlacementId = PlacementId(90);
 const POT: PlacementId = PlacementId(91);
 const CRATE_BASE: &str = "contain_crate_01";
 const POT_BASE: &str = "misc_com_redware_pot_01";
+const BARREL: PlacementId = PlacementId(92);
+const BARREL_BASE: &str = "contain_barrel_01";
 /// The worldspace root's world layer.
 const LAYER: usize = 3;
 
@@ -55,6 +57,7 @@ fn debris_app() -> (App, Entity) {
     let table = BTreeMap::from([
         (RecordId::new(CRATE_BASE), Breakable { class: class("crate"), spills: false }),
         (RecordId::new(POT_BASE), Breakable { class: class("pottery"), spills: false }),
+        (RecordId::new(BARREL_BASE), Breakable { class: class("barrel"), spills: false }),
     ]);
     app.insert_resource(BreakablesTable(Arc::new(table)))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
@@ -207,4 +210,39 @@ fn a_break_with_no_live_visuals_cuts_a_radius_cube_in_the_flat_colour() {
         assert_eq!(colour, Color::srgb(rgb[0], rgb[1], rgb[2]));
         assert_eq!(parent, Some(root));
     }
+}
+
+/// BG-526: a barrel leaves staves, ends and hoops: bodies of their own form that fall and lie on the floor, the hoops in iron's colour.
+#[test]
+fn a_broken_barrel_leaves_staves_and_iron_hoops_that_come_to_lie_on_the_floor() {
+    let (mut app, _) = debris_app();
+    let p = placement(BARREL, BARREL_BASE, DVec3::new(0.5, 0.0, 0.0), Quat::IDENTITY);
+    let opaque = material(&mut app, AlphaMode::Opaque);
+    let live = app.world_mut().spawn((LiveRoot(BARREL), Transform::from_xyz(0.5, 0.0, 0.0))).id();
+    let bounds = Aabb { center: Vec3A::new(0.0, 0.5, 0.0), half_extents: Vec3A::new(0.35, 0.5, 0.35) };
+    app.world_mut().spawn((Transform::default(), bounds, MeshMaterial3d(opaque.clone()), ChildOf(live)));
+    activate(&mut app, &p);
+    smash(&mut app, BARREL);
+    let cut = shell_pieces(Vec3::new(0.35, 0.5, 0.35), class("barrel").pieces, &DebrisParams::default());
+    let spawned = pieces(&mut app);
+    assert_eq!(spawned.len(), cut.len());
+    let (own, iron): (Vec<_>, Vec<_>) = spawned.iter().partition(|(_, (_, mat, ..))| *mat == Some(opaque.clone()));
+    assert_eq!((own.len(), iron.len()), (14, 4));
+    let rgb = DebrisParams::default().metal.rgb;
+    let colour = |m: &Handle<StandardMaterial>| app.world().resource::<Assets<StandardMaterial>>().get(m).expect("material").base_color;
+    assert!(iron.iter().all(|(_, (_, mat, ..))| mat.as_ref().map(colour) == Some(Color::srgb(rgb[0], rgb[1], rgb[2]))));
+    // Every mesh fills its piece's bounds, and no face looks inwards.
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    for (_, (mesh, ..)) in &spawned {
+        let mesh = meshes.get(&mesh.as_ref().expect("a mesh").0).expect("built");
+        assert!(mesh.count_vertices() >= 24 && mesh.indices().is_some_and(|i| i.len() >= 36));
+        // Six times the volume by its triangles: positive when they face outwards.
+        let volume: f32 = mesh.triangles().expect("triangles").map(|t| t.vertices[0].dot(t.vertices[1].cross(t.vertices[2]))).sum();
+        assert!(volume.is_finite() && volume > 0.0, "{volume}");
+    }
+    tick(&mut app, 90);
+    let mut lying = app.world_mut().query_filtered::<&Transform, With<DebrisPiece>>();
+    let heights: Vec<f32> = lying.iter(app.world()).map(|t| t.translation.y).collect();
+    assert_eq!(heights.len(), cut.len());
+    assert!(heights.iter().all(|y| y.is_finite() && *y > -0.6 && *y < 1.2), "through the floor or away: {heights:?}");
 }
