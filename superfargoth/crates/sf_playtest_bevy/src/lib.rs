@@ -15,10 +15,12 @@
 //! world to read (`&World`), so it cannot write to it. [`begin`] starts a playthrough once the host stands at its start.
 //!
 //! [`Play`] does all of it without a window: it has the [`Host`] build the game, plays, writes the page about a step that failed, and
-//! plays a red run once more. A verb `start_again` waits until the game has ended itself (Quit); the host then builds it anew.
+//! plays a red run once more; [`batch`] plays several, in one life of the game where it can. A verb `start_again` waits until the game has ended itself (Quit); the host then builds it anew.
 
 mod frames;
 mod keys;
+mod leave;
+mod phrases;
 mod play;
 mod screen;
 #[cfg(test)]
@@ -50,7 +52,8 @@ use sf_ui_bevy::UiLocalizer;
 
 /// For a host that asks which screen hears the keys.
 pub use sf_ui_bevy;
-pub use play::{Host, Outcome, Play, Run};
+pub use leave::leave_unsaved;
+pub use play::{Host, Line, Listed, Outcome, Play, Run, batch};
 
 /// One tick of the player: before every gameplay system of a fixed tick, or while the game is paused, by real time.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
@@ -402,6 +405,7 @@ impl<G> Default for PlaytestPlugin<G> {
 impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
     fn build(&self, app: &mut App) {
         verbs::add::<G>(app);
+        phrases::add(app);
         let begun = resource_exists::<Playtest>;
         // The run owns the gauges, as a benchmark does: a panel that finds the counters there leaves them alone.
         if !app.world().contains_resource::<DiagCounters>() {

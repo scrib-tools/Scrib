@@ -9,7 +9,9 @@ use sf_action_bevy::InputTaken;
 use sf_physics_bevy::Physics;
 use sf_camera_bevy::PlayerCamera;
 use sf_playtest::{About, EventLog, Expect, Hands, Playthrough, Progress, Skill, Spot, Start, State, Step, Travel};
-use sf_playtest_bevy::{Guide, Jumps, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Rule, Tally, Verb, begin};
+use sf_playtest_bevy::{
+    Guide, Host, Jumps, Line, Listed, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Rule, Tally, Verb, batch, begin, leave_unsaved,
+};
 use sf_save_bevy::{LoadRequest, SaveConfig};
 use sf_ui_bevy::{Toasts, UiLocalizer};
 
@@ -194,6 +196,97 @@ fn the_job_is_done_with_a_death_by_rule() {
     assert!(refused(&hats, rules).contains("\"hats\" is nothing to count"));
     assert!(refused(&hats, |_| {}).contains("this game counts nothing"));
     assert!(refused(&step(r#"(do: "kill", with: (who: "x", near: 2.0), limit: 60)"#), |app| _ = app.insert_resource(jumps())).contains("by: Fight"));
+}
+
+/// The sample as a host that goes back to its menu between two quests; `built` counts its starts.
+struct Menu<'a> {
+    folder: tempfile::TempDir,
+    built: &'a AtomicU32,
+}
+
+impl Host for Menu<'_> {
+    fn app(&mut self) -> Result<App, String> {
+        self.built.fetch_add(1, Ordering::Relaxed);
+        let content = Content::load("start").map_err(|e| e.to_string())?;
+        let run = Run::built(content, Some(self.folder.path()), true, |app| {
+            app.add_plugins(PlaytestPlugin::<Physics>::default()).insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+            app.world_mut().resource_mut::<SaveConfig>().background = false;
+            rules(app);
+        });
+        Ok(run.app)
+    }
+
+    fn back(&mut self, mut played: App) -> Result<App, String> {
+        leave_unsaved(&mut played, self.folder.path()).map(|()| played)
+    }
+}
+
+/// `playtests/quests/` as a batch plays it, with `more` files after its own; what is told, and how often the game was started.
+fn quests(more: &[(&str, &str)], reports: &Path) -> (Vec<Line>, u32) {
+    let content = Content::load("start").expect("the sample's files load");
+    let named = Playthrough::names(content.vfs(), "quests").into_iter().map(|name| (name.clone(), Playthrough::read(content.vfs(), &name)));
+    let made_up = more.iter().map(|(name, text)| ((*name).to_owned(), Playthrough::parse(name, text)));
+    let read = |(name, play): (String, Result<Playthrough, _>)| {
+        let files = play.and_then(|p| Skill::read(content.vfs(), &p.skill).map(|s| (p, s)));
+        (name, files.map_err(|e: sf_playtest::FileError| e.to_string()))
+    };
+    let mut listed: Vec<Listed> = named.map(read).collect();
+    let own = listed.len();
+    listed.extend(made_up.map(read));
+    // A good one after the bad ones.
+    if !more.is_empty() {
+        listed.push(listed[own - 1].clone());
+    }
+    let built = AtomicU32::new(0);
+    let mut told = Vec::new();
+    let lines = batch(&listed, reports, AFTER, |_| Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, |line| told.push(line.clone()));
+    assert_eq!(told, lines);
+    for line in &lines {
+        println!("{line}");
+    }
+    (lines, built.into_inner())
+}
+
+/// One start of the game for the whole folder, and nothing of one quest is left in the next: `stone.ron` looks for it.
+#[test]
+fn a_folder_of_quests_is_played_in_one_life_of_the_game() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (lines, built) = quests(&[], folder.path());
+    assert!(lines.len() > 1 && lines.iter().all(Line::passed));
+    assert_eq!(built, 1, "each quest builds the game anew");
+    assert_eq!(lines[1].after, [lines[0].name.clone()]);
+    assert!(lines[0].to_string().starts_with("quests/job: passed, by jumps ("), "{}", lines[0]);
+    assert!(folder.path().join("quests/job-1-frames.md").exists());
+}
+
+/// A red quest and one that can't be read have their lines, and the next plays in a fresh game.
+#[test]
+fn a_red_quest_does_not_stop_the_others() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let red = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "wait_for", with: Screen("hats"), limit: 30)])"#;
+    let (lines, built) = quests(&[("odd/red", red), ("odd/torn", "(")], folder.path());
+    let [.., before, red, torn, last] = &lines[..] else { panic!("too few lines") };
+    assert!(before.passed() && last.passed() && last.after.is_empty());
+    assert!(matches!(&red.outcome, Ok(Outcome::Fails(f)) if f.step == 1) && red.after.contains(&before.name), "{red}");
+    assert!(torn.outcome.is_err() && torn.to_string().starts_with("odd/torn: not played: odd/torn"), "{torn}");
+    // The first, the red one's second run, the last.
+    assert_eq!(built, 3);
+    assert!(folder.path().join("odd/red-1.txt").exists());
+}
+
+/// Saves elsewhere are nobody's to delete.
+#[test]
+fn a_game_that_saves_elsewhere_is_not_emptied() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut app = Menu { folder: tempfile::tempdir().expect("a folder"), built: &AtomicU32::new(0) }.app().expect("it is built");
+    assert!(leave_unsaved(&mut app, folder.path()).unwrap_err().contains("did not end in a game"));
+    let new = files(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600)])"#);
+    begin(app.world_mut(), &new.0, &new.1).expect("the verb");
+    while *app.world().resource::<Playtest>().state() == State::Running {
+        app.update();
+    }
+    assert!(leave_unsaved(&mut app, folder.path()).unwrap_err().contains("it saves in"));
+    assert!(leave_unsaved(&mut app, Path::new("")).is_err());
 }
 
 /// Nobody is put into a wall, and a step that waits says for what; without a way to jump the file is refused.

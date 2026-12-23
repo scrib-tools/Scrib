@@ -1,12 +1,11 @@
 //! The game's side of the test player (spec: `superfargoth/docs/specs/playtest.md`): its own verbs, each made of the engine's
-//! (`Make::chain`), so a file can say what a player means in one step.
+//! (`Make::chain`), so a file can say what a player means in one step. `talk`, `ask` and `take` are the engine's.
 //!
-//! - `talk`: walks up to somebody and speaks to them. `with: (to: "<record>", near: 1.8, says: ["Talk"])`
 //! - `buy`: a service of the open conversation, a row of its list, and the answers after it (a price agreed to).
 //!   `with: (at: "Travel", what: "<row>", then: ["Yes"])`
 //! - `rest`: the pause menu's entry, the hours, and Rest or Wait. `with: (menu: "pause-rest", hours: 2, choose: "rest-wait")`
-//! - `take`: picks up what lies there. `with: (what: "<record>", near: 1.2, says: ["Take"])`
-//! - `go_in`: through the nearest door to a place, until the player stands there. `with: (to: "<worldspace>", near: 1.8, says: ["Open"])`
+//! - `go_in`: through the nearest door to a place, until the player stands there. `with: (to: "<worldspace>", near: 1.8, says: ["Open"])`.
+//!   A jump goes behind the door at once, whatever its lock; with `opens: true` it ends before the door, and that is opened by hand.
 //!
 //! [`PlaytestGamePlugin`] also tells the walker what a person who knows the land knows ([`Guide`]: where doors lead, the way over
 //! the navmesh), and that Use is a key of the keymap here (`mw_controls_bevy` reads the action, not the player's sampler).
@@ -34,21 +33,18 @@ use sf_world_bevy::{ActiveWorldspace, DoorLinks};
 
 /// A door's name for the engine's verbs, before the place it leads to.
 const DOOR: &str = "door:";
+/// Before the place too: this side of that door, for a jump to it.
+const FRONT: &str = "front:";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TalkArgs {
+struct GoInArgs {
     to: String,
     near: f32,
     says: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TakeArgs {
-    what: String,
-    near: f32,
-    says: Vec<String>,
+    /// With a jump: only to the door, which is then opened by hand. For one that is locked, or has a script.
+    #[serde(default)]
+    opens: bool,
 }
 
 #[derive(Deserialize)]
@@ -81,18 +77,6 @@ impl Plugin for PlaytestGamePlugin {
             .insert_resource(rule::RULE)
             .init_resource::<jump::Index>()
             .insert_resource(HeardAsKeys(vec![(ActionClass::Interact, "gameplay.use".to_owned())]))
-            .add_verb("talk", |m| {
-                let a: TalkArgs = m.step.args()?;
-                m.chain(&[
-                    ("go_to", format!("(to: Thing({:?}), near: {:?})", a.to, a.near)),
-                    ("use", format!("(what: Thing({:?}), says: {:?})", a.to, a.says)),
-                    ("wait_for", "Screen(\"dialogue\")".to_owned()),
-                ])
-            })
-            .add_verb("take", |m| {
-                let a: TakeArgs = m.step.args()?;
-                m.chain(&[("go_to", format!("(to: Thing({:?}), near: {:?})", a.what, a.near)), ("use", format!("(what: Thing({:?}), says: {:?})", a.what, a.says))])
-            })
             .add_verb("buy", |m| {
                 let a: BuyArgs = m.step.args()?;
                 let rows = [a.at, a.what].into_iter().chain(a.then);
@@ -111,14 +95,15 @@ impl Plugin for PlaytestGamePlugin {
             })
             .add_verb("rest_hours", |m| Ok(Box::new(Hours { wanted: m.step.args()?, tap: Tap::default() })))
             .add_verb("go_in", |m| {
-                let a: TalkArgs = m.step.args()?;
+                let a: GoInArgs = m.step.args()?;
                 let door = format!("{DOOR}{}", a.to);
-                if m.travel == Travel::Jump {
+                if m.travel == Travel::Jump && !a.opens {
                     // Behind the door at once: nobody opens it.
                     return m.chain(&[("go_to", format!("(to: Thing({door:?}), near: {:?})", a.near)), ("arrive", format!("{:?}", a.to))]);
                 }
+                let front = if m.travel == Travel::Jump { format!("{FRONT}{}", a.to) } else { door.clone() };
                 m.chain(&[
-                    ("go_to", format!("(to: Thing({door:?}), near: {:?})", a.near)),
+                    ("go_to", format!("(to: Thing({front:?}), near: {:?})", a.near)),
                     ("use", format!("(what: Thing({door:?}), says: {:?})", a.says)),
                     ("arrive", format!("{:?}", a.to)),
                 ])

@@ -5,7 +5,7 @@ use std::fmt;
 use ron::value::RawValue;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use sf_vfs::{Vfs, VfsPath};
+use sf_vfs::{DirEntry, Vfs, VfsPath};
 
 use crate::{EventLog, Sight};
 
@@ -158,13 +158,14 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
-/// Whether a playthrough's name is plain (ASCII letters, digits, `_` and `-`): hosts make folders of it, and empty them.
+/// Whether a playthrough's name is plain (ASCII letters, digits, `_` and `-`; `/` after the folder it lies in): hosts make folders of it, and empty them.
 ///
 /// # Errors
 /// It is not.
 pub fn plain_name(name: &str) -> Result<(), String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    if !name.is_empty() && name.chars().all(plain) { Ok(()) } else { Err(format!("{name:?} is no name of a playthrough: letters, digits, `_` and `-` only")) }
+    let part = |p: &str| !p.is_empty() && p.chars().all(plain);
+    if name.split('/').all(part) { Ok(()) } else { Err(format!("{name:?} is no name of a playthrough: letters, digits, `_` and `-` only, and `/` between folders")) }
 }
 
 pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
@@ -174,6 +175,13 @@ pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
 }
 
 impl Playthrough {
+    /// The names of the playthroughs in the folder `playtests/<folder>/`, in order; those in folders within it are not among them.
+    #[must_use]
+    pub fn names(vfs: &Vfs, folder: &str) -> Vec<String> {
+        let files = vfs.read_dir(&format!("playtests/{folder}"));
+        files.iter().map(DirEntry::name).filter_map(|n| n.strip_suffix(".ron")).map(|n| format!("{folder}/{n}")).collect()
+    }
+
     /// Reads `playtests/<name>.ron`.
     ///
     /// # Errors

@@ -1,4 +1,4 @@
-//! `bevyrrowind playtest <name> [--window [--stay]]`: a file of `base/playtests/` played by the test player (`superfargoth/docs/specs/playtest.md`).
+//! `bevyrrowind playtest <name> [--window [--stay]]`: a file of `base/playtests/`, or every file of a folder there (`quests`), played by the test player (`superfargoth/docs/specs/playtest.md`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,9 +9,9 @@ use bevy::winit::{UpdateMode, WinitSettings};
 use mw_game_core::exterior::Settled;
 use mw_install::MorrowindInstall;
 use sf_app_bevy::AppPhase;
-use sf_playtest::{About, Playthrough, Skill, Start, State as Played, Target};
+use sf_playtest::{About, Playthrough, Skill, Start, State as Played, Target, Travel};
 use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
-use sf_playtest_bevy::{Host, Outcome, Play, Playtest, begin};
+use sf_playtest_bevy::{Host, Listed, Outcome, Play, Playtest, batch, begin, leave_unsaved};
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, RevealGate, Streaming};
 
 /// Pages about failed steps, and each playthrough's own user folder.
@@ -25,6 +25,13 @@ pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: O
     mw_boot_bevy::mods::select(mw_boot_bevy::mods::Selection { user_data: Some(user.clone()), profile: profile.to_owned() });
     let (install, _) = MorrowindInstall::detect(morrowind)?;
     let (vfs, _) = crate::load(&install, false)?;
+    let files = Playthrough::names(&vfs, name);
+    if !files.is_empty() {
+        if window.is_some() {
+            return Err(format!("{name} is a folder of playthroughs: only one of them can be watched, such as {}", files[0]).into());
+        }
+        return folder(&install, &vfs, name, &files, &user);
+    }
     let play = Playthrough::read(&vfs, name)?;
     let skill = Skill::read(&vfs, &play.skill)?;
     println!("playtest {name}: {} ({} steps, seed {}, skill {})", play.description, play.steps.len(), play.seed, play.skill);
@@ -33,10 +40,34 @@ pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: O
         empty(&user)?;
         return watched(&install, todo, window);
     }
-    let (outcome, _) = todo.run(|| Game { install: &install, start: &play.start, user: Some(user.clone()) })?;
-    println!("playtest {name}: {outcome}");
+    let (outcome, _) = todo.run(|| Game::new(&install, &play.start, &user))?;
+    let how = if outcome == Outcome::Passed && play.travel == Travel::Jump { ", by jumps" } else { "" };
+    println!("playtest {name}: {outcome}{how}");
     println!("playtest {name}: what its frames cost the CPU, step by step: {}", todo.frames(false).display());
     if outcome == Outcome::Passed { Ok(()) } else { Err(format!("{name} is red: see {}", todo.report(false).display()).into()) }
+}
+
+/// Every playthrough of a folder, one line each: in one life of the game while they pass ([`Game::back`]), all as one user.
+fn folder(install: &MorrowindInstall, vfs: &sf_vfs::Vfs, name: &str, files: &[String], user: &Path) -> crate::Result {
+    let read = |file: &String| {
+        let play = Playthrough::read(vfs, file).map_err(|e| e.to_string())?;
+        let skill = Skill::read(vfs, &play.skill).map_err(|e| e.to_string())?;
+        Ok((play, skill))
+    };
+    let quests: Vec<Listed> = files.iter().map(|file| (file.clone(), read(file))).collect();
+    println!("playtest {name}: {} playthroughs", quests.len());
+    let lines = batch(&quests, Path::new(FOLDER), AFTER, |play| Game::new(install, &play.start, user), |line| println!("playtest {line}"));
+    // Once more together: the game's own log stands between them.
+    println!("\nplaytest {name}:");
+    for line in &lines {
+        println!("  {line}");
+    }
+    let failed = lines.iter().filter(|l| !l.passed()).count();
+    if failed > 0 {
+        return Err(format!("{name}: {failed} of {} are red; their pages: {FOLDER}/{name}/", lines.len()).into());
+    }
+    println!("playtest {name}: all {} passed", lines.len());
+    Ok(())
 }
 
 /// The playthrough's own folder ([`FOLDER`]), as on a new machine, but for the intro videos: they hold the main menu back until they
@@ -61,17 +92,24 @@ fn options(install: &MorrowindInstall, start: &Start) -> crate::Result<(Arc<sf_v
 /// The whole game without a window, at the playthrough's start.
 struct Game<'a> {
     install: &'a MorrowindInstall,
-    start: &'a Start,
-    /// To be emptied before the first start; what is saved there is there at the next.
-    user: Option<PathBuf>,
+    start: Start,
+    user: PathBuf,
+    /// The folder is this life's: emptied before the first start; what is saved there is there at the next.
+    emptied: bool,
+}
+
+impl<'a> Game<'a> {
+    fn new(install: &'a MorrowindInstall, start: &Start, user: &Path) -> Self {
+        Self { install, start: start.clone(), user: user.to_owned(), emptied: false }
+    }
 }
 
 impl Host for Game<'_> {
     fn app(&mut self) -> Result<App, String> {
-        if let Some(user) = self.user.take() {
-            empty(&user).map_err(|e| format!("{}: {e}", user.display()))?;
+        if !std::mem::replace(&mut self.emptied, true) {
+            empty(&self.user).map_err(|e| format!("{}: {e}", self.user.display()))?;
         }
-        let (vfs, options) = options(self.install, self.start).map_err(|e| e.to_string())?;
+        let (vfs, options) = options(self.install, &self.start).map_err(|e| e.to_string())?;
         let mut app = mw_exterior_bevy::exterior::build(vfs, options, true).map_err(|e| e.to_string())?;
         app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin)
             .insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1))
@@ -92,6 +130,17 @@ impl Host for Game<'_> {
 
     fn loads(&self, world: &World) -> bool {
         loads(world)
+    }
+
+    /// The menu of the same game: its content is not loaded again. A level has none, it is opened anew.
+    fn back(&mut self, mut played: App) -> Result<App, String> {
+        if self.start == Start::MainMenu {
+            leave_unsaved(&mut played, &self.user)?;
+            return Ok(played);
+        }
+        drop(played);
+        self.emptied = false;
+        self.app()
     }
 }
 
@@ -255,7 +304,7 @@ mod tests {
     /// A folder is made of the name, and emptied: nothing is touched before it is looked at.
     #[test]
     fn a_name_that_leads_elsewhere_is_refused_first() {
-        for name in ["../../precious", "a/b", "..", ""] {
+        for name in ["../../precious", "a/../b", "..", ""] {
             let e = run(Some(Path::new("no such folder")), "default", name, None).expect_err("no name").to_string();
             assert!(e.contains("is no name of a playthrough"), "{e}");
         }
