@@ -1,6 +1,6 @@
 # Playtest: a test player inside the game
 
-Status: **PT-1 and PT-5 built, 2026-12-23: the sample plays its job from the main menu to the medal, headless, and repeats.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
+Status: **PT-1 and PT-5 built, PT-3 and PT-4 begun (never run with an install), 2026-12-23: the sample plays its job from the main menu to the medal, headless, and repeats.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
 (the test player on the fixed tick), an adapter in `bevyrrowind/`. Replaces `bevyrrowind/tools/play/*.py` once PT-4 stands.
 
 ## Why
@@ -130,6 +130,24 @@ Measured (4-core Linux, headless): 1860 ticks, 31 s of play; two runs in 20 s al
 - **The game's own log lines are not in it.** Bevy's task pools belong to the process, not to an `App`: a line written in a worker thread does not
   say whose it is, and tests run side by side. A program that plays one file alone can add its log itself.
 - `start_again` waits until the game has ended itself (Quit writes `AppExit`), then the host builds it anew on the same folders and the steps go on.
+
+## As built (the game's side)
+
+**Nothing here has run in the real game: no install on the building machine.** Proven: the three files parse, every verb takes its arguments, keys are in
+the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); chain, guide and `dismiss` play in the sample. `talk`, `buy`, `rest` and `go_in` have
+not been played against any screen.
+
+- A game's verb is a chain of the engine's (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
+  menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place, until the player is there.
+- `Guide`: what a person knows beyond the view, told by the game: where a place is (`door:<worldspace>`, from `DoorLinks`) and the way over the navmesh. `go_to`
+  walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
+- `HeardAsKeys`: the game reads Use from the keymap's action, not from the player's sampler, so the test player presses its key as well.
+- `dismiss: ["Ok"]` closes message boxes whenever they come up; the step waits meanwhile. A picture in a button in place of its label says the label.
+- `bevyrrowind playtest <name>`: while the world first streams in, the player's clock stands still. `--window` can't start the game a second time in one process: a file
+  with `start_again` ends there.
+
+**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m1 does not read the journal (its key
+is not in the keymap). m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
 
 ## Slices
 

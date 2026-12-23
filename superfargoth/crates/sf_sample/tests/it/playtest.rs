@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use sf_physics_bevy::Physics;
 use sf_camera_bevy::PlayerCamera;
 use sf_playtest::{EventLog, Hands, Playthrough, Progress, Skill, Start, State};
-use sf_playtest_bevy::{Now, Outcome, Play, PlaytestAppExt, PlaytestPlugin, Verb, begin};
+use sf_playtest_bevy::{Guide, Now, Outcome, Play, PlaytestAppExt, PlaytestPlugin, Verb, begin};
 use sf_save_bevy::SaveConfig;
 
 use super::*;
@@ -167,6 +167,30 @@ fn the_game_is_quit_and_started_again_within_a_playthrough() {
         (do: "choose", with: (row: "menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200)])"#);
     let (state, log) = play(&files);
     assert_eq!(state, State::Passed, "\n{}", lines(&log));
+}
+
+/// What a game adds: a verb made of others, a place only its map knows, and a button that is chosen whenever it comes up.
+#[test]
+fn a_game_makes_verbs_of_verbs_and_tells_where_places_are() {
+    let files = files(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", dismiss: ["menu-new"], steps: [
+        (do: "visit", with: "far post", expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200)])"#);
+    let at: Arc<Mutex<Vec3>> = Arc::default();
+    let note = at.clone();
+    let host = host(&files.0, move |app| {
+        let note = note.clone();
+        app.insert_resource(Guide { place: |_, name| (name == "far post").then_some(bevy::math::DVec3::new(0.0, 0.0, 3.0)), way: |_, _, to| Some(vec![to]) })
+            .add_verb("visit", |m| {
+                let to: String = m.step.args()?;
+                m.chain(&[("wait_for", "Screen(\"hud\")".to_owned()), ("go_to", format!("(to: Thing({to:?}), near: 1.0)"))])
+            })
+            .add_systems(Last, move |bodies: Query<&ActionBody, With<Player>>| {
+                if let Ok(body) = bodies.single() { *note.lock().expect("one writer") = WorldPos::ORIGIN.delta_f32(body.loco.position); }
+            });
+    });
+    let run = as_played("visit", &files, Path::new("")).once(host).expect("it plays");
+    assert_eq!(run.state, State::Passed, "\n{}", lines(&run.log));
+    let at = *at.lock().expect("one writer");
+    assert!(at.with_y(0.0).distance(Vec3::new(0.0, 0.0, 3.0)) < 2.0, "it stands at {at}");
 }
 
 /// `look_at` turns the view onto a place behind the player, and `press` with a button makes the body jump.

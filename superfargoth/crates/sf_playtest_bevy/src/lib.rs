@@ -41,9 +41,11 @@ use sf_combat::npc::TargetPhase;
 use sf_combat_bevy::npc::{NpcTuning, phase_of};
 use sf_combat_bevy::{CombatData, Combatant, CombatantDied, HitLanded, LockOwner};
 use sf_controller::{GroundProbe, ProbeQuery};
-use sf_playtest::{Dice, Doing, EventLog, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
+use sf_playtest::{Choose, ChooseArgs, Dice, Doing, EventLog, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
 use sf_ui_bevy::UiLocalizer;
 
+/// For a host that asks which screen hears the keys.
+pub use sf_ui_bevy;
 pub use play::{Host, Outcome, Play, Run};
 
 /// One tick of the player: before every gameplay system of a fixed tick, or while the game is paused, by real time.
@@ -76,6 +78,53 @@ pub struct Make<'a> {
     pub world: &'a World,
 }
 
+impl Make<'_> {
+    /// Other verbs, by name and with their arguments as a file has them, one after the other as one: what a game's own verb is made of.
+    ///
+    /// # Errors
+    /// One is not registered, or its arguments are wrong.
+    pub fn chain(&self, parts: &[(&str, String)]) -> Result<Box<dyn Verb>, String> {
+        let known = self.world.get_resource::<Verbs>().ok_or("no verbs")?;
+        let make = |(name, with): &(&str, String)| {
+            let make = known.0.get(*name).ok_or_else(|| format!("no verb {name}"))?;
+            make(&Make { step: &Step::new(name, with)?, skill: self.skill, dice: self.dice.clone(), words: self.words, world: self.world }).map_err(|e| format!("{name}: {e}"))
+        };
+        Ok(Box::new(Chain { parts: parts.iter().map(make).collect::<Result<_, _>>()?, at: 0 }))
+    }
+}
+
+struct Chain {
+    parts: Vec<Box<dyn Verb>>,
+    at: usize,
+}
+
+impl Verb for Chain {
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        let Some(verb) = self.parts.get_mut(self.at) else { return Progress::Done };
+        match verb.tick(now, hands) {
+            Progress::Done => {
+                self.at += 1;
+                if self.at == self.parts.len() { Progress::Done } else { Progress::Going }
+            }
+            other => other,
+        }
+    }
+}
+
+/// What a person knows of the world beyond what is in view, told by the game: signposts and a map. `None` where it has none.
+#[derive(Resource, Clone, Copy)]
+pub struct Guide {
+    /// Where a place of this name is, world m.
+    pub place: fn(&World, &str) -> Option<glam::DVec3>,
+    /// The corners of the way between two places on foot.
+    pub way: fn(&World, glam::DVec3, glam::DVec3) -> Option<Vec<glam::DVec3>>,
+}
+
+/// The buttons this game hears from the keymap itself and not from its player's input, each as `<context>.<action>`: the test player
+/// presses their key too.
+#[derive(Resource, Clone, Default)]
+pub struct HeardAsKeys(pub Vec<(ActionClass, String)>);
+
 /// Makes a verb for a step.
 pub type MakeVerb = fn(&Make) -> Result<Box<dyn Verb>, String>;
 
@@ -105,6 +154,10 @@ pub struct Playtest {
     hands: Hands,
     log: EventLog,
     keys: keys::Keys,
+    /// [`Playthrough::dismiss`], in the player's language.
+    dismiss: Vec<String>,
+    /// The one that is being chosen; the step waits.
+    box_up: Option<Choose>,
     /// Real time of a pause that made no tick yet.
     owed: Duration,
     seed: u64,
@@ -184,6 +237,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
     };
     let verbs = play.steps.iter().enumerate().map(make).collect::<Result<_, _>>()?;
     let runner = Runner::new(play.steps.clone(), &words);
+    let dismiss = play.dismiss.iter().map(|k| words(k)).collect();
     let tick = world.get_resource::<ActionTick>().map_or_else(Tick::default, |t| t.0);
     seed_foes(world, play.seed);
     world.insert_resource(Playtest {
@@ -194,6 +248,8 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         hands: Hands::default(),
         log: EventLog::default(),
         keys: keys::Keys::default(),
+        dismiss,
+        box_up: None,
         owed: Duration::ZERO,
         seed: play.seed,
         failed: None,
@@ -320,14 +376,27 @@ fn doing(data: &CombatData, character: &ActionCharacter, fighter: &Combatant, ti
 /// The verb of the step that is on decides.
 fn act(world: &mut World) {
     world.resource_scope(|world, mut test: Mut<Playtest>| {
-        let Playtest { runner, verbs, sight, hands, log, keys, again, .. } = &mut *test;
+        let Playtest { runner, verbs, sight, hands, log, keys, again, dismiss, box_up, .. } = &mut *test;
         *hands = Hands::default();
+        if box_up.is_none() && runner.acting().is_some() {
+            let up = dismiss.iter().find(|w| sight.screen.rows.iter().any(|r| !r.greyed && r.words.contains(*w)));
+            *box_up = up.map(|w| Choose::new(&ChooseArgs { row: w.clone() }, &str::to_owned));
+        }
+        if let Some(mut choose) = box_up.take()
+            && choose.tick(sight, hands) == Progress::Going
+        {
+            *box_up = Some(choose);
+        }
         let progress = match runner.acting().and_then(|i| verbs.get_mut(i)) {
+            Some(_) if box_up.is_some() => Progress::Going,
             // Only `start_again` ends the run's old life.
             Some(_) if std::mem::take(again) => Progress::Done,
             Some(verb) => verb.tick(&Now { sight, log, world }, hands),
             None => Progress::Going,
         };
+        if let (None, Some(heard)) = (&hands.key, world.get_resource::<HeardAsKeys>()) {
+            hands.key = heard.0.iter().find(|(class, _)| hands.held.contains(*class)).map(|(_, key)| sf_playtest::Key::Action(key.clone()));
+        }
         let keys = keys.asked.get_or_insert_default();
         keys.extend(hands.key.clone().filter(|k| !keys.contains(k)));
         let (before, step) = (runner.state().clone(), runner.step());

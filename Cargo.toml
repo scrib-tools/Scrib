@@ -359,6 +359,7 @@ mw_devtools_bevy = { path = "bevyrrowind/crates/mw_devtools_bevy" }
 mw_doors_bevy = { path = "bevyrrowind/crates/mw_doors_bevy" }
 mw_environment_bevy = { path = "bevyrrowind/crates/mw_environment_bevy" }
 mw_exterior_bevy = { path = "bevyrrowind/crates/mw_exterior_bevy" }
+mw_playtest_bevy = { path = "bevyrrowind/crates/mw_playtest_bevy" }
 mw_fx_bevy = { path = "bevyrrowind/crates/mw_fx_bevy" }
 mw_game_core = { path = "bevyrrowind/crates/mw_game_core" }
 mw_graphs = { path = "bevyrrowind/crates/mw_graphs" }

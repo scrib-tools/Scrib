@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 
 use glam::{DVec3, Vec2};
 use serde::Deserialize;
-use sf_action::ActionClass;
+use sf_action::{ActionClass, Tick};
 
 use crate::fight::{ON_IT, PRESS_TICKS};
 use crate::skill::around;
@@ -17,6 +17,11 @@ const THERE_M: f64 = 0.75; // tunables: const (a step: nobody aims at it closer)
 const FAN_DEG: f32 = 15.0; // tunables: const (finer than a body's width at arm's length)
 /// So many of them to each side.
 const FAN: u8 = 9; // tunables: const (up to 135 degrees: farther is walking back)
+
+/// Between two looks at the map, ticks.
+const ASK_TICKS: u32 = 30; // tunables: const (who walks on has moved a few steps; a search over the whole map each tick is dear)
+/// Another floor: near on the flat is not there, m.
+const STOREY_M: f64 = 2.0; // tunables: const (below a room's height, above a stair's few steps)
 
 /// Where something is.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -125,13 +130,31 @@ pub struct GoTo {
     goals: Vec<Goal>,
     skill: Skill,
     steering: Steering,
+    /// What is left of the way the map gave, and when it was asked.
+    corners: Vec<DVec3>,
+    asked: Option<Tick>,
 }
 
 impl GoTo {
     #[must_use]
     pub fn new(args: GoToArgs, skill: Skill) -> Self {
         let goals = args.by.into_iter().map(|(x, z)| Place::At(x, z)).chain([args.to]).map(Goal::new).collect();
-        Self { near: args.near, goals, skill, steering: Steering::default() }
+        Self { near: args.near, goals, skill, steering: Steering::default(), corners: Vec::new(), asked: None }
+    }
+
+    /// The next corner of the map's way to the goal at hand; `None`: straight there.
+    #[allow(clippy::cast_possible_truncation)] // near the player
+    fn corner(&mut self, sight: &Sight, eyes: &dyn Eyes) -> Option<Vec2> {
+        let (me, goal) = (sight.me.at, self.goals[0].known?);
+        if self.asked.is_none_or(|at| sight.tick.since(at) >= ASK_TICKS) {
+            self.asked = Some(sight.tick);
+            self.corners = eyes.way((goal - me).as_vec3()).unwrap_or_default().into_iter().map(|c| me + c.as_dvec3()).collect();
+        }
+        let flat = |c: &DVec3| { let to = *c - me; Vec2::new(to.x as f32, to.z as f32) };
+        while self.corners.first().is_some_and(|c| f64::from(flat(c).length()) < THERE_M) {
+            self.corners.remove(0);
+        }
+        self.corners.first().map(flat)
     }
 
     pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {
@@ -141,6 +164,7 @@ impl GoTo {
         #[allow(clippy::cast_possible_truncation)] // a step
         while self.goals.len() > 1 && self.goals[0].way(sight, eyes).is_some_and(|w| w.length() < THERE_M as f32) {
             self.goals.remove(0);
+            self.asked = None;
         }
         let last = self.goals.len() == 1;
         let way = self.goals[0].way(sight, eyes);
@@ -148,11 +172,17 @@ impl GoTo {
             look(sight, &self.skill, None, hands);
             return Progress::Going;
         };
-        if last && far <= self.near {
+        let level = self.goals[0].known.is_none_or(|at| (at.y - sight.me.at.y).abs() < STOREY_M);
+        if last && far <= self.near && level {
             return Progress::Done;
         }
-        look(sight, &self.skill, way, hands);
-        hands.stick = self.steering.way(ahead, if last { far - self.near } else { far }, self.skill.looks_ahead_m, eyes);
+        let corner = self.corner(sight, eyes);
+        look(sight, &self.skill, corner.or(way), hands);
+        let (ahead, far) = match corner {
+            Some(c) => (c.normalize_or(ahead), c.length()),
+            None => (ahead, if last && level { far - self.near } else { far }),
+        };
+        hands.stick = self.steering.way(ahead, far, self.skill.looks_ahead_m, eyes);
         Progress::Going
     }
 }

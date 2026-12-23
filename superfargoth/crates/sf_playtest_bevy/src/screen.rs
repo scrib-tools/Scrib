@@ -4,7 +4,7 @@ use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::InputFocus;
 use bevy_text::TextSpan;
-use bevy_ui::prelude::Text;
+use bevy_ui::prelude::{ImageNode, Text};
 use bevy_ui::{Display, FlexDirection, InteractionDisabled, Node};
 use sf_playtest::{Line, Row, Screen, What};
 use sf_ui_bevy::{ScreenStackRes, UiFocusable, UiScreenRoot};
@@ -12,7 +12,7 @@ use sf_ui_screens::hud::HudParts;
 
 use crate::Playtest;
 
-type Part = (&'static Node, Option<&'static Visibility>, Option<&'static Text>, Has<UiFocusable>, Has<InteractionDisabled>);
+type Part = (&'static Node, Option<&'static Visibility>, Option<&'static Text>, Has<UiFocusable>, Has<InteractionDisabled>, Has<ImageNode>);
 type Tree<'w, 's> = (Query<'w, 's, Part>, Query<'w, 's, &'static Children>, Query<'w, 's, &'static TextSpan>);
 
 /// A node of its own.
@@ -35,7 +35,7 @@ struct Reading<'a> {
 
 impl Reading<'_> {
     fn read(&mut self, at: Entity, tree: &Tree) {
-        let Ok((node, visibility, text, button, greyed)) = tree.0.get(at) else { return };
+        let Ok((node, visibility, text, button, greyed, _)) = tree.0.get(at) else { return };
         if !shows(node, visibility) {
             return;
         }
@@ -55,6 +55,16 @@ impl Reading<'_> {
             }
         }
         let beside = matches!(node.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
+        // A button that shows a picture in place of its label: the picture says it.
+        let part = |c: Entity| tree.0.get(c).ok();
+        if button && children().filter_map(part).any(|p| p.5 && shows(p.0, p.1)) {
+            for hidden in children().filter_map(part).filter(|p| !shows(p.0, p.1)).filter_map(|p| p.2).filter(|t| !t.0.trim().is_empty()) {
+                self.page.lines.push(Line { screen: self.screen.to_owned(), words: hidden.0.clone() });
+                if let Some(row) = self.row {
+                    self.page.rows[row].words.push(hidden.0.clone());
+                }
+            }
+        }
         for (i, child) in children().enumerate() {
             self.path.push((i, beside));
             self.read(child, tree);

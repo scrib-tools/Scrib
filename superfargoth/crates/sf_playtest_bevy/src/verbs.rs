@@ -10,7 +10,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls};
 use sf_controller::{GroundProbe, ProbeQuery, forward};
 use sf_playtest::{Ask, Choose, Eyes, Fight, GoTo, Hands, LookAt, Press, PressArgs, Progress, Sight, Skill, Use, WaitFor};
 
-use crate::{Now, PlaytestAppExt, Verb, keys};
+use crate::{Guide, Now, PlaytestAppExt, Verb, keys};
 
 /// Nobody trips over what is lower than this, m.
 const STEP_M: f32 = 0.4; // tunables: const (what the engine's mover climbs without a jump)
@@ -69,7 +69,16 @@ impl<G: GroundProbe> Eyes for Looking<'_, G> {
         let me = self.me(|_, _, at| at.translation())?;
         let mut things = self.world.try_query_filtered::<(&Name, &GlobalTransform), (Without<ActionBody>, Without<Node>)>()?;
         let named = things.iter(self.world).filter(|(n, _)| n.as_str() == name).map(|(_, at)| at.translation() - me);
-        named.filter(|to| self.sees(*to)).min_by(near)
+        named.filter(|to| self.sees(*to)).min_by(near).or_else(|| {
+            let place = (self.world.get_resource::<Guide>()?.place)(self.world, name)?;
+            Some((place - self.sight.me.at).as_vec3())
+        })
+    }
+
+    fn way(&self, to: Vec3) -> Option<Vec<Vec3>> {
+        let (guide, me) = (self.world.get_resource::<Guide>()?, self.sight.me.at);
+        let corners = (guide.way)(self.world, me, me + to.as_dvec3())?;
+        Some(corners.into_iter().map(|c| (c - me).as_vec3()).collect())
     }
 
     fn room(&self, way: Vec2, most: f32) -> f32 {

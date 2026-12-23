@@ -23,6 +23,11 @@ pub trait Eyes {
     fn find(&self, name: &str) -> Option<Vec3>;
     /// How far the player's body could go that way (x, z; a unit vector) before something solid too high to step on, up to `most`, m.
     fn room(&self, way: Vec2, most: f32) -> f32;
+    /// The corners of the way to a place (from the player's feet, world axes, m), where the game has a map of its ground; `None`: none, or
+    /// no way it knows.
+    fn way(&self, _to: Vec3) -> Option<Vec<Vec3>> {
+        None
+    }
 }
 
 /// The player's own character.

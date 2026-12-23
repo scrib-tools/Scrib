@@ -49,11 +49,12 @@ impl Screen {
         self.lines.iter().any(|l| l.words.contains(words))
     }
 
-    /// The row with these words; before it one that only has them within (`1. Yes`); of several, the first.
+    /// The row with these words; before one that only has them within (`1. Yes`) or in other letters (`YES`); of several, the first.
     #[must_use]
     pub fn row(&self, words: &str) -> Option<&Row> {
         let has = |fits: fn(&str, &str) -> bool| self.rows.iter().find(|r| r.words.iter().any(|w| fits(w, words)));
-        has(|w, words| w == words).or_else(|| has(|w, words| w.contains(words)))
+        let same = |w: &str, words: &str| w.to_lowercase() == words.to_lowercase();
+        has(|w, words| w == words).or_else(|| has(|w, words| w.contains(words))).or_else(|| has(same))
     }
 }
 

@@ -222,3 +222,42 @@ fn it_walks_around_a_wall_to_what_it_sees() {
     }
     panic!("it stands at {at}");
 }
+
+/// Nothing in view and nothing solid; the map knows one way, round by a corner.
+struct Map(DVec3);
+
+const CORNER: DVec3 = DVec3::new(6.0, 0.0, 0.0);
+const DOOR: DVec3 = DVec3::new(6.0, 0.0, 6.0);
+
+impl Eyes for Map {
+    fn find(&self, _: &str) -> Option<Vec3> {
+        Some((DOOR - self.0).as_vec3())
+    }
+
+    fn room(&self, _: Vec2, most: f32) -> f32 {
+        most
+    }
+
+    fn way(&self, to: Vec3) -> Option<Vec<Vec3>> {
+        // From the first leg over the corner, from the second straight.
+        let first = self.0.z < 0.5 && self.0.x < 5.0;
+        Some(first.then(|| (CORNER - self.0).as_vec3()).into_iter().chain([to]).collect())
+    }
+}
+
+#[test]
+fn it_walks_by_the_corners_the_map_gives() {
+    let mut walk = GoTo::new(GoToArgs { to: Place::Thing("door".to_owned()), near: 1.0, by: Vec::new() }, skill("most: 2", "most: 2"));
+    let (mut at, mut nearest) = (DVec3::ZERO, f64::INFINITY);
+    for t in 0..600 {
+        let sight = Sight { tick: Tick(t), me: Me { alive: true, at, ..Me::default() }, ..Sight::default() };
+        let mut hands = Hands::default();
+        if walk.tick(&sight, &Map(at), &mut hands) == Progress::Done {
+            assert!(at.distance(DOOR) <= 1.0 && nearest < 1.0, "{at}, {nearest:.2} m past the corner");
+            return;
+        }
+        at += DVec3::new(f64::from(hands.stick.x), 0.0, f64::from(hands.stick.y)) * 0.05;
+        nearest = nearest.min(at.distance(CORNER));
+    }
+    panic!("it stands at {at}");
+}

@@ -4,6 +4,7 @@
 //! outside the Census and Excise Office) under the main menu ([`play`]). The subcommands are
 //! dev and inspection tools over the user's Morrowind install (`view`, `scene`, `info`, ...).
 
+mod playtest;
 mod data_export;
 mod level;
 mod mods;
@@ -367,6 +368,14 @@ enum Command {
         extra: Vec<String>,
     },
     /// Render a cell (interior name, or exterior grid as "x,y").
+    /// Plays a file of `base/playtests/` (`m1`, `m2`, `m3`) from its start and prints its steps and the result; exit code 1 on a red one.
+    /// Without a window and as fast as it goes; a failed step's page goes to `target/playtest/`. Its saves are its own.
+    Playtest {
+        name: String,
+        /// In the real window at normal speed, to be watched.
+        #[arg(long)]
+        window: bool,
+    },
     // A repeated flag replaces the earlier one: `scene <name> --camera ...`
     // overrides the scene's own camera instead of a clap error.
     #[command(args_override_self = true)]
@@ -968,6 +977,10 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[allow(clippy::too_many_lines, reason = "the subcommand dispatch: one short arm per command")]
 fn run(cli: Cli) -> Result {
+    if let Some(Command::Playtest { name, window }) = &cli.command {
+        // Before the profile below is chosen: a playthrough never touches the player's own folder.
+        return playtest::run(cli.morrowind.as_deref(), &cli.profile, name, *window);
+    }
     mw_boot_bevy::mods::select(mw_boot_bevy::mods::Selection { user_data: cli.user_data, profile: cli.profile });
     if is_interactive(cli.command.as_ref())
         && let Some(dir) = mw_boot_bevy::mods::user_data()
@@ -1021,6 +1034,7 @@ fn run(cli: Cli) -> Result {
         Command::Detect
         | Command::AnimSources
         | Command::Perf { .. }
+        | Command::Playtest { .. }
         | Command::Scene { .. }
         | Command::Tunables { .. }
         | Command::WorldgenView { .. }
@@ -1397,6 +1411,12 @@ fn delight_from_env(install: &MorrowindInstall, vfs: Vfs, cache: Option<PathBuf>
 /// arrival marker of [`START_CELL`]'s door into the exterior (feet on it, facing its heading),
 /// under the main menu (`mw_exterior_bevy::main_menu`) until New game.
 fn play(install: &MorrowindInstall) -> Result {
+    let (vfs, options) = play_options(install)?;
+    mw_exterior_bevy::exterior::run(vfs, options)
+}
+
+/// The game as a player starts it, on its main menu.
+fn play_options(install: &MorrowindInstall) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = load(install, false)?;
     let vfs = delight_from_env(install, vfs, None)?;
     let office = mw_world::find_cell(&content.db, START_CELL)
@@ -1429,7 +1449,7 @@ fn play(install: &MorrowindInstall) -> Result {
     }
     options.water = std::mem::take(&mut options.water).with_running(&content.db, &options.store, &options.manifest).with_rivers(&vfs);
     options.actors = Some(std::sync::Arc::new(content.db));
-    mw_exterior_bevy::exterior::run(std::sync::Arc::new(vfs), options)
+    Ok((std::sync::Arc::new(vfs), options))
 }
 
 /// `view <cell>`: an exterior place or an interior, streamed; or an interior

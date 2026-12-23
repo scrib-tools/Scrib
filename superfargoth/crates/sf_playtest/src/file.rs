@@ -23,6 +23,9 @@ pub struct Playthrough {
     pub seed: u64,
     /// Who plays: `playtests/skill/<skill>.ron`.
     pub skill: String,
+    /// Buttons, by key or words, that are chosen whenever they come up between other things: a message box to be read and closed.
+    #[serde(default)]
+    pub dismiss: Vec<String>,
     pub steps: Vec<Step>,
 }
 
@@ -138,6 +141,15 @@ impl Playthrough {
 }
 
 impl Step {
+    /// A step no file has: a verb made of others gives them their arguments with it.
+    ///
+    /// # Errors
+    /// `with` is no RON.
+    pub fn new(verb: &str, with: &str) -> Result<Self, String> {
+        let with = RawValue::from_boxed_ron(with.into()).map_err(|e| format!("{verb}: {with}: {e}"))?;
+        Ok(Self { verb: verb.to_owned(), with, expect: Vec::new(), limit: u32::MAX })
+    }
+
     /// The arguments, as the verb has them.
     ///
     /// # Errors

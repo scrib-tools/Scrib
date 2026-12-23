@@ -150,6 +150,14 @@ the mods' load that `LiveLevel::open` uses), `install()`. Each is loaded once pe
 an install or a bake: the test returns. `RecordDb` is not `Clone`: a test that registers kinds or applies record files takes
 `fresh_records()` (a private load over the shared files). The `App`/`World`, streaming and spawned NPCs stay per test.
 
+## A playthrough by the test player: `playtest`
+
+`bevyrrowind playtest <name> [--window]` (`bevyrrowind/apps/bevyrrowind/src/playtest.rs`) plays `base/playtests/<name>.ron` from the main menu: headless on
+fixed ticks, a red run once more with the same seed, exit code 1 if it is not green; `--window`: once, in the real window. Its saves lie in
+`target/playtest/user/<name>`, emptied at each run; a failed step's page is `target/playtest/<name>-<seed>.txt`. The runner is
+`sf_playtest_bevy::Play` (`superfargoth/crates/sf_playtest_bevy/src/play.rs`), the game's verbs (`talk`, `buy`, `rest`, `go_in`) and what it tells the walker (doors, navmesh)
+`bevyrrowind/crates/mw_playtest_bevy/src/lib.rs`. Files and verbs: `superfargoth/docs/specs/playtest.md`.
+
 ## Known limits
 Live A/B, console and BRP exist only in interactive `view`/`scene` runs, not screenshot or bench runs. Agents judge no
 visuals; `--screenshot` is for the owner. Re-run `bevyrrowind bake` after animation slot changes.
