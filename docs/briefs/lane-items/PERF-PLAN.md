@@ -16,7 +16,7 @@ Since batch 6 `FixedUpdate` and `Update` run on one thread: a system that does n
   - `swift_swim` is a second pass over the same bodies: its halves belong into `swim` and `swim_bodies` (before the flying check).
   - `swim` and `swim_bodies` cannot become one: `ControllerSystems::Drive` runs after `ActionSystems::Move` in the game
     (`mw_walkers_bevy/src/walkers.rs`), and the bodies must be done before `Move`.
-- [ ] **`water_fx::people`** asks the water for every body each tick and refills a map. Only somebody who falls now, or fell the tick
+- [x] **`water_fx::people`** asks the water for every body each tick and refills a map. Only somebody who falls now, or fell the tick
   before, can splash (`dry.fall > 0`): everybody else needs neither the query nor the map entry. Same result.
 - [ ] **`sf_effects_bevy`**: `wear` compares every character's worn sources each tick (needed when `Effects`, `WornSources` or `WornStarted` changed;
   check `worn_ops` for time-dependent retries first). `run_casts` scans every `Casts` for the few that cast; `run_triggers` lists and sorts all carriers when any
