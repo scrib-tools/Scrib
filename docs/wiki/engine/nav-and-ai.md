@@ -307,7 +307,7 @@ the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). So 
 (`directive_drive.rs`, `DirectiveDriveStats::navmesh_asked`). `activity::drive_activities` reads a whole body only of those
 that run an activity or are to start one (`ActivityBodiesRead`); a host (activity, directive walk, lamp round) asks for a body part through
 `performer::ask_for`, which writes `WalkerBody` only for another ask. `slot_use::drive_slot_uses` looks up what seats a body has
-clips for at a pick and on the way in, not while it sits (`SeatListsRead`). `ambient::apply_ambient` gathers the held cover spots only while the weather keys shelter. Key to entity goes through one `ActorIndex`
+clips for at a pick and on the way in, not while it sits (`SeatListsRead`). `ambient::apply_ambient` gathers the held cover spots only while the weather keys shelter. `crossing::rehome_crossers` compares each body's cell with its own and writes a pose out only for one away from home. Key to entity goes through one `ActorIndex`
 (`actor_index.rs`), kept by observers on `AiActor`; the reader's query decides whether the entity counts. A system that waits for an ask or a component
 (`StartErrand`, `WalkerErrand`, `MannerismRun`, `UseAlign`, `AiLinkCrossed`, ...) has a run condition for it; new ones get one too
 and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which reads each system's last run (the ones that would run there without their condition).
