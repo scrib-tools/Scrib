@@ -267,7 +267,8 @@ fn break_contents(world: &mut World, b: &sf_interaction::Bashed) -> Vec<(RecordI
     if !risk.is_finite() || risk <= 0.0 {
         return Vec::new();
     }
-    let Some(db) = world.get_resource::<MwStats>().map(|s| s.db.clone()) else { return Vec::new() };
+    // Not the start's records: what was made in play breaks too.
+    let Some(db) = world.get_resource::<Rpg>().map(Rpg::records_arc) else { return Vec::new() };
     let key = ActorKey(b.placement.0);
     let record = world
         .get_resource::<ActivePlacements>()

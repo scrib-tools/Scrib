@@ -899,6 +899,11 @@ impl Rpg {
         &self.content.records
     }
 
+    /// As [`Self::records`], to read them while the state changes.
+    pub(crate) fn records_arc(&self) -> Arc<RecordDb> {
+        self.content.records.clone()
+    }
+
     /// The same content with other records made in play over it (`created.rs`). What is built from the content
     /// (dialogue, scripts, rules) stays.
     pub(crate) fn set_records(&mut self, records: Arc<RecordDb>) {
