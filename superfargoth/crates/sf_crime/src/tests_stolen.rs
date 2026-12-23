@@ -8,8 +8,8 @@ use sf_rpg::service::{Side, TradeLine};
 use sf_rpg::{Attrs, Holder, PlayerId, StackId};
 
 use crate::{
-    CONFISCATE_LABEL, Confiscated, Cooling, FenceRules, MerchantView, NoFences, OwnerKey, REFUSE_LABEL, StolenLedger,
-    StolenRefusal, Taken, VetoPolicy, fence_price, stolen_veto,
+    CONFISCATE_LABEL, Confiscated, Cooling, FenceRules, MerchantView, NoFences, OwnerKey, REFUSE_LABEL, SaleLine,
+    StolenLedger, StolenRefusal, Taken, VetoPolicy, fence_price, sale_price, stolen_veto,
 };
 
 const ARRILLE: ActorKey = ActorKey(7);
@@ -217,9 +217,39 @@ fn modern_sells_honest_copies_first_and_ignores_buys_and_cooled_goods() {
 
 #[test]
 fn fence_price_floors_and_never_goes_negative() {
-    assert_eq!(fence_price(101, 0.5), 50);
-    assert_eq!(fence_price(100, 1.0), 100);
-    assert_eq!(fence_price(100, -1.0), 0);
+    assert_eq!(fence_price(101, 1, 0.5), 50);
+    assert_eq!(fence_price(100, 1, 1.0), 100);
+    assert_eq!(fence_price(100, 1, -1.0), 0);
+}
+
+#[test]
+fn a_fence_pays_at_least_one_a_piece_and_never_more_than_the_honest_price() {
+    assert_eq!((fence_price(1, 1, 0.5), fence_price(3, 3, 0.5), fence_price(4, 3, 0.5)), (1, 3, 3));
+    assert_eq!(fence_price(2, 5, 0.5), 2, "five pieces the honest shop gives 2 for");
+    assert_eq!(fence_price(7, 2, 0.5), 3, "above 1 a piece it is the share");
+    assert_eq!((fence_price(0, 3, 0.5), fence_price(1, 1, 0.0), fence_price(1, 1, f32::NAN)), (0, 0, 0));
+}
+
+/// Pins worth 1, three of five stolen, on one line and split over two: honest ones first, 1 for each hot one.
+#[test]
+fn hot_pieces_worth_one_are_paid_on_one_line_and_on_two() {
+    struct Half;
+    impl FenceRules for Half {
+        fn price_mult(&self, _: &MerchantView, _: &RecordId) -> Option<f32> {
+            Some(0.5)
+        }
+    }
+    let mut l = StolenLedger::default();
+    l.record_taken(take("pin", fargoth(), 3, 0));
+    let pin = RecordId::new("pin");
+    let pays = |before, count, worth: i64| {
+        let line = SaleLine { item: &pin, before, count, held: 5 };
+        sale_price(&l, line, &merchant(ARRILLE), &Half, VetoPolicy::Hot, |n| i64::from(n) * worth)
+    };
+    assert_eq!(pays(0, 5, 1), 5);
+    assert_eq!((pays(0, 3, 1), pays(3, 2, 1)), (3, 2));
+    assert_eq!((pays(0, 4, 1), pays(4, 1, 1)), (4, 1));
+    assert_eq!(pays(0, 5, 0), 0, "worth nothing, honest or not");
 }
 
 /// What leaves takes the stolen pieces the honest ones do not cover, with their day; they come back as they were.
