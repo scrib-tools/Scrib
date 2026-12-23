@@ -364,11 +364,16 @@ pub fn spill_stacks(db: &RecordDb, stacks: &[ItemStack], seed: u64, overkill: f3
             let max = trade_item(db, &s.item)
                 .filter(|t| matches!(t.class, MwItemClass::Weapon | MwItemClass::Armor))
                 .and_then(|t| t.max_health);
-            let health = max.and_then(|max| {
-                let wear = health_loss(overkill, max, p);
-                let recorded = s.attrs.get(&health_key).is_some();
-                (recorded || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
-            });
+            let recorded = s.attrs.get(&health_key);
+            let health = match (max, recorded) {
+                (Some(max), _) => {
+                    let wear = health_loss(overkill, max, p);
+                    (recorded.is_some() || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
+                }
+                // What a lockpick or probe has left: its uses, which a break does not touch.
+                (None, Some(AttrValue::Int(left))) => i32::try_from(*left).ok(),
+                (None, _) => None,
+            };
             Some((s.item.clone(), LooseItem { count, owned, health, charge: charge_left(&s.attrs), extra: loose_extra(&s.attrs) }))
         })
         .collect()
