@@ -1,6 +1,11 @@
-//! The tunables of magic made of words (magic.md "Tunables"); `magic.words.enabled` comes with the game that reads it.
+//! The tunables of magic made of words (magic.md "Tunables").
 
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
+
+/// `magic.words.enabled`: read by whoever offers a spell and casts it.
+pub const WORDS_ENABLED: Def<bool> = def!(bool "magic.words.enabled" = false)
+    .help("Spells made of words are offered and cast (off until the owner passed them)")
+    .source(Source::Guess);
 
 /// `magic.words.max`.
 pub const WORDS_MAX: Def<i64> = def!(int "magic.words.max" = 8)
@@ -46,6 +51,7 @@ pub const TRIGGER_MAX_PER_TICK: Def<i64> = def!(int "magic.trigger.max_per_tick"
 
 /// This crate's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
+    &WORDS_ENABLED,
     &WORDS_MAX,
     &WORDS_MAX_THEN,
     &WORDS_REPEAT_SHARE,

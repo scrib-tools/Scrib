@@ -304,7 +304,7 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
 | `magic.trigger.max_depth` | 3 (0 to 8) | releases |
 | `magic.trigger.max_per_tick` | 64 (1 to 1024) | releases |
 
-`magic.words.enabled` is declared by the game half, which reads it. Times, costs and strengths of a word or spell are content.
+`magic.words.enabled` is bound to `WordsEnabled` (`sf_effects_bevy`); the game half reads it. Times, costs and strengths of a word or spell are content.
 
 ## Build plan
 
@@ -336,20 +336,21 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
 6. **Built.** `sf_effects_bevy/src/magic.rs`: in `CastCommand { caster, input, target }` and `TriggerFactMessage`, out `CastStepMessage`; components `Casts { clock, contact }` and `TriggerClocks`, required by `Effects`.
    In `EffectSystems::Commands`: `run_casts` **before** `run_commands` (a release becomes `EffectOp::Pulse` in the same tick; above 0 it skips the cooldown check), after it
    `end_failed_holds` and `run_triggers`. The tunables. A touch strikes `Casts::contact`, which the press sets and the host may keep current.
-7. Game: `mw_mods` registers the kinds (`base_record_db` and `register_kinds`, beside `sf_effects::page`); `mw_rpg_bevy/src/effects.rs` appends `MagicTables` to the table and sources it builds (an id already taken by the
+7. **Built** (`cast/words.rs`, `effects.rs` `read_words`: again when the records or the limits change). Game: `mw_mods` registers the kinds (`base_record_db` and `register_kinds`, beside `sf_effects::page`); `mw_rpg_bevy/src/effects.rs` appends `MagicTables` to the table and sources it builds (an id already taken by the
    game: issue, the game's stays) and logs the issues. `cast/bolts.rs` flies `SourceDef::travel` when set. `cast/readied.rs`: for a source that has words, `CastCue::Start` sends `Press`, the button's release `LetGo`, `Cancelled` sends
    `Harmed { staggered: true }`, and the `Release` cue does nothing; other sources go the old way. `HitLanded` on a character sends `Harmed` and the facts `Struck` and `Strikes`. With `magic.words.enabled` off such a source is not offered or cast.
-8. Level `bevyrrowind/base/levels/spell-words.ron` + `.kit.ron` (switch `magic.words.enabled`), scene `level-spell-words`: `spell-range`'s floor, one target 10 m ahead, one attacker 3 m to the side who strikes the player (for the
+8. **Built**, awaiting the owner. The attacker is a sparring partner. Level `bevyrrowind/base/levels/spell-words.ron` + `.kit.ron` (switch `magic.words.enabled`), scene `level-spell-words`: `spell-range`'s floor, one target 10 m ahead, one attacker 3 m to the side who strikes the player (for the
    ward and to break casts), `player_known` the four spells. Content in `bevyrrowind/base/records/magic_words.ron`, stat keys of that game's table:
 
 ```ron
 [
+  define(kind: "sf.combat.projectile", id: "word_bolt", value: (speed: (15.0, 15.0), radius: 0.15, life_s: 10.0, owner_grace_s: 0.25)), // `spell_bolt` leaves its speed to the old effect records
   define(kind: "sf.effects.effect", id: "lab_burn", value: (does: Pool(pool: Fixed("health"), mode: Hurt), tags: ["element.fire"], flags: (harmful: true), title: "effect-lab-burn")),
   define(kind: "sf.effects.effect", id: "lab_mend", value: (does: Pool(pool: Fixed("health"), mode: Heal), tags: ["timed"], title: "effect-lab-mend")),
   define(kind: "sf.effects.effect", id: "lab_ward", value: (does: Mark, grants: ["state.warded"], title: "effect-lab-ward")),
 
   define(kind: "sf.effects.word", id: "self", value: (title: "word-self", word: Travels(shape: OnSelf))),
-  define(kind: "sf.effects.word", id: "bolt", value: (title: "word-bolt", word: Travels(shape: Bolt("spell_bolt")), cost_times: 1.5)),
+  define(kind: "sf.effects.word", id: "bolt", value: (title: "word-bolt", word: Travels(shape: Bolt("word_bolt")), cost_times: 1.5)),
   define(kind: "sf.effects.word", id: "touch", value: (title: "word-touch", word: Travels(shape: Touch))),
   define(kind: "sf.effects.word", id: "flame", value: (title: "word-flame", word: Does(effect: "lab_burn", magnitude: (8.0, 12.0)), tags: ["element.fire"], cost: 6.0, max: 3)),
   define(kind: "sf.effects.word", id: "mend", value: (title: "word-mend", word: Does(effect: "lab_mend", magnitude: (5.0, 5.0), duration_s: 0.6), tags: ["timed"], cost: 2.0)),

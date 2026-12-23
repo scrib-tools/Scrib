@@ -1,0 +1,27 @@
+// Synthetic test level (docs/specs/test-levels.md): spells made of words (superfargoth magic.md M1; visual check CB-WORDS). Meters, y up,
+// x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn `start`); a living target 10 m ahead,
+// and a sparring partner (mw_player_bevy `dummy.rs`) 3 m to the left who fights at once: it sets off the ward and breaks casts.
+// Open with `bevyrrowind scene level-spell-words`.
+(
+    name: "spell-words",
+    description: "24 m floor; the player knows four spells made of words, one living target 10 m ahead, one attacker 3 m to the left",
+    weather: Some("clear"),
+    player_known: ["ember_dart", "great_ember", "mending_breath", "ember_ward"],
+    // The sparring partner's sword too.
+    player_held: ["iron longsword"],
+    cameras: [
+        (name: "range", eye: (0.0, 1.6, 5.0), target: (0.0, 1.6, -5.0)),
+        (name: "side", eye: (7.0, 1.6, 0.0), target: (0.0, 1.3, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 5.0)),
+        (name: "target", at: (0.0, 0.0, -5.0), yaw: 180.0),
+        (name: "sparring", at: (-3.0, 0.0, 5.0), yaw: 90.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+    ],
+    actors: [
+        (id: "vodunius nuccius", spawn: "target"),
+    ],
+)

@@ -74,7 +74,7 @@ pub use standard::{
 pub use save::{EffectsLoadReport, EffectsSave, reregister};
 pub use step::{EffectEnv, apply, apply_book, refusal, tick};
 pub use settings::{
-    Limits, TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, TUNABLES, TriggerLimits, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
+    Limits, TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, TUNABLES, TriggerLimits, WORDS_ENABLED, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
     WORDS_REPEAT_SHARE, count,
 };
 pub use tags::{Carried, SILENCED, Tagged};

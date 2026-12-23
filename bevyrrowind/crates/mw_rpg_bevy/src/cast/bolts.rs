@@ -6,7 +6,7 @@
 //!   when it goes off flies on and lands.
 //! - **Launch** ([`Launcher::launch`], from [`super::deliver_casts`]): from [`HEIGHT_FRAC`] of the caster's height above its
 //!   feet, along the view of its command. The delivery waits in [`BoltsInFlight`] under the flight's token.
-//! - **How it flies**: the `sf.combat.projectile` record named after the first entry's effect, else [`DEFAULT_BOLT`]; read at
+//! - **How it flies**: the `sf.combat.projectile` record its source names (`SourceDef::travel`), else the one named after the first entry's effect, else [`DEFAULT_BOLT`]; read at
 //!   every launch, from the live records in a dev build. A record without a speed takes Morrowind's
 //!   ([`mw_effects::bolt_speed_units`]).
 //! - **Who can be hit** ([`offer_targets`]): every action body (the framework's), and here every living walker with stats, each only in
@@ -43,6 +43,7 @@ use sf_combat_bevy::CombatSystems;
 use sf_combat_bevy::projectile::{BodyTarget, ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTargets, ProjectileTokens, Projectiles, prev_feet};
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
+use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{Delivery, EffectList};
 use sf_effects_bevy::{EffectCommand, SourceTableRes};
 use sf_records::{RecordDb, RecordId};
@@ -159,6 +160,9 @@ fn owner_of(stats: Option<&Stats>, player: bool) -> Option<StatOwner> {
     if player { Some(StatOwner::Player(HOST_KEY)) } else { stats.map(|s| s.owner) }
 }
 
+/// Where a body stands, by whose it is: a fighter's action body or a walker's mover.
+type Standing = (&'static Stats, Option<&'static ActionBody>, Option<&'static Mover>);
+
 /// Sends bolts off (module docs, "Launch").
 #[derive(SystemParam)]
 pub struct Launcher<'w, 's> {
@@ -172,12 +176,23 @@ pub struct Launcher<'w, 's> {
     fx: Option<Res<'w, MwEffectsRes>>,
     gmst: Option<Res<'w, MwEffectGmstRes>>,
     casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Has<PlayerBody>)>,
+    standing: Query<'w, 's, Standing>,
     bolts: ResMut<'w, BoltsInFlight>,
     tokens: ResMut<'w, ProjectileTokens>,
     out: MessageWriter<'w, LaunchProjectile>,
 }
 
 impl Launcher<'_, '_> {
+    /// The middle of `who`'s body.
+    fn middle(&self, who: StatOwner) -> Option<WorldPos> {
+        let fighter = self.casters.iter().find(|(_, _, stats, player)| owner_of(*stats, *player) == Some(who)).map(|(_, b, ..)| (b.loco.position, b.params.height));
+        let (feet, height) = fighter.or_else(|| {
+            let (_, fighter, walker) = self.standing.iter().find(|(s, ..)| s.owner == who)?;
+            fighter.map(|b| (b.loco.position, b.params.height)).or_else(|| walker.map(|m| (m.loco.position, m.params.height)))
+        })?;
+        Some(feet.offset(Vec3::Y * (height / 2.0)))
+    }
+
     /// Launches `d`'s entries; the reason when they cannot fly.
     pub fn launch(&mut self, d: &Delivery) -> Result<(), &'static str> {
         if !self.settings.enabled {
@@ -190,21 +205,26 @@ impl Launcher<'_, '_> {
         let (character, body, ..) =
             self.casters.iter().find(|(_, _, stats, player)| owner_of(*stats, *player) == Some(d.caster)).ok_or("the caster has no body to cast from")?;
         let db = self.live.as_ref().map(|l| &l.0).or_else(|| self.stats.as_ref().map(|s| &s.db)).ok_or("no records")?;
-        let spec = spec(db, first.effect.as_str()).ok_or("no record says how it flies")?.clone();
+        let source = self.sources.as_ref().filter(|_| d.source.item.is_none()).and_then(|s| s.0.get(&d.source.record));
+        let named = source.and_then(|s| s.travel.as_ref());
+        let spec = named.map_or_else(|| spec(db, first.effect.as_str()), |id| db.get(id)).ok_or("no record says how it flies")?.clone();
         let speed = spec.own_speed_at(1.0).or_else(|| {
             let (fx, gmst) = (self.fx.as_ref()?, self.gmst.as_ref()?);
             let id = &d.source.record;
             // An enchantment may share its id with a spell.
             let all = match d.source.item {
                 Some(_) => self.enchantments.as_ref().and_then(|t| t.0.get(id)).map(|e| &e.source.effects),
-                None => self.sources.as_ref().and_then(|s| s.0.get(id)).map(|s| &s.effects),
+                None => source.map(|s| &s.effects),
             };
             let all = all.unwrap_or(&d.entries);
             Some(mw_world::convert::meters(mw_effects::bolt_speed_units(&fx.0, all, &gmst.0)))
         });
         let speed = speed.filter(|v| *v > 0.0).ok_or("its speed is 0")?;
+        let from = body.loco.position.offset(Vec3::Y * (body.params.height * self.settings.height_frac));
         let view = character.command.view;
         let (sin, cos) = view.pitch.sin_cos();
+        // What a trigger released flies at whom it answers, not where its carrier looks.
+        let way = d.aim.and_then(|who| self.middle(who)).and_then(|to| from.delta_f32(to).try_normalize()).unwrap_or(forward(view.yaw) * cos + Vec3::Y * sin);
         let token = self.tokens.take();
         self.bolts.by_token.insert(token, d.clone());
         info!("cast: {} flies at {speed:.1} m/s", d.source.record);
@@ -212,8 +232,8 @@ impl Launcher<'_, '_> {
             token,
             owner: character.id,
             spec,
-            from: body.loco.position.offset(Vec3::Y * (body.params.height * self.settings.height_frac)),
-            vel: (forward(view.yaw) * cos + Vec3::Y * sin) * speed,
+            from,
+            vel: way * speed,
             burst_m: burst_radius(d),
         }));
         Ok(())

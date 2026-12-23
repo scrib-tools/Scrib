@@ -20,7 +20,7 @@ use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
 use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectDef, EffectEntry, EffectKey, EffectTable, Range, SourceClass, SourceDef, SourceTable};
-use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
+use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes, WordsEnabled};
 use sf_records::{RecordDb, RecordFormat, RecordId};
 use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
@@ -32,7 +32,8 @@ use tes3::esp::Spell;
 use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::cast::items::{CastItem, CastItems, PickItem, charge_of, wear_picked};
-use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, leaves_by, reason_key};
+use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_by, reason_key};
+use crate::cast::words::{is_word, offered_as, title};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
@@ -112,7 +113,7 @@ fn open(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn pick(
     mut chosen: MessageReader<SheetRowChosen>,
-    sources: Option<Res<SourceTableRes>>,
+    (sources, words): (Option<Res<SourceTableRes>>, Option<Res<WordsEnabled>>),
     items: CastItems,
     bolts: Res<BoltSettings>,
     localizer: Option<Res<UiLocalizer>>,
@@ -133,7 +134,7 @@ fn pick(
         }
         let id = RecordId::new(&row.key);
         let Some(def) = sources.as_ref().and_then(|s| s.0.get(&id)) else { continue };
-        if leaves_as(def, bolts.enabled).is_some() {
+        if offered_as(def, bolts.enabled, words.as_ref().is_some_and(|w| w.0)).is_some() {
             picks.write(PickSpell(id));
         } else if let Some(toasts) = toasts.as_mut() {
             toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(&def.effects), &[]));
@@ -153,6 +154,7 @@ pub(crate) struct SpellTexts<'w> {
     fx: Option<Res<'w, MwEffectsRes>>,
     off: Option<Res<'w, EffectsOff>>,
     bolts: Option<Res<'w, BoltSettings>>,
+    words: Option<Res<'w, WordsEnabled>>,
     localizer: Option<Res<'w, UiLocalizer>>,
 }
 
@@ -169,12 +171,14 @@ impl SpellTexts<'_> {
             fx: &self.fx.as_ref()?.0,
             defs: Acting { defs: &self.defs.as_ref()?.0, off: self.off.as_deref() },
             bolts: self.bolts.as_ref().is_some_and(|b| b.enabled),
+            words: self.words.as_ref().is_some_and(|w| w.0),
         })
     }
 
     /// The switch of an effect, or of the bolts, changed since the reader's last run.
     pub(crate) fn switched(&self) -> bool {
         self.off.as_ref().is_some_and(DetectChanges::is_changed) || self.bolts.as_ref().is_some_and(DetectChanges::is_changed)
+            || self.words.as_ref().is_some_and(DetectChanges::is_changed)
     }
 }
 
@@ -300,6 +304,7 @@ pub(crate) struct Page<'a> {
     fx: &'a MwEffects,
     defs: Acting<'a>,
     bolts: bool,
+    words: bool,
 }
 
 impl Page<'_> {
@@ -320,7 +325,8 @@ impl Page<'_> {
 
     /// What the player calls the spell `id`.
     pub(crate) fn name(&self, id: &RecordId) -> String {
-        self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string())
+        let name = self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty());
+        name.or_else(|| title(self.db, id).map(|t| text(self.db, self.l, t, &[]))).unwrap_or_else(|| id.to_string())
     }
 
     fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> SheetRow {
@@ -338,7 +344,8 @@ impl Page<'_> {
             Some(CastPlan::Refused(reason)) => Some(reason_key(reason)),
             _ => None,
         };
-        let why = idle(def, self.defs, self.bolts).or(refused);
+        let off = (!self.words && is_word(def)).then_some("magic-words-off");
+        let why = off.or_else(|| idle(def, self.defs, self.bolts)).or(refused);
         SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
@@ -398,7 +405,8 @@ impl Page<'_> {
     pub(crate) fn effect_name(&self, e: &EffectEntry) -> String {
         let info = self.fx.info_by_key(&e.effect);
         // The label's own key means the game has no text for it.
-        let label = info.and_then(|i| effect_label(i.index)).unwrap_or_default();
+        let own = self.defs.defs.get(&e.effect).map(|d| d.label.as_str());
+        let label = info.map_or(own, |i| effect_label(i.index)).unwrap_or_default();
         let mut name = text(self.db, self.l, label, &[]);
         if name == label {
             e.effect.as_str().clone_into(&mut name);

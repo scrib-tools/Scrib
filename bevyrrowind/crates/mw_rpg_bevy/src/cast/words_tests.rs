@@ -1,0 +1,234 @@
+//! Spells made of words through the player's own cast press, over the shipped file (`base/records/magic_words.ron`).
+
+use bevy_enhanced_input::prelude::ActionEvents;
+use mw_player_bevy::combat::ReadiedCast;
+use mw_player_bevy::vitals::CombatSheet;
+use sf_action::{ActionClass, TagId};
+use sf_action_bevy::{ActionBody, PlayerAction};
+use sf_combat_bevy::projectile::SfProjectilePlugin;
+use sf_combat_bevy::{CastCue, CastMoment};
+use sf_controller::{Locomotion, MoverParams};
+use sf_coords::WorldPos;
+use sf_effects_bevy::sf_effects::EffectOp;
+use sf_effects_bevy::{EffectCommand, SourceTableRes};
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+
+use super::*;
+use crate::cast::bolts_tests::Wall;
+use crate::cast::readied::{PickSpell, Readied};
+use crate::cast::tests::{HERO, app_over, learn, player, stat};
+use crate::effects::test_records::words_db;
+
+const SPELLS: [&str; 4] = ["ember_dart", "great_ember", "mending_breath", "ember_ward"];
+
+struct Rig {
+    app: App,
+    hero: Entity,
+    body: Entity,
+    rat: Entity,
+    button: Entity,
+}
+
+fn rig(on: bool, more: &[&str], known: &[&str]) -> Rig {
+    let mut app = app_over(words_db(more));
+    app.add_plugins((TunablesPlugin, SfProjectilePlugin::<Wall>::default())).init_resource::<Wall>();
+    app.insert_resource(sf_world_bevy::ActiveWorldspace(Some(crate::cast::bolts_tests::space("here"))));
+    // The game's order of the layers (`mw_player_bevy::vitals`).
+    app.configure_sets(FixedUpdate, (StatSystems::Apply.before(CombatSystems::Stats), StatSystems::Combat.after(CombatSystems::Step)));
+    for (id, on) in [("magic.words.enabled", on), ("magic.bolt.enabled", true)] {
+        app.world_mut().write_message(SetTunable::new(id, on.to_string(), SetBy::Console));
+    }
+    let hero = player(&mut app);
+    let stand = |z| ActionBody::new(Locomotion::new(WorldPos::ORIGIN.offset(bevy_math::Vec3::Z * z), 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let character = |id| {
+        let state = sf_action::ActionState::new(sf_action::RuleKey::of("loco"));
+        sf_action_bevy::ActionCharacter::new(sf_action::CharacterId(id), state, sf_action::CharacterParams::default())
+    };
+    let body = app.world_mut().spawn((PlayerBody, character(1), stand(0.0), CombatSheet::of(HERO))).id();
+    let rat = app.world_mut().spawn((sf_character_bevy::Character::record("CREA", RecordId::new("rat")), character(2), stand(5.0))).id();
+    let button = app.world_mut().spawn((PlayerAction::Button(ActionClass::Cast), ActionEvents::empty())).id();
+    app.update();
+    app.update();
+    let owner = app.world().get::<Stats>(rat).expect("the rat has a sheet").owner;
+    app.world_mut().entity_mut(rat).insert(CombatSheet::of(owner));
+    let forget = app.world().get::<Effects>(hero).unwrap().book.known().iter().map(|id| EffectOp::Forget { source: id.clone() }).collect();
+    app.world_mut().write_message(EffectCommand::new(HERO, forget));
+    app.update();
+    for spell in known {
+        learn(&mut app, spell);
+    }
+    let mut rig = Rig { app, hero, body, rat, button };
+    rig.ticks(3);
+    rig
+}
+
+impl Rig {
+    fn ticks(&mut self, n: usize) {
+        for _ in 0..n {
+            self.app.update();
+        }
+    }
+
+    fn button(&mut self, down: bool) {
+        *self.app.world_mut().get_mut::<ActionEvents>(self.button).unwrap() = if down { ActionEvents::FIRE } else { ActionEvents::empty() };
+    }
+
+    fn cue(&mut self, at: CastMoment) {
+        self.app.world_mut().write_message(CastCue { who: self.body, at });
+    }
+
+    /// Readies `spell` in the magic window's way and presses, the button held; whether a cast move would play.
+    fn press(&mut self, spell: &str) -> bool {
+        self.app.world_mut().write_message(PickSpell(RecordId::new(spell)));
+        self.ticks(3);
+        let ready = self.variant().is_some() && self.app.world().resource::<Readied>().source == Some(RecordId::new(spell));
+        if ready {
+            self.button(true);
+            self.cue(CastMoment::Start);
+            self.ticks(2);
+        }
+        ready
+    }
+
+    fn variant(&self) -> Option<TagId> {
+        self.app.world().get::<ReadiedCast>(self.body).unwrap().variant
+    }
+
+    fn magicka(&self) -> f32 {
+        stat(&self.app, self.hero, "magicka").1
+    }
+
+    fn rat_health(&self) -> f32 {
+        stat(&self.app, self.rat, "health").1
+    }
+
+    fn casting(&self) -> bool {
+        self.app.world().get::<Casts>(self.hero).unwrap().clock.is_some()
+    }
+
+    /// The rat strikes the player.
+    fn struck(&mut self, tier: Tier) {
+        let hit = HitLanded {
+            attacker: self.rat,
+            defender: self.body,
+            hit: 0,
+            point: WorldPos::ORIGIN,
+            kind: TagId::of("slash"),
+            tier,
+            side: sf_combat::Side::Front,
+            guard: GuardResult::Unguarded,
+            feel: TagId::of("medium"),
+            credit: None,
+            damage: sf_combat::Dealt::default(),
+            buildup: sf_combat::Dealt::default(),
+            push: 0.0,
+            raw: 0.0,
+            absorbed: 0.0,
+        };
+        self.app.world_mut().write_message(hit);
+        self.ticks(4);
+    }
+}
+
+/// Every shipped spell goes off through the press and is paid; with the switch off none is offered.
+#[test]
+fn all_four_go_off_through_the_press_and_with_the_switch_off_none_is_offered() {
+    for spell in SPELLS {
+        let mut off = rig(false, &[], &[spell]);
+        assert!(!off.press(spell) && off.variant().is_none(), "{spell} is offered while off");
+        let mut on = rig(true, &[], &[spell]);
+        let full = on.magicka();
+        assert!(on.press(spell), "{spell} is not offered");
+        on.cue(CastMoment::Release);
+        on.ticks(120);
+        assert!(on.magicka() < full, "{spell} costs nothing");
+    }
+}
+
+/// The instant one flies at once and burns once, though the move's release comes later; a wound up one leaves after its
+/// second and a half, and not when a blow staggers its caster first.
+#[test]
+fn a_wind_up_leaves_later_and_a_stagger_breaks_it_for_nothing() {
+    let mut r = rig(true, &[], &["ember_dart", "great_ember"]);
+    let (full, well) = (r.magicka(), r.rat_health());
+    r.press("ember_dart");
+    let paid = r.magicka();
+    assert!(paid < full, "on the press");
+    r.cue(CastMoment::Release);
+    r.button(false);
+    r.ticks(90);
+    assert_eq!(r.magicka().to_bits(), paid.to_bits(), "once");
+    assert!(r.rat_health() < well, "it burns the rat");
+
+    let mut r = rig(true, &[], &["great_ember"]);
+    let paid = r.magicka();
+    assert!(r.press("great_ember"));
+    r.cue(CastMoment::Release);
+    r.button(false);
+    r.ticks(60);
+    assert!(r.casting() && r.magicka() >= paid && r.variant().is_none(), "it winds up, and a second press gets no move");
+    r.struck(Tier::Additive);
+    assert!(r.casting(), "a flinch does not break it");
+    r.struck(Tier::Small);
+    assert!(!r.casting() && r.magicka() >= paid);
+    r.press("great_ember");
+    r.ticks(100);
+    assert!(!r.casting() && r.magicka() < paid);
+}
+
+/// A hold pays for every pulse, and ends on letting go and on a blow.
+#[test]
+fn a_hold_pays_per_pulse_and_ends_on_letting_go_and_on_a_blow() {
+    let mut r = rig(true, &[], &["mending_breath"]);
+    let full = r.magicka();
+    r.press("mending_breath");
+    r.ticks(65);
+    assert!(r.casting() && (full - r.magicka() - 6.0).abs() < 1e-3, "three pulses of 2, not {}", full - r.magicka());
+    r.button(false);
+    r.ticks(2);
+    let left = r.magicka();
+    r.ticks(60);
+    assert!(!r.casting() && (r.magicka() - left).abs() < 1e-3);
+    r.press("mending_breath");
+    assert!(r.casting());
+    r.struck(Tier::Additive);
+    assert!(!r.casting(), "any harm breaks it");
+}
+
+/// The ward burns who strikes its carrier, and nobody without it or with the switch off.
+#[test]
+fn the_ward_answers_an_attacker() {
+    let mut r = rig(true, &[], &["ember_ward"]);
+    let well = r.rat_health();
+    r.struck(Tier::Small);
+    assert!(r.rat_health() >= well, "no ward yet");
+    r.press("ember_ward");
+    r.struck(Tier::Small);
+    let burnt = r.rat_health();
+    assert!(burnt < well, "the ward answers");
+    r.app.world_mut().write_message(SetTunable::new("magic.words.enabled", "false", SetBy::Console));
+    r.ticks(40);
+    r.struck(Tier::Small);
+    assert!(r.rat_health() >= burnt);
+}
+
+/// One more word and one more spell are a file, and survive a spell made in play; an id the game has stays the game's.
+#[test]
+fn a_second_file_adds_a_word_and_a_spell() {
+    let taken = crate::effects::test_records::HEAL_SPELL;
+    let file = format!(
+        r#"[
+        define(kind: "sf.effects.word", id: "frugal", value: (word: Changes(what: [(of: Magnitude, times: 0.5)]), cost_times: 0.6)),
+        define(kind: "sf.effects.spell", id: "thrifty_breath", value: (words: ["self", "mend", "frugal"], casting: Instant)),
+        define(kind: "sf.effects.spell", id: "{taken}", value: (words: ["self", "mend"])),
+    ]"#
+    );
+    let mut r = rig(true, &[&file], &["thrifty_breath"]);
+    let made = tes3::esp::Spell { id: "made".into(), ..Default::default() };
+    crate::effects::show_made_spells(r.app.world_mut(), &[(RecordId::new("made"), made)]);
+    let full = r.magicka();
+    assert!(r.press("thrifty_breath"));
+    assert!((full - r.magicka() - 1.2).abs() < 1e-3, "costs {}", full - r.magicka());
+    let table = &r.app.world().resource::<SourceTableRes>().0;
+    assert!(!is_word(table.get(&RecordId::new(taken)).unwrap()) && table.get(&RecordId::new("made")).is_some());
+}

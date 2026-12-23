@@ -48,7 +48,7 @@ pub use sf_effects;
 use sf_effects::{
     ActiveSet, ActorRef, Body, Carried, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut,
     EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, Limits, SourceRef, SourceTable, SpellBook,
-    TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, Tag, Tagged, TriggerLimits, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
+    TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, Tag, Tagged, TriggerLimits, WORDS_ENABLED, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
     WORDS_REPEAT_SHARE, WornSource, count,
 };
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
@@ -68,6 +68,10 @@ pub use magic::{CastCommand, CastStepMessage, Casts, TriggerClocks, TriggerFactM
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct WordLimits(pub Limits);
 
+/// Spells made of words are offered and cast, bound from `magic.words.enabled`: the content asks before it does either.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WordsEnabled(pub bool);
+
 /// How far triggers may go, bound from the `magic.trigger.*` tunables.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TriggerLimitsRes(pub TriggerLimits);
@@ -75,6 +79,8 @@ pub struct TriggerLimitsRes(pub TriggerLimits);
 fn bind_limits(app: &mut App) {
     use {TriggerLimitsRes as T, WordLimits as L};
     app.init_resource::<L>().register_tunables(sf_effects::TUNABLES);
+    app.init_resource::<WordsEnabled>();
+    let _on = app.add_tunable(&WORDS_ENABLED).bind_resource(|w: &mut WordsEnabled, v| w.0 = v);
     let _max = app.add_tunable(&WORDS_MAX).bind_resource(|l: &mut L, v| l.0.max = count(v));
     let _then = app.add_tunable(&WORDS_MAX_THEN).bind_resource(|l: &mut L, v| l.0.max_then = count(v));
     let _repeat = app.add_tunable(&WORDS_REPEAT_SHARE).bind_resource(|l: &mut L, v| l.0.repeat_share = v);
