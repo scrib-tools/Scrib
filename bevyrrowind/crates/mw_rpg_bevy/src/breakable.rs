@@ -122,13 +122,17 @@ pub struct CameOut {
     pub piece: PlacementId,
 }
 
+/// The tick's breaks are applied and [`CameOut`] and [`Broke`] told (`FixedUpdate`).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BreaksApplied;
+
 /// Registers the hook (host; the app calls it with the inventory).
 pub fn add(app: &mut App, host: SpillHost) {
     app.insert_resource(host)
         .add_message::<Destroyed>()
         .add_message::<Broke>()
         .add_message::<CameOut>()
-        .add_systems(FixedUpdate, apply_breaks.after(DestroySystems::Release).after(DebrisSystems::Spawn));
+        .add_systems(FixedUpdate, apply_breaks.in_set(BreaksApplied).after(DestroySystems::Release).after(DebrisSystems::Spawn));
 }
 
 /// The tick's released breaks: every removing one takes its placement out ([`remove_broken`]) and
