@@ -30,7 +30,6 @@ const SMALLEST: UVec2 = UVec2::new(1280, 720);
 const KNOWN: &[Known] = &[
     ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
     ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
-    ("container", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-split-cancel", 75, Everyday), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory count", "sf-inventory-split-cancel", 75, Long), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
@@ -51,7 +50,6 @@ const KNOWN: &[Known] = &[
 const KNOWN_SMALLEST: &[Known] = &[
     ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
     ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
-    ("container", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-split-cancel", 75, Everyday), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory count", "sf-inventory-split-cancel", 75, Long), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
