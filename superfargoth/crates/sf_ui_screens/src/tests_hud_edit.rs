@@ -175,7 +175,7 @@ fn its_own_line_names_the_pads_buttons_and_the_legend_none() {
     let keys = hint(&mut app);
     let pad = app.world_mut().spawn(Gamepad::default()).id();
     press(&mut app, pad, GamepadButton::RightTrigger);
-    assert_eq!(app.world().resource::<sf_ui_bevy::InputMode>().0, sf_ui::Device::Gamepad);
+    assert_eq!(app.world().resource::<InputMode>().0, sf_ui::Device::Gamepad);
     let on_pad = hint(&mut app);
     assert!(!on_pad.is_empty() && on_pad != keys, "{keys:?} {on_pad:?}");
     let bars = app.world_mut().query_filtered::<&Node, With<Legend>>().iter(app.world()).map(|n| n.display).collect::<Vec<_>>();
