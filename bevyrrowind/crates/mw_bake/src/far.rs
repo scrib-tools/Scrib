@@ -319,7 +319,10 @@ pub fn bake_far(baker: &mut Baker, db: &RecordDb, worldspaces: &[WorldspaceId]) 
     let source = Arc::new(MwFarSource::build(db));
     let far = FarBake::with_textures(source, FarBakeSettings::default(), Arc::new(MwTextures));
     far.register(baker);
-    far.bake_worldspaces(baker, worldspaces)
+    let report = far.bake_worldspaces(baker, worldspaces);
+    // The next steps are animation and textures: the decoded models would only take memory from them.
+    baker.drop_shared();
+    report
 }
 
 #[cfg(test)]

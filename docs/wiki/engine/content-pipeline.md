@@ -61,6 +61,9 @@ dynamic read still match. `Store` (`store.rs:56`): `objects/ab/cdef..`, `traces.
 A file read to hash it (`Inputs::hash_file`) is handed to the step of the same build, so a cold bake reads it once and the
 product is made of the bytes its hash is of (`handover.rs`: 256 MiB at most, dropped with the build). A few bytes behind a
 large raw product: `RunCx::product_tail`.
+Decoded products are shared by digest with a byte limit (`decoded.rs` `Decoded`, one per type in `Baker::shared`; a hit records the same
+input as a miss). `sf_model::steps::read_cooked` reads cooked models that way (256 MiB; far field, static scene, demand); `mw_bake`
+drops them after the far field and after the demand (`Baker::drop_shared`). A node decodes a submesh once (`sf_lod/src/submeshes.rs`).
 `bevyrrowind bake` (`apps/bevyrrowind/src/main.rs:126,750`) runs `mw_boot_bevy/src/bake.rs:23` in this order: models
 (`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook` (`mw_bake/src/lib.rs:151`), exterior
 (`terrain.*`, `world.*`), nav (`mw.nav.cell/links`, `nav.tiles/links/coarse`), far field (`lod.*`), actors

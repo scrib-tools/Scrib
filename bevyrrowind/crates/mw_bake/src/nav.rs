@@ -34,8 +34,7 @@ pub mod routes;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
@@ -43,7 +42,7 @@ use mw_ai::pathgrid::{CellKey, PathGrids};
 use mw_world::{MwWorldSource, SourceOptions, ids};
 use serde::{Deserialize, Serialize};
 use sf_action::{CharacterParams, Origin, RuleSetBuilder};
-use sf_bake::{BakeError, Baker, Digest, PlanCx, ProductKey, RunCx, Step, StepStats};
+use sf_bake::{BakeError, Baker, DecodeStats, Decoded, PlanCx, ProductKey, RunCx, Step, StepStats};
 use sf_controller::steps::COLLISION_COOK;
 use sf_controller::{CollisionMesh, MoverParams};
 use sf_coords::WorldPos;
@@ -521,105 +520,6 @@ const HEIGHT_BUDGET: usize = 128 << 20;
 const MESH_BUDGET: usize = 128 << 20;
 const CELL_BUDGET: usize = 32 << 20;
 
-/// Decoded products keyed by their digest, least recently used evicted past a byte budget.
-struct Decoded<T> {
-    budget: usize,
-    inner: Mutex<DecodedInner<T>>,
-}
-
-struct DecodedInner<T> {
-    map: HashMap<Digest, (Arc<T>, usize, u64)>,
-    bytes: usize,
-    clock: u64,
-}
-
-impl<T> Decoded<T> {
-    fn new(budget: usize) -> Self {
-        Self { budget, inner: Mutex::new(DecodedInner { map: HashMap::new(), bytes: 0, clock: 0 }) }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, DecodedInner<T>> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn get(&self, d: &Digest) -> Option<Arc<T>> {
-        let mut g = self.lock();
-        g.clock += 1;
-        let now = g.clock;
-        g.map.get_mut(d).map(|(v, _, used)| {
-            *used = now;
-            v.clone()
-        })
-    }
-
-    fn insert(&self, d: Digest, v: Arc<T>, size: usize) {
-        let mut g = self.lock();
-        g.clock += 1;
-        let now = g.clock;
-        if let Some((_, old, _)) = g.map.insert(d, (v, size, now)) {
-            g.bytes -= old;
-        }
-        g.bytes += size;
-        while g.bytes > self.budget {
-            let lru = g.map.iter().filter(|(k, _)| **k != d).min_by_key(|(_, e)| e.2).map(|(k, _)| *k);
-            let Some((_, old, _)) = lru.and_then(|k| g.map.remove(&k)) else { break };
-            g.bytes -= old;
-        }
-    }
-
-    #[cfg(test)]
-    fn contains(&self, d: &Digest) -> bool {
-        self.lock().map.contains_key(d)
-    }
-
-    fn clear(&self) {
-        let mut g = self.lock();
-        g.map = HashMap::new();
-        g.bytes = 0;
-    }
-}
-
-/// What the [`MwNavSource`]'s shared decode did, cumulative since the source was made.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GeometryStats {
-    /// Product reads by tiles (each one a recorded dependency).
-    pub reads: u64,
-    /// Reads that decoded the product; the rest shared a decoded copy.
-    pub decoded: u64,
-    /// Time resolving the products read (`product_digest`; a nav cell's first read bakes it).
-    pub resolve: Duration,
-    /// Time reading product bytes from the store (decoded reads only).
-    pub read: Duration,
-    /// Time decoding (decoded reads only).
-    pub decode: Duration,
-}
-
-impl std::ops::Sub for GeometryStats {
-    type Output = Self;
-    fn sub(self, o: Self) -> Self {
-        Self {
-            reads: self.reads - o.reads,
-            decoded: self.decoded - o.decoded,
-            resolve: self.resolve.saturating_sub(o.resolve),
-            read: self.read.saturating_sub(o.read),
-            decode: self.decode.saturating_sub(o.decode),
-        }
-    }
-}
-
-#[derive(Default)]
-struct StatCounters {
-    reads: AtomicU64,
-    decoded: AtomicU64,
-    resolve: AtomicU64,
-    read: AtomicU64,
-    decode: AtomicU64,
-}
-
-fn add_nanos(a: &AtomicU64, d: Duration) {
-    a.fetch_add(u64::try_from(d.as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
-}
-
 /// Decoded tile geometry shared by every tile of a bake (NV4d): nav cells, collision meshes and
 /// level-0 height tiles, keyed by product digest, so a shared copy is exactly the product's
 /// bytes decoded. Every tile still reads each product through its `RunCx` (`product_digest`,
@@ -629,7 +529,6 @@ pub(crate) struct GeometryCache {
     cells: Decoded<NavCell>,
     meshes: Decoded<Option<CollisionMesh>>,
     heights: Decoded<sf_terrain::HeightTile>,
-    stats: StatCounters,
 }
 
 impl Default for GeometryCache {
@@ -638,48 +537,19 @@ impl Default for GeometryCache {
             cells: Decoded::new(CELL_BUDGET),
             meshes: Decoded::new(MESH_BUDGET),
             heights: Decoded::new(HEIGHT_BUDGET),
-            stats: StatCounters::default(),
         }
     }
 }
 
 impl GeometryCache {
-    /// Product `step`/`subject` decoded, shared when its digest was decoded before.
-    fn get<T>(
-        &self,
-        cx: &mut RunCx<'_>,
-        kind: &Decoded<T>,
-        (step, subject): (&str, &str),
-        decode: impl FnOnce(&[u8]) -> Result<(T, usize), String>,
-    ) -> Result<Arc<T>, BakeError> {
-        let s = &self.stats;
-        s.reads.fetch_add(1, Ordering::Relaxed);
-        let t = Instant::now();
-        let digest = cx.product_digest(step, subject)?;
-        add_nanos(&s.resolve, t.elapsed());
-        if let Some(v) = kind.get(&digest) {
-            return Ok(v);
-        }
-        let t = Instant::now();
-        let bytes = cx.product(step, subject)?;
-        add_nanos(&s.read, t.elapsed());
-        let t = Instant::now();
-        let (v, size) = decode(&bytes).map_err(|e| step_err(step, subject, e))?;
-        add_nanos(&s.decode, t.elapsed());
-        s.decoded.fetch_add(1, Ordering::Relaxed);
-        let v = Arc::new(v);
-        kind.insert(digest, v.clone(), size);
-        Ok(v)
-    }
-
     pub(crate) fn cell(&self, cx: &mut RunCx<'_>, subject: &str) -> Result<Arc<NavCell>, BakeError> {
-        self.get(cx, &self.cells, (CELL_STEP, subject), |b| {
+        self.cells.read(cx, (CELL_STEP, subject), |b| {
             postcard::from_bytes(b).map(|c| (c, 2 * b.len())).map_err(|e| e.to_string())
         })
     }
 
     pub(crate) fn mesh(&self, cx: &mut RunCx<'_>, model: &str) -> Result<Arc<Option<CollisionMesh>>, BakeError> {
-        self.get(cx, &self.meshes, (COLLISION_COOK, model), |b| {
+        self.meshes.read(cx, (COLLISION_COOK, model), |b| {
             let mesh = CollisionMesh::from_bytes(b).map_err(|e| e.to_string())?;
             let size = 12 * (mesh.positions.len() + mesh.triangles.len()) + 2 * mesh.surfaces.len();
             Ok(((!mesh.is_empty()).then_some(mesh), size))
@@ -687,23 +557,15 @@ impl GeometryCache {
     }
 
     fn height(&self, cx: &mut RunCx<'_>, subject: &str) -> Result<Arc<sf_terrain::HeightTile>, BakeError> {
-        self.get(cx, &self.heights, (TILE_STEP, subject), |b| {
+        self.heights.read(cx, (TILE_STEP, subject), |b| {
             let tile = sf_terrain::TileProduct::from_bytes(b).map_err(|e| e.to_string())?.height_tile();
             let size = 4 * tile.heights.len();
             Ok((tile, size))
         })
     }
 
-    fn stats(&self) -> GeometryStats {
-        let s = &self.stats;
-        let d = |a: &AtomicU64| Duration::from_nanos(a.load(Ordering::Relaxed));
-        GeometryStats {
-            reads: s.reads.load(Ordering::Relaxed),
-            decoded: s.decoded.load(Ordering::Relaxed),
-            resolve: d(&s.resolve),
-            read: d(&s.read),
-            decode: d(&s.decode),
-        }
+    fn stats(&self) -> DecodeStats {
+        self.cells.stats() + self.meshes.stats() + self.heights.stats()
     }
 
     fn clear(&self) {
@@ -725,7 +587,7 @@ impl MwNavSource {
     }
 
     /// The shared decode's counters so far.
-    pub fn geometry_stats(&self) -> GeometryStats {
+    pub fn geometry_stats(&self) -> DecodeStats {
         self.cache.stats()
     }
 
@@ -925,7 +787,7 @@ pub struct NavReport {
     pub elapsed: Duration,
     pub failures: Vec<(ProductKey, Arc<BakeError>)>,
     /// What the shared geometry decode did.
-    pub geometry: GeometryStats,
+    pub geometry: DecodeStats,
     /// The exterior route graph (`nav.routes`, `NV12c2`).
     pub routes: routes::RouteReport,
     /// What the pass was made from, for the steps that need the same lists (`water.rs`).

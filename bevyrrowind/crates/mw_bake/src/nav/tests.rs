@@ -3,7 +3,7 @@
 //! volume, polygons and approach point, and a second session is a full cache hit.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use glam::{Quat, Vec2, Vec3};
 use sf_bake::{BakeError, Baker, Digest, Inputs, ProductKey, RunCx, Step, Store};
@@ -308,21 +308,6 @@ fn tiles_share_decoded_geometry_and_still_rebake_on_a_changed_mesh() {
     assert!((top - RAISED_WALL).abs() < 1e-5, "{top}");
 }
 
-#[test]
-fn decoded_cache_evicts_least_recently_used_past_its_budget() {
-    let d = |i: u8| Digest([i; 32]);
-    let cache: Decoded<u8> = Decoded::new(10);
-    cache.insert(d(1), Arc::new(1), 4);
-    cache.insert(d(2), Arc::new(2), 4);
-    assert_eq!(cache.get(&d(1)).as_deref(), Some(&1)); // 1 is now the most recent
-    cache.insert(d(3), Arc::new(3), 4); // 12 > 10: evicts 2
-    assert!(cache.contains(&d(1)) && !cache.contains(&d(2)) && cache.contains(&d(3)));
-    cache.insert(d(4), Arc::new(4), 20); // over budget alone: keeps only itself
-    assert!(!cache.contains(&d(1)) && !cache.contains(&d(3)) && cache.contains(&d(4)));
-    cache.clear();
-    assert!(cache.get(&d(4)).is_none());
-}
-
 fn bytes(baker: &Baker, key: &ProductKey) -> Vec<u8> {
     baker.store().get(&baker.product(key).unwrap()).unwrap()
 }
@@ -375,7 +360,7 @@ fn bake_gives_the_door_polygons_and_an_approach_point_then_hits() {
 // NV4m: where the real navmesh bake spends its time (measurement only).
 
 /// One class over one sample, summed over its tiles: the real `tile_input` (gather; its parts
-/// from the source's [`GeometryStats`]) + Recast build + encode + store.
+/// from the source's [`DecodeStats`]) + Recast build + encode + store.
 #[derive(Default)]
 struct Cost {
     tiles: usize,
@@ -384,7 +369,7 @@ struct Cost {
     content: usize,
     content_time: Duration,
     empty_time: Duration,
-    geometry: GeometryStats,
+    geometry: DecodeStats,
     gather: Duration,
     build: Duration,
     encode: Duration,
