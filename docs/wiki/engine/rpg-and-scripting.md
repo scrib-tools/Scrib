@@ -207,6 +207,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
   writes go through a copy in `Rpg` (`ScriptLocals`): a script id wins over an actor id (OpenMW `getMemberType`).
+- **What a script tick marks as changed**: `Rpg` counts as changed after it only when an op changed what its followers read
+  (`only_queued` in `dialogue/global_scripts.rs`): a new op that a screen, the bag or the gear must follow stays out of that
+  list.
 - **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
   `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
   (`dialogue/script_audio.rs`); `mw_audio_bevy/src/script_sound.rs` plays them, off in the game (`audio.script.enabled`).
@@ -272,9 +275,6 @@ Test scene: `level-gear-wear` (WR-1).
 No `--off` part. Unknown MWScript functions are reported once per session by `MwResults`.
 
 ## Known limits
-`Rpg` counts as changed after a script tick only when an op changed what its followers read (`only_queued` in
-`dialogue/global_scripts.rs`): a new op that a screen, the bag or the gear must follow stays out of that list.
-
 Global and object (local) scripts run on `FixedUpdate` (`dialogue/global_scripts.rs`); unbound functions are reported
 once and read 0. Deaths (DQ-12): `mw_walkers_bevy/src/deaths.rs` sends `sf_character_bevy::death::CharacterDied` once per
 kept death, `count_deaths` (`dialogue.rs`) fills `RpgState::deaths`, read by the `Dead` filter, `GetDeadCount` and
