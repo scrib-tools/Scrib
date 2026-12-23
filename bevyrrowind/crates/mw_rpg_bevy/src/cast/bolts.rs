@@ -165,6 +165,9 @@ fn owner_of(stats: Option<&Stats>, sheet: Option<&CombatSheet>, player: bool) ->
 /// Where a body stands, by whose it is: a fighter's action body or a walker's mover.
 type Standing = (&'static Stats, Option<&'static ActionBody>, Option<&'static Mover>);
 
+/// Who can cast from a body, and whose stats it has.
+type Caster = (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Option<&'static CombatSheet>, Has<PlayerBody>);
+
 /// Sends bolts off (module docs, "Launch").
 #[derive(SystemParam)]
 pub struct Launcher<'w, 's> {
@@ -177,7 +180,7 @@ pub struct Launcher<'w, 's> {
     enchantments: Option<Res<'w, Enchantments>>,
     fx: Option<Res<'w, MwEffectsRes>>,
     gmst: Option<Res<'w, MwEffectGmstRes>>,
-    casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Option<&'static CombatSheet>, Has<PlayerBody>)>,
+    casters: Query<'w, 's, Caster>,
     standing: Query<'w, 's, Standing>,
     bolts: ResMut<'w, BoltsInFlight>,
     tokens: ResMut<'w, ProjectileTokens>,
