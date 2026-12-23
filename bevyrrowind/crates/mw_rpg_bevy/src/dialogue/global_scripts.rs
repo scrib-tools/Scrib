@@ -591,7 +591,8 @@ fn set_slot(set: &ScriptSet, instances: &mut GlobalInstances, id: &str, slot: us
 pub fn add(app: &mut App, rpg: &mut Rpg) {
     app.insert_resource(GlobalScripts::new_game(rpg))
         .init_resource::<ScriptRegion>()
-        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, tick_global_scripts).chain());
+        .init_resource::<super::ScriptLines>()
+        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, super::script_lines::sync, tick_global_scripts).chain());
 }
 
 /// The moment and the bodies the scripts read.

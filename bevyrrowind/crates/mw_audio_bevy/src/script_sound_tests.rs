@@ -1,5 +1,5 @@
 //! What scripts play, through the game's own [`crate::add`]: made-up files, no sound card. A voice is its entity, a track its
-//! [`AudioEvent`]; the end of a track is told by hand.
+//! [`AudioEvent`]; the end of a track or a line is told by hand.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +30,11 @@ const ANNA: ActorKey = ActorKey(7);
 const BERT: ActorKey = ActorKey(8);
 
 fn app(on: bool) -> App {
+    app_with(on, |_| {})
+}
+
+/// [`app`], with `more` added before the first frame.
+fn app_with(on: bool, more: impl FnOnce(&mut App)) -> App {
     let files = ["music/explore/calm.mp3", "music/battle/blades.mp3", "music/special/fanfare.mp3", "sound/vo/a.mp3", "sound/vo/b.wav"];
     let src = files.iter().fold(MemSource::new("test"), |src, f| src.with(f, "no sound"));
     let mut db = RecordDb::new();
@@ -41,6 +46,7 @@ fn app(on: bool) -> App {
     app.add_plugins((MinimalPlugins, TunablesPlugin)).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
     app.add_message::<sf_anim_bevy::AnimEvent>();
     crate::add(&mut app, Some(Arc::new(db)), &Arc::new(Vfs::builder().mount(src).build()));
+    more(&mut app);
     app.finish();
     app.cleanup();
     set(&mut app, "audio.music.battle", "true");
@@ -221,5 +227,55 @@ fn the_games_end_ends_them() {
         app.update();
         assert!(spoken(&mut app).is_empty(), "left: {leave}");
         assert_eq!(music(&app), (Some("explore"), None), "left: {leave}");
+    }
+}
+
+/// The made-up global script `speech`: Anna says `first`, and when she is done `sound/vo/b.wav`, once.
+fn speech(app: &mut App, first: &str) {
+    let text = format!(
+        "Begin speech\nif ( line == 0 )\nanna->Say \"{first}\" \"\"\nset line to 1\nelseif ( line == 1 )\n\
+         if ( anna->SayDone == 1 )\nanna->Say \"vo\\b.wav\" \"\"\nset line to 2\nendif\nendif\nEnd\n"
+    );
+    mw_rpg_bevy::dialogue::add_script_alone(app, ("speech", &text), "line", (ANNA, "anna"));
+}
+
+/// How far `speech` is.
+fn line(app: &App) -> Option<f32> {
+    app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.globals.get(&RecordId::new("line")).copied()
+}
+
+/// `SayDone`: a speech of two lines, several script ticks a frame. The second waits for the end of the first.
+#[test]
+fn a_scripts_next_line_waits_for_the_last() {
+    let mut app = app_with(true, |app| speech(app, "vo\\a.mp3"));
+    let anna = actor(&mut app, ANNA);
+    // The switch is on from the first frame's end; the script starts over with Anna here.
+    app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(RecordId::new("line"), 0.0);
+    for _ in 0..20 {
+        app.update();
+        assert_eq!(spoken(&mut app), [("voice/vo/a.mp3".into(), Some(anna), true)], "line {:?}", line(&app));
+    }
+    assert_eq!(line(&app), Some(1.0));
+    let voice = app.world_mut().query_filtered::<Entity, With<Voice>>().iter(app.world()).next().unwrap();
+    app.world_mut().entity_mut(voice).despawn();
+    app.update();
+    app.update();
+    assert_eq!(spoken(&mut app), [("voice/vo/b.wav".into(), Some(anna), true)]);
+    assert_eq!(line(&app), Some(2.0));
+}
+
+/// A line nobody will hear holds no script: the switch off, no such file, the speaker not here.
+#[test]
+fn a_script_never_waits_for_a_line_that_does_not_play() {
+    for (on, first, here) in [(false, "vo\\a.mp3", true), (true, "vo\\none.mp3", true), (true, "vo\\a.mp3", false)] {
+        let mut app = app_with(on, |app| speech(app, first));
+        if here {
+            actor(&mut app, ANNA);
+        }
+        app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(RecordId::new("line"), 0.0);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(line(&app), Some(2.0), "on {on}, {first}, here {here}");
     }
 }

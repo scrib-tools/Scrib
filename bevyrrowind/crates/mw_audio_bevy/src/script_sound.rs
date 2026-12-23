@@ -3,7 +3,8 @@
 //!
 //! As `OpenMW` at 4e718b50 (`apps/openmw/mwsound/soundmanagerimp.cpp` `say`, `streamMusic`, `updateMusic`, `clear`): a new
 //! line cuts its speaker's old one, the player's own is not positional, a missing file changes nothing; no playlist, not even
-//! the death track, breaks into a script's track, only another script's; a loaded game ends both.
+//! the death track, breaks into a script's track, only another script's; a loaded game ends both. [`ScriptLines`] says whose
+//! line is still audible (`SayDone`): as long as the voice's entity is there, so not after a failed file or without a card.
 
 use std::sync::Arc;
 
@@ -11,30 +12,40 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::{info, warn};
-use mw_rpg_bevy::dialogue::{ScriptMusic, ScriptSay, key};
+use mw_rpg_bevy::dialogue::{ScriptLines, ScriptMusic, ScriptSay, ScriptSaysSent, key};
 use sf_audio::{Attenuation, Bus, SCRIPT_SOUND};
 use sf_audio_bevy::{AudioBank, AudioCues, AudioDucking, AudioSystems, CueInstance, Music, PlaySound, SoundAt, Voice};
 use sf_character_bevy::{Character, CharacterPlacement};
-use sf_records::RecordDb;
+use sf_records::{RecordDb, RecordId};
 use sf_save_bevy::LoadDone;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_vfs::Vfs;
 
-/// Where the files are, how far a voice carries, and the switch.
+/// Where the files are, how far a voice carries, the switch, and the lines that play.
 #[derive(Resource)]
 struct ScriptSounds {
     vfs: Arc<Vfs>,
     range: Attenuation,
     on: bool,
+    lines: Vec<Line>,
+}
+
+/// A line that plays, the entity its voice is on (`None`: the listener) and its cue.
+struct Line {
+    say: ScriptSay,
+    on: Option<Entity>,
+    cue: RecordId,
 }
 
 pub(super) fn add(app: &mut App, db: &RecordDb, vfs: &Arc<Vfs>) {
     let range = mw_audio::voice::voice_attenuation(db);
-    app.insert_resource(ScriptSounds { vfs: Arc::clone(vfs), range, on: SCRIPT_SOUND.default_value() })
+    app.insert_resource(ScriptSounds { vfs: Arc::clone(vfs), range, on: SCRIPT_SOUND.default_value(), lines: Vec::new() })
         .add_message::<ScriptSay>()
         .add_message::<ScriptMusic>()
         .add_message::<LoadDone>()
-        .add_systems(Update, (end_with_the_game, say, stream_music).chain().before(AudioSystems));
+        .init_resource::<ScriptLines>()
+        .add_systems(Update, (end_with_the_game, say.after(ScriptSaysSent), stream_music).chain().before(AudioSystems))
+        .add_systems(Update, keep_audible.after(AudioSystems));
     let _ = app.add_tunable(&SCRIPT_SOUND).bind_resource(|s: &mut ScriptSounds, on| s.on = on);
     duck_music(app);
 }
@@ -92,7 +103,7 @@ fn end_with_the_game(
 #[allow(clippy::too_many_arguments)] // system parameters
 fn say(
     mut says: MessageReader<ScriptSay>,
-    sounds: Res<ScriptSounds>,
+    mut sounds: ResMut<ScriptSounds>,
     actors: Query<(Entity, Option<&CharacterPlacement>), With<Character>>,
     spoken: Spoken,
     mut bank: ResMut<AudioBank>,
@@ -131,9 +142,20 @@ fn say(
         if let (Some(e), Some(actor)) = (speaker, line.speaker) {
             crate::voices::script_line(&mut commands, e, actor, cue.clone(), path);
         }
+        sounds.lines.retain(|l| l.say.speaker != line.speaker);
+        sounds.lines.push(Line { say: (*line).clone(), on: speaker, cue: cue.clone() });
         play.write(PlaySound { cue, at: speaker.map_or(SoundAt::Listener, SoundAt::Entity) });
         spoke.push(line.speaker);
     }
+}
+
+/// Tells the scripts whose line still plays: one whose voice is there (a culled one never was).
+fn keep_audible(mut sounds: ResMut<ScriptSounds>, voices: Query<(&CueInstance, Option<&ChildOf>)>, mut audible: ResMut<ScriptLines>) {
+    if !sounds.lines.is_empty() {
+        sounds.lines.retain(|l| voices.iter().any(|(cue, parent)| cue.0 == l.cue && parent.map(ChildOf::parent) == l.on));
+    }
+    let speakers = sounds.on.then(|| sounds.lines.iter().map(|l| l.say.speaker).collect());
+    audible.set_if_neq(ScriptLines(speakers));
 }
 
 fn stream_music(mut tracks: MessageReader<ScriptMusic>, sounds: Res<ScriptSounds>, mut music: ResMut<Music>) {

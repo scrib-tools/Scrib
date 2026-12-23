@@ -60,7 +60,7 @@ audio. `audio.music.battle` (off): battle and death music; `audio.music.{battle_
 `audio: a script says <path>`, `no file` when it is missing. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
 
 ## Known limits
-Script lines and tracks are off in the game (AU-8). `SayDone` always says done, `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
+Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker away or out of earshot. `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
 A script's line comes from the speaker's feet, as every voice does (OpenMW: its head). Interior `AmbienceLayers` "cell" beds
 are missing (not built, a follow-up); any pack with interiors needs them. Voices are dev-only. No reverb or
 occlusion in the code reviewed here.
