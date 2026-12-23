@@ -28,6 +28,7 @@ mod background;
 mod cascade_hold;
 mod caster_grid;
 mod cascades;
+mod caster_table;
 mod env_refresh;
 pub mod exposure;
 mod gpu_culled_casters;

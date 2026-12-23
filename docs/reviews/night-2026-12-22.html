@@ -7,14 +7,14 @@
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
 <tr><td>Balmora, walking, High</td><td>14.9 ms, 67 fps (16.7: met)</td><td>21.5 ms (20: missed)</td></tr>
-<tr><td>Balmora, walking, Medium</td><td>13.5 ms, 74 fps (11.1: missed)</td><td>20.9 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>13.1 ms, 76 fps (11.1: missed)</td><td>18.3 ms (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High</td><td>17.1 ms, 58 fps (16.7: missed)</td><td>18.9 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.7 ms (13.3: missed)</td></tr>
 </table>
-<p>All four: 23 December, 16:42 to 16:55, version f2799410d (batch 7, not on the main version yet), 2560x1440, mains, one run each.</p>
-<p>Medium had lost 1.1 ms to the last big batch (13.3 before it); most of that is back. Many small game systems now run one after another instead of being handed to other cores. That costs nothing measurable, but its gain is within the measuring noise too. Slow frames stay more frequent than before that batch: 10 frames over 25 ms on the Medium walk, 6 before. On Medium the graphics card alone needs about 11 ms on the walk, nearly the whole target.</p>
+<p>23 December, batch 7, not on the main version yet. Medium walking: 18:16 to 18:22, version 0fb8389f0. The other three: 16:42 to 16:55, version f2799410d.</p>
+<p>Medium's walk stutters less than this afternoon: 1 frame over 25 ms in 65 seconds, 10 before. The graphics card alone needs about 10 ms there, nearly the whole target.</p>
 <p>What got faster: the game recomputed every river and lake on every frame. Without that, Balmora on High at 1920x1080 went from 26.7 to 13.3 ms. High is still slower, standing at 1440p, than on 14 December, mostly from water, glass and the fog on them.</p>
-<p>New in batch 7: the map of water heights is no longer copied whole while you walk (0.45 to 0.36 ms a frame on Medium). A switch that rests the water work while no water is in view saved nothing in Balmora and stays off. Two other changes would bring High under its target when standing, but may change the picture, so they wait for your eyes: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
+<p>New in batch 7: the work of finding what the sun and the cameras see takes 0.3 ms a frame less, and lamp shadows redrawn together no longer hold a frame up (7.5 ms at worst before, 2.3 now), both with the same picture. The map of water heights is no longer copied whole while you walk (0.45 to 0.36 ms a frame on Medium). A switch that rests the water work while no water is in view saved nothing in Balmora and stays off. Three changes are faster but may change the picture, so they are off and wait for your eyes: NVIDIA's lighter upscaling network on Medium (0.7 ms), and on High sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -85,7 +85,7 @@
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (the last time on 23 December, 17:27) and lost four times in between. Why its swings miss is not known (BG-456).</li>
-<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). One cause is gone: the paths of every house behind a nearby door were planned again some 80 times a walk, now never (BG-497); the number of slow frames did not fall with it. Near a lamp, all lamp shadows are still redrawn at once. A limit of 4 a frame left 1 and 6 frames over 25 ms on Medium, against 14 and 9 without; lamp shadows may then come a few frames late, so it stays off until you have looked (<code>shadow.lamp.static_faces_per_frame</code>).</li>
+<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). One cause is gone: the paths of every house behind a nearby door were planned again some 80 times a walk, now never (BG-497); the number of slow frames did not fall with it. On Medium they are rare now (above); High has not been measured since. A limit on lamp shadows a frame (<code>shadow.lamp.static_faces_per_frame</code>) stays off: it may no longer be needed.</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>

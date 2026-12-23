@@ -107,6 +107,8 @@ Everything else is unshadowed.
   holds its fade at 0 until every face is captured. One caster scan at admission, then only changed casters (spatial
   pre-reject, light-relative 1 mm, origin shifts invisible); skinned, morphed and `LampShadowMobility::Movable` always
   move, rigid ones settle after 1 s. Clean faces keep no view; mover faces restore static depth and draw movers only.
+  With `shadow.lamp.v2` on, `local_shadows.rs` drives instead: each lamp's `CasterTable` (`sf_sky_bevy/src/caster_table.rs`) keeps
+  per-face hash sums with every insert and remove, so a frame adds only the animated casters.
   CW-13a (`record_batched_point_shadows`, vendored `bevy_pbr`) collapses all active point/spot shadow views into one
   command encoder instead of 5 encoders/face in `Core3dShadows` (reversing CW-4's render-thread regression: −0.70 ms on
   `balmora_walk_night`, −0.37 ms `faster` on `census`; SH-32 confirmed).

@@ -201,7 +201,7 @@ pub const SLOPE_BIAS_MAX_TEXELS: Def<f32> = def!(float "shadow.lamp.bias.slope_m
 /// per atlas texture (off: a compute and a render pass per face). Same picture either way.
 pub const MERGE_PASSES: Def<bool> = def!(bool "shadow.lamp.atlas.merge_passes" = true)
     .help("Lamp shadow faces redrawn in one frame share one render pass per atlas (off: one each). Same picture")
-    .source(Source::Guess)
+    .source(Source::Measured("2026-12-23 Balmora walk, Medium: worst encode of a frame 7.5 -> 2.3 ms; docs/ledger/perf.md"))
     .group(Group::Shadows);
 
 /// `shadow.lamp.fixture_out`: a lamp's own model (its cage, candle, torch head) is left out of
