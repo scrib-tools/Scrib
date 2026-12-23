@@ -14,3 +14,12 @@ Bake: only the start area's `nav.tiles`; keep every mw.nav.cell, mw.nav.space, m
 - 6, `items.check`: not looked at yet.
 - Deadline 2026-12-24 20:00 Bangkok. If 3c is not green by midday that day, stop row 3 there (harmless with a full bake).
 - An agent is stopped at about 210k tokens: one slice each, briefs that name line ranges.
+
+# After 4270a92a7 (3c's wiring and the tile size check are built)
+Left of the review of 70dc6f86a, with designs:
+- Walks and chases wait for a tile being built (and only those near it ask again): draft, never compiled, `wait-for-tiles-draft.py.txt`. `PathReply::open` names the first tile past the path's end, on the straight line to the goal, that may still come; `NavCorridor::awaits_tiles()` while it is Building. Fixes the draft needs: `Pending` stores start and goal itself; `Goal::nearest_to` does not exist; `awaits_tiles` also requires `failed` or `falls_short`; imports. `activity.rs` `go`: skip both failures, return `Progressed`, don't count `work.way`.
+- Broken object in the live store: on a read error drop the object, `forget`, build once more.
+- Full or read-only disk: carry the bytes, only when the baker has pins; `Store::open` fails on a read-only disk too. Batch 7 edits `build_with` near there.
+- `Pool::run`: rest after `NoTile::Failed` too.
+- `ai.nav.rebuild.cache_mib` declared in `rebuild.rs`, folder cleared in `GameTiles::open` (already a builder thread).
+- 3d: `start-area-plan.md`. Row 6: `items-check-plan.md`; batch 7's `sf_bake/src/decoded.rs` may already be its slice 1.
