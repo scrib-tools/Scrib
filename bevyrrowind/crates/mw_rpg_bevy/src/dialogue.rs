@@ -140,6 +140,7 @@ mod travel;
 mod walk_away;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
+pub(crate) use local_scripts::base_script;
 pub use local_scripts::{RegionCell, ScriptRegion};
 pub use talk_requests::{restore_greetings, unheard_greetings};
 pub use script_audio::{ScriptMusic, ScriptSay};
@@ -258,6 +259,29 @@ pub struct RpgState {
     pub locals: BTreeMap<(ActorKey, RecordId), f32>,
     pub globals: BTreeMap<RecordId, f32>,
     pub deaths: Deaths,
+    pub put_in: PutIn,
+}
+
+/// What players put into containers, by container: a break never destroys or clears it (`breakable.rs` "Kept"). By item, not
+/// by piece: pieces that joined loot of the same kind are not told apart, so the whole stack counts as put in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutIn(pub BTreeMap<ActorKey, std::collections::BTreeSet<RecordId>>);
+
+impl PutIn {
+    /// A player put `item` into `store`.
+    pub fn note(&mut self, store: ActorKey, item: RecordId) {
+        self.0.entry(store).or_default().insert(item);
+    }
+
+    /// `store` holds no `item` any more.
+    pub fn forget(&mut self, store: ActorKey, item: &RecordId) {
+        if let Some(items) = self.0.get_mut(&store) {
+            items.remove(item);
+            if items.is_empty() {
+                self.0.remove(&store);
+            }
+        }
+    }
 }
 
 /// Who died, for `GetDeadCount`, the dialogue `Dead` filter and `OnDeath` ([`count_deaths`]).

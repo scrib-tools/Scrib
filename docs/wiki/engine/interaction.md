@@ -103,6 +103,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   weapon/armour wear from the overkill (`mw_interaction` `breakable.rs` `spill_draw`/`kept_count`/`health_loss`,
   `break_spill_*` tunables, gold whole), scattered in the footprint, `physics` blob awake (falls, settles), `mw.loose`
   blob (count, owned, condition) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
+  **Kept** (`missed`): what players put in (`RpgState::put_in`, noted by `move_stack`, saved as `mw/put_in`), what scripts, a dialogue
+  line's item condition or its own script name (`mw_interaction_bevy` `is_named`), records made in play and stacks with a property of
+  their own lose no piece and get no reset stamp; only condition wears. Money found in there stays ordinary loot.
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
 - **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's
@@ -110,7 +113,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_world/src/reset.rs`, 0 = never), `PlaceKindOf` hook, unset = wild) makes every cell's `Unloaded` -> first load
   `reconcile` before `apply` in the fetch task (`stream.rs` `start_fetch`), so a save load (`reload_resident`) or a
   return undoes expired changes out of view. `mw_interaction_bevy/src/reset.rs` keeps it on `GameClock` and binds the
-  tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage
+  tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` unless kept (`mw_rpg_bevy` `breakable.rs`), damage stage
   `Broken`, door and light state `State`, physics moves `Broken` (or the class already there) born at the first move
   the 4 Hz coverage scan saw (`sf_physics_bevy/src/stream.rs` `write_moved`, IN15c2). Unstamped changes (takes, carry)
   never reset. Then `trim` (IN15c1) resets the cell's excess over `world.reset.cell_cap` (256) resettable deltas, junk

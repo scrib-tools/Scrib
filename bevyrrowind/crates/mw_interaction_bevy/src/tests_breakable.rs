@@ -24,9 +24,9 @@ use sf_tunables_bevy::{SetBy, Tunables};
 use sf_ids::{GameClock, GameInstant};
 use sf_world::{Delta, IndexedPlacement, Partition, PlaceKind, PlacementClass, PlacementId, ResetClass};
 use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, WorldOverlay};
-use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
+use tes3::esp::{Container, ContainerFlags, DialogueInfo, Filter, FilterType, MiscItem, Script, Static};
 
-use crate::breakable::{BreakCounts, BreakablesTable, DEV_BREAK_KEY, dev_break};
+use crate::breakable::{BreakCounts, BreakablesTable, DEV_BREAK_KEY, NamedByContent, dev_break, is_named, named_tokens};
 use crate::index::FurnitureHook;
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
@@ -87,7 +87,14 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     mw_interaction::break_class::register_kinds(&mut db).unwrap();
     let shipped = mw_base::GAME.text("records/breakables.ron");
     sf_records::apply_record_file(&mut db, src, &shipped, sf_records::RecordFormat::Ron).unwrap();
-    let (table, counts) = BreakablesTable::build(&db);
+    // What a broken box never destroys: named by a script, or asked for by a dialogue line.
+    let filters = vec![Filter { filter_type: FilterType::Item, id: "Lost_Letter".into(), ..Default::default() }];
+    db.define(src, id("asks"), DialogueInfo { id: "asks".into(), filters, ..Default::default() }).unwrap();
+    let mut named = bevy_ecs::prelude::World::new();
+    named.insert_resource(NamedByContent::of(&db, named_tokens(&db)));
+    assert_eq!(["lost_letter", "crate_named", "crate_tidy_01"].map(|i| is_named(&named, &id(i))), [true, true, false]);
+    assert!(!is_named(&bevy_ecs::prelude::World::new(), &id("lost_letter")));
+    let (table, counts) = BreakablesTable::build(&db, &named_tokens(&db));
     let listed: BTreeMap<&str, Breakable> = table.0.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     assert_eq!(
         listed,

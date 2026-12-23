@@ -3,7 +3,7 @@
 //! no clips.
 
 use mw_interaction::breakable::{Source as BreakSource, destructible_def, material};
-use mw_interaction::{BreakFacts, BreakParams, Eligibility, LOOSE_STATE_OWNER, LooseItem, SpillParams, damage_rules};
+use mw_interaction::{BreakFacts, BreakParams, Eligibility, LOOSE_STATE_OWNER, LooseItem, damage_rules};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements};
 use sf_combat::SocketTracks;
 use sf_coords::WorldTransform;
@@ -54,7 +54,7 @@ fn yard_with(weapon: &str, ammo: &str, half: f32, z: f32) -> Rig {
             .init_resource::<ActivePlacements>()
             .init_resource::<WorldOverlay>()
             .init_resource::<Broken>();
-        crate::breakable::add(app, |_| SpillParams::default());
+        crate::breakable::add(app, crate::breakable::SpillHost::default());
         crate::prop_blows::add(app);
         app.add_systems(Update, note);
     });

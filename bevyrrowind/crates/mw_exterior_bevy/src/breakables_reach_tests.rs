@@ -39,7 +39,7 @@ fn seyda_neen_dock_crates_are_breakable() {
     let mut app = App::new();
     let _statics = insert_records(&mut app, db);
     let table = app.world().resource::<BreakablesTable>().clone();
-    let (_, counts) = BreakablesTable::build(db);
+    let (_, counts) = BreakablesTable::build(db, &mw_interaction_bevy::breakable::named_tokens(db));
     eprintln!("breakables: {} records, {:?}, refused {:?}, {} statics", table.0.len(), counts.breakable, counts.refused, counts.statics);
     // Classes by name: this crate reaches `mw_interaction`'s types only through the shell.
     let mut containers: BTreeMap<String, u32> = BTreeMap::new();
@@ -119,10 +119,11 @@ fn seyda_neen_dock_crates_spill_takeable_items() {
             let stacks = store.loadout.inventory().stacks().to_vec();
             // The adapter's default spill values (`SpillParams`, not nameable from this crate).
             #[allow(clippy::default_trait_access)]
-            let loose = mw_rpg_bevy::breakable::spill_stacks(db, &stacks, 1, 0.0, false, &Default::default());
+            let loose = mw_rpg_bevy::breakable::spill_stacks(db, &stacks, 1, 0.0, false, |_| false, &Default::default());
             let words: Vec<String> = loose
                 .iter()
-                .map(|(item, l)| {
+                .map(|s| {
+                    let (item, l) = (&s.item, &s.loose);
                     assert!(mw_world::source::resolve_base(db, item.as_str()).is_some(), "{}: no placeable record", item.as_str());
                     let (_, verb) = mw_player_bevy::activatable(db, item.as_str()).unwrap_or_else(|| panic!("{} not activatable", item.as_str()));
                     assert!(matches!(verb, Some("Take" | "Read")), "{}: prompt {verb:?}", item.as_str());

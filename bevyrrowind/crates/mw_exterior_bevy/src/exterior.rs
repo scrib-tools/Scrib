@@ -890,7 +890,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_crime_bevy::add(&mut app, options.actors.clone());
     // IN38b2/IN38b3c: a removing break takes its placement out of the world (live or overlay only)
     // and spills a container's contents (the adapter's live spill tunables).
-    mw_rpg_bevy::breakable::add(&mut app, mw_interaction_bevy::breakable::spill_params);
+    let spill = mw_rpg_bevy::breakable::SpillHost { params: mw_interaction_bevy::breakable::spill_params, named: mw_interaction_bevy::breakable::is_named };
+    mw_rpg_bevy::breakable::add(&mut app, spill);
     // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
     mw_rpg_bevy::bash::add(&mut app);
     mw_rpg_bevy::prop_blows::add(&mut app);

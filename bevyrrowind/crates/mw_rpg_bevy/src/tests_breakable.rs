@@ -13,19 +13,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use mw_interaction::breakable::draw;
-use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, SpillParams, spill_draw};
+use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, spill_draw};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements, LiveRoot};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::Destroyed;
 use sf_interaction_bevy::sf_interaction::{self, Tick};
 use sf_physics_bevy::ItemMotion;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{AttrValue, PlayerId};
+use sf_rpg::{ActorKey, AttrValue, Holder, PlayerId};
 use sf_world::{Delta, IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, StreamingConfig, WorldOverlay};
 use tes3::esp::{Container, FixedString, MiscItem, Weapon};
 
-use crate::breakable::{Removal, remove_broken};
+use crate::breakable::{Removal, SpillHost, remove_broken};
 use crate::dialogue::Rpg;
 use crate::inventory::{RefOwners, TakeKind, TakeRequest};
 
@@ -70,7 +70,7 @@ fn app() -> (App, Arc<AtomicU32>, Entity, Entity) {
     let mut spawners = PlacementSpawners::default();
     spawners.set(mw_world::source::CONTAINER, Arc::new(Counting(deactivated.clone())));
     app.insert_resource(spawners).init_resource::<ActivePlacements>().init_resource::<WorldOverlay>();
-    crate::breakable::add(&mut app, |_| SpillParams::default());
+    crate::breakable::add(&mut app, SpillHost::default());
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
     let root = world.spawn((LiveRoot(CRATE), ChildOf(cell_entity))).id();
@@ -148,7 +148,7 @@ fn static_app() -> (App, Arc<AtomicU32>, Entity) {
         .init_resource::<ActivePlacements>()
         .init_resource::<WorldOverlay>()
         .insert_resource(Streaming::new(StreamingConfig::default()));
-    crate::breakable::add(&mut app, |_| SpillParams::default());
+    crate::breakable::add(&mut app, SpillHost::default());
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
     let root = world.spawn((LiveRoot(DRAWN_URN), ChildOf(cell_entity))).id();
@@ -195,6 +195,10 @@ fn spill_db() -> Arc<RecordDb> {
     db.define(src, RecordId::new("contain_crate_01"), crate_record).unwrap();
     for (id, mesh) in [("gold_001", "m\\gold.nif"), ("misc_bottle", "m\\bottle.nif")] {
         db.define(src, RecordId::new(id), MiscItem { id: id.into(), mesh: mesh.into(), ..Default::default() }).unwrap();
+    }
+    for id in ["misc_candle", "misc_letter", "misc_plate", "misc_spoon", "misc_whistle"] {
+        let script = if id == "misc_whistle" { "blow_it".into() } else { String::new() };
+        db.define(src, RecordId::new(id), MiscItem { id: id.into(), mesh: "m\\bottle.nif".into(), script, ..Default::default() }).unwrap();
     }
     db.define(src, RecordId::new("misc_ghost"), MiscItem { id: "misc_ghost".into(), ..Default::default() }).unwrap();
     let mut dagger = Weapon { id: "iron_dagger".into(), mesh: "w\\dagger.nif".into(), ..Default::default() };
@@ -320,6 +324,62 @@ fn an_unloaded_container_spills_into_the_overlay_only() {
     // The live crate was untouched: its store was never seeded.
     assert!(app.world().resource::<ActivePlacements>().0.contains_key(&CRATE));
     assert!(app.world().resource::<Rpg>().state.inventories.is_empty());
+}
+
+// -- C14: what the player would miss ----------------------------------------------------------
+
+/// The hit that leaves one bottle of ten takes nothing the player would miss, and the clearing a day later leaves it lying: what
+/// they put in themselves, what a script or a dialogue line names, what has a script of its own, what was made in play and what
+/// has a property of its own. The box's other loot thins and is cleared as before.
+#[test]
+fn a_break_neither_destroys_nor_clears_what_the_player_would_miss() {
+    const HOUR: u64 = 3_600_000;
+    let mut app = spill_app();
+    app.insert_resource(OverlayReset::default());
+    app.world_mut().resource_mut::<SpillHost>().named = |_, item| ["misc_letter", "gold_001"].contains(&item.as_str());
+    let made = MiscItem { id: String::new(), name: "Marked Cup".into(), mesh: "m\\bottle.nif".into(), ..Default::default() };
+    let made = crate::created::get_or_create(app.world_mut(), "MISC", "cup", &made).expect("a cup is made");
+    let db = app.world().resource::<crate::inventory::ItemRecords>().0.clone();
+    let id = RecordId::new;
+    {
+        let state = &mut app.world_mut().resource_mut::<Rpg>().state;
+        let key = ActorKey(CRATE.0);
+        let store = &mut crate::inventory::container_store(state, &db, key, &id("contain_crate_01"), 1).loadout;
+        let mut engraved = sf_rpg::Attrs::new();
+        engraved.set("made.engraving", AttrValue::Int(1));
+        for (item, attrs) in [(id("misc_letter"), None), (id("misc_whistle"), None), (made.clone(), None), (id("misc_plate"), Some(engraved))] {
+            store.add(item, 1, attrs.unwrap_or_default()).unwrap();
+        }
+        // The player's own four candles; a fifth goes in and out again, and so does the one spoon.
+        let (host, there) = (Holder::Player(PlayerId::HOST), Holder::Actor(key));
+        let candles = state.pc.loadout.add(id("misc_candle"), 5, Default::default()).unwrap();
+        let spoon = state.pc.loadout.add(id("misc_spoon"), 1, Default::default()).unwrap();
+        crate::inventory::move_stack(state, host, there, candles, 5).unwrap();
+        crate::inventory::move_stack(state, host, there, spoon, 1).unwrap();
+        let of = |state: &crate::dialogue::RpgState, item: &str| {
+            state.inventories[&key].loadout.inventory().stacks().iter().find(|s| s.item == id(item)).unwrap().id
+        };
+        let (candles, spoon) = (of(state, "misc_candle"), of(state, "misc_spoon"));
+        crate::inventory::move_stack(state, there, host, candles, 1).unwrap();
+        crate::inventory::move_stack(state, there, host, spoon, 1).unwrap();
+        assert_eq!(state.put_in.0[&key].iter().collect::<Vec<_>>(), [&id("misc_candle")]);
+    }
+
+    break_with(&mut app, CRATE, 2.5);
+    assert!(app.world().resource::<Rpg>().state.put_in.0.is_empty(), "nothing stays noted about a box that is gone");
+    let missed = [("misc_candle", 4), ("misc_letter", 1), ("misc_plate", 1), ("misc_whistle", 1), (made.as_str(), 1)];
+    let counts = |app: &App| spilled(app).into_iter().map(|(i, l, _)| (i, l.count)).collect::<std::collections::BTreeMap<_, _>>();
+    let lying = counts(&app);
+    for (item, count) in missed {
+        assert_eq!(lying.get(item), Some(&count), "{item}: {lying:?}");
+    }
+    assert_eq!((lying["misc_bottle"], lying["gold_001"]), (1, 25), "the loot thins as before");
+
+    let reset = app.world().resource::<OverlayReset>().for_cell(&ws(), Default::default());
+    app.world().resource::<WorldOverlay>().0.write().unwrap().reconcile(&ws(), Partition::Single, Default::default(), &[], 9000 * HOUR, |_, d| {
+        reset.window(d)
+    });
+    assert_eq!(counts(&app), missed.map(|(i, n)| (i.to_owned(), n)).into(), "only the loot is cleared");
 }
 
 // -- INV4: the player's drop ------------------------------------------------------------------

@@ -26,13 +26,18 @@
 //!   reference: only live, moved and spawned placements carry one here) keeps its store under the
 //!   dead id (warn): nothing is lost.
 //!
+//! - **Kept** ([`missed`]): what the player would miss loses no piece to the overkill and lies on the floor with no reset
+//!   stamp, as their own drops do, so nothing clears it: what a player put in (`RpgState::put_in`), what the content's
+//!   scripts, dialogue or its own script know by name ([`SpillHost::named`]), a record made in play, and a stack with a
+//!   property of its own. Its condition wears like any other's. Money that was in there stays ordinary loot (scripts name it all the time).
+//!
 //! - **Static** (`IN38c2`; interaction-destruction.md "Static removal"): a decorative `STAT` urn
 //!   is live like a container (`mw_scripts_bevy::LiveStatics`): `remove_live` drops its `Fixed`
 //!   collider, removes it from the overlay and despawns its `LiveRoot` when it was entity-drawn;
 //!   then `Streaming::hide_covered` stops the static scene drawing it (its instances inactive,
 //!   one way). It spills nothing (not a `CONT`).
 //! - **Reset** (`IN15b`; world-reactions.md "Reset and persistence"): with the world's
-//!   `OverlayReset`, an authored placement's removal is stamped `Broken` and each spilled stack
+//!   `OverlayReset`, an authored placement's removal is stamped `Broken` and each spilled stack that is not kept
 //!   `Ephemeral`, so the next load of their cell after the window brings the object back (its store
 //!   seeded again when opened) and clears the junk.
 //!
@@ -48,7 +53,7 @@ use bevy_ecs::system::SystemState;
 use bevy_log::{debug, info, warn};
 use mw_interaction::breakable::draw;
 use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, SpillParams, health_loss, kept_count, lost_fraction, scatter, spill_draw};
-use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH, MwItemClass, item_health, trade_item};
+use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH, ATTR_RESTOCK, MwItemClass, item_health, trade_item};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements, LiveRoot};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::{self, BreakAction};
@@ -61,7 +66,8 @@ use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, Plac
 use sf_world_bevy::{OverlayReset, PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
 use tes3::esp::Container;
 
-use crate::dialogue::{Rpg, WorldSheets};
+use crate::created::CreatedRecords;
+use crate::dialogue::{Rpg, WorldSheets, base_script};
 use crate::inventory::{ItemRecords, RefOwners, container_store, is_gold, player_level};
 
 /// What a removing break did to its placement.
@@ -75,15 +81,26 @@ pub enum Removal {
     Gone,
 }
 
-/// The spill's tunables, read when a break releases: the host passes the adapter's live values
-/// (`mw_interaction_bevy` `BreakSettings`); this crate does not depend on that shell.
+/// What the adapter's shell tells a spill, read when a break releases (`mw_interaction_bevy` `breakable.rs`: this crate does
+/// not depend on that shell).
 #[derive(Resource, Clone, Copy)]
-pub struct SpillSource(pub fn(&World) -> SpillParams);
+pub struct SpillHost {
+    /// The live tunables.
+    pub params: fn(&World) -> SpillParams,
+    /// Whether the content's scripts or dialogue know this item by name.
+    pub named: fn(&World, &RecordId) -> bool,
+}
 
-/// Registers the hook (host; the app calls it with the inventory), reading the spill's tunables
-/// through `spill`.
-pub fn add(app: &mut App, spill: fn(&World) -> SpillParams) {
-    app.insert_resource(SpillSource(spill))
+impl Default for SpillHost {
+    /// The default values, and no item known by name.
+    fn default() -> Self {
+        Self { params: |_| SpillParams::default(), named: |_, _| false }
+    }
+}
+
+/// Registers the hook (host; the app calls it with the inventory).
+pub fn add(app: &mut App, host: SpillHost) {
+    app.insert_resource(host)
         .add_message::<Destroyed>()
         .add_systems(FixedUpdate, apply_breaks.after(DestroySystems::Release).after(DebrisSystems::Spawn));
 }
@@ -235,21 +252,24 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
     if db.get::<Container>(&record).is_none() || !world.contains_resource::<Rpg>() {
         return;
     }
-    let params = world.get_resource::<SpillSource>().map_or_else(SpillParams::default, |s| (s.0)(world));
+    let host = world.get_resource::<SpillHost>().copied().unwrap_or_default();
+    let params = (host.params)(world);
     let level = player_level(&WorldSheets(world));
     let owned = world.get_resource::<RefOwners>().is_some_and(|o| o.0.contains(&b.placement));
     let key = ActorKey(b.placement.0);
-    let stacks = {
+    let (stacks, put_in) = {
         let mut rpg = world.resource_mut::<Rpg>();
         container_store(&mut rpg.state, &db, key, &record, level);
-        rpg.state.inventories.remove(&key).map(|c| c.loadout.inventory().stacks().to_vec()).unwrap_or_default()
+        let stacks = rpg.state.inventories.remove(&key).map(|c| c.loadout.inventory().stacks().to_vec()).unwrap_or_default();
+        (stacks, rpg.state.put_in.0.remove(&key).unwrap_or_default())
     };
-    let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, &params);
+    let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, host, s);
+    let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, kept, &params);
     let mut placed = Vec::with_capacity(loose.len());
     let reset = world.get_resource::<OverlayReset>();
     if let Some(overlay) = world.get_resource::<WorldOverlay>() {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-        for (index, (item, loose)) in (0u64..).zip(&loose) {
+        for (index, Spilled { item, loose, kept }) in (0u64..).zip(&loose) {
             let at = scatter(b.seed, index, &params);
             let pos = spot.placement.transform.pos.offset(at.offset);
             let transform = WorldTransform { pos, rotation: at.rotation, ..WorldTransform::IDENTITY };
@@ -257,7 +277,7 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
                 warn!("spill {:032x}: {item} has no placeable record, lost", b.placement.0);
                 continue;
             };
-            if let Some(reset) = reset {
+            if let Some(reset) = reset.filter(|_| !kept) {
                 reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
             }
             placed.push(placement);
@@ -335,19 +355,47 @@ pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Place
     });
 }
 
+/// Whether the player would miss `stack` whoever put it there (module docs, "Kept").
+fn missed(world: &World, db: &RecordDb, host: SpillHost, stack: &ItemStack) -> bool {
+    let own = |k: &RecordId| ![ATTR_HEALTH, ATTR_CHARGE, ATTR_RESTOCK].contains(&k.as_str());
+    let made = || world.get_resource::<CreatedRecords>().is_some_and(|c| c.is_made(&stack.item));
+    stack.attrs.iter().any(|(k, _)| own(k))
+        || made()
+        || base_script(db, &stack.item).is_some()
+        || (!is_gold(&stack.item) && (host.named)(world, &stack.item))
+}
+
+/// One stack a broken container leaves on the floor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spilled {
+    pub item: RecordId,
+    pub loose: LooseItem,
+    /// Never destroyed, never cleared (module docs, "Kept").
+    pub kept: bool,
+}
+
 /// What each of a broken container's `stacks` leaves on the floor, in store order (a stack that
 /// loses every piece is left out): the pieces kept ([`kept_count`] of [`lost_fraction`]`(overkill)`,
-/// gold whole) and, for weapons and armour with a condition, the condition left after
+/// gold and what `kept` says whole) and, for weapons and armour with a condition, the condition left after
 /// [`health_loss`] (`None` = full). A restocking stack spills its count once: the loose item
 /// carries no restock mark.
 #[must_use]
-pub fn spill_stacks(db: &RecordDb, stacks: &[ItemStack], seed: u64, overkill: f32, owned: bool, p: &SpillParams) -> Vec<(RecordId, LooseItem)> {
+pub fn spill_stacks(
+    db: &RecordDb,
+    stacks: &[ItemStack],
+    seed: u64,
+    overkill: f32,
+    owned: bool,
+    kept: impl Fn(&ItemStack) -> bool,
+    p: &SpillParams,
+) -> Vec<Spilled> {
     let lost = lost_fraction(overkill, p);
     let health_key = RecordId::new(ATTR_HEALTH);
     (0u64..)
         .zip(stacks)
         .filter_map(|(index, s)| {
-            let count = kept_count(s.count, lost, spill_draw(seed, index, draw::COUNT), is_gold(&s.item));
+            let kept = kept(s);
+            let count = kept_count(s.count, lost, spill_draw(seed, index, draw::COUNT), kept || is_gold(&s.item));
             if count == 0 {
                 return None;
             }
@@ -359,7 +407,7 @@ pub fn spill_stacks(db: &RecordDb, stacks: &[ItemStack], seed: u64, overkill: f3
                 let recorded = s.attrs.get(&health_key).is_some();
                 (recorded || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
             });
-            Some((s.item.clone(), LooseItem { count, owned, health, charge: charge_left(&s.attrs) }))
+            Some(Spilled { item: s.item.clone(), loose: LooseItem { count, owned, health, charge: charge_left(&s.attrs) }, kept })
         })
         .collect()
 }

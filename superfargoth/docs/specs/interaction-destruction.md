@@ -292,6 +292,10 @@ velocity -> an awake body with that velocity; no blob -> asleep (unchanged); the
 4. Take (`apply_takes`): a loose item with a `mw.loose` blob gives its count and health attr instead of `RefCounts` and
    empty attrs; the overlay forgets the blob with the spawned placement (`PlacementOverlay::remove`).
 
+**What the player would miss is kept** (C14, 2026-12-23): no piece of it is lost at step 2 and its placement has no reset stamp, as
+the player's own drops. That is what a player put in (by item and container, saved), what the content names (scripts, a dialogue
+line's item condition, the item's own script; money excepted), a record made in play, a stack with a property of its own.
+
 Tunables (adapter, `mw.rules.interaction.break_spill_*`, all Guess, set from the owner's "a vaporised crate leaves
 little"): `loss_knee` (ratio, 0.5, 0-4: an ordinary smash loses nothing), `loss_span` (ratio, 2.0, 0.1-8), `loss_max`
 (fraction, 0.9, 0-1), `health_per_overkill` (fraction per ratio, 0.5, 0-2), `health_max` (fraction, 0.75, 0-1),

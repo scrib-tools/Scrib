@@ -40,7 +40,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_world::{PlacementId, ResetClass};
 use sf_world_bevy::{OverlayReset, WorldOverlay};
 use smallvec::SmallVec;
-use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
+use tes3::esp::{Container, ContainerFlags, DialogueInfo, FilterType, MiscItem, Script, Static};
 
 use crate::input::PLAYER_USER;
 
@@ -99,15 +99,34 @@ pub fn named_tokens(db: &RecordDb) -> BTreeSet<String> {
     tokens
 }
 
+/// The ids the content's scripts and dialogue know by name: [`named_tokens`], and what a dialogue line asks the player to
+/// carry. A broken container never destroys such an item (`mw_rpg_bevy` `breakable.rs` "Kept").
+#[derive(Resource, Clone, Debug, Default)]
+pub struct NamedByContent(pub Arc<BTreeSet<String>>);
+
+impl NamedByContent {
+    pub(crate) fn of(db: &RecordDb, mut named: BTreeSet<String>) -> Self {
+        for (_, info) in db.iter::<DialogueInfo>() {
+            named.extend(info.filters.iter().filter(|f| f.filter_type == FilterType::Item).map(|f| f.id.trim().to_ascii_lowercase()));
+        }
+        Self(Arc::new(named))
+    }
+}
+
+/// Whether the content knows `item` by name (the spill's hook; without records nothing is).
+#[must_use]
+pub fn is_named(world: &World, item: &RecordId) -> bool {
+    world.get_resource::<NamedByContent>().is_some_and(|n| n.0.contains(item.as_str()))
+}
+
 impl BreakablesTable {
-    /// The breakable records of `db` and the counts (module docs, "Records").
+    /// The breakable records of `db` and the counts (module docs, "Records"); `named`: its [`named_tokens`].
     #[must_use]
-    pub fn build(db: &RecordDb) -> (Self, BreakCounts) {
+    pub fn build(db: &RecordDb, named: &BTreeSet<String>) -> (Self, BreakCounts) {
         let (classes, issues) = BreakClasses::from_db(db);
         for issue in issues {
             warn!("interact: breakables: {issue} (skipped)");
         }
-        let named = named_tokens(db);
         let mut table = BTreeMap::new();
         let mut counts = BreakCounts::default();
         let mut judge = |id: &RecordId, source: Source, model: &str, organic: bool, script: &str| {
@@ -151,10 +170,11 @@ impl BreakablesTable {
     }
 }
 
-/// The table of `db`, its counts logged.
-fn built(db: &RecordDb) -> BreakablesTable {
+/// The table of `db`, its counts logged, and the names.
+fn built(db: &RecordDb) -> (BreakablesTable, NamedByContent) {
     let list = |rows: &mut dyn Iterator<Item = String>| rows.collect::<Vec<_>>().join(", ");
-    let (table, counts) = BreakablesTable::build(db);
+    let named = named_tokens(db);
+    let (table, counts) = BreakablesTable::build(db, &named);
     info!(
         "interact: breakables: {} records ({}), {} refused ({}), {} of them decorative statics",
         table.0.len(),
@@ -163,13 +183,14 @@ fn built(db: &RecordDb) -> BreakablesTable {
         list(&mut counts.refused.iter().map(|(k, n)| format!("{k:?} {n}"))),
         counts.statics,
     );
-    table
+    (table, NamedByContent::of(db, named))
 }
 
 /// A dev record reload: the table again from `db`; when it changed, what stands is indexed again. Returns the decorative statics' ids
 /// then ([`insert_records`]): one that is new breaks once its cell is loaded again.
 pub fn rebuild(world: &mut World, db: &RecordDb) -> Option<HashSet<String>> {
-    let table = built(db);
+    let (table, named) = built(db);
+    world.insert_resource(named);
     if world.get_resource::<BreakablesTable>().is_some_and(|old| old.0 == table.0) {
         return None;
     }
@@ -182,9 +203,9 @@ pub fn rebuild(world: &mut World, db: &RecordDb) -> Option<HashSet<String>> {
 /// Inserts the content's [`BreakablesTable`] (the host's record db), logs its counts and returns
 /// its decorative statics' ids ([`BreakablesTable::static_ids`]).
 pub fn insert_records(app: &mut bevy_app::App, db: &RecordDb) -> HashSet<String> {
-    let table = built(db);
+    let (table, named) = built(db);
     let statics = table.static_ids(db);
-    app.insert_resource(table);
+    app.insert_resource(table).insert_resource(named);
     app.insert_resource(crate::input::ContainerRecords(Arc::new(db.iter::<Container>().map(|(id, _)| id.clone()).collect())));
     // The bash hooks' organic containers (`crate::bash`), from the same records.
     let organic = db.iter::<Container>().filter(|(_, c)| c.container_flags.contains(ContainerFlags::ORGANIC));

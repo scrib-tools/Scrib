@@ -62,6 +62,12 @@ impl CreatedRecords {
         &self.overlay
     }
 
+    /// Whether record `id` was made in play: an item with it is one of its kind.
+    #[must_use]
+    pub fn is_made(&self, id: &RecordId) -> bool {
+        self.overlay.created.iter().any(|c| c.id == *id)
+    }
+
     /// `base` with the created records over it (`base` itself while there are none), and those it can't take.
     fn over(&self, base: &Arc<RecordDb>) -> (Arc<RecordDb>, Vec<Skipped>) {
         if self.overlay.created.is_empty() && self.overlay.patches.is_empty() {

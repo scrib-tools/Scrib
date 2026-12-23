@@ -180,7 +180,7 @@ pub(super) struct ScriptRefs {
 pub const PLAYER_HOLDER: u128 = mw_game_core::player::HOST_KEY.0;
 
 /// The script id of base record `id` (lower-cased; `None`: no such base, or no script).
-fn base_script(db: &RecordDb, id: &RecordId) -> Option<String> {
+pub(crate) fn base_script(db: &RecordDb, id: &RecordId) -> Option<String> {
     macro_rules! scripted {
         ($($ty:ty),*) => {
             $(if let Some(record) = db.get::<$ty>(id) {
