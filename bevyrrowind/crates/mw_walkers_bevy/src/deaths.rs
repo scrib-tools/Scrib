@@ -47,10 +47,13 @@ use sf_world_bevy::{OverlayReset, WorldOverlay, WorldPosOf};
 use crate::physics::{Dead, Kill, PhysicsTakeover, RagdollTakeover, TakeoverKind};
 use crate::walkers::GroundReady;
 
+/// A placement character as it died: who it was and what it had out.
+type Fallen<'a> = (&'a CharacterPlacement, Option<&'a Character>, Option<&'a CharacterReadiness>);
+
 /// Records every new death of a placement character (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn remember_deaths(
-    corpses: Query<(&CharacterPlacement, Option<&Character>, Option<&CharacterReadiness>), Added<Dead>>,
+    corpses: Query<Fallen, Added<Dead>>,
     overlay: Option<Res<WorldOverlay>>,
     reset: Option<Res<OverlayReset>>,
     mut died: MessageWriter<CharacterDied>,
