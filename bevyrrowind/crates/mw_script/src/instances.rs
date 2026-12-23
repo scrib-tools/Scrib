@@ -594,6 +594,12 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn force_greeting(&mut self, target: &Target) -> Option<()> {
         self.inner.force_greeting(target)
     }
+    fn set_enabled(&mut self, target: &Target, on: bool) -> Option<()> {
+        self.inner.set_enabled(target, on)
+    }
+    fn disabled(&mut self, target: &Target) -> Option<bool> {
+        self.inner.disabled(target)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
     }

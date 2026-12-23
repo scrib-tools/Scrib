@@ -277,6 +277,7 @@ impl Host<'_> {
             | ResultEffect::Activate { .. }
             | ResultEffect::ShowRestMenu { .. }
             | ResultEffect::ForceGreeting { .. }
+            | ResultEffect::SetEnabled { .. }
             | ResultEffect::DeathSeen { .. }) => {
                 self.events.push(e);
             }

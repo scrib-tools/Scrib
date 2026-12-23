@@ -524,6 +524,7 @@ impl<'w> Bot<'w> {
             | ResultEffect::Activate { .. }
             | ResultEffect::ShowRestMenu { .. }
             | ResultEffect::ForceGreeting { .. }
+            | ResultEffect::SetEnabled { .. }
             | ResultEffect::DeathSeen { .. }
             | ResultEffect::Ai { .. }
             | ResultEffect::Fight { .. } => {}

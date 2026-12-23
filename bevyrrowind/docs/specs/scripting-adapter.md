@@ -368,6 +368,15 @@ confirm):
 - Who waits is not saved. A script that asks every tick and never stops itself greets again after every close, as in
   OpenMW.
 
+### `Disable`, `Enable`, `GetDisabled` (DQ-7, as built)
+
+An object's script, a global one, a line's result or the console takes a placement out of the world and brings it back
+(OpenMW 4e718b50 `mwscript/miscextensions.cpp:204-253`, `mwworld/worldimp.cpp:732-805`). State is kept, scripts of a hidden
+object run on, a second `Disable` does nothing, the player and carried items are never hidden. The flag is the overlay's
+(`sf_world` `set_disabled`), written as the op applies, so the next tick and a save agree. A name nothing answers to is
+logged once and does nothing: the index knows scripted references, people, creatures and containers only, so
+`"some_door"->Disable` on a door without a script waits for its own slice.
+
 ### Talking to someone who fights you (BG-377, as built)
 
 The player's use of a person hostile to them (`AiHostilities`) is refused before a talk opens, a script's `Activate`
@@ -409,7 +418,8 @@ Today, by family:
 | `MenuMode`, `GetSecondsPassed`, `GetPCCell`, `CellChanged`, `GetDistance` | live (`Host::world`, `WorldRead`); distance from a loaded actor's body, else from its record's place | - |
 | `StartScript`/`StopScript`/`ScriptRunning`, start scripts | **not live**: no runtime use | DQ-4 |
 | `Lock`/`Unlock`/`GetLocked` | not bound | DQ-7 |
-| `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
+| `Enable`/`Disable`, `GetDisabled` | live from scripts, results and the console (above); unscripted doors, items, activators have no name yet | DQ-7 |
+| Positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
 | `AddItem`/`RemoveItem`/`GetItemCount` | live in results and console | scripts: DQ-4 |
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |

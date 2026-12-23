@@ -146,6 +146,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   a talk, menu or message box, at any distance, `TalkCause::Script`. Dead, unloaded and creatures: dropped. It ends when the
   two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
   the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
+- **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
+  (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
+  when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
+  `PlacementOverlay::set_disabled` at once (`Content::overlay`, the world's own through `sync_overlay`). The object's script
+  runs on. A name nothing answers to is logged once: only scripted references, people, creatures and containers have one
+  (`ObjectLocals::resolve`). Live bodies: not yet, a hidden thing is gone at the next load of its cell.
 - **Who fights the player does not chat** (BG-377, 2026-12-23): `dialogue/in_combat.rs`, a gate in `ActivationSystems::Gates`,
   refuses the player's talk use of a hostile person (`AiHostilities`; a script's `Activate` too) and shows
   `sActorInCombat`. A fight with somebody else, a pursuing guard and `ForceGreeting` pass.

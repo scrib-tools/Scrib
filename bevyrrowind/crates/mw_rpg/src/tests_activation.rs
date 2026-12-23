@@ -26,6 +26,20 @@ impl MwWorld for TestWorld {
     fn item_count(&self, _: &ConversationCtx, _: &Target, _: &RecordId) -> u64 {
         0
     }
+    fn disabled(&self, ctx: &ConversationCtx, target: &Target) -> bool {
+        self.actor(ctx, target) == Some(ActorKey(BANNER))
+    }
+    fn actor(&self, _: &ConversationCtx, target: &Target) -> Option<ActorKey> {
+        match target {
+            Target::Ref(placement) => Some(ActorKey(*placement)),
+            Target::Actor(name) => match name.as_str() {
+                "old_lever" => Some(ActorKey(LEVER)),
+                "banner" => Some(ActorKey(BANNER)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 struct TestEnv;
@@ -44,6 +58,8 @@ impl mw_script::Env for TestEnv {
 
 /// The placement every script here sits on.
 const LEVER: u128 = 7;
+/// Another placement, `banner`, hidden before the script runs.
+const BANNER: u128 = 8;
 
 /// One script on [`LEVER`], its flags and reports.
 struct Lever {
@@ -172,6 +188,38 @@ fn an_objects_script_forces_a_greeting() {
         assert_eq!(speaker.tick(), [greet(Target::Ref(LEVER)), greet(Target::Actor(RecordId::new("sela")))]);
     }
     assert_eq!(speaker.reports.drain(), []);
+}
+
+fn enabled(target: Target, on: bool) -> GameOp {
+    GameOp::SetEnabled { target, on }
+}
+
+/// A script that hides its object reads it as hidden in the same run, by itself and by the object's name; saying it again
+/// changes nothing.
+#[test]
+fn an_object_hides_itself_once() {
+    let mut lever = Lever::new("Disable\nset g_seen to GetDisabled\nset g_seen to \"old_lever\"->GetDisabled\n\"old_lever\"->Disable\nEnable\nset g_seen to GetDisabled");
+    assert_eq!(lever.missing, None, "a script that hides things runs as written");
+    let me = || Target::Ref(LEVER);
+    assert_eq!(lever.tick(), [enabled(me(), false), seen(1.0), seen(1.0), enabled(me(), true), seen(0.0)]);
+}
+
+/// What the world already hides reads so and is not hidden again; the player is never hidden; an unknown name is said once.
+#[test]
+fn hiding_asks_the_world_first() {
+    let mut lever = Lever::new("\"banner\"->Disable\nset g_seen to \"banner\"->GetDisabled\n\"banner\"->Enable\nplayer->Disable\n\"nobody\"->Disable");
+    for _ in 0..2 {
+        assert_eq!(lever.tick(), [seen(1.0), enabled(Target::Actor(RecordId::new("banner")), true)]);
+    }
+    let unknown = ScriptReport::NamesNothing { script: "dq_lever".into(), function: "Disable".into(), name: "nobody".into() };
+    assert_eq!(lever.reports.drain(), [unknown]);
+}
+
+/// A failed run hides nothing.
+#[test]
+fn a_failed_script_hides_nothing() {
+    let mut lever = Lever::new("short n\nDisable\nwhile ( 1 )\nset n to 1\nendwhile");
+    assert_eq!(lever.tick(), []);
 }
 
 /// An item in an inventory is not used in the world, and another object's use is not this script's.

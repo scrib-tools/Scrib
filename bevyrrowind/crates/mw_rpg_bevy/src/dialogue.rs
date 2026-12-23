@@ -16,7 +16,7 @@
 //! Fargoth's ring (scaffold [`DevGiveRing`]).
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use bevy_app::prelude::*;
 use bevy_camera_controller::free_camera::FreeCameraState;
@@ -58,7 +58,8 @@ use sf_ui_screens::{
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
-use sf_world_bevy::StreamCell;
+use sf_world::PlacementId;
+use sf_world_bevy::{StreamCell, WorldOverlay};
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
@@ -96,6 +97,8 @@ pub mod crime_hooks;
 pub mod exchanges;
 mod fight_disposition;
 mod global_scripts;
+#[cfg(test)]
+mod hidden_tests;
 mod in_combat;
 mod key_words;
 mod lab_voices;
@@ -302,6 +305,8 @@ struct Content {
     travelling: std::collections::BTreeSet<PlayerId>,
     /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
     alarmed: talk_requests::Alarmed,
+    /// The game's placement overlay, where scripts hide and show placements ([`sync_overlay`]); its own without a world.
+    overlay: WorldOverlay,
 }
 
 /// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
@@ -430,6 +435,11 @@ impl Content {
     /// not from a `CELL` placement): the lowest key, so the pick never depends on map order.
     fn by_base(&self, base: &RecordId) -> Option<ActorKey> {
         self.actors.iter().filter(|(_, a)| a.facts.id == *base).map(|(k, _)| *k).min()
+    }
+
+    /// Did a script take `key` out of the world?
+    fn is_hidden(&self, key: ActorKey) -> bool {
+        self.overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_disabled(PlacementId(key.0))
     }
 
     /// The key a script target names. A base id (`"arrille"->ModDisposition`, `"chest"->AddItem`)
@@ -590,6 +600,10 @@ impl MwWorld for View<'_> {
 
     fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
         self.target(ctx, target).is_some_and(|k| self.s.deaths.unseen.contains(&k))
+    }
+
+    fn disabled(&self, ctx: &ConversationCtx, target: &Target) -> bool {
+        self.target(ctx, target).is_some_and(|k| self.c.is_hidden(k))
     }
 
     /// `id.var` names a global script's local when `id` is a script record, else a local of
@@ -771,6 +785,7 @@ impl Rpg {
                 in_jail: crime_hooks::InJail::new(),
                 travelling: std::collections::BTreeSet::new(),
                 alarmed: talk_requests::Alarmed::new(),
+                overlay: WorldOverlay::default(),
             },
             state: RpgState::default(),
             results: MwResults::new(),
@@ -1043,6 +1058,7 @@ impl Rpg {
                 mw_rpg::ResultReport::Inert { reason, .. } => return Err(reason),
                 mw_rpg::ResultReport::UnknownVariable(name) => out.push(format!("note: unknown variable {name}")),
                 mw_rpg::ResultReport::EmptyShowMap => out.push("note: ShowMap with an empty prefix ignored".into()),
+                mw_rpg::ResultReport::NamesNothing { function, name } => out.push(format!("note: {function}: {name} names nothing")),
             }
         }
         for mut effect in effects {
@@ -1054,6 +1070,7 @@ impl Rpg {
                 | ResultEffect::SetLocal { target, .. }
                 | ResultEffect::Stats { target, .. }
                 | ResultEffect::Ai { target, .. }
+                | ResultEffect::SetEnabled { target, .. }
                 | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
             {
@@ -1344,6 +1361,7 @@ impl Rpg {
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
+            ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
@@ -1355,6 +1373,19 @@ impl Rpg {
             self.ai_pushes.push(ScriptAiPush { actor, package: push.package() });
         } else {
             debug!("result scripts: AI push {push:?} names no actor");
+        }
+    }
+
+    /// A script's `Enable` (`on`) or `Disable` of `who`: said in the overlay at once, so the next tick, a save and the
+    /// next load of its cell agree.
+    fn set_enabled(&mut self, who: Option<ActorKey>, on: bool) {
+        let Some(who) = who else {
+            debug!("result scripts: Enable or Disable names nobody");
+            return;
+        };
+        let changed = self.content.overlay.0.write().unwrap_or_else(PoisonError::into_inner).set_disabled(PlacementId(who.0), !on);
+        if changed {
+            debug!("result scripts: {:032x} {}", who.0, if on { "shown" } else { "hidden" });
         }
     }
 
@@ -1536,7 +1567,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             Update,
             (
                 services::sync_clock,
-                sync_ai_runs,
+                (sync_ai_runs, sync_overlay).chain(),
                 // The same frame as the death: a save between the two would keep the body and lose the count.
                 count_deaths.after(mw_walkers_bevy::deaths::remember_deaths),
                 host_dialogue,
@@ -2126,6 +2157,16 @@ pub(crate) fn sync_ai_runs(runs: Option<Res<AiRuns>>, mut rpg: ResMut<Rpg>) {
     }
 }
 
+/// Points [`Content::overlay`] at the game's placement overlay (before whatever runs scripts: [`sync_ai_runs`]).
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
+    if let Some(overlay) = overlay
+        && !Arc::ptr_eq(&overlay.0, &rpg.content.overlay.0)
+    {
+        rpg.content.overlay.clone_from(&overlay);
+    }
+}
+
 /// Result-script message boxes: with buttons a modal box, without a timed toast (Morrowind's
 /// button-less boxes time out). Sounds, voices and music go to audio ([`script_audio`], DQ-14).
 #[allow(clippy::needless_pass_by_value)]
@@ -2234,7 +2275,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Rpg::new(game.db.clone()).unwrap()).add_message::<CharacterDied>().add_systems(Update, count_deaths);
         let mut paid = |dead: u128| {
-            app.world_mut().write_message(CharacterDied { placement: sf_world::PlacementId(0xF01 << 64 | dead), record: Some(rat.clone()) });
+            app.world_mut().write_message(CharacterDied { placement: PlacementId(0xF01 << 64 | dead), record: Some(rat.clone()) });
             app.update();
             let mut rpg = app.world_mut().resource_mut::<Rpg>();
             assert!(rpg.add_actor(drarayne, &id("drarayne thelas"), "Balmora"));

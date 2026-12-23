@@ -181,6 +181,14 @@ fn fight_orders_become_fight_ops() {
     );
 }
 
+/// A line's result hides its speaker, once; the player cannot vanish.
+#[test]
+fn a_result_hides_its_speaker() {
+    let script = "Disable\nDisable\nplayer->Disable";
+    let hidden = GameOp::SetEnabled { target: Target::Speaker, on: false };
+    assert_eq!(effects(&World { with_ai: false }, script), [hidden]);
+}
+
 /// `ForceGreeting` names who talks, the speaker or another; the player cannot greet themselves.
 #[test]
 fn a_forced_greeting_becomes_an_op_for_an_actor() {
