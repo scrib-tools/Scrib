@@ -53,7 +53,7 @@
 <li>In batch 7, tested without a window only, not run in the game yet: a dropped quest item remembers what it did; the size of the whole interface is an option; many small rules rest while nothing happens (no frame time measured yet).</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
 <li>Hit in the middle of a climb, you no longer end up inside the ledge.</li>
-<li>For modders: every screen of the game is a line in one text file; a mod can change one or add its own.</li>
+<li>For modders: every screen of the game is a line in one text file; a mod can change one, or add one that existing code draws. Not opened in the game since the move.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
@@ -102,6 +102,6 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>The first job passed twice on the seventh version, with extra health from the console. Its frame rate is measured next, by itself, once nobody has used the PC for ten minutes.</p>
+<p>The first job passed twice on the seventh version, with extra health from the console. Its frame rate was to be measured at 00:50 on 24 December. That run is void: the frozen copies of the game had no DLSS files beside them and drew at full size (BG-535). It has to run again.</p>
 <p>The main version has six batches. The seventh passed its tests and you saw crates break; it waits for a frame number and the cave. The eighth (your faults, and seven lanes of small speed changes, none measured) failed tests: the one on menu sizes was itself wrong and is repaired; another showed that one of tonight's speed changes woke much of the interface on every frame. That is repaired too, and not measured. A ninth, with ten finished lanes on top, is put together; its tests are running for nine of them, and nobody has played it.</p>
 </body></html>
