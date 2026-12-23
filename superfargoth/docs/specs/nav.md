@@ -531,8 +531,11 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   height: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
   last stood; it moves (`NavCorridor::move_goal`) past `ai.combat.chase_replan_m`, once a look at most. The corridor is stepped
   at the fighter's running speed, so it brakes for a link's start. The fight over, it keeps its body and a wait at a ledge ends.
-- **Not done**: a fighter with only part of a way stands at its end, and one with none goes straight as before (no backing off,
-  no other target); one whose space is no longer the active one is not put to sleep.
+- **No way** (same switch; rules in ai-combat.md "reposition"): the path failed, or ends out of the ring or at another height.
+  The fighter backs off (`NavCorridor::set_away`: `Goal::Away`, whose end becomes the goal, so the walk arrives) and stands
+  there. `Goal::Away` stands `min_dist` off inside a large polygon, not at its middle. From off the mesh it goes straight.
+- **Not done**: a fighter whose space is no longer the active one is not put to sleep. A walker rocks to and fro at the end
+  of a partial path (the corridor brakes for a whole one only).
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
