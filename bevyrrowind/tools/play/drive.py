@@ -64,6 +64,7 @@ def alive():
 
 def stop():
     subprocess.run(['taskkill', '/PID', pid(), '/F'], capture_output=True)
+    until(lambda: not alive(), 15, .2)  # the next start must not answer to this one's port
 
 
 def start(user_data, *args):
