@@ -21,8 +21,13 @@ fn part(id: &str, race: &str, part: BodypartId, flags: BodypartFlags) -> Bodypar
     Bodypart { id: id.into(), race: race.into(), data: BodypartData { part, vampire: false, flags, bodypart_type: BodypartType::Skin }, ..Bodypart::default() }
 }
 
+/// The shipped flow, its defaults the ids of [`db`].
+pub(crate) fn flow_file() -> String {
+    mw_base::GAME.text("records/chargen.ron").replace("\"Dark Elf\"", "\"Hill Folk\"").replace("\"Spellsword\"", "\"miller\"").replace("Lady's Favor", test_records::SIGN)
+}
+
 /// Two races, one class, the shipped flow with their ids as its defaults, and `more` parts.
-fn db(more: &[Bodypart]) -> Arc<RecordDb> {
+pub(crate) fn db(more: &[Bodypart]) -> Arc<RecordDb> {
     let mut shared = test_records::spell_db(&[]);
     let db = Arc::get_mut(&mut shared).expect("not shared yet");
     sf_rpg::chargen::register_kinds(db).unwrap();
@@ -54,14 +59,19 @@ fn db(more: &[Bodypart]) -> Arc<RecordDb> {
     for p in parts.iter().chain(more) {
         db.define(src, RecordId::new(&p.id), p.clone()).unwrap();
     }
-    let flow = mw_base::GAME.text("records/chargen.ron").replace("\"Dark Elf\"", "\"Hill Folk\"").replace("\"Spellsword\"", "\"miller\"").replace("Lady's Favor", test_records::SIGN);
+    let flow = flow_file();
     let outcome = apply_record_file(db, src, &flow, RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     shared
 }
 
 fn app(more: &[Bodypart]) -> (App, Entity) {
-    let mut app = game(db(more));
+    app_over(db(more))
+}
+
+/// The host over `db`, and the player's body.
+pub(crate) fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
+    let mut app = game(db);
     app.insert_resource(UiRegistryRes(screens())).init_resource::<ScreenStackRes>();
     add(&mut app);
     app.add_systems(Update, show_identity.after(ScreenSystems::Sync));
@@ -71,7 +81,7 @@ fn app(more: &[Bodypart]) -> (App, Entity) {
 }
 
 fn open_screen(app: &mut App, new_game: bool) -> Entity {
-    app.world_mut().write_message(OpenChargen { new_game });
+    app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }

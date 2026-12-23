@@ -336,7 +336,7 @@ fn host_main_menu(
             }
             NEW_GAME => {
                 if chargen_screen::available(stats.as_deref()) {
-                    open_chargen.write(OpenChargen { new_game: true });
+                    open_chargen.write(OpenChargen { new_game: true, show: None });
                 } else {
                     start_new_game(&mut commands, &mut stack, &mut phase, None);
                 }

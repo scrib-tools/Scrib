@@ -1,6 +1,7 @@
 # Character creation as in the original: build plan
 
-Status: plan, 2026-12-23. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
+Status: **piece 1 (the walk and the plain windows) built 2026-12-23**, headless only, off: `show: tabs` in `base/records/chargen.ron` is the default; nobody has
+seen it. Next: piece 2. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
 `superfargoth/docs/specs/character-creation.md`. READY and green by 2026-12-24 13:00 UTC, else version 1 ships today's tabs.
 
 Source: OpenMW @ `00c983a732bc910914db6693f82f9d4a0664ba89` (master, 2026-12-23), GPL-3.0. `cc` = `apps/openmw/mwgui/charactercreation.cpp`;
@@ -157,7 +158,11 @@ slice 2 over the ship, the game paused. "Full screen or in the world" is the own
 
 Each is one commit, green, with the tabs untouched and default. Sizes are the plan's guess.
 
-1. **The walk and the plain windows.** `sf_rpg` `ChargenWalk`, `show`, `windows` (`chargen.rs:16-28` + new file); `chargen_windows.rs` with text, list
+1. **The walk and the plain windows (built).** As built: `sf_rpg/src/chargen/walk.rs`, `sf_ui_screens/src/chargen_windows.rs`, `mw_rpg_bevy/src/chargen_windows.rs`
+   over the same `ChargenHost` as the tabs. Differs from the plan above: a window's step is `(id, title, blank)`, so the labels over a list are the file's too; a
+   window has `size` and `missing`; the root is an opaque full screen; the review's numbers are the tabs' preview text (piece 5 has its columns); the race's
+   lists stand side by side without the picture (piece 4). Seams: `ways` goes on `ChargenWindow`, a new body on `ChargenWindowPart`, Back out of a way
+   before `walk.back()` in `chargen_windows.rs` `host`. The plan was: `sf_rpg` `ChargenWalk`, `show`, `windows` (`chargen.rs:16-28` + new file); `chargen_windows.rs` with text, list
    and review bodies; host: `chargen_screen.rs` `open` (:194), `host` (:221), `model` (:281) split into draft and view; `chargen.ron`.
    *Tests:* made-up flow of four windows: every row of the table in section 1, both starts; order changed by the file; `tabs` when `show` is
    missing; `chargen.ron` parses. Host: name, race, class, sign, going back, reopening from the review give the same `PlayerIdentity` as the tabs.

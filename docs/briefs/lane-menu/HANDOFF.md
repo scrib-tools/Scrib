@@ -9,6 +9,9 @@ Built, all behind options with today's look as the default, none seen running:
 - `AUDIT.md`, `RESEARCH.md`: read from code and sources before row 1; `[S]` = seen only as a search result.
 - `DESIGN-HUD.md`, `DESIGN-SIZES.md`: what to build next, slice by slice.
 
+- Character creation as in the original (`bevyrrowind/docs/specs/chargen-classic.md`): **piece 1 built**, off (`show: tabs`). Next: piece 2, a made class (gaps 1 to 3 of the plan first, saves tested
+  and reviewed before the look), then 3 (questions). To see piece 1: `show: windows` in `base/records/chargen.ron`, New Game; or `chargen screen windows` in a running game.
+
 ## How to work here
 - A first build takes about 22 minutes on the cloud machine, the game crate's tests 12 more. Start `cargo test --no-run` for the crates of the row in the background first. Environment: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; clang and lld are installed.
 - `tools/work_gate.mjs` stops an agent at 260k tokens. The first builder spent all of it reading whole documents. Give an agent one deliverable, the line numbers, and tell it to grep.

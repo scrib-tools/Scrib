@@ -629,6 +629,11 @@ chargen-confirm = Begin
 chargen-confirm-change = Become this character
 chargen-note-ready = Change anything, in any order.
 chargen-note-missing = Still to choose:
+# The creation's windows, where the player's game has no text of its own for it.
+chargen-window-missing = Something is still to choose here.
+chargen-back = Back
+chargen-next = Next
+chargen-ok = OK
 chargen-text-hint = Type a name, or take a suggested one. Suggestions follow your race and sex.
 chargen-suggest = Suggest a name
 chargen-sex-female = Female

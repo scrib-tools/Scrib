@@ -261,6 +261,9 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 
 Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.
 
+**Character creation** has two screens over one flow record (`sf.chargen.flow`, `base/records/chargen.ron`): tabs (`sf_ui_screens/src/chargen_screen.rs`, the default) or,
+with `show: windows`, one window after another with Back (`sf_ui_screens/src/chargen_windows.rs`; order: `sf_rpg/src/chargen/walk.rs`). Host: `mw_rpg_bevy/src/chargen_screen.rs`, `chargen_windows.rs`. Console: `chargen screen [tabs|windows]`.
+
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.

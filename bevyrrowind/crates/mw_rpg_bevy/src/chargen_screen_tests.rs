@@ -13,7 +13,7 @@ fn ui(edit: impl Fn(String) -> String) -> Option<App> {
 }
 
 fn open_screen(app: &mut App, new_game: bool) -> Entity {
-    app.world_mut().write_message(OpenChargen { new_game });
+    app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }

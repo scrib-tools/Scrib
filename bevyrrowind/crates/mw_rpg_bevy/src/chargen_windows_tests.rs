@@ -1,0 +1,232 @@
+//! The windows' host over made-up records and the shipped flow file: the original's order, its texts from the game's settings,
+//! and the same character as the tabs make.
+
+use std::sync::Arc;
+
+use bevy_app::prelude::*;
+use sf_records::{RecordFormat, apply_record_file};
+use sf_rpg::chargen::ChargenShow;
+use sf_ui_screens::{ChargenIntent, ChargenScreen, ChargenScreenEvent, ChargenWindowsPart, ChargenWindowsScreen};
+use tes3::esp::{BodypartData, BodypartFlags, BodypartId, BodypartType, Bodypart, ClassData, ClassFlags, GameSetting, GameSettingValue};
+
+use super::*;
+use crate::chargen::PlayerIdentity;
+use crate::chargen_screen::looks_tests::{app_over, db, flow_file};
+use crate::chargen_screen::{ChargenConfirmed, OpenChargen};
+
+/// The records of the looks tests with a second class and sign, a few settings, and `edit` over the flow's file.
+fn records(edit: impl Fn(String) -> String) -> Arc<RecordDb> {
+    let braid = Bodypart {
+        id: "marsh_hair_reed".into(),
+        race: "Marsh Folk".into(),
+        data: BodypartData { part: BodypartId::Hair, vampire: false, flags: BodypartFlags::empty(), bodypart_type: BodypartType::Skin },
+        ..Bodypart::default()
+    };
+    let mut shared = db(&[braid]);
+    let db = Arc::get_mut(&mut shared).expect("not shared yet");
+    let src = db.add_source("windows", &[]);
+    let data = ClassData { flags: ClassFlags::PLAYABLE, ..ClassData::default() };
+    db.define(src, RecordId::new("weaver"), Class { id: "weaver".into(), name: "Weaver".into(), data, ..Class::default() }).unwrap();
+    db.define(src, RecordId::new("the kettle"), Birthsign { id: "the kettle".into(), name: "The Kettle".into(), ..Birthsign::default() }).unwrap();
+    for (id, words) in [("sNext", "Onward"), ("sOK", "So be it"), ("sBack", "Return"), ("sName", "Called"), ("sNotifyMessage37", "Say a name."), ("sRaceMenu5", "People")] {
+        db.define(src, RecordId::new(id), GameSetting { id: id.into(), value: GameSettingValue::String(words.into()), ..GameSetting::default() }).unwrap();
+    }
+    let outcome = apply_record_file(db, src, &edit(flow_file()), RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    shared
+}
+
+/// The screen a new game opens.
+fn open(edit: impl Fn(String) -> String, show: Option<ChargenShow>) -> (App, Entity) {
+    let (mut app, _) = app_over(records(edit));
+    app.world_mut().write_message(OpenChargen { new_game: true, show });
+    app.update();
+    let root = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
+    (app, root)
+}
+
+fn windows() -> (App, Entity) {
+    open(|t| t, Some(ChargenShow::Windows))
+}
+
+fn send(app: &mut App, screen: Entity, intent: ChargenWindowsIntent) {
+    app.world_mut().write_message(ChargenWindowsEvent { screen, intent });
+    app.update();
+}
+
+fn shown(app: &App, screen: Entity) -> ChargenWindowsModel {
+    app.world().get::<ChargenWindowsScreen>(screen).expect("the windows").model.clone()
+}
+
+fn done(app: &mut App, screen: Entity) -> String {
+    send(app, screen, ChargenWindowsIntent::Done);
+    shown(app, screen).window
+}
+
+fn back(app: &mut App, screen: Entity) -> String {
+    send(app, screen, ChargenWindowsIntent::Back);
+    shown(app, screen).window
+}
+
+fn type_name(app: &mut App, screen: Entity, name: &str) {
+    send(app, screen, ChargenWindowsIntent::Text { part: 0, value: name.into() });
+}
+
+/// Clicks the option `name` of part `part`, as the player does.
+fn pick(app: &mut App, screen: Entity, part: usize, name: &str) {
+    let ChargenWindowPart::List { options, .. } = shown(app, screen).parts[part].clone() else { panic!("a list") };
+    let option = options.iter().position(|o| o == name).unwrap_or_else(|| panic!("no {name} in {options:?}"));
+    let intent = app.world_mut().get_mut::<ChargenWindowsScreen>(screen).unwrap().activate(ChargenWindowsPart::Item(part, option), true);
+    if let Some(intent) = intent {
+        send(app, screen, intent);
+    }
+}
+
+fn picks(app: &App, screen: Entity) -> Vec<String> {
+    let of = |part| match part {
+        ChargenWindowPart::List { options, picked, .. } => picked.map_or_else(|| "-".to_owned(), |p: usize| options[p].clone()),
+        ChargenWindowPart::Text { value, .. } => value,
+        ChargenWindowPart::Links(links) => links.into_iter().map(|l| l.value).collect::<Vec<_>>().join(", "),
+    };
+    shown(app, screen).parts.into_iter().map(of).collect()
+}
+
+fn confirmed(app: &mut App) -> Vec<PlayerIdentity> {
+    app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().map(|c| c.identity).collect()
+}
+
+/// The same character by the tabs.
+fn by_tabs(wanted: &[(&str, &str)], name: &str) -> PlayerIdentity {
+    let (mut app, screen) = open(|t| t, None);
+    let tab = |app: &App, id: &str| app.world().get::<ChargenHost>(screen).unwrap().flow.step(id).unwrap();
+    let mut intents = Vec::new();
+    for (step, option) in wanted {
+        let tab = tab(&app, step);
+        let options = &app.world().get::<ChargenHost>(screen).unwrap().options[tab];
+        let option = options.iter().position(|o| o.1.name == *option).unwrap_or_else(|| panic!("no {step} {option}"));
+        intents.push(ChargenIntent::Pick { tab, option });
+        app.world_mut().write_message(ChargenScreenEvent { screen, intent: intents.pop().unwrap() });
+        app.update();
+    }
+    for intent in [ChargenIntent::Text { tab: tab(&app, "name"), value: name.into() }, ChargenIntent::Confirm] {
+        app.world_mut().write_message(ChargenScreenEvent { screen, intent });
+        app.update();
+    }
+    confirmed(&mut app).pop().expect("confirmed")
+}
+
+#[test]
+fn the_shipped_file_opens_the_tabs_and_one_word_in_it_the_windows() {
+    let (app, screen) = open(|t| t, None);
+    assert!(app.world().get::<ChargenScreen>(screen).is_some() && app.world().get::<ChargenWindowsScreen>(screen).is_none());
+    let edit = |t: String| {
+        assert!(t.contains("show: tabs,"), "the line the file's comment names");
+        t.replace("show: tabs,", "show: windows,")
+    };
+    let (mut app, screen) = open(edit, None);
+    assert_eq!(shown(&app, screen).window, "name");
+    // Another order is a line moved: the sign asked before the class.
+    let moved = |t: String| {
+        let line = |id: &str| t.lines().find(|l| l.trim_start().starts_with(&format!("(id: \"{id}\", title: Host("))).unwrap().trim_end().to_owned();
+        let (class, sign) = (line("class"), line("birthsign"));
+        edit(t.replace(&class, "<class>").replace(&sign, &class).replace("<class>", &sign))
+    };
+    type_name(&mut app, screen, "Ash");
+    assert_eq!([done(&mut app, screen), done(&mut app, screen), done(&mut app, screen)], ["race", "class", "birthsign"]);
+    let (mut app, screen) = open(moved, None);
+    type_name(&mut app, screen, "Ash");
+    assert_eq!([done(&mut app, screen), done(&mut app, screen), done(&mut app, screen)], ["race", "birthsign", "class"]);
+    // Windows nobody could finish: the tabs.
+    let (app, screen) = open(|t| edit(t).replace("(id: \"class\")]", "(id: \"guild\")]"), None);
+    assert!(app.world().get::<ChargenScreen>(screen).is_some());
+}
+
+#[test]
+fn the_windows_make_the_same_character_as_the_tabs() {
+    let (mut app, screen) = windows();
+    let first = shown(&app, screen);
+    assert_eq!((first.window.as_str(), first.back, first.done.as_str()), ("name", None, "Onward"));
+    assert_eq!(first.parts, [ChargenWindowPart::Text { title: "Called".into(), value: String::new() }], "nothing typed yet, whatever the quick start is called");
+    assert_eq!(done(&mut app, screen), "name", "an empty name stays");
+    assert_eq!(shown(&app, screen).notice, "Say a name.");
+    type_name(&mut app, screen, "Ash");
+    assert_eq!(shown(&app, screen).notice, "");
+    assert_eq!(done(&mut app, screen), "race");
+
+    let race = shown(&app, screen);
+    assert_eq!(race.back.as_deref(), Some("Return"));
+    assert!(matches!(&race.parts[0], ChargenWindowPart::List { title, .. } if title == "People"));
+    assert_eq!(race.parts.len(), 4, "race, sex, face, hair");
+    pick(&mut app, screen, 0, "Marsh Folk");
+    assert_eq!(done(&mut app, screen), "class");
+    pick(&mut app, screen, 0, "Weaver");
+    assert_eq!(picks(&app, screen), ["Weaver"]);
+    // Back keeps what was picked, all the way.
+    assert_eq!([back(&mut app, screen), back(&mut app, screen)], ["race", "name"]);
+    assert_eq!(picks(&app, screen), ["Ash"]);
+    assert_eq!(done(&mut app, screen), "race");
+    assert_eq!(picks(&app, screen)[0], "Marsh Folk");
+    pick(&mut app, screen, 0, "Hill Folk");
+    pick(&mut app, screen, 1, "chargen-sex-female");
+    assert_eq!(done(&mut app, screen), "class");
+    assert_eq!(picks(&app, screen), ["Weaver"]);
+    assert_eq!(done(&mut app, screen), "birthsign");
+    pick(&mut app, screen, 0, "The Kettle");
+    assert_eq!(done(&mut app, screen), "review");
+
+    let review = shown(&app, screen);
+    assert_eq!(review.done, "So be it");
+    let ChargenWindowPart::Links(links) = &review.parts[0] else { panic!("the review's lines") };
+    assert_eq!(links[0], ChargenLink { label: "Called".into(), value: "Ash".into() });
+    assert_eq!(links[1..].iter().map(|l| l.value.as_str()).collect::<Vec<_>>(), ["Hill Folk", "Weaver", "The Kettle"]);
+    assert!(review.detail.contains("Strength") || review.detail.contains("strength"), "{}", review.detail);
+    // From the review into a window and straight back; then its own Back and Done again.
+    send(&mut app, screen, ChargenWindowsIntent::Open { part: 0, link: 0 });
+    assert_eq!(shown(&app, screen).window, "name");
+    assert_eq!(back(&mut app, screen), "name", "nothing before it, and the review is not thrown away");
+    type_name(&mut app, screen, "Rowan");
+    assert_eq!(done(&mut app, screen), "review");
+    assert_eq!([back(&mut app, screen), done(&mut app, screen)], ["birthsign", "review"]);
+    assert!(confirmed(&mut app).is_empty());
+    send(&mut app, screen, ChargenWindowsIntent::Done);
+    assert!(!app.world().resource::<ScreenStackRes>().0.is_open(CHARGEN));
+    let tabs = by_tabs(&[("race", "Hill Folk"), ("sex", "chargen-sex-female"), ("class", "Weaver"), ("birthsign", "The Kettle")], "Rowan");
+    assert_eq!(confirmed(&mut app), [tabs]);
+}
+
+#[test]
+fn leaving_the_first_window_gives_up_the_creation() {
+    let (mut app, screen) = windows();
+    send(&mut app, screen, ChargenWindowsIntent::Back);
+    assert!(!app.world().resource::<ScreenStackRes>().0.is_open(CHARGEN));
+    assert!(confirmed(&mut app).is_empty(), "the main menu again");
+}
+
+#[test]
+fn a_running_character_starts_from_who_they_are() {
+    let (mut app, _) = app_over(records(|t| t));
+    crate::chargen::console(app.world_mut(), "screen windows").unwrap();
+    app.update();
+    let screen = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
+    assert_eq!(picks(&app, screen), ["Varen"]);
+    assert_eq!(done(&mut app, screen), "race");
+    assert_eq!(picks(&app, screen)[0], "Hill Folk");
+}
+
+/// What a pick gives stands under the original's headings, its description nowhere.
+#[test]
+fn a_window_says_what_its_pick_gives() {
+    let (mut app, screen) = windows();
+    type_name(&mut app, screen, "Ash");
+    done(&mut app, screen);
+    done(&mut app, screen);
+    done(&mut app, screen);
+    let ChargenWindowPart::List { options, .. } = shown(&app, screen).parts[0].clone() else { panic!("the signs") };
+    let sign = options.into_iter().find(|o| o != "The Kettle").expect("the test records' sign");
+    pick(&mut app, screen, 0, &sign);
+    let detail = shown(&app, screen).detail;
+    println!("{detail}");
+    assert!(detail.starts_with("chargen-gives\n"), "no such setting here: the fallback's heading, then the spells");
+    pick(&mut app, screen, 0, "The Kettle");
+    assert_eq!(shown(&app, screen).detail, "", "a sign without spells has no heading");
+}

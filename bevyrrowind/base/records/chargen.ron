@@ -7,6 +7,10 @@
 // `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
 // the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
 // The steps are asked in this order; the name is the last (owner 2026-12-23).
+// `show`: `tabs`, or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
+// `windows` are asked from the top; another order is a line moved. A window has its `steps` side by side, a `title` (what the
+// review calls it), what it says when a pick is `missing`, and its `size`: OpenMW's layouts, a quarter larger as our text is.
+// `Host(..)` names a game setting, `Text(..)` a Fluent message. `blank: true`: a new character starts without the default.
 // Race and sex match the `player` record (avatar and dialogue still read it).
 [
   define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
@@ -18,6 +22,17 @@
     (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
     (id: "review", title: "chargen-step-review", kind: review),
     (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
+  ], show: tabs, windows: [
+    (id: "name", title: Host("sName"), steps: [(id: "name", title: Some(Host("sName")), blank: true)], missing: Some(Host("sNotifyMessage37"))),
+    (id: "race", title: Host("sRace"), steps: [
+      (id: "race", title: Some(Host("sRaceMenu5"))),
+      (id: "sex", title: Some(Host("sRaceMenu2"))),
+      (id: "head", title: Some(Host("sRaceMenu3"))),
+      (id: "hair", title: Some(Host("sRaceMenu4"))),
+    ], size: Some((800, 541))),
+    (id: "class", title: Host("sClass"), steps: [(id: "class")], size: Some((614, 395))),
+    (id: "birthsign", title: Host("sBirthSign"), steps: [(id: "birthsign")], size: Some((659, 473))),
+    (id: "review", title: Text("chargen-step-review"), steps: [(id: "review")], size: Some((676, 535))),
   ], grants: [
     best_of([
       ("longblade", [item(id: "iron longsword", wear: true)]),
