@@ -59,7 +59,7 @@ Paths: C = `mw_controls_bevy/src/lib.rs`, U = `sf_ui_bevy/src`, S = `sf_ui_scree
    Tests: `the_legend_names_the_bound_buttons`, `a_rebind_changes_the_legend`.
 6. **Pad-only pass**: made-up screens in S `demo.rs`: `every_stock_screen_opens_moves_confirms_and_closes_by_pad`.
 
-   **Partly built** (23 December): bar, switch and nine screens (`sf_ui_screens/src/legend.rs`). Left: the screens KM-6 lists as "not there yet".
+   **Built, off** (23 December, `ui.legend.enabled`): every stock screen (`sf_ui_screens/src/legend.rs`), look KM-6.
 
 **Found for 5 (23 December, not built).** Own file `sf_ui_screens/src/legend.rs`, not `widgets.rs` (lane-combat edits it). Move out of `carry.rs`:
 `Hint`, `spawn_hint`, `spawn_key`, `glyphs` and the hint loop of `Footer::sync` (`wear.rs`, `slide.rs` use them too; theme classes `.sf-carry-verb`,
