@@ -1,6 +1,7 @@
 //! When nobody fights, flees, notices or stands at a link, the systems for it do not run: one condition per group, asked
 //! before the group's first system. A message counts for as long as it exists, so a group reads it on the tick it did
 //! before. What a group's own first system can start is among its conditions (a blow starts a fight, a request a flight).
+//! A fight counts where the group's systems would look at it: a dead body keeps its [`AiCombat`] ([`crate::fighter::end_fight`]).
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -16,7 +17,8 @@ use crate::{
     AiActorConcerns, AiAwareness, AiCombat, AiConcernBoard, AiConcernInbox, AiDamaged, AiEffectivePerception, AiFleeRequest, AiFlight,
     AiGlances, AiHostilities, AiNoticed, AiPerceptionProfile, AiPerceptionStates, AiRays,
 };
-use sf_action_bevy::ActionCharacter;
+use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_controller_bevy::{Dormant, Held, Mover};
 
 /// Hits, hostilities, targets and flights ([`combat_awake`]). Hosts' own systems of [`crate::AiCombatSystems`] are not in it.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -65,20 +67,20 @@ pub(crate) struct Fights<'w, 's> {
     damaged: Res<'w, Messages<AiDamaged>>,
     flee: Res<'w, Messages<AiFleeRequest>>,
     book: Res<'w, AiHostilities>,
-    fighting: Query<'w, 's, (), With<AiCombat>>,
+    fighting: Query<'w, 's, (), (With<AiCombat>, Without<Dormant>)>,
     flights: Query<'w, 's, &'static AiFlight>,
 }
 
-/// A blow, a call to flee, a list of hostiles (an empty one is dropped), a fight or a flight that is not over.
+/// A blow, a call to flee, a list of hostiles (an empty one is dropped), a fight of somebody awake or a flight that is not over.
 pub(crate) fn combat_awake(f: Fights) -> bool {
     !(f.damaged.is_empty() && f.flee.is_empty() && f.book.no_lists() && f.fighting.is_empty()) || f.flights.iter().any(|f| !f.over)
 }
 
-/// A fighter that perceives (it may turn to what it notices), a fight or what one left behind.
+/// A fighter that perceives (it may turn to what it notices), a fight of somebody with a body or what one left behind.
 #[allow(clippy::type_complexity)]
 pub(crate) fn fighters_awake(
     wary: Query<(), (With<AiAwareness>, Or<(With<ActionCharacter>, With<AiWary>)>)>,
-    engaged: Query<(), Or<(With<AiCombat>, With<AiEngaged>, With<AiFlight>, With<AiFoe>)>>,
+    engaged: Query<(), Or<(With<AiEngaged>, With<AiFlight>, With<AiFoe>, (With<AiCombat>, Or<(With<Mover>, With<ActionBody>)>))>>,
 ) -> bool {
     !(wary.is_empty() && engaged.is_empty())
 }
@@ -89,9 +91,9 @@ pub(crate) fn walks_awake(q: Query<(), Or<(With<AiWalks>, With<AiWalking>)>>) ->
     !q.is_empty()
 }
 
-/// A fight or a chase.
+/// A fight or a chase of somebody awake whose body nobody holds.
 #[allow(clippy::type_complexity)]
-pub(crate) fn chase_awake(q: Query<(), Or<(With<AiCombat>, With<AiChase>)>>) -> bool {
+pub(crate) fn chase_awake(q: Query<(), (Or<(With<AiCombat>, With<AiChase>)>, Without<Dormant>, Without<Held>)>) -> bool {
     !q.is_empty()
 }
 

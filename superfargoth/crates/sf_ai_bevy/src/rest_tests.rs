@@ -7,16 +7,19 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
 use glam::Vec3;
+use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{LogicalState, Tier, TierCaps};
 use sf_combat_bevy::npc::NpcEngage;
+use sf_controller_bevy::Held;
 use sf_ids::{ActorKey, GameInstant};
 use sf_world::{Location, WorldspaceId};
 
+use crate::fighter_tests::action_body;
 use crate::logical::AiLogicalStats;
 use crate::sight_tests::{PLAYER, Walls, app as sight_app, mover, observer, step, target, wpos};
 use crate::{
-    AiActorStates, AiAllocPlugin, AiAllocSettings, AiAwareness, AiConcernPlugin, AiDamaged, AiFleeRequest, AiHostilities, AiLogical, AiLogicalBody,
-    AiLogicalPlugin, AiPersonalSpace, AiTier,
+    AiActorStates, AiAllocPlugin, AiAllocSettings, AiAwareness, AiCombat, AiConcernPlugin, AiDamaged, AiEngaged, AiFleeRequest, AiHostilities, AiLogical, AiLogicalBody,
+    AiLogicalPlugin, AiPersonalSpace, AiPin, AiTier, end_fight,
 };
 
 const PEOPLE: u32 = 20;
@@ -141,6 +144,51 @@ fn each_first_cause_after_a_rest_is_handled_on_its_tick() {
     );
     assert!(app.world().get::<NpcEngage>(walker).is_none());
     let _ = woke(&|a, _, player| a.world_mut().get_mut::<AiActorStates>(player).unwrap().0.push(crate::ACTOR_SNEAKING), &["raise_actor_concerns"]);
+}
+
+/// The systems a blow at a fighter wakes.
+const FIGHT: [&str; 4] = ["answer_hits", "chase_targets", "decide_combat", "engage_fighters"];
+
+/// A fighter somebody struck, in its fight; hostilities are forgotten after a second.
+fn fight() -> (App, Entity) {
+    let (mut app, _, player) = quiet();
+    app.world_mut().resource_mut::<crate::AiCombatConfig>().0.forget_s = 1.0;
+    let npc = observer(&mut app, 7, Vec3::new(0.0, 0.0, 6.0));
+    app.world_mut().entity_mut(npc).remove::<sf_controller_bevy::Mover>().insert(action_body(100, Vec3::new(0.0, 0.0, 6.0)));
+    step(&mut app);
+    app.world_mut().write_message(AiDamaged { victim: npc, by: Some(player), at: wpos(FAR), harm: 0.2 });
+    let r = ran(&mut app, 5);
+    assert!(FIGHT.iter().all(|n| r.contains(n)), "{FIGHT:?} in {r:?}");
+    assert!(app.world().get::<AiCombat>(npc).is_some() && app.world().get::<AiEngaged>(npc).is_some(), "a fight");
+    // The app's own frame does this; `step` is the fixed tick alone.
+    app.world_mut().resource_mut::<Messages<AiDamaged>>().clear();
+    (app, npc)
+}
+
+#[test]
+fn a_fight_its_fighter_died_in_rests_while_the_body_lies_there() {
+    let (mut app, npc) = fight();
+    let pin = *app.world().get::<AiPin>(npc).expect("pinned");
+    end_fight(&mut app.world_mut().commands().entity(npc), Some(&pin));
+    app.world_mut().entity_mut(npc).remove::<(ActionBody, ActionCharacter)>().insert(Held);
+    // What it was hostile to is forgotten first.
+    (0..100).for_each(|_| step(&mut app));
+    let ran = ran(&mut app, 100);
+    assert!(!FIGHT.iter().any(|n| ran.contains(n)), "over a corpse: {ran:?}");
+    let e = app.world().entity(npc);
+    assert!(e.contains::<AiCombat>() && !e.contains::<AiEngaged>() && !e.contains::<NpcEngage>() && !e.contains::<AiPin>());
+}
+
+/// Between two bodies (a fighter that becomes a walker again) somebody is alive: the fight waits for the next one.
+#[test]
+fn a_fighter_without_a_body_for_a_moment_fights_on() {
+    let (mut app, npc) = fight();
+    app.world_mut().entity_mut(npc).remove::<(ActionBody, ActionCharacter)>();
+    (0..10).for_each(|_| step(&mut app));
+    assert!(app.world().get::<AiCombat>(npc).is_some());
+    app.world_mut().entity_mut(npc).insert(mover(Vec3::new(0.0, 0.0, 6.0), 0.0));
+    let r = ran(&mut app, 1);
+    assert!(["chase_targets", "decide_combat", "engage_fighters"].iter().all(|n| r.contains(n)), "{r:?}");
 }
 
 #[test]

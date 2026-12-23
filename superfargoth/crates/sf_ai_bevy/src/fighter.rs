@@ -18,6 +18,7 @@
 //!   soft aim pick it, sprinting near it costs stamina). One this module engaged ([`AiFoe`]) stops counting once it has no
 //!   fight, no target and is hostile to nobody any more ([`AiHostilities`]); losing sight of its enemy, or a search given
 //!   up while it still remembers them, changes nothing.
+//! - **It died** ([`end_fight`]): the host takes the fight off the body.
 //! - **Noticing** ([`wary_fighters`], BG-428): a fighter with no fight reacts to what it hears or half sees by the rule the
 //!   walkers use ([`sf_ai::ReactState`]): Curious turns it to the place, Suspicious also steps toward it, Searching faces it ([`NpcLook`],
 //!   [`NpcSteer`], engaged with nobody). Without it a fighter with its back turned never sees who stands there.
@@ -39,7 +40,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
+use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, Pin, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
 use sf_combat_bevy::Combatant;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
@@ -51,8 +52,9 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
 use crate::AiActor;
+use crate::alloc::AiPin;
 use crate::body::{AiBody, loco};
-use crate::chase::{Footing, leads_to};
+use crate::chase::{AiChase, Footing, leads_to};
 use crate::combat::{AiCombat, AiCombatConfig, AiCombatSystems, AiHostilities};
 use crate::flight::AiFlight;
 use crate::link_cross::{LentBody, LinkCrossSettings, rests};
@@ -361,6 +363,18 @@ pub fn stand_down(book: Res<AiHostilities>, mut foes: Query<Foes, (With<AiFoe>, 
             c.fighter.hostile = false;
         }
         commands.entity(entity).remove::<AiFoe>();
+    }
+}
+
+/// A fighter died: what the AI put on it for the fight comes off, or it would keep the AI awake for as long as the body lies
+/// there. For the host, once combat gave its tokens back; nobody steps the body any more.
+///
+/// [`AiCombat`] stays: hosts read whom somebody fought off it. So does an [`AiFlight`], which the host ends together with the
+/// corridor it walks. A pin that is not the fight's is another owner's.
+pub fn end_fight(e: &mut EntityCommands, pin: Option<&AiPin>) {
+    e.try_remove::<(AiEngaged, AiFoe, AiWary, AiWalking, AiChase, NpcEngage, NpcSteer, NpcLook)>();
+    if pin.is_some_and(|p| p.0 == Pin::Combat) {
+        e.try_remove::<AiPin>();
     }
 }
 
