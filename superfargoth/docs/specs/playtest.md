@@ -148,10 +148,16 @@ Continue in a second app on the same folder. Two runs in about 20 s alone (4-cor
 - Every run also writes `<reports>/<name>-<seed>-frames.md`: a row for the whole run, one for its loading, one per step, with median, p99, max, stutters (and a minute),
   and the medians of the main, render and GPU time and of the main thread's six stages. The counting is the benchmarks' (`sf_diag`).
 - Frame time is wall time from one `First` to the next: without a window `Time` is set by hand. Loading (the player waits) is no step's.
-- Without a window nothing is drawn: the page is the CPU's cost, one fixed tick a frame, and says so. With `--window` it is the player's frame rate, held against
+- Without a window nothing is drawn: the page is the CPU's cost, one fixed tick a frame, and says so. With `--window` it is the game's frame rate without vsync and without
+  Bevy's 60 Hz for a window nobody is in (the page names pixels, present mode and start preset; the GPU column needs `diag.panel.gpu_timers`), held against
   `diag.panel.target_ms`; a miss is written down, it does not make the run red. A step of under a second is not judged.
 - The run owns the gauges (`DiagCounters`), as a benchmark does, so the perf panel (F3) shows no stages during one, nor after it with `--stay`.
 - In a window the player's clock now stands still while the world loads, as it did without one.
+
+**Benches are playthroughs too** (FB-2), as data: `bench-fight` (level `fight-three`: the player against three for 20 s) and `bench-village` (level `village`:
+a walk among 18 people). The numbers are the rows of their `fight` and `go_to` steps. `fight` with `for_ticks` goes on with the next of that name after a
+death and is done when the time is up; a player who falls first makes the run red, and its page ends there. `start: Level(..)` opens a file of `base/levels/`
+as `view level:<name>` does, with the player in it. Neither has run with an install: whether the player lives for 20 s is a guess.
 
 ## As built (the game's side)
 
