@@ -1,0 +1,32 @@
+[package]
+name = "sf_playtest_bevy"
+description = "The test player in a running game (playtest.md): sees on the fixed tick what a person could see, gives a playthrough's verbs the player's hands, and logs hits, deaths and screens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+# `ContextActivity`: while the player's controls are off, so are the test player's hands.
+bevy_enhanced_input.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+log.workspace = true
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
+sf_combat.workspace = true
+sf_combat_bevy.workspace = true
+# The ground probe: nobody sees through a wall.
+sf_controller.workspace = true
+sf_playtest.workspace = true
+# The screen stack, for the log.
+sf_ui_bevy.workspace = true
+workspace-hack.workspace = true
+
+[lints]
+workspace = true

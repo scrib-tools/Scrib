@@ -32,8 +32,15 @@ pub struct QuestChange {
 
 /// Which content a store has: another one after every change and for every store made or read, so a reader that kept it
 /// knows whether to look again. No part of the content: never saved, and equal stores are equal whatever theirs is.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 struct Revision(u64);
+
+/// Without its number: it counts every store of the process, so equal stores would print differently.
+impl std::fmt::Debug for Revision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Revision")
+    }
+}
 
 impl Default for Revision {
     fn default() -> Self {

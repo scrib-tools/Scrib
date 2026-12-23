@@ -1,0 +1,35 @@
+// What a thing sounds like when it hits something: thrown, knocked over, dropped, walked into (`sf.audio.impact`,
+// superfargoth/docs/specs/audio.md "Impacts"). One record per surface, by its name; `default` speaks for everything without one. Heard
+// while `audio.impact.enabled` is on; how hard a hit must be and how loud it is are the `audio.impact.*` tunables. A dev build takes a
+// saved file at once. Every choice is a Guess until the owner listened.
+//
+// `hits: [(from this impulse in N·s, sound)]`: the highest one a hit reaches; a softer hit than the lowest is silent. Optional: `slide`
+// (a loop while it slides; no fitting one of the install's is known yet) and `against: { "stone": (hits: [..]) }` for one pair. The thing
+// that moves is asked first, then what it hits. The sounds are the install's own SOUN ids, those of the inventory's drop (`inventory.ron`).
+//
+// Which item has which surface: `item_surfaces.ron`. In a level: `surface: ".."` on an object. The game's own walls and floors have none.
+[
+  define(kind: "sf.audio.impact", id: "default", value: (hits: [(0.0, "Item Misc Down")])),
+
+  // Of items.
+  define(kind: "sf.audio.impact", id: "short_blade", value: (hits: [(0.0, "Item Weapon Shortblade Down")])),
+  define(kind: "sf.audio.impact", id: "long_blade", value: (hits: [(0.0, "Item Weapon Longblade Down")])),
+  define(kind: "sf.audio.impact", id: "blunt", value: (hits: [(0.0, "Item Weapon Blunt Down")])),
+  define(kind: "sf.audio.impact", id: "spear", value: (hits: [(0.0, "Item Weapon Spear Down")])),
+  define(kind: "sf.audio.impact", id: "bow", value: (hits: [(0.0, "Item Weapon Bow Down")])),
+  define(kind: "sf.audio.impact", id: "light_armor", value: (hits: [(0.0, "Item Armor Light Down")])),
+  define(kind: "sf.audio.impact", id: "medium_armor", value: (hits: [(0.0, "Item Armor Medium Down")])),
+  define(kind: "sf.audio.impact", id: "heavy_armor", value: (hits: [(0.0, "Item Armor Heavy Down")])),
+  define(kind: "sf.audio.impact", id: "cloth", value: (hits: [(0.0, "Item Clothes Down")])),
+  define(kind: "sf.audio.impact", id: "flask", value: (hits: [(0.0, "Item Potion Down")])),
+  define(kind: "sf.audio.impact", id: "book", value: (hits: [(0.0, "Item Book Down")])),
+  define(kind: "sf.audio.impact", id: "ingredient", value: (hits: [(0.0, "Item Ingredient Down")])),
+  define(kind: "sf.audio.impact", id: "apparatus", value: (hits: [(0.0, "Item Apparatus Down")])),
+  define(kind: "sf.audio.impact", id: "lockpick", value: (hits: [(0.0, "Item Lockpick Down")])),
+  define(kind: "sf.audio.impact", id: "probe", value: (hits: [(0.0, "Item Probe Down")])),
+  define(kind: "sf.audio.impact", id: "repair_tool", value: (hits: [(0.0, "Item Repair Down")])),
+
+  // Of a level's objects.
+  define(kind: "sf.audio.impact", id: "wood", value: (hits: [(0.0, "Item Weapon Blunt Down")])),
+  define(kind: "sf.audio.impact", id: "metal", value: (hits: [(0.0, "Item Armor Heavy Down")])),
+]

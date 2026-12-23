@@ -53,7 +53,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   (not command-line or console values) are `Machine` settings, read at start as `User` requests (interactive runs).
 - **Screen flow** (menus.md §7): a Menu screen `covers` the ones below it on its layer: they are hidden and not
   pickable (`sf_ui_bevy` PostUpdate: `despawn_closed_roots`, `order_screen_roots`, `hide_covered_roots`, before UI
-  layout); closed roots despawn there (`UiSeenOpen`, opt-out `UiKeepWhenClosed`); handlers act only on the input target
+  layout); closed roots despawn there (`UiSeenOpen`, also one that opened and closed within the frame; opt-out `UiKeepWhenClosed`); handlers act only on the input target
   (`sf_ui_screens::on_target`). Windows have a fixed frame (`widgets::framed_window`, `OPTIONS_FRAME` 60% x 70%), the
   rows scroll; keybinds uses the same frame. Options footer: Key bindings, Reset page (asks first), Apply and Revert (while a row is staged), Back. Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches

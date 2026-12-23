@@ -314,6 +314,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     }
     if !perf.off.has(Part::Physics) {
         mw_walkers_bevy::physics::add(&mut app, options.store.clone(), (*manifest).clone(), options.physics_debug, options.actors.clone());
+        crate::item_surfaces::add(&mut app);
         // Deaths stay testable (owner 2026-11-02: replaces the `I` debug key, PH-14/PH-16).
         sf_console_bevy::ConsoleAppExt::add_console_command(
             &mut app,

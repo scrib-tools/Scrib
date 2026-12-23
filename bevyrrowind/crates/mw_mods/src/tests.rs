@@ -4,7 +4,7 @@ use sf_mods::{IssueKind, Severity};
 use sf_records::RecordId;
 use sf_tunables::presets::{PresetRecord, TunableRecord};
 use sf_vfs::MemSource;
-use tes3::esp::{Header, Light, LightData, Static, TES3Object};
+use tes3::esp::{Header, Light, LightData, Plugin, Static, TES3Object};
 
 use super::*;
 
@@ -579,4 +579,35 @@ fn builtin_challenge_kinds_load_and_fall_back_to_the_roll() {
     assert_eq!(first.as_str(), "sweet_spot");
     assert_eq!(catalog.resolve(&first, |k| k.solver == "roll").as_str(), "roll");
     assert_eq!(catalog.choose(sf_crime::challenge::SLOT_PROBE, None, None).as_str(), "roll");
+}
+
+/// A damaged content file: the game starts with what can be read of it, and the report names the file.
+#[test]
+fn a_damaged_plugin_keeps_its_readable_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let data = dir.path().join("Data Files");
+    let new = |id: &str| -> TES3Object { Static { id: id.into(), mesh: "n.nif".into(), ..Static::default() }.into() };
+    let mut cut = plugin(FileType::Esp, &["Morrowind.esm"], vec![new("zz_kept"), new("zz_lost")]);
+    cut.truncate(cut.len() - 5);
+    fs::write(data.join("Cut.esp"), cut).unwrap();
+    // A header that promises 4 GB.
+    let mut huge = plugin(FileType::Esp, &[], vec![]);
+    huge[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    fs::write(data.join("Huge.esp"), huge).unwrap();
+    fs::write(data.join("Empty.esp"), "").unwrap();
+    let ini = "[Game Files]\nGameFile0=Tribunal.esm\nGameFile1=Morrowind.esm\nGameFile2=Cut.esp\nGameFile3=Huge.esp\nGameFile4=Empty.esp\n";
+    fs::write(dir.path().join("Morrowind.ini"), ini).unwrap();
+    let install = MorrowindInstall::open(&install.root).unwrap();
+
+    let mods = Mods::open(MwAdapter::new(install, builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    let loaded = mods.load(&api());
+    assert!(loaded.records.get::<Static>(&RecordId::new("zz_kept")).is_some());
+    assert!(loaded.records.get::<Static>(&RecordId::new("zz_lost")).is_none());
+    assert_eq!(loaded.records.get::<Static>(&RecordId::new("rock")).unwrap().mesh, "r2.nif");
+    // Errors: the start prints those, and only counts the warnings.
+    let said: Vec<String> = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Error).map(ToString::to_string).collect();
+    for name in ["cut.esp", "huge.esp", "empty.esp"] {
+        assert!(said.iter().any(|line| line.to_ascii_lowercase().contains(name)), "{name}: {said:#?}");
+    }
 }

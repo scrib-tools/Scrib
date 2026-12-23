@@ -294,3 +294,28 @@ fn spots_are_behind_and_beside_first_and_never_through_a_wall() {
     let nowhere = Location::new(outside(), landing.pos);
     assert!(clear_spots(&backend, mw_bake::nav::HUMANOID, &filter, &nowhere, 0.0, 1.2).is_none(), "no navmesh there");
 }
+
+/// Hides `id` as a script does.
+fn hide(world: &World, id: PlacementId) {
+    world.resource::<WorldOverlay>().0.write().unwrap_or_else(PoisonError::into_inner).set_disabled(id, true);
+}
+
+#[test]
+fn a_follower_hidden_before_or_on_the_way_does_not_come_and_nobody_waits() {
+    let mut s = party(false, &[]);
+    hide(s.app.world(), ID);
+    travel(&mut s, arrive(), true, false);
+    assert_eq!(places(&mut s, ID), [outside()], "hidden before the door: left to whoever hides bodies");
+
+    let mut s = party(false, &[]);
+    // The frame they set out: on the way, no body inside yet.
+    s.app.add_systems(Update, (|world: &mut World| {
+        if !world.resource::<DoorParty>().coming.is_empty() {
+            hide(world, ID);
+        }
+    }).after(cross_with_leader));
+    travel(&mut s, arrive(), true, false);
+    assert_eq!(places(&mut s, ID), [], "hidden on the way");
+    let overlay = save(s.app.world());
+    assert_eq!(kept_at(&overlay, ID), Some(inside()), "shown again, they are where the player went");
+}

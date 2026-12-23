@@ -12,7 +12,9 @@
 //!   A follower near a drawn weapon is a fighter (its body an `ActionBody`): it comes along the same, out as the one body it
 //!   is, in as a walker.
 //! - **Who stays**: one whose script says `stayoutside`, when going inside from the exterior ([`StaysOutside`]); one
-//!   who fights the player, who then gives the fight up.
+//!   who fights the player, who then gives the fight up; one who is running away ([`AiFlight`]), from anybody, until safe;
+//!   one a script hid ([`crate::hidden`]). Hidden on the way, they are put down at the landing without a body, and nobody
+//!   waits for them.
 //! - **On a trip**: the same, with its [`StartTravel::party`]; [`travel_company`] tells the counter beforehand whom to
 //!   charge for (`travelwindow.cpp` @ 4e718b50, 75-80).
 //! - **Out**: `Streaming::despawn_from`, as an actor's own door crossing ([`crate::link_cross`]), but never stored as
@@ -39,7 +41,7 @@ use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
 use sf_ai::{DirectiveKind, DirectiveStack, FaceTarget, PerceptTarget};
 use sf_ai_bevy::body::{AiBody, loco};
-use sf_ai_bevy::{AiActor, AiDirectives, AiHostilities, AiLogical};
+use sf_ai_bevy::{AiActor, AiDirectives, AiFlight, AiHostilities, AiLogical};
 use sf_character_bevy::{CharacterPlacement, Characters};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
@@ -53,6 +55,7 @@ use sf_world::{IndexedPlacement, Level, Location, Placement, PlacementId, Worlds
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, PlacementSpawners, StartTravel, Streaming, TravelArrived, WorldOverlay};
 
 use crate::crossing::BodyCell;
+use crate::hidden::is_hidden;
 use crate::physics::Dead;
 use crate::poses::{ResidentActors, content_turn, held_placement, placement_rotation};
 use crate::script_ai::{AiPackageKind, package_kind};
@@ -143,11 +146,11 @@ pub struct Company<'w, 's> {
     stacks: Option<Res<'w, AiDirectives>>,
     players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
     #[allow(clippy::type_complexity)]
-    bodies: Query<'w, 's, (&'static AiActor, &'static CharacterPlacement, AiBody, &'static ActorSpace), Without<Dead>>,
+    bodies: Query<'w, 's, (&'static AiActor, &'static CharacterPlacement, AiBody, &'static ActorSpace, Option<&'static AiFlight>), Without<Dead>>,
 }
 
 impl Company<'_, '_> {
-    /// The place the player is in and who is near them there; `None` without a player in a world.
+    /// The place the player is in and who would come along from near them there; `None` without a player in a world.
     fn near(&self) -> Option<(WorldspaceId, Vec<(ActorKey, PlacementId)>)> {
         let from = self.active.as_ref()?.0.clone()?;
         let at = self.players.iter().next()?.loco.position;
@@ -158,7 +161,10 @@ impl Company<'_, '_> {
         let who = party_of(ActorKey::player(HOST_KEY), &led)
             .into_iter()
             .filter_map(|key| {
-                let (_, id, body, space) = self.bodies.iter().find(|(a, ..)| a.0 == key)?;
+                let (_, id, body, space, flight) = self.bodies.iter().find(|(a, ..)| a.0 == key)?;
+                if flight.is_some_and(|f| !f.over) {
+                    return None;
+                }
                 let near = space.0 == from && at.delta_f32(loco(body).position).length() <= door_m;
                 near.then_some((key, id.0))
             })
@@ -276,6 +282,9 @@ fn cross_with_leader(world: &mut World, mut cursor: Local<MessageCursor<TravelAr
                 if !c.out {
                     take_out(world, &mut streaming, &spawners, c);
                 }
+                if c.out && is_hidden(world, c.id) {
+                    return false;
+                }
                 !(c.out && bring_in(world, &mut streaming, &spawners, c))
             });
         });
@@ -305,6 +314,9 @@ fn set_out(world: &mut World, noted: &Noted, travel: &TravelArrived, coming: &mu
     }
     let mut left = 0;
     for &(key, id) in &noted.who {
+        if is_hidden(world, id) {
+            continue;
+        }
         if stays.as_ref().is_some_and(|s| (s.0)(world, key)) {
             left += 1;
             continue;

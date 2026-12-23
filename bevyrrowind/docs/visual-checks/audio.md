@@ -33,6 +33,19 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
   character (a hybrid); research and pick in `audio` spec before changing.
 - Status: known bug (owner pass 2026-10-30).
 
+### AU-9: Things sound when they hit something (`scene level-impact-sounds`, with `--sound`)
+- Kind: test level. In front of you a table with a tankard, a book, a hammer and a bottle; right of it a wooden and a metal box; a wall
+  behind. Look at a thing, choose Carry, throw it at the wall with the attack button or put it down with guard. Walk into the boxes. Open
+  the bag, drop the claymore, the cuirass and the robe, close it. Panel (Insert): on / off, how soft is silent, how loud, how often.
+- Asks: does a thing sound when it hits the wall and the floor, and does the sound fit it; is a soft landing quieter than a hard throw,
+  and does nothing rattle once it lies still; an item dropped from the bag clicks at once and sounds again when it lands after the bag
+  closes: does that bother you?
+- Log: `audio: cue item book down -> ...` and one of its own for each kind; `names sounds that are not there` if a sound is missing.
+- Reach: the boxes' surfaces, a knocked box's sound off and on, the switch and the panel are tested headless (`impact_sounds_tests`), an
+  item's surface in `mw_walkers_bevy` `item_surfaces`. Not checked: the items in the scene itself (they need the install and a bake), the
+  throw from the player's hands, and how any of it sounds. `V` throws only in the free camera (F11), a ball or what it carries.
+- Status: awaiting owner.
+
 ### AU-8: A script's voice lines and music are heard (`scene level-fight-music`, with `--sound`)
 - Kind: test level. Panel (Insert), section Script: buttons let the guard speak, you speak, a track play; the switch.
 - Asks: does the guard's voice come from the guard, and yours from no direction; does a second press start the line again; does

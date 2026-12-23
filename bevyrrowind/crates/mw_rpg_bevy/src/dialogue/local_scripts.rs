@@ -422,6 +422,13 @@ impl ObjectLocals {
         moved.or_else(|| self.refs.refs.get(&placement).map(|r| (&r.cell, r.pos)))
     }
 
+    /// Is `placement` in the script-active region: at `moved`, where play put it, else at its [`Self::place`]? Before the
+    /// region is known every place is.
+    pub(super) fn in_region(&self, placement: u128, moved: Option<&RegionCell>) -> bool {
+        let cell = moved.or_else(|| self.place(placement).map(|(cell, _)| cell));
+        cell.is_some_and(|cell| self.region.as_ref().is_none_or(|(centre, radius)| cell.within(centre, *radius)))
+    }
+
     /// Rule 7: the placement base `base` (lower-cased) names (type docs); `None`: no indexed
     /// reference has that base.
     pub(super) fn resolve(&self, base: &str) -> Option<u128> {

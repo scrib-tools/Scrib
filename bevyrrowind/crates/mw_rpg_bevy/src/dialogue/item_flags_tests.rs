@@ -17,6 +17,7 @@ use tes3::esp::{
     WeaponType,
 };
 
+use super::item_flags::Heard;
 use super::{GlobalScripts, Rpg, global_scripts, id};
 use crate::inventory::ItemRecords;
 use crate::item_use::{self, UseItemRequest};
@@ -172,18 +173,19 @@ fn a_note_read_from_the_bag_runs_its_script() {
 }
 
 #[test]
-fn a_note_opens_again_while_the_bag_holds_the_clock() {
+fn a_note_opens_again_while_the_clock_stands() {
     let mut app = app();
-    let note = give(&mut app, "zq_note");
+    let (note, boxed) = (give(&mut app, "zq_note"), give(&mut app, "zq_boxed"));
     run(&mut app);
-    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().pause();
-    use_it(&mut app, note);
-    use_it(&mut app, note);
-    assert_eq!(app.world().resource::<Opened>().0.len(), 2, "the script has not seen the first reading, it keeps nothing");
-    assert_eq!(count(&app, "zq_reads"), 0.0, "scripts stand");
-    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().unpause();
+    // The bag is open: no script runs between the two readings.
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    assert_eq!([rpg.item_hears_use(note), rpg.item_hears_use(note)], [Heard::Used; 2], "the game's own flag keeps nothing shut");
+    assert_eq!(rpg.item_hears_use(boxed), Heard::Kept, "the script's does");
     run(&mut app);
-    assert_eq!(count(&app, "zq_reads"), 1.0, "heard once the bag closed");
+    assert_eq!((journal(&app), count(&app, "zq_reads")), (1, 1.0));
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    assert!(rpg.script_locals.read_flags.is_empty(), "cleared by its script");
+    assert_eq!(rpg.item_hears_use(note), Heard::Used);
 }
 
 #[test]
@@ -267,7 +269,7 @@ fn nothing_fires_without_a_script_that_asks() {
     let mut app = app();
     for item in ["zq_page", "zq_leaflet", "zq_stone", "zq_plain"] {
         let stack = give(&mut app, item);
-        assert_eq!(app.world_mut().resource_mut::<Rpg>().item_hears_use(stack), super::item_flags::Heard::Nothing, "{item}");
+        assert_eq!(app.world_mut().resource_mut::<Rpg>().item_hears_use(stack), Heard::Nothing, "{item}");
         use_it(&mut app, stack);
     }
     assert_eq!(app.world().resource::<Opened>().0, [id("zq_page"), id("zq_leaflet")], "they open as before");

@@ -1,4 +1,4 @@
-//! What the host binds: the music's and the scripts' tunables.
+//! What the host binds: the tunables of the music, the scripts' sounds and the impacts.
 
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
 
@@ -33,5 +33,64 @@ pub const SCRIPT_SOUND: Def<bool> = def!(bool "audio.script.enabled" = false)
     .help("Voice lines and music that a script plays are heard (off until the owner passed it: a line shows as text only)")
     .source(Source::Guess);
 
+/// `audio.impact.enabled`: the switch of the sounds of things that hit and slide.
+pub const IMPACT_ENABLED: Def<bool> = def!(bool "audio.impact.enabled" = false)
+    .help("Thrown, knocked and dropped things are heard when they hit something (off until the owner passed it)")
+    .source(Source::Guess);
+
+macro_rules! impact {
+    ($($name:ident: $id:literal = $default:literal, $min:literal..$max:literal, $unit:expr, $field:ident, $help:literal;)*) => {$(
+        #[doc = concat!("`", $id, "`: [`crate::ImpactParams::", stringify!($field), "`].")]
+        pub const $name: Def<f32> = def!(float $id = $default).range($min, $max).unit($unit).help($help).source(Source::Guess);
+    )*};
+}
+impact! {
+    IMPACT_MIN_SPEED: "audio.impact.min_speed_mps" = 0.5, 0.0..10.0, Unit::None, min_speed,
+        "A hit that changes a thing's speed by less than this (m/s) makes no sound";
+    IMPACT_FULL_SPEED: "audio.impact.full_speed_mps" = 6.0, 0.1..50.0, Unit::None, full_speed,
+        "A hit is at its full volume from this speed (m/s)";
+    IMPACT_MIN_VOLUME: "audio.impact.min_volume" = 0.15, 0.0..1.0, Unit::Ratio, min_volume,
+        "Volume of the softest hit that is heard, as a share of the full one";
+    IMPACT_COOLDOWN_S: "audio.impact.cooldown_s" = 0.1, 0.0..2.0, Unit::Seconds, cooldown_s,
+        "One thing makes at most one hit sound in this time, unless it is hit much harder";
+    IMPACT_OVERRIDE_RATIO: "audio.impact.override_ratio" = 2.0, 1.0..20.0, Unit::Ratio, override_ratio,
+        "So many times harder than its last hit, a thing sounds again at once";
+    IMPACT_SLIDE_MIN: "audio.impact.slide_min_mps" = 0.4, 0.0..10.0, Unit::None, slide_min,
+        "A thing that slides is heard from this speed (m/s)";
+    IMPACT_SLIDE_FULL: "audio.impact.slide_full_mps" = 3.0, 0.1..50.0, Unit::None, slide_full,
+        "A slide is at its full volume from this speed (m/s)";
+    IMPACT_SLIDE_MIN_LEVEL: "audio.impact.slide_min_level" = 0.3, 0.0..1.0, Unit::Ratio, slide_min_level,
+        "Volume of the slowest slide that is heard, as a share of the full one";
+    IMPACT_SLIDE_HOLD_S: "audio.impact.slide_hold_s" = 0.12, 0.0..2.0, Unit::Seconds, slide_hold_s,
+        "A slide's sound stays this long after the thing last slid";
+    IMPACT_SLIDE_FADE_S: "audio.impact.slide_fade_s" = 0.1, 0.0..2.0, Unit::Seconds, slide_fade_s,
+        "Time a slide's sound takes to fade in and out";
+}
+
+/// `audio.impact.max_per_tick`: [`crate::ImpactParams::max_per_tick`].
+pub const IMPACT_MAX_PER_TICK: Def<i64> = def!(int "audio.impact.max_per_tick" = 8)
+    .range(1, 64)
+    .unit(Unit::Count)
+    .help("Hit sounds that start in one frame at most, the loudest first")
+    .source(Source::Guess);
+
 /// This crate's tunables, for the plugin and the game's catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&MUSIC_BATTLE, &MUSIC_BATTLE_HOLD_S, &MUSIC_CROSSFADE_S, &MUSIC_MIN_HOLD_S, &SCRIPT_SOUND];
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &MUSIC_BATTLE,
+    &MUSIC_BATTLE_HOLD_S,
+    &MUSIC_CROSSFADE_S,
+    &MUSIC_MIN_HOLD_S,
+    &SCRIPT_SOUND,
+    &IMPACT_ENABLED,
+    &IMPACT_MIN_SPEED,
+    &IMPACT_FULL_SPEED,
+    &IMPACT_MIN_VOLUME,
+    &IMPACT_COOLDOWN_S,
+    &IMPACT_OVERRIDE_RATIO,
+    &IMPACT_MAX_PER_TICK,
+    &IMPACT_SLIDE_MIN,
+    &IMPACT_SLIDE_FULL,
+    &IMPACT_SLIDE_MIN_LEVEL,
+    &IMPACT_SLIDE_HOLD_S,
+    &IMPACT_SLIDE_FADE_S,
+];

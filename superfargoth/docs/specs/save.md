@@ -95,7 +95,7 @@ stable ids (`PlacementId`, spawn ids, `RecordId`, `PlayerKey`, mod ids) and posi
 | `sf/clock` | `sf_sky` | `SkyClock` days and time scale, sim tick |
 | `sf/weather` | `sf_weather`, `sf_wind`, `sf_surface` | `WeatherState { seed, overrides }`, `WindState`, `SurfaceSave` (v2, surface weather W1; v1 migrates with none) |
 | `sf/records` | `sf_records` | the **runtime record overlay**: records created in play (spells, potions, enchantments: Bethesda's "created objects") under a `save:` id namespace, and runtime patches to existing records as (kind, id, field path, `Value`), the same ops mods use |
-| `sf/overlay` | `sf_world` | `PlacementOverlay`: removed, moved and spawned placements, per-system state blobs, spawn counter |
+| `sf/overlay` | `sf_world` | `PlacementOverlay`: removed, moved, spawned and hidden placements, per-system state blobs, spawn counter |
 | `sf/rpg` | `sf_rpg` | `WorldRpg`: quests, journal, known topics |
 | `sf/ai` | `sf_ai` (registered by `sections::ai`) | `AiSave`: per actor, the directive stack (v1; schedule, tier-0 and activity state join by version steps, ai.md "Saves") |
 | `sf/quests` | `sf_rpg::tracked` (registered by `sections::quests`) | `PlayerQuests` by `PlayerKey`: the quest each player follows, or that they stopped (v1; none written when nobody chose, an older save loads with none) |

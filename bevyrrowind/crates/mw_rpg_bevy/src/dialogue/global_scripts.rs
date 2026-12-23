@@ -33,7 +33,7 @@
 //!   key (older saves, results before its first run), moved out of that store.
 //! - **Uses** (DQ-6): `OnActivate` and `Activate` of a placed object's script, [`super::script_uses`].
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -97,9 +97,10 @@ pub(super) struct ScriptLocals {
     /// Writes not yet in the instances, in call order: script id, slot, stored value.
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
-    objects: ObjectLocals,
-    /// Stacks the player read since the scripts last ran: their `PCSkipEquip` is the game's (`item_flags`; not saved).
-    pub(super) read_unheard: BTreeSet<LocalKey>,
+    pub(super) objects: ObjectLocals,
+    /// Carried books whose `PCSkipEquip` the game set for a reading and whose script has not cleared it since
+    /// ([`super::item_flags`]): not the script's wish to keep the book shut. Not saved.
+    pub(super) read_flags: HashSet<LocalKey>,
     now: Moment,
 }
 
@@ -321,7 +322,6 @@ impl GlobalScripts {
         self.local_load_reports.clear();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
-        rpg.script_locals.read_unheard.clear();
         self.publish(rpg, true);
         self.log_reports();
     }
@@ -380,7 +380,6 @@ impl GlobalScripts {
         rpg.script_uses = ScriptUses::default();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
-        rpg.script_locals.read_unheard.clear();
         self.publish(rpg, true);
     }
 
@@ -512,7 +511,6 @@ impl GlobalScripts {
         }
         self.take_writes(rpg);
         self.publish(rpg, false);
-        rpg.script_locals.read_unheard.clear();
         self.log_reports();
     }
 
@@ -534,6 +532,7 @@ impl GlobalScripts {
     /// the object copy rebuilt, [`LocalScripts::publish`]).
     fn publish(&mut self, rpg: &mut Rpg, full: bool) {
         self.locals.publish(&self.set, &mut rpg.script_locals.objects, full, self.player);
+        rpg.script_locals.settle_read_flags(full);
         let values = &mut rpg.script_locals.values;
         values.retain(|id, _| self.instances.get(id).is_some());
         for instance in self.instances.iter() {
@@ -629,7 +628,10 @@ pub fn add(app: &mut App, rpg: &mut Rpg) {
         .insert_resource(StaysOutside(std::sync::Arc::new(stays_outside)))
         .init_resource::<ScriptRegion>()
         .init_resource::<super::ScriptLines>()
-        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, super::script_lines::sync, tick_global_scripts).chain());
+        .add_systems(
+            FixedUpdate,
+            (track_script_region, super::sync_ai_runs, super::sync_overlay, super::script_lines::sync, tick_global_scripts).chain(),
+        );
 }
 
 /// The moment and the bodies the scripts read.

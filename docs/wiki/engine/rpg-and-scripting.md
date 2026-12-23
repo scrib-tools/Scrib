@@ -60,7 +60,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
   `reply.<set>`), `pick` fires memory (the option and the attach rule, so an unanswered offer comes back with the next
   greeting; `dialogue.replies.gap_s` still holds it) and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
-  or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
+  or `open_talk`, `tick` (before the tick's picks) ends ignored/cancelled offers, a speaker's who now fights the player too
+  (`ReplyHost::hostile`, BG-377); every end is a `ReplyResolved`. Morrowind host (DQ-39c):
   `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `bevyrrowind/base/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
   `barks::BarkWorld` (barks, replies, exchanges, the lab's voice buttons) leaves the `PlayerAvatar` out: it is a character too.
@@ -146,6 +147,36 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`GameOp::Activate`) comes back as a `ScriptActivate` before `Collect`, so locks judge it then. `ShowRestMenu` opens the
   rest screen (`rest.rs` `ask_rest`). A script outside `ACTI` with an unbound call (`mw_script::first_unbound`) keeps the
   default and is logged once; a failed script loses its flags at the end of the tick; load and restart clear everything.
+- **`ForceGreeting`** (DQ-9, 2026-12-23): `Host::force_greeting` -> `GameOp::ForceGreeting` -> `ScriptUses::greetings`
+  (each person once) -> `dialogue/talk_requests.rs` `greet_for_scripts`: the talk opens on the first frame without a fade,
+  talk, menu or message box, at any distance, `TalkCause::Script`. One without a body whose place is in the script region
+  (`ObjectLocals::in_region`) is waited for, `mw.dialogue.greeting_wait_s` at most, and holds nobody up. Dead, hidden, out
+  of the region, creatures: dropped. The end of a talk drops its speaker's own entry (`end_closed_talk`): a script that
+  still wants one asks again. Saved as `mw/greetings`, who is talking for a script included (saves.md). It ends when the
+  two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
+  the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
+- **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
+  (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
+  when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
+  `PlacementOverlay::set_disabled` at once (`Content::overlay`, the world's own through `sync_overlay`). The object's script
+  runs on. A name nothing answers to is logged once: only scripted references, people, creatures and containers have one
+  (`ObjectLocals::resolve`).
+  - **Live, people and things:** `Rpg::toggled` -> `mw_rpg_bevy/src/hidden.rs` -> `Toggled` of `mw_walkers_bevy/src/hidden.rs`, whose
+    `settle_toggled` (`FixedLast`) makes the body agree with the overlay and keeps the id until it does. Out: fights end
+    once (`ScriptFight::Stop`), `Streaming::despawn_from`, `forget_hidden` (tier 0). In: `spawn_when_ready` at the overlay's
+    pose. Both wait while the cell is `in_flight`; a speaker stays until the talk is over (`HideWaits`). A forced greeting of
+    a hidden person is dropped (`talk_requests.rs`). A load clears `Toggled`.
+  - **Things** (`THINGS` in `mw_rpg_bevy/src/hidden.rs`, found by): items `ItemPivot`; containers and listed breakables
+    `LiveRoot`; doors, lights and activators a `PlacementRoot` at identity from `RootHook` (a carried light its `ItemPivot`
+    first: carried into another cell, it leaves the root behind). An open container window reads the store and stays open;
+    a carried item ends the carry (`Lost`), one in flight keeps its motion in the overlay; a door returns open or shut as
+    last toggled.
+  - **Limits:** what is in a cell that is only Near stays in sight until it is Active (or unloads). A static the scene draws
+    (a listed breakable too) goes and comes with the next load of its cell. One more class is one entry in `HiddenClasses`.
+    Tests: `mw_walkers_bevy` and `mw_rpg_bevy` `src/hidden_tests.rs`.
+- **Who fights the player does not chat** (BG-377, 2026-12-23): `dialogue/in_combat.rs`, a gate in `ActivationSystems::Gates`,
+  refuses the player's talk use of a hostile person (`AiHostilities`; a script's `Activate` too) and shows
+  `sActorInCombat`. A fight with somebody else, a pursuing guard and `ForceGreeting` pass.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
@@ -169,7 +200,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   used, 0 when it comes off or makes room; a book sets `PCSkipEquip` instead, so a note's script journals on that one. A script that
   sets `PCSkipEquip` keeps the use: only `OnPCEquip` is set. The script runs at the next tick, so after a menu that stops the clock. Not heard:
   a use in the world, the last drink of a potion (gone before its script runs, as OpenMW).
-  The 1 a reading sets is not the script's wish until the script has run on it, so a note opens again in the same open bag.
+  The 1 a reading sets is not the script's wish until the script has cleared it, so a note opens again in the same open bag.
 - **What a dropped thing's script remembers** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/item_memory.rs`): its locals that are not 0
   lie in the world with it, by name, as the overlay blob `mw.script_locals` of its placement, and go back into the stack the take
   makes (its own; taking a worn one off can still merge it into a like one, and a split starts at 0). A thing the world was built with hands over its placed script's locals. Lost
