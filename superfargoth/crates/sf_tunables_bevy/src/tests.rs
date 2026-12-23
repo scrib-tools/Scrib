@@ -98,6 +98,26 @@ fn a_set_per_layer_reaches_the_bound_resource_once() {
 }
 
 #[test]
+fn a_resource_that_comes_late_or_comes_back_gets_the_value_of_now() {
+    let mut app = app();
+    app.world_mut().remove_resource::<Budget>();
+    app.update();
+    set(&mut app, FADE.name(), "20", SetBy::Mod);
+    app.init_resource::<Budget>();
+    app.update();
+    assert!((app.world().resource::<Budget>().fade_start - 20.0).abs() < 1e-6);
+    assert_eq!(app.world().resource::<Budget>().count, 4);
+
+    // Gone while the value changes.
+    app.world_mut().remove_resource::<Budget>();
+    set(&mut app, FADE.name(), "30", SetBy::Mod);
+    app.update();
+    app.init_resource::<Budget>();
+    app.update();
+    assert!((app.world().resource::<Budget>().fade_start - 30.0).abs() < 1e-6);
+}
+
+#[test]
 fn an_outranked_set_does_not_change_the_resource_and_a_peel_restores() {
     let mut app = app();
     app.update();
