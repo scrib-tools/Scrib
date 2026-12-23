@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_math::{Quat, Vec3};
-use mw_bake::nav::live::{AGENTS_STEP, CannotBuild, LIVE_DIR, SPACE_STEP};
+use mw_bake::nav::live::{AGENTS_STEP, AGENTS_SUBJECT, CannotBuild, LIVE_DIR, SPACE_STEP};
 use mw_bake::nav::{CELL_STEP, HUMANOID, NavSetup, NavSpace, NavWorld, SpaceInput, bake_nav_of, build_configs};
 use sf_bake::{BakeError, Baker, Manifest, NoInputs, ProductKey, RunCx, Step, Store};
 use sf_controller::steps::COLLISION_COOK;
@@ -74,11 +74,16 @@ fn space(ws: &WorldspaceId) -> NavSpace {
 
 /// The records of the bake and the game: one walking agent with 12 m tiles.
 fn records() -> RecordDb {
+    records_with(40)
+}
+
+/// Those with `tile_cells` to a tile.
+fn records_with(tile_cells: u16) -> RecordDb {
     let mut db = RecordDb::new();
     sf_nav::agents::register_kinds(&mut db).unwrap();
     let source = db.add_source("made up", &[]);
     let (class, radius, height, max_climb) = (HUMANOID.0, 0.3, 1.8, 0.4);
-    let (cell_size, cell_height, tile_cells) = (0.3, 0.1, 40);
+    let (cell_size, cell_height) = (0.3, 0.1);
     let def = AgentDef { class, radius, height, max_climb, max_slope_deg: None, can_swim: false, links: false, cell_size, cell_height, tile_cells };
     db.define(source, RecordId::new("walker"), def).unwrap();
     db
@@ -134,6 +139,11 @@ struct Game {
 
 impl Game {
     fn new(bake: &Bake, products: &Arc<Manifest>, ws: WorldspaceId) -> Self {
+        Self::with(bake, products, ws, &records())
+    }
+
+    /// With the records `now`.
+    fn with(bake: &Bake, products: &Arc<Manifest>, ws: WorldspaceId, now: &RecordDb) -> Self {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -141,7 +151,7 @@ impl Game {
             sf_tunables_bevy::TunablesPlugin,
             sf_console_bevy::ConsolePlugin,
         ));
-        crate::nav::add(&mut app, bake.store(), products.clone(), Some(&records()));
+        crate::nav::add(&mut app, bake.store(), products.clone(), Some(now));
         let mut config = StreamingConfig::default();
         // A debug build's timings split no frame.
         config.scheduler.budgets = Budgets { activate_ms: 1e6, deactivate_ms: 1e6, ..Budgets::default() };
@@ -285,4 +295,36 @@ fn agents_with_other_tiles_than_the_bake_build_nothing() {
     now[0].tile_cells /= 2;
     let refused = GameTiles::new(bake.without(is_tile), bake.store(), &now).err().expect("refused");
     assert!(matches!(refused, CannotBuild::OtherTiles { agent: 0, .. }), "{refused}");
+    assert!(refused.to_string().contains("bake again"), "{refused}");
+
+    // Nor are the bake's own tiles read into a mesh of the other size.
+    for products in [bake.whole.clone(), bake.without(is_tile)] {
+        assert!(!Game::with(&bake, &products, room(), &records_with(20)).has_navmesh());
+    }
+    assert!(Game::with(&bake, &bake.whole, room(), &records_with(40)).has_navmesh());
+}
+
+#[test]
+fn a_bake_of_another_navmesh_version_is_refused_and_its_own_tiles_are_read() {
+    let bake = Bake::new();
+    let hole = tile_subject(&TileKey { ws: room(), class: HUMANOID, region: 0, x: 0, z: 0 });
+    let mut m = (*bake.without(|k| k.subject == hole)).clone();
+    // The product as it is stored, but for the version's name.
+    let agents = ProductKey::new(AGENTS_STEP, AGENTS_SUBJECT);
+    let mut stored = bake.store().get(&m.products[&agents]).unwrap();
+    let version = sf_nav_recast::BAKE_TAG.as_bytes();
+    let at = stored.windows(version.len()).position(|w| w == version).expect("the version is in it");
+    stored[at] = b'X';
+    m.products.insert(agents, bake.store().put(&stored, true).unwrap());
+    let m = Arc::new(m);
+
+    let refused = |now: &[BuildConfig]| GameTiles::new(m.clone(), bake.store(), now).err().expect("refused");
+    let mut now = agents_now();
+    let why = refused(&now);
+    assert!(matches!(&why, CannotBuild::OtherVersion { bake } if bake.starts_with('X')), "{why}");
+    let s = Game::new(&bake, &m, room()).settle();
+    assert!(s.resident >= 3 && s.built == 0 && s.failed == 0, "{s:?}");
+    // Its size is looked at first: such tiles are of no use at all.
+    now[0].tile_cells /= 2;
+    assert!(matches!(refused(&now), CannotBuild::OtherTiles { .. }));
 }

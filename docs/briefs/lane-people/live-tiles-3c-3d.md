@@ -19,13 +19,24 @@ Bake: only the start area's `nav.tiles`; keep every mw.nav.cell, mw.nav.space, m
 Left of the review of 70dc6f86a, with designs:
 - Built 2026-12-23: walks and chases wait for a tile being built (nav.md "Waiting for a build"). `wait-for-tiles-draft.py.txt` is
   superseded: no line walk between tiles, and an activity's time on the way does count.
-- Not started: `ai.nav.rebuild.enabled` (`NavBuildSettings`, read in `Builds::live` and `request`; off must also settle the tiles
-  that wait as `Unbaked`); the opening of the builder (`GameTiles.builder` keeps its `Result`; `spaces` in `mw_bake/src/nav/live.rs`
-  reads all worldspaces or none: leave a damaged one out, try an I/O error again after a rest, a few times); another tile size than
-  the bake's (`nav.rs` `add` gives the ring the records' sizes although `can_build` said `OtherTiles`: no ring then); the test of a
-  bake by another navmesh version.
-- Broken object in the live store: on a read error drop the object, `forget`, build once more.
-- Full or read-only disk: carry the bytes, only when the baker has pins; `Store::open` fails on a read-only disk too. Batch 7 edits `build_with` near there.
-- `Pool::run`: rest after `NoTile::Failed` too.
-- `ai.nav.rebuild.cache_mib` declared in `rebuild.rs`, folder cleared in `GameTiles::open` (already a builder thread).
+- Built 2026-12-23 too: another tile size gives no navmesh; far mesh changes ask again (`ai.nav.corridor.far_retry_s`).
+- Not started, designs checked against the code (`R` = `sf_nav_bevy/src/rebuild.rs`, tests beside it have a `Shop` for all of it):
+  1. `ai.nav.rebuild.enabled`: `Builds::follow(&settings, loading)` every frame before `start_reads` (takes over `set_speed`, whose
+     call today comes after the first request). While off `read_tile` still asks `exists`; `request` puts the tile in a `put_off` map
+     and answers false (`Unbaked`). Turned off: `wanted` moves to `put_off`, `waiting` is cleared, all settle `Unbaked`. On: all of
+     `put_off` is requested and settles `Building`. `start_reads` must call `Builds::forget` for dropped `Unbaked` tiles too, and
+     `collect_built` returns early when idle: switch before that, and report it as a change so paths ask again.
+  2. Opening errors: `CannotBuild` gets a passing I/O kind apart from `Damaged` (`read` in `live.rs`: `NotFound`, `InvalidData` and
+     decode errors are damage). `spaces` leaves damaged worldspaces out. `GameTiles::space` warns once per damaged one, remembers `None`;
+     `make` asks it first, so its tiles are `Nowhere`. A new `NoTile::Later(why)`: the pool rests every thread for
+     `ai.nav.rebuild.retry_s`, asks again, and after `ai.nav.rebuild.retries` in a row takes it as `Never`; faults of jobs begun
+     before the last fault count once. The frame puts the tile back only if it is still wanted. `builder` keeps only an opened
+     builder or a lasting refusal. `can_build` at the start has the same weakness, on the main thread, where nobody may rest.
+  3. `Pool::run`: rest after `NoTile::Failed` too, a panic included.
+  4. Broken object: `TileBuilder::tile` compares `Digest::of(bytes)` too; on a bad read a small `Store` method drops the file and
+     its index entry (`put` looks on the disk, so both), `Baker::forget`, `product_inline` once more.
+  5. `ai.nav.rebuild.cache_mib` (1024, from 0): told to the host through a `LiveTiles::limit_cache` with an empty default, before the
+     first `make`; `GameTiles::open` removes the whole `nav-live` folder when over it (`Store::gc` would leave the trace log).
+  6. Full disk: `TilesStep` can keep the bytes it made for the `TileBuilder` alone, no change in `sf_bake`: small. A read-only disk
+     without a `nav-live` folder still fails in `Store::open`.
 - 3d: `start-area-plan.md`. Row 6: `items-check-plan.md`; batch 7's `sf_bake/src/decoded.rs` may already be its slice 1.

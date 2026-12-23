@@ -225,15 +225,19 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   reads one small product per worldspace (`mw.nav.space`, remembered) and asks `sf_nav_bake::region_has_tile`; it never
   opens the builder, because every room's ring has holes outside the room. The first `make` opens it; if that fails,
   one line and the holes stay. `mw_bake::nav::live::can_build` is asked at start (one small file, `mw.nav.agents`): an
-  older bake, another navmesh version or another tile size than the records' give one line and no builder. Open: the
+  older bake or another navmesh version gives one line and no builder; another tile size than the records' (looked at
+  before the version) a warning and no navmesh: the bake's tiles would lie at other places of the ring's grid. Open: the
   live store has no size limit.
   *Waiting for a build (2026-12-23).* A reply that failed or fell short lists the tiles round its end and the goal's, with
   what the ring knew of each (`PathReply::near_end`). One of them `Building` makes it "not yet":
   `NavCorridor::awaits_tiles()`, with `failed` left unset, so everyone who gives up on `failed` waits by itself; whoever
-  gives up on `falls_short` asks `awaits_tiles` (activities, chases). Only a change of a listed tile asks again, at once
-  for one that was being built, else at the end of the path; without a ring any mesh change does, as before. The wait
+  gives up on `falls_short` asks `awaits_tiles` (activities, chases). A change of a listed tile asks again, at once
+  for one that was being built, else at the end of the path; a change elsewhere (the only way round may lead over it) asks
+  again on the walker's own tick of every `ai.nav.corridor.far_retry_s` (10 s, Guess, 1-600; the tick from its key, so a
+  crowd is spread and a replay is the same), so one search per that time at most; without a ring any mesh change does, as before. The wait
   ends with the build, however it ends; an activity's also with `interact.activity.way_max_s`. Not covered: a detour
-  whose missing tile is near neither the path's end nor the goal is not waited for, and does not ask again.
+  whose missing tile is near neither the path's end nor the goal is not waited for (`awaits_tiles` is false), only
+  asked about again as above.
 - **Carving** (TileCache, `carves_nav`): only if NVM measures props blocking what ORCA and the stuck monitor can't
   absorb (old design: [archive](archive/nav-history.md#moved-from-navmd-2026-11-26-nv0b)).
 - **Net, saves**: host-only, derived: only the cause event replicates; clients keep baked tiles for UI routes; nothing

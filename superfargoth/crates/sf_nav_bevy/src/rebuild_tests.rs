@@ -28,6 +28,7 @@ use sf_tunables_bevy::{SetBy, Tunables};
 use sf_world::{Anchor, AnchorId, AnchorRole, Budgets, Location, TickInput, WorldspaceId};
 use sf_world_bevy::{Streaming, StreamingConfig};
 
+use crate::corridor::CORRIDOR_FAR_RETRY_S;
 use crate::corridor_tests::{FlatFloor, GROUND, H, RoomGround, filter, loc, table, ws, wpos, xyz};
 use crate::rebuild::{REBUILD_BUSY, REBUILD_MAX_SWAPS, REBUILD_WORKERS, REBUILD_WORKERS_LOADING};
 use crate::residency::{RING_LOAD_M, RING_READS_IN_FLIGHT, RING_UNLOAD_M};
@@ -407,6 +408,8 @@ fn a_tile_that_comes_in_far_from_the_end_of_a_short_way_asks_for_no_path() {
     shop.hold([1, 4, 5, 6]);
     shop.set(|d| d.broken.insert(2));
     let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    // Its turn to ask for a far change comes in none of these frames.
+    rig.tune(&CORRIDOR_FAR_RETRY_S, 600.0);
     // The queue's first thread stays at tile 1.
     rig.tune(&REBUILD_WORKERS, 2);
     rig.until("the refused tile", |app| state(app, 2) == Some(TileState::Failed));

@@ -36,8 +36,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
   nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
-  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, and only a change of a tile
-  round the path's end or under the goal asks for another path. Activities and chases wait on it; an activity no longer than
+  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, and a change of a tile
+  round the path's end or under the goal asks for another path at once; any other mesh change does so once per
+  `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
   `interact.activity.way_max_s`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
   by `RequestId`, node-budgeted slices on `FixedUpdate`, replies at the next tick. Corridor driver `NavCorridorPlugin`
   (`sf_nav_bevy/src/corridor.rs:189`): `NavCorridor` steps `PathCorridor` in `NavSystems::Corridor` (inside
@@ -49,7 +50,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   anchor, draw frame from the floating origin. Tiles the bake left out are built in play
   (`mw_walkers_bevy/src/nav_tiles.rs` `GameTiles`, kept in `<bake store>/nav-live`): the builder is opened with the first tile that is
   really missing, never over a whole bake. A bake that can't be built on (older: no `mw.nav.space` or `mw.nav.agents`; another navmesh
-  version; an agent's tile size changed since) logs one line and its holes stay; without any `nav.tiles` as well there is no navmesh. Debug draw is
+  version) logs one line and its holes stay; one whose tiles have another size than the records' agents now gives a warning
+  to bake again and no navmesh at all; without any `nav.tiles` as well there is no navmesh. Debug draw is
   compiled into every build for now (the crate enables `debug`).
 - **AI core** (`sf_ai`, Bevy-free): ids, decision `trace`, typed `WorldState`, HTN `Library` and planner (`htn`,
   MTR compare, bounded backtracking), per-actor `DirectiveStack` with `ModernPolicy` (`directive`), `AiSave` shape for
