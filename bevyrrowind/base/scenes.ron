@@ -1269,6 +1269,17 @@
             ab: (set: "shadow.sun.step", a: (value: "true", label: "stepped sun"), b: (value: "false", label: "continuous sun")),
         ),
         (
+            name: "level-sun-turn",
+            level: "shadow-lab",
+            camera: "far",
+            hour: 15.5,
+            kit: "sun-turn",
+            description: "BG-522: posts, pickets and a lattice 100 m from the world's origin under a clear afternoon sun that turns; the panel (Insert) switches what the shadow texels turn about, and how far the sun turns at once",
+            look_for: "the shadow edges on the ground: do they jump, crawl, or glide",
+            flags: ["--weather", "clear"],
+            checks: ["SH-53"],
+        ),
+        (
             name: "level-shadow-lab-sun-near",
             level: "shadow-lab",
             camera: "close",
