@@ -83,7 +83,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     Question, ScreenColors, StatBar, WindowFrame, button, classes, framed_button, framed_window,
-    label, part, part_as, relabel, role, set_disabled, show, spawn_bar, spawn_button,
+    label, part, part_as, relabel, role, set_disabled, show, spawn_bar, spawn_button, text_px,
 };
 use crate::{is_target, on_target, screen_of};
 
@@ -1367,14 +1367,15 @@ fn spawn_pane(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> O
             part_as("sf-options-pane", role::BOX),
             Node {
                 flex_direction: FlexDirection::Column,
-                width: Val::Px(PANE_WIDTH),
+                width: text_px(PANE_WIDTH),
                 flex_shrink: 0.0,
                 min_height: Val::Px(0.0),
                 row_gap: Val::Px(6.0),
                 padding: UiRect::all(Val::Px(8.0)),
-                overflow: Overflow::clip(),
+                overflow: Overflow::scroll_y(),
                 ..Node::default()
             },
+            ScrollArea,
             BackgroundColor(colors.cell),
             ChildOf(body),
         ))
@@ -1470,7 +1471,7 @@ fn spawn_row(
             label("sf-options-value", String::new(), colors),
             TextLayout::no_wrap(),
             Node {
-                width: Val::Px(VALUE_WIDTH),
+                width: text_px(VALUE_WIDTH),
                 flex_shrink: 0.0,
                 overflow: Overflow::clip(),
                 ..Node::default()

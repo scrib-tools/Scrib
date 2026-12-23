@@ -196,7 +196,7 @@ fn spawn_message_box(
                 align_items: AlignItems::Center,
                 row_gap: Val::Px(16.0),
                 padding: UiRect::all(Val::Px(24.0)),
-                max_width: Val::Px(560.0),
+                max_width: Val::Rem(560.0 / bevy_text::DEFAULT_REM_SIZE_PX),
                 ..Node::default()
             },
             BackgroundColor(colors.toast_background),
@@ -456,6 +456,7 @@ pub(crate) fn sync_toasts(
                 ToastView(toast.id),
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
+                    max_width: Val::Vw(92.0),
                     ..Node::default()
                 },
                 BackgroundColor(

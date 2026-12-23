@@ -37,8 +37,8 @@ use sf_ui_bevy::{
 use crate::labels::ScreenLabels;
 use crate::trade::{ServiceIntent, ServiceLabels, ServiceScreenEvent};
 use crate::widgets::{
-    Question, ScreenColors, StatBar, button, centred_window, classes, label, label_in, part,
-    show, spawn_bar,
+    Question, ScreenColors, StatBar, button, centred_window, classes, label, label_in, part, show,
+    spawn_bar, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -178,7 +178,7 @@ pub(crate) fn spawn_service_list(
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(Val::Px(16.0)),
                 row_gap: Val::Px(8.0),
-                width: Val::Px(640.0),
+                width: text_px(640.0),
                 max_width: Val::Percent(100.0),
                 max_height: Val::Percent(100.0),
                 ..Node::default()

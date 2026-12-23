@@ -25,46 +25,17 @@ use crate::*;
 const SCREEN: UVec2 = UVec2::new(1920, 1080);
 const SHEET: &str = ":root { font-size: 20px; }";
 
-/// The faults left: screen, node, the smallest text size (percent) it shows at.
+/// The faults left: screen, node, the smallest text size (percent) it shows at. A name in a cell of the item windows is a tag: the tooltip has it
+/// whole. `SIZES_LIST=1` with `--nocapture` prints the list as it should stand.
 const KNOWN: &[Known] = &[
-    ("container", "sf-inventory-count", 75),
     ("container", "sf-inventory-name", 75),
-    ("creation options", "sf-chargen-option", 75),
     ("creation text", "sf-chargen-input", 75),
-    ("dialogue", "sf-dialogue-action", 75),
-    ("hud edit", "sf-toast", 75),
-    ("hud", "sf-toast", 75),
-    ("inventory count", "sf-inventory-count", 75),
     ("inventory count", "sf-inventory-name", 75),
-    ("inventory count", "sf-inventory-tab", 125),
-    ("inventory", "sf-inventory-count", 75),
     ("inventory", "sf-inventory-name", 75),
-    ("inventory", "sf-inventory-tab", 125),
     ("journal", "sf-journal-block", 125),
     ("journal", "sf-journal-filter", 75),
-    ("journal", "sf-journal-row", 100),
     ("journal", "sf-journal-tab", 75),
-    ("level up", "sf-level-up-confirm", 125),
-    ("level up", "sf-level-up-note", 150),
-    ("level up", "sf-level-up-row", 100),
-    ("load", "sf-saveload-reason", 125),
-    ("options", "sf-options-more", 125),
-    ("options", "sf-options-pane-default", 100),
-    ("options", "sf-options-pane-description", 125),
-    ("rest", "sf-rest-entry", 125),
-    ("rest", "sf-rest-hours", 150),
-    ("rest", "sf-rest-note", 150),
-    ("save", "sf-saveload-reason", 125),
-    ("service list", "sf-service-price", 125),
-    ("service list", "sf-service-reason", 150),
     ("sheet", "sf-sheet-detail", 100),
-    ("trade", "sf-trade-header-count", 125),
-    ("trade", "sf-trade-header-name", 125),
-    ("trade", "sf-trade-header-price", 100),
-    ("trade", "sf-trade-pane-title", 100),
-    ("trade", "sf-trade-row-count", 125),
-    ("trade", "sf-trade-row-name", 125),
-    ("trade", "sf-trade-row-price", 100),
 ];
 
 /// An app with every screen of the crate, the sheet read.

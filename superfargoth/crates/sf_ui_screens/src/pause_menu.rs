@@ -30,7 +30,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     Question, ScreenColors, button, centred_window, classes, label, part, part_as, relabel, role,
-    set_disabled,
+    set_disabled, text_px,
 };
 use crate::{is_target, on_target, screen_of};
 
@@ -354,7 +354,7 @@ pub(crate) fn spawn_pause_menu(
                 row_gap: Val::Px(8.0),
                 // A fixed width (menus.md §7 "Fixed window frame"); the height is the entry
                 // list's, which hover and focus never change.
-                width: Val::Px(PAUSE_WIDTH),
+                width: text_px(PAUSE_WIDTH),
                 max_width: Val::Percent(100.0),
                 max_height: Val::Percent(100.0),
                 ..Node::default()

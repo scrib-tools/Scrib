@@ -22,7 +22,7 @@ use sf_rpg_ui::tracked_line::{FADE_S, FLASH_S, LINES, LineLook, TRACKED_LINE, Tr
 
 use crate::ScreenSystems;
 use crate::hud::{HudScreen, HudSlot};
-use crate::widgets::{ScreenColors, classes, label, label_in, part, show};
+use crate::widgets::{ScreenColors, classes, label, label_in, part, show, text_px};
 
 /// The followed quest as the player reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,7 +150,7 @@ fn spawn(
             position_type: PositionType::Absolute,
             right: Val::Px(style.right),
             top: Val::Px(style.top),
-            width: Val::Px(style.width),
+            width: text_px(style.width),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(style.gap),
             display: Display::None,

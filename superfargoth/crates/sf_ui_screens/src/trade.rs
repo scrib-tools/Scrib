@@ -54,7 +54,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, label_in, panel_as, part, part_as, relabel, role,
-    set_disabled, show, spawn_button, spawn_framed_button,
+    set_disabled, show, spawn_button, spawn_framed_button, text_px, breaks_words,
 };
 use crate::{is_target, screen_of};
 
@@ -379,7 +379,7 @@ fn column(grow: bool) -> Node {
         }
     } else {
         Node {
-            width: Val::Px(72.0),
+            width: text_px(72.0),
             flex_shrink: 0.0,
             ..Node::default()
         }
@@ -451,6 +451,7 @@ fn spawn_pane(
         commands.spawn((
             label_in(name, text.clone(), colors.muted, colors),
             column(grow),
+            breaks_words(),
             ChildOf(header),
         ));
     }
@@ -495,6 +496,7 @@ fn draw_columns(
         commands.spawn((
             label_in(name, text, color, colors),
             column(i == 0),
+            breaks_words(),
             Pickable::IGNORE,
             ChildOf(row),
         ));
@@ -518,8 +520,8 @@ pub(crate) fn spawn_trade(
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(Val::Px(12.0)),
                 row_gap: Val::Px(8.0),
-                width: Val::Px(1100.0),
-                height: Val::Px(600.0),
+                width: text_px(1100.0),
+                height: text_px(600.0),
                 max_width: Val::Percent(100.0),
                 max_height: Val::Percent(100.0),
                 ..Node::default()
@@ -544,7 +546,7 @@ pub(crate) fn spawn_trade(
             .spawn((
                 part("sf-trade-bar"),
                 Node {
-                    width: Val::Px(320.0),
+                    width: text_px(320.0),
                     flex_shrink: 0.0,
                     min_height: Val::Px(0.0),
                     flex_direction: FlexDirection::Column,

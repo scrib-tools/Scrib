@@ -10,7 +10,7 @@
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{InputFocus, InputFocusVisible};
-use bevy_text::{FontSize, TextColor, TextFont};
+use bevy_text::{LineBreak, TextLayout, FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, InteractionDisabled};
 use bevy_ui_widgets::{Button, ScrollIntoView};
@@ -135,6 +135,17 @@ impl ScreenColors {
     }
 }
 
+/// A length for a box that holds text: `px` at the text size 100 %, and more or less with the player's text size (`RemSize`).
+pub const fn text_px(px: f32) -> Val {
+    Val::Rem(px / bevy_text::DEFAULT_REM_SIZE_PX)
+}
+
+/// A line breaks inside a word that has no room of its own, so a long word stays in its box. A button's words have it; a
+/// [`label`] takes it next to its bundle.
+pub fn breaks_words() -> TextLayout {
+    TextLayout::linebreak(LineBreak::WordOrCharacter)
+}
+
 /// A text part in another colour than the default.
 pub fn label_in(
     name: &'static str,
@@ -193,7 +204,7 @@ fn button_with(part: (Name, UiPart, UiClass), text: impl Into<String>, colors: &
         },
         Button,
         UiFocusable,
-        children![(Text::new(text), colors.font(1.0), TextColor(colors.text))],
+        children![(Text::new(text), colors.font(1.0), TextColor(colors.text), breaks_words())],
     )
 }
 
@@ -226,6 +237,7 @@ pub fn spawn_button(
             Text::new(text),
             colors.font(1.0),
             TextColor(colors.text),
+            breaks_words(),
             ChildOf(button),
         ))
         .id();
@@ -303,15 +315,15 @@ pub struct WindowFrame {
 }
 
 impl WindowFrame {
-    /// `width` x `height` percent of the viewport, clamped to `min` and `max` px.
+    /// `width` x `height` percent of the viewport, clamped to `min` and `max` px at the text size 100 %.
     pub const fn share(width: f32, height: f32, min: [f32; 2], max: [f32; 2]) -> Self {
         Self {
             width: Val::Percent(width),
             height: Val::Percent(height),
-            min_width: Val::Px(min[0]),
-            min_height: Val::Px(min[1]),
-            max_width: Val::Px(max[0]),
-            max_height: Val::Px(max[1]),
+            min_width: text_px(min[0]),
+            min_height: text_px(min[1]),
+            max_width: text_px(max[0]),
+            max_height: text_px(max[1]),
         }
     }
 }

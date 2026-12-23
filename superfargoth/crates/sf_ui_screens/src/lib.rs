@@ -337,7 +337,7 @@ impl Plugin for SfScreensPlugin {
                 )
                     .in_set(ScreenSystems::Input),
             )
-            .add_systems(Update, hud_layouts::offer_layouts.before(ScreenSystems::Spawn))
+            .add_systems(Update, (hud_layouts::offer_layouts, inventory::follow_text_size).before(ScreenSystems::Spawn))
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems))
             .add_systems(

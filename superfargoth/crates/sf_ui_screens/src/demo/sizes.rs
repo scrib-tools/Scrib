@@ -242,8 +242,9 @@ fn journal(w: &mut World, long: bool) -> Entity {
     wordy_labels(w, long);
     let mut demo = world(14, 30);
     if long {
-        for (i, quest) in demo.labels.quests.values_mut().enumerate() {
-            *quest = name(true, i, "");
+        for (id, quest) in &mut demo.labels.quests {
+            // By the id: a map has no order. "ledger" gets the long word.
+            *quest = name(true, if id.as_str() == "ledger" { 2 } else { 0 }, "");
         }
     }
     w.insert_resource(demo);

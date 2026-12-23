@@ -52,8 +52,8 @@ use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role,
-    show, spawn_bar, spawn_button, spawn_framed_button,
+    ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role, show,
+    spawn_bar, spawn_button, spawn_framed_button, text_px,
 };
 use crate::wear::{self, WearParts, WearStage, WearState};
 use crate::{is_target, screen_of};
@@ -80,6 +80,15 @@ pub struct InventoryGridStyle {
     pub drag_start: f32,
     /// How far beside the body a piece may be dropped and still go on it, pixels (`ui.inventory.body_slack_px`).
     pub body_slack: f32,
+    /// The player's text size (`UiSettings::text_scale`): the windows' cells hold a name, so they grow with it, and never shrink below the icon's room.
+    pub text: f32,
+}
+
+/// The windows' cells follow the player's text size.
+pub(crate) fn follow_text_size(settings: Res<sf_ui_bevy::UiSettings>, mut style: ResMut<InventoryGridStyle>) {
+    if style.text.to_bits() != settings.text_scale.to_bits() {
+        style.text = settings.text_scale;
+    }
 }
 
 /// Cells as laid out, in logical pixels.
@@ -93,7 +102,7 @@ impl InventoryGridStyle {
     /// The windows' cells.
     pub(crate) fn window(&self) -> CellSize {
         CellSize {
-            cell: self.cell,
+            cell: self.cell * self.text.max(1.0),
             gap: self.gap,
         }
     }
@@ -120,6 +129,7 @@ impl Default for InventoryGridStyle {
             scroll_glide: sf_ui_inventory::SCROLL_GLIDE_S.default_value(),
             drag_start: sf_ui_inventory::DRAG_START_PX.default_value(),
             body_slack: sf_ui_inventory::BODY_SLACK_PX.default_value(),
+            text: 1.0,
         }
     }
 }
@@ -927,7 +937,7 @@ impl Tooltip {
                     Node {
                         position_type: PositionType::Absolute,
                         display: Display::None,
-                        min_width: Val::Px(180.0),
+                        min_width: text_px(180.0),
                         padding: UiRect::all(Val::Px(8.0)),
                         ..Node::default()
                     },
@@ -1388,8 +1398,8 @@ pub(crate) fn spawn_inventory(
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(Val::Px(12.0)),
                 row_gap: Val::Px(8.0),
-                width: Val::Px(560.0),
-                height: Val::Px(520.0),
+                width: text_px(560.0),
+                height: text_px(520.0),
                 ..Node::default()
             },
             &colors,
@@ -1619,8 +1629,11 @@ fn fit_cells(
                 ..Node::default()
             }
         } else {
+            // In its corner whatever room the name takes.
             Node {
-                align_self: AlignSelf::FlexEnd,
+                position_type: PositionType::Absolute,
+                right: Val::Px(0.0),
+                bottom: Val::Px(0.0),
                 ..Node::default()
             }
         };
