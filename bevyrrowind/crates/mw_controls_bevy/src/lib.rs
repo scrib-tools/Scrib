@@ -495,7 +495,8 @@ fn add_use(app: &mut App) {
         .init_resource::<InteractButtons>()
         .init_resource::<InteractListOpen>()
         .add_systems(Startup, |mut commands: Commands, keymap: Res<UiKeymap>| spawn_use(&mut commands, &keymap.0))
-        .add_systems(PreUpdate, sync_list_context.before(EnhancedInputSystems::Update))
+        // Before `Prepare`, which reads what a closed list still holds down: later, play hears that button for one frame.
+        .add_systems(PreUpdate, sync_list_context.before(EnhancedInputSystems::Prepare))
         .add_systems(PreUpdate, (publish_use, publish_interact).after(EnhancedInputSystems::Update))
         .add_systems(Update, rebind_use);
 }
@@ -994,6 +995,53 @@ mod tests {
         app.world_mut().resource_mut::<InteractListOpen>().0 = false;
         app.update();
         assert_eq!(press(&mut app, KeyCode::ArrowDown).scroll, 0, "list key live after it closed");
+    }
+
+    /// A row chosen with the D-pad ends there: while the button stays down after the list closed, play does not hear it (D-pad
+    /// down draws the weapon). The next press is play's again.
+    #[test]
+    fn a_d_pad_button_held_as_the_list_closes_does_not_reach_play() {
+        use bevy_input::gamepad::{Gamepad, GamepadButton::DPadDown};
+
+        #[derive(Component)]
+        struct Play;
+        #[derive(InputAction)]
+        #[action_output(bool)]
+        struct PlayAction;
+        #[derive(Resource, Default)]
+        struct Heard(usize);
+        fn hear(plays: Query<&ActionEvents, With<Action<PlayAction>>>, mut heard: ResMut<Heard>) {
+            heard.0 += plays.iter().filter(|e| e.contains(ActionEvents::START)).count();
+        }
+        let mut app = App::new();
+        app.add_plugins((bevy_time::TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin))
+            .insert_resource(UiKeymap(keymap()))
+            .add_input_context::<Play>()
+            .init_resource::<Heard>()
+            .add_systems(Update, hear);
+        add_use(&mut app);
+        app.finish();
+        app.cleanup();
+        let context = app.world_mut().spawn(Play).id();
+        let action = app.world_mut().spawn((ActionOf::<Play>::new(context), Action::<PlayAction>::new())).id();
+        app.world_mut().spawn((BindingOf(action), Binding::from(DPadDown)));
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        let hold = |app: &mut App, down: bool| {
+            let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+            if down { pad.digital_mut().press(DPadDown) } else { pad.digital_mut().release(DPadDown) }
+            pad.analog_mut().set(DPadDown, f32::from(u8::from(down)));
+            app.update();
+        };
+        app.world_mut().resource_mut::<InteractListOpen>().0 = true;
+        app.update();
+        hold(&mut app, true);
+        assert_eq!(app.world().resource::<InteractButtons>().scroll, 1, "the list has it");
+        app.world_mut().resource_mut::<InteractListOpen>().0 = false;
+        (0..20).for_each(|_| app.update());
+        assert_eq!(app.world().resource::<Heard>().0, 0, "held after the list closed");
+        hold(&mut app, false);
+        hold(&mut app, true);
+        assert_eq!(app.world().resource::<Heard>().0, 1, "a new press is play's");
     }
 
     /// BG-105 (IN47h): open, the list pointer reports the mouse's vertical travel (down positive,
