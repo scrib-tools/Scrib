@@ -6231,6 +6231,7 @@ dependencies = [
 name = "mw_saves_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_ecs",
@@ -6275,6 +6276,7 @@ dependencies = [
  "sf_crime_bevy",
  "sf_death_bevy",
  "sf_effects_bevy",
+ "sf_interaction_bevy",
  "sf_map",
  "sf_map_bevy",
  "sf_physics_bevy",

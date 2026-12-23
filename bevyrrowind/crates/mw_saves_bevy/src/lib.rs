@@ -109,6 +109,8 @@ use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 mod capture;
 mod checks;
 pub mod death;
+#[cfg(test)]
+mod job_tests;
 pub mod menu;
 mod pictures;
 mod quests;
