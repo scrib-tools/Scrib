@@ -6118,6 +6118,7 @@ dependencies = [
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
+ "tempfile",
  "tes3",
  "workspace-hack",
 ]

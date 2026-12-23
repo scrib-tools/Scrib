@@ -118,7 +118,7 @@ mod tests_sizes;
 use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_ui_bevy::{ScreenStackRes, UiScreenRoot, UiSettings, UiSystems, UiTextSystems};
+use sf_ui_bevy::{InterfaceLimits, ScreenStackRes, UiScreenRoot, UiSettings, UiSystems, UiTextSystems};
 
 pub use carry::CarryView;
 pub use chargen_screen::{
@@ -207,8 +207,11 @@ impl Plugin for SfScreensPlugin {
             app.add_plugins(bevy_ui_widgets::CheckboxPlugin);
         }
         hud_edit::add_tuning(app);
-        app.init_resource::<UiSettings>();
+        app.init_resource::<UiSettings>().init_resource::<InterfaceLimits>();
         let _ = app.add_tunable(&sf_ui::TEXT_SIZE).bind_resource(|s: &mut UiSettings, v| s.text_scale = v);
+        let _ = app.add_tunable(&sf_ui::INTERFACE_SIZE).bind_resource(|s: &mut UiSettings, v| s.interface_scale = v);
+        let _ = app.add_tunable(&sf_ui::INTERFACE_MIN_WIDTH).bind_resource(|l: &mut InterfaceLimits, v| l.min_width = v);
+        let _ = app.add_tunable(&sf_ui::INTERFACE_MIN_HEIGHT).bind_resource(|l: &mut InterfaceLimits, v| l.min_height = v);
         app.init_resource::<ScreenColors>()
             .init_resource::<ScreenLabels>()
             .init_resource::<InventoryGridStyle>()
