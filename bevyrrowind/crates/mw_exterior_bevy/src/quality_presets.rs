@@ -107,7 +107,7 @@ pub fn preset_db(db: Option<&RecordDb>) -> &RecordDb {
 /// `sg.post` record for builds without DLSS).
 pub fn merged(db: &RecordDb) -> MergedPresets {
     let records = sf_tunables_bevy::presets::preset_records(db);
-    MergedPresets::merge(records.iter().map(|(r, m)| (r, m.as_str())), mw_environment_bevy::render::capabilities())
+    MergedPresets::merge(records.iter().map(|(r, m)| (r, m)), mw_environment_bevy::render::capabilities())
 }
 
 /// Every non-driver value `quality`'s level writes, from the builtin mod's records (before any app
@@ -147,10 +147,22 @@ pub fn reapply_mod_records(app: &mut App, db: Option<std::sync::Arc<RecordDb>>) 
         .add_systems(PreUpdate, reload_mod_records.run_if(on_message::<RecordsChanged>).before(TunableSystems::Apply));
 }
 
-/// The `sf.tunable` records of the reloaded profile, live (a mod's `tunables/*.toml`, `records/*.ron`). A
-/// tunable the graphics preset writes keeps the preset's value; the log says so.
-fn reload_mod_records(mut changed: MessageReader<RecordsChanged>, live: Option<Res<LiveRecords>>, mut tunables: ResMut<Tunables>) {
+/// The `sf.tunable` and preset records of the reloaded profile, live (a mod's `tunables/*.toml`, `records/*.ron`).
+/// A value from a mod after the preset record's is in effect at every level; else the preset's, and the log says so.
+/// While a record file can't be read the presets stay as they are.
+fn reload_mod_records(
+    mut changed: MessageReader<RecordsChanged>,
+    live: Option<Res<LiveRecords>>,
+    presets: Option<ResMut<Presets>>,
+    mut tunables: ResMut<Tunables>,
+) {
     let (Some(last), Some(live)) = (changed.read().last(), live) else { return };
+    if let Some(mut presets) = presets.filter(|_| last.errors.is_empty()) {
+        let (book, issues) = PresetBook::build(&tunables, &merged(preset_db(Some(&live.0))));
+        if book != presets.0 {
+            sf_tunables_bevy::presets::reload_presets(&mut tunables, &mut presets, book, &issues);
+        }
+    }
     sf_tunables_bevy::presets::reload_mod_values(&mut tunables, &live.0, &last.broken_mods());
 }
 
@@ -174,6 +186,11 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
     let (book, issues) = PresetBook::build(tunables, &merged(preset_db(db)));
     for issue in issues {
         warn!("{issue}");
+    }
+    for driver in &book.drivers {
+        if let Some(level) = tunables.var(driver.id).layer(SetBy::Mod) {
+            warn!("{} = {level} from a mod has no effect: a level is picked in the options menu, with --quality or in the console", driver.name);
+        }
     }
     if let Err(e) = book.apply(tunables, OVERALL, quality.name()) {
         warn!("graphics preset {}: {e}", quality.name());
@@ -382,7 +399,7 @@ pub fn add_console(app: &mut App) {
     );
 }
 
-/// One line per driver: its level, and for a group the members set above the preset.
+/// One line per driver: its level, and for a group the members set above the preset or by a later mod.
 pub fn preset_status(book: &PresetBook, tunables: &sf_tunables_bevy::sf_tunables::Tunables) -> Vec<String> {
     book.drivers
         .iter()
@@ -392,7 +409,7 @@ pub fn preset_status(book: &PresetBook, tunables: &sf_tunables_bevy::sf_tunables
                 .members
                 .iter()
                 .map(|id| tunables.var(*id))
-                .filter(|t| t.set_by() > SetBy::Preset)
+                .filter(|t| t.above_preset())
                 .map(|t| format!("{} {} ({})", t.name(), t.value(), t.set_by().describe()))
                 .collect();
             if above.is_empty() { format!("{}: {level}", d.name) } else { format!("{}: {level}; above the preset: {}", d.name, above.join(", ")) }
@@ -672,6 +689,7 @@ mod tests {
     /// What a plugin sets on the `Mod` layer while it is built (a game setting: the breath, the swim depth) stands after
     /// the records are written again at the start; a record that names the tunable wins.
     #[test]
+    #[allow(clippy::float_cmp)] // exact: values set by hand
     fn values_plugins_set_on_the_mod_layer_outlive_the_start() {
         const HOLD: Def<f32> = sf_tunables_bevy::sf_tunables::def!(float "kite.hold_s" = 20.0).range(1.0, 600.0);
         const PULL: Def<f32> = sf_tunables_bevy::sf_tunables::def!(float "kite.pull_n" = 3.0).range(0.0, 50.0);
@@ -689,6 +707,70 @@ mod tests {
         app.update();
         let t = app.world().resource::<Tunables>();
         assert_eq!([&HOLD, &PULL].map(|def| t.read(t.id_of(def).unwrap())), [30.0, 4.0]);
+    }
+
+    /// The builtin mod's records with those of a mod after it: its lines `name = value`, its preset record.
+    fn with_mod(lines: &[(&str, i64)], preset: Option<PresetRecord>) -> std::sync::Arc<RecordDb> {
+        let mut db = mw_mods::base_record_db();
+        let source = db.add_source("mine", &[]);
+        for (name, value) in lines {
+            let record = tp::TunableRecord { value: tp::RecordValue::Int(*value), source: String::new(), at: String::new() };
+            db.define(source, sf_records::RecordId::new(name), record).unwrap();
+        }
+        if let Some(record) = preset {
+            db.define(source, sf_records::RecordId::new("mine/shadows"), record).unwrap();
+        }
+        std::sync::Arc::new(db)
+    }
+
+    /// A line saved for a tunable the graphics preset writes reaches the bound resource, stays through a switch of
+    /// level and gives way when it is gone; an edited preset record is live as well.
+    #[test]
+    fn a_saved_line_wins_over_the_graphics_preset() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        app.add_message::<RecordsChanged>().add_systems(PreUpdate, reload_mod_records.run_if(on_message::<RecordsChanged>).before(TunableSystems::Apply));
+        let save = |app: &mut App, db, errors: &[&str]| {
+            app.insert_resource(LiveRecords(db));
+            let errors = errors.iter().map(|e| (*e).to_owned()).collect();
+            app.world_mut().write_message(RecordsChanged { files: Vec::new(), errors });
+            app.update();
+        };
+        let lamps = |app: &App| {
+            let t = app.world().resource::<Tunables>();
+            let level = |name: &str| t.text(t.id(name).expect(name)).to_owned();
+            (app.world().resource::<sf_sky_bevy::PointShadowBudget>().max, level("sg.shadows"), level("sf.graphics_preset"))
+        };
+        let at = |max: usize, level: &str| (max, level.to_owned(), level.to_owned());
+        assert_eq!(lamps(&app), at(48, "high"));
+        save(&mut app, with_mod(&[("shadow.lamp.count", 7)], None), &[]);
+        assert_eq!(lamps(&app), at(7, "high"), "the same frame, and the level still reads High");
+        console(&mut app, "sf.graphics_preset", "low");
+        assert_eq!(lamps(&app), at(7, "low"));
+        let status = preset_status(&app.world().resource::<Presets>().0, app.world().resource::<Tunables>());
+        assert!(status.iter().any(|l| l == "sg.shadows: low; above the preset: shadow.lamp.count 7 (mod)"), "{status:#?}");
+        save(&mut app, with_mod(&[], None), &[]);
+        assert_eq!(lamps(&app), at(0, "low"), "the line removed: what Low writes");
+
+        let low = |count| PresetRecord {
+            driver: "sg.shadows".into(),
+            levels: [("low".to_owned(), [("shadow.lamp.count".to_owned(), tp::RecordValue::Int(count))].into())].into(),
+            ..PresetRecord::default()
+        };
+        save(&mut app, with_mod(&[("shadow.lamp.count", 7)], Some(low(3))), &[]);
+        assert_eq!(lamps(&app), at(3, "low"), "of one mod's two, its preset");
+        save(&mut app, with_mod(&[("shadow.lamp.count", 7)], None), &["mine: record file x.ron: broken"]);
+        assert_eq!(lamps(&app), at(3, "low"), "a broken file: the presets stay");
+    }
+
+    /// At a start, and so in the values the generated files show.
+    #[test]
+    fn a_later_mods_line_wins_over_the_graphics_preset_at_the_start() {
+        let store = start_store(&with_mod(&[("shadow.lamp.count", 7), ("shadow.sun.cascades", 2)], None)).expect("the catalog");
+        let get = |name: &str| store.var(store.id(name).expect(name));
+        assert_eq!((get("shadow.lamp.count").value(), get("shadow.lamp.count").set_by()), (&Value::Int(7), SetBy::Mod));
+        assert_eq!(get("shadow.sun.cascades").value(), &Value::Int(2));
+        assert_eq!(get("shadow.lamp.map_size_px").set_by(), SetBy::Preset);
+        assert_ne!(get("sg.shadows").value().as_str(), Some(tp::CUSTOM));
     }
 
     fn console(app: &mut App, name: &str, value: &str) {

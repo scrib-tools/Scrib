@@ -150,7 +150,8 @@ levels `extremely_low`, `low`, `medium`, `high`, `ultra` of `sf.graphics_preset`
 `<user data>/machine.toml`, T5d; overlay note says what changed); console `preset` (list), `preset ultra`, `preset shadows low`, or
 `set sf.graphics_preset ultra` / `set sg.shadows low`; BRP `sf.tunables/set`; `--set sf.graphics_preset=ultra` at start.
 A level writes the `Preset` layer, so console/`--set`/`--off` values stay above it and the driver reads `custom`; `reset
-<name>` goes back. Not live: `texture.max_size_px`, `far.handoff_scale`, `render.gi.probes` (`Restart`: stored, the
+<name>` goes back. A tunable set by a mod after the preset's (the person's folder is last) stays in effect at every level
+and the driver keeps its name. Not live: `texture.max_size_px`, `far.handoff_scale`, `render.gi.probes` (`Restart`: stored, the
 note says "applies on restart"). F3 shows the level.
 
 Shaders in a dev build: the framework's WGSL files are embedded (`embedded_asset!` / `load_shader_library!`) and the app's

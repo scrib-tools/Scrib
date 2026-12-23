@@ -217,7 +217,7 @@ fn levels_markdown(store: &sf_tunables::Tunables) -> String {
     use sf_tunables::presets::{LEVELS, MergedPresets, PresetBook};
     let db = mw_environment_bevy::shadow_tunables::base_records();
     let records = sf_tunables_bevy::presets::preset_records(db);
-    let merged = MergedPresets::merge(records.iter().map(|(r, m)| (r, m.as_str())), mw_environment_bevy::render::capabilities());
+    let merged = MergedPresets::merge(records.iter().map(|(r, m)| (r, m)), mw_environment_bevy::render::capabilities());
     let (book, _) = PresetBook::build(store, &merged);
     let mut out = format!(
         "## Graphics preset levels\n\n\

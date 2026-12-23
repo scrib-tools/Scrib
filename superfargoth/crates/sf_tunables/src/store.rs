@@ -20,7 +20,8 @@ pub enum SetBy {
     /// The registered default.
     #[default]
     Default,
-    /// A mod's record (load order: the later mod wins).
+    /// A mod's record (load order: the later mod wins). It is in effect over a `Preset` value whose
+    /// record comes from an earlier mod ([`Tunables::set_ordered`]).
     Mod,
     /// The level a preset driver wrote.
     Preset,
@@ -267,6 +268,8 @@ impl Spec {
 pub struct Layer {
     pub value: Value,
     pub note: Option<String>,
+    /// Where the mod whose record this is stands in the load order; `None`: no record, or not known.
+    pub mod_order: Option<u32>,
 }
 
 /// A registered tunable.
@@ -331,9 +334,31 @@ impl Tunable {
             .and_then(|l| l.note.as_deref())
     }
 
+    /// The `Mod` value, when its mod loads after `preset`, the place in the load order of the mod a
+    /// preset's value comes from: that value then gives way. Without both places the preset stands.
+    pub(crate) fn mod_over(&self, preset: Option<u32>) -> Option<&Value> {
+        let layer = self.layers[SetBy::Mod.index()].as_ref()?;
+        (layer.mod_order? > preset?).then_some(&layer.value)
+    }
+
+    /// Whether what is in effect holds back a preset's value: a stronger layer, or a later mod.
+    pub fn above_preset(&self) -> bool {
+        self.set_by > SetBy::Preset || (self.set_by == SetBy::Mod && self.layer(SetBy::Preset).is_some())
+    }
+
+    /// The layers as they rank for this tunable, weakest first.
+    fn ranked(&self) -> [SetBy; 7] {
+        let mut order = SetBy::ALL;
+        let preset = self.layers[SetBy::Preset.index()].as_ref().and_then(|l| l.mod_order);
+        if self.mod_over(preset).is_some() {
+            order.swap(SetBy::Mod.index(), SetBy::Preset.index());
+        }
+        order
+    }
+
     /// The layers that hold a value, weakest first, `Default` included.
     pub fn layers(&self) -> impl Iterator<Item = (SetBy, &Value)> {
-        SetBy::ALL
+        self.ranked()
             .into_iter()
             .filter_map(|l| self.layer(l).map(|v| (l, v)))
     }
@@ -362,7 +387,7 @@ impl Tunable {
 
     /// Recomputes the effective value from the layers; true if it changed.
     fn settle(&mut self) -> bool {
-        let (by, value) = SetBy::ALL[1..]
+        let (by, value) = self.ranked()[1..]
             .iter()
             .rev()
             .find_map(|&l| self.layers[l.index()].as_ref().map(|v| (l, &v.value)))
@@ -490,6 +515,20 @@ impl Tunables {
         layer: SetBy,
         note: Option<String>,
     ) -> Result<SetOutcome, String> {
+        self.set_ordered(id, value, layer, note, None)
+    }
+
+    /// [`Tunables::set_noted`] for a value from a mod's record, with the mod's place in the load order. It
+    /// decides between the `Mod` and `Preset` layers: a `Mod` value is in effect over the `Preset` value of
+    /// an earlier mod, whichever was set first. A value without a place never moves.
+    pub fn set_ordered(
+        &mut self,
+        id: TunableId,
+        value: Value,
+        layer: SetBy,
+        note: Option<String>,
+        mod_order: Option<u32>,
+    ) -> Result<SetOutcome, String> {
         no_default(layer)?;
         let kind = &self.var(id).spec.kind;
         let value = match (kind, value) {
@@ -501,7 +540,7 @@ impl Tunables {
         if !kind.accepts(&value) {
             return Err(format!("expected {}, got {value}", kind.describe()));
         }
-        Ok(self.store(id, Layer { value, note }, layer))
+        Ok(self.store(id, Layer { value, note, mod_order }, layer))
     }
 
     /// Parses and sets a value typed in the console ([`SetBy::Console`]).
@@ -520,7 +559,7 @@ impl Tunables {
     ) -> Result<SetOutcome, String> {
         no_default(layer)?;
         let value = self.var(id).spec.kind.parse(text)?;
-        Ok(self.store(id, Layer { value, note: None }, layer))
+        Ok(self.store(id, Layer { value, note: None, mod_order: None }, layer))
     }
 
     /// Clears one layer (peels it): the next one down takes effect. Returns whether the
@@ -560,10 +599,10 @@ impl Tunables {
             SetOutcome::Changed
         } else {
             let top = self.var(id).set_by;
-            if top > layer {
-                SetOutcome::Outranked(top)
-            } else {
+            if top == layer {
                 SetOutcome::Unchanged
+            } else {
+                SetOutcome::Outranked(top)
             }
         }
     }

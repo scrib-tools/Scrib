@@ -62,7 +62,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
   name. Never a host, a state machine or a name test for one routine.
 - **Live edits, dev builds only.** A watcher publishes changed files; record files re-run the record step
   (`mw_boot_bevy/src/hot_reload.rs:1`), and tunables follow (`mw_exterior_bevy/src/quality_presets.rs`
-  `reload_mod_records`: a preset's value outranks a mod's, the log says so). Clip sources and graphs re-bake on a worker and swap
+  `reload_mod_records`: a value from a later mod wins over a graphics preset's at every level, else the preset stands and the log says so). Clip sources and graphs re-bake on a worker and swap
   (`mw_exterior_bevy/src/anim_hot.rs`); an animation that was playing restarts.
 
 ## Switches and counters

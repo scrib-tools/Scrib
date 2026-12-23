@@ -10,13 +10,13 @@
 //!   (also logged: what applies on restart, to new spawns, what stays above the preset).
 //! - The host inserts [`Presets`] (a [`PresetBook`] built from its records: [`preset_records`],
 //!   [`mod_values`] read them from a [`RecordDb`]); without it the drivers are plain tunables.
-//! - [`reload_mod_values`]: the `sf.tunable` records again after one of their files was saved.
+//! - [`reload_mod_values`], [`reload_presets`]: the records again after one of their files was saved.
 
 use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use sf_records::RecordDb;
-use sf_tunables::presets::{PresetBook, PresetRecord, Reloaded, TunableRecord};
+use sf_tunables::presets::{Owner, PresetBook, PresetRecord, Reloaded, TunableRecord};
 
 use crate::{SetBy, TunableSystems, Tunables, TunablesAppExt};
 
@@ -80,24 +80,21 @@ pub fn drive_presets(
     *seen = Some(tunables.revision());
 }
 
-/// The source that last wrote record `id` of kind `T`.
-fn writer<T: Send + Sync + 'static>(db: &RecordDb, id: &sf_records::RecordId) -> (u32, String) {
+/// The mod that last wrote record `id` of kind `T`, with its place in the load order.
+fn writer<T: Send + Sync + 'static>(db: &RecordDb, id: &sf_records::RecordId) -> Owner {
     let source = db.entry::<T>(id).and_then(|e| e.history.last()).map(|t| t.source);
-    source.map_or((u32::MAX, String::new()), |s| (s.0, db.source(s).name.clone()))
+    source.map_or_else(Owner::default, |s| Owner { name: db.source(s).name.clone(), order: Some(s.0) })
 }
 
 /// `sf.tunable` records (`db` must have the kind registered), in load order of their last
 /// writer: `(tunable name, record, mod)` for [`sf_tunables::presets::apply_mod_values`].
-pub fn mod_values(db: &RecordDb) -> Vec<(String, TunableRecord, String)> {
-    let mut out: Vec<(u32, String, TunableRecord, String)> = db
+pub fn mod_values(db: &RecordDb) -> Vec<(String, TunableRecord, Owner)> {
+    let mut out: Vec<(String, TunableRecord, Owner)> = db
         .iter::<TunableRecord>()
-        .map(|(id, r)| {
-            let (order, owner) = writer::<TunableRecord>(db, id);
-            (order, id.as_str().to_owned(), r.clone(), owner)
-        })
+        .map(|(id, r)| (id.as_str().to_owned(), r.clone(), writer::<TunableRecord>(db, id)))
         .collect();
-    out.sort_by_key(|(order, ..)| *order);
-    out.into_iter().map(|(_, name, r, owner)| (name, r, owner)).collect()
+    out.sort_by_key(|(.., owner)| owner.order);
+    out
 }
 
 /// The `Mod` layer brought up to date with `db` after a record file changed
@@ -106,7 +103,7 @@ pub fn mod_values(db: &RecordDb) -> Vec<(String, TunableRecord, String)> {
 /// was refused. Run it before [`TunableSystems::Apply`], so bindings follow the same frame.
 pub fn reload_mod_values(tunables: &mut Tunables, db: &RecordDb, broken: &[&str]) -> Reloaded {
     let values = mod_values(db);
-    let records = values.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));
+    let records = values.iter().map(|(name, record, owner)| (name.as_str(), record, owner));
     let done = sf_tunables::presets::reload_mod_values(tunables, records, broken);
     for line in done.lines(tunables) {
         info!("tunables reload: {line}");
@@ -117,18 +114,24 @@ pub fn reload_mod_values(tunables: &mut Tunables, db: &RecordDb, broken: &[&str]
     done
 }
 
+/// `next`, built from the records after an edit, in place of the presets the app runs ([`PresetBook::replace`]):
+/// the levels in use are written again. Logs what changed and `issues` ([`PresetBook::build`]'s).
+pub fn reload_presets(tunables: &mut Tunables, presets: &mut Presets, next: PresetBook, issues: &[String]) {
+    for issue in issues {
+        warn!("presets reload: {issue}");
+    }
+    let done = next.replace(tunables, &presets.0);
+    info!("presets reload: {}", done.summary(tunables));
+    presets.0 = next;
+}
+
 /// `sf.tunable_preset` records, in load order of their last writer: `(record, mod)` for
 /// [`sf_tunables::presets::MergedPresets::merge`].
-pub fn preset_records(db: &RecordDb) -> Vec<(PresetRecord, String)> {
-    let mut out: Vec<(u32, PresetRecord, String)> = db
-        .iter::<PresetRecord>()
-        .map(|(id, r)| {
-            let (order, owner) = writer::<PresetRecord>(db, id);
-            (order, r.clone(), owner)
-        })
-        .collect();
-    out.sort_by_key(|(order, ..)| *order);
-    out.into_iter().map(|(_, r, owner)| (r, owner)).collect()
+pub fn preset_records(db: &RecordDb) -> Vec<(PresetRecord, Owner)> {
+    let mut out: Vec<(PresetRecord, Owner)> =
+        db.iter::<PresetRecord>().map(|(id, r)| (r.clone(), writer::<PresetRecord>(db, id))).collect();
+    out.sort_by_key(|(_, owner)| owner.order);
+    out
 }
 
 /// Registers the two record kinds (`sf.tunable`, `sf.tunable_preset`) in `db`.

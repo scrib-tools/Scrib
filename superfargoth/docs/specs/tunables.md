@@ -138,6 +138,20 @@ strong (extends `sf_console::SetBy`, same order as UE's `SetBy`):
 5. `CommandLine` (`--set`, `--tunables <file>`, env aliases, perf arms), 6. `Code` (a system decides at run time,
 e.g. a run without ray tracing forces `render.gi off`), 7. `Console` (typed lines and BRP).
 
+**Between `Mod` and `Preset` load order decides** (as built 2026-12-23, HOUSE-5 item 4). A record's value carries its
+mod's place in the load order (`Tunables::set_ordered`, `presets::Owner`), on both layers. A `Mod` value from a mod after
+the one whose preset record wrote the `Preset` value is in effect over it; of one mod's own two, and for an earlier mod's
+value, the preset is. So a base game's own `sf.tunable` stays under its presets and a person's line wins.
+- Both layers keep their value: a switch of level leaves the mod's in effect, a removed line uncovers what the level writes.
+  `vars`, `help`, the dump and the generated files name the layer in effect (`mod`).
+- It stands in for the preset's value at every level, so the driver reads its level, not `custom`. The switch's summary,
+  `preset` and the F3 panel list it as above the preset.
+- `User` and stronger layers are above both, as before. Values code sets (no record) have no place and never move: a level's
+  own `Preset` value (its wind, stand-ins) still outranks a mod's.
+- A mod's value for a driver (`sg.*`, `sf.graphics_preset`) has no effect, with a warning at start and on a save: a level is
+  the player's pick. A mod changes a level with a preset record.
+- An owner is per record: a mod that *patches* another's preset record owns all its values. Define your own record instead.
+
 `reset <name>` clears the strongest layer only (Console), `reset <name> all` clears all but Default. Change tracking
 keeps `sf_console`'s design: per-tunable generation, a global revision, `take_changes()` in first-change order; a set
 that doesn't change the effective value is not a change. Reads are by typed id (`Id<f32>`, an index): O(1), no
@@ -198,7 +212,8 @@ behaviour on top of `Live`/`Recompile`.
   - **Saved in a dev build it is live**, and so is a `records/*.ron`: `reload_mod_values` sets what is new, clears only
     values a record wrote that no record has now (other code writes the `Mod` layer too), keeps the last good value
     for a refused record and for a mod with an unreadable file, and logs each change with "applies on restart", or
-    the layer that outranks it. A tunable the graphics preset writes stays the preset's.
+    the layer that outranks it. Preset records are live too: the levels in use are written again
+    (`PresetBook::replace`), unless a record file can't be read.
   - Not covered: two mods with a file at the same path both apply, but only the later one's edits are noticed live (the
     watcher reports winning files). Name files after your mod.
 - **The generated folder** (as built 2026-12-23, HOUSE-5 item 5): `<user data>/mods/my-tunables/tunables/my/<system>.toml`,
@@ -214,7 +229,6 @@ behaviour on top of `Live`/`Recompile`.
     so an override is no `RecordConflict`. `LoadedProfile::shared_mods` (the fingerprint, `ProfileIdentity`) leaves it out.
     Benchmarks, screenshots, bakes and tests never load it, even if the profile lists it. A release build loads an
     existing folder in interactive runs and doesn't write it.
-  - Not covered: a graphics preset still outranks a person's value (item 4).
 - **Perf harness**: `--set` is a run setting like `--off` and `--env`, so `perf suite --arm "b:--set
   shadow.lamp.count=4"` and `perf sweep --var set:shadow.lamp.count --values 0,4,8` need only the parser
   (`bevyrrowind/apps/bevyrrowind/src/perf/sweep.rs` `Step`, `ab.rs` arms). Every perf report gets a "tunables"
@@ -233,7 +247,7 @@ size/fade, contact), `sg.lighting` (GI, SSAO), `sg.post` (bloom, upscaler), `sg.
 `sg.sky` (clouds per-sample map, froxels), `sg.foliage` (later). The overall `sf.graphics_preset` driver's levels set
 the group drivers. Group levels live in Bevyrrowind's base mod as records, replacing the `QualityRender` `match`
 arms (census "Preset tables"); a mod adds keys to a level by defining its own record with that driver (existing
-merge rule, records.rs:350). The vanilla option's Classic preset is one more level set.
+merge rule, records.rs:350), or replaces one value at every level with an `sf.tunable` record ("Values: layers"). The vanilla option's Classic preset is one more level set.
 
 ### Shaders
 

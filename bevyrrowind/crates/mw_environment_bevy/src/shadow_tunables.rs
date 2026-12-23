@@ -78,7 +78,7 @@ pub fn base_records() -> &'static RecordDb {
 /// unless a record names its tunable. Returns the refused ones (unknown names, bad values).
 pub fn apply_mod_records(tunables: &mut Tunables, db: &RecordDb) -> Vec<String> {
     let values = sf_tunables_bevy::presets::mod_values(db);
-    let records = values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str()));
+    let records = values.iter().map(|(n, r, m)| (n.as_str(), r, m));
     sf_tunables_bevy::sf_tunables::presets::reload_mod_values(tunables, records, &[]).refused
 }
 

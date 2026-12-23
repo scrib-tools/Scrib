@@ -75,7 +75,7 @@ fn an_edited_file_reaches_the_bound_resource() {
     {
         let mut t = app.world_mut().resource_mut::<Tunables>();
         let values = mod_values(&loaded.records);
-        let refused = sf_tunables::presets::apply_mod_values(&mut t, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
+        let refused = sf_tunables::presets::apply_mod_values(&mut t, values.iter().map(|(n, r, m)| (n.as_str(), r, m)));
         assert_eq!(refused, Vec::<String>::new());
         // Another system's value on the same layer.
         let turns = t.id("spool.turns").unwrap();

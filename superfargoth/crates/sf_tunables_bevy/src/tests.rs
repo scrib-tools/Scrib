@@ -454,7 +454,7 @@ fn record_kinds_apply_at_the_mod_layer_in_load_order() {
     let values = crate::presets::mod_values(&db);
     let mut app = app();
     let mut t = app.world_mut().resource_mut::<Tunables>();
-    let refused = sf_tunables::presets::apply_mod_values(&mut t, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
+    let refused = sf_tunables::presets::apply_mod_values(&mut t, values.iter().map(|(n, r, m)| (n.as_str(), r, m)));
     assert!(refused.is_empty(), "{refused:?}");
     let count = t.id("test.lamp.count").expect("count");
     assert_eq!((t.int(count), t.var(count).set_by()), (2, SetBy::Mod), "the later mod wins");
@@ -462,7 +462,7 @@ fn record_kinds_apply_at_the_mod_layer_in_load_order() {
     assert!(!t.flag(t.id("test.contact").expect("contact")));
     let presets = crate::presets::preset_records(&db);
     assert_eq!(presets.len(), 1);
-    assert_eq!((presets[0].0.driver.as_str(), presets[0].1.as_str()), ("sg.shadows", "base"));
+    assert_eq!((presets[0].0.driver.as_str(), presets[0].1.name.as_str()), ("sg.shadows", "base"));
     app.update();
     assert!((app.world().resource::<Budget>().fade_start - 35.0).abs() < f32::EPSILON, "bound from the mod layer");
 }
