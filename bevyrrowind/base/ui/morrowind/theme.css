@@ -544,6 +544,32 @@
     border-color: var(--quiet-accent);
 }
 
+/* The sneak eye: wide open its size, its outline and its pupil by state. */
+#sf-hud-stealth {
+    width: 34px;
+    height: 18px;
+}
+
+.sf-hud-stealth-lid {
+    border-color: var(--quiet-text);
+}
+
+.sf-hud-stealth-lid.hidden {
+    border-color: var(--quiet-muted);
+}
+
+.sf-hud-stealth-lid.detected {
+    border-color: var(--quiet-accent);
+}
+
+.sf-hud-stealth-pupil {
+    background-color: var(--quiet-text);
+}
+
+.sf-hud-stealth-pupil.detected {
+    background-color: var(--quiet-accent);
+}
+
 /* ---------------------------------------------------------------- inventory, Carry view
    The quiet style (inventory.md "Style"): no frames, near-black plates, one accent for the focus and only for it, three text
    sizes. Sizes are shares of the screen's height. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */
