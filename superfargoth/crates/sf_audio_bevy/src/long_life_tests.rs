@@ -182,19 +182,44 @@ fn tracks(app: &mut App) -> Vec<String> {
     playing.iter(world).map(|p| server.get_path(p.0.id()).unwrap().to_string()).collect()
 }
 
+/// Once every track of a mood proved broken it has none, and a mood without tracks keeps the old music.
 #[test]
-fn music_goes_on_past_a_broken_track_and_is_silent_without_a_good_one() {
+fn music_goes_on_past_a_broken_track_and_a_mood_without_a_good_one_keeps_the_old() {
     let mut app = app(Device::Off);
     let list = |names: &[&str]| names.iter().map(|n| format!("music/{n}.mp3")).collect();
     app.world_mut().resource_mut::<Music>().0.set_playlist("camp", list(&["broken", "gone", "day"]));
     app.world_mut().resource_mut::<Music>().0.set_playlist("cave", list(&["broken", "gone"]));
-    for (tag, wanted) in [("camp", vec!["music/day.mp3"]), ("cave", vec![]), ("camp", vec!["music/day.mp3"])] {
+    for (tag, wanted) in [("camp", vec!["music/day.mp3"]), ("cave", vec!["music/day.mp3"]), ("camp", vec!["music/day.mp3"])] {
         request(&mut app, Some(tag));
         for _ in 0..3 {
             settle(&mut app);
         }
         assert_eq!(tracks(&mut app), wanted, "{tag}");
     }
+}
+
+/// Asked for by name, a missing or broken track ends by itself: the mood's music comes back.
+#[test]
+fn a_track_that_cannot_load_gives_the_mood_back() {
+    let mut app = app(Device::Off);
+    app.world_mut().resource_mut::<Music>().0.set_playlist("camp", vec!["music/day.mp3".into()]);
+    request(&mut app, Some("camp"));
+    settle(&mut app);
+    for path in ["music/gone.mp3", "music/broken.mp3"] {
+        app.world_mut().resource_mut::<Music>().0.play_now(path);
+        app.update();
+        assert_eq!(app.world().resource::<Music>().0.playing_now(), Some(path));
+        for _ in 0..3 {
+            settle(&mut app);
+        }
+        assert_eq!(app.world().resource::<Music>().0.playing(), Some("camp"), "{path}");
+        assert_eq!(tracks(&mut app), ["music/day.mp3"], "{path}");
+    }
+    app.world_mut().resource_mut::<Music>().0.play_now("music/night.mp3");
+    for _ in 0..3 {
+        settle(&mut app);
+    }
+    assert_eq!(tracks(&mut app), ["music/night.mp3"], "a good one plays on");
 }
 
 /// One round of a game: steps, thunder, weather, two rooms' beds, a sliding body, camp fires that come and go with

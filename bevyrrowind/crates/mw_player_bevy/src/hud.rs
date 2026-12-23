@@ -22,7 +22,8 @@
 //!   diagonally). The focus ray still goes through the screen centre in both views (`OpenMW`
 //!   `World::getFocusObject`, see [`crate::Focus`]): in third person the use prompt names what Use
 //!   acts on. Aiming or drawing a bow it shows in third person too, inside the reticle's ring
-//!   ([`HudReticle`], from [`crate::aiming::PlayerAim`]: the ring closes in with the draw). Hidden while the lock-on marker is on
+//!   ([`HudReticle`], from [`crate::aiming::PlayerAim`]: the ring closes in with the draw,
+//!   and with a reload, then without the dot). Hidden while the lock-on marker is on
 //!   screen (`sf_combat_bevy::LockMarkerShown`): the marker is the same dot moved onto the target
 //!   (`crate::combat`); not while Guard aims past the lock.
 //! - **Use prompt**: from [`crate::Focus`] (the game's `OpenMW` focus ray; the action layer's own
@@ -105,7 +106,7 @@ pub fn heading_degrees(forward: Vec3) -> Option<f32> {
 }
 
 /// A localized string, or `fallback` when the Fluent file lacks `key`.
-fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> String {
+pub(crate) fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> String {
     match localizer {
         Some(l) if l.0.has(key) => l.0.format(key, None).into_owned(),
         _ => fallback.to_owned(),
@@ -409,11 +410,12 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
             app.world_mut().run_system_cached(drive_hud).unwrap();
             (app.world().resource::<HudReticle>().0, app.world().resource::<HudView>().crosshair)
         };
-        let aim = |stage, locked| PlayerAim { stage, drawn: 0.5, locked };
+        let aim = |stage, locked| PlayerAim { stage, drawn: 0.5, reloading: false, locked };
         assert_eq!(shown(&mut app, PlayerAim::default(), false), (None, false));
         assert_eq!(shown(&mut app, aim(AimStage::Draw, false), false), (Some(0.5), true));
         assert_eq!(shown(&mut app, aim(AimStage::Draw, true), true), (Some(0.5), false));
         assert_eq!(shown(&mut app, aim(AimStage::Aim, false), true), (Some(0.5), true));
+        assert_eq!(shown(&mut app, PlayerAim { reloading: true, ..aim(AimStage::Off, false) }, false), (Some(0.5), false), "a reload is a gauge, no aim");
         app.world_mut().resource_mut::<PlayerMode>().body = None;
         assert_eq!(shown(&mut app, aim(AimStage::Aim, false), false), (None, false));
     }

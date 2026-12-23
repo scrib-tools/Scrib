@@ -92,7 +92,7 @@ use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
 use sf_rpg::{ActorKey, CharacterRpg};
 use mw_boot_bevy::mods::ProfileIdentity;
-use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds};
+use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds, parse_file_name};
 use sf_save_bevy::{
     LoadDone, LoadRequest, LoadSource, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
     SaveStorage, SfSavePlugin, sections,
@@ -119,7 +119,9 @@ mod greetings;
 pub mod menu;
 mod pictures;
 mod quests;
+mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
+pub use pictures::PictureRead;
 
 /// The adapter's section owner.
 pub const OWNER: &str = "mw";
@@ -392,6 +394,13 @@ fn records_section() -> SaveSection {
     sections::records(|w| w.get_resource::<CreatedRecords>().map(|c| c.overlay().clone()), mw_rpg_bevy::created::replace)
 }
 
+/// What the effects of the world before a load were about to do.
+fn forget_effect_out(world: &mut World) {
+    if let Some(mut pending) = world.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
+        pending.0.clear();
+    }
+}
+
 /// Registers the game's sections (after `SfSavePlugin`; the app and the headless test) and the
 /// identity sync from [`GameProfile`].
 pub fn register(app: &mut App) {
@@ -403,11 +412,8 @@ pub fn register(app: &mut App) {
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::effects::EFFECTS_BLOB, mw_rpg_bevy::effects::EFFECTS_BLOB_VERSION);
-    app.on_load_reset(|w: &mut World| {
-        if let Some(mut pending) = w.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
-            pending.0.clear();
-        }
-    });
+    app.on_load_reset(forget_effect_out);
+    app.on_load_reset(forget_commands);
     app.add_save_section(sections::overlay(
         snapshot_overlay,
         set_overlay,
@@ -482,6 +488,8 @@ pub fn register(app: &mut App) {
     ))
     // Where the follow orders scripts gave end, by the directive ids of the stacks above.
     .add_save_section(follow_ends_section())
+    // What the players' sheets and effects were asked for and no fixed tick carried out.
+    .add_save_section(waiting::section())
     // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
     .add_save_section(deaths_section())
     .add_save_section(sections::characters(host_character, restore_characters))
@@ -534,10 +542,14 @@ fn load_global_scripts(world: &mut World, saved: Option<ScriptsSave>) {
 
 /// A copy of the live overlay with the resident items physics moved and the resident actors that
 /// moved written in, as their deactivation would (save.md "One path for unload and save"): a crate
-/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest.
+/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest, a chair in someone's hands
+/// on the floor below. Object states too: a use
+/// is in the items at once and in the overlay a tick later.
 fn snapshot_overlay(world: &World) -> Option<sf_world::PlacementOverlay> {
     let mut copy = world.get_resource::<WorldOverlay>()?.0.read().unwrap_or_else(PoisonError::into_inner).clone();
     sf_physics_bevy::stream::persist_moved_items(world, &mut copy);
+    sf_interaction_bevy::furniture::persist_moved_furniture(world, &mut copy);
+    mw_interaction_bevy::object_states::persist_object_states(world, &mut copy);
     mw_walkers_bevy::poses::persist_actor_poses(world, &mut copy);
     mw_rpg_bevy::stats::persist_actor_stats(world, &mut copy);
     Some(copy)
@@ -563,9 +575,9 @@ fn close_menus(world: &mut World) {
 
 /// The player's gameplay body: the action state and the mover state.
 fn player_body(world: &World) -> Option<sections::CharacterBody> {
-    let mut q = world.try_query_filtered::<(&sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
-    let (character, body) = q.iter(world).next()?;
-    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.loco.clone() })
+    let mut q = world.try_query_filtered::<(Entity, &sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
+    let (entity, character, body) = q.iter(world).next()?;
+    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.resting(world.get(entity)) })
 }
 
 /// Where the player stands: the body's feet and facing, else the free camera's eye lowered to
@@ -573,7 +585,9 @@ fn player_body(world: &World) -> Option<sections::CharacterBody> {
 fn player_pose(world: &World) -> Option<(Location, f32, ViewChoice)> {
     let worldspace = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
     let view = world.try_query::<&PlayerCamera>().and_then(|mut q| q.iter(world).next().map(PlayerCamera::view)).unwrap_or_default();
-    if let Some(body) = world.try_query_filtered::<&sf_action_bevy::ActionBody, With<PlayerBody>>().and_then(|mut q| q.iter(world).next().map(|b| (b.loco.render_position(), b.loco.motion.yaw)))
+    if let Some(body) = world.try_query_filtered::<(Entity, &sf_action_bevy::ActionBody), With<PlayerBody>>()
+        .and_then(|mut q| q.iter(world).next().map(|(e, b)| b.resting(world.get(e))))
+        .map(|loco| (loco.render_position(), loco.motion.yaw))
     {
         // Body yaw is `Look`'s (0 = +z).
         return Some((Location::new(worldspace, body.0), wrap(body.1 + std::f32::consts::PI), view));
@@ -723,8 +737,22 @@ fn autosave_on_rest(
     }
 }
 
-/// A rest still waiting for its cut, or just over, belongs to the world a load replaces.
-fn forget_rest(world: &mut World) {
+/// What the last game asked of the sheets and spell books and no fixed tick carried out yet (the tick stands while a
+/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too; the save's
+/// own come back from it ([`waiting`]).
+/// Bevy's `Messages::clear` moves the start of both buffers up to the message count, so no reader finds the old ones,
+/// and one written afterwards still reaches it: the resets run before the sections, whose commands stay.
+fn forget_commands(world: &mut World) {
+    if let Some(mut stats) = world.get_resource_mut::<Messages<sf_stats_bevy::StatCommand>>() {
+        stats.clear();
+    }
+    if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
+        effects.clear();
+    }
+}
+
+/// A rest still waiting for its cut, or just over, belongs to the world a load replaces or the main menu ends.
+pub fn forget_rest(world: &mut World) {
     if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
         pending.0 = None;
     }
@@ -797,10 +825,15 @@ fn keys(
     loads.write(LoadRequest(if session.world_id == 0 { LoadSource::Newest(quick) } else { LoadSource::Latest(quick) }));
 }
 
-/// There is a save file of any world, readable or not: Continue and Load are offered.
+/// There is a save of any world, readable or not, or the backup of one: by the files' names, none is opened.
 pub fn any_save(storage: &SaveStorage, config: &SaveConfig) -> bool {
     let fs = &*storage.0;
-    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| !dir.list(fs).is_empty())
+    let is_save = |file: &PathBuf| {
+        let backup = file.extension().is_some_and(|e| e == "bak");
+        let save = if backup { file.with_extension("") } else { file.clone() };
+        parse_file_name(&save).is_some()
+    };
+    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| fs.list(dir.dir()).unwrap_or_default().iter().any(is_save))
 }
 
 /// `A` started this frame.
@@ -863,6 +896,9 @@ fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
 #[cfg(test)]
 mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
+
+    mod commands;
+    mod spells;
 
     use bevy_ecs::message::Messages;
     use sf_save_bevy::sf_save::SaveMode;
@@ -1736,6 +1772,136 @@ mod tests {
         db.get::<tes3::esp::Alchemy>(id).map(|p| format!("meshes/{}", p.mesh.replace('\\', "/")))
     }
 
+    /// Brewed by the game's own host, not only stored: the name, the effects and the count come back in a new process.
+    #[test]
+    fn a_brewed_potion_survives_save_and_load() {
+        use mw_game_core::player::HOST_KEY;
+        use mw_rpg_bevy::alchemy::{self, AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession};
+        use mw_rpg_bevy::effects::test_records;
+        use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+        use sf_stats_bevy::{StatCommand, StatTableRes};
+        use tes3::esp::{Alchemy, Apparatus, ApparatusData, EffectId, Ingredient, IngredientData, MagicEffect, MagicEffectData};
+        let root = temp_root("brewed");
+        let mut db = test_records::db(&[]);
+        {
+            let db = Arc::get_mut(&mut db).unwrap();
+            let src = db.add_source("brewing", &[]);
+            let heal = MagicEffectData { base_cost: 5.0, speed: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("restorehealth"), MagicEffect { effect_id: EffectId::RestoreHealth, data: heal, ..Default::default() }).unwrap();
+            for id in ["leaf", "root"] {
+                let none = EffectId::None;
+                let data = IngredientData { effects: [EffectId::RestoreHealth, none, none, none], weight: 0.2, ..Default::default() };
+                db.define(src, RecordId::new(id), Ingredient { id: id.into(), data, ..Default::default() }).unwrap();
+            }
+            let data = ApparatusData { quality: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("mortar"), Apparatus { id: "mortar".into(), data, ..Default::default() }).unwrap();
+        }
+        let start = |root: PathBuf| {
+            let mut app = drop_app(root, &db);
+            if !app.world().contains_resource::<StatTableRes>() {
+                mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            }
+            alchemy::add(&mut app);
+            app.add_plugins(bevy_time::TimePlugin).insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+            app.update();
+            app
+        };
+        let mut app = start(root.clone());
+        let table = app.world().resource::<StatTableRes>().0.clone();
+        let ops = ["alchemy", "intelligence", "luck"].map(|k| StatOp::SetBase { stat: table.find(k).unwrap(), value: 100.0 });
+        app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops.to_vec()));
+        let stacks = ["mortar", "leaf", "root"].map(|i| app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new(i), 2, sf_rpg::Attrs::new()).unwrap());
+        app.update();
+        app.update();
+        app.world_mut().write_message(AlchemyOpen { player: PlayerId::HOST });
+        app.update();
+        let steps = [AlchemyRequest::Fill(stacks[1]), AlchemyRequest::Fill(stacks[2]), AlchemyRequest::Name("Mine".into()), AlchemyRequest::Count(2), AlchemyRequest::Brew];
+        for step in steps {
+            app.world_mut().write_message(step);
+            app.update();
+        }
+        let note = app.world().resource::<AlchemySession>().open.as_ref().and_then(|b| b.note.clone());
+        let Some(AlchemyEvent::Brewed { made: 2, potion: Some(id), .. }) = note else { panic!("{note:?}") };
+        let record = |app: &App| app.world().resource::<mw_rpg_bevy::inventory::ItemRecords>().0.get::<Alchemy>(&id).cloned();
+        let before = (record(&app), count(&app).bag);
+        assert_eq!(before.0.as_ref().map(|p| (p.name.as_str(), p.effects.len())), Some(("Mine", 1)));
+        let file = save_file(&mut app);
+
+        let mut app = start(root.clone());
+        assert_eq!(record(&app), None);
+        load_file(&mut app, file);
+        assert_eq!((record(&app), count(&app).bag), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A ring made and enchanted in play, saved while worn and loaded in a new process: it acts there, once.
+    #[test]
+    #[allow(clippy::float_cmp, reason = "exact values: saves are logic")]
+    fn a_worn_ring_enchanted_in_play_acts_once_after_a_load() {
+        use std::time::Duration;
+
+        use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+        use mw_rpg_bevy::created::get_or_create;
+        use mw_rpg_bevy::worn::WornSettings;
+        use sf_effects_bevy::Effects;
+        use sf_stats_bevy::sf_stats::StatOwner;
+        use sf_stats_bevy::{StatTableRes, Stats};
+        use tes3::esp::{AttributeId2, Clothing, ClothingType, Effect, EffectId2, EffectRange, EnchantType, Enchanting, SkillId2};
+
+        let root = temp_root("worn-created");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let start = || {
+            let mut app = drop_app(root.clone(), &db);
+            app.add_plugins(TimePlugin)
+                .insert_resource(Time::<Fixed>::from_hz(60.0))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+            mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            mw_rpg_bevy::item_use::add(&mut app);
+            // The first frame writes the tunables' defaults.
+            app.update();
+            app.world_mut().resource_mut::<WornSettings>().enabled = true;
+            app
+        };
+        // Strength and the number of running sources, some ticks on.
+        let read = |app: &mut App| {
+            for _ in 0..4 {
+                app.update();
+            }
+            let table = app.world().resource::<StatTableRes>().0.clone();
+            let mut q = app.world_mut().query::<(&Stats, &Effects)>();
+            let (s, fx) = q.iter(app.world()).find(|(s, _)| s.owner == StatOwner::Player(HOST_KEY)).expect("the player");
+            (s.view(&table).modified(table.find("strength").unwrap()), fx.active.sources().len())
+        };
+        let mut app = start();
+        let (base, innate) = read(&mut app);
+        let might = Effect {
+            magic_effect: EffectId2::FortifyAttribute,
+            skill: SkillId2::None,
+            attribute: AttributeId2::Strength,
+            range: EffectRange::OnSelf,
+            area: 0,
+            duration: 1,
+            min_magnitude: 11,
+            max_magnitude: 11,
+        };
+        let mut ench = Enchanting { effects: vec![might], ..Default::default() };
+        ench.data.enchant_type = EnchantType::ConstantEffect;
+        let ench = get_or_create(app.world_mut(), "ENCH", "enchantment", &ench).unwrap();
+        let mut ring = Clothing { enchanting: ench.as_str().into(), ..Default::default() };
+        ring.data.clothing_type = ClothingType::Ring;
+        let ring = get_or_create(app.world_mut(), "CLOT", "ring", &ring).unwrap();
+        let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(ring, 1, sf_rpg::Attrs::new()).unwrap();
+        app.world_mut().write_message(mw_rpg_bevy::item_use::UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let file = save_file(&mut app);
+
+        let mut app = start();
+        assert_eq!(read(&mut app), (base, innate));
+        load_file(&mut app, file);
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Another save's records replace this game's, and a new game starts with none.
     #[test]
     fn loading_an_older_save_forgets_created_records() {
@@ -1771,6 +1937,49 @@ mod tests {
         assert!(has_section(&save_file(&mut app)), "a save of today has it");
         load_file(&mut app, file);
         assert_eq!((called(&app, &id), count(&app).bag), (None, BTreeMap::from([("misc_bottle".to_owned(), 3)])));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Loaded with other mods: the potion is there. Without the kind of record it is (stands for a mod that is gone) it
+    /// is kept in the save and is back when the kind is.
+    #[test]
+    fn a_created_potion_survives_a_changed_mod_list() {
+        let (root, db) = (temp_root("created-mods"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+
+        let mut bare = sf_records::RecordDb::new();
+        bare.register::<tes3::esp::MiscItem>("MISC").unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(bare));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id), None);
+        let file = save_file(&mut app);
+
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("another mod", &[]);
+        more.define(src, RecordId::new("p_theirs"), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &id).as_deref(), called(&app, &RecordId::new("p_theirs")).as_deref()), (Some("Tonic"), Some("Theirs")));
+        assert_eq!(count(&app).bag, BTreeMap::from([(id.as_str().to_owned(), 1)]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A mod that brings a record under the id of a potion in the save: the bag's potion stays what the player made.
+    #[test]
+    fn content_with_the_id_of_a_created_potion_does_not_replace_it() {
+        let (root, db) = (temp_root("created-clash"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("a mod", &[]);
+        more.define(src, id.clone(), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id).as_deref(), Some("Tonic"));
+        assert_ne!(make(&mut app, "Second"), id);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1926,6 +2135,49 @@ mod tests {
         };
         assert_eq!(sf_save_bevy::sf_save::encode(&save), v1);
         assert_eq!(sf_save_bevy::sf_save::decode::<FollowEndsSave>(v1).expect("v1 reads"), save);
+    }
+
+    /// A piece of furniture held in the air when the game is saved stands on the floor below after the load.
+    #[test]
+    fn furniture_in_the_hands_is_on_the_floor_after_a_load() {
+        use bevy_app::FixedUpdate;
+        use sf_interaction_bevy::{Furniture, InteractionPlugin, LoosenFurniture};
+        use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
+        use sf_physics_bevy::{Physics, PhysicsStreaming};
+        use sf_world::{Placement, PlacementClass, PlacementFlags, RecordRef};
+
+        const STOOL: PlacementId = PlacementId(80);
+        let root = temp_root("furniture");
+        let mut app = bare_app(root.clone());
+        app.add_plugins(InteractionPlugin).init_resource::<WorldOverlay>().init_resource::<Physics>().init_resource::<PhysicsStreaming>();
+        let ws = WorldspaceId::from("made_up");
+        let at = |x: f32, y: f32| WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(x, y, 0.0)), ..WorldTransform::IDENTITY };
+        let placement = Placement {
+            id: STOOL,
+            base: RecordRef::new("stat", "made_up_stool"),
+            model: None,
+            transform: at(0.0, 0.3),
+            class: PlacementClass::Static,
+            flags: PlacementFlags::empty(),
+        };
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        physics.insert(&ws, &BodyDesc::fixed(at(0.0, -0.5), ShapeRef::Box(Vec3::new(20.0, 0.5, 20.0)), Layer::STATIC));
+        let body = physics.insert(&ws, &BodyDesc::fixed(placement.transform, ShapeRef::Box(Vec3::splat(0.3)), Layer::STATIC));
+        app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, STOOL, body);
+        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, RecordId::new("stool"));
+        app.world_mut().write_message(LoosenFurniture { placement: STOOL });
+        app.world_mut().run_schedule(FixedUpdate);
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.world_mut(&ws).unwrap();
+        assert!(w.set_layer(body, Layer::HELD) && w.set_pose(body, at(4.0, 1.7)));
+        w.refresh_queries();
+
+        save(&mut app);
+        assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().placed(STOOL).is_none(), "the live overlay is as it was");
+        load(&mut app);
+        let to = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(STOOL).expect("saved").1.transform.pos;
+        assert!(at(4.0, 0.3).pos.delta_f32(to).length() < 0.01, "{to:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2910,6 +3162,30 @@ End
         assert_eq!(known(&app, far), (true, false));
         let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).unwrap();
         assert_eq!(map.last_stamp, Some((land(), MILL)), "where the arrow goes when this is a load indoors");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pin_survives_save_and_load() {
+        use sf_map::{MapCommand, NewPin, PinOp};
+        let root = temp_root("map-pin");
+        let mut app = map_app(root.clone());
+        app.update();
+        let pinned = |app: &App| app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).map_or_else(Vec::new, |p| p.pins.pins().to_vec());
+        let ask = |app: &mut App, op| {
+            app.world_mut().write_message(sf_map_bevy::MapCommandMsg(MapCommand::Pin(PlayerId::HOST, op)));
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+        let new = |pos| PinOp::Add(NewPin { layer: land(), pos, icon: RecordId::new("dot"), text: None, tracked: false });
+        ask(&mut app, new(MILL));
+        let saved = pinned(&app);
+        assert!(matches!(&saved[..], [p] if p.pos == MILL), "{saved:?}");
+        let file = save_file(&mut app);
+        // Taken away and another put elsewhere: the load brings back the saved one only.
+        ask(&mut app, PinOp::Remove(saved[0].id));
+        ask(&mut app, new(Vec2::splat(20.0)));
+        load_file(&mut app, file);
+        assert_eq!(pinned(&app), saved);
         let _ = std::fs::remove_dir_all(&root);
     }
 

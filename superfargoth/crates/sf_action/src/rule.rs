@@ -404,6 +404,10 @@ pub struct MoveRule {
     /// always do), and starts only while one is: a press let go before it could start is dropped.
     #[serde(default)]
     pub hold: bool,
+    /// A hold move that a click commits to: let go before an [`ExitOn::Released`] may fire (or before the move could
+    /// start), it goes on and exits there. A button lost without being let go still ends it.
+    #[serde(default)]
+    pub commit: bool,
     /// Ticks before this rule may start again.
     #[serde(default)]
     pub redo_ticks: u16,
@@ -614,6 +618,9 @@ impl RuleSetBuilder {
             }
             if r.hold && r.entry.classes.is_empty() {
                 errors.push(err(origin, r, "hold needs request classes (what is held)".into()));
+            }
+            if r.commit && !r.exits.iter().any(|e| matches!(e.on, ExitOn::Released { .. })) {
+                errors.push(err(origin, r, "commit needs an exit on Released (what the click commits to)".into()));
             }
             if !r.hold && r.exits.iter().any(|e| matches!(e.on, ExitOn::Released { .. })) {
                 errors.push(err(origin, r, "exit on Released needs a hold move".into()));

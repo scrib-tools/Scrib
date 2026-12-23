@@ -602,7 +602,11 @@ pub fn add(app: &mut App, rpg: &mut Rpg) {
     app.insert_resource(GlobalScripts::new_game(rpg))
         .insert_resource(StaysOutside(std::sync::Arc::new(stays_outside)))
         .init_resource::<ScriptRegion>()
-        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, super::sync_overlay, tick_global_scripts).chain());
+        .init_resource::<super::ScriptLines>()
+        .add_systems(
+            FixedUpdate,
+            (track_script_region, super::sync_ai_runs, super::sync_overlay, super::script_lines::sync, tick_global_scripts).chain(),
+        );
 }
 
 /// The moment and the bodies the scripts read.

@@ -183,8 +183,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   takes its own mark (`AiFoe`) back once the fighter has no `AiCombat`, no target and no hostility left; losing sight ends nothing.
 - **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
   actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
-  counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, on the actor's own
-  `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`) is dropped: cornered. Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the
+  counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, that much farther still when struck from beyond it, on the actor's own
+  `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`) is dropped: cornered, as is one already in the farthest corner (the way ends where they stand). Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the
   last blow unless the threat is still at its heels (known within `rally_m`) and it has somewhere to run: the meter forgets the threat and the host walks it home. Walkers: `Phase::Flee` in `mw_walkers_bevy/src/reaction.rs` (runs at `ai.morale.hurry` x walk to `AiFlight::refuge`, stands facing the threat, then
   Return). A promoted fighter (anyone near a drawn weapon): `engage_fighters` (`sf_ai_bevy/src/fighter.rs`) engages it with nobody and steers it (`NpcSteer`) from point to point
   of `AiFlight::way`, `NpcLook` at the threat once it stands; far from the weapon it is demoted and the walker finishes the flight and goes to `AiFlight::home`. Not saved.
@@ -319,12 +319,16 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
 
 - Generated links between ledges (`superfargoth/crates/sf_nav_recast/src/links.rs`, limits from the move rules in
   `sf_nav_bake/src/links.rs`): in every synthetic level, in the game only after `bevyrrowind bake --set
-  ai.nav.link.enabled=true`. No walker's query opts in (`QueryFilter::with_links`) yet.
+  ai.nav.link.enabled=true`. Walkers opt in (`QueryFilter::with_links`) with `ai.nav.link.walkers`: off in the game, on in levels.
+- Who may cross what: `sf.ai.moves_of` rows (`bevyrrowind/base/records/moves.ron`; person > class > `npc`, creatures none),
+  put in each walker's filter by `mw_walkers_bevy/src/moves.rs`, less a mantle or vault its body has no root-motion clip for.
 - Crossing a link (`sf_nav_bevy/src/corridor.rs` `at_link` / `answer_link`, `sf_ai_bevy/src/link_cross.rs`): the corridor
   holds at the link's start, the operator drives an action body over by commands and its own move rules, one body at a
-  ledge at a time. Framework only: the game does not add `LinkCrossPlugin` yet (nav.md "Links"). A body nobody takes over
-  links (`CorridorBody::crosses_links` false: every `NavBody`, a fighter that follows or leads) gets paths on the ground only,
-  whatever its filter says, and leaves a link it waits at.
+  ledge at a time. A walker borrows that body for the link and keeps its goal; asleep, or after
+  `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
+  `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A body nobody takes over links (`CorridorBody::crosses_links` false:
+  every `NavBody`, a fighter that follows or leads) gets paths on the ground only, whatever its filter says, and leaves a link it
+  waits at (nav.md "Links").
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight

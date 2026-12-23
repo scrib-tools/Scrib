@@ -18,10 +18,13 @@
 //! - [`views`]: per-view render counters (items, bins, batch sets, work
 //!   items, pipelines) as gauges and a per-view report breakdown.
 //!
+//! - [`crash`]: the report of a run that died, and the marker that tells the next start.
+//!
 //! The Bevy glue lives in `sf_diag_bevy`.
 
 pub mod ab;
 mod counters;
+pub mod crash;
 pub mod flip_ab;
 mod gate;
 pub mod lock;

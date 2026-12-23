@@ -1,5 +1,6 @@
 //! Morrowind walkers and physics glue, split out of the app (app-split.md slice 4).
 //! `walkers` (NPC movement on `sf_controller_bevy`) uses `physics` (`Dead`, `KnockedDown`); one-way.
+//! `moves`: which moves a walker may make on a navmesh link.
 //! `nav`: the navmesh and its baked tile ring around the player (nav.md `NV4c`).
 //! `sight`: NPC sight on the walkers' ground (`MA14`), used by `walkers`; `light_inputs`: its light
 //! exposure inputs from game state (`MA16`). `search`: walkers search at the last known position
@@ -61,6 +62,7 @@ pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
 pub mod mannerism;
+pub mod moves;
 pub mod nav;
 pub mod noise_emitters;
 pub mod performer;

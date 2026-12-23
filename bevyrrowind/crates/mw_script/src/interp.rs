@@ -58,6 +58,7 @@ pub enum Builtin {
     MessageBox,
     PlaySound,
     Say,
+    SayDone,
     StreamMusic,
     StartScript,
     StopScript,
@@ -100,7 +101,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 38] = [
+    pub const ALL: [Builtin; 39] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -115,6 +116,7 @@ impl Builtin {
         Builtin::MessageBox,
         Builtin::PlaySound,
         Builtin::Say,
+        Builtin::SayDone,
         Builtin::StreamMusic,
         Builtin::StartScript,
         Builtin::StopScript,
@@ -158,6 +160,7 @@ impl Builtin {
             Builtin::MessageBox => "MessageBox",
             Builtin::PlaySound => "PlaySound",
             Builtin::Say => "Say",
+            Builtin::SayDone => "SayDone",
             Builtin::StreamMusic => "StreamMusic",
             Builtin::StartScript => "StartScript",
             Builtin::StopScript => "StopScript",
@@ -327,6 +330,13 @@ pub trait Host {
     fn say(&mut self, target: &Target, file: &str, text: &str) -> bool {
         let _ = (target, file, text);
         false
+    }
+
+    /// `[ref->]SayDone`: `target` speaks no script line. Default: `true`, for a host that plays none: a script that
+    /// waits for its line goes on.
+    fn say_done(&mut self, target: &Target) -> bool {
+        let _ = target;
+        true
     }
 
     /// `StreamMusic "file"`: play this track now (`file` as written, a path under the music
@@ -831,6 +841,7 @@ impl Run<'_, '_> {
             Builtin::MessageBox => self.message_box_call(call),
             Builtin::PlaySound => self.host.play_sound(&id(0)),
             Builtin::Say | Builtin::StreamMusic => self.sound_call(builtin, call),
+            Builtin::SayDone => return f64::from(u8::from(self.host.say_done(target))),
             Builtin::StartScript => return self.script_call(ScriptOp::Start, call, &id(0)),
             Builtin::StopScript => return self.script_call(ScriptOp::Stop, call, &id(0)),
             Builtin::ScriptRunning => return self.script_call(ScriptOp::Running, call, &id(0)),

@@ -111,6 +111,7 @@ mod regreet_tests;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+mod script_lines;
 mod script_uses;
 #[cfg(test)]
 mod script_uses_tests;
@@ -118,6 +119,8 @@ mod script_uses_tests;
 mod script_fights_tests;
 mod services;
 pub mod service_list_screen;
+pub mod spellmaking;
+pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
 pub mod talk_requests;
@@ -129,6 +132,7 @@ pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
 pub use talk_requests::{restore_greetings, unheard_greetings};
 pub use script_audio::{ScriptMusic, ScriptSay};
+pub use script_lines::{ScriptLines, ScriptSaysSent, add_script_alone};
 use global_scripts::ScriptLocals;
 /// The `mw/scripts` section's parts ([`ScriptsSave`]; v1 held a `GlobalsSnapshot` only) and the
 /// local instances' key ([`GlobalScripts::locals`]).
@@ -294,6 +298,8 @@ struct Content {
     /// What the AI script reads see (`GetAIPackageDone`, `GetCurrentAIPackage`): the walkers'
     /// [`AiRuns`] as of the last [`sync_ai_runs`].
     ai_runs: AiRuns,
+    /// Whose script line is not over ([`script_lines::sync`]).
+    script_lines: ScriptLines,
     /// The pack's quick replies: their line text (the rules and effects are in `dialogue`).
     replies: PackReplies,
     /// Attribute and skill display names by id (GMSTs): option rows and interjections.
@@ -368,6 +374,9 @@ pub struct Rpg {
     /// Open list services (training...), by player and provider, with the rows last listed
     /// (not saved, like sessions).
     lists: Vec<services::OpenList>,
+    /// The spell being made with a seller, and whether that is offered ([`spellmaking`]; not saved).
+    making: Option<spellmaking::Making>,
+    offers_spellmaking: bool,
     /// The travel service: its desk and the trip sold ([`travel`]).
     travel: travel::TravelCounter,
     /// Game milliseconds passed by services since the game clock last took them
@@ -578,6 +587,13 @@ impl MwWorld for View<'_> {
         self.c.travelling.contains(&ctx.player)
     }
 
+    /// The player is nobody's key; who names no actor speaks no line.
+    fn say_done(&self, ctx: &ConversationCtx, target: &Target, said: &[&Target]) -> bool {
+        let speaker = |t: &Target| if *t == Target::Player { Some(None) } else { self.target(ctx, t).map(Some) };
+        let lines = &self.c.script_lines;
+        speaker(target).is_none_or(|who| lines.done(who) && (lines.0.is_none() || said.iter().all(|t| speaker(t) != Some(who))))
+    }
+
     fn deaths(&self, base: &RecordId) -> i32 {
         self.s.deaths.count(base)
     }
@@ -782,6 +798,7 @@ impl Rpg {
                 bound,
                 containers,
                 ai_runs: AiRuns::default(),
+                script_lines: ScriptLines::default(),
                 replies,
                 stat_names,
                 crime_gmst,
@@ -806,6 +823,8 @@ impl Rpg {
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
             lists: Vec::new(),
+            making: None,
+            offers_spellmaking: false,
             travel: travel::TravelCounter::default(),
             sky_ms: 0,
             script_locals: ScriptLocals::default(),
@@ -1270,9 +1289,7 @@ impl Rpg {
                 let cmd = {
                     let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
                     let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
-                    self.content.dialogue.journal_command(&self.state.world, &quest, index, self.game_time(), |t| {
-                        rules.expand(ctx, t)
-                    })
+                    self.content.dialogue.journal_command(&self.state.world, &quest, index, self.game_time(), |t| rules.expand(ctx, t))
                 };
                 if let Some(cmd) = cmd {
                     events.extend(self.state.world.apply(cmd).unwrap_or_default());
@@ -1344,6 +1361,9 @@ impl Rpg {
             // A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
             e @ ResultEffect::Say { .. } => {
                 let e = script_audio::resolve_say(e, |t| target_key(self, t));
+                if let Some(e) = &e {
+                    self.line_comes(e);
+                }
                 self.events.extend(e);
             }
             // The context player's sheet, or the actor's by its key (net rule 6: never a singleton).
@@ -1578,14 +1598,14 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             Update,
             (
                 services::sync_clock,
-                (sync_ai_runs, sync_overlay).chain(),
+                (sync_ai_runs, sync_overlay, script_lines::sync).chain(),
                 // The same frame as the death: a save between the two would keep the body and lose the count.
                 count_deaths.after(mw_walkers_bevy::deaths::remember_deaths),
                 host_dialogue,
                 walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
-                show_events,
+                show_events.in_set(ScriptSaysSent),
                 send_stat_commands,
                 services::teach_spells,
                 send_ai_pushes,
@@ -1599,6 +1619,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 .after(ScreenSystems::Input),
         );
     service_list_screen::add(app);
+    spellmaking::add(app);
     travel::add(app);
     pin::add(app);
     walk_away::add(app);

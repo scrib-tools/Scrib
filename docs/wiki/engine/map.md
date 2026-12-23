@@ -2,7 +2,7 @@
 
 ## What it does
 `M` (pad Select) opens a plain full-screen map: the baked tiles, an arrow where the player is and faces, one mark for a target
-when something supplies it, the names of the places the player discovered. Land nobody explored is covered. Time keeps running (owner, `map-in-hand.md`). Never seen in the game yet (2026-12-22).
+when something supplies it, the names of the places the player discovered, the player's own pins. Land nobody explored is covered. Time keeps running (owner, `map-in-hand.md`). Never seen in the game yet (2026-12-22).
 
 ## How it works
 - **Data and logic, no screen**: `superfargoth/crates/sf_map` (Bevy-free): layers, places, fog grid, pins, `MapView` (camera, visible
@@ -13,6 +13,11 @@ when something supplies it, the names of the places the player discovered. Land 
 - **Screen**: `sf_ui_screens/src/map_screen.rs` `MapScreen`. Tiles come from an app-given `MapTiles`; a loaded coarse tile stands in
   for one still loading (`MapTiles`: `has` is only a question, `load` runs once per wanted tile); at most `map.screen.resident_tiles` are held. Drag or the directions move it, the wheel or the tab actions
   (Q / E, LB / RB) zoom, Escape or B closes. No new keys.
+- **Pins**: a right press at the pointer, or Confirm (Enter, A) at the map's middle; `MapScreen::pin_at` says whether that adds one or
+  takes the one there away (within three quarters of `map.screen.mark_px`). The screen only asks (`MapScreenEvent`); `map_ui.rs` `pin`
+  sends `MapCommand::Pin`, `apply_map` does it on the next fixed tick and `show` hands the new list back. Over `map.pins.max`: a
+  toast (`pins_full`). The ring at the middle is there after a move by keys or a pad, or in gamepad mode; then the hint names
+  Confirm, else the right button. Look: `--map-pin` in `theme.css`; words: `map-pin`, `map-unpin`, `map-pins-full`.
 - **Cover**: `show` hands the player's `RevealGrid` to `MapScreen::set_explored` when `MapRevealRes` changed; `cover_picture` makes a
   picture of one texel a cell (first row = north, linear sampling) only when the land differs. It lies over the tiles, under the names
   and marks. Colour: `--map-cover` in `theme.css`. How far one step opens it: `map.reveal.radius_m` (live); how fine:
@@ -35,7 +40,7 @@ when something supplies it, the names of the places the player discovered. Land 
   `apply_map` each fixed tick returns at once unless the player moved or something asked. No tiles are held.
 
 ## Not built
-Pins, `FillMap`, `EnableMapMenu`.
+A pin's text, icon and tracking (the data has them, the screen does not), `FillMap`, `EnableMapMenu`.
 
 ## Give it a target
 Write `sf_map_bevy::MapMarks.target = Some(MapSpot { layer, at })`; `None` hides it. A spot on another layer is not shown.
@@ -48,4 +53,6 @@ Write `sf_map_bevy::MapMarks.target = Some(MapSpot { layer, at })`; `None` hides
   (`.sf-map-name`), and the notice has a dark plate.
 - `MapRevealRes` is marked changed only when something was stamped, discovered or asked: `is_changed` is a valid trigger.
 - Two spellings of a district in the data ("Town, East", "Town, West") are two places: grouping is by the whole name.
-- Tests: `sf_ui_screens` `tests_map`, `mw_rpg_bevy` `map_ui` (made-up records, a temporary store), `mw_saves_bevy` `found_places_are_saved`.
+- A test's gamepad needs the button's analog value too, or the action never fires; a pin needs the map laid out, so a camera.
+- Tests: `sf_ui_screens` `tests_map`, `mw_rpg_bevy` `map_ui` (made-up records, a temporary store), `mw_saves_bevy` `found_places_are_saved`,
+  `a_pin_survives_save_and_load`.

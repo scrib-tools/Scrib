@@ -134,6 +134,25 @@ pub const BASH: Def<bool> = def!(bool "mw.rules.interaction.bash" = true)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Respawn);
 
+/// `mw.rules.interaction.move_furniture` (IN6): the player can move furniture whose def has the `move` verb. Off until
+/// its look passes.
+pub const MOVE_FURNITURE: Def<bool> = def!(bool "mw.rules.interaction.move_furniture" = false)
+    .help("The player can move chairs, benches and tables: light ones carried, heavy ones dragged; off = no Move action")
+    .source(Source::Owner("off in the real game until validated (CONTRIBUTING \"Design constraints\")"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// How long a piece may take to come loose before the player's Move is given up.
+pub const MOVE_WAIT_S: Def<f32> = def!(float "mw.interact.move_wait_s" = 0.5)
+    .range(0.1, 3.0)
+    .unit(Unit::Seconds)
+    .help("A piece of furniture that is not loose this long after Move is left alone")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// A bash number (net `Gameplay`, scope `Dev`, source `Guess`, lifetime `Live`: the shell refills its
 /// rules and the blow on a change).
 const fn bashing(d: Def<f32>) -> Def<f32> {
@@ -424,6 +443,8 @@ pub const MATERIAL_FIELDS: [(&Def<f32>, crate::material::MaterialField); 16] = {
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &SIT,
     &SNUFF,
+    &MOVE_FURNITURE,
+    &MOVE_WAIT_S,
     &BREAK,
     &BREAK_CRATE_HP,
     &BREAK_BARREL_HP,

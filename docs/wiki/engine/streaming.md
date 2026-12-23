@@ -175,6 +175,8 @@ stale instance offsets in 0.20).
 - Frame cost: [ledger/perf.md](../../ledger/perf.md).
 - Parking (CW-9): a looping voice under a parked root keeps playing at its last gain (`bevy_audio` sinks are not paused
   yet); parked actors' AI, animation and timed effects pause (their stats still save: `persist_actor_stats`).
+- A generated world's rocks and plants (`view world:<folder>`, `superfargoth/crates/sf_scatter_bevy/src/lib.rs:1`): a live
+  change of `scatter.*` reloads the resident cells with no fade; stand-in plants have no LOD.
 - **Worldspace lifetime (fixed 2026-11-15, door-crash):** a worldspace that is fully streamed out (not active, nothing resident or pending, no cell) is released at the end of each streaming update (`Streaming::release_unloaded`, `stream.rs`): `WorldspaceRegistry::release_in` (`worldspace.rs`) despawns its root and returns its render-layer pair to a FIFO free list (refused while the root holds more than its proxy); its index directory stays. Runtime layers use the growing constructor (`dynamic_layer`), so > 31 worldspaces loaded at once only allocate (one-time warning "render layers past 63 spill"). Before: pairs were never freed and `RenderLayers::layer(64)` panicked after ~31 interiors passed (ROADMAP 1.1). Open: per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`); never-entered prefetched roots still tick (left ones park with CW-9).
 
 ## Specs

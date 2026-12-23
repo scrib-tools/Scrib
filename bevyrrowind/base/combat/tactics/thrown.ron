@@ -1,0 +1,9 @@
+// How an NPC fights with the sheet of throwing weapons (`movesets/thrown.ron`), as `bow.ron` says for the bow: it throws what it
+// holds until the last piece is gone. Nearer than the bow, for a throw is slower and drops sooner (guess); its short draw needs the
+// longer pause (guess).
+(
+    sheet: "thrown",
+    react: (dodge: (0.05, 0.25)),
+    geometry: (sweep_m: 0.0, arc_deg: 20.0),
+    rows: [(move: "draw", token: Some(Ranged), band: Some((3.0, 14.0)), cooldown_s: 2.0)],
+)

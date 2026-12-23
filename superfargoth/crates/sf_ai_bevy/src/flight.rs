@@ -9,7 +9,7 @@
 //!   threat as a concern ([`crate::concerned`]), so the actor knows when it is followed.
 //! - **Where to** ([`run_flights`]): a [`Goal::Away`] path query on the actor's own navmesh class and filter (its
 //!   [`NavCorridor`]), at least `ai.morale.flee_m` from the threat's last known place; asked again when that place moved
-//!   `ai.morale.replan_m`, or after a new blow. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
+//!   `ai.morale.replan_m`, or after a new blow. Struck from farther off than that, a place that much farther still. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
 //!   the last through their corridor, a fighter is steered from one to the next. The end of the way: stand and face the
 //!   threat ([`AiFlight::next`] is `None`), which is also what a cornered actor does (a partial way) and one with no way.
 //!   A way that leads past the threat, nearer than `ai.morale.clear_m`, is no way: nobody runs into who struck them.
@@ -53,7 +53,7 @@ pub const ENABLED: Def<bool> = gp(def!(bool "ai.flight.enabled" = false)
 pub const FLEE_M: Def<f32> = gp(def!(float "ai.morale.flee_m" = 30.0)
     .range(5.0, 200.0)
     .unit(Unit::Meters)
-    .help("A fleeing NPC runs to the nearest place at least this far from the threat"));
+    .help("A fleeing NPC runs to the nearest place at least this far from the threat; struck from farther off than this, at least this much farther still"));
 pub const REPLAN_M: Def<f32> = gp(def!(float "ai.morale.replan_m" = 5.0)
     .range(0.5, 50.0)
     .unit(Unit::Meters)
@@ -128,6 +128,8 @@ pub struct AiFlight {
     stood: Option<u64>,
     /// Where the threat was when the way was asked for.
     planned: Option<WorldPos>,
+    /// The way of the last blow has not come yet.
+    fresh: bool,
     request: Option<RequestId>,
 }
 
@@ -233,7 +235,7 @@ pub fn start_flights(
         let body = loco(body);
         let home = match flight {
             Some(mut f) if !f.over => {
-                (f.from, f.threat_at, f.struck, f.stood, f.planned) = (from, threat_at, now, None, None);
+                (f.from, f.threat_at, f.struck, f.stood, f.planned, f.fresh) = (from, threat_at, now, None, None, true);
                 continue;
             }
             Some(f) => f.home,
@@ -253,6 +255,7 @@ pub fn start_flights(
             struck: now,
             stood: None,
             planned: None,
+            fresh: true,
             request: None,
         });
     }
@@ -322,6 +325,8 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
     if let Some(id) = flight.request {
         if let Some(reply) = q.take(id) {
             flight.request = None;
+            // Struck again since it asked: that blow's way is still to come.
+            flight.fresh &= flight.planned.is_none();
             // No way at all: it stands until the threat moves.
             flight.way = reply.result.map(|r| r.waypoints.into_iter().map(|l| l.pos).collect()).unwrap_or_default();
             if leads_past(pos, &flight.way, flight.threat_at, cfg.clear_m) {
@@ -336,12 +341,16 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
         }
     }
     let moved = flight.planned.is_none_or(|p| p.delta_f32(flight.threat_at).length() >= cfg.replan_m);
-    let near = flight.planned.is_none() || pos.delta_f32(flight.threat_at).length() < cfg.flee_m;
+    let away = pos.delta_f32(flight.threat_at).length();
+    let near = flight.planned.is_none() || away < cfg.flee_m;
     if !moved || !near {
         return;
     }
+    // Struck from beyond `flee_m`, they stand far enough already; any place that much farther from the threat is at least
+    // `flee_m` from here. Nearer, more than `flee_m` could leave only a place behind the threat, which is no way.
+    let min_dist = if flight.fresh && away >= cfg.flee_m { cfg.flee_m + away } else { cfg.flee_m };
     let ws = &nav.worldspace;
-    let goal = Goal::Away { from: Location::new(ws.clone(), flight.threat_at), min_dist: cfg.flee_m };
+    let goal = Goal::Away { from: Location::new(ws.clone(), flight.threat_at), min_dist };
     let query = PathQuery::new(nav.class, Location::new(ws.clone(), pos), goal, nav.filter.clone());
     flight.request = Some(q.request(actor.0, query, PathPriority::Combat));
     flight.planned = Some(flight.threat_at);

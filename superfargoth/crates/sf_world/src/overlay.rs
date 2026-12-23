@@ -114,13 +114,14 @@ impl PlacementOverlay {
     }
 
     /// Removes a placement from the world (picked up, destroyed). A spawned
-    /// object is forgotten entirely, state included; an authored one that is hidden stays marked
-    /// so, for when it is put back.
+    /// object is forgotten entirely, state included. An authored one that is hidden stays marked
+    /// so, for when it is put back, and loses its reset stamp: that was of an earlier change, and
+    /// would bring back what was taken. A removal the world may undo (a break) is stamped after it.
     pub fn remove(&mut self, id: PlacementId) {
         self.unplace(id);
+        self.deltas.remove(&id);
         if self.spawned.remove(&id) {
             self.state.remove(&id);
-            self.deltas.remove(&id);
             self.disabled.remove(&id);
         } else {
             self.removed.insert(id);
@@ -490,6 +491,10 @@ impl PlacementOverlay {
             out.buckets.entry((WorldspaceId::new(ws), p.transform.pos.cell.to_array())).or_default().insert(id);
             out.placed.insert(id, (WorldspaceId::new(ws), p));
         }
+        // Older builds kept the stamp of a change made before the removal, which would bring back what was taken. A
+        // removal is no `State` (the class of an object that is there), so such a stamp is always one of those.
+        let removed = &out.removed;
+        out.deltas.retain(|id, d| d.class != ResetClass::State || !removed.contains(id));
         Ok(out)
     }
 }

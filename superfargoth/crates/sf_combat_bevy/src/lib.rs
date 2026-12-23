@@ -52,8 +52,10 @@ pub mod feel;
 pub mod lock;
 pub mod marker;
 pub mod npc;
+pub mod npc_shot;
 pub mod projectile;
 pub mod settings;
+pub mod shot_line;
 mod standard;
 pub mod strike;
 pub mod swing_world;
@@ -72,7 +74,11 @@ mod tests_marker;
 #[cfg(test)]
 mod tests_npc;
 #[cfg(test)]
+mod tests_npc_shot;
+#[cfg(test)]
 mod tests_projectile;
+#[cfg(test)]
+mod tests_shot_line;
 #[cfg(test)]
 mod tests_settings;
 
@@ -98,7 +104,8 @@ pub enum CombatSystems {
     Step,
     /// After [`Self::Step`]: this tick's launches and clears ([`projectile`], with [`projectile::SfProjectilePlugin`]).
     Launch,
-    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies.
+    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies or a shooter looks
+    /// along its line ([`shot_line`]).
     Targets,
     /// Projectiles in flight against bodies and the world.
     Delivery,
@@ -274,6 +281,11 @@ pub struct HitLanded {
     /// The rules' push on the defender's body, N·s (`sf_combat::Outcome::push`): the impulse its physical reaction
     /// takes at `point`, along the blow. 0: none.
     pub push: f32,
+    /// Health damage the blow carried before the defender's guard, armour, resistances and the difficulty
+    /// (`sf_combat::Outcome::raw`).
+    pub raw: f32,
+    /// Health damage the armour alone took off (`sf_combat::Outcome::absorbed`).
+    pub absorbed: f32,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -431,22 +443,14 @@ fn step<R: CombatRules + Resource>(
     let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
     let begun: Vec<_> = units.iter().filter(|u| u.fight.swing.as_ref().is_some_and(|s| s.start == tick.0)).filter_map(|u| Begun::of(u, &units)).collect();
     drop(units);
-    if data.trace {
-        for t in out.trails.drain(..) {
-            let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
-            data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
-            data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
-        }
-    } else {
-        data.trails.clear();
-    }
+    keep_trails(data, &mut out, &ids, &swings, anchor);
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     let movesets = &data.movesets;
     let move_name = |key: sf_action::RuleKey| movesets.sheets.values().find_map(|s| s.moves.moves.get(&key)).map_or_else(|| format!("{key:?}"), |m| m.id.clone());
     log_begun(&begun, &ids, &name, &move_name);
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, .. } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, .. } => {
                 let state = doing.get(&defender).map_or_else(String::new, |&(mov, at, lock)| {
                     format!(", from the {side:?} during {} at {:.2} s{}", move_name(mov), at.secs(), if lock { ", locked on" } else { "" })
                 });
@@ -454,7 +458,7 @@ fn step<R: CombatRules + Resource>(
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
                     bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}{state}", name(attacker), name(defender), damage.total());
-                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push });
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed });
                 }
             }
             CombatEvent::Died { who, killer } => {
@@ -496,6 +500,19 @@ fn step<R: CombatRules + Resource>(
         }
     }
     data.events = out.events;
+}
+
+/// Keeps the blade trails of the running swings for the debug view while it asks for them (`CombatData::trace`).
+fn keep_trails(data: &mut CombatData, out: &mut CombatOutput, ids: &HashMap<CharacterId, Entity>, swings: &HashMap<CharacterId, sf_action::Tick>, anchor: WorldPos) {
+    if !data.trace {
+        data.trails.clear();
+        return;
+    }
+    for t in out.trails.drain(..) {
+        let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
+        data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
+        data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
+    }
 }
 
 /// A gate refusal this tick flashes the stamina bar.

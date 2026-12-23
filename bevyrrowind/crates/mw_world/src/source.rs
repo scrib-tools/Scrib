@@ -29,6 +29,9 @@ pub const ACTIVATOR: PlacementClass = PlacementClass::Custom(2);
 /// (spec `rockgen.md` "(f) Placement in the game"). In [`MOVER_SOLID`]: their collision is the variant hull
 /// (`mw_walkers_bevy` `physics_rocks.rs`, RG-P5b).
 pub const ROCK_LIBRARY: PlacementClass = PlacementClass::Custom(3);
+/// The plants of a world folder's `scatter/`, a class per layer (model id `standin/<species>`, `mw_worldgen`
+/// `world_scatter.rs`): canopy, understorey, ground.
+pub const SCATTER_PLANTS: [PlacementClass; 3] = [PlacementClass::Custom(4), PlacementClass::Custom(5), PlacementClass::Custom(6)];
 /// The classes the mover collides with: the physics hook gives them static bodies
 /// (`mw_walkers_bevy` `physics.rs` `hook`) and the navmesh bake takes their `collision.cook`
 /// shapes as geometry (`mw_bake::nav::is_solid`). One list, so the two never disagree.

@@ -327,6 +327,10 @@ impl Host for RunHost<'_> {
         true
     }
 
+    fn say_done(&mut self, target: &AstTarget) -> bool {
+        self.run.say_done(&api::target(target))
+    }
+
     fn stream_music(&mut self, file: &str) -> bool {
         self.run.stream_music(file);
         true

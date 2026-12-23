@@ -42,11 +42,10 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 | Field | Meaning |
 |---|---|
 | `verb` | the verb it answers |
-| `match` | optional, as `sf.interact.bind` (`record`, `model`, `prefix`, `class`); none = every object with the verb |
+| `match` | optional, as `sf.interact.bind` (`record`, `model`, `prefix`, `class`); none = every object whose def has the verb; an object without a def has no verbs, so no outcome |
 | `def` | instead of `match`: the objects an `sf.interact.def` layer applies to. The most specific wins: record > def > model > longest prefix > class > every |
 | `needs` | list of `(tags, say)`: checked in the gate step over the object's state and user tags; the first that fails refuses the use with its reason `say`. `requires` on the verb still hides it instead |
 | `adds`, `removes` | object states: a name with a time to live or until removed. States already feed `requires`, so toggles, cooldowns and "is empty now" need no other word |
-| `sends` | verbs to run on linked objects (`sf.interact.link`); not a field yet (IN34) |
 | `say`, `sound`, `clip`, `effect` | text key, sound, a short gesture, particles: names the host resolves |
 | `noise` | `(reach_m, kind, reveals_maker)` others hear, through the existing noise path |
 | `gives`, `takes`, `stats` | item and amount, stat and amount: names the host resolves |
@@ -54,7 +53,7 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 
 States and links are the framework's; everything else goes out as one message `OutcomeRequested` that the host carries out.
 A name the host does not know is a logged data issue, never a crash. Every outcome must have something to notice: an
-outcome with none of `say`, `sound`, `clip`, `effect`, `adds`, `removes`, `sends`, `opens` is a data issue.
+outcome with none of `say`, `sound`, `clip`, `effect`, `adds`, `removes`, `opens` is a data issue.
 
 `sf.interact.link`: `from` and `to` objects by name (a level object's name, or a placement), and which verb runs on `to`
 when `from` runs which verb. The target's verb passes the same gates as a script's `Activate` and never runs scripts again.
@@ -72,9 +71,9 @@ A chain of links ends after a tunable number of steps.
 **As built (IN49a, 2026-12-22).** Core `sf_interaction::outcome`, shell `sf_interaction_bevy::outcome`.
 - **Adding a state declares it**: `Vocabulary::add_records` makes every `adds` name a known tag, so a verb's `requires`
   can name it and a typo there is an issue. `adds` is a map, `{ "ringing": Secs(4.0), "marked": UntilRemoved }`, so a mod
-  patches one state. `lit`, `door.open` and the host's `Vocabulary::owned` tags can be tested, never set.
-- **Bad entries**: skipped with one issue; a bad `verb`, `match`, `def` or need drops the whole record, because an
-  outcome without its condition gives for nothing what the condition guards.
+  patches one state. `lit`, `door.open`, `burning`, `charred` and the host's `Vocabulary::owned` tags can be tested, never set.
+- **Bad entries**: skipped with one issue; a bad `verb`, `match`, `def`, need, `takes`, `adds` or `removes` drops the
+  whole record, because without what bounds it an outcome gives for nothing or without end.
 - **Which object**: a placement's facts are those its hook last gave `InteractionData::resolve` for that base record. An
   object that never went through it matches by record, prefix and "every" only.
 - **Order**: gate in `ActivationSystems::Gates`; apply in `Update` before the shell's own defaults, on approval, not on
@@ -84,3 +83,61 @@ A chain of links ends after a tunable number of steps.
 - **Refusal text**: `InteractionData::reason_text(reason)`; `None` for another gate's reason.
 - **For IN49b**: the host fills `Vocabulary::owned` with its lock tags, orders its lock gate before
   `OutcomeSystems::Gate`, and checks the names in `HostEffects` (the framework cannot).
+
+**As built (IN49b, first part, 2026-12-22).** The game's host, for the player only: `mw_rpg_bevy::use_outcome` and
+`mw_interaction_bevy::object_states`.
+- **Done**: `takes` refused before the use when the bag lacks them, then `takes`, `gives`, `stats` (pools), `say` as a
+  toast, `sound` at the object (anyone's use); each refusal's text; states saved to the overlay and restored once per stay; lock
+  and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
+- **Not yet**: `opens` (one logged issue per record). `effect` and `clip`: "As built (gesture)" below.
+- **Test level `touch-lab`**: nine objects (four of them IN34's), all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
+  exchange (`mw_exterior_bevy` `level::touch_lab_tests`). A price the player cannot pay has no text of its own in the record:
+  the game's general one is told.
+- A timed state saved and loaded has the time left at its last change, not at the unload: the unload's blob is not
+  written, because a discarded world unloads too.
+- A script's use passes the gates like a hand's (needs, price); one without a verb counts as the verb its default runs
+  (`meant_verb`: a door's toggle, a light's, else the best offered).
+- The lock gate refuses only the verbs that open; any other data verb runs on a locked object unless a need names the
+  lock's tag.
+
+**As built (gesture, 2026-12-23).** `effect` is an `FxRequest` at the object, whoever used it. For the player,
+`mw_rpg_bevy::use_outcome` asks for a gesture and `mw_player_bevy::use_gesture` shows it.
+- **Which**: `clip` is a slot of `animation/sources.ron`, played in the graph's `upper` slot below every other move; without one,
+  or if the body lacks it (logged once), the free hand reaches: right with the weapon away, left with it drawn, none if that hand
+  holds a torch, a shield or a two-hander. Not in a direction the arm cannot go.
+- **Where**: the point of the object the eye rests on at the use (`Focus::at`), else its pivot; within the arm.
+- **Only what the player's hand used**: `OutcomeRequested::by_hand`; a link's or a script's use shows none. So an object whose
+  script answers the press and activates it itself shows none either.
+- **Tunables** `mw.use_gesture.*` (times, share of the arm, angles, blends; all guesses) with the switch `enabled`, on.
+- Not built: fingers and palm of the reach, a hand that stays on a lever as it moves, characters.
+
+**As built (IN34, core and shell, 2026-12-22).** Core `sf_interaction::link`, shell `sf_interaction_bevy::link`.
+- **Record**: `define(kind: "sf.interact.link", id: "mill_gate", value: (from: "level:mill/crank", to: ["level:mill/gate"],
+  runs: { "pull": "open", "push_back": "close" }))`. The lever is an ordinary object: its position is a state its own outcome
+  sets (`adds: { "thrown": UntilRemoved }`; a button `Secs(1.0)`), so `SlotKind::Lever` stays unused.
+  (decided by the agents, owner to confirm)
+- **Names** are the host's: `LinkNames`. A link whose source is not known here is silent (it belongs to another place), an
+  unknown target or a target without the verb is one `LinkReport`.
+- **A use that counted** (`outcome`'s apply: offered, no need unmet) is passed on as a `ScriptActivate` by the same actor, so
+  gates run and scripts do not; a lock refuses as for a hand and the lever stays thrown. A verb the target does not offer
+  now (a gate already open) is silent. `requires` of the target reads its states and the tags of the actor's `InteractionUser`.
+- **Chains** end at a link passed already or after `interact.link.max_steps` (8, 1-32, Guess) links, one report per data rebuild.
+- **Absent target**: per link the last verb waits. `LinkPended` asks the host to save it (`PendingLinks`, overlay owner `link`,
+  on the target), `LinkPendingRest` on the target's insert gives it back, `LinkSettled` clears it.
+- **A target that never answers** (2026-12-22): one that is loaded (`ScriptPlacements`) and still has no def 2 ticks later is
+  `NoUses`, one that comes back without the verb `NoVerb`: one report each, and its waiting use is settled. A `ref:` name whose
+  file is not loaded, or whose number no loaded cell has, is no name (`links::check_refs`, at each data rebuild):
+  `UnknownTarget` or `UnknownSource`, nothing waits. Left: a use saved for a target that a changed mod later loads without a
+  def stays in the save (nothing reads it).
+- **The game's part** (2026-12-22): `mw_interaction_bevy::links` saves the waiting uses (owner `link`, class `State`), hands them
+  back on each insert, warns each `LinkReport` and knows `ref:<content file>#<index>`; a level adds `level:<level>/<name>` for its
+  hook objects and named `placed` records (`mw_exterior_bevy` `level/link_names.rs`).
+- **A level's gate**: `level::spawn` gives an object whose def has a door slot a kinematic body in `DoorBodies` and a
+  `DoorPivot`. Its rest is saved as any door's (`door::save_rest`) and restored on its first insert (`object_states`). A def that
+  gets its door slot in a live reload swings after the next start.
+- **Shown in `touch-lab`**: a lever and its gate, a button and the bell, a stuck lever that says why; only records.
+- **Leaving a world** (2026-12-22): "Main menu" unloads nothing object by object, so `forget_world` (shell, then the adapter's own
+  tables, called by `teardown.rs`) drops every table and unread message at once; a level's objects are indexed anew with the next
+  world. A save loaded in place: `forget_restored` stops saving what still stands, the cells and the level's objects
+  (`sf_level_bevy::points::reload`) go out and in again, and the unload's blob says so (`ObjectStatesChanged::unload`).
+- Not built: a delay, a target shut by hand telling its lever, `WorldChange` `Switched`; no link in the real game's data yet.

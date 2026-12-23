@@ -839,7 +839,7 @@ fn a_locked_save_is_waited_for_and_not_called_damaged() {
 pub(crate) fn with_extra(path: &Path, extra: &[(SectionKey, u32, SectionFlags, Vec<u8>)]) -> PathBuf {
     let f = SaveFile::open(std::fs::read(path).unwrap()).unwrap();
     let mut w = SaveWriter::new(FileKind::World, &f.meta().unwrap());
-    for e in f.entries().iter().skip(1) {
+    for e in f.entries().iter().skip(1).filter(|e| extra.iter().all(|x| x.0 != e.key)) {
         w.add_stored(e, f.stored(&e.key).unwrap(), e.flags).unwrap();
     }
     for (k, v, flags, raw) in extra {
@@ -1284,4 +1284,20 @@ fn with_section(path: &Path, key: &SectionKey, version: u32, raw: &[u8]) -> Path
     let out = path.with_extension("changed.sfsave");
     std::fs::write(&out, w.finish()).unwrap();
     out
+}
+
+/// A newer build's records made in play: the save is refused by name and this game's records stay.
+#[test]
+fn a_newer_sf_records_is_refused_before_anything_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let base = save(&mut a, SaveRequest::quick());
+    let (mut b, _) = new_game(dir.path());
+    b.world_mut().resource_mut::<Records>().0.next_id = 7;
+    let before = b.world().resource::<Records>().0.clone();
+    let (key, version) = (sections::key(sections::RECORDS), sections::RECORDS_VERSION + 1);
+    let newer = with_extra(&base.path, &[(key.clone(), version, SectionFlags::NONE, vec![0])]);
+    let err = load(&mut b, LoadRequest::path(&newer)).unwrap_err();
+    assert_eq!(err, LoadError::Migrate(MigrateError::TooNew { key, version, current: sections::RECORDS_VERSION }));
+    assert_eq!(b.world().resource::<Records>().0, before);
 }

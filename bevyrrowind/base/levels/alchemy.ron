@@ -1,0 +1,40 @@
+// Synthetic test level (docs/specs/test-levels.md): the brewing room (crafting-adapter.md "Alchemy", scene `level-alchemy`,
+// check AL-1). Meters, y up, x east, z south. A 10 m square room with 3 m walls, the player in the middle, and in the bag
+// all that brewing needs. The mortar's "Mix" opens the brewing screen (the scene switches `alchemy.enabled` on).
+// Ids, qualities and effects: github.com/cryxli/tes3 `data/items.js` and github.com/tes3mp-scripts/CustomAlchemy
+// `initialData.lua` (both opened 2026-12-22, they agree); `level/alchemy_lab_tests.rs` checks them over a real install.
+(
+    name: "alchemy",
+    description: "10 m square room, the player in the middle with a mortar, two calcinators and seven ingredients in the bag",
+    weather: Some("clear"),
+    hour: Some(12.0),
+    cameras: [
+        (name: "room", eye: (0.0, 2.2, 4.0), target: (0.0, 1.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (14.0, 14.0))),
+        (name: "wall-north", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, -5.15), material: Grey),
+        (name: "wall-south", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, 5.15), material: Grey),
+        (name: "wall-west", shape: Box(size: (0.3, 3.0, 10.0)), at: (-5.15, 0.0, 0.0), material: Grey),
+        (name: "wall-east", shape: Box(size: (0.3, 3.0, 10.0)), at: (5.15, 0.0, 0.0), material: Grey),
+    ],
+    player_items: [
+        // The tools: a mortar (quality 1), and a worse (0.5) and a better (1) calcinator; the best of a kind counts.
+        ("apparatus_j_mortar_01", 1),
+        ("apparatus_a_calcinator_01", 1),
+        ("apparatus_j_calcinator_01", 1),
+        // Restore Health in all three; Wickwheat and Scrib Jelly also have Fortify Willpower.
+        ("ingred_marshmerrow_01", 8),
+        ("ingred_wickwheat_01", 8),
+        ("ingred_resin_01", 5),
+        ("ingred_scrib_jelly_01", 3),
+        // Restore Fatigue and Fortify Fatigue in both; Hound Meat and Marshmerrow also have Detect Enchantment.
+        ("ingred_hound_meat_01", 6),
+        ("ingred_scuttle_01", 6),
+        // Fortify Health, Fortify Strength, Spell Absorption, Vampirism: nothing in common with any of the others.
+        ("ingred_vampire_dust_01", 2),
+    ],
+)

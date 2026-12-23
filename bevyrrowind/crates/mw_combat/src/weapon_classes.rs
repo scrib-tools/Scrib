@@ -32,6 +32,9 @@ pub struct WeaponClass {
     /// the default row).
     #[serde(default)]
     pub ammo: Vec<String>,
+    /// It shoots the held weapon itself, a piece at a time: a launcher that needs no [`Self::ammo`].
+    #[serde(default)]
+    pub own_ammo: bool,
     /// The sheet file's name in `combat/movesets/` ([`sheet_path`]).
     pub sheet: String,
     /// The draw clip's slot; its attach key puts the weapon in the hand.
@@ -41,10 +44,10 @@ pub struct WeaponClass {
 }
 
 impl WeaponClass {
-    /// Its weapons need ammunition.
+    /// Its weapons shoot: ammunition, or themselves.
     #[must_use]
     pub fn launcher(&self) -> bool {
-        !self.ammo.is_empty()
+        self.own_ammo || !self.ammo.is_empty()
     }
 }
 
@@ -63,6 +66,12 @@ pub struct WeaponClasses {
 #[must_use]
 pub fn sheet_path(sheet: &str) -> String {
     format!("combat/movesets/{sheet}.ron")
+}
+
+/// The VFS path of how an NPC fights with a sheet (`sf_combat::npc::Tactics`); optional: without one it fights by the default class.
+#[must_use]
+pub fn tactics_path(sheet: &str) -> String {
+    format!("combat/tactics/{sheet}.ron")
 }
 
 impl WeaponClasses {
@@ -119,9 +128,12 @@ mod tests {
         let (t, issues) = WeaponClasses::or_shipped(Ok(WEAPON_CLASSES.clone()));
         assert_eq!(issues, Vec::<String>::new());
         assert_eq!(t, WeaponClasses::shipped());
-        assert!(t.default.is_some() && t.classes.len() == 2);
+        assert!(t.default.is_some());
         assert!(t.rows().all(|r| r.launcher() != (sheet_path(&r.sheet) == crate::SWORD_1H_PATH)), "a launcher has its own sheet, the rest the sword's");
-        assert_eq!((&t.classes["bow"].types[..], &t.classes["bow"].ammo[..]), (&["bow".to_owned()][..], &["arrow".to_owned()][..]));
+        for (class, ammo) in [("bow", "arrow"), ("crossbow", "bolt")] {
+            assert_eq!((&t.classes[class].types[..], &t.classes[class].ammo[..]), (&[class.to_owned()][..], &[ammo.to_owned()][..]));
+        }
+        assert_eq!(t.classes.iter().filter(|(_, c)| c.own_ammo).map(|(n, c)| (n.as_str(), c.types.join(" "), c.ammo.len())).collect::<Vec<_>>(), [("thrown", "thrown".to_owned(), 0)]);
     }
 
     #[test]

@@ -18,7 +18,7 @@ mod sheet;
 mod table;
 mod test_model;
 
-pub use ops::{ApplyCtx, Cause, CauseKind, StatEvent, StatOp, StatOwner, TickCtx, apply, set_current, tick};
+pub use ops::{ApplyCtx, Cause, CauseKind, Life, StatEvent, StatOp, StatOwner, TickCtx, apply, apply_within, set_current, tick};
 pub use rules::{DerivedModel, IncreaseSource, Inputs, LevelOffer, LevelingModel, Refused, Rules, SkillUseModel};
 pub use save::{CounterSave, LoadReport, PoolSave, SheetSave, ValueSave};
 pub use sheet::{Layer, Membership, ModOp, Modifier, PoolStat, Settle, Sheet, SheetRead, SourceId, SourceKind, ValueStat};
