@@ -40,6 +40,7 @@ pub mod rig;
 mod rules;
 mod shape;
 mod sheet;
+mod socket_path;
 pub mod shot;
 mod step;
 pub mod tokens;
@@ -81,5 +82,6 @@ pub use sheet::{
     At, CompiledSheet, Costs, Defaults, DrawDef, DrawSpec, GuardDef, GuardSpec, HitDef, HitMask, HitRow, HitSource, HitStopDef, IncludeDef, MaskDef, MoveDef, MoveSpec, MoveTable, Movesets, REACTION_FREE, ReactionDef, SheetDef, SheetError, UseItemDef,
     SlotSpan, WeaponDef, WindowDef, compile, load,
 };
+pub use socket_path::PathPoint;
 pub use shot::{Shot, ShotContact, ShotPower, shot_direction};
 pub use step::{Body, CombatCtx, CombatEvent, CombatOutput, GuardResult, HOSTILE_RANGE, SocketSource, SocketTracks, Trail, Unit, WhiffReason, gate, hurt_pose, step};

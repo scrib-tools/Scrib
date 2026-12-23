@@ -1,0 +1,46 @@
+// Where a drawn body goes while a move plays, written as in weapon.ron: `at` is how far it is off its place, `turn`
+// how it leans about its feet (the second number: forward, minus is back). A slot without a line leaves it upright. A dead
+// one stays as the last point has it.
+{
+    "stick.hit": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.08, at: (0.0, 0.0, 0.0), turn: (0.0, -15.0, 0.0)),
+        (t: 0.35, at: (0.0, 0.0, 0.0)),
+    ],
+    "stick.death": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.5, at: (0.0, 0.3, 0.0), turn: (0.0, -90.0, 0.0)),
+    ],
+    "brute.swipe": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.4, at: (0.0, 0.0, 0.0), turn: (-25.0, -8.0, 0.0)),
+        (t: 0.55, at: (0.0, 0.0, 0.0), turn: (-25.0, -8.0, 0.0)),
+        (t: 0.7, at: (0.0, 0.0, 0.0), turn: (20.0, 12.0, 0.0)),
+        (t: 1.2, at: (0.0, 0.0, 0.0)),
+    ],
+    "brute.slam": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.6, at: (0.0, 0.0, 0.0), turn: (0.0, -15.0, 0.0)),
+        (t: 0.9, at: (0.0, 0.0, 0.0), turn: (0.0, -15.0, 0.0)),
+        (t: 1.05, at: (0.0, 0.0, 0.0), turn: (0.0, 25.0, 0.0)),
+        (t: 1.7, at: (0.0, 0.0, 0.0)),
+    ],
+    "brute.hit": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.1, at: (0.0, 0.0, 0.0), turn: (0.0, -20.0, 0.0)),
+        (t: 0.5, at: (0.0, 0.0, 0.0)),
+    ],
+    "brute.death": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.7, at: (0.0, 0.4, 0.0), turn: (0.0, -90.0, 0.0)),
+    ],
+    "post.hit": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.08, at: (0.0, 0.0, 0.0), turn: (0.0, -18.0, 0.0)),
+        (t: 0.3, at: (0.0, 0.0, 0.0)),
+    ],
+    "post.death": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.45, at: (0.0, 0.35, 0.0), turn: (0.0, -90.0, 0.0)),
+    ],
+}
