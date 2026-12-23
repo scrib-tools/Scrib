@@ -217,8 +217,8 @@ fn a_fighter_handed_another_weapon_in_a_swing_ends_the_swing() {
     let mut app = App::new();
     app.insert_resource(PlayerCombat { sheet: Some(sword.clone()), classes }).init_resource::<combat::CombatTuning>().insert_resource(book);
     app.add_systems(Update, fighter_arms::arm_fighters);
-    let id = sf_action::CharacterId(9);
-    let mut who = ActionCharacter::new(id, sf_action::ActionState::new(sword.rule_key("light1")), sf_action::CharacterParams::default());
+    let id = CharacterId(9);
+    let mut who = ActionCharacter::new(id, ActionState::new(sword.rule_key("light1")), CharacterParams::default());
     who.state.mode.moveset = Some(sword.key);
     let fighter = mw_combat::fighter(id, &sword, 10.0, 10.0, (0.3, 1.8), true);
     let body = app.world_mut().spawn((who, Combatant::new(fighter), npc_fighters::NpcFighter::default())).id();
@@ -226,7 +226,7 @@ fn a_fighter_handed_another_weapon_in_a_swing_ends_the_swing() {
     let sheet = |app: &App| app.world().get::<Combatant>(body).unwrap().fighter.moveset;
     app.update();
     assert_eq!(sheet(&app), sword.key, "in the swing");
-    app.world_mut().get_mut::<ActionCharacter>(body).unwrap().state.mov = sf_action::RuleKey::of("loco");
+    app.world_mut().get_mut::<ActionCharacter>(body).unwrap().state.mov = RuleKey::of("loco");
     app.update();
     assert_eq!(sheet(&app), zorp.key, "after it");
 }

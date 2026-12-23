@@ -836,7 +836,7 @@ pub fn fit_blades(
     worn.retain(|&e, _| combatants.contains(e));
     // The combatants, not the holders: a street holds things, a handful fight.
     for (owner, mut c, children) in &mut combatants {
-        for holder in std::iter::once(owner).chain(children.into_iter().flat_map(|c| c.iter())) {
+        for holder in std::iter::once(owner).chain(children.into_iter().flat_map(RelationshipTarget::iter)) {
             let Ok(props) = held.get(holder) else { continue };
             let moveset = c.fighter.moveset;
             if !props.is_changed() && worn.get(&owner) == Some(&moveset) {

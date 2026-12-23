@@ -223,8 +223,11 @@ pub(crate) fn promote(
     }
 }
 
+/// Fighters [`bring_out`] reads.
+type Engaged = (Entity, &'static NpcEngage, Option<&'static CharacterReadiness>);
+
 /// A fighter with somebody to fight has its weapon out (module docs, "The weapon").
-fn bring_out(mut commands: Commands, fighters: Query<(Entity, &NpcEngage, Option<&CharacterReadiness>), (With<NpcFighter>, Without<Dying>)>) {
+fn bring_out(mut commands: Commands, fighters: Query<Engaged, (With<NpcFighter>, Without<Dying>)>) {
     for (root, engage, readiness) in &fighters {
         if engage.target.is_some() && readiness.is_none_or(|r| r.0 != Readiness::Drawn) {
             commands.entity(root).insert(CharacterReadiness(Readiness::Drawn));
