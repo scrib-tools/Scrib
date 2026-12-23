@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{Level, LevelError, LevelShore, Material, Shape};
+use crate::{Level, LevelError, LevelShore, Material, Shape, WornItem};
 
 const SAMPLE: &str = r#"
 (
@@ -396,6 +396,19 @@ fn known_abilities_parse_in_order_default_to_none_and_are_checked() {
     assert_eq!(with(r#""zz_spark", "zz_leap""#).expect("parses").player_known, ["zz_spark", "zz_leap"]);
     let Err(LevelError::Invalid { problems, .. }) = with(r#""zz_spark", " ""#) else { panic!("an empty id accepted") };
     assert_eq!(problems, ["empty player_known ability"]);
+}
+
+#[test]
+fn worn_items_parse_in_order_default_to_none_and_are_checked() {
+    assert!(Level::parse(SAMPLE).expect("a level without the field").player_worn.is_empty());
+    let with = |list: &str| Level::parse(&SAMPLE.replace("objects: [", &format!("player_worn: [{list}],\n    objects: [")));
+    let worn = |item: &str, condition| WornItem { item: item.to_owned(), condition };
+    let two = with(r#"(item: "zz_blade", condition: Some(5)), (item: "zz_hat")"#).expect("parses").player_worn;
+    assert_eq!(two, [worn("zz_blade", Some(5)), worn("zz_hat", None)], "no condition: whole");
+    for bad in [r#"(item: " ")"#, r#"(item: "zz_hat", condition: Some(0))"#] {
+        let Err(LevelError::Invalid { problems, .. }) = with(bad) else { panic!("{bad} accepted") };
+        assert_eq!(problems, ["empty player_worn item or zero condition"]);
+    }
 }
 
 #[test]

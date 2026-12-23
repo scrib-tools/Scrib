@@ -24,6 +24,7 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 rodio.workspace = true
 sf_audio.workspace = true
 sf_records.workspace = true
+sf_tunables_bevy.workspace = true
 # Names the mod of a broken sound file.
 sf_vfs.workspace = true
 thiserror.workspace = true

@@ -335,7 +335,7 @@ pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Pr
 /// Settings with a live consumer of the store (the audio mixer reads the volume page, `mw_rpg_bevy` `player_options.rs` the
 /// game's own interface rows, `sf_ui_bevy` `display.rs` the Display page).
 fn applies_live(key: &str) -> bool {
-    key.starts_with("sf.audio_") || key.starts_with("ui.") || sf_ui::display::is_display_key(key)
+    key.starts_with("sf.audio_") || key.starts_with("ui.") || key.starts_with("camera.") || sf_ui::display::is_display_key(key)
 }
 
 /// Option changes go to the store (saved into the profile when the menus close, consumers
@@ -466,7 +466,13 @@ pub(crate) mod tests {
 
     /// The test app, `extra` added before it finishes.
     pub(crate) fn app_with(extra: impl FnOnce(&mut App)) -> App {
+        app_with_first(|_| {}, extra)
+    }
+
+    /// [`app_with`], with `first` before every plugin (asset sources).
+    pub(crate) fn app_with_first(first: impl FnOnce(&mut App), extra: impl FnOnce(&mut App)) -> App {
         let mut app = App::new();
+        first(&mut app);
         app.add_plugins((
             MinimalPlugins,
             TransformPlugin,

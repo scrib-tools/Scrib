@@ -11,9 +11,11 @@ a console and BRP for agents.
   `uses`, `extract`, `which`, `nif`, `anim`, `nif-sweep`, `weather`, `furniture-census`, `anim-sources`. Build and
   content: `bake` (`mw_boot_bevy/src/bake.rs`: collision, terrain, nav, far field, textures), `mods`
   (profiles, load order). Viewers: `view "<cell>"`, `character`, `scene <name>`. `clip-preview` only with feature `dev`.
+- **What the player carries and wears in a level**: `player_items` (the pack) and `player_worn` (on, each at its condition), given once by
+  `mw_exterior_bevy/src/level/pack.rs`; `player_held` is only shown in the hands, until the player has something of their own there.
 - **What the player knows in a level**: `player_known` of the level file (host ids, the first readied), taught once by
   `mw_exterior_bevy/src/level/known.rs`, which also has the kit action `fill_pools` (health and magicka of everyone alive).
-  What they carry: `player_items` (the pack) and `player_equipped` (equipped by the game's rules), once, by `mw_exterior_bevy/src/level/pack.rs`.
+  What they carry: `player_items` (the pack), `player_equipped` (equipped by the game's rules) and `player_worn` (on, each at its condition), once, by `mw_exterior_bevy/src/level/pack.rs`.
 - **A thing in a character's hands**: `held: Some((use_id: "<use record>", by: Some("<spawn>")))` on a box of the level file (no
   `by`: the player; `collide: false`), put into the hands and back by the kit action `hold` (`mw_exterior_bevy/src/level/held.rs`; level `map-hold`).
 - **Scenes**: `scenes.ron` (`bevyrrowind/base/scenes.ron`, the game base folder; read from `--file`, else the folder, nothing compiled in;
@@ -107,6 +109,16 @@ F3 cycles off / compact / full (top right); console/BRP `flip perfpanel`. Number
   frame) but draw on the CPU: no shader to keep, per-frame bound colours and thread lines, pixel-exact tests. Industry:
   UE `stat unitgraph` (frame/game/draw/GPU lines + budget line), `stat gpu`, RTSS / PresentMon / FrameView frame-time
   graphs, OpenMW F3 bars.
+
+## Crash report
+`main` (`bevyrrowind/apps/bevyrrowind/src/main.rs` `install_crash_report`) installs `sf_diag::crash`
+(`superfargoth/crates/sf_diag/src/crash.rs`) before anything runs: a panic on any thread writes
+`<user data>/crashes/crash-<run>.txt`, scrubbed of folders and names (`crash/scrub.rs`). A start without subcommand also holds a
+marker and streams its log there; after a run that never ended cleanly the next such start says once, over the main menu, where
+the report is (`mw_exterior_bevy/src/crash_report.rs`, text `crash-report-found`). A native crash leaves only its last log lines.
+`sf_diag_bevy/src/crash.rs` holds the log layer, the GPU line and `diag.crash.enabled | keep | log_lines | max_panics`. Leave the
+process with `crash::exit`, never `std::process::exit`, or the next start calls it a crash; a first Ctrl+C in the terminal is a clean end (`ended`). Try it: dev build, console
+`crash.test`, start again. What each kind of death leaves, and the decisions: the spec's "Crash report".
 
 ## Bevy features used
 `bevy_remote` (BRP, via `bevy_brp_mcp`/`bevy_brp_extras`), `bevy_diagnostic`, gizmos, `PipelineCache::waiting_pipelines`

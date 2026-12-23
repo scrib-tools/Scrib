@@ -32,7 +32,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &accent::ACCENT_ANTIC, &accent::ACCENT_OVER, &accent::ACCENT_OVER_S,
     &load::EQUIP_SHARE, &load::HEAVY_RATIO, &load::OVER_SPEED_FLOOR, &load::HEAVY_STAMINA_SCALE,
     &modern::ABSORB_MAX, &modern::AR_HALF, &modern::DIR_MIN_FRAC, &modern::SKILL_DMG_BASE, &modern::SKILL_DMG_PER, &modern::REF_WEIGHT, &modern::WEIGHT_EXP, &modern::CHOP_POISE, &modern::SLASH_POISE, &modern::THRUST_POISE, &modern::BLUNT_MULT, &modern::HIT_ROLL, &modern::WEAPON_DAMAGE, &modern::CREATURE_DAMAGE, &modern::CREATURE_LIMBS,
-    &ranged::ENABLED, &ranged::HEIGHT_FRAC, &ranged::PROMOTE_WAIT_S, &ranged::GRAVITY_MULT,
+    &ranged::ENABLED, &ranged::NPC_ENABLED, &ranged::NPC_MELEE_M, &ranged::NPC_MELEE_S, &ranged::HEIGHT_FRAC, &ranged::PROMOTE_WAIT_S, &ranged::GRAVITY_MULT,
     &noise::HIT_M, &noise::CLASH_M,
     &npc::PROMOTE_RADIUS, &npc::DEMOTE_S, &npc::DEMOTE_MARGIN,
     &poise::BASE, &poise::LIGHT, &poise::MEDIUM, &poise::HEAVY, &poise::PER_ATTR,
@@ -127,6 +127,12 @@ pub fn read_sheet(sheet: &str, read: &dyn Fn(&str) -> Result<String, String>) ->
 #[allow(clippy::unnecessary_wraps)] // [`read_sheet`]'s reader
 pub fn shipped_sheet(name: &str) -> Result<String, String> {
     Ok(mw_base::GAME.text(&weapon_classes::sheet_path(name)))
+}
+
+/// The shipped tactics table of the sheet `name`, if it has one ([`weapon_classes::tactics_path`]).
+#[must_use]
+pub fn shipped_tactics(name: &str) -> Option<String> {
+    std::fs::read_to_string(mw_base::GAME.dir().ok()?.join(weapon_classes::tactics_path(name))).ok()
 }
 
 /// Every slot `sheet` names (moves and reactions, its includes from the shipped sheets), sorted and deduplicated.

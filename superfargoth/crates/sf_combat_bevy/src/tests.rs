@@ -20,7 +20,7 @@ use sf_coords::WorldPos;
 use crate::*;
 
 /// Three light attacks and their reactions on synthetic slots (move time, s).
-const SHEET: &str = r#"(
+pub(crate) const SHEET: &str = r#"(
     id: "app_sword",
     rig: "test",
     defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
@@ -68,6 +68,9 @@ const CLIPS: &[(&str, f32)] = &[
     ("react.app.small.front", 0.4),
     ("react.app.medium.front", 0.6),
     ("dodge.app.roll", 1.0),
+    ("shoot.app.draw", 1.0),
+    ("shoot.app.hold", 1.0),
+    ("shoot.app.loose", 1.0),
 ];
 
 /// The roll's root track: 3 m straight ahead over its clip, easing in and out (a roll ends at rest).
@@ -143,7 +146,7 @@ pub(crate) struct Log(pub(crate) Vec<HitLanded>);
 
 /// The attacker mashes Light until `light3` plays, then idles (NPC fighters write their own).
 #[allow(clippy::needless_pass_by_value)]
-fn script(tick: Res<ActionTick>, sheet: Res<Sheet>, mut chars: Query<&mut ActionCharacter, Without<npc::NpcEngage>>, mut seen: Local<bool>) {
+pub(crate) fn script(tick: Res<ActionTick>, sheet: Res<Sheet>, mut chars: Query<&mut ActionCharacter, Without<npc::NpcEngage>>, mut seen: Local<bool>) {
     for mut c in &mut chars {
         let mut cmd = Command::empty(tick.0);
         if c.id == ATTACKER {
@@ -165,7 +168,12 @@ fn log(mut hits: MessageReader<HitLanded>, mut out: ResMut<Log>) {
 pub(crate) struct Sheet(pub(crate) CompiledSheet);
 
 pub(crate) fn app() -> App {
-    let sheet = sf_combat::load(SHEET, &clip_len).expect("sheet loads");
+    app_with(SHEET)
+}
+
+/// The harness with this sheet.
+pub(crate) fn app_with(sheet: &str) -> App {
+    let sheet = sf_combat::load(sheet, &clip_len).expect("sheet loads");
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, &BASE_RULES);
     sheet.add_rules(&mut rules, &Origin::Mod("test".into()));
@@ -414,6 +422,8 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
         damage: Dealt::default(),
         buildup: Dealt::default(),
         push: 0.0,
+        raw: 0.0,
+        absorbed: 0.0,
     };
     let send = |app: &mut App, h: HitLanded| {
         app.world_mut().write_message(h);
@@ -449,6 +459,51 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
     let log = app.world().resource::<FeelLog>();
     assert_eq!((log.cues[2].material, log.rumbles), (shield, 1));
     assert!(struck.trauma_defender > struck.trauma_attacker);
+}
+
+/// The part a hit meets is the one it sounds like, for every hit; a body without parts has none.
+#[test]
+fn the_struck_place_matches_the_material() {
+    #[derive(Resource, Default)]
+    struct Met(Vec<(Option<usize>, TagId)>);
+    let parts: Vec<TagId> = (0..8).map(|n| TagId::of(&format!("part_{n}"))).collect();
+    let mut app = feel_app(true);
+    app.init_resource::<Met>().add_systems(
+        FixedUpdate,
+        (|mut hits: MessageReader<HitLanded>, struck: StruckMaterial, mut met: ResMut<Met>| met.0.extend(hits.read().map(|h| (struck.place(h), struck.of(h))))).after(CombatSystems::Apply),
+    );
+    let w = app.world_mut();
+    let (attacker, dressed, bare) = (w.spawn_empty().id(), w.spawn(HitMaterial { body: parts.clone(), guard: None }).id(), w.spawn_empty().id());
+    let hit = |defender, hit| HitLanded {
+        attacker,
+        defender,
+        hit,
+        point: WorldPos::ORIGIN,
+        kind: TagId::of("slash"),
+        tier: Tier::Medium,
+        side: Side::Front,
+        guard: GuardResult::Unguarded,
+        feel: sf_combat::feel::MEDIUM,
+        credit: Some(attacker),
+        damage: Dealt::default(),
+        buildup: Dealt::default(),
+        push: 0.0,
+        raw: 0.0,
+        absorbed: 0.0,
+    };
+    for n in 0..40 {
+        app.world_mut().write_message(hit(dressed, n));
+    }
+    app.world_mut().write_message(hit(bare, 0));
+    for _ in 0..3 {
+        app.update();
+    }
+    let mut met = std::mem::take(&mut app.world_mut().resource_mut::<Met>().0);
+    assert_eq!(met.pop(), Some((None, sf_combat::feel::FLESH)));
+    assert_eq!(met.len(), 40);
+    assert!(met.iter().all(|(place, material)| place.is_some_and(|p| parts[p] == *material)), "{met:?}");
+    let places: std::collections::BTreeSet<_> = met.iter().map(|m| m.0).collect();
+    assert!(places.len() > 4, "all over the body: {places:?}");
 }
 
 /// C29m: a body's materials are met per hit by the roll (exact index), flesh with none; a guarded

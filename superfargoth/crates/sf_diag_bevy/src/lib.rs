@@ -30,6 +30,7 @@ use sf_diag::views::{ViewFrame, ViewTable};
 use sf_diag::{Counters, DiagError, Phase, Pose, Recorder, Report, Scenario, ScenarioRun};
 
 mod churn;
+pub mod crash;
 
 #[cfg(feature = "assets")]
 pub use churn::AssetChurnPlugin;

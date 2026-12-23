@@ -417,7 +417,7 @@ fn queue_sight(
             Option<&AiEffectivePerception>,
             Option<&AiTier>,
             Has<AiWatchful>,
-            Option<&AiSeeks>,
+            (Option<&AiSeeks>, Option<&crate::AiFlight>),
         ),
         Without<Dormant>,
     >,
@@ -454,7 +454,7 @@ fn queue_sight(
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
 
-    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful, sought) in &mut observers {
+    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful, (sought, flight)) in &mut observers {
         let mover = crate::body::loco(body);
         let period = match tier.map(|t| t.tier) {
             Some(Tier::Logical) => continue,
@@ -501,7 +501,7 @@ fn queue_sight(
                         alertness: meter.0.alertness(&eff.cfg, t.target, now) * if seeks { eff.cfg.sought_alertness } else { 1.0 },
                     };
                     let Some(gain) = sight_gain(&eff.sight, &s.sight, &s.budget, &check, dt) else { continue };
-                    let concerned = concerned(watchful, t.concerning, seeks || hostile.is_some_and(|h| h.get(t.target).is_some()));
+                    let concerned = concerned(watchful, t.concerning, seeks || hostile.is_some_and(|h| h.get(t.target).is_some()) || flight.is_some_and(|f| f.flees(t.target)));
                     if let Some(outcome) = cache.0.get(actor.0, t.target, eye, t.chest, now, &s.budget) {
                         if let Some(share) = outcome.gain_share(s.sight.partial_gain) {
                             hits.push(SightHit {

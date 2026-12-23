@@ -75,6 +75,10 @@
   // chair 7 kg, a stool 4 kg (both carried, not dragged, at the default Strength: carry mass 15 kg).
   define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "seat": "centre", "back_top": "top&min_z+0.03z-0.03", "base": "bottom" }, mass_kg: 7.0)),
   define(kind: "sf.interact.prop_class", id: "stool", value: (keypoints: { "seat": "top", "rim_left": "top&min_x-0.02", "rim_right": "top&max_x-0.02", "base": "bottom" }, mass_kg: 4.0)),
+  // Dragged at the default Strength (carry 15 kg, drag 120 kg), and a counter nobody of average strength moves. Guess.
+  define(kind: "sf.interact.prop_class", id: "bench", value: (keypoints: { "left": "top&min_x", "right": "top&max_x", "base": "bottom" }, mass_kg: 25.0)),
+  define(kind: "sf.interact.prop_class", id: "table", value: (keypoints: { "left": "top&min_x", "right": "top&max_x", "base": "bottom" }, mass_kg: 60.0)),
+  define(kind: "sf.interact.prop_class", id: "bar_counter", value: (keypoints: { "left": "top&min_x", "right": "top&max_x", "base": "bottom" }, mass_kg: 200.0)),
   // A broom lies along its +Y when stood up: head at the bottom, the handle's top at the top.
   define(kind: "sf.interact.prop_class", id: "broom", value: (keypoints: { "handle_top": "top-0.15", "handle_mid": "top-0.55", "head": "bottom+0.1" })),
   define(kind: "sf.interact.prop_class", id: "book", value: (keypoints: { "spine": "min_x", "body": "centre", "top_edge": "top" })),
@@ -185,6 +189,33 @@
     on_leave: "chair.push_in",
     on_interrupt: keep,
     clips: "use.pull_out.chair",
+  )),
+  define(kind: "sf.interact.use", id: "bench.carry", value: (
+    hands: both,
+    grips: {
+      "left": (at: "left", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "right", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+    },
+    carry_class: "two_hand",
+    clips: "use.carry.chair",
+  )),
+  define(kind: "sf.interact.use", id: "table.carry", value: (
+    hands: both,
+    grips: {
+      "left": (at: "left", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "right", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+    },
+    carry_class: "two_hand",
+    clips: "use.carry.chair",
+  )),
+  define(kind: "sf.interact.use", id: "bar_counter.carry", value: (
+    hands: both,
+    grips: {
+      "left": (at: "left", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "right", palm: (t: (0.0, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+    },
+    carry_class: "two_hand",
+    clips: "use.carry.chair",
   )),
   // The pull-out's push back after the sitter stood up (IN9b): the same spot, backrest grips and distance.
   define(kind: "sf.interact.use", id: "chair.push_in", value: (
@@ -337,8 +368,14 @@
   define(kind: "sf.interact.def", id: "use/cup", value: (prop_class: "cup")),
   define(kind: "sf.interact.def", id: "use/tankard", value: (prop_class: "tankard")),
   define(kind: "sf.interact.def", id: "use/bottle", value: (prop_class: "bottle")),
-  define(kind: "sf.interact.def", id: "use/chair", value: (prop_class: "chair")),
-  define(kind: "sf.interact.def", id: "use/stool", value: (prop_class: "stool")),
+  // `move` (IN6): the player takes the piece up, or drags it when it is heavy, by its class's `mass_kg`; below every other
+  // use of the piece (Sit 0). One more movable piece: a bind to one of these; one more weight: a class, a def and a bind.
+  define(kind: "sf.interact.verb", id: "move", value: (label: "Move", priority: -1)),
+  define(kind: "sf.interact.def", id: "use/chair", value: (prop_class: "chair", verbs: { "move": Some((requires: Some((all: ["moves.furniture"])))) })),
+  define(kind: "sf.interact.def", id: "use/stool", value: (prop_class: "stool", verbs: { "move": Some((requires: Some((all: ["moves.furniture"])))) })),
+  define(kind: "sf.interact.def", id: "use/bench", value: (prop_class: "bench", verbs: { "move": Some((requires: Some((all: ["moves.furniture"])))) })),
+  define(kind: "sf.interact.def", id: "use/table", value: (prop_class: "table", verbs: { "move": Some((requires: Some((all: ["moves.furniture"])))) })),
+  define(kind: "sf.interact.def", id: "use/bar_counter", value: (prop_class: "bar_counter", verbs: { "move": Some((requires: Some((all: ["moves.furniture"])))) })),
   define(kind: "sf.interact.def", id: "use/broom", value: (prop_class: "broom")),
   define(kind: "sf.interact.def", id: "use/book", value: (prop_class: "book")),
   define(kind: "sf.interact.def", id: "use/map", value: (prop_class: "map")),
@@ -355,6 +392,11 @@
   define(kind: "sf.interact.bind", id: "use/de_ex_stools", value: (match: (prefix: "furn_de_ex_stool"), def: "use/stool")),
   define(kind: "sf.interact.bind", id: "use/com_rm_stools", value: (match: (prefix: "furn_com_rm_stool"), def: "use/stool")),
   define(kind: "sf.interact.bind", id: "use/com_pm_stools", value: (match: (prefix: "furn_com_pm_stool"), def: "use/stool")),
+  define(kind: "sf.interact.bind", id: "use/com_rm_benches", value: (match: (prefix: "furn_com_rm_bench"), def: "use/bench")),
+  define(kind: "sf.interact.bind", id: "use/de_r_benches", value: (match: (prefix: "furn_de_r_bench"), def: "use/bench")),
+  define(kind: "sf.interact.bind", id: "use/com_rm_tables", value: (match: (prefix: "furn_com_rm_table"), def: "use/table")),
+  define(kind: "sf.interact.bind", id: "use/de_r_tables", value: (match: (prefix: "furn_de_r_table"), def: "use/table")),
+  define(kind: "sf.interact.bind", id: "use/de_bar_01", value: (match: (record: "furn_de_bar_01"), def: "use/bar_counter")),
   define(kind: "sf.interact.bind", id: "use/brooms", value: (match: (prefix: "misc_com_broom"), def: "use/broom")),
   define(kind: "sf.interact.bind", id: "use/books", value: (match: (class: "book"), def: "use/book")),
   define(kind: "sf.interact.bind", id: "use/repair_hammers", value: (match: (prefix: "hammer_repair"), def: "use/hammer")),

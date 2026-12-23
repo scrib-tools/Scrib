@@ -150,6 +150,10 @@ bounty** in either preset: bounty lands only when a report is delivered ("Report
 `WitnessReaction { witness, reaction: Reaction, disposition_delta, permanent: bool }` with `Reaction = Ignore | Flee |
 Fight | Pursue | Say(topic)`. `ReactionRules` (adapter) fills them from the witness's data (alarm, fight, guard flag)
 and the offence def. The host forwards `Pursue`/`Fight`/`Flee` to the AI lane as directive requests (ai.md).
+As built 2026-12-22 (`apply_reactions`): `Fight` is a wish, the witness's temperament decides as it does for a blow: fight,
+run (`AiFleeRequest`) or stand; a `LawEnforcer` always fights. `Flee` runs. All this only with
+`ai.flight.enabled` (off by default): without it every `Fight` fights and `Flee` does nothing. A person who runs still reports (decided by the
+agents, owner to confirm).
 
 **As built (LW2, 2026-11-29):** `sf_crime/src/offence.rs`; names here win over the text above. `OffenceAttempt` adds
 `victim_aware` (OpenMW's `commitCrime` flag, read by `SeenOrVictimAware`) and `place: PlaceView` (jurisdiction, query
@@ -344,6 +348,8 @@ change of `CrimeView::current` (the game fills it from its `at`, with the bounti
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
   A guard looks for whom its own law wants (Warn and up): `seek_wanted` lists them in the AI's `AiSeeks` (ai.md), so it
   notices them twice as fast as a stranger would be, and the innocent as before (BG-378).
+- **Words** (as built 2026-12-22): each witness whose `Response::say` names a concept sends one `BarkCue` at `Reaction`
+  (`sf_crime_bevy::say`), `event.offence` = the kind. The bark queue's gaps and dedupe keep a crowd from speaking at once.
 - **Arrest** is a host-owned `ArrestSession { player, guard, jurisdiction, bounty }`, opened when a guard at `Arrest`,
   `Pursue` or an expired `Warn` reaches the player, or when the player surrenders; the dialogue is the screen. Options
   are `ArrestOption { id, kind, available }` records the jurisdiction lists (decision 13; KCD2): `Pay` (the fine,
@@ -519,6 +525,11 @@ Morrowind's sneak icon only. `BountyView { jurisdiction, name, bounty }` shows t
 (hidden at 0); the stats screen lists every nonzero jurisdiction with its causes (LW17). Screens send intents only;
 themes style `sf-crime-*` parts.
 
+**As built (2026-12-22):** `take_verdict` (`sf_crime_bevy` `host.rs`) is the one answer: `apply_takes` files by it, `judge_focus` hands
+it to the focus as `TakeOffences` (prompt, hold to commit), the game's container window asks it for its own source. A rank, a lifting
+global, a never-take chest or a dead body counts the same before and after the take. The `InteractPrompt` fields for locks, traps and
+stolen counts are still LW8.
+
 ### Commands and events (net rules 2, 5, 8)
 
 Client to host: `OffenceAttempt` (emitted by host systems; scripts through `CrimeCommand`), `LockRequest`,
@@ -535,7 +546,8 @@ bounty_added, jurisdiction, cause: BountyCause }`,
 **As built (LW6, 2026-11-29):** `sf_crime_bevy/src/host.rs`. `ItemTaken { player, from, item, count, value, currency }`:
 the game also passes the piece value and the money flag (the host knows neither); place, lot position and day come from
 `CrimeView` (players with handle, key, `place`, `exterior`; keys, ranks, set lifting globals, actor conditions,
-never-take objects, `day`), which the game keeps current. A container is `Holder::Actor(ActorKey(placement.0))` with an
+never-take objects, `day`), which the game keeps current. A take from a container is
+`TakenFrom::Placement` (no law on record = nobody's); `Holder::Actor(ActorKey(placement.0))` also reads one with an
 `ObjectLaw` (its ownership passes to the contents), else an actor's inventory. `StolenLedgers` (per player):
 `vet_sale` for the trade host (policy + fences from `CrimeHostRules`), `StolenConfiscated` (lots out, then theft on the
 merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Classic sets `Permanent`); offences go out as

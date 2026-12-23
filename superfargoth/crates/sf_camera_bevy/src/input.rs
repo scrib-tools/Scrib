@@ -1,19 +1,66 @@
 //! The camera's `bevy_enhanced_input` actions, on the local player's [`PlayerControls`] context
 //! (one context per local player, shared with the action layer's buttons). Bindings are the
-//! host's (keybind settings); this module defines the actions only, so no key is hard-coded.
+//! host's (keybind settings); this module defines the actions and how a look binding is read
+//! ([`LookDevice`], [`LookInput`]), so no key is hard-coded.
 
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use bevy_math::Vec2;
 use sf_action_bevy::PlayerControls;
+use sf_camera::LookSpeed;
 
-/// Look input this frame, radians: `x` turns right, `y` looks up. The host's bindings carry the
-/// units: mouse motion with a `Scale` (sensitivity, rad per count) and a `Negate::y()`; a stick
-/// with `DeltaScale` and a `Scale` (rad/s), so a held stick turns at the same rate at any frame
-/// rate.
+/// Look input this frame, radians: `x` turns right, `y` looks up. The bindings carry the units:
+/// a [`LookDevice`] on each brings its modifiers and follows [`LookInput`].
 #[derive(InputAction)]
 #[action_output(Vec2)]
 pub struct CameraLook;
+
+/// How the look is read now ([`LookSpeed`]: speeds and which way is up). The host writes it from the player's settings;
+/// it reaches the bindings before the next frame's input is read.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct LookInput(pub LookSpeed);
+
+/// What kind of device a [`CameraLook`] binding reads. Insert it on the binding after its own axis modifiers.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookDevice {
+    /// Motion counts: a turn already, so no frame time in it.
+    Mouse,
+    /// A deflection: a rate, times the frame time, so a held stick turns the same at any frame rate.
+    Stick,
+}
+
+impl LookDevice {
+    /// Puts the device's modifiers on a look binding. The speed itself comes from [`LookInput`] before the next input.
+    pub fn insert_on(self, binding: &mut EntityCommands<'_>) {
+        match self {
+            // The pointer counts down as positive.
+            Self::Mouse => binding.insert((self, Scale::splat(0.0), Negate::y())),
+            Self::Stick => binding.insert((self, DeltaScale::default(), Scale::splat(0.0))),
+        };
+    }
+}
+
+/// [`LookInput`] onto the bindings, and which way is up onto the action, so it is the same for every device.
+pub(crate) fn apply_look_input(
+    input: Res<LookInput>,
+    mut bindings: Query<(&LookDevice, &mut Scale)>,
+    mut looks: Query<&mut Negate, With<Action<CameraLook>>>,
+) {
+    for (device, mut scale) in &mut bindings {
+        let speed = match device {
+            LookDevice::Mouse => input.0.mouse,
+            LookDevice::Stick => input.0.stick,
+        };
+        if scale.factor.x.to_bits() != speed.to_bits() {
+            *scale = Scale::splat(speed);
+        }
+    }
+    for mut negate in &mut looks {
+        if negate.y != input.0.invert_y {
+            negate.y = input.0.invert_y;
+        }
+    }
+}
 
 /// Zoom steps this frame, positive in (a wheel notch is 1).
 #[derive(InputAction)]
@@ -51,7 +98,7 @@ pub fn spawn_camera_actions(commands: &mut Commands, context: Entity) -> Vec<(Ca
         .map(|tag| {
             let mut e = commands.spawn((ActionOf::<PlayerControls>::new(context), tag));
             match tag {
-                CameraAction::Look => e.insert(Action::<CameraLook>::new()),
+                CameraAction::Look => e.insert((Action::<CameraLook>::new(), Negate::none())),
                 CameraAction::Zoom => e.insert(Action::<CameraZoom>::new()),
                 CameraAction::ToggleView => e.insert(Action::<CameraToggleView>::new()),
                 CameraAction::SwapShoulder => e.insert(Action::<CameraSwapShoulder>::new()),

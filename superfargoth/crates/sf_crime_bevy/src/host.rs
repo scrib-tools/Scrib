@@ -49,7 +49,8 @@ use sf_crime::{
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
 use sf_interaction::{TagId, UserKey};
 use sf_interaction_bevy::{
-    ActivationSystems, BashSystems, Bashed, InteractionStateTags, InteractionTick, InteractionUser, PendingUses, PlayerFocus, FocusState,
+    ActivationSystems, BashSystems, Bashed, FocusCandidates, FocusOwnedSystems, FocusState, InteractionStateTags, InteractionTick,
+    InteractionUser, PendingUses, PlayerFocus, TakeOffences,
 };
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::Holder;
@@ -460,9 +461,10 @@ pub enum CrimeCommand {
 /// Where a take came from (crime.md `TakenFrom`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TakenFrom {
-    /// A placed item picked up from the world.
+    /// A placed item picked up from the world, or what a placed container holds (its owner is its contents').
     Placement(PlacementId),
-    /// A holder's inventory: a container (`Holder::Actor(ActorKey(placement.0))`) or an actor.
+    /// An actor's inventory: its own things. A container with a law on record is read as its placement; one
+    /// without would be taken for an actor, so a game sends containers as [`Self::Placement`].
     Holder(Holder),
 }
 
@@ -601,6 +603,7 @@ impl Plugin for CrimeHostPlugin {
             .init_resource::<ObjectLaws>()
             .init_resource::<StolenLedgers>()
             .init_resource::<GateWork>()
+            .init_resource::<TakeOffences>()
             .init_resource::<crate::save::HeldLaw>()
             .add_message::<LockRequest>()
             .add_message::<CrimeCommand>()
@@ -649,8 +652,9 @@ impl Plugin for CrimeHostPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
-            .add_systems(Update, crate::challenge::request_sessions.after(ActivationSystems::Default))
+            .add_systems(FixedUpdate, judge_focus.in_set(FocusOwnedSystems))
+            // A lock speaks before the need of a use's record.
+            .add_systems(Update, (lock_gate.in_set(ActivationSystems::Gates).before(sf_interaction_bevy::OutcomeSystems::Gate), crate::challenge::request_sessions.after(ActivationSystems::Default)))
             .add_systems(
                 FixedUpdate,
                 (
@@ -958,8 +962,9 @@ pub(crate) struct TakeIn<'w, 's> {
 fn take_source(laws: &ObjectLaws, view: &CrimeView, from: &TakenFrom) -> Option<(Ownership, UseCtxParts)> {
     match from {
         TakenFrom::Placement(p) => {
-            let law = laws.get(*p)?;
-            Some((law.ownership.clone(), UseCtxParts { actor: None, never_take: view.never_take.contains(p), subject: Some(*p) }))
+            // No law on record: nobody's, but a never-take object stays one.
+            let ownership = laws.get(*p).map(|l| l.ownership.clone()).unwrap_or_default();
+            Some((ownership, UseCtxParts { actor: None, never_take: view.never_take.contains(p), subject: Some(*p) }))
         }
         TakenFrom::Holder(Holder::Player(_)) => None,
         TakenFrom::Holder(Holder::Actor(a)) => {
@@ -973,6 +978,36 @@ fn take_source(laws: &ObjectLaws, view: &CrimeView, from: &TakenFrom) -> Option<
             Some((Ownership::inventory_of(*a), UseCtxParts { actor: Some(state), never_take: false, subject: None }))
         }
     }
+}
+
+/// Whether `player` taking from `from` would be a theft, and whose: the rule [`apply_takes`] files by, for whoever shows
+/// it before the take (the prompt, a container's window). Its own things are always allowed.
+#[must_use]
+pub fn take_verdict(laws: &ObjectLaws, view: &CrimeView, rules: &CrimeHostRules, player: &CrimePlayer, from: &TakenFrom) -> UseVerdict {
+    let Some((ownership, parts)) = take_source(laws, view, from) else { return UseVerdict::Allowed };
+    let verdict = view.owned_for(rules.owners.as_ref(), player, &ownership);
+    rules.uses.use_allowed(&UseCtx { verdict, actor: parts.actor, never_take: parts.never_take })
+}
+
+/// The rule's answer for what each player may focus this tick and what it focuses now, before the focus step reads it.
+#[allow(clippy::needless_pass_by_value)] // system params
+pub(crate) fn judge_focus(
+    mut candidates: MessageReader<FocusCandidates>,
+    (laws, view, rules): (Res<ObjectLaws>, Res<CrimeView>, Res<CrimeHostRules>),
+    focus: Res<PlayerFocus>,
+    mut offences: ResMut<TakeOffences>,
+) {
+    let current = focus.iter().filter_map(|(user, s)| Some((user, s.target()?)));
+    let offered = candidates.read().flat_map(|m| m.candidates.iter().map(|(object, _)| (m.player, *object)));
+    let now = offered
+        .chain(current)
+        .filter(|(user, object)| {
+            let UserKey::Player(key) = *user else { return false };
+            let from = TakenFrom::Placement(*object);
+            view.by_key(key).is_some_and(|player| !take_verdict(&laws, &view, &rules, player, &from).is_allowed())
+        })
+        .collect();
+    offences.set_if_neq(TakeOffences(now));
 }
 
 struct UseCtxParts {
@@ -998,13 +1033,8 @@ pub(crate) fn apply_takes(
     let tick = tick.0.0;
     for t in input.taken.read() {
         let Some(player) = view.player(t.player) else { continue };
-        let Some((ownership, parts)) = take_source(&laws, &view, &t.from) else { continue };
-        let verdict = view.owned_for(rules.owners.as_ref(), player, &ownership);
-        let UseVerdict::Crime { owner, victim } =
-            rules.uses.use_allowed(&UseCtx { verdict, actor: parts.actor, never_take: parts.never_take })
-        else {
-            continue;
-        };
+        let UseVerdict::Crime { owner, victim } = take_verdict(&laws, &view, &rules, player, &t.from) else { continue };
+        let subject = take_source(&laws, &view, &t.from).and_then(|(_, parts)| parts.subject);
         let ledger = ledgers.0.entry(t.player).or_default();
         if let Some(owner) = owner.clone() {
             let recorded = ledger.record_taken(Taken {
@@ -1029,7 +1059,7 @@ pub(crate) fn apply_takes(
             offender: t.player,
             kind: rules.offences.theft.clone(),
             victim,
-            subject: parts.subject,
+            subject,
             item: Some(t.item.clone()),
             arg: t.value.saturating_mul(count),
             faction,

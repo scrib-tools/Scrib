@@ -37,6 +37,9 @@
 //!   mesh and layer back, slots follow, overlay, [`FurnitureRested`]). The player's carry and drag input is the rest
 //!   of IN6.
 //!
+//! - **In a save** ([`persist_moved_furniture`]) and when its cell unloads ([`leave`]) a piece that is not at rest is written
+//!   as its rest would: a moving one where it stands, a loose one put down below where it is (`put_down`), standing.
+//!
 //! - **Home** (`crate::home`): a use's first move stores where the piece stood; a loose piece belongs where it rests.
 //!
 //! Without physics resources every system does nothing.
@@ -47,14 +50,14 @@ use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
-use glam::IVec3;
+use glam::{IVec3, Quat, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::object_use::{Bounds, ObjectUse, ObjectUseTable, Then};
 use sf_interaction::{Frame, TagId};
 use sf_records::RecordId;
-use sf_physics_bevy::sf_physics::{BodyId, BodyKind, Layer};
+use sf_physics_bevy::sf_physics::{BodyId, BodyKind, Layer, PhysicsWorld};
 use sf_physics_bevy::{Physics, PhysicsStreaming, PhysicsSystems};
-use sf_world::{Location, Placement, PlacementId, WorldspaceId};
+use sf_world::{Location, Placement, PlacementId, PlacementOverlay, WorldspaceId};
 use sf_world_bevy::{PromoteToEntity, WorldOverlay};
 
 use crate::{IndexChange, InteractionFrames, ObjectUseData, UseProp};
@@ -154,6 +157,8 @@ pub struct Piece {
     /// Its prop class (the game's binding): the uses that move it.
     pub class: RecordId,
     pub state: PieceState,
+    /// A loose piece's pose when a placement last left, and where it lands from there ([`leave`]).
+    lands: Option<(WorldTransform, WorldTransform)>,
 }
 
 /// The movable furniture of the resident cells (module docs).
@@ -163,7 +168,7 @@ pub struct Furniture(BTreeMap<PlacementId, Piece>);
 impl Furniture {
     /// Lists a resident piece (activation); a piece listed again starts over as resident.
     pub fn list(&mut self, worldspace: &WorldspaceId, cell: IVec3, placement: Placement, class: RecordId) {
-        let piece = Piece { worldspace: worldspace.clone(), cell, placement, class, state: PieceState::Resident };
+        let piece = Piece { worldspace: worldspace.clone(), cell, placement, class, state: PieceState::Resident, lands: None };
         self.0.insert(piece.placement.id, piece);
     }
 
@@ -224,12 +229,12 @@ pub fn lead_in<'a>(table: &'a ObjectUseTable, class: &'a RecordId, verb: TagId) 
 /// A body's local bounds (`min`, `max` in the body frame at `body`) as bounds in the frame turned `frame` (the
 /// seat's facing, interaction-object-use.md "Seat frame"): the box around the eight turned corners.
 #[must_use]
-pub fn bounds_in(min: glam::Vec3, max: glam::Vec3, body: glam::Quat, frame: glam::Quat) -> Bounds {
+pub fn bounds_in(min: Vec3, max: Vec3, body: Quat, frame: Quat) -> Bounds {
     let turn = frame.inverse() * body;
-    let mut lo = glam::Vec3::splat(f32::INFINITY);
-    let mut hi = glam::Vec3::splat(f32::NEG_INFINITY);
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = Vec3::splat(f32::NEG_INFINITY);
     for i in 0..8 {
-        let c = glam::Vec3::new(
+        let c = Vec3::new(
             if i & 1 == 0 { min.x } else { max.x },
             if i & 2 == 0 { min.y } else { max.y },
             if i & 4 == 0 { min.z } else { max.z },
@@ -247,10 +252,18 @@ pub fn frame_of(pose: &WorldTransform) -> Frame {
     Frame { translation: pose.pos.to_f64().as_vec3(), rotation: pose.rotation }
 }
 
-/// Unlists `placement` (deactivation). A piece moved and not yet at rest rests where its body stands
-/// first (overlay written, unless `discard`: a save load reloads the cells), before the physics hook
-/// removes the body, so call it before the inner spawner's `deactivate`.
+/// Unlists `placement` (deactivation). A piece moved and not yet at rest rests first, where its body stands or, loose,
+/// where it is put down (overlay written, unless `discard`: a save load reloads the cells), before the physics hook
+/// removes the body, so call it before the inner spawner's `deactivate`, for every placement: a cell's floor may leave
+/// before the piece over it, so where a loose piece lands is found before anything leaves.
 pub fn leave(world: &mut World, placement: PlacementId, discard: bool) {
+    if !discard && world.get_resource::<Furniture>().is_some_and(|f| f.0.values().any(|p| matches!(p.state, PieceState::Loose { .. }))) {
+        world.resource_scope(|world, mut furniture: Mut<Furniture>| {
+            if let Some(mut physics) = world.get_resource_mut::<Physics>() {
+                note_landings(&mut furniture, &mut physics);
+            }
+        });
+    }
     let Some(piece) = world.get_resource_mut::<Furniture>().and_then(|mut f| f.0.remove(&placement)) else { return };
     let (PieceState::Promoted { body } | PieceState::Moving { body, .. } | PieceState::Loose { body, .. }) = piece.state else { return };
     let pose = world.get_resource_mut::<Physics>().and_then(|mut p| {
@@ -263,20 +276,70 @@ pub fn leave(world: &mut World, placement: PlacementId, discard: bool) {
         }
         w.pose(body)
     });
-    if discard || !matches!(piece.state, PieceState::Moving { .. } | PieceState::Loose { .. }) {
+    if discard {
         return;
     }
+    let pose = match piece.state {
+        PieceState::Moving { .. } => pose,
+        PieceState::Loose { .. } => piece.lands.map(|(_, lands)| lands),
+        _ => return,
+    };
     if let (Some(pose), Some(overlay)) = (pose, world.get_resource::<WorldOverlay>()) {
-        write_overlay(overlay, &piece, &pose);
-        if matches!(piece.state, PieceState::Loose { .. }) {
-            crate::home::store(overlay, placement, &pose);
+        write_rest(&mut overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner), &piece, &pose);
+    }
+}
+
+/// Where each loose piece lands from where it is, unless that is known from there.
+fn note_landings(furniture: &mut Furniture, physics: &mut Physics) {
+    for piece in furniture.0.values_mut() {
+        let PieceState::Loose { body, .. } = piece.state else { continue };
+        let Some(w) = physics.world_mut(&piece.worldspace) else { continue };
+        let Some(pose) = w.pose(body).filter(|pose| piece.lands.is_none_or(|(from, _)| from != *pose)) else { continue };
+        w.refresh_queries();
+        piece.lands = put_down(w, body, piece.placement.transform.rotation).map(|lands| (pose, lands));
+    }
+}
+
+/// Where the loose piece `body`, which last stood turned `stood`, is put down: upright as it stood (a view that looks up
+/// or down tilts what it carries, and a static piece does not right itself), facing as it does now, on what is below it
+/// as a save puts an item (`stream::put_down`); nothing below: in place.
+fn put_down(world: &PhysicsWorld, body: BodyId, stood: Quat) -> Option<WorldTransform> {
+    let pose = world.pose(body)?;
+    let turn = pose.rotation * stood.inverse();
+    let yaw = Quat::from_xyzw(0.0, turn.y, 0.0, turn.w);
+    let yaw = if yaw.length_squared() > f32::EPSILON { yaw.normalize() } else { Quat::IDENTITY };
+    let rotation = (yaw * stood).normalize();
+    // Raised by what standing it up lowers its bottom, or it starts in the floor it lies on.
+    let (min, max) = world.local_bounds(body)?;
+    let bottom = |r| bounds_in(min, max, r, Quat::IDENTITY).min.y;
+    let up = (bottom(pose.rotation) - bottom(rotation)).max(0.0);
+    let from = WorldTransform { pos: pose.pos.offset(Vec3::Y * up), rotation, ..pose };
+    Some(sf_physics_bevy::stream::put_down(world, body, from).unwrap_or(from))
+}
+
+/// Saving: writes every piece that moved and is not at rest into `overlay` (a copy of the live one, for the snapshot) as
+/// its rest would (module docs, "In a save"). Nothing live changes.
+pub fn persist_moved_furniture(world: &World, overlay: &mut PlacementOverlay) {
+    let (Some(furniture), Some(physics)) = (world.get_resource::<Furniture>(), world.get_resource::<Physics>()) else { return };
+    for piece in furniture.0.values() {
+        let Some(w) = physics.world(&piece.worldspace).filter(|_| !overlay.is_removed(piece.placement.id)) else { continue };
+        let pose = match piece.state {
+            PieceState::Moving { body, .. } => w.pose(body),
+            PieceState::Loose { body, .. } => put_down(w, body, piece.placement.transform.rotation),
+            _ => None,
+        };
+        if let Some(pose) = pose {
+            write_rest(overlay, piece, &pose);
         }
     }
 }
 
-fn write_overlay(overlay: &WorldOverlay, piece: &Piece, pose: &WorldTransform) {
-    let mut o = overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-    o.move_to(&piece.placement, &Location::new(piece.worldspace.clone(), pose.pos), pose.rotation);
+/// `piece` rests at `pose`; a loose one belongs there from now on (module docs, "Home").
+fn write_rest(overlay: &mut PlacementOverlay, piece: &Piece, pose: &WorldTransform) {
+    overlay.move_to(&piece.placement, &Location::new(piece.worldspace.clone(), pose.pos), pose.rotation);
+    if matches!(piece.state, PieceState::Loose { .. }) {
+        crate::home::store_in(overlay, piece.placement.id, pose);
+    }
 }
 
 pub(crate) fn build(app: &mut App) {
@@ -461,11 +524,10 @@ fn rest_loose(
         let Some(pose) = world.pose(body) else { continue };
         world.set_fixed_dynamic(body, false, None);
         world.set_layer(body, layer);
-        piece.state = PieceState::Rested { body };
         if let Some(overlay) = overlay.as_deref() {
-            write_overlay(overlay, piece, &pose);
-            crate::home::store(overlay, placement, &pose);
+            write_rest(&mut overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner), piece, &pose);
         }
+        piece.state = PieceState::Rested { body };
         piece.placement.transform.pos = pose.pos;
         piece.placement.transform.rotation = pose.rotation;
         index.write(IndexChange::Move { placement, object: frame_of(&pose) });
@@ -493,10 +555,10 @@ fn rest(
         let Some(world) = physics.world_mut(&piece.worldspace) else { continue };
         let Some(pose) = world.pose(body) else { continue };
         world.set_fixed_kinematic(body, false);
-        piece.state = PieceState::Rested { body };
         if let Some(overlay) = overlay.as_deref() {
-            write_overlay(overlay, piece, &pose);
+            write_rest(&mut overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner), piece, &pose);
         }
+        piece.state = PieceState::Rested { body };
         piece.placement.transform.pos = pose.pos;
         piece.placement.transform.rotation = pose.rotation;
         if keep_claims {

@@ -416,3 +416,99 @@ fn loosening_an_unlisted_or_kinematic_piece_is_refused() {
     assert_eq!(seen(&moved).refused, vec![FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotStatic }]);
     assert_eq!(kind(&moved, body), Some(BodyKind::Kinematic), "a use moves it");
 }
+
+/// The chair loose, 1.5 m up and two metres east in someone's hands, turned by 1.2 and tilted as a view that looks up
+/// tilts it.
+fn carried() -> (App, BodyId, WorldTransform) {
+    let (mut app, body, _) = app(BodyKind::Fixed, true);
+    app.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    let held = WorldTransform {
+        pos: WorldPos::ORIGIN.offset(Vec3::new(3.0, 1.5, 2.0)),
+        rotation: Quat::from_rotation_y(1.2) * Quat::from_rotation_x(0.4) * start().rotation,
+        ..start()
+    };
+    let mut physics = app.world_mut().resource_mut::<Physics>();
+    let w = physics.world_mut(&ws()).unwrap();
+    w.set_layer(body, Layer::HELD);
+    w.set_pose(body, held);
+    w.refresh_queries();
+    (app, body, held)
+}
+
+/// `overlay` has the chair upright on the floor under `held`, facing as it was carried, at home there.
+fn assert_put_down(overlay: &sf_world::PlacementOverlay, held: &WorldTransform) {
+    let to = overlay.placed(CHAIR).expect("in the overlay").1.transform;
+    let moved = held.pos.delta_f32(to.pos);
+    assert!((to.pos.to_f64().y - 0.45).abs() < 0.01 && moved.x.hypot(moved.z) < 1e-4, "on the floor below: {:?}", to.pos);
+    assert!((to.rotation * Vec3::Y).distance(Vec3::Y) < 1e-4, "upright: {}", to.rotation);
+    let (now, was) = (to.rotation * Vec3::X, held.rotation * Vec3::X);
+    assert!(Vec3::new(was.x, 0.0, was.z).angle_between(now) < 0.1, "faces as carried: {now} {was}");
+    let live = WorldOverlay(Arc::new(std::sync::RwLock::new(overlay.clone())));
+    let home = home::stored(&live, CHAIR).expect("a home");
+    assert!(home.pos == to.pos && home.rotation == to.rotation, "at home where it rests");
+}
+
+#[test]
+fn a_save_puts_a_carried_chair_on_the_floor_and_changes_nothing_live() {
+    let (app, body, held) = carried();
+    let live = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    let mut copy = live.clone();
+    furniture::persist_moved_furniture(app.world(), &mut copy);
+    assert_put_down(&sf_world::PlacementOverlay::from_bytes(&copy.to_bytes()).unwrap(), &held);
+
+    assert_eq!(*app.world().resource::<WorldOverlay>().0.read().unwrap(), live);
+    assert!(live.placed(CHAIR).is_none());
+    let piece = app.world().resource::<Furniture>().get(CHAIR).unwrap();
+    assert!(matches!(piece.state, PieceState::Loose { .. }) && piece.placement.transform == start());
+    assert_eq!((world(&app).pose(body), world(&app).layer(body)), (Some(held), Some(Layer::HELD)));
+
+    // One broken in the hands stays gone.
+    let mut gone = live;
+    gone.remove(CHAIR);
+    furniture::persist_moved_furniture(app.world(), &mut gone);
+    assert!(gone.is_removed(CHAIR));
+}
+
+/// The floor of its cell may leave first: it is noted before.
+#[test]
+fn a_chair_whose_cell_unloads_while_it_is_carried_is_put_down() {
+    for floor_first in [false, true] {
+        let (mut app, _, held) = carried();
+        if floor_first {
+            furniture::leave(app.world_mut(), PlacementId(5), false);
+            let mut physics = app.world_mut().resource_mut::<Physics>();
+            let w = physics.world_mut(&ws()).unwrap();
+            let below = sf_controller::ProbeQuery::ray(WorldPos::ORIGIN.offset(Vec3::new(5.0, 1.0, 5.0)), Vec3::NEG_Y, 5.0);
+            let (floor, _) = w.probe(Layer::STATIC).cast(&below).expect("the floor");
+            assert!(w.remove(floor));
+        }
+        furniture::leave(app.world_mut(), CHAIR, false);
+        assert!(app.world().resource::<Furniture>().get(CHAIR).is_none());
+        assert_put_down(&app.world().resource::<WorldOverlay>().0.read().unwrap(), &held);
+    }
+    let (mut app, ..) = carried();
+    furniture::leave(app.world_mut(), CHAIR, true);
+    assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().placed(CHAIR).is_none(), "a load discards it");
+}
+
+/// A chair a use slides is where the use has it, not on what is below, and its home stays where it stood.
+#[test]
+fn a_save_writes_a_sliding_chair_where_it_is() {
+    let (mut app, _, _) = app(BodyKind::Fixed, true);
+    app.world_mut().write_message(PromoteFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    let mut copy = sf_world::PlacementOverlay::new();
+    furniture::persist_moved_furniture(app.world(), &mut copy);
+    assert!(copy.placed(CHAIR).is_none(), "not moved yet");
+    // On a base 1 m above the floor, with nothing right below it.
+    let at = WorldTransform { pos: pulled(0.3).pos.offset(Vec3::Y), ..start() };
+    app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose: at, keep_claims: true });
+    fixed(&mut app, 1);
+    let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    furniture::persist_moved_furniture(app.world(), &mut copy);
+    assert!(copy.placed(CHAIR).unwrap().1.transform.pos.delta_f32(at.pos).length() < 1e-3);
+    let home = home::stored(app.world().resource::<WorldOverlay>(), CHAIR).unwrap();
+    assert!(home.pos.delta_f32(start().pos).length() < 1e-4);
+    assert_eq!(copy.state(CHAIR, HOME_STATE_OWNER), app.world().resource::<WorldOverlay>().0.read().unwrap().state(CHAIR, HOME_STATE_OWNER));
+}

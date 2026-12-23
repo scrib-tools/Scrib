@@ -17,7 +17,7 @@ use sf_tunables_bevy::TunablesPlugin;
 use super::*;
 
 #[derive(Resource, Default)]
-struct Filed(Vec<OffenceAttempt>);
+pub(crate) struct Filed(pub(crate) Vec<OffenceAttempt>);
 
 fn gather(mut filed: ResMut<Filed>, mut offences: MessageReader<OffenceAttempted>) {
     filed.0.extend(offences.read().map(|o| o.0.clone()));

@@ -44,6 +44,8 @@
 //! - **Jail** ([`jail`], `LW15b`): `GoToJail`'s second step travels the player to the closest prison marker and
 //!   begins the host's sentence there; served, the days pass as a rest (Classic loses a skill a day) and
 //!   `GetPCInJail` clears; a saved sentence begins again on load.
+//! - **Said before the take** ([`say_owned`]): a container's window is owned where a take from it would be filed as a theft;
+//!   the prompt's own answer is the host's (`sf_crime_bevy` `judge_focus`).
 //! - **Witnesses** ([`witness`]): people see offences, report them and react; assaults and murders are filed.
 //! - **Locks** ([`locks`], `LW11a`): the lockpick or probe in the player's hand, Morrowind's lock rules, the tool's wear.
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
@@ -63,12 +65,13 @@ use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use mw_rpg::{StolenSale, StolenVet};
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
+use mw_rpg_bevy::inventory_ui::OpenContainer;
 use sf_action_bevy::ActionBody;
 use sf_coords::WorldPos;
 use sf_crime::{CONFISCATE_LABEL, Confiscated, FenceRules, Lot, MerchantView, Owner, OwnerKey, PlaceView, SaleLine, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
     CrimeFences, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
-    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom, fence_rules,
+    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom, fence_rules, take_verdict,
 };
 use sf_ids::PlayerId;
 use sf_interaction::{TagId, VERB_OPEN};
@@ -78,6 +81,7 @@ use sf_rpg::service::{DealVeto, QuoteLine, TradeLine};
 use sf_rpg::{ActorKey, Holder};
 use sf_script_bevy::PLAYER;
 use sf_stats_bevy::{StatCommand, StatSystems};
+use sf_ui_screens::{ContainerScreen, ScreenSystems};
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::Cell;
@@ -105,6 +109,8 @@ mod tests_jail;
 mod tests_locks;
 #[cfg(test)]
 mod tests_lock_reach;
+#[cfg(test)]
+mod tests_takes;
 #[cfg(test)]
 mod tests_witness;
 
@@ -265,6 +271,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_systems(Update, jail::begin_jail)
         .add_systems(FixedUpdate, jail::apply_jail_effects.after(CrimeHostSystems::Jail));
     lock_view::add(app);
+    app.add_systems(Update, say_owned.after(ScreenSystems::Spawn).before(ScreenSystems::Sync));
     app.add_systems(FixedUpdate, concern::mirror_concern::<sf_ai_bevy::AiConcerning>.after(CrimeHostSystems::Concern));
     add_witnesses::<mw_walkers_bevy::walkers::MwGround>(app);
 }
@@ -380,17 +387,39 @@ pub fn sync_view(
     view.gold.insert(PlayerId::HOST, i32::try_from(gold).unwrap_or(i32::MAX));
 }
 
+/// A take's source as the crime host names it.
+const fn taken_from(source: TakenSource) -> TakenFrom {
+    match source {
+        TakenSource::Placement(p) => TakenFrom::Placement(p),
+        TakenSource::Holder(h) => TakenFrom::Holder(h),
+    }
+}
+
+/// An open container's window says it is owned exactly where a take from it would be filed as a theft ([`take_verdict`]):
+/// asked every frame, as the world behind it is paused.
+#[allow(clippy::needless_pass_by_value)] // system params
+pub fn say_owned(
+    laws: Res<ObjectLaws>,
+    view: Res<CrimeView>,
+    rules: Res<CrimeHostRules>,
+    mut windows: Query<(&OpenContainer, &mut ContainerScreen)>,
+) {
+    let Some(player) = view.player(PlayerId::HOST) else { return };
+    for (open, mut screen) in &mut windows {
+        let owned = !take_verdict(&laws, &view, &rules, player, &taken_from(open.source)).is_allowed();
+        if screen.owned != owned {
+            screen.owned = owned;
+        }
+    }
+}
+
 /// `ItemsTaken` into the host's `ItemTaken` (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn forward_takes(mut taken: MessageReader<ItemsTaken>, records: Res<MwCrimeRecords>, mut out: MessageWriter<ItemTaken>) {
     for t in taken.read() {
         let currency = is_gold(t.item.as_str());
         let value = if currency { 1 } else { mw_rpg::trade_item(&records.0, &t.item).map_or(0, |i| i.value) };
-        let from = match t.from {
-            TakenSource::Placement(p) => TakenFrom::Placement(p),
-            TakenSource::Holder(h) => TakenFrom::Holder(h),
-        };
-        out.write(ItemTaken { player: t.player, from, item: t.item.clone(), count: t.count, value, currency });
+        out.write(ItemTaken { player: t.player, from: taken_from(t.from), item: t.item.clone(), count: t.count, value, currency });
     }
 }
 

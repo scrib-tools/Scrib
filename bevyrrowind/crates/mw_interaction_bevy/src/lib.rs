@@ -83,6 +83,8 @@
 //!   with the sit and snuff switches still winning; the host rebuilds it at load
 //!   ([`data::insert_records`]) and on a dev record reload ([`data::rebuild`]), and each change
 //!   re-indexes the residents whose def changed.
+//! - **Links** ([`links`], `IN34`): a lever's use on another object: the names of the world's references, and the uses
+//!   that wait for an object which is not loaded, in the overlay (owner `link`).
 //! - **Reset** ([`reset`], `IN15b`): the world's `OverlayReset` follows the game clock and the
 //!   `world.reset.*` tunables; door, light and damage states saved to the overlay are stamped
 //!   (`State`, `Broken`), so a cell loading after their window brings them back as authored.
@@ -98,12 +100,16 @@ pub mod carry;
 pub mod data;
 pub mod debris;
 pub mod door;
+pub mod furniture_carry;
 pub mod held;
 pub mod index;
 pub mod input;
 pub mod light;
+pub mod ladder;
+mod links;
 pub mod material;
 pub mod noise;
+pub mod object_states;
 pub mod owner;
 mod report;
 pub mod reset;
@@ -125,6 +131,8 @@ mod tests_debris;
 mod tests_door_body;
 #[cfg(test)]
 mod tests_furniture;
+#[cfg(test)]
+mod tests_furniture_carry;
 #[cfg(test)]
 mod tests_held;
 #[cfg(test)]
@@ -168,9 +176,20 @@ pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
 pub use door::{DoorHook, SwingDoor, SwingDoors, TravelDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
-pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
+pub use input::{InteractLatch, PLAYER_USER, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
 pub use light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, ResidentLights, SnuffSwitch};
+
+/// The world is left for good (the main menu, a new game): nothing unloads its objects one by one, so what the shell and
+/// this adapter keep of them is dropped at once ([`sf_interaction_bevy::forget_world`]).
+pub fn forget_world(world: &mut World) {
+    sf_interaction_bevy::forget_world(world);
+    object_states::forget_restored(world);
+    index::forget(world);
+    light::forget(world);
+    door::forget(world);
+    furniture_carry::forget(world);
+}
 
 /// The baked furniture defs, by base record.
 #[derive(Resource, Clone, Debug, Default)]
@@ -276,6 +295,10 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
             report::log_reports.after(sf_interaction_bevy::SeatSystems::Request).after(sf_interaction_bevy::RestSystems),
         );
     noise::add(app);
+    furniture_carry::add(app);
+    object_states::add(app);
+    links::add(app);
+    ladder::add(app);
     debris::add(app);
     reset::add(app);
 }

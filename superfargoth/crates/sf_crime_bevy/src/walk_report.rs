@@ -10,9 +10,9 @@
 //! - **No guard here:** the nearest way out the game lists for that worldspace ([`ReportExits`]: indoors); reaching it, the
 //!   word gets out. A worldspace without one (outdoors): the report waits for a guard or for `crime.report.timeout_s`.
 //! - **Stopped:** a witness who died reports nothing ([`AiCannotReport`]; a game sends `ReporterDowned` for one knocked
-//!   out). One who is hostile to anybody, held by physics, or under an order that outranks a reaction (a script's, a
+//!   out). One who is hostile to anybody or runs from them ([`AiFlight`]), held by physics, or under an order that outranks a reaction (a script's, a
 //!   quest's, following, leading, fighting) does not walk, and goes once that is over if nobody else did. A fight with the
-//!   offender counts as setting out: the offender who runs from it is reported.
+//!   offender or a flight counts as setting out: the offender who gets away is reported.
 //! - **Nobody there to see it** (the player left; the witness sleeps or streamed out): a walk already begun ends
 //!   `crime.report.away_s` later.
 //! - **The switch** `crime.report.walk` (off by default, until the walk has passed its look): off, nobody walks and
@@ -30,7 +30,7 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, ModernPolicy};
 use sf_ai_bevy::body::AiHurry;
-use sf_ai_bevy::{AiActor, AiCannotReport, AiDirectives, AiHostilities, AiLogicalBody};
+use sf_ai_bevy::{AiActor, AiCannotReport, AiDirectives, AiFlight, AiHostilities, AiLogicalBody};
 use sf_controller_bevy::{Dormant, Held, Mover};
 use sf_coords::WorldPos;
 use sf_crime::{CrimeId, JurisdictionId, Recognition, Report, ReportEvent, ReportState, ReportTarget};
@@ -191,6 +191,8 @@ struct Body<'a> {
     held: bool,
     silent: bool,
     hurried: bool,
+    /// Running from somebody, or on its way back from that.
+    flees: bool,
 }
 
 type Bodies = (
@@ -204,6 +206,7 @@ type Bodies = (
     Has<AiLogicalBody>,
     Has<AiCannotReport>,
     Has<AiHurry>,
+    Has<AiFlight>,
 );
 
 /// What the walks are decided from.
@@ -222,7 +225,7 @@ pub struct WalkIn<'w, 's> {
 impl WalkIn<'_, '_> {
     fn bodies(&self) -> BTreeMap<ActorKey, Body<'_>> {
         let mut out = BTreeMap::new();
-        for (entity, actor, mover, space, law, dormant, held, logical, silent, hurried) in &self.bodies {
+        for (entity, actor, mover, space, law, dormant, held, logical, silent, hurried, flees) in &self.bodies {
             let body = Body {
                 entity,
                 at: mover.loco.position,
@@ -232,6 +235,7 @@ impl WalkIn<'_, '_> {
                 held,
                 silent,
                 hurried,
+                flees,
             };
             out.insert(actor.0, body);
         }
@@ -325,7 +329,10 @@ pub fn walk_reports(
             crimes.entry((r.offender, &r.jurisdiction, r.crime)).or_default().push(r);
         }
     }
-    let fights = |who: ActorKey| q.hostile.as_ref().and_then(|h| h.get(who)).is_some_and(|h| !h.is_empty());
+    // With the offender or anybody else: at it, or away from it.
+    let fights = |who: ActorKey| {
+        q.hostile.as_ref().and_then(|h| h.get(who)).is_some_and(|h| !h.is_empty()) || bodies.get(&who).is_some_and(|b| b.flees)
+    };
     let up = |who: ActorKey| bodies.get(&who).is_some_and(|b| b.awake && !b.held);
     let able = |who: ActorKey| up(who) && !fights(who) && free(stacks.as_ref().and_then(|s| s.get(who)));
     // Nobody simulates it: not the same as lying there held by physics.
@@ -362,7 +369,7 @@ pub fn walk_reports(
             });
         let Some((r, (goal, _))) = best else {
             walks.failed.retain(|(who, _)| !reports.iter().any(|r| r.reporter == *who));
-            // Whoever went for the offender instead tells it afterwards, also when the offender got away.
+            // Whoever went for the offender or ran instead tells it afterwards, also when the offender got away.
             let fighter = reports.iter().map(|r| r.reporter).find(|w| up(*w) && fights(*w) && q.goal(*w, law, &bodies, &walks.failed).is_some());
             if let Some(who) = fighter.filter(|_| reports.iter().all(|r| r.state == ReportState::Pending)) {
                 tell(who, ReportEvent::Started { guard: who });

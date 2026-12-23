@@ -39,7 +39,7 @@ fn intents(ui: &mut Ui) -> Vec<ChargenIntent> {
 }
 
 /// A key as the window sends it: the message and the button state.
-fn key(ui: &mut Ui, code: KeyCode, logical: Key) {
+pub(super) fn key(ui: &mut Ui, code: KeyCode, logical: Key) {
     let window = ui.world_mut().query_filtered::<Entity, With<bevy::window::PrimaryWindow>>().single(ui.world()).unwrap();
     let text = if let Key::Character(c) = &logical { Some(c.clone()) } else { None };
     for state in [ButtonState::Pressed, ButtonState::Released] {
@@ -50,13 +50,20 @@ fn key(ui: &mut Ui, code: KeyCode, logical: Key) {
 }
 
 fn typing_ui() -> Ui {
+    typing_ui_with(|app| {
+        app.init_resource::<Got>()
+            .add_systems(Last, |mut events: MessageReader<ChargenScreenEvent>, mut got: ResMut<Got>| got.0.extend(events.read().map(|e| e.intent.clone())));
+    })
+}
+
+/// The screens with Bevy's text input and a window.
+pub(super) fn typing_ui_with(extra: impl FnOnce(&mut App)) -> Ui {
     Ui::with(|app| {
         if !app.is_plugin_added::<bevy::input_focus::InputDispatchPlugin>() {
             app.add_plugins(bevy::input_focus::InputDispatchPlugin);
         }
         app.add_message::<Ime>().add_plugins(bevy::ui_widgets::TextInputPlugin);
-        app.init_resource::<Got>()
-            .add_systems(Last, |mut events: MessageReader<ChargenScreenEvent>, mut got: ResMut<Got>| got.0.extend(events.read().map(|e| e.intent.clone())));
+        extra(app);
         app.world_mut().spawn((Window::default(), bevy::window::PrimaryWindow));
     })
 }

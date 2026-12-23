@@ -264,6 +264,13 @@ pub struct DrawDef {
     pub floor: f32,
     /// The move the release starts (no `classes`, only a draw starts it).
     pub loose: String,
+    /// A click is enough: let go before `min`, the draw goes on and shoots there. Held, it aims until let go.
+    #[serde(default)]
+    pub commit: bool,
+    /// Seconds after its shot left before the draw's `classes` may start anything on this sheet again; 0: at once.
+    /// Real seconds: it runs on through other moves, other weapons and hit-stop.
+    #[serde(default)]
+    pub reload: f32,
 }
 
 /// A draw, compiled.
@@ -273,6 +280,7 @@ pub struct DrawSpec {
     pub full: ClockTime,
     pub floor: f32,
     pub loose: RuleKey,
+    pub reload: ClockTime,
 }
 
 impl DrawSpec {
@@ -799,6 +807,9 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         if !(0.0..=1.0).contains(&d.floor) {
             errors.push(err(Some(name), "draw: floor must be in [0, 1]".into()));
         }
+        if !(d.reload.is_finite() && d.reload >= 0.0) {
+            errors.push(err(Some(name), "draw: reload must be >= 0".into()));
+        }
         if m.classes.is_empty() {
             errors.push(err(Some(name), "draw: a draw needs classes (the button held)".into()));
         }
@@ -1047,7 +1058,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         }
         let draws = loosed.get(name.as_str());
         from.extend(draws.into_iter().flatten().map(|d| Prev::Rule(full(d))));
-        let draw = m.draw.as_ref().map(|d| DrawSpec { min: at(d.min), full: at(d.full), floor: d.floor, loose: RuleKey::of(&full(&d.loose)) });
+        let draw = m.draw.as_ref().map(|d| DrawSpec { min: at(d.min), full: at(d.full), floor: d.floor, loose: RuleKey::of(&full(&d.loose)), reload: ClockTime::from_secs(d.reload) });
         let exits = m.draw.iter().zip(&draw).map(|(d, c)| Exit { on: ExitOn::Released { after: c.min }, to: ExitTo::Rule(full(&d.loose)) }).collect();
         let rank = ranks.get(name.as_str()).copied().unwrap_or(m.rank);
         let id = full(name);
@@ -1063,6 +1074,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             windows: WindowPolicy::Committed,
             exits,
             hold: draw.is_some(),
+            commit: m.draw.as_ref().is_some_and(|d| d.commit),
             launch: None,
             steer: m.move_scale.is_some_and(|s| s > 0.0),
             redo_ticks: 0,
@@ -1231,6 +1243,7 @@ fn forced_rule(id: &str, moveset: &str, slot: &str, owner: Owner, exits: Vec<Exi
         launch: None,
         steer: false,
         hold: false,
+        commit: false,
         redo_ticks: 0,
         look: None,
         eye_follow: None,

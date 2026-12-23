@@ -355,22 +355,13 @@ impl MwActors {
     pub fn default_equipment<'a>(&'a self, npc: &'a Npc, seed: LevelledSeed) -> Vec<(EquipSlot, Item<'a>)> {
         let beast = self.db.get::<Race>(&RecordId::new(&npc.race)).is_some_and(|r| r.data.flags.contains(RaceFlags::BEAST_RACE));
         let skills = equip::npc_skills(&self.db, npc);
-        let items = self.npc_items(npc, seed);
+        let items = held::npc_items(&self.db, npc, seed);
         equip::auto_equip(&self.db, &self.rules, items.iter().map(RecordId::as_str), &skills, beast)
     }
 
-    /// What an NPC's inventory holds once its levelled lists roll with `seed`.
-    fn npc_items(&self, npc: &Npc, seed: LevelledSeed) -> Vec<RecordId> {
-        held::inventory_items(&self.db, &RecordId::new(&npc.id), npc.inventory.iter().map(|(count, id)| (*count, id.as_str())), seed)
-    }
-
-    /// The weapon, shield or light an NPC holds ([`held`]), its levelled
-    /// lists rolled with `seed`.
+    /// The weapon, shield or light an NPC holds ([`held::npc_loadout`]).
     pub fn npc_loadout<'a>(&'a self, npc: &'a Npc, ctx: HeldContext, seed: LevelledSeed) -> Loadout<'a> {
-        let skills = equip::npc_skills(&self.db, npc);
-        let items = self.npc_items(npc, seed);
-        let items: Vec<&str> = items.iter().map(RecordId::as_str).collect();
-        held::auto_held(&self.db, &items, &skills, ctx)
+        held::npc_loadout(&self.db, npc, ctx, seed)
     }
 
     /// The held items of a creature: only with the `Weapon and Shield` flag,

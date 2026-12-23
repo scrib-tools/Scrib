@@ -13,7 +13,8 @@
 //!   one end polygon, so a multi-goal A* would be a deeper patch for little gain at slot counts.
 //! - `Away { from, min_dist }`: navmesh-rs's resumable Dijkstra (`findPolysAroundCircle`,
 //!   self-owned) from the start, one polygon per budget unit, until the first polygon whose
-//!   centroid is `min_dist` from the threat: the cheapest such polygon. Exhausted: the farthest.
+//!   centroid is `min_dist` from the threat: the cheapest such polygon. Exhausted: the farthest, or
+//!   the start itself when no centroid is farther than it (the corner of a large polygon).
 //!
 //! Path cost is the string-pulled path's length per segment times that segment's area cost, plus
 //! what the filter adds for each link.
@@ -307,7 +308,7 @@ fn step(
             far,
         } => b.with_query(m, |dq| {
             let Some((end_ref, end_pos, status)) =
-                away_slice(dq, dij, *from, *min_dist, far, &f, budget, spent)?
+                away_slice(dq, dij, (ctx.start_ref, ctx.start_pos), *from, *min_dist, far, &f, budget, spent)?
             else {
                 return Ok(None);
             };
@@ -446,7 +447,7 @@ impl Ctx<'_> {
         };
         let link = |r: &detour::PolyRef| {
             let l = self.m.nav.off_mesh_connection_by_ref(*r).and_then(crate::baked_link)?;
-            Some(self.filter.links.cost(l.kind, || l.id))
+            Some(self.filter.links.cost(&l))
         };
         let links: f32 = polys.iter().filter_map(link).sum();
         let cost = links + pts
@@ -515,6 +516,7 @@ fn trim(pts: &mut Vec<StraightPathPoint>, at: Vec3, radius: f32) -> Option<usize
 fn away_slice(
     q: &mut NavMeshQuery<'_>,
     dij: &mut PolysAroundSearch,
+    start: (detour::PolyRef, [f32; 3]),
     from: Vec3,
     min_dist: f32,
     far: &mut Option<(f32, detour::PolyRef, [f32; 3])>,
@@ -544,9 +546,10 @@ fn away_slice(
                 *far = Some((d, r, c));
             }
         } else if progress == Progress::Done || dij.is_done() {
-            let Some((_, r, c)) = *far else {
+            let Some((d, r, c)) = *far else {
                 return Err(NavError::StartOffMesh);
             };
+            let (r, c) = if d > Vec3::from_array(start.1).distance(from) { (r, c) } else { start };
             return Ok(Some((r, c, PathStatus::Partial)));
         }
     }

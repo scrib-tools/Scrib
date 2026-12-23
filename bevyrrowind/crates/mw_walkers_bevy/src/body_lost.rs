@@ -14,6 +14,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::info;
 use mw_graphs::names::params;
 use sf_ai_bevy::AiLogicalBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_anim_bevy::Animator;
 use sf_controller_bevy::{Held, Mover};
 use sf_interaction_bevy::{ActiveUse, InterruptCause, InterruptUse};
@@ -81,14 +82,31 @@ impl Lost<'_, '_> {
 }
 
 /// A fight took the body, or it despawns. The walkers' hand feed (`held_host::walker_hands`) ends with the mover: what it
-/// wrote goes with it (no other feed clears the trunk's reach).
-pub(crate) fn on_mover_gone(removed: On<Remove<Mover>>, mut lost: Lost, movers: Query<&Mover>, mut animators: Query<&mut Animator>) {
+/// wrote goes with it (no other feed clears the trunk's reach), also from a body lent for a link ([`LentBody`]), which
+/// comes back to what it was at.
+pub(crate) fn on_mover_gone(
+    removed: On<Remove<Mover>>,
+    lent: Query<(), With<LentBody>>,
+    mut lost: Lost,
+    movers: Query<&Mover>,
+    mut animators: Query<&mut Animator>,
+) {
     if let Some(mut a) = movers.get(removed.entity).ok().and_then(|m| animators.get_mut(m.animator?).ok()) {
         for weight in [params::HAND_IK_L, params::HAND_IK_R, params::HAND_BODY_L, params::HAND_BODY_R] {
             a.set_float(weight, 0.0);
         }
     }
+    if lent.contains(removed.entity) {
+        return;
+    }
     lost.end(removed.entity, "its body is no walker's any more");
+}
+
+/// A lent body that is not given back: a fight kept it, it died, or it despawns.
+pub(crate) fn on_loan_over(removed: On<Remove<LentBody>>, walks: Query<(), With<Mover>>, mut lost: Lost) {
+    if !walks.contains(removed.entity) {
+        lost.end(removed.entity, "its lent body stays a fighter's");
+    }
 }
 
 /// A death, a knockdown or another physics layer holds the body.

@@ -501,10 +501,10 @@ pub fn seeks(seeks: Option<&AiSeeks>, target: PerceptTarget) -> bool {
 
 /// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
 /// [`AiConcerning`], or the observer has something with that very target: it is hostile to it (`AI15a2`,
-/// [`crate::AiHostilities`]) or looks for it ([`seeks`]).
+/// [`crate::AiHostilities`]), runs from it ([`crate::AiFlight`]) or looks for it ([`seeks`]).
 #[must_use]
-pub fn concerned(watchful: bool, target_concerning: bool, hostile_or_seeks: bool) -> bool {
-    watchful || target_concerning || hostile_or_seeks
+pub fn concerned(watchful: bool, target_concerning: bool, about_it: bool) -> bool {
+    watchful || target_concerning || about_it
 }
 
 /// Where a [`Perceivable`] without a `Mover` stands (a player's action body, a remote player, a

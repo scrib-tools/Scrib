@@ -4,6 +4,8 @@
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use sf_action_bevy::PlayerControls;
+use sf_app_bevy::AppPhase;
+use sf_app_bevy::bevy_state::prelude::{State, state_changed};
 use sf_death_bevy::DeathSystems;
 use sf_rpg::StackId;
 use sf_ui_bevy::{ScreenStackRes, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
@@ -28,7 +30,7 @@ pub(crate) fn add(app: &mut App) {
     app.add_input_context::<ScreenKeys>()
         .add_systems(Startup, bind)
         .add_systems(Update, (choose, toggle.run_if(alive), fill).chain().after(DeathSystems).before(ScreenSystems::Spawn))
-        .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>));
+        .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>.or_else(state_changed::<AppPhase>)));
 }
 
 fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
@@ -74,9 +76,9 @@ fn fill(has: Res<Belongings>, items: Res<Items>, strings: Res<UiLocalizer>, mut 
     }
 }
 
-/// The screens' records say whether the game waits for them (`pause`).
-fn wait(mut commands: Commands, stack: Res<ScreenStackRes>, mut time: ResMut<Time<Virtual>>, players: Query<Entity, With<Player>>) {
-    let waits = stack.0.pauses_game();
+/// The screens' records say whether the game waits for them (`pause`); without a game, all of it does.
+fn wait(mut commands: Commands, stack: Res<ScreenStackRes>, phase: Res<State<AppPhase>>, mut time: ResMut<Time<Virtual>>, players: Query<Entity, With<Player>>) {
+    let waits = stack.0.pauses_game() || *phase.get() != AppPhase::InGame;
     if waits == time.is_paused() {
         return;
     }

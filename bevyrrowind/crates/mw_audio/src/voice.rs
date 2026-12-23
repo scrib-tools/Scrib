@@ -213,14 +213,17 @@ pub fn add_voices(db: &RecordDb, resolve: impl Fn(&str) -> Option<String>, bank:
             continue;
         }
         let Some(path) = resolve(&sound_file_path(&info.sound_path)) else { continue };
-        bank.0.insert(cue.clone(), SoundFile { path, volume: 1.0 });
-        cues.insert(
-            cue.clone(),
-            SoundGroup { bus: Bus::Voice, attenuation: Some(attenuation), max_instances: 1, ..SoundGroup::of([cue]) },
-        );
+        add_voice(cue, path, attenuation, bank, cues);
         added += 1;
     }
     added
+}
+
+/// Adds the voice file `path` to the bank and as a cue on the Voice bus, both by the name `cue`: positional within
+/// `attenuation`, one instance at a time.
+pub fn add_voice(cue: RecordId, path: String, attenuation: Attenuation, bank: &mut SoundBank, cues: &mut CueBank) {
+    bank.0.insert(cue.clone(), SoundFile { path, volume: 1.0 });
+    cues.insert(cue.clone(), SoundGroup { bus: Bus::Voice, attenuation: Some(attenuation), max_instances: 1, ..SoundGroup::of([cue]) });
 }
 
 /// Speech over music: the music bus drops 8 dB while a voice line sounds (0.25 s in, 1 s out).

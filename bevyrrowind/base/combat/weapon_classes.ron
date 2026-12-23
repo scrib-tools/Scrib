@@ -3,11 +3,12 @@
 //     "zorp": (types: ["spear"], sheet: "zorp", draw: "Zorp@equip", sheathe: "Zorp@unequip"),
 // `sheet`: a file of `combat/movesets/`, by name. `draw`, `sheathe`: slot clips of the humanoid graph with an
 // `Equip Attach` / `Unequip Detach` key. `ammo`: the types it shoots, which makes it a launcher: its sheet has a `Shot` hit,
-// and it is drawn only with such ammunition equipped (`mw.combat.ranged.enabled`; off, it plays the default row). Types: short_blade_1h, long_blade_1h, long_blade_2h, blunt_1h, blunt_2h_close,
+// and it is drawn only with such ammunition equipped (`mw.combat.ranged.enabled`; off, it plays the default row). `own_ammo: true`: a launcher that
+// shoots the held weapon itself, one piece of its stack at a time. Types: short_blade_1h, long_blade_1h, long_blade_2h, blunt_1h, blunt_2h_close,
 // blunt_2h_wide (staves), spear, axe_1h, axe_2h, bow, crossbow, thrown, arrow, bolt, and none (bare hands).
 (
-    // Every type without a row of its own: today the two-handers, the spear, crossbows, throwing weapons and bare
-    // hands, which have no sheet yet and swing as the one-handed sword does.
+    // Every type without a row of its own: today the two-handers, the spear and bare hands,
+    // which have no sheet yet and swing as the one-handed sword does.
     default: (sheet: "sword_1h", draw: "WeaponOneHand@equip", sheathe: "WeaponOneHand@unequip"),
     classes: {
         "one_hand": (
@@ -15,5 +16,7 @@
             sheet: "sword_1h", draw: "WeaponOneHand@equip", sheathe: "WeaponOneHand@unequip",
         ),
         "bow": (types: ["bow"], ammo: ["arrow"], sheet: "bow", draw: "BowAndArrow@equip", sheathe: "BowAndArrow@unequip"),
+        "crossbow": (types: ["crossbow"], ammo: ["bolt"], sheet: "crossbow", draw: "Crossbow@equip", sheathe: "Crossbow@unequip"),
+        "thrown": (types: ["thrown"], own_ammo: true, sheet: "thrown", draw: "ThrowWeapon@equip", sheathe: "ThrowWeapon@unequip"),
     },
 )

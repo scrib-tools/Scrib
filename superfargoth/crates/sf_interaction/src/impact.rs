@@ -6,6 +6,7 @@
 //!   its normal velocity by `g x dt` a step, so the gate removes it whatever its mass).
 //! - **Dead zone.** Impulses up to `interact.impact.impulse_min_ns` deal nothing (Source's
 //!   `minhealthdmg`); above it the damage is linear, `damage_per_ns x (impulse - impulse_min_ns)`.
+//! - **People** ([`body_damage`], `IN36`): what a body that hits a character costs them has gates of its own and a cap.
 //! - **Both sides take the same raw amount** (one impulse acts on both bodies); the shell's
 //!   `(impact, material)` factor and each side's health split it. Non-finite input gives 0; an overflow
 //!   saturates at `f32::MAX`.
@@ -27,4 +28,16 @@ pub fn impact_damage(impulse_ns: f32, speed_mps: f32, params: &InteractParams) -
     // (a non-finite tunable) gives 0.
     let damage = params.impact_damage_per_ns * over;
     if damage > 0.0 { damage.min(f32::MAX) } else { 0.0 }
+}
+
+/// Raw damage of a body that hits a character with momentum `impulse_ns` at `speed_mps` along the
+/// hit: `body_damage_per_ns x (impulse_ns - body_impulse_min_ns)` from `body_speed_min_mps` on, at
+/// most `body_damage_max`, else 0 (non-finite in -> 0).
+#[must_use]
+pub fn body_damage(impulse_ns: f32, speed_mps: f32, params: &InteractParams) -> f32 {
+    if !impulse_ns.is_finite() || !speed_mps.is_finite() || speed_mps < params.impact_body_speed_min_mps {
+        return 0.0;
+    }
+    let damage = params.impact_body_damage_per_ns * (impulse_ns - params.impact_body_impulse_min_ns);
+    if damage > 0.0 { damage.min(params.impact_body_damage_max) } else { 0.0 }
 }

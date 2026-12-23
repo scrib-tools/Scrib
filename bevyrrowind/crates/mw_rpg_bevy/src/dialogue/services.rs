@@ -146,10 +146,10 @@ pub struct OpenList {
 /// can come before.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PaidSpell {
-    player: PlayerId,
-    spell: RecordId,
+    pub(super) player: PlayerId,
+    pub(super) spell: RecordId,
     /// The stat tick its `EffectOp::Learn` went out at.
-    sent: Option<u64>,
+    pub(super) sent: Option<u64>,
 }
 
 /// The tick after the sending learns the spell; one more and it is lost.
@@ -322,7 +322,7 @@ impl Rpg {
     }
 
     /// The service context of `talk`'s player with its speaker, now.
-    fn service_ctx(&self, talk: &Talk, tick: u64) -> Option<ServiceCtx> {
+    pub(super) fn service_ctx(&self, talk: &Talk, tick: u64) -> Option<ServiceCtx> {
         let ctx = talk.session.ctx();
         let actor = self.content.actors.get(&talk.speaker)?;
         Some(ServiceCtx {
@@ -335,7 +335,8 @@ impl Rpg {
     }
 
     /// `talk`'s speaker's offers, in button order (`MwServiceRules::offers`: the record's
-    /// service flags; the class's for autocalc NPCs).
+    /// service flags; the class's for autocalc NPCs), without those nothing opens for: enchanting, and spellmaking while
+    /// it is off ([`super::spellmaking`]).
     pub fn service_offers(&self, talk: &Talk) -> Vec<ServiceOffer> {
         let Some(ctx) = self.service_ctx(talk, 0) else {
             return Vec::new();
@@ -352,7 +353,13 @@ impl Rpg {
             &self.content.bound,
             &v,
         );
-        rules.offers(&ctx).into_vec()
+        let mut offers = rules.offers(&ctx).into_vec();
+        offers.retain(|o| match MwService::from_kind(&o.kind) {
+            Some(MwService::Enchanting) => false,
+            Some(MwService::Spellmaking) => self.offers_spellmaking,
+            _ => true,
+        });
+        offers
     }
 
     /// One button per offer ([`DialogueAction::from_offer`]), labelled from its GMST.
@@ -392,6 +399,7 @@ impl Rpg {
     pub fn close_service_sessions(&mut self) {
         self.sessions.close_all();
         self.lists.clear();
+        self.making = None;
         self.paid_spells.clear();
     }
 
@@ -401,9 +409,10 @@ impl Rpg {
             .retain(|l| l.player != player || l.provider != provider);
     }
 
-    /// Closes `player`'s lists (goodbye).
+    /// Closes `player`'s lists and the spell they are making (goodbye, another list).
     pub(super) fn close_service_lists(&mut self, player: PlayerId) {
         self.lists.retain(|l| l.player != player);
+        self.making.take_if(|m| m.player == player);
     }
 
     /// `player`'s open list with `provider`, if any.
@@ -1047,14 +1056,15 @@ impl Rpg {
     }
 
     /// `amount` of the currency leaves the player ([`payment_command`]) into the provider's pool; nothing moves when the
-    /// player does not have it.
-    pub(super) fn pay(&mut self, ctx: &ServiceCtx, amount: i64) {
+    /// player does not have it. Whether it was paid.
+    pub(super) fn pay(&mut self, ctx: &ServiceCtx, amount: i64) -> bool {
         let pay = payment_command(ctx.player, &trade_config().currency, amount);
         if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c)) {
             warn!("services: paying {amount}: {e}");
-            return;
+            return false;
         }
         self.services.apply_delta(ctx.provider, amount);
+        true
     }
 
     /// A deal's or a list purchase's effects, in order. `Pay`: the currency leaves the player
@@ -1116,7 +1126,7 @@ impl Rpg {
                         ops,
                     ));
                 }
-                ServiceEffect::Pay { amount } => self.pay(ctx, amount),
+                ServiceEffect::Pay { amount } => _ = self.pay(ctx, amount),
                 ServiceEffect::RaiseStat { stat } => {
                     let skill = sheets.table().and_then(|t| t.table.find(stat.as_str()));
                     let (Some(skill), Some(pk)) = (skill, player_key(ctx.player)) else {

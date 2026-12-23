@@ -3,7 +3,7 @@
 //! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers); slice
 //! `LW7`: its `sf/crime` save ([`save`]); slice `LW9a`: reports, delivery and bounty ([`reports`]);
 //! slice `LW-AI1`: who concerns every observer ([`concern`]); slice `LW14a`: warnings and arrests
-//! ([`arrest`]); slice `LW5d`: the daily bounty decay ([`decay`]); slice `LW15a`: jail sentences
+//! ([`arrest`]), witnesses that speak ([`say`]); slice `LW5d`: the daily bounty decay ([`decay`]); slice `LW15a`: jail sentences
 //! ([`jail`]).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
@@ -37,6 +37,7 @@ pub mod jail;
 pub mod pursuit;
 pub mod reports;
 pub mod save;
+pub mod say;
 pub mod walk_report;
 #[cfg(test)]
 mod tests;
@@ -79,6 +80,7 @@ pub use host::{
     CrimeCommand, CrimeFences, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
     HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockTools, LockAttempted, LockChanged, LockSkillUsed, LockRequest, ObjectLaws,
     OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, fence_rules, load_fences, lock_gate,
+    take_verdict,
     mirror_key_tags, mirror_lock_tags,
 };
 pub use jail::{CrimeJailSettings, CrimeSentences, JAIL_TUNABLES, JailRequest, Serving, advance_jail};
@@ -87,6 +89,7 @@ pub use reports::{
     CrimeLaw, CrimeLawRules, CrimeReportSettings, LawCommand, LawEffect, OffenceAssessed, OffenceCommitted,
     REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
 };
+pub use say::say_reactions;
 pub use save::{HeldLaw, adopt_held_law, crime_load, crime_save};
 pub use walk_report::{CrimeReportWalks, CrimeSpace, CrimeWalkSettings, ReportExits, WALK_TUNABLES, reports_walked, walk_reports};
 

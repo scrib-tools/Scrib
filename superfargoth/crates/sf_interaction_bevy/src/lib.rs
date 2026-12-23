@@ -75,7 +75,8 @@
 //!   `shrink_s`, despawned. Never saved, never gameplay.
 //! - Impacts (`IN4b`, `physics` feature, `impact` module docs): a gated physics contact
 //!   (`interact.impact.*`) is a [`PropDamage`] of kind `impact` on each registered side it touches.
-//!   Its culprit (`IN4c`) is the user who threw either body, while it flies (`impact::Thrown`).
+//!   Its culprit (`IN4c`) is the user who threw either body, while it flies (`impact::Thrown`). A body that hits a
+//!   character is a `CharacterStruck` for the host (`IN36`).
 //! - Noise (`IN18b`, [`noise`] module docs): the tick's door toggles, breaks and (`physics`) contacts
 //!   thinned by the core's `NoiseMerge` into [`InteractionNoise`] in [`NoiseSystems::Emit`]; door
 //!   and break reaches scale by the material's ratio in [`InteractionMaterials`].
@@ -99,6 +100,7 @@
 //!
 //! - Outcomes (`IN49a`, [`outcome`] module docs): an `sf.interact.outcome` refuses a use by its needs
 //!   ([`OutcomeSystems`]), else changes the object's states, makes its noise and writes one [`OutcomeRequested`].
+//! - Links (`IN34`, [`link`] module docs): a use of one object runs a verb on others (`sf.interact.link`).
 //!
 //! Not here: game wiring (`IN32`).
 
@@ -129,16 +131,19 @@ pub mod door;
 pub mod door_body;
 pub mod fire;
 pub mod focus;
+pub mod forget;
 #[cfg(feature = "physics")]
 pub mod furniture;
 #[cfg(feature = "physics")]
 pub mod home;
 #[cfg(feature = "physics")]
 pub mod impact;
+pub mod ladder;
 pub mod light;
 pub mod mannerism;
 pub mod noise;
 pub mod object_use;
+pub mod link;
 pub mod outcome;
 pub mod rest;
 pub mod rules;
@@ -168,12 +173,18 @@ mod tests_focus;
 mod tests_furniture;
 #[cfg(all(test, feature = "physics"))]
 mod tests_impact;
+#[cfg(all(test, feature = "physics"))]
+mod tests_strike;
+#[cfg(test)]
+mod tests_ladder;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]
 mod tests_noise;
 #[cfg(test)]
 mod tests_object_use;
+#[cfg(test)]
+mod tests_link;
 #[cfg(test)]
 mod tests_outcome;
 #[cfg(test)]
@@ -198,7 +209,9 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
-pub use outcome::{OutcomeRequested, OutcomeSystems};
+pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo};
+pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
+pub use outcome::{OutcomeRequested, OutcomeSystems, meant_verb};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
 pub use destroy::{
@@ -219,9 +232,10 @@ pub use furniture::{
 };
 #[cfg(feature = "physics")]
 pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
-pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
+pub use focus::{FocusCandidates, FocusOwnedSystems, FocusState, InteractInput, InteractionCommits, PlayerFocus, TakeOffences};
+pub use forget::forget_world;
 #[cfg(feature = "physics")]
-pub use impact::{ImpactCursor, ImpactSystems, Thrown, ThrownBy};
+pub use impact::{CharacterStruck, ImpactCursor, ImpactSystems, StrikeSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
 pub use noise::{InteractionMaterials, InteractionNoise, NOISE_BREAK, NOISE_DOOR, NoiseInbox, NoiseSystems, source_key};
 #[cfg(feature = "physics")]
@@ -313,6 +327,34 @@ pub const FOCUS_COMMIT_HOLD_S: Def<f32> = def!(float "interact.focus.commit_hold
     .net(Net::Presentation)
     .lifetime(Lifetime::Live)
     .help("Hold of a verb that must be committed (taking an owned item) before it runs (Cyberpunk car exit 1 s; under XAG's 3 s barrier)");
+pub const LADDER_SPEED_MPS: Def<f32> = gp(def!(float "interact.ladder.speed_mps" = 1.2)
+    .range(0.3, 4.0)
+    .unit(Unit::None)
+    .help("m/s: a ladder is climbed at this speed (IN43)"));
+pub const LADDER_DOWN_MUL: Def<f32> = gp(def!(float "interact.ladder.down_mul" = 1.3)
+    .range(0.5, 4.0)
+    .unit(Unit::Ratio)
+    .help("Climbing down a ladder is this many times as fast as up (IN43)"));
+pub const LADDER_ENTER_S: Def<f32> = gp(def!(float "interact.ladder.enter_s" = 0.35)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("From where the climber stands onto the ladder (IN43)"));
+pub const LADDER_EXIT_S: Def<f32> = gp(def!(float "interact.ladder.exit_s" = 0.35)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("From a ladder's end to its standing spot (IN43)"));
+pub const LADDER_END_M: Def<f32> = gp(def!(float "interact.ladder.end_m" = 0.6)
+    .range(0.0, 3.0)
+    .unit(Unit::Meters)
+    .help("A use this near an end, along the ladder, gets off there (IN43)"));
+pub const LINK_MAX_STEPS: Def<u32> = def!(count "interact.link.max_steps" = 8)
+    .range(1, 32)
+    .unit(Unit::Count)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Links one use may pass on through (a lever that works a lever) before the chain is cut");
 pub const FOCUS_LIST_WARN_ROWS: Def<u32> = def!(count "interact.focus.list_warn_rows" = 6)
     .range(2, 32)
     .unit(Unit::Count)
@@ -459,6 +501,25 @@ pub const IMPACT_DAMAGE_PER_NS: Def<f32> = gp(def!(float "interact.impact.damage
     .range(0.0, 10.0)
     .unit(Unit::Ratio)
     .help("Impact damage per N·s of impulse past the dead zone (Source physdamagescale; IN4a)"));
+pub const IMPACT_HURTS_PEOPLE: Def<bool> = def!(bool "interact.impact.hurts_people" = false)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("A thrown or falling body costs the character it hits health, blamed on its thrower (IN36)");
+pub const IMPACT_BODY_SPEED_MIN_MPS: Def<f32> = gp(def!(float "interact.impact.body_speed_min_mps" = 4.0)
+    .range(1.0, 15.0)
+    .help("Speed along the hit under which a body does not hurt a character, m/s (IN36)"));
+pub const IMPACT_BODY_IMPULSE_MIN_NS: Def<f32> = gp(def!(float "interact.impact.body_impulse_min_ns" = 2.0)
+    .range(0.0, 50.0)
+    .help("Momentum up to which a body does not hurt a character, N·s (IN36)"));
+pub const IMPACT_BODY_DAMAGE_PER_NS: Def<f32> = gp(def!(float "interact.impact.body_damage_per_ns" = 1.0)
+    .range(0.0, 10.0)
+    .unit(Unit::Ratio)
+    .help("Damage to a character per N·s of a body's momentum past the dead zone (IN36)"));
+pub const IMPACT_BODY_DAMAGE_MAX: Def<f32> = gp(def!(float "interact.impact.body_damage_max" = 20.0)
+    .range(0.0, 200.0)
+    .help("Most one hit of a body costs a character, health points (IN36)"));
 pub const NOISE_MIN_SPEED_MPS: Def<f32> = gp(def!(float "interact.noise.min_speed_mps" = 1.0)
     .range(0.0, 5.0)
     .help("Impact speed under which a contact makes no noise, m/s (IN18a)"));
@@ -635,6 +696,12 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TICKET_LEASE_S,
     &FOCUS_HOLD_S,
     &FOCUS_COMMIT_HOLD_S,
+    &LINK_MAX_STEPS,
+    &LADDER_SPEED_MPS,
+    &LADDER_DOWN_MUL,
+    &LADDER_ENTER_S,
+    &LADDER_EXIT_S,
+    &LADDER_END_M,
     &FOCUS_LIST_WARN_ROWS,
     &FOCUS_POINT_PX_PER_ROW,
     &FOCUS_POINT_STICK_ROWS_PER_S,
@@ -672,6 +739,11 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPACT_SPEED_MIN_MPS,
     &IMPACT_IMPULSE_MIN_NS,
     &IMPACT_DAMAGE_PER_NS,
+    &IMPACT_HURTS_PEOPLE,
+    &IMPACT_BODY_SPEED_MIN_MPS,
+    &IMPACT_BODY_IMPULSE_MIN_NS,
+    &IMPACT_BODY_DAMAGE_PER_NS,
+    &IMPACT_BODY_DAMAGE_MAX,
     &NOISE_MIN_SPEED_MPS,
     &NOISE_REF_SPEED_MPS,
     &NOISE_SPEED_MUL_MAX,
@@ -944,7 +1016,8 @@ impl Plugin for InteractionPlugin {
             )
             .add_systems(FixedUpdate, door::plan.in_set(DoorSystems::Plan))
             .add_systems(FixedUpdate, door::commit.in_set(DoorSystems::Commit))
-            .add_systems(FixedUpdate, focus::focus.in_set(InteractionSystems::Focus))
+            .configure_sets(FixedUpdate, FocusOwnedSystems.in_set(InteractionSystems::Focus))
+            .add_systems(FixedUpdate, focus::focus.in_set(InteractionSystems::Focus).after(FocusOwnedSystems))
             .add_systems(FixedUpdate, activate::activate.in_set(InteractionSystems::Activate))
             .add_systems(Update, activate::collect.in_set(ActivationSystems::Collect))
             .add_systems(Update, activate::finish.in_set(ActivationSystems::Default))
@@ -976,6 +1049,8 @@ impl Plugin for InteractionPlugin {
         destroy::build(app);
         build_reports(app);
         outcome::build(app);
+        link::build(app);
+        ladder::build(app);
         bind!(app, PRIORITY_AMBIENT, |p, v| p.priority_ambient = to_u8(v));
         bind!(app, PRIORITY_SCHEDULE, |p, v| p.priority_schedule = to_u8(v));
         bind!(app, PRIORITY_QUEST, |p, v| p.priority_quest = to_u8(v));
@@ -1023,6 +1098,11 @@ fn bind_rules(app: &mut App) {
     bind!(app, IMPACT_SPEED_MIN_MPS, |p, v| p.impact_speed_min_mps = v);
     bind!(app, IMPACT_IMPULSE_MIN_NS, |p, v| p.impact_impulse_min_ns = v);
     bind!(app, IMPACT_DAMAGE_PER_NS, |p, v| p.impact_damage_per_ns = v);
+    bind!(app, IMPACT_HURTS_PEOPLE, |p, v| p.impact_hurts_people = v);
+    bind!(app, IMPACT_BODY_SPEED_MIN_MPS, |p, v| p.impact_body_speed_min_mps = v);
+    bind!(app, IMPACT_BODY_IMPULSE_MIN_NS, |p, v| p.impact_body_impulse_min_ns = v);
+    bind!(app, IMPACT_BODY_DAMAGE_PER_NS, |p, v| p.impact_body_damage_per_ns = v);
+    bind!(app, IMPACT_BODY_DAMAGE_MAX, |p, v| p.impact_body_damage_max = v);
     bind!(app, NOISE_MIN_SPEED_MPS, |p, v| p.noise_min_speed_mps = v);
     bind!(app, NOISE_REF_SPEED_MPS, |p, v| p.noise_ref_speed_mps = v);
     bind!(app, NOISE_SPEED_MUL_MAX, |p, v| p.noise_speed_mul_max = v);
@@ -1070,6 +1150,12 @@ fn bind_rules(app: &mut App) {
 fn bind_focus(app: &mut App) {
     bind!(app, FOCUS_HOLD_S, |p, v| p.focus_hold_s = v);
     bind!(app, FOCUS_COMMIT_HOLD_S, |p, v| p.focus_commit_hold_s = v);
+    bind!(app, LADDER_SPEED_MPS, |p, v| p.ladder_speed_mps = v);
+    bind!(app, LADDER_DOWN_MUL, |p, v| p.ladder_down_mul = v);
+    bind!(app, LADDER_ENTER_S, |p, v| p.ladder_enter_s = v);
+    bind!(app, LADDER_EXIT_S, |p, v| p.ladder_exit_s = v);
+    bind!(app, LADDER_END_M, |p, v| p.ladder_end_m = v);
+    bind!(app, LINK_MAX_STEPS, |p, v| p.link_max_steps = to_u8(v));
     bind!(app, FOCUS_LIST_WARN_ROWS, |p, v| p.focus_list_warn_rows = to_u8(v));
     bind!(app, FOCUS_POINT_PX_PER_ROW, |p, v| p.focus_point_px_per_row = v);
     bind!(app, FOCUS_POINT_STICK_ROWS_PER_S, |p, v| p.focus_point_stick_rows_per_s = v);

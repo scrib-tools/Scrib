@@ -1,5 +1,8 @@
 // The game's own screens (`ui.screen` records): their layer and whether the world waits while they are open. Read by
-// `mw_rpg_bevy` `magic_window.rs`; the older screens still stand in their hosts.
+// `mw_rpg_bevy` `magic_window.rs`, `alchemy_screen.rs` and `dialogue/spellmaking_screen.rs`; the older screens still stand in their hosts.
 [
   define(kind: "ui.screen", id: "magic", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
+  define(kind: "ui.screen", id: "alchemy", value: (layer: Menu, pause: WhileOpen, implementation: Template("alchemy"))),
+  // Over a conversation, which does not stop the world.
+  define(kind: "ui.screen", id: "spellmaking", value: (layer: Menu, implementation: Template("spellmaking"))),
 ]

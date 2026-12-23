@@ -91,6 +91,7 @@ pub mod scatter_stand;
 pub mod shade;
 pub mod sites;
 pub mod stamps;
+pub mod standin;
 pub mod stratovolcano;
 pub mod stream;
 pub mod structure;

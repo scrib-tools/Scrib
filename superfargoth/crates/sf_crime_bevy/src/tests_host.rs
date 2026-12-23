@@ -6,13 +6,13 @@ use bevy_app::{App, FixedUpdate, Update};
 use bevy_time::{Fixed, Time};
 use sf_crime::{
     ActorTargetState, LockOutcome, LockState, MerchantView, ObjectLaw, OffenceAttempt, Owner, Ownership, PlaceView,
-    REASON_LOCKED, REASON_TRAP_SPRUNG, StolenLedger, StolenRefusal, TrapState, VetoPolicy,
+    REASON_LOCKED, REASON_TRAP_SPRUNG, StolenLedger, StolenRefusal, TrapState, VerbClass, VetoPolicy,
 };
 use sf_records::RecordId;
 use sf_world::PlacementId;
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
 use sf_interaction::{BashResult, TagId, Tick, UserKey};
-use sf_interaction_bevy::{ActivationSystems, Bashed, InteractionPlugin, InteractionStateTags, ScriptActivate, UseApproved, UseRefused};
+use sf_interaction_bevy::{ActivationSystems, Bashed, FocusCandidates, InteractionPlugin, PlayerFocus, InteractionStateTags, ScriptActivate, UseApproved, UseRefused};
 use sf_rpg::service::{Side, TradeLine};
 use sf_rpg::{Attrs, Holder, StackId};
 use sf_script_bevy::sf_script::{Handle, ScriptRuntime};
@@ -317,6 +317,63 @@ fn takes_fill_each_players_ledger_and_the_victim_confiscates() {
     assert_eq!(offs, vec![(p1(), Some(OWNER), 10)]);
 }
 
+/// What the prompt and a window say before a take ([`take_verdict`], [`TakeOffences`]) is what the take then files.
+#[test]
+fn the_verdict_shown_is_the_offence_filed() {
+    const GUILD_SHELF: PlacementId = PlacementId(20);
+    const EVIDENCE: PlacementId = PlacementId(21);
+    const LIFTED: PlacementId = PlacementId(22);
+    const NOBODYS: PlacementId = PlacementId(23);
+    const BODY: ActorKey = ActorKey(99);
+    let mut app = app();
+    {
+        let mut laws = app.world_mut().resource_mut::<ObjectLaws>();
+        let mut law = |object, ownership| laws.insert_base(object, ObjectLaw { ownership, ..ObjectLaw::default() });
+        law(GUILD_SHELF, owned(Owner::Faction { id: rid("guild"), min_rank: 2 }));
+        law(LIFTED, Ownership { owner: Owner::Actor(OWNER), lifted_by: Some(rid("shop_is_yours")) });
+        let mut view = app.world_mut().resource_mut::<CrimeView>();
+        view.lifted.insert(rid("shop_is_yours"));
+        view.never_take.insert(EVIDENCE);
+        view.actor_states.insert(BODY, ActorTargetState::Dead);
+    }
+    let placed = TakenFrom::Placement;
+    let body = |a| TakenFrom::Holder(Holder::Actor(a));
+    // (the player's guild rank, what it takes from, a theft)
+    let cases = [
+        (None, placed(CUPBOARD), true),
+        (None, placed(GUILD_SHELF), true),
+        (Some(1), placed(GUILD_SHELF), true),
+        (Some(2), placed(GUILD_SHELF), false),
+        (None, placed(LIFTED), false),
+        (None, placed(EVIDENCE), true),
+        (None, placed(CHEST), false),
+        (None, placed(NOBODYS), false),
+        (None, body(NPC), true),
+        (None, body(BODY), false),
+        (None, TakenFrom::Holder(Holder::Player(p1())), false),
+    ];
+    for (rank, from, theft) in cases {
+        app.world_mut().resource_mut::<CrimeView>().ranks = rank.map(|r| ((p1(), rid("guild")), r)).into_iter().collect();
+        let w = app.world();
+        let (laws, view, rules) = (w.resource::<ObjectLaws>(), w.resource::<CrimeView>(), w.resource::<CrimeHostRules>());
+        let said = !take_verdict(laws, view, rules, view.player(p1()).unwrap(), &from).is_allowed();
+        assert_eq!(said, theft, "{from:?} at rank {rank:?}");
+        if let TakenFrom::Placement(object) = from {
+            // The first tick on the target already knows.
+            let user = UserKey::Player(PlayerKey(2));
+            let candidates = vec![(object, 1.0)];
+            app.world_mut().write_message(FocusCandidates { player: user, candidates, held: false, priority: 0, tags: <_>::default() });
+            tick(&mut app);
+            let focus = app.world().resource::<PlayerFocus>().get(user).unwrap();
+            assert_eq!((focus.target(), focus.owned()), (Some(object), theft), "{from:?} at rank {rank:?}");
+        }
+        let _ = take_seen(&mut app);
+        app.world_mut().write_message(taken(p1(), from.clone(), "cup", 1, 5, false));
+        tick(&mut app);
+        assert_eq!(!take_seen(&mut app).offences.is_empty(), theft, "{from:?} at rank {rank:?}");
+    }
+}
+
 #[test]
 fn stolen_lots_cool_on_a_new_day() {
     let mut app = app();
@@ -336,4 +393,52 @@ fn the_host_defaults_are_the_tunable_defaults() {
     assert_eq!(s.lock.tier_levels, [20, 40, 60, 80]);
     assert_eq!((s.lock.hp_per_level, s.cool_days), (2, 7));
     assert_eq!(HOST_TUNABLES.len(), 9);
+}
+
+/// `IN49b`: an object whose use needs something (`sf.interact.outcome`) and is locked says it is locked, not what is
+/// missing; unlocked, it says that.
+#[test]
+fn a_lock_speaks_before_the_need_of_a_uses_record() {
+    use sf_interaction::data::{ObjectFacts, Vocabulary, register_kinds};
+    use sf_interaction_bevy::{IndexChange, InteractionData, Resolved, rebuild_interaction_data};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
+    const RECORDS: &str = r#"[
+        define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring")),
+        define(kind: "sf.interact.def", id: "box", value: (verbs: { "ring": () })),
+        define(kind: "sf.interact.bind", id: "box", value: (match: (record: "strongbox"), def: "box")),
+        define(kind: "sf.interact.outcome", id: "ring", value: (
+            verb: "ring", needs: [(tags: (all: ["polished"]), say: "not-polished")], adds: { "polished": UntilRemoved },
+        )),
+    ]"#;
+    let mut app = app();
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let source = db.add_source("made_up", &[]);
+    let done = apply_record_file(&mut db, source, RECORDS, RecordFormat::Ron).expect("parses");
+    assert!(done.errors.is_empty(), "{:?}", done.errors);
+    rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
+    // A lock stops the verbs that open; any other passes it (one may knock on a locked door).
+    app.world_mut().resource_mut::<CrimeHostRules>().verbs.insert(TagId::of("ring"), VerbClass::Open);
+    let facts = ObjectFacts { record: rid("strongbox"), model: None, class: TagId::of("box") };
+    let Resolved::Data(def) = app.world_mut().resource_mut::<InteractionData>().resolve(&facts, None) else { panic!("bound") };
+    let owner = app.world_mut().spawn_empty().id();
+    app.world_mut().write_message(IndexChange::Insert {
+        placement: STRONGBOX,
+        def: Arc::new(def.def.clone()),
+        object: sf_interaction::Frame::default(),
+        owner,
+        disabled: [].into_iter().collect(),
+    });
+    tick(&mut app);
+    let ring = |app: &mut App| {
+        let _ = take_seen(app);
+        app.world_mut().write_message(ScriptActivate { target: Handle(STRONGBOX.0), actor: PLAYER, verb: Some(TagId::of("ring")) });
+        app.update();
+        take_seen(app).refused.iter().map(|r| r.2).collect::<Vec<TagId>>()
+    };
+    assert_eq!(ring(&mut app), vec![TagId::of(REASON_LOCKED)]);
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(STRONGBOX, ObjectLaw::default());
+    let reasons = ring(&mut app);
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(app.world().resource::<InteractionData>().reason_text(reasons[0]), Some("not-polished"));
 }

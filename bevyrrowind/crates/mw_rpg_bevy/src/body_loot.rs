@@ -6,7 +6,7 @@
 //!   [`CharacterPlacement`]) whose verb runs the loot default ([`runs_default`]: the primary use or `search`)
 //!   becomes a [`LootRequest`]; [`apply_loots`] checks the body is still dead, seeds its store and writes
 //!   [`ContainerOpened`], so the window, Take, Take all, the carried weight (INV7) and [`crate::inventory::ItemsTaken`]
-//!   are the container's.
+//!   are the container's. What its strikes left of its weapon's charge ([`StrikeCharge`]) goes into the store.
 //! - **The store** is the body's actor store, `RpgState::inventories` under its placement id (the key dialogue,
 //!   services and containers use; saved by `mw_saves_bevy` `MwRpgSave`, untouched by cell streaming). First
 //!   opened, it is seeded from the record ([`seed_body`], `mw_actors::body::body_inventory`: levelled lists rolled
@@ -44,6 +44,7 @@ use sf_script_bevy::{PLAYER, ScriptSlot};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 
+use crate::cast::strikes::StrikeCharge;
 use crate::dialogue::{Rpg, RpgState};
 use crate::inventory::{ContainerOpened, ItemRecords, gold_as_001};
 
@@ -101,12 +102,13 @@ pub fn request_loots(mut approved: MessageReader<UseApproved>, bodies: Query<&Ch
 }
 
 /// Host side of [`LootRequest`]: a body still dead gets its store (seeded on first search) and opens
-/// ([`ContainerOpened`], never owned: a corpse's things are free).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// ([`ContainerOpened`]; a corpse's things are free by the crime rule).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn apply_loots(
     mut commands: Commands,
     mut requests: MessageReader<LootRequest>,
     bodies: Query<(Entity, &CharacterPlacement, &Character, Has<Searched>), With<Dead>>,
+    charges: Query<&StrikeCharge>,
     records: Res<ItemRecords>,
     mut rpg: ResMut<Rpg>,
     overlay: Option<Res<WorldOverlay>>,
@@ -119,7 +121,12 @@ pub fn apply_loots(
         };
         let Character::Record { kind, id, .. } = character else { continue };
         let key = ActorKey(request.target.0);
-        let stacks = body_store(&mut rpg.state, &records.0, key, kind, id).loadout.inventory().stacks().len();
+        let loadout = &mut body_store(&mut rpg.state, &records.0, key, kind, id).loadout;
+        if let Ok(charge) = charges.get(entity) {
+            charge.leave_in(loadout);
+            commands.entity(entity).try_remove::<StrikeCharge>();
+        }
+        let stacks = loadout.inventory().stacks().len();
         if !searched {
             commands.entity(entity).try_insert(as_authored(&records.0, kind, id));
             if let Some(overlay) = &overlay {
@@ -127,7 +134,7 @@ pub fn apply_loots(
             }
         }
         info!("search {id}: {stacks} stacks");
-        opened.write(ContainerOpened { player: request.player, target: request.target, record: id.clone(), owned: false });
+        opened.write(ContainerOpened { player: request.player, target: request.target, record: id.clone() });
     }
 }
 

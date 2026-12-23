@@ -80,6 +80,8 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     crate::concerns::add::<G>(app);
     // The Fight rating as hostility on sight (MA10a).
     crate::fight_sight::add(app);
+    // Scripts' `StartCombat` and `StopCombat`.
+    crate::script_fights::add(app);
 }
 
 /// The observer of an actor whose standing height is `height_m` (feet to crown, meters).

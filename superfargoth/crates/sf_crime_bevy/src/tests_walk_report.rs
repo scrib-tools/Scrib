@@ -3,7 +3,7 @@
 use bevy_app::{App, FixedUpdate};
 use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, HostileReason, ModernPolicy, PerceptTarget};
 use sf_ai_bevy::body::AiHurry;
-use sf_ai_bevy::{AiActor, AiCannotReport, AiDirectives, AiHostilities, AiPerceptClock};
+use sf_ai_bevy::{AiActor, AiCannotReport, AiDirectives, AiFlight, AiHostilities, AiPerceptClock};
 use sf_controller_bevy::{Dormant, Held, Mover};
 use sf_coords::WorldPos;
 use sf_crime::{Recognition, Report, ReportId, ReportState, ReportTarget};
@@ -286,6 +286,27 @@ fn a_witness_who_fights_the_offender_tells_once_the_offender_is_gone() {
     app.world_mut().entity_mut(near).insert(Dormant);
     run(&mut app, 43);
     assert_eq!(ends(&mut app), [(1, ReportState::Delivered)], "20 s after the thief left");
+}
+
+/// Sent off in mid-flight it would stand still for the walk, and the guard would count as out of reach.
+#[test]
+fn a_witness_who_runs_away_tells_once_it_is_over_and_the_guard_is_still_the_one() {
+    let (mut app, near, far) = scene();
+    app.world_mut().entity_mut(far).insert(AiCannotReport);
+    body(&mut app, GUARD, 0.0, true);
+    run(&mut app, 2);
+    assert_eq!(guard_of(&app, NEAR), Some(GUARD), "on its way");
+    app.world_mut().entity_mut(near).insert(AiFlight::begin(PerceptTarget::Player(PlayerKey(1)), at(12.0), (at(10.0), 0.0), 0));
+    run(&mut app, 60);
+    assert!(open(&app, 1) && walk(&app, NEAR).is_empty() && guard_of(&app, NEAR).is_none(), "half a minute on the run");
+    assert!(app.world().get::<AiHurry>(near).is_none());
+    app.world_mut().entity_mut(near).remove::<AiFlight>();
+    run(&mut app, 1);
+    assert_eq!(guard_of(&app, NEAR), Some(GUARD));
+    put(&mut app, near, 1.0);
+    let _ = ends(&mut app);
+    run(&mut app, 2);
+    assert_eq!(ends(&mut app), [(1, ReportState::Delivered)]);
 }
 
 #[test]
