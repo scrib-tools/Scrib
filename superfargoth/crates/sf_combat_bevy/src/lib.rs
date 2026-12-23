@@ -425,15 +425,7 @@ fn step<R: CombatRules + Resource>(
     let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
     let begun: Vec<_> = units.iter().filter(|u| u.fight.swing.as_ref().is_some_and(|s| s.start == tick.0)).filter_map(|u| Begun::of(u, &units)).collect();
     drop(units);
-    if data.trace {
-        for t in out.trails.drain(..) {
-            let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
-            data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
-            data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
-        }
-    } else {
-        data.trails.clear();
-    }
+    keep_trails(data, &mut out, &ids, &swings, anchor);
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     let movesets = &data.movesets;
     let move_name = |key: sf_action::RuleKey| movesets.sheets.values().find_map(|s| s.moves.moves.get(&key)).map_or_else(|| format!("{key:?}"), |m| m.id.clone());
@@ -494,6 +486,19 @@ fn step<R: CombatRules + Resource>(
         }
     }
     data.events = out.events;
+}
+
+/// Keeps the blade trails of the running swings for the debug view while it asks for them (`CombatData::trace`).
+fn keep_trails(data: &mut CombatData, out: &mut CombatOutput, ids: &HashMap<CharacterId, Entity>, swings: &HashMap<CharacterId, sf_action::Tick>, anchor: WorldPos) {
+    if !data.trace {
+        data.trails.clear();
+        return;
+    }
+    for t in out.trails.drain(..) {
+        let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
+        data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
+        data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
+    }
 }
 
 /// A gate refusal this tick flashes the stamina bar.
