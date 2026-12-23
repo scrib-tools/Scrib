@@ -151,6 +151,35 @@ fn a_new_item_is_a_record_and_a_line_and_the_state_is_plain_data() {
     assert_eq!(run.lying().len(), 4);
 }
 
+/// The pad's button that opens the list closes it too.
+#[test]
+fn the_pad_opens_and_closes_the_list() {
+    let mut run = Run::start();
+    run.pad(GamepadButton::North);
+    assert!(run.list().is_some());
+    run.pad(GamepadButton::North);
+    assert!(run.list().is_none());
+}
+
+/// Two games can give two things put down the same id: the loaded one's is what lies there.
+#[test]
+fn a_loaded_world_replaces_what_lies_under_the_same_id() {
+    let put = |walk: u32| {
+        let mut run = Run::with_the_stone();
+        run.hold_first();
+        run.until(&[KeyCode::KeyS, WALK], walk, |_| false);
+        run.tap(KeyCode::KeyE);
+        run
+    };
+    let (mut here, mut there) = (put(1), put(120));
+    let saved = there.app.world().resource::<WorldOverlay>().0.read().expect("free").clone();
+    assert_ne!(here.lying(), there.lying());
+    *here.app.world().resource::<WorldOverlay>().0.write().expect("free") = saved;
+    here.app.world_mut().resource_mut::<WorldOverlay>().set_changed();
+    here.frames(2);
+    assert_eq!(here.lying(), there.lying());
+}
+
 #[test]
 fn the_gap_to_an_item_put_down_is_the_tunable_s() {
     let put = |gap: &str| {
