@@ -11,12 +11,13 @@ doctest = false
 [features]
 default = []
 # The lod.* bake steps over sf_bake products (world index, cooked meshes).
-bake = ["dep:sf_bake", "sf_world/bake"]
+bake = ["dep:rayon", "dep:sf_bake", "sf_world/bake"]
 
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 meshopt.workspace = true
 postcard.workspace = true
+rayon = { workspace = true, optional = true }
 serde.workspace = true
 sf_bake = { workspace = true, optional = true }
 sf_coords.workspace = true

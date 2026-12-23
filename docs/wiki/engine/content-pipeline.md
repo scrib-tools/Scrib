@@ -67,6 +67,8 @@ large raw product: `RunCx::product_tail`.
 (skeleton/anim cook, graph compile), item bodies, scripts (MWScript to Luau), de-light and texture cook
 (`texture.*`), static scene (`scene.cells`, `scene.chains`). Cache root defaults to `<local data dir>/bevyrrowind/bake`.
 It prints a `BakeSummary` and saves the profile manifest.
+`FarBake::bake_worldspaces` (`sf_lod/src/bake.rs`) goes texture averages (`lod.texture`, one per texture and kind of mean),
+policies, nodes: a product that several threads want at once is made by each of them, so what is shared comes first.
 
 **Nothing changed.** A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
 profile fingerprint, executable, tunables, animation folders). The next bake ends right after `load_content` when the stamp,

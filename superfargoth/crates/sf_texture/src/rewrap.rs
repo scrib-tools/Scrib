@@ -615,6 +615,44 @@ pub fn decode_level(format: BlockFormat, blocks: &[u8], width: u32, height: u32)
     rgba
 }
 
+/// Every `stride`-th texel of what [`decode_level`] gives, in row order from the first. Only the blocks they lie in are
+/// decoded: at a stride of 64 over 2048², one in sixteen.
+///
+/// # Panics
+/// As [`decode_level`], and for a stride of 0.
+pub fn decode_every(format: BlockFormat, blocks: &[u8], width: u32, height: u32, stride: usize) -> Vec<u8> {
+    let w = width as usize;
+    // Texels at most a block apart lie in every block.
+    if stride <= 4 {
+        let rgba = decode_level(format, blocks, width, height);
+        return rgba.as_chunks::<4>().0.iter().step_by(stride).flatten().copied().collect();
+    }
+    assert!(width > 0 && height > 0, "a level needs a texture with area");
+    assert_eq!(blocks.len(), level_len(format, width, height), "{width}x{height} {format:?} blocks");
+    let (wide, block_len) = (w.div_ceil(4), level_len(format, 4, 4));
+    let texels = || (0..w * height as usize).step_by(stride).map(|t| (t % w, t / w));
+    // The blocks needed, side by side in the order they are first met.
+    let mut place = vec![u32::MAX; blocks.len() / block_len];
+    let mut strip = Vec::new();
+    let mut count = 0;
+    for (x, y) in texels() {
+        let block = y / 4 * wide + x / 4;
+        if place[block] == u32::MAX {
+            place[block] = count;
+            count += 1;
+            strip.extend_from_slice(&blocks[block * block_len..][..block_len]);
+        }
+    }
+    let rgba = decode_level(format, &strip, count * 4, 4);
+    texels()
+        .flat_map(|(x, y)| {
+            let left = place[y / 4 * wide + x / 4] as usize * 4;
+            let at = (y % 4 * count as usize * 4 + left + x % 4) * 4;
+            rgba[at..at + 4].iter().copied()
+        })
+        .collect()
+}
+
 /// Encodes one RGBA8 level in `format` ([`level_len`] bytes): BC7 ([`encode_bc7`] at `quality`),
 /// BC5 from R and G, BC4 from R, BC3 and opaque BC1 through ISPC; BC1 with alpha below 255
 /// (punch-through, a texel below 128 becomes transparent) and BC2 through `texpresso` cluster fit,
