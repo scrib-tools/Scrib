@@ -17,6 +17,8 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
+At work since 2026-12-23 05:55 UTC: slice 2 (a), (b), (c) of row 5, then slice 3.
+
 Row 4 is built; its notes that still hold:
    - A mod cannot patch one part inside a `ui.hud_layout` (dots in the ids split the path): it defines a layout of its own. A mod's own `.ftl` is not read
      by the game (`mw_controls_bevy` `strings`, TODO there), so its labels are the text itself.
