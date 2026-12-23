@@ -3,6 +3,7 @@
 Format: `date | tried | result | verdict | commit or doc`. Newest first. Dialogue window lines live in
 [dialogue-quests](dialogue-quests.md).
 
+- 2026-12-23 | CHAIN-6 by pad: d-pad down draws and sheathes (the one button free on foot; `combat-adapter.md` had guessed it for the quick item), the journal is a pause menu entry and J a keymap row | headless green through a real `Gamepad` (button pressed, weapon out; Start, Journal, B), not seen live; zoom by pad still open | spec `ui-adapter.md` "Gamepad in play"; looks KM-2, KM-3
 - 2026-12-22 | BG-427 fallback fonts: `parley`'s per-script fallback lists filled from the fonts of `framework/ui/fonts/fallback/` (DejaVu Sans; Bevy's own font is ASCII only, so no use as a fallback) | headless green with real text layout (no missing glyph, only the missing sign changes font), Mystic Cards included; not seen live | ui.md "Fallback fonts"
 - 2026-12-22 | MF-5 Apply, Revert and the keep-or-revert countdown: staged in the options screen, on trial in `SettingsStore` (old value in the files until Keep), `options_from` fed by `offer_options` | headless green under made-up settings (keys, pad, Activate, 3 s countdown with the game paused, exit during a trial); no shipped setting uses it, not seen live
 - 2026-12-20 | INV3 facts line instead: `inv.stat` `facts: Never | Always | Below(n)`, `carry::facts_line` (stats shown, weight, value, owner), condition `Below(100)`; test `carry_facts_line_follows_the_focus` | headless green; awaiting look INV-3

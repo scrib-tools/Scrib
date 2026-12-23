@@ -37,13 +37,14 @@
 //!   person here) shares the use context,
 //!   which stays live while a menu pauses the player, so the same key closes the screen;
 //!   `inventory_ui.rs` reads [`inventory_pressed`].
+//! - **Journal** (J, Morrowind's; no gamepad default, the pause menu opens it) shares the use context the same way;
+//!   `mw_rpg_bevy` `dialogue/journal_open.rs` reads [`JournalAction`].
 //! - **Quicksave / quickload** (F5 / F9, no gamepad default) share the use context too; `saves.rs`
 //!   reads [`QuickSaveAction`] / [`QuickLoadAction`].
 //! - **Keybinds screen** (dev): F10 opens the stock `sf_ui_screens` keybinds screen (every
 //!   context) and closes it; Back closes it too. Bindings save into the selected mod profile
 //!   (`profiles/<name>.toml`) when the menu closes (`sf_ui_bevy` `sync_profile`).
 //! - Dev keys outside the keymap: F11 player / free camera (`player::TOGGLE_KEY`), F10 here.
-//!   TODO(input): the journal's `J` (`dialogue.rs`) moves into the keymap in a later slice.
 
 use bevy_app::{App, PreUpdate, Startup, Update};
 use bevy_camera_controller::free_camera::FreeCamera;
@@ -105,6 +106,8 @@ pub enum Control {
     Inventory,
     /// Open / close the character window. Unbound until the player binds it.
     Character,
+    /// Open / close the journal.
+    Journal,
     /// Light attack (`ActionClass::Light`); only with the weapon drawn (sheathed it does nothing).
     Attack,
     /// Heavy attack (`ActionClass::Heavy`, Elden Ring's R2).
@@ -126,7 +129,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 25] = [
+    pub const ALL: [Control; 26] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -143,6 +146,7 @@ impl Control {
         Control::ToggleView,
         Control::Inventory,
         Control::Character,
+        Control::Journal,
         Control::Attack,
         Control::HeavyAttack,
         Control::Guard,
@@ -172,6 +176,7 @@ impl Control {
             Control::ToggleView => "toggle_view",
             Control::Inventory => "inventory",
             Control::Character => "character",
+            Control::Journal => "journal",
             Control::Attack => "attack",
             Control::HeavyAttack => "heavy_attack",
             Control::Guard => "guard",
@@ -212,6 +217,8 @@ impl Control {
             Control::Inventory => button(&["key:KeyI", "pad:North"]),
             // No default: a new key is the owner's decision. The pause menu opens the window; the player can bind one.
             Control::Character => button(&[]),
+            // J is Morrowind's. No pad button is free: the pause menu opens it there; the player can bind one.
+            Control::Journal => button(&["key:KeyJ"]),
             // Left mouse; the right bumper (souls-likes' R1 light attack).
             Control::Attack => button(&["mouse:Left", "pad:RightTrigger"]),
             // R: the right mouse went to the guard (C2b). Elden Ring PC puts heavy on Shift + left,
@@ -426,6 +433,11 @@ pub fn inventory_pressed(actions: &Query<&ActionEvents, With<Action<InventoryAct
 #[action_output(bool)]
 pub struct CharacterAction;
 
+/// Open / close the journal (on the use context: live while a menu is open).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct JournalAction;
+
 /// Quicksave (`saves.rs`; on the use context).
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -591,6 +603,8 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     bind(commands, keymap, Control::Inventory, inventory, |_, _| {});
     let character = commands.spawn((ActionOf::<UseControls>::new(context), Action::<CharacterAction>::new())).id();
     bind(commands, keymap, Control::Character, character, |_, _| {});
+    let journal = commands.spawn((ActionOf::<UseControls>::new(context), Action::<JournalAction>::new())).id();
+    bind(commands, keymap, Control::Journal, journal, |_, _| {});
     let quicksave = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickSaveAction>::new())).id();
     bind(commands, keymap, Control::QuickSave, quicksave, |_, _| {});
     let quickload = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickLoadAction>::new())).id();
@@ -870,6 +884,7 @@ mod tests {
             Control::MoveForward | Control::MoveBack | Control::MoveLeft | Control::MoveRight => Some("the left stick"),
             Control::Walk => Some("a light left stick"),
             Control::Character => Some("the pause menu's Character entry"),
+            Control::Journal => Some("the pause menu's Journal entry"),
             Control::QuickSave | Control::QuickLoad => Some("the pause menu's Save and Load entries"),
             Control::Zoom => Some("not yet"),
             _ => None,

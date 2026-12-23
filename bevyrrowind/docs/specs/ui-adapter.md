@@ -293,13 +293,17 @@ the test `every_play_action_has_a_pad_way` holds the rule, `no_two_pad_defaults_
 | X, d-pad right | use, second verb | | d-pad left | ready the next spell |
 | Y | inventory | | d-pad down | draw or sheathe the weapon |
 | L3, R3 | sneak, lock on | | d-pad up | first or third person |
-| Select, Start | map, pause menu | | Start, then an entry | character, magic, rest, save, load |
+| Select, Start | map, pause menu | | Start, then an entry | character, magic, journal, rest, save, load |
 
 - **D-pad down draws and sheathes** because it was the only button free on foot. While quick replies or the verb list are up they
   own the d-pad and swallow the press. The quick item ([combat-adapter.md](combat-adapter.md) "Host details", row C32c, not built)
   had guessed the same button: it needs another one. `OpenMW` readies the weapon on X
   ([bindingsmanager.cpp:367-386](https://github.com/OpenMW/openmw/blob/4e718b5/apps/openmw/mwinput/bindingsmanager.cpp#L367-L386)),
   which is Use here.
+- **The journal** is an entry of the pause menu, between Magic and Rest, as the character and magic windows are; the menu closes and
+  the journal opens, B goes back to play. `OpenMW` has it on LB (same file), our guard. J is a row of the key bindings now, still J by
+  default, with an empty pad slot the player can fill; Shift+J stays the development key. A script's text that names the journal's
+  key shows the bound input, and the plain word where there is none (`dialogue/key_words.rs`).
 
 ## Character window (U-P7, built 2026-12-22)
 

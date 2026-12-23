@@ -137,7 +137,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Owner 2026-10-30: save, overwrite and load work; thumbnails missing (known gap, now wanted). Status: confirmed with follow-up.
 
 ### KM-1 (was IN-1): Keymap controls, rebind, gamepad, sneak hold vs toggle (`cargo dev view "Seyda Neen"`, 10:00)
-- F10 opens the keybinds screen (UI + gameplay rows). Rebind Jump (keyboard slot) to J, close with F10 or Esc; J jumps,
+- F10 opens the keybinds screen (UI + gameplay rows). Rebind Jump (keyboard slot) to J (it asks: J is the journal's; swap), close with F10 or Esc; J jumps,
   Space doesn't. Quit, start again: J still jumps (saved in `profiles/<profile>.toml`, `[bindings.gameplay]`).
 - Gamepad (Xbox layout; the whole layout: `specs/ui-adapter.md` "Gamepad in play"): left stick walks (dead zone, no drift),
   right stick looks at a steady rate, A jumps, X uses (door / NPC prompt), B sprints (held), L3 sneaks while held, d-pad up
@@ -154,6 +154,15 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Do: press d-pad down: the weapon comes out. RB strikes. D-pad down again: it goes away, and RB does nothing.
 - Reach: `mw_player_bevy` `the_pads_d_pad_down_draws_and_sheathes` (a real pad button, not a message).
 - Questions: (1) Does d-pad down draw, and put away? (2) Is it a good place for it (it was the only free button)?
+
+### KM-3: Open the journal with the pad (`cargo dev view "Seyda Neen"`, player mode)
+- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then one key.
+- Do: Start, d-pad down to Journal, A: the menu goes and the journal opens. LB and RB turn pages. B: back in play. Then on the
+  keyboard: J opens it, J closes it. Key bindings (Options) has a Journal row whose pad slot is empty.
+- Reach: `mw_exterior_bevy` `the_start_menu_opens_the_journal` (pad buttons), `mw_rpg_bevy` `j_opens_and_closes_the_journal`,
+  `shift_j_opens_no_journal`.
+- Questions: (1) Does Start, Journal open it, and B bring you back to play? (2) Is the menu a good enough place, or do you want a
+  button for it? (3) Does J still open and close it?
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
