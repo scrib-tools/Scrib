@@ -14,7 +14,7 @@ use sf_action::{ActionClass, Command, MoveKind, RuleSet};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, ActionTick, Operated, PhysicsHeld};
 use sf_ai::link_cross::{CrossFail, CrossPress, CrossRules, CrossSense, LinkClaims, LinkCross};
 use sf_combat_bevy::Combatant;
-use sf_controller_bevy::Mover;
+use sf_controller_bevy::{Locomotion, Mover, MoverMode};
 use sf_nav::{CorridorLink, NavBackend, NavPoint, TraverseKind};
 use sf_nav_bevy::{LinkAnswer, LinkFailure, NavCorridor, NavMeshes};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -121,6 +121,16 @@ pub const LINK_BODY_WAIT_S: Def<f32> = def!(float "ai.nav.link.body_wait_s" = 2.
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.nav.link.loan_s`: [`LinkCrossSettings::loan_s`].
+pub const LINK_LOAN_S: Def<f32> = def!(float "ai.nav.link.loan_s" = 8.0)
+    .range(1.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("Seconds a walker's lent body may go without standing or swimming before the walker is put back at the link's start")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// `ai.nav.link.presses`: [`CrossRules::presses`].
 pub const LINK_PRESSES: Def<u32> = def!(count "ai.nav.link.presses" = 2)
     .range(1, 10)
@@ -151,6 +161,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &LINK_WAIT_BACK_M,
     &LINK_CLEARANCE_M,
     &LINK_BODY_WAIT_S,
+    &LINK_LOAN_S,
     &LINK_PRESSES,
     &LINK_WALKERS,
 ];
@@ -167,6 +178,8 @@ pub struct LinkCrossSettings {
     pub clearance_m: f32,
     /// Seconds a walker without moves of its own waits for its host to give it an action body.
     pub body_wait_s: f32,
+    /// Seconds a lent body may go without a place of its own ([`rests`]) before its host takes it back.
+    pub loan_s: f32,
     /// Whether walkers route over links: their host reads it, and lends them the body.
     pub walkers: bool,
 }
@@ -187,6 +200,7 @@ impl Default for LinkCrossSettings {
             wait_back_m: LINK_WAIT_BACK_M.default_value(),
             clearance_m: LINK_CLEARANCE_M.default_value(),
             body_wait_s: LINK_BODY_WAIT_S.default_value(),
+            loan_s: LINK_LOAN_S.default_value(),
             walkers: LINK_WALKERS.default_value(),
         }
     }
@@ -197,7 +211,7 @@ impl Default for LinkCrossSettings {
 pub struct LinkQueue(pub LinkClaims<Entity>);
 
 /// A body at a link, waiting its turn or crossing: its commands are the crossing's
-/// ([`Operated`]) until it stands on the ground again.
+/// ([`Operated`]) until it stands on the ground again, or swims.
 #[derive(Component, Clone, Debug)]
 #[require(Operated)]
 pub struct Crossing {
@@ -223,6 +237,19 @@ impl Crossing {
 /// walker, not a fighter.
 #[derive(Component, Clone, Debug)]
 pub struct LentBody(pub Mover);
+
+impl LentBody {
+    /// Where its walker goes on from if the loan ended now: where `body` [`rests`], else the link's start, where the
+    /// loan began (a body in the air, or inside the edge it is passing through).
+    pub fn place<'a>(&'a self, body: &'a ActionBody) -> &'a Locomotion {
+        if rests(&body.loco) { &body.loco } else { &self.0.loco }
+    }
+}
+
+/// Whether a body has a place of its own: it stands on the ground or swims, and no move carries it.
+pub fn rests(loco: &Locomotion) -> bool {
+    !loco.traversing && (loco.grounded.is_some() || matches!(loco.mode, MoverMode::Swim { .. }))
+}
 
 /// How long a walker has stood at a link without an action body.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -253,6 +280,7 @@ impl Plugin for LinkCrossPlugin {
         let _wait_back_m = app.add_tunable(&LINK_WAIT_BACK_M).bind_resource(|s: &mut LinkCrossSettings, v| s.wait_back_m = v);
         let _clearance_m = app.add_tunable(&LINK_CLEARANCE_M).bind_resource(|s: &mut LinkCrossSettings, v| s.clearance_m = v);
         let _body_wait_s = app.add_tunable(&LINK_BODY_WAIT_S).bind_resource(|s: &mut LinkCrossSettings, v| s.body_wait_s = v);
+        let _loan_s = app.add_tunable(&LINK_LOAN_S).bind_resource(|s: &mut LinkCrossSettings, v| s.loan_s = v);
         let _presses = app.add_tunable(&LINK_PRESSES).bind_resource(|s: &mut LinkCrossSettings, v| s.rules.presses = v);
         let _walkers = app.add_tunable(&LINK_WALKERS).bind_resource(|s: &mut LinkCrossSettings, v| s.walkers = v);
     }
@@ -412,7 +440,7 @@ fn cross_links(
         }
         let sense = CrossSense {
             feet,
-            grounded: free && body.loco.grounded.is_some(),
+            grounded: free && rests(&body.loco),
             in_move,
             forced,
             lost: nav.link_lost(),

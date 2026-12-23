@@ -18,6 +18,13 @@ static LEVEL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base:
 #[derive(Resource)]
 pub(crate) struct Statics(StaticWorld);
 
+impl Statics {
+    /// No ground anywhere.
+    pub(crate) fn empty() -> Self {
+        Self(StaticWorld::new(WorldPos::ORIGIN))
+    }
+}
+
 impl GroundProbe for Statics {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
         self.0.probe(queries, out);

@@ -70,7 +70,7 @@ pub(crate) const IDLE_MOVE: &str = "loco";
 const CHEST_M: f32 = 1.0;
 
 /// A world NPC promoted to an action character (module docs): `away_s` counts the seconds without a drawn weapon
-/// in the keep band.
+/// in the keep band, on a lent body ([`crate::link_bodies`]) those since it last stood.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct NpcFighter {
     pub away_s: f32,

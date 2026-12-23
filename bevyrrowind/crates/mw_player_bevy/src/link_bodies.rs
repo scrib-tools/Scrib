@@ -6,30 +6,33 @@
 //! - **The loan** (`npc_fighters::promote`): standing at a link it gets the fighter's components under a [`LentBody`],
 //!   which keeps its [`Mover`]. To the AI it stays a walker: not hostile, no engagement, no token. Its corridor, its
 //!   `Walker` and what it is at stay on it.
-//! - **Back** ([`settle`]): as soon as it stands again after the link, whatever `mw.combat.npc.demote_s` says. A fight that
-//!   starts meanwhile keeps the body: the loan ends, a move under way is finished, a wait at the ledge is not.
+//! - **Back** ([`settle`]): as soon as it stands (or swims) again after the link, whatever `mw.combat.npc.demote_s` says. A
+//!   fight that starts meanwhile keeps the body: the loan ends, a move under way is finished, a wait at the ledge is not.
+//! - **Back early**: when the walkers' processing range puts it to sleep (`Dormant`: the player left its space), and when
+//!   it found no place to stand for `ai.nav.link.loan_s`. In the air or inside the edge it goes back to the link's start.
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::info;
+use bevy_time::prelude::*;
 use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND, NPC_KIND};
 use mw_walkers_bevy::physics::Dead;
-use sf_action::RuleKey;
-use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_ai_bevy::link_cross::{Crossing, LentBody, LinkCrossSettings};
+use sf_action::MoveKind;
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
+use sf_ai_bevy::link_cross::{Crossing, LentBody, LinkCrossSettings, rests};
 use sf_anim_bevy::AnimLod;
 use sf_character_bevy::{Character, CharacterBody};
 use sf_combat::{CompiledSheet, Vitals};
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::Combatant;
-use sf_controller_bevy::Mover;
+use sf_controller_bevy::{Dormant, Mover};
 use sf_nav::{LinkLimits, PolyFlags};
 use sf_nav_bevy::{LinkAnswer, LinkFailure, NavCorridor};
 use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
 use crate::creature_fighters::CreatureRigs;
-use crate::npc_fighters::{ActionSet, Dying, IDLE_MOVE, NpcFighter, nearest, weapons_out};
+use crate::npc_fighters::{ActionSet, Dying, NpcFighter, nearest, weapons_out};
 use crate::takeover::Downed;
 
 /// How far the drawn body may be off its own when a walker takes it back, m.
@@ -79,22 +82,27 @@ pub(crate) fn opt_in(settings: Res<LinkCrossSettings>, moveset: Moveset, mut wal
 type Lent = (
     Entity,
     &'static LentBody,
+    &'static mut NpcFighter,
     &'static ActionBody,
     &'static ActionCharacter,
     &'static Combatant,
     &'static CharacterBody,
-    &'static NavCorridor,
+    &'static mut NavCorridor,
     Has<Crossing>,
+    Has<Dormant>,
     Option<&'static NpcEngage>,
 );
 
 /// Loans that end (module docs, "Back"), and fighters that no longer wait at a ledge.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 pub(crate) fn settle(
     mut commands: Commands,
+    time: Res<Time>,
+    settings: Res<LinkCrossSettings>,
+    rules: Option<Res<ActionRules>>,
     tuning: Option<Res<CombatTuning>>,
     weapons: Query<(&ActionBody, &Stance)>,
-    lent: Query<Lent, (Without<Downed>, Without<Dying>)>,
+    mut lent: Query<Lent, (Without<Downed>, Without<Dying>)>,
     mut fighters: Query<(&mut NavCorridor, Option<&Crossing>), (With<NpcFighter>, Without<LentBody>)>,
     mut lods: Query<&mut AnimLod>,
 ) {
@@ -108,19 +116,30 @@ pub(crate) fn settle(
     }
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     let weapons = weapons_out(&weapons);
-    let idle = RuleKey::of(IDLE_MOVE);
-    for (root, loan, body, character, combatant, dressed, nav, crossing, engage) in &lent {
-        if engage.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(body.loco.position, &weapons)) {
+    for (root, loan, mut npc, body, character, combatant, dressed, mut nav, crossing, asleep, engage) in &mut lent {
+        // Asleep first: a weapon near it by its numbers alone is in another space.
+        if !asleep && (engage.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(body.loco.position, &weapons))) {
             commands.entity(root).remove::<LentBody>();
             info!("combat: {root} keeps its lent body, a fight began");
             continue;
         }
-        let stands = character.state.mov == idle && body.loco.grounded.is_some() && body.correction.offset.length() < SETTLED_M;
-        if crossing || nav.at_link().is_some() || combatant.fighter.dead() || !stands {
+        // Walking, standing or swimming, in no other move.
+        let free = rules.as_ref().and_then(|r| r.rules.get(character.state.mov)).is_some_and(|r| r.rule.kind == MoveKind::Locomotion);
+        let stands = free && rests(&body.loco) && body.correction.offset.length() < SETTLED_M;
+        npc.away_s = if stands { 0.0 } else { npc.away_s + time.delta_secs() };
+        let late = npc.away_s > settings.loan_s;
+        let over = stands && !crossing && nav.at_link().is_none();
+        if combatant.fighter.dead() || !(over || asleep || late) {
             continue;
         }
+        if nav.at_link().is_some() {
+            nav.answer_link(LinkAnswer::Failed(if late { LinkFailure::Timeout } else { LinkFailure::Interrupted }));
+        }
+        if late {
+            info!("combat: {root} found no place to stand, its lent body is taken back");
+        }
         let mut mover = loan.0.clone();
-        mover.loco = body.loco.clone();
+        mover.loco = loan.place(body).clone();
         mover.frame_origin = body.frame_origin;
         mover.snap();
         // The mover first: a loan that ends without one is a body lost to a fight (`mw_walkers_bevy` `body_lost.rs`).

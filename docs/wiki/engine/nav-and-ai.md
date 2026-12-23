@@ -282,7 +282,8 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   put in each walker's filter by `mw_walkers_bevy/src/moves.rs`, less a mantle or vault its body has no root-motion clip for.
 - Crossing a link (`sf_nav_bevy/src/corridor.rs` `at_link` / `answer_link`, `sf_ai_bevy/src/link_cross.rs`): the corridor
   holds at the link's start, the operator drives an action body over by commands and its own move rules, one body at a
-  ledge at a time. A walker borrows that body for the link and keeps its goal (`LentBody`,
+  ledge at a time. A walker borrows that body for the link and keeps its goal; asleep, or after
+  `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
   `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`); a fighter does not follow a corridor yet (nav.md "Links").
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives

@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
-use bevy_app::App;
+use bevy_app::{App, FixedUpdate};
 use bevy_math::{Vec2, Vec3};
 use sf_action::{RootPath, SlotInfo, SlotTable};
 use sf_action_bevy::ActionRules;
-use sf_ai_bevy::link_cross::{LINK_WALKERS, LinkQueue};
+use sf_action_bevy::ActionSystems;
+use sf_ai_bevy::link_cross::{LINK_LOAN_S, LINK_WALKERS, LinkQueue};
 use sf_anim::RootPose;
-use sf_controller_bevy::{MoveIntent, MoverParams, SfControllerPlugin};
+use sf_controller_bevy::{MoveIntent, MoverMode, MoverParams, SfControllerPlugin};
 use sf_coords::WorldPos;
 use sf_stats_bevy::sf_stats::ActorKey;
 use sf_nav::{AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, BuildConfig, LinkRules, MAX_CLASSES, NavBackend, QueryFilter, TileInput, TileKey, TraverseEnvelope};
@@ -276,4 +277,93 @@ fn a_walker_without_moves_goes_round_by_the_ramp_and_a_person_takes_the_ledge() 
     let at = [climbs, walks].map(|e| feet(&app, e));
     assert!(there && at.iter().all(|p| (p.y - 1.0).abs() < 0.1), "{at:?}");
     assert_eq!((lent, on_ramp), ([true, false], [false, true]));
+}
+
+/// Nothing of the loan is left, and its goal is what it was.
+fn is_a_walker_again(app: &App, e: Entity, goal: Option<&Location>) {
+    let w = app.world();
+    assert!(w.get::<Mover>(e).is_some() && w.get::<ActionBody>(e).is_none() && w.get::<NpcFighter>(e).is_none());
+    assert!(w.get::<LentBody>(e).is_none() && w.get::<Crossing>(e).is_none() && !w.resource::<LinkQueue>().0.holds(e));
+    assert_eq!(w.get::<NavCorridor>(e).unwrap().goal.as_ref(), goal);
+}
+
+fn goal(app: &App, e: Entity) -> Option<Location> {
+    app.world().get::<NavCorridor>(e).unwrap().goal.clone()
+}
+
+/// The player leaves the space in the middle of the mantle: the walkers' processing range marks the body `Dormant` (its own
+/// test, `processing_range_parks_a_lent_body_whose_space_is_not_the_active_one`), and there is no ground under it any more.
+#[test]
+fn a_walker_put_to_sleep_in_its_mantle_sleeps_at_the_links_start_and_climbs_when_it_wakes() {
+    for after in [1, 10, 20, 30] {
+        let (mut app, _, [e, _]) = mid_mantle(after);
+        let (goal, start) = (goal(&app, e), app.world().get::<LentBody>(e).unwrap().0.loco.position);
+        let ground = std::mem::replace(&mut *app.world_mut().resource_mut::<crate::tests::Statics>(), crate::tests::Statics::empty());
+        app.world_mut().entity_mut(e).insert(Dormant);
+        frames(&mut app, 120);
+        is_a_walker_again(&app, e, goal.as_ref());
+        assert!(app.world().get::<Dormant>(e).is_some(), "{after}: asleep");
+        assert!(app.world().get::<Mover>(e).unwrap().loco.position == start && stands_clear(feet(&app, e)), "{after}: {:?}", feet(&app, e));
+        app.insert_resource(ground);
+        app.world_mut().entity_mut(e).remove::<Dormant>();
+        arrives(&mut app, e);
+    }
+}
+
+/// A stand-in for the game's water: every lent body, and the walkers who get theirs back, swim.
+#[allow(clippy::type_complexity)]
+fn deep_water(mut bodies: Query<(Option<&mut ActionBody>, Option<&mut Mover>), With<NavCorridor>>) {
+    for (body, mover) in &mut bodies {
+        if let Some(loco) = body.map(|b| &mut b.into_inner().loco).or(mover.map(|m| &mut m.into_inner().loco)) {
+            loco.mode = MoverMode::Swim { surface: 3.0 - WorldPos::ORIGIN.delta_f32(loco.position).y };
+        }
+    }
+}
+
+#[test]
+fn a_walker_that_ends_its_mantle_in_deep_water_is_given_back_where_it_swims() {
+    let (mut app, _, [e, _]) = mid_mantle(10);
+    let goal = goal(&app, e);
+    let start = app.world().get::<LentBody>(e).unwrap().0.loco.position;
+    app.add_systems(FixedUpdate, deep_water.before(ActionSystems::Step));
+    // Well before the time limit.
+    let back = (0..60 * 3).any(|_| {
+        app.update();
+        app.world().get::<LentBody>(e).is_none()
+    });
+    assert!(back, "it treads water on the lent body");
+    app.update();
+    is_a_walker_again(&app, e, goal.as_ref());
+    let m = app.world().get::<Mover>(e).unwrap();
+    assert!(matches!(m.loco.mode, MoverMode::Swim { .. }) && start.delta_f32(m.loco.position).length() > 0.5, "{:?}", feet(&app, e));
+}
+
+/// A body that finds no ground (here it hangs in the air) is taken back after `ai.nav.link.loan_s`, at the link's start.
+#[test]
+fn a_walker_whose_lent_body_never_stands_is_put_back_at_the_links_start_in_time() {
+    for limit in [1.0_f32, 2.0] {
+        let (mut app, player, [e, _]) = mid_mantle(10);
+        let goal = goal(&app, e);
+        let start = app.world().get::<LentBody>(e).unwrap().0.loco.position;
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let id = t.0.id_of(&LINK_LOAN_S).unwrap();
+        t.0.write(id, limit, SetBy::Console).unwrap();
+        land_shot(&mut app, player, e, 1.0);
+        frames(&mut app, 3);
+        let mut body = app.world_mut().get_mut::<ActionBody>(e).unwrap();
+        body.teleport(start.offset(Vec3::Y * 6.0), 0.0);
+        body.loco.mode = MoverMode::Fly { hover: None };
+        let back = (0..60 * 6).find(|_| {
+            app.update();
+            app.world().get::<LentBody>(e).is_none()
+        });
+        #[allow(clippy::cast_precision_loss)]
+        let s = back.expect("given back") as f32 / 60.0;
+        // The time in the mantle before the blow counts too.
+        assert!((limit - 0.5..limit + 0.2).contains(&s), "{limit} s: after {s} s");
+        assert!(start.delta_f32(app.world().get::<Mover>(e).unwrap().loco.position).length() < 0.05 && stands_clear(feet(&app, e)), "{:?}", feet(&app, e));
+        app.update();
+        is_a_walker_again(&app, e, goal.as_ref());
+        arrives(&mut app, e);
+    }
 }

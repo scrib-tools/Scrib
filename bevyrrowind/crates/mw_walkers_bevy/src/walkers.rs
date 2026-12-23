@@ -50,6 +50,8 @@ use mw_graphs::names::params as gp;
 use sf_ai::{
     ExecConfig, ExecContext, NavCommand, NavMoveState, Tier, TraceEntry,
 };
+use sf_action_bevy::ActionBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_ai_bevy::{
     AiActor, AiDecideGate, AiExecPlugin, AiExecSettings, AiExecTick, AiLibrary, AiLogicalBody, AiPlugin, AiTier, AiTraces,
     add_exec_tunables, to_controller_gait,
@@ -829,6 +831,9 @@ type Unprocessed = Without<Held>;
 /// the floor that arrived a few frames later (fallfix, 2026-10-18). Exterior
 /// movers also wait for the terrain heights around them.
 ///
+/// A walker on a body lent for a navmesh link ([`LentBody`]) follows the same rule: who lent it takes it back when it goes
+/// [`Dormant`]. A fighter does not (gap: it is stepped against the active space wherever it stands).
+///
 /// `Update`, at frame rate (`NV7a`): host state like streaming (which colliders
 /// are resident, the camera's AI range), not a gameplay rule; a change lands
 /// at the next tick boundary, so a mover never parks or wakes mid-tick.
@@ -840,7 +845,7 @@ fn processing_range(
     ready: GroundReady,
     pos_of: WorldPosOf,
     cams: Query<Entity, With<mw_game_core::exterior::ExteriorCamera>>,
-    movers: Query<(Entity, Ref<Mover>, &ActorSpace, Has<Dormant>), Unprocessed>,
+    movers: Query<(Entity, Option<Ref<Mover>>, Option<&ActionBody>, &ActorSpace, Has<Dormant>), (Unprocessed, Or<(With<Mover>, With<LentBody>)>)>,
     mut lods: Query<&mut AnimLod>,
 ) {
     let scheduler = streaming.scheduler();
@@ -849,8 +854,8 @@ fn processing_range(
         let eye = cams.iter().find_map(|e| pos_of.get(e))?;
         Some((eye, wake * wake, sleep * sleep))
     });
-    for (entity, mover, space, dormant) in &movers {
-        let pos = mover.loco.position;
+    for (entity, mover, lent, space, dormant) in &movers {
+        let Some(pos) = mover.as_ref().map(|m| m.loco.position).or(lent.map(|b| b.loco.position)) else { continue };
         let in_ai_range = if space.0 == exterior_ws
             && let Some((anchor, wake_sq, sleep_sq)) = ai_anchor
         {
@@ -865,7 +870,7 @@ fn processing_range(
             && scheduler.covers(&space.0, pos, PROCESS_MARGIN, Level::Active)
             && !(dormant && ready.loading(&space.0, pos));
         // A fresh mover starts dormant (`attach`): it still gets its significance.
-        if awake != dormant && !mover.is_added() {
+        if awake != dormant && !mover.as_ref().is_some_and(DetectChanges::is_added) {
             continue;
         }
         // `try_`: streaming may despawn the mover before these commands apply.
@@ -883,7 +888,7 @@ fn processing_range(
             }
             commands.entity(entity).try_insert(Dormant);
         }
-        if let Some(mut lod) = mover.animator.and_then(|a| lods.get_mut(a).ok()) {
+        if let Some(mut lod) = mover.and_then(|m| lods.get_mut(m.animator?).ok()) {
             lod.significance = if awake { 1.0 } else { DORMANT_SIGNIFICANCE };
             lod.idle_skip_a3 = !awake;
         }
@@ -2185,6 +2190,26 @@ mod tests {
         assert!(app.world().get::<Dormant>(free).is_some(), "out of range: parked");
         assert!(app.world().get::<Dormant>(held).is_none(), "the range touched a held mover");
         assert!(app.world().get::<Held>(held).is_some());
+    }
+
+    /// A walker on a body lent for a link has no [`Mover`]: the range puts it to sleep all the same, and leaves a
+    /// fighter's body alone.
+    #[test]
+    fn processing_range_parks_a_lent_body_whose_space_is_not_the_active_one() {
+        let ws = WorldspaceId::new("test");
+        let mut app = App::new();
+        app.insert_resource(Streaming::new(StreamingConfig::default()))
+            .insert_resource(ActiveWorldspace(Some(WorldspaceId::new("elsewhere"))))
+            .init_resource::<MwGround>()
+            .insert_resource(GroundOnPhysics(false))
+            .add_systems(Update, processing_range);
+        let own = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        let body = super::ActionBody::new(own.loco.clone(), own.params, WorldPos::ORIGIN);
+        let lent = app.world_mut().spawn((super::LentBody(own), body.clone(), ActorSpace(ws.clone()))).id();
+        let fighter = app.world_mut().spawn((body, ActorSpace(ws))).id();
+        app.update();
+        assert!(app.world().get::<Dormant>(lent).is_some(), "out of range: parked");
+        assert!(app.world().get::<Dormant>(fighter).is_none());
     }
 
     /// The `mw.ai.wander.*` tunable defaults and [`mw_ai::WanderTuning::default`] (the Bevy-free
