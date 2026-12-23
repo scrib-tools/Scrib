@@ -7,6 +7,9 @@
 // (a loop while it slides; no fitting one of the install's is known yet) and `against: { "stone": (hits: [..]) }` for one pair. The thing
 // that moves is asked first, then what it hits. The sounds are the install's own SOUN ids, those of the inventory's drop (`inventory.ron`).
 //
+// A weapon's blow on something that can break asks the record named by what the thing is made of (`material` in `breakables.ron`), as a hit
+// of `audio.impact.blow_ns`.
+//
 // Which item has which surface: `item_surfaces.ron`. In a level: `surface: ".."` on an object. The game's own walls and floors have none.
 [
   define(kind: "sf.audio.impact", id: "default", value: (hits: [(0.0, "Item Misc Down")])),
@@ -32,4 +35,9 @@
   // Of a level's objects.
   define(kind: "sf.audio.impact", id: "wood", value: (hits: [(0.0, "Item Weapon Blunt Down")])),
   define(kind: "sf.audio.impact", id: "metal", value: (hits: [(0.0, "Item Armor Heavy Down")])),
+
+  // Of breakable things (`wood` and `cloth` are above).
+  define(kind: "sf.audio.impact", id: "clay", value: (hits: [(0.0, "Item Misc Down")])),
+  define(kind: "sf.audio.impact", id: "glass", value: (hits: [(0.0, "Item Potion Down")])),
+  define(kind: "sf.audio.impact", id: "straw", value: (hits: [(0.0, "Item Ingredient Down")])),
 ]

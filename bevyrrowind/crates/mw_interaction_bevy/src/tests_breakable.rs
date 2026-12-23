@@ -14,7 +14,7 @@ use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
 use glam::{DVec3, Quat};
 use mw_interaction::breakable::{kind, material};
-use mw_interaction::{BreakClass, Breakable, Refusal};
+use mw_interaction::{Breakable, Refusal};
 use mw_player_bevy::{Focus, FocusHit};
 use sf_interaction::{DESTRUCT_STATE_OWNER, DestructState, InvalidReason};
 use sf_interaction_bevy::{Destructibles, DestructionRules, IndexChange, PropDamage};
@@ -24,13 +24,20 @@ use sf_tunables_bevy::{SetBy, Tunables};
 use sf_ids::{GameClock, GameInstant};
 use sf_world::{Delta, IndexedPlacement, Partition, PlaceKind, PlacementClass, PlacementId, ResetClass};
 use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, WorldOverlay};
-use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
+use tes3::esp::{Cell, Container, ContainerFlags, DialogueInfo, Filter, FilterType, MiscItem, Reference, Script, Static};
 
-use crate::breakable::{BreakCounts, BreakablesTable, DEV_BREAK_KEY, dev_break};
+use crate::breakable::{BreakCounts, BreakablesTable, DEV_BREAK_KEY, NamedByContent, dev_break, is_named, named_tokens};
 use crate::index::FurnitureHook;
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 use crate::{ResidentFurniture, SitSwitch};
+
+/// A class of the shipped records.
+fn class(name: &str) -> Arc<mw_interaction::BreakClass> {
+    let (classes, issues) = mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]);
+    assert!(issues.is_empty(), "{issues:?}");
+    classes.get(name).cloned().expect("a shipped class")
+}
 
 const CRATE: PlacementId = PlacementId(80);
 const POT: PlacementId = PlacementId(81);
@@ -48,6 +55,7 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     db.register::<MiscItem>("MISC").unwrap();
     db.register::<Static>("STAT").unwrap();
     db.register::<Script>("SCPT").unwrap();
+    db.register::<Cell>("CELL").unwrap();
     db.register::<DialogueInfo>("INFO").unwrap();
     let src = db.add_source("test", &[]);
     // Ids as the game names them: the class comes from the model (BG-42).
@@ -77,25 +85,39 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     db.define(src, id("crate_tidy"), script("crate_tidy", "begin crate_tidy\nshort done\nend")).unwrap();
     db.define(src, id("quest"), script("quest", "begin quest\n\"crate_named\"->Enable\n\"crate_hidden\" -> disable\nend")).unwrap();
 
-    let (table, counts) = BreakablesTable::build(&db);
-    let listed: BTreeMap<&str, Breakable> = table.0.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    mw_interaction::break_class::register_kinds(&mut db).unwrap();
+    let shipped = mw_base::GAME.text("records/breakables.ron");
+    sf_records::apply_record_file(&mut db, src, &shipped, sf_records::RecordFormat::Ron).unwrap();
+    // What a broken box never destroys: named by a script, or asked for by a dialogue line.
+    let filters = vec![Filter { filter_type: FilterType::Item, id: "Lost_Letter".into(), ..Default::default() }];
+    db.define(src, id("asks"), DialogueInfo { id: "asks".into(), filters, ..Default::default() }).unwrap();
+    // Or the key of some lock.
+    let mut vault = Cell::default();
+    vault.references.insert((0, 1), Reference { key: Some("Vault_Key".into()), ..Default::default() });
+    db.define(src, id("vault"), vault).unwrap();
+    let mut named = bevy_ecs::prelude::World::new();
+    named.insert_resource(NamedByContent::of(&db, named_tokens(&db)));
+    assert_eq!(["lost_letter", "crate_named", "vault_key", "crate_tidy_01"].map(|i| is_named(&named, &id(i))), [true, true, true, false]);
+    assert!(!is_named(&bevy_ecs::prelude::World::new(), &id("lost_letter")));
+    let (table, counts) = BreakablesTable::build(&db, &named_tokens(&db));
+    let listed: BTreeMap<&str, Breakable> = table.0.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     assert_eq!(
         listed,
         BTreeMap::from([
-            ("barrel_01", Breakable { class: BreakClass::Barrel, spills: true }),
-            ("chargen_crate_01", Breakable { class: BreakClass::Crate, spills: true }),
+            ("barrel_01", Breakable { class: class("barrel"), spills: true }),
+            ("chargen_crate_01", Breakable { class: class("crate"), spills: true }),
             // Only hidden by a script (BG-42): still breaks.
-            ("crate_hidden", Breakable { class: BreakClass::Crate, spills: true }),
-            ("crate_tidy_01", Breakable { class: BreakClass::Crate, spills: true }),
-            (POT_BASE, Breakable { class: BreakClass::Pottery, spills: false }),
-            ("furn_urn_01", Breakable { class: BreakClass::Urn, spills: false }),
+            ("crate_hidden", Breakable { class: class("crate"), spills: true }),
+            ("crate_tidy_01", Breakable { class: class("crate"), spills: true }),
+            (POT_BASE, Breakable { class: class("pottery"), spills: false }),
+            ("furn_urn_01", Breakable { class: class("urn"), spills: false }),
         ])
     );
     assert_eq!(table.static_ids(&db), std::collections::HashSet::from(["furn_urn_01".to_owned()]));
     assert_eq!(
         counts,
         BreakCounts {
-            breakable: BTreeMap::from([(BreakClass::Crate, 3), (BreakClass::Barrel, 1), (BreakClass::Pottery, 1)]),
+            breakable: BTreeMap::from([(id("crate"), 3), (id("barrel"), 1), (id("pottery"), 1)]),
             refused: BTreeMap::from([(Refusal::Organic, 1), (Refusal::ActivateScript, 1), (Refusal::NamedByScript, 1)]),
             statics: 1,
         }
@@ -107,8 +129,8 @@ fn break_app() -> App {
     let mut app = app();
     app.init_resource::<WorldOverlay>();
     let table = BTreeMap::from([
-        (id(CRATE_BASE), Breakable { class: BreakClass::Crate, spills: true }),
-        (id(POT_BASE), Breakable { class: BreakClass::Pottery, spills: false }),
+        (id(CRATE_BASE), Breakable { class: class("crate"), spills: true }),
+        (id(POT_BASE), Breakable { class: class("pottery"), spills: false }),
     ]);
     app.insert_resource(BreakablesTable(Arc::new(table)));
     app
@@ -278,4 +300,28 @@ fn dev_key_breaks_the_focused_placement() {
     let crate_ = app.world().resource::<Destructibles>().get(CRATE).expect("still registered until released");
     assert_eq!(crate_.state, DestructState { health: 0.0, stage: 1 }, "one press runs every stage");
     assert!(crate_.gone);
+}
+
+/// A record file saved while the game runs: one more object breaks, and what stands of it is indexed again.
+#[test]
+fn a_saved_record_makes_a_standing_object_breakable() {
+    let records = |more: &str| {
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        mw_interaction::break_class::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        db.define(src, id("quux"), MiscItem { id: "quux".into(), ..Default::default() }).unwrap();
+        for text in [mw_base::GAME.text("records/breakables.ron").as_str(), more] {
+            assert!(sf_records::apply_record_file(&mut db, src, text, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+        }
+        db
+    };
+    let mut app = break_app();
+    let _ = crate::breakable::insert_records(&mut app, &records("[]"));
+    assert_eq!(crate::breakable::attach(app.world(), &id("quux"), None), None);
+    assert!(crate::breakable::rebuild(app.world_mut(), &records("[]")).is_none(), "nothing changed");
+    let more = records(r#"[define(kind: "mw.break.object", id: "quux", value: (class: "crate"))]"#);
+    assert!(crate::breakable::rebuild(app.world_mut(), &more).is_some());
+    let def = crate::breakable::attach(app.world(), &id("quux"), None).expect("it breaks now");
+    assert_eq!(def.material, Some(class("crate").material));
 }

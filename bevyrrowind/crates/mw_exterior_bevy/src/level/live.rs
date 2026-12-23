@@ -108,7 +108,8 @@ impl LiveLevel {
             .init_resource::<Precip>()
             .insert_resource(WorldWeatherMap::new(raster))
             .add_systems(Update, crate::exterior::weather_site.before(WeatherSystems::Evaluate));
-        let placed = actors::resolve_placed(&level, &db);
+        let mut placed = actors::resolve_placed(&level, &db);
+        crate::level::nav::stand(&level, &mut placed, &store, &manifest);
         let setup = LevelSetup {
             actors: actors::resolve(&level, &db).into(),
             solids: crate::level::nav::solids(&placed, &store, &manifest),

@@ -59,8 +59,8 @@ pub struct InteractParams {
     pub debris_awake_max: u16,
     /// A debris piece starts fading this long after spawning if it has not slept, s (range 1-60).
     pub debris_fade_s: f32,
-    /// A fading debris piece scales to zero over this, then despawns, s (range 0.1-3).
-    pub debris_shrink_s: f32,
+    /// A fading debris piece sinks out of sight over this, then despawns, s (range 0.1-3).
+    pub debris_sink_s: f32,
     /// Launch speed of a debris piece away from the hit, m/s (range 0-10).
     pub debris_speed_mps: f32,
     /// Seeded jitter of a piece's launch direction and speed, ratio (range 0-1).
@@ -142,6 +142,8 @@ pub struct InteractParams {
     pub bash_recover_s: f32,
     /// A pending blow lands only when the user's feet are within this of the target point, m (range 0.5-4).
     pub bash_reach_m: f32,
+    /// How far below the way of a swing an object before the fighter is still met, m; 0 = only on the way itself (range 0-3, `C14`).
+    pub blow_low_m: f32,
     /// A use's grip IK and finger pose blend in over this after `attach` / contact, s (range 0-1, OU2).
     pub use_grip_blend_s: f32,
     /// Most a `keep` rule turns the holding hand, deg (range 0-120, OU2).
@@ -285,8 +287,8 @@ impl Default for InteractParams {
             debris_awake_max: 48,
             // tunables: const (bound from interact.debris.fade_s in sf_interaction_bevy (IN1c); Guess, Chaos sleep removal)
             debris_fade_s: 8.0,
-            // tunables: const (bound from interact.debris.shrink_s in sf_interaction_bevy (IN1c); Guess, Chaos scale on removal)
-            debris_shrink_s: 0.5,
+            // tunables: const (bound from interact.debris.sink_s in sf_interaction_bevy (IN1c); Guess)
+            debris_sink_s: 0.5,
             // tunables: const (bound from interact.debris.speed_mps in sf_interaction_bevy (IN1c); Guess)
             debris_speed_mps: 2.5,
             // tunables: const (bound from interact.debris.spread in sf_interaction_bevy (IN1c); Guess)
@@ -365,6 +367,8 @@ impl Default for InteractParams {
             bash_recover_s: 1.0,
             // tunables: const (bound from interact.bash.reach_m in sf_interaction_bevy (IN37b); Guess)
             bash_reach_m: 2.0,
+            // tunables: const (bound from interact.blow.low_m in sf_interaction_bevy (C14); Guess: a hilt at the shoulder to the floor)
+            blow_low_m: 1.6,
             // tunables: const (bound from interact.use.grip_blend_s in sf_interaction_bevy (OU2); Guess)
             use_grip_blend_s: 0.15,
             // tunables: const (bound from interact.use.keep_max_wrist_deg in sf_interaction_bevy (OU2); Guess)

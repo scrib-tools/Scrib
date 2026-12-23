@@ -17,9 +17,10 @@
 //!   pieces. A break is never refused: the cap only trims its pieces.
 //! - **Fade**: a piece starts fading when its body sleeps or `interact.debris.fade_s` after it
 //!   spawned, whichever first (or when the cap trims it), leaves the simulation at once (its body
-//!   removed, `PhysicsBody` dropped: BG-142, so debris bodies never exceed the cap), then scales to
-//!   zero where it stopped over `interact.debris.shrink_s` and despawns. A piece whose body is gone
-//!   (its world dropped) despawns at once.
+//!   removed, `PhysicsBody` dropped: BG-142, so debris bodies never exceed the cap), then sinks by its own
+//!   height into what it lies on over `interact.debris.sink_s` and despawns. It keeps its size (BG-155).
+//!   A dither or alpha fade would need a material of its own per piece: they share the broken object's.
+//!   A piece whose body is gone (its world dropped) despawns at once.
 //!
 //! Order: `FixedUpdate`, [`DebrisSystems::Fade`] then [`DebrisSystems::Spawn`], after
 //! `DestroySystems::Release` and `PhysicsSystems::Step` (sleep is read after the step; new bodies
@@ -32,7 +33,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
-use glam::{Quat, Vec3};
+use glam::{Mat3, Quat, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::{Frame, debris_lod, splitmix64};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, ITEM_DAMPING, Layer, ShapeRef};
@@ -83,21 +84,23 @@ pub struct DebrisPiece {
     pub age_s: f32,
 }
 
-/// A piece scaling to zero before it despawns.
+/// A piece sinking out of sight before it despawns.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct DebrisFading {
-    /// Shrink time left, s.
+    /// Time left, s.
     pub left_s: f32,
-    /// The whole shrink, s.
+    /// The whole way down, s.
     pub total_s: f32,
-    /// The scale when fading started.
-    pub from: Vec3,
+    /// Its `Transform` height when fading started, m.
+    pub from_y: f32,
+    /// How far it goes: its own height as it lay, m.
+    pub depth_m: f32,
 }
 
 /// Debris systems, `FixedUpdate` (module docs).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DebrisSystems {
-    /// Ages pieces, starts fades (sleep, `fade_s`), shrinks and despawns.
+    /// Ages pieces, starts fades (sleep, `fade_s`), sinks and despawns.
     Fade,
     /// The tick's [`Destroyed`] into pieces, then the cap.
     Spawn,
@@ -150,7 +153,7 @@ fn world_pos(v: Vec3) -> WorldPos {
 /// A piece as [`fade`] sees it: a fading one has no body (BG-142).
 type FadeQuery<'a> = (Entity, &'a mut DebrisPiece, Option<&'a mut DebrisFading>, Option<&'a PhysicsBody>, &'a mut Transform);
 
-/// Ages, fades, shrinks and despawns pieces (module docs).
+/// Ages, fades, sinks and despawns pieces (module docs).
 #[allow(clippy::needless_pass_by_value)]
 fn fade(
     mut commands: Commands,
@@ -162,13 +165,13 @@ fn fade(
     let dt = time.timestep().as_secs_f32();
     let p = settings.0;
     for (e, mut piece, fading, body, mut t) in &mut pieces {
-        // A fading piece has left the simulation: it shrinks where it stopped.
+        // A fading piece has left the simulation: it sinks where it stopped.
         if let Some(mut f) = fading {
             f.left_s -= dt;
             if f.left_s <= 0.0 {
                 commands.entity(e).despawn();
             } else {
-                t.scale = f.from * (f.left_s / f.total_s);
+                t.translation.y = f.from_y - f.depth_m * (1.0 - f.left_s / f.total_s);
             }
             continue;
         }
@@ -182,20 +185,24 @@ fn fade(
         };
         piece.age_s += dt;
         if sleeping || piece.age_s >= p.debris_fade_s {
-            start_fade(&mut commands, &mut physics, e, body, t.scale, p.debris_shrink_s);
+            start_fade(&mut commands, &mut physics, e, body, t.translation.y, p.debris_sink_s);
         }
     }
 }
 
 /// `e` starts fading (BG-142, `IN44b`): its body leaves the simulation now (removed this tick, so
 /// later fixed ticks of the same frame do not step it; dropping [`PhysicsBody`] keeps the physics
-/// plugin's despawn bookkeeping from removing it again), and it shrinks from `from` over `shrink_s`.
-fn start_fade(commands: &mut Commands, physics: &mut Physics, e: Entity, body: &PhysicsBody, from: Vec3, shrink_s: f32) {
+/// plugin's despawn bookkeeping from removing it again), and it sinks from `from_y` over `sink_s`.
+fn start_fade(commands: &mut Commands, physics: &mut Physics, e: Entity, body: &PhysicsBody, from_y: f32, sink_s: f32) {
+    let mut depth_m = 0.0;
     if let Some(w) = physics.world_mut(&body.worldspace) {
+        if let Some((pose, (lo, hi))) = w.pose(body.id).zip(w.local_bounds(body.id)) {
+            depth_m = (Mat3::from_quat(pose.rotation).abs() * (hi - lo)).y;
+        }
         w.remove(body.id);
     }
-    let total_s = shrink_s.max(f32::EPSILON);
-    commands.entity(e).remove::<PhysicsBody>().insert(DebrisFading { left_s: total_s, total_s, from });
+    let total_s = sink_s.max(f32::EPSILON);
+    commands.entity(e).remove::<PhysicsBody>().insert(DebrisFading { left_s: total_s, total_s, from_y, depth_m });
 }
 
 /// One piece to spawn this tick.
@@ -282,11 +289,11 @@ fn spawn(
     if new.is_empty() {
         return;
     }
-    let mut old: Vec<(u64, Entity, &PhysicsBody, Vec3)> = live.iter().map(|(e, d, b, t)| (d.order, e, b, t.scale)).collect();
+    let mut old: Vec<(u64, Entity, &PhysicsBody, f32)> = live.iter().map(|(e, d, b, t)| (d.order, e, b, t.translation.y)).collect();
     old.sort_unstable_by_key(|o| o.0);
     let excess = (old.len() + new.len()).saturating_sub(cap);
-    for (_, e, body, from) in old.into_iter().take(excess) {
-        start_fade(&mut commands, &mut physics, e, body, from, p.debris_shrink_s);
+    for (_, e, body, from_y) in old.into_iter().take(excess) {
+        start_fade(&mut commands, &mut physics, e, body, from_y, p.debris_sink_s);
     }
     for mut n in new {
         let id = physics.insert(&ws, &n.desc);

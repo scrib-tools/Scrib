@@ -21,7 +21,7 @@
 use glam::Vec3;
 use sf_records::RecordId;
 
-use crate::breakable::BreakClass;
+use crate::break_class::Pieces;
 use crate::tunables::DebrisParams;
 
 /// One debris piece: a box in the object's frame (model space).
@@ -114,21 +114,20 @@ fn strip_count(length: f32, piece_m: f32) -> u32 {
     (length / piece_m).round().clamp(1.0, STRIPS_CAP) as u32
 }
 
-/// The debris of a broken `class` object whose bounds have half extents `half` (centred on the
+/// The debris of a broken object cut as `cut`, whose bounds have half extents `half` (centred on the
 /// object's origin), in face order, strips in order along each face (module docs).
 #[must_use]
 // Strip counts are at most 1024: exact in f32.
 #[allow(clippy::cast_precision_loss)]
-pub fn shell_pieces(half: Vec3, class: BreakClass, p: &DebrisParams) -> Vec<ShellPiece> {
-    let m = p.material(class);
+pub fn shell_pieces(half: Vec3, cut: Pieces, p: &DebrisParams) -> Vec<ShellPiece> {
+    let m = p.material(cut.of);
     let half = half.abs().to_array();
     let wall = half.map(|h| m.wall_m.min(h));
-    let lid = matches!(class, BreakClass::Crate | BreakClass::Barrel);
-    let faces = if lid { &FACES[..] } else { &FACES[..5] };
+    let faces = if cut.lid { &FACES[..] } else { &FACES[..5] };
     let walls: Vec<Wall> = faces.iter().map(|&f| Wall::of(f, half, wall)).collect();
     let mut strips: Vec<u32> = walls
         .iter()
-        .map(|w| if class == BreakClass::Sack || p.piece_m <= 0.0 { 1 } else { strip_count(w.length(), p.piece_m) })
+        .map(|w| if !cut.strips || p.piece_m <= 0.0 { 1 } else { strip_count(w.length(), p.piece_m) })
         .collect();
     while strips.iter().sum::<u32>() > p.pieces_max {
         let most = strips.iter().copied().max().unwrap_or(1);
