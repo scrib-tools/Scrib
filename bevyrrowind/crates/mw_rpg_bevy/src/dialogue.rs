@@ -1225,7 +1225,7 @@ impl Rpg {
                 if let Some(cmd) = cmd {
                     events.extend(self.state.world.apply(cmd).unwrap_or_default());
                 }
-                if talk.is_none() {
+                if talk.is_none() && self.show_quest_notices {
                     self.journal_added.extend(events.iter().filter(|e| matches!(e, RpgEvent::JournalAdded { .. })).cloned());
                 }
             }
