@@ -263,3 +263,42 @@ fn the_list_of_casts_finds_whom_asking_everybody_finds() {
     println!("releases, silenced, broken, refused, others: {seen:?}");
     assert!(seen.iter().all(|n| *n > 20), "{seen:?}");
 }
+
+#[test]
+fn the_tick_runs_only_while_somebody_has_a_timed_effect() {
+    let mut app = crowd();
+    let tick = of(tick_sets);
+    assert_eq!(count(&mut app, tick, 100), 0, "what they carry for good has no time");
+    let potion = |seconds| inflict("potion", SourceClass::Consumable, [entry("ward", None, seconds, 1.0)].into_iter().collect());
+    app.world_mut().write_message(EffectCommand::new(person(3), vec![potion(0.5)]));
+    assert_eq!(count(&mut app, tick, 100), 30);
+    app.world_mut().write_message(EffectCommand::new(person(3), vec![potion(0.0)]));
+    assert_eq!(count(&mut app, tick, 100), 0, "one more for good");
+    // A load brings half a potion back, on a body that had none.
+    app.world_mut().write_message(EffectCommand::new(person(3), vec![potion(0.5)]));
+    assert_eq!(count(&mut app, tick, 10), 10);
+    let (from, to) = {
+        let index = app.world().resource::<EffectIndex>();
+        (index.get(person(3)).unwrap(), index.get(person(4)).unwrap())
+    };
+    let mut loaded = app.world().get::<Effects>(from).unwrap().clone();
+    app.world_mut().despawn(from);
+    assert_eq!(count(&mut app, tick, 10), 0, "gone with its body");
+    loaded.owner = person(4);
+    app.world_mut().entity_mut(to).insert(loaded);
+    let left = count(&mut app, tick, 100);
+    assert!((1..=20).contains(&left), "{left}");
+    assert_eq!(count(&mut app, tick, 100), 0);
+}
+
+/// The rule before there was a list: every timed set, found by going over everybody.
+fn ask_everybody_timed(all: Query<(Entity, &Effects)>, mut timed: ResMut<TimedEffects>) {
+    timed.0 = all.iter().filter(|(_, fx)| fx.active.is_timed()).map(|(e, fx)| (fx.owner, e)).collect();
+}
+
+#[test]
+fn the_list_of_timed_sets_finds_whom_asking_everybody_finds() {
+    let mut everybody = app();
+    everybody.add_systems(FixedUpdate, ask_everybody_timed.after(EffectSystems::Commands).before(tick_sets));
+    compare(app(), everybody, 11, 8_000);
+}

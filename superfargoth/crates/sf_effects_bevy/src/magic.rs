@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_effects::{
@@ -72,24 +71,6 @@ pub(crate) fn forget(insert: On<Insert<Effects>>, mut all: Query<(&mut Casts, &m
     if let Ok((mut casts, mut clocks)) = all.get_mut(insert.entity) {
         *casts = Casts::default();
         clocks.0 = TriggerClock::default();
-    }
-}
-
-/// A clock found running under new [`Effects`], those of a parked character included.
-pub(crate) fn note_cast(insert: On<Insert<Effects>>, all: Query<(&Effects, &Casts), Allow<Disabled>>, mut active: ResMut<ActiveCasts>) {
-    if let Ok((fx, casts)) = all.get(insert.entity)
-        && casts.clock.is_some()
-    {
-        active.0.insert((fx.owner, insert.entity));
-    }
-}
-
-/// Without [`Effects`] no clock runs.
-pub(crate) fn drop_cast(gone: On<Discard<Effects>>, all: Query<&Effects, Allow<Disabled>>, mut active: ResMut<ActiveCasts>) {
-    if let Ok(fx) = all.get(gone.entity)
-        && !active.is_empty()
-    {
-        active.0.remove(&(fx.owner, gone.entity));
     }
 }
 

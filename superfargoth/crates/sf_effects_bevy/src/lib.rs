@@ -19,7 +19,7 @@
 //!    [`CastCommand`]s and release into the same tick; after, the triggers answer the landings of these commands and the
 //!    [`TriggerFactMessage`]s, and what they release waits for the next tick.
 //! 2. [`EffectSystems::Tick`]: `sf_effects::tick` on every set with timed effects (rates,
-//!    expiries), in owner order so the output never depends on query iteration; then the
+//!    expiries; kept in a list, nobody else is asked), in owner order so the output never depends on query iteration; then the
 //!    commands' and the tick's requests go out as [`EffectRequestMessage`]s.
 //! 3. [`EffectSystems::Requests`]: the game's request handlers (empty here); their answers come
 //!    back as [`EffectCommand`]s, run on the next tick.
@@ -36,10 +36,11 @@
 //!
 //! Presentation (VFX, sounds, HUD icons) reads [`Effects`] and [`EffectMessage`]s in `Update`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
@@ -120,6 +121,7 @@ pub struct EffectClock(pub GameMinutes);
 #[require(Casts, TriggerClocks)]
 pub struct Effects {
     pub owner: ActorRef,
+    /// Changed by [`EffectCommand`]s or by inserting new [`Effects`]; a timed set written here from outside is not ticked.
     pub active: ActiveSet,
     pub book: SpellBook,
     /// The tags content gives the character itself (what it is made of, whose side); content sets them again after a load.
@@ -254,6 +256,11 @@ impl EffectIndex {
     }
 }
 
+/// Whose sets have timed effects, in owner order, so that nobody asks everybody. Every such set is in it when
+/// [`tick_sets`] comes; one that is timed no longer leaves it there. Kept wherever this crate puts a set on a character.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+struct TimedEffects(BTreeSet<(ActorRef, Entity)>);
+
 /// How far the fixed tick has read the [`EffectCommand`]s.
 #[derive(Resource, Default)]
 struct EffectCommandsRead(MessageCursor<EffectCommand>);
@@ -289,6 +296,7 @@ impl Plugin for SfEffectsPlugin {
             .init_resource::<PendingEffectOut>()
             .init_resource::<EffectCommandsRead>()
             .init_resource::<ActiveCasts>()
+            .init_resource::<TimedEffects>()
             .add_message::<EffectCommand>()
             .add_message::<EffectMessage>()
             .add_message::<EffectRequestMessage>()
@@ -296,8 +304,8 @@ impl Plugin for SfEffectsPlugin {
             .add_observer(index_discard)
             .add_observer(forget_worn)
             .add_observer(magic::forget)
-            .add_observer(magic::note_cast)
-            .add_observer(magic::drop_cast)
+            .add_observer(note_running)
+            .add_observer(drop_running)
             .add_message::<CastCommand>()
             .add_message::<CastStepMessage>()
             .add_message::<TriggerFactMessage>()
@@ -315,7 +323,7 @@ impl Plugin for SfEffectsPlugin {
             .add_systems(FixedUpdate, (wear, magic::run_casts.run_if(magic::casts_wait), run_commands, magic::end_failed_holds, magic::run_triggers).chain().in_set(EffectSystems::Commands))
             .add_systems(
                 FixedUpdate,
-                (tick_sets, publish_requests)
+                (tick_sets.run_if(any_timed), publish_requests)
                     .chain()
                     .in_set(EffectSystems::Tick),
             )
@@ -354,6 +362,35 @@ fn index_discard(
     }
 }
 
+/// What already runs under new [`Effects`], those of a parked character included.
+fn note_running(
+    insert: On<Insert<Effects>>,
+    all: Query<(&Effects, Option<&Casts>), Allow<Disabled>>,
+    mut timed: ResMut<TimedEffects>,
+    mut casts: ResMut<ActiveCasts>,
+) {
+    let Ok((fx, casting)) = all.get(insert.entity) else { return };
+    if fx.active.is_timed() {
+        timed.0.insert((fx.owner, insert.entity));
+    }
+    if casting.is_some_and(|c| c.clock.is_some()) {
+        casts.0.insert((fx.owner, insert.entity));
+    }
+}
+
+/// Without [`Effects`] nothing runs.
+fn drop_running(
+    gone: On<Discard<Effects>>,
+    all: Query<&Effects, Allow<Disabled>>,
+    mut timed: ResMut<TimedEffects>,
+    mut casts: ResMut<ActiveCasts>,
+) {
+    if let Ok(fx) = all.get(gone.entity) {
+        timed.0.remove(&(fx.owner, gone.entity));
+        casts.0.remove(&(fx.owner, gone.entity));
+    }
+}
+
 fn forget_worn(insert: On<Insert<Effects>>, mut started: Query<&mut WornStarted>) {
     if let Ok(mut started) = started.get_mut(insert.entity) {
         started.0.clear();
@@ -387,7 +424,7 @@ pub(crate) struct Tables<'w> {
     clock: Res<'w, EffectClock>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn run_commands(
     tables: Tables,
     index: Res<EffectIndex>,
@@ -396,6 +433,7 @@ fn run_commands(
     mut read: ResMut<EffectCommandsRead>,
     mut effects: Query<(&mut Effects, Option<&Stats>)>,
     mut pending: ResMut<PendingEffectOut>,
+    mut timed: ResMut<TimedEffects>,
 ) {
     let (Some(defs), Some(stats)) = (&tables.defs, &tables.stats) else {
         read.0.clear(&commands);
@@ -441,10 +479,19 @@ fn run_commands(
             };
             sf_effects::apply_book(&env, &mut active, &mut book, &c.ops, &mut ctx, &mut pending.0);
         }
-        if let Some((mut fx, _)) = entity.and_then(|e| effects.get_mut(e).ok()) {
+        if let Some(e) = entity
+            && let Ok((mut fx, _)) = effects.get_mut(e)
+        {
+            if active.is_timed() {
+                timed.0.insert((fx.owner, e));
+            }
             (fx.active, fx.book) = (active, book);
         }
     }
+}
+
+fn any_timed(timed: Res<TimedEffects>) -> bool {
+    !timed.0.is_empty()
 }
 
 /// One fixed tick on every set with timed effects, in owner order. `pub(crate)` for the
@@ -453,27 +500,23 @@ fn run_commands(
 pub(crate) fn tick_sets(
     tables: Tables,
     mut ids: ResMut<EffectIds>,
-    mut effects: Query<(Entity, &mut Effects)>,
+    mut effects: Query<&mut Effects>,
     mut pending: ResMut<PendingEffectOut>,
-    mut timed: Local<Vec<(ActorRef, Entity)>>,
+    mut timed: ResMut<TimedEffects>,
 ) {
     let (Some(defs), Some(stats)) = (&tables.defs, &tables.stats) else {
         return;
     };
-    timed.clear();
-    timed.extend(
-        effects
-            .iter()
-            .filter(|(_, fx)| fx.active.is_timed())
-            .map(|(e, fx)| (fx.owner, e)),
-    );
-    // Query order is not an owner order.
-    timed.sort_unstable();
     let (tick, dt) = (tables.tick.0, tables.time.delta_secs());
-    for &(owner, e) in &*timed {
-        let Ok((_, mut fx)) = effects.get_mut(e) else {
-            continue;
+    timed.0.retain(|&(owner, e)| {
+        // Parked with its place: its time stands and goes on when it is back.
+        let Ok(mut fx) = effects.get_mut(e) else {
+            return true;
         };
+        // Read first: a set without timed effects is not marked as changed.
+        if !fx.active.is_timed() {
+            return false;
+        }
         let ctx = EffectCtx {
             target: owner,
             tick,
@@ -481,7 +524,8 @@ pub(crate) fn tick_sets(
             ids: &mut ids.0,
         };
         sf_effects::tick(&defs.0, &stats.0, &mut fx.active, &ctx, &mut pending.0);
-    }
+        fx.active.is_timed()
+    });
 }
 
 fn publish_requests(

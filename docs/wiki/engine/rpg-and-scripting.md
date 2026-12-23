@@ -144,6 +144,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   which says what it did in `CastStepMessage`; only `run_casts` starts one and lists it in `ActiveCasts`, and it runs only for a command or a
   listed clock (so do the host's `gone` and `aim`; its `report_blows` waits for a blow, `let_go` for a held button); triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
   `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
+- **The effect tick** (`sf_effects_bevy/src/lib.rs` `tick_sets`) goes over the characters listed in `TimedEffects` only, and not at all while
+  there is none. A set reaches a character by `EffectCommand` or by inserting `Effects`; written into the component otherwise it is not ticked.
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
   every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made

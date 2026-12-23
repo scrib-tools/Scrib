@@ -7,7 +7,7 @@ Bevy 0.20.1, from source: a system's own condition runs after its predecessors; 
 Several `.run_if` are all evaluated; `and_then`/`or_else` short-circuit and leave the other side's cursor and `last_run` alone. An empty `write_batch` still marks `Messages` changed.
 
 1. [ ] Output and commands: `publish_requests` when `pending.requests` is not empty; `publish` on `stat_ops` or `events`; `end_failed_holds` on `events`; `run_commands` when `!read.0.is_empty(&messages)` (`EffectCommandsRead`).
-2. [ ] `tick_sets`: private index `TimedEffects(BTreeSet<(ActorRef, Entity)>)`, today's order. Filled in `index_insert` if `is_timed()`, removed in `index_discard` before its owner check, set or cleared at the
+2. [x] `tick_sets`: private index `TimedEffects(BTreeSet<(ActorRef, Entity)>)`, today's order. Filled in `index_insert` if `is_timed()`, removed in `index_discard` before its owner check, set or cleared at the
    write-back of `run_commands`, dropped by `tick_sets` when no longer timed (read before any mutable deref). Condition: not empty.
 3. [x] `run_casts`: public `ActiveCasts(BTreeMap<ActorRef, Entity>)`; at the start keep only entries with `Effects` and a running clock, after each caster insert or remove by `clock.is_some()`.
    Condition: `let new = commands.read().count() > 0; new || !active.is_empty()`, reading first. `Casts.clock` is public: nobody outside sets it to `Some`; say so there.
