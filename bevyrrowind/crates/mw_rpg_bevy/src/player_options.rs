@@ -9,6 +9,11 @@ use sf_tunables_bevy::{SetBy, Tunables, Value};
 use sf_ui::{SettingValue, SettingsStore, UiRegistry};
 use sf_ui_bevy::{UiRegistryRes, UiSettingsStore};
 
+/// The tunables of the menu's background, for the game catalog.
+pub use sf_ui::BACKDROP_TUNABLES;
+/// The tunables of the main menu, for the game catalog.
+pub use sf_ui::MAIN_MENU_TUNABLES;
+
 /// The rows' file in the game's base.
 const FILE: &str = "ui/options.ron";
 
@@ -111,7 +116,9 @@ mod tests {
         crate::inventory_ui::bind_camera_settings(&mut app);
         crate::feel::add(&mut app);
         // The player crate registers these in the game.
-        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_camera::player::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES);
+        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_camera::player::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES)
+            .register_tunables(BACKDROP_TUNABLES)
+            .register_tunables(MAIN_MENU_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);
@@ -124,6 +131,13 @@ mod tests {
             for key in [Some(&d.def.label), d.def.description.as_ref()].into_iter().flatten() {
                 assert!(words.contains(&format!("\n{key} = ")), "{key}");
             }
+        }
+        // A choice reaches its tunable as its id.
+        for (key, pick) in [("ui.main_menu.look", "modern"), ("ui.backdrop.mode", "original")] {
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set(key, SettingValue::Text(pick.into())).unwrap();
+            app.update();
+            let tunables = app.world().resource::<Tunables>();
+            assert_eq!(tunables.get(tunables.id(key).unwrap()), &Value::Str(pick.into()));
         }
         let cell = |app: &App| app.world().resource::<InventoryGridStyle>().quiet_cell;
         assert!((cell(&app) - 84.0).abs() < 1e-6);

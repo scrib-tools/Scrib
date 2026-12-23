@@ -125,6 +125,7 @@ pub fn base_record_db() -> RecordDb {
     mw_rpg::travel::register_kinds(&mut db).expect("travel kind kind registers once");
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
+    sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -566,6 +567,8 @@ impl ContentAdapter for MwAdapter {
         mw_crafting::brewing::register_kind(db).expect("brewing kind registers once");
         // What a landed hit feels and looks like (`sf.combat.hit_feel`; any mod may add or patch rows, combat-hit-feel.md).
         register_hit_feel_kind(db).expect("hit feel kind registers once");
+        // What may lie behind the main menu (`ui.backdrop`; any mod may add or patch them, menus.md section 2).
+        sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Which music when (`sf.audio.music`; any mod may add or patch moods, audio.md "Moods").

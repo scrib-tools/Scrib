@@ -234,6 +234,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(compose_screen::on_compose_slider)
             .add_observer(compose_screen::on_compose_press)
             .add_observer(main_menu::on_main_menu_part)
+            .add_observer(main_menu::on_main_menu_point)
             .add_observer(options::on_options_part)
             .add_observer(options::on_options_slider)
             .add_observer(options::on_options_checkbox)

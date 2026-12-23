@@ -26,8 +26,17 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.
-- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit; art buttons when VFS has
-  `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
+- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit. Two looks, option
+  `ui.main_menu.look` (`sf_ui::MainMenuLook`, a class on the root, live: `follow_look` makes a new root). **`classic` (default)**: `menu_*.dds` buttons
+  (text without all three files), centred at the bottom, lit by hover or visible focus. **`modern`**: text at the lower left, sizes and colours are the `--menu-*`
+  tokens (vh); one focus for keys, pad and a moving mouse (class `focused`, marker, scrim); `MainMenuEntry::detail` is a second line, `picture`
+  shows only while the entry is lit. Until the player moves or chooses, a new model focuses its first enabled entry (`touched`).
+- **What Continue opens**: `mw_exterior_bevy/src/menu_saves.rs`: classic: Continue and Load by the folder's file names (`any_save`). Modern: `VerifyRequest(Newest)` at open and when the save list closes; its answer gives
+  the entries, the line (`mw_saves_bevy::menu::continue_line`) and the picture (`PictureRead`, `save.thumbnail.on`). No answer yet: no
+  entries for at most `ui.main_menu.wait_s`, then the others, and Continue joins. No file is read on the frame.
+- **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
+  `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
+  the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
   Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in

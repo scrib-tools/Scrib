@@ -55,7 +55,7 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)), and the main menu asks the same check for the line under it ([ui-and-menus](ui-and-menus.md)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
   `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 

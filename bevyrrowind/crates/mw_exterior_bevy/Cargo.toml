@@ -159,6 +159,8 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # The lines a scene's console buttons run parse as scripts.
 mw_script.workspace = true
+# `main_menu.rs` tests: the report of the shipped sheet; already in the graph through `sf_ui_screens`.
+sf_ui_css.workspace = true
 # `level/effects_tests.rs`: the shipped effect files; already in the graph through `mw_fx_bevy`.
 mw_mods.workspace = true
 # The death screen's reach test (`pause_menu.rs` tests): the cycle's plugin and its marker.

@@ -34,6 +34,8 @@ pub mod restream;
 pub mod shop_locks;
 pub mod rock_materials;
 pub mod main_menu;
+pub mod menu_backdrop;
+mod menu_saves;
 pub mod pause_menu;
 pub mod phase;
 #[cfg(test)]
