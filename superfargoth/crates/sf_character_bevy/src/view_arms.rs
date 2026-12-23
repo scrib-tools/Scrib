@@ -145,8 +145,8 @@ pub(crate) fn request_arms(
 }
 
 /// Whether arms are being built or wait for their uploads (a host keeps them dressed all the time).
-pub(crate) fn arms_in_work(arms: Query<(), Or<(With<ArmsBuild>, With<ArmsPending>)>>) -> bool {
-    !arms.is_empty()
+pub(crate) fn arms_in_work(building: Query<(), With<ArmsBuild>>, settling: Query<(), With<ArmsPending>>) -> bool {
+    !building.is_empty() || !settling.is_empty()
 }
 
 /// Finished builds uploaded, and settled ones put on.
