@@ -43,12 +43,14 @@ screen and Continue.
   IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
   empty frame; switched off, the rows have no frame (`SaveLoadModel::pictures`).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
-  each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
+  each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires; v3: the hidden ones,
+  `set_disabled`, none in an older save; `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
   `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/quests` (the quest each
   player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
   locals/globals), `mw/waiting` (below, "Commands under way"), `mw/ai_runs` and `mw/follow_ends` (what scripts read of an actor's packages; where their follow orders end, by actor and
-  the `DirectiveId` of `sf/ai`). Stable ids only, never entity bits.
+  the `DirectiveId` of `sf/ai`), `mw/greetings` (whom a script's `ForceGreeting` sent and who is not heard to the end, the one
+  talking first; `mw_saves_bevy/src/greetings.rs`, applied after `mw/scripts`). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body
@@ -139,7 +141,7 @@ gets data in its `play`, or the test names it. The door fade is stood in for; th
 what grows (a saved part by its size).
 
 ## Known limits
-No load-side identity check or mod diff (save.md S3); no save during dialogue; host `PlayerKey` is
+No load-side identity check or mod diff (save.md S3); an open talk is not saved (one a script began opens anew); host `PlayerKey` is
 a constant; guest character files (S4) not built.
 
 ## Specs

@@ -152,6 +152,12 @@ pub enum GameOp {
     Activate { placement: u128, verb: UseVerb },
     /// `ShowRestMenu`: the rest screen, on a bed or not.
     ShowRestMenu { bed: bool },
+    /// `ForceGreeting`: `target` opens a talk with the context player. Never the player or an inventory item; whether
+    /// `target` is there, alive and able to talk is the host's to check.
+    ForceGreeting { target: Target },
+    /// `Enable` (`on`) or `Disable`: `target` is back in the world, or out of it with its state kept. Never the player or
+    /// an inventory item, and only when that changes something.
+    SetEnabled { target: Target, on: bool },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -239,6 +245,12 @@ pub trait MwWorld {
         false
     }
 
+    /// `GetDisabled`: is `target` out of the world, by [`GameOp::SetEnabled`]? Default: `false` (nothing hides).
+    fn disabled(&self, ctx: &ConversationCtx, target: &Target) -> bool {
+        let _ = (ctx, target);
+        false
+    }
+
     /// A read of the moment or the place ([`WorldRead`]; `target`: whose distance). Default: 0 (no clock, no places).
     fn world_read(&self, ctx: &ConversationCtx, target: &Target, read: WorldRead<'_>) -> f64 {
         let _ = (ctx, target, read);
@@ -311,6 +323,8 @@ pub struct Overlay {
     jailed: bool,
     /// Deaths an `OnDeath` of this run read ([`GameOp::DeathSeen`]).
     deaths_seen: Vec<Target>,
+    /// Who this run showed (`true`) or hid. By key: an object and its own name are the same one.
+    enabled: HashMap<ActorKey, bool>,
 }
 
 /// A point a [`GameRun`] can return to ([`GameRun::rollback`]): the script host drops a faulted
@@ -629,6 +643,31 @@ impl<'a> GameRun<'a> {
         true
     }
 
+    /// `GetDisabled` as this run sees it: its own `Enable` and `Disable`, else the world's [`MwWorld::disabled`]. The
+    /// player, an inventory item and nobody are never hidden.
+    pub fn disabled(&self, target: &Target) -> bool {
+        self.view.env.actor(self.view.ctx, target).is_some_and(|key| match self.overlay.enabled.get(&key) {
+            Some(on) => !on,
+            None => self.view.env.disabled(self.view.ctx, target),
+        })
+    }
+
+    /// `target` is a name no placement or actor answers to: hiding it hides nothing.
+    pub fn names_nothing(&self, target: &Target) -> bool {
+        matches!(target, Target::Actor(_)) && self.view.env.actor(self.view.ctx, target).is_none()
+    }
+
+    /// `Enable` (`on`) or `Disable`: appends [`GameOp::SetEnabled`] when that changes something (scripts say it every
+    /// tick); nothing for the player, an inventory item or nobody (`OpenMW` `mwworld/worldimp.cpp` `World::disable`
+    /// @ 4e718b50 refuses the player and skips what is in no cell).
+    pub fn set_enabled(&mut self, target: &Target, on: bool) {
+        let Some(key) = self.view.env.actor(self.view.ctx, target) else { return };
+        if self.disabled(target) == on {
+            self.overlay.enabled.insert(key, on);
+            self.ops.push(GameOp::SetEnabled { target: target.clone(), on });
+        }
+    }
+
     /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which
     /// `OpenMW` refuses (`guiextensions.cpp` `OpShowMap` throws and ends the script).
     pub fn show_map(&mut self, prefix: &str) -> bool {
@@ -647,6 +686,14 @@ impl<'a> GameRun<'a> {
     /// `ShowRestMenu`.
     pub fn show_rest_menu(&mut self, bed: bool) {
         self.ops.push(GameOp::ShowRestMenu { bed });
+    }
+
+    /// `ForceGreeting`; on the player or an inventory item it does nothing (`OpenMW` refuses a non-actor,
+    /// `mwscript/dialogueextensions.cpp` `OpForceGreeting` @ 4e718b50).
+    pub fn force_greeting(&mut self, target: &Target) {
+        if fights(target) {
+            self.ops.push(GameOp::ForceGreeting { target: target.clone() });
+        }
     }
 
     // AI packages (`script_ai`).

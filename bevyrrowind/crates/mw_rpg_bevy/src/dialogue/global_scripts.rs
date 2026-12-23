@@ -97,7 +97,7 @@ pub(super) struct ScriptLocals {
     /// Writes not yet in the instances, in call order: script id, slot, stored value.
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
-    objects: ObjectLocals,
+    pub(super) objects: ObjectLocals,
     now: Moment,
 }
 
@@ -614,7 +614,10 @@ pub fn add(app: &mut App, rpg: &mut Rpg) {
         .insert_resource(StaysOutside(std::sync::Arc::new(stays_outside)))
         .init_resource::<ScriptRegion>()
         .init_resource::<super::ScriptLines>()
-        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, super::script_lines::sync, tick_global_scripts).chain());
+        .add_systems(
+            FixedUpdate,
+            (track_script_region, super::sync_ai_runs, super::sync_overlay, super::script_lines::sync, tick_global_scripts).chain(),
+        );
 }
 
 /// The moment and the bodies the scripts read.

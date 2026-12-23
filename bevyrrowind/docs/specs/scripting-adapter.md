@@ -351,6 +351,63 @@ unhandled; `Scoped` forwards them), `GameOp::Say { target, path, subtitle }` / `
 listener; `Say` -> `ScriptSay` (speaker resolved in `Rpg::apply`, subtitle as a toast); `StreamMusic` -> `ScriptMusic`.
 `mw_audio_bevy::script_sound` plays both (2026-12-22, BG-146; superfargoth audio.md "Scripts"), off in the game: `audio.script.enabled`.
 
+### `ForceGreeting` (DQ-9, as built)
+
+A global script, an object's script, a dialogue result or the console names someone; their talk opens with the ordinary
+greeting selection, wherever they stand (OpenMW 4e718b50 `mwscript/dialogueextensions.cpp:161-190`: no rule about range,
+sight, sleep or hostility, and nobody walks up). `GameOp::ForceGreeting` -> `ScriptUses::greetings` ->
+`talk_requests::greet_for_scripts`, `TalkCause::Script`. Ours, where OpenMW differs (decided by the agents, owner to
+confirm):
+
+- **A talk, a menu or a message box is open:** the talk waits and opens on the first free frame, one person at a time in
+  the order asked, each once however often the script asks. OpenMW puts it on top, and another person takes the window
+  over. An arrest of the same frame goes first.
+- **Not there yet:** a script may ask on arrival, before the body stands there, and only once. While a fade runs everybody
+  waits, also those with a body: it may be the one that goes. After it, one without a body waits while their place (where
+  play put them, else their record's) is in the script region, `mw.dialogue.greeting_wait_s` (10 s, a guess) at most. They
+  hold up nobody else. Limit: a new game's loading screen has no fade, so one asked for there has those 10 s.
+- **Nobody there:** a dead or hidden person, one whose place is outside the region, one who did not come in time and a
+  creature are dropped with a debug line. OpenMW also talks to someone in an unloaded cell; our talk ends when its speaker
+  is gone (BG-49).
+- **Far away:** such a talk ends once the two are `dialogue.interrupt.leave_range_m` farther apart than when it opened.
+- **A result's own speaker** greets again at once in the open window, as in OpenMW: the lines stay, a `Goodbye` or a
+  `Choice` before it is undone, one after it counts. Ours: without a greeting now the talk goes on (OpenMW closes the
+  window), and a greeting that forces itself greets once more, not without end.
+- **The end of a talk takes its speaker's own entry out**, whoever began the talk: a script that asks until an answer
+  changes something asked during the talk too, and would open a second one. If it still wants a talk it asks again on the
+  next tick; one that never stops itself so greets again after every close, as in OpenMW. **What it loses:** a script that
+  asks a single time for its person while that person is already talking (an answer moves the quest on, the script says
+  `ForceGreeting` once) is not heard; the player has to talk to them again. OpenMW greets anew in the open window. A
+  dialogue result that names its own speaker is not affected (above).
+- **A save keeps who waits and who is talking for a script** (`mw/greetings`, the one talking first), and they greet anew
+  once the load's fade is over, by what the world says then. Saves are not refused meanwhile: the script's `doOnce` is in
+  the save, so either would do for the quest, but a refusal also takes the save on quitting (`sf_save_bevy` `leave.rs`
+  leaves without one), and turns down the player's own save for as long as someone waits. Cost: a talk that was nearly over
+  is greeted once more. An older save has no such section and loads as before.
+
+### `Disable`, `Enable`, `GetDisabled` (DQ-7, as built)
+
+An object's script, a global one, a line's result or the console takes a placement out of the world and brings it back
+(OpenMW 4e718b50 `mwscript/miscextensions.cpp:204-253`, `mwworld/worldimp.cpp:732-805`). State is kept, scripts of a hidden
+object run on, a second `Disable` does nothing, the player and carried items are never hidden. The flag is the overlay's
+(`sf_world` `set_disabled`), written as the op applies, so the next tick and a save agree. A name nothing answers to is
+logged once and does nothing: the index knows scripted references, people, creatures and containers only, so
+`"some_door"->Disable` on a door without a script waits for its own slice.
+
+People and things (items, lights, containers, doors, activators, listed breakables drawn as entities) leave and return live
+(`mw_walkers_bevy/src/hidden.rs`, `mw_rpg_bevy/src/hidden.rs`), at the end of the tick; other statics at the next load of their
+cell. An open container window stays open, as OpenMW's does; a thing in the player's hands leaves them, and one in the air falls on
+from there once shown (decided by the agents, owner to confirm: OpenMW has neither). Whoever the player is talking to leaves once the talk is over (decided by the agents, owner to confirm): OpenMW takes the
+body at once and keeps the window, ours closes with its speaker.
+
+### Talking to someone who fights you (BG-377, as built)
+
+The player's use of a person hostile to them (`AiHostilities`) is refused before a talk opens, a script's `Activate`
+included, and the content's `sActorInCombat` line shows (OpenMW 4e718b50 `mwclass/npc.cpp:798-844`): `dialogue/in_combat.rs`,
+a gate of the activation pipeline. A fight with somebody else refuses nothing. Ours (decided by the agents, owner to
+confirm): a guard who only pursues the player can still be talked to, or nobody could turn themselves in; the prompt
+still says Talk; a `ForceGreeting` still opens, and whoever was fighting keeps on while the window is up.
+
 ## The Luau layer later (parked), and OpenMW Lua mods (option)
 
 - **Luau** (`superfargoth/docs/specs/scripting.md`, parked after L3) binds the framework operations as `@sf/*` and
@@ -384,7 +441,8 @@ Today, by family:
 | `MenuMode`, `GetSecondsPassed`, `GetPCCell`, `CellChanged`, `GetDistance` | live (`Host::world`, `WorldRead`); distance from a loaded actor's body, else from its record's place | - |
 | `StartScript`/`StopScript`/`ScriptRunning`, start scripts | **not live**: no runtime use | DQ-4 |
 | `Lock`/`Unlock`/`GetLocked` | not bound | DQ-7 |
-| `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
+| `Enable`/`Disable`, `GetDisabled` | live from scripts, results and the console (above); unscripted doors, items, activators have no name yet | DQ-7 |
+| Positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
 | `AddItem`/`RemoveItem`/`GetItemCount` | live in results, console and scripts; a levelled list gives what it rolls, a gold pile is coins (`dialogue/script_items.rs`) | an unknown id is added as named (OpenMW reports it) |
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |
@@ -392,7 +450,8 @@ Today, by family:
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |
 | `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | played by `mw_audio_bevy::script_sound` (`audio.script.enabled`, off), `SayDone` waits for the line (`dialogue/script_lines.rs`; 1 when none plays); `PlaySound3D*`, `StopSound` |
 | AI packages, combat, death/hit events | stub, never fire | ai-adapter MA* (Stage 2) |
-| Magic, weather, `ShowMap`, `ForceGreeting` | stub | their lanes; `ForceGreeting` DQ-9 |
+| `ForceGreeting` | live from scripts, results and the console ("`ForceGreeting`" above) | - |
+| Magic, weather, `ShowMap` | stub | their lanes |
 
 ## Verification
 

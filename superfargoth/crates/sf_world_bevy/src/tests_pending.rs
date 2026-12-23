@@ -223,8 +223,8 @@ fn a_queued_spawn_whose_cell_unloads_first_is_dropped() {
     assert_eq!(users(&app, SPILL), None, "its user released");
 }
 
-/// The cell's own list holds the id before the model is in (here a `spawn_into` of the same id; a
-/// cell's activation fetch reading it from the overlay is the same case): dropped, one entity.
+/// A `spawn_into` of the same id brings it before its model is in: the queued one is dropped, one entity. (A cell's
+/// activation that lists it brings no entity: `a_queued_spawn_outlives_the_activation_of_its_cell`.)
 #[test]
 fn a_queued_spawn_the_cell_already_holds_is_dropped() {
     let dir = tempfile::tempdir().unwrap();
@@ -303,4 +303,47 @@ fn queued_spawn_refusals_change_nothing() {
     assert_eq!(queue(&mut app, item("twice", IN_A_X, Some(SPILL))), SpawnWhenReady::Queued);
     assert_eq!(queue(&mut app, item("twice", IN_A_X, Some(SPILL))), SpawnWhenReady::Refused, "already queued");
     assert_eq!(users(&app, SPILL), Some(1));
+}
+
+/// DQ-7: hidden while its model still loads: dropped, its user released, no entity.
+#[test]
+fn a_queued_spawn_that_is_hidden_meanwhile_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _, _) = one_cell(dir.path(), StreamingConfig::default(), IN_A_X, IN_A_X);
+    let p = item("spilled", IN_A_X + 1.0, Some(SPILL));
+    let id = p.placement.id;
+    assert_eq!(queue(&mut app, p), SpawnWhenReady::Queued);
+    app.world().resource::<WorldOverlay>().0.write().unwrap().set_disabled(id, true);
+    drain(&mut app);
+    assert_eq!((spilled(&mut app, id), dropped(&app), users(&app, SPILL)), (0, 1, None));
+}
+
+/// Queued while its cell is only Near, and the cell turns Active before the model is in: the activation fetch lists the
+/// placement (the caller keeps the overlay right) but spawns nothing. The queue still brings its entity, once, and the
+/// placement is active only from then on.
+#[test]
+fn a_queued_spawn_outlives_the_activation_of_its_cell() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _, gameplay) = one_cell(dir.path(), StreamingConfig::default(), AWAY_X, IN_A_X);
+    assert_eq!(level_of(&app), Level::Near);
+    let p = item("spilled", IN_A_X + 1.0, Some(SPILL));
+    let id = p.placement.id;
+    app.world().resource::<WorldOverlay>().0.write().unwrap().place(ws(), p.placement.clone());
+    app.world_mut().entity_mut(gameplay).insert(to_grid(at_x(IN_A_X)));
+    assert_eq!(queue(&mut app, p), SpawnWhenReady::Queued);
+    // The model is held back until the cell is Active.
+    for _ in 0..5000 {
+        if level_of(&app) == Level::Active {
+            break;
+        }
+        app.world_mut().resource_mut::<Streaming>().hold_pending();
+        app.update();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(level_of(&app), Level::Active);
+    settle_steady(&mut app);
+    drain(&mut app);
+    assert_eq!((spilled(&mut app, id), dropped(&app)), (1, 0), "one entity, nothing dropped");
+    let listed = active_ids(&app).unwrap().into_iter().filter(|a| *a == id).count();
+    assert_eq!((listed, users(&app, SPILL)), (1, Some(1)), "listed once");
 }

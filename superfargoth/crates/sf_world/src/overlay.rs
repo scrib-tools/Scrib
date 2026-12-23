@@ -12,7 +12,13 @@
 //! placement back to its authored one, a spawned one forgotten, its state blobs cleared), so
 //! the cell loads as authored. Nothing is simulated for the absent time. Times are the host's
 //! game milliseconds (`sf_ids::GameInstant`'s), kept as a plain `u64` here.
-//! Format: v2 adds the deltas; a v1 overlay (older saves) loads with none.
+//!
+//! **Hidden placements** (DQ-7): a script may take a placement out of the world and bring it back later
+//! ([`PlacementOverlay::set_disabled`]). Not a removal: its place, state and stamp stay, moving it does not show it, and
+//! no reset does (who is hidden is the story's, not wear). A cell load leaves it out ([`PlacementOverlay::apply`]) and
+//! can say whom ([`PlacementOverlay::hidden_in`]).
+//!
+//! Format: v2 adds the deltas, v3 the hidden ones; an older overlay (older saves) loads with none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -98,6 +104,8 @@ pub struct PlacementOverlay {
     next_spawn: u64,
     /// Reset stamps (module docs); a placement without one never resets.
     deltas: BTreeMap<PlacementId, Delta>,
+    /// Hidden placements (module docs).
+    disabled: BTreeSet<PlacementId>,
 }
 
 impl PlacementOverlay {
@@ -106,14 +114,15 @@ impl PlacementOverlay {
     }
 
     /// Removes a placement from the world (picked up, destroyed). A spawned
-    /// object is forgotten entirely, state included. An authored one loses its reset stamp: that
-    /// was of an earlier change, and would bring back what was taken. A removal the world may undo
-    /// (a break) is stamped after it.
+    /// object is forgotten entirely, state included. An authored one that is hidden stays marked
+    /// so, for when it is put back, and loses its reset stamp: that was of an earlier change, and
+    /// would bring back what was taken. A removal the world may undo (a break) is stamped after it.
     pub fn remove(&mut self, id: PlacementId) {
         self.unplace(id);
         self.deltas.remove(&id);
         if self.spawned.remove(&id) {
             self.state.remove(&id);
+            self.disabled.remove(&id);
         } else {
             self.removed.insert(id);
         }
@@ -123,9 +132,25 @@ impl PlacementOverlay {
         self.removed.contains(&id)
     }
 
+    /// Hides a placement, or shows it again (module docs). Returns whether that changed anything. A
+    /// live entity of it is the caller's: this is what the next cell load and the save read.
+    pub fn set_disabled(&mut self, id: PlacementId, disabled: bool) -> bool {
+        if disabled { self.disabled.insert(id) } else { self.disabled.remove(&id) }
+    }
+
+    /// Whether the placement is hidden (it may be removed as well: then it is gone either way).
+    pub fn is_disabled(&self, id: PlacementId) -> bool {
+        self.disabled.contains(&id)
+    }
+
+    /// Every hidden placement, in id order.
+    pub fn disabled(&self) -> impl Iterator<Item = PlacementId> + '_ {
+        self.disabled.iter().copied()
+    }
+
     /// Records `placement` (with its new transform) as living in
     /// `worldspace` from now on, wherever the index put it. Also undoes a
-    /// removal.
+    /// removal, but never shows a hidden one.
     pub fn place(&mut self, worldspace: WorldspaceId, placement: Placement) {
         let id = placement.id;
         self.unplace(id);
@@ -223,11 +248,14 @@ impl PlacementOverlay {
     }
 
     /// Drops `id`'s whole delta: a removal undone, a moved placement back to its authored one, a
-    /// spawned one forgotten, its state blobs and stamp cleared.
+    /// spawned one forgotten, its state blobs and stamp cleared. An authored one that is hidden
+    /// stays hidden.
     pub fn reset(&mut self, id: PlacementId) {
         self.unplace(id);
         self.removed.remove(&id);
-        self.spawned.remove(&id);
+        if self.spawned.remove(&id) {
+            self.disabled.remove(&id);
+        }
         self.state.remove(&id);
         self.deltas.remove(&id);
     }
@@ -300,8 +328,8 @@ impl PlacementOverlay {
 
     /// The effective content of one streaming cell: the index's placements
     /// minus removed and moved ones, then moved and spawned placements that
-    /// now live in the cell (sorted by id). Overlay additions get radius 0,
-    /// so they are near-ring content.
+    /// now live in the cell (sorted by id), all without the hidden ones.
+    /// Overlay additions get radius 0, so they are near-ring content.
     pub fn apply(
         &self,
         worldspace: &WorldspaceId,
@@ -309,12 +337,44 @@ impl PlacementOverlay {
         cell: IVec3,
         indexed: &[IndexedPlacement],
     ) -> Vec<IndexedPlacement> {
+        self.content(worldspace, partition, cell, indexed, false)
+    }
+
+    /// What [`Self::apply`] leaves out of the cell only because it is hidden, in the same form and
+    /// order: what showing it again would bring.
+    pub fn hidden_in(
+        &self,
+        worldspace: &WorldspaceId,
+        partition: Partition,
+        cell: IVec3,
+        indexed: &[IndexedPlacement],
+    ) -> Vec<IndexedPlacement> {
+        if self.disabled.is_empty() {
+            return Vec::new();
+        }
+        self.content(worldspace, partition, cell, indexed, true)
+    }
+
+    /// The cell's hidden placements, or the others.
+    fn content(
+        &self,
+        worldspace: &WorldspaceId,
+        partition: Partition,
+        cell: IVec3,
+        indexed: &[IndexedPlacement],
+        disabled: bool,
+    ) -> Vec<IndexedPlacement> {
+        let wanted = |id: &PlacementId| self.disabled.contains(id) == disabled;
         let mut out: Vec<IndexedPlacement> = indexed
             .iter()
-            .filter(|p| !self.removed.contains(&p.placement.id) && !self.placed.contains_key(&p.placement.id))
+            .filter(|p| {
+                let id = &p.placement.id;
+                !self.removed.contains(id) && !self.placed.contains_key(id) && wanted(id)
+            })
             .cloned()
             .collect();
-        let mut added: Vec<&Placement> = self.placed_in(worldspace, partition, cell).map(|id| &self.placed[&id].1).collect();
+        let mut added: Vec<&Placement> =
+            self.placed_in(worldspace, partition, cell).filter(wanted).map(|id| &self.placed[&id].1).collect();
         added.sort_by_key(|p| p.id);
         out.extend(added.into_iter().map(|p| IndexedPlacement { placement: p.clone(), radius: 0.0 }));
         out
@@ -395,16 +455,17 @@ impl PlacementOverlay {
             placed,
             strings: strings.list,
             deltas: self.deltas.iter().map(|(id, d)| (id.0, d.class.id(), d.born_ms)).collect(),
+            disabled: self.disabled.iter().map(|id| id.0).collect(),
         };
         postcard::to_stdvec(&repr).expect("overlays always serialize")
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CodecError> {
-        let version = Header::read(bytes, OVERLAY_MAGIC, "placement overlay", &[1, OVERLAY_VERSION])?;
-        let repr: OverlayRepr = if version == 1 {
-            postcard::from_bytes::<OverlayReprV1>(bytes)?.into()
-        } else {
-            postcard::from_bytes(bytes)?
+        let version = Header::read(bytes, OVERLAY_MAGIC, "placement overlay", &[1, 2, OVERLAY_VERSION])?;
+        let repr: OverlayRepr = match version {
+            1 => OverlayReprV2::from(postcard::from_bytes::<OverlayReprV1>(bytes)?).into(),
+            2 => postcard::from_bytes::<OverlayReprV2>(bytes)?.into(),
+            _ => postcard::from_bytes(bytes)?,
         };
         let mut out = Self {
             removed: repr.removed.into_iter().map(PlacementId).collect(),
@@ -420,6 +481,7 @@ impl PlacementOverlay {
                 .iter()
                 .map(|&(id, class, born_ms)| (PlacementId(id), Delta { class: ResetClass::from_id(class), born_ms }))
                 .collect(),
+            disabled: repr.disabled.into_iter().map(PlacementId).collect(),
             ..Self::default()
         };
         for (ws, p) in &repr.placed {
@@ -448,6 +510,37 @@ struct OverlayRepr {
     placed: Vec<(u32, PlacementRepr)>,
     /// v2: (placement, class id, born game ms).
     deltas: Vec<(u128, u8, u64)>,
+    /// v3: the hidden placements.
+    disabled: Vec<u128>,
+}
+
+/// The v2 form (before the hidden placements), frozen: older saves load with none hidden.
+#[derive(Deserialize)]
+struct OverlayReprV2 {
+    header: Header,
+    removed: Vec<u128>,
+    spawned: Vec<u128>,
+    next_spawn: u64,
+    state: Vec<(u128, OwnerStates)>,
+    strings: Vec<String>,
+    placed: Vec<(u32, PlacementRepr)>,
+    deltas: Vec<(u128, u8, u64)>,
+}
+
+impl From<OverlayReprV2> for OverlayRepr {
+    fn from(v: OverlayReprV2) -> Self {
+        Self {
+            header: v.header,
+            removed: v.removed,
+            spawned: v.spawned,
+            next_spawn: v.next_spawn,
+            state: v.state,
+            strings: v.strings,
+            placed: v.placed,
+            deltas: v.deltas,
+            disabled: Vec::new(),
+        }
+    }
 }
 
 /// The v1 form (before the reset deltas), frozen: older saves load with no deltas.
@@ -462,7 +555,7 @@ struct OverlayReprV1 {
     placed: Vec<(u32, PlacementRepr)>,
 }
 
-impl From<OverlayReprV1> for OverlayRepr {
+impl From<OverlayReprV1> for OverlayReprV2 {
     fn from(v: OverlayReprV1) -> Self {
         Self {
             header: v.header,
