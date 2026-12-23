@@ -1,0 +1,21 @@
+// The controls of the sneak eye's level (scene `level-sneak-eye`; crime.md "Prompt and HUD", check SNK-1). No keys: Insert
+// (pad L3+R3) opens the panel.
+Kit(
+  title: "Sneak eye",
+  sections: [
+    ( name: "Eye", rows: [
+      Toggle( id: "eye", label: "An eye while you sneak", tunable: "ui.stealth.enabled" ),
+      Slider( id: "hold", label: "Closes after it was quieter for", tunable: "ui.stealth.hold_s", min: 0, max: 5, step: 0.1, unit: "s" ),
+      Slider( id: "ease", label: "The lid takes", tunable: "ui.stealth.ease_s", min: 0, max: 2, step: 0.05, unit: "s" ),
+      Slider( id: "edges", label: "Dark edges while hidden", tunable: "camera.edges.hidden", min: 0, max: 2, step: 0.05, unit: "" ),
+    ]),
+  ],
+  checks: [
+    ( id: "SNK-1", look_for: "F11, then sneak. Right of the wall: behind the guard, round into his sight, then behind the orange wall and wait. Left of it: behind the other man, then in front of him, close. Stand up", questions: [
+      "Can you tell shut, half open and open apart without looking straight at the eye?",
+      "Does it say what you expect, with the guard and with the man who does not mind you?",
+      "Is it in a good place, or in the way of the crosshair and the use prompt?",
+      "With the eye on, do you still want the dark edges?",
+    ] ),
+  ],
+)

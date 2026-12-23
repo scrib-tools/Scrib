@@ -2,12 +2,9 @@
 **Goal.** While sneaking, one small eye on the HUD: hidden, noticed, seen. Read in code, nothing run; guesses marked (G).
 Already decided by the owner (2026-11-25, `DECISIONS.md:1956`): one Skyrim-style eye, **no markers per person**.
 
-## State (23 December)
-**Slice 1 is built and tested headless, not wired into the game:** `Exposure` and `AwarenessBand::exposure()` (in `sf_ai`, since
-`mw_player_bevy` does not know `sf_crime`), `StealthEyePlugin` with `StealthEyeView` (`sf_ui_screens/src/stealth_eye.rs`, not in `HudView`: the level
-changes every frame), theme rules. It stands ABOVE the crosshair, since the prompt and the bow's ring are below and around it
-(decided by the agents, owner to confirm). **Next:** slice 2: add the plugin in `mw_player_bevy/src/hud.rs` `add`, its `TUNABLES` to the `CATALOG`, the
-switch `ui.stealth.enabled` (off), the shared observer rule and `stealth_eye.rs`; then slice 3 (scene, option row, spec and wiki).
+## State (23 December, evening)
+**All three slices are built and tested headless, off (`ui.stealth.enabled`).** No option row: the eye belongs to the HUD part `hud.crosshair`, and a
+row for something the owner has not seen would switch it on. It comes with the look (SNK-1). No dark corner in the level: `level-perception-light` has one.
 
 ## Now
 - **Meters exist.** Each observer holds an `AwarenessMeter` (level 0-1, band `Unaware, Curious, Suspicious, Searching, Alerted`,
