@@ -199,7 +199,7 @@ pub const NETWORK_COARSE_STARTS: Def<u32> = def!("water.network.coarse_starts" =
     .help("Simulated inland water: how many times it is first run on cells twice as big, for a start near rest (0: at once on the smallest cells; the same water, slower)")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.fall.min_drop_m`: [`NetworkSettings::fall_drop_m`].
