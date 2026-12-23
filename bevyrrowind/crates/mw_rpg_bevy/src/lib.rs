@@ -15,6 +15,7 @@ pub mod breakable;
 pub mod cast;
 pub mod character_sheet;
 pub mod chargen;
+pub mod chargen_figure;
 pub mod chargen_screen;
 pub mod container_door;
 pub mod created;
@@ -44,6 +45,9 @@ pub mod quest_track;
 pub mod reading;
 #[cfg(test)]
 mod reading_tests;
+pub mod recharge;
+#[cfg(test)]
+mod recharge_tests;
 pub mod rest;
 pub mod self_repair;
 pub mod self_repair_screen;
@@ -56,6 +60,7 @@ pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
 pub mod struck;
+pub mod use_loop;
 pub mod use_outcome;
 pub mod worn;
 
@@ -77,3 +82,5 @@ mod shot_tests;
 mod shot_look_tests;
 #[cfg(test)]
 mod stock_words_tests;
+#[cfg(test)]
+mod created_look_tests;

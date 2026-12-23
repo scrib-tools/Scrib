@@ -5,18 +5,24 @@
 //!   timid one runs ([`AiFleeRequest`]), one that freezes stands. `Flee` runs. With `ai.flight.enabled` off nobody runs:
 //!   every `Fight` fights, `Flee` does nothing; `Pursue` starts a chase.
 //! - **Chase** ([`pursue`]): a [`LawEnforcer`] that sees (Alerted) a player its own jurisdiction wants, or was told to
-//!   pursue, walks to it with an `Investigate` directive, re-planned when the player moved `crime.pursuit.replan_m`, at
-//!   `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
+//!   pursue, walks to it with an `Investigate` directive (origin [`ORIGIN`]), re-planned when the player moved
+//!   `crime.pursuit.replan_m`, at `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
 //!   gives up after `crime.pursuit.give_up_s` without sight, and waits `crime.pursuit.retry_s` before asking again. At
 //!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
+//! - **Looking for the wanted** ([`seek_wanted`]): the players its own jurisdiction wants (Warn and up) are whom an
+//!   enforcer [`AiSeeks`], so it notices them sooner; the law owns the player entries of its enforcers' lists. With
+//!   `ai.awareness.sought_alertness` at 1 it looks for no player: being sought is also a concern, which would wake an
+//!   enforcer to a bounty that is none where the player stands.
 //! - **Recognising** ([`pursue`]): an enforcer that sees (Alerted) a player within `crime.recognition.look_m` whose crimes
 //!   its law only has a description for writes [`LawCommand::Identify`]: the held sums become bounty.
 //! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon`, and an
 //!   open arrest for as long as it is open, calm everyone crime made hostile to that player (the robbed smith stands
 //!   back once the guard has the thief).
-//! - **Reports** ([`carry_reports`]): a witness that is not the law delivers `crime.report.arrive_s` after the offence
-//!   unless it died first ([`AiCannotReport`]). Scaffold until `AI22` walks it: nothing is seen on screen.
-//! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a guard notices again.
+//! - **Reports on a timer** ([`carry_reports`]): SCAFFOLD, runs only while `crime.report.walk` is off. A witness that is not
+//!   the law delivers `crime.report.arrive_s` after the offence unless it died first ([`AiCannotReport`]), with nobody
+//!   moving. Delete it with its tunable and the switch once the walk ([`crate::walk_report`]) has passed its look.
+//! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a load
+//!   drops the directives they left on the saved stacks, and a guard notices again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,12 +31,13 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use sf_ai::{AttackAnswer, AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, HostileReason, ModernPolicy, PerceptTarget};
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiFleeRequest, AiFlightConfig, AiHostilities, AiPerceptClock, AttackAnswers,
+    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiFleeRequest, AiFlightConfig, AiHostilities, AiPerceptClock,
+    AiPerceptionSettings, AiSeeks, AttackAnswers,
 };
 use sf_ai_bevy::body::AiHurry;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
-use sf_crime::{CrimeEffect, JurisdictionId, LawStance, Reaction, ReportEvent, ReportState, ReportTarget};
+use sf_crime::{CrimeEffect, JurisdictionId, LawStance, Reaction, ReportEvent, ReportTarget};
 use sf_ids::{ActorKey, PlayerId};
 use sf_interaction_bevy::InteractionTick;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -40,6 +47,10 @@ use sf_world::Location;
 use crate::arrest::{ArrestRequest, CrimeArrests, LawQuery, ticks_of};
 use crate::host::{CrimeHostSystems, CrimePlayer, CrimeView};
 use crate::reports::{CrimeLaw, LawCommand, LawEffect, OffenceAssessed, ReportUpdate};
+use crate::walk_report::{drop_saved, reports_walked};
+
+/// The origin of a chase's directive.
+pub const ORIGIN: &str = "crime.pursuit";
 
 const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
     d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
@@ -69,8 +80,7 @@ pub const HURRY: Def<f32> = gp(def!(float "crime.pursuit.hurry" = 2.0)
 pub const REPORT_ARRIVE_S: Def<f32> = gp(def!(float "crime.report.arrive_s" = 20.0)
     .range(0.0, 600.0)
     .unit(Unit::Seconds)
-    .help("Sim seconds a witness who is no guard needs to tell the law; killing it first stops the report"));
-
+    .help("While crime.report.walk is off: sim seconds after a crime until a witness who is no guard has told the law; killing it first stops the report"));
 pub const LOOK_M: Def<f32> = gp(def!(float "crime.recognition.look_m" = 8.0)
     .range(0.0, 50.0)
     .unit(Unit::Meters)
@@ -122,9 +132,14 @@ pub(crate) fn add(app: &mut App) {
                 .run_if(resource_exists::<AiHostilities>)
                 .run_if(resource_exists::<AiPerceptClock>),
         )
+        .add_systems(FixedUpdate, seek_wanted.after(CrimeHostSystems::Arrest).before(CrimeHostSystems::Concern))
         .add_systems(
             FixedUpdate,
-            carry_reports.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports).run_if(witnesses_on),
+            carry_reports
+                .after(CrimeHostSystems::Assess)
+                .before(CrimeHostSystems::Reports)
+                .run_if(witnesses_on)
+                .run_if(not(reports_walked)),
         );
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut P, v| s.enabled = v);
     let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut P, v| s.reach_m = v);
@@ -159,9 +174,18 @@ pub struct CrimePursuits {
     chases: BTreeMap<ActorKey, Chase>,
     not_before: BTreeMap<ActorKey, u64>,
     fights: BTreeSet<(ActorKey, PlayerId)>,
+    /// A save was loaded: the stacks may hold the chases of its session.
+    loaded: bool,
 }
 
 impl CrimePursuits {
+    /// After a load: nobody chases yet, and what the loaded stacks still hold of a chase is dropped on the next tick.
+    pub(crate) fn loaded(&mut self) {
+        self.chases.clear();
+        self.not_before.clear();
+        self.loaded = true;
+    }
+
     #[must_use]
     pub fn chasing(&self, guard: ActorKey) -> Option<PlayerId> {
         self.chases.get(&guard).map(|c| c.player)
@@ -300,6 +324,32 @@ pub struct PursuitIn<'w> {
     fixed: Option<Res<'w, Time<Fixed>>>,
 }
 
+/// Each enforcer looks for the players its law wants (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn seek_wanted(
+    q: PursuitIn,
+    perception: Option<Res<AiPerceptionSettings>>,
+    mut commands: Commands,
+    guards: Query<(Entity, &AiActor, &LawEnforcer, Option<&AiSeeks>), Without<Dormant>>,
+) {
+    let on = q.settings.enabled && perception.is_none_or(|p| p.awareness.sought_alertness > 1.0);
+    for (entity, actor, law, seeks) in &guards {
+        let wanted = q.view.players.iter().filter(|p| {
+            on && !matches!(q.law.stance(p.id, actor.0, &law.0, true), LawStance::Ignore)
+        });
+        let others = seeks.into_iter().flat_map(|s| &s.0).filter(|t| !matches!(t, PerceptTarget::Player(_))).copied();
+        let list: Vec<PerceptTarget> = others.chain(wanted.map(|p| PerceptTarget::Player(p.key))).collect();
+        if seeks.map_or(&[][..], |s| &s.0) == list.as_slice() {
+            continue;
+        }
+        if list.is_empty() {
+            commands.entity(entity).try_remove::<AiSeeks>();
+        } else {
+            commands.entity(entity).try_insert(AiSeeks(list));
+        }
+    }
+}
+
 /// Notice, walk up, confront (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 pub fn pursue(
@@ -315,6 +365,11 @@ pub fn pursue(
     let now = q.tick.0.0;
     let ticks = |s: f32| ticks_of(s, q.fixed.as_deref());
     let pursuits = &mut *pursuits;
+    if std::mem::take(&mut pursuits.loaded)
+        && let Some(stacks) = stacks.as_mut()
+    {
+        drop_saved(stacks, ORIGIN);
+    }
     let mut asked: BTreeSet<PlayerId> = BTreeSet::new();
     let mut known: BTreeSet<(PlayerId, JurisdictionId)> = BTreeSet::new();
     let mut kept: BTreeSet<ActorKey> = BTreeSet::new();
@@ -388,7 +443,7 @@ pub fn pursue(
                     stack.cancel(old, clock, &ModernPolicy, &mut events);
                 }
                 let to = DirectiveKind::Investigate(Location::new(space, p.place.pos));
-                let id = stack.push(DirectiveSpec::new(to, DirectiveSource::Reaction), clock, &ModernPolicy, &mut events);
+                let id = stack.push(DirectiveSpec::new(to, DirectiveSource::Reaction).origin(ORIGIN), clock, &ModernPolicy, &mut events);
                 chase.walk = Some((id, p.place.pos));
             }
         }
@@ -409,7 +464,8 @@ pub fn pursue(
     });
 }
 
-/// Reports of witnesses that are not the law themselves (module docs).
+/// SCAFFOLD (module docs): the reports of witnesses that are not the law themselves, delivered by the clock. A walk that
+/// was switched off on its way arrives by it too.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn carry_reports(
     settings: Res<CrimePursuitSettings>,
@@ -420,7 +476,7 @@ pub fn carry_reports(
     mut updates: MessageWriter<ReportUpdate>,
 ) {
     let arrive = ticks_of(settings.report_arrive_s, fixed.as_deref());
-    for r in law.reports().filter(|r| r.state == ReportState::Pending) {
+    for r in law.reports().filter(|r| !r.state.is_settled()) {
         let guard = match r.target {
             ReportTarget::Guard(g) if g == r.reporter => continue,
             ReportTarget::Guard(g) => g,

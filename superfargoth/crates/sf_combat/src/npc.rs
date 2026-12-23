@@ -8,8 +8,9 @@
 //!   the geometry (`travel_m`, `sweep_m`, `arc_deg`) from the bake's root motion and socket track.
 //!   A blade's sweep comes from the weapon in the fighter's hand ([`blade_reach`]), less `combat.npc.pick.reach_inset_m`.
 //!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both),
-//!   `|bearing| ≤ arc / 2` and the target's feet at most `combat.npc.pick.height_reach_m` above or below, or higher up as far as
-//!   the strike itself still touches it ([`blade_rise`], [`MoveReach::rise_m`]).
+//!   `|bearing| ≤ arc / 2` and the strike gets to the target's height ([`MoveReach::goes_to`]: its feet at most
+//!   `combat.npc.pick.height_reach_m` above or below, or farther as long as the strike itself still touches it, [`blade_heights`]).
+//!   A fighter that cannot come nearer asks the same of its openers ([`Standing::hits`]).
 //! - **Punish**: against a target in `Recovery { ticks_left }`, rows that hit within `ticks_left`
 //!   (startup; the root travel is inside it) × `punish_mult`, slower ones × `punish_slow_mult`.
 //! - **Chains**: while a move runs, only its row's `chain` continuations are candidates, and only
@@ -89,7 +90,7 @@ pub const BAND_MARGIN_M: Def<f32> = def!(float "combat.delivery.ranged.band_marg
 pub const HEIGHT_REACH_M: Def<f32> = def!(float "combat.npc.pick.height_reach_m" = 1.2)
     .range(0.3, 4.0)
     .unit(Unit::Meters)
-    .help("A fighter swings at a target whose feet are at most this far above or below its own, and higher up as far as its strike touches; beyond it closes in")
+    .help("A fighter swings at a target whose feet are at most this far above or below its own, and farther as long as its strike touches; beyond it closes in")
     .source(Source::Guess)
     .net(Net::Gameplay);
 
@@ -183,6 +184,8 @@ pub struct MoveReach {
     /// How far over the fighter's feet a target's may be for the strike to touch it still, m (0: not measured, the tunable alone
     /// counts).
     pub rise_m: f32,
+    /// The same below them.
+    pub drop_m: f32,
 }
 
 impl MoveReach {
@@ -203,13 +206,19 @@ impl MoveReach {
     #[must_use]
     pub fn of(spec: &MoveSpec, travel_m: f32, sweep_m: f32, arc_deg: f32) -> Self {
         let (startup_ticks, active_ticks, recovery_ticks) = Self::timing(spec);
-        Self { startup_ticks, active_ticks, recovery_ticks, travel_m, sweep_m, arc_deg, rise_m: 0.0 }
+        Self { startup_ticks, active_ticks, recovery_ticks, travel_m, sweep_m, arc_deg, rise_m: 0.0, drop_m: 0.0 }
     }
 
     /// Farthest centre distance it hits at, against a target of `radius_m`.
     #[must_use]
     pub fn reach_max(&self, radius_m: f32) -> f32 {
         self.sweep_m + self.travel_m + radius_m
+    }
+
+    /// Whether the strike gets to a target whose feet are `height_m` over the fighter's: the one rule for heights in a fight.
+    #[must_use]
+    pub fn goes_to(&self, height_m: f32, height_reach_m: f32) -> bool {
+        (-self.drop_m.max(height_reach_m)..=self.rise_m.max(height_reach_m)).contains(&height_m)
     }
 }
 
@@ -272,7 +281,7 @@ pub struct TargetView {
     pub dist_m: f32,
     /// The target's direction from the fighter's facing, degrees (signed).
     pub bearing_deg: f32,
-    /// Height over the fighter, m.
+    /// Its feet over the fighter's, m.
     pub height_m: f32,
     pub speed_mps: f32,
     pub phase: TargetPhase,
@@ -424,19 +433,17 @@ pub fn blade_reach(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &WeaponS
     None
 }
 
-/// The highest a target's feet may be over the attacker's for that same blade ([`blade_reach`]) to touch it still, `at_m` ahead,
-/// m. `None`: it touches nothing there, not even on level ground.
+/// How far over and how far below the attacker's feet a target's may be for that same blade ([`blade_reach`]) to touch it still,
+/// `at_m` ahead, m (each 0 where it touches nobody that way). `None`: it touches nothing there at any height.
 #[must_use]
-pub fn blade_rise(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &WeaponShape, target: &HurtShape, limbs: Option<&HurtSet>, at_m: f32) -> Option<f32> {
+pub fn blade_heights(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &WeaponShape, target: &HurtShape, limbs: Option<&HurtSet>, at_m: f32) -> Option<(f32, f32)> {
     let swing = Swept::new(spec, sockets, weapon, target, limbs);
-    let mut h = swing.top();
-    while h >= 0.0 {
-        if swing.touches(Vec3::new(0.0, h, at_m)) {
-            return Some(h);
-        }
-        h -= PRECISION_M;
-    }
-    None
+    let (low, high) = (swing.bottom(), swing.top());
+    let touches = |h: &f32| swing.touches(Vec3::new(0.0, *h, at_m));
+    let step = |from: f32, by: f32| std::iter::successors(Some(from), move |h| Some(h + by));
+    let highest = step(high, -PRECISION_M).take_while(|h| *h >= low).find(touches)?;
+    let lowest = step(low, PRECISION_M).take_while(|h| *h <= high).find(touches)?;
+    Some((highest.max(0.0), (-lowest).max(0.0)))
 }
 
 // tunables: const (numerical precision of the measured distances)
@@ -483,6 +490,15 @@ impl<'a> Swept<'a> {
     /// No body whose feet are higher than the blade's highest point is touched (its limbs and capsule start at the feet).
     fn top(&self) -> f32 {
         self.blades.iter().map(|(p, q)| p.y.max(q.y)).filter(|y| y.is_finite()).fold(f32::NEG_INFINITY, f32::max) + self.weapon.radius
+    }
+
+    /// Nor is one whose highest point is under the blade's lowest.
+    fn bottom(&self) -> f32 {
+        let tall = self.posed.as_ref().map_or_else(
+            || (self.target.top.y + self.target.radius).max(self.target.head.y + self.target.head_radius),
+            |p| p.iter().fold(0.0, |tall: f32, (a, b, radius)| tall.max((a.y.max(b.y) + radius) * self.scale)),
+        );
+        self.blades.iter().map(|(p, q)| p.y.min(q.y)).filter(|y| y.is_finite()).fold(f32::INFINITY, f32::min) - self.weapon.radius - tall
     }
 
     /// Whether the blade touches the target with its feet at `at`.
@@ -683,6 +699,40 @@ pub fn row_weight(base: f32, row: &TacticRow, reach: &MoveReach, input: &PickInp
     if w.is_finite() { w.max(0.0) } else { 0.0 }
 }
 
+/// An opener as it hits from where the fighter stands: its sweep without its travel, which a wall or a ledge stops, or its shot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Standing {
+    /// How far it gets, centre to centre, m.
+    pub far_m: f32,
+    pub shoots: bool,
+    pub reach: MoveReach,
+}
+
+impl Standing {
+    /// Whether it hits a target `dist_m` off seen from above, its feet `height_m` over the fighter's: by the picker's own rule for
+    /// heights ([`candidates`]), so nobody stands where nothing is ever picked.
+    #[must_use]
+    pub fn hits(&self, dist_m: f32, height_m: f32, height_reach_m: f32) -> bool {
+        dist_m <= self.far_m && (self.shoots || self.reach.goes_to(height_m, height_reach_m))
+    }
+}
+
+/// The openers a fighter that cannot come nearer has left ([`Standing`]); a band that begins farther out than its move gets is
+/// no way to hit.
+pub fn standing<'a>(tactics: &'a Tactics, reach: &'a dyn Fn(&str) -> Option<MoveReach>, target_radius_m: f32) -> impl Iterator<Item = Standing> + 'a {
+    tactics.rows.iter().filter(|r| !r.chain_only).filter_map(move |row| {
+        let reach = reach(&row.mov)?;
+        let sweep = reach.sweep_m + target_radius_m;
+        let far_m = match row.band {
+            Some((_, max)) if row.shoots => max,
+            Some((min, _)) if min > sweep => return None,
+            Some((_, max)) => sweep.min(max),
+            None => sweep,
+        };
+        Some(Standing { far_m, shoots: row.shoots, reach })
+    })
+}
+
 /// The candidate rows of this tick (module docs): openers, or the running move's continuations.
 #[must_use]
 pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tuning: &PickTuning) -> Candidates {
@@ -708,7 +758,7 @@ pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tu
         let reach_max = reach.reach_max(input.target_radius_m);
         let band = row.band.unwrap_or((0.0, reach_max));
         // Distances are seen from above: a target on a ledge overhead is near, and out of a blade's reach all the same. A shot goes up and down.
-        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1 && (row.shoots || (-tuning.height_reach_m..=reach.rise_m.max(tuning.height_reach_m)).contains(&v.height_m));
+        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1 && (row.shoots || reach.goes_to(v.height_m, tuning.height_reach_m));
         let in_arc = v.bearing_deg.abs() <= reach.arc_deg / 2.0;
         if !(in_band && in_arc) {
             out.far.push((row.mov.clone(), band, w));

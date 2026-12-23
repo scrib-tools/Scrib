@@ -80,9 +80,9 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - **PASS (owner 2026-12-07, e8133681):** the round run from the activity record, "everything is exactly as before" (the tankard and chair scene approved earlier that day). Live log: two full rounds, each `is over: done`, no refusal. The start view has the player between the camera and the table.
 
 ### IN-TOUCH: Touch lab, objects that do what their record says, also to each other (`owner_launch.sh scene level-touch-lab --sound`; IN49b, IN34)
-- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 10 to aim at`, nine `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
+- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 15 to aim at`, fifteen `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
 - Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (the shipped level, records and texts, the game's focus ray and prompt, taps of both keys, then the bag, the pools, the messages and the sounds asked for; the gate's body and mesh after the lever, and after a load).
-- Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever. Saving `base/records/touch.ron` in a dev build changes them while it runs.
+- Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever; behind the row, `E` on the knocking board and twice on the wash stand. Saving `base/records/touch.ron` in a dev build changes them while it runs.
 - Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: they and the bell move, the gate follows its lever and the lever its gate?
 - Known, not part of this check: grey shapes, the hand (IN-GESTURE); the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; the bell swings without a clapper. Moving parts: switch and time on the panel (Insert).
 - Status: awaiting owner (2026-12-22; never run in the game).
@@ -93,6 +93,22 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: use the objects in both views, weapon away and drawn. Crate, basin (drink) and cookpot play a clip, the others get the hand; the shrine has an effect. Switch and times are on the panel (Insert).
 - Ask (yes/no): (1) Does your hand go to what you use? (2) Is it quick enough not to be in the way? (3) Do drinking, taking from the crate and cooking look like what they are?
 - Known, not part of this check: no finger pose; the kneeling clip moves the upper body only.
+- Status: awaiting owner (2026-12-23; never run in the game).
+
+### IN-SCREEN: An object opens a screen (`owner_launch.sh scene level-touch-lab`; IN49)
+- Kind: test scene `level-touch-lab`; behind the row, west of the ladder: a blue mat on the floor and a purple table. The switch "The brewing table works" (`alchemy.enabled`, off) is on the panel.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_mat_opens_the_rest_screen_as_a_bed`, `::the_brewing_table_opens_the_brewing_screen_by_that_screens_rules` (the shipped level and records, the prompt, a tap, the open screen).
+- Do: `E` on the mat, close it; `E` on the table with the switch off, then on.
+- Ask (yes/no): (1) Does the mat open the rest screen, and is the lab as you left it when you close it? (2) With the switch off, does the table say that you can't use it, and with it on, does the brewing screen open? (3) Is it clear there that you still need a mortar of your own?
+- Known, not part of this check: grey shapes; the table has no tools of its own.
+- Status: awaiting owner (2026-12-23; never run in the game).
+
+### IN-HELD: Something played until you stop (`owner_launch.sh scene level-touch-lab --sound`; IN49)
+- Kind: test scene `level-touch-lab`, sound on; the drumble (orange, 1 m high) stands behind the row, north of the shrine, east of the ladder.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_drumble_is_played_until_stop_a_step_a_jump_or_a_hit`, `::a_save_made_while_playing_loads_as_not_playing` (the shipped level and records, the prompt, a tap, a body with a stick and a jump); hand and clip `mw_player_bevy` `use_gesture`, the loop `mw_rpg_bevy` `use_outcome`.
+- Do: walk up to it and press `E` while still walking; look at the prompt, `E` again; play and walk off; play and jump; play, `F5`, `F9`.
+- Ask (yes/no): (1) Do you stop and play when you press `E` while walking up? (2) Is it clear how to stop, and does it stop at once on Stop, a step and a jump? (3) Does the sound go on as long as you play, and fade when you stop? (4) Is it silent after the load?
+- Known, not part of this check: the sound is a stand-in (an item sound, repeated); no playing animation, the hand only rests on it. A hit is headless only (nobody fights here).
 - Status: awaiting owner (2026-12-23; never run in the game).
 
 ### IN-LADDER: The player climbs a ladder (`owner_launch.sh scene level-touch-lab`; IN43)
@@ -128,6 +144,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Ask (yes/no): (1) Is the normal round as good as on 2026-12-07? (2) Interrupted while seated, does he go on by himself, without pulling the chair further, and push it in at the end? (3) Interrupted while drinking, does the cup end up on the table again?
 - Known, not part of this check: no crouch clip for a cup on the floor (BG-247), so that pick-up looks abrupt.
 - **FAIL on the look (owner 2026-12-08, 82ea55fe).** (1) The round is "same as before", but with "a lot of small jolts from animation to animation" (BG-257). (2) `F` while he sits: he stands up suddenly, blended, no animation (BG-258). (3) `F` while he drinks: he drops the cup suddenly, it falls on the floor (BG-259). Restart, from the log: works. Twice `is a walker again` then a new round by itself; after the drink he put the cup back and picked it up from its place in the next round; after the seat `finds the piece already out`, he sat without pulling it. (4) `F` while he pushes the chair in: he stays stuck in the pushing pose, only the arms let go (BG-260). Not seen: a push-in that completes after an interruption. **Normal round after the jolt fixes (owner 2026-12-08, 59680fe2): "yeah it's better. well done".** Not re-checked: the interruptions (BG-258, 259, 260). Known left: the shake while holding the chair (BG-262).
+
+### IN-MAP-hold: a map-sized sheet held in both hands (`owner_launch.sh scene level-map-hold`; map-in-hand.md H2b)
+- Kind: test scene `level-map-hold`, noon, clear, no flags, awaiting owner (2026-12-22, first look, rough). The player starts in third person (Tab: first person), an NPC stands ahead to the right, facing you.
+- Do: Insert, switch on "Hold the sheet"; walk round the NPC, turn the camera round yourself, Tab for first person; switch it off. Two sliders: how fast the hands reach and let go.
+- Built: a plain white sheet, no map on it, no clip: the arms reach it over the idle. Saving `bevyrrowind/base/records/object_use.ron` (`map.read`) moves the hold in a dev build.
+- Reachable (headless, on a synthetic body): `mw_exterior_bevy` `level::held::tests` (the switch puts both sheets before their bodies, palms at the short edges, and back), `mw_player_bevy` `tests_held` (your hands are let go).
+- Ask (yes/no): (1) Third person: does the sheet look held in both of your hands, rather than floating in front of you? (2) First person: do you see your hands holding it, where you would hold a map? (3) Does the NPC look like someone reading a map? (4) Switched off, do the arms go down naturally, on you and on the NPC?
+- Known, not part of this check: the sheet jumps between table and hands; your own arms drop at once (the NPC's ease); the log warns `NoClip` for `map.read`.
 
 ### IN-OU-grip: Grip lab, props held on their guessed grips (`owner_launch.sh scene level-grip-lab`; OU5a)
 - Kind: test scene `level-grip-lab` (dev build), noon, clear; the player starts at the table in third person (Tab if the view is first person). On the table: cup, bottle, book, repair hammer, bucket, broom; a chair and a stool beside it; Fargoth to the east. Kit keys (`levels/grip-lab.kit.ron`): `Alt+5` NPC fetches the bucket for me, `Alt+6` object-use data loaded; Insert opens the panel. Grab and put down with the game's Carry (Q on a loose item, then E).

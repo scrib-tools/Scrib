@@ -12,7 +12,7 @@
 
 use smallvec::SmallVec;
 use sf_effects::{
-    ArgKind, Archetype, EffectDef, EffectFlags, EffectKey, EffectTable, LayerRule, PoolMode, StatTarget,
+    ArgKind, Archetype, EffectDef, EffectFlags, EffectKey, EffectTable, LayerRule, PoolMode, StatTarget, Tag,
 };
 use sf_records::RecordDb;
 use sf_stats::StatKey;
@@ -235,6 +235,10 @@ const SANCTUARY: usize = 42;
 const PARALYZE: usize = 45;
 const SILENCE: usize = 46;
 const SOUND: usize = 48;
+const SOULTRAP: usize = 58;
+
+/// The key of Soul Trap, and the kind of request it makes. The host reads who is trapped from the active effects.
+pub const SOUL_TRAP: &str = "soultrap";
 const RESIST_FIRE: usize = 90;
 const RESIST_FROST: usize = 91;
 const RESIST_SHOCK: usize = 92;
@@ -366,6 +370,7 @@ pub fn archetype(index: usize) -> Option<(Archetype, ArgKind)> {
         // Fortify Health / Magicka / Fatigue: the current over the max (`spelleffects.cpp` 799-819).
         80..=82 => (pool(POOLS[index - 80], PoolMode::Boost), ArgKind::None),
         83 => (Archetype::Modify { stat: StatTarget::Arg, layer: LayerRule::BySource }, skill()),
+        SOULTRAP => (Archetype::Request { kind: Tag::new(SOUL_TRAP) }, ArgKind::None),
         _ => return None,
     })
 }

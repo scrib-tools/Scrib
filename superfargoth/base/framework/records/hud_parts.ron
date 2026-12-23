@@ -1,0 +1,26 @@
+// The parts of the HUD a layout may arrange (`ui.hud_part`, ui.md "HUD layout"). The id is the one the part's node carries.
+// A part stands, and is as large and as clear, as its code and the theme draw it, until a `place` says otherwise, here or in
+// a `ui.hud_layout`: (anchor: TopRight, offset: (0, 60), scale: 1.2, opacity: 0.8, shown: Never), each field optional.
+// `offset` counts from the anchor inwards, in 1/1080 of the screen's height; without an anchor, from where the part stands by itself.
+// A mod moves a part's default place with
+//   patch(kind: "ui.hud_part", id: "hud.compass", set: { "place": (anchor: TopRight, offset: (0, 12)) })
+// and adds a part under a new id by saying what it shows, something the game already has:
+//   define(kind: "ui.hud_part", id: "hud.tide", value: (label: "The tide", shows: Mark("tide"), place: (anchor: TopRight, offset: (0, 60)))),
+// `shows`: Mark(id) and Bar(id) take that mark or bar out of the common column, Text(a Fluent key or the text itself),
+// Image(a path in a mod's assets). A sheet reaches the part as `.sf-hud-part.hud-tide`. Without an anchor it stands top left.
+// `label`: the name the player sees, a Fluent key or the text itself. `sample`: width and height in px while it shows nothing.
+[
+  define(kind: "ui.hud_part", id: "hud.bars", value: (label: "hud-part-bars", sample: (230, 70))),
+  define(kind: "ui.hud_part", id: "hud.compass", value: (label: "hud-part-compass", sample: (60, 20))),
+  define(kind: "ui.hud_part", id: "hud.prompt", value: (label: "hud-part-prompt", sample: (160, 24))),
+  define(kind: "ui.hud_part", id: "hud.marks", value: (label: "hud-part-marks", sample: (160, 24))),
+  define(kind: "ui.hud_part", id: "hud.quest", value: (label: "hud-part-quest", sample: (320, 48))),
+  define(kind: "ui.hud_part", id: "hud.replies", value: (label: "hud-part-replies", sample: (320, 80))),
+  // Also the subtitles.
+  define(kind: "ui.hud_part", id: "hud.toasts", value: (label: "hud-part-toasts", sample: (400, 30))),
+  define(kind: "ui.hud_part", id: "hud.boss", value: (label: "hud-part-boss", sample: (560, 30))),
+  // Over the enemy it belongs to.
+  define(kind: "ui.hud_part", id: "hud.target", value: (label: "hud-part-target", sample: (96, 6), move: false, resize: false)),
+  // Marks where a shot goes; the mark on a locked target is as clear as it.
+  define(kind: "ui.hud_part", id: "hud.crosshair", value: (label: "hud-part-crosshair", sample: (4, 4), move: false, resize: false)),
+]

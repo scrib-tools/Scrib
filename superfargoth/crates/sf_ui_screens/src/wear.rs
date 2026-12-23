@@ -95,6 +95,12 @@ impl AllList {
         self.glide = Some((self.glide.unwrap_or(self.scroll) + lines * self.pitch).clamp(0.0, max));
     }
 
+    /// By `pages` times the window's height, at once (a stick is smooth by itself).
+    pub(crate) fn scroll_pages(&mut self, pages: f32) {
+        self.glide = None;
+        self.scroll = (self.scroll + pages * self.viewport).clamp(0.0, (self.content - self.viewport).max(0.0));
+    }
+
     pub(crate) fn advance(&mut self, dt: f32, ease: f32) {
         let Some(target) = self.glide else { return };
         let left = target - self.scroll;

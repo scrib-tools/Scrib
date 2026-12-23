@@ -262,6 +262,15 @@ impl BakeError {
         Self::Step { key: key.clone(), message: message.to_string() }
     }
 
+    /// The store or a file failed ([`Self::Io`]), here or in a product this one needs: the same bake may pass the next time.
+    pub fn is_io(&self) -> bool {
+        match self {
+            Self::Io(_) => true,
+            Self::Dependency { source, .. } => source.is_io(),
+            _ => false,
+        }
+    }
+
     /// A product's own failure (its step, or a step it needs, refused the
     /// inputs), as opposed to the bake failing around it (store I/O, a
     /// dependency cycle): the same inputs fail the same way again.
@@ -399,10 +408,16 @@ impl Baker {
         self.resolve(key, &[]).map(|(d, _)| d)
     }
 
-    /// Resolves many products in parallel. Failures don't stop the others.
+    /// Resolves many products in parallel. Failures don't stop the others. What the store failed (not the product's own
+    /// step, [`BakeError::is_failure`]) gets one more try once everything else is done (BG-487).
     pub fn bake(&self, keys: &[ProductKey]) -> BakeReport {
         let start = Instant::now();
         self.schedule(keys);
+        let again: Vec<ProductKey> = keys.iter().filter(|k| self.resolve(k, &[]).is_err_and(|e| e.is_io())).cloned().collect();
+        if !again.is_empty() {
+            self.forget_store_failures();
+            self.schedule(&again);
+        }
         let products = keys
             .iter()
             .map(|k| {
@@ -411,6 +426,15 @@ impl Baker {
             })
             .collect();
         BakeReport { products, steps: self.step_stats(), elapsed: start.elapsed() }
+    }
+
+    /// Drops what this session knows of products the store failed, and of those whose object is no longer in it.
+    fn forget_store_failures(&self) {
+        self.resolved.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, slot| match slot.done.get() {
+            Some(Ok((digest, _))) => self.store.contains(digest),
+            Some(Err(e)) => !e.is_io(),
+            None => true,
+        });
     }
 
     /// Every product resolved successfully this session, as a manifest.

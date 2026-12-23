@@ -115,3 +115,16 @@ fn marker_wears_the_template_nodes_look_and_centres_by_it() {
     assert_eq!((node.width, node.height, marker_fill.0), (Val::Px(4.0), Val::Px(4.0), fill));
     assert_eq!((node.left, node.top), (Val::Px(638.0), Val::Px(358.0)), "centred by the template's size");
 }
+
+/// The projected point is in the camera's pixels; `UiScale` scales `Val::Px`.
+#[test]
+fn the_marker_stays_on_the_target_at_another_interface_size() {
+    let Scene { mut app, player, target, .. } = scene();
+    app.insert_resource(bevy_ui::UiScale(1.6));
+    app.world_mut().entity_mut(player).insert(LockOn(target));
+    app.update();
+    let half = app.world().resource::<LockMarkerStyle>().size / 2.0;
+    let (_, left, top, _) = marker(&mut app);
+    let (Val::Px(left), Val::Px(top)) = (left, top) else { panic!("{left:?} {top:?}") };
+    assert!(((left + half) * 1.6 - 640.0).abs() < 1e-2 && ((top + half) * 1.6 - 360.0).abs() < 1e-2, "{left} {top}");
+}

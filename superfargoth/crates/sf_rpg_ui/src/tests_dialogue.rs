@@ -892,6 +892,18 @@ fn action_requests_are_plain_data_and_no_session_step() {
     );
 }
 
+/// A step's new line is read from its top; a notice that comes alone is scrolled to.
+#[test]
+fn a_notice_is_scrolled_to_unless_a_line_waits() {
+    let mut view = DialogueView::new("Ulmo");
+    view.notice("A bell rings.");
+    let bell = view.entries().next_back().unwrap().id;
+    assert_eq!(view.entries().next_back().unwrap().kind, EntryKind::Notice { text: "A bell rings.".into() });
+    view.notice("It stops.");
+    assert_eq!(view.take_scroll_request(), Some(bell), "the first one not seen yet");
+    assert_eq!(view.take_scroll_request(), None);
+}
+
 /// The host sets the standing every frame: only another value redraws the window. What the rules let past the scale's
 /// ends is shown at the end.
 #[test]
@@ -912,16 +924,4 @@ fn an_unchanged_standing_is_no_new_version() {
     assert_eq!(h.view.focus().cloned(), focus, "the focus stays");
     let shown = |value| Standing::new(value, 100).value();
     assert_eq!((shown(-20), shown(0), shown(100), shown(130)), (0, 0, 100, 100));
-}
-
-/// A step's new line is read from its top; a notice that comes alone is scrolled to.
-#[test]
-fn a_notice_is_scrolled_to_unless_a_line_waits() {
-    let mut view = DialogueView::new("Ulmo");
-    view.notice("A bell rings.");
-    let bell = view.entries().next_back().unwrap().id;
-    assert_eq!(view.entries().next_back().unwrap().kind, EntryKind::Notice { text: "A bell rings.".into() });
-    view.notice("It stops.");
-    assert_eq!(view.take_scroll_request(), Some(bell), "the first one not seen yet");
-    assert_eq!(view.take_scroll_request(), None);
 }

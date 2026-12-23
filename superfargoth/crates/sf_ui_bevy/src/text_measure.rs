@@ -22,10 +22,12 @@ use bevy_ecs::system::SystemParam;
 use bevy_image::Image;
 use bevy_math::Vec2;
 use bevy_text::{
-    ComputedTextBlock, Font, FontCx, FontSource, FontStyle, FontWeight, InlineBox, InlineBoxKind,
+    ComputedTextBlock, Font, FontCx, FontSize, FontSource, FontStyle, FontWeight, InlineBox, InlineBoxKind,
     Justify, LayoutCx, LetterSpacing, LineBreak, LineHeight, RemSize, TextBounds, TextElement,
-    TextFont, TextPipeline,
+    TextFont, TextPipeline, TextSpan,
 };
+use bevy_ui::widget::Text;
+use bevy_ui::{ComputedUiRenderTargetInfo, Display, Node};
 use parley::PositionedLayoutItem;
 use sf_ui::{
     Align, ImageRef, Inline, LineMetrics, OBJECT_REPLACEMENT, Paragraph, RunStyle, Size,
@@ -38,9 +40,9 @@ use sf_ui::{
 pub const DOC_LINE_BREAK: LineBreak = LineBreak::WordOrCharacter;
 
 /// How documents look where it changes metrics: the theme's resolved fonts
-/// and sizes. Both the measurer and the reader's text nodes read this, so a
-/// theme sets fonts here (from its `ui.theme` font tokens), not in CSS on
-/// the text nodes, which would desync what is drawn from what was paginated.
+/// and sizes. Both the measurer and the reader's text nodes read this. A
+/// style sheet's inherited font wins on the drawn text, so it is read back
+/// ([`SheetFonts`]) and measured too; a rule for one kind of block only is not.
 /// CSS styles everything else (page frames, backgrounds, buttons, spacing).
 #[derive(Resource, Clone, Debug)]
 pub struct RichTextTheme {
@@ -59,6 +61,8 @@ pub struct RichTextTheme {
     pub block_gap: f32,
     /// Logical pixels per document unit for images (at text scale 1).
     pub image_scale: f32,
+    /// What a style sheet writes over the fonts above ([`SheetFonts`]): it wins, as it does on the drawn text.
+    pub sheet: SheetFont,
 }
 
 impl Default for RichTextTheme {
@@ -71,32 +75,95 @@ impl Default for RichTextTheme {
             color: Color::srgb(0.12, 0.09, 0.06),
             block_gap: 0.5,
             image_scale: 1.0,
+            sheet: SheetFont::default(),
+        }
+    }
+}
+
+/// The font a style sheet puts on every text of a page, whatever run it is: a font property is inherited in CSS, so
+/// `:root { font-size: 20px }` reaches each span. `None`: the sheet leaves it to the code.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetFont {
+    pub font: Option<FontSource>,
+    /// Logical pixels at text scale 1.
+    pub size: Option<f32>,
+    pub weight: Option<FontWeight>,
+    pub style: Option<FontStyle>,
+}
+
+/// On a page's body: two spans nobody sees, each with another font. Where both have the same, a sheet wrote it.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct SheetProbe([Entity; 2]);
+
+/// Gives the page body `body` its [`SheetProbe`].
+pub fn spawn_sheet_probe(commands: &mut Commands, body: Entity) {
+    let font = |family: &str, size: f32, weight, style| TextFont {
+        font: FontSource::family(family),
+        font_size: FontSize::Px(size),
+        weight,
+        style,
+        ..TextFont::default()
+    };
+    let text = commands
+        .spawn((
+            Text::default(),
+            Node { display: Display::None, ..Node::default() },
+            font("sf-probe", 1.0, FontWeight::NORMAL, FontStyle::Normal),
+            ChildOf(body),
+        ))
+        .id();
+    // Empty spans are never shaped, so the names need no font behind them.
+    let probes = [
+        font("sf-probe-a", 1.0, FontWeight::NORMAL, FontStyle::Normal),
+        font("sf-probe-b", 2.0, FontWeight::BOLD, FontStyle::Italic),
+    ]
+    .map(|font| commands.spawn((TextSpan::default(), font, ChildOf(text))).id());
+    commands.entity(body).insert(SheetProbe(probes));
+}
+
+/// Reads the [`SheetProbe`]s.
+#[derive(SystemParam)]
+pub struct SheetFonts<'w, 's> {
+    probes: Query<'w, 's, (&'static SheetProbe, &'static ComputedUiRenderTargetInfo)>,
+    fonts: Query<'w, 's, &'static TextFont>,
+}
+
+impl SheetFonts<'_, '_> {
+    /// What the sheet writes on the texts of `body`; nothing without a probe.
+    pub fn of(&self, body: Entity) -> SheetFont {
+        let Ok((probe, target)) = self.probes.get(body) else { return SheetFont::default() };
+        let Ok([a, b]) = self.fonts.get_many(probe.0) else { return SheetFont::default() };
+        SheetFont {
+            font: (a.font == b.font).then(|| a.font.clone()),
+            size: (a.font_size == b.font_size).then(|| a.font_size.eval(target.logical_size(), RemSize::default())),
+            weight: (a.weight == b.weight).then_some(a.weight),
+            style: (a.style == b.style).then_some(a.style),
         }
     }
 }
 
 impl RichTextTheme {
+    /// This theme under a sheet that writes `sheet`.
+    #[must_use]
+    pub fn under(&self, sheet: SheetFont) -> Self {
+        Self { sheet, ..self.clone() }
+    }
+
+    /// A run's size in logical pixels at text scale 1.
+    pub fn size(&self, style: &RunStyle) -> f32 {
+        self.sheet.size.unwrap_or(self.font_size * style.size)
+    }
+
     /// The font of a run at `text_scale`.
     pub fn text_font(&self, style: &RunStyle, text_scale: f32) -> TextFont {
-        let font = style
-            .family
-            .as_ref()
-            .and_then(|key| self.families.get(key))
-            .unwrap_or(&self.body)
-            .clone();
+        let font = style.family.as_ref().and_then(|key| self.families.get(key)).unwrap_or(&self.body);
+        let weight = if style.bold { FontWeight::BOLD } else { FontWeight::NORMAL };
+        let slant = if style.italic { FontStyle::Italic } else { FontStyle::Normal };
         TextFont {
-            font,
-            font_size: bevy_text::FontSize::Px(self.font_size * style.size * text_scale),
-            weight: if style.bold {
-                FontWeight::BOLD
-            } else {
-                FontWeight::NORMAL
-            },
-            style: if style.italic {
-                FontStyle::Italic
-            } else {
-                FontStyle::Normal
-            },
+            font: self.sheet.font.as_ref().unwrap_or(font).clone(),
+            font_size: FontSize::Px(self.size(style) * text_scale),
+            weight: self.sheet.weight.unwrap_or(weight),
+            style: self.sheet.style.unwrap_or(slant),
             ..TextFont::default()
         }
     }
@@ -114,7 +181,7 @@ impl RichTextTheme {
 
     /// Block gap in logical pixels at `text_scale`.
     pub fn gap(&self, text_scale: f32) -> f32 {
-        self.block_gap * self.font_size * text_scale
+        self.block_gap * self.size(&RunStyle::default()) * text_scale
     }
 }
 
@@ -220,6 +287,7 @@ struct CacheEntry {
     paragraph: Paragraph,
     width: u32,
     scale: (u32, u32),
+    sheet: SheetFont,
     lines: Vec<LineMetrics>,
 }
 
@@ -288,14 +356,14 @@ pub struct RichTextMeasure<'w> {
 }
 
 impl RichTextMeasure<'_> {
-    /// A measurer at this scale.
-    pub fn at(&mut self, scale: MeasureScale) -> ParleyMeasure<'_> {
+    /// A measurer of `theme`'s text (the resource, [`RichTextTheme::under`] the page's sheet) at this scale.
+    pub fn at<'a>(&'a mut self, theme: &'a RichTextTheme, scale: MeasureScale) -> ParleyMeasure<'a> {
         ParleyMeasure {
             pipeline: &mut self.pipeline,
             fonts: &self.fonts,
             font_cx: &mut self.font_cx,
             layout_cx: &mut self.layout_cx,
-            theme: &self.theme,
+            theme,
             cache: &mut self.cache,
             images: &self.images,
             image_assets: &self.image_assets,
@@ -471,10 +539,12 @@ impl TextMeasure for ParleyMeasure<'_> {
         } else {
             paragraph
         };
-        let key = paragraph_key(measured, width_bits, scale);
+        let sheet = &self.theme.sheet;
+        let key = paragraph_key(measured, width_bits, (scale.0 ^ sheet.size.map_or(0, f32::to_bits), scale.1));
         if let Some(e) = self.cache.entries.get(&key)
             && e.width == width_bits
             && e.scale == scale
+            && e.sheet == *sheet
             && e.paragraph == *measured
         {
             self.cache.hits += 1;
@@ -487,7 +557,7 @@ impl TextMeasure for ParleyMeasure<'_> {
             self.incomplete = true;
             return vec![LineMetrics {
                 range: 0..paragraph.len(),
-                height: self.theme.font_size * self.theme.line_height * self.scale.text_scale,
+                height: self.theme.size(&RunStyle::default()) * self.theme.line_height * self.scale.text_scale,
             }];
         };
         if paragraph.is_empty() {
@@ -505,6 +575,7 @@ impl TextMeasure for ParleyMeasure<'_> {
                 paragraph: measured.clone(),
                 width: width_bits,
                 scale,
+                sheet: self.theme.sheet.clone(),
                 lines: lines.clone(),
             },
         );

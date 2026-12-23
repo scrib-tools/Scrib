@@ -58,6 +58,7 @@ pub mod alloc;
 pub mod barks;
 pub mod body;
 pub mod actor_concerns;
+pub mod chase;
 pub mod combat;
 pub mod concerns;
 pub mod ambient;
@@ -125,7 +126,7 @@ pub use logical::{
 };
 pub use perception::{
     AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings, AiPerceptionStateDefs,
-    AiPerceptionStates, AiSightTimer, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
+    AiPerceptionStates, AiSeeks, AiSightPoints, AiSightTimer, seeks, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
 pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
@@ -176,6 +177,8 @@ mod witness_tests;
 mod glance_tests;
 #[cfg(test)]
 mod damage_tests;
+#[cfg(test)]
+mod chase_tests;
 #[cfg(test)]
 mod combat_tests;
 #[cfg(test)]

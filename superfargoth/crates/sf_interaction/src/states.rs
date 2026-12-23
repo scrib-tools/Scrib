@@ -6,6 +6,8 @@
 //! - [`Ttl`]: `Secs` (whole ticks at `interact.tick_hz`, at least one) or `UntilRemoved`.
 //! - Adding a tag the object already has refreshes it: the later expiry wins, `UntilRemoved` beats any
 //!   `Secs`, so a refresh never shortens a state.
+//! - [`ObjectStates::add_unsaved`]: a state that lasts only while somebody does something (a held use). It is a state like
+//!   any other, but never at rest; a plain `add` makes it one that is saved.
 //! - [`ObjectStates::expire`] drops every state whose expiry tick has come (`expires <= now`), in
 //!   (tick, placement, tag) order. The host runs it before the tick's rules, so `has` is current.
 //!
@@ -55,6 +57,8 @@ pub struct ObjectStates {
     by_placement: BTreeMap<PlacementId, SmallVec<[StateEntry; 4]>>,
     /// Timed states by expiry, the sorted list `expire` walks.
     deadlines: BTreeSet<(Tick, PlacementId, TagId)>,
+    /// States that are not saved; each is in `by_placement` too.
+    unsaved: BTreeSet<(PlacementId, TagId)>,
 }
 
 impl ObjectStates {
@@ -70,7 +74,18 @@ impl ObjectStates {
             Ttl::Secs(s) => Some(now.plus(params.ticks(s))),
             Ttl::UntilRemoved => None,
         };
+        self.unsaved.remove(&(placement, tag));
         self.add_until(placement, tag, expires)
+    }
+
+    /// [`Self::add`] of a state no save keeps. One the placement has already, saved, stays so.
+    pub fn add_unsaved(&mut self, placement: PlacementId, tag: TagId, ttl: Ttl, now: Tick, params: &InteractParams) -> bool {
+        let unsaved = !self.has(placement, tag) || self.unsaved.contains(&(placement, tag));
+        let new = self.add(placement, tag, ttl, now, params);
+        if unsaved {
+            self.unsaved.insert((placement, tag));
+        }
+        new
     }
 
     /// [`Self::add`] with the expiry tick given (`None`: until removed).
@@ -112,6 +127,7 @@ impl ObjectStates {
         let Ok(i) = list.binary_search_by_key(&tag, |e| e.tag) else {
             return false;
         };
+        self.unsaved.remove(&(placement, tag));
         if let Some(t) = list.remove(i).expires {
             self.deadlines.remove(&(t, placement, tag));
         }
@@ -138,6 +154,17 @@ impl ObjectStates {
         self.states(placement).iter().map(|e| e.tag).collect()
     }
 
+    /// The placement's states that a save keeps, sorted by tag.
+    fn saved(&self, placement: PlacementId) -> impl Iterator<Item = &StateEntry> {
+        self.states(placement).iter().filter(move |e| !self.unsaved.contains(&(placement, e.tag)))
+    }
+
+    /// [`Self::tags`] without the unsaved ones ([`Self::add_unsaved`]).
+    #[must_use]
+    pub fn saved_tags(&self, placement: PlacementId) -> SmallVec<[TagId; 4]> {
+        self.saved(placement).map(|e| e.tag).collect()
+    }
+
     /// Drops every timed state whose expiry tick has come (`expires <= now`) and returns them in
     /// (expiry tick, placement, tag) order.
     pub fn expire(&mut self, now: Tick) -> Vec<(PlacementId, TagId)> {
@@ -147,6 +174,7 @@ impl ObjectStates {
                 break;
             }
             self.deadlines.pop_first();
+            self.unsaved.remove(&(placement, tag));
             if let Some(list) = self.by_placement.get_mut(&placement) {
                 if let Ok(i) = list.binary_search_by_key(&tag, |e| e.tag) {
                     list.remove(i);
@@ -181,6 +209,7 @@ impl ObjectStates {
     pub fn forget(&mut self, placement: PlacementId) -> bool {
         let Some(list) = self.by_placement.remove(&placement) else { return false };
         for e in list {
+            self.unsaved.remove(&(placement, e.tag));
             if let Some(t) = e.expires {
                 self.deadlines.remove(&(t, placement, e.tag));
             }
@@ -188,15 +217,14 @@ impl ObjectStates {
         true
     }
 
-    /// `placement`'s states at rest at tick `now` (module docs): the remaining ticks of each timed
+    /// `placement`'s saved states at rest at tick `now` (module docs): the remaining ticks of each timed
     /// state (0 for one due this tick, at most `u32::MAX - 1`), `u32::MAX` for one until removed.
     #[must_use]
     #[allow(clippy::cast_possible_truncation)]
     pub fn rest_bytes(&self, placement: PlacementId, now: Tick) -> Vec<u8> {
-        let list = self.states(placement);
-        let mut out = Vec::with_capacity(1 + 8 * list.len());
+        let mut out = Vec::with_capacity(1 + 8 * self.states(placement).len());
         out.push(STATES_REST_VERSION);
-        for e in list {
+        for e in self.saved(placement) {
             let remaining = e
                 .expires
                 .map_or(UNTIL_REMOVED, |t| t.0.saturating_sub(now.0).min(u64::from(UNTIL_REMOVED - 1)) as u32);

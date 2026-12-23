@@ -187,7 +187,7 @@ from the chair, the walks on the level navmesh); the round on a drawn body is `m
 
 `levels/touch-lab.ron`, scene `level-touch-lab` (noon, clear, player at `start` facing the row), visual check IN-TOUCH.
 Greybox objects 2 m apart, each a level object whose `interact:` names a def of `bevyrrowind/base/records/touch.ron`, west to east:
-stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate. What each does is its `sf.interact.outcome`
+stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate; behind the row a mat and a brewing table that each open a screen (IN-SCREEN) a drumble that is played until stopped (IN-HELD), a board to knock on and a wash stand. What each does is its `sf.interact.outcome`
 record, what acts on what its `sf.interact.link` record (lever and gate, button and bell); there is no lab module and the kit has
 only the questions. An object whose def has a door slot (the gate) swings: `level::spawn` gives it a kinematic body and a pivot. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
 object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
@@ -212,6 +212,13 @@ for the bucket (`StartErrand` `Give(player)`; the errand's end on the toast), `r
 holds; every `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues`. Props are loose item pivots, not
 furniture statics (no BG-208). Reachable: `level/grip_lab_tests.rs` (Carry offered and a carry use per table prop
 over the real install, the chair's pull-out with its stand spot, the errand's paths on the level navmesh).
+
+## Map hold (built, map-in-hand.md H2b, 2026-12-22)
+
+`levels/map-hold.ron`, scene `level-map-hold`, visual check IN-MAP-hold. The player at `start` and Fargoth (no AI, he stands) facing
+them, a white 0.60 x 0.004 x 0.42 m sheet on a small table beside each. A sheet is a level box with `held: Some((use_id: "map.read", by: ..))`,
+no collider and no body. Kit `map-hold.kit.ron` (`level/held.rs`): the switch `hold` starts each sheet's use on its holder and stops it;
+two sliders for the hands' reach and let-go times. Reachable: `level/held_tests.rs`.
 
 ## Pose lab (built, pose slots, 2026-12-07)
 
@@ -254,6 +261,15 @@ are placed (`AI_W` distance 0, with Idle2-9 chances): two at `light_pitfire00`, 
 - `level/day.rs`: the kit's `day.*` actions. An hour's jump also puts every thing of the level back home, fresh.
 - A level's navmesh has its `placed` solids cut out, as a town's bake does, chairs too (`level::nav::solids`, BG-249).
 - Test: `level::village_tests::the_village_loads_and_its_people_choose`.
+
+## Climb lab (NV9, 2026-12-23; awaiting owner, AI-CLIMB)
+
+Scene `level-climb` (`levels/climb-lab.ron` + `.kit.ron`, no keys): tops of 1 m (green, no ramp), 2 m (yellow, ramp) and 3 m (orange,
+ramp), a 5 m pillar (red), 72 x 56 m of floor. Links are on in every level (nav.md "Links"). A climber goes round the three tops, a new one
+every half hour (a minute at the game's own speed): `ai/labs/climb-lab.ron` names it, `records/climb_lab.ron` has the stops, fixed places
+(`At((worldspace: "level/climb-lab", pos: [x, y, z]))`). Two actors are `hostile`: a creature, which has no moves (`records/moves.ron`) and
+takes the ramp or gives up, and a fighter, who stands where its shortest way is a climb. One more top is an object and a line in the hours.
+Proof: `level/climb_lab_tests.rs`, on the level's own tiles; the cast's records need an install (`#[ignore]`d there).
 
 ## Turns in place (2026-12-08; awaiting owner, ANIM-22)
 

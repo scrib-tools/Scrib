@@ -14,6 +14,11 @@ fn lamp(id: u64, importance: f32) -> LightInput {
     LightInput { id: LightId(id), pose: 7, moving: false, importance, tile_px: 512, faces: [face; FACES] }
 }
 
+/// A budget of `casters` static casters a frame, any number of faces.
+fn within(casters: u32) -> DrawBudget {
+    DrawBudget { casters, faces: u32::MAX }
+}
+
 /// The render world: every draw of the last plan came out complete.
 fn confirm(core: &mut LocalShadows, plans: &[(LightId, LightPlan)]) {
     let frame = core.frame();
@@ -191,7 +196,7 @@ fn the_queue_never_starves_a_low_importance_face() {
     let mut lo_drawn_at = None;
     for frame in 0..400u64 {
         hi.faces[0].statics = casters(1000 + frame, 1);
-        let plans = core.plan(&[hi, lo], Some(1));
+        let plans = core.plan(&[hi, lo], Some(within(1)));
         let drawn: u32 = plans.iter().map(|(_, p)| p.draw_mask().count_ones()).sum();
         assert_eq!(drawn, 1, "one face a frame");
         if plan_of(&plans, 2).draw_mask() != 0 && lo_drawn_at.is_none() {
@@ -207,10 +212,10 @@ fn the_queue_never_starves_a_low_importance_face() {
 fn the_budget_draws_most_important_first_and_the_first_layer_always() {
     let mut core = LocalShadows::new(SIZES);
     let lights = [lamp(1, 1.0), lamp(2, 5.0)];
-    let plans = core.plan(&lights, Some(10)); // one face of 10 casters
+    let plans = core.plan(&lights, Some(within(10))); // one face of 10 casters
     assert_eq!(plan_of(&plans, 2).draw_mask().count_ones(), 1);
     assert_eq!(plan_of(&plans, 1).draw_mask(), 0);
-    let plans = core.plan(&lights, Some(1)); // under one face's cost: still one
+    let plans = core.plan(&lights, Some(within(1))); // under one face's cost: still one
     let drawn: u32 = plans.iter().map(|(_, p)| p.draw_mask().count_ones()).sum();
     assert_eq!(drawn, 1);
     assert!(core.stats().queued > 0);
@@ -302,7 +307,7 @@ fn churn_leaks_no_tile() {
                 l.faces[f].seen = next() % 3 != 0;
             }
         }
-        let plans = core.plan(&[a, b], Some(40));
+        let plans = core.plan(&[a, b], Some(within(40)));
         assert_no_overlap(&plans);
         // BG-235: a counted draw is in the plan, and a new live rect is drawn the frame it is sampled.
         let s = core.stats();
@@ -411,16 +416,16 @@ fn lights_arriving_one_by_one_all_end_shadowed() {
     let all = lamps(16, 512);
     for n in 1..=all.len() {
         let lights = &all[..n];
-        let plans = core.plan(lights, Some(256));
+        let plans = core.plan(lights, Some(within(256)));
         assert_no_overlap(&plans);
         confirm(&mut core, &plans);
     }
     for _ in 0..200 {
-        let plans = core.plan(&all, Some(256));
+        let plans = core.plan(&all, Some(within(256)));
         assert_no_overlap(&plans);
         confirm(&mut core, &plans);
     }
-    let plans = core.plan(&all, Some(256));
+    let plans = core.plan(&all, Some(within(256)));
     assert_all_shadowed(&core, &plans, 4096);
 }
 
@@ -481,6 +486,37 @@ fn a_resized_tile_shows_its_old_rect_until_its_redraw_is_confirmed() {
     assert!(p.static_rects.iter().all(|r| !old.contains(r)), "the old tiles went back");
 }
 
+/// BG-356: a lamp coming near shrinks every lamp's tiles at once. The redraws are spread, a few faces a
+/// frame, and no face is without its shadow while it waits.
+#[test]
+fn a_resize_of_every_lamp_is_drawn_a_few_faces_a_frame() {
+    let sizes = AtlasSizes { static_px: 2048, live_px: 2048, min_tile: 128, max_tile: 512 };
+    let mut core = LocalShadows::new(sizes);
+    let budget = Some(DrawBudget { casters: u32::MAX, faces: 4 });
+    settle_all(&mut core, &lamps(2, 512));
+    let all = lamps(7, 512);
+    let (mut most, mut total, mut frames) = (0, 0, 0);
+    for frame in 0..200 {
+        let plans = core.plan(&all, budget);
+        assert_no_overlap(&plans);
+        for id in 1..=2 {
+            assert!(plan_of(&plans, id).static_rects.iter().all(Option::is_some), "lamp {id} keeps a shadow on every face");
+        }
+        let drawn = core.stats().static_draws;
+        most = most.max(drawn);
+        total += drawn;
+        if drawn > 0 {
+            frames = frame + 1;
+        }
+        confirm(&mut core, &plans);
+    }
+    assert_eq!(most, 4);
+    assert!(total >= 42, "all seven lamps drawn: {total}");
+    assert!(frames <= total.div_ceil(4) + 4, "{total} faces took {frames} frames");
+    let plans = core.plan(&all, budget);
+    assert_all_shadowed(&core, &plans, 2048);
+}
+
 #[test]
 fn a_lamp_of_no_importance_is_drawn_within_a_bounded_wait() {
     // A lamp fading out of the budget (importance 0) beside a skinned NPC that redraws every frame.
@@ -491,7 +527,7 @@ fn a_lamp_of_no_importance_is_drawn_within_a_bounded_wait() {
     let mut drawn_at = None;
     for frame in 0..400u64 {
         hi.faces[0].dynamics = casters(frame, 1);
-        let plans = core.plan(&[hi, fading], Some(1));
+        let plans = core.plan(&[hi, fading], Some(within(1)));
         if plan_of(&plans, 2).draw_mask() != 0 {
             drawn_at = Some(frame);
             break;
@@ -518,11 +554,11 @@ fn live_tiles_fit_the_live_atlas() {
                 l.faces[f].dynamics = casters(frame, 1);
             }
         }
-        let plans = core.plan(&lights, Some(4096));
+        let plans = core.plan(&lights, Some(within(4096)));
         assert_no_overlap(&plans);
         confirm(&mut core, &plans);
     }
-    let plans = core.plan(&lights, Some(4096));
+    let plans = core.plan(&lights, Some(within(4096)));
     assert_eq!(core.stats().no_tile, 0);
     for (id, p) in &plans {
         assert_eq!(p.live_mask(), 0b11_1111, "light {id:?} has a live tile on every face");
@@ -556,7 +592,7 @@ fn statics_appearing_everywhere_at_once_end_drawn_under_a_budget() {
         for l in &mut lights {
             l.faces[1].dynamics = casters(frame, 3);
         }
-        let plans = core.plan(&lights, Some(256));
+        let plans = core.plan(&lights, Some(within(256)));
         assert_no_overlap(&plans);
         let all_static = plans.iter().all(|(_, p)| p.ready && p.static_rects.iter().all(Option::is_some));
         if all_static && core.stats().no_tile == 0 && settled_at.is_none() {
@@ -567,7 +603,7 @@ fn statics_appearing_everywhere_at_once_end_drawn_under_a_budget() {
     let at = settled_at.expect("every face ends with a drawn static tile");
     assert!(at < 400, "settled at frame {at}");
     // Steady state: only the NPC faces redraw, over a copy of their static layer.
-    let plans = core.plan(&lights, Some(256));
+    let plans = core.plan(&lights, Some(within(256)));
     for (_, p) in &plans {
         assert_eq!(p.draw_mask() & !0b10, 0);
         assert!(p.draws[1] == Draw::None || p.draws[1] == Draw::DynamicOverStatic);
@@ -594,7 +630,7 @@ fn moving_casters_are_drawn_every_frame_whatever_the_budget() {
         if frame == 20 {
             lights[9].faces[3].statics = casters(9, 11);
         }
-        let plans = core.plan(&lights, Some(64));
+        let plans = core.plan(&lights, Some(within(64)));
         for (id, p) in &plans {
             let static_now = p.draw_mask() & !p.live_draw_mask();
             assert_eq!(p.live_draw_mask() | static_now, 0b11_1111, "frame {frame}, light {id:?}: every moving face redrawn");
@@ -646,14 +682,14 @@ fn measure_a_carried_item_in_a_busy_room() {
     };
     for frame in 0..400u64 {
         set(&mut lights, frame, None);
-        let plans = core.plan(&lights, Some(256));
+        let plans = core.plan(&lights, Some(within(256)));
         confirm(&mut core, &plans);
     }
     let (mut missed, mut run, mut longest) = (0u32, 0u32, 0u32);
     let mut draws = std::collections::BTreeMap::<&str, u32>::new();
     for frame in 400..520u64 {
         set(&mut lights, frame, Some(frame * 7919));
-        let plans = core.plan(&lights, Some(256));
+        let plans = core.plan(&lights, Some(within(256)));
         let s = core.stats();
         let mut all = true;
         for &(i, f) in &item_faces {
@@ -690,7 +726,7 @@ fn a_static_resize_lands_under_a_caster_that_redraws_every_frame() {
         if frame == 20 {
             l.tile_px = 256;
         }
-        let plans = core.plan(&[l], Some(256));
+        let plans = core.plan(&[l], Some(within(256)));
         let p = plan_of(&plans, 1);
         let s = core.stats();
         assert_eq!(s.static_draws + s.dynamic_draws, planned(&plans), "frame {frame}: every counted draw is in the plan");
@@ -703,7 +739,7 @@ fn a_static_resize_lands_under_a_caster_that_redraws_every_frame() {
     assert_eq!(core.stats().unconfirmed, 0);
     assert_eq!(static_draws, 1, "the resized static face is drawn once");
     assert_eq!(missed, 1, "its dynamic layer lags that one frame");
-    let p = plan_of(&core.plan(&[l], Some(256)), 1);
+    let p = plan_of(&core.plan(&[l], Some(within(256))), 1);
     assert!(p.static_rects.iter().all(|r| r.is_some_and(|r| r.size == 256)), "{:?}", p.static_rects);
 }
 
@@ -763,7 +799,7 @@ fn busy_room(frames: u64) -> BusyRoom {
             }
         }
         let entered = lights.len().min(3 + usize::try_from(frame).unwrap_or(usize::MAX));
-        let plans = core.plan(&lights[..entered], Some(256));
+        let plans = core.plan(&lights[..entered], Some(within(256)));
         assert_no_overlap(&plans);
         let s = core.stats();
         out.static_draws += s.static_draws;

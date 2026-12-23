@@ -452,4 +452,9 @@ target/profiling-trace/bevyrrowind.exe perf trace target/perf/trace1/<run>/trace
 target/profiling-trace/bevyrrowind.exe perf spikes <trace.json> --min-ms 3
 ```
 
+Which systems fill a schedule, without a trace file (a walk's trace is 14 GB): build with `--features system-times`
+(`bevy/trace`, no Chrome writer) into `profiling-trace` and set `BEVYRROWIND_SYSTEM_TIMES=<file.tsv>`. It appends one
+block of rows every 600 frames (`sf_diag_bevy/src/system_times.rs`: schedule, system, runs, ms per frame). Put the
+schedule on one thread (`--set app.executor.single.post_update=true`): then its rows sum to its wall time.
+
 Delete the multi-GB traces afterwards. `--features tracy` is the GUI alternative (Tracy).

@@ -60,8 +60,8 @@ use crate::AiActor;
 use crate::alloc::AiTier;
 use crate::exec::AiExecutor;
 use crate::perception::{
-    AiAwareness, AiConcerning, AiEffectivePerception, AiObserver, AiPerceptionSettings, AiSightTimer, AiWatchful, Perceivable,
-    concerned,
+    AiAwareness, AiConcerning, AiEffectivePerception, AiObserver, AiPerceptionSettings, AiSeeks, AiSightTimer, AiWatchful, Perceivable,
+    concerned, seeks,
 };
 use crate::sight::{AiPerceptClock, AiPerceptionSystems};
 
@@ -229,7 +229,7 @@ fn hear_noise(
             Option<&AiTier>,
             Option<&AiExecutor>,
             Has<AiWatchful>,
-            Option<&crate::AiFlight>,
+            (Option<&AiSeeks>, Option<&crate::AiFlight>),
         ),
         Without<Dormant>,
     >,
@@ -254,7 +254,7 @@ fn hear_noise(
     for ev in noises.read() {
         // `MA4g`: whether the source concerns every listener (few targets carry it).
         let source_concerning = ev.source.is_some_and(|src| concerning.iter().any(|p| p.target == src));
-        for (actor, obs, body, mut meter, mut timer, eff, tier, exec, watchful, flight) in &mut listeners {
+        for (actor, obs, body, mut meter, mut timer, eff, tier, exec, watchful, (sought, flight)) in &mut listeners {
             // Tier 0 hears nothing (events only, ai.md "Tiers and budget").
             if ev.source == Some(PerceptTarget::Actor(actor.0)) || tier.is_some_and(|t| t.tier == Tier::Logical) {
                 continue;
@@ -297,7 +297,7 @@ fn hear_noise(
                     watchful,
                     source_concerning,
                     ev.source.is_some_and(|src| {
-                        hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, src)) || flight.is_some_and(|f| f.flees(src))
+                        seeks(sought, src) || hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, src)) || flight.is_some_and(|f| f.flees(src))
                     }),
                 ),
             };

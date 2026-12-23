@@ -73,7 +73,7 @@ pub use offences::{
     MwWitnessStats, ReportRoute, bounty_on_delivery, mw_assess, mw_offence_def, mw_offence_table, script_write_pardons,
 };
 pub use ownership::{
-    BED_SCRIPT_PREFIX, CONFISCATED_LOCK_LEVEL, MW_FENCES, MwStolenRules, MwTake, MwTaken, MwTarget, MwTheft, MwUse,
+    BED_SCRIPT_PREFIX, CONFISCATED_LOCK_LEVEL, MwStolenRules, MwTake, MwTaken, MwTarget, MwTheft, MwUse,
     STOLEN_GOODS, confiscate_to_chest, give_back, give_back_key, is_allowed_to_use, is_gold, is_item_stolen_from,
     is_lifted, is_owned, item_taken, merchant_view, theft_value,
 };

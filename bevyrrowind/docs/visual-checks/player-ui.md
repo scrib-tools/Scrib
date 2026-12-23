@@ -137,16 +137,50 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Owner 2026-10-30: save, overwrite and load work; thumbnails missing (known gap, now wanted). Status: confirmed with follow-up.
 
 ### KM-1 (was IN-1): Keymap controls, rebind, gamepad, sneak hold vs toggle (`cargo dev view "Seyda Neen"`, 10:00)
-- F10 opens the keybinds screen (UI + gameplay rows). Rebind Jump (keyboard slot) to J, close with F10 or Esc; J jumps,
+- F10 opens the keybinds screen (UI + gameplay rows). Rebind Jump (keyboard slot) to J (it asks: J is the journal's; swap), close with F10 or Esc; J jumps,
   Space doesn't. Quit, start again: J still jumps (saved in `profiles/<profile>.toml`, `[bindings.gameplay]`).
-- Gamepad (Xbox layout): left stick walks (dead zone, no drift), right stick looks at a steady rate, A jumps, X uses
-  (door / NPC prompt), L3 sprints (held), B sneaks while held, R3 switches first/third person.
+- Gamepad (Xbox layout; the whole layout: `specs/ui-adapter.md` "Gamepad in play"): left stick walks (dead zone, no drift),
+  right stick looks at a steady rate, A jumps, X uses (door / NPC prompt), B sprints (held), L3 sneaks while held, d-pad up
+  switches first/third person.
 - Ctrl / B: sneak only while held (default). On the Sneak row press the Hold cell (reads Toggle): one press sneaks,
   the next stands; restart keeps Toggle. Sprint row works the same. Look for: no stuck sneak after closing the menu.
 - Labels (uipolish, awaiting owner): rows read Move Forward / Move Back / Move Left / Move Right, Jump, Run, Sneak,
   Activate, Toggle POV, Inventory, Camera Zoom, Look; menu rows Select, Back, Menu Up, Previous Tab... F10 no longer
   toggles clouds (Shift+C does, or console `flip clouds`).
 - Status: menu works (owner 2026-10-25); labels fixed (above). Rebind persistence, gamepad, hold/toggle not reported yet.
+
+### KM-2: Draw and sheathe the weapon with the pad (`cargo dev scene level-sparring`, default flags)
+- Kind: test scene, awaiting owner (built 2026-12-23, not run: no display). Pad only.
+- Do: press d-pad down: the weapon comes out. RB strikes. D-pad down again: it goes away, and RB does nothing.
+- Reach: `mw_player_bevy` `the_pads_d_pad_down_draws_and_sheathes` (a real pad button, not a message).
+- Questions: (1) Does d-pad down draw, and put away? (2) Is it a good place for it (it was the only free button)?
+
+### KM-3: Open the journal with the pad (`cargo dev view "Seyda Neen"`, player mode)
+- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then one key.
+- Do: Start, d-pad down to Journal, A: the menu goes and the journal opens. LB and RB turn pages. B: back in play. Then on the
+  keyboard: J opens it, J closes it. Key bindings (Options) has a Journal row whose pad slot is empty.
+- Reach: `mw_exterior_bevy` `the_start_menu_opens_the_journal` (pad buttons), `mw_rpg_bevy` `j_opens_and_closes_the_journal`,
+  `shift_j_opens_no_journal`.
+- Questions: (1) Does Start, Journal open it, and B bring you back to play? (2) Is the menu a good enough place, or do you want a
+  button for it? (3) Does J still open and close it?
+
+### KM-4: First / third person and zoom on the pad (`scene level-sparring`, player mode)
+- Kind: test level, awaiting owner (built 2026-12-23, not run: no display). Pad only, then one key.
+- Do: tap d-pad up: first person; tap it again: third person. Hold d-pad up and push the right stick up, then down: the camera
+  comes nearer and goes farther, the view does not turn. Click R3 at somebody and zoom again. Then on the keyboard: Tab.
+- Reach: `mw_player_bevy` `tests_zoom` (pad buttons and stick through the game's bindings). Values: `camera.zoom.tap_s`, `camera.zoom.stick_rate`.
+- Questions: (1) Does a tap switch the view every time, and a hold never? (2) Is the zoom's speed right? (3) Does Tab still switch
+  at once?
+
+### KM-5: Scroll menus and pan the map with the right stick (`cargo dev view "Seyda Neen"`, player mode)
+- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then the mouse.
+- Do: Start, Options, A, then Key bindings: push the right stick down and up, the list scrolls and the focus stays; d-pad down brings it
+  back. B until play. Select: push the right stick in circles, the map glides. B. Talk to somebody (X), ask a few topics, right
+  stick up: the talk scrolls back. During all this no mouse cursor shows; move the mouse: it is back.
+- Reach: `sf_ui_screens` `tests_stick` (a pad's stick through the game's bindings), `mw_player_bevy`
+  `the_pad_hides_the_menu_cursor_and_the_mouse_brings_it_back`. Value: `ui.scroll.stick_speed`.
+- Questions: (1) Does every long list and text move? (2) Is the speed right, for lists and for the map? (3) Does the cursor go
+  and come back at the right moments?
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
@@ -288,6 +322,26 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Mute rows are checkboxes (click, Enter or left/right flips; no arrows); greyed rows ignore the mouse; the thumb never
   sticks out past the track. S2b1: a pane right of the rows shows the hovered (else focused) row: label, description,
   disabled reason, "Default: 100%"; hover never moves the keyboard highlight. Fallback colours. Owner 2026-11-11: works; "just a list", keybinds worse (separate window, not centred). Status: confirmed with follow-up.
+
+### HL-1: HUD layout (in play, 2026-12-23, awaiting owner)
+- Load a save, Esc (Start) > HUD layout, after Options. Sketch to click first: `docs/reviews/hud-layout-2026-12-23.html`.
+- Do: drag the compass to the middle of the top edge and the bars beside it; wheel over the bars; fade one part and hide another; Keep, and look at the HUD in
+  play. Then again by keys or pad: Q / E or the bumpers pick a part, Enter / A takes hold, the directions move it, T / LT shows the grid. Restart: it is still so.
+- Look for: a named box round every part, hidden ones too; the part jumps onto edges, middle and other parts when dragged near; the panel is never over the picked part.
+- Known: a part in the middle of the panel's own edge is under it, pick that one with the arrows of the row Part; crosshair and enemy bars only fade.
+- Reach: `mw_exterior_bevy` `hud_edit_reach_tests` (from Esc and from Start to Keep, read by a new game), `sf_ui_screens` `tests_hud_edit` (mouse).
+- Questions: 1. Is it clear at once how to move a part? 2. Does the jump help, or get in the way? 3. Is the panel out of your way? 4. Is a held direction too slow
+  or too fast?
+
+### TH-1: the Quiet theme (release start, 2026-12-22, awaiting owner)
+- Run the game with no arguments. Options > Interface > Theme > Quiet (applies at once; Classic is the default). Sketch: `docs/reviews/themes-2026-12-23.html`.
+- Do: walk the options with keys or pad; quit from the pause menu to see its question; load a save (loading screen); open the journal, a book, a scroll and a
+  chest. Then Theme > Classic.
+- Look for: dark plates with thin lines, no ornamental frames; books as drawn paper; the lit part in amber with a bar or an edge; no splash while loading.
+- Known: item icons until the drawn item is ready, pictures inside books, the videos and the main menu (own setting) stay as they are.
+- Reach: `mw_boot_bevy` `ui_theme::quiet_tests` (offered, picked and left through the real sheets, on stand-in nodes).
+- Questions: 1. Is everything readable, on windows and on paper? 2. Do you always see at once which part is lit? 3. Does the drawn book look like something to
+  read, or too bare? 4. Is Classic exactly as before after switching back?
 
 ### OP-2: the Display page (ROADMAP 2.2b S3, 2026-12-22, awaiting owner; steered through once by an agent 2026-12-23: all four answers yes on a 1920x1080 monitor)
 - The game itself (no arguments, not `view` or `scene`: those ignore the saved window). Options, page Display.

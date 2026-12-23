@@ -1132,7 +1132,7 @@ impl Scheduler {
     }
 
     /// Product `id`'s tiles and their phases, in tile order.
-    pub fn product_tiles(&self, id: ProductId) -> impl Iterator<Item = (&ProductTile, TilePhase)> {
+    pub fn product_tiles(&self, id: ProductId) -> impl Iterator<Item = (ProductTile, TilePhase)> {
         self.products.get(&id).into_iter().flat_map(GridProduct::tiles)
     }
 
@@ -1142,6 +1142,12 @@ impl Scheduler {
 
     pub fn product_counts(&self, id: ProductId) -> ProductCounts {
         self.products.get(&id).map(GridProduct::counts).unwrap_or_default()
+    }
+
+    /// Tiles product `id`'s plans have looked at since it was registered (diagnostics: the work of
+    /// a tick is the difference over it).
+    pub fn product_visited(&self, id: ProductId) -> u64 {
+        self.products.get(&id).map_or(0, GridProduct::visited)
     }
 
     /// Plans every product from this tick's gameplay, door prefetch and ghost anchors.

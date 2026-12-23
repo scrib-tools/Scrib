@@ -305,6 +305,18 @@ pub(crate) fn hold_key(app: &mut App, key: KeyCode, down: bool) {
     if down { keys.press(key) } else { keys.release(key) }
 }
 
+/// A connected gamepad at rest.
+pub(crate) fn spawn_pad(app: &mut App) -> Entity {
+    app.world_mut().spawn(Gamepad::default()).id()
+}
+
+/// Presses or lets go a button of `pad`, as the device's events would leave it.
+pub(crate) fn hold_button(app: &mut App, pad: Entity, button: GamepadButton, down: bool) {
+    let mut pad = app.world_mut().get_mut::<Gamepad>(pad).expect("a pad");
+    if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
+    pad.analog_mut().set(button, if down { 1.0 } else { 0.0 });
+}
+
 /// Highest rise above the start over `secs`, holding `key` for the first 0.1 s.
 fn rise_on(app: &mut App, player: Entity, key: KeyCode) -> f32 {
     for _ in 0..frames(60, 0.5) {
@@ -531,6 +543,7 @@ fn arrival_waits_for_the_floor_cell_then_lands() {
         .init_resource::<FadeTransition>()
         .insert_resource(PlayerMode { on: true, paused: false, body: Some(player), last_ground: None })
         .init_resource::<ArrivalSpot>()
+        .add_message::<StartTravel>()
         .add_systems(Update, await_ground::<Statics>);
     let witness = app.world_mut().spawn(ActionBody::new(Locomotion::new(above, 0.0), MoverParams::default(), WorldPos::ORIGIN)).id();
     let character = ActionCharacter::new(CharacterId(2), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
@@ -591,6 +604,7 @@ fn gated(physics: Physics) -> (App, Entity) {
         .init_resource::<FadeTransition>()
         .insert_resource(PlayerMode { on: true, paused: false, body: Some(player), last_ground: None })
         .init_resource::<ArrivalSpot>()
+        .add_message::<StartTravel>()
         .add_systems(Update, (guard_fall, await_ground::<Statics>).chain());
     app.world_mut().entity_mut(player).insert(PlayerBody);
     (app, player)
@@ -644,6 +658,63 @@ fn fall_into_the_interior_void_returns_to_the_arrival_spot() {
     assert!(returned, "returned to the arrival spot");
     let at = WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(player).unwrap().loco.position);
     assert!(start.delta_f32(pos(at)).xz().length() < 0.5 && (-0.05..0.5).contains(&at.y), "lands at the arrival spot: {at}");
+}
+
+/// The player arrives at `at` on `flat-slopes` (its 80 m floor ends at 40 m) and lives on for two seconds.
+fn arrives(at: Vec3, stood: Option<(Location, f32)>) -> (App, Entity, Vec<StartTravel>) {
+    // Bounds only: the fall guard's lowest body is far up, so that it acts at once.
+    let (physics, _) = boxes(&[(Vec3::new(0.0, -0.25, 0.0), Vec3::new(40.0, 0.25, 40.0), Layer::STATIC)]);
+    let (mut app, player) = gated(physics);
+    app.world_mut().spawn(PlayerCamera::new(player));
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().teleport(pos(at), 0.0);
+    *app.world_mut().resource_mut::<ArrivalSpot>() = ArrivalSpot(Some((pos(at), 0.0)), stood);
+    app.world_mut().entity_mut(player).insert(AwaitingGround);
+    let mut sent = Vec::new();
+    for _ in 0..frames(60, 2.0) {
+        app.update();
+        sent.extend(app.world_mut().resource_mut::<Messages<StartTravel>>().drain());
+    }
+    (app, player, sent)
+}
+
+/// BG-33: an arrival spot with nothing below ends on the nearest ground, instead of falling and coming back for ever.
+#[test]
+fn an_arrival_over_a_hole_ends_on_the_ground_beside_it() {
+    let (app, player, sent) = arrives(Vec3::new(0.0, 0.5, 45.0), None);
+    let at = WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(player).unwrap().loco.position);
+    assert!((-0.05..0.1).contains(&at.y) && at.z < 40.0 && at.z > 35.0, "on the floor, near its edge: {at}");
+    let spot = WorldPos::ORIGIN.delta_f32(app.world().resource::<ArrivalSpot>().0.unwrap().0);
+    assert!(spot.z < 40.0, "the fall guards bring the player here from now on: {spot}");
+    assert!(sent.is_empty());
+}
+
+/// BG-33: a place whose ground never loaded sends the player back to where they last stood, once.
+#[test]
+fn an_arrival_with_no_ground_around_goes_back_to_where_the_player_stood() {
+    let stood = Location::new(WorldspaceId::new("before"), pos(Vec3::new(3.0, 1.0, 2.0)));
+    let (app, _, sent) = arrives(Vec3::new(500.0, 0.5, 0.0), Some((stood.clone(), 0.7)));
+    assert_eq!(sent.len(), 1, "once");
+    assert_eq!(sent[0].to.worldspace, stood.worldspace);
+    assert!((stood.pos.delta_f32(sent[0].to.pos) - Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M).length() < 1e-4, "the eye over the feet");
+    let facing = Look::from_dir(sent[0].rotation * Vec3::NEG_Z).yaw;
+    assert!((facing - 0.7).abs() < 1e-4, "facing as they stood: {facing}");
+    assert!(app.world().resource::<ArrivalSpot>().1.is_none(), "forgotten until they stand again");
+}
+
+/// Standing records the place [`await_ground`] goes back to; a load forgets the one of the life before.
+#[test]
+fn the_player_remembers_where_they_stood_until_a_load() {
+    let (mut app, _, _) = arrives(Vec3::new(0.0, 0.0, 0.0), None);
+    let stood = app.world().resource::<ArrivalSpot>().1.clone().expect("stands").0;
+    assert_eq!(stood.worldspace, WorldspaceId::new("test"));
+    app.init_resource::<RestoreBody>().add_message::<TravelArrived>().add_systems(Update, arrive.before(guard_fall));
+    let camera = app.world_mut().query_filtered::<Entity, With<PlayerCamera>>().single(app.world()).unwrap();
+    for (reload, kept) in [(false, true), (true, false)] {
+        let to = Location::new(WorldspaceId::new("test"), pos(Vec3::new(500.0, 2.0, 0.0)));
+        app.world_mut().write_message(TravelArrived { traveler: camera, to, rotation: Quat::IDENTITY, reload });
+        app.world_mut().run_system_cached(arrive).unwrap();
+        assert_eq!(app.world().resource::<ArrivalSpot>().1.is_some(), kept, "reload {reload}");
+    }
 }
 
 /// Gameplay grabs the cursor in either view while a body is driven, and in the free camera (F11);

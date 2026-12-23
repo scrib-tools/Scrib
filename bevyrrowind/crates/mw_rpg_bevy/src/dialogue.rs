@@ -11,7 +11,7 @@
 //! Opening a conversation: the player activates an NPC (E on the focused placement,
 //! `scripts.rs` writes `Activated`); an approved use (`UseApproved`: no script handled it, no gate
 //! refused it) opens the window
-//! ([`talk_on_activate`]). `J` opens and closes the journal (Back closes it too). While a menu is
+//! ([`talk_on_activate`]). The journal opens and closes by its action (J) or from the pause menu ([`journal_open`]). While a menu is
 //! open the player's controls are paused (`PlayerMode::paused`). Dev: `Shift+U` gives the player
 //! Fargoth's ring (scaffold [`DevGiveRing`]).
 
@@ -46,7 +46,7 @@ use sf_rpg::{
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
 use sf_rpg::talk::{TalkCause, TalkClosed};
-use sf_rpg_ui::{Alphabet, DialogueRequest, DialogueView, JournalLabels, JournalScreen, JournalSeen};
+use sf_rpg_ui::{DialogueRequest, DialogueView, JournalLabels, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_ui::{Layer, UiRegistry, register_kinds};
 use sf_ui_bevy::{
@@ -54,7 +54,7 @@ use sf_ui_bevy::{
     UiScreenRoot, UiTextPlugin,
 };
 use sf_ui_screens::{
-    DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource, JournalUi,
+    DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource,
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
@@ -71,8 +71,10 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 use sf_effects_bevy::sf_effects::SourceClass;
 use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
 
+use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
+use crate::magic_window::Acting;
 use crate::stats::MwStats;
 
 /// The player as dialogue filters and texts read them. Without an identity (an old save, no creation flow):
@@ -103,6 +105,7 @@ mod in_combat;
 pub(crate) mod item_flags;
 #[cfg(test)]
 mod item_flags_tests;
+pub mod journal_open;
 pub(crate) mod key_words;
 mod lab_voices;
 mod local_scripts;
@@ -157,8 +160,6 @@ pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar,
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
-/// The journal key (modern default; Morrowind's is also J).
-const JOURNAL_KEY: KeyCode = KeyCode::KeyJ;
 
 fn id(s: &str) -> RecordId {
     RecordId::new(s)
@@ -353,7 +354,7 @@ pub struct Talk {
 
 /// The game's RPG host: content, state, the result runner.
 #[derive(Resource)]
-#[allow(clippy::struct_excessive_bools)] // separate switches, bound live, no state machine
+#[allow(clippy::struct_excessive_bools)] // independent switches, each its own tunable or fact
 pub struct Rpg {
     content: Content,
     pub state: RpgState,
@@ -976,6 +977,11 @@ impl Rpg {
         &self.content.records
     }
 
+    /// As [`Self::records`], to read them while the state changes.
+    pub(crate) fn records_arc(&self) -> Arc<RecordDb> {
+        self.content.records.clone()
+    }
+
     /// The same content with other records made in play over it (`created.rs`). What is built from the content
     /// (dialogue, scripts, rules) stays.
     pub(crate) fn set_records(&mut self, records: Arc<RecordDb>) {
@@ -1303,7 +1309,7 @@ impl Rpg {
             let store = crate::inventory::container_store(&mut self.state, &self.content.records, key, record, crate::inventory::player_level(sheets));
             return Some((Holder::Actor(key), store));
         }
-        Some((Holder::Actor(key), self.npc_store(key, crate::inventory::player_level(sheets))))
+        Some((Holder::Actor(key), self.npc_store(key, crate::inventory::player_level(sheets))?))
     }
 
     /// One result-script effect, with `OpenMW`'s semantics (`apps/openmw/mwscript/
@@ -1489,14 +1495,13 @@ id = "sf.message_box"
 value = { layer = "Modal", input = "modal", implementation = { Template = "message_box" } }
 "#;
 
-pub(crate) fn registry() -> UiRegistry {
+/// The stock screens this host opens and the UI theme's record.
+pub fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("UI record kinds register");
     let base = db.add_source("bevyrrowind", &[]);
-    for (records, what) in [(SCREENS, "game screens"), (mw_boot_bevy::ui_theme::THEME_RECORD, "UI theme")] {
-        let outcome = apply_record_file(&mut db, base, records, RecordFormat::Toml).expect(what);
-        assert!(outcome.errors.is_empty(), "{what}: {:?}", outcome.errors);
-    }
+    let outcome = apply_record_file(&mut db, base, SCREENS, RecordFormat::Toml).expect("game screens");
+    assert!(outcome.errors.is_empty(), "game screens: {:?}", outcome.errors);
     UiRegistry::build(&db).0
 }
 
@@ -1549,8 +1554,8 @@ pub(crate) fn register_tunables(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
-    let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
     let _ = app.add_tunable(&notices::NOTICES).bind_resource(|r: &mut Rpg, v| r.show_quest_notices = v);
+    let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
 }
 
 /// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the base folder's
@@ -1575,7 +1580,7 @@ pub fn pack_texts(vfs: Option<&sf_vfs::Vfs>) -> PackTexts {
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vfs: Option<&sf_vfs::Vfs>) {
     let Some(db) = db else { return };
     let hz = app.world().get_resource::<bevy_time::Time<bevy_time::Fixed>>().map_or(DEFAULT_TICK_HZ, barks::fixed_hz);
-    let mut rpg = match Rpg::new_with(db, hz, &pack_texts(vfs)) {
+    let mut rpg = match Rpg::new_with(Arc::clone(&db), hz, &pack_texts(vfs)) {
         Ok(r) => r,
         Err(e) => {
             warn!("dialogue off: {e}");
@@ -1602,6 +1607,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     talk_requests::add(app);
     crate::hidden::add(app);
     look::add(app);
+    journal_open::add(app);
     words::add(app);
     register_tunables(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, JournalUiPlugin::<Rpg>::default()))
@@ -1613,7 +1619,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<CharacterDied>()
         .insert_resource(UiRegistryRes(registry()))
         .insert_resource(rpg)
-        .init_resource::<JournalSeenStore>()
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
             Update,
@@ -1623,7 +1628,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 talk_on_activate.after(ActivationSystems::Default),
                 talk_requests::talk_on_request,
                 talk_requests::greet_for_scripts,
-                toggle_journal,
                 open_at_start,
             )
                 .chain()
@@ -1659,8 +1663,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     pin::add(app);
     walk_away::add(app);
     crate::quest_track::add(app);
-    // The Morrowind theme over the stock screens (content: the builtin mod's sheet).
-    mw_boot_bevy::ui_theme::add(app);
+    // The player's theme over the stock screens (records and sheets: the builtin mod's and every other mod's).
+    mw_boot_bevy::ui_theme::add(app, &db);
 }
 
 /// An actor's key: its placement id (stable across cell loads, what saves address), else the
@@ -1689,6 +1693,7 @@ pub struct DialogueSheets<'w, 's> {
     magic: Option<Res<'w, MwEffectsRes>>,
     costs: Option<Res<'w, MwEffectGmstRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
+    off: Option<Res<'w, EffectsOff>>,
     bolts: Option<Res<'w, BoltSettings>>,
 }
 
@@ -1706,8 +1711,8 @@ fn cast_cost(sources: &SourceTableRes, spell: &RecordId) -> Option<i32> {
 }
 
 /// [`MwSheets::spell_idle`]: as the magic window says it.
-fn spell_idle(sources: &SourceTableRes, defs: &EffectTableRes, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
-    crate::magic_window::idle(sources.0.get(spell)?, &defs.0, bolts.is_some_and(|b| b.enabled))
+fn spell_idle(sources: &SourceTableRes, defs: Acting, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
+    crate::magic_window::idle(sources.0.get(spell)?, defs, bolts.is_some_and(|b| b.enabled))
 }
 
 impl DialogueSheets<'_, '_> {
@@ -1756,7 +1761,7 @@ impl MwSheets for DialogueSheets<'_, '_> {
     }
 
     fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
-        spell_idle(self.sources.as_deref()?, self.defs.as_deref()?, self.bolts.as_deref(), spell)
+        spell_idle(self.sources.as_deref()?, Acting { defs: &self.defs.as_deref()?.0, off: self.off.as_deref() }, self.bolts.as_deref(), spell)
     }
 }
 
@@ -1811,7 +1816,7 @@ impl MwSheets for WorldSheets<'_> {
     }
 
     fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
-        spell_idle(self.0.get_resource()?, self.0.get_resource()?, self.0.get_resource(), spell)
+        spell_idle(self.0.get_resource()?, Acting { defs: &self.0.get_resource::<EffectTableRes>()?.0, off: self.0.get_resource() }, self.0.get_resource(), spell)
     }
 }
 
@@ -1957,33 +1962,6 @@ fn open_dialogue(
     true
 }
 
-/// `J` opens the journal when no other menu is open and closes it when it is (Back closes it
-/// too, through the screen stack). The journal opens at its newest spread.
-#[allow(clippy::needless_pass_by_value)]
-fn toggle_journal(
-    mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    seen: Res<JournalSeenStore>,
-) {
-    if !keys.just_pressed(JOURNAL_KEY) || shift(&keys) {
-        return;
-    }
-    if stack.0.is_open("journal") {
-        stack.0.close("journal");
-        return;
-    }
-    if menu_open(&stack) {
-        return;
-    }
-    let screen = JournalScreen::new(Alphabet::default(), 2, seen.0.clone());
-    commands.spawn((UiScreenRoot("journal".into()), JournalUi::new(screen)));
-    if let Err(e) = stack.0.push(&registry.0, "journal") {
-        warn!("journal: {e:?}");
-    }
-}
-
 /// Dev scaffold `--open-ui <screen>`: opens `journal`, `dialogue` (with the first NPC tracked, once
 /// the cell's characters are in) or a sample `message` box, once at start,
 /// so `--screenshot` runs show the theme without keyboard input. Removal path: the UI test
@@ -2006,11 +1984,7 @@ fn open_at_start(
     let Some(screen) = open.0.take() else { return };
     match screen.as_str() {
         "journal" => {
-            let journal = JournalScreen::new(Alphabet::default(), 2, seen.0.clone());
-            commands.spawn((UiScreenRoot("journal".into()), JournalUi::new(journal)));
-            if let Err(e) = stack.0.push(&registry.0, "journal") {
-                warn!("--open-ui journal: {e:?}");
-            }
+            journal_open::open(&mut commands, &mut stack, &registry, &seen);
         }
         "message" => {
             let config = config.as_deref().cloned().unwrap_or_default();
@@ -2309,7 +2283,7 @@ mod tests {
     use super::*;
     use crate::stats::NewGameSheets;
     use mw_install::MorrowindInstall;
-    use sf_rpg_ui::DialogueMode;
+    use sf_rpg_ui::{Alphabet, DialogueMode, JournalScreen};
 
     const FARGOTH: ActorKey = ActorKey(1);
     const ARRILLE: ActorKey = ActorKey(2);

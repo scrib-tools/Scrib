@@ -67,6 +67,9 @@ pub mod container;
 pub mod craft_screen;
 pub mod dialogue;
 pub mod hud;
+pub mod hud_edit;
+mod hud_layouts;
+mod hud_shown;
 pub mod inventory;
 pub mod journal;
 pub mod keybinds;
@@ -88,7 +91,9 @@ pub mod map_screen;
 pub mod sheet_screen;
 pub mod slide;
 mod stock_words;
+mod stick_scroll;
 pub mod sweet_spot_screen;
+pub mod theme;
 pub mod trade;
 pub mod wear;
 mod wear_drag;
@@ -99,18 +104,25 @@ pub mod demo;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_hud_edit;
+#[cfg(test)]
+mod tests_hud_layout;
+#[cfg(test)]
 mod tests_services;
 #[cfg(test)]
 mod tests_quests;
 #[cfg(test)]
 mod tests_replies;
+#[cfg(test)]
+mod tests_sizes;
 
 use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
 use open::Open;
-use sf_ui_bevy::{GamepadFamily, InputMode, ScreenStackRes, UiKeymap, UiScreenRoot, UiSystems, UiTextSystems};
+use sf_ui_bevy::{GamepadFamily, InputMode, ScreenStackRes, UiKeymap, UiScreenRoot, UiSettings, UiSystems, UiTextSystems};
+use sf_tunables_bevy::TunablesAppExt;
 
 pub use carry::CarryView;
 pub use chargen_screen::{
@@ -127,6 +139,7 @@ pub use container::{
 pub use craft_screen::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
+pub use hud_edit::{HudEditBox, HudEditNodes, HudEditPart, HudEditScreen, HudEditStop};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
 pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
@@ -162,6 +175,7 @@ pub use trade::{
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
 pub use sweet_spot_screen::{SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotParts, SweetSpotScreen};
+pub use theme::ThemePlugin;
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
 pub use wear_drag::BodyAsk;
 pub use wear::{STAGE_SHARE, WearParts, WearStage, WearSlotCell, WearState};
@@ -196,10 +210,14 @@ impl Plugin for SfScreensPlugin {
         if !app.is_plugin_added::<bevy_ui_widgets::CheckboxPlugin>() {
             app.add_plugins(bevy_ui_widgets::CheckboxPlugin);
         }
+        hud_edit::add_tuning(app);
+        app.init_resource::<UiSettings>();
+        let _ = app.add_tunable(&sf_ui::TEXT_SIZE).bind_resource(|s: &mut UiSettings, v| s.text_scale = v);
         app.init_resource::<ScreenColors>()
             .init_resource::<ScreenLabels>()
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
+            .init_resource::<sf_ui_bevy::HudLayout>()
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
             .add_message::<ContainerEvent>()
@@ -231,6 +249,13 @@ impl Plugin for SfScreensPlugin {
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
             .add_observer(map_screen::on_map_drag)
+            .add_observer(hud_edit::on_hud_edit_part)
+            .add_observer(hud_edit::on_hud_edit_press)
+            .add_observer(hud_edit::on_hud_edit_drag_start)
+            .add_observer(hud_edit::on_hud_edit_drag)
+            .add_observer(hud_edit::on_hud_edit_drag_end)
+            .add_observer(hud_edit::on_hud_edit_scroll)
+            .add_observer(hud_edit::on_hud_edit_gone)
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(craft_screen::on_craft_part)
@@ -325,6 +350,7 @@ impl Plugin for SfScreensPlugin {
                         main_menu::spawn_main_menu.in_set(Open::MainMenu),
                         options::spawn_options.in_set(Open::Options),
                         loading::spawn_loading.in_set(Open::Loading),
+                        hud_edit::spawn_hud_edit.in_set(Open::HudEdit),
                     ),
                 )
                     .in_set(ScreenSystems::Spawn),
@@ -352,10 +378,21 @@ impl Plugin for SfScreensPlugin {
                         sweet_spot_screen::sweet_spot_input.in_set(Open::SweetSpot),
                         main_menu::main_menu_input.in_set(Open::MainMenu),
                         options::options_input.in_set(Open::Options),
+                        hud_edit::hud_edit_input.in_set(Open::HudEdit),
+                        stick_scroll::scroll_by_stick.run_if(on_message::<sf_ui_bevy::UiScrollEvent>),
                     ),
                 )
                     .in_set(ScreenSystems::Input),
             )
+            .add_systems(Update, (
+                    hud_layouts::offer_layouts.run_if(
+                        resource_changed::<sf_ui_bevy::HudLayout>
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>),
+                    ),
+                    inventory::follow_text_size.run_if(resource_changed::<UiSettings>.or_else(resource_changed::<InventoryGridStyle>)),
+                )
+                    .before(ScreenSystems::Spawn))
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).in_set(Open::Inventory))
             .add_systems(
@@ -379,6 +416,7 @@ impl Plugin for SfScreensPlugin {
                         level_up_screen::sync_level_up_screen.in_set(Open::LevelUp),
                         sheet_screen::sync_sheet_screen.in_set(Open::Sheet),
                         (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Open::Map),
+                        (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Open::HudEdit),
                         chargen_screen::sync_chargen_screen.in_set(Open::Chargen),
                         craft_screen::sync_craft_screen.in_set(Open::Craft),
                         compose_screen::sync_compose_screen.in_set(Open::Compose),
@@ -405,9 +443,11 @@ fn hud_systems() -> ScheduleConfigs<ScheduleSystem> {
         .or_else(resource_changed_or_removed::<GamepadFamily>)
         .or_else(open::key_pressed);
     let new = any_match_filter::<Added<hud::HudParts>>;
+    let words = resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>;
     (
-        hud::sync_hud.run_if(resource_changed_or_removed::<HudView>.or_else(new).or_else(glyphs)),
-        hud::sync_hud_marks.run_if(resource_changed_or_removed::<HudMarks>.or_else(new)),
+        hud_shown::sync_shown_parts.run_if(resource_changed::<sf_ui_bevy::HudLayout>.or_else(words).or_else(new)),
+        hud::sync_hud.run_if(resource_changed_or_removed::<HudView>.or_else(hud::to_fill).or_else(glyphs)),
+        hud::sync_hud_marks.run_if(resource_changed_or_removed::<HudMarks>.or_else(hud::to_fill)),
         hud::sync_reticle.run_if(resource_changed_or_removed::<HudReticle>.or_else(new)),
         (replies::tick_reply_panel, replies::sync_reply_panel).chain().run_if(replies::shows),
     )

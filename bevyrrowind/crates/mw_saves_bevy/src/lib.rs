@@ -149,8 +149,9 @@ pub const FOLLOW_ENDS_VERSION: u32 = 1;
 /// clothes are in the bag (v1's shape; the version is the mark that they were given, so a v1 save
 /// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
 /// older save has none and loads as the `player` record. v4: the skill books that already taught them
-/// ([`BooksUsed`]); an older save has read none.
-pub const PLAYER_EXT_VERSION: u32 = 4;
+/// ([`BooksUsed`]); an older save has read none. v5: their head and hair; an older one has the first of their race and
+/// sex, as before.
+pub const PLAYER_EXT_VERSION: u32 = 5;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -269,7 +270,7 @@ struct PlayerExtV3 {
     identity: Option<PlayerIdentityV3>,
 }
 
-/// [`PlayerIdentity`] at v3: its own struct, so a field added to today's leaves v3 saves readable.
+/// [`PlayerIdentity`] at v3 and v4 (no head or hair yet): its own struct, so a field added to today's leaves those saves readable.
 #[derive(Serialize, Deserialize)]
 struct PlayerIdentityV3 {
     name: String,
@@ -279,13 +280,30 @@ struct PlayerIdentityV3 {
     birthsign: Option<RecordId>,
 }
 
+impl From<PlayerIdentityV3> for PlayerIdentity {
+    fn from(old: PlayerIdentityV3) -> Self {
+        let PlayerIdentityV3 { name, race, female, class, birthsign } = old;
+        Self { name, race, female, class, birthsign, head: None, hair: None }
+    }
+}
+
 impl From<PlayerExtV3> for PlayerExt {
     fn from(old: PlayerExtV3) -> Self {
-        let identity = old.identity.map(|i| {
-            let PlayerIdentityV3 { name, race, female, class, birthsign } = i;
-            PlayerIdentity { name, race, female, class, birthsign }
-        });
-        Self { view: old.view, identity, ..Self::default() }
+        Self { view: old.view, identity: old.identity.map(Into::into), ..Self::default() }
+    }
+}
+
+/// [`PlayerExt`] at v4.
+#[derive(Serialize, Deserialize)]
+struct PlayerExtV4 {
+    view: ViewChoice,
+    identity: Option<PlayerIdentityV3>,
+    books_used: BTreeSet<RecordId>,
+}
+
+impl From<PlayerExtV4> for PlayerExt {
+    fn from(old: PlayerExtV4) -> Self {
+        Self { view: old.view, identity: old.identity.map(Into::into), books_used: old.books_used }
     }
 }
 
@@ -299,6 +317,7 @@ fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
     let decoded = match blob.version {
         ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, ..PlayerExt::default() }),
         3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(PlayerExt::from),
+        4 => sf_save_bevy::sf_save::decode::<PlayerExtV4>(&blob.bytes).map(PlayerExt::from),
         PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
         newer => {
             warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
@@ -1403,7 +1422,8 @@ mod tests {
     fn who_the_player_is_is_saved_and_an_older_save_has_nobody() {
         let root = temp_root("identity");
         let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
-        let who = PlayerIdentity { name: "Made Up".into(), female: true, ..PlayerIdentity::default() };
+        let look = |id: &str| Some(RecordId::new(id));
+        let who = PlayerIdentity { name: "Made Up".into(), female: true, head: look("long face"), hair: look("red braid"), ..PlayerIdentity::default() };
         let mut new = app(root.clone(), Rpg::new(db.clone()).unwrap());
         new.world_mut().insert_resource(who.clone());
         save(&mut new);
@@ -1425,6 +1445,20 @@ mod tests {
         done[0].0.as_ref().expect("the older file loads");
         assert_eq!(new.world().get_resource::<PlayerIdentity>(), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The `mw` blob as version 4 wrote it, byte for byte: version 3's, then the books that taught the player.
+    const V4_BLOB: &[u8] = b"\x01\x01\x07Made Up\x08zorpfolk\x01\x07zorpist\x01\x08zorpsign\x01\x09zorp tome";
+
+    /// A save from before heads and hair were asked (v4) is still the same character, with neither, and keeps its books.
+    #[test]
+    fn a_player_saved_before_heads_and_hair_loads_as_they_were() {
+        let loaded = decode_player_ext(&sections::VersionedBlob { version: 4, bytes: V4_BLOB.to_vec() }).expect("a v4 player loads");
+        assert_eq!(loaded.view, ViewChoice::ThirdPerson);
+        let id = RecordId::new;
+        let who = PlayerIdentity { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")), head: None, hair: None };
+        assert_eq!(loaded.identity, Some(who));
+        assert_eq!(loaded.books_used, [id("zorp tome")].into());
     }
 
     /// The `mw` blob as version 3 wrote it, byte for byte: third person, then the identity. Written down, not encoded here, so
@@ -1462,6 +1496,8 @@ mod tests {
             female: true,
             class: RecordId::new("zorpist"),
             birthsign: Some(RecordId::new("zorpsign")),
+            head: None,
+            hair: None,
         };
         let id = RecordId::new;
         let identity = PlayerIdentityV3 { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")) };
@@ -3012,7 +3048,8 @@ End
         use mw_walkers_bevy::poses::{ActorPoseHook, ResidentActors};
         use mw_walkers_bevy::walkers::ActorSpace;
         use sf_character_bevy::death::{CharacterDied, DeathFact, DiedBefore, death_of, mark_died_before};
-        use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
+        use sf_character::Readiness;
+        use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness, OutfitCacheKey, SmoothBodies};
         use sf_coords::{WorldPos, WorldTransform};
         use sf_rpg::{Attrs, CharacterRpg};
         use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, RecordRef, WorldspaceId};
@@ -3087,7 +3124,7 @@ End
         let mut looted = CharacterRpg::default();
         let _ = looted.loadout.add(RecordId::new("gold_001"), 7, Attrs::new());
         app.world_mut().resource_mut::<Rpg>().state.inventories.insert(ActorKey(dead_at.0), looted.clone());
-        app.world_mut().entity_mut(killed).insert(Dead);
+        app.world_mut().entity_mut(killed).insert((Dead, CharacterReadiness(Readiness::Drawn)));
         app.update();
         let died = Some(DeathFact { died_ms: 7_000 });
         assert_eq!((death(&app, dead_at), death(&app, living_at)), (died, None));
@@ -3111,6 +3148,7 @@ End
         app.update();
         app.update();
         assert!(app.world().get::<Dead>(again).is_some(), "laid out dead");
+        assert_eq!(app.world().get::<CharacterReadiness>(again), Some(&CharacterReadiness(Readiness::Drawn)), "its weapon out, as it died");
 
         // A save with no death in it.
         fresh(&mut app);

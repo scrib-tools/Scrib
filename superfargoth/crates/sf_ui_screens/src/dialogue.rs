@@ -48,7 +48,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     ScreenColors, StatBar, centred_window, classes, label, label_in, line, part, part_as, part_with, relabel, role,
-    set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button,
+    set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -265,7 +265,7 @@ fn spawn_submenu(
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(4.0),
                 padding: UiRect::all(Val::Px(12.0)),
-                min_width: Val::Px(240.0),
+                min_width: text_px(240.0),
                 max_height: Val::Percent(90.0),
                 ..Node::default()
             },
@@ -321,8 +321,8 @@ pub(crate) fn spawn_dialogue(
                 flex_direction: FlexDirection::Row,
                 column_gap: Val::Px(12.0),
                 padding: UiRect::all(Val::Px(12.0)),
-                width: Val::Px(900.0),
-                height: Val::Px(560.0),
+                width: text_px(900.0),
+                height: text_px(560.0),
                 max_width: Val::Percent(100.0),
                 max_height: Val::Percent(100.0),
                 ..Node::default()
@@ -389,7 +389,7 @@ pub(crate) fn spawn_dialogue(
                 part_as("sf-dialogue-side", role::BOX),
                 Node {
                     flex_direction: FlexDirection::Column,
-                    width: Val::Px(220.0),
+                    width: text_px(220.0),
                     row_gap: Val::Px(8.0),
                     ..Node::default()
                 },

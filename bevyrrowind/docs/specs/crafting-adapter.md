@@ -254,6 +254,14 @@ smallest with `gem.value * fSoulgemMult >= creature.soul` (197-198; first of equ
 of the stack (209-214); `sSoultrapSuccess` toast, `VFX_Soul_Trap`, sound `conjuration hit`; **return after the first
 success** (line 227: "remove to get vanilla behaviour"). Rule `mw.soultrap.pick`; the Soul Trap effect needs effects A7.
 
+**As built** (`mw_rpg::trap_soul`, `mw_rpg_bevy::cast::souls`; off until the owner tried it: `magic.souls.enabled`):
+as above, over the one effect system: Soul Trap is a `Request` effect, read from the victim's active effects when its health
+is depleted. (decided by the agents, owner to confirm)
+- A trap counts for 4 ticks after the death, since a killing blow's own effects land after it.
+- The caster whose trap landed first and who has a gem gets the soul; no fitting gem: nothing is said, as in OpenMW.
+- While the switch is off, the magic window and sellers say of Soul Trap what they say of an effect that is not built.
+- What is a gem is a `mw.soul_gems` record (`base/records/soul_gems.ron`), by the start of the id.
+- Not built: particles and sound, the filled gem's price (value x soul).
 ### Repair by the player (`mw_rpg::self_repair`)
 
 Use on a repair tool (`REPA`: hammer, prongs) in the bag opens the player's damaged weapons and armour; choosing one is a
@@ -310,6 +318,18 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 `sNotifyMessage51` when the last gem of a stack is used. Constant items have no charge. `rechargeItem(item, max, dt)` (23-37,
 `fMagicItemRechargePerSecond`) is a time recharge whose caller was not found in `actors.cpp`: not vanilla (Options).
 
+**As built** (`mw_effects::recharged`, `mw_rpg::spend_gem`, `mw_rpg_bevy::recharge`; same switch as filling gems,
+`magic.souls.enabled`, off): the rule above. Use on a filled gem in the bag opens the list. (decided by the agents, owner to
+confirm)
+- The list opens at once: no question whether to enchant or recharge, as enchanting is not built.
+- It shows only what is short of charge, with the charge left. Of a stack of equal items one piece is recharged.
+- It stays open and goes on with the next gem that holds the same soul; with none left it closes. OpenMW lets the player pick
+  another gem in the window; here that is Use on another gem.
+- Refused in a fight and with an empty gem, both said in the bag under the gem's name.
+- Which gems come back empty (Azura's) and the sounds of a try are fields of the `mw.soul_gems` record.
+- Gems are an item category of their own (`inv.category` `soul_gem`), so they sort after the other miscellaneous items.
+- Not built: breaking Invisibility.
+
 ## GMSTs read (expected Morrowind.esm values; U = from memory, **unverified**, check in the `#[ignore = "needs Morrowind.esm"]` test)
 
 | GMST | Use | Expected |
@@ -322,7 +342,8 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 | `fSpellMakingValueMult` | spellmaking price | 7 (`defaultgmsts.cpp` 1812, ca5e2576) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |
 | `fEnchantmentValueMult` | NPC fee | U |
-| `iSoulAmountForConstantEffect`, `fSoulgemMult` | Constant threshold, gem capacity | U (~400, ~0.4) |
+| `iSoulAmountForConstantEffect` | Constant threshold | U (~400) |
+| `fSoulgemMult` | gem capacity | 3.0 (`apps/opencs/model/world/defaultgmsts.cpp` 1810) |
 | `iMagicItemChargeOnce/Strike/Use/Const` | autocalc ENCH charge | U (~10/5/20/100) |
 | `fMagicItemRechargePerSecond` | time recharge option | U |
 | `fFatigueBase`, `fFatigueMult` | fatigue term | 1.25, 0.5 |

@@ -147,6 +147,23 @@ fn live_draws(frames: &[(u8, u8)], face: usize) -> usize {
     frames.iter().filter(|(_, live)| live & (1 << face) != 0).count()
 }
 
+/// `shadow.lamp.static_faces_per_frame` reaches the policy live: a new lamp's two faces with casters
+/// are drawn in one frame without a limit, and one a frame at 1.
+#[test]
+fn the_face_limit_spreads_a_new_lamps_draws() {
+    for (limit, most) in [(384, 2), (1, 1)] {
+        let mut room = room(true);
+        set(&mut room.app, &sf_sky::local_shadows::STATIC_FACES_PER_FRAME, limit);
+        let mut seen = 0;
+        for _ in 0..10 {
+            room.run(1);
+            seen = seen.max(room.stats().frame.static_draws);
+        }
+        assert_eq!(seen, most, "limit {limit}");
+        assert!(room.ready(), "limit {limit}: every face is drawn in the end");
+    }
+}
+
 /// SH-36: a standing lantern in a loaded cell gets its static layer, one confirmed draw per face
 /// with a caster, and never draws again.
 #[test]

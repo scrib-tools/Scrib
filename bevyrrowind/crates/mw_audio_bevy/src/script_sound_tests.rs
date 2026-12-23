@@ -6,8 +6,11 @@ use std::time::Duration;
 
 use bevy::MinimalPlugins;
 use bevy_app::App;
+use bevy_asset::{AssetApp, AssetPlugin, AssetServer, Assets, Handle};
+use bevy_audio::{AudioPlayer, SpatialListener};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
+use bevy_math::Vec3;
 use bevy_time::TimeUpdateStrategy;
 use bevy_transform::components::{GlobalTransform, Transform};
 use mw_game_core::player::HOST_KEY;
@@ -15,8 +18,8 @@ use mw_rpg_bevy::dialogue::{ScriptMusic, ScriptSay};
 use sf_ai::PerceptTarget;
 use sf_ai::combat::{CombatMethod, CombatTarget};
 use sf_ai_bevy::combat::AiCombat;
-use sf_audio::Bus;
-use sf_audio_bevy::{AudioBank, AudioDucking, AudioEvent, Music, SpatialVoice, Voice};
+use sf_audio::{Bus, SoundBank};
+use sf_audio_bevy::{AudioBank, AudioDucking, AudioEvent, Music, SfAudioPlugin, Sound, SpatialVoice, Voice};
 use sf_character::CharacterState;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_coords::WorldPos;
@@ -148,8 +151,8 @@ fn a_second_say_cuts_the_first() {
     say(&mut app, Some(BERT), "sound/vo/b.wav");
     say(&mut app, None, "sound/vo/b.wav");
     app.update();
-    // The same file from two at once: one voice, the cue's cap.
-    assert_eq!(spoken(&mut app).len(), 2);
+    // The same file from two at once: a voice each, since a script may wait for either (no cap, as in OpenMW).
+    assert_eq!(spoken(&mut app).len(), 3);
     // Her own last line of the frame, over the one she speaks; a missing file cuts nothing.
     for path in ["sound/vo/a.mp3", "sound/vo/b.wav", "sound/vo/none.wav"] {
         say(&mut app, Some(ANNA), path);
@@ -262,6 +265,96 @@ fn a_scripts_next_line_waits_for_the_last() {
     app.update();
     assert_eq!(spoken(&mut app), [("voice/vo/b.wav".into(), Some(anna), true)]);
     assert_eq!(line(&app), Some(2.0));
+}
+
+/// A speaker too far away to be heard speaks all the same, line by line; the player who walks up hears the rest.
+#[test]
+fn a_speech_out_of_earshot_takes_its_time() {
+    let mut app = app_with(true, |app| speech(app, "vo\\a.mp3"));
+    let far = Vec3::new(500.0, 0.0, 0.0);
+    app.world_mut().spawn((SpatialListener::new(0.2), GlobalTransform::default()));
+    let anna = actor(&mut app, ANNA);
+    app.world_mut().entity_mut(anna).insert((Transform::from_translation(far), GlobalTransform::from_translation(far)));
+    app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(RecordId::new("line"), 0.0);
+    for _ in 0..20 {
+        app.update();
+        assert_eq!(spoken(&mut app), [("voice/vo/a.mp3".into(), Some(anna), true)], "line {:?}", line(&app));
+    }
+    assert_eq!(line(&app), Some(1.0));
+    assert!(app.world().resource::<AudioDucking>().0.duck_db(Bus::Music) <= 0.0, "nobody hears it: the music does not step back");
+}
+
+/// A voice that never ends (a lost sound device) holds its script for `audio.script.line_max_s`, no longer.
+#[test]
+fn a_voice_that_never_ends_lets_the_script_go_on() {
+    let mut app = app_with(true, |app| speech(app, "vo\\a.mp3"));
+    set(&mut app, "audio.script.line_max_s", "3");
+    let anna = actor(&mut app, ANNA);
+    app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(RecordId::new("line"), 0.0);
+    // 100 ms a frame.
+    for _ in 0..25 {
+        app.update();
+    }
+    assert_eq!(line(&app), Some(1.0), "still waits");
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(line(&app), Some(2.0));
+    assert_eq!(spoken(&mut app), [("voice/vo/b.wav".into(), Some(anna), true)]);
+}
+
+/// What the game's own loader makes of a file.
+fn load(name: &str, bytes: Vec<u8>) -> Sound {
+    let vfs = Arc::new(Vfs::builder().mount(MemSource::new("test").with(name, bytes)).build());
+    let mut app = App::new();
+    app.register_asset_source(bevy_asset::io::AssetSourceId::Default, sf_vfs::bevy::asset_source(vfs));
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+    app.add_plugins(SfAudioPlugin { bank: SoundBank::default(), playback: true, vfs: None });
+    app.finish();
+    app.cleanup();
+    let sound: Handle<Sound> = app.world().resource::<AssetServer>().load(name.to_owned());
+    for _ in 0..10_000 {
+        app.update();
+        if let Some(sound) = app.world().resource::<Assets<Sound>>().get(&sound) {
+            return sound.clone();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("{name} did not load");
+}
+
+/// `frames` silent frames of an mp3, 128 kbit/s at 44.1 kHz: 26 ms each. No table of contents.
+fn mp3(frames: usize) -> Vec<u8> {
+    let mut frame = vec![0xFF, 0xFB, 0x90, 0x00];
+    frame.resize(417, 0);
+    frame.repeat(frames)
+}
+
+/// With a file that says how long it is, a voice that never ends holds its script that long and `audio.script.overtime_s`.
+#[test]
+fn a_lines_length_is_its_files() {
+    let sound = load("sound/vo/a.mp3", mp3(100));
+    let length = sound.length().expect("known").as_secs_f32();
+    assert!((length - 2.61).abs() < 0.1, "{length} s");
+    let mut app = app_with(true, |app| speech(app, "vo\\a.mp3"));
+    set(&mut app, "audio.script.overtime_s", "1");
+    // The files without an asset server: nothing here takes a voice that never starts away.
+    let mut sounds = Assets::<Sound>::default();
+    let player = AudioPlayer(sounds.add(sound));
+    app.insert_resource(sounds);
+    actor(&mut app, ANNA);
+    app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(RecordId::new("line"), 0.0);
+    app.update();
+    let voice = app.world_mut().query_filtered::<Entity, With<Voice>>().single(app.world()).unwrap();
+    app.world_mut().entity_mut(voice).insert(player);
+    for _ in 0..31 {
+        app.update();
+    }
+    assert_eq!(line(&app), Some(1.0), "still waits after 3.2 s");
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(line(&app), Some(2.0), "not `line_max_s`, 120 s");
 }
 
 /// A line nobody will hear holds no script: the switch off, no such file, the speaker not here.

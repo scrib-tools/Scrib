@@ -8,6 +8,7 @@
 //!   rolls; a draw above the chance has no effect ([`IngredientFizzled`], `sNotifyMessage50`). The sound is `Swallow`.
 //!   There is no Alchemy experience from eating: `OpenMW` has no such path either.
 //!
+//! - **A soul gem** opens the list of items it can recharge (`crate::recharge`, while that is switched on).
 //! - **Brew** (`crate::alchemy`): Use on an alchemy tool opens the brewing session, while it is switched on.
 //!
 //! - **Repair** (`crate::self_repair`): Use on a hammer or prongs opens a repair session, while it is switched on.
@@ -83,6 +84,7 @@ use crate::dialogue::item_flags::Heard;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
 use crate::reading::{ReadFrom, ReadOpen};
+use crate::recharge::{RechargeDoor, RechargeOpen};
 use crate::self_repair::{RepairDoor, RepairOpen};
 use crate::stats::MwStats;
 
@@ -142,6 +144,7 @@ pub fn add(app: &mut App) {
         .add_message::<IngredientFizzled>()
         .add_message::<RepairOpen>()
         .add_message::<ReadOpen>()
+        .add_message::<RechargeOpen>()
         .add_message::<AlchemyOpen>()
         // Registered by the effects plugin; here too for an app without stats (nothing drinks).
         .add_message::<EffectCommand>()
@@ -216,6 +219,7 @@ pub fn apply_item_use(
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut repairs: RepairDoor,
     mut screens: Query<&mut InventoryScreen>,
+    mut recharge: RechargeDoor,
 ) {
     let tick = tick.map_or(0, |t| t.0);
     let mut answer = |request: &UseItemRequest, outcome: InventoryOutcome| {
@@ -232,13 +236,13 @@ pub fn apply_item_use(
             );
             continue;
         }
-        let Some(item) = rpg
+        let Some(held) = rpg
             .state
             .pc
             .loadout
             .inventory()
             .get(request.stack)
-            .map(|s| s.item.clone())
+            .cloned()
         else {
             warn!(
                 "use: no stack {:?} in the player's inventory",
@@ -246,6 +250,7 @@ pub fn apply_item_use(
             );
             continue;
         };
+        let item = held.item.clone();
         // Its script hears a use, or keeps it for itself (`dialogue/item_flags.rs`); taking a thing off is none.
         let heard = if worn_at(&rpg.state.pc.loadout, request).is_some() { Heard::Nothing } else { rpg.item_hears_use(request.stack) };
         if heard == Heard::Kept {
@@ -299,6 +304,10 @@ pub fn apply_item_use(
         if records.0.get::<Book>(&item).is_some() {
             answer(request, InventoryOutcome::Used);
             reads.write(ReadOpen { item, from: ReadFrom::Bag });
+            continue;
+        }
+        if recharge.takes(&records.0, &held) {
+            answer(request, recharge.open(&records.0, request.player, &held));
             continue;
         }
         if door.enabled() && records.0.get::<Apparatus>(&item).is_some() {

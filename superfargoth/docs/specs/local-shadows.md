@@ -105,6 +105,11 @@ are drawn in priority order until `shadow.lamp.draws_per_frame` is spent. A laye
 draws (a batch counts 1, a copy counts 1). Waiting raises priority, so nothing starves; importance puts close, large
 lights first, so a carried torch and the faces around the player are drawn first.
 
+**Faces are budgeted too (BG-356, 2026-12-23).** A face costs its views, bind groups and passes whatever it holds, and
+outdoors it holds a few batches, so 256 casters let 17-34 faces through in one frame when a new lamp resized all the
+others. `shadow.lamp.static_faces_per_frame` caps the static layers a frame (built, off: 384 = no limit, until
+4 is measured); a waiting face keeps its last draw.
+
 **A dynamic layer never waits (BG-116, 2026-11-30).** The budget limits static layers only: a dynamic layer whose
 casters changed is drawn that frame whatever the budget, its cost does not count against it (BG-235, 2026-12-07:
 movers alone cost ten budgets in a 14-lamp room, which left one static layer a frame), and the first stale static
@@ -202,6 +207,7 @@ available, unpatched, for a game that runs with the atlas off.
 |---|---|---|---|---|
 | `shadow.lamp.v2` (until L4) | bool | | on (2026-11-30, SH-46/49..51 PASS) | switch: v1 lamp cache vs this |
 | `shadow.lamp.draws_per_frame` | casters drawn | 16-4096 | 256 | Guess; Hitman ~8 maps/frame, calibrated by L0 counters |
+| `shadow.lamp.static_faces_per_frame` | faces | 1-384 (no limit) | 384 until 4 is measured | Guess; about 0.5 ms of render thread a face (ledger 2026-12-23, BG-356) |
 | `shadow.lamp.atlas.fit_fill` | ratio | 0.5-1 | 0.875 | Guess: room for resizes + buddy fragmentation (URP fits at 100 %, repacking every frame) |
 | `shadow.lamp.atlas.fit_hysteresis` | ratio | 1-4 | 1.5 | Guess (Godot's tolerance is time, 500 ms, `light_storage.h:368`; a timer is out here) |
 | `shadow.lamp.queue_floor` | ratio | 0.001-1 | 0.02 | Guess: bounds a wait to ~50 frames (§3.4) |

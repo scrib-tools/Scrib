@@ -60,11 +60,18 @@ impl ReplyPanelParts {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct ShownRow {
+    glyph: String,
+    label: String,
+    picked: bool,
+    too_far: bool,
+}
+
 /// What the panel last drew: nodes are touched only when it changes.
 #[derive(Clone, Debug, PartialEq)]
 struct Shown {
-    /// Glyph, label, picked.
-    rows: Vec<(String, String, bool)>,
+    rows: Vec<ShownRow>,
     /// The bar's fill in thousandths; `None` hides the bar.
     bar: Option<u16>,
     /// Opacity in hundredths.
@@ -77,6 +84,7 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
         let panel = commands
             .spawn((
                 part("sf-hud-replies"),
+                sf_ui_bevy::HudPart::new("hud.replies"),
                 UnderToasts,
                 Node {
                     position_type: PositionType::Absolute,
@@ -183,8 +191,8 @@ pub(crate) fn sync_reply_panel(
         let alpha = f32::from(want.alpha) / 100.0;
         if parts.shown.as_ref().is_none_or(|s| s.rows != want.rows || s.alpha != want.alpha) {
             commands.entity(parts.rows).despawn_related::<Children>();
-            for (glyph, text, picked) in &want.rows {
-                spawn_row(&mut commands, parts.rows, glyph, text, *picked, alpha, &colors);
+            for row in &want.rows {
+                spawn_row(&mut commands, parts.rows, row, alpha, &colors);
             }
             if let Ok(mut fill) = fills.get_mut(parts.fill) {
                 fill.0 = colors.bar_fill.with_alpha(alpha);
@@ -215,29 +223,34 @@ fn shown(view: &ReplyPanelView, keymap: Option<&UiKeymap>, mode: Option<&InputMo
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0-1 first")]
     let alpha = (panel.alpha().clamp(0.0, 1.0) * 100.0).round() as u8;
     Some(Shown {
-        rows: panel.rows().iter().map(|r| (glyph(r.action, &r.key), r.label.clone(), r.picked)).collect(),
+        rows: panel
+            .rows()
+            .iter()
+            .map(|r| ShownRow { glyph: glyph(r.action, &r.key), label: r.label.clone(), picked: r.picked, too_far: r.too_far })
+            .collect(),
         bar: panel.bar(view.now).map(thousandths),
         alpha,
     })
 }
 
-/// One row: `<glyph> <label>`, classed `picked` (and highlighted) once chosen.
-fn spawn_row(commands: &mut Commands, rows: Entity, glyph: &str, text: &str, picked: bool, alpha: f32, colors: &ScreenColors) {
+/// One row: `<glyph> <label>`, classed `picked` (and highlighted) once chosen, `disabled` (and muted) while too far away.
+fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, alpha: f32, colors: &ScreenColors) {
+    let ShownRow { glyph, label: text, picked, too_far } = shown;
     let row = commands
         .spawn((
             Name::new("sf-hud-replies-row"),
             sf_ui_bevy::UiPart("sf-hud-replies-row"),
-            classes("sf-hud-replies-row", &[("picked", picked)]),
+            classes("sf-hud-replies-row", &[("picked", *picked), ("disabled", *too_far)]),
             Node {
                 column_gap: Val::Px(8.0),
                 padding: UiRect::horizontal(Val::Px(4.0)),
                 ..Node::default()
             },
-            BackgroundColor(if picked { colors.highlight.with_alpha(alpha) } else { Color::NONE }),
+            BackgroundColor(if *picked { colors.highlight.with_alpha(alpha) } else { Color::NONE }),
             ChildOf(rows),
         ))
         .id();
-    let color = colors.text.with_alpha(alpha);
+    let color = if *too_far { colors.muted } else { colors.text }.with_alpha(alpha);
     commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row)));
     commands.spawn((label_in("sf-hud-replies-label", text, color, colors), ChildOf(row)));
 }

@@ -22,7 +22,7 @@ use sf_rpg_ui::tracked_line::{FADE_S, FLASH_S, LINES, LineLook, TRACKED_LINE, Tr
 
 use crate::ScreenSystems;
 use crate::hud::{HudScreen, HudSlot};
-use crate::widgets::{ScreenColors, classes, label, label_in, part, show};
+use crate::widgets::{ScreenColors, classes, label, label_in, part, show, text_px};
 
 /// The followed quest as the player reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -156,13 +156,13 @@ fn spawn(
             position_type: PositionType::Absolute,
             right: Val::Px(style.right),
             top: Val::Px(style.top),
-            width: Val::Px(style.width),
+            width: text_px(style.width),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(style.gap),
             display: Display::None,
             ..Node::default()
         };
-        let line = commands.spawn((part("sf-hud-quest"), HudSlot("hud.quest"), node, Pickable::IGNORE, ChildOf(root))).id();
+        let line = commands.spawn((part("sf-hud-quest"), HudSlot("hud.quest"), sf_ui_bevy::HudPart::new("hud.quest"), node, Pickable::IGNORE, ChildOf(root))).id();
         let right = || (TextLayout { justify: Justify::End, ..TextLayout::default() }, Node { width: Val::Percent(100.0), ..Node::default() });
         let quest = commands.spawn((label_in("sf-hud-quest-name", "", colors.muted, &colors), right(), Pickable::IGNORE, ChildOf(line))).id();
         let step = commands.spawn((label("sf-hud-quest-step", "", &colors), right(), Pickable::IGNORE, ChildOf(line))).id();

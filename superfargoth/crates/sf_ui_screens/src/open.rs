@@ -51,6 +51,7 @@ screens! {
     LevelUp: crate::LevelUpScreen,
     Sheet: crate::SheetScreen,
     Map: crate::MapScreen,
+    HudEdit: crate::HudEditScreen,
     Chargen: crate::ChargenScreen,
     Craft: crate::CraftScreen,
     Compose: crate::ComposeScreen,

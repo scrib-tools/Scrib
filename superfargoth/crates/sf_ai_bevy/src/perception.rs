@@ -14,8 +14,8 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use glam::Vec3;
 use sf_ai::{
-    AwarenessConfig, AwarenessMeter, EffectivePerception, LightConfig, PerceptTarget, PerceptionProfile, PerceptionState,
-    PerceptionStates, ReactConfig, SearchConfig, SearchPatternConfig, SightBudget, SightConfig, SightTimer, WitnessConfig,
+    AwarenessConfig, AwarenessMeter, EffectivePerception, LightConfig, PARTIAL_POINTS, PerceptTarget, PerceptionProfile, PerceptionState,
+    PerceptionStates, ReactConfig, SearchConfig, SearchPatternConfig, SightBudget, SightConfig, SightPoint, SightTimer, WitnessConfig,
 };
 use sf_coords::WorldPos;
 use sf_records::{RecordDb, RecordId};
@@ -68,6 +68,14 @@ pub const PERIPHERAL_MUL: Def<f32> = gp(def!(float "ai.perception.peripheral_mul
 pub const RATE: Def<f32> = gp(def!(float "ai.perception.rate" = 2.0)
     .range(0.05, 20.0)
     .help("Sight gain per second at full visibility within near_m (1/s)"));
+pub const PARTIAL_M: Def<f32> = gp(def!(float "ai.perception.partial_m" = 12.0)
+    .range(0.0, 30.0)
+    .unit(Unit::Meters)
+    .help("A concerned observer (a guard, for a wanted target) this close to a target whose chest and head are covered tries its shoulders, hip and knee (0 = off)"));
+pub const PARTIAL_GAIN: Def<f32> = gp(def!(float "ai.perception.partial_gain" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Sight gain multiplier for a target of which only a shoulder, hip or knee shows (0 = off)"));
 pub const SKIP_GAIN: Def<f32> = gp(def!(float "ai.perception.skip_gain" = 0.01)
     .range(0.0, 1.0)
     .help("A sight check whose gain rate (1/s) is below this casts no rays and gains nothing"));
@@ -206,6 +214,10 @@ pub const GROGGY_ALERTNESS: Def<f32> = gp(def!(float "ai.awareness.groggy_alertn
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
     .help("Sight gain multiplier while groggy"));
+pub const SOUGHT_ALERTNESS: Def<f32> = gp(def!(float "ai.awareness.sought_alertness" = 2.0)
+    .range(1.0, 5.0)
+    .unit(Unit::Ratio)
+    .help("Sight gain multiplier toward a target the observer is looking for (a guard, for whoever its law wants); 1 = no faster than a stranger"));
 pub const NOTIFY_SPEED_MPS: Def<f32> = gp(def!(float "ai.awareness.notify_speed_mps" = 6.0)
     .range(0.5, 50.0)
     .help("Speed a shout or alarm's news travels, m/s (delivery delay = distance / this + notify_react_s)"));
@@ -267,6 +279,8 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &PERIPHERAL_HALF_DEG,
     &PERIPHERAL_MUL,
     &RATE,
+    &PARTIAL_M,
+    &PARTIAL_GAIN,
     &SKIP_GAIN,
     &SIGHT_PERIOD_S,
     &TIER1_PERIOD_S,
@@ -303,6 +317,7 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &DISTRACTION_TTL_S,
     &ALERT_ALERTNESS,
     &GROGGY_ALERTNESS,
+    &SOUGHT_ALERTNESS,
     &NOTIFY_SPEED_MPS,
     &NOTIFY_REACT_S,
     &NOTIFY_CONFIDENCE_MUL,
@@ -355,6 +370,8 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, PERIPHERAL_HALF_DEG, |s, v| s.sight.peripheral_half_deg = v);
     bind!(app, PERIPHERAL_MUL, |s, v| s.sight.peripheral_mul = v);
     bind!(app, RATE, |s, v| s.sight.rate = v);
+    bind!(app, PARTIAL_M, |s, v| s.sight.partial_m = v);
+    bind!(app, PARTIAL_GAIN, |s, v| s.sight.partial_gain = v);
     bind!(app, SKIP_GAIN, |s, v| s.budget.skip_gain = v);
     bind!(app, SIGHT_PERIOD_S, |s, v| s.budget.sight_period_s = v);
     bind!(app, TIER1_PERIOD_S, |s, v| s.budget.tier1_period_s = v);
@@ -391,6 +408,7 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, DISTRACTION_TTL_S, |s, v| s.awareness.distraction_ttl_s = v);
     bind!(app, ALERT_ALERTNESS, |s, v| s.awareness.alert_alertness = v);
     bind!(app, GROGGY_ALERTNESS, |s, v| s.awareness.groggy_alertness = v);
+    bind!(app, SOUGHT_ALERTNESS, |s, v| s.awareness.sought_alertness = v);
     bind!(app, NOTIFY_SPEED_MPS, |s, v| s.awareness.notify_speed_mps = v);
     bind!(app, NOTIFY_REACT_S, |s, v| s.awareness.notify_react_s = v);
     bind!(app, NOTIFY_CONFIDENCE_MUL, |s, v| s.awareness.notify_confidence_mul = v);
@@ -451,6 +469,12 @@ pub struct Perceivable {
     pub head_m: f32,
 }
 
+/// More points of a [`Perceivable`] than its chest and head: what still shows past a post, a rail or a crate (the
+/// adapter sets them from the body). A concerned observer within `ai.perception.partial_m` tries them in order when
+/// chest and head are both blocked; one in view gives `ai.perception.partial_gain` of the gain. Optional.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiSightPoints(pub [Option<SightPoint>; PARTIAL_POINTS]);
+
 /// An observer to which every target is a concern (`MA4g`, ai.md "Who sight concerns"): a sentry
 /// on watch, a guard of a restricted place, an actor hostile to everyone. Its sight and revealing
 /// noise of any target climb the full ladder. Without it (and without [`AiConcerning`] on the
@@ -463,12 +487,24 @@ pub struct AiWatchful;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiConcerning;
 
-/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
-/// [`AiConcerning`], or the observer is hostile to that target (`AI15a2`, [`crate::AiHostilities`])
-/// or running from it ([`crate::AiFlight`]).
+/// Whom an observer is looking for: a guard whom its law wants, a hunter its quarry, a companion who lost you. Such a
+/// target concerns this observer (and only it), and its sight gains `ai.awareness.sought_alertness` times as fast.
+/// Written by the rules that give the reason, dropped with it.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AiSeeks(pub Vec<PerceptTarget>);
+
+/// Whether an observer with `seeks` is looking for `target`.
 #[must_use]
-pub fn concerned(watchful: bool, target_concerning: bool, hostile: bool) -> bool {
-    watchful || target_concerning || hostile
+pub fn seeks(seeks: Option<&AiSeeks>, target: PerceptTarget) -> bool {
+    seeks.is_some_and(|s| s.0.contains(&target))
+}
+
+/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
+/// [`AiConcerning`], or the observer has something with that very target: it is hostile to it (`AI15a2`,
+/// [`crate::AiHostilities`]), runs from it ([`crate::AiFlight`]) or looks for it ([`seeks`]).
+#[must_use]
+pub fn concerned(watchful: bool, target_concerning: bool, about_it: bool) -> bool {
+    watchful || target_concerning || about_it
 }
 
 /// Where a [`Perceivable`] without a `Mover` stands (a player's action body, a remote player, a

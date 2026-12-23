@@ -37,6 +37,8 @@ log.workspace = true
 sf_mods.workspace = true
 # Cue ids of the `ui.feel` rows.
 sf_records.workspace = true
+# `ui.hud.*` (`hud_layout.rs`).
+sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
 workspace-hack.workspace = true
 

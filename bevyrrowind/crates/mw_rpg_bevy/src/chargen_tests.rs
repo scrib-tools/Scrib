@@ -87,6 +87,8 @@ fn a_high_elf_mage_under_the_apprentice_has_race_class_and_sign() {
         female: true,
         class: RecordId::new("Mage"),
         birthsign: Some(RecordId::new("Elfborn")),
+        head: None,
+        hair: None,
     };
     crate::stats::apply_identity(app.world_mut(), HOST_KEY, identity).unwrap();
     app.update();

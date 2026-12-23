@@ -41,6 +41,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::body::AiBody;
 use crate::alloc::AiPin;
+use crate::chase::AiChase;
 use crate::barks::{ATTACK, BarkCue, BarkUrgency, cue};
 use crate::damage::source_target;
 use crate::discovery::AiDrives;
@@ -158,6 +159,22 @@ pub const CHASE_REPLAN_M: Def<f32> = def!(float "ai.combat.chase_replan_m" = 1.0
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live)
     .help("How far the target moves before an approaching NPC plans its path again");
+pub const CHASE_LOOK_S: Def<f32> = def!(float "ai.combat.chase_look_s" = 0.25)
+    .range(0.05, 2.0)
+    .unit(Unit::Seconds)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("How often a fighter looks whether it can walk straight to its target or must follow a path");
+pub const UNREACHABLE_BACK_M: Def<f32> = def!(float "ai.combat.unreachable_back_m" = 12.0)
+    .range(2.0, 60.0)
+    .unit(Unit::Meters)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("How far a fighter goes from a target it has no way to, before it stands and waits");
 
 /// The hostility, target-choice and approach tunables (`ai.combat.*`), bound by [`crate::AiConcernPlugin`].
 pub const COMBAT_TUNABLES: &[&dyn AnyDef] = &[
@@ -174,6 +191,8 @@ pub const COMBAT_TUNABLES: &[&dyn AnyDef] = &[
     &ENGAGE_M,
     &REPOSITION_WAIT_S,
     &CHASE_REPLAN_M,
+    &CHASE_LOOK_S,
+    &UNREACHABLE_BACK_M,
 ];
 
 /// The combat core's values ([`CombatConfig`]), from the tunables store.
@@ -290,6 +309,8 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&ENGAGE_M).bind_resource(|c: &mut C, v| c.0.engage_m = v);
     let _ = app.add_tunable(&REPOSITION_WAIT_S).bind_resource(|c: &mut C, v| c.0.reposition_wait_s = v);
     let _ = app.add_tunable(&CHASE_REPLAN_M).bind_resource(|c: &mut C, v| c.0.chase_replan_m = v);
+    let _ = app.add_tunable(&CHASE_LOOK_S).bind_resource(|c: &mut C, v| c.0.chase_look_s = v);
+    let _ = app.add_tunable(&UNREACHABLE_BACK_M).bind_resource(|c: &mut C, v| c.0.unreachable_back_m = v);
 }
 
 /// How an actor answers violence, for a host with its own reason to ask (a witnessed crime): what [`answer_hits`] does.
@@ -386,6 +407,7 @@ pub fn decide_combat(
         ),
         Without<Dormant>,
     >,
+    chases: Query<&AiChase>,
     mut cues: MessageWriter<BarkCue>,
     mut commands: Commands,
     mut values: Local<Vec<f32>>,
@@ -400,13 +422,14 @@ pub fn decide_combat(
             continue;
         }
         let feet = crate::body::loco(body).position;
+        let chase = chases.get(entity).ok();
         let candidates: Vec<TargetCandidate> = hostile
             .into_iter()
             .flat_map(Hostilities::iter)
             .filter_map(|h| {
                 let a = meter.0.get(h.target).filter(|a| engageable(a.band))?;
-                // tunables: const (reachability: every target counts as reachable until a nav query feeds it, AI36a)
-                let reachable = true;
+                // Only a target it went for and found no way to is out of reach: nobody asks for a path per candidate.
+                let reachable = !chase.is_some_and(|c| c.found_no_way(h.target, a.last_seen.pos, now.tick, cfg.chase_replan_m));
                 Some(TargetCandidate { target: h.target, dist_m: feet.delta_f32(a.last_seen.pos).length(), reachable, threat: h.threat })
             })
             .collect();
@@ -477,6 +500,6 @@ pub fn decide_combat(
 
 /// `s` seconds in perception ticks (at least 1).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few seconds at a fixed rate
-fn ticks(s: f32, tick_s: f32) -> u64 {
+pub(crate) fn ticks(s: f32, tick_s: f32) -> u64 {
     if tick_s > 0.0 && s.is_finite() { ((s / tick_s).ceil() as u64).max(1) } else { 1 }
 }
