@@ -244,7 +244,8 @@ pub trait FarSource: Send + Sync {
 
 | Step | Subject | Inputs | Output |
 |---|---|---|---|
-| `lod.policy` | model path | `mesh.cook` (if `Skipped`, *dynamic*: `mesh.rest`), `FarSource` | `FarPolicy` + per-material average albedo |
+| `lod.texture` | `<kind>/<texture path>` | the texture file, the decoder's version | the averages of one texture for one kind of material, `None` without a readable file |
+| `lod.policy` | model path | `mesh.cook` (if `Skipped`, *dynamic*: `mesh.rest`), `FarSource`; *dynamic*: `lod.texture` | `FarPolicy` + per-material average albedo |
 | `lod.impostor` | model path | `mesh.cook` (else `mesh.rest`) of an `Impostor` model | impostor atlas |
 | `lod.l1` | `<ws>/<x>,<y>,<z>` (cell) | `world.page` of its page; *dynamic*: `mesh.cook` (else `mesh.rest`) + `lod.policy` of each model | L1 node blob |
 | `lod.l2` | `<ws>/<x>,<y>,<z>` (node) | `world.dir`; *dynamic*: its L1 blobs | L2 node blob |

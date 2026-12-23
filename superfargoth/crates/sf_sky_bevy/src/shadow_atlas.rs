@@ -70,6 +70,7 @@ pub(crate) fn add(app: &mut App) {
     bind(app, &policy::SLOPE_BIAS_MAX_TEXELS, |a, v| a.config.slope_bias_max_texels = v);
     bind(app, &policy::NEAR_M, |a, v| a.config.near_m = v);
     bind(app, &policy::FIXTURE_OUT, |a, v| a.config.fixture_out = v);
+    bind(app, &policy::MERGE_PASSES, |a, v| a.config.merge_passes = v);
     let _contact = app
         .add_tunable(&policy::CONTACT_MAX)
         .bind_resource(|b: &mut PointShadowBudget, v| b.contact_max = v as usize);
@@ -119,6 +120,7 @@ fn sync_atlas_render_config(
         depth_bias_texels: atlas.config.tile_bias().0,
         slope_bias: atlas.config.tile_bias().1,
         slope_bias_max_texels: atlas.config.tile_bias().2,
+        merge_passes: atlas.config.merge_passes,
     };
     render_cfg.set_if_neq(desired);
 }

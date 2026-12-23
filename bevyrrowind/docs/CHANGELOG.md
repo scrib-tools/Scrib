@@ -2,6 +2,23 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Swings, arrows and throws break crates, barrels, pots and baskets (C14); what breaks is a record file mods extend; breaking someone's crate is a crime; pieces keep their size (BG-155, BG-156). Scene level-touch-lab, not seen yet (IN-BREAK).
+- 2026-12-23 A dropped scripted item keeps what its script remembers, also over a save (BG-310).
+- 2026-12-23 Loose things collide with all of their parts; hollow ones could lack a leg or a wall (`body.cook`, prepared again once). The first start no longer prepares walking tiles nobody uses; who gets tiles is a record (`sf.nav.agent`).
+- 2026-12-23 Interface size is an option beside text size; the size check runs under both themes and on 1280x720. The first start's screen is built with made-up steps, no game opens it yet.
+- 2026-12-23 With a pad every menu can name its buttons in a line at the bottom (`ui.legend.enabled`, off: KM-6); saved buttons win over new defaults.
+- 2026-12-23 Less work where nothing happens: the sea's waves are computed only near open water, particles send only what changed, people standing still ask the navmesh once, and dozens of rules rest without a fight, a dummy or a player's touch. Counted headless.
+- 2026-12-23 `bevyrrowind playtest <name>` writes its frame times per step (`target/playtest/`); two benches as files, `bench-fight` and `bench-village`.
+- 2026-12-23 A repair hammer in the bag repairs damaged weapons and armour, on a screen of its own. Off until the owner has seen it (SR-1).
+- 2026-12-23 The talk window can show how much a person likes you. Off until the owner has seen it (DJ-19).
+- 2026-12-23 Merchants sell what their levelled lists give; what they wear is not for sale. A smith's repair is heard.
+- 2026-12-23 Closed screens cost nothing: 85 of their systems no longer start every frame.
+- 2026-12-23 `bevyrrowind bake` ends at once when nothing changed (`--full` looks at everything); ground layer table and pipeline catalog in parallel; sources read once; one texture average for all models (`lod.texture`).
+- 2026-12-23 (O4) A lamp keeps the sums of what stands around it and adds only what changed, where it went through all of it every frame (`sf_sky_bevy` `caster_table.rs`); same result by test, not timed or seen in the game yet.
+- 2026-12-23 Milestones 4 and 5 played in the game step by step: ten lessons, a level gained; a theft before a guard, the arrest, the fine paid and the goods taken. `bevyrrowind/tools/play/m45.py` plays them in one go (passed 18:25); its part `jail` too: 21 days for 2250 gold, out at the prison.
+- 2026-12-23 (O6): lamp shadow faces redrawn in one frame share one render pass instead of one each (`shadow.lamp.atlas.merge_passes`): the worst frame's drawing work for them went from 7.5 to 2.3 ms.
+- 2026-12-23 Two checks of what the sun and the cameras can see do less work on the main thread: a fix taken over from newer Bevy (#26962) and a faster list of what is in range; same picture, 0.3 ms a frame less (O4). And a switch for the network DLSS runs (`render.dlss.model`, off: NVIDIA's own choice; O7).
+- 2026-12-23 Walking no longer makes the graphics card copy the whole map of water heights at every few centimetres, only its new edge is written; same picture, gain not measured yet (O7).
 - 2026-12-23 Hundreds of small game rules run one after another in place of being handed between threads: about 1 ms less work a frame on the main thread (`app.executor.single.update`, `.fixed_update`, now on).
 - 2026-12-23 Walking past doors no longer plans the paths of every house near again: a cause of regular slow frames in towns (BG-497).
 - 2026-12-23 A limit on how many lamp shadow faces are redrawn in one frame (`shadow.lamp.static_faces_per_frame`, off), against slow frames near lamps (BG-356).

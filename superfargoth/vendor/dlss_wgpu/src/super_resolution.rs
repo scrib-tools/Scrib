@@ -37,6 +37,8 @@ impl DlssSuperResolution {
         upscaled_resolution: [u32; 2],
         perf_quality_mode: DlssPerfQualityMode,
         feature_flags: DlssFeatureFlags,
+        // The network, by NGX's preset number; 0 = NVIDIA's choice for the mode.
+        model: u32,
         sdk: Arc<Mutex<DlssSdk>>,
         device: &Device,
         queue: &Queue,
@@ -80,6 +82,13 @@ impl DlssSuperResolution {
         let mut command_encoder = device.create_command_encoder(&CommandEncoderDescriptor {
             label: Some("dlss_super_resolution_context_creation"),
         });
+
+        match locked_sdk.plugin.set_model {
+            // SAFETY: a plain setter; the SDK lock held here keeps it with the creation below.
+            Some(set_model) => unsafe { set_model(model) },
+            None if model != 0 => tracing::info!("DLSS model {model}: this plugin cannot choose one, NVIDIA's default runs"),
+            None => {}
+        }
 
         let mut feature = ptr::null_mut();
         // SAFETY: as upstream: the raw command buffer is recording inside `as_hal_mut`.

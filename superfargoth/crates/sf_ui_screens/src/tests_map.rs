@@ -20,7 +20,7 @@ fn layer() -> MapLayer {
     }
 }
 
-fn screen() -> MapScreen {
+pub(super) fn screen() -> MapScreen {
     let mut s = MapScreen::new(layer(), MapParams::default());
     s.here = Some((Vec2::new(300.0, -200.0), 90.0));
     s

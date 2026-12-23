@@ -463,8 +463,8 @@ fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, [bevy_math::
         drop(pass);
         sim.queue.submit([encoder.finish()]);
     }
-    let a = read_map(&sim.device, &sim.queue, &map_a, 16);
-    let b = read_map(&sim.device, &sim.queue, &map_b, 8);
+    let a = map_uniform.local_order(&read_map(&sim.device, &sim.queue, &map_a, 16), 16);
+    let b = map_uniform.local_order(&read_map(&sim.device, &sim.queue, &map_b, 8), 8);
     (a, b, map_uniform.origins, layout.texel_size(0))
 }
 

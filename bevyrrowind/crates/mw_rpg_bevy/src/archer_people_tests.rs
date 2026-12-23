@@ -59,7 +59,7 @@ impl Rig {
         rig
     }
 
-    fn set(&mut self, tunable: &str, value: impl ToString) {
+    pub(super) fn set(&mut self, tunable: &str, value: impl ToString) {
         self.app.world_mut().write_message(SetTunable::new(tunable.to_owned(), value.to_string(), SetBy::Console));
         self.ticks(1);
     }

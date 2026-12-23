@@ -30,6 +30,8 @@
 //! - **Souls** ([`souls`]): a creature that dies under Soul Trap fills a gem of the caster.
 //! - **Strikes** ([`strikes`]): a landed blow casts what its weapon carries.
 //!
+//! - **Words** ([`words`]): a spell made of words, on its own casting clock.
+//!
 //! Not yet: breaking Invisibility on a cast (A7), NPC casts (AI).
 
 use bevy_app::prelude::*;
@@ -39,12 +41,12 @@ use mw_game_core::player::HOST_KEY;
 use sf_combat_bevy::CombatSystems;
 use sf_effects_bevy::sf_effects::{EffectEvent, EffectOp, EffectRequest, RollSeed};
 use sf_effects_bevy::{
-    EffectCommand, EffectIndex, EffectMessage, EffectRequestMessage, EffectSystems, Effects,
-    SourceTableRes,
+    CastCommand, EffectCommand, EffectIndex, EffectMessage, EffectRequestMessage, EffectSystems, Effects,
+    SourceTableRes, WordsEnabled,
 };
 use sf_records::RecordId;
 use sf_rpg::PlayerId;
-use sf_effects_bevy::sf_effects::{CastQuery, EffectKey, SourceClass};
+use sf_effects_bevy::sf_effects::{CastInput, CastQuery, EffectKey, SourceClass};
 use sf_effects_bevy::EffectTableRes;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
@@ -59,6 +61,7 @@ pub mod items;
 pub mod readied;
 pub mod souls;
 pub mod strikes;
+pub mod words;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
 // tunables: const (record format fact)
@@ -109,6 +112,7 @@ pub fn add(app: &mut App) {
     strikes::add(app);
     souls::add(app);
     readied::add(app);
+    words::add(app);
 }
 
 /// The effect tables a cast's school is read from.
@@ -263,8 +267,10 @@ pub fn console_cast(
     let sources = world
         .get_resource::<SourceTableRes>()
         .ok_or("no effects in this run")?;
-    if sources.0.get(&id).is_none() {
-        return Err(format!("no spell {spell:?}"));
+    let def = sources.0.get(&id).ok_or_else(|| format!("no spell {spell:?}"))?;
+    let clocked = words::is_word(def);
+    if clocked && !world.get_resource::<WordsEnabled>().is_some_and(|w| w.0) {
+        return Err("spells made of words are off (magic.words.enabled)".to_owned());
     }
     let player = StatOwner::Player(HOST_KEY);
     let entity = world
@@ -283,6 +289,16 @@ pub fn console_cast(
             player,
             vec![EffectOp::Learn { source: id.clone() }],
         ));
+    }
+    if clocked {
+        // Its clock looks into the book before this tick's ops run.
+        if !knows {
+            return Ok(format!("learned {spell}; ready it and hold the cast key, or cast it here again"));
+        }
+        for input in [CastInput::Press(id), CastInput::LetGo] {
+            world.write_message(CastCommand { caster: player, input, target });
+        }
+        return Ok(format!("cast {spell} as a tap; the outcome is in the log"));
     }
     world.write_message(CastRequest {
         player: PlayerId::HOST,

@@ -438,12 +438,17 @@ pub fn stolen_veto(
     Ok(())
 }
 
-/// A fence's price for hot goods: `price × mult` (`crime.fence.fresh_price_mult`), rounded down,
-/// never below 0.
+/// A fence's price for `pieces` hot pieces worth `price` together: `price × mult` (`crime.fence.fresh_price_mult`), rounded
+/// down, but at least 1 a piece and never more than `price`. Goods worth nothing, or a `mult` of 0 or less: 0.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // prices are far below 2^53
-pub fn fence_price(price: i64, mult: f32) -> i64 {
-    ((price as f64) * f64::from(mult.max(0.0))).floor() as i64
+pub fn fence_price(price: i64, pieces: u32, mult: f32) -> i64 {
+    let mult = mult.max(0.0);
+    if price <= 0 || mult <= 0.0 {
+        return 0;
+    }
+    let share = ((price as f64) * f64::from(mult)).floor() as i64;
+    share.max(i64::from(pieces)).min(price)
 }
 
 /// Some pieces of one item on a sale's line.
@@ -479,7 +484,7 @@ pub fn sale_price(
         Some(mult) if hot > 0 => {
             let honest = line.count - hot;
             // A price rule may ask 1 for nothing (`max(1)`), so nothing is never priced.
-            (if honest > 0 { plain(honest) } else { 0 }).saturating_add(fence_price(plain(hot), mult))
+            (if honest > 0 { plain(honest) } else { 0 }).saturating_add(fence_price(plain(hot), hot, mult))
         }
         _ => plain(line.count),
     }

@@ -9,6 +9,7 @@ use bevy::text::TextPlugin;
 use bevy::ui::UiPlugin;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
+use sf_tunables_bevy::{SetBy, Tunables, Value};
 use sf_ui::hud_layout::{Anchor9, HudPlace, HudShown, register_hud_kinds};
 use sf_ui::{HudLayoutDef, ToastConfig};
 use sf_ui_bevy::{HudBoxes, HudLayout, HudPart, HudShaped, SfUiPlugin, Toasts, UiPart, UiTextPlugin};
@@ -36,8 +37,10 @@ pub(crate) fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
         UiTextPlugin,
         SfScreensPlugin,
         QuestLinePlugin,
-    ))
-    .insert_resource(UiScale(ui_scale));
+    ));
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let size_of_interface = tunables.id_of(&sf_ui::INTERFACE_SIZE).unwrap().untyped();
+    tunables.set_noted(size_of_interface, Value::Float(ui_scale.into()), SetBy::Mod, None).unwrap();
     set_records(&mut app, parts, "");
     app.world_mut().spawn((
         Camera2d,

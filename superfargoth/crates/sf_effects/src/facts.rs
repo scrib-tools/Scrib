@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use sf_rpg::rules::{Condition, FactKey, FactResolver, FactTable, FactValue, KeyError, RuleError};
-use sf_stats::{SheetRead, StatKey, StatKind, StatTable};
+use sf_stats::{Role, SheetRead, StatKey, StatKind, StatTable};
 
 use crate::active::{ActiveSet, ActorRef};
 use crate::def::{EffectTable, Tag};
@@ -86,6 +86,12 @@ pub struct Body<'a> {
 }
 
 impl<'a> Body<'a> {
+    /// Its health is depleted; without stats nobody is dead.
+    #[must_use]
+    pub fn is_dead(&self) -> bool {
+        self.sheet.is_some_and(|s| s.table().role(Role::Health).is_some_and(|health| s.is_depleted(health)))
+    }
+
     /// All it carries.
     #[must_use]
     pub fn carried(&self, defs: &'a EffectTable) -> Carried<'a> {

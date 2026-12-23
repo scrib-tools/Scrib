@@ -33,7 +33,7 @@ fn rows(heat: u32) -> Vec<ComposeRow> {
 }
 
 /// Options 7 to 9, `entries` in, `open` with every row.
-fn model(entries: usize, open: Option<usize>) -> ComposeScreenModel {
+pub(super) fn model(entries: usize, open: Option<usize>) -> ComposeScreenModel {
     ComposeScreenModel {
         options_title: "What there is".into(),
         options: (7..10).map(|k| option(k, k == 8 && entries > 0)).collect(),
@@ -54,7 +54,7 @@ fn model(entries: usize, open: Option<usize>) -> ComposeScreenModel {
     }
 }
 
-fn asking(entries: usize) -> ComposeScreenModel {
+pub(super) fn asking(entries: usize) -> ComposeScreenModel {
     let question = ComposeQuestion { title: "Which one?".into(), options: vec![option(0, false), option(1, false)], cancel_label: "Never mind".into() };
     ComposeScreenModel { question: Some(question), ..model(entries, None) }
 }

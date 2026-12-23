@@ -1,0 +1,50 @@
+// What breaks, into what and how much it holds (mw.break.*, interaction-adapter.md "Breakables"). A dev build takes a saved file at once
+// (a decorative static: when its cell is loaded again). One more object that breaks is one line in a mod's record file:
+//
+//   define(kind: "mw.break.object", id: "my_vase_01", value: (class: "pottery"))      // `value: ()`: it stays whole
+//
+// One more kind is a class; a class of these is changed with `patch(kind: "mw.break.class", id: "crate", set: { "health": points(40.0) })`.
+//
+// mw.break.class: `material` wood, cloth, straw, clay, glass, metal, stone or grass; `health` points(<hit points>) or tunable(<one of the
+// break_*_hp tunables>); `pieces` of wood, clay, glass or cloth, `lid` a top as well, `strips: false` whole sides; `fragile` a loose one
+// may break inside a struck container; `order` lower is asked first. Names: `of` container, misc or static; `words` whole words of the
+// id between its `_`; `id` and `model` what the id or the model's file name starts with. A container's id is a free editor name (BG-42),
+// so containers go by what the player sees, the model. A thing that a script names or that runs one when used never breaks.
+[
+  define(kind: "mw.break.class", id: "crate", value: (
+    material: "wood", health: tunable("mw.rules.interaction.break_crate_hp"), pieces: (of: wood, lid: true),
+    names: [(of: [container], model: ["contain_crate", "contain_de_crate"])],
+  )),
+  define(kind: "mw.break.class", id: "barrel", value: (
+    material: "wood", health: tunable("mw.rules.interaction.break_barrel_hp"), pieces: (of: wood, lid: true),
+    names: [(of: [container], model: ["contain_barrel"])],
+  )),
+  define(kind: "mw.break.class", id: "urn", value: (
+    material: "clay", health: tunable("mw.rules.interaction.break_urn_hp"), pieces: (of: clay),
+    names: [(of: [container], model: ["contain_urn"]), (of: [static], words: ["urn"])],
+  )),
+  define(kind: "mw.break.class", id: "sack", value: (
+    material: "cloth", health: tunable("mw.rules.interaction.break_sack_hp"), pieces: (of: cloth, strips: false),
+    names: [(of: [container], model: ["contain_sack", "contain_com_sack"])],
+  )),
+  define(kind: "mw.break.class", id: "glass", value: (
+    material: "glass", health: tunable("mw.rules.interaction.break_glass_hp"), pieces: (of: glass), fragile: true,
+    names: [(of: [misc], words: ["glass", "bottle", "flask"])],
+  )),
+  define(kind: "mw.break.class", id: "pottery", value: (
+    material: "clay", health: tunable("mw.rules.interaction.break_pottery_hp"), pieces: (of: clay), fragile: true, order: 1,
+    names: [(of: [misc, static], words: ["redware", "pottery", "pot", "urn", "vase", "jug", "pitcher", "bowl", "cup", "plate"])],
+  )),
+  // The container models are guessed from the crates' and sacks' names. Statics are left out: each one that breaks changes the far bake.
+  define(kind: "mw.break.class", id: "basket", value: (
+    material: "straw", health: points(6.0), pieces: (of: wood), order: 1,
+    names: [(of: [misc], words: ["basket"]), (of: [container], model: ["contain_basket", "contain_com_basket", "contain_de_basket"])],
+  )),
+
+  // A silver cup and a wooden bowl stay whole.
+  define(kind: "mw.break.whole", id: "hard", value: (names: [(of: [misc, static], words: [
+    "metal", "silver", "silverware", "gold", "brass", "iron", "steel", "dwrv", "dwemer", "ebony", "wood", "wooden", "bone", "stone",
+    "daedric",
+  ])])),
+  define(kind: "mw.break.whole", id: "architecture", value: (names: [(of: [static], id: ["ex_", "in_"])])),
+]

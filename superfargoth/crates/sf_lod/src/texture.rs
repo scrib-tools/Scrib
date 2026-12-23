@@ -5,7 +5,18 @@
 //! content knowledge. The bake reads texture files through its tracked
 //! inputs, so editing a texture rebuilds what used it.
 
+use std::sync::LazyLock;
+
 use glam::{Vec2, Vec4};
+
+/// How many texels a mean looks at, at least (a smaller texture gives all it has; a larger one up to twice as many).
+// tunables: const (a sample size: it is baked into every `lod.policy` product, changing it needs new step versions)
+const MEAN_TEXELS: usize = 65_536;
+
+/// A mean over a texture of `texels` texels looks at every so many, in row order from the first.
+pub fn mean_stride(texels: usize) -> usize {
+    (texels / MEAN_TEXELS).max(1)
+}
 
 /// A decoded texture: sRGB-encoded RGBA8, rows top to bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,26 +36,38 @@ pub trait TextureDecoder: Send + Sync {
         vec![path.to_owned()]
     }
     fn decode(&self, path: &str, bytes: &[u8]) -> Option<TextureImage>;
+    /// The texels a mean looks at. An adapter that can decode them alone says so here; the result must be exactly
+    /// the default's.
+    fn mean_texels(&self, path: &str, bytes: &[u8]) -> Option<MeanTexels> {
+        Some(self.decode(path, bytes)?.mean_texels())
+    }
 }
 
 /// sRGB 8-bit → linear.
 pub fn srgb_to_linear(c: u8) -> f32 {
-    let s = f32::from(c) / 255.0;
-    if s <= 0.040_45 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+    static TABLE: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|c| {
+            #[allow(clippy::cast_precision_loss)]
+            let s = c as f32 / 255.0;
+            if s <= 0.040_45 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        })
+    });
+    TABLE[usize::from(c)]
 }
 
-impl TextureImage {
+/// Every [`mean_stride`]-th texel of a texture, sRGB-encoded RGBA8: enough for a mean.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MeanTexels(pub Vec<u8>);
+
+impl MeanTexels {
     /// Average linear color of the texels that pass `cutoff` (all texels for
     /// 0), and the fraction that pass (coverage) in `w`.
     #[allow(clippy::cast_precision_loss)]
     pub fn average(&self, cutoff: f32) -> Vec4 {
         let mut sum = [0f64; 3];
         let mut n = 0u64;
-        let total = self.rgba.len() / 4;
-        // Large textures: every k-th texel is plenty for a mean.
-        let step = (total / 65_536).max(1);
         let mut seen = 0u64;
-        for px in self.rgba.as_chunks::<4>().0.iter().step_by(step) {
+        for px in self.0.as_chunks::<4>().0 {
             seen += 1;
             if f32::from(px[3]) / 255.0 < cutoff {
                 continue;
@@ -71,10 +94,8 @@ impl TextureImage {
     pub fn average_blended(&self) -> Vec4 {
         let mut sum = [0f64; 3];
         let mut sum_a = 0f64;
-        let total = self.rgba.len() / 4;
-        let step = (total / 65_536).max(1);
         let mut seen = 0u64;
-        for px in self.rgba.as_chunks::<4>().0.iter().step_by(step) {
+        for px in self.0.as_chunks::<4>().0 {
             seen += 1;
             let a = f64::from(px[3]) / 255.0;
             if a <= 0.0 {
@@ -93,6 +114,14 @@ impl TextureImage {
         #[allow(clippy::cast_possible_truncation)]
         let mean_a = (sum_a / seen.max(1) as f64) as f32;
         Vec4::new(avg(sum[0]), avg(sum[1]), avg(sum[2]), mean_a)
+    }
+}
+
+impl TextureImage {
+    /// The texels a mean looks at.
+    pub fn mean_texels(&self) -> MeanTexels {
+        let texels = self.rgba.as_chunks::<4>().0;
+        MeanTexels(texels.iter().step_by(mean_stride(texels.len())).flatten().copied().collect())
     }
 
     /// Bilinear sample with wrapping, linear RGB and alpha.
@@ -127,15 +156,15 @@ mod tests {
     fn average_respects_cutoff_and_reports_coverage() {
         // Two opaque white texels, two transparent black ones.
         let img = TextureImage { width: 2, height: 2, rgba: vec![255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0] };
-        let all = img.average(0.0);
+        let all = img.mean_texels().average(0.0);
         assert!((all.x - 0.5).abs() < 1e-3 && (all.w - 1.0).abs() < 1e-6);
-        let masked = img.average(0.5);
+        let masked = img.mean_texels().average(0.5);
         assert!((masked.x - 1.0).abs() < 1e-3 && (masked.w - 0.5).abs() < 1e-6);
-        let blended = img.average_blended();
+        let blended = img.mean_texels().average_blended();
         assert!((blended.x - 1.0).abs() < 1e-3 && (blended.w - 0.5).abs() < 1e-6);
         // Semi-transparent texels below 0.5 still contribute to `average_blended`.
         let soft = TextureImage { width: 2, height: 1, rgba: vec![255, 255, 255, 64, 255, 255, 255, 64] };
-        let sb = soft.average_blended();
+        let sb = soft.mean_texels().average_blended();
         assert!((sb.x - 1.0).abs() < 1e-3 && (sb.w - 64.0 / 255.0).abs() < 1e-3);
         let s = img.sample(Vec2::new(0.25, 0.25));
         assert!((s.x - 1.0).abs() < 1e-3 && (s.w - 1.0).abs() < 1e-3);

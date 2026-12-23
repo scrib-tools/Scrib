@@ -163,6 +163,9 @@ const CHEST: PlacementId = PlacementId(0xC4E57);
 fn contents_db() -> Arc<RecordDb> {
     let mut db = Arc::into_inner(db()).expect("unshared");
     let src = db.add_source("contents", &[]);
+    mw_interaction::break_class::register_kinds(&mut db).unwrap();
+    let shipped = mw_base::GAME.text("records/breakables.ron");
+    sf_records::apply_record_file(&mut db, src, &shipped, sf_records::RecordFormat::Ron).unwrap();
     db.define(src, RecordId::new(POTION), Alchemy { id: POTION.into(), ..Default::default() }).unwrap();
     db.define(src, RecordId::new(GLASS), MiscItem { id: GLASS.into(), ..Default::default() }).unwrap();
     let mut sword = Weapon { id: SWORD.into(), ..Default::default() };
