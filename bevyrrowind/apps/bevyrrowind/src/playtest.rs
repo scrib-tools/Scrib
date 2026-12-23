@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use mw_game_core::exterior::Settled;
 use mw_install::MorrowindInstall;
 use sf_app_bevy::AppPhase;
-use sf_playtest::{Playthrough, Skill, Start, State as Played};
+use sf_playtest::{About, Playthrough, Skill, Start, State as Played, Target};
 use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
 use sf_playtest_bevy::{Host, Outcome, Play, Playtest, begin};
 use sf_world_bevy::{ActiveWorldspace, RevealGate, Streaming};
@@ -36,6 +36,7 @@ pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: O
     }
     let (outcome, _) = todo.run(|| Game { install: &install, user: Some(user.clone()) })?;
     println!("playtest {name}: {outcome}");
+    println!("playtest {name}: what its frames cost the CPU, step by step: {}", todo.frames(false).display());
     if outcome == Outcome::Passed { Ok(()) } else { Err(format!("{name} is red: see {}", todo.report(false).display()).into()) }
 }
 
@@ -81,8 +82,23 @@ impl Host for Game<'_> {
     }
 
     fn loads(&self, world: &World) -> bool {
-        world.get_resource::<State<AppPhase>>().is_some_and(|p| *p.get() == AppPhase::InGame) && !world.contains_resource::<Settled>()
+        loads(world)
     }
+}
+
+/// The world is built, or streams in for the first time.
+fn loads(world: &World) -> bool {
+    match world.get_resource::<State<AppPhase>>().map(State::get) {
+        Some(AppPhase::Loading) => true,
+        Some(AppPhase::InGame) => !world.contains_resource::<Settled>(),
+        _ => false,
+    }
+}
+
+/// The frame rate the game is held against: the target lines of the perf panel (F3).
+fn target(world: &World) -> Option<Target> {
+    let [median, p99] = mw_devtools_bevy::perf_panel::target_ms(world)?;
+    Some(Target { median_ms: f64::from(median), p99_ms: f64::from(p99) })
 }
 
 /// The start counts as streamed in once the streaming is idle: the terrain's levels, which the game waits for too, come from a GPU.
@@ -131,6 +147,7 @@ fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Res
     let (vfs, options) = crate::play_options(install)?;
     let mut app = mw_exterior_bevy::exterior::build(vfs, options, false)?;
     let (play, skill, name, page) = (todo.play.clone(), todo.skill.clone(), todo.name.to_owned(), todo.report(false));
+    let frames = todo.frames(false);
     let seen: Arc<Mutex<Watched>> = Arc::new(Mutex::new(Watched { step: (0, play.steps.len()), ..Watched::default() }));
     let note = seen.clone();
     app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin).add_systems(Last, move |world: &mut World| {
@@ -144,12 +161,25 @@ fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Res
             }
             return;
         };
+        let loading = loads(world);
+        world.resource_mut::<Playtest>().set_waits(loading);
+        let test = world.resource::<Playtest>();
         let now = Watched { state: Some(test.state().clone()), step: test.step(), waits_for_a_new_start: test.waits_for_a_new_start() };
         let mut was = note.lock().unwrap_or_else(PoisonError::into_inner);
         if *was == now {
             return;
         }
         let ended = now.state != was.state && now.state != Some(Played::Running);
+        // As far as a window goes: a file that starts the game again ends there.
+        if ended || (now.waits_for_a_new_start && !was.waits_for_a_new_start) {
+            let build = if cfg!(debug_assertions) { "dev" } else { "release" };
+            let how = format!("Played by a {build} build in its window at normal speed");
+            let text = test.frames().page(&About { name: &name, seed: play.seed, steps: &play.steps, how: &how, target: target(world) });
+            match frames.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&frames, text)) {
+                Ok(()) => println!("playtest {name}: its frames, step by step: {}", frames.display()),
+                Err(e) => eprintln!("{}: {e}", frames.display()),
+            }
+        }
         *was = now;
         if !ended {
             return;
