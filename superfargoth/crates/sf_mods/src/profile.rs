@@ -4,7 +4,7 @@
 //! setting values, and script resource limits. The CLI and the future mod
 //! manager write the same file (MO2/Vortex profiles).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,24 @@ pub struct Profile {
     /// what it overrides is no conflict. Nothing outside the run depends on it: the profile fingerprint
     /// and [`LoadedProfile::shared_mods`](crate::LoadedProfile::shared_mods) leave it out.
     #[serde(skip)]
-    pub personal: Option<ModId>,
+    pub personal: Option<PersonalMod>,
+}
+
+/// The mod with the player's own values ([`Profile::personal`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonalMod {
+    pub id: ModId,
+    /// The tunables a bake uses ([`sf_tunables::baked_names`]). No bake reads this mod, and a value that
+    /// differs from the baked one can make the host refuse what was baked: a line for one of these in the
+    /// mod's tunables files is not applied, with a warning at the line.
+    pub baked: BTreeSet<String>,
+}
+
+impl Profile {
+    /// The id of [`Self::personal`].
+    pub fn personal_id(&self) -> Option<&ModId> {
+        self.personal.as_ref().map(|p| &p.id)
+    }
 }
 
 /// Script resource limits for every mod context of this profile. Unset values

@@ -8,7 +8,7 @@ use semver::Version;
 use sf_records::{RecordDb, RecordId};
 use sf_tunables::place::parse;
 use sf_tunables::presets::{RecordValue, TUNABLE_KIND, TunableRecord};
-use sf_tunables::{Spec, Tunables};
+use sf_tunables::{Lifetime, Spec, Tunables};
 use sf_vfs::VfsSource;
 
 use super::*;
@@ -87,7 +87,7 @@ fn load(mods: &Path, enabled: &[&str], personal: Option<&str>) -> LoadedProfile 
     let adapters: [&dyn ContentAdapter; 2] = [&Kinds, &NativeRecords];
     let repo = ModRepository::scan(&[mods.to_path_buf()], &adapters);
     let mut profile = Profile::new("test", enabled.iter().map(|m| id(m)));
-    profile.personal = personal.map(id);
+    profile.personal = personal.map(|p| PersonalMod { id: id(p), baked: ["kite.sail_m".to_owned()].into() });
     load_profile(&repo, &profile, &adapters, &API)
 }
 
@@ -231,4 +231,39 @@ fn an_uncommented_file_has_no_bad_line() {
         })
         .sum();
     assert_eq!(lines, store().len());
+}
+
+/// A line for a value a bake uses: not applied from the personal mod, said with its file and line at the start and at
+/// a reload, and kept; the same line in any other mod counts.
+#[test]
+fn a_baked_value_is_not_set_from_the_personal_mod() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mods = tmp.path();
+    write_mod(mods, "a", "kite.sail_m = 2\n");
+    let folder = folder(mods);
+    folder.create().unwrap();
+    let mut store = store();
+    store.register(Spec::float("kite.sail_m", 1.5).lifetime(Lifetime::Bake)).unwrap();
+    folder.refresh(&store);
+    let kite = folder.files().join("kite.toml");
+    let text = std::fs::read_to_string(&kite).unwrap() + "\nKite.sail_m = 4 # wider\nkite.knots = 3\n";
+    std::fs::write(&kite, &text).unwrap();
+    let skipped = |loaded: &LoadedProfile| loaded.report.issues.iter().map(|i| i.kind.to_string()).collect::<Vec<_>>();
+    let at = |text: &str| 1 + text.lines().position(|l| l == "Kite.sail_m = 4 # wider").unwrap();
+
+    let mut with = load(mods, &["a"], Some("mine"));
+    assert_eq!((value(&with, "kite.sail_m"), value(&with, "kite.knots")), (Some(RecordValue::Int(2)), Some(RecordValue::Int(3))));
+    let said = skipped(&with);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains(&format!("tunables/my/kite.toml:{}: kite.sail_m is baked", at(&text))), "{said:?}");
+
+    folder.refresh(&store);
+    let text = std::fs::read_to_string(&kite).unwrap();
+    std::fs::write(&kite, text.replace("kite.knots = 3", "kite.knots = 5")).unwrap();
+    let adapters: [&dyn ContentAdapter; 2] = [&Kinds, &NativeRecords];
+    let (next, _) = with.vfs.rebuild(&|_| true).unwrap();
+    with.reload_records(Arc::new(next), &adapters);
+    assert_eq!((value(&with, "kite.sail_m"), value(&with, "kite.knots")), (Some(RecordValue::Int(2)), Some(RecordValue::Int(5))));
+    let said = skipped(&with);
+    assert!(said.len() == 1 && said[0].contains(&format!("kite.toml:{}: ", at(&text))), "{said:?}");
 }

@@ -1014,6 +1014,7 @@ fn run(cli: Cli) -> Result {
         mw_boot_bevy::mods::use_my_tunables(mw_boot_bevy::mods::MyTunables {
             namespaces: mw_boot_bevy::mods::TUNABLE_NAMESPACES,
             in_effect: mw_exterior_bevy::quality_presets::start_store,
+            baked: mw_exterior_bevy::quality_presets::baked_tunables,
             write: cfg!(feature = "dev"),
         });
     }

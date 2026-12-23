@@ -12,13 +12,14 @@
 //!   numbers); `[sections]` are not read, so a line means the same wherever it stands.
 //! - [`render`] writes the file of one system from the registered tunables: a help line (`##`) and
 //!   the value in effect behind a `#`, for the person to uncomment. Written again over an edited
-//!   file it refreshes those lines and keeps every other line, word for word and in place.
+//!   file it refreshes those lines and keeps every other line, word for word and in place. A value that a
+//!   bake uses ([`Lifetime::Bake`]) is shown as help only: no bake reads the person's file.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::presets::RecordValue;
-use crate::{Tunable, Tunables, Unit, Value, check_name};
+use crate::{Lifetime, Tunable, Tunables, Unit, Value, check_name};
 
 /// One value a file sets.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,10 +204,11 @@ pub fn render(store: &Tunables, system: &str, namespaces: &[&str], existing: &st
     let mut dropped = false;
     for line in existing.lines() {
         let was_dropped = std::mem::take(&mut dropped);
-        if line.starts_with("##") {
+        let written = commented_name(line).or_else(|| baked_name(line));
+        if written.is_none() && line.starts_with("##") {
             continue;
         }
-        if let Some(name) = commented_name(line) {
+        if let Some(name) = written {
             match (!theirs.contains(&name)).then(|| take(&name)).flatten() {
                 Some(t) => push_untouched(&mut out, t),
                 None => dropped = true,
@@ -218,6 +220,7 @@ pub fn render(store: &Tunables, system: &str, namespaces: &[&str], existing: &st
         }
         if let Some(t) = set_name(line).and_then(|name| take(&name)) {
             out.push(help_line(t));
+            out.extend(baked_line(t));
         }
         out.push(line.to_owned());
     }
@@ -233,7 +236,22 @@ pub fn render(store: &Tunables, system: &str, namespaces: &[&str], existing: &st
 
 fn push_untouched(out: &mut Vec<String>, t: &Tunable) {
     out.push(help_line(t));
-    out.push(format!("#{} = {}", t.name(), value_text(t.value())));
+    out.push(baked_line(t).unwrap_or_else(|| format!("#{} = {}", t.name(), value_text(t.value()))));
+}
+
+/// What the reason of a [`baked_line`] starts with.
+const BAKED: &str = "baked:";
+
+/// The value of a tunable a bake uses: to read, not to uncomment.
+fn baked_line(t: &Tunable) -> Option<String> {
+    let line = || format!("## {} = {}  # {BAKED} a line here is not applied; set it in a mod of your own, then bake again", t.name(), value_text(t.value()));
+    (t.meta().lifetime == Lifetime::Bake).then(line)
+}
+
+/// The name of a [`baked_line`].
+fn baked_name(line: &str) -> Option<String> {
+    let (name, _, reason) = parse_line(line.strip_prefix("## ")?).ok()?;
+    reason.starts_with(BAKED).then_some(name)
 }
 
 /// `## float 0..=500 m, default 15.0: help`.

@@ -304,7 +304,7 @@ mod dev {
             };
             personal.create().unwrap();
             let mut mods = mw_mods::Mods::open(adapter, mw_mods::UserDirs::new(&user), "test").unwrap();
-            mods.profile.personal = Some(personal.id.clone());
+            mods.profile.personal = Some(sf_mods::PersonalMod { id: personal.id.clone(), baked: std::collections::BTreeSet::new() });
             let loaded = mods.load(&sf_script::API_VERSION);
             // As a first start: the files come after the scan.
             let mut store = sf_tunables::Tunables::default();

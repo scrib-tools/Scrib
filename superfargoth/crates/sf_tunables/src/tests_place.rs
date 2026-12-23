@@ -213,3 +213,27 @@ fn a_removed_line_uncovers_the_contents_value() {
     t.set_by(pull, Value::Float(1.0), SetBy::Preset).unwrap();
     assert_eq!(t.get(pull), &Value::Float(1.0), "a preset ranks above both");
 }
+
+/// A value a bake uses is there to read. An older file's line for it goes; a person's stays, word for word.
+#[test]
+fn a_baked_value_is_help_only() {
+    let mut t = store();
+    let spec = Spec::float("kite.sail_m", 1.5).float_range(0.0, 9.0).unit(Unit::Meters).help("Its width").lifetime(Lifetime::Bake);
+    let sail = t.register(spec).unwrap();
+    let older = "## float 0..=9 m, default 1.5: Its width\n#kite.sail_m = 1.5\n\n# my note\n";
+    let text = render(&t, "kite", &["host"], older);
+    assert!(text.contains("\n## float 0..=9 m, default 1.5: Its width\n## kite.sail_m = 1.5  # baked: "), "{text}");
+    assert!(!text.contains("\n#kite.sail_m") && text.contains("\n# my note\n"), "{text}");
+    assert_eq!(text.matches("kite.sail_m").count(), 1);
+    assert!(parse(&text).lines.is_empty());
+    assert_eq!(render(&t, "kite", &["host"], &text), text, "stable");
+    t.set_by(sail, Value::Float(2.5), SetBy::Mod).unwrap();
+    let again = render(&t, "kite", &["host"], &text);
+    assert_eq!(again, text.replace("kite.sail_m = 1.5", "kite.sail_m = 2.5"), "another mod's value");
+
+    let mine = format!("{again}\nkite.sail_m  = 4.0 # wider\n");
+    let kept = render(&t, "kite", &["host"], &mine);
+    assert!(kept.contains("## kite.sail_m = 2.5  # baked: ") && kept.contains("\nkite.sail_m  = 4.0 # wider\n"), "{kept}");
+    assert_eq!(kept.matches("kite.sail_m").count(), 2, "{kept}");
+    assert_eq!(render(&t, "kite", &["host"], &kept), kept, "stable");
+}

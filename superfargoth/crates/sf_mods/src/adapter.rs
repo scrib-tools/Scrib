@@ -203,6 +203,8 @@ pub struct RecordCx<'a> {
     pub db: &'a mut RecordDb,
     pub files: ModFiles<'a>,
     pub(crate) sources: &'a HashMap<ModId, SourceId>,
+    /// Tunables this mod's files cannot set ([`PersonalMod::baked`](crate::PersonalMod::baked)).
+    pub(crate) not_applied: Option<&'a BTreeSet<String>>,
     pub(crate) issues: &'a mut Vec<ModIssue>,
 }
 

@@ -247,3 +247,49 @@ fn a_mods_lines_reach_the_running_waters_as_they_are_built() {
     let _ = std::fs::remove_dir_all(&tmp);
     assert_eq!(seen, [true, false]);
 }
+
+/// The person's own tunables folder is not read by the bake: a line there for a setting the water was baked with leaves the
+/// baked water in the world. A switch that is not part of the bake works from there, and an ordinary mod's line, which the
+/// bake reads too, says that the water is out of date.
+#[test]
+fn a_line_in_the_persons_folder_does_not_take_a_baked_water_away() {
+    use sf_tunables_bevy::sf_tunables::presets::apply_mod_values;
+    let tmp = std::env::temp_dir().join(format!("bevyrrowind-personal-waters-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let write = |path: &str, text: &str| {
+        let path = tmp.join(path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+        std::fs::write(path, text).expect("written");
+    };
+    write("game/Data Files/Morrowind.esm", "");
+    write("user/profiles/test.toml", "enabled = [\"other\"]\n");
+    let install = mw_install::MorrowindInstall::open(tmp.join("game")).expect("an empty install");
+    let mut lake = waters("lake", vec![], vec![], vec![Pool { at: DVec2::new(50.0, 0.0), level: 4.0 }]);
+    lake.folder = Some(tmp.join("water"));
+    let solved_with = settings(&mut App::new(), None);
+    assert!(solve_or_load(&job(&lake, solved_with), &tmp.join("water")).network.is_ok());
+    let listed = crate::water::WATER_CORE_TUNABLES.iter().chain(TUNABLES).copied();
+    let baked = sf_tunables_bevy::sf_tunables::baked_names(listed);
+    let runs = |other: &str, mine: &str| {
+        for (id, lines) in [("other", other), ("mine", mine)] {
+            write(&format!("user/mods/{id}/mod.toml"), &format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\".\"]\n"));
+            write(&format!("user/mods/{id}/tunables/{id}.toml"), lines);
+        }
+        let adapter = mw_mods::MwAdapter::new(install.clone(), Vec::new());
+        let mut mods = mw_mods::Mods::open(adapter, mw_mods::UserDirs::new(tmp.join("user")), "test").expect("opens");
+        mods.profile.personal = Some(sf_mods::PersonalMod { id: sf_mods::ModId::new("mine").expect("an id"), baked: baked.clone() });
+        let loaded = mods.load(&semver::Version::new(0, 1, 0));
+        let mut app = App::new();
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), AssetPlugin::default(), TunablesPlugin));
+        let values = sf_tunables_bevy::presets::mod_values(&loaded.records);
+        apply_mod_values(&mut app.world_mut().resource_mut::<Tunables>(), values.iter().map(|(name, r, by)| (name.as_str(), r, by.clone())));
+        let mut inputs = crate::water::WaterInputs::default();
+        inputs.running.push((lake.clone(), Vec::new()));
+        crate::water::add_running(&mut app, &mut inputs);
+        app.world().contains_resource::<WaterNetworks>()
+    };
+    let line = "water.network.manning_n = 0.05\n";
+    let seen = [runs("", ""), runs("", line), runs("", "water.network.world = false\n"), runs(line, "")];
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert_eq!(seen, [true, true, false, false]);
+}

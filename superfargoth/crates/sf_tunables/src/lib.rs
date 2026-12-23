@@ -39,7 +39,7 @@ mod tests_place;
 #[cfg(test)]
 mod tests_presets;
 
-pub use def::{AnyDef, Def, Id, Type};
+pub use def::{AnyDef, Def, Id, Type, baked_names};
 pub use dump::Row;
 pub use feature::{
     Availability, Category, Cost, Effect, FeatureSwitch, FeatureSwitches, OffValue, SwitchError,

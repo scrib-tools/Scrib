@@ -364,7 +364,7 @@ impl Plugin for FailOnRefusals {
 
 /// Every catalogued def: the [`CATALOG`] slices, then the live A/B switches' tunables
 /// (`live_switches::LIVE`, built per row, so not a `TUNABLES` slice of their own).
-fn catalog_defs() -> impl Iterator<Item = (&'static str, &'static dyn AnyDef)> {
+pub fn catalog_defs() -> impl Iterator<Item = (&'static str, &'static dyn AnyDef)> {
     let listed = CATALOG.iter().flat_map(|(krate, defs)| defs.iter().map(move |d| (*krate, *d)));
     let live = crate::live_switches::LIVE.iter().map(|row| ("mw_devtools_bevy::live_switches", row.def as &'static dyn AnyDef));
     listed.chain(live)

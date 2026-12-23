@@ -3,6 +3,7 @@
 //! over `<user data>/mods` (`--user-data`). The `bevyrrowind mods ...` CLI
 //! (inspect and edit profiles) stays in the binary (`apps/bevyrrowind/src/mods.rs`).
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
@@ -10,7 +11,7 @@ use std::time::Instant;
 use mw_install::MorrowindInstall;
 use mw_mods::{Mods, MwAdapter, UserDirs};
 use mw_records::LoadedContent;
-use sf_mods::{LoadedProfile, ModId, Severity, TunablesFolder};
+use sf_mods::{LoadedProfile, ModId, PersonalMod, Severity, TunablesFolder};
 use sf_records::RecordDb;
 use sf_tunables::Tunables;
 use sf_vfs::{MemSource, Vfs, VfsSource};
@@ -119,6 +120,8 @@ pub struct MyTunables {
     pub namespaces: &'static [&'static str],
     /// Every tunable at the value a start with these records gives it.
     pub in_effect: fn(&RecordDb) -> std::result::Result<Tunables, String>,
+    /// The tunables a bake uses: no bake reads the folder, so a line for one of them is not applied.
+    pub baked: fn() -> BTreeSet<String>,
     /// Write the folder and bring it up to date; else it only loads, if it is there.
     pub write: bool,
 }
@@ -192,8 +195,10 @@ fn open_as(install: &MorrowindInstall, records: bool, selection: &Selection, min
     let mut mods = Mods::open(adapter, user, &selection.profile)?;
     // The run decides, not the player's list.
     mods.profile.enabled.retain(|m| *m != folder.id);
-    if mine.is_some() && folder.root.join(sf_mods::MANIFEST_FILE).is_file() {
-        mods.profile.personal = Some(folder.id);
+    if let Some(mine) = mine
+        && folder.root.join(sf_mods::MANIFEST_FILE).is_file()
+    {
+        mods.profile.personal = Some(PersonalMod { id: folder.id, baked: (mine.baked)() });
     }
     Ok(mods)
 }
@@ -310,7 +315,7 @@ mod tests {
     use sf_mods::MANIFEST_FILE;
     use sf_records::RecordId;
     use sf_tunables::presets::{RecordValue, TunableRecord};
-    use sf_tunables::{SetBy, Spec};
+    use sf_tunables::{Lifetime, SetBy, Spec};
 
     use super::*;
 
@@ -322,7 +327,7 @@ mod tests {
     /// A registry of made-up tunables with what `db` sets.
     fn in_effect(db: &RecordDb) -> std::result::Result<Tunables, String> {
         let mut store = Tunables::default();
-        for spec in [Spec::float("kite.pull_n", 3.0), Spec::int("kite.knots", 1), Spec::bool("host.kite.tail", true)] {
+        for spec in [Spec::float("kite.pull_n", 3.0), Spec::int("kite.knots", 1), Spec::bool("host.kite.tail", true), Spec::float("kite.sail_m", 1.5).lifetime(Lifetime::Bake)] {
             let id = store.register(spec).map_err(|e| e.to_string())?;
             let name = store.var(id).name().to_owned();
             if let Some(record) = db.get::<TunableRecord>(&RecordId::new(&name)) {
@@ -332,7 +337,7 @@ mod tests {
         Ok(store)
     }
 
-    const PLAYED: MyTunables = MyTunables { namespaces: &["host"], in_effect, write: true };
+    const PLAYED: MyTunables = MyTunables { namespaces: &["host"], in_effect, baked: || ["kite.sail_m".to_owned()].into(), write: true };
 
     /// An empty install and a mod `other` that sets one of the tunables; the profile lists `extra` too.
     fn setup(root: &Path, extra: &str) -> (MorrowindInstall, Selection) {
@@ -400,6 +405,21 @@ mod tests {
         assert_eq!(value(&other, "kite.pull_n"), Some(RecordValue::Float(5.0)));
         assert!(other.get(&ModId::new(MY_TUNABLES).unwrap()).is_none());
         assert_eq!(std::fs::read_to_string(&kite).unwrap(), "kite.pull_n = 6.5\n", "and leaves it as it is");
+    }
+
+    /// A line for a baked value: one warning with its file and line, no value, and the line stays.
+    #[test]
+    fn a_line_for_a_baked_value_is_told_and_not_applied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (install, selection) = setup(tmp.path(), "");
+        let kite = tmp.path().join("user/mods/my-tunables/tunables/my/kite.toml");
+        write(&kite, "kite.sail_m = 4 # wider\nkite.knots = 3\n");
+        let (loaded, _) = run(&install, &selection, Some(&PLAYED));
+        assert_eq!((value(&loaded, "kite.sail_m"), value(&loaded, "kite.knots")), (None, Some(RecordValue::Int(3))));
+        let told = skipped_lines(&loaded.report);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].starts_with("my-tunables: ") && told[0].contains("tunables/my/kite.toml:1: kite.sail_m is baked"), "{told:?}");
+        assert!(std::fs::read_to_string(&kite).unwrap().contains("\nkite.sail_m = 4 # wider\n"));
     }
 
     #[test]

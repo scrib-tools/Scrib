@@ -14,7 +14,7 @@ use crate::adapter::{RecordFile, record_folder};
 use crate::repo::{FileKind, declared_files, is_folder_mod, origin};
 use crate::{
     Area, ContentAdapter, IssueKind, LoadOrderError, ModFiles, ModId, ModIssue, ModManifest, ModReport, ModRepository,
-    ModSummary, Profile, RecordCx, ScriptLimits, resolve_load_order,
+    ModSummary, PersonalMod, Profile, RecordCx, ScriptLimits, resolve_load_order,
 };
 
 /// One mod as loaded.
@@ -83,7 +83,7 @@ impl LoadedProfile {
     /// The mods that make up the game a save or a bake belongs to: all but the player's own values
     /// ([`Profile::personal`]).
     pub fn shared_mods(&self) -> impl Iterator<Item = &LoadedMod> {
-        self.mods.iter().filter(|m| self.profile.personal.as_ref() != Some(m.id()))
+        self.mods.iter().filter(|m| self.profile.personal_id() != Some(m.id()))
     }
 
     /// The mod whose layer `source` is.
@@ -234,12 +234,12 @@ impl LoadedProfile {
 
 /// Step 4: one record source per mod in load order, each mod's record files
 /// applied through the adapter for their extension, then adapters finish. The
-/// `personal` mod ([`Profile::personal`]) depends on every other.
+/// `personal` mod ([`Profile::personal`]) depends on every other, and its lines for baked tunables are left out.
 fn record_step(
     entries: impl Iterator<Item = (ModManifest, Range<u16>)>,
     vfs: &Vfs,
     adapters: &[&dyn ContentAdapter],
-    personal: Option<&ModId>,
+    personal: Option<&PersonalMod>,
     check_files: bool,
     issues: &mut Vec<ModIssue>,
 ) -> (RecordDb, Vec<LoadedMod>) {
@@ -250,7 +250,8 @@ fn record_step(
         adapter.register_kinds(&mut records);
     }
     for (manifest, layers) in entries {
-        let mut depends_on: Vec<SourceId> = if personal == Some(&manifest.id) {
+        let personal = personal.filter(|p| p.id == manifest.id);
+        let mut depends_on: Vec<SourceId> = if personal.is_some() {
             sources.values().copied().collect()
         } else {
             manifest.dependencies.keys().chain(manifest.optional.keys()).filter_map(|d| sources.get(d).copied()).collect()
@@ -276,7 +277,7 @@ fn record_step(
                 }
                 continue;
             };
-            let mut cx = RecordCx { manifest, source, db: &mut records, files, sources: &sources, issues };
+            let mut cx = RecordCx { manifest, source, db: &mut records, files, sources: &sources, not_applied: personal.map(|p| &p.baked), issues };
             if let Err(e) = adapter.apply_records(&mut cx, &file) {
                 let kind = IssueKind::RecordFile { path, line: e.line, column: e.column, message: e.message };
                 issues.push(ModIssue::new(Some(&manifest.id), kind));
@@ -367,7 +368,7 @@ fn resolve<'a>(repo: &'a ModRepository, profile: &Profile, api: &Version, issues
         }
     };
     let mut enabled: Vec<ModId> = Vec::with_capacity(profile.enabled.len());
-    for id in profile.enabled.iter().filter(|id| profile.personal.as_ref() != Some(id)) {
+    for id in profile.enabled.iter().filter(|id| profile.personal_id() != Some(id)) {
         if enabled.contains(id) {
             issue(id, IssueKind::DuplicateInProfile);
             continue;
@@ -428,7 +429,7 @@ fn resolve<'a>(repo: &'a ModRepository, profile: &Profile, api: &Version, issues
             issue(&manifest.id, IssueKind::OptionalMissing { dependency: dependency.clone() });
         }
     }
-    if let Some(id) = &profile.personal {
+    if let Some(id) = profile.personal_id() {
         match usable(id) {
             Ok(manifest) => order.push(manifest),
             Err(kind) => issue(id, kind),

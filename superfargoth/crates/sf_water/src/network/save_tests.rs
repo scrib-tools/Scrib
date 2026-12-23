@@ -149,3 +149,13 @@ fn any_name_has_a_folder_of_its_own_inside_the_root() {
         assert!(seen.insert(folder.to_string_lossy().to_lowercase()), "{name:?} shares a folder");
     }
 }
+
+/// What is in the key of a kept water is declared as baked: a value set where no bake reads it would leave the water behind.
+#[test]
+fn every_setting_in_the_key_is_declared_as_baked() {
+    let mut store = sf_tunables::Tunables::default();
+    let _ = NetworkSettings::of(&mut store, |_| ());
+    assert_eq!(store.len(), 14, "every setting but the threads");
+    let other: Vec<&str> = store.iter().map(|(_, t)| t).filter(|t| t.meta().lifetime != sf_tunables::Lifetime::Bake).map(sf_tunables::Tunable::name).collect();
+    assert_eq!(other, Vec::<&str>::new());
+}

@@ -182,7 +182,7 @@ Single player is a host. Presentation tunables never feed gameplay (CONTRIBUTING
 | `Respawn` | to things spawned after the change; existing ones keep theirs until they respawn (cell reload, `respawn <system>` command) | mesh slab sizes, runtime-imported (uncooked) models' LOD ends (cooked LOD chains re-range live, T5c) | "applies to new spawns" |
 | `Recompile` | live, but changes a shader def: pipelines re-specialise (a hitch; pipeline-warmup's catalog holds each preset's variants) | cascade count, PCF/PCSS choice, parallax steps | "recompiles pipelines" |
 | `Restart` | stored, read at the next start (id Tech latch) | thread counts, pipelined rendering, texture cap, compute threads | "applies on restart" |
-| `Bake` | part of the bake key; `bevyrrowind bake` picks it up | `FarLevels.handoff`, `CookSettings`, precombine rules | "needs a re-bake" |
+| `Bake` | part of the bake key; `bevyrrowind bake` picks it up; never from the generated folder | `FarLevels.handoff`, `CookSettings`, precombine rules | "needs a re-bake" |
 
 `sf_ui::SettingApply` (`Live`, `Confirm`, `Restart`) maps onto these for menu rows; `Confirm` stays a menu
 behaviour on top of `Live`/`Recompile`.
@@ -241,6 +241,13 @@ behaviour on top of `Live`/`Recompile`.
     so an override is no `RecordConflict`. `LoadedProfile::shared_mods` (the fingerprint, `ProfileIdentity`) leaves it out.
     Benchmarks, screenshots, bakes and tests never load it, even if the profile lists it. A release build loads an
     existing folder in interactive runs and doesn't write it.
+  - **Baked values** (`Lifetime::Bake`: in the key of a kept product) are never set from the folder, since no bake, benchmark or
+    screenshot reads it: a changed `water.network.*` made the game refuse the baked river, and a new bake could not help. The file
+    shows name and value on a `##` line only; a person's own line stays, is not applied, and is a warning with file and line at
+    start and at each reload (`PersonalMod::baked`, from `sf_tunables::baked_names`). In an ordinary mod nothing changes. Read
+    from mods by a bake today: `water.network.*` (but `world`, `tile_m`, `show`, `draw`), `water.fall.min_drop_m`, `min_grade`,
+    `drowned_m`, `water.solids.gap_m`, `terrain.ground_shapes`. The other baked ones (`map.bake.*`, `rockgen.*`, `anim.cook.*`,
+    `mw.interact.measure.*`: defaults only; `ai.nav.link.*`, `ai.nav.route.*`: `bake --set`) are not wired to a mod's line yet.
 - **Perf harness**: `--set` is a run setting like `--off` and `--env`, so `perf suite --arm "b:--set
   shadow.lamp.count=4"` and `perf sweep --var set:shadow.lamp.count --values 0,4,8` need only the parser
   (`bevyrrowind/apps/bevyrrowind/src/perf/sweep.rs` `Step`, `ab.rs` arms). Every perf report gets a "tunables"

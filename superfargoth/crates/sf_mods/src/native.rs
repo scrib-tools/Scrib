@@ -63,13 +63,18 @@ impl ContentAdapter for NativeRecords {
 }
 
 /// Each line that can't be read is skipped with a warning at its line; whether a name exists and takes
-/// the value is known where the records apply, which names the line too ([`TunableRecord::at`]).
+/// the value is known where the records apply, which names the line too ([`TunableRecord::at`]). So is the
+/// line of a personal mod for a baked value ([`PersonalMod::baked`](crate::PersonalMod::baked)).
 fn apply_tunables(cx: &mut RecordCx<'_>, file: &VfsPath, text: &str) -> Result<(), RecordFileError> {
     let place = place::parse(text);
     for bad in place.bad {
         cx.skipped_line(file, bad.line, bad.message);
     }
     for line in place.lines {
+        if cx.not_applied.is_some_and(|names| names.contains(&line.name)) {
+            cx.skipped_line(file, line.line, format!("{} is baked, so it is not set from here: set it in a mod of your own, then bake again", line.name));
+            continue;
+        }
         let record = TunableRecord { value: line.value, source: line.reason, at: format!("{file}:{}", line.line) };
         let id = RecordId::new(&line.name);
         cx.db.define(cx.source, id, record).map_err(|e| RecordFileError::new(e.to_string()).at(line.line, 1))?;

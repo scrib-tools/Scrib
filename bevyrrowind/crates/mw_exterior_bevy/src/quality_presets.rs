@@ -220,6 +220,13 @@ fn every_tunable(db: &RecordDb) -> Result<Tunables, String> {
     Ok(store)
 }
 
+/// The tunables of both catalogs that a bake uses: a person's own folder cannot set them
+/// (`mw_boot_bevy::mods::MyTunables`).
+pub fn baked_tunables() -> std::collections::BTreeSet<String> {
+    let own = CATALOG.iter().flat_map(|(_, defs)| defs.iter().copied());
+    sf_tunables_bevy::sf_tunables::baked_names(mw_devtools_bevy::perf::tunables::catalog_defs().map(|(_, def)| def).chain(own))
+}
+
 /// Every tunable of the game at the value a start with `db`'s records gives it: the game settings, what the mods set, then the
 /// graphics levels saved in the options menu. The flags and environment of one run are left out: the
 /// person's tunables files show these values (`mw_boot_bevy::mods::MyTunables`) and stay the same from run
@@ -627,7 +634,8 @@ mod tests {
     }
 
     /// The person's folder over the real catalog: every tunable is in one file, at what a plain start gives it,
-    /// and with every `#` gone each file reads without a bad line and the registry takes every value.
+    /// and with every `#` gone each file reads without a bad line and the registry takes every value. What a bake
+    /// uses, and only that, stands on a help line (`##`).
     #[test]
     fn the_tunables_folder_holds_the_whole_catalog() {
         use sf_tunables_bevy::sf_tunables::place::parse;
@@ -643,15 +651,20 @@ mod tests {
         assert!(done.failed.is_empty(), "{:?}", done.failed);
         assert!(folder.refresh(&store).written.is_empty(), "a second start writes nothing");
 
+        let baked = baked_tunables();
         let mut held: BTreeMap<String, usize> = BTreeMap::new();
         let mut fresh = every_tunable(mw_environment_bevy::shadow_tunables::base_records()).unwrap();
         for path in &done.written {
             let text = std::fs::read_to_string(path).unwrap();
-            let bare = |line: &str| line.strip_prefix('#').filter(|l| !l.starts_with('#')).unwrap_or(line).to_owned();
-            let place = parse(&text.lines().map(bare).collect::<Vec<_>>().join("\n"));
+            let uncommented = |line: &str| {
+                let shown = line.strip_prefix("## ").filter(|l| l.contains("  # baked: "));
+                shown.or_else(|| line.strip_prefix('#').filter(|l| !l.starts_with('#'))).unwrap_or(line).to_owned()
+            };
+            let place = parse(&text.lines().map(uncommented).collect::<Vec<_>>().join("\n"));
             assert!(place.bad.is_empty(), "{}: {:?}", path.display(), place.bad);
             for line in place.lines {
                 *held.entry(line.name.clone()).or_default() += 1;
+                assert_eq!(line.reason.starts_with("baked: "), baked.contains(&line.name), "{}", line.name);
                 let record = tp::TunableRecord { value: line.value, source: String::new(), at: String::new() };
                 let refused = tp::apply_mod_values(&mut fresh, [(line.name.as_str(), &record, "mine")]);
                 assert!(refused.is_empty(), "{refused:?}");
@@ -1328,5 +1341,18 @@ mod tests {
             max_distance_m: 300.0,
         };
         assert_eq!(get(&app), want);
+    }
+
+    /// Not applied from a person's folder: what the saved water, ground and map were made with. What a start reads anew is.
+    #[test]
+    fn what_a_bake_uses_is_told_from_what_a_start_reads() {
+        let baked = baked_tunables();
+        for name in ["water.network.cell_m", "water.network.solids", "water.fall.min_drop_m", "water.solids.gap_m", "terrain.ground_shapes", "map.bake.m_per_px"] {
+            assert!(baked.contains(name), "{name}");
+        }
+        for name in ["water.network.world", "water.network.tile_m", "water.network.draw", "terrain.sand_look.ripple_steps", "map.reveal.cell_m"] {
+            assert!(!baked.contains(name), "{name}");
+        }
+        println!("{} baked: {baked:?}", baked.len());
     }
 }

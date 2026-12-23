@@ -30,7 +30,7 @@ pub use manifest::{Content, MANIFEST_FILE, ManifestError, ModId, ModManifest, No
 pub use native::NativeRecords;
 pub use order::{LoadOrderError, resolve_load_order};
 pub use personal::{Refreshed, TunablesFolder};
-pub use profile::{InputBindings, PROFILE_EXTENSION, Profile, ProfileError, ScriptLimits, SettingValues};
+pub use profile::{InputBindings, PROFILE_EXTENSION, PersonalMod, Profile, ProfileError, ScriptLimits, SettingValues};
 pub use repo::ModRepository;
 pub use report::{Area, IssueKind, ModIssue, ModReport, ModSummary, Severity};
 
