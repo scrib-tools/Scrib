@@ -8,6 +8,7 @@ use bevy_app::App;
 use bevy_ecs::world::World;
 use bevy_time::TimeUpdateStrategy;
 use log::warn;
+use sf_action::Tick;
 use sf_playtest::{About, Difference, EventLog, Failure, Frames, Playthrough, Skill, Start, State, Travel};
 
 use crate::{Playtest, begin};
@@ -76,6 +77,21 @@ pub struct Run {
     pub frames: Frames,
     /// Of the player's clock, from the first step to the end of the last.
     pub ticks: u32,
+    /// The clock when it began: 0 in a fresh game, later after another playthrough. The log, the failure and the page count from the game's start.
+    pub from: Tick,
+}
+
+impl Run {
+    /// Its end and its log as if the clock had begun at 0: what two runs of one seed have in common, wherever each began.
+    fn from_zero(&self) -> (State, EventLog) {
+        let since = |at: Tick| Tick(at.0.wrapping_sub(self.from.0));
+        let (mut state, mut log) = (self.state.clone(), self.log.clone());
+        if let State::Failed(failure) = &mut state {
+            failure.tick = since(failure.tick);
+        }
+        log.0.iter_mut().for_each(|e| e.tick = since(e.tick));
+        (state, log)
+    }
 }
 
 /// What a playthrough came to.
@@ -158,7 +174,7 @@ impl Play<'_> {
             app.update();
         }
         let test = app.world_mut().remove_resource::<Playtest>().ok_or("no playthrough")?;
-        let run = Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name), frames: test.frames().clone(), ticks: to.0.wrapping_sub(from.0) };
+        let run = Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name), frames: test.frames().clone(), ticks: to.0.wrapping_sub(from.0), from };
         Ok((run, (!test.ended).then_some(app)))
     }
 
@@ -188,11 +204,12 @@ impl Play<'_> {
         self.write(&one, false);
         let two = self.once(host())?;
         self.write_frames(&two, true);
-        let outcome = if two.state == one.state {
+        let ((one_ends, one_log), (two_ends, two_log)) = (one.from_zero(), two.from_zero());
+        let outcome = if two_ends == one_ends {
             Outcome::Fails(first)
         } else {
             self.write(&two, true);
-            Outcome::NotRepeatable { first, then: two.state.clone(), parts: one.log.difference(&two.log) }
+            Outcome::NotRepeatable { first, then: two.state.clone(), parts: one_log.difference(&two_log) }
         };
         Ok((outcome, vec![one, two]))
     }

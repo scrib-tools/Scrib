@@ -132,7 +132,7 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
   walked), the step that failed, or why it was not played. A red or unreadable one does not stop the others.
 - **One start of the game for all that pass:** between two the host takes the game back to its start (`Host::back`). `leave_unsaved` does it as the pause menu's way to the main menu, without a save,
   and deletes the saves of the test's own folder first, so the menu offers no Continue. After a red one, or a file that ended outside a game, the next gets a fresh game. Settings a quest changed stay.
-- A red one is repeated alone, as ever. Red after others and green alone is "does not repeat", and its line names who played before it: something of theirs was left in the game.
+- A red one is repeated alone, as ever; the two are compared from their own first tick (`Run::from`), since the clock of a shared game goes on. Red after others and green alone is "does not repeat", and its line names who played before it: something of theirs was left in the game.
 - `talk`, `ask` and `take` are the engine's now (`phrases.rs`). `ask` is a whole conversation in one step: the person, the rows, words of the last reply (`hears`), the leave. Words that stood there
   from an earlier reply count too: where that matters, hold a number (`Gained`) against it.
 - In the sample, in CI: `quests/job.ron` and after it `quests/stone.ron`, which looks for what the first might have left (medal, save, dead brute). In the game: `bevyrrowind playtest quests`; `m2` is
