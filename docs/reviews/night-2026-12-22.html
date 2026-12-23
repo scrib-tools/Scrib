@@ -49,6 +49,7 @@
 <li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
 <li>Your own footsteps, by the boots you wear.</li>
 <li>Murder counts as a crime.</li>
+<li>In batch 7: merchants also sell what the original gives them at random by your level; what they wear is not for sale. A repair has its sound.</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
 <li>Hit in the middle of a climb, you no longer end up inside the ledge.</li>
 </ul>
@@ -61,6 +62,8 @@
 <tr><td>Items and scrolls that cast</td><td><code>set magic.items.enabled true</code></td></tr>
 <tr><td>Picking a lock by hand (only a test opened one this way)</td><td><code>set lock.by_hand true</code></td></tr>
 <tr><td>A fighter leans toward a low target (12 hits of 23 with it, 10 of 21 without)</td><td><code>set combat.lean.enabled true</code></td></tr>
+<tr><td>Repairing your gear with a hammer from the bag (batch 7)</td><td><code>set self_repair.enabled true</code></td></tr>
+<tr><td>A bar that shows how much a person likes you (batch 7)</td><td><code>set ui.dialogue.standing true</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
 <tr><td>Bows: draw, aim, shoot</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
 <tr><td>Pictures in the save list</td><td><code>set save.thumbnail.on true</code></td></tr>
@@ -71,12 +74,10 @@
 <li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
 <li>Quests did not know who had died, so no job that asks for a kill could be finished.</li>
 <li>After saving indoors and coming back, walking out put you under the ground (BG-404).</li>
-<li>F5 on the main menu could replace good quicksaves with a broken one.</li>
 <li>Bandits and creatures did not attack on sight; a rat fell through the floor (BG-424); doors jammed on people behind them (BG-408).</li>
 <li>Cave rats bit twice as hard as the original's odds allow (BG-433).</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
-<li>The use prompt chose somebody behind you instead of the door you faced (BG-405).</li>
 <li>A stolen thing stayed drawn on its shelf, and the robbed smith hit you to death while the guard talked (BG-383, BG-384).</li>
 </ul>
 <h2>Still wrong</h2>
@@ -91,14 +92,12 @@
 <h2>Decisions taken for you</h2>
 <ul>
 <li>A save you chose is never replaced by another without asking. Three automatic and two quick saves are kept; your own are never removed.</li>
-<li>Using a book reads it. Reading someone else's book is no theft, taking it is.</li>
 <li>Someone you attack always knows who did it. Other witnesses may not recognise you in poor light, and then there is no bounty.</li>
 <li>Walking is on Caps Lock because the test scenes use Alt. Lockpicking by hand adds no key.</li>
 <li>Casting is a move like drinking: slow walking only, and being knocked out of it costs no magicka.</li>
-<li>If you choose nothing, you are a Dark Elf Spellsword born under the Lady.</li>
 <li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>Nothing was refused. The main version has the first five batches since 14:05 on 23 December, and its test scenes open again. The next batch joins ten helpers' work (faces and hair, themes, your own HUD layout, more by controller, ladders, fuller shops). New Game, save, quit and Continue give the same world in it; most of the rest has not been looked at in the game. It waits for its automatic tests; about half of its lost frame time on Medium has a known cause and is repaired, the rest is accepted for the merge. The test player that should play quests without a window still finds no main menu. On by default without having been seen working: the hand reaching out on use, people and you blocking each other (off: <code>set move.bodies_block.enabled false</code>), and sliding off an edge (off: <code>set move.edge_slide.enabled false</code>).</p>
+<p>Nothing was refused. The main version has six batches. The seventh is being put together: faster checks of what is visible, lamps, closed screens that cost nothing, a preparation step that ends at once when nothing changed. Eight more helpers' branches join it as their automatic tests turn green. None of these has been played yet.</p>
 </body></html>
