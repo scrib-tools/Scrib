@@ -19,6 +19,7 @@ use crate::def::{EffectKey, EffectTable, Tag};
 use crate::facts::Conditions;
 use crate::op::{EffectEntry, Range};
 use crate::settings::Limits;
+use crate::step::ticks_for;
 use crate::trigger::Trigger;
 
 /// The words content defines.
@@ -90,7 +91,7 @@ fn sources(id: &RecordId, spell: &SpellData, words: &Words, effects: &EffectTabl
     main.cost = Some(spell.cost.unwrap_or(cost));
     main.cost_of.clone_from(&spell.cost_of);
     main.skill.clone_from(&spell.skill);
-    main.cooldown = ticks(spell.cooldown_s, limits.dt);
+    main.cooldown = ticks_for(spell.cooldown_s, limits.dt);
     if let Some(casting) = spell.casting {
         main.casting = Some(casting);
     }
@@ -150,7 +151,7 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
                     while_running: Some(EffectKey::new(effect)),
                     when: Conditions::parse(when, None).map_err(|e| format!("word {} `{}`: when{e}", word.at, word.id))?,
                     chance: *chance,
-                    cooldown: ticks(*cooldown_s, limits.dt),
+                    cooldown: ticks_for(*cooldown_s, limits.dt),
                     to: *to,
                     then,
                 });
@@ -243,9 +244,4 @@ fn add_tags(source: &mut SourceDef, tags: &[Tag]) {
             source.tags.push(tag.clone());
         }
     }
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "saturating float-to-int cast")]
-fn ticks(seconds: f32, dt: f32) -> u32 {
-    if dt > 0.0 { (seconds / dt).round() as u32 } else { 0 }
 }

@@ -8,7 +8,7 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use crate::tests_lab::{FOE, LIFE, Lab, ME, POWER, stats};
 use crate::*;
 
-const CONTENT: &str = r#"[
+pub(crate) const CONTENT: &str = r#"[
   define(kind: "sf.effects.effect", id: "lab_burn", value: (does: Pool(pool: Fixed("life"), mode: Hurt), tags: ["element.fire"], flags: (harmful: true))),
   define(kind: "sf.effects.effect", id: "lab_mend", value: (does: Pool(pool: Fixed("life"), mode: Heal), tags: ["timed"])),
   define(kind: "sf.effects.effect", id: "lab_ward", value: (does: Mark, grants: ["state.warded"])),
@@ -30,7 +30,7 @@ const CONTENT: &str = r#"[
 ]"#;
 
 /// The tables of the files in order, each its own source, the issues as shown.
-fn built(files: &[&str], limits: &Limits) -> (MagicTables, Vec<String>) {
+pub(crate) fn built(files: &[&str], limits: &Limits) -> (MagicTables, Vec<String>) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).unwrap();
     for (i, text) in files.iter().enumerate() {
@@ -42,7 +42,7 @@ fn built(files: &[&str], limits: &Limits) -> (MagicTables, Vec<String>) {
     (tables, issues.iter().map(|i| format!("{i} ({})", i.by)).collect())
 }
 
-fn source<'a>(t: &'a MagicTables, id: &str) -> &'a SourceDef {
+pub(crate) fn source<'a>(t: &'a MagicTables, id: &str) -> &'a SourceDef {
     t.sources.iter().find(|s| s.id.as_str() == id).unwrap()
 }
 

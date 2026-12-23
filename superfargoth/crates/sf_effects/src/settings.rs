@@ -1,4 +1,4 @@
-//! The tunables of magic made of words (magic.md "Tunables"); those of casting and of triggers come with their systems.
+//! The tunables of magic made of words (magic.md "Tunables"); `magic.words.enabled` comes with the game that reads it.
 
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
 
@@ -30,13 +30,53 @@ pub const WORDS_MIN_COST_SHARE: Def<f32> = def!(float "magic.words.min_cost_shar
     .help("Spells made of words: the least a part costs, as a share of its price without changes")
     .source(Source::Guess);
 
+/// `magic.trigger.max_depth`.
+pub const TRIGGER_MAX_DEPTH: Def<i64> = def!(int "magic.trigger.max_depth" = 3)
+    .range(0, 8)
+    .unit(Unit::Count)
+    .help("Triggers of spells and items: how many releases may lead to each other (0: no trigger fires)")
+    .source(Source::Guess);
+
+/// `magic.trigger.max_per_tick`.
+pub const TRIGGER_MAX_PER_TICK: Def<i64> = def!(int "magic.trigger.max_per_tick" = 64)
+    .range(1, 1024)
+    .unit(Unit::Count)
+    .help("Triggers of spells and items: the most releases in one fixed tick, for the whole world; the rest are dropped and logged")
+    .source(Source::Guess);
+
 /// This crate's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &WORDS_MAX,
     &WORDS_MAX_THEN,
     &WORDS_REPEAT_SHARE,
     &WORDS_MIN_COST_SHARE,
+    &TRIGGER_MAX_DEPTH,
+    &TRIGGER_MAX_PER_TICK,
 ];
+
+/// What [`crate::fire`] keeps to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TriggerLimits {
+    /// Releases that led to each other.
+    pub max_depth: u8,
+    /// Releases of one tick, for the whole world.
+    pub max_per_tick: usize,
+}
+
+impl Default for TriggerLimits {
+    fn default() -> Self {
+        let plain = Self { max_depth: 0, max_per_tick: count(TRIGGER_MAX_PER_TICK.default_value()) };
+        plain.deep(TRIGGER_MAX_DEPTH.default_value())
+    }
+}
+
+impl TriggerLimits {
+    /// With `v` of [`TRIGGER_MAX_DEPTH`].
+    #[must_use]
+    pub fn deep(self, v: i64) -> Self {
+        Self { max_depth: u8::try_from(v).unwrap_or_default(), ..self }
+    }
+}
 
 /// What [`crate::compile`] keeps to.
 #[derive(Clone, Copy, Debug, PartialEq)]

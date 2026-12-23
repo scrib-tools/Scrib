@@ -343,7 +343,7 @@ fn check_word(data: &WordData, effects: &EffectTable, stats: &StatTable) -> Resu
             not_below_0("times", change.times)?;
             if change.plus.is_finite() { Ok(()) } else { Err(format!("plus: must be a number, not {}", change.plus)) }
         }),
-        Word::Then { effect, duration_s, on, when, chance, cooldown_s, .. } => {
+        Word::Then { effect, duration_s, on, to, when, chance, cooldown_s } => {
             over_0("duration_s", *duration_s)?;
             not_below_0("cooldown_s", *cooldown_s)?;
             if !(0.0..=1.0).contains(chance) {
@@ -353,6 +353,9 @@ fn check_word(data: &WordData, effects: &EffectTable, stats: &StatTable) -> Resu
                 return Err(format!("effect `{effect}` is no `Mark`; the effect of a `Then` word only stands there while it waits"));
             }
             on.check()?;
+            if matches!((on, to), (When::Every(_), Toward::Other)) {
+                return Err("to: with `Every` there is no `Other`; say `Me`".to_owned());
+            }
             Conditions::parse(when, Some(stats)).map(|_| ()).map_err(|e| format!("when{e}"))
         }
     }

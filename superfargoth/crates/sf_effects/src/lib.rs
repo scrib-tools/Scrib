@@ -17,7 +17,7 @@
 //! `Request` archetype ([`EffectRequest`]). Slice E4 (saves): [`EffectsSave`] with tick rebasing and
 //! drift reports, and [`reregister`] for loaded sheets; the Bevy shell is `sf_effects_bevy`.
 //! Magic as files (magic.md): tags ([`Tagged`]), `needs` ([`Conditions`]), and spells as sentences of words ([`MagicTables`],
-//! [`compile`]); the runs of [`Trigger`]s and of [`Casting`] are not built yet.
+//! [`compile`]); [`Trigger`]s ([`fire`], [`every`]) release one source from another. The run of [`Casting`] is not built yet.
 //! Worn items: [`worn_ops`]; casting an item and its charge come later.
 
 mod active;
@@ -68,9 +68,12 @@ pub use standard::{
 };
 pub use save::{EffectsLoadReport, EffectsSave, reregister};
 pub use step::{EffectEnv, apply, apply_book, tick};
-pub use settings::{Limits, TUNABLES, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE, WORDS_REPEAT_SHARE, count};
+pub use settings::{
+    Limits, TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, TUNABLES, TriggerLimits, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
+    WORDS_REPEAT_SHARE, count,
+};
 pub use tags::{Carried, SILENCED, Tagged};
-pub use trigger::{Toward, Trigger, When};
+pub use trigger::{Released, Toward, Trigger, TriggerClock, TriggerEnv, TriggerFact, When, every, fire, refuse_rings};
 pub use words::{Words, compile};
 pub use worn::{WornSource, worn_ops};
 
@@ -88,6 +91,8 @@ mod tests_worn;
 mod tests_lab;
 #[cfg(test)]
 mod tests_tags;
+#[cfg(test)]
+mod tests_trigger;
 #[cfg(test)]
 mod tests_words;
 #[cfg(test)]

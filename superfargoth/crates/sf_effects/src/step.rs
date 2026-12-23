@@ -23,6 +23,7 @@ use crate::rules::{
     roll,
 };
 use crate::tags::{Carried, SILENCED, Tagged};
+use crate::trigger::{TriggerFact, When};
 
 /// What the step reads besides the active set and the book: content tables, the rules, the
 /// target's own sheet (the caster of `Cast`) and the world clock (power recharges).
@@ -130,9 +131,25 @@ pub fn apply_book(
         match op {
             EffectOp::Inflict { source, class, caster, entries, flags, rolls } => {
                 let landing =
-                    Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls };
+                    Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls, depth: 0 };
                 let cured = step.inflict(env, set, &landing, ctx.ids, out);
                 step.unlearn(book, &cured, out);
+            }
+            EffectOp::Land { source, class, caster, entries, flags, rolls, depth } => {
+                let landing =
+                    Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls, depth: *depth };
+                let cured = step.inflict(env, set, &landing, ctx.ids, out);
+                step.unlearn(book, &cured, out);
+            }
+            EffectOp::Release { source, item, target, rolls, depth } => {
+                let Some(def) = env.sources.get(source) else {
+                    step.book_reject(source, BookRejection::UnknownSource, out);
+                    continue;
+                };
+                let source = SourceRef { item: *item, ..def.source_ref() };
+                let (class, entries, target) = (def.class, &def.effects, *target);
+                let leaving = Leaving { source: &source, class, entries, target, aim: target, rolls: *rolls, depth: *depth };
+                step.deliver(env, set, book, &leaving, ctx.ids, out);
             }
             EffectOp::End { instance, reason } => step.end_instance(set, *instance, *reason, out),
             EffectOp::EndBySource { record } => {
@@ -149,7 +166,7 @@ pub fn apply_book(
             }
             EffectOp::UseItem { item, source, entries, cost, charge, target, rolls } => {
                 let source = SourceRef { record: source.clone(), item: Some(*item) };
-                let cast = Leaving { source: &source, class: SourceClass::ItemCast, entries, target: *target, rolls: *rolls };
+                let cast = Leaving { source: &source, class: SourceClass::ItemCast, entries, target: *target, aim: None, rolls: *rolls, depth: 0 };
                 step.use_item(env, set, book, &cast, (*cost, *charge), ctx.ids, out);
             }
             EffectOp::Learn { source } => step.learn(env, set, book, source, ctx.ids, out),
@@ -205,7 +222,7 @@ pub(crate) fn start_ops(
 
 /// `round(seconds / dt)`; float-to-int `as` saturates (negative and NaN give 0).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "saturating float-to-int cast")]
-fn ticks_for(seconds: f32, dt: f32) -> u32 {
+pub(crate) fn ticks_for(seconds: f32, dt: f32) -> u32 {
     if dt > 0.0 { (seconds / dt).round() as u32 } else { 0 }
 }
 
@@ -231,13 +248,17 @@ struct CastOp<'a> {
     rolls: RollSeed,
 }
 
-/// What leaves the caster's hand: a cast's entries, or a used item's.
+/// What leaves the caster's hand: a cast's entries, a used item's, or what a trigger releases.
 struct Leaving<'a> {
     source: &'a SourceRef,
     class: SourceClass,
     entries: &'a [EffectEntry],
+    /// Whom touch entries strike.
     target: Option<ActorRef>,
+    /// Whom target entries fly at.
+    aim: Option<ActorRef>,
     rolls: RollSeed,
+    depth: u8,
 }
 
 /// The entries by range: self entries land now on the caster, the rest leave as requests
@@ -251,7 +272,8 @@ fn split_delivery(c: &Leaving<'_>, caster: ActorRef) -> (EffectList, SmallVec<[E
             Range::Target => far.push(e.clone()),
         }
     }
-    let delivery = |entries| Delivery { source: c.source.clone(), class: c.class, caster, entries, rolls: c.rolls };
+    let delivery =
+        |entries| Delivery { source: c.source.clone(), class: c.class, caster, entries, rolls: c.rolls, aim: c.aim, depth: c.depth };
     let mut requests = SmallVec::new();
     if let Some(target) = c.target
         && !touch.is_empty()
@@ -272,6 +294,8 @@ struct Landing<'a> {
     entries: &'a [EffectEntry],
     flags: InstanceFlags,
     rolls: RollSeed,
+    /// How many releases led to it.
+    depth: u8,
 }
 
 impl Landing<'_> {
@@ -652,6 +676,17 @@ impl Step<'_> {
         if kept.is_empty() {
             return cured;
         }
+        if let Some(carrier) = l.caster {
+            out.facts.push(TriggerFact {
+                on: When::Lands,
+                carrier,
+                other: Some(target),
+                source: Some(l.source.clone()),
+                amount: Some(kept.iter().map(|(.., magnitude)| magnitude).sum()),
+                distance_m: None,
+                depth: l.depth,
+            });
+        }
         let id = ids.alloc();
         let who = Owner { id, class: l.class, caster: l.caster };
         let mut src = ActiveSource {
@@ -823,7 +858,7 @@ impl Step<'_> {
             let flags = InstanceFlags { ignore_resist: true, ..InstanceFlags::default() };
             let rolls = RollSeed(ids.next);
             let landing =
-                Landing { source: &sref, class: def.class, caster: Some(owner), entries: &def.effects, flags, rolls };
+                Landing { source: &sref, class: def.class, caster: Some(owner), entries: &def.effects, flags, rolls, depth: 0 };
             let cured = self.inflict(env, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }
@@ -930,7 +965,7 @@ impl Step<'_> {
         }
         out.events.push(EffectEvent::CastSucceeded { caster, source: def.id.clone(), tick });
         let source = def.source_ref();
-        let leaving = Leaving { source: &source, class: def.class, entries: &def.effects, target: c.target, rolls: c.rolls };
+        let leaving = Leaving { source: &source, class: def.class, entries: &def.effects, target: c.target, aim: None, rolls: c.rolls, depth: 0 };
         self.deliver(env, set, book, &leaving, ids, out);
     }
 
@@ -948,7 +983,7 @@ impl Step<'_> {
         if !own.is_empty() {
             let flags = InstanceFlags::default();
             let landing =
-                Landing { source: c.source, class: c.class, caster: Some(self.target), entries: &own, flags, rolls: c.rolls };
+                Landing { source: c.source, class: c.class, caster: Some(self.target), entries: &own, flags, rolls: c.rolls, depth: c.depth };
             let cured = self.inflict(env, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }

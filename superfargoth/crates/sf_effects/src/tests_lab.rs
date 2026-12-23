@@ -11,7 +11,8 @@ use sf_stats::{
 
 use crate::{
     ActiveSet, ActorRef, Body, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut, EffectRequest,
-    EffectRules, EffectTable, GameMinutes, RollSeed, SourceTable, SpellBook, Tag, apply_book, tick,
+    EffectRules, EffectTable, GameMinutes, Released, RollSeed, SourceTable, SpellBook, Tag, TriggerClock, TriggerEnv, TriggerFact,
+    TriggerLimits, apply_book, every, fire, tick,
 };
 
 pub(crate) const LIFE: StatIdx = StatIdx(0);
@@ -53,6 +54,13 @@ pub(crate) struct Lab {
     ids: EffectIdAlloc,
     pub events: Vec<EffectEvent>,
     pub requests: Vec<EffectRequest>,
+    pub limits: TriggerLimits,
+    clocks: BTreeMap<ActorRef, TriggerClock>,
+    /// What happened since the triggers were last asked.
+    pub facts: Vec<TriggerFact>,
+    /// For the start of the next [`Lab::turn`].
+    pub queue: Vec<(ActorRef, EffectOp)>,
+    pub dropped: usize,
 }
 
 impl Lab {
@@ -80,6 +88,11 @@ impl Lab {
             ids: EffectIdAlloc::default(),
             events: Vec::new(),
             requests: Vec::new(),
+            limits: TriggerLimits::default(),
+            clocks: [ME, FOE].map(|who| (who, TriggerClock::default())).into(),
+            facts: Vec::new(),
+            queue: Vec::new(),
+            dropped: 0,
         }
     }
 
@@ -128,6 +141,58 @@ impl Lab {
         }
         self.events.extend(out.events);
         self.requests.extend(out.requests);
+        self.facts.extend(out.facts);
+    }
+
+    /// The whole tick as the host runs it: what waits, the triggers, the end of the tick; what touches or flies at
+    /// somebody lands on the next.
+    pub(crate) fn turn(&mut self) {
+        for (who, op) in std::mem::take(&mut self.queue) {
+            self.run(who, &[op]);
+        }
+        self.ask_triggers();
+        self.step();
+        for request in std::mem::take(&mut self.requests) {
+            match request {
+                EffectRequest::Touch { target, delivery } => self.queue.push((target, delivery.inflict())),
+                EffectRequest::Launch(d) => self.queue.extend(d.aim.map(|aim| (aim, d.inflict()))),
+                EffectRequest::Effect { .. } => {}
+            }
+        }
+    }
+
+    pub(crate) fn ask_triggers(&mut self) {
+        let mut out = Released::default();
+        let mut clocks = std::mem::take(&mut self.clocks);
+        {
+            let bodies = |who| {
+                let b: &Being = self.beings.get(&who)?;
+                Some(Body { sheet: Some(b.sheet.view(&self.stats)), tags: &b.tags, active: &b.set })
+            };
+            let (defs, sources, limits, tick) = (&self.defs, &self.sources, self.limits, self.tick);
+            let env = TriggerEnv { defs, sources, bodies: &bodies, limits, tick, dt: DT };
+            for fact in &self.facts {
+                fire(&env, fact, clocks.get_mut(&fact.carrier).unwrap(), &mut out);
+            }
+            for (who, clock) in &mut clocks {
+                every(&env, *who, clock, &mut out);
+            }
+        }
+        self.clocks = clocks;
+        self.facts.clear();
+        self.queue.extend(out.ops);
+        self.dropped += out.dropped;
+    }
+
+    /// On which ticks `effect` landed on `who`.
+    pub(crate) fn landed(&self, who: ActorRef, effect: &str) -> Vec<u32> {
+        self.events
+            .iter()
+            .filter_map(|e| match e {
+                EffectEvent::Applied { target, effect: e, tick, .. } if *target == who && e.as_str() == effect => Some(*tick),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The end of the tick: what runs ages on everybody.
