@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4491,
-    "T": 1176,
-    "C": 2599,
-    "?": 716
+    "rows": 4440,
+    "T": 1187,
+    "C": 2542,
+    "?": 711
   },
   "crates": {
     "bevyrrowind": {

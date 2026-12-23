@@ -10,7 +10,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_input::keyboard::KeyboardInput;
 use bevy_input::mouse::MouseWheel;
 use bevy_input_focus::InputFocus;
-use sf_ui_bevy::{UiActionEvent, UiNavEvent, UiRebindEvent};
+use sf_ui_bevy::{FileDragAndDrop, UiActionEvent, UiNavEvent, UiRebindEvent};
 
 /// `Or` of a list of any length (Bevy's takes fifteen).
 macro_rules! any_of {
@@ -59,6 +59,7 @@ screens! {
     MainMenu: crate::MainMenuScreen,
     Options: crate::OptionsScreen,
     Loading: crate::LoadingScreen,
+    Setup: crate::SetupScreen,
 }
 
 /// Every set of [`Open`].
@@ -73,12 +74,19 @@ pub(crate) struct Arrived<'w, 's> {
     actions: MessageReader<'w, 's, UiActionEvent>,
     rebinds: MessageReader<'w, 's, UiRebindEvent>,
     wheel: MessageReader<'w, 's, MouseWheel>,
+    drops: MessageReader<'w, 's, FileDragAndDrop>,
 }
 
 impl Arrived<'_, '_> {
     fn any(&mut self) -> bool {
         // All of them are read: no `||`.
-        let counts = [self.navs.read().count(), self.actions.read().count(), self.rebinds.read().count(), self.wheel.read().count()];
+        let counts = [
+            self.navs.read().count(),
+            self.actions.read().count(),
+            self.rebinds.read().count(),
+            self.wheel.read().count(),
+            self.drops.read().count(),
+        ];
         counts.iter().any(|n| *n > 0)
     }
 }

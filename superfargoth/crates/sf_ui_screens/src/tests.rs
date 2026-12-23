@@ -4699,6 +4699,8 @@ mod tests_sheet;
 mod tests_standing;
 #[path = "tests_map.rs"]
 mod tests_map;
+#[path = "tests_setup.rs"]
+mod tests_setup;
 #[path = "tests_stick.rs"]
 mod tests_stick;
 #[path = "tests_pad.rs"]
