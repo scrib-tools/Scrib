@@ -149,7 +149,7 @@ impl Rpg {
         let effects = rules.db.rule(idx).effects.clone();
         let Some(base) = self.content.actors.get(&resolved.speaker).map(|a| a.facts.id.clone()) else { return };
         let ctx = ConversationCtx { player: resolved.player, speaker: resolved.speaker, speaker_base: base, choice: None };
-        self.apply_dialogue_effects(&ctx, &effects, sheets);
+        let _ = self.apply_dialogue_effects(&ctx, &effects, sheets);
     }
 }
 

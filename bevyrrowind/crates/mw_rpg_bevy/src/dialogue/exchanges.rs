@@ -281,7 +281,7 @@ impl Rpg {
     pub(crate) fn exchange_learned(&mut self, player: PlayerId, speaker: ActorKey, effect: &DialogueEffect, sheets: &dyn mw_rpg::MwSheets) {
         let Some(base) = self.content.actors.get(&speaker).map(|a| a.facts.id.clone()) else { return };
         let ctx = ConversationCtx { player, speaker, speaker_base: base, choice: None };
-        self.apply_dialogue_effects(&ctx, std::slice::from_ref(effect), sheets);
+        let _ = self.apply_dialogue_effects(&ctx, std::slice::from_ref(effect), sheets);
     }
 }
 

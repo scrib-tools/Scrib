@@ -317,6 +317,10 @@ pub enum EntryKind {
         skill: String,
         text: String,
     },
+    /// Something the game tells the player beside the talk (an item given, a script's message).
+    Notice {
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -632,6 +636,17 @@ impl DialogueView {
         }
     }
 
+    /// A line that nobody says, in the host's words.
+    pub fn notice(&mut self, text: impl Into<String>) {
+        self.push_notice(EntryKind::Notice { text: text.into() });
+    }
+
+    /// A notice is scrolled to only when the step brought no line: a new line is read from its top.
+    fn push_notice(&mut self, kind: EntryKind) {
+        let id = self.push(kind);
+        self.scroll_to.get_or_insert(id);
+    }
+
     /// Journal notices from the events of a step (consecutive additions share one notice).
     pub fn apply_events(&mut self, events: &[RpgEvent]) {
         for event in events {
@@ -648,7 +663,7 @@ impl DialogueView {
                     self.version += 1;
                 }
             } else {
-                self.push(EntryKind::JournalUpdated {
+                self.push_notice(EntryKind::JournalUpdated {
                     quests: quest.iter().cloned().collect(),
                 });
             }

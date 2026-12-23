@@ -26,7 +26,7 @@ use sf_records::RecordId;
 use sf_rpg::checks::{self, CheckError, CheckMode, CheckTry};
 use sf_rpg::options::{self, OptionEnv};
 use sf_rpg::rules::{Concept, DialogueEffect, DialogueMemory, DialogueTick, MemoryView, Query, QueryCtx, Req, RuleFired, RuleIdx};
-use sf_rpg::{ConversationCtx, DialogueOutput, DialogueRules};
+use sf_rpg::{ConversationCtx, DialogueOutput, DialogueRules, RpgEvent};
 use sf_rpg_ui::{CheckShown, DialogueView, LIKELY_FROM, OddsEdges, UNLIKELY_BELOW, option_row};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
@@ -148,14 +148,15 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
 }
 
 impl Rpg {
-    /// Applies an answer's effects for `ctx` (its speaker and player).
-    pub(crate) fn apply_dialogue_effects(&mut self, ctx: &ConversationCtx, effects: &[DialogueEffect], sheets: &dyn MwSheets) {
+    /// Applies an answer's effects for `ctx` (its speaker and player). Returns what happened, for a talk to tell.
+    pub(crate) fn apply_dialogue_effects(&mut self, ctx: &ConversationCtx, effects: &[DialogueEffect], sheets: &dyn MwSheets) -> Vec<RpgEvent> {
+        let mut events = Vec::new();
         for e in effects {
             if let Some(op) = effect_op(e, sheets) {
-                let events = self.apply(None, ctx, op, sheets);
-                debug_assert!(events.is_empty() || matches!(e, DialogueEffect::Fact { .. } | DialogueEffect::Learn(_)), "{e:?}");
+                events.extend(self.apply(None, ctx, op, sheets));
             }
         }
+        events
     }
 
     /// A stat's display name from a fact key (`player.stat.<id>`), else the key.
@@ -213,7 +214,8 @@ impl Rpg {
         self.after(talk, view, &picked.out, sheets);
         let effects: Vec<DialogueEffect> =
             picked.out.iter().filter_map(|o| if let DialogueOutput::Effect(e) = o { Some(e.clone()) } else { None }).collect();
-        self.apply_dialogue_effects(&ctx, &effects, sheets);
+        let events = self.apply_dialogue_effects(&ctx, &effects, sheets);
+        self.tell(view, ctx.player, &events);
         if let Some(concept) = &picked.answered {
             self.passives(view, &ctx, concept, mem, now, settings, sheets);
         }

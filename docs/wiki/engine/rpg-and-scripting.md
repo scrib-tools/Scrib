@@ -153,6 +153,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Rpg::text_for`). `Rpg::apply` expands a `MessageBox` when it queues it (its globals are that moment's); a book's text at
   opening (`reading.rs`). The key words (`^ActionJump`) last, from the keymap in use (`dialogue/key_words.rs`; one more word:
   a line there). Not done: key words in what people say.
+- **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
+  look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items
+  (what was really taken) into the log. A journal entry through `apply(None, …)` (scripts, barks, console) waits in
+  `Rpg::journal_added` for `show_events`: a toast, or the log of a talk in front; a button-less `MessageBox` goes the same way. Words: `sJournalEntry`,
+  `sNotifyMessage60`-`63`, else Fluent (`dialogue-item-*`, `DialogueWords::items`). Silent: a load, the new game's hand-off
+  (`skip_chargen`), items moved outside a talk, a bribe, a nameless item. Off: a message is always a toast.
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.

@@ -465,6 +465,17 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   font and look, and this walk through real data.
 - Status: awaiting owner. Source: quests.md "Tracked quest".
 
+### DJ-18: The player is told what a quest did (ROADMAP 2.4, 2026-12-23)
+- Kind: real place, `cargo dev view "Seyda Neen" --set mw.quest.notices=true`. Off in the game; console `mw.quest.notices true` or
+  `false`, live.
+- Do: Shift+U (the ring), talk to Fargoth (E), "ring", give it back: the log names the ring that left. Goodbye. Console:
+  `Journal "<quest>" <stage>` with a quest and stage of your data: a toast.
+- Questions (yes/no): 1. Do you see in the talk what you gave and got? 2. Is the journal toast noticed without being in the way?
+  3. On by default?
+- Proof: `mw_rpg_bevy` `dialogue::notice_tests` (6; reachable: `a_reward_is_named_in_the_talk`,
+  `a_scripts_journal_entry_shows_once_outside_a_talk`), made-up records. Not proven headless: the look, this walk through real data.
+- Status: awaiting owner. Source: `docs/wiki/engine/rpg-and-scripting.md` "What a quest did, told".
+
 ## Inventory (ROADMAP 2.2c, INV1; `superfargoth/docs/specs/inventory.md`)
 
 ### INV1: the character screen (`cargo dev scene level-inventory`, 12:00, default flags)

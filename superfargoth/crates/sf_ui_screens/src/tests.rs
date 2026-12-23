@@ -358,6 +358,19 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
     assert!(kinds.iter().any(|c| c.contains("notice")), "{kinds:?}");
 }
 
+/// What the host tells beside the talk is a line of the log, in its words and the notice look.
+#[test]
+fn dialogue_draws_a_hosts_notice() {
+    let mut ui = Ui::new();
+    let root = open_dialogue(&mut ui);
+    ui.world_mut().get_mut::<DialogueScreen>(root).unwrap().view.notice("Two lamps for you.");
+    ui.frames(2);
+    let entries: Vec<_> = dialogue(&ui, root).1.entries().collect();
+    assert_eq!(entries.len(), 2, "after the greeting");
+    assert_eq!(ui.text_of(entries[1].1), "Two lamps for you.");
+    assert!(ui.class_of(entries[1].1).contains("notice"));
+}
+
 #[test]
 fn dialogue_gamepad_focus_and_link_cursor() {
     let mut ui = Ui::new();
