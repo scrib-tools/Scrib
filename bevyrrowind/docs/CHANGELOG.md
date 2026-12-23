@@ -2,6 +2,9 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Preparing the game's data: ends at once when nothing changed (`--full` looks at everything), each source and each cooked model is read once, ground textures at the size the graphics preset loads (`bake --quality`, `terrain.layers.bake_floor_px`). Not timed on a cold bake yet.
+- 2026-12-23 Less work where nothing happens, second part: closed screens, the crime rules, people who did not change and what follows the RPG state rest until something changes. Counted headless.
+- 2026-12-23 Scripts hide and show things that have no script of their own, by name; a new game hides whom the skipped character generation hides (DQ-7 part). The use prompt keeps its words while you look at the same thing.
 - 2026-12-23 Swings, arrows and throws break crates, barrels, pots and baskets (C14); what breaks is a record file mods extend; breaking someone's crate is a crime; pieces keep their size (BG-155, BG-156). Scene level-touch-lab, not seen yet (IN-BREAK).
 - 2026-12-23 A dropped scripted item keeps what its script remembers, also over a save (BG-310).
 - 2026-12-23 Loose things collide with all of their parts; hollow ones could lack a leg or a wall (`body.cook`, prepared again once). The first start no longer prepares walking tiles nobody uses; who gets tiles is a record (`sf.nav.agent`).
