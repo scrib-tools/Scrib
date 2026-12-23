@@ -61,6 +61,9 @@ dynamic read still match. `Store` (`store.rs:56`): `objects/ab/cdef..`, `traces.
 A file read to hash it (`Inputs::hash_file`) is handed to the step of the same build, so a cold bake reads it once and the
 product is made of the bytes its hash is of (`handover.rs`: 256 MiB at most, dropped with the build). A few bytes behind a
 large raw product: `RunCx::product_tail`. `Baker::pin` (`pin.rs`) runs a step later over a finished bake's products, into another store.
+Decoded products are shared by digest with a byte limit (`decoded.rs` `Decoded`, one per type in `Baker::shared`; a hit records the same
+input as a miss). `sf_model::steps::read_cooked` reads cooked models that way (256 MiB; far field, static scene, demand); `mw_bake`
+drops them after the far field and after the demand (`Baker::drop_shared`). A node decodes a submesh once (`sf_lod/src/submeshes.rs`).
 `bevyrrowind bake` (`apps/bevyrrowind/src/main.rs:126,750`) runs `mw_boot_bevy/src/bake.rs:23` in this order: models
 (`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook` (`mw_bake/src/lib.rs:151`), exterior
 (`terrain.*`, `world.*`), nav (`mw.nav.cell/links/space/agents`, `nav.tiles/links/routes`), far field (`lod.*`), actors
@@ -70,7 +73,12 @@ It prints a `BakeSummary` and saves the profile manifest.
 `FarBake::bake_worldspaces` (`sf_lod/src/bake.rs`) goes texture averages (`lod.texture`, one per texture and kind of mean),
 policies, nodes: a product that several threads want at once is made by each of them, so what is shared comes first.
 
-**Nothing changed.** A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
+**The preset decides one product.** `terrain.layers` is baked at the size the next start loads: `bake --quality`, else `BEVYRROWIND_QUALITY`,
+else the options menu's saved picks (`machine.toml`), else High, found by the game's own code (`mw_exterior_bevy/src/quality_presets.rs`
+`next_start`, `at_start`). The size is part of the stamp below, so a preset with larger ground textures makes the next bake look and add
+the larger product; presets that need the same size do not. [Terrain](terrain.md).
+
+**Nothing changed.** (A content file or archive that could not be read, `sf_mods` `ModIssue::unread`, leaves no stamp: the next bake looks again.) A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
 profile fingerprint, executable, tunables, animation folders). The next bake ends right after `load_content` when the stamp,
 the manifest, every object and the solved waters are still the same (`sf_bake/src/finish.rs` `Store::last_finish`); else it
 says why it looks. A refusal that fails no bake (a rejected clip, a map) is told again by every skip; a disk error leaves no

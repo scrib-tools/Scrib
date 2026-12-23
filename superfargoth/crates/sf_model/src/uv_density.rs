@@ -28,7 +28,7 @@
 use serde::{Deserialize, Serialize};
 use sf_bake::{BakeError, PlanCx, ProductKey, RunCx, Step};
 
-use crate::steps::MeshCookStep;
+use crate::steps::{MeshCookStep, read_cooked};
 use crate::{Cooked, CookedModel, FormatError};
 
 /// Areas at or below this (m² or UV²) are degenerate (UE's `SMALL_NUMBER`).
@@ -117,12 +117,16 @@ pub struct UvDensity {
 impl UvDensity {
     /// The density of one cooked product (`Cooked::Skinned` from its bind pose).
     pub fn of(cooked: &Cooked) -> Result<Self, FormatError> {
-        let model = match cooked {
-            Cooked::Static(m) => m,
-            Cooked::Skinned(s) => &s.model,
-            Cooked::Skipped { .. } => return Ok(Self::default()),
-        };
-        Ok(Self { materials: uv_density(model)? })
+        match cooked {
+            Cooked::Static(m) => Self::of_model(Some(m)),
+            Cooked::Skinned(s) => Self::of_model(Some(&s.model)),
+            Cooked::Skipped { .. } => Self::of_model(None),
+        }
+    }
+
+    /// [`Self::of`] the product's geometry; none for a skipped cook.
+    pub fn of_model(model: Option<&CookedModel>) -> Result<Self, FormatError> {
+        Ok(Self { materials: model.map(uv_density).transpose()?.unwrap_or_default() })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -155,10 +159,9 @@ impl Step for MeshUvDensityStep {
         Ok(())
     }
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
-        let bytes = cx.product(MeshCookStep::ID, subject)?;
-        let err = |e: FormatError| BakeError::step(&ProductKey::new(Self::ID, subject), e);
-        let cooked = Cooked::from_bytes(&bytes).map_err(err)?;
-        Ok(UvDensity::of(&cooked).map_err(err)?.to_bytes())
+        let cooked = read_cooked(cx, MeshCookStep::ID, subject)?;
+        let density = UvDensity::of_model(cooked.model()).map_err(|e| BakeError::step(&ProductKey::new(Self::ID, subject), e))?;
+        Ok(density.to_bytes())
     }
 }
 

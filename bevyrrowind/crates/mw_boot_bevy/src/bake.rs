@@ -20,13 +20,21 @@ pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`). `full`: look at every
-/// product even when nothing changed since the last finished bake ([`mw_bake::finish`]).
+/// product even when nothing changed since the last finished bake ([`mw_bake::finish`]). `ground`: the ground texture arrays the
+/// game will load, told once the content's records are there ([`world::ground_cap`]).
 #[allow(clippy::too_many_lines)]
-pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tunables::Tunables, full: bool) -> Result {
+pub fn run(
+    install: &MorrowindInstall,
+    cache: Option<PathBuf>,
+    tunables: &sf_tunables::Tunables,
+    full: bool,
+    ground: impl FnOnce(&sf_records::RecordDb) -> sf_terrain::LayerCap,
+) -> Result {
     let started = Instant::now();
     let root = cache_root(cache)?;
-    let (vfs, content, fingerprint, textures) = crate::mods::load_content(install, false)?;
+    let crate::mods::ProfileContent { vfs, content, fingerprint, textures, unread } = crate::mods::load_content(install, false)?;
     let loaded = started.elapsed();
+    let ground = ground(&content.db);
     let store = Store::open(&root)?;
     let profile = mw_bake::profile_name(install);
     // The user's animation libraries (animation-sources.md): optional, BYO. The slot manifest comes
@@ -34,8 +42,10 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     // missing library folder the last bake used fails here, before anything is written (BG-178).
     let anim_sources = mw_bake::sources::AnimSources::local_from_vfs(&vfs)?;
     anim_sources.check_folder(&store.load_manifest(&profile)?)?;
-    let stamp = mw_bake::finish::executable().and_then(|exe| mw_bake::finish::stamp(install, sf_bake::Digest(fingerprint), exe, tunables, &anim_sources));
+    let stamp = mw_bake::finish::executable().and_then(|exe| mw_bake::finish::stamp(install, sf_bake::Digest(fingerprint), exe, tunables, ground, &anim_sources));
     let mut finishing = mw_bake::finish::Finishing::new(&store, &profile, stamp);
+    // Content the bake goes without this time: the next one looks again.
+    finishing.left.passing.extend(unread);
     // The ragdoll table is printed by a full look only.
     let full = full || std::env::var_os("BEVYRROWIND_RAGDOLL_REPORT").is_some();
     if let Some(said) = finishing.nothing_to_do(full, || started.elapsed())? {
@@ -82,7 +92,7 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     let mut keys = mw_bake::model_keys(&paths);
     keys.extend(mw_bake::collision::collision_keys(&paths));
     let report = baker.bake(&keys);
-    let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths);
+    let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths, ground);
     // Navmeshes (nav.md "Bake"): after the collision cook and the terrain, which the tiles read.
     let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
     let nav = mw_bake::nav::bake_nav(&mut baker, &db, &paths, nav_setup);
@@ -182,7 +192,7 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
         exterior.terrain_products
     );
     // T5 (textures.md §9): terrain layers with pack companions (`terrain.layers` time is in the step table).
-    println!("terrain layers: {layer_count}, {layer_normals} with a normal map, {layer_arms} with ARM");
+    println!("terrain layers: {layer_count}, {layer_normals} with a normal map, {layer_arms} with ARM; arrays at {}²", exterior.ground_edge);
     println!(
         "interiors: {} indexed in {:.2?}; door links {}, unresolved link ends {}",
         exterior.interiors, exterior.interior_index, exterior.door_links, exterior.unresolved_link_ends
@@ -404,7 +414,7 @@ fn map_part(
 /// ends the last bake's finish, which names its manifest: [`sf_bake::Look::Manifest`]).
 pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Option<PathBuf>, map_png: Option<PathBuf>) -> Result {
     let root = cache_root(cache)?;
-    let (vfs, content, _, _) = crate::mods::load_content(install, false)?;
+    let crate::mods::ProfileContent { vfs, content, .. } = crate::mods::load_content(install, false)?;
     let db = Arc::new(content.db);
     let vfs = Arc::new(vfs);
     let read = Store::open(&root)?;

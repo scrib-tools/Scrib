@@ -401,6 +401,8 @@ Boot bake runs it after the cook and prints `texture.demand: N cells, C clusters
 per cluster, D distinct textures, E entries without UV density, in t`. Tests exact (`uv_density/tests.rs`,
 `demand/tests.rs`, `demand/tests/bake.rs`). For S4: one `Demand` per (cluster, texture) with the eye-to-sphere distance.
 
+**Ground arrays baked at the size that loads** (2026-12-23, decided by the agents, owner to confirm): the bake makes `terrain.layers` only at what the chosen preset and the 1 GiB budget keep, never under 1024² for a preset's sake (`terrain.layers.bake_floor_px`), straight from the source; replaces "always 2048".
+
 ## 10. Risks
 
 - **Static-scene batches key on material bind groups** (static-scene B3b-2): S2's material touch re-prepares bind

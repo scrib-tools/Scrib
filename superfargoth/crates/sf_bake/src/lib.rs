@@ -22,6 +22,7 @@
 //! through [`Inputs`], and steps hold whatever handles they need to read
 //! domain data. Spec: `docs/specs/bake.md`.
 
+mod decoded;
 mod digest;
 mod finish;
 mod handover;
@@ -29,6 +30,7 @@ mod memo;
 mod pin;
 mod store;
 
+pub use decoded::{DecodeStats, Decoded, ProductSource};
 pub use digest::Digest;
 pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
 pub use memo::{FileHashMemo, StatKey};
@@ -448,6 +450,7 @@ pub struct Baker {
     stats: Mutex<BTreeMap<&'static str, StepStats>>,
     /// Bytes all [`Handover`]s hold now.
     handed: AtomicU64,
+    shared: decoded::Shared,
 }
 
 impl Baker {
@@ -460,6 +463,7 @@ impl Baker {
             resolved: Mutex::new(HashMap::new()),
             stats: Mutex::new(BTreeMap::new()),
             handed: AtomicU64::new(0),
+            shared: decoded::Shared::default(),
         }
     }
 

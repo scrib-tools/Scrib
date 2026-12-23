@@ -263,4 +263,4 @@ pub fn merge_textures(uses: impl IntoIterator<Item = DemandTexture>) -> Vec<Dema
 pub mod bake;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
