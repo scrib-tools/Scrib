@@ -6,10 +6,10 @@
 // `skip: true` beside `steps`: New Game starts as the defaults without asking.
 // `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
 // the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
+// The steps are asked in this order; the name is the last (owner 2026-12-23).
 // Race and sex match the `player` record (avatar and dialogue still read it).
 [
   define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
-    (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
     (id: "race", title: "chargen-step-race", kind: pick_one, source: Some(Host("race")), default: Some("Dark Elf"), required: true),
     (id: "sex", title: "chargen-step-sex", kind: pick_one, source: Some(Host("sex")), default: Some("male"), required: true),
     (id: "head", title: "chargen-step-head", kind: pick_one, source: Some(Host("head"))),
@@ -17,6 +17,7 @@
     (id: "class", title: "chargen-step-class", kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true),
     (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
     (id: "review", title: "chargen-step-review", kind: review),
+    (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
   ], grants: [
     best_of([
       ("longblade", [item(id: "iron longsword", wear: true)]),
