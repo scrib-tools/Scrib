@@ -9,7 +9,10 @@
 //! - **Thrown**: a class with `own_ammo` shoots the weapon in the main hand itself, from that very stack. It is offered only while it
 //!   is the weapon the draw began with ([`Wielded`]): one swapped in meanwhile is not thrown by the old draw. The last piece of
 //!   the stack leaves the hand bare, whatever else the inventory holds of it; the default class plays once the throw has ended.
-//! - **Fighters**: an NPC's ammunition is its [`Quiver`], never the player's pack, and the other way round. [`write_launchers`] keeps its
+//! - **Fighters**: an NPC's ammunition is its [`Quiver`], never the player's pack, and the other way round. For somebody placed in the
+//!   world that is only the count of what its store holds ([`body_store`], which is saved and which a search opens): a shot takes the
+//!   piece from there, as `OpenMW` does (apps/openmw/mwrender/weaponanimation.cpp 127-181, openmw-0.48.0), and [`sync_quivers`] reads
+//!   the count again whatever else changed it. Without a place (a level's partner) the quiver is all there is. [`write_launchers`] keeps its
 //!   `Launcher` (how its full shot flies), which its brain draws and aims by, while both switches, launcher and ammunition are there.
 //! - **Launch** ([`loose`]): from `mw.combat.ranged.height_frac` of the body's height, on its axis, so no wall is ever between
 //!   the shooter and the arrow; at the command's aim ([`mw_player_bevy::shot_aim`]), else along its view ([`sf_combat::shot_direction`]). How it flies: the
@@ -44,6 +47,7 @@ use mw_rpg::MwSlot;
 use mw_walkers_bevy::physics::Dead;
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
+use sf_character_bevy::{Character, CharacterPlacement};
 use sf_combat::lead::Ballistics;
 use sf_combat::projectile::{End, Launch, ProjectileSpec};
 use sf_combat::{Shot, shot};
@@ -52,11 +56,13 @@ use sf_combat_bevy::projectile::{ClearProjectiles, LaunchProjectile, ProjectileE
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, LandShot, ShotReleased};
 use sf_controller::forward;
 use sf_records::RecordId;
+use sf_rpg::ActorKey;
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::Toasts;
 use tes3::esp::Weapon;
 
+use crate::body_loot::body_store;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::shot_look::LeftHand;
@@ -132,7 +138,7 @@ pub(crate) fn add(app: &mut App) {
         .add_message::<LaunchProjectile>()
         .add_message::<ProjectileEnded>()
         .add_message::<ClearProjectiles>()
-        .add_systems(FixedUpdate, (ready, write_launchers).chain().before(withhold_shot).before(ActionSystems::Command))
+        .add_systems(FixedUpdate, (sync_quivers, ready, write_launchers).chain().before(withhold_shot).before(ActionSystems::Command))
         .add_systems(FixedUpdate, deliver.after(ActionSystems::Command).before(CombatSystems::Step))
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
@@ -156,6 +162,19 @@ fn equipped<'a>(rpg: &Rpg, records: &'a ItemRecords, slot: MwSlot) -> Option<(Re
     let loadout = &rpg.state.pc.loadout;
     let item = &loadout.inventory().get(loadout.slot(slot.id())?)?.item;
     Some((item.clone(), records.0.get::<Weapon>(item)?))
+}
+
+/// Keeps the [`Quiver`] of somebody placed in the world at what its store holds, once it has one (module docs, "Fighters").
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn sync_quivers(rpg: Option<Res<Rpg>>, mut people: Query<(&CharacterPlacement, &mut Quiver)>) {
+    let Some(rpg) = rpg else { return };
+    for (placement, mut quiver) in &mut people {
+        let Some(store) = rpg.state.inventories.get(&ActorKey(placement.0.0)) else { continue };
+        let left = u32::try_from(store.loadout.count(&quiver.ammo)).unwrap_or(u32::MAX);
+        if quiver.left != left {
+            quiver.left = left;
+        }
+    }
 }
 
 /// The shooters [`ready`] serves; only an NPC has a [`Quiver`].
@@ -313,7 +332,7 @@ fn loose(
     making: Making,
     projectiles: Option<Res<Projectiles>>,
     mut rpg: Option<ResMut<Rpg>>,
-    mut quivers: Query<&mut Quiver, Without<PlayerBody>>,
+    mut quivers: Query<(&mut Quiver, Option<(&CharacterPlacement, &Character)>), Without<PlayerBody>>,
     mut tokens: ResMut<ProjectileTokens>,
     mut shots: ResMut<ShotsInFlight>,
     mut out: MessageWriter<LaunchProjectile>,
@@ -329,7 +348,11 @@ fn loose(
                 let stack = loadout.slot(supply(class).id()).ok_or("nothing in its ammunition's slot")?;
                 loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
             } else {
-                let mut quiver = quivers.get_mut(r.who).map_err(|_| "it carries no ammunition")?;
+                let (mut quiver, placed) = quivers.get_mut(r.who).map_err(|_| "it carries no ammunition")?;
+                if let (Some(rpg), Some((placement, Character::Record { kind, id, .. }))) = (rpg.as_mut(), placed) {
+                    let store = body_store(&mut rpg.state, &making.flights.records.0, ActorKey(placement.0.0), kind, id);
+                    store.loadout.remove(&quiver.ammo, 1).map_err(|_| "its store has no such ammunition")?;
+                }
                 quiver.left = quiver.left.saturating_sub(1);
             }
             if class.own_ammo {

@@ -334,13 +334,14 @@ Classic content may set melee `spare_allies: false`.
   needs `mw.combat.ranged.enabled`). `mw_player_bevy/src/fighter_arms.rs` gives a fighter the class of the weapon it holds when that class has a
   sheet of its own and a file `combat/tactics/<sheet>.ron`; a launcher also needs a `Quiver { ammo, left }` that fits. Else the sword's sheet, as before.
   - `mw_rpg_bevy/src/shot.rs` serves player and fighters: the shooter's own stats, an NPC's piece from its quiver, never the player's pack.
-  - **Out of arrows**: "Hand to hand" below. The quiver outlives a demotion, is not in the corpse's loot and is not saved.
+  - **Out of arrows**: "Hand to hand" below. The quiver outlives a demotion. For somebody placed in the world it counts what
+    their store holds, so it is saved and the corpse has what was not shot (2026-12-23); a level's sparring partner has only the quiver.
   - **Skill**: `bow.ron` and `crossbow.ron` leave it to `combat.npc.skill.default` (0.5): +-3 degrees on a standing target, about 0.8 m at 15 m.
   - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`.
   - **People of the world** (S8 slice 5, 2026-12-23; decided by the agents, owner to confirm; never seen; behind the same two switches):
     what the host gave a person to hold, else the roll its body is dressed from, decides its class; `Quiver` = that roll's real
     count of the best fitting ammunition, or of the thrown weapon. Rolled once, when it begins to fight: demotion gives nothing back,
-    streaming out and in fills it again (accepted). `AiCombatReach` makes the AI's ring the band's far edge less `band_margin_m` (bow
+    nor does streaming out and in. `AiCombatReach` makes the AI's ring the band's far edge less `band_margin_m` (bow
     29 m): there a walker becomes a fighter. Gone when the quiver is empty or a switch goes off. Melee people have none, as before.
     `tactics/thrown.ron`: 3 to 14 m, 2 s between throws (guesses).
   - **The weapon shows** (S8 slice 5, first part, 2026-12-23; decided by the agents, owner to confirm; never seen; no switch, melee and

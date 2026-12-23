@@ -21,7 +21,7 @@
   rolled levelled goods. Test `a_store_is_the_same_whoever_opens_it_first`; the merchant tests stay green.
 - **S4 (3)**: `settle_dead` (R/body_loot.rs, after `searched_again`, before `request_loots`): `Added<Dead>`, `Without<Searched>`, `&EquippedHeld`: the store's hands become what `held::equipped` picks, and the body counts as
   wearing its store. Test `a_body_holds_what_it_died_with`.
-- **S5 (4)**: the store is the truth, `Quiver.left` its cached count: `loose` takes 1 from `body_store` of a placed person; `sync_quivers` before `ready` sets `left` from the store when it exists. Bodies without a placement
+- **S5 (4), built 2026-12-23**: the store is the truth, `Quiver.left` its cached count: `loose` takes 1 from `body_store` of a placed person; `sync_quivers` before `ready` sets `left` from the store when it exists. Bodies without a placement
   keep the plain count. OpenMW takes the piece from the actor's own store (`apps/openmw/mwrender/weaponanimation.cpp:144`, `:170`, openmw-0.48.0). Tests in R/archer_people_tests.rs: `what_it_shot_is_gone_from_its_store`,
   `spawned_again_it_has_only_what_it_had_left`.
 
