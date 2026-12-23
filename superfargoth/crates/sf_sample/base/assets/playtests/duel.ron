@@ -1,0 +1,11 @@
+// What the test player does (format and verbs: superfargoth/docs/specs/playtest.md). One more playthrough is one more file here.
+// `skill` names who plays, a file in skill/. `seed`: all dice of the run. `limit`: ticks, 60 a second.
+(
+    description: "The brute is beaten in a bare yard",
+    start: Level("duel"),
+    seed: 1,
+    skill: "careful",
+    steps: [
+        (do: "fight", with: (foe: "sample/brute"), expect: [Died("sample/brute")], limit: 7200),
+    ],
+)

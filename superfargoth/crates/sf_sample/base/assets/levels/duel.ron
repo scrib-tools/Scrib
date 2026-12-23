@@ -1,0 +1,10 @@
+// A bare yard with the brute, for `playtests/duel.ron` (and to try by hand: `cargo run -p sf_sample duel`).
+(
+    name: "duel",
+    description: "Ground, the player and the brute, nothing else",
+    hour: Some(10.0),
+    cameras: [(name: "overview", eye: (8.0, 6.0, 8.0), target: (0.0, 1.0, 0.0))],
+    spawns: [(name: "start", at: (0.0, 0.2, 4.0), yaw: 0.0)],
+    placed: [(id: "sample/brute", at: (0.0, 0.0, -4.0), yaw: 180.0)],
+    objects: [(name: "ground", shape: Ground(size: (60.0, 60.0)), at: (0.0, 0.0, 0.0), material: Floor)],
+)

@@ -357,7 +357,7 @@ enum Taken {
     Killed,
 }
 
-fn dead() -> Fighter {
+pub(crate) fn dead() -> Fighter {
     Fighter {
         id: CharacterId(1),
         moveset: MovesetKey::of("test"),

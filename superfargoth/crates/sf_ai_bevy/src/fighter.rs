@@ -14,6 +14,10 @@
 //!   (Reynolds' arrival: the stick is the distance over the radius, full beyond it), so a fighter at its point stands.
 //! - **The drive drops** (no [`AiCombat`]): the components this module wrote go ([`AiEngaged`] marks them; an engage a
 //!   test level or a script wrote is never touched), and the host may demote the fighter when it is idle.
+//! - **The fight is over** ([`stand_down`]): combat counts whoever engages a target as a foe (`Fighter::hostile`: locks and
+//!   soft aim pick it, sprinting near it costs stamina). One this module engaged ([`AiFoe`]) stops counting once it has no
+//!   fight, no target and is hostile to nobody any more ([`AiHostilities`]); losing sight of its enemy, or a search given
+//!   up while it still remembers them, changes nothing.
 //! - **Noticing** ([`wary_fighters`], BG-428): a fighter with no fight reacts to what it hears or half sees by the rule the
 //!   walkers use ([`sf_ai::ReactState`]): Curious turns it to the place, Suspicious also steps toward it, Searching faces it ([`NpcLook`],
 //!   [`NpcSteer`], engaged with nobody). Without it a fighter with its back turned never sees who stands there.
@@ -37,6 +41,7 @@ use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
+use sf_combat_bevy::Combatant;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller::{Gait, LocomotionIntent};
 use sf_controller_bevy::{ControllerSystems, MoveIntent};
@@ -48,7 +53,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use crate::AiActor;
 use crate::body::{AiBody, loco};
 use crate::chase::{Footing, leads_to};
-use crate::combat::{AiCombat, AiCombatConfig, AiCombatSystems};
+use crate::combat::{AiCombat, AiCombatConfig, AiCombatSystems, AiHostilities};
 use crate::flight::AiFlight;
 use crate::link_cross::{LentBody, LinkCrossSettings, rests};
 use crate::perception::{AiAwareness, AiPerceptionSettings, Perceivable};
@@ -83,6 +88,11 @@ impl Default for AiFighterConfig {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiEngaged;
 
+/// This module's engage made the fighter count as a foe (module docs, "The fight is over"). One that was spawned as a foe
+/// never carries it.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiFoe;
+
 /// A fighter's reaction to something noticed ([`wary_fighters`]); while it holds a goal, the [`NpcEngage`], [`NpcLook`] and
 /// [`NpcSteer`] on this entity are the reaction's.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -105,7 +115,7 @@ pub struct AiFighterSystems;
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiFighterConfig>()
         .configure_sets(FixedUpdate, AiFighterSystems.after(AiCombatSystems))
-        .add_systems(FixedUpdate, (wary_fighters, engage_fighters, walk_fighters.after(ControllerSystems::Drive)).chain().in_set(AiFighterSystems));
+        .add_systems(FixedUpdate, (wary_fighters, engage_fighters, stand_down, walk_fighters.after(ControllerSystems::Drive)).chain().in_set(AiFighterSystems));
     let _ = app.add_tunable(&ARRIVE_M).bind_resource(|c: &mut AiFighterConfig, v| c.arrive_m = v);
 }
 
@@ -135,7 +145,7 @@ type Actors = (
     Option<&'static NpcSteer>,
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
-    (Option<&'static AiFlight>, Option<&'static NpcLook>),
+    (Option<&'static AiFlight>, Option<&'static NpcLook>, Option<&'static Combatant>, Has<AiFoe>),
     Has<LentBody>,
     Option<&'static NavCorridor>,
 );
@@ -255,7 +265,7 @@ pub fn engage_fighters(
     for (a, ch, body) in &npcs {
         targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position, rests(&body.loco)));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look), lent, nav) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look, combatant, foe), lent, nav) in &actors {
         let fighter = fighter && !lent;
         let pos = loco(body).position;
         if let Some(flight) = flight.filter(|f| fighter && !f.over) {
@@ -310,6 +320,10 @@ pub fn engage_fighters(
                     // Where it looked before the fight is the fight's now.
                     e.insert(AiEngaged).remove::<NpcLook>();
                 }
+                // Before combat's next step, which counts it as a foe; a walker is a fighter by then.
+                if !foe && target.is_some() && combatant.is_none_or(|c| !c.fighter.hostile) {
+                    e.insert(AiFoe);
+                }
             }
             None if ours => {
                 e.remove::<(NpcEngage, NpcSteer, AiEngaged)>();
@@ -326,6 +340,22 @@ pub fn engage_fighters(
             }
             _ => {}
         }
+    }
+}
+
+type Foes = (Entity, &'static AiActor, Option<&'static mut Combatant>, Option<&'static NpcEngage>);
+
+/// Whose fight is over counts as a foe no longer (module docs, "The fight is over").
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn stand_down(book: Res<AiHostilities>, mut foes: Query<Foes, (With<AiFoe>, Without<AiCombat>)>, mut commands: Commands) {
+    for (entity, actor, combatant, engage) in &mut foes {
+        if engage.is_some_and(|g| g.target.is_some()) || book.get(actor.0).is_some_and(|h| !h.is_empty()) {
+            continue;
+        }
+        if let Some(mut c) = combatant {
+            c.fighter.hostile = false;
+        }
+        commands.entity(entity).remove::<AiFoe>();
     }
 }
 

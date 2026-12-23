@@ -270,6 +270,49 @@ pub fn read_header(bytes: &[u8]) -> std::io::Result<(FileType, Vec<String>)> {
     Ok((header.file_type, header.masters.iter().map(|(m, _)| m.clone()).collect()))
 }
 
+/// Every record of a content file that can be read, and what is wrong with the rest, one line each: a file that ends
+/// inside a record keeps the ones before it, and a record that does not parse is left out alone (with its lines, for a
+/// dialogue topic: they would join the topic before it).
+pub fn read_plugin(bytes: &[u8]) -> (Plugin, Vec<String>) {
+    let mut plugin = Plugin::new();
+    let mut damage = Vec::new();
+    let mut records = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let len = bytes.get(at..at + RECORD_HEADER).map(|h| RECORD_HEADER + u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize);
+        let Some(end) = len.and_then(|len| at.checked_add(len)).filter(|end| *end <= bytes.len()) else {
+            damage.push(format!("cut off or broken at byte {at} of {}: the {} records before it are kept", bytes.len(), records.len()));
+            break;
+        };
+        records.push(at..end);
+        at = end;
+    }
+    if plugin.load_bytes(&bytes[..at.min(bytes.len())]).is_ok() {
+        return (plugin, damage);
+    }
+    plugin.objects.clear();
+    let mut lost_topic = false;
+    for range in records {
+        let tag = &bytes[range.start..range.start + 4];
+        if tag == b"INFO" && lost_topic {
+            continue;
+        }
+        let mut one = Plugin::new();
+        let read = one.load_bytes(&bytes[range.clone()]);
+        if tag != b"INFO" {
+            lost_topic = tag == b"DIAL" && read.is_err();
+        }
+        match read {
+            Ok(()) => plugin.objects.append(&mut one.objects),
+            Err(e) => damage.push(format!("{} record at byte {} left out: {e}", tag.escape_ascii(), range.start)),
+        }
+    }
+    (plugin, damage)
+}
+
+/// A record's tag, size and two flag words.
+const RECORD_HEADER: usize = 16; // tunables: const (file layout)
+
 /// Length of a content file's leading `TES3` record from its first 16
 /// bytes (tag, size, two flag words), so discovery reads only the header.
 pub fn header_len(prefix: &[u8; 16]) -> Option<usize> {

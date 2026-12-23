@@ -2,6 +2,15 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Bows, crossbows and knives get their clips from a bake over an older one (BG-473); the synthetic test levels start again (BG-480).
+- 2026-12-23 A hit deals the held weapon's own damage, with Strength, skill and weight (`mw.combat.weapon_damage.enabled`, on; the owner agreed). The rat hunt was played with it from New Game to the pay and through a restart.
+- 2026-12-23 People speak first when a quest says so, and quests take people and things away and bring them back, in view and saved (DQ-7, DQ-9). Nobody chats while fighting you (BG-377).
+- 2026-12-23 Save lists: a manual save over a quicksave is called what it is and F9 leaves it alone, the newest is on top, damaged saves are marked, a load past several saves says how many; deleting a save written over a quicksave leaves the quicksave (BG-425, BG-443).
+- 2026-12-23 Every fixed word of the framework's screens and the save notices comes from the text file (BG-426). Option pages stand in the order of a record file; the Display page chooses the monitor, also after it was unplugged (OP-2).
+- 2026-12-23 Script messages and books name the player, the place, globals and keys. A carried item's script hears that it was used, put on or read; a note opens as often as one likes while the bag is open. Scripts give what a levelled list rolls, and gold piles as coins. Quest notices built, off (`mw.quest.notices`, DJ-18).
+- 2026-12-23 No autosave messages in the main menu (BG-393); a talk accepted from far away leaves no stuck window (BG-153). Damaged clips, cut-off plugins and unreadable folders cost only what is damaged; one bad file no longer ends the bake.
+- 2026-12-23 Used objects move as their record says: lever, button, bell (scene `level-touch-lab`). Thrown, knocked and dropped things sound like what they are, off until heard (`audio.impact.enabled`, AU-9).
+- 2026-12-23 Playtest: a test player on the fixed tick fights by a skill file; two runs of one seed agree in the sample (`sf_playtest`, `sf_playtest_bevy`, PT-1). Spec for an upscaler on every GPU (`upscaler.md`).
 - 2026-12-23 A potion drunk in the bag and saved there keeps its effect after loading, as do the skill from a book or a brew and a spell just paid for; before, both the bottle and the effect were gone.
 - 2026-12-23 Standing on a crate is no safe spot: a fighter strikes at who stands as high as its weapon goes (`combat.npc.pick.height_reach_m` is the least height it tries).
 - 2026-12-23 Quests act on people: scripted objects answer a use, scripted beds offer sleep, followers and escorts walk along (doors, trips, saves), people attack when a quest says so (DQ-6, DQ-8 part, AI38).

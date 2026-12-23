@@ -95,7 +95,7 @@ pub const BLUNT_MULT: Def<f32> = def!(float "mw.combat.poise.blunt_mult" = 1.25)
     .net(Net::Gameplay);
 
 /// `mw.combat.weapon_damage.enabled`: the held weapon's record decides the damage of a hit.
-pub const WEAPON_DAMAGE: Def<bool> = def!(bool "mw.combat.weapon_damage.enabled" = false)
+pub const WEAPON_DAMAGE: Def<bool> = def!(bool "mw.combat.weapon_damage.enabled" = true)
     .help("A hit deals the held weapon's own chop, slash or thrust damage (with Strength, skill and weight); off: every weapon deals the same flat 10")
     .net(Net::Gameplay);
 

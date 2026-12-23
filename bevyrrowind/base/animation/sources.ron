@@ -530,6 +530,12 @@
       vertical: true,
       fallback: Drop,
     ),
+    // Climbing a ladder (`clips` of a ladder slot): the loops keep their root's rise, 1.10 m each (hands and feet hold while
+    // the root rises), and are driven by the metres climbed; `down` is `up` backwards, `idle` fits their first frame only.
+    // The pack's Climb_Enter / Climb_Exit are not used: 1.47 s on the spot, against a 0.35 s glide onto and off the ladder.
+    "traverse.ladder.up": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "Climb_Up_Loop")], looping: Whole, root: Progress, vertical: true, fallback: Drop),
+    "traverse.ladder.down": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "Climb_Down_Loop")], looping: Whole, root: Progress, vertical: true, fallback: Drop),
+    "traverse.ladder.idle": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "Climb_Idle_Loop")], looping: Whole, in_place: true, fallback: Drop),
     // Get-ups for Delirium's fallen hand-back (mw_delirium_bevy), one per way the body
     // lies: in place, re-based on the last frame (ends standing over the frame).
     // Quaternius first (CC0, the baseline packs), then LAFAN1 takes, lying still to

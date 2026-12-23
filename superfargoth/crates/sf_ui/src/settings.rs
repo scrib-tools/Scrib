@@ -273,6 +273,8 @@ pub struct SettingsStore {
     trial: Option<Trial>,
     /// The lists of [`Self::offer_options`], by provider id.
     offered: BTreeMap<String, Vec<SettingOption>>,
+    /// The platform traits of [`Self::set_trait`].
+    traits: BTreeMap<String, bool>,
 }
 
 impl SettingsStore {
@@ -290,7 +292,19 @@ impl SettingsStore {
             changed: IndexMap::new(),
             trial: None,
             offered: BTreeMap::new(),
+            traits: BTreeMap::new(),
         }
+    }
+
+    /// Says whether this machine has the platform trait `name` (`multi_monitor`, ...), for the
+    /// rows whose conditions ask for it ([`crate::Condition::Trait`]); again when it changes.
+    pub fn set_trait(&mut self, name: &str, present: bool) {
+        self.traits.insert(name.to_owned(), present);
+    }
+
+    /// The traits the app has spoken about; one missing here is unknown.
+    pub fn traits(&self) -> &BTreeMap<String, bool> {
+        &self.traits
     }
 
     /// Gives the options of every choice whose `options_from` is `provider`, in list order
@@ -310,6 +324,11 @@ impl SettingsStore {
         self.offered.insert(provider.to_owned(), options);
         let mut errors = Vec::new();
         for (key, slot) in &mut self.slots {
+            // A list says nothing about the settings of another one.
+            if !matches!(&slot.kind, SettingKind::Choice { options_from: Some(from), .. } if from == provider)
+            {
+                continue;
+            }
             let on_trial = self.trial.as_ref().is_some_and(|t| t.old.contains_key(key));
             if on_trial {
                 continue;

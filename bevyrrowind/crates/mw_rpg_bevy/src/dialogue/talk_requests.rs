@@ -16,15 +16,32 @@
 //! [`TalkCause::Arrest`] conversation reads `Alarmed` 1 until it closes; elsewhere the filter stays unhandled until
 //! crime or AI exposes their alarm state.
 
-use std::collections::BTreeSet;
+//!
+//! **A script's `ForceGreeting`** (DQ-9; scripting-adapter.md "ForceGreeting"): [`greet_for_scripts`] opens the talk of
+//! whoever waits in `ScriptUses::greetings`, one per frame, on the first frame without a talk, a menu or a message box.
+//! No [`TalkRequest`]: that one is refused and forgotten while the player is busy, and a script says it once. For the same
+//! reason a person without a body yet is waited for: everybody while a fade runs, then for [`GREETING_WAIT_S`] at most
+//! while their place is in the script region. A save keeps who waits and who is talking ([`unheard_greetings`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::PoisonError;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use bevy_log::{debug, warn};
+use bevy_time::Time;
+use mw_walkers_bevy::physics::Dead;
+use sf_character_bevy::CharacterPlacement;
 use sf_rpg::talk::{TalkCause, TalkClosed, TalkRequest};
 use sf_rpg::{ActorKey, PlayerId};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{Def, Net, Scope, Source, Unit, def};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
+use sf_world::{Location, PlacementId};
+use sf_world_bevy::FadeTransition;
 
-use super::{ActiveTalk, DialogueSheets, Rpg, menu_open, open_dialogue};
+use super::local_scripts::RegionCell;
+use super::{ActiveTalk, DialogueSheets, Rpg, Talkable, end_closed_talk, key, menu_open, open_dialogue};
 
 /// The speakers the `Alarmed` filter reads as 1 (in `Content`: world-side, not saved).
 pub(super) type Alarmed = BTreeSet<ActorKey>;
@@ -59,29 +76,145 @@ pub(super) fn talk_on_request(
     }
 }
 
-/// The two messages (the system runs in the host's activation chain, `dialogue::add`).
+/// `mw.dialogue.greeting_wait_s`: [`GreetingWait`].
+pub const GREETING_WAIT_S: Def<f32> = def!(float "mw.dialogue.greeting_wait_s" = 10.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("How long someone a script sends to talk to the player is waited for while their body is not in the world yet")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay);
+
+/// [`GREETING_WAIT_S`]'s effective value, in seconds of game time without a fade.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(super) struct GreetingWait(f32);
+
+impl Default for GreetingWait {
+    fn default() -> Self {
+        Self(GREETING_WAIT_S.default_value())
+    }
+}
+
+/// Since when (game time, seconds) who waits had no body.
+type Bodiless = BTreeMap<ActorKey, f32>;
+
+/// The next talk a script asked for (module docs). The person speaks from where they stand, at any distance. One without
+/// a body yet is waited for, and holds nobody up; one who can no longer come is dropped.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
+pub(super) fn greet_for_scripts(
+    mut commands: Commands,
+    mut rpg: ResMut<Rpg>,
+    mut stack: ResMut<ScreenStackRes>,
+    registry: Res<UiRegistryRes>,
+    active: Option<Res<ActiveTalk>>,
+    sheets: DialogueSheets,
+    people: Query<(Entity, Option<&CharacterPlacement>, Has<Dead>), With<Talkable>>,
+    fade: Option<Res<FadeTransition>>,
+    (time, wait): (Res<Time>, Res<GreetingWait>),
+    mut bodiless: Local<Bodiless>,
+) {
+    // Behind a fade the bodies here may be the ones that go, and those to come are not here.
+    if rpg.script_uses.greetings.is_empty() || fade.is_some_and(|f| f.is_active()) {
+        bodiless.clear();
+        return;
+    }
+    if active.is_some() || menu_open(&stack) {
+        return;
+    }
+    let now = time.elapsed_secs();
+    let mut next = None;
+    let mut gone = Vec::new();
+    for &who in &rpg.script_uses.greetings {
+        let body = people.iter().find(|(e, placement, _)| key(*e, *placement) == who).map(|(.., dead)| dead);
+        let why = match body {
+            _ if rpg.content.is_hidden(who) => "hidden",
+            Some(true) => "dead",
+            Some(false) => {
+                next = Some(who);
+                break;
+            }
+            None if !rpg.may_arrive(who) => "not here",
+            None if now - *bodiless.entry(who).or_insert(now) < wait.0 => continue,
+            None => "never came",
+        };
+        debug!("dialogue: a script's ForceGreeting on {:032x}: {why}", who.0);
+        gone.push(who);
+    }
+    // Reads only until there is something to take: `Rpg` counts as changed otherwise.
+    if next.is_none() && gone.is_empty() {
+        return;
+    }
+    let left = |who: &ActorKey| next != Some(*who) && !gone.contains(who);
+    rpg.script_uses.greetings.retain(left);
+    bodiless.retain(|who, _| left(who));
+    if let Some(who) = next {
+        open_dialogue(&mut commands, &mut rpg, &mut stack, &registry, who, &sheets, TalkCause::Script);
+    }
+}
+
+impl Rpg {
+    /// The place of `who`, who has no body, is in the script region: their cell is loaded or loading. A person nobody
+    /// placed has none.
+    fn may_arrive(&self, who: ActorKey) -> bool {
+        let overlay = self.content.overlay.0.read().unwrap_or_else(PoisonError::into_inner);
+        let moved = overlay.placed(PlacementId(who.0)).map(|(ws, p)| RegionCell::of(&Location::new(ws.clone(), p.transform.pos)));
+        self.script_locals.objects.in_region(who.0, moved.as_ref())
+    }
+}
+
+/// Whom scripts sent to the player and who has not been heard to the end, for a save: the one talking for a script now,
+/// then who waits.
+#[must_use]
+pub fn unheard_greetings(world: &World) -> Vec<ActorKey> {
+    let open = world.get_resource::<ScreenStackRes>().is_some_and(|s| s.0.is_open("dialogue"));
+    let talking = world.get_resource::<ActiveTalk>().filter(|a| open && a.cause == TalkCause::Script).map(|a| a.talk.speaker);
+    let waiting = world.get_resource::<Rpg>().map_or(&[][..], |r| &r.script_uses.greetings);
+    let waiting = waiting.iter().copied().filter(|who| talking != Some(*who));
+    talking.into_iter().chain(waiting).collect()
+}
+
+/// A load's [`unheard_greetings`]: they talk (again) once the fade is over. The talk of the world the load replaced is
+/// settled first, else its end would take its speaker's entry along.
+pub fn restore_greetings(world: &mut World, unheard: Vec<ActorKey>) {
+    if world.contains_resource::<ActiveTalk>()
+        && let Err(e) = world.run_system_cached(end_closed_talk)
+    {
+        warn!("dialogue: the talk open at a load did not end: {e}");
+    }
+    if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
+        rpg.script_uses.greetings = unheard;
+    }
+}
+
+/// The two messages and how long a script's person is waited for (the systems run in the host's activation chain,
+/// `dialogue::add`).
 pub(super) fn add(app: &mut App) {
-    app.add_message::<TalkRequest>().add_message::<TalkClosed>();
+    app.add_message::<TalkRequest>().add_message::<TalkClosed>().init_resource::<GreetingWait>();
+    let _ = app.add_tunable(&GREETING_WAIT_S).bind_resource(|w: &mut GreetingWait, v| w.0 = v);
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use bevy_app::{App, Update};
+    use bevy_time::{TimeUpdateStrategy, Virtual};
     use mw_crime::MwCrimeGmst;
     use mw_game_core::player::HOST_KEY;
     use mw_install::MorrowindInstall;
+    use mw_rpg::NoSheets;
     use mw_stats::{MwGmst, MwTable, openmw_rules};
     use sf_records::{RecordDb, RecordId};
     use sf_rpg::SessionState;
     use sf_rpg_ui::DialogueRequest;
     use sf_stats_bevy::sf_stats::{Inputs, StatOp, StatOwner};
     use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
-    use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, FilterFunction, FilterType, Npc};
+    use sf_tunables_bevy::Tunables;
+    use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, FilterFunction, FilterType, Npc, Reference, Script, StartScript};
 
     use super::super::{DialogueClose, DialogueRequestEvent, add_ui_router, close_dialogue, end_closed_talk, host_dialogue, id, registry};
-    use super::super::crime_hooks;
+    use super::super::{GlobalScripts, crime_hooks};
     use super::*;
     use crate::inventory::GOLD;
     use crate::stats::MwStats;
@@ -133,7 +266,8 @@ mod tests {
             .insert_resource(UiRegistryRes(registry()))
             .init_resource::<ScreenStackRes>()
             .init_resource::<Closed>()
-            .add_systems(Update, (talk_on_request, host_dialogue, end_closed_talk, collect).chain());
+            .init_resource::<FadeTransition>()
+            .add_systems(Update, (talk_on_request, greet_for_scripts, host_dialogue, end_closed_talk, collect).chain());
         add(&mut app);
         app
     }
@@ -208,6 +342,294 @@ mod tests {
         assert_eq!(closed(&app), [stranger.refused(), guest.refused()]);
         assert!(!app.world().contains_resource::<ActiveTalk>());
         assert!(!app.world().resource::<ScreenStackRes>().0.is_open("dialogue"));
+    }
+
+    /// `key`'s body in the world.
+    fn body(app: &mut App, key: ActorKey) -> Entity {
+        app.world_mut().spawn((Talkable, CharacterPlacement(PlacementId(key.0)))).id()
+    }
+
+    /// `synthetic`, both people in the world.
+    fn with_bodies() -> (App, Entity, Entity) {
+        let mut app = synthetic();
+        let (guard, clerk) = (body(&mut app, GUARD), body(&mut app, CLERK));
+        (app, guard, clerk)
+    }
+
+    /// A script line that says `who->ForceGreeting`.
+    fn force(app: &mut App, who: &str) {
+        let line = format!("\"{who}\"->ForceGreeting");
+        app.world_mut().resource_mut::<Rpg>().run_console(&line, None, &NoSheets).unwrap();
+    }
+
+    fn talking(app: &App) -> Option<(ActorKey, TalkCause)> {
+        app.world().get_resource::<ActiveTalk>().map(|a| (a.talk.speaker, a.cause))
+    }
+
+    fn waiting(app: &App) -> usize {
+        app.world().resource::<Rpg>().script_uses.greetings.len()
+    }
+
+    fn close(app: &mut App) {
+        let screen = app.world().resource::<ActiveTalk>().screen;
+        close_dialogue(app, screen, DialogueClose::Goodbye);
+    }
+
+    /// `ForceGreeting` opens that person's window, once, and its end says a script opened it.
+    #[test]
+    fn a_script_opens_a_talk() {
+        let (mut app, ..) = with_bodies();
+        app.update();
+        assert_eq!(talking(&app), None);
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
+        assert!(app.world().resource::<ScreenStackRes>().0.is_open("dialogue"));
+        close(&mut app);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!((talking(&app), waiting(&app)), (None, 0), "opened once");
+        assert_eq!(closed(&app), [TalkClosed { speaker: CLERK, player: PlayerId::HOST, cause: TalkCause::Script, opened: true }]);
+    }
+
+    /// Someone a script hid says nothing, now or once shown again; asked then, they speak.
+    #[test]
+    fn a_hidden_person_does_not_come_to_talk() {
+        let (mut app, ..) = with_bodies();
+        let console = |app: &mut App, line: &str| {
+            app.world_mut().resource_mut::<Rpg>().run_console(line, None, &NoSheets).unwrap();
+        };
+        console(&mut app, "\"clerk\"->Disable");
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 0));
+        console(&mut app, "\"clerk\"->Enable");
+        app.update();
+        assert_eq!(talking(&app), None);
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
+    }
+
+    /// Asked while another talk is open, however often: it waits, then opens once. What the one talking asked for meanwhile
+    /// ends with their talk (until 2026-12-23 it opened a second window right after).
+    #[test]
+    fn a_scripts_talk_waits_for_the_open_one() {
+        let (mut app, ..) = with_bodies();
+        request(&mut app, GUARD, PlayerId::HOST, TalkCause::Activate);
+        for _ in 0..5 {
+            force(&mut app, "clerk");
+            app.update();
+        }
+        force(&mut app, "guard");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (Some((GUARD, TalkCause::Activate)), 2), "the open talk stays");
+        close(&mut app);
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
+        close(&mut app);
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 0));
+    }
+
+    /// A script that asks every tick until the talk changes something: one talk once it is changed, the next at once while
+    /// it is not.
+    #[test]
+    fn a_script_that_asks_until_heard_gets_one_talk() {
+        let (mut app, ..) = with_bodies();
+        for heard in [false, true] {
+            for _ in 0..3 {
+                force(&mut app, "clerk");
+                app.update();
+            }
+            assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)), "{heard}");
+            close(&mut app);
+            app.update();
+            assert_eq!((talking(&app), waiting(&app)), (None, 0), "{heard}");
+        }
+    }
+
+    fn fade(app: &mut App, runs: bool) {
+        app.insert_resource(if runs { FadeTransition::begun() } else { FadeTransition::default() });
+    }
+
+    /// Asked on arrival, a single time, before the body stands there: they talk once the fade is over and they are here,
+    /// and nobody talks behind the fade. Someone who is not here by then is dropped.
+    #[test]
+    fn someone_asked_for_behind_a_fade_talks_after_it() {
+        let mut app = synthetic();
+        fade(&mut app, true);
+        force(&mut app, "clerk");
+        force(&mut app, "guard");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 2));
+        body(&mut app, GUARD);
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 2), "not on the black screen");
+        fade(&mut app, false);
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (Some((GUARD, TalkCause::Script)), 0), "the clerk did not come");
+    }
+
+    /// The clerk placed in "Room" ([`PLACED`]), the guard with a body; the player in `cell`. A frame is half a second.
+    fn arriving(cell: &str) -> App {
+        let mut db = records();
+        let src = db.add_source("places", &[]);
+        let mut room = Cell { name: "Room".into(), ..Default::default() };
+        room.data.flags = tes3::esp::CellFlags::IS_INTERIOR;
+        room.references.insert((1, 1), Reference { mast_index: 1, refr_index: 1, id: "clerk".into(), ..Default::default() });
+        db.define(src, id("Room"), room).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(placed(), &id("clerk"), "Room") && rpg.add_actor(GUARD, &id("guard"), "Room"));
+        let mut scripts = GlobalScripts::new_game(&mut rpg);
+        scripts.set_region_centre(Some(RegionCell::interior(cell)));
+        scripts.tick(&mut rpg, &NoSheets);
+        let mut app = app(rpg);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(500)))
+            .insert_resource(Time::<Virtual>::from_max_delta(Duration::from_secs(1)));
+        app.finish();
+        body(&mut app, GUARD);
+        app.update();
+        app
+    }
+
+    /// The clerk's key in [`arriving`].
+    fn placed() -> ActorKey {
+        ActorKey(mw_world::ids::placement_id("places", 1).0)
+    }
+
+    /// No fade, but their place is in the script region: waited for, while others talk, and heard once they are here.
+    #[test]
+    fn someone_whose_place_is_near_is_waited_for_and_holds_nobody_up() {
+        let mut app = arriving("Room");
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 1));
+        force(&mut app, "guard");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (Some((GUARD, TalkCause::Script)), 1), "the guard is not held up");
+        close(&mut app);
+        body(&mut app, placed());
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (Some((placed(), TalkCause::Script)), 0));
+    }
+
+    /// The wait ends: after the tunable's time, at once when their place is not in the region or they are hidden.
+    #[test]
+    fn someone_who_never_comes_is_given_up() {
+        let updates = |app: &mut App| {
+            force(app, "clerk");
+            (0..100).take_while(|_| { app.update(); waiting(app) > 0 }).count()
+        };
+        // The first frame starts the wait; a frame is half a second.
+        assert_eq!(updates(&mut arriving("Room")), 20);
+        let mut app = arriving("Room");
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let wait = t.id(GREETING_WAIT_S.name()).expect("registered by `add`");
+        t.set_text(wait, "2").expect("in range");
+        app.update();
+        assert_eq!(updates(&mut app), 4, "the tunable's");
+        assert_eq!(updates(&mut arriving("Elsewhere")), 0);
+        let mut app = arriving("Room");
+        app.world_mut().resource_mut::<Rpg>().run_console("\"clerk\"->Disable", None, &NoSheets).unwrap();
+        assert_eq!(updates(&mut app), 0, "hidden");
+    }
+
+    /// A save during a script's talk names who talks, then who waits; an ordinary talk is not one. The load closes the old
+    /// window, whose end does not take the speaker's entry: they talk again.
+    #[test]
+    fn a_load_opens_the_talk_a_save_was_made_in() {
+        let (mut app, ..) = with_bodies();
+        request(&mut app, GUARD, PlayerId::HOST, TalkCause::Activate);
+        assert_eq!(unheard_greetings(app.world()), []);
+        close(&mut app);
+        for who in ["clerk", "guard"] {
+            force(&mut app, who);
+        }
+        app.update();
+        force(&mut app, "clerk");
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
+        let saved = unheard_greetings(app.world());
+        assert_eq!(saved, [CLERK, GUARD]);
+
+        app.world_mut().resource_mut::<ScreenStackRes>().0.clear(sf_ui::Layer::Menu);
+        restore_greetings(app.world_mut(), saved);
+        assert_eq!((talking(&app), waiting(&app)), (None, 2));
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (Some((CLERK, TalkCause::Script)), 1));
+        close(&mut app);
+        assert_eq!(unheard_greetings(app.world()), [GUARD], "heard to the end");
+    }
+
+    /// A message box or a menu on screen: the talk opens once it is gone.
+    #[test]
+    fn a_scripts_talk_waits_for_a_box_and_a_menu() {
+        for screen in ["sf.message_box", "journal"] {
+            let (mut app, ..) = with_bodies();
+            app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), screen).unwrap();
+            force(&mut app, "clerk");
+            app.update();
+            app.update();
+            assert_eq!((talking(&app), waiting(&app)), (None, 1), "{screen}");
+            app.world_mut().resource_mut::<ScreenStackRes>().0.close(screen);
+            app.update();
+            assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)), "{screen}");
+        }
+    }
+
+    /// Someone dead (also one who died while waiting) or not here never talks, and holds nobody else up.
+    #[test]
+    fn the_dead_and_the_absent_say_nothing() {
+        let (mut app, guard, clerk) = with_bodies();
+        app.world_mut().entity_mut(guard).insert(Dead);
+        force(&mut app, "guard");
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)), "the guard is dead, the clerk not held up, not a frame");
+        force(&mut app, "clerk");
+        app.world_mut().entity_mut(clerk).insert(Dead);
+        close(&mut app);
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 0), "died while waiting");
+
+        let mut app = synthetic();
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 0), "no body: the cell is not loaded");
+    }
+
+    /// An arrest and a script in the same frame: the arrest talks first, the script's person after it.
+    #[test]
+    fn an_arrest_goes_before_a_scripts_talk() {
+        let (mut app, ..) = with_bodies();
+        force(&mut app, "clerk");
+        request(&mut app, GUARD, PlayerId::HOST, TalkCause::Arrest);
+        assert_eq!(talking(&app), Some((GUARD, TalkCause::Arrest)));
+        close(&mut app);
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
+    }
+
+    /// The whole way from the game's start scripts: one that says it a single time opens the talk.
+    #[test]
+    fn a_start_script_opens_a_talk() {
+        let mut db = records();
+        let src = db.add_source("scripts", &[]);
+        let text = "Begin dq_hail\n\"clerk\"->ForceGreeting\nStopScript dq_hail\nEnd\n";
+        db.define(src, id("dq_hail"), Script { id: "dq_hail".into(), text: text.into(), ..Default::default() }).unwrap();
+        db.define(src, id("0"), StartScript { id: "0".into(), script: "dq_hail".into(), ..Default::default() }).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(CLERK, &id("clerk"), "Balmora"));
+        let mut scripts = GlobalScripts::new_game(&mut rpg);
+        let mut app = app(rpg);
+        app.finish();
+        body(&mut app, CLERK);
+        for _ in 0..3 {
+            scripts.tick(&mut app.world_mut().resource_mut::<Rpg>(), &NoSheets);
+        }
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
     }
 
     /// The first NPC of class Guard placed in Seyda Neen's exterior cells (by record id), past the chargen guards (their

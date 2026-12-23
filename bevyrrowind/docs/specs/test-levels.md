@@ -697,6 +697,12 @@ Scene `level-fight-music` (`levels/fight-music.ron` + `.kit.ron`): a 40 m floor,
 game's own AI 6 m ahead, `audio.music.battle` and `audio.script.enabled` on. No Rust of its own; the panel's rows are the tunables and three buttons that run
 console lines (AU-8). Any kit has such buttons: `action: "console <line>"` (`level/kit.rs` `console_rows`).
 
+## Impact sounds level (row 6a, 2026-12-23; awaiting owner, AU-9)
+
+Scene `level-impact-sounds` (`levels/impact-sounds.ron` + `.kit.ron`): a 20 m floor, a wall, a table with four things to carry and throw,
+a wooden and a metal box on a plinth, seven other kinds of things in the pack; `audio.impact.enabled` on. No Rust of its own. A prop
+(`dynamic`) may name its `surface` now, as static objects do. Proof: `level/impact_sounds_tests.rs`.
+
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 
 Scene `level-particles` (`levels/particles.ron` + `.kit.ron`): 26 m floor at dusk, `fx.enabled` on. `level/effects.rs`, for any level with the

@@ -79,6 +79,10 @@ pub enum Builtin {
     OnActivate,
     Activate,
     ShowRestMenu,
+    ForceGreeting,
+    Enable,
+    Disable,
+    GetDisabled,
 }
 
 /// What a script reads of the moment and the place it runs in ([`Host::world`]).
@@ -97,7 +101,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 35] = [
+    pub const ALL: [Builtin; 39] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -133,6 +137,10 @@ impl Builtin {
         Builtin::OnActivate,
         Builtin::Activate,
         Builtin::ShowRestMenu,
+        Builtin::ForceGreeting,
+        Builtin::Enable,
+        Builtin::Disable,
+        Builtin::GetDisabled,
     ];
 
     /// The function table's canonical name.
@@ -173,6 +181,10 @@ impl Builtin {
             Builtin::OnActivate => "OnActivate",
             Builtin::Activate => "Activate",
             Builtin::ShowRestMenu => "ShowRestMenu",
+            Builtin::ForceGreeting => "ForceGreeting",
+            Builtin::Enable => "Enable",
+            Builtin::Disable => "Disable",
+            Builtin::GetDisabled => "GetDisabled",
         }
     }
 }
@@ -411,6 +423,26 @@ pub trait Host {
 
     /// `ShowRestMenu`: open the rest screen, on `target` as the bed. `None` and default as [`Host::dead_count`].
     fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
+        let _ = target;
+        None
+    }
+
+    /// `ForceGreeting`: `target` opens a talk with the player (`OpenMW` `mwscript/dialogueextensions.cpp`
+    /// `OpForceGreeting` @ 4e718b50). `None` and default as [`Host::dead_count`].
+    fn force_greeting(&mut self, target: &Target) -> Option<()> {
+        let _ = target;
+        None
+    }
+
+    /// `Enable` (`on`) and `Disable`: `target` is in the world again, or out of it with its state kept (`OpenMW`
+    /// `mwscript/miscextensions.cpp` `OpEnable`, `OpDisable` @ 4e718b50). `None` and default as [`Host::dead_count`].
+    fn set_enabled(&mut self, target: &Target, on: bool) -> Option<()> {
+        let _ = (target, on);
+        None
+    }
+
+    /// `GetDisabled`: is `target` out of the world ([`Host::set_enabled`])? `None` and default as [`Host::dead_count`].
+    fn disabled(&mut self, target: &Target) -> Option<bool> {
         let _ = target;
         None
     }
@@ -729,6 +761,7 @@ impl Run<'_, '_> {
     }
 
     /// Calls the function and returns its value (0 for void functions).
+    #[allow(clippy::too_many_lines)] // one arm per builtin
     fn call(&mut self, call: &Call) -> f64 {
         if let Some(function) = self.interp.stat_fns[usize::from(call.function.0)] {
             return self.stat_call(function, call);
@@ -821,7 +854,14 @@ impl Run<'_, '_> {
                 let count = self.host.dead_count(&id(0)).map(f64::from);
                 return self.answer(count, call);
             }
-            Builtin::OnDeath | Builtin::OnActivate | Builtin::Activate | Builtin::ShowRestMenu => {
+            Builtin::OnDeath
+            | Builtin::OnActivate
+            | Builtin::Activate
+            | Builtin::ShowRestMenu
+            | Builtin::ForceGreeting
+            | Builtin::Enable
+            | Builtin::Disable
+            | Builtin::GetDisabled => {
                 return self.object_call(builtin, call);
             }
             Builtin::ShowMap => self.show_map_call(call),
@@ -832,15 +872,20 @@ impl Run<'_, '_> {
         0.0
     }
 
-    /// `OnDeath` and `OnActivate` (1 or 0), `Activate` and `ShowRestMenu` through their [`Host`] methods, else
-    /// [`Host::unhandled`].
+    /// `OnDeath`, `OnActivate` and `GetDisabled` (1 or 0), `Activate`, `ShowRestMenu`, `ForceGreeting`, `Enable` and
+    /// `Disable` through their [`Host`] methods, else [`Host::unhandled`].
     fn object_call(&mut self, builtin: Builtin, call: &Call) -> f64 {
         let target = &call.target;
         let value = match builtin {
             Builtin::OnDeath => self.host.on_death(target).map(|died| f64::from(u8::from(died))),
             Builtin::OnActivate => self.host.on_activate(target).map(|used| f64::from(u8::from(used))),
             Builtin::Activate => self.host.activate(target).map(|()| 0.0),
-            _ => self.host.show_rest_menu(target).map(|()| 0.0),
+            Builtin::ShowRestMenu => self.host.show_rest_menu(target).map(|()| 0.0),
+            Builtin::ForceGreeting => self.host.force_greeting(target).map(|()| 0.0),
+            Builtin::Enable => self.host.set_enabled(target, true).map(|()| 0.0),
+            Builtin::Disable => self.host.set_enabled(target, false).map(|()| 0.0),
+            Builtin::GetDisabled => self.host.disabled(target).map(|out| f64::from(u8::from(out))),
+            _ => None,
         };
         self.answer(value, call)
     }

@@ -63,6 +63,11 @@ impl<'a> MwRuleDialogue<'a> {
         self.text.expand(ctx, text)
     }
 
+    /// Macro expansion of a text nobody says (a script's message, a book), for `ctx`'s player.
+    pub fn expand_unspoken(&self, ctx: &ConversationCtx, text: &str) -> String {
+        self.text.expand_unspoken(ctx, text)
+    }
+
     /// `DialogueManager::checkServiceRefused`'s INFO for `ctx` (`ctx.choice`: the service type,
     /// `None` for the general check): the `mw.service_refusal` query (inverted disposition, no
     /// Info Refusal). Returns the response id.

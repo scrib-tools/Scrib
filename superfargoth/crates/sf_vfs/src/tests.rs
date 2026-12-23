@@ -175,3 +175,41 @@ fn the_fingerprint_follows_the_winners_it_is_asked_about() {
     assert_eq!(plain, of(&Vfs::builder().mount(base()).mount(source("mod", &["notes.txt"])).build()), "not a file it is about");
     assert_ne!(plain, of(&Vfs::builder().mount(base()).mount(source("mod", &["tex/a.dds"])).build()), "a replaced texture");
 }
+
+/// One folder that cannot be opened costs its own files, not the layer. (Skips for a user who may read everything.)
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_leaves_the_rest_of_the_layer() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["shut", "zz"] {
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        std::fs::write(dir.path().join(name).join("a.txt"), name).unwrap();
+    }
+    let shut = dir.path().join("shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let refused = std::fs::read_dir(&shut).is_err();
+    let source = DirSource::scan("loose", dir.path());
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !refused {
+        return;
+    }
+    let source = source.unwrap();
+    assert_eq!(source.read(&VfsPath::new("zz/a.txt").unwrap()).unwrap(), b"zz");
+    assert!(source.stat(&VfsPath::new("shut/a.txt").unwrap()).is_none());
+    assert_eq!(source.unreadable().len(), 1);
+    assert!(source.unreadable()[0].contains("shut"), "{:?}", source.unreadable());
+}
+
+#[test]
+fn a_broken_file_falls_back_to_the_layer_below() {
+    let layer = |label: &str, text: &str| MemSource::new(label).with("n.txt", text);
+    let vfs = Vfs::builder().mount(layer("base", "1")).mount(layer("zz good", "\u{feff}2")).mount(layer("zz bad", "two")).build();
+    let number = |t: &str| t.parse::<i32>().map_err(|e| e.to_string());
+    let (read, refused) = vfs.read_parsed(&p("n.txt"), number);
+    assert_eq!(read, Some(2));
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].starts_with("n.txt (zz bad) left out: "), "{refused:?}");
+    assert_eq!(vfs.read_parsed(&p("none.txt"), number), (None, vec![]));
+}

@@ -95,6 +95,36 @@ fn a_hit_fighter_engages_the_player_steers_to_its_standoff_and_lets_go_when_the_
     assert!(w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none() && w.get::<AiEngaged>(npc).is_none());
 }
 
+/// Combat counts a fighter as a foe from its first target on; the module takes that back once nobody is its enemy.
+#[test]
+fn a_fighter_is_a_foe_until_it_is_hostile_to_nobody() {
+    let foe = |spawned: bool| {
+        let mut app = app();
+        let npc = fighter(&mut app, 1);
+        let mut combatant = crate::link_cross_tests::dead();
+        combatant.hostile = spawned;
+        app.world_mut().entity_mut(npc).insert(sf_combat_bevy::Combatant::new(combatant));
+        let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+        step(&mut app);
+        hit(&mut app, npc, target);
+        steps(&mut app, 30);
+        assert!(app.world().get::<NpcEngage>(npc).is_some_and(|g| g.target.is_some()));
+        // Combat's own step (`sf_combat_bevy::npc`).
+        app.world_mut().get_mut::<sf_combat_bevy::Combatant>(npc).unwrap().fighter.hostile = true;
+        let is = |app: &App| app.world().get::<sf_combat_bevy::Combatant>(npc).unwrap().fighter.hostile;
+
+        *app.world_mut().get_mut::<crate::AiAwareness>(npc).unwrap() = crate::AiAwareness::default();
+        step(&mut app);
+        step(&mut app);
+        assert!(app.world().get::<AiCombat>(npc).is_none() && is(&app), "it lost sight of the player and remembers the fight");
+        let _ = app.world_mut().resource_mut::<AiHostilities>().remove(ActorKey(1));
+        steps(&mut app, 3);
+        is(&app)
+    };
+    assert!(!foe(false), "the fight is over");
+    assert!(foe(true), "spawned as a foe: not this module's to clear");
+}
+
 #[test]
 fn ai_near_says_whom_a_fighter_noticed_and_fights() {
     let mut app = app();
