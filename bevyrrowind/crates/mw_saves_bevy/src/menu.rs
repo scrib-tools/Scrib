@@ -18,7 +18,8 @@
 //!   "Day 24 - 16 Last Seed 7 p.m.", and shows in the subtitle of every save as its in-game date.
 //! - **Choices**: New → a manual save in the slot folder; Overwrite → that file
 //!   (`SaveTarget::Path`, keeps `.bak`); Load → that file (the load's reset closes the menus, the
-//!   clock runs again, as quickload); Delete → the file and its `.bak`, then the list again;
+//!   clock runs again, as quickload); Delete → the file and its older state in the `.bak`, not
+//!   a `.bak` that is another save (`sf_save::delete`: the quicksave a manual save was written over), then the list again;
 //!   Back → the menu under it. A chosen save is checked first (`VerifyRequest`, [`checked`]): one that does not load leaves
 //!   everything as it is, and a damaged one offers the nearest good one instead. In the front end ([`DeferLoads`]: no world yet) Load is a
 //!   [`LoadChosen`] instead: the app builds the world and loads there. A save while the `SaveGate` is closed (a load, a door fade) is not
@@ -44,7 +45,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use sf_calendar::CalendarView;
 use sf_records::RecordDb;
-use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, newest_first, read_meta, verifies, with_suffix};
+use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, delete, list_worlds, newest_first, read_meta};
 use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SavePictures, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
 use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
@@ -477,15 +478,9 @@ fn host(
                     continue;
                 };
                 let fs = &*folder.storage.0;
-                let bak = with_suffix(&path, "bak");
-                // A damaged save's good backup stays, and takes its place in the list.
-                let keep_bak = fs.exists(&bak) && !verifies(fs, &path) && verifies(fs, &bak);
-                match fs.remove(&path) {
+                match delete(fs, &path) {
                     Ok(()) => info!("saves: deleted {}", path.display()),
                     Err(e) => crate::notice(toasts.as_deref_mut(), &tr(l, "saves-delete-failed", &[("error", FluentValue::from(e.to_string()))])),
-                }
-                if !keep_bak && fs.exists(&bak) && fs.remove(&bak).is_err() {
-                    warn!("saves: {} not removed", bak.display());
                 }
                 refill(&folder, &mut list, (&mut shots, &mut checks), &mut screens);
             }
@@ -754,5 +749,53 @@ mod tests {
         write(8, 1, manual, 1, manual, 900);
         let all = rows(&mut app, SaveLoadMode::Load);
         assert_eq!((all.len(), &all[..3], all[3].0.as_str()), (4, &expected[..], "000001-manual.sfsave"));
+    }
+
+    /// A quicksave's row was written over by hand; that save deleted in the list, the quicksave stands there again and
+    /// quickload takes it, not an older one. Deleted too, it is gone.
+    #[test]
+    fn deleting_a_manual_save_over_a_quicksave_leaves_the_quicksave() {
+        use sf_save_bevy::sf_save::SaveMode;
+        use sf_save_bevy::LoadDone;
+        let dir = tempfile::tempdir().unwrap();
+        let config = SaveConfig { root: dir.path().to_owned(), background: false, ..SaveConfig::default() };
+        let mut app = App::new();
+        app.add_plugins(sf_save_bevy::SfSavePlugin { config });
+        app.init_resource::<UiRegistryRes>().init_resource::<ScreenStackRes>().add_message::<SaveLoadEvent>();
+        add(&mut app);
+        app.world_mut().resource_mut::<SaveSession>().world_id = 7;
+        app.update();
+        let row = SlotDir::world(dir.path(), SaveMode::Single, 7).path_of(2, SaveReason::Quick);
+        for request in [SaveRequest::quick(), SaveRequest::quick(), SaveRequest::to_path(&row)] {
+            app.world_mut().write_message(request);
+            app.update();
+        }
+        app.world_mut().write_message(OpenSaveLoad(SaveLoadMode::Load));
+        app.update();
+        let screen = app.world_mut().query_filtered::<Entity, With<SaveLoadScreen>>().single(app.world()).unwrap();
+        let listed = |app: &App| {
+            let entries = &app.world().get::<SaveLoadScreen>(screen).unwrap().model.entries;
+            entries.iter().map(|e| (e.id.clone(), e.reason_label.clone())).collect::<Vec<_>>()
+        };
+        let entry = |n: u64, label: &str| (SlotDir::file_name(n, SaveReason::Quick), label.to_owned());
+        let delete = |app: &mut App| {
+            let choice = SaveLoadChoice::Delete(entry(2, "").0);
+            app.world_mut().write_message(SaveLoadEvent { screen, choice });
+            app.update();
+        };
+        let quickload = |app: &mut App| {
+            app.world_mut().write_message(LoadRequest::latest(Some(SaveReason::Quick)));
+            app.update();
+            let done: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+            done[0].0.as_ref().expect("loaded").meta.sequence
+        };
+        assert_eq!(listed(&app), [entry(1, "saves-reason-quick"), entry(2, "")]);
+        assert_eq!(quickload(&mut app), 2);
+        delete(&mut app);
+        assert_eq!(listed(&app), [entry(1, "saves-reason-quick"), entry(2, "saves-reason-quick")]);
+        assert_eq!(quickload(&mut app), 2);
+        delete(&mut app);
+        assert_eq!(listed(&app), [entry(1, "saves-reason-quick")]);
+        assert_eq!(quickload(&mut app), 1);
     }
 }

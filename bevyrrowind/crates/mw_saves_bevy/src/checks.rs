@@ -1,7 +1,8 @@
 //! Which of the listed saves are damaged. The list reads each file's head only, so what is broken behind it shows a moment
 //! after the list opens: every file is read whole and checked on the IO pool (`sf_save::is_damaged`, which changes
 //! nothing), the top row's first, one file at a time, so a long list of large saves is never in memory together. A
-//! verdict holds while the screen is open and the file stays as it is; closing the screen drops the rest. A save that
+//! verdict holds while the screen is open and the file stays as it is; closing the screen drops the rest, but the check
+//! under way can't be stopped inside its read, so the list opened again waits for it before the next. A save that
 //! could not be read is not called damaged, and is asked for again when the list is filled again.
 
 use std::collections::{BTreeMap, HashMap};
@@ -32,7 +33,7 @@ enum Verdict {
     Unknown,
 }
 
-/// The open screen's checks.
+/// The open screen's checks, and the one under way since before it closed.
 #[derive(Resource, Default)]
 pub(crate) struct Checks {
     /// By row id, the top row first.
@@ -69,8 +70,8 @@ pub(crate) fn arrive(mut checks: ResMut<Checks>, storage: Res<SaveStorage>, conf
         return;
     }
     if screens.is_empty() {
-        *checks = Checks::default();
-        return;
+        checks.rows.clear();
+        checks.known.clear();
     }
     let Checks { rows, known, running } = &mut *checks;
     if let Some((written, mut task)) = running.take() {
@@ -79,7 +80,7 @@ pub(crate) fn arrive(mut checks: ResMut<Checks>, storage: Res<SaveStorage>, conf
             return;
         }
         let verdict = future::block_on(future::poll_once(&mut task)).unwrap_or(Verdict::Unknown);
-        // A row that went, or was written again, meanwhile has no use for it.
+        // A row that went (all of them: the screen closed), or was written again, meanwhile has no use for it.
         if let Some((id, _)) = rows.iter().find(|(_, w)| *w == written) {
             if verdict == Verdict::Damaged {
                 warn!("saves: {} is damaged", written.save.path.display());
@@ -347,6 +348,28 @@ mod tests {
         save(&mut app, SaveRequest::slot(SaveReason::Manual));
         settle(&mut app);
         assert_eq!(marked(&mut app), [1, 2]);
+    }
+
+    /// Closed and opened again while a large save is still being read: never a second one beside it.
+    #[test]
+    fn reopening_the_list_waits_for_the_check_under_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, spy) = app(dir.path(), &[(1, false), (2, true), (3, true)]);
+        let gate = spy.gate.lock().unwrap();
+        open(&mut app);
+        until(&mut app, |_| spy.checked() == [3]);
+        for _ in 0..4 {
+            close(&mut app);
+            open(&mut app);
+            for _ in 0..20 {
+                thread::sleep(Duration::from_millis(1));
+                app.update();
+            }
+        }
+        assert_eq!((spy.checked(), spy.log().now), (vec![3], 1), "one at a time");
+        drop(gate);
+        settle(&mut app);
+        assert_eq!((marked(&mut app), spy.checked(), spy.log().most), (vec![2, 3], vec![3, 2, 1], 1), "its verdict still counts");
     }
 
     #[test]

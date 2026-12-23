@@ -39,6 +39,6 @@ pub use key::{KeyError, MAX_NAME_LEN, MAX_OWNER_LEN, SectionKey};
 pub use meta::{META_VERSION, MetaError, ModRef, PartyMember, SaveMeta, SaveReason};
 pub use registry::{Family, MigrateError, Registry, RegistryError, SectionSpec, StepFn};
 pub use slots::{
-    CHARACTER_EXT, RotationPolicy, SAVE_EXT, SaveMode, SlotDir, SlotEntry, SlotWrite, character_path, id_hex, list_worlds,
-    newest_first, parse_file_name, saves_dir,
+    CHARACTER_EXT, RotationPolicy, SAVE_EXT, SaveMode, SlotDir, SlotEntry, SlotWrite, character_path, delete, id_hex,
+    list_worlds, newest_first, parse_file_name, save_of, saves_dir,
 };

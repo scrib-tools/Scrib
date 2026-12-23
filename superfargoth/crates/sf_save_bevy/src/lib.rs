@@ -1108,7 +1108,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
             slot.policy = config.rotation;
             Resolved::Slot(slot)
         }
-        SaveTarget::Path(p) => Resolved::Path(p),
+        SaveTarget::Path(p) => Resolved::Path(sf_save::save_of(p)),
     };
     let job = SaveJob {
         fs: world.resource::<SaveStorage>().0.clone(),

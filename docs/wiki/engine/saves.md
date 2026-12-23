@@ -107,8 +107,13 @@ back unchanged until the player has an identity again; the player is told once. 
   choice (`mw_saves_bevy/src/menu.rs` `checked`) and, for a damaged one,
   shows `SaveLoadScreen::offer` with the nearest good save (`LoadError::Corrupt.fallback`). Words: Fluent `saves-*`.
 - A bad optional section (the picture) alone damages nothing: `SaveFile::verify_needed`, `verifies`.
-- Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it, and its good
-  `.bak` then takes its place.
+- Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it.
+- Deleting (`sf_save::delete`, `slots.rs`) removes the save and an older state of it in the `.bak`. A `.bak` that is a save of
+  its own stays and takes the row: another kind (the quicksave a manual save was written over, which F9 loads), the good one of a
+  damaged save, one nobody can judge now (a newer build's, locked). A save that can't be deleted keeps its `.bak`. Writing over a row
+  listed as `<save>.bak` writes `<save>` (`save_of`). One backup only: writing over the same row twice replaces it.
+- The list's damage checks (`mw_saves_bevy/src/checks.rs`): one whole-file read at a time, also across closing and opening the
+  list again; the one under way is waited for, off the main thread.
 
 ## No game, no save
 Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished. A fade under way ends with the world, its black node too (`FadeTransition::reset`).

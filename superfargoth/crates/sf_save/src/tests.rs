@@ -318,6 +318,8 @@ enum Fault {
     /// The first n renames fail with a Windows sharing violation (error 32).
     #[cfg_attr(not(windows), allow(dead_code))]
     Sharing(usize),
+    /// The next removal fails.
+    Remove,
     /// Copying the old file to `.bak` fails.
     Copy,
     SyncDir,
@@ -423,6 +425,10 @@ impl SaveFs for MemFs {
         if self.fault() == Some(Fault::SyncDir) { Err(injected()) } else { Ok(()) }
     }
     fn remove(&self, path: &Path) -> io::Result<()> {
+        if self.fault() == Some(Fault::Remove) {
+            self.fail(None);
+            return Err(injected());
+        }
         let r = self.files.lock().unwrap().remove(path).map(|_| ()).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
         self.record();
         r
@@ -708,6 +714,66 @@ fn a_manual_save_over_a_quicksave_is_manual() {
     assert_eq!(last_quick(&fs), slots.path_of(1, quick));
     fs.write_synced(&row, b"garbage").unwrap();
     assert_eq!(slots.list(&fs)[1].reason, quick);
+}
+
+/// Deleting a row deletes that save: the quicksave a manual save was written over comes back as what it is, an older
+/// state of the same save goes with it.
+#[test]
+fn deleting_a_save_leaves_another_kind_of_save_under_it() {
+    let (quick, manual) = (SaveReason::Quick, SaveReason::Manual);
+    let slots = SlotDir::at(PathBuf::from("/w"));
+    let row = slots.path_of(2, quick);
+    let bak = with_suffix(&row, "bak");
+    // (what the row says, its backup's kind), what is left.
+    let after = |save: Vec<u8>, backup: Vec<u8>| {
+        let fs = MemFs::default();
+        fs.write_synced(&row, &save).unwrap();
+        fs.write_synced(&bak, &backup).unwrap();
+        delete(&fs, &row).unwrap();
+        fs
+    };
+    let fs = after(dated(3, manual, 1), dated(2, quick, 1));
+    let left = slots.list(&fs);
+    assert_eq!(left.iter().map(|e| (e.path.clone(), e.reason)).collect::<Vec<_>>(), [(row.clone(), quick)]);
+    assert_eq!(slots.latest(&fs, Some(quick)).unwrap().meta.unwrap().sequence, 2, "quickload's");
+    assert!(!fs.exists(&bak));
+    // Saved over again, it is the backup again; deleted as the row it is, it is gone.
+    slots.write(&fs, 2, quick, &dated(4, manual, 1)).unwrap();
+    assert_eq!(fs.get(&bak), Some(dated(2, quick, 1)));
+    delete(&fs, &row).unwrap();
+    slots.list(&fs);
+    delete(&fs, &row).unwrap();
+    assert!(fs.names().is_empty());
+
+    assert!(after(dated(3, manual, 1), dated(2, manual, 1)).names().is_empty(), "an older state of the same save");
+    let damaged = flipped(&sample(2), "sf/rpg");
+    assert_eq!(after(damaged.clone(), sample(1)).get(&bak), Some(sample(1)), "the good one of a damaged save");
+    assert!(after(dated(3, quick, 1), damaged.clone()).names().is_empty(), "nothing of a damaged one is worth keeping");
+    assert!(after(damaged.clone(), damaged).names().is_empty());
+    let mut newer = sample(1);
+    newer[4] = u8::MAX;
+    assert_eq!(after(dated(3, manual, 1), newer.clone()).get(&bak), Some(newer), "nobody here can judge it");
+}
+
+/// A save that can't be deleted keeps its backup.
+#[test]
+fn a_failed_delete_deletes_nothing() {
+    let fs = MemFs::default();
+    let path = Path::new("/w/000001-manual.sfsave");
+    fs.write_synced(path, &sample(2)).unwrap();
+    fs.write_synced(&with_suffix(path, "bak"), &sample(1)).unwrap();
+    fs.fail(Some(Fault::Remove));
+    assert!(delete(&fs, path).is_err());
+    assert_eq!(fs.names(), ["000001-manual.sfsave", "000001-manual.sfsave.bak"]);
+}
+
+#[test]
+fn a_backup_listed_by_its_own_name_belongs_to_its_save() {
+    let slots = SlotDir::at(PathBuf::from("/w"));
+    let save = slots.path_of(2, SaveReason::Quick);
+    assert_eq!(save_of(with_suffix(&save, "bak")), save);
+    assert_eq!(save_of(save.clone()), save);
+    assert_eq!(save_of("/w/tool.bak".into()), Path::new("/w/tool.bak"), "no slot's");
 }
 
 /// A date no clock has reached.
