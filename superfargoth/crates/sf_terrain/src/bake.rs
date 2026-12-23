@@ -417,6 +417,13 @@ impl TerrainBake {
             .register(RtProxyStep(self.clone()));
     }
 
+    /// The size to bake the layer arrays at for a game that loads them under `cap`, at most `max` ([`LayerCap::edge`]).
+    /// Resolves the layer table; `max` when that fails, which [`TerrainBake::bake`] then reports.
+    pub fn layers_edge(&self, baker: &Baker, max: u32, cap: &LayerCap) -> u32 {
+        let table = baker.product(&ProductKey::new(LAYER_TABLE_STEP, "")).ok().and_then(|d| baker.store().get(&d).ok());
+        table.and_then(|b| LayerTable::from_bytes(&b).ok()).map_or(max, |t| cap.edge(&t, max))
+    }
+
     /// Every terrain product of `ws`, plus the layer arrays at `array_size`.
     pub fn products(&self, ws: &WorldspaceId, array_size: u32) -> Vec<ProductKey> {
         let plan = self.plan(ws);
@@ -786,9 +793,14 @@ fn read_layer(
     layers.layer(id).ok_or_else(|| err(step, subject, format!("terrain layer {id:?} is missing")))
 }
 
-/// Most layers `terrain.layer_table` holds at once, whatever the thread count.
+/// Most layers `terrain.layer_table` and `terrain.layers` hold at once, whatever the thread count.
 // tunables: const (memory bound of a bake step; the product does not depend on it)
 const LAYERS_IN_FLIGHT: usize = 16;
+
+/// Layers read and decoded together: one per thread, at most [`LAYERS_IN_FLIGHT`].
+fn layers_at_once() -> usize {
+    rayon::current_num_threads().clamp(1, LAYERS_IN_FLIGHT)
+}
 
 /// `terrain.layer_table`: ids, parameters, and mean colors of every layer.
 ///
@@ -865,7 +877,7 @@ impl Step for LayerTableStep {
         let src = &*self.0.layers;
         let mut table = LayerTable { fill_height: self.0.config.fill_height, ..LayerTable::default() };
         let ids = src.layers();
-        for chunk in ids.chunks(rayon::current_num_threads().clamp(1, LAYERS_IN_FLIGHT)) {
+        for chunk in ids.chunks(layers_at_once()) {
             let mut jobs = Vec::with_capacity(chunk.len());
             let mut unread = None;
             for id in chunk {
@@ -941,8 +953,47 @@ pub(crate) fn height_percentile(img: &LayerImage, q: f32) -> f32 {
 /// A file path and its bytes.
 type NamedFile = (String, Vec<u8>);
 
-/// `terrain.layers`: the texture arrays at one size (a quality tier).
+/// `terrain.layers`: the texture arrays at one size (a quality tier; which one a game needs: [`TerrainBake::layers_edge`]).
+///
+/// Files are read one after the other (`cx` records them), then decoded, resized and encoded in parallel, in chunks of
+/// one layer per thread and at most [`LAYERS_IN_FLIGHT`]. Peak memory is one chunk's file bytes, decoded maps (16 MiB each
+/// at 2048², up to four a layer) and one mip chain a layer (24 bytes per texel of the arrays' level 0: 96 MiB at 2048²,
+/// 24 MiB at 1024²), over the arrays so far; at the end the arrays twice, once as the product (each 16 MiB a layer at
+/// 2048², 4 MiB at 1024²).
 pub struct LayersStep(pub Arc<TerrainBake>);
+
+/// A layer's files, read and waiting to be decoded, in [`LAYER_FILES`] order.
+type LayerMaps = [Option<NamedFile>; 4];
+
+const LAYER_FILES: [LayerFile; 4] = [LayerFile::AlbedoHeight, LayerFile::Normal, LayerFile::Arm, LayerFile::Height];
+
+fn read_layer_maps(subject: &str, cx: &mut RunCx<'_>, src: &dyn LayerSource, id: &RecordId) -> Result<LayerMaps, BakeError> {
+    let layer = read_layer(LAYERS_STEP, subject, cx, src, id)?;
+    let mut read = |p: &Option<String>| -> Result<Option<NamedFile>, BakeError> {
+        p.as_ref().map(|p| Ok((p.clone(), cx.read_file(p)?))).transpose()
+    };
+    Ok([read(&Some(layer.albedo_height.clone()))?, read(&layer.normal)?, read(&layer.arm)?, read(&layer.height)?])
+}
+
+/// Decodes a layer's files and encodes its three slices.
+fn encode_layer_maps(src: &dyn LayerSource, files: &LayerMaps, size: u32) -> Result<[Vec<u8>; 3], String> {
+    let mut maps: [Option<LayerImage>; 4] = Default::default();
+    for ((map, file), role) in maps.iter_mut().zip(files).zip(LAYER_FILES) {
+        if let Some((path, bytes)) = file {
+            let mut img = src.decode(path, bytes, role).map_err(|e| format!("{path}: {e}"))?;
+            if role == LayerFile::Normal {
+                normal_to_array_frame(&mut img.rgba);
+            }
+            *map = Some(img);
+        }
+    }
+    let [a, n, r, height] = maps;
+    let a = match (a, height) {
+        (Some(a), Some(height)) => Some(a.with_height(&height)),
+        (a, _) => a,
+    };
+    Ok(encode_layer(a.as_ref(), n.as_ref(), r.as_ref(), size))
+}
 
 /// How [`mip_chain`] filters a map: sRGB albedo (averaged in linear light), a tangent-space
 /// normal (renormalized), or plain linear data.
@@ -981,63 +1032,43 @@ impl Step for LayersStep {
         }
         let table =
             LayerTable::from_bytes(&cx.product(LAYER_TABLE_STEP, "")?).map_err(|e| err(LAYERS_STEP, subject, e))?;
-        let size = array_size(&table, max);
+        let size = table.array_edge(max);
         let src = &*self.0.layers;
-        // Read every file through `cx` (tracked), then decode, resize and encode in parallel.
-        let mut jobs: Vec<[Option<NamedFile>; 4]> = Vec::new();
-        for info in &table.layers {
-            let layer = read_layer(LAYERS_STEP, subject, cx, src, &RecordId::new(&info.record))?;
-            let mut read = |p: &Option<String>| -> Result<Option<NamedFile>, BakeError> {
-                p.as_ref().map(|p| Ok((p.clone(), cx.read_file(p)?))).transpose()
-            };
-            jobs.push([read(&Some(layer.albedo_height.clone()))?, read(&layer.normal)?, read(&layer.arm)?, read(&layer.height)?]);
-        }
-        let roles = [LayerFile::AlbedoHeight, LayerFile::Normal, LayerFile::Arm, LayerFile::Height];
-        let slices: Vec<[Vec<u8>; 3]> = jobs
-            .par_iter()
-            .map(|files| {
-                let mut maps: [Option<LayerImage>; 4] = Default::default();
-                for m in 0..4 {
-                    if let Some((path, bytes)) = &files[m] {
-                        let mut img = src.decode(path, bytes, roles[m]).map_err(|e| format!("{path}: {e}"))?;
-                        if roles[m] == LayerFile::Normal {
-                            normal_to_array_frame(&mut img.rgba);
-                        }
-                        maps[m] = Some(img);
+        let mips = size.trailing_zeros() + 1;
+        let array = || Vec::with_capacity(table.layers.len() * LayerArrays::slice_len(size, mips));
+        let (mut albedo_height, mut normal, mut ao_roughness) = (array(), array(), array());
+        let mut undecoded = None;
+        for chunk in table.layers.chunks(layers_at_once()) {
+            let mut jobs = Vec::with_capacity(chunk.len());
+            for info in chunk {
+                jobs.push(read_layer_maps(subject, cx, src, &RecordId::new(&info.record))?);
+            }
+            if undecoded.is_some() {
+                // The step fails; the rest is only read, as a file that is missing is named before one that is damaged.
+                continue;
+            }
+            let slices: Vec<Result<[Vec<u8>; 3], String>> =
+                jobs.into_par_iter().map(|files| encode_layer_maps(src, &files, size)).collect();
+            for slice in slices {
+                match slice {
+                    Ok([a, n, r]) => {
+                        albedo_height.extend(a);
+                        normal.extend(n);
+                        ao_roughness.extend(r);
+                    }
+                    Err(e) => {
+                        undecoded = Some(e);
+                        break;
                     }
                 }
-                let [a, n, r, height] = maps;
-                let a = match (a, height) {
-                    (Some(a), Some(height)) => Some(a.with_height(&height)),
-                    (a, _) => a,
-                };
-                Ok(encode_layer(a.as_ref(), n.as_ref(), r.as_ref(), size))
-            })
-            .collect::<Result<_, String>>()
-            .map_err(|e| err(LAYERS_STEP, subject, e))?;
-        let mips = size.trailing_zeros() + 1;
-        let mut arrays = LayerArrays {
-            table,
-            size,
-            mips,
-            albedo_height: Vec::new(),
-            normal: Vec::new(),
-            ao_roughness: Vec::new(),
-        };
-        for [a, n, r] in slices {
-            arrays.albedo_height.extend(a);
-            arrays.normal.extend(n);
-            arrays.ao_roughness.extend(r);
+            }
         }
+        if let Some(e) = undecoded {
+            return Err(err(LAYERS_STEP, subject, e));
+        }
+        let arrays = LayerArrays { table, size, mips, albedo_height, normal, ao_roughness };
         Ok(arrays.to_bytes())
     }
-}
-
-/// Level-0 edge of the arrays baked under `max`: the largest albedo source rounded up to a power
-/// of two, so a pack of small textures never pays for upsampled copies (T6).
-fn array_size(table: &LayerTable, max: u32) -> u32 {
-    let largest = table.layers.iter().map(|l| l.source_edge).max().unwrap_or(1);
-    largest.max(LayerCap::MIN_EDGE).checked_next_power_of_two().unwrap_or(max).min(max)
 }
 
 /// Default maps where a layer has none: mid-grey flat albedo, a flat normal, unoccluded rough

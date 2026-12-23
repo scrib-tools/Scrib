@@ -15,10 +15,13 @@ normal + ARM companions (`world/layer_maps.rs`, the cook's lookups and per-sourc
 `LayerSource::decode` (normal +Y up; ARM R = AO, G = roughness); `normal_to_array_frame` (`bake.rs`) stores them in
 the arrays' +V frame that `surface.wesl` `sample_projection` reads (x along +U = world +X, y along +V = world +Z).
 Bake line `terrain layers: N, n with a normal map, a with ARM`. Arrays (T6, `encode_layer`): albedo + height BC7 sRGB
-(ISPC Fast), normal X/Y BC5, AO + roughness BC5, full chains, `LayerArrays` FORMAT 3 (`product.rs`); edge = the host's
-max (`mw_bake` `LAYER_ARRAY_SIZE` 2048) capped at the largest source (`LayerInfo::source_edge`); `terrain.layers` v4.
+(ISPC Fast), normal X/Y BC5, AO + roughness BC5, full chains, `LayerArrays` FORMAT 3 (`product.rs`); edge = the subject,
+capped at the largest source (`LayerTable::array_edge`). **Only the size the game loads is baked** (`TerrainBake::layers_edge`, `LayerCap::edge`, the
+loader's own `skip`): at most `LAYER_ARRAY_MAX_EDGE` 2048, under the 1 GiB budget (63 layers at 2048², from 64 on every preset gets 1024²) and the preset's
+cap, which lowers it no further than `terrain.layers.bake_floor_px` 1024 (`mw_bake::world::ground_cap`). Made from the source, never cut from a larger product.
+`LayersStep` reads and encodes in chunks of one layer per thread, at most 16.
 Load: `BakedTerrain::layers_capped` copies only the levels `TerrainSettings::layer_cap` keeps (preset cap + 1 GiB
-budget, `DEFAULT_LAYER_BUDGET`); log `terrain layers: N x S², X MiB (L levels)`; no BC on the device = error + flat layers.
+budget, `DEFAULT_LAYER_BUDGET`); baked smaller than the preset takes = the largest there is, and a log line that a bake sharpens the ground; log `terrain layers: N x S², X MiB (L levels)`; no BC on the device = error + flat layers.
 
 **Terrain runtime** (`sf_terrain_bevy/src/lib.rs`): `TerrainPlugin` `:230`; `TerrainWorld` (`:150`) streams tiles from the
 store on the async pool around the `TerrainCamera` (`:146`), feeds `TerrainHeightsMap` (CPU queries, `sf_terrain/src/query.rs`).

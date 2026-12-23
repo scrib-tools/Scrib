@@ -6,6 +6,7 @@
 //! store's LZ4 pass.
 
 use serde::{Deserialize, Serialize};
+use sf_tunables::{Def, Lifetime, Source, Unit, def};
 
 use crate::layers::{LayerId, LayerMap, TintMap};
 use crate::pyramid::{BlockBounds, EncodedHeights};
@@ -228,6 +229,13 @@ impl LayerTable {
         decode("terrain layer table", Self::MAGIC, Self::FORMAT, bytes)
     }
 
+    /// Level-0 edge of the arrays baked under `max`: the largest albedo source rounded up to a power of two, so a pack
+    /// of small textures never pays for upsampled copies (T6).
+    pub fn array_edge(&self, max: u32) -> u32 {
+        let largest = self.layers.iter().map(|l| l.source_edge).max().unwrap_or(1);
+        largest.max(LayerCap::MIN_EDGE).checked_next_power_of_two().unwrap_or(max).min(max)
+    }
+
     /// Array slice of a layer id.
     pub fn slice_of(&self, id: LayerId) -> Option<usize> {
         self.layers.iter().position(|l| l.id == id)
@@ -333,8 +341,27 @@ impl LayerArrays {
     }
 }
 
+/// Largest level 0 [`LayerArrays`] are made at, texels: what high-resolution ground packs ship (2K). What a bake makes of
+/// it is [`LayerCap::edge`].
+// tunables: const (the bake and the game must agree on it, or a load asks for arrays no bake makes)
+pub const LAYER_ARRAY_MAX_EDGE: u32 = 2048;
+
+/// Memory budget of the terrain layer arrays, bytes: 1 GiB, an eighth of the 8 GB frame target GPU (terrain.md "Layer
+/// arrays"). A world with many layers keeps a smaller level 0 rather than all of them at full size (until per-layer
+/// residency, textures.md S3).
+// tunables: const (the bake leaves out what it drops, so a run with another value would not find the levels)
+pub const DEFAULT_LAYER_BUDGET: usize = 1 << 30;
+
+/// `terrain.layers.bake_floor_px`: a texture preset under this still bakes the ground at this edge ([`LayerCap::at_least`]).
+pub const LAYERS_BAKE_FLOOR_PX: Def<u32> = def!(count "terrain.layers.bake_floor_px" = 1024)
+    .range(LayerCap::MIN_EDGE, LAYER_ARRAY_MAX_EDGE)
+    .unit(Unit::Texels)
+    .help("Ground textures are prepared at this size or larger, whatever the texture preset: a change among the presets below it needs no new bake")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Bake);
+
 /// Which top levels of [`LayerArrays`] a load drops: the per-preset texture cap and a memory
-/// budget (terrain.md "Layer arrays", textures.md §9 T6).
+/// budget (terrain.md "Layer arrays", textures.md §9 T6). The bake makes only what is left ([`Self::edge`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LayerCap {
     /// Largest level-0 edge kept, texels (`None`: no cap).
@@ -347,6 +374,26 @@ impl LayerCap {
     /// Smallest level 0 the cap ever leaves: one whole block (wgpu needs a block-compressed
     /// level 0 in whole blocks).
     pub const MIN_EDGE: u32 = 4;
+
+    /// The cap of a game whose texture preset is `max_edge` (`None`: no cap), under [`DEFAULT_LAYER_BUDGET`].
+    pub const fn preset(max_edge: Option<u32>) -> Self {
+        Self { max_edge, budget: Some(DEFAULT_LAYER_BUDGET) }
+    }
+
+    /// What a bake for a game under this cap makes: no preset below `floor` lowers it further, none above
+    /// [`LAYER_ARRAY_MAX_EDGE`] raises it. Two presets that need the same arrays give the same value.
+    #[must_use]
+    pub fn at_least(self, floor: u32) -> Self {
+        let edge = self.max_edge.unwrap_or(LAYER_ARRAY_MAX_EDGE).max(floor).min(LAYER_ARRAY_MAX_EDGE);
+        Self { max_edge: Some(edge), ..self }
+    }
+
+    /// Level-0 edge a load under this cap keeps of the largest arrays `table`'s sources fill under `max`: the size to
+    /// bake. A load under this cap, or a stricter one, gets the same level 0 from arrays of this edge as from the largest.
+    pub fn edge(&self, table: &LayerTable, max: u32) -> u32 {
+        let size = table.array_edge(max);
+        size >> self.skip(size, size.trailing_zeros() + 1, table.layers.len().max(1))
+    }
 
     /// How many top levels to drop from arrays of `layers` slices, `size`², `mips` levels:
     /// until level 0 is at most `max_edge` and the arrays fit `budget`, never below

@@ -313,6 +313,52 @@ pub fn start_values(tunables: &mut Tunables, book: &PresetBook, overrides: &[Ove
     }
 }
 
+/// What decides the graphics level of a start: the level asked for, the options menu's saved picks, the run's own values.
+#[derive(Clone, Copy, Debug)]
+pub struct StartChoice<'a> {
+    pub quality: Quality,
+    /// `quality` was asked for (`--quality`, the environment): it wins over the saved picks.
+    pub quality_set: bool,
+    /// The machine settings file with the saved picks (`None`: a run that does not read it).
+    pub saved: Option<&'a std::path::Path>,
+    pub off: &'a Off,
+    /// `--texture-cap`.
+    pub texture_cap: Option<u32>,
+    /// `--set` and the tunables files, weakest first.
+    pub overrides: &'a [OverrideSet],
+}
+
+/// The levels and the `Restart` values a start with `choice` reads: [`apply`], the saved picks
+/// ([`crate::graphics_page::apply_start_levels`], logged), [`start_values`]. The game and the bake (what it prepares for)
+/// both come through here.
+pub fn at_start(tunables: &mut Tunables, db: Option<&RecordDb>, choice: &StartChoice) -> (PresetBook, StartValues) {
+    let book = apply(tunables, db, choice.quality, choice.off, choice.texture_cap);
+    let saved = choice.saved.map(|path| crate::graphics_page::load_saved(path, &book)).unwrap_or_default();
+    let quality = choice.quality_set.then(|| choice.quality.name());
+    for line in crate::graphics_page::apply_start_levels(tunables, &book, &saved, quality) {
+        bevy::log::info!("graphics preset at start: {line}");
+    }
+    let start = start_values(tunables, &book, choice.overrides);
+    (book, start)
+}
+
+/// What the player's next start reads, for the bake: [`at_start`] with `--quality` as given, over the machine's saved picks.
+/// `catalog`: a store with the whole catalog; also given back as that start leaves it.
+pub fn next_start(catalog: &sf_tunables_bevy::sf_tunables::Tunables, db: &RecordDb, quality: Option<Quality>, overrides: &[OverrideSet]) -> (StartValues, Tunables) {
+    let mut tunables = Tunables(catalog.clone());
+    let saved = crate::graphics_page::machine_file();
+    let choice = StartChoice {
+        quality: Quality::resolve(quality),
+        quality_set: quality.is_some() || std::env::var_os(Quality::ENV).is_some(),
+        saved: saved.as_deref(),
+        off: &Off::default(),
+        texture_cap: None,
+        overrides,
+    };
+    let (_, start) = at_start(&mut tunables, Some(db), &choice);
+    (start, tunables)
+}
+
 /// The streaming screen from the `lod.*` tunables' effective values.
 pub fn lod_screen(tunables: &Tunables) -> sf_model::LodScreen {
     use sf_world::lod_screen as l;

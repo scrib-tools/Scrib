@@ -375,16 +375,16 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     }
     let (presets, start_values) = {
         let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
-        let book = crate::quality_presets::apply(&mut tunables, options.actors.as_deref(), options.quality, &perf.off, options.texture_cap);
-        let saved = match crate::graphics_page::machine_file() {
-            Some(path) if options.menu_graphics && !bench => crate::graphics_page::load_saved(&path, &book),
-            _ => Vec::new(),
+        let saved = crate::graphics_page::machine_file().filter(|_| options.menu_graphics && !bench);
+        let choice = crate::quality_presets::StartChoice {
+            quality: options.quality,
+            quality_set: options.quality_set,
+            saved: saved.as_deref(),
+            off: &perf.off,
+            texture_cap: options.texture_cap,
+            overrides: &perf.tunables,
         };
-        let quality = options.quality_set.then(|| options.quality.name());
-        for line in crate::graphics_page::apply_start_levels(&mut tunables, &book, &saved, quality) {
-            info!("graphics preset at start: {line}");
-        }
-        let start = crate::quality_presets::start_values(&mut tunables, &book, &perf.tunables);
+        let (book, start) = crate::quality_presets::at_start(&mut tunables, options.actors.as_deref(), &choice);
         mw_assets::set_parallax(crate::quality_presets::tunables_parallax(&tunables));
         (book, start)
     };
@@ -811,10 +811,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Terrain layer arrays under the preset's texture cap (textures.md §9 T6) and always under the
     // framework's memory budget, Ultra too: uncapped, its BC5 arrays reached 1520 MiB and the Ultra
     // walk ran out of GPU memory on an 8 GB laptop (ledger perf.md 2026-11-15). Log line `terrain layers:`.
-    let layer_cap = sf_terrain_bevy::sf_terrain::LayerCap {
-        max_edge: start_values.texture_cap,
-        budget: Some(sf_terrain_bevy::DEFAULT_LAYER_BUDGET),
-    };
+    // The bake makes what this leaves (`mw_bake::world::ground_cap`).
+    let layer_cap = sf_terrain_bevy::sf_terrain::LayerCap::preset(start_values.texture_cap);
     let select_gate = TerrainSettings::select_gate_quanta(select_gate);
     // `--off gputerrain`: a generated world goes through CPU tiles (the G1 path, worldgen G2 A/B).
     let gpu_fill = !perf.off.has(Part::GpuTerrain);

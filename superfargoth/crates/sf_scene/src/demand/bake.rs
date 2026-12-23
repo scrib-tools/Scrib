@@ -31,9 +31,9 @@ use std::time::{Duration, Instant};
 use glam::{Affine3A, Vec3};
 use sf_bake::{BakeError, Baker, PlanCx, ProductKey, RunCx, Step};
 use sf_coords::WorldPos;
-use sf_model::steps::MeshCookStep;
+use sf_model::steps::{MeshCookStep, read_cooked};
 use sf_model::uv_density::{MeshUvDensityStep, UvDensity};
-use sf_model::{Cooked, Material};
+use sf_model::{CookedModel, Material};
 use sf_world::bake::{DIR_STEP, PAGE_STEP, page_subject, worldspace_subject};
 use sf_world::{CellDirectory, IndexPage, Partition, Placement, PlacementClass, PlacementFlags, WorldspaceId};
 
@@ -72,13 +72,8 @@ pub struct ModelDemand {
     pub textures: Vec<DemandTexture>,
 }
 
-/// One model's [`ModelDemand`] from its cook and density (`None` for a skipped cook).
-pub fn model_demand(source: &dyn DemandSource, cooked: &Cooked, density: &UvDensity) -> Option<ModelDemand> {
-    let model = match cooked {
-        Cooked::Static(m) => m,
-        Cooked::Skinned(s) => &s.model,
-        Cooked::Skipped { .. } => return None,
-    };
+/// One model's [`ModelDemand`] from its cooked geometry and density.
+pub fn model_demand(source: &dyn DemandSource, model: &CookedModel, density: &UvDensity) -> ModelDemand {
     let (lo, hi) = (Vec3::from_array(model.bounds.min), Vec3::from_array(model.bounds.max));
     let sphere = Sphere { center: (lo + hi) * 0.5, radius: (hi - lo).length() * 0.5 };
     let mut paths = Vec::new();
@@ -89,7 +84,7 @@ pub fn model_demand(source: &dyn DemandSource, cooked: &Cooked, density: &UvDens
         let rho = density.materials.get(k).copied().flatten();
         uses.extend(paths.iter().map(|p| DemandTexture { id: texture_id(p), rho }));
     }
-    Some(ModelDemand { sphere, textures: merge_textures(uses) })
+    ModelDemand { sphere, textures: merge_textures(uses) }
 }
 
 /// Whether a placement enters the demand (module docs, "Placements").
@@ -262,11 +257,10 @@ impl Step for DemandStep {
             if models.contains_key(path) {
                 continue;
             }
-            let cook_err = |e| BakeError::step(&ProductKey::new(MeshCookStep::ID, path), e);
-            let cooked = Cooked::from_bytes(&cx.product(MeshCookStep::ID, path)?).map_err(cook_err)?;
+            let cooked = read_cooked(cx, MeshCookStep::ID, path)?;
             let density = UvDensity::from_bytes(&cx.product(MeshUvDensityStep::ID, path)?)
                 .map_err(|e| BakeError::step(&ProductKey::new(MeshUvDensityStep::ID, path), e))?;
-            models.insert(path, model_demand(&*self.0.source, &cooked, &density));
+            models.insert(path, cooked.model().map(|m| model_demand(&*self.0.source, m, &density)));
         }
         let slots: Vec<Option<&ModelDemand>> =
             placements.iter().map(|p| p.model.as_ref().and_then(|m| models.get(m.as_str())).and_then(Option::as_ref)).collect();

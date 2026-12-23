@@ -1,31 +1,32 @@
 # State of the bake rows, for the next session
 
-Done: rows 1 to 5, and the review's point on `hostile: true` (431717c3e). Next: row 6. Nothing of rows 6 to 9 is written.
-A row costs an agent 170k to 240k tokens: one row per fresh agent, with the hints below in its brief.
+Done: rows 1 to 7, and point 1 of the review of 89d67e178 on #35 (a mod that could not be read left a valid stamp). Next: row 8.
+Nothing of rows 8 and 9 is written. A row costs an agent about 245k tokens: one row per fresh agent, with the hints below in its brief.
 `cargo install --locked cargo-hakari --root /tmp/cargotools` takes under 2 minutes; `apt-get update` comes before the packages.
 
 What follows is from reading the code, not tried.
 
-## Row 6: one cache of decoded models
-- Move `Decoded<T>`, its counters and `GeometryCache::get` from `mw_bake/src/nav.rs` (about :523-660) into `sf_bake`; `mw_bake/src/water.rs` uses `GeometryCache` too.
-- The `Baker` can own the model cache (`RunCx::shared::<T>()`), so no step's constructor changes.
-- Keep `Arc<CookedModel>` or `Arc<CookedSkinned>`: `build_l1` and `build_near` take the first already; `model_demand` takes `&Cooked`.
-- `build_l1` decodes each submesh once per placement, `append` in `sf_lod/src/near.rs` too: once per node is enough, with a limit.
-- The navmesh caches may hold 288 MiB, and the water has a second set. Empty the model cache after the far field and after the demand step.
-- `FarBake::bake_policies` (new in row 5) decodes each cooked model once and should use the cache.
+## Row 8a: what the wait is for
+- `mw_boot_bevy/src/bake.rs` `run` makes everything, then saves the manifest once, near its end. The world map, the rock libraries (no consumer yet) and the
+  solved waters stand last and look like the first candidates to go behind a "the game may start" point: `with_running` (`mw_environment_bevy/src/water.rs`) leaves out a water that is not
+  solved. Check what the game does without a map, and without the far field, before moving more.
+- Save the manifest at that point, then again at the end. Row 1's stamp is written at the very end only: a bake stopped in between looks again, which is right.
+- The memo (`inputs.save()`) belongs to both saves. `Finishing::left` collects from the map and the water: keep that when they move.
+- Who starts the game: `claude/lane-menu` builds the first start's screen; the game starts itself again when it is done. Its slice 2 also edits `run`: give it one plain signal, in a small commit.
+- A game that runs while the bake goes on read its manifest at the start: it does not see later products until the next start. Say so in the pull request.
+- The navmesh away from the start waits for `claude/lane-people`'s rows 3c and 3d (`live-tiles-3c-3d.md` on its branch).
 
-## Row 7: ground layers at 1024 first
-- `mw_bake/src/world.rs` `LAYER_ARRAY_SIZE` (2048) is the subject of `terrain.layers`, so a second size is a second product and no version changes.
-- The reader is `BakedTerrain::layers_capped(settings.layer_array_size, &settings.layer_cap)` (`sf_terrain/src/bake.rs` about :1348, `sf_terrain_bevy/src/lib.rs` about :1391). Check what it takes when two sizes, or only the smaller, are baked.
-- `graphics_presets.ron` :190: High has `texture.max_size_px` 2048. Check the order's "High loads 1024" for ground layers before building on it.
-- Row 1's stamp holds every tunable's value. If the preset decides the size, its choice must reach `Tunables` before `bake`, or be a field of the stamp.
-- `LayersStep::run` reads the files of all layers before it decodes any: chunks like row 2's bound that memory.
+## Row 8b: chains side by side
+- `Baker::bake` takes `&self`; the `bake_*` functions of `mw_bake` take `&mut Baker` because they register their steps: split each into register and bake.
+- All chains share rayon's pool, so the gain is only where a chain is serial or waits: measure that first.
+- `forget_store_failures` (the second try of `bake`) walks every product of the session, those of other chains too: check it when two bakes run at once.
+- `Baker::drop_shared` (row 6) empties the models of every step: with chains side by side it must wait for the last one that reads models.
+- The report and the errors at the end of `run` must print in today's order. `BakeReport::steps` is cumulative over the baker, so its numbers change when chains overlap.
 
-## Row 8: what the wait is for
-- Row 1's stamp is written at the end of a whole run only. A manifest saved half way needs no stamp; a bake stopped after it looks again, which is right.
-- `Finishing::left` collects from the map and the water: keep that when they move.
-- The report and the errors at the end of `run` read every part's result; side by side they must print in today's order.
-
-## Open from rows 1 to 5
+## Open from rows 1 to 7
+- Row 6 gained little on made-up content: `lod.l1`'s time is the simplifier (`sf_lod`), not decoding. That is the next thing to look at for `lod.l1`.
+- Each node or cell still reads the small `lod.policy` and `mesh.uv_density` products from disk per model; `Decoded` could hold them.
 - Later steps that use the same texture each read it once more; authored overrides are read twice.
 - `load_content` was not touched: with many loose files it may take more than the 3 s of row 1.
+- Review points 2 (hard-linked mod files) and 3 (no test of the command's own skip with a real `load_content`) are open.
+- `docs/tunables-index.md` lacks `terrain.layers.bake_floor_px`: it needs `bevyrrowind tunables --md`.

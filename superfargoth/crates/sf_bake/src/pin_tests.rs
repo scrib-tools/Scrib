@@ -292,3 +292,13 @@ fn every_way_to_read_a_pinned_product_asks_the_finished_bake() {
     let (digest, _) = live.product_inline(&ProductKey::new("last", "a")).unwrap();
     assert_eq!(live.store().get(&digest).unwrap(), b"text a text ");
 }
+
+/// A shared decode ([`Decoded`]) reads a pinned product from the bake that made it, as [`RunCx::product`] does.
+#[test]
+fn a_shared_decode_reads_the_pinned_bake() {
+    let f = Fixture::new();
+    let live = f.live(&f.bake(&[]));
+    let texts = Decoded::<String>::new(1 << 10);
+    let got = texts.read(&mut &live, ("text", "a"), |b| Ok((String::from_utf8(b.to_vec()).unwrap(), b.len())));
+    assert_eq!(got.unwrap().as_str(), "a text ");
+}
