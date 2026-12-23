@@ -169,15 +169,15 @@ fn rules(app: &mut App) {
 /// The job again, its brute dead by rule in place of the fight: the job hears of it as of any death, and is paid.
 #[test]
 fn the_job_is_done_with_a_death_by_rule() {
-    let mut files = job();
-    let (_, fought) = play(&files);
-    files.0.travel = Travel::Jump;
-    let fight = files.0.steps.iter().position(|s| s.verb == "fight").expect("it fights");
-    let old = files.0.steps[fight].clone();
+    let mut ruled = job();
+    let (_, fought) = play(&ruled);
+    ruled.0.travel = Travel::Jump;
+    let fight = ruled.0.steps.iter().position(|s| s.verb == "fight").expect("it fights");
+    let old = ruled.0.steps[fight].clone();
     let mut expect = old.expect.clone();
     expect.push(Expect::Gained("dead:sample/brute".to_owned(), 1));
-    files.0.steps[fight] = Step { expect, limit: old.limit, ..Step::new("kill", r#"(who: "sample/brute", near: 2.0)"#).expect("RON") };
-    let run = || as_played("rule", &files, Path::new("")).once(host(&files.0, rules)).expect("every step has its verb");
+    ruled.0.steps[fight] = Step { expect, limit: old.limit, ..Step::new("kill", r#"(who: "sample/brute", near: 2.0)"#).expect("RON") };
+    let run = || as_played("rule", &ruled, Path::new("")).once(host(&ruled.0, rules)).expect("every step has its verb");
     let one = run();
     assert_eq!(one.state, State::Passed, "{}\n{}", one.report.unwrap_or_default(), lines(&one.log));
     same(&one.log, &run().log);
