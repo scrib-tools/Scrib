@@ -4,6 +4,9 @@
 use super::*;
 use crate::{DEFAULT_LAYER_BUDGET, LAYER_ARRAY_MAX_EDGE, LayerCap};
 
+#[path = "all_at_once_tests.rs"]
+mod all_at_once_tests;
+
 /// The five texture presets: their caps, weakest first.
 const PRESETS: [Option<u32>; 5] = [Some(256), Some(512), Some(1024), Some(2048), None];
 

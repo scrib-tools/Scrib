@@ -424,67 +424,25 @@ impl TerrainBake {
         table.and_then(|b| LayerTable::from_bytes(&b).ok()).map_or(max, |t| cap.edge(&t, max))
     }
 
-    /// Every terrain product of `ws`, plus the layer arrays at `array_size`.
+    /// Every terrain product of `ws`, plus the layer arrays at `array_size`: the layer table, the arrays, the tiles from
+    /// the finest level up, then each tile's macro albedo and RT proxy.
     pub fn products(&self, ws: &WorldspaceId, array_size: u32) -> Vec<ProductKey> {
         let plan = self.plan(ws);
         let mut out = vec![ProductKey::new(LAYER_TABLE_STEP, ""), ProductKey::new(LAYERS_STEP, array_size.to_string())];
-        for &c in &plan.tiles {
+        // A coordinate's level sorts first.
+        out.extend(plan.tiles.iter().map(|&c| ProductKey::new(tile_step(c), tile_subject(ws, c))));
+        out.extend(plan.tiles.iter().flat_map(|&c| {
             let s = tile_subject(ws, c);
-            out.push(ProductKey::new(tile_step(c), s.clone()));
-            out.push(ProductKey::new(MACRO_STEP, s.clone()));
-            out.push(ProductKey::new(RT_PROXY_STEP, s));
-        }
+            [ProductKey::new(MACRO_STEP, s.clone()), ProductKey::new(RT_PROXY_STEP, s)]
+        }));
         out
     }
 
-    /// The same products as [`TerrainBake::products`], in dependency
-    /// stages: layer table, layer arrays, level-0 tiles, each pyramid
-    /// level, then macro and RT proxies. Bake the stages in order
-    /// ([`TerrainBake::bake`]).
-    ///
-    /// Why: `sf_bake` resolves a product's planned inputs with a nested
-    /// rayon `par_iter` inside the product's `OnceLock` initializer. With a
-    /// deep graph of shared inputs (each pyramid tile reads 16 children,
-    /// each child is read by up to 9 parents), a worker can steal a job
-    /// that waits on a slot it is itself initializing further up its stack,
-    /// and the bake deadlocks. Stages make every input already resolved
-    /// when a product plans, so nothing waits. Remove once `sf_bake`
-    /// resolves inputs without blocking inside the initializer.
-    pub fn product_stages(&self, ws: &WorldspaceId, array_size: u32) -> Vec<Vec<ProductKey>> {
-        let plan = self.plan(ws);
-        let mut stages = vec![
-            vec![ProductKey::new(LAYER_TABLE_STEP, "")],
-            vec![ProductKey::new(LAYERS_STEP, array_size.to_string())],
-        ];
-        for level in 0..=plan.top {
-            stages.push(
-                plan.tiles
-                    .iter()
-                    .filter(|c| c.level == level)
-                    .map(|&c| ProductKey::new(tile_step(c), tile_subject(ws, c)))
-                    .collect(),
-            );
-        }
-        stages.push(
-            plan.tiles
-                .iter()
-                .flat_map(|&c| {
-                    let s = tile_subject(ws, c);
-                    [ProductKey::new(MACRO_STEP, s.clone()), ProductKey::new(RT_PROXY_STEP, s)]
-                })
-                .collect(),
-        );
-        stages
-    }
-
-    /// Bakes every product of `ws` stage by stage; returns the failures.
+    /// Bakes every product of `ws` at once (the layer arrays beside the tiles); returns the failures, in the order of
+    /// [`TerrainBake::products`].
     pub fn bake(&self, baker: &Baker, ws: &WorldspaceId, array_size: u32) -> Vec<(ProductKey, Arc<BakeError>)> {
-        let mut failed = Vec::new();
-        for stage in self.product_stages(ws, array_size) {
-            let report = baker.bake(&stage);
-            failed.extend(report.failures().map(|(k, e)| (k.clone(), e.clone())));
-        }
-        failed
+        let report = baker.bake(&self.products(ws, array_size));
+        report.failures().map(|(k, e)| (k.clone(), e.clone())).collect()
     }
 
     fn config_bytes(&self) -> Vec<u8> {
