@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Milestones 4 and 5 played in the game step by step: ten lessons, a level gained; a theft before a guard, the arrest, the fine paid and the goods taken. `bevyrrowind/tools/play/m45.py` holds the steps, not yet run as one piece.
 - 2026-12-23 (O6): lamp shadow faces redrawn in one frame share one render pass instead of one each (`shadow.lamp.atlas.merge_passes`); not measured or seen in the game yet.
 - 2026-12-23 Two checks of what the sun and the cameras can see do less work on the main thread: a fix taken over from newer Bevy (#26962) and a faster list of what is in range; same picture, gain not measured yet (O4). And a switch for the network DLSS runs (`render.dlss.model`, off: NVIDIA's own choice; O7).
 - 2026-12-23 Walking no longer makes the graphics card copy the whole map of water heights at every few centimetres, only its new edge is written; same picture, gain not measured yet (O7).
