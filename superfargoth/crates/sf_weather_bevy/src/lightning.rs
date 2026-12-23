@@ -54,7 +54,7 @@ pub const LIGHTNING_GLOW_HEIGHT: f32 = 0.35;
 /// Bolts drawn at once.
 pub const BOLTS: usize = 4; // tunables: const (a pool's capacity; the flash limit keeps fewer alive)
 /// Frames a black bolt is drawn after going outdoors, so that its pipeline is asked for before the first strike.
-const WARM_FRAMES: u32 = 8; // tunables: const (one drawn frame asks for the pipeline; the rest cover a late camera)
+pub(crate) const WARM_FRAMES: u32 = 8; // tunables: const (one drawn frame asks for the pipeline; the rest cover a late camera)
 
 /// `sky.lightning.bolt_brightness`: the main channel at a stroke's peak, against the scene's white. Relative to the
 /// exposure, so a bolt blooms the same at noon and at dusk.
@@ -300,14 +300,19 @@ impl LightningFlash {
 #[derive(Component)]
 pub struct LightningLight;
 
-/// Thunder waiting for its sound to arrive: (due, real s; strike).
-#[derive(Default)]
-pub struct PendingThunder(Vec<(f64, LightningStrike)>);
+/// What a flash leaves behind it.
+#[derive(Resource, Default)]
+pub struct LightningDue {
+    /// Thunder waiting for its sound to arrive: (due, real s; strike).
+    thunder: Vec<(f64, LightningStrike)>,
+    /// The clouds' ambient from before the flash that raises it.
+    cloud_base: Option<f32>,
+}
 
-impl PendingThunder {
+impl LightningDue {
     /// Plays what has arrived by `now`.
     fn play(&mut self, now: f64, sounds: &mut MessageWriter<WeatherSound>) {
-        self.0.retain(|(due, s)| {
+        self.thunder.retain(|(due, s)| {
             if *due > now {
                 return true;
             }
@@ -338,7 +343,7 @@ pub fn apply_lightning(
     real: Option<Res<Time<Real>>>,
     mut flash: ResMut<LightningFlash>,
     mut budget: Local<FlashBudget>,
-    mut pending: Local<PendingThunder>,
+    mut pending: ResMut<LightningDue>,
     origin: Option<Res<CloudsOrigin>>,
     mut sounds: MessageWriter<WeatherSound>,
     mut light: Query<(&mut DirectionalLight, &mut Transform, &mut Visibility), With<LightningLight>>,
@@ -346,7 +351,6 @@ pub fn apply_lightning(
     glow_reach: Option<ResMut<GlowReach>>,
     cameras: Query<&ExposureReadout, With<CloudCamera>>,
     mut exposed: Local<Option<f32>>,
-    mut cloud_base: Local<Option<f32>>,
     counters: Option<Res<DiagCounters>>,
 ) {
     let t0 = Instant::now();
@@ -361,7 +365,7 @@ pub fn apply_lightning(
     let cap = exposed.map_or(1.0, |ev100| look.exposed(ev100));
     if current.valid {
         for s in &current.frame.lightning {
-            pending.0.push((now + f64::from(s.thunder_delay_s()), s.clone()));
+            pending.thunder.push((now + f64::from(s.thunder_delay_s()), s.clone()));
             // It struck during this frame's step.
             let (born, mut strokes) = (now - dt, s.strokes());
             if budget.limit(&mut strokes, born, look.flashes_per_second()) {
@@ -444,9 +448,9 @@ pub fn apply_lightning(
             *r = reaches;
         }
         if on && strongest.is_some_and(|s| s.pos.is_none()) {
-            let base = *cloud_base.get_or_insert(clouds.settings.look.ambient);
+            let base = *pending.cloud_base.get_or_insert(clouds.settings.look.ambient);
             clouds.settings.look.ambient = base * (1.0 + LIGHTNING_CLOUD_GAIN * flash.level);
-        } else if let Some(base) = cloud_base.take() {
+        } else if let Some(base) = pending.cloud_base.take() {
             clouds.settings.look.ambient = base;
         }
     }
@@ -534,13 +538,29 @@ struct Drawn {
     foot: DVec3,
 }
 
-#[derive(Default)]
+#[derive(Resource, Default)]
 pub struct BoltPool {
     slots: [Option<Drawn>; BOLTS],
     /// Outdoors last frame, and frames of the warm-up left.
     outdoors: bool,
     warm: u32,
     spawned: bool,
+    /// The last look at the pool found no bolt and no warm-up, and hid it whole.
+    hidden: bool,
+}
+
+/// Precipitation is on: the camera is outdoors.
+fn is_outdoors(precip: Option<&Precip>) -> bool {
+    precip.is_none_or(|p| p.enabled)
+}
+
+/// Lightning has something to do: a strike this frame, one that shows, its thunder or the clouds' light still to come back,
+/// or a pool that is not hidden yet or has to warm up. After [`WeatherSystems::Evaluate`](crate::WeatherSystems::Evaluate).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn lightning_waits(current: Res<CurrentWeather>, flash: Res<LightningFlash>, due: Res<LightningDue>, pool: Res<BoltPool>, precip: Option<Res<Precip>>) -> bool {
+    let struck = current.valid && !current.frame.lightning.is_empty();
+    let left = !due.thunder.is_empty() || due.cloud_base.is_some();
+    struck || !flash.live.is_empty() || left || !pool.hidden || pool.outdoors != is_outdoors(precip.as_deref())
 }
 
 fn black() -> StandardMaterial {
@@ -563,7 +583,7 @@ pub fn draw_bolts(
     volume: Option<Res<FroxelVolume>>,
     cameras: Query<(&Camera, &GlobalTransform), With<CloudCamera>>,
     (meshes, materials): (Option<ResMut<Assets<Mesh>>>, Option<ResMut<Assets<FroxelFogMaterial>>>),
-    mut pool: Local<BoltPool>,
+    mut pool: ResMut<BoltPool>,
     mut parts: Query<(&BoltPart, &Mesh3d, &MeshMaterial3d<FroxelFogMaterial>, &mut Transform, &mut Visibility)>,
 ) {
     let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else { return };
@@ -588,7 +608,8 @@ pub fn draw_bolts(
         return;
     }
     let Some((camera, at)) = cameras.iter().find(|(c, _)| c.is_active) else { return };
-    let outdoors = precip.is_none_or(|p| p.enabled);
+    let outdoors = is_outdoors(precip.as_deref());
+    let pool = &mut *pool;
     if outdoors && !pool.outdoors {
         pool.warm = WARM_FRAMES;
     }
@@ -626,6 +647,7 @@ pub fn draw_bolts(
         let view = RibbonView { eye: Vec3::new(100.0, 0.0, 0.0), pixel, px: look.bolt_px, near_m: look.bolt_near_m, fade: [100.0, 200.0] };
         fresh[0] = Some(cut(&generate(&b.shape, 1, Vec3::ZERO, 200.0), &view));
     }
+    pool.hidden = !warm && pool.slots.iter().all(Option::is_none);
     for (part, mesh, material, mut tf, mut vis) in &mut parts {
         if let Some(cut) = &mut fresh[part.slot] {
             let new = std::mem::replace(&mut cut[usize::from(part.branches)], Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD));
@@ -653,4 +675,17 @@ pub fn draw_bolts(
             *vis = want;
         }
     }
+}
+
+/// The systems [`lightning_waits`] stands before, for the tests that count their runs.
+#[cfg(test)]
+pub(crate) fn resting() -> Vec<bevy_ecs::schedule::InternedSystemSet> {
+    use crate::counts::of;
+    vec![of(apply_lightning), of(draw_bolts)]
+}
+
+/// The next frame runs whatever happens: as if there were no condition.
+#[cfg(test)]
+pub(crate) fn wake(world: &mut World) {
+    world.resource_mut::<BoltPool>().hidden = false;
 }

@@ -11,7 +11,7 @@ cursors before `||`. A change seen by the condition is still seen by the skipped
    (not `shots.on` alone: it would stay true for ever). `death.rs:41`: both resources, and dead now, dead last frame (`Local`), `stack.is_open(DEATH)`, a `DeathScreen`, unread `DeathScreenEvent`.
 2. [x] **`mw_audio_bevy`** `script_sound.rs:63` (4 to 0): unread `LoadDone`/`ScriptSay`/`ScriptMusic`, the switch differs from a `Local<Option<bool>>`, or `lines` not empty.
    Left out: `add_footsteps` as required components (it panics if an archetype with `Mover` exists; a test names the system).
-3. [ ] **`sf_weather_bevy`** `lib.rs:307` (`apply_lightning`, `draw_bolts` to 0): `PendingThunder`, `BoltPool` become resources; runs with a live flash, lightning in the frame, thunder pending, the pool not
+3. [x] **`sf_weather_bevy`** `lib.rs:307` (`apply_lightning`, `draw_bolts` to 0): `PendingThunder`, `BoltPool` become resources; runs with a live flash, lightning in the frame, thunder pending, the pool not
    spawned or warming, or `pool.outdoors` differing from the precipitation switch. Check first: the order against the writers of `Precip.enabled` (`exterior.rs:1889`, `1919`).
 4. [ ] **`sf_audio_bevy`** `lib.rs:272` (net about 7): the eight request handlers in one set. Runs on an unread request, a voice without a sink, changed volumes/mute/outdoors, `mixer.outdoor` moving, ambience
    beds, an unstarted emitter, a slide. Pitfall: `play_contacts` advances its clock every frame (`contacts.rs:153`); after a pause `wait(gap - dt)` first, then `tick(dt)`. `log_events` becomes a helper at the writers.
