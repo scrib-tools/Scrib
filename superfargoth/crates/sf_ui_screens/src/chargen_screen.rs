@@ -12,7 +12,7 @@
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
-use bevy_text::{EditableText, TextColor};
+use bevy_text::{EditableText, TextColor, TextLayout};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
@@ -317,6 +317,7 @@ fn text_field(commands: &mut Commands, value: &str, colors: &ScreenColors) -> En
             BorderColor::all(colors.muted),
             TextInput,
             text,
+            TextLayout::no_wrap(),
             colors.font(1.0),
             TextColor(colors.text),
             UiFocusable,

@@ -40,7 +40,7 @@ use crate::inventory::{
 };
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    ScreenColors, StatBar, classes, label, panel_as, part, role, show, spawn_framed_button, text_px,
+    ScreenColors, StatBar, classes, label, panel_as, part, role, show, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::{is_target, screen_of};
 
@@ -320,6 +320,8 @@ pub(crate) fn spawn_container(
                 row_gap: Val::Px(8.0),
                 width: text_px(920.0),
                 height: text_px(540.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             },
             &colors,
@@ -329,6 +331,8 @@ pub(crate) fn spawn_container(
                 part("sf-container-panes"),
                 Node {
                     flex_grow: 1.0,
+                    // The grids scroll inside it.
+                    min_height: Val::Px(0.0),
                     column_gap: Val::Px(12.0),
                     ..Node::default()
                 },
@@ -342,6 +346,7 @@ pub(crate) fn spawn_container(
                     Node {
                         flex_grow: 1.0,
                         flex_basis: Val::Px(0.0),
+                        min_height: Val::Px(0.0),
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(4.0),
                         ..Node::default()
@@ -358,6 +363,7 @@ pub(crate) fn spawn_container(
                     part("sf-inventory-body"),
                     Node {
                         flex_grow: 1.0,
+                        min_height: Val::Px(0.0),
                         column_gap: Val::Px(4.0),
                         ..Node::default()
                     },

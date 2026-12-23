@@ -45,7 +45,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     ScreenColors, centred_window, classes, label, label_in, part, part_as, part_with, relabel, role,
-    set_disabled, spawn_button, spawn_framed_button, text_px,
+    set_disabled, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::{is_target, screen_of};
 
@@ -284,8 +284,8 @@ pub(crate) fn spawn_dialogue(
                 padding: UiRect::all(Val::Px(12.0)),
                 width: text_px(900.0),
                 height: text_px(560.0),
-                max_width: Val::Percent(100.0),
-                max_height: Val::Percent(100.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             }),
             BackgroundColor(colors.panel),

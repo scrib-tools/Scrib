@@ -646,7 +646,7 @@ fn write_left(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut C
     let marks = &mut parts.marks;
     parts.left.sync(commands, keys, |commands, part_| {
         if *part_ == ComposePart::Cancel {
-            return commands.spawn((framed_button("sf-compose-cancel", "", colors), *part_)).insert(Node { align_self: AlignSelf::FlexStart, padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() }).id();
+            return commands.spawn((framed_button("sf-compose-cancel", "", colors), *part_)).insert(Node { align_self: AlignSelf::FlexStart, max_width: Val::Percent(100.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() }).id();
         }
         let option = commands.spawn((button("sf-compose-option", "", colors), *part_)).id();
         // After the name (`relabel` writes the first child), in the option's left padding.

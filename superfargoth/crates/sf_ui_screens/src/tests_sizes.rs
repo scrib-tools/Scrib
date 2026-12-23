@@ -19,27 +19,55 @@ use sf_ui_css::{UiCssPlugin, UiCssSheets, UiCssSourcePlugin};
 
 use crate::demo::DemoWorld;
 use crate::demo::clip::{ClipKind, clip_faults, places};
-use crate::demo::sizes::{self, Known, MENUS, SMALL, SizeCase, VIEWS, WINDOWS};
+use crate::demo::sizes::{self, Known, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
 use crate::*;
 
 const SCREEN: UVec2 = UVec2::new(1920, 1080);
+/// The smallest screen a window has to fit on.
+const SMALLEST: UVec2 = UVec2::new(1280, 720);
 const SHEET: &str = ":root { font-size: 20px; }";
 
-/// The faults left: screen, node, the smallest text size (percent) it shows at. A name in a cell of the item windows is a tag: the tooltip has it
+/// The faults left: screen, node, the smallest text size (percent) it shows at, the words it shows in. A name in a cell of the item windows is a tag: the tooltip has it
 /// whole. `SIZES_LIST=1` with `--nocapture` prints the list as it should stand.
 const KNOWN: &[Known] = &[
-    ("container", "sf-inventory-name", 75),
-    ("creation text", "sf-chargen-input", 75),
-    ("inventory count", "sf-inventory-name", 75),
-    ("inventory", "sf-inventory-name", 75),
-    ("journal", "sf-journal-block", 125),
-    ("journal", "sf-journal-filter", 75),
-    ("journal", "sf-journal-tab", 75),
-    ("sheet", "sf-sheet-detail", 100),
+    ("container", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("container", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory count", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("journal", "sf-journal-filter", 75, Long), // as the tabs
+    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
+    ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
 ];
 
-/// An app with every screen of the crate, the sheet read.
-fn app() -> App {
+/// The faults left on the smallest screen.
+const KNOWN_SMALLEST: &[Known] = &[
+    ("carry", "sf-carry-tab-word", 150, Everyday), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
+    ("carry", "sf-carry-tab-word", 150, Long), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
+    ("container", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("container", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("craft", "sf-craft-amount", 150, Long), // the right column is fuller than the window is high
+    ("craft", "sf-craft-step", 150, Long), // the right column is fuller than the window is high
+    ("craft", "sf-craft-text", 150, Long), // the right column is fuller than the window is high
+    ("inventory count", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
+    ("journal", "sf-journal-filter", 75, Long), // as the tabs
+    ("journal", "sf-journal-row", 150, Long), // the wrapped tabs leave the list no room
+    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
+    ("level up", "sf-level-up-confirm", 150, Long), // as the row
+    ("level up", "sf-level-up-row", 150, Long), // the note leaves the list less than a line
+    ("sheet", "sf-sheet-detail", 75, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
+    ("wear", "sf-carry-money", 125, Everyday), // the footer is one line; wrapping it moves the Wear view at 100 %
+    ("wear", "sf-carry-money", 125, Long), // the footer is one line; wrapping it moves the Wear view at 100 %
+    ("wear", "sf-carry-weight", 150, Everyday), // as the money
+    ("wear", "sf-carry-weight", 150, Long), // as the money
+];
+
+/// An app with every screen of the crate on a `screen` of that size, the sheet read.
+fn app(screen: UVec2) -> App {
     let content = Dir::new(Path::new("").to_path_buf());
     content.insert_asset_text(Path::new("ui/plain/style.css"), SHEET);
     let mut app = App::new();
@@ -55,8 +83,8 @@ fn app() -> App {
     app.world_mut().spawn((
         Camera2d,
         Camera {
-            computed: ComputedCameraValues { target_info: Some(RenderTargetInfo { physical_size: SCREEN, scale_factor: 1.0 }), ..default() },
-            viewport: Some(Viewport { physical_size: SCREEN, ..default() }),
+            computed: ComputedCameraValues { target_info: Some(RenderTargetInfo { physical_size: screen, scale_factor: 1.0 }), ..default() },
+            viewport: Some(Viewport { physical_size: screen, ..default() }),
             ..default()
         },
     ));
@@ -75,8 +103,12 @@ fn app() -> App {
 }
 
 fn check(cases: &[SizeCase]) {
-    let wrong = sizes::check(cases, SCREEN.as_vec2(), KNOWN, app);
-    assert!(wrong.is_empty(), "{} faults:\n{}", wrong.len(), wrong.join("\n"));
+    check_on(SCREEN, KNOWN, cases);
+}
+
+fn check_on(screen: UVec2, known: &[Known], cases: &[SizeCase]) {
+    let wrong = sizes::check(cases, screen.as_vec2(), known, || app(screen));
+    assert!(wrong.is_empty(), "{} faults on {screen}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 #[test]
@@ -99,11 +131,31 @@ fn the_small_windows_and_the_hud_show_their_words_whole_at_every_text_size() {
     check(SMALL);
 }
 
+#[test]
+fn the_windows_show_their_words_whole_on_the_smallest_screen() {
+    check_on(SMALLEST, KNOWN_SMALLEST, WINDOWS);
+}
+
+#[test]
+fn the_full_views_show_their_words_whole_on_the_smallest_screen() {
+    check_on(SMALLEST, KNOWN_SMALLEST, VIEWS);
+}
+
+#[test]
+fn the_menus_show_their_words_whole_on_the_smallest_screen() {
+    check_on(SMALLEST, KNOWN_SMALLEST, MENUS);
+}
+
+#[test]
+fn the_small_windows_and_the_hud_show_their_words_whole_on_the_smallest_screen() {
+    check_on(SMALLEST, KNOWN_SMALLEST, SMALL);
+}
+
 /// The check itself: it sees a text cut by a box of 40 px, one hanging out of it, one in a box too narrow and one off the screen, and leaves
 /// alone what is whole, what is hidden and what one can scroll to.
 #[test]
 fn the_check_reports_a_box_too_small_for_its_words() {
-    let mut app = app();
+    let mut app = app(SCREEN);
     let case = |app: &mut App, name: &'static str, node: Node, text: Node| {
         app.world_mut().spawn((UiScreenRoot("made-up".into()), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Start, ..default() }))
             .with_child((Name::new(name), node, children![(Text::new("Two lines of words\nin a box of one"), text)]));
@@ -130,7 +182,7 @@ fn the_places_at_full_size() {
     let folder = std::env::var("SIZES_PLACES").expect("SIZES_PLACES: the folder to write");
     for case in [WINDOWS, VIEWS, MENUS, SMALL].into_iter().flatten() {
         for long in [false, true] {
-            let mut app = app();
+            let mut app = app(SCREEN);
             case.show(&mut app, long);
             (0..8).for_each(|_| app.update());
             let words = if long { "long" } else { "everyday" };
