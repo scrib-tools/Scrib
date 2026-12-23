@@ -1,0 +1,48 @@
+[package]
+name = "sf_held_page_bevy"
+description = "A page held up in both hands to be read (map-in-hand.md): the sheet over an object use, any UI screen drawn on it, the camera and the mouse on it, and everything that puts it away"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_color.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_light.workspace = true
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+bevy_pbr.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+bevy_window = { workspace = true, features = ["std"] }
+# What the body does (hit, down, falling, in the water, a weapon drawn).
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_camera_bevy.workspace = true
+sf_interaction_bevy.workspace = true
+# `HeldAttach`: where the host's use has the sheet.
+sf_physics_bevy.workspace = true
+sf_records.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+sf_ui.workspace = true
+sf_ui_bevy.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["ui"] }
+bevy_ui_widgets.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
+
+[lints]
+workspace = true

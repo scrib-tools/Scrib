@@ -16,6 +16,15 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.
+- **Pages in the world** (`sf_ui_bevy/src/page.rs:60` `Page`): any screen on a flat rectangle of an entity. `Pages::open` (`:168`)
+  gives a camera (for `UiTargetCamera` on the screen's root) and an image (for the host's material). The page keeps its size in UI
+  pixels at any `UiScale` or image size. Drawn only for a while after opening and after a change on it (`draw_on_change` `:336`; the module docs
+  list what it does not notice). `PagePointer::aim` (`page/pointer.rs:39`: a ray or a stick) puts the one mouse pointer on the image
+  (`drive_pointer` `:166`), Bevy's own mouse input is off meanwhile. No page open: nothing runs.
+- **A page in the hands** (`sf_held_page_bevy/src/lib.rs` `HeldPages::take`): a `sf.interact.page` record (`sf_interaction/src/held_page.rs`)
+  as a sheet both hands hold through its object use, read by the camera (`CameraFrame`) and the mouse. The host puts its screen on
+  `surface.camera` and pushes it; closing the screen, or whatever `hands_busy` and `watch` name, puts it away; despawning the sheet is all
+  of it (`put_away`). The game readies the body on `PageTaken` (`mw_player_bevy/src/held_page.rs`). First screen on one: the [map](map.md), behind `map.hand.enabled`.
 - **Text size** (`ui.size.text`, Options > Interface): one pass over every `TextFont`, `sf_ui_bevy/src/text_size.rs` `enlarge_text`
   (`PostUpdate`, set `UiTextSizeSystems`, after the sheets, before Bevy measures) and `restore_text` (`First`). Never multiply a font by `text_scale` yourself: only a
   measurer that predicts the drawn size does. A box that holds text is `sf_ui_screens/src/widgets.rs` `text_px(px)` (rem, follows `RemSize`), never

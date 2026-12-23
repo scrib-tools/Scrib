@@ -104,6 +104,10 @@ fn hold(world: &mut World) -> String {
             missing.push(held.by.unwrap_or_else(|| "player".to_owned()));
             continue;
         };
+        // Something else is in its hands, as the map: the use would be refused, and its inputs here are that one's.
+        if world.get::<ActiveUse>(body).is_some() {
+            continue;
+        }
         start(world, sheet, &held, body);
         started += 1;
     }

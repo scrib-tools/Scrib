@@ -54,6 +54,7 @@ pub mod door;
 pub mod entrance;
 pub mod fire;
 pub mod gesture;
+pub mod held_page;
 pub mod impact;
 pub mod index;
 pub mod life;

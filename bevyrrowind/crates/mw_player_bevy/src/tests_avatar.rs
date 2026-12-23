@@ -591,7 +591,8 @@ fn switching_first_and_third_person_relayers_the_avatar_by_role() {
 #[test]
 fn view_copy_material_follows_the_camera_settings() {
     use sf_camera::{ViewChoice, ViewModelProjection};
-    use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
+    use sf_camera_bevy::frame::FrameRect;
+    use sf_camera_bevy::{CameraFrame, PlayerCamera, SfCameraPlugin};
     use sf_character_bevy::{PartRole, SfCharacterPlugin, ViewCopy, ViewModel, ViewModelMaterial, ViewModelPlugin, ViewModelSettings, ViewRole};
     let keymap = mw_controls_bevy::keymap();
     let (mut app, player) = tests::app_setup(60, &keymap, |app| {
@@ -641,6 +642,19 @@ fn view_copy_material_follows_the_camera_settings() {
     let settings = app.world().get::<PlayerCamera>(cam).unwrap().settings;
     assert_eq!(drawn(&mut app), want(&settings));
     assert!((drawn(&mut app).depth - 0.5).abs() < f32::EPSILON);
+
+    // Reading a page in the hands: the world's own projection, as the page has, and back.
+    let rect = FrameRect { at: WorldPos::ORIGIN.offset(Vec3::new(0.0, 1.4, 1.0)), rotation: Quat::IDENTITY, width: 0.6, height: 0.42 };
+    app.world_mut().entity_mut(cam).insert(CameraFrame { rect, fill: 0.85, ease_s: [0.2, 0.2], near: 0.5, aspect: 16.0 / 9.0 });
+    for _ in 0..60 {
+        app.update();
+    }
+    assert_eq!(drawn(&mut app), ViewModel { fov_scale: 1.0, depth: 0.0 });
+    app.world_mut().entity_mut(cam).remove::<CameraFrame>();
+    for _ in 0..60 {
+        app.update();
+    }
+    assert_eq!(drawn(&mut app), want(&settings));
 }
 
 /// The view rule itself: first person by role, third person hides the whole avatar only past the

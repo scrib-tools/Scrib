@@ -63,6 +63,7 @@ mod fp_eye;
 pub mod fp_feel;
 pub mod grip;
 pub mod held;
+pub mod held_page;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
@@ -493,6 +494,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     add_ground_guards::<Physics>(app);
     held::add(app);
+    held_page::add(app);
     add_focus(app, db);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
     if !app.is_plugin_added::<sf_character_bevy::ViewModelPlugin>() {

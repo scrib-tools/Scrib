@@ -6098,6 +6098,7 @@ dependencies = [
  "sf_death_bevy",
  "sf_diag_bevy",
  "sf_fx",
+ "sf_held_page_bevy",
  "sf_interaction_bevy",
  "sf_level",
  "sf_mods",
@@ -6287,6 +6288,7 @@ dependencies = [
  "sf_coords",
  "sf_effects_bevy",
  "sf_fx",
+ "sf_held_page_bevy",
  "sf_interaction_bevy",
  "sf_item_pictures_bevy",
  "sf_map",
@@ -9287,6 +9289,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_held_page_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_ui_widgets",
+ "bevy_window",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_camera_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_interaction_bevy",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_ids"
 version = "0.1.0"
 dependencies = [
@@ -10608,8 +10646,10 @@ dependencies = [
  "bevy_math",
  "bevy_picking",
  "bevy_reflect",
+ "bevy_shape",
  "bevy_text",
  "bevy_time",
+ "bevy_transform",
  "bevy_ui",
  "bevy_ui_widgets",
  "bevy_window",
