@@ -251,7 +251,10 @@ fn name_soul(db: &RecordDb, stack: &ItemStack, info: ItemInfo) -> ItemInfo {
 /// Item display data from the records: Morrowind's item classes share name, icon, weight, value.
 impl ItemCatalog for ItemRecords {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        name_soul(&self.0, stack, item_info(&self.0, &stack.item))
+        // The bag's model and keywords: a chest's cells show the same rendered picture from the same side. Without the
+        // numbers and the line, which these windows have no words for.
+        let info = carry_info(&self.0, &InventoryData::default(), &stack.item);
+        name_soul(&self.0, stack, ItemInfo { stats: Vec::new(), line: None, ..info })
     }
 
     fn stats(&self) -> &[StatDef] {

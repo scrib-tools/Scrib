@@ -145,6 +145,10 @@ const ARRIVAL_GROUND_MARGIN_M: f32 = 3.0;
 /// The body moves anyway after waiting this long for its collision, seconds (a cell that never
 /// comes in must not hang the game; the fade's own cap is `FadeTransition::max_hold_secs`).
 const ARRIVAL_WAIT_MAX_SECS: f32 = 10.0;
+/// ... and this long while its collision is still on its way with nothing to stand on yet, seconds: a slow disk is
+/// no hole. The screen is no longer kept black for it.
+// tunables: const (a safety net for broken content, see ARRIVAL_WAIT_MAX_SECS)
+const ARRIVAL_GIVE_UP_SECS: f32 = 30.0;
 /// Ground placement on an arrival release starts this far above the feet, meters (a marker sunk
 /// into the floor still finds its top; `OpenMW` `World::adjustPosition` lifts 20 units).
 const PLACE_ABOVE_M: f32 = 1.0;
@@ -475,7 +479,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 respawn_on_load.before(sf_death_bevy::DeathSystems),
                 arrive,
                 follow_worldspace,
-                guard_fall,
                 obstacle,
                 controls_active,
                 grab_cursor,
@@ -483,10 +486,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
             )
                 .chain(),
         )
-        .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
+    add_ground_guards::<Physics>(app);
     held::add(app);
     add_focus(app, db);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
@@ -504,6 +507,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     combat::add(app, sheet, &clips);
     encumbrance::add(app);
     dummy::add(app);
+}
+
+/// The guards that keep ground under the player. Before the fade: its cut makes the new worldspace the active one a
+/// frame before [`arrive`] moves the body there, and a guard in between would remember the old spot in the new place.
+fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
+    app.add_systems(
+        Update,
+        (guard_fall, await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
+    );
 }
 
 /// `iMaxActivateDist` in meters. `OpenMW` `apps/openmw/mwworld/worldimp.cpp`
@@ -980,7 +992,8 @@ pub fn arrive(
 
 /// Releases the arrived body ([`AwaitingGround`]) once the collision around its feet is in and
 /// the fade's destination is ready; keeps the screen black meanwhile, so the frozen frames
-/// never show. Gives up after [`ARRIVAL_WAIT_MAX_SECS`]. On release the feet go onto the ground
+/// never show. Gives up after [`ARRIVAL_WAIT_MAX_SECS`], with nothing to stand on while the collision
+/// still loads after [`ARRIVAL_GIVE_UP_SECS`]. On release the feet go onto the ground
 /// below ([`ground_below`]), which seeds `last_ground` and the [`ArrivalSpot`]. Ground further down
 /// leaves the body as is (it falls, or swims). Nothing below at all, a hole or a floor that never
 /// loaded (BG-33): onto the nearest ground in sight ([`near_ground`]), else back to where the
@@ -1002,7 +1015,8 @@ fn await_ground<P: GroundProbe + Resource>(
     // The player body (`arrive`, `guard_fall`); a training dummy waits on its own (`dummy.rs`).
     mut bodies: Query<(Entity, &mut ActionBody), (With<AwaitingGround>, With<PlayerBody>)>,
 ) {
-    if fade.departing().is_some() {
+    if fade.travel_ahead() {
+        *waited = 0.0; // the next arrival has its whole time
         return; // held until it is there
     }
     let Some((entity, mut body)) = bodies.iter_mut().next() else {
@@ -1020,7 +1034,10 @@ fn await_ground<P: GroundProbe + Resource>(
             fade.hold();
             return;
         }
-        warn!("player: no collision at {:.1?} after {ARRIVAL_WAIT_MAX_SECS} s; moving anyway", feet.to_f64());
+        if loading && *waited < ARRIVAL_GIVE_UP_SECS && ground_below(&*probe, feet, &body.params).is_none() {
+            return;
+        }
+        warn!("player: no collision at {:.1?} after {:.0} s; moving anyway", feet.to_f64(), *waited);
     }
     commands.entity(entity).remove::<AwaitingGround>();
     *waited = 0.0;
