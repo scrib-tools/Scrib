@@ -391,6 +391,13 @@ fn records_section() -> SaveSection {
     sections::records(|w| w.get_resource::<CreatedRecords>().map(|c| c.overlay().clone()), mw_rpg_bevy::created::replace)
 }
 
+/// What the effects of the world before a load were about to do.
+fn forget_effect_out(world: &mut World) {
+    if let Some(mut pending) = world.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
+        pending.0.clear();
+    }
+}
+
 /// Registers the game's sections (after `SfSavePlugin`; the app and the headless test) and the
 /// identity sync from [`GameProfile`].
 pub fn register(app: &mut App) {
@@ -402,11 +409,7 @@ pub fn register(app: &mut App) {
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::effects::EFFECTS_BLOB, mw_rpg_bevy::effects::EFFECTS_BLOB_VERSION);
-    app.on_load_reset(|w: &mut World| {
-        if let Some(mut pending) = w.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
-            pending.0.clear();
-        }
-    });
+    app.on_load_reset(forget_effect_out);
     app.on_load_reset(forget_commands);
     app.add_save_section(sections::overlay(
         snapshot_overlay,
