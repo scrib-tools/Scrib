@@ -339,6 +339,7 @@ pub struct Talk {
 
 /// The game's RPG host: content, state, the result runner.
 #[derive(Resource)]
+#[expect(clippy::struct_excessive_bools, reason = "independent switches of its parts, not a state machine")]
 pub struct Rpg {
     content: Content,
     pub state: RpgState,
