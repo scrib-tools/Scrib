@@ -165,6 +165,8 @@ pub fn add(app: &mut App, open_at_start: bool) {
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
     crate::rest::add(app);
+    crate::self_repair::add(app);
+    crate::self_repair_screen::add(app);
     crate::reading::add(app);
     crate::level_up::add(app);
     crate::character_sheet::add(app);

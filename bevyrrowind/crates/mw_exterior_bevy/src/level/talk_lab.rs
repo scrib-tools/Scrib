@@ -16,6 +16,8 @@
 //!   player react to a theft (`bark.thief`), "Fight starts" start a fight (`bark.attack`), through the real
 //!   bark queue (`mw_rpg_bevy::dialogue::lab_voices`: stand-ins for crime's witnesses and the AI's combat
 //!   start, not built yet).
+//! - How much a person likes the player (DJ-18): on in this scene (`ui.dialogue.standing`, off in the game); the
+//!   panel's switch shows and hides it under the name in the open window.
 
 use bevy::prelude::*;
 use mw_rpg_bevy::dialogue::Rpg;
@@ -83,7 +85,9 @@ mod tests {
         app.update();
         let kit = app.world().resource::<ActiveKit>().kit.clone();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
-        kit.check_bindings(|_| false, |a| actions.has(a)).expect("every row is an action");
+        let standing = mw_rpg_bevy::dialogue::RPG_UI_TUNABLES.iter().map(|d| d.name()).find(|n| *n == "ui.dialogue.standing");
+        kit.check_bindings(|t| Some(t) == standing, |a| actions.has(a)).expect("every row is an action, or the standing's switch");
+        assert_eq!(kit.tunables().collect::<Vec<_>>(), ["ui.dialogue.standing"]);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9]);
         let sent = |app: &mut App| app.world_mut().resource_mut::<Messages<LabCommand>>().drain().collect::<Vec<_>>();
@@ -99,6 +103,6 @@ mod tests {
         }
         sf_scenekit_bevy::set_open(app.world_mut(), true);
         app.update();
-        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 5, "the panel opens on the lab's five buttons");
+        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 6, "the panel opens on the lab's five buttons and the switch");
     }
 }

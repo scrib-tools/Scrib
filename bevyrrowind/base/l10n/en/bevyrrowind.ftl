@@ -60,6 +60,8 @@ dialogue-req-need = { $name } -/{ $need }
 dialogue-check-score = { $stat } { $have }/{ $dc }
 dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
+# How much the speaker likes you, beside its bar under the name (the words of sf_ui_screens ScreenLabels).
+dialogue-standing = { $value }/{ $highest }
 dialogue-persuasion-odds = [{ $percent }%] { $label }
 dialogue-subtitle = { $name }: { $text }
 dialogue-item-added = { $item } has been added to your inventory.
@@ -461,6 +463,7 @@ inventory-verb-eat = Eat
 inventory-verb-read = Read
 inventory-verb-recharge = Recharge an item
 inventory-verb-mix = Mix
+inventory-verb-repair = Repair
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all
@@ -504,6 +507,7 @@ container-take-all-owned = Steal all
 container-owned = { $name } (owned)
 inventory-value = Value
 inventory-owner = Owner
+self-repair-refuse-combat = You can't repair while enemies are fighting you
 inventory-refuse-nothing = Nothing to do with it here
 inventory-refuse-cannot = You can't use this
 inventory-refuse-broken = It is broken and has to be repaired first
@@ -782,6 +786,26 @@ alchemy-nothing-in-common = These ingredients have no effect in common.
 alchemy-full = All four places are taken.
 alchemy-impossible = This cannot be brewed.
 alchemy-refuse-combat = You can't brew while enemies are fighting you
+
+# Repairing one's own gear (self_repair_screen.rs). The game's own words come first where its data has them.
+self-repair-title = Repair
+self-repair-about = Choose a piece to repair it. Every try takes one use of the tool.
+self-repair-pieces = Damaged gear
+self-repair-condition = { $condition } / { $best }
+self-repair-tool = Tool in use
+self-repair-tool-none = None
+self-repair-tool-state = { $uses-word }: { $uses }, { $quality-word }: { $quality }
+self-repair-uses = Uses
+self-repair-quality = Quality
+self-repair-close = Close
+self-repair-mended = { $item }: { $result } (+{ $points })
+self-repair-missed = { $item }: { $result }
+self-repair-success = Repair successful.
+self-repair-failed = Repair failed.
+self-repair-used-up = Your { $tool } is used up.
+self-repair-nothing-left = You have nothing left that needs repair.
+self-repair-no-tool = You have no other tool of this kind.
+self-repair-impossible = This cannot be repaired.
 
 # Spellmaking (dialogue/spellmaking.rs). The game's own words come first where its data has them.
 spellmaking-title = Spellmaking

@@ -12,7 +12,7 @@
 //!
 //! Action buttons (services, content menus) are host data: [`DialogueView::set_actions`].
 //! Activating one yields [`DialogueRequest::Action`], which the host routes itself (it is not
-//! a session step).
+//! a session step). So is how much the speaker likes the player: [`DialogueView::set_standing`].
 
 use std::collections::vec_deque;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -23,12 +23,43 @@ use sf_rpg::{
     Choice, DialogueDb, DialogueError, DialogueOutput, DialogueRules, DialogueSession, RecordId,
     RpgEvent, SessionState, TopicKind, Topics,
 };
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::{ListFilter, ListModel, SortSpec, UiValue, ViewModel};
 
 use crate::option_rows::OptionRowView;
 
 /// Scrollback length kept by [`DialogueView::new`] (oldest entries drop first).
 pub const DEFAULT_MAX_ENTRIES: usize = 256;
+
+/// The game's host reads it: off, it gives the view no [`Standing`].
+pub const SHOW_STANDING: Def<bool> = def!(bool "ui.dialogue.standing" = false)
+    .help("The talk window shows under the name how much the speaker likes the player: a bar and a number")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// How much the speaker likes the player, on the game's own scale from 0 to `highest`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Standing {
+    value: u32,
+    highest: u32,
+}
+
+impl Standing {
+    /// `value` as shown: kept in 0..=`highest`, whatever the game's rules let it reach.
+    pub fn new(value: i32, highest: u32) -> Self {
+        Self { value: u32::try_from(value).unwrap_or(0).min(highest), highest }
+    }
+
+    pub fn value(self) -> u32 {
+        self.value
+    }
+
+    pub fn highest(self) -> u32 {
+        self.highest
+    }
+}
 
 /// What the player asked for. The host applies it to the session (a client sends it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,6 +450,7 @@ pub struct DialogueView {
     actions: Vec<DialogueAction>,
     /// The action whose submenu is open (modal: only its options are live).
     submenu: Option<ActionId>,
+    standing: Option<Standing>,
     focus: Option<DialogueFocus>,
     /// The focus was placed by the view (a fallback), not by the player: it follows the best
     /// target until the player moves it (the greeting arrives before the topic list).
@@ -453,6 +485,7 @@ impl DialogueView {
             skill_names: BTreeMap::new(),
             actions: Vec::new(),
             submenu: None,
+            standing: None,
             focus: None,
             focus_auto: true,
             list_focus: None,
@@ -565,6 +598,19 @@ impl DialogueView {
         self.actions = actions;
         self.version += 1;
         self.settle_focus();
+    }
+
+    /// How much the speaker likes the player; `None`: the window shows nothing of it.
+    pub fn standing(&self) -> Option<Standing> {
+        self.standing
+    }
+
+    /// Sets [`DialogueView::standing`]; the host may call it every frame.
+    pub fn set_standing(&mut self, standing: Option<Standing>) {
+        if standing != self.standing {
+            self.standing = standing;
+            self.version += 1;
+        }
     }
 
     /// The action whose submenu is open. While open, only its enabled options take focus or

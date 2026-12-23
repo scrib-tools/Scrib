@@ -13,19 +13,25 @@ use crate::alchemy::AlchemySession;
 use crate::alchemy_screen::ALCHEMY;
 use crate::alchemy_tests::{ASH, LEAF, MORTAR, ROOT, app_with, bag, set_skill, use_item};
 
+/// The real UI without a window, with the shipped words.
+pub(crate) fn real_ui(app: &mut App) {
+    use bevy::prelude::*;
+    app.add_plugins((TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
+        .add_plugins((bevy::input::InputPlugin, PickingPlugin, InteractionPlugin, bevy_enhanced_input::prelude::EnhancedInputPlugin))
+        .add_plugins((sf_ui_bevy::SfUiPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin))
+        .insert_resource(sf_ui_bevy::UiRegistryRes(sf_ui::UiRegistry::build(&RecordDb::new()).0));
+    let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+    let words = sf_ui::L10nSource { mod_id: "bevyrrowind".into(), locale: en.clone(), path: "l10n/en/bevyrrowind.ftl".into(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl") };
+    let (localizer, issues) = sf_ui::Localizer::build(&[en], &[words], false);
+    assert!(issues.is_empty(), "{issues:?}");
+    app.insert_resource(UiLocalizer(localizer));
+}
+
 /// The brewer at the open screen, a gamepad in hand.
 fn brewing(items: &[(&str, u32)], skill: f32) -> App {
     use bevy::prelude::*;
     let mut app = app_with(items, |app| {
-        app.add_plugins((TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
-            .add_plugins((bevy::input::InputPlugin, PickingPlugin, InteractionPlugin, bevy_enhanced_input::prelude::EnhancedInputPlugin))
-            .add_plugins((sf_ui_bevy::SfUiPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin))
-            .insert_resource(sf_ui_bevy::UiRegistryRes(sf_ui::UiRegistry::build(&RecordDb::new()).0));
-        let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
-        let words = sf_ui::L10nSource { mod_id: "bevyrrowind".into(), locale: en.clone(), path: "l10n/en/bevyrrowind.ftl".into(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl") };
-        let (localizer, issues) = sf_ui::Localizer::build(&[en], &[words], false);
-        assert!(issues.is_empty(), "{issues:?}");
-        app.insert_resource(UiLocalizer(localizer));
+        real_ui(app);
         crate::alchemy_screen::add(app);
         app.finish();
     });
@@ -45,7 +51,7 @@ fn is_open(app: &App) -> bool {
     app.world().resource::<ScreenStackRes>().0.is_open(ALCHEMY)
 }
 
-fn tap(app: &mut App, button: GamepadButton) {
+pub(crate) fn tap(app: &mut App, button: GamepadButton) {
     for down in [true, false] {
         let mut pads = app.world_mut().query::<&mut Gamepad>();
         let mut pad = pads.single_mut(app.world_mut()).unwrap();
@@ -59,7 +65,7 @@ fn tap(app: &mut App, button: GamepadButton) {
     }
 }
 
-fn taps(app: &mut App, buttons: &[GamepadButton]) {
+pub(crate) fn taps(app: &mut App, buttons: &[GamepadButton]) {
     for button in buttons {
         tap(app, *button);
     }

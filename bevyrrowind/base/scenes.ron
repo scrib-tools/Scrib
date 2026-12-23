@@ -1207,6 +1207,24 @@
             checks: ["AL-1"],
         ),
         (
+            name: "level-spellmaking",
+            level: "spellmaking",
+            hour: 12.0,
+            description: "Greybox room for having a spell made: a spellmaker (Estirdalin) 3 m in front of the player, who has 5,000 gold and knows Fire Damage, Fortify Attribute and Restore Health; spellmaking and target spells switched on (camera: room; talk to them, then Spellmaking; Insert kit panel: Spellmaking on / off)",
+            look_for: "the conversation offers Spellmaking; the screen lists the effects you know, the ones in the spell with their values, what it costs to cast, the price and a name; Buy takes the gold and teaches the spell, or says what is missing",
+            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true"],
+            checks: ["SPM-1"],
+        ),
+        (
+            name: "level-self-repair",
+            level: "self-repair",
+            hour: 12.0,
+            description: "Greybox room for repairing one's own gear: the player in damaged iron (sword, cuirass, helmet, boots) with two repair hammers in the bag, repairing switched on (camera: room; open the bag, the hammer's Repair; Insert kit panel: Repair with a hammer on / off)",
+            look_for: "the hammer's Repair opens a screen with the damaged pieces, their condition as number and line, and the hammer's uses and quality; each try says what came of it and takes one use; a whole piece leaves the list; a used-up hammer is replaced by the second",
+            flags: ["--set", "self_repair.enabled=true"],
+            checks: ["SR-1"],
+        ),
+        (
             name: "level-gear-wear",
             level: "gear-wear",
             hour: 10.0,
@@ -1529,8 +1547,8 @@
             hour: 12.0,
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
-            flags: ["--weather", "clear"],
-            checks: ["DJ-15"],
+            flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
+            checks: ["DJ-15", "DJ-18"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (

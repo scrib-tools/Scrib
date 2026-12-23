@@ -11,6 +11,8 @@
 //! - **A soul gem** opens the list of items it can recharge (`crate::recharge`, while that is switched on).
 //! - **Brew** (`crate::alchemy`): Use on an alchemy tool opens the brewing session, while it is switched on.
 //!
+//! - **Repair** (`crate::self_repair`): Use on a hammer or prongs opens a repair session, while it is switched on.
+//!
 //! - **Equip** (U-P2): Use on a weapon, armour, clothing or tool stack equips it with
 //!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
 //!   paper doll, `mwgui/inventorywindow.cpp:463-483, 705-720` @ 4e718b5); Use on an equipped
@@ -74,7 +76,7 @@ use mw_game_core::player::PlayerAvatar;
 use sf_character_bevy::{Character, CharacterSystems};
 use mw_rpg::{MwEquipRules, MwSlot};
 use sf_rpg::Loadout;
-use tes3::esp::{Alchemy, Apparatus, Book, Ingredient};
+use tes3::esp::{Alchemy, Apparatus, Book, Ingredient, RepairItem};
 
 use crate::alchemy::{AlchemyDoor, AlchemyOpen};
 use crate::dialogue::Rpg;
@@ -83,6 +85,7 @@ use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
 use crate::reading::{ReadFrom, ReadOpen};
 use crate::recharge::{RechargeDoor, RechargeOpen};
+use crate::self_repair::{RepairDoor, RepairOpen};
 use crate::stats::MwStats;
 
 /// Morrowind's equip rules over the item records, those made in play too (`crate::created` builds it again).
@@ -139,6 +142,7 @@ pub fn add(app: &mut App) {
         .add_message::<UseItemRequest>()
         .add_message::<ItemUsed>()
         .add_message::<IngredientFizzled>()
+        .add_message::<RepairOpen>()
         .add_message::<ReadOpen>()
         .add_message::<RechargeOpen>()
         .add_message::<AlchemyOpen>()
@@ -213,6 +217,7 @@ pub fn apply_item_use(
     mut door: AlchemyDoor,
     stats: Option<Res<MwStats>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
+    mut repairs: RepairDoor,
     mut screens: Query<&mut InventoryScreen>,
     mut recharge: RechargeDoor,
 ) {
@@ -289,6 +294,11 @@ pub fn apply_item_use(
             }
             answer(request, InventoryOutcome::Used);
             used.write(ItemUsed { player: request.player, item, sound: Some(RecordId::new(SWALLOW_SOUND)) });
+            continue;
+        }
+        if repairs.enabled() && records.0.get::<RepairItem>(&item).is_some() {
+            let outcome = repairs.open(&records.0, request.player, request.stack);
+            answer(request, outcome);
             continue;
         }
         if records.0.get::<Book>(&item).is_some() {

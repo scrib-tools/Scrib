@@ -668,3 +668,11 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Reach: `sf_ui_screens` `a_right_press_pins_the_spot_and_again_removes_it`, `the_ring_is_there_only_without_a_mouse`; `mw_rpg_bevy` `a_pad_pins_the_middle_of_the_map_and_takes_it_away`; `mw_saves_bevy` `a_pin_survives_save_and_load`.
 - Questions: (1) Is a pin easy to see, and to tell from the arrow and the target? (2) Does removing one work where you expect it? (3) Is it clear with a pad that the ring is where the pin goes? (4) Is right click the button you want for it?
 - Not seen by the builder.
+
+### DJ-18: how much a person likes you (`bevyrrowind scene level-talk-lab`, camera `talk`, noon, clear)
+- Kind: test scene, awaiting owner (2026-12-23). On in this scene, off in the game (`ui.dialogue.standing`). Insert: "How much they like you (talk window)" shows and hides it in the open window.
+- Do: F11, walk to Arrille, talk. Persuasion: Admire a few times, a bribe. Barter: buy something at the asked price. Goodbye, then talk again.
+- Look for: under the name a thin bar in the text's colour and "NN/100"; both move at once; after Goodbye only part of it lasts. Off: no gap.
+- Reach: `mw_rpg_bevy` `admire_moves_the_standing_at_once`, `a_good_deal_moves_it` (made-up records); `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it` (the switch is on the panel).
+- Questions: (1) Is it clear without a word that this is how much the person likes you? (2) Does it move at once after Admire, a bribe and a deal? (3) Is it quiet enough, and easy to read? (4) Do you want it on in the game?
+- Not seen by the builder.
