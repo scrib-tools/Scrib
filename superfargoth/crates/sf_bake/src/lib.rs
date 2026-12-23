@@ -850,3 +850,5 @@ mod tests;
 mod handover_tests;
 #[cfg(test)]
 mod side_by_side_tests;
+#[cfg(test)]
+mod store_layout_tests;
