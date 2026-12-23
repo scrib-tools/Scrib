@@ -277,8 +277,9 @@ impl Editor<'_, '_> {
 
     fn put_back(&mut self, screen: &mut HudEditScreen) {
         screen.drag = None;
-        if screen.held.take().is_some_and(|before| before != *screen.edit.draft()) {
-            let _ = screen.edit.undo();
+        if let Some(before) = screen.held.take() {
+            // More than one mark back when the wheel was turned meanwhile.
+            while before != *screen.edit.draft() && screen.edit.undo() {}
             self.show(screen);
         }
     }

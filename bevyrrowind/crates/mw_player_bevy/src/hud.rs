@@ -46,7 +46,7 @@ use sf_records::RecordDb;
 use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
-use sf_ui_bevy::{HudLayout, ScreenStackRes, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{HudLayout, ScreenStackRes, Toasts, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
@@ -109,11 +109,22 @@ pub(crate) fn add_layout(app: &mut App, db: Option<&RecordDb>) {
     if let Some(db) = db {
         layout.set_records(db);
     }
-    app.add_systems(Update, live_layout.run_if(resource_exists_and_changed::<LiveRecords>));
+    app.add_systems(Update, (live_layout.run_if(resource_exists_and_changed::<LiveRecords>), tell_unread.after(show_hud)));
 }
 
 fn live_layout(live: Res<LiveRecords>, mut layout: ResMut<HudLayout>) {
     layout.set_records(&live.0);
+}
+
+/// The player's own arrangement did not read: said once, when the HUD they miss it on is in view.
+fn tell_unread(mut layout: ResMut<HudLayout>, localizer: Option<Res<UiLocalizer>>, toasts: Option<ResMut<Toasts>>, roots: Query<&Visibility, With<HudScreen>>) {
+    if !layout.is_unread() || !roots.iter().any(|v| *v != Visibility::Hidden) {
+        return;
+    }
+    let Some(mut toasts) = toasts else { return };
+    layout.take_unread();
+    let words = "Your HUD layout could not be read. The standard one shows, and your file is kept.";
+    toasts.push(localized(localizer.as_deref(), "hud-layout-not-read", words));
 }
 
 fn spawn_root(mut commands: Commands) {
@@ -695,6 +706,22 @@ value = { layer = "Menu", implementation = { Template = "hud_edit" } }
         assert!(ids.len() >= 8 && ids.iter().all(|id| layout.parts().contains_key(id)), "{ids:?}");
         // The record says the crosshair and the mark on a target stay where they are.
         assert!(!layout.parts()["hud.crosshair"].can_move && !layout.parts()["hud.target"].can_move);
+    }
+
+    /// A layout file that does not read is told to the player once, on the HUD.
+    #[test]
+    fn a_layout_that_does_not_read_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("anna.hud.ron"), "(parts: nowhere)").unwrap();
+        let mut app = app();
+        add_layout(&mut app, None);
+        let told = |app: &App| app.world().resource::<Toasts>().queue().visible().iter().filter(|t| t.text.contains("HUD layout")).count();
+        frames(&mut app, 2);
+        assert_eq!(told(&app), 0);
+        let profile = sf_ui_bevy::UiProfile { profile: sf_mods::Profile::new("anna", []), dir: Some(dir.path().into()), dirty: false, last_error: None };
+        app.insert_resource(profile);
+        frames(&mut app, 4);
+        assert_eq!(told(&app), 1);
     }
 
     /// A saved record file adds a part to the game's HUD while it runs, and takes it away: a bar the game has, out of its column.

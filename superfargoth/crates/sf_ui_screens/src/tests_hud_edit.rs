@@ -378,6 +378,26 @@ fn back_in_the_middle_of_a_drag_puts_the_part_back() {
     assert!(player(&app).parts.is_empty() && !screen(&mut app).holds());
 }
 
+/// Moved, then made larger with the wheel, still held: Back takes back both.
+#[test]
+fn back_after_the_wheel_puts_the_held_part_back_too() {
+    let (mut app, mut mouse) = with_mouse(1.0, 1.0);
+    mouse.drag(&mut app, "hud.compass", Vec2::new(-200.0, -200.0));
+    mouse.release(&mut app);
+    let kept = player(&app).clone();
+    tap(&mut app, KeyCode::Enter);
+    assert!(screen(&mut app).holds());
+    tap(&mut app, KeyCode::ArrowLeft);
+    let at = middle(&mut app, "hud.compass");
+    mouse.go(&mut app, at);
+    mouse.turn(&mut app, 1.0);
+    mouse.turn(&mut app, 1.0);
+    assert!(screen(&mut app).holds() && player(&app).parts["hud.compass"].scale.is_some());
+    tap(&mut app, KeyCode::Escape);
+    assert!(is_open(&app) && !screen(&mut app).holds());
+    assert_eq!(player(&app), kept);
+}
+
 #[test]
 fn the_wheel_scales_the_part_under_the_pointer() {
     let (mut app, mut mouse) = with_mouse(1.0, 1.5);

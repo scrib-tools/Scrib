@@ -508,6 +508,7 @@ hud-part-target = Enemy health
 hud-part-crosshair = Crosshair
 hud-edit-part = Part
 hud-edit-size = Size
+hud-layout-not-read = Your HUD layout could not be read. The standard one shows, and your file is kept.
 hud-edit-opacity = Opacity
 hud-edit-shown = Shown
 hud-edit-visible = Yes
