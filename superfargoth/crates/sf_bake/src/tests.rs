@@ -788,7 +788,7 @@ mod hit_cost {
             let t = Instant::now();
             let ok = traces
                 .par_iter()
-                .filter(|tr| tr.dynamic.iter().all(|(input, fp)| b.fingerprint(input, &[]).ok() == Some(*fp)))
+                .filter(|tr| tr.dynamic.iter().all(|(input, fp)| b.fingerprint(input, &[], &mut Handover::new(&b.handed)).ok() == Some(*fp)))
                 .count();
             assert_eq!(ok, N_TOP);
             t.elapsed()

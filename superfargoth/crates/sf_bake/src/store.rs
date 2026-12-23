@@ -28,7 +28,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -71,6 +71,46 @@ struct Shared {
 impl fmt::Debug for Store {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Store").field("root", &self.root).finish_non_exhaustive()
+    }
+}
+
+/// The end of a stored object ([`Store::tail`]).
+#[derive(Debug)]
+pub struct ObjectTail(Tail);
+
+#[derive(Debug)]
+enum Tail {
+    /// Where the object's bytes start in the file, and how many there are.
+    Raw { file: File, start: u64, len: u64 },
+    Whole(Vec<u8>),
+}
+
+impl ObjectTail {
+    /// The whole object's length in bytes.
+    #[must_use]
+    pub fn object_len(&self) -> u64 {
+        match &self.0 {
+            Tail::Raw { len, .. } => *len,
+            Tail::Whole(bytes) => bytes.len() as u64,
+        }
+    }
+
+    /// The object's last `n` bytes; an error when it has fewer.
+    pub fn last(&mut self, n: u64) -> io::Result<Vec<u8>> {
+        let total = self.object_len();
+        let from = total
+            .checked_sub(n)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, format!("the last {n} bytes of an object of {total}")))?;
+        let size = usize::try_from(n).map_err(io::Error::other)?;
+        match &mut self.0 {
+            Tail::Raw { file, start, .. } => {
+                file.seek(SeekFrom::Start(*start + from))?;
+                let mut out = vec![0; size];
+                file.read_exact(&mut out)?;
+                Ok(out)
+            }
+            Tail::Whole(bytes) => Ok(bytes[bytes.len() - size..].to_vec()),
+        }
     }
 }
 
@@ -167,6 +207,14 @@ impl Store {
             TAG_LZ4 => Ok(None),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, format!("object {d} has an unknown encoding"))),
         }
+    }
+
+    /// Opens an object to read its end only; an LZ4 one is read whole ([`Store::open_raw`]).
+    pub fn tail(&self, d: &Digest) -> io::Result<ObjectTail> {
+        Ok(match self.open_raw(d)? {
+            Some((file, start, len)) => ObjectTail(Tail::Raw { file, start, len }),
+            None => ObjectTail(Tail::Whole(self.get(d)?)),
+        })
     }
 
     /// Reads an object and checks it still hashes to its name.

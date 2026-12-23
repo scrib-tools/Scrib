@@ -54,10 +54,13 @@ conflicts from disjoint-field merges (`report.rs`).
   every frame, so one coming into view is current one frame later. Untracked materials animate as before.
 
 **Bake.** `sf_bake` is a build system with constructive traces over a blake3 store (spec: Build Systems a la Carte).
-`Step` (`sf_bake/src/lib.rs:93`) has `plan` (known inputs) and `run` (reads recorded through `RunCx`); `ProductKey`
-(step + subject) `:45`; `Baker` `:335` runs keys in parallel (rayon) and reuses a product when planned inputs and every
+`Step` (`sf_bake/src/lib.rs:106`) has `plan` (known inputs) and `run` (reads recorded through `RunCx`); `ProductKey`
+(step + subject) `:49`; `Baker` `:418` runs keys in parallel (rayon) and reuses a product when planned inputs and every
 dynamic read still match. `Store` (`store.rs:56`): `objects/ab/cdef..`, `traces.log`, `profiles/` manifests; `FileHashMemo`
 (`memo.rs`) caches file hashes by stat. `VfsInputs` (`mw_bake/src/inputs.rs`) gives file and record fingerprints.
+A file read to hash it (`Inputs::hash_file`) is handed to the step of the same build, so a cold bake reads it once and the
+product is made of the bytes its hash is of (`handover.rs`: 256 MiB at most, dropped with the build). A few bytes behind a
+large raw product: `RunCx::product_tail`.
 `bevyrrowind bake` (`apps/bevyrrowind/src/main.rs:126,750`) runs `mw_boot_bevy/src/bake.rs:23` in this order: models
 (`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook` (`mw_bake/src/lib.rs:151`), exterior
 (`terrain.*`, `world.*`), nav (`mw.nav.cell/links`, `nav.tiles/links/coarse`), far field (`lod.*`), actors
@@ -78,7 +81,7 @@ None in the logic crates (Bevy-free by design). Bevy side: `sf_vfs/src/bevy.rs` 
 
 ## Switches and counters
 
-`--cache <dir>`; `--full` looks at every product though nothing changed; `BakeReport`/`StepStats` (`lib.rs:258,276`) count hits, runs and time per step.
+`--cache <dir>`; `--full` looks at every product though nothing changed; `BakeReport`/`StepStats` (`lib.rs:341,359`) count hits, runs and time per step.
 Re-run bake after changing animation slots or sources.
 
 ## Known limits
