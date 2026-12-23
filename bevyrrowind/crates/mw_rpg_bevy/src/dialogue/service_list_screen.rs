@@ -299,7 +299,7 @@ mod tests {
     //! host's own barter terms).
     use std::sync::Arc;
 
-    use bevy_time::Time;
+    use bevy_time::{Time, TimeUpdateStrategy};
     use mw_game_core::player::HOST_KEY;
     use mw_rpg::{MwTradeHost, NoSheets, TrainingIn, skill_entry, training_price};
     use mw_stats::{MwGmst, MwTable, SkillInfo, class_skill, openmw_rules};
@@ -467,6 +467,8 @@ mod tests {
                 db: db.clone(),
             })
             .insert_resource(Time::<()>::default())
+            // The effects layer brings Bevy's clock: `stat_tick` alone runs fixed ticks, never the time a frame took.
+            .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::ZERO))
             .insert_resource(GameClock::default())
             .insert_resource(rpg)
             .insert_resource(UiRegistryRes(registry()))
