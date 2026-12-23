@@ -147,8 +147,9 @@ SOFTWARE.
   `apps/openmw/mwgui/spellcreationdialog.cpp` (the known effects, a new entry and its limits, the cost and the price,
   `onBuyButtonClicked`'s refusals) and `apps/openmw/mwmechanics/spellutil.cpp` (`calcEffectCost`, `PlayerSpell`).
 - Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
-- Ported into: `bevyrrowind/crates/mw_crafting/src/spellmaking.rs` and `bevyrrowind/crates/mw_effects/src/source.rs`
-  (the game; Rust, f32 arithmetic in OpenMW's order, the differences in the first file's header).
+- Ported into: `bevyrrowind/crates/mw_crafting/src/spellmaking.rs`, `bevyrrowind/crates/mw_effects/src/source.rs` and, the
+  purchase, `bevyrrowind/crates/mw_rpg_bevy/src/dialogue/spellmaking.rs` (the game; Rust, f32 arithmetic in OpenMW's
+  order, the differences in the first file's header).
 
 ## OpenMW (weather ambient by time of day)
 

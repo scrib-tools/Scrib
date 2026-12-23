@@ -171,3 +171,12 @@ fn a_tool_does_not_sound_like_a_drink() {
     let cue = sf_ui::motion::FeelTable::from_db(&db).resolve("inventory.use", Some("apparatus")).sound;
     assert_eq!(cue.expect("a sound").as_str().to_ascii_lowercase(), "item apparatus up");
 }
+
+/// The potion's name goes in a record: none of the marks Fluent puts around the attribute's name.
+#[test]
+fn the_suggested_name_has_no_hidden_marks() {
+    let mut app = brewing(&[(MORTAR, 1), (ROOT, 1), (ASH, 1)], 90.0);
+    taps(&mut app, &[South, South]);
+    let name = screen(&mut app).model.name;
+    assert!(name.contains(": ") && !name.contains(['\u{2068}', '\u{2069}']), "{name:?}");
+}

@@ -15,13 +15,13 @@ use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::{CompassOctant, Vec2};
 use bevy_picking::events::PointerPress;
-use bevy_text::{EditableText, TextColor};
+use bevy_text::EditableText;
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
-use sf_ui_bevy::{ScreenStackRes, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
+use bevy_ui_widgets::{Activate, ScrollArea};
+use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, classes, framed_button, label, part, part_as, relabel, role, set_disabled, set_label};
+use crate::widgets::{ScreenColors, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, text_field};
 use crate::{is_target, on_target, screen_of};
 
 /// The window and its right side (px); layout constants, a theme may restyle them.
@@ -275,19 +275,6 @@ impl CraftScreenParts {
     }
 }
 
-fn column(gap: f32) -> Node {
-    Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(gap), min_height: Val::Px(0.0), ..Node::default() }
-}
-
-fn line() -> Node {
-    Node { align_items: AlignItems::Center, column_gap: Val::Px(10.0), flex_shrink: 0.0, ..Node::default() }
-}
-
-/// A framed area that takes what is left and scrolls.
-fn scroll_box() -> Node {
-    Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), overflow: Overflow::scroll_y(), padding: UiRect::all(Val::Px(8.0)), ..column(4.0) }
-}
-
 pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<CraftScreen>>) {
     for root in &roots {
         commands.entity(root).insert((
@@ -321,8 +308,8 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let result = text(&mut commands, "sf-craft-text", results);
         let named = commands.spawn((part("sf-craft-row"), line(), ChildOf(right))).id();
         let name_label = text(&mut commands, "sf-craft-label", named);
-        let name = name_field(&mut commands, &colors);
-        commands.entity(name).insert(ChildOf(named));
+        let name = text_field(&mut commands, named, "sf-craft-input", NAME_MAX, &colors);
+        commands.entity(name).insert(CraftPart::Name);
         let amounts = commands.spawn((part("sf-craft-row"), line(), ChildOf(right))).id();
         let less = commands.spawn((framed_button("sf-craft-step", "-", &colors), CraftPart::Less, ChildOf(amounts))).id();
         let amount = commands.spawn((button("sf-craft-amount", "", &colors), CraftPart::Amount, ChildOf(amounts))).id();
@@ -352,25 +339,6 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
             seen: None,
         });
     }
-}
-
-/// The name's field: Bevy's, one line.
-fn name_field(commands: &mut Commands, colors: &ScreenColors) -> Entity {
-    let mut text = EditableText::new("");
-    text.max_characters = Some(NAME_MAX);
-    commands
-        .spawn((
-            part_as("sf-craft-input", role::BOX),
-            Node { flex_grow: 1.0, padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), ..Node::default() },
-            BorderColor::all(colors.muted),
-            TextInput,
-            text,
-            colors.font(1.0),
-            TextColor(colors.text),
-            UiFocusable,
-            CraftPart::Name,
-        ))
-        .id()
 }
 
 /// Model and focus → texts, entries, classes and focus. Writes only what changed.

@@ -1,12 +1,14 @@
 //! Having a spell made over the dialogue, headless, with the real effects layer and the seller of `spells.rs`.
 
+use bevy::input::gamepad::{Gamepad, GamepadButton};
 use sf_tunables_bevy::{SetBy, SetTunable};
-use sf_ui_screens::{ComposeIntent, ComposeScreenModel, ComposeValue};
+use sf_ui_screens::{ComposeIntent, ComposePart, ComposeScreen, ComposeScreenModel, ComposeValue};
 use tes3::esp::{EffectId, EffectSchool, MagicEffect, MagicEffectData, MagicEffectFlags};
 
 use super::spells::{casts, knows, learn, seller_of};
 use super::*;
 use crate::created::CreatedRecords;
+use crate::dialogue::spellmaking_screen::SPELLMAKING;
 use crate::dialogue::spellmaking::{self, Maker, Refusal, SpellmakingEvent, SpellmakingRequest, row};
 use crate::effects::test_records::{HEAL_SPELL, RACE_POWER, TOUCH_SPELL};
 
@@ -154,4 +156,91 @@ fn a_load_goodbye_and_a_better_disposition() {
     assert!(price(&mut app) < before);
     say(&mut app, dialogue, DialogueRequest::Goodbye);
     assert_eq!(app.world().resource::<Rpg>().making(), None);
+}
+
+fn tap(app: &mut App, button: GamepadButton) {
+    for down in [true, false] {
+        let mut pads = app.world_mut().query::<&mut Gamepad>();
+        let mut pad = pads.single_mut(app.world_mut()).unwrap();
+        if down {
+            pad.digital_mut().press(button);
+        } else {
+            pad.digital_mut().release(button);
+        }
+        pad.analog_mut().set(button, if down { 1.0 } else { 0.0 });
+        (0..3).for_each(|_| app.update());
+    }
+}
+
+/// The open screen, after `buttons`.
+fn after(app: &mut App, buttons: &[GamepadButton]) -> ComposeScreen {
+    for button in buttons {
+        tap(app, *button);
+    }
+    app.world_mut().query::<&ComposeScreen>().single(app.world()).expect("the screen is open").clone()
+}
+
+/// From the conversation to the learned spell: Fortify Strength on another, with a strength of 3.
+#[test]
+fn a_spell_is_made_with_the_pad_alone() {
+    use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, South};
+    let (mut app, dialogue) = maker(1000);
+    app.world_mut().spawn(Gamepad::default());
+    let button = DialogueFocus::Action(ActionId::new(MwService::Spellmaking.id()));
+    let focused = |app: &App| app.world().get::<DialogueScreen>(dialogue).unwrap().view.focus() == Some(&button);
+    for way in [DPadRight, DPadDown, DPadUp, DPadLeft].into_iter().cycle().take(12) {
+        if !focused(&app) {
+            tap(&mut app, way);
+        }
+    }
+    assert!(focused(&app), "the button is reached: {:?}", app.world().get::<DialogueScreen>(dialogue).unwrap().view.focus());
+    let screen = after(&mut app, &[South]);
+    assert_eq!((screen.focus(), screen.model.heading.is_empty()), (Some(ComposePart::Option(FORTIFY)), false));
+    assert!(!app.world().resource::<ScreenStackRes>().0.pauses_game() && is_open(&app, "dialogue"), "over the conversation");
+    let screen = after(&mut app, &[South]);
+    assert_eq!((screen.focus(), screen.model.entries.len()), (Some(ComposePart::Answer(0)), 0), "which attribute");
+    let screen = after(&mut app, &[South]);
+    assert_eq!((screen.focus(), screen.model.entries.len()), (Some(ComposePart::Value(row::RANGE)), 1), "its values");
+    let screen = after(&mut app, &[DPadDown, DPadRight, DPadRight]);
+    assert_eq!(screen.model.rows.iter().find(|r| r.key == row::LOWEST).unwrap().text, "3");
+    // Back closes the values, not the screen; then down past the name to Buy.
+    let screen = after(&mut app, &[GamepadButton::East, DPadDown, DPadDown]);
+    assert_eq!((screen.focus(), screen.model.open, screen.model.ready), (Some(ComposePart::Make), None, true), "{:?}", screen.model);
+    let price: u64 = total(&screen.model, "Price").parse().unwrap();
+    tap(&mut app, South);
+    assert!(!is_open(&app, SPELLMAKING) && is_open(&app, "dialogue"), "bought: back in the conversation");
+    assert_eq!(app.world_mut().query::<&ComposeScreen>().iter(app.world()).count(), 0);
+    assert_eq!(gold(&app), 1000 - price);
+    stat_tick(&mut app);
+    let made = app.world().resource::<CreatedRecords>().overlay().created[0].id.clone();
+    assert_eq!(knows(&mut app, made.as_str()), 1);
+}
+
+/// However it ends, screen and session end together; opened again, it is empty.
+#[test]
+fn the_screen_and_the_session_end_together() {
+    let (mut app, dialogue) = maker(1000);
+    app.world_mut().spawn(Gamepad::default());
+    let both = |app: &App| (is_open(app, SPELLMAKING), app.world().resource::<Rpg>().making().is_some());
+    open(&mut app, dialogue);
+    ask(&mut app, &[ComposeIntent::Add(HEAL)]);
+    assert_eq!(both(&app), (true, true));
+    tap(&mut app, GamepadButton::East);
+    assert_eq!(both(&app), (true, true), "the values first");
+    tap(&mut app, GamepadButton::East);
+    assert_eq!((both(&app), is_open(&app, "dialogue")), ((false, false), true), "Back");
+    open(&mut app, dialogue);
+    assert_eq!((both(&app), shown(&mut app).unwrap().entries.len()), ((true, true), 0));
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(SPELLMAKING);
+    app.update();
+    assert_eq!(both(&app), (false, false), "the stack taken away");
+    open(&mut app, dialogue);
+    assert_eq!(both(&app), (true, true));
+    // What walking away does (`walk_away.rs`).
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
+    app.update();
+    app.update();
+    assert_eq!(both(&app), (false, false), "walked away");
+    assert_eq!(app.world_mut().query::<&ComposeScreen>().iter(app.world()).count(), 0);
+    assert_eq!(gold(&app), 1000);
 }

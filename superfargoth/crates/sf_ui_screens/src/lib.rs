@@ -111,7 +111,10 @@ pub use carry::CarryView;
 pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
 };
-pub use compose_screen::{ComposeIntent, ComposeOption, ComposeQuestion, ComposeRow, ComposeScreenModel, ComposeTotal, ComposeValue};
+pub use compose_screen::{
+    ComposeIntent, ComposeOption, ComposePart, ComposeQuestion, ComposeRow, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeScreenParts,
+    ComposeTotal, ComposeValue,
+};
 pub use container::{
     ContainerButton, ContainerEvent, ContainerIntent, ContainerPane, ContainerParts,
     ContainerScreen, ContainerSide,
@@ -203,6 +206,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<MapScreenEvent>()
             .add_message::<ChargenScreenEvent>()
             .add_message::<CraftScreenEvent>()
+            .add_message::<ComposeScreenEvent>()
             .add_message::<SweetSpotEvent>()
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
@@ -226,6 +230,9 @@ impl Plugin for SfScreensPlugin {
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
+            .add_observer(compose_screen::on_compose_part)
+            .add_observer(compose_screen::on_compose_slider)
+            .add_observer(compose_screen::on_compose_press)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(options::on_options_part)
             .add_observer(options::on_options_slider)
@@ -298,7 +305,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, chargen_screen::spawn_chargen_screen, craft_screen::spawn_craft_screen, sweet_spot_screen::spawn_sweet_spot),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, chargen_screen::spawn_chargen_screen, craft_screen::spawn_craft_screen, compose_screen::spawn_compose_screen, sweet_spot_screen::spawn_sweet_spot),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -315,7 +322,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, sweet_spot_screen::sweet_spot_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -338,7 +345,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, sweet_spot_screen::sync_sweet_spot),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, compose_screen::sync_compose_screen, sweet_spot_screen::sync_sweet_spot),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

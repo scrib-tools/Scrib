@@ -109,6 +109,7 @@ mod script_uses_tests;
 mod services;
 pub mod service_list_screen;
 pub mod spellmaking;
+pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
 pub mod talk_requests;

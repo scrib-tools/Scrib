@@ -52,7 +52,8 @@ pub(crate) fn content() -> Arc<RecordDb> {
         (ROOT, [EffectId::RestoreHealth, EffectId::DrainAttribute, none, none]),
         (ASH, [EffectId::DrainAttribute, none, none, none]),
     ] {
-        let data = IngredientData { effects, weight: 0.2, ..IngredientData::default() };
+        // The drain is one of Strength; an effect that takes no attribute does not read it.
+        let data = IngredientData { effects, attributes: [tes3::esp::AttributeId::Strength; 4], weight: 0.2, ..IngredientData::default() };
         db.define(src, RecordId::new(id), Ingredient { id: id.into(), name: id.into(), data, ..Ingredient::default() }).unwrap();
     }
     let data = ApparatusData { apparatus_type: ApparatusType::MortarAndPestle, quality: 1.0, ..ApparatusData::default() };

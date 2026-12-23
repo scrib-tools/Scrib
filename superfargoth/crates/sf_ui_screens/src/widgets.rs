@@ -10,10 +10,10 @@
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{InputFocus, InputFocusVisible};
-use bevy_text::{FontSize, TextColor, TextFont};
+use bevy_text::{EditableText, FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, InteractionDisabled};
-use bevy_ui_widgets::{Button, ScrollIntoView};
+use bevy_ui_widgets::{Button, ScrollIntoView, Slider, SliderOrientation, SliderRange, SliderStep, SliderThumb, SliderValue, TextInput, TrackClick};
 use sf_ui_bevy::{UiFocusable, UiPart};
 use sf_ui_css::UiClass;
 
@@ -521,6 +521,75 @@ pub fn spawn_bar(
             )],
         ))
         .id()
+}
+
+/// A column that may be smaller than what is in it.
+pub(crate) fn column(gap: f32) -> Node {
+    Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(gap), min_height: Val::Px(0.0), ..Node::default() }
+}
+
+/// A line of controls.
+pub(crate) fn line() -> Node {
+    Node { align_items: AlignItems::Center, column_gap: Val::Px(10.0), flex_shrink: 0.0, ..Node::default() }
+}
+
+/// The node of a framed area that takes what is left and scrolls (with a `ScrollArea`).
+pub(crate) fn scroll_box() -> Node {
+    Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), overflow: Overflow::scroll_y(), padding: UiRect::all(Val::Px(8.0)), ..column(4.0) }
+}
+
+/// A one-line text field, Bevy's own; the framework's router leaves the typing keys to it (`sf_ui_bevy` "Typing").
+pub(crate) fn text_field(commands: &mut Commands, parent: Entity, name: &'static str, most: usize, colors: &ScreenColors) -> Entity {
+    let mut text = EditableText::new("");
+    text.max_characters = Some(most);
+    commands
+        .spawn((
+            part_as(name, role::BOX),
+            Node { flex_grow: 1.0, padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), ..Node::default() },
+            BorderColor::all(colors.muted),
+            TextInput,
+            text,
+            colors.font(1.0),
+            TextColor(colors.text),
+            UiFocusable,
+            ChildOf(parent),
+        ))
+        .id()
+}
+
+/// The slider thumb's width (px); it travels the track less its width, so it never overhangs.
+const THUMB_WIDTH: f32 = 10.0; // tunables: const (UI layout width, px)
+
+/// A bar that is a [`Slider`]: the [`StatBar`] track (its fill shows the value), a travel node inset by the thumb's width,
+/// and the [`SliderThumb`] in it (slider.rs: the widget measures the thumb and reduces the travel by it). `names`: the
+/// bar's part and the thumb's. Returns the slider and the thumb.
+pub(crate) fn spawn_slider(
+    commands: &mut Commands,
+    parent: Entity,
+    names: [&'static str; 2],
+    bar: StatBar,
+    (range, step, value): (SliderRange, SliderStep, SliderValue),
+    colors: &ScreenColors,
+) -> (Entity, Entity) {
+    let slider = spawn_bar(commands, parent, names[0], bar, colors);
+    commands.entity(slider).insert((
+        // Click the track to jump there (the settings-slider norm), then drag on.
+        Slider { track_click: TrackClick::Snap, orientation: SliderOrientation::Horizontal },
+        range,
+        step,
+        value,
+    ));
+    let across = |left: Val, right: Val| Node { position_type: PositionType::Absolute, left, right, ..Node::default() };
+    let travel = Node { top: Val::Px(0.0), bottom: Val::Px(0.0), ..across(Val::Px(0.0), Val::Px(THUMB_WIDTH)) };
+    let travel = commands.spawn((travel, ChildOf(slider))).id();
+    let thumb = Node { top: Val::Px(-4.0), width: Val::Px(THUMB_WIDTH), height: Val::Px(18.0), ..across(thumb_left(range, value), Val::Auto) };
+    let thumb = commands.spawn((part(names[1]), SliderThumb, thumb, BackgroundColor(colors.text), ChildOf(travel))).id();
+    (slider, thumb)
+}
+
+/// The thumb's offset in its travel node.
+pub(crate) fn thumb_left(range: SliderRange, value: SliderValue) -> Val {
+    Val::Percent(range.thumb_position(value.0).clamp(0.0, 1.0) * 100.0)
 }
 
 /// Bars → fill widths and state classes, on change only.

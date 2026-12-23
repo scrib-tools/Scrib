@@ -3,7 +3,7 @@
 //! it. The rules are `mw_crafting::spellmaking`, the made records `crate::created`.
 //!
 //! - **Request in, event out:** [`SpellmakingRequest`] changes the session ([`Rpg::making`]) or buys; the answer is a
-//!   [`SpellmakingEvent`]. [`model`] is what a screen shows, [`asks`] what its intents mean.
+//!   [`SpellmakingEvent`]. [`model`] is what the screen shows, [`asks`] what its intents mean (`super::spellmaking_screen`).
 //! - **The session** is a part of [`Rpg`], as the open lists are, so it ends with them: goodbye, walking away, a load, a new
 //!   game, another list. A fight with the player ends it too, and none opens during one. The draft holds numbers only.
 //! - **Buying**, in this order: the refusals, the record, known already, the gold, learning. A record that can't be made
@@ -49,7 +49,7 @@ use crate::cast::readied::Plans;
 use crate::character_sheet::{stat_name, text};
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::inventory::GOLD;
-use crate::magic_window::{SpellTexts, idle_of, say, shown};
+use crate::magic_window::{SpellTexts, idle_of, say, shown, unmarked};
 
 /// `spellmaking.enabled`: spellmakers offer their service.
 pub const ENABLED: Def<bool> = def!(bool "spellmaking.enabled" = false)
@@ -161,6 +161,7 @@ pub fn add(app: &mut App) {
                 open.after(send_service_events),
             ),
         );
+    super::spellmaking_screen::add(app);
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut SpellmakingSettings, v| s.enabled = v);
 }
 
@@ -169,6 +170,11 @@ impl Rpg {
     #[must_use]
     pub fn making(&self) -> Option<&Making> {
         self.making.as_ref()
+    }
+
+    /// An empty session of `player` with `provider`, in the place of an open one.
+    pub fn make_a_spell(&mut self, player: PlayerId, provider: ActorKey) {
+        self.making = Some(Making { player, provider, draft: Vec::new(), open: None, asking: None, name: String::new(), typed: false, note: None });
     }
 
     fn making_price(&self, m: &Making, cost: f32, sheets: &dyn MwSheets) -> i32 {
@@ -193,7 +199,7 @@ fn end_in_a_fight(mut rpg: ResMut<Rpg>) {
 
 /// The service opened (`services.rs`): an empty session.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn open(
+pub(super) fn open(
     mut events: MessageReader<ServiceEventMessage>,
     mut rpg: ResMut<Rpg>,
     active: Option<Res<ActiveTalk>>,
@@ -213,7 +219,7 @@ fn open(
             continue;
         }
         let (player, provider) = (event.player, event.provider);
-        rpg.making = Some(Making { player, provider, draft: Vec::new(), open: None, asking: None, name: String::new(), typed: false, note: None });
+        rpg.make_a_spell(player, provider);
     }
 }
 
@@ -266,11 +272,9 @@ impl Maker<'_, '_> {
         def.effects.first().map(|e| if whole { page.effect(e, false) } else { page.effect_name(e) }).unwrap_or_default()
     }
 
-    /// The first effect's name, without the marks Fluent puts around a part of a sentence: it goes in a record.
+    /// The first effect's name.
     fn suggested(&self, draft: &[Effect]) -> String {
-        let mut name = draft.first().map(|e| self.line(e, false)).unwrap_or_default();
-        name.retain(|c| !matches!(c, '\u{2068}' | '\u{2069}'));
-        name
+        unmarked(draft.first().map(|e| self.line(e, false)).unwrap_or_default())
     }
 
     fn quote(&self, m: &Making) -> Option<Quote> {

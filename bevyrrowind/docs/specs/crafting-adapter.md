@@ -159,11 +159,16 @@ after save and load, gone in a game without it (`mw_rpg_bevy/src/effects.rs` `sh
 **As built (A3 host, 2026-12-23; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_rpg_bevy/src/dialogue/spellmaking.rs`,
 off (`spellmaking.enabled`): the button is only there while it is on (enchanting's is hidden until it exists). The session is a part
 of `Rpg`, so it ends as the open lists do (goodbye, walking away, a load, a new game), and in a fight. `SpellmakingRequest` in,
-`SpellmakingEvent` out; `model` fills `sf_ui_screens::ComposeScreenModel`, `asks` turns a `ComposeIntent` into a request. No screen
-draws it yet. Choices: the name starts as the first effect's; cost and chance are the magic window's own (`magic_window::shown`), so
+`SpellmakingEvent` out; `model` fills `sf_ui_screens::ComposeScreenModel`, `asks` turns a `ComposeIntent` into a request. The
+screen is below. Choices: the name starts as the first effect's; cost and chance are the magic window's own (`magic_window::shown`), so
 the cost is the one the player's skill lowers and no chance is shown while casts never fail; a spell nothing would come of is
 refused, as a seller's list does; a known spell is refused after the record is found and before the gold; the sound is
 `mw.brewing` `spell`.
+
+**As built (A3 screen, 2026-12-23; decided by the agents, owner to confirm).** `dialogue/spellmaking_screen.rs` over the
+generic `sf_ui_screens::compose_screen`. The open effect's values stand under its line, not in a second window as in OpenMW;
+adding an effect opens them, Back or Done closes them. The world goes on, as in the conversation under it (OpenMW pauses).
+Buying closes the screen, back to the conversation.
 
 NPC service (0x08000). `EditorLimits { max_entries 8 (dialog 885), distinct_effects, magnitude 1..100, duration 1..1440,
 area 0..50 }` (slider ranges 100/100/1440/51 in `files/data/mygui/openmw_edit_effect.layout` 41, 53, 77, 100).

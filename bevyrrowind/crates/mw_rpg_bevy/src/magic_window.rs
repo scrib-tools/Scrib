@@ -184,6 +184,12 @@ pub(crate) fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'
     l.map_or_else(|| key.to_owned(), |l| l.format(key, Some(&fluent)).into_owned())
 }
 
+/// `text` without the invisible marks Fluent puts around the parts of a sentence: for a name that is kept in a record.
+pub(crate) fn unmarked(mut text: String) -> String {
+    text.retain(|c| !matches!(c, '\u{2068}' | '\u{2069}'));
+    text
+}
+
 /// A number for a text, to a tenth.
 pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)

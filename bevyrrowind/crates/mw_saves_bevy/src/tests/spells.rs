@@ -93,3 +93,25 @@ fn a_load_from_before_a_spell_was_made_forgets_it() {
     assert_eq!(strength(&app, &made), Some(40.0));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Loaded while one is being made: the screen goes, and what was chosen with it; nothing is opened again.
+#[test]
+fn a_load_with_the_spellmaking_screen_open_closes_it() {
+    use mw_rpg_bevy::dialogue::spellmaking_screen::SPELLMAKING;
+    use mw_rpg_bevy::dialogue::{ServiceEventMessage, spellmaking};
+    use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
+    let (mut app, root) = game("making");
+    app.init_resource::<ScreenStackRes>().add_message::<ServiceEventMessage>();
+    app.insert_resource(UiRegistryRes(sf_ui::UiRegistry::build(&sf_records::RecordDb::new()).0));
+    spellmaking::add(&mut app);
+    ticks(&mut app);
+    let file = save_file(&mut app);
+    let both = |app: &App| (app.world().resource::<ScreenStackRes>().0.is_open(SPELLMAKING), app.world().resource::<Rpg>().making().is_some());
+    app.world_mut().resource_mut::<Rpg>().make_a_spell(PlayerId::HOST, ActorKey(1));
+    ticks(&mut app);
+    assert_eq!(both(&app), (true, true));
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!(both(&app), (false, false));
+    let _ = std::fs::remove_dir_all(&root);
+}

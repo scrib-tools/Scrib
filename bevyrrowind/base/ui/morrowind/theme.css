@@ -333,6 +333,8 @@
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
 .sf-craft-item.matches,
+.sf-compose-option.marked,
+.sf-compose-entry.open,
 .sf-journal-tab.selected,
 .sf-journal-filter.selected,
 .sf-journal-row.selected {

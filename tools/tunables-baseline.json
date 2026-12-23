@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4233,
-    "T": 1195,
-    "C": 2360,
-    "?": 678
+    "rows": 4390,
+    "T": 1194,
+    "C": 2490,
+    "?": 706
   },
   "crates": {
     "bevyrrowind": {
@@ -138,7 +138,7 @@
     },
     "mw_combat": {
       "T": 0,
-      "?": 4,
+      "?": 6,
       "C": 3,
       "tunables": []
     },
@@ -146,6 +146,12 @@
       "T": 0,
       "?": 0,
       "C": 1,
+      "tunables": []
+    },
+    "mw_crafting": {
+      "T": 0,
+      "?": 0,
+      "C": 3,
       "tunables": []
     },
     "mw_crime": {
@@ -157,7 +163,7 @@
     "mw_crime_bevy": {
       "T": 0,
       "?": 0,
-      "C": 2,
+      "C": 3,
       "tunables": []
     },
     "mw_delirium": {
@@ -209,7 +215,7 @@
     },
     "mw_devtools_bevy": {
       "T": 4,
-      "?": 3,
+      "?": 4,
       "C": 22,
       "tunables": [
         "src/live_ab.rs LiveAb.sun_shadows",
@@ -254,7 +260,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 68,
+      "C": 70,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -287,8 +293,8 @@
     },
     "mw_interaction": {
       "T": 0,
-      "?": 0,
-      "C": 17,
+      "?": 1,
+      "C": 18,
       "tunables": []
     },
     "mw_interaction_bevy": {
@@ -324,8 +330,8 @@
     },
     "mw_player_bevy": {
       "T": 31,
-      "?": 13,
-      "C": 6,
+      "?": 14,
+      "C": 7,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -372,14 +378,14 @@
     },
     "mw_rpg_bevy": {
       "T": 0,
-      "?": 6,
-      "C": 12,
+      "?": 10,
+      "C": 26,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
-      "?": 0,
-      "C": 4,
+      "?": 1,
+      "C": 5,
       "tunables": []
     },
     "mw_script": {
@@ -421,7 +427,7 @@
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 31,
+      "C": 32,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -535,7 +541,7 @@
     "sf_action_bevy": {
       "T": 2,
       "?": 0,
-      "C": 0,
+      "C": 1,
       "tunables": [
         "src/lib.rs OBSTACLE_RANGE_M",
         "src/lib.rs SAME_FACE_COS"
@@ -544,7 +550,7 @@
     "sf_ai": {
       "T": 3,
       "?": 1,
-      "C": 126,
+      "C": 128,
       "tunables": [
         "src/directive.rs MAX_REACTIONS",
         "src/htn.rs SEARCH_DEPTH",
@@ -623,7 +629,7 @@
     },
     "sf_anim_bevy": {
       "T": 6,
-      "?": 3,
+      "?": 5,
       "C": 6,
       "tunables": [
         "src/lod.rs A2_INTERVAL",
@@ -709,7 +715,7 @@
     "sf_atmos_bevy": {
       "T": 17,
       "?": 13,
-      "C": 30,
+      "C": 31,
       "tunables": [
         "src/lib.rs GLOW_REACH_M",
         "src/lib.rs SHADOW_ANCHOR_CELL",
@@ -776,13 +782,19 @@
     "sf_bigworld": {
       "T": 0,
       "?": 0,
+      "C": 21,
+      "tunables": []
+    },
+    "sf_bigworld_bevy": {
+      "T": 0,
+      "?": 0,
       "C": 14,
       "tunables": []
     },
     "sf_camera": {
       "T": 34,
-      "?": 5,
-      "C": 15,
+      "?": 8,
+      "C": 17,
       "tunables": [
         "src/collision.rs CollisionParams.fade_end",
         "src/collision.rs CollisionParams.fade_start",
@@ -874,7 +886,7 @@
     "sf_combat": {
       "T": 8,
       "?": 4,
-      "C": 25,
+      "C": 34,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -918,7 +930,7 @@
     "sf_controller": {
       "T": 37,
       "?": 3,
-      "C": 8,
+      "C": 9,
       "tunables": [
         "src/avoid.rs AvoidParams.idle_speed",
         "src/avoid.rs AvoidParams.margin",
@@ -983,8 +995,8 @@
     },
     "sf_crime": {
       "T": 0,
-      "?": 0,
-      "C": 14,
+      "?": 1,
+      "C": 19,
       "tunables": []
     },
     "sf_crime_bevy": {
@@ -1017,7 +1029,7 @@
     "sf_diag_bevy": {
       "T": 10,
       "?": 2,
-      "C": 3,
+      "C": 4,
       "tunables": [
         "src/lib.rs DiagSettings.apply_transform",
         "src/lib.rs DiagSettings.exit_on_finish",
@@ -1034,7 +1046,7 @@
     "sf_effects": {
       "T": 6,
       "?": 1,
-      "C": 0,
+      "C": 1,
       "tunables": [
         "src/active.rs MAX_EFFECTS_PER_SOURCE",
         "src/standard.rs CostConsts.area_unit",
@@ -1048,6 +1060,18 @@
       "T": 0,
       "?": 0,
       "C": 2,
+      "tunables": []
+    },
+    "sf_fx": {
+      "T": 0,
+      "?": 0,
+      "C": 4,
+      "tunables": []
+    },
+    "sf_fx_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 4,
       "tunables": []
     },
     "sf_gi": {
@@ -1241,7 +1265,7 @@
     "sf_nav_recast": {
       "T": 9,
       "?": 4,
-      "C": 5,
+      "C": 7,
       "tunables": [
         "src/build.rs DETAIL_SAMPLE_MAX_ERROR_CELLS",
         "src/build.rs MAX_EDGE_LEN_M",
@@ -1305,7 +1329,7 @@
     "sf_physics_bevy": {
       "T": 22,
       "?": 1,
-      "C": 3,
+      "C": 4,
       "tunables": [
         "src/character.rs CharacterPhysics.impact_threshold",
         "src/character.rs TERRAIN_KILL_DEPTH",
@@ -1394,7 +1418,7 @@
     "sf_render_order_bevy": {
       "T": 12,
       "?": 4,
-      "C": 8,
+      "C": 9,
       "tunables": [
         "src/rain_rings.wesl ORIGIN_GRID_M",
         "src/rain_rings.wesl RIPPLE_CELL_M",
@@ -1436,6 +1460,12 @@
         "src/book.rs PageMetrics.height"
       ]
     },
+    "sf_sample": {
+      "T": 0,
+      "?": 2,
+      "C": 4,
+      "tunables": []
+    },
     "sf_save": {
       "T": 8,
       "?": 6,
@@ -1444,7 +1474,7 @@
         "src/container.rs LZ4_MAX_RATIO",
         "src/container.rs LZ4_MIN",
         "src/container.rs Limits.max_sections",
-        "src/fs.rs RENAME_ATTEMPTS",
+        "src/fs.rs LOCK_ATTEMPTS",
         "src/meta.rs SaveMeta.play_time_ms",
         "src/slots.rs RotationPolicy.auto",
         "src/slots.rs RotationPolicy.exit",
@@ -1453,8 +1483,8 @@
     },
     "sf_save_bevy": {
       "T": 2,
-      "?": 1,
-      "C": 28,
+      "?": 4,
+      "C": 34,
       "tunables": [
         "src/lib.rs SaveConfig.background",
         "src/sections/mod.rs V1_DAY_MS"
@@ -1563,8 +1593,8 @@
     },
     "sf_sky_bevy": {
       "T": 21,
-      "?": 3,
-      "C": 25,
+      "?": 4,
+      "C": 26,
       "tunables": [
         "src/lib.rs MEDIUM_UPDATE_STEPS",
         "src/lib.rs SkyCamera.exposure",
@@ -1671,7 +1701,7 @@
     "sf_surface_bevy": {
       "T": 47,
       "?": 31,
-      "C": 74,
+      "C": 75,
       "tunables": [
         "src/cover.rs COVER_SIZE",
         "src/cover.rs DERIVED_HEIGHT_PERCENTILES",
@@ -1750,7 +1780,7 @@
     "sf_terrain_bevy": {
       "T": 31,
       "?": 6,
-      "C": 92,
+      "C": 94,
       "tunables": [
         "src/far_map.rs FAR_MAP_SIZE",
         "src/far_map.rs FAR_MAP_TEXEL",
@@ -1860,7 +1890,7 @@
     "sf_ui_bevy": {
       "T": 18,
       "?": 7,
-      "C": 1,
+      "C": 3,
       "tunables": [
         "src/lib.rs UiSettings.classic_windows",
         "src/lib.rs UiSettings.high_contrast",
@@ -1889,16 +1919,15 @@
       "tunables": []
     },
     "sf_ui_screens": {
-      "T": 7,
-      "?": 6,
-      "C": 23,
+      "T": 6,
+      "?": 11,
+      "C": 50,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
         "src/loading.rs SWEEP_WIDTH",
         "src/options.rs DEFAULT_FLOAT_STEPS",
         "src/options.rs PANE_WIDTH",
-        "src/options.rs THUMB_WIDTH",
         "src/widgets.rs ScreenColors.font_size"
       ]
     },
@@ -1929,6 +1958,12 @@
       "T": 0,
       "?": 0,
       "C": 4,
+      "tunables": []
+    },
+    "sf_view_picture_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
       "tunables": []
     },
     "sf_water": {
@@ -1977,8 +2012,8 @@
     },
     "sf_water_bevy": {
       "T": 15,
-      "?": 24,
-      "C": 106,
+      "?": 25,
+      "C": 107,
       "tunables": [
         "src/lib.rs ClipmapSettings.displacement_range",
         "src/lib.rs ClipmapSettings.quads",
@@ -2000,7 +2035,7 @@
     "sf_water_fx_bevy": {
       "T": 0,
       "?": 0,
-      "C": 11,
+      "C": 10,
       "tunables": []
     },
     "sf_weather": {
@@ -2150,7 +2185,7 @@
     "sf_worldgen": {
       "T": 0,
       "?": 13,
-      "C": 182,
+      "C": 188,
       "tunables": []
     }
   }

@@ -4423,6 +4423,8 @@ mod wear_drag;
 mod tests_chargen;
 #[path = "tests_craft.rs"]
 mod tests_craft;
+#[path = "tests_compose.rs"]
+mod tests_compose;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
 #[path = "tests_sheet.rs"]

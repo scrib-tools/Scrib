@@ -306,7 +306,7 @@ mod tests {
     use sf_records::{RecordDb, SourceId};
     use sf_rpg::Attrs;
     use sf_rpg::service::{EntryId, EntryRefusal, ServiceEvent, ServiceRequest};
-    use sf_rpg_ui::{ActionId, DialogueRequest, ListNav, ListOutcome, RowReason};
+    use sf_rpg_ui::{ActionId, DialogueFocus, DialogueRequest, ListNav, ListOutcome, RowReason};
     use sf_sky_bevy::GameClock;
     use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
     use sf_stats_bevy::sf_stats::{Inputs, Sheet, StatOp, StatOwner};
@@ -517,7 +517,11 @@ mod tests {
             crate::effects::add(&mut app, &db);
         }
         if services.contains(ServiceFlags::OFFERS_SPELLMAKING) {
-            app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+            // The real screens too: the spellmaker's is worked with a pad.
+            use bevy::prelude::{AssetPlugin, ImagePlugin, PickingPlugin, TransformPlugin};
+            app.add_plugins((TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
+                .add_plugins((PickingPlugin, bevy::picking::InteractionPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin))
+                .add_plugins(sf_tunables_bevy::TunablesPlugin);
             crate::dialogue::spellmaking::add(&mut app);
         }
         app.finish();
@@ -536,7 +540,7 @@ mod tests {
 
     /// `text` without Fluent's isolation marks.
     fn plain(text: &str) -> String {
-        text.chars().filter(|c| !matches!(c, '\u{2068}' | '\u{2069}')).collect()
+        crate::magic_window::unmarked(text.into())
     }
 
     fn say(app: &mut App, screen: Entity, request: DialogueRequest) {

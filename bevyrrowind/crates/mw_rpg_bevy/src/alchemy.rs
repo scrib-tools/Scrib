@@ -47,7 +47,7 @@ use crate::character_sheet::{stat_name, text};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory_ui::CarryRecords;
-use crate::magic_window::say;
+use crate::magic_window::{say, unmarked};
 use crate::stats::MwStats;
 
 /// Salt bit of a brew's rolls, apart from a drink's and a meal's (`item_use`).
@@ -307,7 +307,7 @@ impl Brewer<'_, '_> {
         plan.potion = alchemy::potion(&PotionIn { factor: plan.factor, tools, shared: &plan.shared, fx: &fx.0, gmst: &stats.gmst });
         plan.chance = alchemy::chance(plan.factor, &plan.potion);
         plan.suggested = match (plan.shared.first(), plan.shared.iter().enumerate().find(|(i, _)| self.tells(*i))) {
-            (_, Some((_, key))) => self.effect_name(*key),
+            (_, Some((_, key))) => unmarked(self.effect_name(*key)),
             (Some(_), None) => say(self.words(), "alchemy-name-unknown", &[]),
             (None, None) => String::new(),
         };
