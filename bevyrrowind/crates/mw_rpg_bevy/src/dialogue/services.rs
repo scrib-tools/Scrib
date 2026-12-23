@@ -1699,7 +1699,7 @@ pub(super) mod tests {
         };
         db.define(src, id("flat_stick"), stick("flat_stick", 2)).unwrap();
         db.define(src, id("good_stick"), stick("good_stick", 9)).unwrap();
-        let grab_bag = LeveledItem { id: "grab_bag".into(), items: vec![(String::from("misc_spoon").into(), 1)], ..Default::default() };
+        let grab_bag = LeveledItem { id: "grab_bag".into(), items: vec![("misc_spoon".into(), 1)], ..Default::default() };
         db.define(src, id("grab_bag"), grab_bag).unwrap();
         let carries = [(2, "flat_stick"), (-3, "good_stick"), (-2, "grab_bag"), (-5, "misc_candle"), (40, "gold_100")];
         let inventory = carries.iter().map(|&(n, i)| (n, String::from(i).into())).collect();

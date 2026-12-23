@@ -324,6 +324,9 @@ impl Making<'_, '_> {
     }
 }
 
+/// An NPC's ammunition, and whose store it comes from if it has a place in the world.
+type Supplied = (&'static mut Quiver, Option<(&'static CharacterPlacement, &'static Character)>);
+
 /// Launches what a shooter let go and spends the piece (module docs, "Launch").
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn loose(
@@ -332,7 +335,7 @@ fn loose(
     making: Making,
     projectiles: Option<Res<Projectiles>>,
     mut rpg: Option<ResMut<Rpg>>,
-    mut quivers: Query<(&mut Quiver, Option<(&CharacterPlacement, &Character)>), Without<PlayerBody>>,
+    mut quivers: Query<Supplied, Without<PlayerBody>>,
     mut tokens: ResMut<ProjectileTokens>,
     mut shots: ResMut<ShotsInFlight>,
     mut out: MessageWriter<LaunchProjectile>,
