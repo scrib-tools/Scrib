@@ -8,7 +8,7 @@
 //!   person; the combat drive never wins while one runs ([`crate::combat::decide_combat`]). Sight and hearing count the
 //!   threat as a concern ([`crate::concerned`]), so the actor knows when it is followed.
 //! - **Where to** ([`run_flights`]): a [`Goal::Away`] path query on the actor's own navmesh class and filter (its
-//!   [`NavCorridor`]), at least `ai.morale.flee_m` from the threat's last known place; asked again when that place moved
+//!   [`NavCorridor`]) but over no link, at least `ai.morale.flee_m` from the threat's last known place; asked again when that place moved
 //!   `ai.morale.replan_m`, or after a new blow. Struck from farther off than that, a place that much farther still. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
 //!   the last through their corridor, a fighter is steered from one to the next. The end of the way: stand and face the
 //!   threat ([`AiFlight::next`] is `None`), which is also what a cornered actor does (a partial way) and one with no way.
@@ -30,7 +30,7 @@ use sf_ai::{PerceptTarget, Pin};
 use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
 use sf_controller_bevy::Dormant;
 use sf_coords::WorldPos;
-use sf_nav::{Goal, PathPriority, PathQuery, RequestId};
+use sf_nav::{Goal, PathPriority, PathQuery, PolyFlags, RequestId};
 use sf_nav_bevy::{NavCorridor, NavQueries, NavSystems};
 use sf_rpg::rules::DialogueTick;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -338,8 +338,8 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
             if leads_at(pos, &flight.way, flight.threat_at, cfg) {
                 flight.way.clear();
                 // As far as asked lies only behind the threat: less far may still lie on this side.
-                if !flight.fresh && 0.5 * flight.farther >= cfg.replan_m {
-                    (flight.planned, flight.fresh, flight.farther) = (None, true, 0.5 * flight.farther);
+                if !flight.fresh && flight.farther > cfg.replan_m {
+                    (flight.planned, flight.fresh, flight.farther) = (None, true, (0.5 * flight.farther).max(cfg.replan_m));
                 }
             }
         } else if q.is_pending(id) {
@@ -366,7 +366,8 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
     let min_dist = if flight.farther > 0.0 { away + flight.farther } else { cfg.flee_m };
     let ws = &nav.worldspace;
     let goal = Goal::Away { from: Location::new(ws.clone(), flight.threat_at), min_dist };
-    let query = PathQuery::new(nav.class, Location::new(ws.clone(), pos), goal, nav.filter.clone());
+    // No links: a fighter is steered straight from one point of the way to the next, over a ledge too.
+    let query = PathQuery::new(nav.class, Location::new(ws.clone(), pos), goal, nav.filter.clone().excluding(PolyFlags::LINK));
     flight.request = Some(q.request(actor.0, query, PathPriority::Combat));
     flight.planned = Some(flight.threat_at);
 }

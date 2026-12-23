@@ -11,7 +11,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "SNK-1", look_for: "F11, then sneak. Right of the wall: behind the guard, round into his sight, then behind the orange wall and wait. Left of it: behind the other man, then in front of him, close. Stand up", questions: [
+    ( id: "SNK-1", look_for: "F11, then sneak. Right of the wall: behind the guard, round into his sight, then behind the orange wall and wait. Left of it: behind the other man, then in front of him, close and far. Draw a weapon before the guard. Stand up", questions: [
       "Can you tell shut, half open and open apart without looking straight at the eye?",
       "Does it say what you expect, with the guard and with the man who does not mind you?",
       "Is it in a good place, or in the way of the crosshair and the use prompt?",

@@ -6,7 +6,8 @@
 //!   time; any observer within `fSneakUseDist` (game units, the GMST record) who notices the player resets it to 0;
 //!   when one avoided notice and the timer is past `fSneakUseDelay` (seconds, the GMST record), the delay is taken off
 //!   and one use `Sneak_AvoidNotice` (kind 0) is earned. Observers: living, awake (not `Dormant`, the processing range)
-//!   actors that do not side with the player ([`crate::screen_edges::sides_with_host`]).
+//!   actors, walkers and fighters alike ([`AiBody`]), that are not with the player ([`crate::screen_edges::is_ally`]; a
+//!   follower who turned on the player counts, as for the screen edges; `OpenMW` skips it).
 //! - **Noticed** comes from the detection the game runs, not a second roll (`mw_ai::awareness::awareness_check` is not
 //!   called): the observer's `sf_ai` awareness meter toward the player (`sf_ai_bevy` sight, one meter per observer,
 //!   `mw_walkers_bevy::sight::add`). Band Alerted is noticed (`superfargoth/docs/specs/crime.md` "Prompt and HUD": the
@@ -16,7 +17,7 @@
 //!   as for the screen edges (`screen_edges.rs` `noticed`), so standing in plain view of a passer-by never trains.
 //! - **The sneak eye** (`sf_ui_screens` [`StealthEyeView`], crime.md "Prompt and HUD"; off: `ui.stealth.enabled`) is
 //!   written from the same pass over the same observers, so it never says hidden while the skill says noticed. It shows
-//!   the worst of them, whose meter counts at any distance; `fSneakUseDist` bounds only an unconcerned onlooker's sight.
+//!   the worst of them at any distance: whoever sees the player can witness a crime. `fSneakUseDist` bounds only the skill.
 //! - **Decided**: the timer banks at most one delay while nobody avoided notice. `OpenMW` lets it grow without bound
 //!   ("Sneaking time accumulates even with no observer in range") and then pays one use per tick until it drains: a
 //!   minute alone would pay sixty uses at the first observer.
@@ -28,11 +29,12 @@ use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_walkers_bevy::physics::Dead;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, AwarenessMeter, Exposure, PerceptTarget};
+use sf_ai_bevy::body::{self, AiBody};
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiHostilities, AiPerceptClock, AiPerceptionSettings, AiPerceptionSystems, perception};
 use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
 use sf_console_bevy::sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_controller::{Gait, MoverMode};
-use sf_controller_bevy::{Dormant, Mover};
+use sf_controller_bevy::Dormant;
 use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::CauseKind;
@@ -150,13 +152,13 @@ struct Watched {
 impl Watched {
     const NOBODY: Self = Self { notice: Notice::Unseen, exposure: Exposure::Hidden, level: 0.0 };
 
-    /// With one observer more: the worst of them counts. Who is not `near` earns the skill nothing, but its meter may
-    /// have risen farther away than that, and the eye says so.
+    /// With one observer more: the worst of them counts. Who is not `near` means nothing to the skill; the eye shows
+    /// what they know all the same.
     fn and(self, meter: &AwarenessMeter, notice: Notice, near: bool) -> Self {
-        let notice = if near { notice } else { Notice::Unseen };
         let (band, level) = meter.get(HOST).map_or((AwarenessBand::Unaware, 0.0), |e| (e.band, e.level));
         // The eye never says hidden to somebody the skill calls noticed: an unconcerned onlooker's meter stays low.
         let exposure = if notice == Notice::Noticed { Exposure::Detected } else { band.exposure() };
+        let notice = if near { notice } else { Notice::Unseen };
         Self { notice: self.notice.max(notice), exposure: self.exposure.max(exposure), level: self.level.max(level) }
     }
 
@@ -178,7 +180,7 @@ struct Observers<'w, 's> {
     hostilities: Option<Res<'w, AiHostilities>>,
     directives: Option<Res<'w, AiDirectives>>,
     #[allow(clippy::type_complexity)]
-    actors: Query<'w, 's, (&'static AiActor, &'static AiAwareness, &'static Mover, Has<perception::AiWatchful>, Option<&'static perception::AiSeeks>), (Without<Dormant>, Without<Dead>)>,
+    actors: Query<'w, 's, (&'static AiActor, &'static AiAwareness, AiBody, Has<perception::AiWatchful>, Option<&'static perception::AiSeeks>), (Without<Dormant>, Without<Dead>)>,
 }
 
 impl Observers<'_, '_> {
@@ -190,9 +192,9 @@ impl Observers<'_, '_> {
         let window = ((contact_window_s / c.tick_s.max(f32::EPSILON)).ceil() as u64).max(2 * u64::from(period.max(1)));
         self.actors
             .iter()
-            .filter(|(actor, ..)| !crate::screen_edges::sides_with_host(self.directives.as_deref(), actor.0))
-            .fold(Watched::NOBODY, |all, (actor, meter, mover, watchful, sought)| {
-                let near = mover.loco.position.delta_f32(at).length() <= range_m;
+            .filter(|(actor, ..)| !crate::screen_edges::is_ally(self.directives.as_deref(), self.hostilities.as_deref(), actor.0))
+            .fold(Watched::NOBODY, |all, (actor, meter, body, watchful, sought)| {
+                let near = body::loco(body).position.delta_f32(at).length() <= range_m;
                 let hostile = self.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST)) || perception::seeks(sought, HOST);
                 let notice = observer_notice(&meter.0, perception::concerned(watchful, concerning, hostile), c.tick, window);
                 all.and(&meter.0, notice, near)

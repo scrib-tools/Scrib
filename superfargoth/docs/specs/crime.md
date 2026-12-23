@@ -527,8 +527,8 @@ themes style `sf-crime-*` parts.
 
 **The eye as built (LW12, 2026-12-23):** `AwarenessBand::exposure` (`sf_ai`), drawn by `sf_ui_screens` `stealth_eye.rs` from `StealthEyeView`; off
 (`ui.stealth.enabled`). One addition to the table above: an onlooker without a concern has a meter that never rises, so its sight contact counts as
-Detected, by the rule and within the distance of the Sneak skill (`mw_player_bevy` `sneak_use.rs`, the same pass writes both). Allies, the dead and
-the dormant do not count. It opens at once and closes after `ui.stealth.hold_s` (place and times decided by the agents, owner to confirm).
+Detected, at any distance, since they can witness a crime from there (`mw_player_bevy` `sneak_use.rs`; the same pass feeds the Sneak skill, which
+alone keeps `fSneakUseDist`; decided by the agents, owner to confirm). Allies who have not turned on the player, the dead and the dormant do not count. It opens at once and closes after `ui.stealth.hold_s` (place and times decided by the agents, owner to confirm).
 
 **As built (2026-12-22):** `take_verdict` (`sf_crime_bevy` `host.rs`) is the one answer: `apply_takes` files by it, `judge_focus` hands
 it to the focus as `TakeOffences` (prompt, hold to commit), the game's container window asks it for its own source. A rank, a lifting
