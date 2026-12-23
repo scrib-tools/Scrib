@@ -120,17 +120,17 @@ The player can: make a character, wake up in the world, save, quit, come back to
 
 The player can: get a quest, find the way with journal and map, solve it, get paid.
 
-- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17).
+- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17). Scripts answer a use, followers walk, people attack, speak first, hide and show (batch 4).
   Scripts answer a use and scripted beds offer sleep, merged 2026-12-23.
   `docs/roadmaps/dialogue-quests.md`.
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
-  Merged 2026-12-22: tiles, arrow, places discovered and saved. Cover over unexplored land merged. Left: a real bake, a run in the game, pins.
+  Merged 2026-12-22: tiles, arrow, places discovered and saved. Cover over unexplored land merged. Pins merged 2026-12-23 (MAP-P1 awaiting owner).
 - [ ] CHAIN-5b **Map, then books, in the hands** (owner 2026-12-22: right after this milestone). In order: H2, the sheet in both hands in a small
   test level (owner look first), MAP3b2, MAP3b3 (`superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
   `book.read` grip record exists: a short design first). The flat screens stay until then.
-- [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
-- [~] 2.3 **Text**: Morrowind markup parser, MessageBox formatting. `superfargoth/docs/specs/ui-text.md`.
+- [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; ownership and theft prompts, container weight built 2026-12-23, look owed.
+- [~] 2.3 **Text**: built; left: a script gets the answer of a box with buttons. `superfargoth/docs/specs/ui-text.md`.
 
 ### 3. Danger
 
@@ -143,9 +143,9 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   Merged 2026-12-22: spells that fly at a target (C8a) and burst over their area (C8c), off behind `magic.bolt.enabled` until seen in the game (CB-25).
 - [~] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): built, off (`fx.enabled`): spells, hits on bodies and walls, splashes, level `level-particles` (FX-1, awaiting owner). Left: the look, the cost, surface names in the collision bake.
   Merged 2026-12-22, off (`fx.enabled`): spells, and weapon hits on bodies. Left: hits on the world, splashes, test level, look and cost. Lane `claude/lane-particles`. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
-- [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
+- [~] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage behind `mw.combat.weapon_damage.enabled`, off.
-  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Left: sticking arrows, crossbow and throwing, sound, archers.
+  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Crossbows, throwing (S1-S6) and archers of the world (C8e, CB-28) merged 2026-12-23, off. Left: sticking arrows, sound, a draw clip, the look.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
 ### 4. Getting stronger
@@ -154,10 +154,10 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 
 - [~] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
   Merged 2026-12-22: the character window (pause menu, Character). The magic window (U-P6) merged. Left: a run in the game, magic items (A6).
-- [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books and page sounds left).
+- [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books teach since 2026-12-23; page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
-  Worn and cast-on-use items (A6) merged, off. Next: alchemy, spellmaking, enchanting; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
+  Merged 2026-12-23, off: A6 (worn, cast on use, on strike, soul gems, recharging), alchemy (AL-1), spellmaking (SPM-1), gear wear (WR-1). Next: enchanting; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
 - [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
 
 ### 5. Your own way
@@ -165,15 +165,15 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 The player can: do the same job by fighting, sneaking, stealing, talking or magic, and the world reacts.
 
 - [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); both run in the game 2026-12-22; LW11b sweet spot built, off (`lock.by_hand`) until the owner tried it; next a locks scene, LW8 prompt,
-  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
+  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378; a theft's witness speaks since 2026-12-23); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
 - Also here: NPC reactions (3.10 in section 5), persuasion and dialogue gates (2.4), spells outside a fight (CHAIN-2).
 
 ### 6. One evening of play
 
 The player can: two hours without a crash, a dead end or the console, 60 fps on High.
 
-- [ ] CHAIN-6 **Gamepad parity** (step 19): zoom, ready weapon, cast, map, journal, rest; every screen by pad (BG-46). After CHAIN-2 and CHAIN-5.
-- [~] 2.6 **Sound**: AU-3..5 wait; left: UI sounds, voice line of sight and barks, modern beds.
+- [~] CHAIN-6 **Gamepad parity** (step 19): ready weapon, journal, zoom, scrolling and map pan by pad merged 2026-12-23 (KM-2 to KM-5 awaiting owner). Left: a button legend, a pad-only pass over every screen (BG-46).
+- [~] 2.6 **Sound**: AU-3..5 wait; battle and death music (AU-7), script voices (AU-8), impact sounds (AU-9) merged 2026-12-23, off; left: UI sounds, voice line of sight and barks, modern beds.
 - [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; next FP-2c, FP-3.
   `superfargoth/docs/specs/first-person.md`.
 - [~] 3.4c **Locomotion rebuild** (step 4; waits on clips): gait set A3 built (WALK-0, LOCO-2 wait); then starts, stops, pivots, turns.
@@ -187,7 +187,7 @@ Waits until milestone 4 of section 3 is done (2026-12-22); until then its builde
 - [~] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
   First the benchmark scene, later the starter project. It uses `superfargoth/` crates only: what it cannot do without `bevyrrowind/` is
   the list of what the engine lacks. No spec yet: one short spec first.
-  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Items, a person to talk to and a creature to fight, dying and coming back merged 2026-12-23. Next: save and load.
+  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Items, a person to talk to and a creature to fight, dying and coming back, save and load, a job with a reward, main menu and pause merged 2026-12-23. Next: options and keys, the benchmark scene.
 
 ## 5. In the background: the whole of Morrowind
 
@@ -196,7 +196,7 @@ The whole game is a goal (owner 2026-12-21). Rule ports go on beside the chain w
 - [~] Quests and scripts that break, one by one: `docs/roadmaps/dialogue-quests.md`.
 - [~] Magic effects E5 and on, levelled lists, factions, diseases: `superfargoth/docs/specs/effects.md`, `docs/wiki/engine/rpg-and-scripting.md`.
 - [~] 3.10 **NPC AI**: next MA2 (packages and script AI become directives), MA4 (hello, fight, flee), AI8-AI13. `specs/ai.md`.
-- [~] 3.9 **Navigation**: NV-1, NV-2 wait; next NV5 per class on demand, NV7b, NV9-NV12. `specs/nav.md`.
+- [~] 3.9 **Navigation**: NV-1, NV-2 wait; next NV5 per class on demand, NV7b, NV9-NV12 (NV9a: walkers cross ledges, merged 2026-12-23, off). `specs/nav.md`.
 - [~] 1.17 **Game clock and calendar**: later, seasons that follow the months. `superfargoth/docs/specs/clock.md`.
 - [p] Setup screen (owner 2026-10-26): Morrowind path, mods, bake queue. `specs/setup.md`.
 
@@ -246,7 +246,7 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
 - [~] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
-  IN49a, what a use does as data, merged 2026-12-23. Next IN49b: the game's host and the test level `touch-lab` (BG-449 first).
+  IN49a and b, levers and links (IN34), ladders (IN43), furniture (IN6) and hurting throws (IN36, both off) merged 2026-12-23, scene `level-touch-lab`. Left: first records for real objects.
 - [p] 3.11b **NPC life**: stopped by the owner 2026-12-09. `docs/roadmaps/life.md`.
 - [ ] Skin shading: one research pass first. Full row. Particles on `bevy_hanabi`: CHAIN-2b, section 3.
 - [~] **Groundcover**: blades accepted and on; the rest of its build plan in `superfargoth/docs/specs/groundcover.md`.
