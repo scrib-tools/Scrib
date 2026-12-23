@@ -1233,25 +1233,8 @@ impl Rpg {
                 events.extend(self.state.world.apply(MwDialogue::set_journal_index(&quest, index)).unwrap_or_default());
             }
             ResultEffect::AddTopic(t) => events.extend(self.state.world.apply(RpgCommand::AddTopic(t)).unwrap_or_default()),
-            // A levelled list gives what it rolls ([`script_items`]).
-            ResultEffect::AddItem { target, item, count } => {
-                let given = self.script_gives(target_key(self, &target), &item, count, crate::inventory::player_level(sheets));
-                if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
-                    for (item, count) in given {
-                        events.extend(inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() }).unwrap_or_default());
-                    }
-                }
-            }
-            // `RemoveItem` removes what there is (no error past zero).
-            ResultEffect::RemoveItem { target, item, count } => {
-                let item = mw_rpg::gold_as_001(&item);
-                if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
-                    let count = count.min(u32::try_from(inv.loadout.count(&item)).unwrap_or(u32::MAX));
-                    if count > 0 {
-                        events.extend(inv.apply(RpgCommand::RemoveItem { holder, item, count }).unwrap_or_default());
-                    }
-                }
-            }
+            ResultEffect::AddItem { target, item, count } => events.extend(self.add_items(ctx, &target, &item, count, sheets)),
+            ResultEffect::RemoveItem { target, item, count } => events.extend(self.remove_items(ctx, &target, &item, count, sheets)),
             ResultEffect::Choices(choices) => {
                 let Some(talk) = talk else {
                     warn!("console: Choice needs a conversation");

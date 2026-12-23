@@ -10,14 +10,38 @@
 //! `OpenMW`'s message names the list (which has none). A script that asks for the count of what a list gave, in the same run
 //! as the `AddItem`, does not see it yet: the effects land when the run ends.
 
-use mw_rpg::{LevelledRoll, gold_as_001, initial_items};
+use mw_rpg::{LevelledRoll, MwSheets, Target, gold_as_001, initial_items};
 use sf_records::RecordId;
-use sf_rpg::ActorKey;
+use sf_rpg::{ActorKey, Attrs, ConversationCtx, RpgCommand, RpgEvent};
 use tes3::esp::LeveledItem;
 
 use super::Rpg;
 
 impl Rpg {
+    /// `AddItem`: a levelled list gives what it rolls.
+    pub(super) fn add_items(&mut self, ctx: &ConversationCtx, target: &Target, item: &RecordId, count: u32, sheets: &dyn MwSheets) -> Vec<RpgEvent> {
+        let holder = self.content.target(ctx, target, &self.script_locals);
+        let given = self.script_gives(holder, item, count, crate::inventory::player_level(sheets));
+        let mut events = Vec::new();
+        if let Some((holder, inv)) = self.character(ctx, target, sheets) {
+            for (item, count) in given {
+                events.extend(inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() }).unwrap_or_default());
+            }
+        }
+        events
+    }
+
+    /// `RemoveItem` removes what there is (no error past zero).
+    pub(super) fn remove_items(&mut self, ctx: &ConversationCtx, target: &Target, item: &RecordId, count: u32, sheets: &dyn MwSheets) -> Vec<RpgEvent> {
+        let item = gold_as_001(item);
+        let Some((holder, inv)) = self.character(ctx, target, sheets) else { return Vec::new() };
+        let count = count.min(u32::try_from(inv.loadout.count(&item)).unwrap_or(u32::MAX));
+        if count == 0 {
+            return Vec::new();
+        }
+        inv.apply(RpgCommand::RemoveItem { holder, item, count }).unwrap_or_default()
+    }
+
     /// The items an `AddItem` of `count` `item` puts in `holder`'s bag (`None`: the player's), one entry per item.
     #[allow(clippy::cast_possible_truncation, reason = "splits the u128 key into its two u64 halves")]
     pub(super) fn script_gives(&mut self, holder: Option<ActorKey>, item: &RecordId, count: u32, level: u16) -> Vec<(RecordId, u32)> {
