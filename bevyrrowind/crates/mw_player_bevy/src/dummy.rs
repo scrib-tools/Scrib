@@ -150,20 +150,45 @@ pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
         .init_resource::<KnockdownBlow>()
         .init_resource::<DummyBoss>()
         .init_resource::<LethalNextHit>()
-        .add_systems(Update, ((arm, release::<P>).chain().after(crate::apply_mode), mark_boss))
-        .add_systems(FixedUpdate, engage.before(ActionSystems::Command))
-        .add_systems(FixedUpdate, dummy_sheet.after(VitalsSystems::Link).before(CombatSystems::Stats))
+        // Only while a dummy stands; what they are given goes with their entity.
+        .add_systems(
+            Update,
+            (
+                (arm, release::<P>).chain().after(crate::apply_mode).run_if(any_with_component::<TrainingDummy>),
+                mark_boss.run_if(any_with_component::<Sparring>),
+            ),
+        )
+        .add_systems(FixedUpdate, engage.before(ActionSystems::Command).run_if(any_with_component::<Sparring>))
+        .add_systems(FixedUpdate, dummy_sheet.after(VitalsSystems::Link).before(CombatSystems::Stats).run_if(any_with_component::<TrainingDummy>))
         // After the sheet death hook (a sheet death is a `CombatantDied` too) and the vitals
         // differences (the refill must not be undone by this tick's damage going back).
-        .add_systems(FixedUpdate, refill.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
+        .add_systems(
+            FixedUpdate,
+            refill
+                .in_set(CombatSystems::Apply)
+                .after(VitalsSystems::Deaths)
+                .run_if(on_message::<HitLanded>.or_eager(on_message::<CombatantDied>)),
+        )
         // After the vitals refresh (it would put the pool back), before the contacts read it.
-        .add_systems(FixedUpdate, prime_knockdown.after(CombatSystems::Stats).before(CombatSystems::Step))
-        .add_systems(FixedUpdate, prime_lethal.after(CombatSystems::Stats).before(CombatSystems::Step))
-        .add_systems(FixedUpdate, land_knockdown.in_set(CombatSystems::Apply));
+        .add_systems(FixedUpdate, prime_knockdown.after(CombatSystems::Stats).before(CombatSystems::Step).run_if(knockdown_held))
+        .add_systems(FixedUpdate, prime_lethal.after(CombatSystems::Stats).before(CombatSystems::Step).run_if(lethal_held))
+        .add_systems(FixedUpdate, land_knockdown.in_set(CombatSystems::Apply).run_if(on_message::<HitLanded>));
+}
+
+/// The [`KnockdownBlow`] is armed, or a body still has to get its least tier back.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn knockdown_held(blow: Res<KnockdownBlow>, primed: Query<(), With<KnockdownPrimed>>) -> bool {
+    blow.armed || !primed.is_empty()
+}
+
+/// The [`LethalNextHit`] is armed or was just disarmed (the pool fills again once).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn lethal_held(lethal: Res<LethalNextHit>) -> bool {
+    lethal.armed || lethal.is_changed()
 }
 
 /// An armed [`LethalNextHit`] holds the player's health at 1; the player's death (or a disarm) lets go.
-fn prime_lethal(mut lethal: ResMut<LethalNextHit>, mut players: Query<&mut Combatant, With<PlayerBody>>, mut was: Local<bool>) {
+pub(crate) fn prime_lethal(mut lethal: ResMut<LethalNextHit>, mut players: Query<&mut Combatant, With<PlayerBody>>, mut was: Local<bool>) {
     for mut c in &mut players {
         let health = c.fighter.vitals.health;
         if lethal.armed && health.cur <= 0.0 {
@@ -178,7 +203,7 @@ fn prime_lethal(mut lethal: ResMut<LethalNextHit>, mut players: Query<&mut Comba
 }
 
 /// [`DummyBoss`] onto the sparring dummies: an engaged `BossBar` while marked, none otherwise.
-fn mark_boss(boss: Res<DummyBoss>, mut commands: Commands, dummies: Query<(Entity, Option<&BossBar>), With<Sparring>>) {
+pub(crate) fn mark_boss(boss: Res<DummyBoss>, mut commands: Commands, dummies: Query<(Entity, Option<&BossBar>), With<Sparring>>) {
     for (e, bar) in &dummies {
         match (boss.marked, bar) {
             (true, Some(b)) if b.engaged => {}
@@ -198,7 +223,7 @@ type Primable = Or<(With<PlayerBody>, With<NpcFighter>)>;
 
 /// An armed [`KnockdownBlow`] on every primable body: least tier `Knockdown`, no poise pool; disarmed, the least
 /// tier it had comes back (the pool refills on the next refresh).
-fn prime_knockdown(
+pub(crate) fn prime_knockdown(
     mut commands: Commands,
     blow: Res<KnockdownBlow>,
     mut players: Query<(Entity, &mut Combatant, Option<&KnockdownPrimed>), Primable>,
@@ -222,7 +247,7 @@ fn prime_knockdown(
 }
 
 /// The first knockdown (or worse) on a primable body while armed disarms the [`KnockdownBlow`].
-fn land_knockdown(mut hits: MessageReader<HitLanded>, players: Query<(), Primable>, mut blow: ResMut<KnockdownBlow>) {
+pub(crate) fn land_knockdown(mut hits: MessageReader<HitLanded>, players: Query<(), Primable>, mut blow: ResMut<KnockdownBlow>) {
     for hit in hits.read() {
         if blow.armed && hit.tier >= Tier::Knockdown && players.contains(hit.defender) {
             blow.armed = false;
@@ -284,7 +309,7 @@ pub fn spawn_kind(commands: &mut Commands, index: u32, kind: DummyKind, (feet, y
 /// Fixed tick, before `ActionSystems::Command`: each armed, standing sparring dummy fights the nearest living player
 /// body (module docs, "Sparring"); none in reach of the rules (no living player, still waiting for the ground): nobody.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn engage(
+pub(crate) fn engage(
     players: Query<(&ActionCharacter, &ActionBody, &Combatant), (With<PlayerBody>, Without<TrainingDummy>)>,
     mut dummies: Query<(&ActionBody, &mut NpcEngage, Has<AwaitingGround>), With<Sparring>>,
 ) {
@@ -308,7 +333,7 @@ fn engage(
 
 /// A new dummy gets its [`Combatant`] and moveset once the player's sheet compiled.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn arm(
+pub(crate) fn arm(
     mut commands: Commands,
     combat: Option<Res<PlayerCombat>>,
     mut dummies: Query<(Entity, &mut ActionCharacter, Has<Sparring>), (With<TrainingDummy>, Without<Combatant>)>,
@@ -328,7 +353,7 @@ fn arm(
 
 /// Releases a waiting dummy onto the floor below once the collision around its feet is in.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn release<P: GroundProbe + Resource>(
+pub(crate) fn release<P: GroundProbe + Resource>(
     mut commands: Commands,
     collision: sf_physics_bevy::CollisionReady,
     active: Res<ActiveWorldspace>,
@@ -351,7 +376,7 @@ fn release<P: GroundProbe + Resource>(
 
 /// A dummy's new sheet (its dressed `NPC_` record's) gets [`DUMMY_HEALTH`], full, so the target
 /// takes as many hits as before stats (the record's own health is a few hits).
-fn dummy_sheet(dummies: Query<&CombatSheet, (With<TrainingDummy>, Added<CombatSheet>)>, mut sheets: SheetOps) {
+pub(crate) fn dummy_sheet(dummies: Query<&CombatSheet, (With<TrainingDummy>, Added<CombatSheet>)>, mut sheets: SheetOps) {
     for link in &dummies {
         sheets.apply(link.owner, CauseKind::Rules, |s| {
             let Some(health) = s.role(Role::Health) else { return Vec::new() };
@@ -364,7 +389,7 @@ fn dummy_sheet(dummies: Query<&CombatSheet, (With<TrainingDummy>, Added<CombatSh
 /// dummy down refills: its sheet's health (cause `Rules`) when it has one, and its combat health.
 /// While a sparring dummy stands, so does a player body brought down (a bout is non-lethal).
 #[allow(clippy::type_complexity)] // system parameters
-fn refill(
+pub(crate) fn refill(
     mut hits: MessageReader<HitLanded>,
     mut deaths: MessageReader<CombatantDied>,
     sparring: Query<(), With<Sparring>>,

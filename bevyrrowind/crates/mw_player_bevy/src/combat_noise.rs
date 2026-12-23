@@ -24,6 +24,7 @@ use sf_combat::GuardResult;
 use sf_combat_bevy::{CombatSystems, HitLanded};
 
 use crate::combat::CombatTuning;
+use crate::hit_feel::HitSystems;
 
 /// The first [`NoiseKindId`] of the combat kinds: after the interaction table (`mw_interaction_bevy` `KIND_BASE`
 /// 0x100), until `NoiseKind` records exist.
@@ -59,7 +60,7 @@ pub fn hit_noise(hit: &HitLanded, source: Option<PerceptTarget>, params: &mw_com
 
 /// This tick's landed hits, reported to perception.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn report_hits(
+pub(crate) fn report_hits(
     tuning: Res<CombatTuning>,
     clock: Option<Res<AiPerceptClock>>,
     players: Query<(), With<PlayerBody>>,
@@ -85,6 +86,7 @@ pub fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         report_hits
+            .in_set(HitSystems)
             .after(CombatSystems::Apply)
             .after(AiPerceptionSystems::Hearing)
             .run_if(resource_exists::<CombatTuning>)

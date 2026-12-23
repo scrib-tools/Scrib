@@ -298,3 +298,117 @@ fn without_a_fighter_no_fighter_system_runs() {
     still(&mut app, FixedUpdate, 100);
     assert_eq!(runs(&app), rest, "at rest again");
 }
+
+/// No dummy stands and nothing is armed: the dummies' nine systems rest. The first dummy is armed and released in the frame
+/// it comes, as before, and picks its opponent in the tick after; arming a blow and taking it back both arrive.
+#[test]
+fn without_a_dummy_no_dummy_system_runs() {
+    use dummy::{KnockdownBlow, KnockdownPrimed, LethalNextHit, arm, dummy_sheet, engage, land_knockdown, mark_boss, prime_knockdown, prime_lethal, refill, release};
+    use sf_combat_bevy::Combatant;
+    use tests::Statics;
+    let (mut app, player) = tests_combat::armed_with(|_| {});
+    dummy::systems::<Statics>(&mut app);
+    tests_npc::frames(&mut app, 5);
+    let runs = |app: &App| {
+        [
+            last_run(app, Update, arm),
+            last_run(app, Update, release::<Statics>),
+            last_run(app, Update, mark_boss),
+            last_run(app, FixedUpdate, engage),
+            last_run(app, FixedUpdate, dummy_sheet),
+            last_run(app, FixedUpdate, refill),
+            last_run(app, FixedUpdate, land_knockdown),
+            last_run(app, FixedUpdate, prime_knockdown),
+            last_run(app, FixedUpdate, prime_lethal),
+        ]
+    };
+    let rest = runs(&app);
+    println!("(still, all) in FixedUpdate: {:?}", still(&mut app, FixedUpdate, 100));
+    assert_eq!(runs(&app), rest, "100 ticks alone");
+    // The blow: held from the tick after it is armed until the tick after it is taken back.
+    let tier = |app: &App| app.world().get::<Combatant>(player).unwrap().fighter.min_tier;
+    let own = tier(&app);
+    app.world_mut().resource_mut::<KnockdownBlow>().armed = true;
+    tests_npc::frames(&mut app, 1);
+    assert!(tier(&app) == sf_combat::Tier::Knockdown && own != sf_combat::Tier::Knockdown);
+    app.world_mut().resource_mut::<KnockdownBlow>().armed = false;
+    tests_npc::frames(&mut app, 1);
+    assert!(tier(&app) == own && app.world().get::<KnockdownPrimed>(player).is_none(), "given back");
+    let health = |app: &App| app.world().get::<Combatant>(player).unwrap().fighter.vitals.health;
+    app.world_mut().resource_mut::<LethalNextHit>().armed = true;
+    tests_npc::frames(&mut app, 1);
+    assert!(health(&app).cur <= 1.0);
+    app.world_mut().resource_mut::<LethalNextHit>().armed = false;
+    tests_npc::frames(&mut app, 1);
+    assert!((health(&app).cur - health(&app).max).abs() < 1e-3, "full again");
+    tests_npc::frames(&mut app, 5);
+    let rest = runs(&app);
+    tests_npc::frames(&mut app, 100);
+    assert_eq!(runs(&app), rest, "and rest");
+    let root = app.world_mut().spawn_empty().id();
+    let d = dummy::spawn_kind(&mut app.world_mut().commands(), 0, dummy::DummyKind::Sparring, (WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, 5.0)), 0.0), root);
+    app.world_mut().flush();
+    tests_npc::frames(&mut app, 1);
+    assert!(app.world().get::<Combatant>(d).is_some() && !app.world().entity(d).contains::<AwaitingGround>(), "in the frame it came");
+    tests_npc::frames(&mut app, 1);
+    assert!(app.world().get::<sf_combat_bevy::npc::NpcEngage>(d).unwrap().target.is_some(), "in the next tick");
+}
+
+/// When each kind of message was first seen behind the systems that follow a hit, by tick: hits, noises, sounds.
+#[derive(Resource, Default)]
+struct FirstSeen([Option<u32>; 3]);
+
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn first_seen(
+    tick: Res<sf_action_bevy::ActionTick>,
+    mut hits: MessageReader<sf_combat_bevy::HitLanded>,
+    mut noises: MessageReader<sf_ai_bevy::NoiseEvent>,
+    mut sounds: MessageReader<sf_audio_bevy::PlaySound>,
+    mut first: ResMut<FirstSeen>,
+) {
+    for (n, seen) in [hits.read().count(), noises.read().count(), sounds.read().count()].into_iter().zip(&mut first.0) {
+        if n > 0 {
+            seen.get_or_insert(tick.0.0);
+        }
+    }
+}
+
+/// Nothing lands: the five systems that follow a hit rest. The first real blow, after a long rest, is heard and seen in the
+/// tick it lands.
+#[test]
+fn without_a_hit_no_hit_system_runs() {
+    use hit_feel::{HitSystems, play_hit_sounds, show_hits};
+    let (mut app, player) = tests_npc::armed_with(|app| {
+        app.add_message::<sf_ai_bevy::NoiseEvent>().add_message::<sf_anim_bevy::tint::TintRequested>();
+        hit_feel::add(app, Some(Arc::default()));
+        combat_noise::add(app);
+        hit_tint::add(app);
+        skill_use::add(app);
+        let db = Arc::new(RecordDb::new());
+        app.insert_resource(defense::DefenseRecords::new(Arc::clone(&db), mw_actors::equip::EquipRules::from_db(&db), 1.0));
+        app.init_resource::<FirstSeen>().add_systems(FixedUpdate, first_seen.after(HitSystems));
+    });
+    let runs = |app: &App| {
+        [
+            last_run(app, FixedUpdate, show_hits),
+            last_run(app, FixedUpdate, play_hit_sounds),
+            last_run(app, FixedUpdate, combat_noise::report_hits),
+            last_run(app, FixedUpdate, hit_tint::request_staggers),
+            last_run(app, FixedUpdate, skill_use::combat_uses),
+        ]
+    };
+    let npc = tests_npc::walker(&mut app, player, 1.2);
+    tests_npc::tap_f(&mut app);
+    let rest = runs(&app);
+    tests_npc::frames(&mut app, 100);
+    assert_eq!(runs(&app), rest, "100 ticks with nothing landed");
+    let hits = tests_npc::strike(&mut app, npc, 1, 6);
+    let first = app.world().resource::<FirstSeen>().0;
+    assert_eq!(first, [Some(hits[0].0); 3], "the hit, its noise and its sound in one tick");
+    assert!(runs(&app).iter().zip(&rest).all(|(now, was)| now != was));
+    app.world_mut().despawn(npc);
+    tests_npc::frames(&mut app, 60);
+    let rest = runs(&app);
+    tests_npc::frames(&mut app, 100);
+    assert_eq!(runs(&app), rest, "and rest");
+}
