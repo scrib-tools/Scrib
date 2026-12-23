@@ -45,6 +45,8 @@ sf_camera.workspace = true
 sf_camera_bevy.workspace = true
 sf_coords.workspace = true
 sf_death_bevy.workspace = true
+# `persist_moved_furniture`: furniture not at rest is in the save.
+sf_interaction_bevy.workspace = true
 sf_physics_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true

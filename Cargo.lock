@@ -6275,6 +6275,7 @@ dependencies = [
  "sf_crime_bevy",
  "sf_death_bevy",
  "sf_effects_bevy",
+ "sf_interaction_bevy",
  "sf_map",
  "sf_map_bevy",
  "sf_physics_bevy",

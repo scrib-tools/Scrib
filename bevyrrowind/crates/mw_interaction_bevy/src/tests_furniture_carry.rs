@@ -139,6 +139,32 @@ fn a_chair_is_carried_and_stays_where_it_is_put() {
     assert!((seat(&app) - seat_before).x > 1.5, "the seat came along: {:?}", seat(&app));
 }
 
+/// Saved, or left with its cell, while the player holds it up: it stands on the floor below, and is still in the hands
+/// after a save.
+#[test]
+fn a_chair_in_the_players_hands_is_on_the_floor_in_a_save_and_after_an_unload() {
+    let (mut app, body, id) = room(CHAIR);
+    tap_second(&mut app);
+    // Looking up, so it is off the floor.
+    app.world_mut().get_mut::<Transform>(body).unwrap().rotation = Quat::from_rotation_x(0.6);
+    frames(&mut app, 60);
+    let held = stood(&app, id);
+    assert!(held.to_f64().y > 1.0, "in the air: {held:?}");
+    let on_floor = |overlay: &sf_world::PlacementOverlay| {
+        let to = overlay.placed(PIECE).expect("written").1.transform.pos;
+        let by = held.delta_f32(to);
+        assert!((to.to_f64().y - 0.45).abs() < 0.02 && by.x.hypot(by.z) < 0.02, "{held:?} to {to:?}");
+    };
+    let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    sf_interaction_bevy::furniture::persist_moved_furniture(app.world(), &mut copy);
+    on_floor(&copy);
+    assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().placed(PIECE).is_none());
+    assert_eq!((holder(&app, body).0, stood(&app, id)), (Some(id), held));
+
+    residency(&mut app, &placement(PIECE, CHAIR, DVec3::new(0.0, 0.45, -1.2), Quat::IDENTITY), false);
+    on_floor(&app.world().resource::<WorldOverlay>().0.read().unwrap());
+}
+
 fn terms() -> SlotTerms {
     SlotTerms { group: None, queue: None, reach: 0.0, users: sf_interaction::TagFilter::default(), enabled: true }
 }
