@@ -562,10 +562,7 @@ fn spawn(
             // it movable, `shadow_lab::animate_movers`).
             spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
         }
-        // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
-        if object.no_shelter {
-            spawned.insert(sf_surface_bevy::NoSurfaceShelter);
-        }
+        mark(&mut spawned, object.no_shelter, ws, hit);
         if let Some(sheet) = held::LevelHeld::of(object) {
             spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
         }
@@ -580,6 +577,17 @@ fn spawn(
         level.actors.len(),
         started.elapsed().as_secs_f64() * 1e3
     );
+}
+
+/// What other systems read off a level object: `no_shelter` (ground and floors the surface layer's shelter maps would
+/// otherwise take for a roof), and its body, by which the console's click finds it (its mesh is the renderer's alone).
+fn mark(spawned: &mut EntityCommands, no_shelter: bool, ws: &WorldspaceId, body: Option<BodyId>) {
+    if no_shelter {
+        spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+    }
+    if let Some(id) = body {
+        spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+    }
 }
 
 /// The grid material of `colour`, one per colour of the level (`palette`).
