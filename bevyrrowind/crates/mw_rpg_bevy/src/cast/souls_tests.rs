@@ -1,7 +1,8 @@
 //! Soul Trap headless, over a made-up spirit, blade and gems: the blow, the effect and the death run their real systems.
 
 use bevy_ecs::prelude::*;
-use mw_rpg::{SOUL_GEMS, SoulGems, soul_of};
+use mw_rpg::{SoulGems, soul_of};
+use sf_effects_bevy::Effects;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, Loadout};
 use sf_stats_bevy::sf_stats::{StatOp, StatOwner};
@@ -14,6 +15,7 @@ use tes3::esp::{
 };
 
 use super::strikes_tests::{Rig, rig_of};
+use super::tests::stat;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 
@@ -28,7 +30,6 @@ fn define(d: &mut RecordDb) {
     mw_rpg::register_soul_kinds(d).unwrap();
     let src = d.add_source("souls", &[]);
     d.define(src, RecordId::new("test"), SoulGems { prefix: "test_gem".into() }).unwrap();
-    assert!(d.kind_names().iter().any(|k| *k == SOUL_GEMS));
     d.define(src, RecordId::new("test_soultrap"), MagicEffect { effect_id: EffectId::SoulTrap, ..MagicEffect::default() }).unwrap();
     let trap = Effect {
         magic_effect: EffectId2::SoulTrap,
@@ -113,11 +114,16 @@ fn a_trapped_death_fills_one_piece_of_the_smallest_gem_that_is_large_enough() {
         assert_eq!(r.app.world().resource::<ItemRecords>().describe(gem).name, "Gem (Pale Spirit)");
         let bytes = postcard::to_stdvec(bag(&r)).unwrap();
         assert_eq!(postcard::from_bytes::<Loadout>(&bytes).unwrap(), *bag(&r), "saved with the bag");
-        // Struck again, and streamed in again as the corpse it is: it has no second soul.
+        // Struck again, and streamed in again as the corpse it is, the trap still on it: it has no second soul.
         strike(&mut r, spirit);
         r.run();
+        let overlay = r.app.world().resource::<sf_world_bevy::WorldOverlay>().0.clone();
+        crate::stats::persist_actor_stats(r.app.world_mut(), &mut overlay.write().unwrap());
         r.app.world_mut().despawn(spirit);
-        r.spawn("CREA", SPIRIT, 2);
+        let corpse = r.spawn("CREA", SPIRIT, 2);
+        let trap = |e: &sf_effects_bevy::sf_effects::ActiveEffect| e.effect.as_str() == mw_effects::SOUL_TRAP && e.phase.is_live();
+        assert!(r.app.world().get::<Effects>(corpse).unwrap().active.sources().iter().any(|s| s.effects.iter().any(trap)), "came back trapped");
+        assert!(stat(&r.app, corpse, "health").1 <= 0.0, "came back dead");
         assert_eq!((filled(&r).len(), told(&r)), (1, 1));
     }
 }
@@ -157,8 +163,8 @@ fn no_gem_too_late_or_switched_off_traps_nothing() {
 #[test]
 fn the_shipped_file_names_the_gems_and_people_have_no_soul() {
     let mut d = RecordDb::new();
+    mw_records::register_kinds(&mut d).unwrap();
     mw_rpg::register_soul_kinds(&mut d).unwrap();
-    d.register::<MiscItem>().unwrap();
     let src = d.add_source("shipped", &[]);
     let out = sf_records::apply_record_file(&mut d, src, &mw_base::GAME.text("records/soul_gems.ron"), sf_records::RecordFormat::Ron).unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);

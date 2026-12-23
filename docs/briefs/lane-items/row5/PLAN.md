@@ -1,18 +1,23 @@
 # Row 5: soul trap, then recharge. Plan for a fresh builder
 
-STATE: nothing in the repo is changed. No cargo was run: the drafts below have NEVER been compiled.
-The drafts lie here with `.txt` behind their names (so nothing builds or counts them): take it off before running apply.py.
-Slice B is on the branch: no need to wait for any file. The second half (recharge) is a plan only.
-Commit 1 is drafted in full in this folder (S = this folder):
-- `S/souls.rs` -> `mw_rpg/src/souls.rs` (Bevy-free rules, record kind)
-- `S/cast_souls.rs` -> `mw_rpg_bevy/src/cast/souls.rs` (tunable, system)
-- `S/souls_tests.rs` -> `mw_rpg_bevy/src/cast/souls_tests.rs`
-- `S/soul_gems.ron` -> `bevyrrowind/base/records/soul_gems.ron`
-- `S/apply.py` copies them and makes every other edit of commit 1, docs included. It asserts each anchor, but writes file
-  by file: run it ONCE, on a clean tree of those files. If an anchor fails, `git diff`,
-  finish by hand, do not rerun. It has only been syntax-checked.
-Crate paths below are under `bevyrrowind/crates/`. Line numbers: tree of db617d5c5.
-OpenMW = commit ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f, `apps/openmw/` (read this run).
+STATE: commit 1 (soul trap) is built; its section below is history. Commit 2 (recharge) is not started in the tree.
+Drafts here, never compiled: `recharge.rs.txt` (all of `mw_rpg_bevy/src/recharge.rs`), `screens_hunks.diff.txt` (what
+`claude/lane-screens` changes in shared files, to be copied identically). OpenMW = commit
+ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f, `apps/openmw/`. Crate paths are under `bevyrrowind/crates/`.
+
+Checked for commit 2 while building commit 1:
+- Nobody buys or sells by `inv.category`, so a gem's own category changes no trade (`barter.rs` 307 asks for the MISC record).
+- A `Refused` reason that is a Fluent key is localized (`sf_ui_screens/src/carry.rs` 624 `words_for`), so the fallback key of
+  `gmst_text` is too. `sNotifyMessage51` goes to a toast: its fallback needs `say`, as the draft has it.
+- Use on a gem would play the drink's sound (`inventory.use`): it needs a `ui.feel` row `inventory.use.soul_gem`
+  (lane-screens has one for `apparatus`).
+- Menu screens stack: `push` lays the window over the bag, closing it comes back. Test it with a gamepad (lane-screens'
+  `alchemy_screen_tests.rs` `tap`), so that Confirm is seen not to reach the bag underneath.
+- `ItemInfo::category` in `inventory_ui.rs` `item_info`; the test `every_item_category_has_its_row_and_its_tab` lists them.
+- `RecordId` can be read from a record and lower-cases itself: better than `String` for `keeps`, `restored`, `failed`.
+- `apply_item_use` has 13 parameters, lane-screens adds one: the door is the 15th of at most 16.
+- `cast::EffectsOff` and `magic_window::Acting` are new: lane-screens' `idle_of` merges as it is (`page.defs`).
+- `cargo_turn.sh` allows whole-crate tests of 3 crates an hour: run by name.
 
 ## Commit 1: soul trap
 

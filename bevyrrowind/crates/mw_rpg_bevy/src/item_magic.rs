@@ -57,6 +57,7 @@ impl ItemMagic<'_> {
         self.items.as_ref().is_some_and(DetectChanges::is_changed)
             || self.strikes.as_ref().is_some_and(DetectChanges::is_changed)
             || self.worn.as_ref().is_some_and(DetectChanges::is_changed)
+            || self.texts.switched()
     }
 
     /// `items`, with their magic in the text; `items` as they are in a run without magic.

@@ -135,6 +135,7 @@ pub fn base_record_db() -> RecordDb {
     sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
+    mw_rpg::register_soul_kinds(&mut db).expect("soul gem kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
@@ -558,6 +559,7 @@ impl ContentAdapter for MwAdapter {
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
         // The magic window's groups (`sf.effects.book_section`; any mod may add or patch them, ui-adapter.md U-P6).
         sf_effects::page::register_kinds(db).expect("book section kind registers once");
+        mw_rpg::register_soul_kinds(db).expect("soul gem kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
         // What a landed hit feels and looks like (`sf.combat.hit_feel`; any mod may add or patch rows, combat-hit-feel.md).

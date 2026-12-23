@@ -229,10 +229,19 @@ pub(crate) fn screens() -> UiRegistry {
 
 // ============================================================ the catalog
 
+/// `info` of a filled soul gem says whose soul it holds (`OpenMW` `mwclass/misc.cpp` `getToolTipInfo`).
+fn name_soul(db: &RecordDb, stack: &ItemStack, mut info: ItemInfo) -> ItemInfo {
+    if let Some(soul) = mw_rpg::soul_of(&stack.attrs) {
+        let name = db.get::<tes3::esp::Creature>(soul).map(|c| c.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(soul.as_str());
+        info.name = format!("{} ({name})", info.name);
+    }
+    info
+}
+
 /// Item display data from the records: Morrowind's item classes share name, icon, weight, value.
 impl ItemCatalog for ItemRecords {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        item_info(&self.0, &stack.item)
+        name_soul(&self.0, stack, item_info(&self.0, &stack.item))
     }
 
     fn stats(&self) -> &[StatDef] {
@@ -318,7 +327,7 @@ pub struct CarryCatalog<'a> {
 
 impl ItemCatalog for CarryCatalog<'_> {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        let mut info = carry_info(self.db, self.data, &stack.item);
+        let mut info = name_soul(self.db, stack, carry_info(self.db, self.data, &stack.item));
         info.fits = self.equip.map(|e| e.slots_of(&stack.item)).unwrap_or_default();
         if let Some(max) = condition_max(self.db, &stack.item) {
             // The condition as a share of its best, so a dagger and a cuirass read alike.

@@ -208,8 +208,8 @@ Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
 **(c)** C8a projectiles for target spells (now dropped by `deliver_casts`; until then not offered). **(d)** The magic window: built (ui-adapter.md U-P6; `PickSpell`).
 - **Later, on top**: spells as words (`docs/reviews/magic-brainstorm-2026-12-20.html`, ways A then B).
 
-Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Soultrap (with soul
-gems), Corprus, Vampirism, disease transmission on creature hits (`fDiseaseXferChance`; source location to find).
+Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Corprus, Vampirism, disease transmission on creature hits (`fDiseaseXferChance`; source location to find).
+Soultrap: built, off by default (crafting-adapter.md "Soul capture").
 
 ## As built (A1, A2)
 

@@ -25,6 +25,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_ui_bevy::Toasts;
 
+use super::EffectsOff;
 use super::strikes::loadout_of;
 use crate::dialogue::{Rpg, gmst_text};
 use crate::inventory::ItemRecords;
@@ -58,9 +59,10 @@ impl Default for SoulSettings {
 /// Registers the trap ([`super::add`] calls it).
 pub(super) fn add(app: &mut App) {
     app.init_resource::<SoulSettings>()
+        .init_resource::<EffectsOff>()
         .register_tunables(TUNABLES)
         .add_systems(FixedUpdate, trap_souls.after(EffectSystems::Out).after(StatSystems::Events));
-    let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut SoulSettings, v| s.enabled = v);
+    let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut SoulSettings, v| s.enabled = v).bind_resource(|off: &mut EffectsOff, v| off.set(EffectKey::new(SOUL_TRAP), !v));
 }
 
 /// The souls of this tick's dead, and of those of the last few (module docs).

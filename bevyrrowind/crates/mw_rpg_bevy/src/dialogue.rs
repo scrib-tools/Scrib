@@ -68,8 +68,10 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 use sf_effects_bevy::sf_effects::SourceClass;
 use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
 
+use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
+use crate::magic_window::Acting;
 use crate::stats::MwStats;
 
 /// The player as dialogue filters and texts read them. Without an identity (an old save, no creation flow):
@@ -1510,6 +1512,7 @@ pub struct DialogueSheets<'w, 's> {
     magic: Option<Res<'w, MwEffectsRes>>,
     costs: Option<Res<'w, MwEffectGmstRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
+    off: Option<Res<'w, EffectsOff>>,
     bolts: Option<Res<'w, BoltSettings>>,
 }
 
@@ -1527,8 +1530,8 @@ fn cast_cost(sources: &SourceTableRes, spell: &RecordId) -> Option<i32> {
 }
 
 /// [`MwSheets::spell_idle`]: as the magic window says it.
-fn spell_idle(sources: &SourceTableRes, defs: &EffectTableRes, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
-    crate::magic_window::idle(sources.0.get(spell)?, &defs.0, bolts.is_some_and(|b| b.enabled))
+fn spell_idle(sources: &SourceTableRes, defs: Acting, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
+    crate::magic_window::idle(sources.0.get(spell)?, defs, bolts.is_some_and(|b| b.enabled))
 }
 
 impl DialogueSheets<'_, '_> {
@@ -1577,7 +1580,7 @@ impl MwSheets for DialogueSheets<'_, '_> {
     }
 
     fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
-        spell_idle(self.sources.as_deref()?, self.defs.as_deref()?, self.bolts.as_deref(), spell)
+        spell_idle(self.sources.as_deref()?, Acting { defs: &self.defs.as_deref()?.0, off: self.off.as_deref() }, self.bolts.as_deref(), spell)
     }
 }
 
@@ -1632,7 +1635,7 @@ impl MwSheets for WorldSheets<'_> {
     }
 
     fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
-        spell_idle(self.0.get_resource()?, self.0.get_resource()?, self.0.get_resource(), spell)
+        spell_idle(self.0.get_resource()?, Acting { defs: &self.0.get_resource::<EffectTableRes>()?.0, off: self.0.get_resource() }, self.0.get_resource(), spell)
     }
 }
 

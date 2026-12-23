@@ -1,0 +1,280 @@
+diff --git a/bevyrrowind/base/records/inventory.ron b/bevyrrowind/base/records/inventory.ron
+index ee0aeedbf..ab7208bda 100644
+--- a/bevyrrowind/base/records/inventory.ron
++++ b/bevyrrowind/base/records/inventory.ron
+@@ -25,7 +25,7 @@
+   define(kind: "inv.category", id: "lockpick", value: (rank: 7, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
+   define(kind: "inv.category", id: "probe", value: (rank: 8, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
+   define(kind: "inv.category", id: "repair", value: (rank: 9, more: [(verb: Drop, label: "inventory-verb-drop")])),
+-  define(kind: "inv.category", id: "apparatus", value: (rank: 10, more: [(verb: Drop, label: "inventory-verb-drop")])),
++  define(kind: "inv.category", id: "apparatus", value: (rank: 10, verbs: [(verb: Use, label: "inventory-verb-mix", needs: Some("alchemy.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
+   define(kind: "inv.category", id: "misc", value: (rank: 11, more: [(verb: Drop, label: "inventory-verb-drop")])),
+ 
+   define(kind: "inv.stat", id: "damage", value: (label: "inventory-stat-damage", better: Higher, order: 0)),
+@@ -60,6 +60,8 @@
+   patch(kind: "ui.feel", id: "inventory.take_off", set: { "sound": "Item Misc Down" }),
+   patch(kind: "ui.feel", id: "inventory.use", set: { "sound": "Drink" }),
+   define(kind: "ui.feel", id: "inventory.use.ingredient", value: (sound: Some("Swallow"))),
++  // A tool of the alchemist, taken out to brew with (OpenMW ca5e2576 apps/openmw/mwclass/apparatus.cpp 68-72).
++  define(kind: "ui.feel", id: "inventory.use.apparatus", value: (sound: Some("Item Apparatus Up"))),
+   patch(kind: "ui.feel", id: "inventory.drop", set: { "sound": "Item Misc Down" }),
+   patch(kind: "ui.feel", id: "inventory.refuse", set: { "sound": "Repair Fail", "volume": 0.6 }),
+   define(kind: "ui.feel", id: "inventory.equip.armor.light", value: (sound: Some("Item Armor Light Up"))),
+diff --git a/bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs b/bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs
+index af7f55cea..33a61a9c4 100644
+--- a/bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs
++++ b/bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs
+@@ -159,6 +159,8 @@ pub fn add(app: &mut App, open_at_start: bool) {
+     crate::wear_camera::add(app);
+     crate::dialogue::trade_screen::add(app);
+     crate::item_use::add(app);
++    crate::alchemy::add(app);
++    crate::alchemy_screen::add(app);
+     crate::feel::add(app);
+     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
+     crate::container_door::add(app);
+@@ -464,9 +466,18 @@ pub struct CarryRecords<'w> {
+     records: Res<'w, ItemRecords>,
+     live: Option<Res<'w, LiveRecords>>,
+     equip: Option<Res<'w, crate::item_use::PcEquip>>,
++    tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
+ }
+ 
+ impl CarryRecords<'_> {
++    /// `screen` without the verbs whose switch is off.
++    fn offered(&self, mut screen: InventoryScreen) -> InventoryScreen {
++        let mut data = inventory_data(self.db());
++        offer_switched(&mut data, self.tunables.as_deref());
++        screen.set_data(data);
++        screen
++    }
++
+     fn equip(&self) -> Option<&mw_rpg::MwEquipRules> {
+         self.equip.as_ref().map(|e| &e.0)
+     }
+@@ -476,6 +487,11 @@ impl CarryRecords<'_> {
+     }
+ }
+ 
++/// Takes out the verbs whose switch is off ([`sf_ui_inventory::VerbRow::needs`]); an unknown switch is off.
++fn offer_switched(data: &mut InventoryData, tunables: Option<&sf_tunables_bevy::Tunables>) {
++    data.offer(|name| tunables.is_some_and(|t| t.id(name).is_some_and(|id| matches!(t.get(id), sf_tunables_bevy::Value::Bool(true)))));
++}
++
+ fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, screen: InventoryScreen) {
+     commands.spawn((UiScreenRoot(SCREEN.into()), screen));
+     if let Err(e) = stack.0.push(&registry.0, SCREEN) {
+@@ -544,11 +560,13 @@ fn reload_data(
+     rpg: Res<Rpg>,
+     slots: Res<PcSlots>,
+     equip: Option<Res<crate::item_use::PcEquip>>,
++    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
+     mut screens: Query<&mut InventoryScreen>,
+ ) {
+     let Some(live) = live.filter(DetectChanges::is_changed) else { return };
+     for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
+-        let data = inventory_data(&live.0);
++        let mut data = inventory_data(&live.0);
++        offer_switched(&mut data, tunables.as_deref());
+         screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) });
+         screen.set_data(data);
+     }
+@@ -597,7 +615,7 @@ fn toggle_inventory(
+     if stack.0.is_open(SCREEN) {
+         stack.0.close(SCREEN);
+     } else if stack.0.top(Layer::Menu).is_none() {
+-        open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
++        open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
+     }
+ }
+ 
+@@ -621,7 +639,7 @@ fn open_at_start_once(
+         let holder = Holder::Player(PlayerId::HOST);
+         let _ = rpg.state.pc.apply(RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() });
+     }
+-    open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
++    open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
+ }
+ 
+ /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
+diff --git a/bevyrrowind/crates/mw_rpg_bevy/src/magic_window.rs b/bevyrrowind/crates/mw_rpg_bevy/src/magic_window.rs
+index a5886a7d1..ed93b27f1 100644
+--- a/bevyrrowind/crates/mw_rpg_bevy/src/magic_window.rs
++++ b/bevyrrowind/crates/mw_rpg_bevy/src/magic_window.rs
+@@ -27,6 +27,7 @@ use crate::cast::bolts::BoltSettings;
+ use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, reason_key};
+ use crate::character_sheet::{stat_name, text};
+ use crate::effects::MwEffectsRes;
++use crate::inventory::ItemRecords;
+ use crate::stats::MwStats;
+ 
+ /// The window's screen id.
+@@ -42,9 +43,7 @@ pub struct MagicOpen;
+ /// Registers the host (without effects nothing opens).
+ pub fn add(app: &mut App) {
+     app.add_message::<MagicOpen>().add_message::<PickSpell>();
+-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
+-        registry.0.extend_screens(&screens());
+-    }
++    add_screens(app);
+     let ready = resource_exists::<UiRegistryRes>
+         .and_then(resource_exists::<ScreenStackRes>)
+         .and_then(resource_exists::<MwStats>)
+@@ -61,6 +60,13 @@ pub fn add(app: &mut App) {
+     );
+ }
+ 
++/// The game's own screens, known to the UI (again: the same ones).
++pub(crate) fn add_screens(app: &mut App) {
++    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
++        registry.0.extend_screens(&screens());
++    }
++}
++
+ /// The screens of [`FILE`].
+ fn screens() -> UiRegistry {
+     let mut db = RecordDb::new();
+@@ -118,6 +124,7 @@ fn pick(
+ pub(crate) struct SpellTexts<'w> {
+     stats: Option<Res<'w, MwStats>>,
+     live: Option<Res<'w, mw_boot_bevy::hot_reload::LiveRecords>>,
++    records: Option<Res<'w, ItemRecords>>,
+     sources: Option<Res<'w, SourceTableRes>>,
+     defs: Option<Res<'w, EffectTableRes>>,
+     fx: Option<Res<'w, MwEffectsRes>>,
+@@ -130,7 +137,8 @@ impl SpellTexts<'_> {
+     pub(crate) fn page(&self) -> Option<Page<'_>> {
+         let stats = self.stats.as_deref()?;
+         Some(Page {
+-            db: self.live.as_ref().map_or(&*stats.db, |l| &*l.0),
++            // The start's own content (`stats.db`) lacks the spells made in play.
++            db: self.live.as_ref().map(|l| &*l.0).or(self.records.as_ref().map(|r| &*r.0)).unwrap_or(&stats.db),
+             l: self.localizer.as_deref().map(|l| &l.0),
+             stats,
+             sources: &self.sources.as_ref()?.0,
+@@ -168,7 +176,7 @@ fn refresh(
+ }
+ 
+ /// A Fluent text with its values, else the key.
+-fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
++pub(crate) fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+     let mut fluent = FluentArgs::new();
+     for (k, v) in args {
+         fluent.set(*k, v.clone());
+@@ -177,7 +185,7 @@ fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)])
+ }
+ 
+ /// A number for a text, to a tenth.
+-fn number(v: f32) -> FluentValue<'static> {
++pub(crate) fn number(v: f32) -> FluentValue<'static> {
+     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
+ }
+ 
+@@ -197,6 +205,22 @@ pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&
+     if leaves_as(def, bolts).is_none() { Some(not_offered(def)) } else { nothing(def, defs).then_some("magic-no-effect") }
+ }
+ 
++/// [`idle`] in the running game.
++pub(crate) fn idle_of(texts: &SpellTexts, def: &SourceDef) -> Option<&'static str> {
++    let page = texts.page()?;
++    idle(def, page.defs, page.bolts)
++}
++
++/// What casting `def` costs and its chance in percent, as a row says it: a refused plan names no cost, so the content's own;
++/// no chance when it never fails.
++pub(crate) fn shown(def: &SourceDef, plan: Option<CastPlan>) -> (f32, Option<f32>) {
++    let (cost, chance) = match plan {
++        Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),
++        _ => (def.cost.unwrap_or(0.0), 1.0),
++    };
++    (cost, (chance < 1.0).then(|| (chance.max(0.0) * 100.0).floor()))
++}
++
+ /// What the rows are read against.
+ pub(crate) struct Page<'a> {
+     db: &'a RecordDb,
+@@ -224,16 +248,17 @@ impl Page<'_> {
+         SheetScreenModel { heading: say(self.l, "magic-title", &[]), about, columns }
+     }
+ 
++    /// What the player calls the spell `id`.
++    pub(crate) fn name(&self, id: &RecordId) -> String {
++        self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string())
++    }
++
+     fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> SheetRow {
+-        let name = self.db.get::<Spell>(&def.id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| def.id.to_string());
+-        // A refused plan names no cost: the content's own.
+-        let (cost, chance) = match plan {
+-            Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),
+-            _ => (def.cost.unwrap_or(0.0), 1.0),
+-        };
++        let name = self.name(&def.id);
++        let (cost, percent) = shown(def, plan);
+         let cost_shown = ("cost", FluentValue::from(f64::from(cost.round())));
+-        let value = if chance < 1.0 {
+-            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from((chance.max(0.0) * 100.0).floor())))])
++        let value = if let Some(percent) = percent {
++            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from(percent)))])
+         } else if def.class == SourceClass::Power && cost <= 0.0 {
+             String::new()
+         } else {
+@@ -259,11 +284,9 @@ impl Page<'_> {
+         self.sources.get(spell).map(|def| self.lines(def, None).join("\n"))
+     }
+ 
+-    /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
+-    /// that nothing comes of the spell.
+-    fn effect(&self, e: &EffectEntry, all_nothing: bool) -> String {
++    /// What an effect is called, with the skill or attribute it works on.
++    pub(crate) fn effect_name(&self, e: &EffectEntry) -> String {
+         let info = self.fx.info_by_key(&e.effect);
+-        let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
+         // The label's own key means the game has no text for it.
+         let label = info.and_then(|i| effect_label(i.index)).unwrap_or_default();
+         let mut name = text(self.db, self.l, label, &[]);
+@@ -278,6 +301,15 @@ impl Page<'_> {
+             };
+             name = say(self.l, "magic-effect-stat", &[("effect", name.into()), ("stat", stat.into())]);
+         }
++        name
++    }
++
++    /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
++    /// that nothing comes of the spell.
++    pub(crate) fn effect(&self, e: &EffectEntry, all_nothing: bool) -> String {
++        let info = self.fx.info_by_key(&e.effect);
++        let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
++        let mut name = self.effect_name(e);
+         if !all_nothing && self.defs.get(&e.effect).is_none() {
+             name = say(self.l, "magic-effect-nothing", &[("effect", name.into())]);
+         }
+diff --git a/superfargoth/crates/sf_ui_inventory/src/records.rs b/superfargoth/crates/sf_ui_inventory/src/records.rs
+index 80ee0fada..682813bea 100644
+--- a/superfargoth/crates/sf_ui_inventory/src/records.rs
++++ b/superfargoth/crates/sf_ui_inventory/src/records.rs
+@@ -202,6 +202,9 @@ pub struct VerbRow<V = Verb> {
+     pub verb: V,
+     /// Fluent key of its word in the legend ("Equip", "Drink").
+     pub label: String,
++    /// The on/off tunable that must be on for it to be offered ([`InventoryData::offer`]); none: always.
++    #[serde(default)]
++    pub needs: Option<String>,
+ }
+ 
+ /// `inv.category`: a kind of item ([`ItemInfo::category`](crate::ItemInfo::category) names it).
+@@ -306,6 +309,14 @@ pub struct InventoryData {
+ }
+ 
+ impl InventoryData {
++    /// Takes out the verbs whose switch ([`VerbRow::needs`]) is off.
++    pub fn offer(&mut self, on: impl Fn(&str) -> bool) {
++        for (_, category) in &mut self.categories {
++            category.verbs.retain(|v| v.needs.as_deref().is_none_or(&on));
++            category.more.retain(|v| v.needs.as_deref().is_none_or(&on));
++        }
++    }
++
+     /// The rows of `db`, each kind in its order (ties in record-id order).
+     #[must_use]
+     pub fn from_db(db: &RecordDb) -> Self {

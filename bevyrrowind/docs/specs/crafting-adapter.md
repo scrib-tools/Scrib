@@ -203,6 +203,15 @@ smallest with `gem.value * fSoulgemMult >= creature.soul` (197-198; first of equ
 of the stack (209-214); `sSoultrapSuccess` toast, `VFX_Soul_Trap`, sound `conjuration hit`; **return after the first
 success** (line 227: "remove to get vanilla behaviour"). Rule `mw.soultrap.pick`; the Soul Trap effect needs effects A7.
 
+**As built** (`mw_rpg::trap_soul`, `mw_rpg_bevy::cast::souls`; off until the owner tried it: `magic.souls.enabled`):
+as above, over the one effect system: Soul Trap is a `Request` effect, read from the victim's active effects when its health
+is depleted. (decided by the agents, owner to confirm)
+- A trap counts for 4 ticks after the death, since a killing blow's own effects land after it.
+- The caster whose trap landed first and who has a gem gets the soul; no fitting gem: nothing is said, as in OpenMW.
+- While the switch is off, the magic window and sellers say of Soul Trap what they say of an effect that is not built.
+- What is a gem is a `mw.soul_gems` record (`base/records/soul_gems.ron`), by the start of the id.
+- Not built: particles and sound, the filled gem's price (value x soul), recharging, the empty gem's text.
+
 ### Recharge (`mw.recharge`)
 
 Self only; pick an enchanted item with a soul gem staged (`mwgui/recharge.cpp` 107-141). Rule `mw.recharge.result`
@@ -229,7 +238,8 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 | `fSpellMakingValueMult` | spellmaking price | 3 (U) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |
 | `fEnchantmentValueMult` | NPC fee | U |
-| `iSoulAmountForConstantEffect`, `fSoulgemMult` | Constant threshold, gem capacity | U (~400, ~0.4) |
+| `iSoulAmountForConstantEffect` | Constant threshold | U (~400) |
+| `fSoulgemMult` | gem capacity | 3.0 (`apps/opencs/model/world/defaultgmsts.cpp` 1810) |
 | `iMagicItemChargeOnce/Strike/Use/Const` | autocalc ENCH charge | U (~10/5/20/100) |
 | `fMagicItemRechargePerSecond` | time recharge option | U |
 | `fFatigueBase`, `fFatigueMult` | fatigue term | 1.25, 0.5 |

@@ -133,6 +133,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
   window lists them ([ui-and-menus](ui-and-menus.md)).
+- **Soul Trap** (`mw_rpg_bevy/src/cast/souls.rs`, off: `magic.souls.enabled`): a creature that dies trapped fills the smallest empty gem of the caster that is large enough (`mw_rpg/src/souls.rs`; `mw.soul` on that one piece).
 - **Weapons that cast when they strike** (`mw_rpg_bevy/src/cast/strikes.rs`, switch `magic.strikes.enabled`, off): each
   `HitLanded` pays the weapon's charge and lands its entries on attacker and victim one tick later (`lands`, also the door for
   arrows). A living NPC's charge is a `StrikeCharge` on its body until its corpse is searched, not saved.

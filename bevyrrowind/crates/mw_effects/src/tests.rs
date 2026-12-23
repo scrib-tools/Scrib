@@ -7,7 +7,7 @@
 
 use sf_effects::{
     ActiveSet, ArgKind, ArgRef, Archetype, EffectCtx, EffectIdAlloc, EffectKey, EffectOut, LayerRule, PoolMode, Range,
-    RollSeed, SourceClass, StatTarget, TestRules, apply, tick,
+    RollSeed, SourceClass, StatTarget, Tag, TestRules, apply, tick,
 };
 use sf_stats::{ActorKey, Layer, ModOp, StatKey, StatOp, StatOwner, StatTable};
 use tes3::esp::{
@@ -181,11 +181,13 @@ fn a1_archetypes() {
     assert_eq!(archetype(1), magnitude("swiftswim"));
     // Water Walking (swimming.md "Water Walking").
     assert_eq!(archetype(2), magnitude("waterwalking"));
+    // Soul Trap: whoever holds the gems answers it.
+    assert_eq!(archetype(58), Some((Archetype::Request { kind: Tag::new(SOUL_TRAP) }, ArgKind::None)));
     // Not in A1: absorb, levitate, sun damage, summons.
     for i in [10, 85, 102, 135] {
         assert_eq!(archetype(i), None, "{i}");
     }
-    assert_eq!(MwEffects::from_records(std::iter::empty()).table().len(), 52);
+    assert_eq!(MwEffects::from_records(std::iter::empty()).table().len(), 53);
 }
 
 /// The game's effect table has Water Breathing and Swift Swim as magnitude stats of the game's

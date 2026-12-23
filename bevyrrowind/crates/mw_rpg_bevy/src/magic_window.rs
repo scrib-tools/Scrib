@@ -4,7 +4,7 @@
 //! world pauses.
 //!
 //! A row nothing would come of now is quiet and its first line says why: a spell that only flies while no bolts do, one
-//! none of whose effects is built, one the caster is refused. Only the first cannot be picked. The pick is
+//! none of whose effects is built (or whose switch is off, [`EffectsOff`]), one the caster is refused. Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
 //!
 //! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
@@ -19,7 +19,7 @@ use bevy_log::warn;
 use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
-use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
+use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectDef, EffectEntry, EffectKey, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordFormat, RecordId};
 use sf_rpg::{Attrs, StackId};
@@ -29,6 +29,7 @@ use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoo
 use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 use tes3::esp::Spell;
 
+use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::cast::items::{CastItem, CastItems, PickItem, charge_of, wear_picked};
 use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, leaves_by, reason_key};
@@ -143,6 +144,7 @@ pub(crate) struct SpellTexts<'w> {
     sources: Option<Res<'w, SourceTableRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
     fx: Option<Res<'w, MwEffectsRes>>,
+    off: Option<Res<'w, EffectsOff>>,
     bolts: Option<Res<'w, BoltSettings>>,
     localizer: Option<Res<'w, UiLocalizer>>,
 }
@@ -157,9 +159,14 @@ impl SpellTexts<'_> {
             stats,
             sources: &self.sources.as_ref()?.0,
             fx: &self.fx.as_ref()?.0,
-            defs: &self.defs.as_ref()?.0,
+            defs: Acting { defs: &self.defs.as_ref()?.0, off: self.off.as_deref() },
             bolts: self.bolts.as_ref().is_some_and(|b| b.enabled),
         })
+    }
+
+    /// The switch of an effect changed since the reader's last run.
+    pub(crate) fn switched(&self) -> bool {
+        self.off.as_ref().is_some_and(DetectChanges::is_changed)
     }
 }
 
@@ -219,19 +226,32 @@ fn not_offered(effects: &[EffectEntry]) -> &'static str {
     if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
+/// The effects that do something in this run: built, and not switched off.
+#[derive(Clone, Copy)]
+pub(crate) struct Acting<'a> {
+    pub defs: &'a EffectTable,
+    pub off: Option<&'a EffectsOff>,
+}
+
+impl Acting<'_> {
+    fn get(&self, effect: &EffectKey) -> Option<&EffectDef> {
+        self.defs.get(effect).filter(|_| !self.off.is_some_and(|off| off.has(effect)))
+    }
+}
+
 /// Nothing `effects` do is built.
-fn nothing(effects: &[EffectEntry], defs: &EffectTable) -> bool {
+fn nothing(effects: &[EffectEntry], defs: Acting) -> bool {
     effects.iter().all(|e| defs.get(&e.effect).is_none())
 }
 
 /// Why nothing would come of casting `def`, whoever casts it: a text's key. Also what a seller goes by
 /// (`dialogue/services.rs`).
-pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+pub(crate) fn idle(def: &SourceDef, defs: Acting, bolts: bool) -> Option<&'static str> {
     if def.is_castable() { idle_by(&def.effects, defs, bolts) } else { Some(not_offered(&def.effects)) }
 }
 
 /// As [`idle`], for what an item casts.
-fn idle_by(effects: &[EffectEntry], defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+fn idle_by(effects: &[EffectEntry], defs: Acting, bolts: bool) -> Option<&'static str> {
     if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some("magic-no-effect") }
 }
 
@@ -242,7 +262,7 @@ pub(crate) struct Page<'a> {
     stats: &'a MwStats,
     sources: &'a SourceTable,
     fx: &'a MwEffects,
-    defs: &'a EffectTable,
+    defs: Acting<'a>,
     bolts: bool,
 }
 
