@@ -18,11 +18,11 @@ Since batch 6 `FixedUpdate` and `Update` run on one thread: a system that does n
     (`mw_walkers_bevy/src/walkers.rs`), and the bodies must be done before `Move`.
 - [x] **`water_fx::people`** asks the water for every body each tick and refills a map. Only somebody who falls now, or fell the tick
   before, can splash (`dry.fall > 0`): everybody else needs neither the query nor the map entry. Same result.
-- [ ] **`sf_effects_bevy`**: `wear` compares every character's worn sources each tick (needed when `Effects`, `WornSources` or `WornStarted` changed;
+- [x] **`sf_effects_bevy`** (done as `PERF-EFFECTS.md` says, with `cast/words.rs`; two conditions dropped, they cost as much as the systems). As it was: `wear` compares every character's worn sources each tick (needed when `Effects`, `WornSources` or `WornStarted` changed;
   check `worn_ops` for time-dependent retries first). `run_casts` scans every `Casts` for the few that cast; `run_triggers` lists and sorts all carriers when any
   source has an `Every`. `run_casts`, `end_failed_holds`, `run_triggers` need one run condition: a clock runs, a message waits, a fact is
   pending, or a source has `Every`. The readers' cursors must not fall behind while the systems are off (messages live two updates).
   `publish_requests` and `publish` need one too: nothing pending.
 - [x] **`mw_environment_bevy` `attach_corpses`** builds pontoon parameters each tick; `attach` and `attach_corpses` can wait for a wake or a ragdoll.
-- [ ] **`Update`**: `sf_audio_bevy` (about 20 systems), `mw_saves_bevy` (`menu::*`, `death::*`: closed screens, one condition per set), `sf_weather_bevy` (`update_map`,
+- [ ] **`Update`** (read since: `PERF-UPDATE.md`): `sf_audio_bevy` (about 20 systems), `mw_saves_bevy` (`menu::*`, `death::*`: closed screens, one condition per set), `sf_weather_bevy` (`update_map`,
   `evaluate`, `lightning::draw_bolts`: nothing without a storm), `mw_audio_bevy`. Not read yet. Shares: `update.txt` on `claude/orders`.
