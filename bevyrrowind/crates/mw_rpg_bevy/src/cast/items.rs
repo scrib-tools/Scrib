@@ -191,7 +191,7 @@ pub(crate) fn charge_of(magic: &MwEnchantment, attrs: &Attrs) -> Option<f32> {
 }
 
 /// The name of an item that can carry an enchantment.
-fn item_name(db: &RecordDb, item: &RecordId) -> Option<String> {
+pub(crate) fn item_name(db: &RecordDb, item: &RecordId) -> Option<String> {
     let name = (db.get::<Weapon>(item).map(|i| &i.name))
         .or_else(|| db.get::<Armor>(item).map(|i| &i.name))
         .or_else(|| db.get::<Clothing>(item).map(|i| &i.name))

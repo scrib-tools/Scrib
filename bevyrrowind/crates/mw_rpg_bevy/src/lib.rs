@@ -35,6 +35,9 @@ pub mod quest_track;
 pub mod reading;
 #[cfg(test)]
 mod reading_tests;
+pub mod recharge;
+#[cfg(test)]
+mod recharge_tests;
 pub mod rest;
 pub mod shot;
 pub mod shot_look;

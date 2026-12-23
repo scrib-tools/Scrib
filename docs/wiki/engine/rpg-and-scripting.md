@@ -134,6 +134,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
   window lists them ([ui-and-menus](ui-and-menus.md)).
 - **Soul Trap** (`mw_rpg_bevy/src/cast/souls.rs`, off: `magic.souls.enabled`): a creature that dies trapped fills the smallest empty gem of the caster that is large enough (`mw_rpg/src/souls.rs`; `mw.soul` on that one piece).
+- **Recharging** (`mw_rpg_bevy/src/recharge.rs`, same switch): Use on a filled gem (`item_use.rs` asks `RechargeDoor`) opens the list
+  `recharge` over the bag. A chosen row is a `RechargeRequest`; the host rolls (`mw_effects::recharged`), spends the gem
+  (`mw_rpg::spend_gem`), trains Enchant and answers `Recharged`. Kept gems and sounds: `base/records/soul_gems.ron`.
 - **Weapons that cast when they strike** (`mw_rpg_bevy/src/cast/strikes.rs`, switch `magic.strikes.enabled`, off): each
   `HitLanded` pays the weapon's charge and lands its entries on attacker and victim one tick later (`lands`, also the door for
   arrows). A living NPC's charge is a `StrikeCharge` on its body until its corpse is searched, not saved.

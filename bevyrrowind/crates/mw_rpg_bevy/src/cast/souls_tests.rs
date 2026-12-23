@@ -29,7 +29,7 @@ const GEMS: [&str; 3] = ["test_gem_small", "test_gem_middle", "test_gem_large"];
 fn define(d: &mut RecordDb) {
     mw_rpg::register_soul_kinds(d).unwrap();
     let src = d.add_source("souls", &[]);
-    d.define(src, RecordId::new("test"), SoulGems { prefix: "test_gem".into() }).unwrap();
+    d.define(src, RecordId::new("test"), SoulGems { prefix: "test_gem".into(), ..SoulGems::default() }).unwrap();
     d.define(src, RecordId::new("test_soultrap"), MagicEffect { effect_id: EffectId::SoulTrap, ..MagicEffect::default() }).unwrap();
     let trap = Effect {
         magic_effect: EffectId2::SoulTrap,
@@ -168,6 +168,8 @@ fn the_shipped_file_names_the_gems_and_people_have_no_soul() {
     let src = d.add_source("shipped", &[]);
     let out = sf_records::apply_record_file(&mut d, src, &mw_base::GAME.text("records/soul_gems.ron"), sf_records::RecordFormat::Ron).unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let family = mw_rpg::gem_family(&d, &RecordId::new("Misc_SoulGem_Azura")).unwrap();
+    assert!(family.keeps.contains(&RecordId::new("Misc_SoulGem_Azura")) && family.restored.is_some() && family.failed.is_some());
     let (gem, cup) = (RecordId::new("Misc_SoulGem_Petty"), RecordId::new("misc_cup"));
     for id in [&gem, &cup] {
         d.define(src, id.clone(), MiscItem { data: MiscItemData { value: 10, ..MiscItemData::default() }, ..MiscItem::default() }).unwrap();

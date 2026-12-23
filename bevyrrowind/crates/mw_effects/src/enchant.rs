@@ -6,7 +6,7 @@
 //! (`calcEffectCost` 42-79 and `getTotalCost` 23-39 with `EffectCostMethod::GameEnchantment`: as a spell's, but a
 //! magnitude of 0 stays 0; `getEffectiveEnchantmentCastCost` 107-116: the record's cost, or the total with `Autocalc`;
 //! `getEnchantmentCharge` 118-150; `getEffectiveEnchantmentCastCost` 96-105: [`cast_charge`]),
-//! `apps/openmw/mwmechanics/recharge.cpp` `rechargeItem` 23-37 ([`recharge_per_second`]) and `apps/openmw/mwmechanics/activespells.cpp` (`addEffects` 49-55: a constant
+//! `apps/openmw/mwmechanics/recharge.cpp` `rechargeItem` 23-37 ([`recharge_per_second`]) and 39-108 ([`recharged`]), and `apps/openmw/mwmechanics/activespells.cpp` (`addEffects` 49-55: a constant
 //! effect takes its self entries only).
 
 use std::collections::BTreeMap;
@@ -174,4 +174,29 @@ pub fn recharge_per_second(db: &RecordDb) -> f32 {
         Some(GameSettingValue::Float(v)) => *v,
         _ => 0.05,
     }
+}
+
+/// What a try to recharge an item from a soul gem goes by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RechargeIn {
+    pub enchant: f32,
+    pub intelligence: f32,
+    pub luck: f32,
+    pub fatigue_term: f32,
+    /// The size of the soul in the gem.
+    pub soul: u32,
+    /// The draw, 0 to 99.
+    pub roll: u32,
+}
+
+/// The charge a soul gives back: more of the soul the closer the draw comes to the chance. `None`: the try failed.
+#[must_use]
+#[allow(clippy::cast_precision_loss, reason = "a draw up to 99 and a soul far below 2^24")]
+pub fn recharged(input: &RechargeIn) -> Option<f32> {
+    // The luck above 100 counts as almost none, as there.
+    let luck = Some(0.1 * input.luck).filter(|l| (1.0..=10.0).contains(l)).unwrap_or(1.0);
+    let intelligence = (0.2 * input.intelligence).clamp(1.0, 20.0);
+    let chance = (input.enchant + intelligence + luck) * input.fatigue_term;
+    let roll = input.roll as f32;
+    (roll < chance).then(|| input.soul as f32 * (roll / chance))
 }

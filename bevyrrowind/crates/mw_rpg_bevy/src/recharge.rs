@@ -31,7 +31,7 @@ use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoo
 use sf_ui_screens::{InventoryOutcome, ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 use tes3::esp::Creature;
 
-use crate::cast::items::{charge_of, item_name, magic_of, set_charge};
+use crate::cast::items::{charge_of, item_name, magic_of, spend_charge};
 use crate::cast::readied::Readied;
 use crate::cast::souls::SoulSettings;
 use crate::dialogue::{Rpg, gmst_text};
@@ -232,8 +232,7 @@ fn apply_recharges(
         }
         if let Some(gained) = gained {
             // One piece of a stack: the others keep what they have.
-            let split = if item.count > 1 { loadout.split(item.id, item.count - 1).map(|_| ()) } else { Ok(()) };
-            match split.and_then(|()| set_charge(loadout, item.id, had + gained, max)) {
+            match spend_charge(loadout, item.id, -gained, max) {
                 Ok(now) => readied.item_moved(item.id, now),
                 Err(e) => warn!("recharge: {}: {e:?}", item.item),
             }
@@ -266,8 +265,10 @@ fn tell(
 ) {
     let l = localizer.as_deref().map(|l| &l.0);
     for event in done.read() {
-        let cue = if event.gained.is_some() { "enchant success" } else { "enchant fail" };
-        sounds.write(PlaySound { cue: RecordId::new(cue), at: SoundAt::Listener });
+        let family = mw_rpg::gem_family(&records.0, &event.gem);
+        if let Some(cue) = family.and_then(|g| if event.gained.is_some() { &g.restored } else { &g.failed }.clone()) {
+            sounds.write(PlaySound { cue, at: SoundAt::Listener });
+        }
         let Some(toasts) = toasts.as_mut() else { continue };
         let item = item_name(&records.0, &event.item).unwrap_or_else(|| event.item.to_string());
         toasts.push(match event.gained {
@@ -317,7 +318,7 @@ fn refresh(
     if rows.is_empty() {
         about = format!("{about}\n{}", say(l, "recharge-none", &[]));
     }
-    let columns = if rows.is_empty() { Vec::new() } else { vec![vec![SheetSectionView { title: String::new(), rows }]] };
+    let columns = if rows.is_empty() { Vec::new() } else { vec![vec![SheetSectionView { title: say(l, "recharge-items", &[]), rows }]] };
     let model = SheetScreenModel { heading: say(l, "recharge-title", &[]), about, columns };
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == RECHARGE) {
         if screen.model != model {

@@ -64,6 +64,11 @@ fn define(d: &mut RecordDb) {
 
 /// The game's own systems of the screens, over a bag; none of the made-up items in it yet.
 fn playing() -> App {
+    playing_with(define)
+}
+
+/// As [`playing`], over the records of `define`.
+pub(crate) fn playing_with(define: impl FnOnce(&mut RecordDb)) -> App {
     let (mut app, _) = with_a_bag_of(define);
     app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&screens());
     app.add_message::<ContainerOpened>().init_resource::<PcSlots>().init_resource::<CarryMemory>().add_systems(
@@ -95,11 +100,11 @@ fn give(app: &mut App, item: &RecordId, charge: Option<f32>) -> StackId {
 }
 
 /// As the inventory action opens it.
-fn open_bag(app: &mut App) -> Entity {
+pub(crate) fn open_bag(app: &mut App) -> Entity {
     app.world_mut()
         .run_system_once(
             |mut commands: Commands, mut stack: ResMut<ScreenStackRes>, registry: Res<UiRegistryRes>, records: CarryRecords, slots: Res<PcSlots>, rpg: Res<Rpg>, memory: Res<CarryMemory>, magic: ItemMagic| {
-                open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip(), &magic));
+                open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip(), &magic)));
             },
         )
         .unwrap();
@@ -121,7 +126,8 @@ fn read(app: &mut App, screen: Entity, stack: StackId) -> String {
     now(app)
 }
 
-fn now(app: &mut App) -> String {
+/// What stands under the focused item's name.
+pub(crate) fn now(app: &mut App) -> String {
     let line = app.world_mut().query::<(Entity, &UiPart)>().iter(app.world()).find(|(_, p)| p.0 == "sf-carry-line").expect("the Carry view").0;
     shown(app, line)
 }

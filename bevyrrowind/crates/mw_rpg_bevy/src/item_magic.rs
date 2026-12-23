@@ -62,14 +62,22 @@ impl ItemMagic<'_> {
 
     /// `items`, with their magic in the text; `items` as they are in a run without magic.
     pub fn over<'a>(&'a self, items: &'a dyn ItemCatalog) -> impl ItemCatalog + 'a {
+        WithMagic { items, magic: self.magic() }
+    }
+
+    /// The magic of `stack` in words; `None`: it has none.
+    pub(crate) fn of(&self, stack: &ItemStack) -> Option<String> {
+        self.magic()?.of(stack)
+    }
+
+    fn magic(&self) -> Option<Magic<'_>> {
         let db = self.live.as_deref().map(|l| &*l.0).or_else(|| self.records.as_deref().map(|r| &*r.0));
         let switches = Switches {
             items: self.items.as_ref().is_some_and(|s| s.enabled),
             strikes: self.strikes.as_ref().is_some_and(|s| s.enabled),
             worn: self.worn.as_ref().is_some_and(|s| s.enabled),
         };
-        let magic = self.texts.page().zip(self.table.as_deref()).zip(db).map(|((page, table), db)| Magic { page, table: &table.0, db, switches });
-        WithMagic { items, magic }
+        self.texts.page().zip(self.table.as_deref()).zip(db).map(|((page, table), db)| Magic { page, table: &table.0, db, switches })
     }
 }
 

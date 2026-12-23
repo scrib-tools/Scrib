@@ -181,11 +181,14 @@ SOFTWARE.
   (`cast(Spell)`: the fizzle roll), `apps/openmw/mwworld/worldimp.cpp` (`startSpellCast`: magicka check and deduction),
   `spells.cpp` (`canUsePower`, `usePower`) and `apps/openmw/mwmechanics/creaturestats.cpp` (`getFatigueTerm`); soul trap
   (2026-12-23): `apps/openmw/mwmechanics/actors.cpp` (`soulTrap`, `killDeadActors`), `apps/openmw/mwclass/misc.cpp`
-  (`isSoulGem`, `getToolTipInfo`) and the `fSoulgemMult` default of `apps/opencs/model/world/defaultgmsts.cpp`.
+  (`isSoulGem`, `getToolTipInfo`) and the `fSoulgemMult` default of `apps/opencs/model/world/defaultgmsts.cpp`;
+  recharging (2026-12-23): `apps/openmw/mwmechanics/recharge.cpp` (`rechargeItem`), `apps/openmw/mwworld/actionsoulgem.cpp`
+  and `apps/openmw/mwgui/recharge.cpp`.
 - Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_effects` (the game; written 2026-11-08, untested; `book.rs` A3, `cast.rs` A5a),
   `bevyrrowind/crates/mw_rpg_bevy/src/item_use.rs` (A2), `effects.rs` / `stats.rs` (A3 start spells), `cast.rs` (A5a) and
-  `cast/souls.rs` with `bevyrrowind/crates/mw_rpg/src/souls.rs` (soul trap).
+  `cast/souls.rs` with `bevyrrowind/crates/mw_rpg/src/souls.rs` (soul trap), `recharge.rs` with
+  `bevyrrowind/crates/mw_effects/src/enchant.rs` (recharging).
 
 ## OpenMW (barter and service prices)
 

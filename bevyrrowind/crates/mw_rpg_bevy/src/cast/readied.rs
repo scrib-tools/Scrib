@@ -113,7 +113,7 @@ impl Readied {
     }
 
     /// The pieces of `stack` are in `now` (merged back).
-    pub(super) fn item_moved(&mut self, stack: StackId, now: StackId) {
+    pub(crate) fn item_moved(&mut self, stack: StackId, now: StackId) {
         if stack == now {
             return;
         }

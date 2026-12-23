@@ -1,5 +1,8 @@
 // The items that hold souls (`mw.soul_gems`; `mw_rpg` `souls.rs`). One more family is one more row. `prefix`: what the ids
 // of its MISC records start with, in lower case. How large a soul one holds: its value times the GMST `fSoulgemMult`.
+// `keeps`: those that come back empty when their soul is used. `restored`, `failed`: the sounds of recharging an item with one.
 [
-  define(kind: "mw.soul_gems", id: "gems", value: (prefix: "misc_soulgem")),
+  define(kind: "mw.soul_gems", id: "gems", value: (
+    prefix: "misc_soulgem", keeps: ["misc_soulgem_azura"], restored: Some("enchant success"), failed: Some("enchant fail"),
+  )),
 ]

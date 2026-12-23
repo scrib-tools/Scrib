@@ -1,6 +1,6 @@
 //! Soul Trap (crafting-adapter.md "Soul capture"): a creature that dies while someone's trap is on it leaves its soul in the
 //! smallest empty gem of their bag that is large enough ([`mw_rpg::trap_soul`]). Off (`magic.souls.enabled`, the default
-//! until the owner has tried it) nothing is trapped.
+//! until the owner has tried it) nothing is trapped, and no gem recharges anything ([`crate::recharge`]).
 //!
 //! - **A death** is `Depleted` of an actor's health, told once when it happens: a corpse that streams in or is loaded tells
 //!   nothing. One that is up again before its soul went keeps it.
@@ -31,7 +31,7 @@ use crate::dialogue::{Rpg, gmst_text};
 use crate::inventory::ItemRecords;
 
 pub const ENABLED: Def<bool> = def!(bool "magic.souls.enabled" = false)
-    .help("A creature that dies under Soul Trap leaves its soul in the caster's smallest gem that is large enough; off: nothing is trapped")
+    .help("A creature that dies under Soul Trap leaves its soul in the caster's smallest gem that is large enough, and Use on a filled gem recharges an item; off: neither")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)

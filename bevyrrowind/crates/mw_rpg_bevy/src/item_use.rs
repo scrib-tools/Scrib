@@ -8,6 +8,8 @@
 //!   rolls; a draw above the chance has no effect ([`IngredientFizzled`], `sNotifyMessage50`). The sound is `Swallow`.
 //!   There is no Alchemy experience from eating: `OpenMW` has no such path either.
 //!
+//! - **A soul gem** opens the list of items it can recharge (`crate::recharge`, while that is switched on).
+//!
 //! - **Equip** (U-P2): Use on a weapon, armour, clothing or tool stack equips it with
 //!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
 //!   paper doll, `mwgui/inventorywindow.cpp:463-483, 705-720` @ 4e718b5); Use on an equipped
@@ -74,6 +76,7 @@ use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
 use crate::reading::{ReadFrom, ReadOpen};
+use crate::recharge::{RechargeDoor, RechargeOpen};
 use crate::stats::MwStats;
 
 /// Morrowind's equip rules over the item records, those made in play too (`crate::created` builds it again).
@@ -131,6 +134,7 @@ pub fn add(app: &mut App) {
         .add_message::<ItemUsed>()
         .add_message::<IngredientFizzled>()
         .add_message::<ReadOpen>()
+        .add_message::<RechargeOpen>()
         // Registered by the effects plugin; here too for an app without stats (nothing drinks).
         .add_message::<EffectCommand>()
         .add_systems(
@@ -202,6 +206,7 @@ pub fn apply_item_use(
     stats: Option<Res<MwStats>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut screens: Query<&mut InventoryScreen>,
+    mut recharge: RechargeDoor,
 ) {
     let tick = tick.map_or(0, |t| t.0);
     let mut answer = |request: &UseItemRequest, outcome: InventoryOutcome| {
@@ -218,13 +223,13 @@ pub fn apply_item_use(
             );
             continue;
         }
-        let Some(item) = rpg
+        let Some(held) = rpg
             .state
             .pc
             .loadout
             .inventory()
             .get(request.stack)
-            .map(|s| s.item.clone())
+            .cloned()
         else {
             warn!(
                 "use: no stack {:?} in the player's inventory",
@@ -232,6 +237,7 @@ pub fn apply_item_use(
             );
             continue;
         };
+        let item = held.item.clone();
         if let Some(ingredient) = records.0.get::<Ingredient>(&item) {
             let (Some(fx), Some(stats)) = (&effects, &stats) else {
                 warn!("use {item}: no effect table or stats, not eaten");
@@ -273,6 +279,10 @@ pub fn apply_item_use(
         if records.0.get::<Book>(&item).is_some() {
             answer(request, InventoryOutcome::Used);
             reads.write(ReadOpen { item, from: ReadFrom::Bag });
+            continue;
+        }
+        if recharge.takes(&records.0, &held) {
+            answer(request, recharge.open(&records.0, request.player, &held));
             continue;
         }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {

@@ -2,4 +2,5 @@
 // `mw_rpg_bevy` `magic_window.rs`; the older screens still stand in their hosts.
 [
   define(kind: "ui.screen", id: "magic", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
+  define(kind: "ui.screen", id: "recharge", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
 ]

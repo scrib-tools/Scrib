@@ -53,9 +53,7 @@ pub struct MagicOpen;
 /// Registers the host (without effects nothing opens).
 pub fn add(app: &mut App) {
     app.add_message::<MagicOpen>().add_message::<PickSpell>().add_message::<PickItem>();
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    add_screens(app);
     let ready = resource_exists::<UiRegistryRes>
         .and_then(resource_exists::<ScreenStackRes>)
         .and_then(resource_exists::<MwStats>)
@@ -70,6 +68,13 @@ pub fn add(app: &mut App) {
         )
             .run_if(ready),
     );
+}
+
+/// The game's own screens, known to the UI (again: the same ones).
+pub(crate) fn add_screens(app: &mut App) {
+    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
+        registry.0.extend_screens(&screens());
+    }
 }
 
 /// The screens of [`FILE`].
@@ -208,7 +213,7 @@ fn item_key(stack: StackId) -> String {
 }
 
 /// A Fluent text with its values, else the key.
-fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+pub(crate) fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
     let mut fluent = FluentArgs::new();
     for (k, v) in args {
         fluent.set(*k, v.clone());
@@ -217,8 +222,14 @@ fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) 
 }
 
 /// A number for a text, to a tenth.
-fn number(v: f32) -> FluentValue<'static> {
+pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
+}
+
+/// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
+pub(crate) fn charge_text(l: Option<&Localizer>, left: f32, full: f32) -> String {
+    let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
+    say(l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
 }
 
 /// Why a source the cast press never uses is left out: it only flies, or there is nothing in it.
@@ -316,10 +327,8 @@ impl Page<'_> {
         SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
-    /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
     fn charge(&self, left: f32, full: f32) -> String {
-        let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
-        say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
+        charge_text(self.l, left, full)
     }
 
     /// The magic of an item whose stack holds `attrs`, for a window that lists items: how it is cast and the charge left of full
