@@ -371,10 +371,12 @@ The HUD's parts stand where a layout puts them (2026-12-22; the player's file, t
 - **Edit mode** (2026-12-23, `sf_ui/src/hud_edit.rs`, `sf_ui_screens/src/hud_edit.rs`, screen record `hud_edit`): a full screen over
   the HUD, which stays in view. A named box per part, as drawn or as large as `sample`. Rows: part, size, opacity, shown; reset part,
   reset all (asks), undo, keep, back (asks when changed). Q E / bumpers pick a part, confirm takes hold and lets go, the directions
-  move it (`ui.hud.step`, held `ui.hud.step_fast`), R / Y resets it, T / LT shows the grid. The HUD shows the draft at once, only
+  move it (`ui.hud.step`, held `ui.hud.step_fast`), R / Y resets it, T / LT shows the grid. Mouse: a press
+  picks, a drag moves and lines up (`ui.hud.snap_px`: safe edges, middle, other parts, then the grid while it shows; the keys never
+  jump), the wheel over a part scales it, a press beside the parts lets go. The game opens it from the pause menu. The HUD shows the draft at once, only
   Keep writes; any other end puts back what was. A value equal to the default is left out, so a later default reaches the player.
   (decided by the agents, owner to confirm:) the panel stands at the edge away from the picked part and goes while one is moved;
-  a moved part hangs on the nearest anchor, offsets in whole units; Keep that cannot write stays open and says so.
+  a moved part hangs on the nearest anchor, offsets in tenths of a unit; Keep that cannot write stays open and says so.
 - **One more part or layout needs:** a file for a layout, a new default or a part that shows what the game has; a new kind of
   value needs its node (`HudPart`) and a record.
 - **Decided by the agents, owner to confirm:** the enemy bar over a head, the crosshair and the mark on a locked target can only

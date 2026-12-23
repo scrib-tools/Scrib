@@ -107,7 +107,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   - *Edit mode* (`sf_ui_screens/src/hud_edit.rs` `HudEditScreen`, draft and undo in `sf_ui/src/hud_edit.rs` `HudEdit`): spawn it on
     the record `hud_edit` (`bevyrrowind/base/ui/screens.ron`). Shows its draft by `HudLayout::set_player`, writes by `keep`, puts
     back on removal (`on_hud_edit_gone`). Boxes: `HudBoxes::arranged` (physical pixels). `UiNavEvent::repeated` tells a held
-    direction. No mouse and no pause menu entry yet, so a player cannot reach it.
+    direction. Opened by `PauseChoice::HudLayout` (`mw_exterior_bevy/src/pause_menu.rs` `open_hud_edit`), the pause menu stays under it.
+    Mouse: observers on `HudEditBox`; a pointer's `distance` is in window pixels, times `scale_factor() / UiScale` it is physical.
+    Lining up: `sf_ui/src/hud_edit.rs` `snapped`. HUD nodes over a menu (toasts) are `Pickable::IGNORE`, or they take its presses.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
   the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
   counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).

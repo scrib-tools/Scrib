@@ -229,6 +229,12 @@ fn tune(app: &mut App, name: &str, value: f64) {
     frames(app, 2);
 }
 
+/// The middle of the box of `id`, in window pixels.
+fn middle(app: &mut App, id: &str) -> Vec2 {
+    let scale = app.world().resource::<UiScale>().0;
+    screen(app).box_of(id).unwrap().center() * scale
+}
+
 /// A mouse over the real picking: a window, so the camera has a target the pointer can be on.
 struct Mouse {
     at: Location,
@@ -278,15 +284,9 @@ impl Mouse {
         frames(app, 2);
     }
 
-    /// The middle of the box of `id`, in window pixels.
-    fn middle(&self, app: &mut App, id: &str) -> Vec2 {
-        let scale = app.world().resource::<UiScale>().0;
-        screen(app).box_of(id).unwrap().center() * scale
-    }
-
     /// Picks `id` up and moves it by `by` window pixels, in three steps; the button is still down.
     fn drag(&mut self, app: &mut App, id: &str, by: Vec2) {
-        let from = self.middle(app, id);
+        let from = middle(app, id);
         self.go(app, from);
         self.press(app);
         for share in [0.3, 0.7, 1.0] {
@@ -365,7 +365,7 @@ fn back_in_the_middle_of_a_drag_puts_the_part_back() {
 #[test]
 fn the_wheel_scales_the_part_under_the_pointer() {
     let (mut app, mut mouse) = with_mouse(1.0, 1.5);
-    let at = mouse.middle(&mut app, "hud.bars");
+    let at = middle(&mut app, "hud.bars");
     mouse.go(&mut app, at);
     mouse.turn(&mut app, 1.0);
     mouse.turn(&mut app, 1.0);
