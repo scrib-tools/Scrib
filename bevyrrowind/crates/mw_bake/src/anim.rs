@@ -340,8 +340,9 @@ impl Step for AnimGroupsStep {
     }
     /// 2: a zero-length loop (`Jump`) is kept as `loop_range` (its hold
     /// point), so `Group@head` / `Group@tail` resolve. 3: attack parts
-    /// (`Group@slash.strike`, `.small`, `.antic`, ...). 4: `draw`, `hold` and `loose` of a section that lets
-    /// something go (BG-473: without the step up, a bake from before kept every bow without a clip).
+    /// (`Group@slash.strike`, `.small`, `.antic`, ...). 4: a shot's parts (`Group@shoot.draw`, `.hold`, `.loose`).
+    /// Raise it with [`GRAPH_RULES_VERSION`] whenever `mw_graphs::attack_part` cuts something new or other: a table
+    /// kept from before lacks it, and the slots that ask for it are left out without an error.
     fn version(&self) -> u32 {
         4
     }
@@ -612,8 +613,9 @@ struct LibraryRef {
     native: Option<String>,
 }
 
-/// Base of [`GraphRules::version`] (3: `pose:` references, AN37).
-const GRAPH_RULES_VERSION: u32 = 3;
+/// Base of [`GraphRules::version`] (3: `pose:` references, AN37; 4: a shot's parts resolve, so a graph compiled
+/// without them is stale: a reference that did not resolve leaves no dependency behind).
+const GRAPH_RULES_VERSION: u32 = 4;
 
 /// The adapter's `AnimRules` and `GraphRules`, built from the group tables
 /// and cooked skeletons of [`bake_animation`]'s first phase. Deterministic
@@ -1277,6 +1279,14 @@ mod tests {
         let key = GraphRules::clip_product(&rules, "g", "s.nif", "WeaponOneHand@chop").unwrap();
         assert_eq!(key.subject, "s.nif|lo.kf|WeaponOneHand@chop");
         assert_eq!(AnimRules::clip(&rules, "lo.kf", "WeaponOneHand@chop", "s.nif").rules.range, Some((0.2, 0.8)));
+    }
+
+    /// BG-473: a store kept from before a part was added has group tables without it and graphs compiled without its slots;
+    /// neither is baked again unless both versions rise. This list and the two numbers change together.
+    #[test]
+    fn a_new_attack_part_raises_both_versions() {
+        let known = (["strike", "small", "medium", "large", "antic", "over", "draw", "hold", "loose"], 4, 4);
+        assert_eq!((mw_graphs::ATTACK_SUBPARTS, AnimGroupsStep.version(), GRAPH_RULES_VERSION), known, "raise both versions, then update this line");
     }
 
     #[test]

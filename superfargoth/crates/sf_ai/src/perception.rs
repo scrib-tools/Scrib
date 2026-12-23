@@ -288,6 +288,8 @@ pub struct AwarenessConfig {
     pub alert_alertness: f32,
     /// Spec gap ("lower while groggy"): sight alertness multiplier while groggy.
     pub groggy_alertness: f32,
+    /// Sight alertness multiplier toward a target the observer is looking for, on top of the others (range 1-5).
+    pub sought_alertness: f32,
     /// How fast a shout's news travels along the path, m/s (range 0.5-50).
     pub notify_speed_mps: f32,
     /// A hearer's reaction time before a notify lands, seconds (range 0-5).
@@ -339,6 +341,8 @@ impl Default for AwarenessConfig {
             alert_alertness: 1.5,
             // tunables: const (bound from ai.awareness.groggy_alertness in sf_ai_bevy; Guess)
             groggy_alertness: 0.5,
+            // tunables: const (bound from ai.awareness.sought_alertness in sf_ai_bevy; Guess)
+            sought_alertness: 2.0,
             // tunables: const (bound from ai.awareness.notify_speed_mps in sf_ai_bevy; Guess)
             notify_speed_mps: 6.0,
             // tunables: const (bound from ai.awareness.notify_react_s in sf_ai_bevy; Guess)

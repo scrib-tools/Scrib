@@ -60,6 +60,13 @@ pub enum UiConflict {
         preset: PresetId,
         owner: ModId,
     },
+    /// A theme's `based_on` names no theme, or leads back to the theme itself (`circle`): it is built without that base.
+    ThemeBase {
+        theme: ThemeId,
+        base: ThemeId,
+        owner: ModId,
+        circle: bool,
+    },
     /// A setting's default or range is invalid; the setting was dropped.
     InvalidSetting {
         key: SettingKey,
@@ -82,7 +89,7 @@ impl UiConflict {
     pub fn severity(&self) -> Severity {
         match self {
             UiConflict::ScreenReplaced { .. } => Severity::Info,
-            UiConflict::UnknownSlot { .. } | UiConflict::UnknownPreset { .. } => Severity::Warning,
+            UiConflict::UnknownSlot { .. } | UiConflict::UnknownPreset { .. } | UiConflict::ThemeBase { .. } => Severity::Warning,
             UiConflict::InvalidSetting { .. } | UiConflict::InvalidSettingPreset { .. } => {
                 Severity::Error
             }
@@ -95,6 +102,7 @@ impl UiConflict {
             UiConflict::ScreenReplaced { by: owner, .. }
             | UiConflict::UnknownSlot { owner, .. }
             | UiConflict::UnknownPreset { owner, .. }
+            | UiConflict::ThemeBase { owner, .. }
             | UiConflict::InvalidSetting { owner, .. }
             | UiConflict::InvalidSettingPreset { owner, .. } => owner,
         }
@@ -132,6 +140,10 @@ impl fmt::Display for UiConflict {
                 owner,
             } => {
                 write!(f, "{owner}: `{record}` lists unknown preset `{preset}`")
+            }
+            UiConflict::ThemeBase { theme, base, owner, circle } => {
+                let what = if *circle { "leads back to itself" } else { "is no theme" };
+                write!(f, "{owner}: theme `{theme}` is based on `{base}`, which {what}")
             }
             UiConflict::InvalidSetting { key, owner, reason } => {
                 write!(f, "{owner}: setting `{key}` dropped: {reason}")
@@ -232,6 +244,7 @@ impl UiRegistry {
             }
             reg.themes.insert(d.id.clone(), d);
         }
+        conflicts.extend(reg.themes.values().filter_map(|t| reg.base_conflict(t)));
 
         let offered: BTreeSet<&SlotId> = reg.screens.values().flat_map(|s| &s.def.slots).collect();
         let mut slots: BTreeMap<SlotId, Vec<_>> = BTreeMap::new();
@@ -443,11 +456,11 @@ impl UiRegistry {
         }
     }
 
-    /// Adds `other`'s themes as a later source, as [`Self::extend_screens`].
-    pub fn extend_themes(&mut self, other: &UiRegistry) {
-        for (id, def) in &other.themes {
-            self.themes.insert(id.clone(), def.clone());
-        }
+    /// Takes `other`'s themes and presets instead of its own: for a host that builds its screens itself and gets the looks
+    /// from the loaded mods' records, at the start and after a record reload.
+    pub fn set_looks(&mut self, other: UiRegistry) {
+        self.themes = other.themes;
+        self.presets = other.presets;
     }
 
     /// Adds `other`'s record settings and setting presets as a later source (same key:
@@ -491,6 +504,41 @@ impl UiRegistry {
 
     pub fn themes(&self) -> impl Iterator<Item = &Def<ThemeId, ThemeDef>> {
         self.themes.values()
+    }
+
+    /// The theme and those it is based on ([`ThemeDef::based_on`]), itself last: the order their sheets apply in. Empty for an
+    /// unknown id; ends at an unknown base and where a circle closes.
+    pub fn theme_chain(&self, id: &str) -> Vec<&Def<ThemeId, ThemeDef>> {
+        let mut chain: Vec<&Def<ThemeId, ThemeDef>> = Vec::new();
+        let mut next = self.theme(id);
+        while let Some(theme) = next.filter(|t| chain.iter().all(|c| c.id != t.id)) {
+            chain.push(theme);
+            next = theme.def.based_on.as_ref().and_then(|b| self.theme(b.as_str()));
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// The theme shows the focus itself ([`ThemeDef::shows_focus`], its own word before its bases').
+    pub fn theme_shows_focus(&self, id: &str) -> bool {
+        self.theme_chain(id).iter().rev().find_map(|t| t.def.shows_focus).unwrap_or(false)
+    }
+
+    /// The theme draws the loading screen too ([`ThemeDef::styles_loading`], its own word before its bases').
+    pub fn theme_styles_loading(&self, id: &str) -> bool {
+        self.theme_chain(id).iter().rev().find_map(|t| t.def.styles_loading).unwrap_or(false)
+    }
+
+    fn base_conflict(&self, theme: &Def<ThemeId, ThemeDef>) -> Option<UiConflict> {
+        let base = theme.def.based_on.clone()?;
+        // The chain of the base holds the theme itself only in a circle.
+        let circle = self.theme_chain(base.as_str()).iter().any(|t| t.id == theme.id);
+        (circle || !self.themes.contains_key(&base)).then(|| UiConflict::ThemeBase {
+            theme: theme.id.clone(),
+            base,
+            owner: theme.owner.clone(),
+            circle,
+        })
     }
 
     pub fn preset(&self, id: &str) -> Option<&Def<PresetId, PresetDef>> {

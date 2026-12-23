@@ -160,6 +160,24 @@ fn slide(app: &mut App, distance: f32, ticks: u16) {
     }
 }
 
+/// A use that ends before its piece's first move (its user was taken from it) leaves the piece at rest: it can be loosened.
+#[test]
+fn a_chair_whose_use_ends_before_its_first_move_is_at_rest() {
+    let (mut app, body, _) = app(BodyKind::Fixed, true);
+    let prop = app.world_mut().spawn(FurnitureProp { placement: CHAIR, start: Frame { translation: Vec3::ZERO, rotation: Quat::IDENTITY }, start_at: WorldPos::ORIGIN, keep_claims: true }).id();
+    app.world_mut().write_message(PromoteFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    assert_eq!(kind(&app, body), Some(BodyKind::Kinematic));
+    app.world_mut().entity_mut(prop).despawn();
+    fixed(&mut app, 2);
+    assert_eq!(kind(&app, body), Some(BodyKind::Fixed));
+    assert_eq!(app.world().resource::<Furniture>().get(CHAIR).unwrap().state, PieceState::Rested { body });
+    assert!(seen(&app).rested.is_empty(), "it never moved");
+    app.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    assert!(matches!(kind(&app, body), Some(BodyKind::Dynamic { .. })));
+}
+
 #[test]
 fn a_promoted_chair_slides_rests_and_its_slots_and_overlay_follow() {
     let (mut app, body, pivot) = app(BodyKind::Fixed, true);

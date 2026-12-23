@@ -2,7 +2,7 @@
 //! "Index" and "Breakables").
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_camera::visibility::Visibility;
@@ -12,12 +12,12 @@ use bevy_math::Vec3;
 use bevy_transform::components::Transform;
 use sf_coords::WorldTransform;
 use sf_interaction::{Frame, InteractableDef, InvalidReason};
-use sf_interaction_bevy::{Furniture, FurniturePivot, FurnitureRested, IndexChange, InteractionData};
+use sf_interaction_bevy::{Furniture, FurniturePivot, FurnitureRested, IndexChange, InteractionData, MotionPivot, MotionPivots, Mover, Movers, motion};
 use sf_physics_bevy::PhysicsBodySource;
 use sf_records::RecordId;
 use sf_tunables_bevy::{Id, Tunables};
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementId};
-use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
+use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use smallvec::SmallVec;
 
 use crate::FurnitureDefs;
@@ -196,13 +196,53 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
     if let Some(class) = movable(world, p) {
         sf_interaction_bevy::home::adopt(world, p);
         world.get_resource_or_init::<Furniture>().list(cx.worldspace, cx.cell, p.clone(), Some(class));
+    } else if by_motions(world, p)
+        && let Some(mut movers) = world.get_resource_mut::<Movers>()
+    {
+        movers.insert(p.id, Mover::streamed(cx.worldspace.clone(), p.transform));
     }
+}
+
+/// Whether `p` moves by the `motions` of its record (`sf_interaction_bevy::motion`): it has some, and nothing else moves
+/// it. An item and movable furniture have a pivot at their body, a def with a door slot its leaf.
+fn by_motions(world: &mut World, p: &Placement) -> bool {
+    let facts = crate::data::facts(p);
+    if world.get_resource::<InteractionData>().is_none_or(|d| d.motions_of(&facts).is_empty()) {
+        return false;
+    }
+    !is_item(world, p) && movable(world, p).is_none() && defs_of(world, p).furniture.is_some_and(|def| def.door().is_none())
+}
+
+/// Where the visuals of `p` stand under `pivot` while it is not in the index: as the save has its states
+/// (`crate::object_states`), so nothing jumps when it enters.
+fn stands(world: &World, p: &Placement, pivot: &MotionPivot) -> Transform {
+    let saved = world.get_resource::<WorldOverlay>().and_then(|o| {
+        let overlay = o.0.read().unwrap_or_else(PoisonError::into_inner);
+        overlay.state(p.id, crate::object_states::OWNER).map(<[u8]>::to_vec)
+    });
+    motion::stands(world, &crate::data::facts(p), pivot, &saved.unwrap_or_default())
+}
+
+/// `p` left the index: it moves no more, and its visuals stand where they will when it enters again.
+fn settle(world: &mut World, p: &Placement) {
+    if let Some(mut movers) = world.get_resource_mut::<Movers>().filter(|m| m.get(p.id).is_some()) {
+        movers.remove(p.id);
+    }
+    let Some(entity) = world.get_resource::<MotionPivots>().and_then(|m| m.get(p.id)) else { return };
+    let Some(to) = world.get::<MotionPivot>(entity).map(|pivot| stands(world, p, pivot)) else { return };
+    if let Some(mut t) = world.get_mut::<Transform>(entity).filter(|t| **t != to) {
+        *t = to;
+    }
+}
+
+fn is_item(world: &World, p: &Placement) -> bool {
+    world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.items.is_item(p))
 }
 
 /// The prop class of movable furniture `p` (`IN6a`): not an item (items have their own body and pivot) and its
 /// record binds a prop class (the base mod's `object_use.ron` bindings), so a use can move it.
 fn movable(world: &World, p: &Placement) -> Option<RecordId> {
-    if world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.items.is_item(p)) {
+    if is_item(world, p) {
         return None;
     }
     world.get_resource::<InteractionData>()?.prop_class(&crate::data::facts(p)).cloned()
@@ -290,6 +330,7 @@ pub(crate) fn deactivated(world: &mut World, placement: &IndexedPlacement) {
     if gone.is_some_and(|r| r.def(r.sit).is_some()) {
         world.write_message(IndexChange::unload(id));
     }
+    settle(world, &placement.placement);
 }
 
 /// Wraps the census classes' spawners (statics, activators, containers) and the items' (breakable
@@ -306,22 +347,23 @@ pub struct FurnitureHook(pub Arc<dyn PlacementSpawner>);
 
 impl PlacementSpawner for FurnitureHook {
     /// Movable furniture spawns under a [`FurniturePivot`] that carries the placement's translation
-    /// and rotation (scale stays on the visuals), so its visuals follow a promoted body.
+    /// and rotation (scale stays on the visuals), so its visuals follow a promoted body. A placement whose record has
+    /// `motions` ([`by_motions`]) spawns under a [`MotionPivot`] made the same way, posed as its saved states have it.
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
         let p = &placement.placement;
-        if movable(world, p).is_none() {
+        let furniture = movable(world, p).is_some();
+        if !furniture && !by_motions(world, p) {
             return self.0.spawn(world, cx, placement);
         }
         let origin = p.transform.pos.offset(-cx.local.translation);
         let pivot_local = Transform { translation: cx.local.translation, rotation: cx.local.rotation, scale: Vec3::ONE };
-        let pivot = world
-            .spawn((
-                pivot_local,
-                Visibility::Inherited,
-                ChildOf(cx.parent),
-                FurniturePivot { worldspace: cx.worldspace.clone(), id: p.id, origin },
-            ))
-            .id();
+        let pivot = if furniture {
+            let pivot = FurniturePivot { worldspace: cx.worldspace.clone(), id: p.id, origin };
+            world.spawn((pivot_local, Visibility::Inherited, ChildOf(cx.parent), pivot)).id()
+        } else {
+            let pivot = MotionPivot { id: p.id, rest: pivot_local, scale: cx.local.scale };
+            world.spawn((stands(world, p, &pivot), Visibility::Inherited, ChildOf(cx.parent), pivot)).id()
+        };
         let inner = SpawnCx { parent: pivot, local: Transform::from_scale(cx.local.scale), ..*cx };
         1 + self.0.spawn(world, &inner, placement)
     }

@@ -158,6 +158,11 @@ pub struct PlaySound {
     pub at: SoundAt,
 }
 
+/// [`PlaySound`] for a sound whose end somebody waits for (a scripted speech): it always starts, silent out of earshot, and is
+/// heard as soon as the listener comes near. No distance and no cap culls it.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct PlayLine(pub PlaySound);
+
 /// A looping positional sound on its entity (a fire, a waterfall). The plugin adds a child voice.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct LoopEmitter {
@@ -262,6 +267,7 @@ impl Plugin for SfAudioPlugin {
             .add_message::<BusSound>()
             .add_message::<PlaySound>()
             .add_message::<PlaySoundScaled>()
+            .add_message::<PlayLine>()
             .add_message::<ContactSound>()
             .add_systems(
                 Update,
@@ -485,11 +491,12 @@ fn listener_pos(listener: &Query<&GlobalTransform, With<SpatialListener>>) -> Op
 }
 
 /// Resolves `PlaySound` and `PlaySoundScaled` cues and starts them, culled by distance and capped
-/// per cue and overall.
+/// per cue and overall; a `PlayLine` always starts.
 #[allow(clippy::too_many_arguments)]
 fn play_cues(
     mut plays: MessageReader<PlaySound>,
     mut scaled: MessageReader<PlaySoundScaled>,
+    mut lines: MessageReader<PlayLine>,
     mut cues: ResMut<AudioCues>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
@@ -503,7 +510,8 @@ fn play_cues(
     let ear = listener_pos(&listener);
     let mut one_shots = instances.iter().filter(|(_, v)| !v.looping).count();
     let mut started: Vec<RecordId> = Vec::new();
-    for (play, scale) in plays.read().map(|p| (p, 1.0)).chain(scaled.read().map(|s| (&s.play, s.volume.max(0.0)))) {
+    let scaled = scaled.read().map(|s| (&s.play, s.volume.max(0.0), false));
+    for (play, scale, line) in plays.read().map(|p| (p, 1.0, false)).chain(scaled).chain(lines.read().map(|l| (&l.0, 1.0, true))) {
         let Some(cue) = cues.0.resolve(&play.cue) else { continue };
         let Some(file) = bank.0.get(&cue.sound) else { continue };
         let at = match play.at {
@@ -518,7 +526,8 @@ fn play_cues(
             _ => 1.0,
         };
         let live = instances.iter().filter(|(c, _)| c.0 == cue.cue).count() + started.iter().filter(|c| **c == cue.cue).count();
-        if distance_gain <= 0.0 || one_shots >= MAX_ONE_SHOTS || (cue.max_instances > 0 && live >= usize::from(cue.max_instances)) {
+        let culled = distance_gain <= 0.0 || one_shots >= MAX_ONE_SHOTS || (cue.max_instances > 0 && live >= usize::from(cue.max_instances));
+        if culled && !line {
             continue;
         }
         one_shots += 1;
@@ -529,6 +538,10 @@ fn play_cues(
         let start = Start { spatial, pitch: Some(pitch), distance_gain: Some(distance_gain) };
         let mut e = spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &start);
         e.insert(CueInstance(cue_id));
+        if let Some(p) = at {
+            // Its place in its first frame already: transforms are propagated only at the frame's end.
+            e.insert(GlobalTransform::from_translation(p));
+        }
         match play.at {
             SoundAt::Listener => {}
             SoundAt::Point(p) => {
@@ -620,12 +633,13 @@ fn apply_volumes(volumes: Res<AudioVolumes>, session: Option<Res<SessionMute>>, 
     }
 }
 
-/// Advances the duck envelopes from the buses that sound now (any voice with a level, any
+/// Advances the duck envelopes from the buses that sound now (any voice with a level that is not out of earshot, any
 /// music voice) and the host's holds, and writes the duck gains into the mixer.
 fn duck_buses(
     time: Res<Time<Real>>,
     mut ducking: ResMut<AudioDucking>,
-    voices: Query<&Voice>,
+    listener: Query<&GlobalTransform, With<SpatialListener>>,
+    voices: Query<(&Voice, Option<(&SpatialVoice, &GlobalTransform)>)>,
     music: Res<Music>,
     mut mixer: ResMut<AudioMixer>,
 ) {
@@ -633,8 +647,10 @@ fn duck_buses(
         return;
     }
     let mut playing = [false; Bus::COUNT];
-    for v in &voices {
-        playing[v.bus as usize] |= v.level > 0.0;
+    let ear = listener_pos(&listener);
+    for (v, place) in &voices {
+        let near = place.zip(ear).is_none_or(|((s, at), ear)| s.0.gain(at.translation().distance(ear)) > 0.0);
+        playing[v.bus as usize] |= near && v.level > 0.0;
     }
     playing[Bus::Music as usize] |= music.0.voices().any(|(_, level)| level > 0.0);
     ducking.0.tick(time.delta_secs(), |bus| playing[bus as usize]);

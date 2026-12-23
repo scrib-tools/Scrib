@@ -105,6 +105,8 @@ is shown as a dialogue line and the service does not open.
   (`mw.restock`), not a negative count (`sf_rpg` counts are `u32`).
 - **Merchant equipping**: OpenMW lets merchants equip what they buy unless `prevent merchant equipping` is set
   (`tradeitemmodel.cpp` `transferItems`). Option below.
+- **Levelled lists** (4e718b50 `mwworld/containerstore.cpp` `addInitialItemImp`): rolled once at the player's level, the
+  restocking sign kept on what they give. How that meets a look dressed earlier: "As built", SH1.
 
 ### Shared input: `BarterTerms`
 
@@ -382,6 +384,13 @@ A5 (2026-12-22, unit + headless tests, no look): spells in game (`mw_rpg::spell_
 a spell a script took from a seller is still sold (decided by the agents, owner to confirm). `Grant` queues the spell
 (`PaidSpell`), `teach_spells` sends `EffectOp::Learn`; the book has it on the next fixed tick, until then it counts as
 known, so no second payment. One not in the book two ticks later (a load came between) is for sale again.
+SH1 (2026-12-23, unit + headless tests, no look, no install): levelled lists in the stock (`dialogue/shop_stock.rs`), no switch.
+A list the look took a worn or held piece from gives that same pick (rolled by the record at level 1, as
+`mw_actors::body`); every other list rolls by the actor's key and the player's level at the first dealing. What the
+look wears and holds is equipped as `autoEquip` does (best by value, the weapon too), so not for sale: a single restocking
+piece that is worn is not sold, of several one is worn and the rest stay endless. Creature records fill a store too, but
+no creature can be talked to yet (`Rpg::add_actor` takes NPCs). No migration: a store in an older save keeps what it
+had, without its lists' items, and is never refilled. Containers and wares the merchant owns are not sold yet (`owned_stock`).
 Detail: [archive/services-adapter-history.md](archive/services-adapter-history.md).
 
 ## Build plan (one deliverable per slice; framework SV1-SV3 first)

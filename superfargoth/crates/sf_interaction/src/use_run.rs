@@ -205,7 +205,7 @@ pub fn keep_correction(rotation: Quat, subject: Vec3, target: Vec3, within: f32,
 }
 
 /// A prop track's offset from its start frame after `progress` (0-1) of the track, in the object frame:
-/// `(translation, rotation about the hinge point)`. `follow_hand` and `none` stay.
+/// `(translation, rotation about the hinge point)`. `follow_hand`, `before_body` and `none` stay.
 #[must_use]
 pub fn track_offset(motion: &PropMotion, class: &PropClass, bounds: &Bounds, progress: f32) -> Frame {
     let p = progress.clamp(0.0, 1.0);
@@ -216,7 +216,7 @@ pub fn track_offset(motion: &PropMotion, class: &PropClass, bounds: &Bounds, pro
             let r = Quat::from_axis_angle(*axis, angle * p);
             Frame { translation: hinge - r * hinge, rotation: r }
         }
-        PropMotion::FollowHand | PropMotion::None => Frame::default(),
+        PropMotion::FollowHand | PropMotion::BeforeBody { .. } | PropMotion::None => Frame::default(),
     }
 }
 

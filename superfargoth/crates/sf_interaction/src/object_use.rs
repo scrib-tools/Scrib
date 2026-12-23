@@ -155,6 +155,10 @@ pub enum PropMotionData {
     Slide { axis: String, distance: f32 },
     /// Turns about a class axis through the keypoint `at` (a lid), degrees.
     Hinge { axis: String, at: String, angle: f32 },
+    /// Held up before the body, off the hands: its centre at `at` from the body point `point` (`sf.anim.hand_frame`
+    /// `points`), in the body's facing frame (+X its left, +Y up, +Z ahead; metres on a body of scale 1, turn in degrees).
+    /// `keep` rules turn it there and every hand reaches its grip (a page read standing, a tray).
+    BeforeBody { point: String, at: FrameData },
     /// Stays put, hands only (wiping a table).
     None,
 }
@@ -575,6 +579,8 @@ pub enum PropMotion {
     FollowHand,
     Slide { axis: Vec3, distance: f32 },
     Hinge { axis: Vec3, at: String, angle: f32 },
+    /// [`PropMotionData::BeforeBody`].
+    BeforeBody { point: String, at: Frame },
     None,
 }
 
@@ -945,6 +951,13 @@ impl<'a> Check<'a> {
         let prop_motion = match &data.prop_motion {
             PropMotionData::FollowHand => PropMotion::FollowHand,
             PropMotionData::None => PropMotion::None,
+            PropMotionData::BeforeBody { point, at } => {
+                if !table.frames.values().any(|f| f.points.contains_key(point)) {
+                    self.issue(Problem::BadValue, "prop_motion.before_body.point", format!("no skeleton family has a body point {point:?}"));
+                    return None;
+                }
+                PropMotion::BeforeBody { point: point.clone(), at: at.frame() }
+            }
             PropMotionData::Slide { axis, distance } => match self.class_axis("prop_motion.slide.axis", axis, class) {
                 Some(axis) if distance.is_finite() => PropMotion::Slide { axis, distance: *distance },
                 _ => PropMotion::None,

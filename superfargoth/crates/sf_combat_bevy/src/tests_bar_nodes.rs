@@ -159,3 +159,44 @@ fn a_colour_the_theme_sheet_writes_becomes_the_base_and_still_fades() {
     frame(&mut app, 100 + 195);
     assert_eq!(part(&app, bar.health).1.0, themed.with_alpha(0.5), "and fades (alpha 0.5 at 3.25 s)");
 }
+
+/// Over the enemy at another interface size too, and as clear as the layout says without adding up; a colour the theme
+/// writes stays the base of both fades.
+#[test]
+fn the_target_bar_keeps_its_place_at_another_interface_size_and_fades_with_the_layout() {
+    use sf_ui::{HudLayoutDef, HudPlace};
+    use sf_ui_bevy::{HudLayout, HudLayoutPlugin, HudShaped};
+    let Scene { mut app, me, dummy, .. } = scene();
+    app.add_plugins(HudLayoutPlugin).insert_resource(bevy_ui::UiScale(1.6));
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_hud_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let row = r#"[define(kind: "ui.hud_part", id: "hud.target", value: (move: false, resize: false))]"#;
+    assert!(sf_records::apply_record_file(&mut db, source, row, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    let place = HudPlace { opacity: Some(0.5), scale: Some(2.0), offset: Some((50.0, 50.0)), ..HudPlace::default() };
+    let mut layout = app.world_mut().resource_mut::<HudLayout>();
+    layout.set_records(&db);
+    layout.set_player(HudLayoutDef { parts: [("hud.target".to_owned(), place)].into(), ..HudLayoutDef::default() });
+    app.world_mut().entity_mut(me).insert(LockOn(dummy));
+    frame(&mut app, 2);
+    let theme = Color::srgba(0.1, 0.2, 0.3, 0.8);
+    let (bar, _, node, _) = root(&mut app, BarKind::Target);
+    let style = *app.world().resource::<EnemyBarStyle>();
+    let (Val::Px(left), Val::Px(top)) = (node.left, node.top) else { panic!("{node:?}") };
+    assert!(((left + style.target_width / 2.0) * 1.6 - 640.0).abs() < 1e-2 && ((top + style.target_height) * 1.6 - 360.0).abs() < 1e-2, "{left} {top}");
+    assert!(app.world().get::<HudShaped>(bar.track).is_none() && app.world_mut().query::<&HudShaped>().iter(app.world()).count() == 0, "not moved, not scaled");
+    assert_eq!(part(&app, bar.health).1.0, style.health.with_alpha(style.health.alpha() * 0.5));
+    let write = move |mut colours: Query<&mut BackgroundColor>, mut done: Local<bool>| {
+        if !std::mem::replace(&mut *done, true) {
+            colours.get_mut(bar.health).unwrap().0 = theme;
+        }
+    };
+    app.add_systems(bevy_app::Update, write);
+    for _ in 0..100 {
+        frame(&mut app, 2);
+    }
+    assert_eq!(part(&app, bar.health).1.0, theme.with_alpha(theme.alpha() * 0.5));
+    app.world_mut().resource_mut::<HudLayout>().set_player(HudLayoutDef::default());
+    frame(&mut app, 2);
+    assert_eq!(part(&app, bar.health).1.0, theme);
+}

@@ -66,7 +66,7 @@ Doom 2016's attack tokens [V GDC]. **View-independent**: no term reads the targe
 
 ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality, then a weighted, seeded choice.
 - **Inputs** (`PickInput`): own fighter, `FightState`, `ActionState` (current move, clock, open `Accept`/`Cancel` windows),
-  vitals; the delayed target view (C6c) `TargetView { dist_m, bearing_deg, height_m, speed_mps, phase, poise_broken,
+  vitals; the delayed target view (C6c) `TargetView { dist_m, bearing_deg, height_m, tall_m, speed_mps, phase, poise_broken,
   behind, guard_up }` with `TargetPhase { Idle, Startup { move, ticks_to_hit }, Active, Recovery { ticks_left }, Guarding,
   Dodging, Reacting(Tier), Down, Casting }` (from the target's `FightState`/`ActionState` and its compiled sheet); own
   cooldowns; `PickMemory`; token status; difficulty row; tick and fighter id.
@@ -75,9 +75,11 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
   the strike volume touches a body inside the hit windows, socket track; points behind or beside do not count, BG-422),
   `arc_deg` (twice the smaller side it covers around straight ahead, plus `Turn` rate × startup). At pick time:
   `reach_max = sweep_m + travel_m + target hurt radius`, `reach_min` = the row's override or 0; legal when `reach_min ≤ d ≤
-  reach_max`, `|bearing| ≤ arc_deg / 2` and `-.pick.height_reach_m ≤ height_m ≤ max(.pick.height_reach_m, rise_m)` (feet to
-  feet: a target on a ledge overhead is near seen from above and out of reach; the fighter closes in). `rise_m`: the highest
-  feet the blade still touches at half its reach (`blade_rise`); no measured blade: the top of the fighter's own body.
+  reach_max`, `|bearing| ≤ arc_deg / 2` and `-max(.pick.height_reach_m, drop_m) ≤ height_m ≤ max(.pick.height_reach_m, rise_m)`
+  (`MoveReach::goes_to`; ground to ground, a hover does not count: a target on a ledge overhead is near seen from above and out of
+  reach; the fighter closes in). `rise_m`, `drop_m`: the highest and lowest feet the blade still touches at half its reach
+  (`blade_heights`); no measured blade: the top of the fighter's own body, and the target's head at the fighter's feet. A shot goes
+  to any height. The chase asks the same rule of the openers it has standing (`Standing::hits`, nav.md "Links").
   As built (BG-454): a blade's reach comes from the held weapon and the target's limbs at run time (`blade_reach`), not from the table.
 - **Legality**: startable now (an opener from `Loco`, or a chain `from` the running move inside its `Accept` window), off
   cooldown, `rules.can_start` true, row gates pass, token held or kind `None`, phase gate (boss phases).

@@ -1492,6 +1492,20 @@ mod tests {
         assert_eq!(var(&rpg, 0, &other, "c"), None, "another stack id names nothing");
     }
 
+    /// What the engine tells an item's script (`OnPCRepair`).
+    #[test]
+    fn the_game_sets_a_carried_items_variable() {
+        let (mut rpg, mut scripts) = new_game_with(carried());
+        let ring = pick_up(&mut rpg);
+        tick_at(&mut rpg, &mut scripts, RegionCell::Exterior(0, 0));
+        let LocalKey::Stack { stack, .. } = ring else { unreachable!() };
+        let stack = StackId(u32::try_from(stack).unwrap());
+        assert!(rpg.set_carried_local(stack, &id("c"), 10.0));
+        assert!(!rpg.set_carried_local(stack, &id("nope"), 1.0) && !rpg.set_carried_local(StackId(999), &id("c"), 1.0));
+        tick_at(&mut rpg, &mut scripts, RegionCell::Exterior(0, 0));
+        assert_eq!(c(&scripts, ring), Some(11.0), "its script goes on from there");
+    }
+
     #[test]
     fn an_item_leaving_the_inventory_drops_its_instance() {
         let (mut rpg, mut scripts) = new_game_with(carried());

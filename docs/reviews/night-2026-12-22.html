@@ -1,22 +1,23 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, night of 22 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
 <h1>Scrib, night of 22 to 23 December 2026</h1>
-<p>From New Game you can now play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays all of it with keys and mouse, twice in a row. On 23 December it also got through with a normal character of 45 health, and at 11:26 once more on the newest main version (with 500 health). Weapons now deal their own damage by default, as you agreed. Two things keep it from counting as finished: that run has to work twice in a row, and its frame rate is not measured on that route.</p>
+<p>From New Game you can now play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays all of it with keys and mouse, twice in a row. On 23 December it also got through with a normal character of 45 health. Weapons deal their own damage by default from the next batch on; in the main version that is still off. Two things keep it from counting as finished: that run has to work twice in a row, and its frame rate is not measured on that route.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in, one run each. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High (23 December, 02:35)</td><td>15.2 ms, 66 fps (16.7: met)</td><td>22.0 ms (20: missed)</td></tr>
-<tr><td>Balmora, walking, Medium (23 December, 02:38)</td><td>13.3 ms, 75 fps (11.1: missed)</td><td>19.1 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, High (23 December, 14:39)</td><td>15.6 ms, 64 fps (16.7: met)</td><td>22.9 ms (20: missed)</td></tr>
+<tr><td>Balmora, walking, Medium (23 December, 16:00)</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>19.8 and 22.1 ms, two runs (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High (22 December, 23:26)</td><td>17.3 ms, 58 fps (16.7: missed)</td><td>19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium (22 December, 23:26)</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.9 ms (13.3: missed)</td></tr>
 </table>
-<p>The two standing lines come from a measuring mode that animated all 356 people of the town in full. The graphics card was the limit there, so the typical frame is probably right. That fault is gone in the walking runs. The standing scene was to be measured again, but somebody was using the machine.</p>
-<p>What got faster: the game recomputed every river and lake on every frame. Without that, Balmora on High at 1920x1080 went from 26.7 to 13.3 ms. It repairs a slowdown that came in on 21 December. High is still 1.9 ms slower, standing at 1440p, than on 14 December, mostly from water, glass and the fog on them.</p>
-<p>Two changes meant to calm the stutter while walking, on since yesterday, show no gain in one run each. Two others would bring High under its target when standing, but may change the picture, so they wait for your eyes: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
+<p>The two standing lines come from a measuring mode that animated all 356 people of the town in full. The graphics card was the limit there, so the typical frame is probably right. That fault is gone in the walking runs.</p>
+<p><b>Medium walking is of 604e01983, High walking of dd49cf0dc (both the next batch); the standing lines are older.</b> High lost 0.5 ms against the build of 02:30, within the noise. Medium had lost 1.1 ms (13.3 before) to many small game systems; about half of that is still missing in the 13.9. Running those small systems one after another, instead of handing each to another core, saved about 0.5 ms in each of two groups, in every run, so it is now on. A third group lost 0.5 ms that way and stays as it was. All three together gave 13.5 ms; the pair that ships has no frame number of its own yet.</p>
+<p>What got faster: the game recomputed every river and lake on every frame. Without that, Balmora on High at 1920x1080 went from 26.7 to 13.3 ms. High is still 1.9 ms slower, standing at 1440p, than on 14 December, mostly from water, glass and the fog on them.</p>
+<p>Two changes meant to calm the stutter while walking show no gain in one run each. Two others would bring High under its target when standing, but may change the picture, so they wait for your eyes: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
-<p>Everything in this list was seen in the running game.</p>
+<p>Seen in the running game, unless a line says otherwise.</p>
 <ul>
 <li><b>Make a character.</b> New Game asks for name, race, sex, class and birthsign, in any order, with your numbers beside it. Your body, hands and height follow. You start with your class's skills, spells and one iron weapon.</li>
 <li><b>Leave and come back.</b> Quitting saves first; Continue brings you back to the same place, day, bag and journal. A damaged save no longer stops you: the newest good one loads and a line says so.</li>
@@ -25,13 +26,15 @@
 <li><b>Cast spells.</b> X casts, Z (the key marked W on your keyboard) changes spell. On yourself and by touch.</li>
 <li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out with the reason and not sold.</li>
 <li><b>Pick locks and disarm traps</b> with the tool in hand, on E. The chance is Morrowind's.</li>
+<li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. The scripted player did all of it in one run on 23 December at 14:52, on the next batch.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
-<li><b>Read</b> letters and notes from your bag.</li>
+<li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open (seen 23 December, 12:14).</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
 <li><b>Meet people on every floor.</b> Stairs that rise at 45 degrees are now on their walking map (BG-407). The scripted player used it to walk down them; a person following you up them was not tried.</li>
 <li><b>Walk</b> with Caps Lock held.</li>
 <li><b>Drink a potion in the bag and save there:</b> after loading, the effect is still there. Before, bottle and effect were both gone.</li>
 <li><b>No safe spot on a table or crate:</b> a fighter strikes as high as their weapon goes. People in a fight now hold the weapon they fight with.</li>
+<li><b>Pull a lever, press a button, climb a ladder</b> (next batch; tried in the test place for things to touch): the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
 <li><b>Put a pin on the map</b> with the right mouse button (the map offers it; placing one was not tried).</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
 </ul>
@@ -44,10 +47,9 @@
 <li>Books lying in the world open with E and have a Take button.</li>
 <li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
 <li>Your own footsteps, by the boots you wear.</li>
-<li>People block your way. You slide round them; they may still walk into you (BG-431).</li>
 <li>Murder counts as a crime.</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
-<li>Hit in the middle of a climb, you no longer end up inside the ledge; walking slowly off an edge, you slide off it.</li>
+<li>Hit in the middle of a climb, you no longer end up inside the ledge.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
@@ -57,7 +59,6 @@
 <tr><td>Rings and clothes that work while worn (seen working)</td><td><code>set magic.worn.enabled true</code></td></tr>
 <tr><td>Items and scrolls that cast</td><td><code>set magic.items.enabled true</code></td></tr>
 <tr><td>Picking a lock by hand (only a test opened one this way)</td><td><code>set lock.by_hand true</code></td></tr>
-
 <tr><td>A fighter leans toward a low target (12 hits of 23 with it, 10 of 21 without)</td><td><code>set combat.lean.enabled true</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
 <tr><td>Bows: draw, aim, shoot</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
@@ -74,7 +75,6 @@
 <li>Cave rats bit twice as hard as the original's odds allow (BG-433).</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
-<li>Your own step toward a foe now also goes as far as a dagger or short sword needs (BG-455). Tested, not yet seen in the game.</li>
 <li>The use prompt chose somebody behind you instead of the door you faced (BG-405).</li>
 <li>A stolen thing stayed drawn on its shelf, and the robbed smith hit you to death while the guard talked (BG-383, BG-384).</li>
 </ul>
@@ -83,8 +83,8 @@
 <li><b>Bows shoot with the real game data since 23 December, 12:10</b> (one arrow, in the archery test level; it hit). Crossbows and throwing knives have their animations too but were not tried. All three are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is usually lost.</b> With real weapon damage, a scripted player won it once and then failed four times in a row. In the last two tries only one of the player's four swings hit. The cause is not known yet (BG-456).</li>
-<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). Most of the cause is not known.</li>
+<li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it twice (the last time on 23 December, 14:52) and lost four times in between. Why its swings miss is not known (BG-456).</li>
+<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). One cause is gone: the paths of every house behind a nearby door were planned again some 80 times a walk, now never (BG-497). Near a lamp, all lamp shadows are still redrawn at once. A limit of 4 a frame left 1 and 6 frames over 25 ms on Medium, against 14 and 9 without; lamp shadows may then come a few frames late, so it stays off until you have looked (<code>shadow.lamp.static_faces_per_frame</code>).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>
@@ -99,5 +99,5 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>Nothing at the moment. The work of eleven helpers is in the main version since 11:11 on 23 December. The next batch waits for its automatic tests and one run in the real game.</p>
+<p>Nothing was refused. The main version has the first five batches since 14:05 on 23 December, and its test scenes open again. The next batch joins ten helpers' work (faces and hair, themes, your own HUD layout, more by controller, ladders, fuller shops). New Game, save, quit and Continue give the same world in it; most of the rest has not been looked at in the game. It waits for its automatic tests and for the cause of the lost frame time. The test player that should play quests without a window still finds no main menu. On by default without having been seen working: the hand reaching out on use, people and you blocking each other (off: <code>set move.bodies_block.enabled false</code>), and sliding off an edge (off: <code>set move.edge_slide.enabled false</code>).</p>
 </body></html>

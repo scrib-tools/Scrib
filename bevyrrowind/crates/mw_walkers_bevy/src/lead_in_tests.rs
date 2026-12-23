@@ -58,8 +58,8 @@ static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_
 const CHAIR_A: Vec3 = Vec3::new(2.0, 0.0, 0.0);
 pub(super) const PULL: &str = "use.pull_out.chair";
 pub(super) const PUSH: &str = "use.push_in.chair";
-const OPEN_MIN: u64 = 8 * 60;
-const UNTIL_MIN: u64 = 9 * 60;
+pub(super) const OPEN_MIN: u64 = 8 * 60;
+pub(super) const UNTIL_MIN: u64 = 9 * 60;
 
 /// The walk for every reference; the use clips with their marks (contact at 0.2 s, release at 0.8 s).
 struct Clips(sf_anim::Clip, bool);
@@ -167,12 +167,12 @@ pub(super) fn setup() -> (App, BodyId) {
 
 /// A wanderer 1 m south of home whose body plays `uses`, its stack: the wander, then a schedule `UseNear` of the
 /// chairs until 09:00.
-fn spawn_user(app: &mut App, uses: &[&str]) -> Entity {
+pub(super) fn spawn_user(app: &mut App, uses: &[&str]) -> Entity {
     spawn_user_with(app, Animator::new(asset(uses)))
 }
 
 /// [`spawn_user`] drawn by `animator`.
-fn spawn_user_with(app: &mut App, animator: impl Bundle) -> Entity {
+pub(super) fn spawn_user_with(app: &mut App, animator: impl Bundle) -> Entity {
     let e = spawn_wanderer(app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
     let body = app.world_mut().spawn(animator).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(body);
@@ -230,7 +230,7 @@ fn feet_at_start(app: &mut App, e: Entity, use_id: &str, ticks: usize, mut each:
     None
 }
 
-fn holds_claim(app: &App) -> bool {
+pub(super) fn holds_claim(app: &App) -> bool {
     app.world().resource::<InteractionClaims>().0.hold(UserKey::Actor(ActorKey(1))).is_some()
 }
 

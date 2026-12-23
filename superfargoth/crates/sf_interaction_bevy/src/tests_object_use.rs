@@ -146,7 +146,7 @@ mod runtime {
     fn holder(app: &mut App, hand: Frame, clock: Option<Arc<UseTimeline>>) -> Entity {
         let bones = [("hand_r".to_owned(), hand), ("hand_l".to_owned(), hand), ("head".to_owned(), at(0.0, 1.6, 0.0))].into();
         let user = ObjectUser { skeleton: "humanoid".into(), right_handed: true, tags: smallvec::SmallVec::default() };
-        app.world_mut().spawn((user, HolderBones(bones), UseClock { timeline: clock, ..UseClock::default() })).id()
+        app.world_mut().spawn((user, HolderBones(bones, None), UseClock { timeline: clock, ..UseClock::default() })).id()
     }
 
     fn at(x: f32, y: f32, z: f32) -> Frame {
@@ -464,6 +464,74 @@ mod runtime {
         assert!(matches!(ended.as_slice(), [e] if e.outcome == UseOutcome::Stopped && e.prop == prop), "{ended:?}");
         assert!(drain::<UseNext>(&mut app).is_empty());
         assert!(app.world().get::<ActiveUse>(h).is_none() && app.world().get::<UseProp>(prop).is_none());
+    }
+
+    /// A made-up flat board held up before the body: no clip, both hands on its short edges, its face kept toward the mouth.
+    const BOARD: &str = r#"[
+        define(kind: "sf.interact.prop_class", id: "board", value: (keypoints: { "edge_left": "max_x", "edge_right": "min_x" })),
+        define(kind: "sf.interact.use", id: "board.show", value: (
+            hands: both,
+            grips: { "left": (at: "edge_left", palm: (t: (0.0, -0.01, 0.0))), "right": (at: "edge_right", palm: (t: (0.0, -0.01, 0.0))) },
+            prop_motion: before_body(point: "mouth", at: (t: (0.0, -0.4, 0.4), r: (-20.0, 0.0, 0.0))),
+            keep: [(axis: "up", toward: "bone:mouth", within: 5.0)],
+            clips: "use.show.board",
+            on_interrupt: stow,
+        )),
+    ]"#;
+    const SHEET: Bounds = Bounds { min: Vec3::new(-0.3, 0.0, -0.2), max: Vec3::new(0.3, 0.004, 0.2) };
+
+    #[test]
+    fn a_board_before_the_body_has_both_palms_on_its_edges_faces_the_mouth_and_leaves_nothing() {
+        let mut app = app(&[USES, BOARD]);
+        // A body half the size again, turned to face +X.
+        let (facing, scale) = (Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), 1.5);
+        let h = holder(&mut app, at(0.0, 0.9, 0.0), None);
+        app.world_mut().get_mut::<HolderBones>(h).unwrap().1 = Some(crate::HolderBody { rotation: facing, scale: Vec3::splat(scale) });
+        let rest = at(1.0, 0.8, 0.0);
+        let prop = start(&mut app, h, "board.show", rest, SHEET);
+        frame(&mut app, h, 0.0, None);
+        let first = app.world().get::<UseHands>(h).unwrap().clone();
+        assert!(first.ik.iter().flatten().all(|(_, w)| *w < 0.05), "the hands rise, they do not jump: {:?}", first.ik);
+        assert!(gap(&app.world().get::<UseProp>(prop).unwrap().world, &rest) < 0.05, "taken from where it lies");
+        for _ in 0..90 {
+            frame(&mut app, h, 0.0, None);
+        }
+        let held = *app.world().get::<UseProp>(prop).unwrap();
+        assert_eq!(held.placement, PropPlacement::OnBody);
+        let centre = compose(&held.world, &Frame { translation: SHEET.centre(), rotation: Quat::IDENTITY }).translation;
+        let mouth = Vec3::new(0.0, 1.6, 0.1);
+        let wanted = mouth + facing * (Vec3::new(0.0, -0.4, 0.4) * scale);
+        assert!(centre.distance(wanted) < 1e-4, "{centre} for {wanted}");
+        assert!((facing.inverse() * centre).z > 0.0, "ahead of the body");
+        let off = (held.world.rotation * Vec3::Y).angle_between(mouth - centre).to_degrees();
+        assert!(off <= 5.01, "the face is {off} deg off the mouth");
+        // Each palm (the bone 8 cm behind it) on its own edge, 1 cm behind the board; the left hand to the body's left.
+        let hands = app.world().get::<UseHands>(h).unwrap().clone();
+        assert_eq!(hands.fixed, [false; 2], "the targets go with the body");
+        for (side, x) in [(LEFT, 0.3), (RIGHT, -0.3)] {
+            let (target, weight) = hands.ik[side].unwrap();
+            assert!((weight - 1.0).abs() < 1e-6 && target.translation.is_finite());
+            let palm = compose(&target, &at(0.0, 0.08, 0.0)).translation;
+            let edge = compose(&held.world, &at(x, 0.002 - 0.01, 0.0)).translation;
+            assert!(palm.distance(edge) < 1e-4, "side {side}: {palm} for {edge}");
+            assert!((facing.inverse() * (palm - centre)).x * x > 0.0, "side {side} on its own side");
+        }
+        // Put away: nothing dropped, no hand target left.
+        app.world_mut().write_message(InterruptUse { holder: h, cause: InterruptCause::Stagger });
+        frame(&mut app, h, 0.0, None);
+        let ended: Vec<UseEnded> = app.world_mut().resource_mut::<Messages<UseEnded>>().drain().collect();
+        assert!(matches!(ended.as_slice(), [e] if e.outcome == UseOutcome::Stowed), "{ended:?}");
+        assert!(app.world().get::<UseHands>(h).is_none() && app.world().get::<ActiveUse>(h).is_none() && app.world().get::<UseProp>(prop).is_none());
+    }
+
+    #[test]
+    fn a_board_held_at_an_unknown_body_point_is_one_issue_and_no_use() {
+        let mut app = App::new();
+        app.add_message::<crate::ObjectUseChanged>();
+        rebuild_object_use_data(app.world_mut(), &db(&[USES, &BOARD.replace("point: \"mouth\"", "point: \"tail\"")]), &Vocabulary::default());
+        let data = app.world().resource::<crate::ObjectUseData>();
+        assert_eq!(data.issues().len(), 1, "{:?}", data.issues());
+        assert!(data.get(&RecordId::new("board.show")).is_none());
     }
 }
 

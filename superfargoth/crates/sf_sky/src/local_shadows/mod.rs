@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 use crate::shadow_atlas::{AtlasRect, BuddyAtlas};
 
-pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, QUEUE_FLOOR, TUNABLES, V2};
+pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, QUEUE_FLOOR, STATIC_FACES_PER_FRAME, TUNABLES, V2};
 
 /// Faces of a point light.
 pub const FACES: usize = 6; // tunables: const (layout: the six cube faces)
@@ -273,6 +273,17 @@ impl Default for Fit {
     }
 }
 
+/// What the static layers may draw in one frame. The first stale one always draws. A face costs the
+/// render thread its views, bind groups and passes whatever it holds, so casters alone do not bound a
+/// frame: outdoors, where a face holds a few batches, a resize of every lamp drew some 30 faces at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawBudget {
+    /// `shadow.lamp.draws_per_frame`.
+    pub casters: u32,
+    /// `shadow.lamp.static_faces_per_frame`.
+    pub faces: u32,
+}
+
 /// The policy: per-face records, the queue, the two atlases.
 #[derive(Debug)]
 pub struct LocalShadows {
@@ -351,9 +362,9 @@ impl LocalShadows {
     }
 
     /// One frame: forget lights not in `lights`, give tile sets in importance order, find stale
-    /// layers, draw them in queue order, static ones within `budget` casters (`None`: unlimited, a
-    /// door fade at black), and return each light's plan.
-    pub fn plan(&mut self, lights: &[LightInput], budget: Option<u32>) -> Vec<(LightId, LightPlan)> {
+    /// layers, draw them in queue order, static ones within `budget` (`None`: unlimited, a door
+    /// fade at black), and return each light's plan.
+    pub fn plan(&mut self, lights: &[LightInput], budget: Option<DrawBudget>) -> Vec<(LightId, LightPlan)> {
         self.frame += 1;
         let frame = self.frame;
         let mut stats = FrameStats { unconfirmed: self.stats.unconfirmed, ..FrameStats::default() };
@@ -505,7 +516,7 @@ impl LocalShadows {
     fn draw(
         &mut self,
         mut candidates: Vec<Candidate>,
-        budget: Option<u32>,
+        budget: Option<DrawBudget>,
         frame: u64,
         stats: &mut FrameStats,
     ) -> HashMap<LightId, LightPlan> {
@@ -525,7 +536,10 @@ impl LocalShadows {
             // lights bypass its update budget. The budget is the static layers' own (BG-235: movers
             // alone cost ten budgets in a busy room, which left one static layer a frame), and the
             // first one always draws, so nothing starves.
-            let fits = c.which == Which::Dynamic || budget.is_none_or(|b| static_spent == 0 || static_spent.saturating_add(c.cost) <= b);
+            let fits = c.which == Which::Dynamic
+                || budget.is_none_or(|b| {
+                    stats.static_draws == 0 || stats.static_draws < b.faces && static_spent.saturating_add(c.cost) <= b.casters
+                });
             let (layer, atlas) = match c.which {
                 Which::Static => (&mut face.stat, &mut self.static_atlas),
                 Which::Dynamic => (&mut face.dyn_, &mut self.live_atlas),

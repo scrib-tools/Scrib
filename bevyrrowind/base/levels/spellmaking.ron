@@ -1,0 +1,47 @@
+// Synthetic test level (docs/specs/test-levels.md): the spellmaker's room (crafting-adapter.md "Spellmaking", scene
+// `level-spellmaking`, check SPM-1). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. A 10 m square room with
+// 3 m walls, a spellmaker 3 m in front of the player, gold for a few spells in the bag. In the conversation "Spellmaking"
+// opens the screen (the scene switches `spellmaking.enabled` on).
+// Ids, looked up 2026-12-23, none checked against Morrowind's own data yet:
+// - the spellmaker: UESP "Morrowind:Estirdalin" (id `estirdalin`, Balmora Guild of Mages, services "Spellmaking") and UESP
+//   "Morrowind Spell Merchants" (the same), both as a search engine quotes them, the site itself could not be opened;
+// - the spells' ids and costs: github.com/IllyaMoskvin/tes3mp-mbsp `spells/vanilla.json`; what they do: `fortitude`
+//   github.com/cryxli/tes3 `npc/eldrilu_dalen.html`, `fireball` the same repo's `data/spells.js`, `hearth heal` UESP
+//   "Morrowind:Spells" (quoted by the search engine). The costs agree.
+// `level/spellmaking_lab_tests.rs` checks them over a real install.
+(
+    name: "spellmaking",
+    description: "10 m square room, a spellmaker 3 m in front of the player, who has gold and knows three spells to take effects from",
+    weather: Some("clear"),
+    hour: Some(12.0),
+    // Known from the start; their effects are what the spellmaker offers. The first one is readied.
+    player_known: [
+        // Fire Damage: at target.
+        "fireball",
+        // Fortify Attribute (Endurance): asks which attribute.
+        "fortitude",
+        // Restore Health on self.
+        "hearth heal",
+    ],
+    player_items: [
+        ("gold_001", 5000),
+    ],
+    cameras: [
+        // Over the player's start: they drop here, facing the spellmaker.
+        (name: "room", eye: (0.0, 2.2, 2.0), target: (0.0, 1.0, -1.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 2.0)),
+        (name: "spellmaker", at: (0.0, 0.0, -1.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (14.0, 14.0))),
+        (name: "wall-north", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, -5.15), material: Grey),
+        (name: "wall-south", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, 5.15), material: Grey),
+        (name: "wall-west", shape: Box(size: (0.3, 3.0, 10.0)), at: (-5.15, 0.0, 0.0), material: Grey),
+        (name: "wall-east", shape: Box(size: (0.3, 3.0, 10.0)), at: (5.15, 0.0, 0.0), material: Grey),
+    ],
+    actors: [
+        (id: "estirdalin", spawn: "spellmaker"),
+    ],
+)

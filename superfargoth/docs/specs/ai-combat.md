@@ -91,8 +91,16 @@ combat-npc.md open question 1, answered here: same pools).
 
 Methods of task `combat`, in priority order (shared library, ai.md "Behaviours"):
 1. **engage** (target Alerted and seen): `Engage(target)`, a long-running operator (below).
-2. **reposition** (target seen, no full path: on a roof, across water): `MoveTo` the partial path's end facing the
-   target, then `Wait` `ai.combat.reposition_wait_s`, re-checked by monitoring (a path appears → engage).
+2. **reposition** (target seen, no way to it: on a roof, across water; decided by the agents, owner to confirm). No way = the
+   path failed, or its end does not count. An end counts on the target's level (a step up or down) within the ring, or where the
+   fighter hits from it without coming nearer: within its openers' sweep (`NpcBrain::reach_m`, no travel) less the arrival
+   radius, by the picker's own height rule (combat-npc.md). So it fights from below whom it reaches at a ledge's edge, and backs
+   off from one a step farther in, also when that step is taken in the fight. The fighter goes
+   `ai.combat.unreachable_back_m` away, or as far as the ground goes, and stands facing the target. It asks again after
+   `ai.combat.reposition_wait_s` or when the target moved, and stands until a path leads there; a clear view of the ground to
+   the target ends it at once. The target counts as out of reach meanwhile (AI15a), so another hostile is taken instead.
+   OpenMW's `aicombat.cpp` does alike: only a full path counts, near enough to hit is as good, else it stops attacking, runs
+   off and looks again after a while. We neither drop the hostility nor flee.
 3. **search** (band Searching): the AI8f search at the LKP, unchanged.
 4. **hold** (none of the above): `Face` the LKP and `Wait`; the drive drops when the hostility is forgotten.
 
@@ -166,6 +174,9 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 - **Struck from afar** (as built): from `flee_m` or farther off, the place asked for is `flee_m` plus that distance from the
   threat, so the actor runs at least `flee_m`; `flee_m` alone would be met where they stand. From nearer it stays `flee_m`: two
   metres more broke flights in closed yards (the only place that far lay behind the threat, which is no way).
+  When the only place that far lies behind the threat (a wall or a shore close behind the actor), the way comes more than
+  `nearer_m` nearer to it and is not taken; half of `flee_m` farther is asked for, then half again, down to `replan_m`: the
+  actor runs to the wall and stands there.
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says
@@ -200,8 +211,10 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.combat.switch_margin | 0.15 | 0-1 | a new target must beat the current by this |
 | ai.combat.commit_s | 2.0 | 0-10 s | minimum time in the combat drive |
 | ai.combat.engage_m | 1.0 | 0-5 m | beyond the ring: approach, inside: C6 |
-| ai.combat.reposition_wait_s | 3.0 | 0.5-20 s | wait at a partial path end |
+| ai.combat.reposition_wait_s | 3.0 | 0.5-20 s | between two tries at a target without a way to it |
+| ai.combat.unreachable_back_m | 12 | 2-60 m | how far a fighter goes from a target it has no way to |
 | ai.combat.chase_replan_m | 1.0 | 0.25-10 m | the target moves this far: the approach replans (AI15b) |
+| ai.combat.chase_look_s | 0.25 | 0.05-2 s | between a fighter's looks whether it can walk straight to its target |
 | ai.combat.shout_m | 25 | 0-100 m | engage shout reach (Notify) |
 | ai.ring.slots | 8 | 4-16 count | slots per circle (KoA: 8) |
 | ai.ring.outer_step_m | 1.5 | 0.5-5 m | outer circle offset |
@@ -225,6 +238,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.give_up_s | 30 | 1-600 s | this long after the last blow: goes home |
 | ai.morale.replan_m | 5 | 0.5-50 m | the threat moved this far: a new way |
 | ai.morale.clear_m | 2 | 0-20 m | a way that passes the threat nearer: not taken |
+| ai.morale.nearer_m | 5 | 0-50 m | a way that comes more than this nearer to the threat than the actor stands: not taken |
 | ai.morale.hurry | 2.5 | 1-4 | a fleeing walker's speed, times its walk |
 | ai.flight.enabled | off | switch | off: a timid person stands where it was struck |
 | ai.morale.cornered_m | 4 | 0-20 m | flee path shorter: cornered |
@@ -295,7 +309,18 @@ Temperament `bravery`, `can_yield`, `accepts_yield` and the `attacked` concern r
   observers and targets, hearing, `decide_combat`); walker-only steps (executor, discovery, tier allocation) keep
   `Mover`. `fight` sets `Fighter.hostile` once engaged with someone (C17a promotes not hostile). Not built:
   `UnawareOf` + `CombatSystems::Sense` (needs `DefenderState.unaware` fed per unit in `sf_combat::step`); a fighter
-  searches by steering straight to the LKP, not the walkers' AI8f search; straight steer, no nav path (a fighter is
-  within a few metres). Tests: `sf_ai_bevy` `fighter_tests` (3), `mw_player_bevy` `tests_npc`
+  searches by steering to the LKP, not the walkers' AI8f search; the steer is straight unless the chase leads (next). Tests: `sf_ai_bevy` `fighter_tests` (3), `mw_player_bevy` `tests_npc`
   `a_struck_npc_that_fights_back_engages_and_swings_at_the_player` (the game's own sight, hit bridge and concern rows:
   light1 at the player within 4 s), `a_steer_moves_a_promoted_npc_engaged_with_nobody`.
+- **The chase (NV9a, 2026-12-23).** `sf_ai_bevy::chase` (`chase_targets`, in `NavSystems::Corridor` after `AiFighterSystems`,
+  switch `ai.nav.link.fighters`): when a mesh ray to the target is not clear, the fighter's corridor writes the `NpcSteer`
+  instead of the line to the standoff, and an `NpcLook` along the way, which `fight` follows while its intent is `Close` (it
+  waits, guards and strikes facing the target). Clear again: this module's own steer stands, unchanged. A fight that starts
+  drops an older `NpcLook`. Rules and links: nav.md "Links".
+- **No way (NV9a, 2026-12-23; same switch).** `AiChase` remembers per target where it stood and when to ask again;
+  `decide_combat` reads it as `reachable` (`found_no_way`), so only targets it tried are ever out of reach. A jump is no other
+  place. A walker whose path to the target failed or falls short gets its `NpcEngage` from any distance, is promoted and falls
+  under the same rule; one the host cannot promote (no rig or no sheet) stands at the end of its way as before. A fighter told
+  to `Wait` without a clear view holds its ring once within it at the target's height. Two hostiles, the near one out of reach:
+  the memory lapses after `reposition_wait_s`, so it may try the near one again if that scores higher. Not built: cover,
+  shooting back.

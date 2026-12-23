@@ -13,6 +13,8 @@
 //!   `Position`..., so it stays an entity. A token match: a false positive only keeps an object
 //!   out of the scene. A placement that starts disabled is barred by the framework itself
 //!   (`sf_scene::bake::BARRED`), and kept here as well: a cheap, local answer.
+//! - **Moved by a use.** A base record with `motions` ([`crate::far::moving_objects`]: a lever, a button) is drawn under
+//!   a pivot of its own, so it stays an entity.
 //! - **Models.** As the cooker reports them: `mesh.cook` skips models with any controller,
 //!   billboard, particle system or switch node (`importer.rs` "Dynamic parts"), so they are not
 //!   cooked and stay entities.
@@ -39,7 +41,7 @@ use tes3::esp::{Activator, Container, DialogueInfo, Door, Light, Script};
 
 use crate::delight::{ALPHA_INDEX_STEP, ALPHA_INDEX_SUBJECT, AlphaClass, AlphaClassIndex};
 use crate::extras;
-use crate::far::script_tokens;
+use crate::far::{moving_objects, script_tokens};
 
 /// Bumped when the rules above change (part of every `scene.cells` key). 2: cutout candidates
 /// are alpha-tested here as the runtime promotes them ([`runtime_alpha`]). 3: only candidates
@@ -107,6 +109,8 @@ pub struct MwSceneSource {
     scripted: HashSet<String>,
     /// Every identifier-like token of every script and dialogue result (lowercase).
     tokens: BTreeSet<String>,
+    /// Base ids (lowercase) a use moves.
+    moving: BTreeSet<String>,
     /// The alpha class of every cutout candidate's texture ([`runtime_alpha`]).
     textures: AlphaClasses,
     fingerprint: [u8; 32],
@@ -132,13 +136,15 @@ impl MwSceneSource {
         for (_, info) in db.iter::<DialogueInfo>() {
             script_tokens(&info.script_text, &mut tokens);
         }
-        Self::from_parts(scripted, tokens, textures)
+        Self::from_parts(scripted, tokens, moving_objects(db), textures)
     }
 
-    /// From the scripted base ids, the script tokens (any case) and the texture alpha classes.
+    /// From the scripted base ids, the script tokens (any case), the base ids a use moves (lowercase) and the texture
+    /// alpha classes.
     pub fn from_parts(
         scripted: impl IntoIterator<Item = String>,
         tokens: impl IntoIterator<Item = String>,
+        moving: BTreeSet<String>,
         textures: AlphaClasses,
     ) -> Self {
         let scripted: BTreeSet<String> = scripted.into_iter().map(|s| s.to_ascii_lowercase()).collect();
@@ -156,7 +162,15 @@ impl MwSceneSource {
         }
         bytes.push(0xFF);
         bytes.extend(textures.key_bytes());
-        Self { scripted: scripted.into_iter().collect(), tokens, textures, fingerprint: Digest::of(&bytes).0 }
+        // Written only when there is one: content without any keeps its key and its tables.
+        if !moving.is_empty() {
+            bytes.push(0xFE);
+            for s in &moving {
+                bytes.extend(s.as_bytes());
+                bytes.push(0);
+            }
+        }
+        Self { scripted: scripted.into_iter().collect(), tokens, moving, textures, fingerprint: Digest::of(&bytes).0 }
     }
 }
 
@@ -267,7 +281,7 @@ impl SceneEligibility for MwCell<'_> {
     }
 
     fn has_animated_controllers(&self, p: u32) -> bool {
-        self.cell.models[p as usize].animated
+        self.cell.models[p as usize].animated || self.source.moving.contains(&self.base(p))
     }
 
     fn part_materials(&self, p: u32) -> &[MaterialKind] {

@@ -52,6 +52,10 @@ pub struct Shot {
     /// The sheet's hit feel weight class and hit-stop ease.
     pub feel: TagId,
     pub ease: f32,
+    /// The host's own note about what shot it, handed back by its hit ([`crate::CombatEvent::HitLanded`]): by then the
+    /// shooter may hold something else, or nothing.
+    #[serde(default)]
+    pub note: Option<TagId>,
 }
 
 impl Shot {
@@ -71,6 +75,7 @@ impl Shot {
             power,
             feel: sheet.feel,
             ease: sheet.hit_stop.ease,
+            note: None,
         })
     }
 }

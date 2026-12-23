@@ -1,4 +1,4 @@
-//! The player's own view settings (`camera.look.*`, `camera.fov_deg`; superfargoth `docs/specs/camera.md` "Player view
+//! The player's own view settings (`camera.look.*`, `camera.fov_deg`, the zoom button's `camera.zoom.*`; superfargoth `docs/specs/camera.md` "Player view
 //! settings"), from the tunables to the look bindings and every player camera, live. The options rows are records
 //! (`base/ui/options.ron`); a row's id is its tunable's name.
 
@@ -6,7 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use mw_combat::sf_tunables::Def;
 use sf_camera::LookSpeed;
-use sf_camera::player::{FOV_DEG, INVERT_Y, TUNABLES};
+use sf_camera::player::{FOV_DEG, INVERT_Y, TUNABLES, ZOOM_STICK_RATE, ZOOM_TAP_S};
 use sf_camera_bevy::{CameraSystems, LookInput, PlayerCamera};
 use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
 
@@ -30,7 +30,12 @@ fn tune(tunables: Option<Res<Tunables>>, mut look: ResMut<LookInput>, mut camera
     let invert = tunables.and_then(|t| t.id_of(&INVERT_Y).ok().map(|id| t.read(id))).unwrap_or(INVERT_Y.default_value());
     look.set_if_neq(LookInput(LookSpeed::from_values(|d| read(tunables, d), invert)));
     let fov = fov_deg(tunables);
+    let (rate, tap) = (read(tunables, &ZOOM_STICK_RATE), read(tunables, &ZOOM_TAP_S));
     for mut cam in &mut cameras {
+        let zoom = cam.params.zoom;
+        if (zoom.stick_rate.to_bits(), zoom.tap_s.to_bits()) != (rate.to_bits(), tap.to_bits()) {
+            (cam.params.zoom.stick_rate, cam.params.zoom.tap_s) = (rate, tap);
+        }
         if cam.settings.fov_world.to_bits() != fov.to_bits() {
             cam.settings.fov_world = fov;
         }

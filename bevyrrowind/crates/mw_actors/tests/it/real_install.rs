@@ -116,7 +116,7 @@ fn npcs_and_creatures_dress_from_the_records() {
         let (r, v) = dress(&a, &vfs, id, None);
         assert_eq!(r.skeleton.as_str(), "meshes/base_animkna.nif");
         assert!(slot(&v, "tail").is_some(), "{id} ({race}) has no tail: {v:?}");
-        assert!(!r.worn.iter().any(|w| matches!(a.wearable(w).map(|w| &w.parts), Some(p) if p.iter().any(|(s, _)| a.slots().name(*s) == Some("head")))));
+        assert!(!r.worn.iter().any(|w| matches!(a.wearable(w).map(|w| w.into_owned().parts), Some(p) if p.iter().any(|(s, _)| a.slots().name(*s) == Some("head")))));
     }
 
     // A woman: female skin where it exists, male parts as the fallback.
@@ -219,7 +219,7 @@ fn every_playable_person_has_a_whole_body() {
     assert!(races.len() >= 10, "{}", races.len());
     for (race, height) in races {
         for female in [false, true] {
-            let person = mw_actors::stock_person(a.db(), &race, female);
+            let person = mw_actors::person(a.db(), &race, female, None, None);
             assert!(person.head.is_some() && person.hair.is_some(), "{person:?}");
             let state = CharacterState { worn: Some(Vec::new()), held: None, person: Some(person.clone()) };
             let recipe = a.recipe("NPC_", &RecordId::new("player"), &state).unwrap();

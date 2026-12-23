@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HUD layout, sketched</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#33373b;color:#ddd;font:16px/1.5 system-ui,sans-serif;padding:16px}
+.w{max-width:1100px;margin:0 auto 16px}
+h2{font-size:17px;margin:0 0 6px}
+.world{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:linear-gradient(#8fa3b5,#b7a88c 55%,#5c5647 56%,#3b382f);user-select:none;touch-action:none;font-family:Georgia,serif}
+.grid{position:absolute;inset:0;display:none;pointer-events:none}
+.grid.on{display:block}
+.grid i{position:absolute;background:rgba(255,255,255,.14)}.grid i.m{background:rgba(255,255,255,.45)}
+.p{position:absolute;border:2px solid #cbb78a;background:rgba(0,0,0,.3);cursor:grab;color:#e8dcc0;font-size:12px;white-space:nowrap}
+.p.on{border-color:#f0b45c;background:rgba(240,180,92,.2)}.p.on b{color:#f0b45c}
+.p.off .in{visibility:hidden}.p.off{border-color:#77705f}
+.p b{position:absolute;left:2px;top:0;font-weight:normal;font-size:11px;text-shadow:0 0 3px #000}
+.in{width:100%;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;padding:14px 3px 3px}
+.in u{display:block;height:5px}
+.panel{position:absolute;left:50%;transform:translateX(-50%);bottom:0;background:rgba(15,13,10,.88);padding:8px;color:#caa560;font-size:14px;text-align:center}
+.panel.top{bottom:auto;top:0}.panel.away .rows{display:none}
+.r{display:flex;justify-content:center;align-items:center;gap:8px}
+.r span:first-child{width:80px;text-align:left}.r span.v{width:150px}
+.panel button{font:14px Georgia,serif;background:none;border:1px solid #60502f;color:#dfc99f;padding:2px 9px;cursor:pointer}
+.panel button[disabled]{color:#6e6654;cursor:default}
+.hint{color:#9a8b68;font-size:12px;margin-top:4px}
+</style></head><body>
+<div class="w"><h2>HUD layout: pause menu, after Options</h2>
+A sketch to click, not the game: drag a part, turn the wheel over it, use the panel. In the game the parts are the real HUD and the
+arrows, Q / E, Enter, R and T do the same, as does a pad. Keep and Back do nothing here but say what they would.</div>
+<div class="w"><div class="world" id="w"><div class="grid" id="g"></div><div class="panel" id="n"><div class="rows">
+<div class="r"><span>Part</span><button data-a="prev">&lt;</button><span class="v" id="vp"></span><button data-a="next">&gt;</button></div>
+<div class="r"><span>Size</span><button data-a="small">&lt;</button><span class="v" id="vs"></span><button data-a="large">&gt;</button></div>
+<div class="r"><span>Opacity</span><button data-a="faint">&lt;</button><span class="v" id="vo"></span><button data-a="clear">&gt;</button></div>
+<div class="r"><span>Shown</span><button data-a="shown">&lt;</button><span class="v" id="vh"></span><button data-a="shown">&gt;</button></div>
+<div style="margin-top:6px"><button data-a="reset">Reset part</button> <button data-a="all">Reset all</button> <button data-a="undo" id="u">Undo</button> <button data-a="keep">Keep</button> <button data-a="back">Back</button></div></div>
+<div class="hint" id="h"></div></div></div></div>
+<div class="w"><h2>What it lines up with while dragged</h2>The safe edges, the middle, the other parts' edges and middles, within 8 of 1080
+of the height; then the grid, only while it shows. The keys never jump: they are for the last pixel.</div>
+<script>
+// Lengths in 1/1080 of the screen's height, as the game counts them.
+const W=1920,H=1080,SNAP=8,SAFE=27,GRID=20,w=document.getElementById('w'),$=i=>document.getElementById(i);
+const start={
+ bars:{n:'Health, magicka, fatigue',x:27,y:975,w:230,h:78,c:['#a33','#36a','#3a6']},
+ compass:{n:'Compass',x:1793,y:1009,w:100,h:44,t:'NE'},
+ quest:{n:'Followed quest',x:1553,y:80,w:340,h:74,t:'Go to the shore'},
+ marks:{n:'Marks',x:1733,y:27,w:160,h:46,t:'Level up'},
+ toasts:{n:'Messages and subtitles',x:760,y:850,w:400,h:54,t:'The bell rings'},
+ prompt:{n:'Use prompt',x:880,y:600,w:160,h:48,t:'E  Open'}};
+const fresh=()=>JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(start).map(([k,p])=>[k,{x:p.x,y:p.y,s:1,o:1,v:true}]))));
+let d=fresh(),on='bars',undo=[],drag=null,grid=false,said='';
+const mark=()=>undo.push(JSON.stringify(d)),size=k=>[start[k].w*d[k].s,start[k].h*d[k].s];
+const el={};for(const k in start){const p=start[k],e=document.createElement('div');e.className='p';
+ e.innerHTML='<b></b><div class="in">'+(p.c?p.c.map(c=>`<u style="background:${c}"></u>`).join(''):p.t)+'</div>';w.insertBefore(e,$('n'));el[k]=e;
+ e.onpointerdown=v=>{on=k;said='';drag={px:v.clientX,py:v.clientY,x:d[k].x,y:d[k].y,go:false};e.setPointerCapture(v.pointerId);draw()};
+ e.onpointermove=v=>{if(!drag)return;const f=H/w.clientHeight,dx=(v.clientX-drag.px)*f,dy=(v.clientY-drag.py)*f;
+  if(!drag.go){if(Math.hypot(dx,dy)<6)return;mark();drag.go=true}
+  const[a,b]=size(k);d[k].x=fit(snap(drag.x+dx,a,W,0),a,W);d[k].y=fit(snap(drag.y+dy,b,H,1),b,H);draw()};
+ e.onpointerup=e.onpointercancel=()=>{drag=null;draw()};
+ e.onwheel=v=>{v.preventDefault();on=k;scale(v.deltaY<0?.1:-.1)}}
+const fit=(at,ext,len)=>Math.max(0,Math.min(at,len-ext));
+function near(at,list){let best=null;for(const s of list)if(Math.abs(s-at)<=SNAP&&(best===null||Math.abs(s-at)<Math.abs(best-at)))best=s;return best}
+function snap(at,ext,len,axis){const l=[SAFE,(len-ext)/2,len-SAFE-ext];
+ for(const k in d)if(k!==on){const a=axis?d[k].y:d[k].x,b=a+size(k)[axis];l.push(a,b,a-ext,b-ext,(a+b-ext)/2)}
+ const s=near(at,l);if(s!==null)return s;if(!grid)return at;
+ const t=near(at,[0,ext/2,ext].map(q=>len/2+Math.round((at+q-len/2)/GRID)*GRID-q));return t===null?at:t}
+function scale(by){mark();const p=d[on],[a,b]=size(on);p.s=Math.max(.5,Math.min(2,Math.round((p.s+by)*10)/10));const[c,e]=size(on);
+ p.x=fit(p.x+(a-c)*((p.x+a/2)/W<1/3?0:(p.x+a/2)/W>2/3?1:.5),c,W);p.y=fit(p.y+(b-e)*((p.y+b/2)/H<1/3?0:(p.y+b/2)/H>2/3?1:.5),e,H);draw()}
+const act={prev:()=>step(-1),next:()=>step(1),small:()=>scale(-.1),large:()=>scale(.1),
+ faint:()=>{mark();d[on].o=Math.max(.2,d[on].o-.05);draw()},clear:()=>{mark();d[on].o=Math.min(1,d[on].o+.05);draw()},
+ shown:()=>{mark();d[on].v=!d[on].v;draw()},reset:()=>{mark();d[on]=fresh()[on];draw()},all:()=>{mark();d=fresh();draw()},
+ undo:()=>{if(undo.length)d=JSON.parse(undo.pop());draw()},
+ keep:()=>{said='Keep: written to the player\u2019s file, back in the pause menu.';draw()},back:()=>{said='Back: asks when something changed, then puts everything back.';draw()}};
+function step(by){const k=Object.keys(start);on=k[(k.indexOf(on)+by+k.length)%k.length];draw()}
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{said='';act[b.dataset.a]()});
+addEventListener('keydown',v=>{if(v.key==='t'||v.key==='T'){grid=!grid;draw()}});
+function draw(){const f=w.clientHeight/H;for(const k in el){const e=el[k],p=d[k],[a,b]=size(k);e.className='p'+(k===on?' on':'')+(p.v?'':' off');
+  e.style.cssText=`left:${p.x*f}px;top:${p.y*f}px;width:${a*f}px;height:${b*f}px;z-index:${k===on?2:1}`;
+  e.firstChild.textContent=p.v?'':start[k].n+' (hidden)';e.lastChild.style.opacity=p.o}
+ $('n').className='panel'+(d[on].y+size(on)[1]/2>H/2?' top':'')+(drag&&drag.go?' away':'');$('n').style.zIndex=3;
+ $('vp').textContent=start[on].n;$('vs').textContent=Math.round(d[on].s*100)+' %';$('vo').textContent=Math.round(d[on].o*100)+' %';
+ $('vh').textContent=d[on].v?'Yes':'hidden';$('u').disabled=!undo.length;
+ $('h').textContent=said||(drag&&drag.go?'Let go to leave it here':'Drag: move     Wheel: size     T: grid');
+ const g=$('g');g.className='grid'+(grid?' on':'');if(grid&&!g.childElementCount)for(const[len,ax]of[[W,0],[H,1]])for(let q=0;q<=len/2;q+=GRID)for(const at of q?[len/2-q,len/2+q]:[len/2]){
+  const i=document.createElement('i');if(!q)i.className='m';i.style.cssText=ax?`left:0;right:0;height:1px;top:${at/len*100}%`:`top:0;bottom:0;width:1px;left:${at/len*100}%`;g.append(i)}}
+addEventListener('resize',draw);draw();
+</script></body></html>

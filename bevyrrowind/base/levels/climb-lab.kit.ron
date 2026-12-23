@@ -1,0 +1,23 @@
+// The controls of the climb lab (scene `level-climb`; docs/specs/test-levels.md "Climb lab", check AI-CLIMB). No keys: Insert (pad
+// L3+R3) opens the panel.
+Kit(
+  title: "Climb lab",
+  sections: [
+    ( name: "Ways up and down", rows: [
+      Toggle( id: "links", label: "Show where people may climb, and why not", tunable: "nav.draw.links" ),
+      Toggle( id: "walkers", label: "People on their rounds climb and drop", tunable: "ai.nav.link.walkers" ),
+      Toggle( id: "fighters", label: "Enemies climb and drop after you", tunable: "ai.nav.link.fighters" ),
+    ]),
+    ( name: "Fight", rows: [
+      Button( id: "fill", label: "Fill health, enemies too", action: "fill_pools" ),
+    ]),
+  ],
+  checks: [
+    ( id: "AI-CLIMB", look_for: "Free camera first: watch the climber go round the three tops for about 3 minutes, a new top every minute. Then fly behind the tops to the ramps, F11, run up the yellow ramp and stand in the middle of the top until both enemies have come (if one does not notice you, go near it and run back up). Then the same in the middle of the green top. Last: the first switch on this panel, on", questions: [
+      "Does the climber get onto the green and the yellow top with a real climbing move, and drop off again without a jerk?",
+      "You on the yellow top: does the person who attacks you climb up to you while the animal runs round to the ramp?",
+      "You in the middle of the green top: does the animal give up, go well away and stand facing you, instead of pushing against the wall below you?",
+      "With the switch on: can you tell where people may climb, and why nobody gets onto the red pillar?",
+    ] ),
+  ],
+)
