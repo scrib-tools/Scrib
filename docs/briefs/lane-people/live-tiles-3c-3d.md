@@ -17,7 +17,13 @@ Bake: only the start area's `nav.tiles`; keep every mw.nav.cell, mw.nav.space, m
 
 # After 4270a92a7 (3c's wiring and the tile size check are built)
 Left of the review of 70dc6f86a, with designs:
-- Walks and chases wait for a tile being built (and only those near it ask again): draft, never compiled, `wait-for-tiles-draft.py.txt`. `PathReply::open` names the first tile past the path's end, on the straight line to the goal, that may still come; `NavCorridor::awaits_tiles()` while it is Building. Fixes the draft needs: `Pending` stores start and goal itself; `Goal::nearest_to` does not exist; `awaits_tiles` also requires `failed` or `falls_short`; imports. `activity.rs` `go`: skip both failures, return `Progressed`, don't count `work.way`.
+- Built 2026-12-23: walks and chases wait for a tile being built (nav.md "Waiting for a build"). `wait-for-tiles-draft.py.txt` is
+  superseded: no line walk between tiles, and an activity's time on the way does count.
+- Not started: `ai.nav.rebuild.enabled` (`NavBuildSettings`, read in `Builds::live` and `request`; off must also settle the tiles
+  that wait as `Unbaked`); the opening of the builder (`GameTiles.builder` keeps its `Result`; `spaces` in `mw_bake/src/nav/live.rs`
+  reads all worldspaces or none: leave a damaged one out, try an I/O error again after a rest, a few times); another tile size than
+  the bake's (`nav.rs` `add` gives the ring the records' sizes although `can_build` said `OtherTiles`: no ring then); the test of a
+  bake by another navmesh version.
 - Broken object in the live store: on a read error drop the object, `forget`, build once more.
 - Full or read-only disk: carry the bytes, only when the baker has pins; `Store::open` fails on a read-only disk too. Batch 7 edits `build_with` near there.
 - `Pool::run`: rest after `NoTile::Failed` too.

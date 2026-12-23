@@ -17,7 +17,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Bake** (`sf_nav_bake`): `nav.tiles` (per tile, reads recorded as dynamic inputs so a moved wall re-bakes only its
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
-  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); no queue or worker calls it yet.
+  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;
@@ -35,7 +35,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
-  nearest first; `TileState::Building`, not covered meanwhile). Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
+  nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
+  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, and only a change of a tile
+  round the path's end or under the goal asks for another path. Activities and chases wait on it; an activity no longer than
+  `interact.activity.way_max_s`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
   by `RequestId`, node-budgeted slices on `FixedUpdate`, replies at the next tick. Corridor driver `NavCorridorPlugin`
   (`sf_nav_bevy/src/corridor.rs:189`): `NavCorridor` steps `PathCorridor` in `NavSystems::Corridor` (inside
   `ControllerSystems::Drive`, between `Publish` and `Queries`) and feeds corners into `PathFollower`

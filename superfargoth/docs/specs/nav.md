@@ -217,8 +217,8 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   the tile, a running one finishes and stays in the live store. Built tiles join the scheduler's attach queue
   (`Scheduler::product_late`), so the ring adds and drops them as read ones. Threads start with the first missing tile
   and end with the last; nobody joins them. A failure is logged once and tried again only after the tile left the ring.
-  A person at the end of a path that fell short asks again when the mesh changes (`corridor.rs`; before, only a failed
-  path did). Tunables (Guess): `ai.nav.rebuild.workers` 1 (1-8), `workers_loading` 4 (1-32, scheduler burst mode, no
+  A person at the end of a path that fell short asks again (`corridor.rs`; before, only a failed path did; which changes
+  count: below). Tunables (Guess): `ai.nav.rebuild.workers` 1 (1-8), `workers_loading` 4 (1-32, scheduler burst mode, no
   rests), `busy_ms_per_s` 500 (10-1000: a build can't be sliced, so the thread rests after it), `max_swaps` 4 a frame
   (1-32, not in burst mode). `prefetch_m`, `min_interval_ms` and `cache_mib` are not declared: nothing reads them.
   *As built (3c, 2026-12-23; the game uses it).* `mw_walkers_bevy::nav_tiles::GameTiles` is the game's `LiveTiles`. `exists`
@@ -226,7 +226,14 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   opens the builder, because every room's ring has holes outside the room. The first `make` opens it; if that fails,
   one line and the holes stay. `mw_bake::nav::live::can_build` is asked at start (one small file, `mw.nav.agents`): an
   older bake, another navmesh version or another tile size than the records' give one line and no builder. Open: the
-  game's walks and chases do not wait for a tile being built, and the live store has no size limit.
+  live store has no size limit.
+  *Waiting for a build (2026-12-23).* A reply that failed or fell short lists the tiles round its end and the goal's, with
+  what the ring knew of each (`PathReply::near_end`). One of them `Building` makes it "not yet":
+  `NavCorridor::awaits_tiles()`, with `failed` left unset, so everyone who gives up on `failed` waits by itself; whoever
+  gives up on `falls_short` asks `awaits_tiles` (activities, chases). Only a change of a listed tile asks again, at once
+  for one that was being built, else at the end of the path; without a ring any mesh change does, as before. The wait
+  ends with the build, however it ends; an activity's also with `interact.activity.way_max_s`. Not covered: a detour
+  whose missing tile is near neither the path's end nor the goal is not waited for, and does not ask again.
 - **Carving** (TileCache, `carves_nav`): only if NVM measures props blocking what ORCA and the stuck monitor can't
   absorb (old design: [archive](archive/nav-history.md#moved-from-navmd-2026-11-26-nv0b)).
 - **Net, saves**: host-only, derived: only the cause event replicates; clients keep baked tiles for UI routes; nothing
