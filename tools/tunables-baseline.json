@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4370,
-    "T": 1190,
-    "C": 2473,
+    "rows": 4360,
+    "T": 1179,
+    "C": 2474,
     "?": 707
   },
   "crates": {
@@ -253,7 +253,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 70,
+      "C": 71,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -728,7 +728,7 @@
       ]
     },
     "sf_audio": {
-      "T": 20,
+      "T": 9,
       "?": 61,
       "C": 85,
       "tunables": [
@@ -736,17 +736,6 @@
         "src/attenuation.rs Attenuation.min_m",
         "src/group.rs SoundGroup.max_instances",
         "src/group.rs SoundGroup.volume",
-        "src/impacts.rs ImpactParams.cooldown_s",
-        "src/impacts.rs ImpactParams.full_speed",
-        "src/impacts.rs ImpactParams.max_per_tick",
-        "src/impacts.rs ImpactParams.min_speed",
-        "src/impacts.rs ImpactParams.min_volume",
-        "src/impacts.rs ImpactParams.override_ratio",
-        "src/impacts.rs ImpactParams.slide_fade_s",
-        "src/impacts.rs ImpactParams.slide_full",
-        "src/impacts.rs ImpactParams.slide_hold_s",
-        "src/impacts.rs ImpactParams.slide_min",
-        "src/impacts.rs ImpactParams.slide_min_level",
         "src/lib.rs COUNT",
         "src/lib.rs FADE_S",
         "src/lib.rs OUTDOOR_FADE_S",
