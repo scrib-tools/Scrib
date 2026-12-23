@@ -38,6 +38,7 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::open::Open;
 use crate::widgets::{
     ScreenColors, centred_window, classes, panel_as, part, part_with, relabel, role, set_disabled,
     show, spawn_button,
@@ -83,9 +84,9 @@ impl<R: JournalSource> Plugin for JournalUiPlugin<R> {
         app.add_message::<JournalSeenChanged>()
             .add_message::<TrackAsked>()
             .add_observer(on_journal_button)
-            .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn))
-            .add_systems(Update, journal_input.in_set(ScreenSystems::Input))
-            .add_systems(Update, layout_journal::<R>.in_set(ScreenSystems::Sync));
+            .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn).in_set(Open::Journal))
+            .add_systems(Update, journal_input.in_set(ScreenSystems::Input).in_set(Open::Journal))
+            .add_systems(Update, layout_journal::<R>.in_set(ScreenSystems::Sync).in_set(Open::Journal));
     }
 }
 

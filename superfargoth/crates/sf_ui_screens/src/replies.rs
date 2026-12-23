@@ -134,6 +134,12 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
     }
 }
 
+/// Run condition: a panel is there, or still drawn.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn shows(view: Option<Res<ReplyPanelView>>, panels: Query<&ReplyPanelParts>) -> bool {
+    view.is_some_and(|v| v.panel.is_some()) || panels.iter().any(|p| p.shown.is_some())
+}
+
 /// Advances the confirmation or the fade; a closed panel leaves the view.
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn tick_reply_panel(view: Option<ResMut<ReplyPanelView>>, time: Res<Time>) {
