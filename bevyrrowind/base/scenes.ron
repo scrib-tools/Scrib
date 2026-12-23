@@ -1172,6 +1172,15 @@
             checks: ["AU-7", "AU-8"],
         ),
         (
+            name: "level-impact-sounds",
+            level: "impact-sounds",
+            hour: 12.0,
+            description: "Greybox for the sounds of things that hit something: a table with four things to carry and throw, a wall to throw them at, a wooden and a metal box on a plinth, other kinds of items in the bag (camera: behind; Insert kit panel: on / off, how soft and how loud)",
+            look_for: "the log says `audio: cue item book down ...` when the book lands, another sound for each kind of thing, nothing once all lies still",
+            flags: ["--weather", "clear", "--set", "audio.impact.enabled=true"],
+            checks: ["AU-9"],
+        ),
+        (
             name: "level-particles",
             level: "particles",
             hour: 19.0,
@@ -1539,7 +1548,7 @@
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
             flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
-            checks: ["DJ-15", "DJ-18"],
+            checks: ["DJ-15", "DJ-19"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (

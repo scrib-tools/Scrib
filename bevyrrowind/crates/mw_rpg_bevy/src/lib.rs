@@ -25,6 +25,7 @@ pub mod effects;
 pub mod fall;
 mod fight_gate;
 pub mod flight_look;
+mod hidden;
 pub mod inventory;
 pub mod inventory_ui;
 pub mod magic_window;
@@ -74,3 +75,5 @@ mod tests_bash;
 mod shot_tests;
 #[cfg(test)]
 mod shot_look_tests;
+#[cfg(test)]
+mod stock_words_tests;

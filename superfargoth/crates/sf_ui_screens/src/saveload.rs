@@ -90,6 +90,8 @@ pub struct SaveLoadModel {
     /// Any order: the screen lists them newest first.
     pub entries: Vec<SaveEntryView>,
     pub can_delete: bool,
+    /// Every row has room for its [`SaveEntryView::thumbnail`], an empty frame until it comes; off, none has.
+    pub pictures: bool,
     /// Save mode: the name a new save gets.
     pub new_name: String,
 }
@@ -415,7 +417,7 @@ fn draw_row(
     commands: &mut Commands,
     row: Entity,
     entry: Option<&SaveEntryView>,
-    new_name: &str,
+    (new_name, pictures): (&str, bool),
     labels: &ScreenLabels,
     colors: &ScreenColors,
 ) {
@@ -431,21 +433,23 @@ fn draw_row(
         ));
         return;
     };
-    let thumb = commands
-        .spawn((
-            part("sf-saveload-thumb"),
-            Node {
-                width: Val::Px(THUMB.0),
-                height: Val::Px(THUMB.1),
-                flex_shrink: 0.0,
-                ..Node::default()
-            },
-            BackgroundColor(colors.bar_track),
-            ChildOf(row),
-        ))
-        .id();
-    if let Some(image) = &entry.thumbnail {
-        commands.entity(thumb).insert(ImageNode::new(image.clone()));
+    if pictures {
+        let thumb = commands
+            .spawn((
+                part("sf-saveload-thumb"),
+                Node {
+                    width: Val::Px(THUMB.0),
+                    height: Val::Px(THUMB.1),
+                    flex_shrink: 0.0,
+                    ..Node::default()
+                },
+                BackgroundColor(colors.bar_track),
+                ChildOf(row),
+            ))
+            .id();
+        if let Some(image) = &entry.thumbnail {
+            commands.entity(thumb).insert(ImageNode::new(image.clone()));
+        }
     }
     let text = commands
         .spawn((
@@ -510,6 +514,7 @@ pub(crate) fn sync_saveload(
                 relabel(&mut commands, parts.buttons[0], primary.clone(), colors.text);
             }
             let new_name_changed = parts.seen.as_ref().map(|m| &m.new_name) != Some(&model.new_name);
+            let pictures_changed = parts.seen.as_ref().map(|m| m.pictures) != Some(model.pictures);
             parts.order = model.rows();
             parts
                 .rows
@@ -540,9 +545,9 @@ pub(crate) fn sync_saveload(
                     SaveLoadRow::Entry(id) => model.entry(id).cloned(),
                 };
                 let fresh = parts.shown.get(key).is_none_or(|(shown, _)| *shown != entry)
-                    || (entry.is_none() && new_name_changed);
+                    || if entry.is_none() { new_name_changed } else { pictures_changed };
                 if fresh {
-                    draw_row(&mut commands, row, entry.as_ref(), &model.new_name, &labels, colors);
+                    draw_row(&mut commands, row, entry.as_ref(), (&model.new_name, model.pictures), &labels, colors);
                     // The row entity keeps its selection state (a new one starts unselected).
                     let selected = parts.shown.get(key).is_some_and(|(_, s)| *s);
                     parts.shown.insert(key.clone(), (entry, selected));
@@ -551,8 +556,14 @@ pub(crate) fn sync_saveload(
             if let Ok(mut node) = nodes.get_mut(parts.empty) {
                 show(&mut node, parts.order.is_empty());
             }
-            // A selection that left the list: the same index, else the first row.
+            // The list was filled again: the focus stays on its save, wherever that stands now (a save written over moves to
+            // the top), or the next confirm would hit another one. A save that left the list: the same index, else the last row.
             if let SaveLoadFocus::Row(i) = screen.focus
+                && let Some(now) = screen.selected.as_ref().and_then(|s| parts.order.iter().position(|k| k == s))
+                && now != i
+            {
+                screen.focus = SaveLoadFocus::Row(now);
+            } else if let SaveLoadFocus::Row(i) = screen.focus
                 && i >= parts.order.len()
             {
                 screen.focus = if parts.order.is_empty() {

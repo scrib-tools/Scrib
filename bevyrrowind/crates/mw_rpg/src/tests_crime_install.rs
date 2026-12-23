@@ -111,7 +111,7 @@ fn real_install_crime_calls_compile_and_run() {
             ResultReport::Unhandled(name) => ours(name),
             ResultReport::Inert { reason, .. } => NAMES.iter().any(|n| reason.to_ascii_lowercase().contains(n)),
             ResultReport::EmptyShowMap => true,
-            ResultReport::UnknownVariable(_) => false,
+            ResultReport::UnknownVariable(_) | ResultReport::NamesNothing { .. } => false,
         })
         .collect();
     assert_eq!(bad, Vec::<&ResultReport>::new(), "results: our functions run, no empty ShowMap");

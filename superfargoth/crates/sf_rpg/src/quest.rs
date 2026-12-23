@@ -1,6 +1,7 @@
 //! Quest store, journal and known topics (rpg.md "Quests", "Journal").
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use sf_ids::GameInstant;
@@ -29,10 +30,39 @@ pub struct QuestChange {
     pub new: QuestState,
 }
 
+/// Which content a store has: another one after every change and for every store made or read, so a reader that kept it
+/// knows whether to look again. No part of the content: never saved, and equal stores are equal whatever theirs is.
+#[derive(Clone, Copy)]
+struct Revision(u64);
+
+/// Without its number: it counts every store of the process, so equal stores would print differently.
+impl std::fmt::Debug for Revision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Revision")
+    }
+}
+
+impl Default for Revision {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl PartialEq for Revision {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Revision {}
+
 /// Quest id → progress. Stages may go down as well as up.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestLog {
     quests: BTreeMap<RecordId, QuestState>,
+    #[serde(skip)]
+    revision: Revision,
 }
 
 impl QuestLog {
@@ -45,15 +75,18 @@ impl QuestLog {
     }
 
     pub fn set_stage(&mut self, quest: RecordId, stage: i32, flags: StageFlags) -> QuestChange {
-        let progress = self.quests.entry(quest.clone()).or_default();
-        let old = *progress;
-        progress.stage = stage;
-        if flags.finish {
-            progress.finished = true;
-        } else if flags.restart {
-            progress.finished = false;
+        let old = self.get(&quest);
+        let finished = flags.finish || old.finished && !flags.restart;
+        let new = QuestState { stage, finished };
+        if self.quests.insert(quest.clone(), new) != Some(new) {
+            self.revision = Revision::default();
         }
-        QuestChange { quest, old, new: *progress }
+        QuestChange { quest, old, new }
+    }
+
+    /// Another number after every change, and for another log (a load); not saved.
+    pub fn revision(&self) -> u64 {
+        self.revision.0
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&RecordId, &QuestState)> {
@@ -129,6 +162,8 @@ pub struct JournalEntry {
 pub struct Journal {
     entries: Vec<JournalEntry>,
     next_seq: u32,
+    #[serde(skip)]
+    revision: Revision,
 }
 
 impl Journal {
@@ -137,7 +172,13 @@ impl Journal {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1);
         self.entries.push(JournalEntry { seq, quest, stage, source: draft.source, text: draft.text, time: draft.time });
+        self.revision = Revision::default();
         seq
+    }
+
+    /// Another number after every change, and for another journal (a load); not saved.
+    pub fn revision(&self) -> u64 {
+        self.revision.0
     }
 
     pub fn entries(&self) -> &[JournalEntry] {

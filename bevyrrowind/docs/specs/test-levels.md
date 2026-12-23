@@ -498,7 +498,7 @@ lab key `0` (`LabCommand::Chat`) starts their next chat from `bevyrrowind/base/d
 teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
 `the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
-reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. How much a person likes the player (DJ-18): on in this
+reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. How much a person likes the player (DJ-19): on in this
 scene, switched on the panel (`ui.dialogue.standing`). Later dialogue checks add their NPCs and keys here.
 
 ## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
@@ -700,6 +700,12 @@ off by default. Near trees (`NearTreesPlugin`, also off by default) stand to abo
 Scene `level-fight-music` (`levels/fight-music.ron` + `.kit.ron`): a 40 m floor, the player with a sword, one guard of the
 game's own AI 6 m ahead, `audio.music.battle` and `audio.script.enabled` on. No Rust of its own; the panel's rows are the tunables and three buttons that run
 console lines (AU-8). Any kit has such buttons: `action: "console <line>"` (`level/kit.rs` `console_rows`).
+
+## Impact sounds level (row 6a, 2026-12-23; awaiting owner, AU-9)
+
+Scene `level-impact-sounds` (`levels/impact-sounds.ron` + `.kit.ron`): a 20 m floor, a wall, a table with four things to carry and throw,
+a wooden and a metal box on a plinth, seven other kinds of things in the pack; `audio.impact.enabled` on. No Rust of its own. A prop
+(`dynamic`) may name its `surface` now, as static objects do. Proof: `level/impact_sounds_tests.rs`.
 
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 

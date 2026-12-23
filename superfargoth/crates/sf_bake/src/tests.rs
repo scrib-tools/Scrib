@@ -997,3 +997,39 @@ mod transient {
         assert!(start.elapsed() >= crate::store::TRANSIENT_RETRY_FOR);
     }
 }
+
+/// Panics on a file that holds `boom`, while planning when the subject starts with `plan:`.
+struct Fragile;
+impl Step for Fragile {
+    fn id(&self) -> &'static str {
+        "fragile"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
+        assert!(!subject.starts_with("plan:"), "bad plan");
+        cx.file(subject);
+        Ok(())
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        let bytes = cx.read_file(subject)?;
+        assert!(bytes != b"boom", "bad file");
+        Ok(bytes)
+    }
+}
+
+#[test]
+fn a_step_that_panics_costs_its_own_product() {
+    let f = Fixture::new();
+    f.world.set("broken", "boom");
+    let mut baker = f.baker();
+    baker.register(Fragile);
+    let key = |subject: &str| ProductKey::new("fragile", subject);
+    let report = baker.bake(&[key("broken"), key("a"), key("plan:x"), ProductKey::new("concat", "b")]);
+    let failed: Vec<String> = report.failures().map(|(k, e)| format!("{} | {e}", k.subject)).collect();
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(failed.iter().any(|l| l.starts_with("broken | ") && l.ends_with("panicked: bad file")), "{failed:?}");
+    assert!(failed.iter().any(|l| l.starts_with("plan:x | ") && l.ends_with("panicked: bad plan")), "{failed:?}");
+    assert_eq!(report.products.iter().filter(|(_, r)| r.is_ok()).count(), 2);
+}

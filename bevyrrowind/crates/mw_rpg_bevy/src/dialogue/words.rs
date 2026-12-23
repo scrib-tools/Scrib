@@ -26,6 +26,41 @@ pub struct DialogueWords {
     pub journal_day: String,
     /// `mw-month-<index>`: the months' names; one without a message has the calendar record's.
     pub months: Vec<String>,
+    /// `dialogue-item-*`: what a talk gave or took, for a game without its own strings.
+    pub items: ItemWords,
+}
+
+/// What a talk gave or took: `{item}`, and `{count}` when it is more than one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemWords {
+    pub added: String,
+    pub added_many: String,
+    pub removed: String,
+    pub removed_many: String,
+}
+
+impl Default for ItemWords {
+    fn default() -> Self {
+        Self {
+            added: "{item} has been added to your inventory.".to_owned(),
+            added_many: "{count} {item} have been added to your inventory.".to_owned(),
+            removed: "{item} has been removed from your inventory.".to_owned(),
+            removed_many: "{count} {item} have been removed from your inventory.".to_owned(),
+        }
+    }
+}
+
+impl ItemWords {
+    fn localized(l10n: &sf_ui::Localizer) -> Self {
+        let fallback = Self::default();
+        let many = ["count", "item"];
+        Self {
+            added: l10n.template("dialogue-item-added", &["item"]).unwrap_or(fallback.added),
+            added_many: l10n.template("dialogue-item-added-many", &many).unwrap_or(fallback.added_many),
+            removed: l10n.template("dialogue-item-removed", &["item"]).unwrap_or(fallback.removed),
+            removed_many: l10n.template("dialogue-item-removed-many", &many).unwrap_or(fallback.removed_many),
+        }
+    }
 }
 
 impl Default for DialogueWords {
@@ -36,6 +71,7 @@ impl Default for DialogueWords {
             subtitle: "{name}: {text}".to_owned(),
             journal_day: "{date} {month} (Day {day})".to_owned(),
             months: Vec::new(),
+            items: ItemWords::default(),
         }
     }
 }
@@ -52,6 +88,7 @@ impl DialogueWords {
             subtitle: l10n.template("dialogue-subtitle", &["name", "text"]).unwrap_or(fallback.subtitle),
             journal_day: l10n.template("journal-day", &["date", "month", "day"]).unwrap_or(fallback.journal_day),
             months: (0..).map_while(|i| l10n.text(&format!("mw-month-{i}"))).collect(),
+            items: ItemWords::localized(l10n),
         }
     }
 

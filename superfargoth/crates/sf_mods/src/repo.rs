@@ -121,6 +121,9 @@ impl ModRepository {
                     if files == 0 {
                         self.issues.push(issue(IssueKind::EmptyAssetRoot { root: asset_root.clone() }));
                     }
+                    for message in source.unreadable() {
+                        self.issues.push(issue(IssueKind::UnreadableAsset { root: asset_root.clone(), message: message.clone() }));
+                    }
                     sources.push(Arc::new(source));
                 }
                 Err(e) => {

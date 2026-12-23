@@ -149,6 +149,10 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   `ContactSound` messages (positions in the listener's frame) -> `PlaySoundScaled` hits at the
   contact point and `SlideVoice` loops that follow it; the `physics` feature's
   `PhysicsAudioPlugin` writes them from `PhysicsEvents`. Pitch by speed and mass waits for content.
+  As data (2026-12-23): record `sf.audio.impact`, one per surface by its name: `hits: [(from N·s, cue)]`, `slide`, `against:
+  {surface: (hits, slide)}`; `default` speaks for every surface without one. `ImpactMap::load` makes the map, the host gives each
+  name its id. Limbs (`Layer::RAGDOLL`, `POWERED`) are silent, and so is what touches them. Switch `audio.impact.enabled` (off):
+  off, the bridge reports nothing. The numbers above are the tunables `audio.impact.*`.
 - **Streaming vs decoded**: `bevy_audio` keeps the encoded bytes in the asset and decodes while
   playing (mp3/wav), so a 5 MB music track costs 5 MB of RAM, not its PCM size. True disk streaming
   is not needed at our sizes.

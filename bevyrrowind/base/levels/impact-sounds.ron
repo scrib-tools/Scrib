@@ -1,0 +1,36 @@
+// Synthetic test level (docs/specs/test-levels.md): things that make a sound when they hit something (superfargoth audio.md "Impacts";
+// visual check AU-9). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player starts 3 m in front of a table with
+// four things to pick up and throw, right of it a wooden and a metal box on a plinth to knock over, behind it a wall to throw at, and in
+// the pack one item of most other kinds. Open with `bevyrrowind scene level-impact-sounds`.
+(
+    name: "impact-sounds",
+    description: "20 m floor and a wall; a table with a tankard, a book, a hammer and a bottle, two boxes on a plinth, a pack of other things",
+    weather: Some("clear"),
+    cameras: [(name: "behind", eye: (0.0, 2.2, 3.0), target: (0.0, 0.8, 0.0))],
+    spawns: [(name: "start", at: (0.0, 0.0, 3.0))],
+    objects: [
+        (name: "floor", shape: Ground(size: (20.0, 20.0))),
+        (name: "wall", shape: Box(size: (10.0, 3.0, 0.3)), at: (0.0, 0.0, -4.0), material: Grey),
+        (name: "table", shape: Box(size: (1.8, 0.8, 0.7)), at: (0.0, 0.0, 0.0), material: Yellow),
+        (name: "plinth", shape: Box(size: (1.6, 0.8, 0.6)), at: (2.5, 0.0, 0.0), material: Grey),
+        // What they are made of decides the sound: any surface of `records/impact_sounds.ron`.
+        (name: "wooden box", shape: Box(size: (0.4, 0.4, 0.4)), at: (2.1, 0.8, 0.0), material: Orange, dynamic: Some(8.0), surface: Some("wood")),
+        (name: "metal box", shape: Box(size: (0.4, 0.4, 0.4)), at: (2.9, 0.8, 0.0), material: Blue, dynamic: Some(20.0), surface: Some("metal")),
+    ],
+    // The tankard's origin is 0.1 m above its bottom.
+    placed: [
+        (name: "tankard", id: "misc_com_tankard_01", at: (-0.6, 0.902, 0.1)),
+        (name: "book", id: "bk_briefhistoryempire1", at: (-0.2, 0.8, 0.1)),
+        (name: "hammer", id: "hammer_repair", at: (0.2, 0.8, 0.1)),
+        (name: "bottle", id: "misc_com_bottle_01", at: (0.6, 0.8, 0.1)),
+    ],
+    player_items: [
+        ("iron dagger", 1),
+        ("iron claymore", 1),
+        ("iron_cuirass", 1),
+        ("netch_leather_boiled_helm", 1),
+        ("common_robe_01", 1),
+        ("p_restore_health_s", 2),
+        ("ingred_bonemeal_01", 2),
+    ],
+)

@@ -269,18 +269,19 @@ impl Rpg {
         Some(sf_rpg_ui::fill(&self.words.subtitle, &[("name", &actor.facts.name), ("text", &text)]))
     }
 
-    /// `text` with the macros expanded for `player` alone, nobody speaking (a book's page): the speaker's are empty.
+    /// `text` with the macros expanded for `player` alone, nobody speaking (a book's page, a script's message): `%Name`,
+    /// `%Class` and `%Race` are the player's, factions and ranks empty (`mw_rpg` `Macro::unspoken`).
     pub(crate) fn text_for(&self, player: PlayerId, text: &str, sheets: &dyn mw_rpg::MwSheets) -> String {
         let ctx = ConversationCtx { player, speaker: ActorKey(0), speaker_base: RecordId::new(""), choice: None };
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
-        MwRuleDialogue::new(&self.content.dialogue, &v).expand(&ctx, text)
+        MwRuleDialogue::new(&self.content.dialogue, &v).expand_unspoken(&ctx, text)
     }
 
     /// Applies a first hearing's `Learn` for `player` (Morrowind: `AddTopic`), said by `speaker`.
     pub(crate) fn exchange_learned(&mut self, player: PlayerId, speaker: ActorKey, effect: &DialogueEffect, sheets: &dyn mw_rpg::MwSheets) {
         let Some(base) = self.content.actors.get(&speaker).map(|a| a.facts.id.clone()) else { return };
         let ctx = ConversationCtx { player, speaker, speaker_base: base, choice: None };
-        self.apply_dialogue_effects(&ctx, std::slice::from_ref(effect), sheets);
+        let _ = self.apply_dialogue_effects(&ctx, std::slice::from_ref(effect), sheets);
     }
 }
 

@@ -178,7 +178,7 @@ fn is_sound_prefix(prefix: &str) -> bool {
 /// Splits text keys into groups, one per key prefix other than `SoundGen`
 /// and `Sound`. A group spans its `Start` .. first later `Stop` keys; a
 /// group without them (weapon groups hold only sub-action keys) spans its
-/// first .. last key. Zero-length groups are dropped. Groups are in
+/// first .. last key. Zero-length groups, and those whose times are no numbers, are dropped. Groups are in
 /// timeline order.
 pub fn groups(keys: &[(f32, String)]) -> Vec<Group> {
     let keys = parse(keys);
@@ -194,7 +194,7 @@ pub fn groups(keys: &[(f32, String)]) -> Vec<Group> {
             .iter()
             .find(|k| k.kind() == "stop" && k.time >= start)
             .map_or_else(|| same.iter().map(|k| k.time).fold(f32::NEG_INFINITY, f32::max), |k| k.time);
-        if stop - start <= 1e-4 {
+        if !(stop - start).is_finite() || stop - start <= 1e-4 {
             continue;
         }
         let at = |what: &str| same.iter().find(|k| k.kind() == what && (start..=stop).contains(&k.time)).map(|k| k.time - start);

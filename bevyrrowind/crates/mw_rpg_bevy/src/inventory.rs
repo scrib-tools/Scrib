@@ -77,7 +77,7 @@ use tes3::esp::{
 };
 
 use crate::dialogue::{Rpg, RpgState, WorldSheets};
-use mw_rpg::{ATTR_RESTOCK, LevelledRoll, MwSheets, initial_items};
+use mw_rpg::{ATTR_RESTOCK, LevelledRoll, MwSheets, gold_as_001, initial_items};
 use mw_scripts_bevy::ActivePlacements;
 
 /// What activating a record does.
@@ -373,11 +373,6 @@ pub(crate) fn give(state: &mut RpgState, player: PlayerId, item: &RecordId, coun
     item
 }
 
-/// `item`, or [`GOLD`] for a gold pile (`ContainerStore::addImp`, module docs).
-pub(crate) fn gold_as_001(item: &RecordId) -> RecordId {
-    if is_gold(item) { RecordId::new(GOLD) } else { item.clone() }
-}
-
 /// The store of `container` (a placement of CONT `record`), seeded from the record's item list
 /// on first access at the player's `level` ([`container_seed`]: levelled entries rolled, negative
 /// restocking counts by magnitude).
@@ -403,6 +398,7 @@ fn container_seed(db: &RecordDb, record: &RecordId, container: ActorKey, level: 
         .flat_map(|(index, (count, item))| {
             initial_items(db, &RecordId::new(item.as_str()), *count, level, &mut container_roll(container, index, level))
         })
+        .map(|(item, count)| (gold_as_001(&item), count))
         .collect()
 }
 
