@@ -19,9 +19,9 @@ use crate::tests::registry;
 use crate::tests_text::{bare_ui_app_with, ui_app_with};
 use crate::*;
 
-/// The systems that start each frame, with the reason in `rest.rs`.
-fn always() -> [TypeId; 2] {
-    [type_of(device::track_input_mode), type_of(font_fallback::register_fallback_fonts)]
+/// The system that starts each frame, with the reason in `rest.rs`.
+fn always() -> [TypeId; 1] {
+    [type_of(device::track_input_mode)]
 }
 
 fn type_of<M>(system: impl IntoSystem<(), (), M>) -> TypeId {
