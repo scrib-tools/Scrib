@@ -1,11 +1,17 @@
 //! The test player (`playtests/*.ron`) fights the brute: twice the same, by its skill file, and how often it wins.
 
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
+use sf_action_bevy::InputTaken;
 use sf_physics_bevy::Physics;
-use sf_playtest::{EventLog, Playthrough, Skill, Start, State};
-use sf_playtest_bevy::{Playtest, PlaytestPlugin, begin};
+use sf_camera_bevy::PlayerCamera;
+use sf_playtest::{EventLog, Expect, Hands, Playthrough, Progress, Skill, Start, State};
+use sf_playtest_bevy::{Guide, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Verb, begin};
+use sf_save_bevy::{LoadRequest, SaveConfig};
+use sf_ui_bevy::{Toasts, UiLocalizer};
 
 use super::*;
 
@@ -20,22 +26,35 @@ fn duel(skill: &str, seed: u64) -> (Playthrough, Skill) {
     (play, Skill::read(content.vfs(), skill).expect("the skill reads"))
 }
 
-/// Plays it to its end, one fixed tick per update.
-fn play((play, skill): &(Playthrough, Skill)) -> (State, EventLog) {
-    let Start::Level(level) = &play.start;
-    let mut run = Run::with(Content::load(level).expect("the level loads"), |app| {
-        app.add_plugins(PlaytestPlugin::<Physics>::default()).insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
-    });
-    begin(run.app.world_mut(), play, skill).expect("every step has its verb");
-    let test = |r: &Run| (r.app.world().resource::<Playtest>().state().clone(), r.app.world().resource::<Playtest>().log().clone());
-    while test(&run).0 == State::Running {
-        run.app.update();
+/// A life of the sample on a folder of its own; `more` adds to each app.
+fn host(play: &Playthrough, more: impl Fn(&mut App)) -> impl FnMut() -> App {
+    let (level, menu) = match &play.start {
+        Start::Level(level) => (level.clone(), false),
+        Start::MainMenu => ("start".to_owned(), true),
+    };
+    let folder = tempfile::tempdir().expect("a folder");
+    move || {
+        let run = Run::built(Content::load(&level).expect("the level loads"), menu.then(|| folder.path()), menu, |app| {
+            app.add_plugins(PlaytestPlugin::<Physics>::default()).insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+            if let Some(mut saves) = app.world_mut().get_resource_mut::<SaveConfig>() {
+                // A file written beside the game is done when the disk is, not at a tick.
+                saves.background = false;
+            }
+            more(app);
+        });
+        run.app
     }
-    let state = test(&run).0;
-    for _ in 0..AFTER {
-        run.app.update();
-    }
-    (state, test(&run).1)
+}
+
+/// How `name` is played, its page about a failed step written to `reports`.
+fn as_played<'a>(name: &'a str, (play, skill): &'a (Playthrough, Skill), reports: &'a Path) -> Play<'a> {
+    Play { name, play, skill, reports, after: AFTER }
+}
+
+/// One run, whatever comes of it.
+fn play(files: &(Playthrough, Skill)) -> (State, EventLog) {
+    let run = as_played("once", files, Path::new("")).once(host(&files.0, |_| {})).expect("every step has its verb");
+    (run.state, run.log)
 }
 
 fn lines(log: &EventLog) -> String {
@@ -61,6 +80,253 @@ fn one_fight_runs_twice_the_same_and_another_seed_another_way() {
         println!("{skill}, seed 2 parts at {other}");
         println!("{skill}: {state:?}\n{}", lines(&log));
     }
+}
+
+/// `playtests/job.ron` and who plays it.
+fn job() -> (Playthrough, Skill) {
+    let content = Content::load("start").expect("the sample's files load");
+    let file = Playthrough::read(content.vfs(), "job").expect("the playthrough reads");
+    let skill = Skill::read(content.vfs(), &file.skill).expect("the skill reads");
+    (file, skill)
+}
+
+/// New game, the job taken, the brute beaten, the medal paid, kept by a save, by a load and by Continue.
+#[test]
+fn the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same() {
+    let files = job();
+    let (state, log) = play(&files);
+    assert_eq!(state, State::Passed, "\n{}", lines(&log));
+    println!("{}", lines(&log));
+    same(&log, &play(&files).1);
+}
+
+/// The job's save, load and Continue without the job: from its first save on, the medal never paid.
+fn keeps() -> (Playthrough, Skill) {
+    let (mut file, skill) = job();
+    let from = file.steps.iter().position(|s| s.verb == "save").expect("it saves");
+    let ben = file.steps.iter().rposition(|s| s.verb == "go_to").expect("it goes back to Ben");
+    let new = file.steps[0].clone();
+    file.steps = std::iter::once(new).chain(file.steps[from..ben].iter().cloned()).collect();
+    for step in &mut file.steps {
+        step.expect.retain(|e| *e != Expect::Says("item-medal".to_owned()));
+    }
+    (file, skill)
+}
+
+/// As the game is played: saves are written beside it. The player waits for its notice, however long the disk takes.
+#[test]
+fn save_load_and_continue_work_with_the_games_own_settings() {
+    let files = keeps();
+    let run = as_played("keeps", &files, Path::new("")).once(host(&files.0, |app| {
+        let mut saves = app.world_mut().resource_mut::<SaveConfig>();
+        saves.background = SaveConfig::default().background;
+        assert!(saves.background);
+    }));
+    let run = run.expect("it plays");
+    assert_eq!(run.state, State::Passed, "\n{}", lines(&run.log));
+}
+
+/// The file's check of a load can fail: here the game says that it loaded, and did not.
+#[test]
+fn a_load_that_brings_nothing_back_is_found_out() {
+    let files = keeps();
+    let run = as_played("keeps", &files, Path::new("")).once(host(&files.0, |app| {
+        app.add_systems(PostUpdate, |mut asked: ResMut<Messages<LoadRequest>>, mut toasts: ResMut<Toasts>, words: Res<UiLocalizer>| {
+            if asked.drain().count() > 0 {
+                toasts.push(words.0.text("load-done").expect("the notice"));
+            }
+        });
+    }));
+    let State::Failed(f) = run.expect("it plays").state else { panic!("it passed") };
+    let step = &files.0.steps[f.step - 1];
+    assert!(step.expect.contains(&Expect::Not(Box::new(Expect::Says("item-stone".to_owned())))) && f.why.contains("Stone"), "{f}");
+}
+
+/// The world is drawn ten times a second: six ticks on one picture. What is chosen is still what was meant.
+#[test]
+fn the_menus_are_played_at_a_low_frame_rate() {
+    let (play, skill) = keeps();
+    let mut app = host(&play, |_| {})();
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(6));
+    // Up to where the game ends itself: this test starts it once.
+    let last = play.steps.iter().position(|s| s.verb == "start_again").expect("it starts again");
+    let play = Playthrough { steps: play.steps[..last].to_vec(), ..play.clone() };
+    begin(app.world_mut(), &play, &skill).expect("every step has its verb");
+    for _ in 0..6000 {
+        app.update();
+        match app.world().resource::<Playtest>().state() {
+            State::Running => {}
+            State::Passed => return,
+            State::Failed(f) => panic!("{f}\n{}", app.world().resource::<Playtest>().report("slow").unwrap_or_default()),
+        }
+    }
+    panic!("it takes for ever");
+}
+
+/// After the last step, and after a failed one, the devices are the player's again.
+#[test]
+fn who_sits_there_takes_over_at_the_end() {
+    for (row, limit) in [("menu-new", 600), ("no such row", 30)] {
+        let files = files(&format!(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "choose", with: (row: "{row}"), expect: [Screen("hud")], limit: {limit})])"#));
+        let mut app = host(&files.0, |_| {})();
+        app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+        begin(app.world_mut(), &files.0, &files.1).expect("every step has its verb");
+        let taken = |app: &mut App| app.world_mut().query_filtered::<(), With<InputTaken>>().iter(app.world()).count();
+        for _ in 0..5 { app.update(); }
+        assert_eq!(taken(&mut app), 1);
+        assert_eq!(app.world().resource::<Playtest>().state(), &State::Running);
+        while *app.world().resource::<Playtest>().state() == State::Running { app.update(); }
+        for _ in 0..5 { app.update(); }
+        assert_eq!(taken(&mut app), 0, "{row}");
+        if limit == 600 {
+            let at = |app: &mut App| WorldPos::ORIGIN.delta_f32(app.world_mut().query_filtered::<&ActionBody, With<Player>>().single(app.world()).expect("one player").loco.position);
+            let before = at(&mut app);
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
+            for _ in 0..60 { app.update(); }
+            assert!(at(&mut app).distance(before) > 1.0, "the key walks");
+        }
+    }
+}
+
+/// The file's steps in place of the job's.
+fn files(play: &str) -> (Playthrough, Skill) {
+    (Playthrough::parse("p", play).expect("it reads"), duel("careful", 1).1)
+}
+
+/// The step, why, and what stood on the screen are in the page about it; red twice the same is a failure.
+#[test]
+fn a_failed_step_leaves_a_page_that_explains_it() {
+    let files = files(r#"(description: "d", start: MainMenu, seed: 7, skill: "careful", steps: [
+        (do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal")], limit: 90)])"#);
+    let folder = tempfile::tempdir().expect("a folder");
+    let play = as_played("no-medal", &files, folder.path());
+    let (outcome, runs) = play.run(|| host(&files.0, |_| {})).expect("it plays");
+    let Outcome::Fails(failure) = &outcome else { panic!("{outcome}") };
+    assert_eq!((failure.step, failure.verb.as_str(), runs.len()), (2, "press", 2));
+    let page = std::fs::read_to_string(folder.path().join("no-medal-7.txt")).expect("the page");
+    println!("{page}");
+    for word in ["step 2 (press)", "not so", "Medal", "within 90 ticks", "gameplay.items", "the player: at", "screens open: [\"hud\", \"items\"]", "step 1 (choose) done"] {
+        assert!(page.contains(word), "no {word:?} in\n{page}");
+    }
+    // The words of the list's screen.
+    assert!(page.lines().any(|l| l.trim_start().starts_with("items: \"")), "{page}");
+    assert!(!play.report(true).exists());
+}
+
+#[derive(Resource)]
+struct Life(u32);
+
+/// A verb a second life of the host answers otherwise.
+struct Moody;
+
+impl Verb for Moody {
+    fn tick(&mut self, now: &Now, _: &mut Hands) -> Progress {
+        if now.world.resource::<Life>().0 == 0 { Progress::Failed("a bad day".to_owned()) } else { Progress::Done }
+    }
+}
+
+#[test]
+fn green_after_red_is_no_pass() {
+    let files = files(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [(do: "moody", with: (), limit: 60)])"#);
+    let folder = tempfile::tempdir().expect("a folder");
+    let play = as_played("moody", &files, folder.path());
+    let from = |first: u32| {
+        let lives = AtomicU32::new(first);
+        play.run(|| {
+            let life = lives.fetch_add(1, Ordering::Relaxed);
+            host(&files.0, move |app| _ = app.insert_resource(Life(life)).add_verb("moody", |_| Ok(Box::new(Moody))))
+        })
+        .expect("it plays")
+        .0
+    };
+    let outcome = from(0);
+    let Outcome::NotRepeatable { first, then: State::Passed, parts: Some(_) } = &outcome else { panic!("{outcome}") };
+    assert!(first.why == "a bad day" && outcome.to_string().contains("does not repeat"), "{outcome}");
+    assert!(play.report(false).exists());
+    // Green at once is a pass, and the old page is gone.
+    assert_eq!(from(1), Outcome::Passed);
+    assert!(!play.report(false).exists());
+}
+
+/// Quit, the program started again, Continue: one playthrough, two lives of the game on one folder.
+#[test]
+fn the_game_is_quit_and_started_again_within_a_playthrough() {
+    let files = files(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [
+        (do: "wait_for", with: Not(Says("menu-continue")), limit: 60),
+        (do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600),
+        (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
+        (do: "choose", with: (row: "menu-quit"), expect: [Says("pause-leave-saves")], limit: 600),
+        (do: "choose", with: (row: "yes"), limit: 600),
+        (do: "start_again", with: (), expect: [Screen("main_menu"), Says("menu-continue")], limit: 600),
+        (do: "choose", with: (row: "menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200)])"#);
+    let (state, log) = play(&files);
+    assert_eq!(state, State::Passed, "\n{}", lines(&log));
+}
+
+/// What a game adds: a verb made of others, a place only its map knows, and a button that is chosen whenever it comes up.
+#[test]
+fn a_game_makes_verbs_of_verbs_and_tells_where_places_are() {
+    let files = files(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", dismiss: ["menu-new"], steps: [
+        (do: "visit", with: "far post", expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200)])"#);
+    let at: Arc<Mutex<Vec3>> = Arc::default();
+    let note = at.clone();
+    let host = host(&files.0, move |app| {
+        let note = note.clone();
+        app.insert_resource(Guide { place: |_, name| (name == "far post").then_some(bevy::math::DVec3::new(0.0, 0.0, 3.0)), way: |_, _, to| Some(vec![to]) })
+            .add_verb("visit", |m| {
+                let to: String = m.step.args()?;
+                m.chain(&[("wait_for", "Screen(\"hud\")".to_owned()), ("go_to", format!("(to: Thing({to:?}), near: 1.0)"))])
+            })
+            .add_systems(Last, move |bodies: Query<&ActionBody, With<Player>>| {
+                if let Ok(body) = bodies.single() { *note.lock().expect("one writer") = WorldPos::ORIGIN.delta_f32(body.loco.position); }
+            });
+    });
+    let run = as_played("visit", &files, Path::new("")).once(host).expect("it plays");
+    assert_eq!(run.state, State::Passed, "\n{}", lines(&run.log));
+    let at = *at.lock().expect("one writer");
+    assert!(at.with_y(0.0).distance(Vec3::new(0.0, 0.0, 3.0)) < 2.0, "it stands at {at}");
+}
+
+/// `look_at` turns the view onto a place behind the player, and `press` with a button makes the body jump.
+#[test]
+fn the_view_turns_to_a_place_and_the_body_jumps() {
+    let files = files(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [
+        (do: "look_at", with: (at: At(-30.0, 40.0)), limit: 300),
+        (do: "press", with: Button(Jump), limit: 60)])"#);
+    let seen: Arc<Mutex<Vec<(f32, Vec3)>>> = Arc::default();
+    let note = seen.clone();
+    let host = host(&files.0, move |app| {
+        let note = note.clone();
+        app.add_systems(Last, move |cameras: Query<&PlayerCamera>, bodies: Query<&ActionBody, With<Player>>| {
+            let (Ok(camera), Ok(body)) = (cameras.single(), bodies.single()) else { return };
+            note.lock().expect("one writer").push((camera.look().yaw, WorldPos::ORIGIN.delta_f32(body.loco.position)));
+        });
+    });
+    let run = as_played("jump", &files, Path::new("")).once(host).expect("it plays");
+    assert_eq!(run.state, State::Passed);
+    let seen = seen.lock().expect("one writer");
+    let ((first, ground), (yaw, feet)) = (seen[0], seen[seen.len() - 1]);
+    let to = Vec3::new(-30.0, 0.0, 40.0) - feet;
+    let off = |yaw: f32| sf_controller::forward(yaw).angle_between(to.with_y(0.0)).to_degrees();
+    assert!(off(first) > 30.0 && off(yaw) < 10.0, "{:.0} degrees off at first, {:.0} at the end", off(first), off(yaw));
+    let highest = seen.iter().map(|(_, at)| at.y).fold(f32::MIN, f32::max);
+    assert!(highest > ground.y + 0.3, "the feet rose {:.2} m", highest - ground.y);
+}
+
+/// Under a screen that pauses the game the limit counts on, and what is not on the screen is not found there.
+#[test]
+fn a_medal_nobody_was_paid_is_missed_in_the_open_list() {
+    const PLAY: &str = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [
+        (do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal")], limit: 120)])"#;
+    let skill = duel("careful", 1).1;
+    let files = |text: &str| (Playthrough::parse("p", text).expect("it reads"), skill.clone());
+    let State::Failed(f) = play(&files(PLAY)).0 else { panic!("it passed") };
+    assert!(f.step == 2 && f.why.contains("Medal") && f.why.contains("120"), "{f}");
+    let refused = std::panic::catch_unwind(|| play(&files(&PLAY.replacen("gameplay.items", "gameplay.itms", 1))));
+    let why = refused.expect_err("a key nobody has").downcast::<String>().expect("a message");
+    assert!(why.contains("step 2") && why.contains("gameplay.itms"), "{why}");
 }
 
 #[test]

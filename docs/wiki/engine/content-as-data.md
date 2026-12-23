@@ -9,6 +9,7 @@ never Rust"): can you change it, **and add one more**, by saving a file while a 
 |---|---|
 | verbs (walk, sit, take, put back, use), solvers (IK, inertialization, paths) | which verb, on what, in what order, until when |
 | kinds of condition, the runner that steps through a list | the conditions and the list |
+| what a test player can do and see (`sf_playtest`) | a playthrough (`playtests/<name>.ron`), a skill (`playtests/skill/<name>.ron`) |
 | file formats, record types | every record: clips, kinds of object, marks, blend times, who, where, how often |
 
 ## Which file
