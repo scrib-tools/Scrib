@@ -2,7 +2,6 @@
 //! meanwhile.
 
 use bevy_app::Update;
-use bevy_ecs::entity_disabling::Disabled;
 use sf_controller_bevy::Dormant;
 
 use super::*;
@@ -120,4 +119,21 @@ fn nobody_new_writes_no_index() {
     let kept = app.world().resource::<ActorIndex>().clone();
     let bodies: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<AiActor>>().iter(app.world()).collect();
     assert_eq!((kept.0.len(), kept.find(ActorKey(1), |e| bodies.contains(&e))), (3, None));
+}
+
+/// A parked place (`sf_world_bevy`'s park) disables its people: they come, change and go there as anywhere else.
+#[test]
+fn it_follows_the_people_of_a_parked_place() {
+    let mut app = App::new();
+    let early = app.world_mut().spawn((actor(1), Disabled)).id();
+    add(&mut app);
+    let late = app.world_mut().spawn((Disabled, Dormant)).id();
+    app.world_mut().entity_mut(late).insert(actor(2));
+    let entries = |app: &App| app.world().resource::<ActorIndex>().0.clone();
+    assert_eq!(entries(&app), [(ActorKey(1), early), (ActorKey(2), late)], "there before the index, and given a key while parked");
+    app.world_mut().entity_mut(late).insert(actor(3));
+    assert_eq!(entries(&app), [(ActorKey(1), early), (ActorKey(3), late)], "another key while parked");
+    app.world_mut().entity_mut(early).despawn();
+    app.world_mut().entity_mut(late).despawn();
+    assert_eq!(entries(&app), [], "the world left while its place is parked");
 }
