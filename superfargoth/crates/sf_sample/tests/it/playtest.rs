@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 use sf_action_bevy::InputTaken;
 use sf_physics_bevy::Physics;
 use sf_camera_bevy::PlayerCamera;
-use sf_playtest::{About, EventLog, Expect, Hands, Playthrough, Progress, Skill, Start, State};
-use sf_playtest_bevy::{Guide, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Verb, begin};
+use sf_playtest::{About, EventLog, Expect, Hands, Playthrough, Progress, Skill, Spot, Start, State, Step, Travel};
+use sf_playtest_bevy::{Guide, Jumps, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Rule, Tally, Verb, begin};
 use sf_save_bevy::{LoadRequest, SaveConfig};
 use sf_ui_bevy::{Toasts, UiLocalizer};
+
+use sf_combat_bevy::{Combatant, CombatantDied};
 
 use super::*;
 
@@ -98,6 +100,117 @@ fn the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same() {
     assert_eq!(state, State::Passed, "\n{}", lines(&log));
     println!("{}", lines(&log));
     same(&log, &play(&files).1);
+}
+
+/// The sample's way to jump: one level, all of it there, so the body is simply put down.
+fn jumps() -> Jumps {
+    fn find(world: &World, name: &str) -> Option<Spot> {
+        let mut all = world.try_query::<(&Name, &GlobalTransform, Option<&ActionBody>)>()?;
+        let at = all.iter(world).find(|(n, ..)| n.as_str() == name).map(|(_, at, body)| body.map_or(at.translation().as_dvec3(), |b| b.loco.position.to_f64()))?;
+        Some(Spot { space: String::new(), at, yaw: None })
+    }
+    fn go(world: &mut World, spot: &Spot) {
+        let mut players = world.query_filtered::<&mut ActionBody, With<Player>>();
+        players.single_mut(world).expect("one player").teleport(WorldPos::from_f64(spot.at), spot.yaw.unwrap_or_default());
+    }
+    Jumps { find, here: |_| String::new(), loaded: |_, _| true, waits: |_| None, go }
+}
+
+/// The job's own steps, without a walk between them: the stick is left alone wherever the file says `go_to`.
+#[test]
+fn the_job_is_played_with_jumps_twice_the_same_and_sooner() {
+    let mut files = job();
+    let (walked, on_foot) = play(&files);
+    assert_eq!(walked, State::Passed);
+    files.0.travel = Travel::Jump;
+    let ways: Vec<usize> = (1..=files.0.steps.len()).filter(|i| files.0.steps[i - 1].verb == "go_to").collect();
+    let run = || {
+        let ways = ways.clone();
+        let run = as_played("jumps", &files, Path::new("")).once(host(&files.0, move |app| {
+            let ways = ways.clone();
+            app.insert_resource(jumps()).add_systems(Last, move |test: Option<Res<Playtest>>| {
+                let Some(test) = test.filter(|t| *t.state() == State::Running && ways.contains(&t.step().0)) else { return };
+                assert_eq!(test.hands().stick, Vec2::ZERO, "a jump walks at step {}", test.step().0);
+            });
+        }));
+        run.expect("every step has its verb")
+    };
+    let one = run();
+    assert_eq!(one.state, State::Passed, "{}\n{}", one.report.unwrap_or_default(), lines(&one.log));
+    same(&one.log, &run().log);
+    let spent = |log: &EventLog| {
+        let mut before = 0;
+        let steps = log.0.iter().filter(|e| matches!(e.what, sf_playtest::What::Step { .. })).enumerate();
+        steps.map(|(i, e)| { let took = e.tick.0 - std::mem::replace(&mut before, e.tick.0); if ways.contains(&(i + 1)) { took } else { 0 } }).sum::<u32>()
+    };
+    let last = |log: &EventLog| log.0.iter().rfind(|e| matches!(e.what, sf_playtest::What::Step { .. })).map_or(0, |e| e.tick.0);
+    println!("on foot {} ticks, {} of them on the way; with jumps {}, {}", last(&on_foot), spent(&on_foot), last(&one.log), spent(&one.log));
+    assert!(2 * spent(&one.log) < spent(&on_foot));
+}
+
+/// What the sample counts, and its death by rule: health that is gone, told as a blow tells it.
+fn rules(app: &mut App) {
+    fn dead(world: &World, name: &str) -> i64 {
+        let mut all = world.try_query::<(&Name, &Combatant)>().expect("fighters");
+        i64::try_from(all.iter(world).filter(|(n, c)| n.as_str() == name && c.fighter.dead()).count()).expect("a few")
+    }
+    fn kill(world: &mut World, name: &str) {
+        let mut all = world.query::<(Entity, &Name, &mut Combatant)>();
+        let Some((who, _, mut fighter)) = all.iter_mut(world).find(|(_, n, c)| n.as_str() == name && !c.fighter.dead()) else { return };
+        fighter.fighter.vitals.health.cur = 0.0;
+        world.write_message(CombatantDied { who, killer: None });
+    }
+    fn count(world: &World, what: &str) -> Result<i64, String> {
+        what.strip_prefix("dead:").map(|name| dead(world, name)).ok_or_else(|| format!("{what:?} is nothing to count"))
+    }
+    app.insert_resource(jumps()).insert_resource(Rule { kill, dead }).insert_resource(Tally { count });
+}
+
+/// The job again, its brute dead by rule in place of the fight: the job hears of it as of any death, and is paid.
+#[test]
+fn the_job_is_done_with_a_death_by_rule() {
+    let mut ruled = job();
+    let (_, fought) = play(&ruled);
+    ruled.0.travel = Travel::Jump;
+    let fight = ruled.0.steps.iter().position(|s| s.verb == "fight").expect("it fights");
+    let old = ruled.0.steps[fight].clone();
+    let mut expect = old.expect.clone();
+    expect.push(Expect::Gained("dead:sample/brute".to_owned(), 1));
+    ruled.0.steps[fight] = Step { expect, limit: old.limit, ..Step::new("kill", r#"(who: "sample/brute", near: 2.0)"#).expect("RON") };
+    let run = || as_played("rule", &ruled, Path::new("")).once(host(&ruled.0, rules)).expect("every step has its verb");
+    let one = run();
+    assert_eq!(one.state, State::Passed, "{}\n{}", one.report.unwrap_or_default(), lines(&one.log));
+    same(&one.log, &run().log);
+    let last = |log: &EventLog| log.0.iter().rfind(|e| matches!(e.what, sf_playtest::What::Step { .. })).map_or(0, |e| e.tick.0);
+    println!("fought and walked: {} ticks; by rule: {}", last(&fought), last(&one.log));
+
+    // Nobody of that name, a thing the game does not count, a game without the rule: each says so.
+    let step = |step: &str| files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));
+    let nobody = step(r#"(do: "falls", with: "nobody", limit: 60)"#);
+    let State::Failed(f) = as_played("no", &nobody, Path::new("")).once(host(&nobody.0, rules)).expect("it plays").state else { panic!("it passed") };
+    assert!(f.why.contains("a living \"nobody\" here to die"), "{f}");
+    let refused = |files: &(Playthrough, Skill), with: fn(&mut App)| begin(host(&files.0, with)().world_mut(), &files.0, &files.1).unwrap_err();
+    let hats = step(r#"(do: "wait_for", with: Is("hats", 1), limit: 60)"#);
+    assert!(refused(&hats, rules).contains("\"hats\" is nothing to count"));
+    assert!(refused(&hats, |_| {}).contains("this game counts nothing"));
+    assert!(refused(&step(r#"(do: "kill", with: (who: "x", near: 2.0), limit: 60)"#), |app| _ = app.insert_resource(jumps())).contains("by: Fight"));
+}
+
+/// Nobody is put into a wall, and a step that waits says for what; without a way to jump the file is refused.
+#[test]
+fn a_jump_that_can_not_be_says_why() {
+    let why = |to: &str, near: f32| {
+        let files = files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [(do: "go_to", with: (to: {to}, near: {near}), limit: 60)])"#));
+        let run = as_played("no", &files, Path::new("")).once(host(&files.0, |app| _ = app.insert_resource(jumps())));
+        let State::Failed(f) = run.expect("it plays").state else { panic!("it passed") };
+        f.why
+    };
+    assert!(why(r#"Thing("nobody")"#, 1.5).contains("waited for Thing(\"nobody\") to be anywhere"));
+    assert!(why("At(9000.0, 9000.0)", 1.5).contains("no free floor within 1.5 m"));
+    let (mut play, skill) = job();
+    play.travel = Travel::Jump;
+    let mut app = host(&play, |_| {})();
+    assert!(begin(app.world_mut(), &play, &skill).unwrap_err().contains("travel: Walk"));
 }
 
 /// The job's save, load and Continue without the job: from its first save on, the medal never paid.
@@ -279,7 +392,7 @@ fn the_game_is_quit_and_started_again_within_a_playthrough() {
 /// What a game adds: a verb made of others, a place only its map knows, and a button that is chosen whenever it comes up.
 #[test]
 fn a_game_makes_verbs_of_verbs_and_tells_where_places_are() {
-    let files = files(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", dismiss: ["menu-new"], steps: [
+    let files = files(r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", travel: Walk, dismiss: ["menu-new"], steps: [
         (do: "visit", with: "far post", expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200)])"#);
     let at: Arc<Mutex<Vec3>> = Arc::default();
     let note = at.clone();

@@ -71,3 +71,118 @@ fn a_verb_of_the_game_names_its_wrong_argument() {
     // An empty prompt would talk to anybody.
     assert!(refused(r#"(do: "talk", with: (to: "x", near: 1.0, says: []), limit: 60)"#).unwrap_err().contains("says"));
 }
+
+/// Made-up people and a door in two places, none of them loaded: the travel asked for is the one a door asks for.
+#[test]
+fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
+    use std::sync::Arc;
+
+    use bevy_ecs::message::Messages;
+    use glam::{DVec3, Vec3};
+    use sf_action_bevy::{ActionBody, PlayerControls};
+    use sf_coords::{WorldPos, WorldTransform};
+    use sf_playtest_bevy::Jumps;
+    use sf_world::{DoorLink, IndexParams, LinkEnd, Location, MemoryIndex, Placement, PlacementClass, PlacementFlags, RecordRef, Worldspace, WorldspaceId};
+    use sf_world_bevy::{ActiveWorldspace, DoorLinks, FadeTransition, StartTravel, WorldIndexSource, WorldOverlay, WorldspaceRecords};
+
+    let (yard, barn) = (WorldspaceId::new("zz yard"), WorldspaceId::new("zz barn"));
+    let pose = |x: f64| WorldTransform::from_pos(WorldPos::from_f64(DVec3::new(x, 0.0, 0.0)));
+    let person = |i: u32, who: &str, x: f64| Placement {
+        id: mw_world::ids::placement_id("zz.esp", i),
+        base: RecordRef::new("NPC_", who),
+        model: None,
+        transform: pose(x),
+        class: PlacementClass::Actor,
+        flags: PlacementFlags::empty(),
+    };
+    let mut index = MemoryIndex::new();
+    for (ws, people) in [(&yard, vec![person(1, "zz miller", 5.0)]), (&barn, vec![person(2, "zz smith", 7.0), person(3, "zz smith", 9.0)])] {
+        let (pages, _) = sf_world::build_pages(&IndexParams::default(), people, &|_: &VfsPath| None);
+        let directory = sf_world::build_directory(ws.clone(), &IndexParams::default(), &pages);
+        index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
+    }
+    let end = |ws: &WorldspaceId, x: f64| LinkEnd { worldspace: ws.clone(), frame: pose(x), arrival: pose(x + 1.0), door: None, extent: glam::Vec2::ZERO };
+    let mut app = app();
+    app.add_message::<StartTravel>()
+        .insert_resource(WorldIndexSource(Arc::new(index)))
+        .insert_resource(WorldspaceRecords([(yard.clone(), Worldspace::new("Zz Yard")), (barn.clone(), Worldspace::new("Zz Barn"))].into_iter().collect()))
+        .insert_resource(DoorLinks(vec![DoorLink { a: end(&yard, 20.0), b: end(&barn, 30.0), two_way: true }]))
+        .insert_resource(ActiveWorldspace(Some(yard.clone())))
+        .init_resource::<WorldOverlay>();
+    let camera = app.world_mut().spawn(mw_game_core::doors::DoorUser).id();
+    let body = ActionBody::new(sf_controller::Locomotion::new(WorldPos::ORIGIN, 0.0), sf_controller::MoverParams::default(), WorldPos::ORIGIN);
+    app.world_mut().spawn((PlayerControls, body));
+    let jumps = *app.world().resource::<Jumps>();
+    let at = |app: &App, name: &str| (jumps.find)(app.world(), name).map(|s| (s.space, s.at.x));
+
+    assert_eq!(at(&app, "zz miller"), Some(("zz yard".to_owned(), 5.0)));
+    // Two of them, both elsewhere: one of the two, and always that one.
+    let smith = at(&app, "zz smith").expect("in a place that is not loaded");
+    assert!(smith.0 == "zz barn" && [7.0, 9.0].contains(&smith.1) && at(&app, "zz smith") == Some(smith));
+    assert_eq!(at(&app, "ref:zz.esp#3"), Some(("zz barn".to_owned(), 9.0)));
+    assert_eq!(at(&app, "zz nobody"), None);
+    // They moved, as a save has it.
+    app.world().resource::<WorldOverlay>().0.write().unwrap().move_to(&person(1, "zz miller", 5.0), &Location::new(barn.clone(), pose(11.0).pos), glam::Quat::IDENTITY);
+    assert_eq!(at(&app, "zz miller"), Some(("zz barn".to_owned(), 11.0)));
+
+    // Behind the door, with whoever follows, by the camera that travels.
+    let door = (jumps.find)(app.world(), "door:zz barn").expect("the door");
+    assert_eq!((door.space.as_str(), door.at.x), ("zz barn", 31.0));
+    let metres = |what: &str| (app.world().resource::<sf_playtest_bevy::Tally>().count)(app.world(), what).expect("it is measured");
+    assert_eq!((metres("metres:door:zz barn"), metres("metres:door:zz yard"), metres("metres:zz smith")), (20, i64::MAX, i64::MAX));
+    (jumps.go)(app.world_mut(), &door);
+    let sent: Vec<_> = app.world_mut().resource_mut::<Messages<StartTravel>>().drain().collect();
+    let [travel] = &sent[..] else { panic!("{sent:?}") };
+    assert!(travel.party && !travel.reload && travel.traveler == camera && travel.to.worldspace == barn);
+    let look = travel.rotation * Vec3::NEG_Z;
+    assert!(look.dot(Vec3::NEG_Z) > 0.999, "the marker's heading: {look}");
+    assert_eq!((jumps.waits)(app.world()), None);
+    app.insert_resource(FadeTransition::begun());
+    assert_eq!((jumps.waits)(app.world()).as_deref(), Some("the fade"));
+}
+
+/// Made-up people in the flesh: one who walks is killed as the console does it, a fighter as one whose health ran out, the dead not again, and nobody
+/// in another place. A count has a kind the game knows.
+#[test]
+fn a_death_by_rule_takes_the_nearest_who_lives() {
+    use bevy_ecs::message::Messages;
+    use bevy_ecs::prelude::*;
+    use bevy_transform::components::{GlobalTransform, Transform};
+    use mw_walkers_bevy::physics::{Dead, Kill};
+    use sf_action_bevy::{ActionBody, PlayerControls};
+    use sf_combat_bevy::CombatantDied;
+    use sf_coords::WorldPos;
+    use sf_playtest_bevy::{Rule, Tally};
+    use sf_world::WorldspaceId;
+    use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
+
+    let yard = WorldspaceId::new("zz yard");
+    let mut app = app();
+    app.add_message::<Kill>().add_message::<CombatantDied>().insert_resource(ActiveWorldspace(Some(yard.clone())));
+    app.init_resource::<WorldspaceRegistry>();
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &yard).root;
+    let at = |x: f32| GlobalTransform::from(Transform::from_xyz(x, 0.0, 0.0));
+    let body = || ActionBody::new(sf_controller::Locomotion::new(WorldPos::ORIGIN, 0.0), sf_controller::MoverParams::default(), WorldPos::ORIGIN);
+    let player = app.world_mut().spawn((PlayerControls, body(), at(0.0))).id();
+    let rat = |app: &mut App, x: f32| app.world_mut().spawn((Name::new("zz rat"), at(x), ChildOf(root))).id();
+    let (dead, near, far) = (rat(&mut app, 1.0), rat(&mut app, 2.0), rat(&mut app, 3.0));
+    app.world_mut().entity_mut(dead).insert(Dead);
+    app.world_mut().spawn((Name::new("zz rat"), at(0.5)));
+    let (rule, tally) = (*app.world().resource::<Rule>(), *app.world().resource::<Tally>());
+    let dies = |app: &mut App| {
+        (rule.kill)(app.world_mut(), "zz rat");
+        let killed: Vec<_> = app.world_mut().resource_mut::<Messages<Kill>>().drain().map(|k| k.root).collect();
+        let fought: Vec<_> = app.world_mut().resource_mut::<Messages<CombatantDied>>().drain().map(|d| (d.who, d.killer)).collect();
+        (killed, fought)
+    };
+    assert_eq!(dies(&mut app), (vec![near], vec![]));
+    app.world_mut().entity_mut(near).insert(Dead);
+    app.world_mut().entity_mut(far).insert(body());
+    assert_eq!(dies(&mut app), (vec![], vec![(far, Some(player))]));
+    app.world_mut().entity_mut(far).insert(Dead);
+    assert_eq!(dies(&mut app), (vec![], vec![]), "all dead");
+
+    let count = |what: &str| (tally.count)(app.world(), what);
+    assert_eq!(count("bag:zz coin"), Ok(0), "no game yet");
+    assert!(count("purse:zz coin").unwrap_err().contains("journal:") && count("zz coin").is_err());
+}

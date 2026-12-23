@@ -27,6 +27,8 @@ bevy_transform = { workspace = true, features = ["std"] }
 bevy_ui.workspace = true
 glam.workspace = true
 log.workspace = true
+# The arguments of the verbs that live here.
+serde.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
 sf_camera.workspace = true
@@ -35,6 +37,7 @@ sf_combat.workspace = true
 sf_combat_bevy.workspace = true
 # The ground probe: nobody sees through a wall.
 sf_controller.workspace = true
+sf_coords.workspace = true
 # The stages of a frame, timed.
 sf_diag_bevy.workspace = true
 sf_playtest.workspace = true
