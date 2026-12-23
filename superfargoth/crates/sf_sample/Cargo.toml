@@ -58,6 +58,9 @@ toml.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The test player (playtest.md): only the tests play by it so far.
+sf_playtest.workspace = true
+sf_playtest_bevy.workspace = true
 sf_save.workspace = true
 tempfile.workspace = true
 

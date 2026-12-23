@@ -69,6 +69,7 @@ workspace-members = [
     "sf_nav_bake",
     "sf_nav_recast",
     "sf_physics",
+    "sf_playtest",
     "sf_ragdoll",
     "sf_records",
     "sf_rockgen",

@@ -1,6 +1,6 @@
 //! Asking the dialogue host to open a conversation, and hearing when it ends (`DQ-15c`,
 //! `bevyrrowind/docs/specs/dialogue-crime-hooks.md` "Arrest hand-off"). A system that is not the
-//! player's activation (crime's arrest, a script's forced greeting) writes a [`TalkRequest`]; the
+//! player's activation (crime's arrest) writes a [`TalkRequest`]; the
 //! host opens the window as activation does, so the greeting is the ordinary selection, and
 //! answers every request and every conversation it opened with one [`TalkClosed`]: at once with
 //! `opened: false` when it cannot open one (a conversation or a menu is already up, an unknown
@@ -16,7 +16,7 @@ pub enum TalkCause {
     Activate,
     /// A guard reached a wanted player: the greeting is the arrest screen.
     Arrest,
-    /// A script forced the greeting (`ForceGreeting`; the type is ready, nothing sends it yet).
+    /// A script asked for it: the speaker may stand anywhere, however far from the player.
     Script,
 }
 

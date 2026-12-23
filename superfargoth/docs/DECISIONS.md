@@ -2466,3 +2466,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-23 (decided by the agents, owner to confirm) Who may cross a navmesh link is data, people all and creatures none by default; a walker borrows an action body for it; the height a fighter strikes at is judged by its blade and the two bodies.
 - 2026-12-23 (decided by the agents, owner to confirm) An effect never raises a health pool that was depleted before the tick; death by effects is judged after all of a tick's commands.
 - 2026-12-23 (decided by the agents, owner to confirm) In the sample, placed things are keyed by record and count, a job is the engine's quest, leaving by the menu saves first, New game is the engine's baseline.
+- 2026-12-23 (decided by the agents, owner to confirm) A monitor is stored by name, not by number as OpenMW and Godot do; Automatic leaves the window where it is (`menus.md` section 7).
+- 2026-12-23 (decided by the agents, owner to confirm) A `PCSkipEquip` the game set for a reading keeps a book shut only once its script has set it itself; OpenMW reads the game's own 1 as the script's wish.
+- 2026-12-23 (decided by the agents, owner to confirm) A greeting asked for before the body stands there waits (fade, then 10 s at most); who waits or talks for a script is saved instead of refusing the save.

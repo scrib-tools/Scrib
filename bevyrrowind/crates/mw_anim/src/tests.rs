@@ -206,3 +206,25 @@ fn rig_helpers_without_an_install() {
     assert_eq!(CreatureMover::from_crea_flags(0x0d), CreatureMover::Ground);
     assert_eq!(CreatureMover::from_crea_flags(crea_flags::WALKS | crea_flags::SWIMS), CreatureMover::Ground);
 }
+
+/// Damaged files: a group between times that are no numbers is no group, and a wild one stays small.
+#[test]
+fn wild_times_make_no_endless_clip() {
+    assert!(groups(&keys(&[(f32::NAN, "Nap: Start"), (1.0, "Nap: Stop")])).is_empty());
+    assert!(groups(&keys(&[(0.0, "Nap: Start"), (f32::INFINITY, "Nap: Stop")])).is_empty());
+    assert!(groups(&keys(&[(-3.0e38, "Nap: Start"), (3.0e38, "Nap: Stop")])).is_empty());
+
+    let axis = |v: f32| NifCurve::linear([(0.0, 0.0), (1.0, v)]);
+    let rotation = RotationTrack::Euler { order: [nif_glam::Vec3::X, nif_glam::Vec3::Y, nif_glam::Vec3::Z], axes: [axis(1.0), axis(0.5), axis(0.0)] };
+    let track = TransformTrack { rotation: Some(rotation), ..TransformTrack::default() };
+    let curves = crate::convert::track("Bone", &track, 0.0, 1.0e6);
+    assert!(curves.rotation.is_some_and(|c| c.times.len() < 70_000));
+}
+
+/// Damaged files: keys that go back in time still make a curve whose times only grow.
+#[test]
+fn keys_out_of_order_make_a_growing_curve() {
+    let curve = NifCurve::linear([(0.0, 1.0), (5.0, 2.0), (-3.0, 3.0), (4.0, 4.0), (2.0, 5.0)]);
+    let out = crate::convert::float("weight", &curve, -4.0, 6.0);
+    assert!(out.curve.times.windows(2).all(|w| w[1] > w[0]), "{:?}", out.curve.times);
+}

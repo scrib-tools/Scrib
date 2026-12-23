@@ -1,0 +1,20 @@
+// The controls of the impact sounds level (scene `level-impact-sounds`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Impact sounds",
+  sections: [
+    ( name: "Impacts", rows: [
+      Toggle( id: "impacts", label: "Things sound when they hit something", tunable: "audio.impact.enabled" ),
+      Slider( id: "softest", label: "Silent when softer than", tunable: "audio.impact.min_speed_mps", min: 0, max: 5, step: 0.1, unit: "m/s" ),
+      Slider( id: "loudest", label: "Full volume from", tunable: "audio.impact.full_speed_mps", min: 1, max: 20, step: 0.5, unit: "m/s" ),
+      Slider( id: "quiet", label: "Volume of the softest hit", tunable: "audio.impact.min_volume", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "cooldown", label: "One thing sounds at most every", tunable: "audio.impact.cooldown_s", min: 0, max: 1, step: 0.05, unit: "s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "AU-9", look_for: "look at a thing on the table, choose Carry, throw it at the wall with the attack button, or put it down with guard; walk into the boxes; open the bag, drop the claymore, the cuirass and the robe, close it", questions: [
+      "Does a thing sound when it hits the wall and the floor, and does the sound fit what it is?",
+      "Is a soft landing quieter than a hard throw, and does nothing rattle or stutter once it lies still?",
+      "An item dropped from the bag clicks at once and sounds again when it lands after you close the bag: does that bother you?",
+    ]),
+  ],
+)

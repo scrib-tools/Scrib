@@ -14,16 +14,22 @@ pub const DISPLAY_PATH: &str = "framework/ui/display.ron";
 pub const WINDOW_MODE_KEY: &str = "sf.window_mode";
 /// The window's size: `auto` or `<width>x<height>`.
 pub const RESOLUTION_KEY: &str = "sf.resolution";
+/// The monitor the window belongs on: `auto` or a [`NamedMonitor::id`].
+pub const MONITOR_KEY: &str = "sf.monitor";
 /// Whether a frame waits for the monitor.
 pub const VSYNC_KEY: &str = "sf.vsync";
 /// The list of [`SettingsStore::offer_options`] the sizes are given in.
 pub const RESOLUTION_OPTIONS: &str = "display.resolutions";
+/// The list the monitors are given in.
+pub const MONITOR_OPTIONS: &str = "display.monitors";
+/// The platform trait of a machine with more than one monitor ([`SettingsStore::set_trait`]).
+pub const MULTI_MONITOR: &str = "multi_monitor";
 /// Record kind of [`WindowSizes`].
 pub const WINDOW_SIZES_KIND: &str = "ui.window_sizes";
 
 /// Whether `key` is one of the page's settings.
 pub fn is_display_key(key: &str) -> bool {
-    [WINDOW_MODE_KEY, RESOLUTION_KEY, VSYNC_KEY].contains(&key)
+    [WINDOW_MODE_KEY, MONITOR_KEY, RESOLUTION_KEY, VSYNC_KEY].contains(&key)
 }
 
 /// Width and height in physical pixels.
@@ -47,9 +53,11 @@ pub enum WindowSize {
 }
 
 /// The player's choice, as the store holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayChoice {
     pub mode: DisplayMode,
+    /// The [`NamedMonitor::id`] of the chosen monitor; `None`: automatic.
+    pub monitor: Option<String>,
     pub size: WindowSize,
     pub vsync: bool,
 }
@@ -66,10 +74,99 @@ impl DisplayChoice {
                 "windowed" => DisplayMode::Windowed,
                 _ => DisplayMode::Borderless,
             },
+            monitor: text(MONITOR_KEY)
+                .filter(|v| *v != "auto")
+                .map(str::to_owned),
             size: parse_size(text(RESOLUTION_KEY)?).map_or(WindowSize::Auto, WindowSize::Fixed),
             vsync: store.get_bool(VSYNC_KEY)?,
         })
     }
+}
+
+/// A connected monitor, as the app sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectedMonitor {
+    /// The app's handle; a monitor plugged in again has another one.
+    pub key: u64,
+    /// The system's name for it: the output (`\\.\DISPLAY1`, `DP-1`) or the model.
+    pub name: Option<String>,
+    /// Its top left corner on the desktop.
+    pub position: (i32, i32),
+    pub size: PixelSize,
+    pub primary: bool,
+}
+
+/// A connected monitor with what the settings file and the player call it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedMonitor {
+    /// The value stored: the name, with `#2` and so on for the next ones of the same name.
+    pub id: String,
+    pub monitor: ConnectedMonitor,
+}
+
+/// The connected monitors, from left to right on the desktop.
+///
+/// That order also tells monitors of one name apart: it stays over a restart, unlike the order the system lists them in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Monitors(Vec<NamedMonitor>);
+
+impl Monitors {
+    pub fn new(connected: impl IntoIterator<Item = ConnectedMonitor>) -> Self {
+        let mut connected: Vec<_> = connected.into_iter().collect();
+        connected.sort_by_key(|m| (m.position, m.key));
+        let mut named: Vec<NamedMonitor> = Vec::new();
+        for monitor in connected {
+            let same = |m: &&NamedMonitor| m.monitor.name == monitor.name;
+            let nth = named.iter().filter(same).count() + 1;
+            let id = match (&monitor.name, nth) {
+                (Some(name), 1) => name.clone(),
+                (Some(name), _) => format!("{name} #{nth}"),
+                (None, _) => format!("#{nth}"),
+            };
+            named.push(NamedMonitor { id, monitor });
+        }
+        Self(named)
+    }
+
+    /// More than one: there is something to choose.
+    pub fn several(&self) -> bool {
+        self.0.len() > 1
+    }
+
+    fn by_key(&self, key: u64) -> Option<&NamedMonitor> {
+        self.0.iter().find(|m| m.monitor.key == key)
+    }
+
+    fn by_id(&self, id: &str) -> Option<&NamedMonitor> {
+        self.0.iter().find(|m| m.id == id)
+    }
+
+    fn primary(&self) -> Option<&NamedMonitor> {
+        self.0.iter().find(|m| m.monitor.primary)
+    }
+
+    /// The monitors for the store. The one in force is always among them, so a monitor that is away for a while doesn't
+    /// cost the player their choice; without a size while it is away.
+    pub fn options(&self, in_force: Option<&str>) -> Vec<SettingOption> {
+        let here = self.0.iter().map(|m| {
+            let (w, h) = m.monitor.size;
+            SettingOption {
+                id: m.id.clone(),
+                label: format!("{} ({w} x {h})", shown(&m.id)),
+            }
+        });
+        let away = in_force.filter(|id| self.by_id(id).is_none());
+        let away = away.map(|id| SettingOption {
+            id: id.to_owned(),
+            label: shown(id).to_owned(),
+        });
+        here.chain(away).collect()
+    }
+}
+
+/// A monitor's name without the prefix some systems put before a device.
+fn shown(id: &str) -> &str {
+    id.strip_prefix(r"\\.\").unwrap_or(id)
 }
 
 /// `1920x1080`.
@@ -190,7 +287,9 @@ pub struct PresentWindow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowChange {
     pub mode: Option<DisplayMode>,
-    /// The new size, to be centred on the window's monitor.
+    /// The monitor to be on ([`ConnectedMonitor::key`]); `None`: the one it is on.
+    pub monitor: Option<u64>,
+    /// The new size, to be centred on that monitor.
     pub size: Option<PixelSize>,
     pub vsync: Option<bool>,
 }
@@ -199,6 +298,10 @@ pub struct WindowChange {
 ///
 /// It acts on a change of the choice only, so a window the player drags to another size stays. Leaving borderless takes two
 /// steps: the system puts the window's old size back with the mode, on some platforms later, over a size asked for in the same go.
+/// Another monitor is a step of its own for the same reason: one with another scale resizes the window that arrives.
+///
+/// A chosen monitor that is not connected is automatic for as long as it isn't, and gets the window when it is back.
+/// Automatic leaves the window where the system opened it or the player put it.
 #[derive(Clone, Debug, Default)]
 pub struct DisplayPlan {
     seen: Option<DisplayChoice>,
@@ -206,6 +309,16 @@ pub struct DisplayPlan {
     size_due: bool,
     /// The window's monitor went away: is it too big for the one it is on now?
     check_fit: bool,
+    /// The window stays where it is, whatever monitor is chosen, until the player chooses another.
+    held: bool,
+    /// The chosen monitor the window was last sent to.
+    aimed: Option<u64>,
+    /// Where the window was before the player chose a monitor.
+    left: Option<u64>,
+    /// The monitor to go to in this step.
+    move_due: Option<u64>,
+    /// Where the window was sent, and the monitor the system said it was on then: it answers later.
+    sent: Option<(u64, Option<u64>)>,
 }
 
 impl DisplayPlan {
@@ -213,6 +326,7 @@ impl DisplayPlan {
     pub fn following(choice: DisplayChoice) -> Self {
         Self {
             seen: Some(choice),
+            held: true,
             ..Self::default()
         }
     }
@@ -222,16 +336,69 @@ impl DisplayPlan {
         self.check_fit = true;
     }
 
-    /// The changes to make this frame. `monitor`: the size of the one the window is on, `None` while it is not known.
+    /// The monitor the window is on, or on its way to. `on`: the one the system says. While neither is known, the primary one.
+    pub fn monitor<'m>(&self, monitors: &'m Monitors, on: Option<u64>) -> Option<&'m NamedMonitor> {
+        let known = |key: Option<u64>| monitors.by_key(key?);
+        known(self.sent.map(|(to, _)| to))
+            .or_else(|| known(on))
+            .or_else(|| monitors.primary())
+            .or_else(|| monitors.0.first())
+    }
+
+    /// Finds out whether the window has to go to another monitor.
+    fn aim(
+        &mut self,
+        before: Option<&DisplayChoice>,
+        choice: &DisplayChoice,
+        monitors: &Monitors,
+        on: Option<u64>,
+    ) {
+        if let Some((to, from)) = &mut self.sent {
+            let settled = on.is_some_and(|on| *to == on || *from.get_or_insert(on) != on);
+            if settled || monitors.by_key(*to).is_none() {
+                self.sent = None;
+            }
+        }
+        let picked = before.is_some_and(|b| b.monitor != choice.monitor);
+        self.held &= !picked;
+        let chosen = choice.monitor.as_deref().filter(|_| !self.held);
+        let chosen = chosen
+            .and_then(|id| monitors.by_id(id))
+            .map(|m| m.monitor.key);
+        if picked && self.aimed.is_none() {
+            self.left = on;
+        }
+        if chosen.is_some() {
+            if chosen != self.aimed {
+                self.move_due = chosen;
+            }
+        } else if picked {
+            let left = self.left.and_then(|key| monitors.by_key(key));
+            self.move_due = left.or_else(|| monitors.primary()).map(|m| m.monitor.key);
+        }
+        self.aimed = chosen;
+    }
+
+    fn send(&mut self, on: Option<u64>) -> Option<u64> {
+        let to = self.move_due.take()?;
+        self.sent = Some((to, on));
+        Some(to)
+    }
+
+    /// The changes to make this frame. `on`: the monitor the system says the window is on. `monitors` is empty and `on`
+    /// `None` until they are known.
     pub fn step(
         &mut self,
-        choice: DisplayChoice,
+        choice: &DisplayChoice,
         window: PresentWindow,
-        monitor: Option<PixelSize>,
+        monitors: &Monitors,
+        on: Option<u64>,
         sizes: &WindowSizes,
     ) -> WindowChange {
         let mut change = WindowChange::default();
-        let before = self.seen.replace(choice);
+        let before = self.seen.replace(choice.clone());
+        self.aim(before.as_ref(), choice, monitors, on);
+        let before = before.as_ref();
         if before.is_none_or(|b| b.vsync != choice.vsync) && window.vsync != choice.vsync {
             change.vsync = Some(choice.vsync);
         }
@@ -239,15 +406,25 @@ impl DisplayPlan {
             self.size_due = true;
             if window.mode != choice.mode {
                 change.mode = Some(choice.mode);
+                // A window that leaves borderless is put back where it was before, maybe on another monitor.
+                self.move_due = self.move_due.or(self.aimed);
+                if choice.mode == DisplayMode::Borderless {
+                    change.monitor = self.send(on);
+                }
                 return change;
             }
+        }
+        if let Some(to) = self.send(on) {
+            change.monitor = Some(to);
+            self.size_due = true;
+            return change;
         }
         if window.mode != DisplayMode::Windowed {
             self.size_due = false;
             self.check_fit = false;
             return change;
         }
-        let Some(monitor) = monitor else {
+        let Some(monitor) = self.monitor(monitors, on).map(|m| m.monitor.size) else {
             return change;
         };
         let too_big = window.size.0 > monitor.0 || window.size.1 > monitor.1;
@@ -255,6 +432,7 @@ impl DisplayPlan {
         if std::mem::take(&mut self.size_due) || shrink {
             let size = sizes.resolve(choice.size, monitor);
             change.size = (size != window.size).then_some(size);
+            change.monitor = change.size.and(self.sent).map(|(to, _)| to);
         }
         change
     }

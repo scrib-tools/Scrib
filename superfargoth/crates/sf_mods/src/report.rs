@@ -67,6 +67,8 @@ pub enum IssueKind {
     // Files
     MissingAssetRoot { root: PathBuf },
     UnreadableAssetRoot { root: PathBuf, message: String },
+    /// Something inside the root could not be read; the rest of the root is there.
+    UnreadableAsset { root: PathBuf, message: String },
     EmptyAssetRoot { root: PathBuf },
     MissingRecordFile { path: String },
     /// A folder entry of `content.records` with no file in it.
@@ -106,6 +108,7 @@ impl IssueKind {
             Self::MissingDescription
             | Self::SettingsForDisabledMod
             | Self::DuplicateInProfile
+            | Self::UnreadableAsset { .. }
             | Self::EmptyAssetRoot { .. }
             | Self::EmptyRecordFolder { .. }
             | Self::RecordWarning { .. }
@@ -135,6 +138,7 @@ impl IssueKind {
             | Self::OptionalMissing { .. } => Area::Order,
             Self::MissingAssetRoot { .. }
             | Self::UnreadableAssetRoot { .. }
+            | Self::UnreadableAsset { .. }
             | Self::EmptyAssetRoot { .. }
             | Self::MissingRecordFile { .. }
             | Self::EmptyRecordFolder { .. }
@@ -191,6 +195,7 @@ impl fmt::Display for IssueKind {
             Self::UnreadableAssetRoot { root, message } => {
                 write!(f, "asset root {} unreadable: {message}", root.display())
             }
+            Self::UnreadableAsset { root, message } => write!(f, "left out of asset root {}: {message}", root.display()),
             Self::EmptyAssetRoot { root } => write!(f, "asset root {} is empty", root.display()),
             Self::MissingRecordFile { path } => write!(f, "record file {path} not found in the mod's assets"),
             Self::EmptyRecordFolder { path } => write!(f, "record folder {path} has no files in the mod's assets"),

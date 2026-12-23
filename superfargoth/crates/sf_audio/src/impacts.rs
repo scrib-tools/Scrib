@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use sf_records::RecordId;
 
-use crate::fade_toward;
+use crate::{fade_toward, settings};
 
 /// The cues for a surface pair (or one surface against anything).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -94,6 +94,10 @@ impl ImpactMap {
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
+
+    pub(crate) fn sets(&self) -> impl Iterator<Item = &ImpactCues> {
+        self.map.values()
+    }
 }
 
 /// One contact report of a physics step.
@@ -114,7 +118,7 @@ pub struct ContactSample {
     pub at: [f32; 3],
 }
 
-/// Tuning (defaults: audio.md "Impacts").
+/// Tuning (the `audio.impact.*` tunables; audio.md "Impacts").
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImpactParams {
     /// No hit below this speed change, m/s (holding a body up is `g * dt`, 0.16 m/s at 60 Hz).
@@ -143,17 +147,17 @@ pub struct ImpactParams {
 impl Default for ImpactParams {
     fn default() -> Self {
         Self {
-            min_speed: 0.5,
-            full_speed: 6.0,
-            min_volume: 0.15,
-            cooldown_s: 0.1,
-            override_ratio: 2.0,
-            max_per_tick: 8,
-            slide_min: 0.4,
-            slide_full: 3.0,
-            slide_min_level: 0.3,
-            slide_hold_s: 0.12,
-            slide_fade_s: 0.1,
+            min_speed: settings::IMPACT_MIN_SPEED.default_value(),
+            full_speed: settings::IMPACT_FULL_SPEED.default_value(),
+            min_volume: settings::IMPACT_MIN_VOLUME.default_value(),
+            cooldown_s: settings::IMPACT_COOLDOWN_S.default_value(),
+            override_ratio: settings::IMPACT_OVERRIDE_RATIO.default_value(),
+            max_per_tick: usize::try_from(settings::IMPACT_MAX_PER_TICK.default_value()).unwrap_or(1),
+            slide_min: settings::IMPACT_SLIDE_MIN.default_value(),
+            slide_full: settings::IMPACT_SLIDE_FULL.default_value(),
+            slide_min_level: settings::IMPACT_SLIDE_MIN_LEVEL.default_value(),
+            slide_hold_s: settings::IMPACT_SLIDE_HOLD_S.default_value(),
+            slide_fade_s: settings::IMPACT_SLIDE_FADE_S.default_value(),
         }
     }
 }
@@ -221,9 +225,14 @@ impl ImpactAudio {
         self.slides.len()
     }
 
+    /// Lets `dt` seconds pass in which nothing touched and nothing slides: a tick without the work.
+    pub fn wait(&mut self, dt: f32) {
+        self.now_s += f64::from(dt.max(0.0));
+    }
+
     /// Advances by `dt` seconds with the contacts reported since the last tick.
     pub fn tick(&mut self, dt: f32, samples: &[ContactSample]) -> ImpactFrame {
-        self.now_s += f64::from(dt.max(0.0));
+        self.wait(dt);
         let mut frame = ImpactFrame::default();
         self.impacts(samples, &mut frame.impacts);
         self.slide(dt, samples, &mut frame.slides);

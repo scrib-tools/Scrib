@@ -171,7 +171,7 @@ first played sequence (UE/Unity keep such flags in the user config; a file of it
 | `options_from` (Choice) | id of a registered provider (`display.monitors`, `display.resolutions`, `ui.locales`) | static `options` |
 | `kind = Action` | a button row that emits `OptionsEvent::Action(id)` (open a sub-screen, run calibration) | - |
 
-- **Platform traits** (`SettingTraits` resource, filled by the app: `dlss`, `rt`, `multi_monitor`, `gamepad`)
+- **Platform traits** (`SettingsStore::set_trait`, told by the app; built with `sf.monitor`, the first user: `dlss`, `rt`, `multi_monitor`, `gamepad`)
   feed conditions; no code per setting.
 - **Presets** (new record `ui.setting_preset`; not `ui.preset`, which is the layout preset): `id`, `driver`
   (the Choice setting showing the levels, e.g. `sf.graphics_preset`), `levels` (`low = { "sf.shadows" = "low",
@@ -260,7 +260,9 @@ The standard (UE CommonUI activatable stacks, Lyra's settings screen, Xbox XAG 1
   own indicator, always visible (XAG 112).
 - **Options is one panel with page tabs** (Lyra): Gameplay, Display, Graphics, Audio, Controls (key bindings are
   this page, not a separate window), Interface, Accessibility, mod pages; footer bar Back, Reset page,
-  Apply/Revert. Pause and main menu open it; it covers them.
+  Apply/Revert. Pause and main menu open it; it covers them. *As built (2026-12-23):* the order is data, `ui.option_page` records
+  (`base/framework/records/option_pages.ron`: this list, with Advanced after Graphics), patched or added to by any mod; pages
+  without a record follow in load order. Controls and Accessibility have a place but no settings yet, so no tab.
 - **Rows read the record fields that exist**: `enabled_if`/`visible_if` with `disabled_reason`, `order`, `format`.
 - Screens never replace a `Node` the game spawned; they style it.
 
@@ -313,7 +315,25 @@ fullscreen (`onWindowModeChanged`), comes from the display's modes without doubl
 - **One step a frame** (`DisplayPlan`): the mode, then the size, since leaving fullscreen restores the old window. The first frame
   already has the saved window: it is set on the `Window` before winit creates it. `auto` gets its size once monitors are known.
 - **Who reads the saved values:** the release start without a given resolution. Dev runs, benches and screenshots follow a row only when it
-  changes. Not built: monitor choice, frame cap, UI scale (§6).
+  changes. Not built: frame cap, UI scale (§6).
+
+*As built (`sf.monitor`, 2026-12-23; decided by the agents, owner to confirm):* the choice of monitor. Compared with OpenMW
+`5ce1fd460873` `apps/openmw/engine.cpp:732` `createWindow` (`screen`, a number SDL centres or fills; config file only, no row in
+`settingswindow.cpp`) and Godot `1d0a6fe97e8e` `platform/windows/display_server_windows.cpp:2452` `window_set_current_screen` (a number
+too; fullscreen covers the other screen, a window is clamped into it). Both take a number, which is another monitor after a replug.
+- **Stored by name:** what winit 0.30.13 gives, the output on Windows (`\\.\DISPLAY1`, shown without the prefix) and Linux, the model
+  on macOS. Monitors of one name are numbered from left to right on the desktop (`Twin`, `Twin #2`): that order stays over a restart
+  while the desks do, the system's listing order needn't. Windows can give an output's name to another monitor after a change of
+  ports; winit has nothing better (no EDID).
+- **An absent monitor acts as `auto`** and stays chosen and listed (without its size), and has the window back once it is plugged in.
+- **`auto`** moves nothing: the window opens on the primary monitor and stays where the player drags it. Going back to it (an
+  unanswered trial too) returns the window to the monitor it was on before one was chosen, else to the primary.
+- **A step of its own** in `DisplayPlan`: mode, monitor, size. A monitor with another scale resizes the window that arrives, so the
+  size comes after. Until the system reports the window there, the page offers the sizes of the monitor it is going to.
+- **At the start** the window opens on the primary monitor and moves in the first frame: `bevy_winit` 0.20.1 creates windows
+  (`state.rs` `resumed`) before it lists monitors (`about_to_wait`), so no selection can name one earlier.
+- **Greyed out with one monitor** by the first platform trait, `multi_monitor` (§4, `SettingsStore::set_trait`).
+- Wayland lets no program place a window: there only Borderless goes to the chosen monitor.
 
 ## Industry comparison
 
