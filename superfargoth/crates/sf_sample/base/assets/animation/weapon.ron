@@ -1,0 +1,37 @@
+// Where the weapon is while a move of combat/*.ron plays, as there are no clips: per slot of slots.ron, points in time.
+// `t`: seconds from the slot's start. `at`: the hand, from the feet: to the left, up, ahead (meters). `turn`: where the weapon
+// points: to the left, down, and its roll (degrees; all 0 is straight ahead); under half a turn from one point to the next.
+// Straight lines between them. What the weapon touches is hit while a hit window of the sheet is open.
+{
+    "stick.left": [
+        (t: 0.0, at: (-0.4, 1.0, 0.1), turn: (-40.0, 0.0, 0.0)),
+        (t: 0.18, at: (-0.5, 1.2, 0.0), turn: (-110.0, -10.0, 0.0)),
+        (t: 0.25, at: (-0.2, 1.1, 0.35), turn: (-10.0, 0.0, 0.0)),
+        (t: 0.32, at: (0.2, 1.0, 0.3), turn: (80.0, 10.0, 0.0)),
+        (t: 0.6, at: (0.1, 1.0, 0.2), turn: (60.0, 10.0, 0.0)),
+    ],
+    // Drawn far back for as long as one has to get away.
+    "brute.swipe": [
+        (t: 0.0, at: (-0.4, 1.0, 0.1), turn: (-40.0, 0.0, 0.0)),
+        (t: 0.3, at: (-0.6, 1.3, -0.1), turn: (-130.0, -15.0, 0.0)),
+        (t: 0.55, at: (-0.6, 1.3, -0.1), turn: (-130.0, -15.0, 0.0)),
+        (t: 0.63, at: (-0.1, 1.1, 0.45), turn: (-10.0, 0.0, 0.0)),
+        (t: 0.72, at: (0.4, 1.0, 0.3), turn: (80.0, 10.0, 0.0)),
+        (t: 1.2, at: (0.1, 1.0, 0.2), turn: (60.0, 10.0, 0.0)),
+    ],
+    // Over the head and down.
+    "brute.slam": [
+        (t: 0.0, at: (-0.3, 1.2, 0.2), turn: (0.0, -30.0, 0.0)),
+        (t: 0.5, at: (-0.1, 2.0, 0.0), turn: (0.0, -120.0, 0.0)),
+        (t: 0.9, at: (-0.1, 2.0, 0.0), turn: (0.0, -120.0, 0.0)),
+        (t: 1.05, at: (0.0, 1.1, 0.5), turn: (0.0, 30.0, 0.0)),
+        (t: 1.7, at: (-0.2, 1.0, 0.3), turn: (0.0, 20.0, 0.0)),
+    ],
+    "stick.right": [
+        (t: 0.0, at: (0.1, 1.0, 0.2), turn: (60.0, 10.0, 0.0)),
+        (t: 0.18, at: (0.3, 1.2, 0.1), turn: (110.0, -10.0, 0.0)),
+        (t: 0.25, at: (0.0, 1.1, 0.35), turn: (10.0, 0.0, 0.0)),
+        (t: 0.32, at: (-0.4, 1.0, 0.3), turn: (-80.0, 10.0, 0.0)),
+        (t: 0.6, at: (-0.4, 1.0, 0.1), turn: (-40.0, 0.0, 0.0)),
+    ],
+}
