@@ -93,6 +93,8 @@ use sf_save_bevy::{
     SaveStorage, SfSavePlugin, sections,
 };
 use sf_sky_bevy::GameClock;
+use sf_stats_bevy::PendingStatEvents;
+use sf_stats_bevy::sf_stats::{Role, StatEvent, StatOwner};
 use sf_weather_bevy::{WeatherRecords, WorldSurface, WorldWeather};
 use sf_world::{Location, WorldspaceId};
 use sf_travel_bevy::{ActiveTrips, TravelSystems};
@@ -333,14 +335,10 @@ pub fn register(app: &mut App) {
     app.on_load_reset(forget_rest);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
-    // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
+    // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load ([`forget_commands`]).
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::effects::EFFECTS_BLOB, mw_rpg_bevy::effects::EFFECTS_BLOB_VERSION);
-    app.on_load_reset(|w: &mut World| {
-        if let Some(mut pending) = w.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
-            pending.0.clear();
-        }
-    });
     app.on_load_reset(forget_commands);
+    app.before_save(carry_out_commands);
     app.add_save_section(sections::overlay(
         snapshot_overlay,
         set_overlay,
@@ -658,6 +656,27 @@ fn forget_commands(world: &mut World) {
     if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
         effects.clear();
     }
+    // What a save carried out ahead of the tick, and nobody was told yet ([`carry_out_commands`]).
+    if let Some(mut pending) = world.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
+        pending.0.clear();
+    }
+    if let Some(mut events) = world.get_resource_mut::<PendingStatEvents>() {
+        events.0.clear();
+    }
+}
+
+/// What was asked of the sheets and spell books while the fixed tick stands is carried out before the snapshot: the save
+/// already lacks what was paid for it (the potion drunk, the ingredients brewed). The player dies of it: no save, as for
+/// a dead player; the death itself comes with the tick.
+fn carry_out_commands(world: &mut World) -> Result<(), String> {
+    sf_effects_bevy::carry_out_waiting(world);
+    let player = StatOwner::Player(HOST_KEY);
+    let (Some(events), Some(table)) = (world.get_resource::<PendingStatEvents>(), world.get_resource::<sf_stats_bevy::StatTableRes>()) else {
+        return Ok(());
+    };
+    let health = table.0.role(Role::Health);
+    let dies = events.0.iter().any(|e| matches!(e, StatEvent::Depleted { owner, pool, .. } if *owner == player && Some(*pool) == health));
+    if dies { Err(sf_death_bevy::DEAD_REFUSAL.to_owned()) } else { Ok(()) }
 }
 
 /// A rest still waiting for its cut, or just over, belongs to the world a load replaces.

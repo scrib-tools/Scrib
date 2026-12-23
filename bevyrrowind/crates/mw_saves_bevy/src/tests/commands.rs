@@ -1,12 +1,13 @@
-//! What was asked of the player's sheet and spell book, and not carried out before a load. The fixed tick stands (as while
-//! a screen is open) from the save on; it goes on after the load.
+//! What was asked of the player's sheet and spell book while the fixed tick stands (as while a screen is open): a save
+//! holds what was asked before it, a load drops what was asked after it. The tick goes on after the load.
 
 #![allow(clippy::float_cmp, reason = "whole numbers, set and read back")]
 
 use bevy_time::{Time, TimePlugin, TimeUpdateStrategy, Virtual};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg_bevy::cast::readied::{PickSpell, Readied};
-use mw_rpg_bevy::effects::test_records::{self, HEAL_SPELL, NPC_SPELL, TOUCH_SPELL};
+use mw_rpg_bevy::effects::test_records::{self, FORTIFY_STRENGTH_POTION, HEAL_SPELL, NPC_SPELL, TOUCH_SPELL};
+use mw_rpg_bevy::item_use::{self, UseItemRequest};
 use sf_effects_bevy::sf_effects::EffectOp;
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
@@ -142,5 +143,112 @@ fn a_spell_switch_under_way_does_not_outlive_a_load() {
     load_file(&mut app, file);
     ticks(&mut app);
     assert_eq!((book(&mut app).1.as_deref(), readied(&app).as_deref()), (Some(NPC_SPELL), Some(NPC_SPELL)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// One brew's skill use, as `mw_rpg_bevy::alchemy` writes it: enough for a raise, so a second time shows.
+fn brewed(app: &App) -> StatCommand {
+    let skill = app.world().resource::<StatTableRes>().0.find("alchemy").unwrap();
+    StatCommand::new(PLAYER, CauseKind::Rules, vec![StatOp::UseSkill { skill, use_kind: 0, scale: 1000.0 }])
+}
+
+/// The potions in the bag, and per potion at work how many ticks it has run; the player's Strength.
+fn drunk(app: &mut App) -> (u32, Vec<u32>, f32) {
+    let table = app.world().resource::<StatTableRes>().0.clone();
+    let (stats, fx) = app.world_mut().query::<(&Stats, &Effects)>().single(app.world()).unwrap();
+    let potion = RecordId::new(FORTIFY_STRENGTH_POTION);
+    let running = fx.active.sources().iter().filter(|s| s.source.record == potion).map(|s| s.effects[0].elapsed).collect();
+    let strength = stats.sheet.view(&table).modified(table.find("strength").unwrap());
+    let bag = app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().iter().filter(|s| s.item == potion).map(|s| s.count).sum();
+    (bag, running, strength)
+}
+
+/// [`game`] with two potions in the bag, and one of them drunk with the bag open: the tick stands.
+fn drink(name: &str) -> (App, PathBuf) {
+    let (mut app, root) = game(name);
+    app.add_message::<UseItemRequest>()
+        .add_message::<item_use::ItemUsed>()
+        .add_message::<item_use::IngredientFizzled>()
+        .add_message::<mw_rpg_bevy::reading::ReadOpen>()
+        .add_message::<mw_rpg_bevy::alchemy::AlchemyOpen>()
+        .add_systems(Update, item_use::apply_item_use);
+    let potion = RecordId::new(FORTIFY_STRENGTH_POTION);
+    let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(potion, 2, sf_rpg::Attrs::new()).unwrap();
+    stand_still(&mut app);
+    app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+    app.update();
+    assert_eq!(drunk(&mut app).0, 1, "it is out of the bag at once");
+    (app, root)
+}
+
+/// Drunk with the bag open, saved with it open: the save holds what the potion does, once and with its whole time left.
+#[test]
+fn a_potion_drunk_before_the_save_works_after_the_load() {
+    // The same without a save.
+    let (mut app, other) = drink("potion-unsaved");
+    let before = drunk(&mut app).2;
+    ticks(&mut app);
+    let unsaved = drunk(&mut app);
+    assert_eq!((unsaved.0, unsaved.1.len(), unsaved.2), (1, 1, before + 10.0));
+
+    let (mut app, root) = drink("potion-saved");
+    let file = save_file(&mut app);
+    let twice = save_file(&mut app);
+    ticks(&mut app);
+    assert_eq!(drunk(&mut app), unsaved, "the game goes on after the saves: not a second time");
+    for file in [file, twice] {
+        stand_still(&mut app);
+        load_file(&mut app, file);
+        assert_eq!(drunk(&mut app), (1, vec![0], before + 10.0), "as saved");
+        ticks(&mut app);
+        assert_eq!(drunk(&mut app), unsaved);
+    }
+    let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&other));
+}
+
+/// Brewed on an open screen and saved there: the ingredients are gone from the save, so the skill they gave is in it, once.
+#[test]
+fn a_skill_use_before_the_save_is_in_it_once() {
+    let (mut app, other) = game("skill-unsaved");
+    let before = alchemy(&mut app);
+    let command = brewed(&app);
+    app.world_mut().write_message(command);
+    ticks(&mut app);
+    let unsaved = alchemy(&mut app);
+    assert!(unsaved > before);
+
+    let (mut app, root) = game("skill-saved");
+    stand_still(&mut app);
+    let command = brewed(&app);
+    app.world_mut().write_message(command);
+    app.update();
+    let file = save_file(&mut app);
+    ticks(&mut app);
+    assert_eq!(alchemy(&mut app), unsaved, "the game goes on after the save: not a second time");
+    stand_still(&mut app);
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!(alchemy(&mut app), unsaved);
+    let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&other));
+}
+
+/// What was asked for kills the player: no save of somebody dying, and an earlier one loads them alive and well.
+#[test]
+fn a_death_under_way_refuses_the_save() {
+    let (mut app, root) = game("dying");
+    let file = save_file(&mut app);
+    stand_still(&mut app);
+    let table = app.world().resource::<StatTableRes>().0.clone();
+    let pool = table.role(Role::Health).unwrap();
+    let blow = StatOp::PoolAdjust { pool, delta: -10_000.0, below_zero: false, above_max: false };
+    app.world_mut().write_message(StatCommand::new(PLAYER, CauseKind::Effect, vec![blow]));
+    for _ in 0..2 {
+        app.world_mut().write_message(SaveRequest::quick());
+        app.update();
+        let saved: Vec<_> = app.world_mut().resource_mut::<Messages<SaveDone>>().drain().collect();
+        assert!(matches!(&saved[0].0, Err(sf_save_bevy::SaveError::Refused(why)) if why == sf_death_bevy::DEAD_REFUSAL), "{saved:?}");
+    }
+    load_file(&mut app, file);
+    save_file(&mut app);
     let _ = std::fs::remove_dir_all(&root);
 }

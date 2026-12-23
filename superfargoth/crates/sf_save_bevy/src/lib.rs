@@ -333,12 +333,16 @@ impl DormantSections {
 
 type ResetHook = Arc<dyn Fn(&mut World) + Send + Sync>;
 
+/// See [`SaveAppExt::before_save`].
+type BeforeSave = Arc<dyn Fn(&mut World) -> Result<(), String> + Send + Sync>;
+
 /// Every registered provider, in apply order, with the version registry.
 #[derive(Resource, Default)]
 pub struct SaveSections {
     sections: Vec<SaveSection>,
     registry: Registry,
     resets: Vec<ResetHook>,
+    before: Vec<BeforeSave>,
 }
 
 impl SaveSections {
@@ -368,6 +372,9 @@ pub trait SaveAppExt {
     /// Runs `f` after a load is verified and before any section applies: despawn gameplay
     /// entities, reset resources no section covers.
     fn on_load_reset(&mut self, f: impl Fn(&mut World) + Send + Sync + 'static) -> &mut Self;
+    /// Runs `f` on every save the gate lets through, right before the snapshot: carry out what waits for a tick that
+    /// may stand (an open screen). An `Err` refuses the save with that reason.
+    fn before_save(&mut self, f: impl Fn(&mut World) -> Result<(), String> + Send + Sync + 'static) -> &mut Self;
 }
 
 impl SaveAppExt for App {
@@ -378,6 +385,11 @@ impl SaveAppExt for App {
 
     fn on_load_reset(&mut self, f: impl Fn(&mut World) + Send + Sync + 'static) -> &mut Self {
         self.world_mut().get_resource_or_insert_with(SaveSections::default).resets.push(Arc::new(f));
+        self
+    }
+
+    fn before_save(&mut self, f: impl Fn(&mut World) -> Result<(), String> + Send + Sync + 'static) -> &mut Self {
+        self.world_mut().get_resource_or_insert_with(SaveSections::default).before.push(Arc::new(f));
         self
     }
 }
@@ -1049,6 +1061,12 @@ fn refusal(world: &World, reason: SaveReason) -> Option<String> {
     gate.refusal().map(str::to_owned).or_else(|| gate.can_save.clone().and_then(|f| f(world, reason).err()))
 }
 
+/// The [`SaveAppExt::before_save`] hooks, up to the first that refuses.
+fn prepare(world: &mut World) -> Result<(), String> {
+    let hooks = world.resource::<SaveSections>().before.clone();
+    hooks.iter().try_for_each(|f| f(world))
+}
+
 /// A finished save: noted for a waiting leave, then told.
 fn answer(world: &mut World, runner: &mut Runner, reason: SaveReason, done: Result<SaveReport, SaveError>) {
     leave::note(runner, reason, &done);
@@ -1060,7 +1078,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         return;
     }
     let Some(req) = runner.saves.pop_front() else { return };
-    if let Some(why) = refusal(world, req.reason) {
+    if let Some(why) = refusal(world, req.reason).or_else(|| prepare(world).err()) {
         if req.reason == SaveReason::Auto {
             // Pending, not dropped (C8): reported once, then re-asked every AUTOSAVE_RETRY.
             let first = runner.auto_retry.is_none();

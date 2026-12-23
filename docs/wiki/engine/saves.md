@@ -93,10 +93,14 @@ back unchanged until the player has an identity again; the player is told once. 
 `sf/records` (`sf_save_bevy/src/sections/records.rs` `RecordOverlay`) holds them; it loads first (`order::RECORDS`), before bags, stores, dropped things and spell books that name a `save:` id (a made spell is an effect source again in the same step). The game's set is `mw_rpg_bevy/src/created.rs` `replace`: the save's list replaces the running one whole. A save without the section, and a new game (the baseline), load none. `next_id` is saved, and an id somebody has is passed over. An entry the content can't take is logged and kept. A made record wins over content that brings the same id later. Inside, a value has the fields of the `tes3` crate's struct, none with a default: a field that crate adds would leave every older potion out, so `created_tests.rs` `the_saved_layout_of_a_potion_is_pinned` (and `.._spell_..`) holds the layout and says what to do when it changes.
 
 ## Commands under way
-`StatCommand` and `EffectCommand` wait for the fixed tick, which stands while a screen is open. A load drops the unread
-ones before the sections run (`forget_commands`, `bevyrrowind/crates/mw_saves_bevy/src/lib.rs`), so a brew's skill use or a
-paid spell does not outlive it; what a section writes stays. State that waits for such a command is reset too
-(`Readied::forget_switch`).
+`StatCommand` and `EffectCommand` wait for the fixed tick, which stands while a screen is open.
+- **Save:** what was asked before it is in it. `SaveAppExt::before_save` hooks run in `start_save`, so for every kind of save, before the
+  snapshot. The game's (`carry_out_commands`, `bevyrrowind/crates/mw_saves_bevy/src/lib.rs`) calls `sf_effects_bevy::carry_out_waiting`: the
+  tick's own systems, no time passes, durations by the fixed step. The place read to is a resource (`CarriedOut`, `sf_stats_bevy/src/lib.rs`)
+  the tick shares, so nothing runs twice. Events wait for the tick. A cast or an item's use waits whole (paid as it runs, its bolt needs the
+  tick), so does a command for somebody without a sheet yet. If the player dies of it, the save is refused as for a dead one.
+- **Load:** what was asked after the save is dropped before the sections run (`forget_commands`), so a brew's skill use or a paid spell does not
+  outlive it; what a section writes stays. State that waits for such a command is reset too (`Readied::forget_switch`).
 
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
