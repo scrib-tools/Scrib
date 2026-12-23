@@ -11,7 +11,7 @@ use tes3::esp::{Creature, CreatureFlags, Npc, Race, RaceFlags};
 
 use crate::equip::{EquipRules, auto_equip, npc_skills};
 use crate::held::{HeldContext, LevelledSeed, Loadout, auto_held, inventory_stacks};
-use crate::{CREATURE_KIND, NPC_KIND};
+use crate::{CREATURE_KIND, LEVELED_CREATURE_KIND, NPC_KIND, leveled_pick};
 
 /// A body's inventory: every stack, and which of them it wears and holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,9 +24,14 @@ pub struct BodyInventory {
     pub held: Vec<RecordId>,
 }
 
-/// The inventory of a body of `kind` (`NPC_` or `CREA`) record `id`; `None` for another kind or an unknown record.
+/// The inventory of a body of `kind` record `id`: an `NPC_`, a `CREA`, or a `LEVC` list, which is the one its pick shows
+/// ([`leveled_pick`]); `None` for another kind or an unknown record.
 #[must_use]
 pub fn body_inventory(db: &RecordDb, kind: &str, id: &RecordId) -> Option<BodyInventory> {
+    if kind.eq_ignore_ascii_case(LEVELED_CREATURE_KIND) {
+        let (kind, id) = leveled_pick(db, id)?;
+        return body_inventory(db, kind, &id);
+    }
     let seed = LevelledSeed::BY_RECORD;
     if kind.eq_ignore_ascii_case(NPC_KIND) {
         let npc = db.get::<Npc>(id)?;
