@@ -604,8 +604,7 @@ fn release_is_idempotent_when_planned_committed_or_fallen_back() {
     // Committed.
     assert!(hook.acquire(f.app.world(), &ws(), cell).is_some());
     pump(&mut f.app, "planned again", |app| ready(app, cell));
-    let cx = SceneCellCx { worldspace: &ws(), cell, cell_origin: WorldPos::ORIGIN, level: sf_world::Level::Near, indexed: &f.indexed };
-    assert!(hook.upload(f.app.world_mut(), &cx) > 0);
+    assert!(commit(&mut f, cell) > 0);
     assert!(f.state().space.resident(cell).is_some() && f.state().tables.contains_key(&cell));
     assert!(ready(&mut f.app, cell), "a committed cell is ready");
     for _ in 0..2 {
@@ -639,10 +638,6 @@ fn chain_assets_outlive_the_first_cell_and_drop_with_the_last() {
     // A second cell naming the same chain (its table is added below, by hand).
     let other = cell + IVec3::Z;
     let hook = SceneHook;
-    let commit = |f: &mut Fixture, c: IVec3| {
-        let cx = SceneCellCx { worldspace: &ws(), cell: c, cell_origin: WorldPos::ORIGIN, level: sf_world::Level::Near, indexed: &f.indexed };
-        hook.upload(f.app.world_mut(), &cx)
-    };
     assert!(hook.acquire(f.app.world(), &ws(), cell).is_some());
     pump(&mut f.app, "planned", |app| SceneHook.ready(app.world(), &ws(), cell));
     assert!(commit(&mut f, cell) > 0);
@@ -728,8 +723,15 @@ fn planned(f: &mut Fixture, cell: IVec3) -> CellPlan {
     }
 }
 
+/// Asks `covered` and commits the planned `cell`.
 fn commit(f: &mut Fixture, cell: IVec3) -> u64 {
-    let cx = SceneCellCx { worldspace: &ws(), cell, cell_origin: WorldPos::ORIGIN, level: sf_world::Level::Near, indexed: &f.indexed };
+    let covered = SceneHook.covered(f.app.world(), &ws(), cell, &f.indexed).unwrap_or_default();
+    commit_covered(f, cell, &covered)
+}
+
+fn commit_covered(f: &mut Fixture, cell: IVec3, covered: &HashSet<PlacementId>) -> u64 {
+    let level = sf_world::Level::Near;
+    let cx = SceneCellCx { worldspace: &ws(), cell, cell_origin: WorldPos::ORIGIN, level, indexed: &f.indexed, covered };
     SceneHook.upload(f.app.world_mut(), &cx)
 }
 
@@ -1432,6 +1434,23 @@ fn an_overlay_hidden_placement_is_not_drawn() {
     let dir = tempfile::tempdir().unwrap();
     let mut f = fixture(dir.path(), TableKind::Valid(chain_a_and_b), true, 4096);
     let (plan, covered) = stream_in_overlaid(&mut f, |f, o| assert!(o.set_disabled(f.indexed[1], true)));
+    assert_left_the_scene(&f, &plan, &covered, 1);
+}
+
+/// DQ-7: a placement shown (or put back) after `covered` left it to streaming, before the upload: streaming gives it an
+/// entity, so the scene does not draw it a second time.
+#[test]
+fn a_placement_shown_between_covered_and_upload_is_not_drawn_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = fixture(dir.path(), TableKind::Valid(chain_a_and_b), true, 4096);
+    let cell = f.cell;
+    let overlay = f.app.world().resource::<sf_world_bevy::WorldOverlay>().0.clone();
+    assert!(overlay.write().unwrap().set_disabled(f.indexed[1], true));
+    assert!(SceneHook.acquire(f.app.world(), &ws(), cell).is_some());
+    let plan = planned(&mut f, cell);
+    let covered = SceneHook.covered(f.app.world(), &ws(), cell, &f.indexed).expect("a planned cell answers");
+    assert!(overlay.write().unwrap().set_disabled(f.indexed[1], false));
+    assert!(commit_covered(&mut f, cell, &covered) > 0);
     assert_left_the_scene(&f, &plan, &covered, 1);
 }
 

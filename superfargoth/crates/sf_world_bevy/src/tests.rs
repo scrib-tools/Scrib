@@ -1775,6 +1775,40 @@ fn a_hidden_placement_stays_out_of_its_cell_until_it_is_shown() {
     assert_eq!(tagged(&mut app, item), [home], "shown while away: the load has it, once");
 }
 
+/// An activation spawns nothing, so it leaves alone what has no entity in its cell: hidden when the cell came near and
+/// shown before it turns Active, or taken out and shown while it was only near. No unseen body, and the show still brings
+/// it.
+#[test]
+fn an_activation_leaves_out_what_has_no_entity_yet() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, visual, gameplay) = two_cells(dir.path(), StreamingConfig::default(), AWAY_X, AWAY_X);
+    app.init_resource::<Discards>();
+    let (item, crate_) = item_and_crate();
+    set_disabled(&app, item, true);
+    move_anchor(&mut app, visual, IN_A_X);
+    assert_eq!(level_of(&app, CELL_A), Level::Near);
+    let placed = app.world().resource::<HiddenPlacements>().get(item).expect("the fetch left it out").1;
+
+    let show_and_activate = |app: &mut App| {
+        set_disabled(app, item, false);
+        move_anchor(app, gameplay, IN_A_X);
+        let ids = active_ids(app, CELL_A).expect("Active");
+        assert!(ids.contains(&crate_) && !ids.contains(&item), "no entity, not active");
+        assert_eq!(spawn_when_ready(app, CELL_A, placed.clone()), SpawnWhenReady::Queued);
+        settle_steady(app);
+        assert_eq!(tagged(app, item).len(), 1);
+        assert_eq!(active_ids(app, CELL_A).unwrap().iter().filter(|id| **id == item).count(), 1);
+    };
+    show_and_activate(&mut app);
+
+    set_disabled(&app, item, true);
+    let body = body_of(&mut app, item);
+    assert!(despawn_from(&mut app, CELL_A, item, body).is_some());
+    move_anchor(&mut app, gameplay, AWAY_X);
+    assert_eq!(level_of(&app, CELL_A), Level::Near);
+    show_and_activate(&mut app);
+}
+
 /// Whoever hides something in a loading cell waits for `in_flight`: it holds from the start of the fetch (which may have
 /// read the overlay already) to the end of the load, so nothing comes in after it.
 #[test]

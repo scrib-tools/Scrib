@@ -1043,7 +1043,8 @@ impl CellScene for SceneHook {
             // written inactive after the plan's own writes (a later write to a slot wins) and it
             // stays out of the promotion map. The overlay is re-read here, not only in `covered`:
             // this also catches a removal that landed between the two (streaming then spawns
-            // nothing for it, and the scene must not draw it either).
+            // nothing for it, and the scene must not draw it either). One it let go between the two
+            // (shown, put back) is streaming's all the same: drawn here too, it would stand there twice.
             let mut slot_writes = plan.writes.clone();
             let mut covered = HashMap::with_capacity(plan.covered.len());
             {
@@ -1051,7 +1052,7 @@ impl CellScene for SceneHook {
                 for &local in &plan.covered {
                     // A local past `indexed` was logged in `covered`.
                     let Some(&id) = cx.indexed.get(local as usize) else { continue };
-                    if !overlay_touched(world, id) {
+                    if cx.covered.contains(&id) && !overlay_touched(world, id) {
                         covered.insert(id, local);
                         continue;
                     }

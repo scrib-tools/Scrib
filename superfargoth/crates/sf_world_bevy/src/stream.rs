@@ -380,7 +380,17 @@ pub struct StreamStats {
 /// A fetch: the cell's placements for the step, and — for a near load with a static scene —
 /// the ids of the cell's *indexed* placements in index order, which a scene table's cell-local
 /// placement ids index ([`crate::CellScene::covered`]); empty otherwise.
-type FetchResult = Result<(Arc<Vec<IndexedPlacement>>, Vec<PlacementId>), String>;
+type FetchResult = Result<Fetched, String>;
+
+/// What a cell's fetch brings.
+#[derive(Default)]
+struct Fetched {
+    placements: Arc<Vec<IndexedPlacement>>,
+    /// The cell's indexed placements, in index order (a load with a static scene).
+    indexed: Vec<PlacementId>,
+    /// The ones the overlay hid when the fetch read it.
+    hidden: HashSet<PlacementId>,
+}
 type DirResult = Result<Option<CellDirectory>, String>;
 
 /// Per-request engine state.
@@ -421,6 +431,8 @@ struct Work {
     /// The static scene's share of `members` (the hook's `covered` set,
     /// shared, not copied): what a [`PromoteToEntity`] may spawn later.
     covered: Arc<HashSet<PlacementId>>,
+    /// The fetch's [`Fetched::hidden`].
+    hidden: HashSet<PlacementId>,
     near_spawned: bool,
 }
 
@@ -440,6 +452,10 @@ struct Group {
     /// Covered placements a promotion accepted or [`Streaming::hide_covered`] hid (one way:
     /// dies with the group).
     promoted: HashSet<PlacementId>,
+    /// Placements known to have no entity here: hidden when the level loaded, taken out since, or still in the queue
+    /// ([`Streaming::spawn_when_ready`]). An activation, which spawns nothing, leaves them out
+    /// ([`Runtime::leave_missing`]); [`Streaming::place`] and [`Streaming::rehome`] clear them.
+    missing: HashSet<PlacementId>,
 }
 
 /// A [`PromoteToEntity`] accepted and waiting for its placement's model.
@@ -815,6 +831,8 @@ impl Streaming {
             }
             _ => false,
         };
+        self.rt.set_missing(ws, from, id, true);
+        self.rt.set_missing(ws, to, id, false);
         let origin = self.rt.info(ws).partition.cell_origin(to);
         Some(Rehomed { parent, origin, listed })
     }
@@ -867,6 +885,10 @@ impl Streaming {
             return None;
         }
         spawners.spawner_for(&placement, self.rt.loaded_model(&placement))?;
+        // The queue may hold the same one: this call brings it.
+        if let Some(i) = self.pending.iter().position(|p| p.worldspace == *ws && p.placement.placement.id == placement.placement.id) {
+            self.drop_pending(i, "it was spawned meanwhile", false);
+        }
         let model = placement.placement.model.clone().filter(|_| needs_model);
         if let Some(model) = &model {
             let ray_tracing_lod = self.ray_tracing_lod(world, ws);
@@ -915,6 +937,7 @@ impl Streaming {
         let cell_entity = resident.entity;
         let list = self.rt.cells.get_mut(&key).and_then(|c| c.active.as_mut()).expect("checked above");
         let placement = Arc::make_mut(list).remove(index);
+        self.rt.set_missing(ws, cell, id, true);
         if let Some(s) = spawners.for_class(placement.placement.class) {
             let cx = ActivateCx { worldspace: ws, cell, cell_entity, discard: false };
             s.deactivate(world, &cx, &placement);
@@ -949,6 +972,7 @@ impl Streaming {
         let near = resident.groups.get_mut(&Level::Near).expect("checked by the caller");
         let group = near.entity;
         near.models.extend(model);
+        near.missing.remove(&placement.placement.id);
         let entities = self.rt.spawn_single(world, spawners, ws, cell, group, &placement);
         let listed = self.rt.cells.get(&key).is_some_and(|c| c.active.is_some());
         if listed {
@@ -976,9 +1000,10 @@ impl Streaming {
     /// [`StreamingConfig::pending_spawns_per_frame`] a frame, in call order; the user passes to
     /// the cell's near group. It drops the entry and releases the user when the cell left
     /// residency (its next load spawns the placement from the overlay, which the caller keeps
-    /// right), when the cell's own load holds the id (listed or scene-drawn), when the overlay
-    /// hides it by now, or when no spawner takes the resolved model (a failed load without an uncooked hook; warns). The
-    /// queue is never saved. The spawner's `prepare` asset is not waited on (it loads behind
+    /// right), when the id is in the cell already (listed or scene-drawn; [`Self::spawn_into`] takes over a queued
+    /// one), when the overlay hides it by now, or when no spawner takes the resolved model (a failed load without an
+    /// uncooked hook; warns). A cell that turns Active meanwhile leaves it to the queue: it is active once it is
+    /// spawned. The queue is never saved. The spawner's `prepare` asset is not waited on (it loads behind
     /// the spawn, like any late entity).
     ///
     /// Refused (nothing changed) like `spawn_into` except for the model: `cell` not resident in
@@ -1005,6 +1030,7 @@ impl Streaming {
             let ray_tracing_lod = self.ray_tracing_lod(world, ws);
             self.rt.acquire_model(model, ray_tracing_lod);
         }
+        self.rt.set_missing(ws, cell, id, true);
         self.pending.push_back(PendingSpawn { worldspace: ws.clone(), cell, group, placement, model, settled: false });
         SpawnWhenReady::Queued
     }
@@ -1051,7 +1077,7 @@ impl Streaming {
             return PendingStep::Drop("its cell left residency", false);
         };
         if holds(resident, p.placement.placement.id) {
-            return PendingStep::Drop("its cell's load holds it", false);
+            return PendingStep::Drop("its cell holds it", false);
         }
         if hides(world, p.placement.placement.id) {
             return PendingStep::Drop("it is hidden", false);
@@ -1084,17 +1110,7 @@ impl Streaming {
                     self.pending[i].settled = true;
                     i += 1;
                 }
-                PendingStep::Drop(why, warn) => {
-                    let p = self.pending.remove(i).expect("in range");
-                    let id = p.placement.placement.id;
-                    if warn {
-                        log::warn!("sf_world_bevy: queued spawn of {id:?} dropped: {why}");
-                    } else {
-                        log::debug!("sf_world_bevy: queued spawn of {id:?} dropped: {why}");
-                    }
-                    self.rt.release_models(p.model.as_slice());
-                    self.rt.stats.pending_dropped += 1;
-                }
+                PendingStep::Drop(why, warn) => self.drop_pending(i, why, warn),
                 PendingStep::Spawn => {
                     let p = self.pending.remove(i).expect("in range");
                     self.place(world, spawners, &p.worldspace, p.cell, p.placement, p.model);
@@ -1102,6 +1118,19 @@ impl Streaming {
                 }
             }
         }
+    }
+
+    /// Takes entry `i` off the queue without a spawn and releases its model.
+    fn drop_pending(&mut self, i: usize, why: &str, warn: bool) {
+        let p = self.pending.remove(i).expect("in range");
+        let id = p.placement.placement.id;
+        if warn {
+            log::warn!("sf_world_bevy: queued spawn of {id:?} dropped: {why}");
+        } else {
+            log::debug!("sf_world_bevy: queued spawn of {id:?} dropped: {why}");
+        }
+        self.rt.release_models(p.model.as_slice());
+        self.rt.stats.pending_dropped += 1;
     }
 
     /// A stage of `cell` is in flight: some request on it holds engine work, so [`Self::spawn_into`] and
@@ -1122,6 +1151,12 @@ impl Streaming {
     pub(crate) fn active_ids(&self, ws: &WorldspaceId, cell: IVec3) -> Option<Vec<PlacementId>> {
         let list = self.rt.cells.get(&(ws.clone(), cell))?.active.as_ref()?;
         Some(list.iter().map(|p| p.placement.id).collect())
+    }
+
+    /// Keeps the queued spawns that wait for a model from spawning in the next frame (tests).
+    #[cfg(test)]
+    pub(crate) fn hold_pending(&mut self) {
+        self.pending.iter_mut().for_each(|p| p.settled = false);
     }
 
     /// Users of a model's slot; `None` once no slot is left (tests).
@@ -1447,9 +1482,9 @@ impl Streaming {
                 let hidden = o.hidden_in(&ws, partition, cell, indexed);
                 authored.note(&page, placements.iter().chain(&hidden), o);
                 hiding.note(&ws, &hidden);
-                placements
+                (placements, hidden.iter().map(|p| p.placement.id).collect())
             };
-            let placements = match (&overlay, reset) {
+            let (placements, hidden) = match (&overlay, reset) {
                 (Some(o), Some(reset)) => {
                     let mut o = o.write().unwrap_or_else(PoisonError::into_inner);
                     let undone = o.reconcile(&ws, partition, cell, indexed, reset.now_ms, |_, d| reset.window(d));
@@ -1460,9 +1495,9 @@ impl Streaming {
                     read(&o)
                 }
                 (Some(o), None) => read(&o.read().unwrap_or_else(PoisonError::into_inner)),
-                (None, _) => indexed.to_vec(),
+                (None, _) => (indexed.to_vec(), HashSet::new()),
             };
-            Ok((Arc::new(content.step(&placements, from, to).cloned().collect()), ids))
+            Ok(Fetched { placements: Arc::new(content.step(&placements, from, to).cloned().collect()), indexed: ids, hidden })
         });
         self.fetches.insert(request.id, task);
         let near = match world.get_resource::<Precombines>() {
@@ -1515,10 +1550,10 @@ impl Streaming {
             self.fetches.iter().filter(|(id, t)| t.is_finished() && settled(id)).map(|(id, _)| *id).collect();
         for id in done {
             let task = self.fetches.remove(&id).expect("listed above");
-            let (placements, indexed) = future::block_on(task).unwrap_or_else(|e| {
+            let Fetched { placements, indexed, hidden } = future::block_on(task).unwrap_or_else(|e| {
                 log::error!("sf_world_bevy: fetch failed: {e}");
                 self.rt.stats.fetch_errors += 1;
-                (Arc::new(Vec::new()), Vec::new())
+                Fetched::default()
             });
             let Some(request) = self.scheduler.request(id).cloned() else {
                 self.rt.work.remove(&id);
@@ -1562,6 +1597,7 @@ impl Streaming {
             let upload = self.upload_estimate(&request);
             let work = self.rt.work.entry(id).or_default();
             work.placements = placements;
+            work.hidden = hidden;
             work.models = models.into_iter().collect();
             if work.scene {
                 work.scene_ids = indexed.into();
@@ -1622,7 +1658,10 @@ impl Streaming {
             let done = match stage {
                 Stage::Spawn => rt.spawn_item(world, request, spawners),
                 Stage::Upload => rt.reveal(world, request),
-                Stage::Activate => rt.activate_item(world, request, spawners, true),
+                Stage::Activate => {
+                    rt.leave_missing(request);
+                    rt.activate_item(world, request, spawners, true)
+                }
                 Stage::Deactivate => rt.activate_item(world, request, spawners, false),
                 Stage::Despawn => rt.despawn_item(world, request),
                 Stage::Fetch | Stage::Assets => unreachable!("async stages"),
@@ -1902,6 +1941,16 @@ impl Runtime {
     }
 
     // -- main-thread stage items -----------------------------------------------
+
+    /// Whether `id` has no entity in the revealed near group of `cell` ([`Group::missing`]).
+    fn set_missing(&mut self, ws: &WorldspaceId, cell: IVec3, id: PlacementId, missing: bool) {
+        let Some(near) = self.cells.get_mut(&(ws.clone(), cell)).and_then(|c| c.groups.get_mut(&Level::Near)) else { return };
+        if missing {
+            near.missing.insert(id);
+        } else {
+            near.missing.remove(&id);
+        }
+    }
 
     fn info(&self, ws: &WorldspaceId) -> WsInfo {
         self.worlds.get(ws).copied().unwrap_or(WsInfo { partition: Partition::STREAMING, rings: self.config.scheduler.rings })
@@ -2230,7 +2279,8 @@ impl Runtime {
         // Before the reveal, so the cell's instances are in the scene buffer by
         // the time its group becomes visible. One invocation, which must
         // complete (`CellScene::upload`): this stage item is not resumable.
-        if let Some(ids) = self.work.get(&request.id).filter(|w| w.scene).map(|w| w.scene_ids.clone())
+        if let Some((ids, covered)) =
+            self.work.get(&request.id).filter(|w| w.scene).map(|w| (w.scene_ids.clone(), w.covered.clone()))
             && let Some(scene) = self.scene.0.clone()
         {
             let cx = SceneCellCx {
@@ -2239,6 +2289,7 @@ impl Runtime {
                 cell_origin: self.info(&request.worldspace).partition.cell_origin(request.cell),
                 level: request.to,
                 indexed: &ids,
+                covered: &covered,
             };
             self.stats.scene_upload_bytes += scene.upload(world, &cx);
         }
@@ -2248,6 +2299,9 @@ impl Runtime {
             e.insert(Visibility::Inherited);
         }
         let cell = self.cells.get_mut(&(request.worldspace.clone(), request.cell)).expect("spawned above");
+        // One shown between the fetch and the scene's answer is drawn there.
+        let mut missing = std::mem::take(&mut work.hidden);
+        missing.retain(|id| !work.covered.contains(id));
         // Only a level the scene draws part of keeps its placements past the
         // reveal (for promotions); the others drop them here, as before.
         let (placements, members, covered) = if work.covered.is_empty() {
@@ -2265,9 +2319,21 @@ impl Runtime {
                 members,
                 covered,
                 promoted: HashSet::new(),
+                missing,
             },
         );
         true
+    }
+
+    /// An activation lists what its cell holds but spawns nothing: one without an entity ([`Group::missing`]) would be
+    /// active and never seen. It is left to [`Streaming::place`], which lists and activates it with its entity.
+    fn leave_missing(&mut self, request: &Request) {
+        let near = self.cells.get(&(request.worldspace.clone(), request.cell)).and_then(|c| c.groups.get(&Level::Near));
+        let Some(missing) = near.map(|g| &g.missing).filter(|m| !m.is_empty()) else { return };
+        let Some(work) = self.work.get_mut(&request.id).filter(|w| w.next == 0) else { return };
+        if work.placements.iter().any(|p| missing.contains(&p.placement.id)) {
+            Arc::make_mut(&mut work.placements).retain(|p| !missing.contains(&p.placement.id));
+        }
     }
 
     /// Activation hooks for a few placements (R0 enter or leave).
