@@ -68,10 +68,18 @@ drops them after the far field and after the demand (`Baker::drop_shared`). A no
 (`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook` (`mw_bake/src/lib.rs:151`), exterior
 (`terrain.*`, `world.*`), nav (`mw.nav.cell/links/space/agents`, `nav.tiles/links/routes`), far field (`lod.*`), actors
 (skeleton/anim cook, graph compile), item bodies, scripts (MWScript to Luau), de-light and texture cook
-(`texture.*`), static scene (`scene.cells`, `scene.chains`). Cache root defaults to `<local data dir>/bevyrrowind/bake`.
+(`texture.*`), static scene (`scene.cells`, `scene.chains`), demand, catalog; then the point below; then far field (`lod.*`),
+rocks, map, running water. Cache root defaults to `<local data dir>/bevyrrowind/bake`.
 It prints a `BakeSummary` and saves the profile manifest.
 `FarBake::bake_worldspaces` (`sf_lod/src/bake.rs`) goes texture averages (`lod.texture`, one per texture and kind of mean),
 policies, nodes: a product that several threads want at once is made by each of them, so what is shared comes first.
+
+**The game may start before the end.** After the catalog the bake saves a first manifest and prints `the game may start now`
+(`mw_bake/src/early.rs` `may_start`, `LATER`); far field, rocks, map and running water follow and the whole is saved again. Without the
+exterior's index or ground nothing is saved there and it says so. The first list also names the old products of the later steps
+(`sf_bake/src/early.rs` `Store::save_early`), so a bake that is stopped takes no map or distance away. Until the end there is no stamp and
+the stored fingerprint matches no profile: `mods report` says stale. A running game reads the manifest at its start: it sees the rest at
+the next one.
 
 **The preset decides one product.** `terrain.layers` is baked at the size the next start loads: `bake --quality`, else `BEVYRROWIND_QUALITY`,
 else the options menu's saved picks (`machine.toml`), else High, found by the game's own code (`mw_exterior_bevy/src/quality_presets.rs`
