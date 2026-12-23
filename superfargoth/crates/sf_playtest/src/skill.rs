@@ -1,6 +1,6 @@
 //! How well someone plays, as a file (`playtests/skill/<name>.ron`).
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use serde::{Deserialize, Serialize};
 use sf_action::{TICK_HZ, ViewDir};
@@ -95,6 +95,13 @@ impl Skill {
         #[allow(clippy::cast_precision_loss)] // a tick rate
         let most = self.turns_deg_s.to_radians() / TICK_HZ as f32;
         ViewDir { yaw: view.yaw + around(yaw - view.yaw).clamp(-most, most), pitch: view.pitch }
+    }
+
+    /// The view after one tick of looking round, always on to the same side: half a turn away both sides are as near, and rounding would
+    /// send the view to and fro.
+    #[must_use]
+    pub fn turned_round(&self, view: ViewDir) -> ViewDir {
+        self.turned(view, view.yaw + FRAC_PI_2)
     }
 
     fn check(&self) -> Result<(), String> {

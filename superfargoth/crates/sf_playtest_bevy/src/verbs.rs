@@ -118,14 +118,14 @@ impl Verb for Choose {
 }
 
 impl Verb for Press {
-    fn tick(&mut self, _: &Now, hands: &mut Hands) -> Progress {
-        Press::tick(self, hands)
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        Press::tick(self, now.sight, hands)
     }
 }
 
 impl Verb for WaitFor {
     fn tick(&mut self, now: &Now, _: &mut Hands) -> Progress {
-        WaitFor::tick(self, now.sight, now.log)
+        WaitFor::tick(self, now.sight, now.log, now.before)
     }
 }
 

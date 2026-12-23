@@ -73,6 +73,18 @@ impl Runner {
         self.at
     }
 
+    /// All steps.
+    #[must_use]
+    pub fn steps(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// The events before the step that is on.
+    #[must_use]
+    pub fn before(&self) -> usize {
+        self.before
+    }
+
     /// The verb of a step, counted from 0.
     #[must_use]
     pub fn verb(&self, step: usize) -> &str {

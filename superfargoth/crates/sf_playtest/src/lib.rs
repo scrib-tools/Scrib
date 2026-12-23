@@ -26,11 +26,11 @@ mod walk;
 
 pub use dice::Dice;
 pub use fight::{Fight, FightArgs};
-pub use file::{Expect, FileError, Playthrough, Start, Step, Words};
+pub use file::{Expect, FileError, Playthrough, Start, Step, Words, plain_name};
 pub use log::{Difference, Event, EventLog, What, Who};
 pub use report::Report;
 pub use run::{Failure, Progress, Runner, State};
-pub use screen::{Ask, AskArgs, Choose, ChooseArgs, Line, Press, PressArgs, Row, Screen, WaitFor};
+pub use screen::{Ask, AskArgs, Choose, ChooseArgs, Line, Press, PressArgs, Row, Screen, Tap, WaitFor};
 pub use sight::{Doing, Eyes, Hands, Key, Me, Seen, Sight, Way};
 pub use skill::{Defence, How, Skill, Swings};
 pub use walk::{GoTo, GoToArgs, LookAt, LookAtArgs, Place, Use, UseArgs};

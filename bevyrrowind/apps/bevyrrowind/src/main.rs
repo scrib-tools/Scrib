@@ -367,15 +367,18 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         extra: Vec<String>,
     },
-    /// Render a cell (interior name, or exterior grid as "x,y").
     /// Plays a file of `base/playtests/` (`m1`, `m2`, `m3`) from its start and prints its steps and the result; exit code 1 on a red one.
     /// Without a window and as fast as it goes; a failed step's page goes to `target/playtest/`. Its saves are its own.
     Playtest {
         name: String,
-        /// In the real window at normal speed, to be watched.
+        /// In the real window at normal speed, to be watched. A window closed before the last step is no pass.
         #[arg(long)]
         window: bool,
+        /// The window stays open after the end, and the keys are yours.
+        #[arg(long, requires = "window")]
+        stay: bool,
     },
+    /// Render a cell (interior name, or exterior grid as "x,y").
     // A repeated flag replaces the earlier one: `scene <name> --camera ...`
     // overrides the scene's own camera instead of a clap error.
     #[command(args_override_self = true)]
@@ -977,9 +980,9 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[allow(clippy::too_many_lines, reason = "the subcommand dispatch: one short arm per command")]
 fn run(cli: Cli) -> Result {
-    if let Some(Command::Playtest { name, window }) = &cli.command {
+    if let Some(Command::Playtest { name, window, stay }) = &cli.command {
         // Before the profile below is chosen: a playthrough never touches the player's own folder.
-        return playtest::run(cli.morrowind.as_deref(), &cli.profile, name, *window);
+        return playtest::run(cli.morrowind.as_deref(), &cli.profile, name, window.then_some(playtest::Window { stay: *stay }));
     }
     mw_boot_bevy::mods::select(mw_boot_bevy::mods::Selection { user_data: cli.user_data, profile: cli.profile });
     if is_interactive(cli.command.as_ref())

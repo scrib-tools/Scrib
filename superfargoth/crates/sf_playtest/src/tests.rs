@@ -1,7 +1,7 @@
 //! The files, the runner and the decisions, without a game.
 
 use glam::{DVec3, Vec2, Vec3};
-use sf_action::{ActionClass, CharacterId, LockRequest, Tick};
+use sf_action::{ActionClass, CharacterId, LockRequest, Tick, ViewDir};
 use sf_vfs::{MemSource, Vfs};
 
 use super::*;
@@ -40,6 +40,16 @@ fn files_are_read_from_the_vfs_and_a_wrong_one_is_named() {
     let typo = play.steps[0].clone();
     let e = Playthrough::parse("p", &PLAY.replacen("foe:", "fo:", 1)).expect("the verb reads these").steps[0].args::<FightArgs>().unwrap_err();
     assert!(e.contains("fo") && typo.expect == [Expect::Died("keg".to_owned())], "{e}");
+}
+
+#[test]
+fn a_name_that_leads_out_of_its_folder_is_none() {
+    for name in ["m1", "far-post_2", "-"] {
+        assert_eq!(plain_name(name), Ok(()));
+    }
+    for name in ["", ".", "..", "../m1", "a/b", "a\\b", "/", "C:", "m1 ", "m1.ron", "\u{e4}"] {
+        assert!(plain_name(name).is_err(), "{name:?}");
+    }
 }
 
 fn who(name: &str) -> Who {
@@ -108,6 +118,10 @@ fn a_blow_is_answered_after_the_reaction_time_and_as_often_as_the_skill_says() {
     assert!(spread.len() > 3 && spread.iter().all(|t| t.is_some_and(|t| (26..=34).contains(&t))), "{spread:?}");
     let half = (0..200).filter(|s| at("chance: 1.0", "chance: 0.5", *s).is_some()).count();
     assert!((60..140).contains(&half), "{half} of 200");
+    for (doing, answers) in [(Doing::Casting, true), (Doing::Striking, true), (Doing::Nothing, false)] {
+        let mut f = fight(Skill { stands_m: 1.1, ..skill("most: 2", "most: 2") }, 1);
+        assert_eq!((0..60).any(|t| f.tick(&sight(t, 1.0, doing, 0)).0.stick.y < 0.0), answers, "{doing:?}");
+    }
     let mut f = fight(skill("how: StepBack", "how: Guard"), 1);
     let guards: Vec<_> = (0..40).filter(|&t| f.tick(&sight(t, 1.0, if t < 20 { Doing::WindingUp } else { Doing::Recovering }, 0)).0.held.contains(ActionClass::Guard)).collect();
     assert_eq!(guards, (0..30).collect::<Vec<_>>(), "until it notices that the blow is over");
@@ -142,6 +156,20 @@ fn it_looks_round_locks_on_and_ends_with_a_death() {
     assert_eq!(f.tick(&sight(2, 3.0, Doing::Dead, 2)).1, Progress::Done);
     now.me.alive = false;
     assert!(matches!(f.tick(&now).1, Progress::Failed(_)));
+}
+
+/// Half a turn away both sides are as near: once round all the same, from wherever one starts.
+#[test]
+fn it_looks_round_all_the_way() {
+    let s = skill("most: 2", "most: 2");
+    for start in 0..1000_u16 {
+        let mut view = ViewDir { yaw: f32::from(start) * 0.01 - 5.0, ..ViewDir::default() };
+        let first = view.yaw;
+        for _ in 0..60 {
+            view = s.turned_round(view);
+        }
+        assert!((view.yaw - first - std::f32::consts::TAU).abs() < 0.01, "from {first} to {}", view.yaw);
+    }
 }
 
 /// A menu: `Yes` and `No` side by side under a list of two.
@@ -187,6 +215,64 @@ fn an_old_notice_does_not_say_that_a_save_is_done() {
     assert_eq!(tick(false), (true, Progress::Going));
     assert_eq!((0..50).map(|_| tick(false).1).find(|p| *p != Progress::Going), None);
     assert_eq!(tick(true).1, Progress::Done);
+}
+
+/// A list of six under a game that draws once in so many ticks: keys reach it with the next frame, and the player sees what the last one drew.
+/// The rows confirmed until `ticks` are over.
+fn chosen(per_frame: u32, wanted: &[&str], ticks: u32) -> Vec<String> {
+    let names = ["a", "b", "c", "d", "e", "f"];
+    let rows: Vec<_> = (0..).zip(names).map(|(i, n)| Row { id: i, words: vec![n.to_owned()], greyed: false, path: vec![(usize::try_from(i).expect("small"), false)] }).collect();
+    let mut sight = Sight { screen: Screen { rows, lit: Some(0), ..Screen::default() }, ..Sight::default() };
+    let (mut lit, mut chosen, mut asked, mut down) = (0_u64, Vec::new(), Vec::<Key>::new(), Vec::<Key>::new());
+    let mut todo = wanted.iter().map(|w| Choose::new(&ChooseArgs { row: (*w).to_owned() }, &str::to_owned));
+    let mut verb = todo.next();
+    for _ in 0..ticks / per_frame {
+        for key in asked.iter().filter(|k| !down.contains(k)) {
+            match key {
+                Key::To(Way::Down) => lit = (lit + 1).min(5),
+                Key::To(Way::Up) => lit = lit.saturating_sub(1),
+                Key::Confirm => chosen.push(names[usize::try_from(lit).expect("small")].to_owned()),
+                _ => {}
+            }
+        }
+        down = std::mem::take(&mut asked);
+        for _ in 0..per_frame {
+            let Some(now) = &mut verb else { break };
+            let mut hands = Hands::default();
+            match now.tick(&sight, &mut hands) {
+                Progress::Done => verb = todo.next(),
+                Progress::Going => {}
+                Progress::Failed(why) => panic!("{per_frame} ticks a frame: {why}"),
+            }
+            sight.typing |= hands.key.is_some();
+            asked.extend(hands.key.filter(|k| !asked.contains(k)));
+        }
+        sight.screen.lit = Some(lit);
+        sight.typing &= !(down.is_empty() && asked.is_empty());
+    }
+    chosen
+}
+
+#[test]
+fn a_row_is_chosen_at_any_frame_rate() {
+    for per_frame in 1..=15 {
+        assert_eq!(chosen(per_frame, &["e", "b", "b", "f"], 3000), ["e", "b", "b", "f"], "{per_frame} ticks a frame");
+    }
+}
+
+/// The step before ends in the player's tick; the death comes later in the same tick.
+#[test]
+fn a_death_in_the_tick_a_step_begins_is_not_missed() {
+    let steps = PLAY.replacen("steps: [", "steps: [(do: \"press\", with: Button(Jump), limit: 9), ", 1).replacen("do: \"fight\", with: (foe: \"keg\")", "do: \"wait_for\", with: Died(\"keg\")", 1);
+    let mut runner = Runner::new(Playthrough::parse("p", &steps).expect("it reads").steps, &str::to_owned);
+    let mut wait = WaitFor::new(Expect::Died("keg".to_owned()), &str::to_owned);
+    let mut log = EventLog::default();
+    // One of the same name died before: that one is not meant.
+    log.push(Tick(0), What::Died { who: who("keg"), by: None });
+    runner.advance(Progress::Done, &Sight::default(), &log);
+    assert_eq!(wait.tick(&Sight::default(), &log, runner.before()), Progress::Going);
+    log.push(Tick(0), What::Died { who: who("keg"), by: None });
+    assert_eq!(wait.tick(&Sight::default(), &log, runner.before()), Progress::Done);
 }
 
 /// A wall across the way at z = 2, from x = -3 to x = 1; the thing stands behind it.

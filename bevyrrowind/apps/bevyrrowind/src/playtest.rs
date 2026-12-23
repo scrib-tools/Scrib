@@ -1,6 +1,7 @@
-//! `bevyrrowind playtest <name> [--window]`: a file of `base/playtests/` played by the test player (`superfargoth/docs/specs/playtest.md`).
+//! `bevyrrowind playtest <name> [--window [--stay]]`: a file of `base/playtests/` played by the test player (`superfargoth/docs/specs/playtest.md`).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
 use mw_game_core::exterior::Settled;
@@ -16,7 +17,8 @@ const FOLDER: &str = "target/playtest";
 /// Updates after the last step.
 const AFTER: u32 = 120; // tunables: const (what the last step set going still reaches the log)
 
-pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: bool) -> crate::Result {
+pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: Option<Window>) -> crate::Result {
+    sf_playtest::plain_name(name)?;
     let user = Path::new(FOLDER).join("user").join(name);
     mw_boot_bevy::mods::select(mw_boot_bevy::mods::Selection { user_data: Some(user.clone()), profile: profile.to_owned() });
     let (install, _) = MorrowindInstall::detect(morrowind)?;
@@ -28,9 +30,9 @@ pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: b
     }
     println!("playtest {name}: {} ({} steps, seed {}, skill {})", play.description, play.steps.len(), play.seed, play.skill);
     let todo = Play { name, play: &play, skill: &skill, reports: Path::new(FOLDER), after: AFTER };
-    if window {
+    if let Some(window) = window {
         empty(&user)?;
-        return watched(&install, todo);
+        return watched(&install, todo, window);
     }
     let (outcome, _) = todo.run(|| Game { install: &install, user: Some(user.clone()) })?;
     println!("playtest {name}: {outcome}");
@@ -67,6 +69,7 @@ impl Host for Game<'_> {
             .add_systems(Update, settle);
         app.finish();
         app.cleanup();
+        mw_playtest_bevy::saves_at_a_tick(&mut app);
         // Nothing compiles pipelines here: the loading screen does not wait for them.
         if let Some(mut gate) = app.world_mut().get_resource_mut::<RevealGate>() {
             gate.precompile_max_secs = 0.0;
@@ -88,11 +91,46 @@ fn settle(mut commands: Commands, phase: Option<Res<State<AppPhase>>>, streaming
     }
 }
 
+/// The game's window.
+#[derive(Clone, Copy)]
+pub(crate) struct Window {
+    /// It stays open after the end.
+    pub stay: bool,
+}
+
+/// How far a playthrough in a window has got, seen from outside the app: that is gone when the window is.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Watched {
+    /// `None`: not begun.
+    state: Option<Played>,
+    /// The step that is on, counted from 1, of how many.
+    step: (usize, usize),
+    waits_for_a_new_start: bool,
+}
+
+impl Watched {
+    /// What it came to when the window closed; an error is a red run.
+    fn end(&self, name: &str) -> Result<String, String> {
+        let (at, of) = self.step;
+        match &self.state {
+            None => Err(format!("{name}: the window closed before the first step")),
+            Some(Played::Passed) => Ok("passed".to_owned()),
+            Some(Played::Failed(failure)) => Err(format!("{name} is red: {failure}")),
+            Some(Played::Running) if self.waits_for_a_new_start => {
+                Ok(format!("steps 1 to {} of {of} passed; step {at} starts the game again, which one process with a window can't: play the rest without --window", at - 1))
+            }
+            Some(Played::Running) => Err(format!("{name}: the window closed at step {at} of {of}, before the end")),
+        }
+    }
+}
+
 /// In the real window at normal speed. A window can be opened once per process, so a file that quits and starts again ends there.
-fn watched(install: &MorrowindInstall, todo: Play) -> crate::Result {
+fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Result {
     let (vfs, options) = crate::play_options(install)?;
     let mut app = mw_exterior_bevy::exterior::build(vfs, options, false)?;
     let (play, skill, name, page) = (todo.play.clone(), todo.skill.clone(), todo.name.to_owned(), todo.report(false));
+    let seen: Arc<Mutex<Watched>> = Arc::new(Mutex::new(Watched { step: (0, play.steps.len()), ..Watched::default() }));
+    let note = seen.clone();
     app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin).add_systems(Last, move |world: &mut World| {
         let Some(test) = world.get_resource::<Playtest>() else {
             // The words and the keys are there once the first screen is.
@@ -104,23 +142,68 @@ fn watched(install: &MorrowindInstall, todo: Play) -> crate::Result {
             }
             return;
         };
-        let exit = match test.state() {
-            Played::Running => return,
-            Played::Passed => AppExit::Success,
-            Played::Failed(failure) => {
-                eprintln!("playtest {name}: {failure}");
-                if let (Some(text), Some(folder)) = (test.report(&name), page.parent())
-                    && let Err(e) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&page, text))
-                {
-                    eprintln!("{}: {e}", page.display());
-                }
-                AppExit::error()
-            }
-        };
-        world.write_message(exit);
+        let now = Watched { state: Some(test.state().clone()), step: test.step(), waits_for_a_new_start: test.waits_for_a_new_start() };
+        let mut was = note.lock().unwrap_or_else(PoisonError::into_inner);
+        if *was == now {
+            return;
+        }
+        let ended = now.state != was.state && now.state != Some(Played::Running);
+        *was = now;
+        if !ended {
+            return;
+        }
+        if let (Some(text), Some(folder)) = (test.report(&name), page.parent())
+            && let Err(e) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&page, text))
+        {
+            eprintln!("{}: {e}", page.display());
+        }
+        println!("playtest {name}: {}", was.end(&name).unwrap_or_else(|red| red));
+        if window.stay {
+            println!("playtest {name}: the keys are yours; close the window when you are done");
+        } else {
+            world.write_message(AppExit::Success);
+        }
     });
-    match app.run() {
-        AppExit::Success => { println!("playtest {}: the window closed without a failed step; the log says how far it got", todo.name); Ok(()) }
-        AppExit::Error(_) => Err(format!("{} is red", todo.name).into()),
+    let exit = app.run();
+    let end = seen.lock().unwrap_or_else(PoisonError::into_inner).end(todo.name)?;
+    if let AppExit::Error(code) = exit {
+        return Err(format!("{}: the game ended with an error ({code})", todo.name).into());
+    }
+    println!("playtest {}: {end}", todo.name);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_playtest::Failure;
+
+    use super::*;
+
+    /// A folder is made of the name, and emptied: nothing is touched before it is looked at.
+    #[test]
+    fn a_name_that_leads_elsewhere_is_refused_first() {
+        for name in ["../../precious", "a/b", "..", ""] {
+            let e = run(Some(Path::new("no such folder")), "default", name, None).expect_err("no name").to_string();
+            assert!(e.contains("is no name of a playthrough"), "{e}");
+        }
+        let folder = tempfile::tempdir().expect("a folder");
+        let user = folder.path().join("m1");
+        std::fs::create_dir_all(user.join("saves")).expect("a folder");
+        empty(&user).expect("it empties");
+        assert_eq!(std::fs::read_dir(&user).expect("it is there").count(), 0);
+        assert_eq!(std::fs::read_dir(folder.path()).expect("it is there").count(), 1);
+    }
+
+    #[test]
+    fn a_window_closed_too_early_is_red() {
+        let at = |state, step, waits_for_a_new_start| Watched { state, step: (step, 9), waits_for_a_new_start }.end("m1");
+        assert!(at(None, 0, false).is_err());
+        let e = at(Some(Played::Running), 4, false).expect_err("not at its end");
+        assert!(e.contains("step 4 of 9"), "{e}");
+        let failure = Failure { step: 4, verb: "use".to_owned(), tick: sf_playtest::Sight::default().tick, why: "why".to_owned() };
+        assert!(at(Some(Played::Failed(failure)), 4, false).expect_err("a red step").contains("why"));
+        assert_eq!(at(Some(Played::Passed), 10, false), Ok("passed".to_owned()));
+        let end = at(Some(Played::Running), 5, true).expect("as far as a window goes");
+        assert!(end.contains("1 to 4 of 9") && end.contains("step 5 starts the game again"), "{end}");
     }
 }

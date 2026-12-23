@@ -19,6 +19,15 @@ pub(crate) struct Keys {
     /// What the ticks since the last frame held; `None`: there was none, and what is down stays down.
     pub asked: Option<Vec<Key>>,
     down: Vec<Device>,
+    /// A key was asked for that is not up yet, or that no screen has been read after ([`sf_playtest::Sight::typing`]).
+    pub typing: bool,
+}
+
+impl Keys {
+    /// The screens have been read: whether that was after all keys had come up.
+    pub fn screen_read(&mut self) {
+        self.typing &= !self.down.is_empty() || self.asked.as_ref().is_some_and(|keys| !keys.is_empty());
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

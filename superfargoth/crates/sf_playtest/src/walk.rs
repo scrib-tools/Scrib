@@ -1,7 +1,6 @@
 //! The verbs that move the player: `go_to`, `look_at` and `use`. No map and no path: straight on, around what stands in the way,
 //! by the places the file names where that is not enough.
 
-use std::f32::consts::PI;
 
 use glam::{DVec3, Vec2};
 use serde::Deserialize;
@@ -59,9 +58,13 @@ impl Goal {
 /// Turns towards `way`, or looks round for what was not seen yet; whether the view is on it.
 fn look(sight: &Sight, skill: &Skill, way: Option<Vec2>, hands: &mut Hands) -> bool {
     let view = sight.me.view;
-    let yaw = way.map_or(view.yaw + PI, |w| if w == Vec2::ZERO { view.yaw } else { w.x.atan2(w.y) });
+    let Some(way) = way else {
+        hands.view = Some(skill.turned_round(view));
+        return false;
+    };
+    let yaw = if way == Vec2::ZERO { view.yaw } else { way.x.atan2(way.y) };
     hands.view = Some(skill.turned(view, yaw));
-    way.is_some() && around(yaw - view.yaw).abs() < ON_IT
+    around(yaw - view.yaw).abs() < ON_IT
 }
 
 fn dead() -> Progress {
@@ -243,7 +246,7 @@ impl Use {
 
     pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {
         if self.pressed >= PRESS_TICKS {
-            return Progress::Done;
+            return if sight.typing { Progress::Going } else { Progress::Done };
         }
         if !sight.me.alive {
             return dead();

@@ -20,6 +20,8 @@
 mod keys;
 mod play;
 mod screen;
+#[cfg(test)]
+mod tests;
 mod verbs;
 
 use std::collections::BTreeMap;
@@ -33,7 +35,7 @@ use bevy_enhanced_input::prelude::ContextActivity;
 use bevy_input::InputSystems;
 use bevy_time::{Fixed, Real, Time, Virtual};
 use log::{error, info};
-use sf_action::{ActionClass, CharacterId, Tick};
+use sf_action::{ActionClass, CharacterId, ClockTime, Tick};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionTick, InputTaken, PlayerControls, PlayerInput};
 use sf_camera::Look;
 use sf_camera_bevy::PlayerCamera;
@@ -57,6 +59,8 @@ pub struct PlayerTick;
 pub struct Now<'a> {
     pub sight: &'a Sight,
     pub log: &'a EventLog,
+    /// Events before the step.
+    pub before: usize,
     /// For what the sight has no word for: a verb reads there only what is on the screen.
     pub world: &'a World,
 }
@@ -197,7 +201,7 @@ impl Playtest {
 
     /// The step that is on wants the game built anew, and it has ended.
     pub(crate) fn wants_again(&self) -> bool {
-        self.ended && !self.again && self.runner.acting().is_some_and(|i| self.runner.verb(i) == verbs::START_AGAIN)
+        self.ended && !self.again && self.waits_for_a_new_start()
     }
 
     /// Goes on in `world`, a new life of the same game.
@@ -212,6 +216,18 @@ impl Playtest {
     #[must_use]
     pub fn state(&self) -> &State {
         self.runner.state()
+    }
+
+    /// The step that is on or failed, counted from 1, of how many; past the last one once it has passed.
+    #[must_use]
+    pub fn step(&self) -> (usize, usize) {
+        (self.runner.step() + 1, self.runner.steps())
+    }
+
+    /// The step that is on wants the game started again: one process with a window can't.
+    #[must_use]
+    pub fn waits_for_a_new_start(&self) -> bool {
+        self.runner.acting().is_some_and(|i| self.runner.verb(i) == verbs::START_AGAIN)
     }
 
     /// What happened since [`begin`]; it goes on after the last step.
@@ -323,7 +339,8 @@ fn look<G: GroundProbe + Resource>(
     bodies: Query<Body>,
 ) {
     let test = &mut *test;
-    test.sight = Sight { tick: test.sight.tick.next(), screen: std::mem::take(&mut test.sight.screen), ..Sight::default() };
+    let typing = test.keys.typing;
+    test.sight = Sight { tick: test.sight.tick.next(), screen: std::mem::take(&mut test.sight.screen), typing, ..Sight::default() };
     let Some((me, can_lock)) = players.iter().next() else { return };
     let (Ok((_, mine, body, fighter, _)), Some(camera)) = (bodies.get(me), cameras.iter().find(|c| c.follow == me)) else { return };
     let look = camera.look();
@@ -361,8 +378,18 @@ fn doing(data: &CombatData, character: &ActionCharacter, fighter: &Combatant, ti
         return Doing::Dead;
     }
     let spec = data.movesets.spec(fighter.fighter.moveset, character.state.mov);
-    match phase_of(&character.state, spec, tick).0 {
-        TargetPhase::Idle | TargetPhase::Casting => Doing::Nothing,
+    move_of(phase_of(&character.state, spec, tick).0, spec.and_then(|s| s.release), character.state.clock.elapsed)
+}
+
+/// What a move looks like `at` that time in it. `release`: when the spell leaves the hand, in a move that casts: the phase has no word for
+/// those (`phase_of` reads them as idle).
+fn move_of(phase: TargetPhase, release: Option<ClockTime>, at: ClockTime) -> Doing {
+    if let Some(release) = release {
+        return if at < release { Doing::Casting } else { Doing::Recovering };
+    }
+    match phase {
+        TargetPhase::Idle => Doing::Nothing,
+        TargetPhase::Casting => Doing::Casting,
         TargetPhase::Startup { .. } => Doing::WindingUp,
         TargetPhase::Active => Doing::Striking,
         TargetPhase::Recovery { .. } => Doing::Recovering,
@@ -391,14 +418,15 @@ fn act(world: &mut World) {
             Some(_) if box_up.is_some() => Progress::Going,
             // Only `start_again` ends the run's old life.
             Some(_) if std::mem::take(again) => Progress::Done,
-            Some(verb) => verb.tick(&Now { sight, log, world }, hands),
+            Some(verb) => verb.tick(&Now { sight, log, before: runner.before(), world }, hands),
             None => Progress::Going,
         };
         if let (None, Some(heard)) = (&hands.key, world.get_resource::<HeardAsKeys>()) {
             hands.key = heard.0.iter().find(|(class, _)| hands.held.contains(*class)).map(|(_, key)| sf_playtest::Key::Action(key.clone()));
         }
-        let keys = keys.asked.get_or_insert_default();
-        keys.extend(hands.key.clone().filter(|k| !keys.contains(k)));
+        keys.typing |= hands.key.is_some();
+        let asked = keys.asked.get_or_insert_default();
+        asked.extend(hands.key.clone().filter(|k| !asked.contains(k)));
         let (before, step) = (runner.state().clone(), runner.step());
         runner.advance(progress, sight, log);
         if runner.step() != step {
@@ -421,6 +449,15 @@ fn press(
     mut cameras: Query<&mut PlayerCamera>,
 ) {
     let Some((me, mut input, active, taken)) = players.iter_mut().next() else { return };
+    if *test.state() != State::Running {
+        // Over: whoever sits there takes it from here, with no button left down.
+        if taken {
+            commands.entity(me).remove::<InputTaken>();
+            input.sampler.set_stick(bevy_math::Vec2::ZERO);
+            ActionClass::ALL.into_iter().filter(|c| *c != ActionClass::Move).for_each(|c| input.sampler.release(c));
+        }
+        return;
+    }
     if !taken {
         commands.entity(me).insert(InputTaken);
     }

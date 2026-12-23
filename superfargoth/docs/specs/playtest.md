@@ -94,12 +94,19 @@ to 2 taken. So the sample's brute is no test of skill: swinging without pause ke
 - `InputTaken` (`sf_action_bevy`) keeps the devices off the player's sampler, else an idle mouse lets go every button each frame. While the player's
   controls are off (dead, a talk), the hands do nothing.
 - Defences: `StepBack` and `Guard`. The sample's player has no guard, so `Guard` is only unit-tested, as is the lock-on. No dodge yet (PT-2).
+- Who casts is seen to cast (`Doing::Casting`) until the spell leaves the hand, and the defence answers it as a blow. `phase_of` (`sf_combat_bevy`) has no word for it and
+  reads it as idle, so foes do not react to a cast.
 - Waiting, the player gives no ground: the first version backed off from the brute until both fell off the level.
 
 ## As built (PT-5)
 
-`playtests/job.ron`, 24 steps: new game, the job taken, the brute beaten, the medal paid and seen in the list, a quicksave and its load, the pause menu, Continue.
-Measured (4-core Linux, headless): 1860 ticks, 31 s of play; two runs in 20 s alone, the same event for event. No bug of the sample came up.
+`playtests/job.ron`: new game, the job taken, the brute beaten, the medal paid and seen in the list, a quicksave and its load, the main menu and Continue, Quit and
+Continue in a second app on the same folder. Two runs in about 20 s alone (4-core Linux, headless), the same event for event.
+
+- **A load is proven by what changed after the save:** the stone is picked up, then the quickload takes it off the list and it lies there again; Continue brings
+  the later state. `a_load_that_brings_nothing_back_is_found_out`: with a load that only says "Loaded", the file goes red at that step.
+- One bug of the sample came up, by two runs that parted: the prompt read "Pick up" without a name for one frame, or not, after a thing was taken (`usable.rs`
+  `prompt` and `items.rs` `lay` had no order). Fixed.
 
 - **The player has a clock of their own** (`PlayerTick`, a schedule). The fixed loop stands still while `Time<Virtual>` is paused, the person before it does
   not. One tick per fixed tick in `FixedPreUpdate`; paused, one per timestep of `Time<Real>` in `PreUpdate`. With `FixedTimesteps(1)` that is one per
@@ -107,11 +114,16 @@ Measured (4-core Linux, headless): 1860 ticks, 31 s of play; two runs in 20 s al
 - **Keys go in as `KeyboardInput` and `MouseButtonInput` messages**, before Bevy reads the devices: keymap, contexts, router and highlight have their say, and
   an unbound action is refused before the first tick. `press` takes `Key("<context>.<action>")`, or `Button(Jump)` for what the body does: the body does
   not hear the first kind (`InputTaken`).
+- **Nothing is decided on an old picture** (`Sight::typing`): after a key, `choose`, `press`, `use` and the game's hours wait until it is up and the screens have been read since.
+  Else, at six ticks a frame, the same key was pressed for a picture that had not changed yet (`the_menus_are_played_at_a_low_frame_rate`).
+- At the end, passed or failed, `InputTaken` goes and no button stays down: the devices are the player's again.
+- `wait_for: Died(..)` counts from the step's beginning, so a death in the very tick the step before ended is not missed.
 - **Screens are read once a frame** (`screen.rs`): the nodes that show, their texts, the buttons of the screen that hears the keys, the highlight. A row scrolled out of
   its list still counts as seen. `choose` goes where the layout says the row is, and tries the other ways if the highlight does not move.
 - `Says("<key or words>")` holds when a line on the screen contains the words, in upper and lower case as given. `Not(...)` turns any `Expect` round.
-- `save` and `load` are a key and the game's notice; one that still stands from before does not count. The game's saves must be written in the
-  foreground (`SaveConfig.background = false`): a background write ends when the disk is done, not at a tick.
+- `save` and `load` are a key and the game's notice; one that still stands from before does not count. Runs whose logs
+  are compared write their saves in the foreground (`SaveConfig.background = false`): a background write, the game's default, ends when the disk is done, not at a
+  tick. `save_load_and_continue_work_with_the_games_own_settings` plays the save, the load and both Continues with the default.
 - `go_to` has no navmesh: straight on, around what a sweep of the body meets within `looks_ahead_m` (skill), by the places the file names (`by`). A dead
   end is not solved; the limit ends it. A step up is walked, a ramp is gone round.
 - `use` needs `says`: with any prompt it would take whatever lies beside the person.
@@ -143,11 +155,15 @@ not been played against any screen.
   walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
 - `HeardAsKeys`: the game reads Use from the keymap's action, not from the player's sampler, so the test player presses its key as well.
 - `dismiss: ["Ok"]` closes message boxes whenever they come up; the step waits meanwhile. A picture in a button in place of its label says the label.
-- `bevyrrowind playtest <name>`: while the world first streams in, the player's clock stands still. `--window` can't start the game a second time in one process: a file
-  with `start_again` ends there.
+- `bevyrrowind playtest <name>`: while the world first streams in, the player's clock stands still. Its saves and settings are its own, in
+  `target/playtest/user/<name>/`, emptied before each run; so a name is letters, digits, `_` and `-` only (`plain_name`). Without a window it saves in the foreground, with one
+  as the game does.
+- `--window` ends with the file; with `--stay` the window stays and the keys are the person's. Closed before the last step it is red and says at which step of how many. It
+  can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
 **Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m1 does not read the journal (its key
 is not in the keymap). m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
+`Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
 
 ## Slices
 

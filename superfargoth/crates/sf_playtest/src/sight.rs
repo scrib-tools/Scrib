@@ -14,6 +14,8 @@ pub struct Sight {
     /// The characters in view, the dead ones too, by id.
     pub seen: Vec<Seen>,
     pub screen: Screen,
+    /// A key the hands pressed is not up yet, or [`Self::screen`] was read before it was: what stands there is old.
+    pub typing: bool,
 }
 
 /// What a walker looks for: asked only by the verbs that walk, since it costs more than a glance.
@@ -64,6 +66,8 @@ pub enum Doing {
     Nothing,
     /// An attack began and has not come yet.
     WindingUp,
+    /// A spell (or another thing that leaves the hand) is being cast and is not out yet.
+    Casting,
     /// The blow can land.
     Striking,
     /// The blow is over, the body not yet free.

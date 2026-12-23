@@ -4,7 +4,6 @@
 //! time. So a foe that winds up is still "recovering" to a slow player, who walks into the blow.
 
 use std::collections::VecDeque;
-use std::f32::consts::PI;
 
 use glam::Vec2;
 use serde::Deserialize;
@@ -72,7 +71,7 @@ impl Fight {
         }
         let Some(foe) = sight.seen.iter().find(|s| Some(s.id) == self.foe) else {
             // Nobody there: look round.
-            hands.view = Some(self.skill.turned(sight.me.view, sight.me.view.yaw + PI));
+            hands.view = Some(self.skill.turned_round(sight.me.view));
             return (hands, Progress::Going);
         };
         if foe.doing == Doing::Dead {
@@ -82,7 +81,7 @@ impl Fight {
         let yaw = toward.x.atan2(toward.y);
         self.look(sight, yaw, &mut hands);
         let (doing, since) = self.believed(sight.tick, foe);
-        if matches!(doing, Doing::WindingUp | Doing::Striking) && self.defends(since) {
+        if matches!(doing, Doing::WindingUp | Doing::Striking | Doing::Casting) && self.defends(since) {
             self.pressed = None;
             match self.skill.defends.how {
                 How::Guard => hands.held.insert(ActionClass::Guard),

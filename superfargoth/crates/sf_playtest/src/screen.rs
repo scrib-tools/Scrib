@@ -70,22 +70,24 @@ impl Row {
     }
 }
 
-/// A key that goes down, comes up and rests.
+/// A key that goes down, comes up and rests, until the screen it was pressed for has been read anew ([`Sight::typing`]): at a low
+/// frame rate many ticks pass on one picture, and whoever decides on the old one again presses a wrong key.
 #[derive(Clone, Debug, Default)]
-struct Tap {
+pub struct Tap {
     key: Option<Key>,
     left: u32,
 }
 
 impl Tap {
-    fn on(key: Key) -> Self {
+    #[must_use]
+    pub fn on(key: Key) -> Self {
         Self { key: Some(key), left: PRESS_TICKS + REST_TICKS }
     }
 
-    /// One tick; `false` once it is over.
-    fn tick(&mut self, hands: &mut Hands) -> bool {
+    /// One tick; `false` once it is over and its effect seen.
+    pub fn tick(&mut self, sight: &Sight, hands: &mut Hands) -> bool {
         if self.left == 0 {
-            return false;
+            return self.key.is_some() && sight.typing;
         }
         if self.left > REST_TICKS {
             hands.key.clone_from(&self.key);
@@ -119,7 +121,7 @@ impl Choose {
     }
 
     pub fn tick(&mut self, sight: &Sight, hands: &mut Hands) -> Progress {
-        if self.tap.tick(hands) {
+        if self.tap.tick(sight, hands) {
             return Progress::Going;
         }
         if self.confirmed {
@@ -142,7 +144,7 @@ impl Choose {
             Key::To(way)
         };
         self.tap = Tap::on(key);
-        self.tap.tick(hands);
+        self.tap.tick(sight, hands);
         Progress::Going
     }
 }
@@ -155,27 +157,34 @@ pub enum PressArgs {
     Button(ActionClass),
 }
 
-/// The verb `press`: once, short.
+/// The verb `press`: once, short. A key's press is done once the screen has been read after it.
 #[derive(Clone, Debug)]
 pub struct Press {
-    what: PressArgs,
+    /// `None`: a button of the body.
+    key: Option<Tap>,
+    button: Option<ActionClass>,
     ticks: u32,
 }
 
 impl Press {
     #[must_use]
     pub fn new(what: PressArgs) -> Self {
-        Self { what, ticks: 0 }
+        match what {
+            PressArgs::Key(action) => Self { key: Some(Tap::on(Key::Action(action))), button: None, ticks: 0 },
+            PressArgs::Button(class) => Self { key: None, button: Some(class), ticks: 0 },
+        }
     }
 
-    pub fn tick(&mut self, hands: &mut Hands) -> Progress {
+    pub fn tick(&mut self, sight: &Sight, hands: &mut Hands) -> Progress {
+        if let Some(key) = &mut self.key {
+            return if key.tick(sight, hands) { Progress::Going } else { Progress::Done };
+        }
         self.ticks += 1;
         if self.ticks > PRESS_TICKS {
-            return if self.ticks > PRESS_TICKS + REST_TICKS { Progress::Done } else { Progress::Going };
+            return if self.ticks > PRESS_TICKS + REST_TICKS && !sight.typing { Progress::Done } else { Progress::Going };
         }
-        match &self.what {
-            PressArgs::Key(action) => hands.key = Some(Key::Action(action.clone())),
-            PressArgs::Button(class) => hands.held.insert(*class),
+        if let Some(class) = self.button {
+            hands.held.insert(class);
         }
         Progress::Going
     }
@@ -185,18 +194,17 @@ impl Press {
 #[derive(Clone, Debug)]
 pub struct WaitFor {
     until: Expect,
-    /// The events before the step.
-    before: Option<usize>,
 }
 
 impl WaitFor {
     #[must_use]
     pub fn new(until: Expect, words: Words) -> Self {
-        Self { until: until.worded(words), before: None }
+        Self { until: until.worded(words) }
     }
 
-    pub fn tick(&mut self, sight: &Sight, log: &EventLog) -> Progress {
-        let before = *self.before.get_or_insert(log.0.len());
+    /// `before`: the events before the step ([`crate::Runner::before`]), not before this verb's first tick: what happens in the tick the
+    /// last step ends in belongs to this one.
+    pub fn tick(&mut self, sight: &Sight, log: &EventLog, before: usize) -> Progress {
         if self.until.met(sight, log, before) { Progress::Done } else { Progress::Going }
     }
 }
@@ -233,7 +241,7 @@ impl Ask {
             return Progress::Going;
         }
         if !self.pressed {
-            self.pressed = self.press.tick(hands) == Progress::Done;
+            self.pressed = self.press.tick(sight, hands) == Progress::Done;
         }
         if self.pressed && says { Progress::Done } else { Progress::Going }
     }

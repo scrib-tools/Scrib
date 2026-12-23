@@ -23,7 +23,7 @@ use sf_coords::WorldPos;
 use sf_nav::{Goal, PathQuery, QueryFilter};
 use sf_nav_bevy::NavMeshes;
 use sf_physics_bevy::Physics;
-use sf_playtest::{Hands, Key, Progress, Way};
+use sf_playtest::{Hands, Key, Progress, Tap, Way};
 use sf_playtest_bevy::{Guide, HeardAsKeys, Now, PlaytestAppExt, PlaytestPlugin, Verb};
 use sf_save_bevy::SaveConfig;
 use sf_world::Location;
@@ -90,7 +90,7 @@ impl Plugin for PlaytestGamePlugin {
                     ("wait_for", "Not(Screen(\"rest\"))".to_owned()),
                 ])
             })
-            .add_verb("rest_hours", |m| Ok(Box::new(Hours { wanted: m.step.args()?, held: 0 })))
+            .add_verb("rest_hours", |m| Ok(Box::new(Hours { wanted: m.step.args()?, tap: Tap::default() })))
             .add_verb("go_in", |m| {
                 let a: TalkArgs = m.step.args()?;
                 let door = format!("{DOOR}{}", a.to);
@@ -102,36 +102,35 @@ impl Plugin for PlaytestGamePlugin {
             })
             .add_verb("arrive", |m| Ok(Box::new(Arrive(m.step.args()?))));
     }
+}
 
-    /// A save written beside the game is done when the disk is, not at a tick.
-    fn finish(&self, app: &mut App) {
-        if let Some(mut saves) = app.world_mut().get_resource_mut::<SaveConfig>() {
-            saves.background = false;
-        }
+/// A save written beside the game, as the game does it, is done when the disk is, not at a tick: two runs that are to be compared write it
+/// in the foreground. For a finished app.
+pub fn saves_at_a_tick(app: &mut App) {
+    if let Some(mut saves) = app.world_mut().get_resource_mut::<SaveConfig>() {
+        saves.background = false;
     }
 }
 
 /// Left and right until the screen names the hours.
 struct Hours {
     wanted: u32,
-    held: u32,
+    tap: Tap,
 }
-
-/// A press and the pause after it, ticks.
-const TAP: (u32, u32) = (3, 6); // tunables: const (the screen shows the new number before the next press)
 
 impl Verb for Hours {
     fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
-        self.held = (self.held + 1) % TAP.1;
+        if self.tap.tick(now.sight, hands) {
+            return Progress::Going;
+        }
         let mut words = now.sight.screen.lines.iter().filter(|l| l.screen == "rest").flat_map(|l| l.words.split_whitespace());
         // The first number that stands alone: the clock's is `12:00`.
         let Some(hours) = words.find_map(|w| w.parse::<u32>().ok()) else { return Progress::Going };
         if hours == self.wanted {
             return Progress::Done;
         }
-        if (1..=TAP.0).contains(&self.held) {
-            hands.key = Some(Key::To(if hours < self.wanted { Way::Right } else { Way::Left }));
-        }
+        self.tap = Tap::on(Key::To(if hours < self.wanted { Way::Right } else { Way::Left }));
+        self.tap.tick(now.sight, hands);
         Progress::Going
     }
 }

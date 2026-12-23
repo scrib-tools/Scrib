@@ -110,6 +110,15 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
+/// Whether a playthrough's name is plain (ASCII letters, digits, `_` and `-`): hosts make folders of it, and empty them.
+///
+/// # Errors
+/// It is not.
+pub fn plain_name(name: &str) -> Result<(), String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if !name.is_empty() && name.chars().all(plain) { Ok(()) } else { Err(format!("{name:?} is no name of a playthrough: letters, digits, `_` and `-` only")) }
+}
+
 pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
     let at = VfsPath::new(path).map_err(|e| FileError::new(path, e))?;
     let bytes = vfs.read(&at).map_err(|e| FileError::new(path, e))?;

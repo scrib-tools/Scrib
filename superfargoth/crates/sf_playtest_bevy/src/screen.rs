@@ -82,6 +82,7 @@ pub(crate) fn read(
     huds: Query<(&HudParts, &UiScreenRoot)>,
     mut test: ResMut<Playtest>,
 ) {
+    test.keys.screen_read();
     let Some(stack) = stack else { return };
     let hears = stack.0.input_target().map(|s| s.id.clone());
     let open: Vec<String> = stack.0.visible().map(|s| s.id.to_string()).collect();
