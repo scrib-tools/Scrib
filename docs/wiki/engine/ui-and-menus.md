@@ -80,6 +80,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
 
+- **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
+  its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play".
+
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
 (gamepad focus, `sf_ui_bevy/src/lib.rs:211`), `Time<Virtual>` pause.

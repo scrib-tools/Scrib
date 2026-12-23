@@ -139,14 +139,21 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 ### KM-1 (was IN-1): Keymap controls, rebind, gamepad, sneak hold vs toggle (`cargo dev view "Seyda Neen"`, 10:00)
 - F10 opens the keybinds screen (UI + gameplay rows). Rebind Jump (keyboard slot) to J, close with F10 or Esc; J jumps,
   Space doesn't. Quit, start again: J still jumps (saved in `profiles/<profile>.toml`, `[bindings.gameplay]`).
-- Gamepad (Xbox layout): left stick walks (dead zone, no drift), right stick looks at a steady rate, A jumps, X uses
-  (door / NPC prompt), L3 sprints (held), B sneaks while held, R3 switches first/third person.
+- Gamepad (Xbox layout; the whole layout: `specs/ui-adapter.md` "Gamepad in play"): left stick walks (dead zone, no drift),
+  right stick looks at a steady rate, A jumps, X uses (door / NPC prompt), B sprints (held), L3 sneaks while held, d-pad up
+  switches first/third person.
 - Ctrl / B: sneak only while held (default). On the Sneak row press the Hold cell (reads Toggle): one press sneaks,
   the next stands; restart keeps Toggle. Sprint row works the same. Look for: no stuck sneak after closing the menu.
 - Labels (uipolish, awaiting owner): rows read Move Forward / Move Back / Move Left / Move Right, Jump, Run, Sneak,
   Activate, Toggle POV, Inventory, Camera Zoom, Look; menu rows Select, Back, Menu Up, Previous Tab... F10 no longer
   toggles clouds (Shift+C does, or console `flip clouds`).
 - Status: menu works (owner 2026-10-25); labels fixed (above). Rebind persistence, gamepad, hold/toggle not reported yet.
+
+### KM-2: Draw and sheathe the weapon with the pad (`cargo dev scene level-sparring`, default flags)
+- Kind: test scene, awaiting owner (built 2026-12-23, not run: no display). Pad only.
+- Do: press d-pad down: the weapon comes out. RB strikes. D-pad down again: it goes away, and RB does nothing.
+- Reach: `mw_player_bevy` `the_pads_d_pad_down_draws_and_sheathes` (a real pad button, not a message).
+- Questions: (1) Does d-pad down draw, and put away? (2) Is it a good place for it (it was the only free button)?
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 

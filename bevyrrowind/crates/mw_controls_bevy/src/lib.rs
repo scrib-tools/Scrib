@@ -15,9 +15,10 @@
 //! - **Gamepad** (modern action-RPG convention; combat C1b, owner 2026-10-27): left stick move, right
 //!   stick look, South (A / Cross) jump, West (X / Square) use, East (B / Circle) dodge / sprint
 //!   (Dark Souls, Elden Ring), right bumper attack, right trigger heavy attack (R1 / R2), left bumper
-//!   guard (L1, Elden Ring), left-stick click sneak, d-pad up first/third
-//!   person, d-pad right Use Secondary, right-stick click lock-on (Elden Ring's R3). No pad zoom or
-//!   ready-weapon default yet.
+//!   guard (L1, Elden Ring), left trigger cast, left-stick click sneak, d-pad up first/third
+//!   person, d-pad right Use Secondary, d-pad left next spell, d-pad down ready weapon, right-stick
+//!   click lock-on (Elden Ring's R3). No pad zoom yet. What has no button of its own is in the pause
+//!   menu (`ui-adapter.md` "Gamepad in play").
 //! - **Hold or toggle.** Sprint, sneak and walk hold by default (owner rule: everything holds); each can
 //!   switch to toggle per action (`sf_ui::PressMode`, profile `press = "toggle"`, the keybinds
 //!   screen's Hold/Toggle cell). Toggle is `bevy_enhanced_input`'s `Toggle` condition on the
@@ -219,7 +220,8 @@ impl Control {
             // Right mouse, the left bumper (L1): the souls-likes' and first-person melee games' guard.
             // Held; toggle is the player's setting.
             Control::Guard => button(&["mouse:Right", "pad:LeftTrigger"]).press(PressMode::Hold),
-            Control::ReadyWeapon => keys("key:KeyF"),
+            // F is Morrowind's; the last d-pad direction free on foot (ui-adapter.md "Gamepad in play").
+            Control::ReadyWeapon => button(&["key:KeyF", "pad:DPadDown"]),
             // X casts what is readied, Z readies the next (effects-adapter.md A5b): both free on foot, under the left
             // hand. On a pad the left trigger, Skyrim's left-hand cast.
             Control::Cast => button(&["key:KeyX", "pad:LeftTrigger2"]),
@@ -859,6 +861,50 @@ mod tests {
                 assert!(!["key:KeyE", "key:KeyQ", "pad:West", "pad:DPadRight"].contains(&input), "{list:?} on {input}");
             }
         }
+    }
+
+    /// How a pad reaches a play action that has no pad button of its own (`ui-adapter.md` "Gamepad in play"); `None`: it
+    /// must have a default.
+    fn other_pad_way(control: Control) -> Option<&'static str> {
+        match control {
+            Control::MoveForward | Control::MoveBack | Control::MoveLeft | Control::MoveRight => Some("the left stick"),
+            Control::Walk => Some("a light left stick"),
+            Control::Character => Some("the pause menu's Character entry"),
+            Control::QuickSave | Control::QuickLoad => Some("the pause menu's Save and Load entries"),
+            Control::Zoom => Some("not yet"),
+            _ => None,
+        }
+    }
+
+    /// CHAIN-6: with only a pad, every play action has a button or a stick, or another way that is named.
+    #[test]
+    fn every_play_action_has_a_pad_way() {
+        let keymap = keymap();
+        for control in Control::ALL {
+            let bound = !keymap.defaults(&control.id(), sf_ui::Device::Gamepad).is_empty();
+            match other_pad_way(control) {
+                None => assert!(bound, "{control:?} has no pad default and no other way"),
+                Some(way) => assert!(!bound, "{control:?} has a pad default now, not only {way}"),
+            }
+        }
+        assert_eq!(keymap.defaults(&Control::ReadyWeapon.id(), sf_ui::Device::Gamepad), ["pad:DPadDown"]);
+        assert_eq!(keymap.defaults(&Control::ReadyWeapon.id(), sf_ui::Device::Kbm), ["key:KeyF"], "the key stays");
+    }
+
+    /// In play a pad button does one thing: no two gameplay actions, nor one and a HUD action (menu, map), share one.
+    #[test]
+    fn no_two_pad_defaults_clash_in_play() {
+        let keymap = keymap();
+        let ids = Control::ALL.map(Control::id).into_iter().chain(sf_ui_bevy::UiAction::HUD.map(sf_ui_bevy::UiAction::id));
+        let mut seen = std::collections::HashMap::new();
+        for id in ids {
+            for input in keymap.defaults(&id, sf_ui::Device::Gamepad) {
+                if let Some(other) = seen.insert(input.clone(), id.clone()) {
+                    panic!("{id:?} and {other:?} share {input}");
+                }
+            }
+        }
+        assert!(seen.contains_key("pad:Start"), "the HUD's own buttons are counted");
     }
 
     /// An app with the use and list contexts (headless input).

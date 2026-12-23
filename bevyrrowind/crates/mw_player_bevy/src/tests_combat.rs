@@ -7,7 +7,7 @@ use sf_combat_bevy::Combatant;
 
 use super::*;
 use crate::combat::{ReadyWeaponAction, Stance};
-use crate::tests::{Statics, action, app_setup, hold_key, mock};
+use crate::tests::{Statics, action, app_setup, hold_button, hold_key, mock, spawn_pad};
 
 fn armed() -> (App, Entity) {
     armed_with(|_| {})
@@ -125,6 +125,39 @@ fn sheathed_attack_presses_do_nothing_and_the_f_key_draws_and_sheathes() {
     tap_f(&mut app);
     assert_eq!(stance(&app, player), (Stance::Sheathed, true));
     assert_eq!(shown(&app), Some(Readiness::Sheathed));
+}
+
+/// CHAIN-6: d-pad down on a real pad draws the weapon and, pressed again, sheathes it; the other d-pad directions leave
+/// it alone.
+#[test]
+fn the_pads_d_pad_down_draws_and_sheathes() {
+    let (mut app, player) = armed();
+    let pad = spawn_pad(&mut app);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(stance(&app, player), (Stance::Sheathed, true));
+    let tap = |app: &mut App, button| {
+        hold_button(app, pad, button, true);
+        for _ in 0..2 {
+            app.update();
+        }
+        hold_button(app, pad, button, false);
+        for _ in 0..2 {
+            app.update();
+        }
+    };
+    for other in [GamepadButton::DPadUp, GamepadButton::DPadLeft, GamepadButton::DPadRight] {
+        tap(&mut app, other);
+        assert_eq!(stance(&app, player), (Stance::Sheathed, true), "{other:?} drew the weapon");
+    }
+    tap(&mut app, GamepadButton::DPadDown);
+    assert_eq!(stance(&app, player), (Stance::Drawn, false));
+    for _ in 0..30 {
+        app.update();
+    }
+    tap(&mut app, GamepadButton::DPadDown);
+    assert_eq!(stance(&app, player), (Stance::Sheathed, true));
 }
 
 /// Scaffold `TrainingDummy` (sanity): spawned in the air it waits, then stands on the floor,

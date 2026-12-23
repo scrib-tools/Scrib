@@ -298,6 +298,18 @@ pub(crate) fn hold_key(app: &mut App, key: KeyCode, down: bool) {
     if down { keys.press(key) } else { keys.release(key) }
 }
 
+/// A connected gamepad at rest.
+pub(crate) fn spawn_pad(app: &mut App) -> Entity {
+    app.world_mut().spawn(Gamepad::default()).id()
+}
+
+/// Presses or lets go a button of `pad`, as the device's events would leave it.
+pub(crate) fn hold_button(app: &mut App, pad: Entity, button: GamepadButton, down: bool) {
+    let mut pad = app.world_mut().get_mut::<Gamepad>(pad).expect("a pad");
+    if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
+    pad.analog_mut().set(button, if down { 1.0 } else { 0.0 });
+}
+
 /// Highest rise above the start over `secs`, holding `key` for the first 0.1 s.
 fn rise_on(app: &mut App, player: Entity, key: KeyCode) -> f32 {
     for _ in 0..frames(60, 0.5) {
