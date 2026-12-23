@@ -13,6 +13,7 @@ use bevy::ecs::error::FallbackErrorHandler;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use mw_assets::LightCalibration;
 use mw_devtools_bevy::perf::{Perf, PerfFlags};
 use mw_environment_bevy::render::RenderSettings;
 use mw_game_core::exterior::Quality;
@@ -99,7 +100,7 @@ fn options(store: Store) -> ExteriorOptions {
         texture_cap: None,
         perf: Perf::new(&PerfFlags::default(), None, false, BTreeMap::new(), |_| {}).expect("no flags"),
         lights: HashMap::new(),
-        calibration: Default::default(),
+        calibration: LightCalibration::default(),
         render: RenderSettings::new(false, None, true, Quality::Medium).expect("raster"),
         world: mw_doors_bevy::WorldLinks::build(&db),
         use_door: 0,
@@ -107,15 +108,15 @@ fn options(store: Store) -> ExteriorOptions {
         open_ui: None,
         actors: Some(db.clone()),
         anim_hot: None,
-        bodies: Default::default(),
-        cloth: Default::default(),
+        bodies: sf_character_bevy::SmoothBodies::default(),
+        cloth: mw_physics::ClothMode::default(),
         worldspace: ws,
         water: mw_environment_bevy::water::WaterInputs::build(&db),
         level: Some(setup),
         worldgen: None,
         start_in_main_menu: false,
         movies: crate::main_menu::MenuMovies::from_ini(|_| None),
-        day_cycle: Default::default(),
+        day_cycle: mw_actors::held::DayCycle::default(),
     }
 }
 
