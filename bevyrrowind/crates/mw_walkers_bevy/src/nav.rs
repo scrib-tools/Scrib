@@ -31,6 +31,7 @@ use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
 /// The framework navmesh plugins' tunables this module registers (for the game's tunables catalog).
 pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
 pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
+pub use sf_nav_bevy::rebuild::TUNABLES as REBUILD_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
 pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
@@ -91,7 +92,7 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, db: Option<&Rec
         NavPlugin,
         NavQueryPlugin,
         NavCorridorPlugin,
-        NavRingPlugin { store, manifest, layout },
+        NavRingPlugin { store, manifest, layout, live: None },
     ))
         .insert_resource(NavMeshes(Box::new(backend)))
         .add_systems(PostUpdate, draw_frame.after(WorldOriginSystems).before(NavSystems::Draw));

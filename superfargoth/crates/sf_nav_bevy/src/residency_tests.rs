@@ -128,6 +128,7 @@ fn app(store: Store, manifest: Manifest) -> App {
         NavPlugin,
         NavRingPlugin {
             store,
+            live: None,
             manifest: Arc::new(manifest),
             layout: RingLayout {
                 classes: vec![ClassTiling::of(&cfg())],

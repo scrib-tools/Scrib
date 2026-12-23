@@ -118,8 +118,8 @@ impl<F: Fn(AgentClassId, &Location) -> bool> NavCoverage for F {
 }
 
 /// The ring covers a location when the class's tile there was read: resident, or baked empty (a
-/// goal there is off the mesh, not beyond the edge). Pending, unbaked and failed tiles are not
-/// covered.
+/// goal there is off the mesh, not beyond the edge). Pending, building, unbaked and failed
+/// tiles are not covered.
 impl NavCoverage for NavRing {
     fn covers(&self, class: AgentClassId, at: &Location) -> bool {
         self.layout()

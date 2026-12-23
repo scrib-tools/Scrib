@@ -43,7 +43,7 @@ pub(super) fn xyz(p: WorldPos) -> Vec3 {
     WorldPos::ORIGIN.delta_f32(p)
 }
 
-struct FlatFloor;
+pub(super) struct FlatFloor;
 
 impl HeightSurface for FlatFloor {
     fn height(&self, _p: WorldPos) -> Option<f32> {
@@ -62,9 +62,9 @@ impl HeightSurface for FlatFloor {
 }
 
 #[derive(Resource)]
-struct RoomGround {
-    terrain: TerrainProbe<FlatFloor>,
-    statics: StaticWorld,
+pub(super) struct RoomGround {
+    pub terrain: TerrainProbe<FlatFloor>,
+    pub statics: StaticWorld,
 }
 
 impl GroundProbe for RoomGround {
@@ -143,7 +143,7 @@ impl RoomSoup {
     }
 }
 
-fn table() -> AreaTable {
+pub(super) fn table() -> AreaTable {
     AreaTable::new(vec![AreaDef {
         id: GROUND,
         name: "ground".into(),

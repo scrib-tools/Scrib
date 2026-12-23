@@ -33,7 +33,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   every gameplay anchor and of each door prefetch's arrival point, kept to `unload_m` (320 m), kept 5 s after leaving a
   worldspace; read + decoded on the IO pool (`ai.nav.ring.reads_in_flight` 8), `add_tile`/`remove_tile` on the main
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
-  (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
+  (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
+  `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
+  nearest first; `TileState::Building`, not covered meanwhile); the game passes none yet. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
   by `RequestId`, node-budgeted slices on `FixedUpdate`, replies at the next tick. Corridor driver `NavCorridorPlugin`
   (`sf_nav_bevy/src/corridor.rs:189`): `NavCorridor` steps `PathCorridor` in `NavSystems::Corridor` (inside
   `ControllerSystems::Drive`, between `Publish` and `Queries`) and feeds corners into `PathFollower`
@@ -309,7 +311,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).
 
 ## Switches and counters
-`nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, failed, loaded, dropped, last ms),
+`nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, waiting, building, built, failed, loaded, dropped, last ms),
 `nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
 per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats`, `ai.gizmos` and `ai.near [metres]` (what each actor nearby has noticed, whom and how it fights) work in game on `AiActor` entities.

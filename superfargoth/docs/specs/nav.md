@@ -210,10 +210,21 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   thread alone and belong on a worker. The adapter must bake what its source reads at plan time: Morrowind's
   `mw.nav.space` (extent, water, swim height) and `mw.nav.agents` (each class as baked, links included) and every nav
   cell. `mw_bake::nav::live::tile_builder` opens it, or says why not (`CannotBuild`: an older bake, another version).
+  *As built (3b, 2026-12-23; the engine half: the game gives no builder yet).* `sf_nav_bevy/src/rebuild.rs`:
+  `NavRingPlugin::live` takes a `LiveTiles` (`exists`: asked on the IO pool per hole, without opening the builder; `make`:
+  on a builder thread). A hole that exists is held as `TileState::Building`: no read slot, not covered, so paths fall
+  short there. One job per tile, nearest of the scheduler's last plan first, picked when a thread is free; dropped with
+  the tile, a running one finishes and stays in the live store. Built tiles join the scheduler's attach queue
+  (`Scheduler::product_late`), so the ring adds and drops them as read ones. Threads start with the first missing tile
+  and end with the last; nobody joins them. A failure is logged once and tried again only after the tile left the ring.
+  A person at the end of a path that fell short asks again when the mesh changes (`corridor.rs`; before, only a failed
+  path did). Tunables (Guess): `ai.nav.rebuild.workers` 1 (1-8), `workers_loading` 4 (1-32, scheduler burst mode, no
+  rests), `busy_ms_per_s` 500 (10-1000: a build can't be sliced, so the thread rests after it), `max_swaps` 4 a frame
+  (1-32, not in burst mode). `prefetch_m`, `min_interval_ms` and `cache_mib` are not declared: nothing reads them.
 - **Carving** (TileCache, `carves_nav`): only if NVM measures props blocking what ORCA and the stuck monitor can't
   absorb (old design: [archive](archive/nav-history.md#moved-from-navmd-2026-11-26-nv0b)).
 - **Net, saves**: host-only, derived: only the cause event replicates; clients keep baked tiles for UI routes; nothing
-  saved. **Tunables** (Guess): `ai.nav.rebuild.workers` 1 (1-4), `ai.nav.rebuild.max_swaps` 4 per tick (1-32),
+  saved. **Tunables** (Guess): `ai.nav.rebuild.workers` 1 (1-8), `ai.nav.rebuild.max_swaps` 4 per frame (1-32),
   `ai.nav.rebuild.min_interval_ms` 250 ms (0-5000, OpenMW), `ai.nav.rebuild.prefetch_m` 64 m (0-512),
   `ai.nav.rebuild.cache_mib` 256 MiB (16-4096). **Tests**: NV10a door cases, zero rebuilds; NV10b removed wall box =
   offline bake bytes, three marks = one rebuild, swaps in key order, a corridor through it repairs; NV10c generated =

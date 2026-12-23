@@ -18,7 +18,8 @@
 //!   unload = detach ([`Stage::Deactivate`] budget). The budgets are shared with the cells' stages
 //!   of the same frame (cells first; a product still gets one item a frame) and multiplied in
 //!   burst mode. A fetch that found nothing to attach (`attach = false`) holds the
-//!   tile with no main-thread work at either end.
+//!   tile with no main-thread work at either end. A held tile whose content turns up later (it was
+//!   being made: [`crate::Scheduler::product_late`]) joins the attach queue from there.
 //! - **Planning** runs when an anchor entered another tile of any grid (now or lookahead), the
 //!   anchors changed (a door prefetch, a ghost, a worldspace), or the config changed; between
 //!   plans a tick only starts fetches. Loads go by (class, distance, tile), unloads oldest first.
@@ -180,11 +181,13 @@ pub(crate) struct GridProduct {
     stamp: Option<Stamp>,
     events: ProductEvents,
     seq: u64,
+    /// Plans made ([`crate::Scheduler::product_plans`]).
+    plans: u64,
 }
 
 impl GridProduct {
     pub fn new(config: ProductConfig, grids: ProductGrids) -> Self {
-        Self { config, grids, tiles: BTreeMap::new(), queue: Vec::new(), stamp: None, events: ProductEvents::default(), seq: 0 }
+        Self { config, grids, tiles: BTreeMap::new(), queue: Vec::new(), stamp: None, events: ProductEvents::default(), seq: 0, plans: 0 }
     }
 
     pub fn set_config(&mut self, config: ProductConfig) {
@@ -200,6 +203,15 @@ impl GridProduct {
 
     pub fn phase(&self, tile: &ProductTile) -> Option<TilePhase> {
         self.tiles.get(tile).map(|s| s.phase)
+    }
+
+    /// How urgent the tile was in the last plan: (anchor class, meters), the smaller the sooner.
+    pub fn rank(&self, tile: &ProductTile) -> Option<(u8, f32)> {
+        self.tiles.get(tile).map(|s| (s.class, s.priority))
+    }
+
+    pub fn plans(&self) -> u64 {
+        self.plans
     }
 
     pub fn tiles(&self) -> impl Iterator<Item = (&ProductTile, TilePhase)> {
@@ -237,6 +249,17 @@ impl GridProduct {
         match self.tiles.get_mut(tile) {
             Some(s) if s.phase == TilePhase::Fetching => {
                 s.phase = if attach { TilePhase::Attaching } else { TilePhase::Held };
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A held tile has something to attach after all. False for one that isn't held (dropped meanwhile).
+    pub fn late(&mut self, tile: &ProductTile) -> bool {
+        match self.tiles.get_mut(tile) {
+            Some(s) if s.phase == TilePhase::Held => {
+                s.phase = TilePhase::Attaching;
                 true
             }
             _ => false,
@@ -307,6 +330,7 @@ impl GridProduct {
     /// What every anchor wants, then each tile's move (see the module docs).
     #[allow(clippy::cast_possible_truncation)] // tile indices of a grid are small; distances narrowed for priority
     fn plan(&mut self, anchors: &[ProductAnchor]) {
+        self.plans += 1;
         let load = f64::from(self.config.radii.load);
         let unload = f64::from(self.config.radii.unload).max(load);
         let mut wants: BTreeMap<ProductTile, Want> = BTreeMap::new();
@@ -384,7 +408,10 @@ impl GridProduct {
                 }
             }
             TilePhase::Held => {
-                if !want.keep {
+                if want.keep {
+                    slot.class = want.class;
+                    slot.priority = want.priority;
+                } else {
                     self.tiles.remove(&tile);
                     self.events.dropped.push(tile);
                 }
