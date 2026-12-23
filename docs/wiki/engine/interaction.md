@@ -367,7 +367,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`InteractionData::prop_class`). Runtime (`ObjectUseSystems::Step`, Update): `StartUse` -> `ActiveUse`; the use
   clip's marks (`attach`, `contact.<hand>`, `release`, windows) arrive as `UseClock` (host-fed); the prop rides the
   carrying hand (`UseProp`), turned by `keep` rules within `interact.use.keep_max_wrist_deg`, or follows a track
-  (`slide`); other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
+  (`slide`), or is held up before the body (`before_body(point, at)`: its centre at `at` from a body point, in the body's
+  facing and scale from `HolderBones.1`; `keep` turns the prop itself, both hands reach their grips over `reach_s` when no
+  clip leads them, `PropPlacement::OnBody` draws it on the body drawn now; first record `map.read`, started only by the test level `map-hold`, `level/held.rs`);
+  `HeldHost` stays on a body after its use: ask `HeldHost::busy`, not whether the component is there;
+  other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
   (no clip, no mark, no bone, a release with no destination) is a `UseWarning`. The pack's table:
   `bevyrrowind/base/records/object_use.ron`. The player host is IN35 ("Held prop" above); the NPC host is IN9; the clips
   AN27/AN29. **Reach and place (2026-12-07,** spec section of that name): the clip is never trusted to reach. Every
@@ -396,7 +400,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`
   `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). `PromoteFurniture` -> body `Fixed` to
   kinematic (`PhysicsWorld::set_fixed_kinematic`) + `PromoteToEntity` for its cell; `MoveFurniture` -> kinematic target
-  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
+  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`; a use that ends before the first move leaves it at rest, `unmoved`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
   IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state

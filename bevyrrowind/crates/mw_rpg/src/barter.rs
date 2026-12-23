@@ -45,7 +45,7 @@ use mw_stats::{MwGmst, SKILLS};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::service::{
     DealTotals, DealVeto, EntryId, EntryRefusal, HaggleOutcome, Holdings, LabelRef, PurseRule, QuoteLine, ServiceCtx,
-    ServiceEffect, ServiceEntry, ServiceKind, ServiceOffer, ServiceRules, ServiceShape, TradeLine, TradeSession,
+    ServiceEffect, ServiceEntry, ServiceKind, ServiceOffer, ServiceRules, ServiceShape, Side, TradeLine, TradeSession,
 };
 use sf_rpg::{ActorKey, AttrValue, Attrs, ConversationCtx, Holder, ItemStack, PlayerId};
 use smallvec::SmallVec;
@@ -438,19 +438,42 @@ pub trait MwTradeHost: Holdings {
 }
 
 /// The stolen-goods check of a deal (superfargoth crime.md "Fences and stolen goods in services"),
-/// supplied by the crime host (`mw_crime_bevy`): the deal's lines, the merchant and its primary
-/// faction, and what the player holds of an item before the deal.
+/// supplied by the crime host (`mw_crime_bevy`).
 pub trait StolenVet: Send + Sync {
     /// # Errors
     /// The veto that stops the deal (the crime host's reason label).
-    fn vet(
-        &self,
-        player: PlayerId,
-        merchant: ActorKey,
-        merchant_faction: Option<&RecordId>,
-        lines: &[TradeLine],
-        held: &dyn Fn(&RecordId) -> u32,
-    ) -> Result<(), DealVeto>;
+    fn vet(&self, sale: &StolenSale<'_>, lines: &[TradeLine]) -> Result<(), DealVeto>;
+
+    /// What the merchant pays for a line the player sells, `plain(n)` being the honest price of `n` of its pieces.
+    /// Default: the plain price of all.
+    fn price(&self, sale: &StolenSale<'_>, line: &QuoteLine<'_>, plain: &dyn Fn(u32) -> i64) -> i64 {
+        let _ = sale;
+        plain(line.count)
+    }
+}
+
+/// Who sells to whom, for a [`StolenVet`].
+pub struct StolenSale<'a> {
+    pub player: PlayerId,
+    pub merchant: ActorKey,
+    /// The merchant's primary faction.
+    pub faction: Option<RecordId>,
+    /// The `sf.crime.fence` rows that may speak of the merchant ([`fence_keys`]).
+    pub fence_keys: Vec<RecordId>,
+    /// What the player holds of an item before the deal.
+    pub held: &'a dyn Fn(&RecordId) -> u32,
+}
+
+/// The ids of the `sf.crime.fence` rows that may speak of a merchant, the first with a row wins: `npc:<record id>` (a
+/// creature's record too), `class:<class id>`, `faction:<faction id>`.
+#[must_use]
+pub fn fence_keys(records: &RecordDb, base: &RecordId, faction: Option<&RecordId>) -> Vec<RecordId> {
+    let key = |kind: &str, id: &str| {
+        let id = id.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+        (!id.is_empty()).then(|| RecordId::new(&format!("{kind}:{id}")))
+    };
+    let class = records.get::<Npc>(base).and_then(|n| key("class", &n.class));
+    [key("npc", base.as_str()), class, faction.and_then(|f| key("faction", f.as_str()))].into_iter().flatten().collect()
 }
 
 /// Trade switches (services-adapter.md "Options").
@@ -511,6 +534,17 @@ impl<'a, H: MwTradeHost + ?Sized> MwServiceRules<'a, H> {
             return false;
         }
         trade_item(self.records, &stack.item).is_some_and(|item| can_sell(&item, &stack.item, facts.services))
+    }
+
+    /// Asks the crime host about a sale of `ctx`'s player to its provider; `None` without one.
+    fn ask_stolen<T>(&self, ctx: &ServiceCtx, ask: impl FnOnce(&dyn StolenVet, &StolenSale<'_>) -> T) -> Option<T> {
+        let vet = self.stolen?;
+        let faction = self.host.provider_faction(ctx.provider);
+        let pc = self.host.loadout(Holder::Player(ctx.player));
+        let held = |item: &RecordId| pc.map_or(0, |l| u32::try_from(l.count(item)).unwrap_or(u32::MAX));
+        let fence_keys = fence_keys(self.records, &ctx.provider_base, faction.as_ref());
+        let sale = StolenSale { player: ctx.player, merchant: ctx.provider, faction, fence_keys, held: &held };
+        Some(ask(vet, &sale))
     }
 }
 
@@ -603,16 +637,26 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
         self.haggle(ctx, deal, 0).effects
     }
 
-    /// `mw.barter.price` of the line's effective value (condition-scaled, whole line).
+    /// `mw.barter.price` of the line's effective value (condition-scaled, whole line); the crime host prices stolen
+    /// pieces the player sells ([`StolenVet::price`]).
     fn quote(&self, ctx: &ServiceCtx, line: &QuoteLine<'_>) -> i64 {
         let Some(item) = trade_item(self.records, line.item) else { return 0 };
         let health = item.max_health.map(|max| (item_health(line.attrs, max), max));
-        let base = effective_value(&EffectiveValueIn { value: item.value, health, count: line.count });
-        let price = match self.host.barter_terms(ctx.player, ctx.provider) {
-            Some(terms) => barter_price(&BarterPriceIn { terms, base, side: line.side, cap_75: self.options.cap_75 }),
-            None => base,
+        let terms = self.host.barter_terms(ctx.player, ctx.provider);
+        let plain = |count: u32| {
+            let base = effective_value(&EffectiveValueIn { value: item.value, health, count });
+            let price = match terms {
+                Some(terms) => barter_price(&BarterPriceIn { terms, base, side: line.side, cap_75: self.options.cap_75 }),
+                None => base,
+            };
+            i64::from(price.max(0))
         };
-        i64::from(price.max(0))
+        match line.side {
+            Side::Buy => plain(line.count),
+            Side::Sell => {
+                self.ask_stolen(ctx, |vet, sale| vet.price(sale, line, &plain)).unwrap_or_else(|| plain(line.count))
+            }
+        }
     }
 
     /// `mw.barter.haggle` with `roll + 1` as `rollDice(100) + 1`. Effects in `OpenMW`'s order:
@@ -640,12 +684,8 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
 
     /// The crime host's stolen-goods veto ([`StolenVet`], crime LW-WIRE), over the player's holdings
     /// before the deal.
-    fn vet_deal(&self, _ctx: &ServiceCtx, session: &TradeSession) -> Result<(), DealVeto> {
-        let Some(vet) = self.stolen else { return Ok(()) };
-        let faction = self.host.provider_faction(session.provider);
-        let pc = self.host.loadout(Holder::Player(session.player));
-        let held = |item: &RecordId| pc.map_or(0, |l| u32::try_from(l.count(item)).unwrap_or(u32::MAX));
-        vet.vet(session.player, session.provider, faction.as_ref(), &session.lines, &held)
+    fn vet_deal(&self, ctx: &ServiceCtx, session: &TradeSession) -> Result<(), DealVeto> {
+        self.ask_stolen(ctx, |vet, sale| vet.vet(sale, &session.lines)).unwrap_or(Ok(()))
     }
 
     /// The rows of a list service the provider offers: training's ([`training_entries`]), repair's

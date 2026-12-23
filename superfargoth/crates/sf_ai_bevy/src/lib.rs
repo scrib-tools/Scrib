@@ -126,7 +126,7 @@ pub use logical::{
 };
 pub use perception::{
     AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings, AiPerceptionStateDefs,
-    AiPerceptionStates, AiSightTimer, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
+    AiPerceptionStates, AiSeeks, AiSightPoints, AiSightTimer, seeks, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
 pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};

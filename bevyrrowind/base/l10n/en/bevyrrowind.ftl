@@ -554,6 +554,8 @@ rest-hours = { $hours ->
 chargen-step-name = Name
 chargen-step-race = Race
 chargen-step-sex = Sex
+chargen-step-head = Face
+chargen-step-hair = Hair
 chargen-step-class = Class
 chargen-step-birthsign = Birthsign
 chargen-step-review = Review
@@ -567,6 +569,9 @@ chargen-text-hint = Type a name, or take a suggested one. Suggestions follow you
 chargen-suggest = Suggest a name
 chargen-sex-female = Female
 chargen-sex-male = Male
+# A head or hair has no name of its own: its number in the list.
+chargen-head-option = Face { $n }
+chargen-hair-option = Hair { $n }
 chargen-skills = Skills
 chargen-gives = Gives
 chargen-specialization = Specialization
@@ -617,6 +622,8 @@ lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. E
 
 ## Crime (mw_crime_bevy witness.rs)
 crime-reported = Your crime has been reported. Bounty: +{ $amount } gold
+crime-stolen-refuse = Some of this is stolen, and the merchant will not buy it. Take it out of the offer to go on.
+crime-stolen-confiscate = You offered stolen goods to their owner, who takes them back.
 
 ## Casting (mw_rpg_bevy cast/readied.rs)
 spell-readied = { $name }

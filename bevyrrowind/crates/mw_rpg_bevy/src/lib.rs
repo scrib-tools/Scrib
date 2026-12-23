@@ -15,6 +15,7 @@ pub mod breakable;
 pub mod cast;
 pub mod character_sheet;
 pub mod chargen;
+pub mod chargen_figure;
 pub mod chargen_screen;
 pub mod container_door;
 pub mod created;

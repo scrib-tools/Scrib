@@ -7,6 +7,8 @@
 //! - **Text**: Bevy's own `TextInput`, focused while its tab shows; each change goes out. The framework's router leaves
 //!   the typing keys to it (`sf_ui_bevy` "Typing"). Activating it (Enter, pad confirm) moves to the next tab. The
 //!   app may offer a suggestion button, so a pad alone gets through.
+//! - **Figure**: a column the app draws the character into ([`ChargenScreenParts::figure`], e.g. `sf_stage_bevy`'s `StageView`);
+//!   there only while [`ChargenScreenModel::figure`].
 //! - **Confirm** is live while [`ChargenScreenModel::ready`]. Back closes the screen like any stack screen.
 
 use bevy_ecs::prelude::*;
@@ -22,8 +24,9 @@ use crate::widgets::{ScreenColors, button, centred_window, classes, framed_butto
 use crate::{is_target, on_target, screen_of};
 
 /// The window and its columns (px); layout constants, a theme may restyle them.
-const WINDOW: Vec2 = Vec2::new(1080.0, 640.0); // tunables: const (UI layout size, px)
+const WINDOW: Vec2 = Vec2::new(1200.0, 640.0); // tunables: const (UI layout size, px)
 const OPTIONS_WIDTH: f32 = 260.0; // tunables: const (UI layout width, px)
+const FIGURE_WIDTH: f32 = 260.0; // tunables: const (UI layout width, px)
 const PREVIEW_WIDTH: f32 = 300.0; // tunables: const (UI layout width, px)
 /// The longest text a step takes (characters).
 const TEXT_MAX: usize = 32; // tunables: const (field capacity)
@@ -65,6 +68,8 @@ pub struct ChargenScreenModel {
     pub tabs: Vec<ChargenTab>,
     /// The character so far.
     pub preview: String,
+    /// The app shows a picture of the character in the figure's column.
+    pub figure: bool,
     /// Beside Confirm: what is missing, or that all is set.
     pub note: String,
     pub confirm_label: String,
@@ -229,6 +234,7 @@ pub struct ChargenScreenParts {
     /// The open tab's entries; the key carries the tab, so another tab's are new entities.
     entries: KeyedChildren<(usize, ChargenPart)>,
     detail: Entity,
+    figure: Entity,
     preview: Entity,
     note: Entity,
     confirm: Entity,
@@ -237,6 +243,12 @@ pub struct ChargenScreenParts {
 }
 
 impl ChargenScreenParts {
+    /// The figure's column: an empty node for the app's picture of the character.
+    #[must_use]
+    pub fn figure(&self) -> Entity {
+        self.figure
+    }
+
     /// The entity of an entry of the open tab `tab`, a tab or Confirm.
     #[must_use]
     pub fn entry(&self, tab: usize, part: ChargenPart) -> Option<Entity> {
@@ -250,6 +262,11 @@ impl ChargenScreenParts {
 
 fn column(width: Val) -> Node {
     Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), width, min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), padding: UiRect::all(Val::Px(8.0)), ..Node::default() }
+}
+
+/// The figure's column, no room taken while there is none.
+fn figure_column(shown: bool) -> Node {
+    Node { width: Val::Px(FIGURE_WIDTH), flex_shrink: 0.0, display: if shown { Display::Flex } else { Display::None }, ..Node::default() }
 }
 
 pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<ChargenScreen>>) {
@@ -288,6 +305,7 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
             commands.spawn((label("sf-chargen-text", "", &colors), ChildOf(holder))).id()
         };
         let detail = text_box(&mut commands, "sf-chargen-detail", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..column(Val::Auto) });
+        let figure = commands.spawn((part("sf-chargen-figure"), figure_column(false), ChildOf(body))).id();
         let preview = text_box(&mut commands, "sf-chargen-preview", Node { flex_shrink: 0.0, ..column(Val::Px(PREVIEW_WIDTH)) });
         let footer = commands.spawn((part("sf-chargen-footer"), Node { justify_content: JustifyContent::SpaceBetween, ..row(0.0) }, ChildOf(window))).id();
         let note = commands.spawn((label("sf-chargen-note", "", &colors), ChildOf(footer))).id();
@@ -297,6 +315,7 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
             tabs: KeyedChildren::new(tabs),
             entries: KeyedChildren::new(entries),
             detail,
+            figure,
             preview,
             note,
             confirm,
@@ -344,6 +363,9 @@ pub(crate) fn sync_chargen_screen(
         }
         if parts.seen.as_ref().is_none_or(|(m, t)| *m != screen.model || *t != open) {
             let model = screen.model.clone();
+            if parts.seen.as_ref().is_none_or(|(m, _)| m.figure != model.figure) {
+                commands.entity(parts.figure).insert(figure_column(model.figure));
+            }
             for (entity, text, color) in
                 [(parts.heading, &model.heading, colors.text), (parts.preview, &model.preview, colors.text), (parts.note, &model.note, colors.muted)]
             {

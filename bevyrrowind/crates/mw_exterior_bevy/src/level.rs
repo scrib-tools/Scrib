@@ -51,6 +51,7 @@ pub mod screen_edges_lab;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
+pub mod held;
 pub mod object_use_lab;
 pub mod pose_lab;
 pub mod texture_lab;
@@ -358,6 +359,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == pose_lab::LEVEL {
         pose_lab::add(app, &setup.level);
     }
+    held::add(app, &setup.level);
     sf_level_bevy::points::add(app, &setup.level);
     link_names::add(app, &setup.level);
     known::add(app, &setup.level);
@@ -558,6 +560,9 @@ fn spawn(
         // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
         if object.no_shelter {
             spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+        }
+        if let Some(sheet) = held::LevelHeld::of(object) {
+            spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
         }
     }
     spawn_dummies(&mut commands, level, entry.root);

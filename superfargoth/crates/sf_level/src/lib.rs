@@ -446,6 +446,21 @@ pub struct Object {
     /// and floors, which would otherwise cover everything. Opaque here.
     #[serde(default)]
     pub no_shelter: bool,
+    /// A thing a character takes into its hands (boxes only, no collider: `collide: false`). It lies where the level puts it until the
+    /// host starts the use, and again after.
+    #[serde(default)]
+    pub held: Option<Held>,
+}
+
+/// Who holds an [`Object`] and how.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    /// The host's record of the use (which hands, where the thing goes).
+    pub use_id: String,
+    /// The spawn name of the actor that holds it; `None`: the player.
+    #[serde(default)]
+    pub by: Option<String>,
 }
 
 fn yes() -> bool {
@@ -458,6 +473,17 @@ impl Object {
         let empty = self.surface.as_ref().is_some_and(|s| s.trim().is_empty());
         let nowhere = self.surface.is_some() && !self.collide && self.dynamic.is_none();
         [(empty, "empty surface"), (nowhere, "a surface needs a collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
+    }
+
+    /// What is wrong with `held` (its holder: [`Level::problems`]).
+    fn held_problems(&self) -> impl Iterator<Item = &'static str> {
+        let held = self.held.as_ref();
+        let empty = held.is_some_and(|h| h.use_id.trim().is_empty());
+        let shape = held.is_some() && !matches!(self.shape, Shape::Box { .. });
+        let solid = held.is_some() && (self.collide || self.dynamic.is_some());
+        [(empty, "empty held use"), (shape, "only boxes can be held"), (solid, "a held object has no collider and no mass")]
+            .into_iter()
+            .filter_map(|(wrong, what)| wrong.then_some(what))
     }
 
     pub fn rotation(&self) -> Quat {
@@ -626,7 +652,12 @@ impl Level {
             if let Some(p) = o.shape.problem() {
                 out.push(format!("object {label}: {p}"));
             }
-            out.extend(o.surface_problems().map(|p| format!("object {label}: {p}")));
+            out.extend(o.surface_problems().chain(o.held_problems()).map(|p| format!("object {label}: {p}")));
+            if let Some(by) = o.held.as_ref().and_then(|h| h.by.as_ref())
+                && !self.actors.iter().any(|a| a.spawn.eq_ignore_ascii_case(by))
+            {
+                out.push(format!("object {label}: no actor at spawn {by:?} to hold it"));
+            }
             if let Some(mass) = o.dynamic {
                 if !matches!(o.shape, Shape::Box { .. }) {
                     out.push(format!("object {label}: only boxes can be dynamic"));

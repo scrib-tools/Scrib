@@ -112,12 +112,28 @@ pub fn type_word(t: WeaponType) -> &'static str {
     }
 }
 
+/// The first weapon record among `items`.
+fn first_weapon<'a, 'i>(db: &'a RecordDb, items: impl IntoIterator<Item = &'i sf_character::HeldItem>) -> Option<&'a Weapon> {
+    items.into_iter().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
+}
+
 /// The weapon a dressed character was given to hold: the first weapon record among its held items (`None`: bare hands,
 /// or its record's own loadout).
+///
+/// The attack's numbers ([`refresh_attack`]) and the player's weapon class (`combat::arm`) still ask the given weapon only: a
+/// person whose weapon comes from its own record strikes with its sheet's numbers. (Every person fights by the one-hand
+/// sword's sheet and tactics, whatever it holds: `npc_fighters::promote`.) What a body carries is [`weapon_in_hand`].
 #[must_use]
 pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<&'a Weapon> {
     let sf_character_bevy::Character::Record { state, .. } = character else { return None };
-    state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
+    first_weapon(db, state.held.iter().flatten())
+}
+
+/// The weapon a dressed character has in hand: the given one ([`held_weapon`]), else the one its drawn body carries, which
+/// is its record's own when nothing was given (BG-417; the loadout is worked out once, where the body is dressed).
+#[must_use]
+pub fn weapon_in_hand<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character, shown: Option<&sf_character_bevy::HeldProps>) -> Option<&'a Weapon> {
+    held_weapon(db, character).or_else(|| first_weapon(db, shown?.props.iter().map(|p| &p.item)))
 }
 
 /// What a character with the stats `sheet` attacks with `w` for (module docs, "Attack"); without one its terms are 1.

@@ -134,6 +134,12 @@ pub struct AiFlight {
 }
 
 impl AiFlight {
+    /// A flight that starts at perception tick `now`, with no way yet.
+    #[must_use]
+    pub fn begin(from: PerceptTarget, threat_at: WorldPos, home: (WorldPos, f32), now: u64) -> Self {
+        Self { from, threat_at, home, way: Vec::new(), over: false, struck: now, stood: None, planned: None, fresh: true, request: None }
+    }
+
     /// The point to run to next; `None`: stand and face [`Self::threat_at`].
     #[must_use]
     pub fn next(&self) -> Option<WorldPos> {
@@ -246,18 +252,7 @@ pub fn start_flights(
         }
         started.push(r.victim);
         cues.write(cue(r.actor, FLEE, BarkUrgency::Combat, None, tick.as_deref().copied().unwrap_or_default()));
-        commands.entity(r.victim).insert(AiFlight {
-            from,
-            threat_at,
-            home,
-            way: Vec::new(),
-            over: false,
-            struck: now,
-            stood: None,
-            planned: None,
-            fresh: true,
-            request: None,
-        });
+        commands.entity(r.victim).insert(AiFlight::begin(from, threat_at, home, now));
     }
 }
 
