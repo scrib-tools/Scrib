@@ -12,7 +12,9 @@
 //!   A follower near a drawn weapon is a fighter (its body an `ActionBody`): it comes along the same, out as the one body it
 //!   is, in as a walker.
 //! - **Who stays**: one whose script says `stayoutside`, when going inside from the exterior ([`StaysOutside`]); one
-//!   who fights the player, who then gives the fight up; one who is running away ([`AiFlight`]), from anybody, until safe.
+//!   who fights the player, who then gives the fight up; one who is running away ([`AiFlight`]), from anybody, until safe;
+//!   one a script hid ([`crate::hidden`]). Hidden on the way, they are put down at the landing without a body, and nobody
+//!   waits for them.
 //! - **On a trip**: the same, with its [`StartTravel::party`]; [`travel_company`] tells the counter beforehand whom to
 //!   charge for (`travelwindow.cpp` @ 4e718b50, 75-80).
 //! - **Out**: `Streaming::despawn_from`, as an actor's own door crossing ([`crate::link_cross`]), but never stored as
@@ -53,6 +55,7 @@ use sf_world::{IndexedPlacement, Level, Location, Placement, PlacementId, Worlds
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, PlacementSpawners, StartTravel, Streaming, TravelArrived, WorldOverlay};
 
 use crate::crossing::BodyCell;
+use crate::hidden::is_hidden;
 use crate::physics::Dead;
 use crate::poses::{ResidentActors, content_turn, held_placement, placement_rotation};
 use crate::script_ai::{AiPackageKind, package_kind};
@@ -279,6 +282,9 @@ fn cross_with_leader(world: &mut World, mut cursor: Local<MessageCursor<TravelAr
                 if !c.out {
                     take_out(world, &mut streaming, &spawners, c);
                 }
+                if c.out && is_hidden(world, c.id) {
+                    return false;
+                }
                 !(c.out && bring_in(world, &mut streaming, &spawners, c))
             });
         });
@@ -308,6 +314,9 @@ fn set_out(world: &mut World, noted: &Noted, travel: &TravelArrived, coming: &mu
     }
     let mut left = 0;
     for &(key, id) in &noted.who {
+        if is_hidden(world, id) {
+            continue;
+        }
         if stays.as_ref().is_some_and(|s| (s.0)(world, key)) {
             left += 1;
             continue;

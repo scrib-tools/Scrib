@@ -377,6 +377,10 @@ object run on, a second `Disable` does nothing, the player and carried items are
 logged once and does nothing: the index knows scripted references, people, creatures and containers only, so
 `"some_door"->Disable` on a door without a script waits for its own slice.
 
+People leave and return live (`mw_walkers_bevy/src/hidden.rs`), at the end of the tick; everything else at the next load of its
+cell. Whoever the player is talking to leaves once the talk is over (decided by the agents, owner to confirm): OpenMW takes the
+body at once and keeps the window, ours closes with its speaker.
+
 ### Talking to someone who fights you (BG-377, as built)
 
 The player's use of a person hostile to them (`AiHostilities`) is refused before a talk opens, a script's `Activate`

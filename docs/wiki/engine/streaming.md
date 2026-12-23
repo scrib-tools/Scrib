@@ -104,7 +104,8 @@ it; removed wins over hidden. A fetch leaves it out (`apply`), like precombines,
 notes it in `HiddenPlacements` (`stream.rs`; may be out of date, the overlay decides); `spawn_into`, `spawn_when_ready` and
 its queue refuse it. A live entity is the caller's. Hide: wait while `in_flight` (true from the start of the fetch, which may
 have read the overlay before), then `despawn_from`, which gives back the placement. Show: `set_disabled(false)`, then `spawn_when_ready` with that
-one, the overlay's `placed` or `HiddenPlacements::get`. No live caller yet: the script calls are the next slice. A
+one, the overlay's `placed` or `HiddenPlacements::get`. Caller: `mw_walkers_bevy/src/hidden.rs`, people only, in Active cells
+(one in a cell that is only Near stays visible until it is Active). `hide_covered` statics return only when their cell reloads. A
 promotion already waiting for its model still spawns. The scene draws only what it answered to `covered`
 (`SceneCellCx::covered`), so one shown between that and the upload is not drawn twice. Tests: `tests.rs`
 `a_hidden_placement_*`, `an_activation_leaves_out_*`, `sf_scene_bevy` `a_placement_shown_between_*`.

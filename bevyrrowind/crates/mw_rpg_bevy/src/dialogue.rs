@@ -348,6 +348,8 @@ pub struct Rpg {
     ai_pushes: Vec<ScriptAiPush>,
     /// Fights scripts started and stopped, in call order, sent as [`ScriptFight`] messages by `send_ai_pushes`.
     fights: Vec<ScriptFight>,
+    /// Whom and what scripts hid or showed, for their bodies in the loaded cells ([`crate::hidden`]).
+    pub(crate) toggled: Vec<PlacementId>,
     /// Uses, talks and the rest screen scripts asked for, sent by [`script_uses`], [`talk_requests`] and `crate::rest`.
     pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
@@ -794,6 +796,7 @@ impl Rpg {
             paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
             fights: Vec::new(),
+            toggled: Vec::new(),
             script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
@@ -1377,7 +1380,7 @@ impl Rpg {
     }
 
     /// A script's `Enable` (`on`) or `Disable` of `who`: said in the overlay at once, so the next tick, a save and the
-    /// next load of its cell agree.
+    /// next load of its cell agree; its body follows ([`crate::hidden`]).
     fn set_enabled(&mut self, who: Option<ActorKey>, on: bool) {
         let Some(who) = who else {
             debug!("result scripts: Enable or Disable names nobody");
@@ -1386,6 +1389,7 @@ impl Rpg {
         let changed = self.content.overlay.0.write().unwrap_or_else(PoisonError::into_inner).set_disabled(PlacementId(who.0), !on);
         if changed {
             debug!("result scripts: {:032x} {}", who.0, if on { "shown" } else { "hidden" });
+            self.toggled.push(PlacementId(who.0));
         }
     }
 
@@ -1459,6 +1463,11 @@ struct ActiveTalk {
     talk: Talk,
     screen: Entity,
     cause: TalkCause,
+}
+
+/// Whether the open talk is with `actor`.
+pub(crate) fn talks_with(world: &World, actor: ActorKey) -> bool {
+    world.get_resource::<ActiveTalk>().is_some_and(|a| a.talk.speaker == actor)
 }
 
 /// The player's journal "new" markers for this session. TODO(saves, ROADMAP 2.5): keep it with
@@ -1535,6 +1544,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     script_uses::add(app);
     in_combat::add(app);
     talk_requests::add(app);
+    crate::hidden::add(app);
     look::add(app);
     words::add(app);
     register_tunables(app);

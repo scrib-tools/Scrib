@@ -92,7 +92,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   of their cell and written into the overlay at the landing (so the arrival autosave has them there), and the screen stays black until
   their body stands beside the player (`mw.ai.follow.door_step_m`). Staying: `stayoutside` (hook `StaysOutside`, answered by
   `mw_rpg_bevy`) going inside from the exterior, a fighter against the player, who gives up, and one on the run (`AiFlight`
-  not `over`; no fare either).
+  not `over`; no fare either), and one a script hid (`hidden.rs`); hidden on the way, they are left at the landing without a body.
   A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
   for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
   A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is

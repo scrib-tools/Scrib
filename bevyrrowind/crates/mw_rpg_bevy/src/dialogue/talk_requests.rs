@@ -68,7 +68,7 @@ pub(super) fn talk_on_request(
 }
 
 /// The next talk a script asked for (module docs). The person speaks from where they stand, at any distance; one who is
-/// dead or whose body is not here by then says nothing and is dropped.
+/// dead or hidden, or whose body is not here by then, says nothing and is dropped.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(super) fn greet_for_scripts(
     mut commands: Commands,
@@ -84,6 +84,10 @@ pub(super) fn greet_for_scripts(
         return;
     }
     let who = rpg.script_uses.greetings.remove(0);
+    if rpg.content.is_hidden(who) {
+        debug!("dialogue: a script's ForceGreeting on {:032x}: hidden", who.0);
+        return;
+    }
     if !people.iter().any(|(e, placement, dead)| !dead && key(e, placement) == who) {
         debug!("dialogue: a script's ForceGreeting on {:032x}: nobody alive there", who.0);
         return;
@@ -290,6 +294,25 @@ mod tests {
         }
         assert_eq!((talking(&app), waiting(&app)), (None, 0), "opened once");
         assert_eq!(closed(&app), [TalkClosed { speaker: CLERK, player: PlayerId::HOST, cause: TalkCause::Script, opened: true }]);
+    }
+
+    /// Someone a script hid says nothing, now or once shown again; asked then, they speak.
+    #[test]
+    fn a_hidden_person_does_not_come_to_talk() {
+        let (mut app, ..) = with_bodies();
+        let console = |app: &mut App, line: &str| {
+            app.world_mut().resource_mut::<Rpg>().run_console(line, None, &NoSheets).unwrap();
+        };
+        console(&mut app, "\"clerk\"->Disable");
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!((talking(&app), waiting(&app)), (None, 0));
+        console(&mut app, "\"clerk\"->Enable");
+        app.update();
+        assert_eq!(talking(&app), None);
+        force(&mut app, "clerk");
+        app.update();
+        assert_eq!(talking(&app), Some((CLERK, TalkCause::Script)));
     }
 
     /// Asked while another talk is open, however often: it waits, then opens once. Several people come in the order asked.
