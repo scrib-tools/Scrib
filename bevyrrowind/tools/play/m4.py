@@ -46,6 +46,8 @@ def search(who):
         if body and body[0] > 1.6:
             walk(body[1], 1.2, 8)
             body = nearest(who)
+        if not body:
+            return False
         for up in (.1, .3, 0):  # it lies on the floor
             look([body[1][0], body[1][1] + up, body[1][2]])
             if until(lambda: find('Search'), .5, .1):
