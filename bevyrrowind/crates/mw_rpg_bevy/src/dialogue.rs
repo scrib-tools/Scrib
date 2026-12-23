@@ -94,7 +94,7 @@ pub mod crime_hooks;
 pub mod exchanges;
 mod fight_disposition;
 mod global_scripts;
-mod key_words;
+pub(crate) mod key_words;
 mod lab_voices;
 mod local_scripts;
 pub mod look;
@@ -103,6 +103,8 @@ mod pin;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+#[cfg(test)]
+mod script_text_tests;
 mod script_uses;
 #[cfg(test)]
 mod script_uses_tests;
@@ -1265,7 +1267,12 @@ impl Rpg {
             ResultEffect::SetGlobal { name, value } => {
                 self.state.globals.insert(name, value);
             }
-            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
+            // Its names and globals have this moment's value; the key names are the screen's ([`show_events`]).
+            ResultEffect::MessageBox { text, buttons } => {
+                let text = self.text_for(ctx.player, &text, sheets);
+                self.events.push(ResultEffect::MessageBox { text, buttons });
+            }
+            e @ (ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
             // A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
             e @ ResultEffect::Say { .. } => {
                 let e = script_audio::resolve_say(e, |t| target_key(self, t));

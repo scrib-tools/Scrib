@@ -268,22 +268,23 @@ pub fn placeholders(format: &str) -> Vec<Placeholder> {
     kinds
 }
 
-/// Replaces the key names of a script's text (`^ActionJournal`; `OpenMW` `Interpreter::fixDefinesReal`, any case) by what
-/// `key` says for the lower-case word after `^action` (`journal`). A word it does not know stays as the plain word.
+/// Replaces the key names of a script's or book's text (`^ActionJournal`, `%ActionJournal`; `OpenMW`
+/// `Interpreter::fixDefinesReal`, any case) by what `key` says for the lower-case word after `action` (`journal`). A word
+/// it does not know stays as the plain word.
 pub fn expand_actions(text: &str, key: &dyn Fn(&str) -> Option<String>) -> String {
     const HEAD: &str = "^action";
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find('^') {
+    while let Some(at) = rest.find(['%', '^']) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
         let word_len = |s: &str| s.bytes().take_while(u8::is_ascii_alphabetic).count();
         let word = rest
             .get(..HEAD.len())
-            .filter(|h| h.eq_ignore_ascii_case(HEAD))
+            .filter(|h| h[1..].eq_ignore_ascii_case(&HEAD[1..]))
             .map_or("", |_| &rest[HEAD.len()..HEAD.len() + word_len(&rest[HEAD.len()..])]);
         if word.is_empty() {
-            out.push('^');
+            out.push_str(&rest[..1]);
             rest = &rest[1..];
         } else {
             out.push_str(&key(&word.to_ascii_lowercase()).unwrap_or_else(|| word.to_owned()));

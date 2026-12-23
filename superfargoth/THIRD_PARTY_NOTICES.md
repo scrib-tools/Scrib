@@ -228,6 +228,15 @@ SOFTWARE.
 - Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_ui/src/message.rs` (the game; written 2026-11-08, untested).
 
+## OpenMW (names and keys in a text)
+
+- Source: https://github.com/OpenMW/openmw, commit `5ce1fd46087352ddd8d5425dc53005287799f647`:
+  `components/interpreter/defines.cpp` (`fixDefinesReal`: what each word stands for with and without a speaker, the action
+  words).
+- Licence: GPL-3.0 (as above). Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_rpg/src/text.rs`, `mw_ui/src/message.rs` (`expand_actions`) and
+  `mw_rpg_bevy/src/dialogue/key_words.rs` (the game).
+
 ## OpenMW (AI packages)
 
 - Source: https://github.com/OpenMW/openmw, commit `b8285cc95d19e080fe0532f9f5154b0c3f727735`:

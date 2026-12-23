@@ -514,7 +514,7 @@ impl<'a> GameRun<'a> {
 
     /// Formats as `OpenMW` (`mw_ui::message::message_box_from_args`: values first, then as many
     /// buttons as there are quoted strings among the rest, at most 10). Text defines
-    /// (`^PCName`) are left for the UI, as `OpenMW` expands them after formatting.
+    /// (`^PCName`) are left for the host, as `OpenMW` expands them after formatting.
     pub fn message_box(&mut self, format: &str, args: &[MessageArg]) {
         let message = message_box_from_args(format, args);
         self.ops.push(GameOp::MessageBox {
