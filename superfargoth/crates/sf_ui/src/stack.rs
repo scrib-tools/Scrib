@@ -7,6 +7,8 @@
 //! input context into the input crate's active context with the highest
 //! priority, so its actions shadow everything below.
 
+use std::collections::BTreeMap;
+
 use crate::ids::{InputContextId, ScreenId};
 use crate::records::{Covers, Layer, PausePolicy};
 use crate::registry::UiRegistry;
@@ -36,6 +38,8 @@ pub struct ScreenStack {
     layers: [Vec<OpenScreen>; 5],
     /// Bumped on every change, so the Bevy side reacts only to changes.
     version: u64,
+    /// The version each screen last closed at.
+    closed: BTreeMap<ScreenId, u64>,
 }
 
 impl ScreenStack {
@@ -77,7 +81,7 @@ impl ScreenStack {
         let def = registry
             .screen(id)
             .ok_or_else(|| StackError::UnknownScreen(id.to_owned()))?;
-        self.layers[def.def.layer.index()].pop();
+        self.pop(def.def.layer);
         self.push(registry, id)
     }
 
@@ -106,19 +110,17 @@ impl ScreenStack {
 
     /// Closes the top screen of a layer.
     pub fn pop(&mut self, layer: Layer) -> Option<OpenScreen> {
-        let popped = self.layers[layer.index()].pop();
-        if popped.is_some() {
-            self.version += 1;
-        }
-        popped
+        let popped = self.layers[layer.index()].pop()?;
+        self.note_closed(popped.id.clone());
+        Some(popped)
     }
 
     /// Closes a screen wherever it is in its stack.
     pub fn close(&mut self, id: &str) -> bool {
         for stack in &mut self.layers {
             if let Some(i) = stack.iter().position(|s| s.id.as_str() == id) {
-                stack.remove(i);
-                self.version += 1;
+                let gone = stack.remove(i).id;
+                self.note_closed(gone);
                 return true;
             }
         }
@@ -127,10 +129,20 @@ impl ScreenStack {
 
     /// Closes every screen of a layer.
     pub fn clear(&mut self, layer: Layer) {
-        if !self.layers[layer.index()].is_empty() {
-            self.layers[layer.index()].clear();
-            self.version += 1;
+        for gone in std::mem::take(&mut self.layers[layer.index()]) {
+            self.note_closed(gone.id);
         }
+    }
+
+    fn note_closed(&mut self, id: ScreenId) {
+        self.version += 1;
+        self.closed.insert(id, self.version);
+    }
+
+    /// Whether the screen closed after the stack's `version` was `since`: also one that opened and closed since then,
+    /// which a reader that looks once a frame never sees open.
+    pub fn closed_since(&self, id: &str, since: u64) -> bool {
+        self.closed.iter().any(|(k, at)| *at > since && k.as_str() == id)
     }
 
     pub fn top(&self, layer: Layer) -> Option<&OpenScreen> {

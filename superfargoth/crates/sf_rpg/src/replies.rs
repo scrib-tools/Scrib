@@ -86,19 +86,22 @@ pub struct ReplyParams {
     /// 0 = no gap.
     pub gap_ticks: u64,
     pub leave_m: f32,
+    /// A pick that opens the dialogue window needs the speaker this near: farther apart than this a conversation ends
+    /// ([`crate::LEAVE_RANGE_M`]).
+    pub talk_m: f32,
 }
 
 impl ReplyParams {
     /// The tunables' defaults at the host's fixed rate.
     pub fn defaults(tick_hz: f32) -> Self {
-        Self::new(MAX.default_value(), WINDOW_S.default_value(), GAP_S.default_value(), LEAVE_M.default_value(), tick_hz)
+        Self::new(MAX.default_value(), WINDOW_S.default_value(), GAP_S.default_value(), LEAVE_M.default_value(), crate::LEAVE_RANGE_M.default_value(), tick_hz)
     }
 
-    pub fn new(max: u32, window_s: f32, gap_s: f32, leave_m: f32, tick_hz: f32) -> Self {
+    pub fn new(max: u32, window_s: f32, gap_s: f32, leave_m: f32, talk_m: f32, tick_hz: f32) -> Self {
         #[expect(clippy::cast_possible_truncation, reason = "clamped to the option capacity")]
         let max = max.clamp(1, MAX_OPTIONS as u32) as u8;
         let gap_ticks = if gap_s > 0.0 { u64::from(secs_to_ticks(gap_s, tick_hz)) } else { 0 };
-        Self { max, window_ticks: u64::from(secs_to_ticks(window_s, tick_hz)), gap_ticks, leave_m }
+        Self { max, window_ticks: u64::from(secs_to_ticks(window_s, tick_hz)), gap_ticks, leave_m, talk_m }
     }
 }
 
@@ -181,6 +184,8 @@ pub enum PickRejected {
     /// Not the player's current offer (it ended, or another replaced it).
     StaleOffer,
     NotOffered,
+    /// It opens the dialogue window and the speaker is past `talk_m`: the offer stays open.
+    TooFar,
 }
 
 /// An offer that opened.
@@ -355,13 +360,17 @@ impl ReplyOffers {
     }
 
     /// The player picked a reply ("Resolve", pick): host-validated, fires memory, cues the outcome.
-    pub fn pick(&mut self, cmd: &ReplyCommand, db: &RuleDb, mem: &mut DialogueMemory, now: DialogueTick) -> Result<ReplyStep, PickRejected> {
+    pub fn pick(&mut self, cmd: &ReplyCommand, host: &dyn ReplyHost, db: &RuleDb, mem: &mut DialogueMemory, now: DialogueTick) -> Result<ReplyStep, PickRejected> {
         let ReplyCommand::Pick { player, offer, value } = *cmd;
         let open = self.open.get(&player).ok_or(PickRejected::NoOffer)?;
         if open.offer.id != offer {
             return Err(PickRejected::StaleOffer);
         }
         let i = usize::try_from(value).ok().filter(|&i| i < open.rules.len()).ok_or(PickRejected::NotOffered)?;
+        let talks = db.rule(open.rules[i]).response.then.as_ref().is_some_and(|t| t.concept.as_str() == TALK_OPEN);
+        if talks && host.distance(open.offer.speaker, player).is_none_or(|d| d > self.params.talk_m) {
+            return Err(PickRejected::TooFar);
+        }
         let Some(open) = self.open.remove(&player) else { return Err(PickRejected::NoOffer) };
         let idx = open.rules[i];
         let option = &open.offer.options[i];

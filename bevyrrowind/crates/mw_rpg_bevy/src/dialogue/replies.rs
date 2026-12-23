@@ -30,7 +30,7 @@ use bevy_time::{Fixed, Time};
 use mw_rpg::MwFacts;
 use sf_records::RecordId;
 use sf_rpg::barks::{BarkCut, BarkLine, BarkQueue};
-use sf_rpg::replies::{self as r, ReplyCommand, ReplyEnd, ReplyHost, ReplyOffers, ReplyParams, ReplyResolved, ReplyStep};
+use sf_rpg::replies::{self as r, PickRejected, ReplyCommand, ReplyEnd, ReplyHost, ReplyOffers, ReplyParams, ReplyResolved, ReplyStep};
 use sf_rpg::rules::{DialogueMemory, DialogueTick, LineRef};
 use mw_rpg::MwSheets;
 use sf_rpg::talk::TalkCause;
@@ -39,6 +39,7 @@ use sf_ui::{ActionDef, ActionRef, Keymap};
 use sf_ui_bevy::{ScreenStackRes, UiKeymap, UiRegistryRes, keymap_bindings};
 
 use super::barks::{BarkWorld, Host, fixed_hz, run_barks};
+use super::walk_away::LeaveRange;
 use super::{ActiveTalk, DialogueSheets, Rpg, View, menu_open, open_dialogue};
 
 /// The keymap context (and profile table) of the reply keys.
@@ -73,8 +74,9 @@ impl Default for ReplySettings {
 }
 
 impl ReplySettings {
-    pub fn params(&self, tick_hz: f32) -> ReplyParams {
-        ReplyParams::new(self.max, self.window_s, self.gap_s, self.leave_m, tick_hz)
+    /// `talk_m`: how far apart a conversation ends ([`super::walk_away::LeaveRange`]).
+    pub fn params(&self, talk_m: f32, tick_hz: f32) -> ReplyParams {
+        ReplyParams::new(self.max, self.window_s, self.gap_s, self.leave_m, talk_m, tick_hz)
     }
 }
 
@@ -95,7 +97,7 @@ pub(crate) fn add(app: &mut App) {
 /// The host alone (headless tests): settings, offers, messages and the fixed-tick system.
 pub(crate) fn add_host(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    app.init_resource::<ReplySettings>();
+    app.init_resource::<ReplySettings>().init_resource::<LeaveRange>();
     let _ = app.add_tunable(&r::MAX).bind_resource(|s: &mut ReplySettings, v| s.max = v);
     let _ = app.add_tunable(&r::WINDOW_S).bind_resource(|s: &mut ReplySettings, v| s.window_s = v);
     let _ = app.add_tunable(&r::GAP_S).bind_resource(|s: &mut ReplySettings, v| s.gap_s = v);
@@ -103,7 +105,7 @@ pub(crate) fn add_host(app: &mut App) {
     let _ = app.add_tunable(&sf_rpg_ui::CONFIRM_S).bind_resource(|s: &mut ReplySettings, v| s.confirm_s = v);
     let hz = app.world().get_resource::<Time<Fixed>>().map_or(super::DEFAULT_TICK_HZ, fixed_hz);
     let settings = *app.world().resource::<ReplySettings>();
-    app.insert_resource(ReplyOffers::new(settings.params(hz)))
+    app.insert_resource(ReplyOffers::new(settings.params(app.world().resource::<LeaveRange>().0, hz)))
         .add_message::<ReplyCommand>()
         .add_message::<ReplyResolved>()
         .add_message::<OpenTalk>()
@@ -180,7 +182,7 @@ fn run_replies(
     mut offers: ResMut<ReplyOffers>,
     mut mem: ResMut<DialogueMemory>,
     mut queue: ResMut<BarkQueue>,
-    (settings, fixed, tick): (Res<ReplySettings>, Res<Time<Fixed>>, Res<DialogueTick>),
+    (settings, talk_range, fixed, tick): (Res<ReplySettings>, Res<LeaveRange>, Res<Time<Fixed>>, Res<DialogueTick>),
     world: BarkWorld,
     active: Option<Res<ActiveTalk>>,
     sheets: DialogueSheets,
@@ -188,7 +190,7 @@ fn run_replies(
     (mut out, mut open): (MessageWriter<ReplyResolved>, MessageWriter<OpenTalk>),
 ) {
     let now = *tick;
-    let params = settings.params(fixed_hz(&fixed));
+    let params = settings.params(talk_range.0, fixed_hz(&fixed));
     if offers.params() != params {
         offers.set_params(params);
     }
@@ -221,8 +223,10 @@ fn run_replies(
             }
         }
         for cmd in &picks {
-            match offers.pick(cmd, &rules.db, &mut mem, now) {
+            match offers.pick(cmd, &replies, &rules.db, &mut mem, now) {
                 Ok(step) => steps.push(step),
+                // The offer is still there when the player comes nearer.
+                Err(PickRejected::TooFar) => debug!("quick replies: too far away to talk"),
                 Err(why) => warn!("quick replies: pick refused: {why:?}"),
             }
         }
