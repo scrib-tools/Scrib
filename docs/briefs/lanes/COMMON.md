@@ -3,8 +3,11 @@
 Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md where they differ. It changes: read it again at the start of every slice
 (`git fetch origin`, `git show origin/claude/orders:docs/briefs/lanes/COMMON.md`). Only the coordination writes on `claude/orders`.
 
-1. **End date: 2026-12-27 09:00 Asia/Bangkok.** It replaces every other date. If it has passed, end at once.
-2. **The goal** (owner, 2026-12-23): a state-of-the-art game engine in Bevy within a few days, with Morrowind as its showcase. Engine first: a mechanism any
+1. **End date: 2026-12-25 14:00 Asia/Bangkok.** It replaces every other date. If it has passed, end at once. **Version 1 is ready on the evening of the 25th** (owner, 2026-12-23):
+   - Until 2026-12-24 20:00: your rows. After 2026-12-24 12:00 start nothing that cannot be READY by 20:00.
+   - From 2026-12-24 20:00: no new row. Merge `origin/main`, clear conflicts, repair what the review and CI name, say exactly how to try it, name the READY hash.
+     What is not finished stays behind its switch, off, or stays on the branch with its state written down for whoever goes on later.
+2. **The goal** (owner, 2026-12-23): version 1 of a state-of-the-art game engine in Bevy, with Morrowind as its showcase. Engine first: a mechanism any
    game can use, proven on made-up content; Morrowind is data and an adapter on top. A port of one game's rules into `bevyrrowind/` with nothing general under it is not a finished row.
 3. **A sheet before each big feature** (owner, 2026-12-23). Big = a new system, or something that decides how the game feels or what a player can do. Not big: a
    bug, a row under a spec the owner has seen, wiring, tests, tools for developers.
