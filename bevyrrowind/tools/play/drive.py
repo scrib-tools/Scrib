@@ -83,7 +83,15 @@ def start(user_data, *args):
     def port():
         with socket.create_connection(('127.0.0.1', PORT), 1):
             return True
-    return until(port, 330, .5)
+    end = time.time() + 330
+    while time.time() < end:  # a game that ended, or one built without `--features dev` (it runs, but never listens), is not waited for
+        if until(port, 5, .5):
+            return True
+        if not alive():
+            return False
+        if log.exists() and 'textures.live' in log.read_text(errors='replace'):  # the menu stands
+            return until(port, 5, .5)
+    return False
 
 
 # --- steps and proof ------------------------------------------------------------------------------------------------
@@ -106,8 +114,11 @@ def step(what, ok, info='', stop_on_fail=True):
     if not ok:
         if stop_on_fail and KEEP_GOING:
             raise Failed(what)
-        shot('fail')
-        print(words()[:40], flush=True)
+        try:
+            shot('fail')
+            print(words()[:40], flush=True)
+        except OSError as e:  # a game that never answered is still open: it is closed below
+            print('the game does not answer:', e, flush=True)
         if stop_on_fail:
             stop()
             sys.exit(1)
