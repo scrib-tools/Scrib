@@ -2679,6 +2679,10 @@ fn collect_options(mut events: MessageReader<OptionsEvent>, mut out: ResMut<Opti
     out.0.extend(events.read().map(|e| e.change.clone()));
 }
 
+/// What closed screens cost.
+#[path = "tests_idle.rs"]
+mod idle;
+
 /// The options screen's description pane.
 #[path = "tests_options_pane.rs"]
 mod options_pane;
