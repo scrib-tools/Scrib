@@ -172,6 +172,16 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Questions: (1) Does a tap switch the view every time, and a hold never? (2) Is the zoom's speed right? (3) Does Tab still switch
   at once?
 
+### KM-5: Scroll menus and pan the map with the right stick (`cargo dev view "Seyda Neen"`, player mode)
+- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then the mouse.
+- Do: Start, Options, A, then Key bindings: push the right stick down and up, the list scrolls and the focus stays; d-pad down brings it
+  back. B until play. Select: push the right stick in circles, the map glides. B. Talk to somebody (X), ask a few topics, right
+  stick up: the talk scrolls back. During all this no mouse cursor shows; move the mouse: it is back.
+- Reach: `sf_ui_screens` `tests_stick` (a pad's stick through the game's bindings), `mw_player_bevy`
+  `the_pad_hides_the_menu_cursor_and_the_mouse_brings_it_back`. Value: `ui.scroll.stick_speed`.
+- Questions: (1) Does every long list and text move? (2) Is the speed right, for lists and for the map? (3) Does the cursor go
+  and come back at the right moments?
+
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
 ### UI-1: UI fix pass 1: message box cursor, dialogue links, walk-away (`view "Seyda Neen" --open-ui message`)

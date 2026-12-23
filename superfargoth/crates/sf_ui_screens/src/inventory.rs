@@ -206,7 +206,7 @@ pub struct InventoryScreen {
     pub wear: WearState,
     sort: usize,
     /// The open count dialog.
-    count: Option<(CountFor, StackId, QuantityPicker)>,
+    pub(crate) count: Option<(CountFor, StackId, QuantityPicker)>,
     held: Option<StackId>,
     /// Answers not shown yet, with the feel variant of their item.
     answers: Vec<(StackId, Option<String>, InventoryOutcome)>,

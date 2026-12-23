@@ -73,6 +73,7 @@ keybind-ui-nav_down = Menu Down
 keybind-ui-nav_left = Menu Left
 keybind-ui-nav_right = Menu Right
 keybind-ui-nav_stick = Menu Navigate
+keybind-ui-scroll_stick = Menu Scroll
 keybind-ui-confirm = Select
 keybind-ui-back = Back
 keybind-ui-tab_prev = Previous Tab

@@ -62,6 +62,7 @@ pub mod held;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
+mod menu_cursor;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod npc_fighters;
@@ -408,6 +409,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 obstacle,
                 controls_active,
                 grab_cursor,
+                menu_cursor::hide_menu_cursor,
             )
                 .chain(),
         )
@@ -1478,6 +1480,8 @@ mod tests;
 mod tests_avatar;
 #[cfg(test)]
 mod tests_zoom;
+#[cfg(test)]
+mod tests_menu_cursor;
 #[cfg(test)]
 mod tests_body_lab;
 #[cfg(test)]

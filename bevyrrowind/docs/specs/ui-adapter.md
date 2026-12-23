@@ -309,6 +309,8 @@ the test `every_play_action_has_a_pad_way` holds the rule, `no_two_pad_defaults_
   the journal opens, B goes back to play. `OpenMW` has it on LB (same file), our guard. J is a row of the key bindings now, still J by
   default, with an empty pad slot the player can fill; Shift+J stays the development key. A script's text that names the journal's
   key shows the bound input, and the plain word where there is none (`dialogue/key_words.rs`).
+- **In menus the right stick scrolls** (engine action `scroll_stick`, `ui.md` "Input"; `OpenMW` does the same) and pans the map. The
+  mouse cursor hides while the pad is in use and comes back with the mouse or a key (`mw_player_bevy/src/menu_cursor.rs`).
 
 ## Character window (U-P7, built 2026-12-22)
 
