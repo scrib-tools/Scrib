@@ -183,9 +183,9 @@ pub(crate) struct ActivitySlot {
 }
 
 /// Which slot a use looks for.
-enum Seek {
+enum Seek<'a> {
     /// The best one around the directive's place.
-    Near(Location, f32, SlotWant),
+    Near(&'a Location, f32, &'a SlotWant),
     /// This one, free (an activity's).
     This(SlotRef),
 }
@@ -831,6 +831,10 @@ fn idle(animator: &Animator) -> bool {
     animator.asset.graph.slot(POSE_SLOT).is_some_and(|slot| animator.instance.montage(slot).is_none())
 }
 
+/// Times [`drive_slot_uses`] looked up what seats a body has clips for since the start: at a pick and on the way in.
+#[derive(Resource, Default)]
+pub(crate) struct SeatListsRead(pub(crate) u64);
+
 /// `FixedUpdate`, after `drive_directives` and before the wander drive: steps each walker's slot use
 /// and carries out its goal (module docs). Runs only with the interaction shell's claim table.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)]
@@ -858,7 +862,7 @@ pub(crate) fn drive_slot_uses(
     )>,
     mut animators: Query<&mut Animator>,
     mut leads: LeadIns,
-    mut seat_lists: Local<SeatLists>,
+    (mut seat_lists, mut lists_read): (Local<SeatLists>, ResMut<SeatListsRead>),
 ) {
     let refused = leads.refused();
     let tick = percept.map_or(0, |c| c.tick);
@@ -894,7 +898,7 @@ pub(crate) fn drive_slot_uses(
         let serving = match activity {
             Some(a) => wanted.filter(|w| w.stop.is_none()).map(|w| (a.directive(), Seek::This(w.slot), a.source())),
             None => stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
-                DirectiveKind::UseNear { place, radius, want } => Some((d.id, Seek::Near(place.clone(), *radius, want.clone()), d.spec.source)),
+                DirectiveKind::UseNear { place, radius, want } => Some((d.id, Seek::Near(place, *radius, want), d.spec.source)),
                 _ => None,
             }),
         };
@@ -937,11 +941,18 @@ pub(crate) fn drive_slot_uses(
         }
         let input = SlotInput { now_s, stop: stop_now, answer, held, body: std::mem::take(&mut u.event) };
         let animator = mover.animator;
-        let seats = animator.and_then(|a| animators.get(a).ok()).map(|a| seat_lists.of(a));
+        // Looked up when it picks a slot or enters one, not while it sits.
+        let mut seats = None;
         let priority = u.priority;
         let pick = || {
             let (_, seek, _) = serving.as_ref()?;
-            let seats = seats.as_ref()?;
+            if seats.is_none() {
+                seats = animator.and_then(|a| animators.get(a).ok()).map(|a| {
+                    lists_read.0 += 1;
+                    seat_lists.of(a)
+                });
+            }
+            let seats = seats.as_deref()?;
             let (place, radius, want) = match seek {
                 Seek::Near(place, radius, want) => (place, radius, want),
                 Seek::This(slot) => {
@@ -1140,6 +1151,11 @@ pub(crate) fn drive_slot_uses(
                     }
                     let Some(entry) = u.entry.filter(|_| !mover.turning()) else { continue };
                     let base = base_of(shell.life, &def.clips.0);
+                    let seats = seats.or_else(|| {
+                        let a = anim.as_deref()?;
+                        lists_read.0 += 1;
+                        Some(seat_lists.of(a))
+                    });
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side, base.map(|b| &**b), roll_of(entity, slot))).unwrap_or_default();
                     let blend = base.and_then(|b| b.blend_s).unwrap_or(slots.pose_blend_s);
                     let len = clips.enter.map_or(blend, |(_, len)| len.max(slots.pose_blend_s));
