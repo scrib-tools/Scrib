@@ -1,6 +1,9 @@
 //! How well someone plays, as a file (`playtests/skill/<name>.ron`).
 
+use std::f32::consts::{PI, TAU};
+
 use serde::{Deserialize, Serialize};
+use sf_action::{TICK_HZ, ViewDir};
 use sf_vfs::Vfs;
 
 use crate::Doing;
@@ -21,6 +24,8 @@ pub struct Skill {
     pub sees_deg: f32,
     /// How fast they turn the view, degrees a second.
     pub turns_deg_s: f32,
+    /// How far ahead they look for what stands in their way, m.
+    pub looks_ahead_m: f32,
     /// They lock on, where the game has it.
     #[serde(default)]
     pub locks_on: bool,
@@ -84,11 +89,20 @@ impl Skill {
         Ok(skill)
     }
 
+    /// The view after one tick of turning towards `yaw`.
+    #[must_use]
+    pub fn turned(&self, view: ViewDir, yaw: f32) -> ViewDir {
+        #[allow(clippy::cast_precision_loss)] // a tick rate
+        let most = self.turns_deg_s.to_radians() / TICK_HZ as f32;
+        ViewDir { yaw: view.yaw + around(yaw - view.yaw).clamp(-most, most), pitch: view.pitch }
+    }
+
     fn check(&self) -> Result<(), String> {
         let lengths = [
             ("sees_m", self.sees_m),
             ("sees_deg", self.sees_deg),
             ("turns_deg_s", self.turns_deg_s),
+            ("looks_ahead_m", self.looks_ahead_m),
             ("stands_m", self.stands_m),
             ("swings.at_m", self.swings.at_m),
             ("swings.aim_error_deg", self.swings.aim_error_deg),
@@ -101,4 +115,9 @@ impl Skill {
         }
         Ok(())
     }
+}
+
+/// The same angle within half a turn either way.
+pub(crate) fn around(angle: f32) -> f32 {
+    (angle + PI).rem_euclid(TAU) - PI
 }

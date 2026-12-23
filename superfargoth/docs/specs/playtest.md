@@ -1,6 +1,6 @@
 # Playtest: a test player inside the game
 
-Status: **PT-1 built, 2026-12-23: `fight` runs headless in the sample and repeats; the other verbs are next.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
+Status: **PT-1 and PT-5 built, 2026-12-23: the sample plays its job from the main menu to the medal, headless, and repeats.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
 (the test player on the fixed tick), an adapter in `bevyrrowind/`. Replaces `bevyrrowind/tools/play/*.py` once PT-4 stands.
 
 ## Why
@@ -44,8 +44,8 @@ So the player and its step format are ours; everything under them exists.
 
 ## Design
 
-- **On the fixed tick.** The test player reads the world and writes what a player's input layer writes: `PlayerInput`'s sampler (stick, view,
-  buttons, lock request) for the body, screen requests for the UI. Nothing sleeps. It never writes game state: no teleport, no console,
+- **On the fixed tick**, and on real time while a screen pauses the game. The test player reads the world and writes what a player's input layer
+  writes: `PlayerInput`'s sampler (stick, view, buttons, lock request) for the body, key messages for the screens. Nothing sleeps. It never writes game state: no teleport, no console,
   no health. A step that needs that is marked `setup` and printed as such.
 - **It knows what a person could see:** screens and their words, the focus prompt, characters in view and what they do. A script
   that needs hidden state for a decision is a fault of the script.
@@ -95,17 +95,39 @@ to 2 taken. So the sample's brute is no test of skill: swinging without pause ke
   controls are off (dead, a talk), the hands do nothing.
 - Defences: `StepBack` and `Guard`. The sample's player has no guard, so `Guard` is only unit-tested, as is the lock-on. No dodge yet (PT-2).
 - Waiting, the player gives no ground: the first version backed off from the brute until both fell off the level.
-- The fixed tick stands still under a screen that pauses the game, and so does the runner: `choose` (PT-3, PT-5) needs a second place to run.
+
+## As built (PT-5)
+
+`playtests/job.ron`, 24 steps: new game, the job taken, the brute beaten, the medal paid and seen in the list, a quicksave and its load, the pause menu, Continue.
+Measured (4-core Linux, headless): 1860 ticks, 31 s of play; two runs in 20 s alone, the same event for event. No bug of the sample came up.
+
+- **The player has a clock of their own** (`PlayerTick`, a schedule). The fixed loop stands still while `Time<Virtual>` is paused, the person before it does
+  not. One tick per fixed tick in `FixedPreUpdate`; paused, one per timestep of `Time<Real>` in `PreUpdate`. With `FixedTimesteps(1)` that is one per
+  update either way, so it repeats. Limits, reactions and the log count these ticks, not `ActionTick`.
+- **Keys go in as `KeyboardInput` and `MouseButtonInput` messages**, before Bevy reads the devices: keymap, contexts, router and highlight have their say, and
+  an unbound action is refused before the first tick. `press` takes `Key("<context>.<action>")`, or `Button(Jump)` for what the body does: the body does
+  not hear the first kind (`InputTaken`).
+- **Screens are read once a frame** (`screen.rs`): the nodes that show, their texts, the buttons of the screen that hears the keys, the highlight. A row scrolled out of
+  its list still counts as seen. `choose` goes where the layout says the row is, and tries the other ways if the highlight does not move.
+- `Says("<key or words>")` holds when a line on the screen contains the words, in upper and lower case as given. `Not(...)` turns any `Expect` round.
+- `save` and `load` are a key and the game's notice; one that still stands from before does not count. The game's saves must be written in the
+  foreground (`SaveConfig.background = false`): a background write ends when the disk is done, not at a tick.
+- `go_to` has no navmesh: straight on, around what a sweep of the body meets within `looks_ahead_m` (skill), by the places the file names (`by`). A dead
+  end is not solved; the limit ends it. A step up is walked, a ramp is gone round.
+- `use` needs `says`: with any prompt it would take whatever lies beside the person.
+- The log also has the words that come up and the steps done. A line with the clock's time in it (the list of saves: "saved 0 min ago") would part two runs;
+  the job does not open that list.
+- Things without an entity in the headless sample (lamp, door) have no name to look for: `At(x, z)`.
 
 ## Slices
 
 - **PT-1** (built) The test player and `fight` in a synthetic level, headless: one fight, the same seed twice, events compared; then 20 seeds, win rate
   printed. Proves the approach or kills it cheaply.
 - **PT-2** The cave duel of `m3.py` on PT-1, and with it the cause of BG-456.
-- **PT-3** `go_to`, `use`, `choose`, `wait_for`; milestone 1 (new game, save, quit, continue) as a file.
+- **PT-3** (its verbs are built with PT-5) Milestone 1 (new game, save, quit, continue) as a file.
 - **PT-4** `talk`, `buy`; milestone 2 (first job) and the rest of milestone 3. The Python scripts go; the BRP smoke test stays.
-- **PT-5** The sample (`sf_sample`) plays its own file without Morrowind: the one that can run on CI. Files that need the install run on the
-  owner's machine.
+- **PT-5** (built, but for the report of a failed step and the repeat of a red run) The sample (`sf_sample`) plays its own file without Morrowind: the one
+  that can run on CI. Files that need the install run on the owner's machine.
 - **PT-6** Trial of `bevy_playtest` as a crash hunter on the sample.
 
 ## Co-op

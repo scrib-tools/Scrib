@@ -1,0 +1,36 @@
+// The sample's job, from the main menu to the reward (format and verbs: superfargoth/docs/specs/playtest.md). Rows, prompts and
+// `Says` are named by their keys in l10n/, people and creatures by their records, keys by `<context>.<action>` of controls.toml.
+(
+    description: "A new game: the job is taken from Ben, the brute beaten, the medal paid; it is still there after a load and after Continue",
+    start: MainMenu,
+    seed: 1,
+    skill: "careful",
+    steps: [
+        (do: "choose", with: (row: "menu-new"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 600),
+        (do: "go_to", with: (to: Thing("sample/ben"), near: 1.5), limit: 1200),
+        (do: "use", with: (what: Thing("sample/ben"), says: ["verb-talk", "person-ben"]), expect: [Screen("dialogue"), Says("ben-ask")], limit: 600),
+        (do: "choose", with: (row: "ben-yes"), expect: [Says("ben-begin")], limit: 600),
+        (do: "choose", with: (row: "dialogue-goodbye"), expect: [Not(Screen("dialogue")), Says("job-brute-beat")], limit: 600),
+        // Between the ramp and the stairs.
+        (do: "go_to", with: (to: Thing("sample/brute"), near: 8.0, by: [(0.0, -6.0), (0.0, -12.0)]), limit: 2400),
+        (do: "fight", with: (foe: "sample/brute"), expect: [Died("sample/brute"), Says("job-brute-tell")], limit: 7200),
+        (do: "go_to", with: (to: Thing("sample/ben"), near: 1.5, by: [(0.0, -12.0), (0.0, -6.0)]), limit: 2400),
+        (do: "use", with: (what: Thing("sample/ben"), says: ["verb-talk", "person-ben"]), expect: [Says("ben-back")], limit: 600),
+        (do: "choose", with: (row: "ben-done"), expect: [Says("ben-pay")], limit: 600),
+        (do: "choose", with: (row: "dialogue-goodbye"), expect: [Not(Screen("dialogue")), Not(Says("job-brute-tell"))], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Not(Screen("items"))], limit: 600),
+        (do: "save", with: (press: "gameplay.quicksave", says: "save-done"), limit: 1200),
+        (do: "load", with: (press: "gameplay.quickload", says: "load-done"), expect: [Screen("hud")], limit: 1200),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Not(Screen("items"))], limit: 600),
+        // Leaving saves too; Continue goes on from there, and Ben does not pay twice.
+        (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
+        (do: "choose", with: (row: "pause-main-menu"), expect: [Says("pause-leave-saves")], limit: 600),
+        (do: "choose", with: (row: "yes"), expect: [Screen("main_menu"), Not(Screen("pause"))], limit: 1200),
+        (do: "choose", with: (row: "menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Not(Screen("items"))], limit: 600),
+        (do: "use", with: (what: Thing("sample/ben"), says: ["verb-talk", "person-ben"]), expect: [Says("ben-after")], limit: 600),
+    ],
+)

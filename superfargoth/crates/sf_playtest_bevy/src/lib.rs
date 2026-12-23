@@ -1,23 +1,33 @@
 //! The test player in a running game (spec: `superfargoth/docs/specs/playtest.md`; its Bevy-free half: `sf_playtest`).
 //!
-//! Per fixed tick:
-//! 1. `FixedPreUpdate`, before every gameplay system: [`Sight`] is filled with what a person could see of the last tick
-//!    (characters in the view's cone and range with nothing solid between, what their bodies do); the verb of the step
-//!    that is on decides; its [`Hands`] go where a device's input goes (`PlayerInput`'s sampler, the camera's look). Nothing
+//! Per tick of the player ([`PlayerTick`]):
+//! 1. [`Sight`] is filled with what a person could see of the last tick (characters in the view's cone and range with nothing solid
+//!    between, what their bodies do, the words on the screens); the verb of the step that is on decides; its [`Hands`] go where a
+//!    device's input goes: `PlayerInput`'s sampler and the camera's look for the body, key messages for the screens. Nothing
 //!    else is written.
-//! 2. `FixedLast`: the tick's hits and deaths into the [`EventLog`]; screens in `Last`, as the UI opens them at frame rate.
+//! 2. `FixedLast`: the tick's hits and deaths into the [`EventLog`]; `Last`: the screens and their words, once per frame.
+//!
+//! The fixed tick stands still while a screen pauses the game, the person before it does not. So the player has a clock of their own:
+//! one tick per fixed tick in `FixedPreUpdate`, before every gameplay system, and while `Time<Virtual>` is paused as many of them by
+//! real time in `PreUpdate`. Limits and reactions count these.
 //!
 //! A verb is a [`Verb`] registered by name ([`PlaytestAppExt::add_verb`]); a game's adapter adds its own the same way. It gets the
 //! world to read (`&World`), so it cannot write to it. [`begin`] starts a playthrough once the host stands at its start.
-//!
-//! The fixed tick stands still while a screen pauses the game: so does the test player.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod keys;
+mod screen;
+mod verbs;
+
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
+use std::time::Duration;
 
-use bevy_app::{App, FixedLast, FixedPreUpdate, Last, Plugin};
+use bevy_app::{App, FixedLast, FixedPreUpdate, Last, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ScheduleLabel;
 use bevy_enhanced_input::prelude::ContextActivity;
+use bevy_input::InputSystems;
+use bevy_time::{Fixed, Real, Time, Virtual};
 use log::{error, info};
 use sf_action::{ActionClass, CharacterId, Tick};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionTick, InputTaken, PlayerControls, PlayerInput};
@@ -27,17 +37,41 @@ use sf_combat::npc::TargetPhase;
 use sf_combat_bevy::npc::{NpcTuning, phase_of};
 use sf_combat_bevy::{CombatData, Combatant, CombatantDied, HitLanded, LockOwner};
 use sf_controller::{GroundProbe, ProbeQuery};
-use sf_playtest::{Dice, Doing, EventLog, Fight, Hands, Me, Playthrough, Progress, Runner, Seen, Sight, Skill, State, Step, What, Who};
-use sf_ui_bevy::ScreenStackRes;
+use sf_playtest::{Dice, Doing, EventLog, Hands, Me, Playthrough, Progress, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
+use sf_ui_bevy::UiLocalizer;
+
+/// One tick of the player: before every gameplay system of a fixed tick, or while the game is paused, by real time.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PlayerTick;
+
+/// What a verb decides by.
+#[derive(Clone, Copy)]
+pub struct Now<'a> {
+    pub sight: &'a Sight,
+    pub log: &'a EventLog,
+    /// For what the sight has no word for: a verb reads there only what is on the screen.
+    pub world: &'a World,
+}
 
 /// What a step does, tick by tick.
 pub trait Verb: Send + Sync {
-    /// One tick. `world` is for what `sight` has no word for: a verb reads there only what is on the screen.
-    fn tick(&mut self, sight: &Sight, world: &World, hands: &mut Hands) -> Progress;
+    /// One tick.
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress;
 }
 
-/// Makes a verb for a step (its arguments: [`Step::args`]), played with this skill and these dice.
-pub type MakeVerb = fn(&Step, &Skill, Dice) -> Result<Box<dyn Verb>, String>;
+/// What a verb is made of.
+pub struct Make<'a> {
+    /// Its arguments: [`Step::args`].
+    pub step: &'a Step,
+    pub skill: &'a Skill,
+    pub dice: Dice,
+    /// The player's language.
+    pub words: Words<'a>,
+    pub world: &'a World,
+}
+
+/// Makes a verb for a step.
+pub type MakeVerb = fn(&Make) -> Result<Box<dyn Verb>, String>;
 
 /// The verbs a playthrough can use, by name.
 #[derive(Resource, Default)]
@@ -63,8 +97,10 @@ pub struct Playtest {
     skill: Skill,
     sight: Sight,
     hands: Hands,
-    open: BTreeSet<String>,
     log: EventLog,
+    keys: keys::Keys,
+    /// Real time of a pause that made no tick yet.
+    owed: Duration,
 }
 
 impl Playtest {
@@ -85,24 +121,30 @@ impl Playtest {
 /// # Errors
 /// A step names no verb, or its arguments are wrong; the message names the step.
 pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(), String> {
-    let known = world.get_resource_or_init::<Verbs>();
+    world.init_resource::<Verbs>();
+    let (world_now, known) = (&*world, world.resource::<Verbs>());
+    let strings = world.get_resource::<UiLocalizer>();
+    let words = |key: &str| strings.and_then(|s| s.0.text(key)).unwrap_or_else(|| key.to_owned());
     let make = |(i, step): (usize, &Step)| {
         let at = |e: String| format!("step {} ({}): {e}", i + 1, step.verb);
         let make = known.0.get(&step.verb).ok_or_else(|| at(format!("no such verb; there are {:?}", known.0.keys())))?;
-        make(step, skill, Dice::new(play.seed, i as u64)).map_err(at)
+        make(&Make { step, skill, dice: Dice::new(play.seed, i as u64), words: &words, world: world_now }).map_err(at)
     };
     let verbs = play.steps.iter().enumerate().map(make).collect::<Result<_, _>>()?;
+    let runner = Runner::new(play.steps.clone(), &words);
+    let tick = world.get_resource::<ActionTick>().map_or_else(Tick::default, |t| t.0);
     if let Some(mut foes) = world.get_resource_mut::<NpcTuning>() {
         foes.seed = play.seed;
     }
     world.insert_resource(Playtest {
-        runner: Runner::new(play.steps.clone()),
+        runner,
         verbs,
         skill: skill.clone(),
-        sight: Sight::default(),
+        sight: Sight { tick, ..Sight::default() },
         hands: Hands::default(),
-        open: BTreeSet::new(),
         log: EventLog::default(),
+        keys: keys::Keys::default(),
+        owed: Duration::ZERO,
     });
     Ok(())
 }
@@ -121,18 +163,27 @@ impl<G> Default for PlaytestPlugin<G> {
 
 impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
     fn build(&self, app: &mut App) {
-        app.add_verb("fight", |step, skill, dice| Ok(Box::new(Fight::new(step.args()?, skill.clone(), dice))))
-            .add_systems(FixedPreUpdate, (look::<G>, act, press).chain().run_if(resource_exists::<Playtest>))
-            .add_systems(FixedLast, blows.run_if(resource_exists::<Playtest>))
-            .add_systems(Last, screens.run_if(resource_exists::<Playtest>));
+        verbs::add::<G>(app);
+        let begun = resource_exists::<Playtest>;
+        app.init_schedule(PlayerTick)
+            .add_systems(PlayerTick, (look::<G>, act, press).chain())
+            .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(begun))
+            .add_systems(PreUpdate, (paused, keys::type_keys).chain().before(InputSystems).run_if(begun))
+            .add_systems(FixedLast, blows.run_if(begun))
+            .add_systems(Last, screen::read.run_if(begun));
     }
 }
 
-impl Verb for Fight {
-    fn tick(&mut self, sight: &Sight, _: &World, hands: &mut Hands) -> Progress {
-        let (does, progress) = Fight::tick(self, sight);
-        *hands = does;
-        progress
+/// The player's ticks while the game stands still.
+fn paused(world: &mut World) {
+    let (Some(game), Some(real), Some(fixed)) = (world.get_resource::<Time<Virtual>>(), world.get_resource::<Time<Real>>(), world.get_resource::<Time<Fixed>>()) else { return };
+    // After a long frame the player is as late as the game would be.
+    let (stands, passed, step) = (game.is_paused(), real.delta().min(game.max_delta()), fixed.timestep());
+    let mut test = world.resource_mut::<Playtest>();
+    test.owed = if stands { test.owed + passed } else { Duration::ZERO };
+    while world.resource::<Playtest>().owed >= step {
+        world.resource_mut::<Playtest>().owed -= step;
+        world.run_schedule(PlayerTick);
     }
 }
 
@@ -149,13 +200,12 @@ fn look<G: GroundProbe + Resource>(
     bodies: Query<Body>,
 ) {
     let test = &mut *test;
-    let now = tick.0.next();
-    test.sight = Sight { tick: now, ..Sight::default() };
+    test.sight = Sight { tick: test.sight.tick.next(), screen: std::mem::take(&mut test.sight.screen), ..Sight::default() };
     let Some((me, can_lock)) = players.iter().next() else { return };
     let (Ok((_, mine, body, fighter, _)), Some(camera)) = (bodies.get(me), cameras.iter().find(|c| c.follow == me)) else { return };
     let look = camera.look();
     let locked = mine.state.lock.map(|t| CharacterId(t.0));
-    test.sight.me = Me { alive: !fighter.fighter.dead(), view: sf_action::ViewDir { yaw: look.yaw, pitch: look.pitch }, can_lock, locked };
+    test.sight.me = Me { alive: !fighter.fighter.dead(), view: sf_action::ViewDir { yaw: look.yaw, pitch: look.pitch }, can_lock, locked, at: body.loco.position.to_f64() };
     let feet = body.loco.position;
     let eye = feet.offset(fighter.fighter.hurt.head);
     let ahead = sf_controller::forward(look.yaw);
@@ -203,14 +253,21 @@ fn doing(data: &CombatData, character: &ActionCharacter, fighter: &Combatant, ti
 /// The verb of the step that is on decides.
 fn act(world: &mut World) {
     world.resource_scope(|world, mut test: Mut<Playtest>| {
-        let Playtest { runner, verbs, sight, hands, log, .. } = &mut *test;
+        let Playtest { runner, verbs, sight, hands, log, keys, .. } = &mut *test;
         *hands = Hands::default();
         let progress = match runner.acting().and_then(|i| verbs.get_mut(i)) {
-            Some(verb) => verb.tick(sight, world, hands),
+            Some(verb) => verb.tick(&Now { sight, log, world }, hands),
             None => Progress::Going,
         };
-        let before = runner.state().clone();
-        runner.advance(sight.tick, progress, log);
+        let keys = keys.asked.get_or_insert_default();
+        keys.extend(hands.key.clone().filter(|k| !keys.contains(k)));
+        let (before, step) = (runner.state().clone(), runner.step());
+        runner.advance(progress, sight, log);
+        if runner.step() != step {
+            let verb = runner.verb(step).to_owned();
+            info!("playtest: step {} ({verb}) done at tick {}", step + 1, sight.tick.0);
+            log.push(sight.tick, What::Step { step: step + 1, verb });
+        }
         if *runner.state() != before {
             match runner.state() {
                 State::Failed(f) => error!("playtest: {f}"),
@@ -231,7 +288,7 @@ fn press(
     if !taken {
         commands.entity(me).insert(InputTaken);
     }
-    let hands = test.hands;
+    let hands = &test.hands;
     let buttons = ActionClass::ALL.into_iter().filter(|c| *c != ActionClass::Move);
     if !**active {
         input.sampler.set_stick(bevy_math::Vec2::ZERO);
@@ -255,7 +312,6 @@ fn press(
 
 /// The tick's hits and deaths; a blow's death right after the blow.
 fn blows(
-    tick: Res<ActionTick>,
     mut test: ResMut<Playtest>,
     mut hits: MessageReader<HitLanded>,
     mut deaths: MessageReader<CombatantDied>,
@@ -265,27 +321,16 @@ fn blows(
         let (id, name) = fighters.get(e).map_or((CharacterId(0), None), |(c, name)| (c.id, name));
         Who { id, name: name.map_or_else(String::new, |n| n.as_str().to_owned()) }
     };
+    let tick = test.sight.tick;
     let mut deaths: Vec<_> = deaths.read().copied().collect();
     let died = |d: CombatantDied| What::Died { who: who(d.who), by: d.killer.map(who) };
     for hit in hits.read() {
-        test.log.push(tick.0, What::Hit { by: who(hit.attacker), on: who(hit.defender), damage: hit.damage.total() });
+        test.log.push(tick, What::Hit { by: who(hit.attacker), on: who(hit.defender), damage: hit.damage.total() });
         if let Some(i) = deaths.iter().position(|d| d.who == hit.defender) {
-            test.log.push(tick.0, died(deaths.remove(i)));
+            test.log.push(tick, died(deaths.remove(i)));
         }
     }
     for death in deaths {
-        test.log.push(tick.0, died(death));
-    }
-}
-
-fn screens(tick: Res<ActionTick>, stack: Option<Res<ScreenStackRes>>, mut test: ResMut<Playtest>) {
-    let Some(stack) = stack else { return };
-    let open: BTreeSet<String> = stack.0.visible().map(|s| s.id.to_string()).collect();
-    if open == test.open {
-        return;
-    }
-    let was = std::mem::replace(&mut test.open, open.clone());
-    for name in was.symmetric_difference(&open) {
-        test.log.push(tick.0, What::Screen { name: name.clone(), open: open.contains(name) });
+        test.log.push(tick, died(death));
     }
 }

@@ -1,13 +1,13 @@
 //! The files, the runner and the decisions, without a game.
 
-use glam::Vec3;
+use glam::{DVec3, Vec2, Vec3};
 use sf_action::{ActionClass, CharacterId, LockRequest, Tick};
 use sf_vfs::{MemSource, Vfs};
 
 use super::*;
 
 const PLAY: &str = r#"(description: "d", start: Level("yard"), seed: 3, skill: "calm", steps: [(do: "fight", with: (foe: "keg"), expect: [Died("keg")], limit: 100)])"#;
-const SKILL: &str = "(reaction_ticks: 10, sees_m: 30.0, sees_deg: 60.0, turns_deg_s: 360.0, stands_m: 2.0, defends: (how: StepBack, chance: 1.0), swings: (at_m: 1.0, into: [Recovering], most: 2, every_ticks: 12))";
+const SKILL: &str = "(reaction_ticks: 10, sees_m: 30.0, sees_deg: 60.0, turns_deg_s: 360.0, looks_ahead_m: 1.5, stands_m: 2.0, defends: (how: StepBack, chance: 1.0), swings: (at_m: 1.0, into: [Recovering], most: 2, every_ticks: 12))";
 
 fn skill(from: &str, to: &str) -> Skill {
     assert!(SKILL.contains(from));
@@ -49,13 +49,13 @@ fn who(name: &str) -> Who {
 #[test]
 fn a_step_ends_by_its_verb_what_it_expects_and_its_limit() {
     let run = |progress: Progress, dies: bool| {
-        let mut runner = Runner::new(Playthrough::parse("p", PLAY).expect("it reads").steps);
+        let mut runner = Runner::new(Playthrough::parse("p", PLAY).expect("it reads").steps, &str::to_owned);
         let mut log = EventLog::default();
         for t in 0..200 {
             if t == 50 && dies {
                 log.push(Tick(t), What::Died { who: who("keg"), by: None });
             }
-            runner.advance(Tick(t), progress.clone(), &log);
+            runner.advance(progress.clone(), &Sight { tick: Tick(t), ..Sight::default() }, &log);
         }
         runner.state().clone()
     };
@@ -80,7 +80,7 @@ fn a_log_tells_another_event_order_and_tick() {
 /// One tick in front of a foe `gap` away that does `doing` since `since`.
 fn sight(tick: u32, gap: f32, doing: Doing, since: u32) -> Sight {
     let foe = Seen { id: CharacterId(7), name: "keg".to_owned(), to: Vec3::new(0.0, 0.0, gap + 0.7), gap, doing, since: Tick(since) };
-    Sight { tick: Tick(tick), me: Me { alive: true, ..Me::default() }, seen: vec![foe] }
+    Sight { tick: Tick(tick), me: Me { alive: true, ..Me::default() }, seen: vec![foe], ..Sight::default() }
 }
 
 fn fight(skill: Skill, seed: u64) -> Fight {
@@ -142,4 +142,83 @@ fn it_looks_round_locks_on_and_ends_with_a_death() {
     assert_eq!(f.tick(&sight(2, 3.0, Doing::Dead, 2)).1, Progress::Done);
     now.me.alive = false;
     assert!(matches!(f.tick(&now).1, Progress::Failed(_)));
+}
+
+/// A menu: `Yes` and `No` side by side under a list of two.
+fn menu(lit: u64) -> Sight {
+    let row = |id, words: &str, path: &[(usize, bool)]| Row { id, words: vec![words.to_owned()], greyed: id == 5, path: path.to_vec() };
+    let rows = vec![row(1, "Not now", &[(0, false)]), row(2, "2. Load", &[(1, false)]), row(3, "Yes", &[(2, false), (0, true)]), row(4, "No", &[(2, false), (1, true)]), row(5, "Quit", &[(3, false)])];
+    Sight { screen: Screen { rows, lit: Some(lit), ..Screen::default() }, ..Sight::default() }
+}
+
+#[test]
+fn a_row_is_reached_as_it_is_seen_and_a_stuck_highlight_ends_it() {
+    let choose = |key: &str| Choose::new(&ChooseArgs { row: key.to_owned() }, &|k| if k == "no" { "No".to_owned() } else { k.to_owned() });
+    let first = |key: &str, lit| {
+        let mut hands = Hands::default();
+        let progress = choose(key).tick(&menu(lit), &mut hands);
+        (hands.key, progress)
+    };
+    assert_eq!(first("no", 3).0, Some(Key::To(Way::Right)), "the row that says just that, not `Not now`");
+    assert_eq!(first("Yes", 4).0, Some(Key::To(Way::Left)));
+    assert_eq!(first("Load", 1).0, Some(Key::To(Way::Down)));
+    assert_eq!(first("Load", 3).0, Some(Key::To(Way::Up)));
+    assert_eq!(first("Load", 2).0, Some(Key::Confirm));
+    assert_eq!(first("Nothing", 2), (None, Progress::Going));
+    assert!(matches!(first("Quit", 2).1, Progress::Failed(_)));
+    let mut stuck = choose("no");
+    let end = (0..200).find_map(|_| if let Progress::Failed(why) = stuck.tick(&menu(1), &mut Hands::default()) { Some(why) } else { None });
+    assert!(end.is_some_and(|why| why.contains("No")));
+}
+
+#[test]
+fn an_old_notice_does_not_say_that_a_save_is_done() {
+    let notice = |there: bool| {
+        let lines = if there { vec![Line { screen: String::new(), words: "Saved".to_owned() }] } else { Vec::new() };
+        Sight { screen: Screen { lines, ..Screen::default() }, ..Sight::default() }
+    };
+    let mut save = Ask::new(AskArgs { press: "a.save".to_owned(), says: "Saved".to_owned() }, &str::to_owned);
+    let mut tick = |there| {
+        let mut hands = Hands::default();
+        let progress = save.tick(&notice(there), &mut hands);
+        (hands.key.is_some(), progress)
+    };
+    assert_eq!((0..50).map(|_| tick(true)).find(|t| *t != (false, Progress::Going)), None);
+    assert_eq!(tick(false), (true, Progress::Going));
+    assert_eq!((0..50).map(|_| tick(false).1).find(|p| *p != Progress::Going), None);
+    assert_eq!(tick(true).1, Progress::Done);
+}
+
+/// A wall across the way at z = 2, from x = -3 to x = 1; the thing stands behind it.
+struct Wall(DVec3);
+
+impl Eyes for Wall {
+    fn find(&self, name: &str) -> Option<Vec3> {
+        (name == "keg").then(|| (DVec3::new(0.0, 0.0, 5.0) - self.0).as_vec3())
+    }
+
+    fn room(&self, way: Vec2, most: f32) -> f32 {
+        let at = self.0.as_vec3();
+        let far = (2.0 - at.z) / way.y;
+        let hits = far >= 0.0 && far.is_finite() && (-3.0..=1.0).contains(&(at.x + way.x * far));
+        if hits { far.min(most) } else { most }
+    }
+}
+
+#[test]
+fn it_walks_around_a_wall_to_what_it_sees() {
+    let mut walk = GoTo::new(GoToArgs { to: Place::Thing("keg".to_owned()), near: 1.0, by: Vec::new() }, skill("most: 2", "most: 2"));
+    let mut at = DVec3::ZERO;
+    for t in 0..600 {
+        let sight = Sight { tick: Tick(t), me: Me { alive: true, at, ..Me::default() }, ..Sight::default() };
+        let mut hands = Hands::default();
+        if walk.tick(&sight, &Wall(at), &mut hands) == Progress::Done {
+            assert!(at.distance(DVec3::new(0.0, 0.0, 5.0)) <= 1.0);
+            return;
+        }
+        let next = at + DVec3::new(f64::from(hands.stick.x), 0.0, f64::from(hands.stick.y)) * 0.05;
+        assert!(!((at.z - 2.0) * (next.z - 2.0) < 0.0 && (-3.0..=1.0).contains(&next.x)), "through the wall at {next}");
+        at = next;
+    }
+    panic!("it stands at {at}");
 }

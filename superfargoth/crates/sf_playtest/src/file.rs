@@ -7,6 +7,11 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sf_vfs::{Vfs, VfsPath};
 
+use crate::{EventLog, Sight};
+
+/// The words for a key of the player's language; what is no key is the words themselves.
+pub type Words<'a> = &'a dyn Fn(&str) -> String;
+
 /// A playthrough: one player, from a start, step by step.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +31,8 @@ pub struct Playthrough {
 pub enum Start {
     /// A level by its name.
     Level(String),
+    /// The main menu, before a game.
+    MainMenu,
 }
 
 /// One thing to do.
@@ -44,13 +51,39 @@ pub struct Step {
     pub limit: u32,
 }
 
-/// Something that must be so at a step's end, told from the log.
+/// Something a person could see that must be so at a step's end.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum Expect {
     /// Somebody of this name died during the step.
     Died(String),
     /// This screen is open.
     Screen(String),
+    /// These words stand somewhere on the screen, in a line of their own or within one: a key of the player's language, or the words.
+    Says(String),
+    Not(Box<Self>),
+}
+
+impl Expect {
+    /// With the words in place of their keys.
+    #[must_use]
+    pub fn worded(self, words: Words) -> Self {
+        match self {
+            Self::Says(key) => Self::Says(words(&key)),
+            Self::Not(what) => Self::Not(Box::new(what.worded(words))),
+            other => other,
+        }
+    }
+
+    /// Whether it is so. `before`: the events before the step.
+    #[must_use]
+    pub fn met(&self, sight: &Sight, log: &EventLog, before: usize) -> bool {
+        match self {
+            Self::Died(name) => log.died(name, before),
+            Self::Screen(name) => sight.screen.open.contains(name),
+            Self::Says(words) => sight.screen.says(words),
+            Self::Not(what) => !what.met(sight, log, before),
+        }
+    }
 }
 
 /// A file that is not there or not right.

@@ -41,11 +41,6 @@ impl Run {
         Self::saving(content, None)
     }
 
-    /// `more` adds to the app before its first frame.
-    fn with(content: Content, more: impl FnOnce(&mut App)) -> Self {
-        Self::built(content, None, false, more)
-    }
-
     /// With its saves below `folder`.
     fn saving(content: Content, folder: Option<&std::path::Path>) -> Self {
         Self::opened(content, folder, false)
@@ -56,6 +51,7 @@ impl Run {
         Self::built(content, folder, menu, |_| {})
     }
 
+    /// `more` adds to the app before its first frame.
     fn built(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         let styles = content.styles();

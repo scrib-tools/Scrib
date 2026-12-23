@@ -1,0 +1,233 @@
+//! The verbs that move the player: `go_to`, `look_at` and `use`. No map and no path: straight on, around what stands in the way,
+//! by the places the file names where that is not enough.
+
+use std::f32::consts::PI;
+
+use glam::{DVec3, Vec2};
+use serde::Deserialize;
+use sf_action::ActionClass;
+
+use crate::fight::{ON_IT, PRESS_TICKS};
+use crate::skill::around;
+use crate::{Eyes, Hands, Progress, Sight, Skill, Words};
+
+/// A place on the way is reached within this, m.
+const THERE_M: f64 = 0.75; // tunables: const (a step: nobody aims at it closer)
+/// Between two ways the walker weighs, degrees.
+const FAN_DEG: f32 = 15.0; // tunables: const (finer than a body's width at arm's length)
+/// So many of them to each side.
+const FAN: u8 = 9; // tunables: const (up to 135 degrees: farther is walking back)
+
+/// Where something is.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub enum Place {
+    /// Somebody or something in view, by name; of several, the nearest.
+    Thing(String),
+    /// East and south (x, z) in the world, m.
+    At(f64, f64),
+}
+
+/// A place the player looks for and then keeps in mind.
+#[derive(Clone, Debug)]
+struct Goal {
+    place: Place,
+    known: Option<DVec3>,
+}
+
+impl Goal {
+    fn new(place: Place) -> Self {
+        Self { place, known: None }
+    }
+
+    /// The way there on the ground, m; `None` before it was seen.
+    #[allow(clippy::cast_possible_truncation)] // near the player
+    fn way(&mut self, sight: &Sight, eyes: &dyn Eyes) -> Option<Vec2> {
+        let me = sight.me.at;
+        match &self.place {
+            Place::At(x, z) => self.known = Some(DVec3::new(*x, me.y, *z)),
+            Place::Thing(name) => self.known = eyes.find(name).map(|to| me + to.as_dvec3()).or(self.known),
+        }
+        self.known.map(|at| (at - me).as_vec3()).map(|to| Vec2::new(to.x, to.z))
+    }
+}
+
+/// Turns towards `way`, or looks round for what was not seen yet; whether the view is on it.
+fn look(sight: &Sight, skill: &Skill, way: Option<Vec2>, hands: &mut Hands) -> bool {
+    let view = sight.me.view;
+    let yaw = way.map_or(view.yaw + PI, |w| if w == Vec2::ZERO { view.yaw } else { w.x.atan2(w.y) });
+    hands.view = Some(skill.turned(view, yaw));
+    way.is_some() && around(yaw - view.yaw).abs() < ON_IT
+}
+
+fn dead() -> Progress {
+    Progress::Failed("the player died".to_owned())
+}
+
+/// Around what stands in the way.
+#[derive(Clone, Copy, Debug, Default)]
+struct Steering {
+    /// The side it goes round on, until the straight way is free again.
+    side: Option<f32>,
+}
+
+impl Steering {
+    /// The way to walk for one `far` off along `ahead`.
+    fn way(&mut self, ahead: Vec2, far: f32, looks_ahead: f32, eyes: &dyn Eyes) -> Vec2 {
+        let wanted = looks_ahead.min(far);
+        let room = |degrees: f32| {
+            let way = Vec2::from_angle(degrees.to_radians()).rotate(ahead);
+            (way, eyes.room(way, wanted))
+        };
+        let straight = room(0.0);
+        if straight.1 >= wanted {
+            self.side = None;
+            return straight.0;
+        }
+        let first = self.side.unwrap_or(1.0);
+        let side = |side: f32| (1..=FAN).map(move |i| (side, side * f32::from(i) * FAN_DEG));
+        let mut ways: Vec<_> = side(first).chain(side(-first)).collect();
+        if self.side.is_none() {
+            // Not going round anything yet: whichever turns off least.
+            ways.sort_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
+        }
+        let mut best = straight;
+        for (side, degrees) in ways {
+            let (way, free) = room(degrees);
+            if free >= wanted {
+                self.side = Some(side);
+                return way;
+            }
+            if free > best.1 {
+                best = (way, free);
+            }
+        }
+        best.0
+    }
+}
+
+/// `with: (to: Thing("<name>"), near: <m>, by: [(x, z), ...])`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoToArgs {
+    pub to: Place,
+    /// It stops so far from its middle, m.
+    pub near: f32,
+    /// Places to pass on the way.
+    #[serde(default)]
+    pub by: Vec<(f64, f64)>,
+}
+
+/// The verb `go_to`.
+#[derive(Clone, Debug)]
+pub struct GoTo {
+    near: f32,
+    /// The next one first.
+    goals: Vec<Goal>,
+    skill: Skill,
+    steering: Steering,
+}
+
+impl GoTo {
+    #[must_use]
+    pub fn new(args: GoToArgs, skill: Skill) -> Self {
+        let goals = args.by.into_iter().map(|(x, z)| Place::At(x, z)).chain([args.to]).map(Goal::new).collect();
+        Self { near: args.near, goals, skill, steering: Steering::default() }
+    }
+
+    pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {
+        if !sight.me.alive {
+            return dead();
+        }
+        #[allow(clippy::cast_possible_truncation)] // a step
+        while self.goals.len() > 1 && self.goals[0].way(sight, eyes).is_some_and(|w| w.length() < THERE_M as f32) {
+            self.goals.remove(0);
+        }
+        let last = self.goals.len() == 1;
+        let way = self.goals[0].way(sight, eyes);
+        let Some((ahead, far)) = way.map(|w| (w.normalize_or(Vec2::Y), w.length())) else {
+            look(sight, &self.skill, None, hands);
+            return Progress::Going;
+        };
+        if last && far <= self.near {
+            return Progress::Done;
+        }
+        look(sight, &self.skill, way, hands);
+        hands.stick = self.steering.way(ahead, if last { far - self.near } else { far }, self.skill.looks_ahead_m, eyes);
+        Progress::Going
+    }
+}
+
+/// `with: (at: Thing("<name>"))`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookAtArgs {
+    pub at: Place,
+}
+
+/// The verb `look_at`: turns the view until it is on it.
+#[derive(Clone, Debug)]
+pub struct LookAt {
+    goal: Goal,
+    skill: Skill,
+}
+
+impl LookAt {
+    #[must_use]
+    pub fn new(args: LookAtArgs, skill: Skill) -> Self {
+        Self { goal: Goal::new(args.at), skill }
+    }
+
+    pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {
+        let way = self.goal.way(sight, eyes);
+        if look(sight, &self.skill, way, hands) { Progress::Done } else { Progress::Going }
+    }
+}
+
+/// `with: (what: Thing("<name>"), says: ["<key or words>", ...])`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UseArgs {
+    pub what: Place,
+    /// What the prompt must say, all of it: else another thing beside it would do.
+    pub says: Vec<String>,
+}
+
+/// The verb `use`: turns to it, goes nearer until the prompt says what it should, and presses the use button once.
+#[derive(Clone, Debug)]
+pub struct Use {
+    goal: Goal,
+    says: Vec<String>,
+    skill: Skill,
+    pressed: u32,
+}
+
+impl Use {
+    /// # Errors
+    /// Nothing the prompt must say.
+    pub fn new(args: UseArgs, skill: Skill, words: Words) -> Result<Self, String> {
+        if args.says.is_empty() {
+            return Err("`says` is empty: any prompt would do".to_owned());
+        }
+        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0 })
+    }
+
+    pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {
+        if self.pressed >= PRESS_TICKS {
+            return Progress::Done;
+        }
+        if !sight.me.alive {
+            return dead();
+        }
+        let offered = sight.screen.prompt.as_ref().is_some_and(|p| self.says.iter().all(|w| p.contains(w.as_str())));
+        if self.pressed > 0 || offered {
+            self.pressed += 1;
+            hands.held.insert(ActionClass::Interact);
+            return Progress::Going;
+        }
+        let way = self.goal.way(sight, eyes);
+        if look(sight, &self.skill, way, hands) {
+            hands.stick = way.unwrap_or_default().normalize_or_zero();
+        }
+        Progress::Going
+    }
+}

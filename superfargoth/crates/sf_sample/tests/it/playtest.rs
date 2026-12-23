@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use sf_physics_bevy::Physics;
 use sf_playtest::{EventLog, Playthrough, Skill, Start, State};
 use sf_playtest_bevy::{Playtest, PlaytestPlugin, begin};
+use sf_save_bevy::SaveConfig;
 
 use super::*;
 
@@ -22,9 +23,17 @@ fn duel(skill: &str, seed: u64) -> (Playthrough, Skill) {
 
 /// Plays it to its end, one fixed tick per update.
 fn play((play, skill): &(Playthrough, Skill)) -> (State, EventLog) {
-    let Start::Level(level) = &play.start;
-    let mut run = Run::with(Content::load(level).expect("the level loads"), |app| {
+    let (level, menu) = match &play.start {
+        Start::Level(level) => (level.as_str(), false),
+        Start::MainMenu => ("start", true),
+    };
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut run = Run::built(Content::load(level).expect("the level loads"), menu.then(|| folder.path()), menu, |app| {
         app.add_plugins(PlaytestPlugin::<Physics>::default()).insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+        if let Some(mut saves) = app.world_mut().get_resource_mut::<SaveConfig>() {
+            // A file written beside the game is done when the disk is, not at a tick.
+            saves.background = false;
+        }
     });
     begin(run.app.world_mut(), play, skill).expect("every step has its verb");
     let test = |r: &Run| (r.app.world().resource::<Playtest>().state().clone(), r.app.world().resource::<Playtest>().log().clone());
@@ -61,6 +70,34 @@ fn one_fight_runs_twice_the_same_and_another_seed_another_way() {
         println!("{skill}, seed 2 parts at {other}");
         println!("{skill}: {state:?}\n{}", lines(&log));
     }
+}
+
+/// `playtests/job.ron`: new game, the job taken, the brute beaten, the medal paid, kept by a save, by a load and by Continue.
+#[test]
+fn the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same() {
+    let content = Content::load("start").expect("the sample's files load");
+    let file = Playthrough::read(content.vfs(), "job").expect("the playthrough reads");
+    let skill = Skill::read(content.vfs(), &file.skill).expect("the skill reads");
+    let files = (file, skill);
+    let (state, log) = play(&files);
+    assert_eq!(state, State::Passed, "\n{}", lines(&log));
+    println!("{}", lines(&log));
+    same(&log, &play(&files).1);
+}
+
+/// Under a screen that pauses the game the limit counts on, and what is not on the screen is not found there.
+#[test]
+fn a_medal_nobody_was_paid_is_missed_in_the_open_list() {
+    const PLAY: &str = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [
+        (do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal")], limit: 120)])"#;
+    let skill = duel("careful", 1).1;
+    let files = |text: &str| (Playthrough::parse("p", text).expect("it reads"), skill.clone());
+    let State::Failed(f) = play(&files(PLAY)).0 else { panic!("it passed") };
+    assert!(f.step == 2 && f.why.contains("Medal") && f.why.contains("120"), "{f}");
+    let refused = std::panic::catch_unwind(|| play(&files(&PLAY.replacen("gameplay.items", "gameplay.itms", 1))));
+    let why = refused.expect_err("a key nobody has").downcast::<String>().expect("a message");
+    assert!(why.contains("step 2") && why.contains("gameplay.itms"), "{why}");
 }
 
 #[test]
