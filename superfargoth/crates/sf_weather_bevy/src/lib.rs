@@ -63,6 +63,8 @@ mod tests;
 mod counts;
 #[cfg(test)]
 mod lightning_tests;
+#[cfg(test)]
+mod surface_tests;
 
 /// `sky.haze.scale`: x the weather's haze (aerosol density of the sky medium) after its hour curve and any
 /// [`WeatherOverrides::haze`]. A look knob over the records (cloud lab "Image" tab, WE-23): 1 = the weather's own.

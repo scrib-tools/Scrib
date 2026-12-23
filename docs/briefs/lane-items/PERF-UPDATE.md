@@ -15,7 +15,7 @@ cursors before `||`. A change seen by the condition is still seen by the skipped
    spawned or warming, or `pool.outdoors` differing from the precipitation switch. Check first: the order against the writers of `Precip.enabled` (`exterior.rs:1889`, `1919`).
 4. [ ] **`sf_audio_bevy`** `lib.rs:272` (net about 7): the eight request handlers in one set. Runs on an unread request, a voice without a sink, changed volumes/mute/outdoors, `mixer.outdoor` moving, ambience
    beds, an unstarted emitter, a slide. Pitfall: `play_contacts` advances its clock every frame (`contacts.rs:153`); after a pause `wait(gap - dt)` first, then `tick(dt)`. `log_events` becomes a helper at the writers.
-5. [ ] **Less work, same systems:** `region_one_shot_sets` compares in place instead of building a `Vec`; `duck_buses` skips buses without a rule; `surface::advance` marks `WorldSurface` changed every frame:
-   return first when nothing steps (`==`, not `<=`: a clock set back must rewrite `t_h`).
+5. [ ] **Less work, same systems:** `region_one_shot_sets` compares in place instead of building a `Vec`; `duck_buses` skips buses without a rule.
+   [x] `surface::advance` marks `WorldSurface` changed only for a step, a new grid or a clock set back (it compares the generation and `t_h`; nobody reads that mark yet).
 
 Not worth it: single small systems whose condition costs as much (`gate_fade`, `keys`, `notices`, `emit_cues`, door sounds). `evaluate` and `update_map` less often is the only larger gain, but it changes the look: a switch, off.
