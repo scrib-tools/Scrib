@@ -263,7 +263,7 @@ the game:
 - [x] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
   Arbrume (`superfargoth/docs/research/flora-gen-sweep-a-2026-12-20.md`). Checked without eyes: valid meshes, triangle budgets per LOD, same
   seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files:
-  done 2026-12-22 (scrib-worldgen ff4b5dd0, `docs/specs/trees.md`); the look waits for the owner, triangle budgets are guesses. Later: more species, bushes, ferns.
+  done 2026-12-22 (scrib-worldgen ff4b5dd0, `docs/specs/trees.md`); the look FAILED 2026-12-23 ("terrible, low poly, wrong textures", far from SpeedTree): not in the game, not in V1; next is a comparison with real models (ledger worldgen). Later: more species, bushes, ferns.
 
 - [~] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
   data. **Stops** (owner 2026-12-22) after rocks and forests are placed and a level to walk in opens (reuse the `world:<folder>` scene cell). Later: rivers,
