@@ -31,10 +31,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_actors::NPC_KIND;
-use mw_actors::body::body_inventory;
+use mw_actors::body::{BodyInventory, body_inventory};
 use mw_actors_bevy::held::EquippedHeld;
 use mw_interaction::{DefaultAction, runs_default};
-use mw_rpg::{MwEquipRules, MwSlot, worn_items};
+use mw_rpg::{MwEquipRules, MwSlot, is_restocking, worn_items};
 use mw_walkers_bevy::physics::Dead;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
@@ -180,19 +180,22 @@ pub fn seed_body(db: &RecordDb, kind: &str, id: &RecordId) -> CharacterRpg {
     for (item, count) in &body.stacks {
         let _ = store.loadout.add(gold_as_001(item), *count, Attrs::new());
     }
-    let rules = MwEquipRules::from_records(db);
+    wear_look(&MwEquipRules::from_records(db), &mut store.loadout, &body, id);
+    store
+}
+
+/// Equips in `loadout` what the look of `id` wears and holds (`body`). A piece it has both to keep and restocking is the one to
+/// keep: a shop's endless stack stays whole.
+pub(crate) fn wear_look(rules: &MwEquipRules, loadout: &mut Loadout, body: &BodyInventory, id: &RecordId) {
     for item in body.worn.iter().chain(&body.held) {
-        let free = {
-            let loadout = &store.loadout;
-            loadout.inventory().stacks().iter().find(|s| s.item == *item && !loadout.equipped().any(|(_, e)| e == s.id)).map(|s| s.id)
-        };
+        let stacks = loadout.inventory().stacks().iter();
+        let free = stacks.filter(|s| s.item == *item && !loadout.is_equipped(s.id)).min_by_key(|s| is_restocking(&s.attrs)).map(|s| s.id);
         if let Some(stack) = free
-            && let Err(e) = rules.equip(&mut store.loadout, stack)
+            && let Err(e) = rules.equip(loadout, stack)
         {
-            debug!("search {id}: {item} not equipped ({e:?})");
+            debug!("{id}: {item} not equipped ({e:?})");
         }
     }
-    store
 }
 
 /// The record ids in a loadout's hands, carried right first.

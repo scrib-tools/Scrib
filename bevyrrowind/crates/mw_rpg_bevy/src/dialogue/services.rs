@@ -31,8 +31,7 @@
 //!   Mercantile use goes on the player's sheet ([`mw_rpg::mercantile_use`], slice A2b).
 //! - `mwworld/containerstore.cpp` `fill` (the NPC's inventory list, levelled lists resolved;
 //!   negative counts restock): a merchant's stock is seeded from its record on first access
-//!   ([`seed_store`]), its armor and clothing worn (first piece per slot, as
-//!   [`mw_rpg::record_outfit`]; `OpenMW`'s `autoEquip` picks by value, not modelled).
+//!   ([`super::shop_stock`]), what it visibly wears and holds equipped and so not for sale.
 //! - `mwgui/trainingwindow.cpp` `onTrainingSelected` / `onTrainingFinished` (rules in
 //!   [`mw_rpg::training_purchase`]): the skill rises as a trainer level-up
 //!   (`skillLevelUp(player, skill, "trainer")`: `IncreaseSource::Training`, which counts toward
@@ -49,11 +48,11 @@ use std::borrow::Cow;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_rpg::{
-    BarterTerms, Calendar, MwRuleDialogue, MwEquipKind, MwEquipRules, MwService, MwServiceRules,
+    BarterTerms, Calendar, MwRuleDialogue, MwService, MwServiceRules,
     MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, SpellSale, TrainingSheets,
-    advance_calendar, is_gold, persuader_stats, record_entry_stack,
+    advance_calendar, persuader_stats,
 };
-use sf_records::{RecordDb, RecordId};
+use sf_records::RecordId;
 use sf_rpg::service::{
     Currency, DealVeto, EntryId, Holdings, LabelRef, MerchantMoney, OpenError, Purchase, ServiceCtx, ServiceEffect,
     ServiceEntry, ServiceEvent, ServiceEventKind, ServiceKind, ServiceOffer, ServiceRequest,
@@ -72,11 +71,11 @@ use sf_effects_bevy::EffectCommand;
 use sf_effects_bevy::sf_effects::EffectOp;
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick};
-use tes3::esp::{LeveledItem, Npc};
 
 use super::persuasion::gmst_text;
+use super::shop_stock::seed_store;
 use super::{DialogueSheets, Rpg, Talk, View, id, player_key};
-use crate::inventory::GOLD;
+use crate::inventory::{GOLD, player_level};
 
 /// Morrowind's trade settings: gold (`gold_001`) is the money, and the player may haggle.
 pub fn trade_config() -> TradeConfig {
@@ -241,44 +240,6 @@ impl MwTradeHost for View<'_> {
     }
 }
 
-/// An NPC's store seeded from its record's inventory list: levelled lists skipped (no levelled
-/// items yet), a negative count a restocking stack ([`record_entry_stack`]), gold as
-/// [`GOLD`], armor and clothing worn (module docs).
-pub fn seed_store(records: &RecordDb, base: &RecordId) -> CharacterRpg {
-    let mut store = CharacterRpg::default();
-    let Some(npc) = records.get::<Npc>(base) else {
-        return store;
-    };
-    let equip = MwEquipRules::from_records(records);
-    for (count, item) in &npc.inventory {
-        let item = id(item.as_str());
-        if records.get::<LeveledItem>(&item).is_some() {
-            debug!("services: {base}'s levelled list {item} skipped (no levelled items yet)");
-            continue;
-        }
-        let (n, attrs) = record_entry_stack(*count);
-        if n == 0 {
-            continue;
-        }
-        let item = if is_gold(&item) { id(GOLD) } else { item };
-        let Ok(stack) = store.loadout.add(item.clone(), n, attrs) else {
-            continue;
-        };
-        if *count > 0
-            && let Some(kind @ (MwEquipKind::Armor(_) | MwEquipKind::Clothing(_))) =
-                equip.kind(&item)
-            && kind
-                .slots()
-                .0
-                .iter()
-                .any(|s| store.loadout.slot(s.id()).is_none())
-        {
-            let _ = equip.equip(&mut store.loadout, stack);
-        }
-    }
-    store
-}
-
 impl Rpg {
     /// Game time as the services, journal and effects read it: the game clock's instant at the
     /// last [`sync_clock`] (`GameTime::from`, rounded down to the minute; clock.md). Without a
@@ -311,14 +272,15 @@ impl Rpg {
         GameTime { day, minute }
     }
 
-    /// The provider's store, seeded from its record on first access ([`seed_store`]).
-    pub(super) fn npc_store(&mut self, key: ActorKey) -> &mut CharacterRpg {
+    /// The provider's store, seeded from its record on first access, its levelled lists at the player's `level` then
+    /// ([`seed_store`]). One that exists is left as it is, a loaded one too.
+    pub(super) fn npc_store(&mut self, key: ActorKey, level: u16) -> &mut CharacterRpg {
         let records = &self.content.records;
         let base = self.content.actors.get(&key).map(|a| a.facts.id.clone());
         self.state
             .inventories
             .entry(key)
-            .or_insert_with(|| base.map(|b| seed_store(records, &b)).unwrap_or_default())
+            .or_insert_with(|| base.map(|b| seed_store(records, &b, key, level)).unwrap_or_default())
     }
 
     /// The service context of `talk`'s player with its speaker, now.
@@ -665,7 +627,7 @@ impl Rpg {
             return;
         }
         // The merchant's stock exists before the session reads it.
-        self.npc_store(ctx.provider);
+        self.npc_store(ctx.provider, player_level(sheets));
         // TODO(co-op): the host's claim table (rpg.md "Co-op"); one conversation for now.
         let mut claims = Conversations::default();
         let _ = claims.claim(ctx.provider, ctx.player);
@@ -886,7 +848,7 @@ impl Rpg {
         sheets: &dyn MwSheets,
     ) {
         for command in settlement.commands {
-            if let Err(e) = self.apply_item_command(command.clone()) {
+            if let Err(e) = self.apply_item_command(command.clone(), sheets) {
                 warn!("services: settling {command:?}: {e}");
             }
         }
@@ -999,12 +961,13 @@ impl Rpg {
             .map_or(0, |g| g.as_f32() as i32)
     }
 
-    /// An item command on the host's inventories (`MoveStack` between two of them).
-    fn apply_item_command(&mut self, command: RpgCommand) -> Result<Vec<RpgEvent>, String> {
+    /// An item command on the host's inventories (`MoveStack` between two of them); an actor's store it is the first to
+    /// need is seeded at the player's level ([`Rpg::npc_store`]).
+    fn apply_item_command(&mut self, command: RpgCommand, sheets: &dyn MwSheets) -> Result<Vec<RpgEvent>, String> {
         let holder = command.holder().ok_or("no holder")?;
         if let Some(to) = command.target() {
             if let Holder::Actor(key) = to {
-                self.npc_store(key);
+                self.npc_store(key, player_level(sheets));
             }
             // Take the source out so both sides can be borrowed; put it back whatever happens.
             let mut source = self.take_character(holder).ok_or("no source")?;
@@ -1019,7 +982,7 @@ impl Rpg {
             return result;
         }
         if let Holder::Actor(key) = holder {
-            self.npc_store(key);
+            self.npc_store(key, player_level(sheets));
         }
         self.character_mut(holder)
             .ok_or("no holder")?
@@ -1053,10 +1016,10 @@ impl Rpg {
     }
 
     /// `amount` of the currency leaves the player ([`payment_command`]) into the provider's pool; nothing moves when the
-    /// player does not have it. Whether it was paid.
+    /// player does not have it. Whether it was paid. The command is on the player's own purse: it seeds no store.
     pub(super) fn pay(&mut self, ctx: &ServiceCtx, amount: i64) -> bool {
         let pay = payment_command(ctx.player, &trade_config().currency, amount);
-        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c)) {
+        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c, &NoSheets)) {
             warn!("services: paying {amount}: {e}");
             return false;
         }
@@ -1154,7 +1117,7 @@ impl Rpg {
                     self.pass_time(hours);
                 }
                 ServiceEffect::SetAttr { holder, stack, key, value } => {
-                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }) {
+                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }, sheets) {
                         warn!("services: {stack:?} of {holder:?}: {e}");
                     }
                 }
@@ -1375,13 +1338,14 @@ pub(super) mod tests {
     use mw_game_core::player::HOST_KEY;
     use mw_rpg::ATTR_RESTOCK;
     use mw_stats::{MwGmst, MwTable, SkillInfo, openmw_rules};
+    use sf_records::RecordDb;
     use sf_rpg::service::{ServiceShape, Side};
     use sf_rpg::{AttrValue, Attrs, StackId};
     use sf_rpg_ui::ActionId;
     use sf_stats_bevy::sf_stats::{Inputs, Sheet, StatOp, StatOwner};
     use tes3::esp::{
         Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterFunction,
-        FilterType, FilterValue, GameSetting, GameSettingValue, MiscItem, ServiceFlags,
+        FilterType, FilterValue, GameSetting, GameSettingValue, MiscItem, Npc, ServiceFlags,
     };
 
     use super::super::PERSUASION_ACTION;
@@ -2103,7 +2067,7 @@ mod calendar_tests {
     use std::sync::Arc;
 
     use bevy_app::{App, Update};
-    use sf_records::{RecordFormat, apply_record_file};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
     use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
     use tes3::esp::{GlobalValue, GlobalVariable};
 

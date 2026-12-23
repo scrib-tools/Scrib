@@ -121,6 +121,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   castable ones of the seller's book and record the player lacks, no race powers; an autocalc seller's are computed
   (`mw_effects::auto_npc_spells`, learned in `attach_actor_stats`). A bought one waits in `Rpg::paid_spells`, known to the
   lists, until the fixed tick puts it in the book (`services::teach_spells`).
+  Merchant stock (`dialogue/shop_stock.rs` `seed_store`, by `Rpg::npc_store`): an actor's store is filled once, at the first
+  service opened or script item change, then saved and never refilled; a negative count is a restocking stack (`mw.restock`,
+  sold without running out, the mark never leaves the shop: `inventory::move_stack`). Levelled lists roll by the actor's
+  key and the player's level then, except one the look took something worn or held from: that gives the look's own pick
+  (`LevelledSeed::BY_RECORD`). Worn and held pieces are equipped, so not for sale; a search of the body opens the same store.
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the

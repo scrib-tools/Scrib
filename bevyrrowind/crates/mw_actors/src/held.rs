@@ -429,6 +429,11 @@ pub fn inventory_stacks<'s>(db: &RecordDb, base: &RecordId, inventory: impl Into
 /// The items entry `index` of `base`'s inventory (`count` of `item`) gives: [`mw_rpg::initial_items`]
 /// with the entry's own roll from `seed` (chance none, player level, nested lists).
 pub fn entry_items(db: &RecordDb, base: &RecordId, index: usize, count: i32, item: &str, seed: LevelledSeed) -> Vec<RecordId> {
-    let mut roll = seed.roll(base, index);
-    initial_items(db, &RecordId::new(item), count, seed.player_level, &mut roll).into_iter().map(|(item, _)| item).collect()
+    entry_stacks(db, base, index, count, item, seed).into_iter().map(|(item, _)| item).collect()
+}
+
+/// [`entry_items`] with each item's count, as [`inventory_stacks`] gives them: for a store that rolls some entries as the look
+/// does and others by the actor (`mw_rpg_bevy` `dialogue::shop_stock`).
+pub fn entry_stacks(db: &RecordDb, base: &RecordId, index: usize, count: i32, item: &str, seed: LevelledSeed) -> Vec<(RecordId, u32)> {
+    initial_items(db, &RecordId::new(item), count, seed.player_level, &mut seed.roll(base, index))
 }
