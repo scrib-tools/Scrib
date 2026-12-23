@@ -1,5 +1,9 @@
 # Order for the cloud lane `claude/lane-answers`
 
+**First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `mw_rpg_bevy` (38 systems in the fixed step, 149 in `Update`) and `mw_scripts_bevy`. First `dialogue::global_scripts::tick_global_scripts`, then the sets whose window or service is closed. `dialogue::fight_disposition::derive_fight_setting` works out disposition for every actor every tick: only when an input changed.
+This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
+
+
 You are the ANSWERS builder of Scrib (Rust, Bevy 0.20): objects and people that answer what the player and the quest scripts do. An unattended cloud session: nobody answers questions or looks at pictures. Branch: `claude/lane-answers`. The owner wants a playable game as early as possible, well before 24 December 2026.
 
 # Start

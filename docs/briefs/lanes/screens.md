@@ -1,5 +1,9 @@
 # Order for the cloud lane `claude/lane-screens`
 
+**First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `sf_ui_screens` (97 systems in `Update`), `sf_ui_bevy`, `sf_ui_css`: a closed screen costs nothing, an open one only what changed. Crafting waits, whatever its sheet's state; finish the sheet if it is nearly done.
+This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
+
+
 You are the SCREENS AND SERVICES builder of Scrib (Rust, Bevy 0.20): an unattended cloud session. Nobody answers questions. Branch: `claude/lane-screens`. The owner wants as much finished, working player features as possible, as early as possible, well before 24 December 2026.
 
 # Start

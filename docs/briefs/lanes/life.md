@@ -1,5 +1,9 @@
 # Order for the cloud lane `claude/lane-life`
 
+**First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `mw_walkers_bevy`: the largest share of the fixed step (68 systems there, 41 in `Update`). People far away, asleep, sitting or standing still first. `moves::refresh` is already repaired on `night/batch6` (e2ff83565).
+This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
+
+
 You are the LIFE builder of Scrib (Rust, Bevy 0.20): an unattended cloud session. Nobody answers questions or looks at pictures. Branch: `claude/lane-life`. The owner wants as much finished, working game and engine as possible, as early as possible, well before 24 December 2026. The engine (`superfargoth/`) is the product; Morrowind (`bevyrrowind/`) is a showcase.
 
 # Start

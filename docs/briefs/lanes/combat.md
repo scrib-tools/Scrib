@@ -1,5 +1,9 @@
 # Order for the cloud lane `claude/lane-combat`
 
+**First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `sf_ai_bevy` (30 systems in the fixed step), `sf_combat_bevy`, `sf_crime_bevy` (23), `mw_crime_bevy` (28). Nobody fights, steals or watches: nearly nothing runs. Aiming waits; finish its sheet if it is nearly done.
+This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
+
+
 You are the COMBAT builder of Scrib (Rust, Bevy 0.20): an unattended cloud session. Nobody answers questions or looks at pictures. Branch: `claude/lane-combat`. The owner wants as much finished, working player features as possible, as early as possible, well before 24 December 2026.
 
 # Start

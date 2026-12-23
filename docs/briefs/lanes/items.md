@@ -1,5 +1,9 @@
 # Order for the cloud lane `claude/lane-items`
 
+**First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `sf_effects_bevy`, `mw_environment_bevy` (`swim::swim` and `breath::breathe` run for everybody every tick, in water or not), `sf_weather_bevy`, `mw_saves_bevy`, `sf_audio_bevy`, `mw_audio_bevy`. The second half of the magic engine waits: leave it committed, off, with its state and next step written down.
+This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
+
+
 You are the ITEMS builder of Scrib (Rust, Bevy 0.20): what items can do, as data, for any game. An unattended cloud session: nobody answers questions or looks at pictures. The owner wants a playable game as early as possible, well before 24 December 2026.
 
 # Start

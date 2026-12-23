@@ -31,3 +31,4 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
      queued or running, push only with the mark.
    - Instead of the runs in between, run clippy and the named tests of what you touched in your own session, as before. A red run is repaired in one push without the mark.
    - READY only ever names a hash whose own run is green, never one with the mark.
+7. **Optimization comes before new features** (owner, 2026-12-23, 15:45): `docs/briefs/lanes/PERF.md`. Lanes `touch`, `menu`, `climb` and `people` go on with their own rows, and nothing they add may run when it has nothing to do.

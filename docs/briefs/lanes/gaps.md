@@ -1,5 +1,9 @@
 # Order for the cloud lane `claude/lane-gaps`
 
+**First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `mw_player_bevy` (42 systems in the fixed step, 45 in `Update`) and `mw_interaction_bevy` (12 and 23). First `update_focus`, the `tune` systems that copy tunables every frame, and `creature_fighters::start_rig_builds`.
+This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
+
+
 You are the GAPS builder of Scrib (Rust, Bevy 0.20): the small missing things that keep the game from being playable. An unattended cloud session: nobody answers questions or looks at pictures. Branch: `claude/lane-gaps`. The owner wants a playable game as early as possible, well before 24 December 2026.
 
 # Start
