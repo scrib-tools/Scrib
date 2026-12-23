@@ -39,6 +39,7 @@ use crate::inventory::{
     weight_text,
 };
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, role, show, spawn_framed_button,
 };
@@ -606,6 +607,28 @@ pub(crate) fn sync_container(
                 focus.set(wanted, FocusCause::Navigated);
             }
         }
+    }
+}
+
+impl ContainerScreen {
+    /// What the buttons do now (`legend.rs`; checked against [`container_input`] and [`on_container_button`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        if self.count.is_some() {
+            return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        let view = self.view(self.active);
+        // A single piece moves whole, as with Confirm.
+        let counts = view.focus().and_then(|s| view.row(s)).is_some_and(|r| r.stack.count > 1);
+        let theirs = if self.title.is_empty() { &own.previous } else { &self.title };
+        words([
+            // With both panes empty the focus is on Close.
+            (true, UiAction::Confirm, &own.select),
+            (self.active == ContainerSide::Player, UiAction::TabPrev, theirs),
+            (self.active == ContainerSide::Container, UiAction::TabNext, &labels.inventory),
+            (counts, UiAction::Context1, &labels.take_count),
+            (!self.container.rows().is_empty(), UiAction::Context2, if self.owned { &labels.take_all_owned } else { &labels.take_all }),
+            (true, UiAction::Back, if self.held.is_some() { &labels.cancel } else { &labels.back }),
+        ])
     }
 }
 

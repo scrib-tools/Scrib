@@ -43,6 +43,7 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, centred_window, classes, label, label_in, part, part_as, part_with, relabel, role,
     set_disabled, spawn_button, spawn_framed_button,
@@ -818,6 +819,19 @@ pub(crate) fn scroll_dialogue(
             pos.y = (pos.y + (top - log_top) * log.inverse_scale_factor()).max(0.0);
         }
         parts.scroll_to = None;
+    }
+}
+
+impl DialogueScreen {
+    /// What the buttons do now (`legend.rs`; checked against `DialogueView::nav`).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        let submenu = self.view.submenu().is_some();
+        words([
+            (self.view.focus().is_some(), UiAction::Confirm, &own.select),
+            (submenu, UiAction::Back, &labels.back),
+            // Not while an answer is due.
+            (!submenu && self.view.can_goodbye(), UiAction::Back, &labels.goodbye),
+        ])
     }
 }
 

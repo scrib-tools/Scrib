@@ -51,6 +51,7 @@ use crate::carry::{self, CarryParts, CarryView};
 use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role,
     show, spawn_bar, spawn_button, spawn_framed_button,
@@ -1878,6 +1879,30 @@ pub(crate) fn weight_text(labels: &ScreenLabels, enc: Encumbrance) -> String {
     match enc.capacity {
         Some(cap) => format!("{} {:.0}/{cap:.0}", labels.weight, enc.carried),
         None => format!("{} {:.0}", labels.weight, enc.carried),
+    }
+}
+
+impl InventoryScreen {
+    /// What the buttons do now in the window (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
+    /// The Carry and Wear views name theirs in their own footer.
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        if self.layout != InventoryLayout::Window {
+            return Words::new();
+        }
+        if self.count.is_some() {
+            return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        let focused = self.view.focus().and_then(|s| self.view.row(s));
+        let (tabs, held) = (self.view.tabs().len() > 1, self.held.is_some());
+        words([
+            (focused.is_some(), UiAction::Confirm, &own.select),
+            (tabs, UiAction::TabPrev, &own.previous),
+            (tabs, UiAction::TabNext, &own.next),
+            (focused.is_some_and(|r| r.stack.count > 1), UiAction::Context1, &labels.split),
+            (focused.is_some() && !held, UiAction::Context2, &own.move_item),
+            // It puts a held stack back first.
+            (true, UiAction::Back, if held { &labels.cancel } else { &labels.back }),
+        ])
     }
 }
 

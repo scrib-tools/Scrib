@@ -52,6 +52,7 @@ use sf_ui_bevy::{
 use crate::inventory::{SplitDialog, Tooltip, move_ghost, spawn_ghost};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, label_in, panel_as, part, part_as, relabel, role,
     set_disabled, show, spawn_button, spawn_framed_button,
@@ -1029,6 +1030,51 @@ fn direction_nav(view: &TradeView, direction: CompassOctant) -> Option<TradeNav>
         _ if right => TradeNav::Pane(TradePane::Player),
         _ => TradeNav::Pane(TradePane::Provider),
     })
+}
+
+impl TradeScreen {
+    /// What the buttons do now (`legend.rs`; checked against `TradeView::nav` and [`on_trade_activate`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, service: &ServiceLabels) -> Words {
+        let view = &self.view;
+        if view.count_dialog().is_some() {
+            return words([
+                (true, UiAction::Confirm, &labels.ok),
+                (true, UiAction::TabPrev, &own.less),
+                (true, UiAction::TabNext, &own.more),
+                (true, UiAction::Back, &labels.cancel),
+            ]);
+        }
+        let (deal, focus) = (view.deal(), view.focus());
+        let in_pane = matches!(focus, TradeFocus::Pane(_));
+        // Pieces Confirm would take over; with a single one the count is not asked.
+        let pieces = match focus {
+            TradeFocus::Pane(_) => view.focused_stack().filter(|(p, s)| view.price(*p, *s).is_some()).map_or(0, |(p, s)| view.available(p, s)),
+            TradeFocus::Line(line) => deal.buy.iter().chain(&deal.sell).find(|l| l.line == line).map_or(0, |l| l.count),
+            _ => 0,
+        };
+        let accepts = deal.problem.is_none() && !view.is_accepting();
+        let selects = match focus {
+            TradeFocus::Pane(_) | TradeFocus::Line(_) => pieces > 0,
+            TradeFocus::Offer => false,
+            TradeFocus::Accept => accepts,
+            TradeFocus::Cancel => true,
+        };
+        let offer = focus == TradeFocus::Offer;
+        let theirs = if self.title.is_empty() { &own.previous } else { &self.title };
+        words([
+            (selects, UiAction::Confirm, &own.select),
+            (offer, UiAction::TabPrev, &own.less),
+            (offer, UiAction::TabNext, &own.more),
+            (!offer && focus != TradeFocus::Pane(TradePane::Provider), UiAction::TabPrev, theirs),
+            (!offer && focus != TradeFocus::Pane(TradePane::Player), UiAction::TabNext, &labels.inventory),
+            (pieces > 1, UiAction::Context1, &service.how_many),
+            (accepts, UiAction::Context2, &service.accept),
+            (deal.haggle && deal.haggled, UiAction::Context3, &service.reset_offer),
+            (in_pane, UiAction::Context4, &own.deal),
+            // From the bar Back goes to the pane first.
+            (true, UiAction::Back, if in_pane { &service.cancel } else { &labels.back }),
+        ])
+    }
 }
 
 /// A UI action as the view's navigation. Confirm arrives as `Activate` on the focused part.

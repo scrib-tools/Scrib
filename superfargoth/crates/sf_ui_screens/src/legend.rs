@@ -1,20 +1,27 @@
 //! The button legend: one line at the bottom that names the pad's buttons of the open screen and what they do now. Only while
-//! a pad is in use, and never for the HUD layer (play). Every screen says its own list ([`legend_of`]'s arms, from its live
+//! a pad is in use, and never for the HUD layer (play). Every screen says its own list ([`legend_of`]; from its live
 //! state, checked against its input function); the buttons come from the live keymap, so a rebind or another pad family shows
 //! at once. The Carry and Wear views name their verbs in their own footer and give no list here.
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use bevy_input_focus::InputFocus;
 use bevy_picking::Pickable;
 use bevy_ui::prelude::*;
+use bevy_ui::{InteractionDisabled, ScrollPosition};
 use sf_ui::Layer;
-use sf_ui_bevy::{Device, GamepadFamily, InputMode, ScreenStackRes, UiAction, UiKeymap, UiRebinder, UiScreenRoot, UiStyleRoot, screen_z};
+use sf_ui_bevy::{
+    Device, GamepadFamily, InputMode, MessageBoxView, MessageBoxes, ReaderLabels, ReaderLayout, ReaderState, RichReader, ScreenStackRes, UiAction,
+    UiKeymap, UiRebinder, UiScreenRoot, UiStyleRoot, screen_z,
+};
 
+use crate::keybinds::{KeybindCell, KeybindsParts};
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, part, show};
 use crate::{
-    ChargenBody, ChargenPart, ChargenScreen, DeathScreen, LevelUpPart, LevelUpScreen, MainMenuScreen, MapScreen, PauseMenuScreen, RestScreen,
-    SaveLoadScreen, SheetScreen,
+    ChargenBody, ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
+    KeybindsScreen, LevelUpPart, LevelUpScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
+    SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, SweetSpotScreen, TradeScreen, screen_of,
 };
 
 /// The legend is shown (`ui.legend.enabled`; the game binds it).
@@ -29,17 +36,48 @@ pub struct LegendLabels {
     pub next: String,
     pub zoom_in: String,
     pub zoom_out: String,
+    /// A number down, up.
+    pub less: String,
+    pub more: String,
+    /// Takes an input off its action.
+    pub clear: String,
+    /// To the trade's deal.
+    pub deal: String,
+    /// Picks a stack up, to put it elsewhere.
+    pub move_item: String,
+    /// Held: turns the lock.
+    pub turn: String,
+    /// Tries the lock by chance.
+    pub auto: String,
 }
 
 impl Default for LegendLabels {
     fn default() -> Self {
         let s = |t: &str| t.to_owned();
-        Self { select: s("Select"), previous: s("Previous"), next: s("Next"), zoom_in: s("Zoom in"), zoom_out: s("Zoom out") }
+        Self {
+            select: s("Select"),
+            previous: s("Previous"),
+            next: s("Next"),
+            zoom_in: s("Zoom in"),
+            zoom_out: s("Zoom out"),
+            less: s("Less"),
+            more: s("More"),
+            clear: s("Clear"),
+            deal: s("The deal"),
+            move_item: s("Move"),
+            turn: s("Turn (hold)"),
+            auto: s("Try your luck"),
+        }
     }
 }
 
 /// What a screen's buttons do now.
 pub(crate) type Words = Vec<(UiAction, String)>;
+
+/// The entries that are live now.
+pub(crate) fn words<const N: usize>(list: [(bool, UiAction, &str); N]) -> Words {
+    list.into_iter().filter(|(live, ..)| *live).map(|(_, action, word)| (action, word.to_owned())).collect()
+}
 
 /// The screens that give a list, by component on the root.
 #[derive(SystemParam)]
@@ -53,6 +91,71 @@ pub(crate) struct Screens<'w, 's> {
     map: Query<'w, 's, &'static MapScreen>,
     chargen: Query<'w, 's, &'static ChargenScreen>,
     saves: Query<'w, 's, &'static SaveLoadScreen>,
+    options: Query<'w, 's, &'static OptionsScreen>,
+    keybinds: Query<'w, 's, (&'static KeybindsScreen, &'static KeybindsParts)>,
+    keybind_cells: Query<'w, 's, &'static KeybindCell>,
+    journal: Query<'w, 's, &'static JournalUi>,
+    dialogue: Query<'w, 's, &'static DialogueScreen>,
+    inventory: Query<'w, 's, &'static InventoryScreen>,
+    container: Query<'w, 's, &'static ContainerScreen>,
+    trade: Query<'w, 's, &'static TradeScreen>,
+    services: Query<'w, 's, &'static ServiceListScreen>,
+    craft: Query<'w, 's, &'static CraftScreen>,
+    compose: Query<'w, 's, &'static ComposeScreen>,
+    sweet_spot: Query<'w, 's, &'static SweetSpotScreen>,
+    readers: Query<'w, 's, (Entity, &'static RichReader, &'static ReaderState)>,
+    boxes: Query<'w, 's, (), With<MessageBoxView>>,
+    asked: Option<Res<'w, MessageBoxes>>,
+    reader_labels: Option<Res<'w, ReaderLabels>>,
+    service_labels: Res<'w, ServiceLabels>,
+    keymap: Option<Res<'w, UiKeymap>>,
+    rebinder: Option<Res<'w, UiRebinder>>,
+    // What the router's Confirm would press, on the screens that leave the focus to it.
+    focus: Option<Res<'w, InputFocus>>,
+    disabled: Query<'w, 's, (), With<InteractionDisabled>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    scrolls: Query<'w, 's, (&'static ScrollPosition, &'static ComputedNode)>,
+}
+
+impl Screens<'_, '_> {
+    /// The focus is on something live in `root`.
+    fn focused_in(&self, root: Entity) -> bool {
+        let focus = self.focus.as_ref().and_then(|f| f.get());
+        focus.is_some_and(|f| !self.disabled.contains(f) && screen_of(f, &self.parents, |e| e == root).is_some())
+    }
+
+    /// A book or scroll: `sf_ui_bevy`'s `reader_input`; the router closes it on Back.
+    fn reader(&self, root: Entity, own: &LegendLabels) -> Option<Words> {
+        let (_, reader, state) = self.readers.iter().find(|(e, ..)| screen_of(*e, &self.parents, |e| e == root).is_some())?;
+        let labels = self.reader_labels.as_ref()?;
+        let (back, on) = match reader.layout {
+            ReaderLayout::Book => (state.view() > 0, state.view() + 1 < state.view_count()),
+            ReaderLayout::Scroll => {
+                let at = state.viewport().and_then(|v| self.scrolls.get(v).ok());
+                at.map_or((false, false), |(pos, node)| {
+                    let hidden = (node.content_size().y - node.size().y) * node.inverse_scale_factor();
+                    (pos.y > 0.0, pos.y + 1.0 < hidden)
+                })
+            }
+        };
+        Some(words([
+            (self.focused_in(root), UiAction::Confirm, &own.select),
+            (back, UiAction::TabPrev, &own.previous),
+            (on, UiAction::TabNext, &own.next),
+            (reader.takeable, UiAction::Context1, &labels.take),
+            (true, UiAction::Back, &labels.close),
+        ]))
+    }
+
+    /// A message box: Back picks its cancel button, if it has one.
+    fn message(&self, root: Entity, own: &LegendLabels) -> Option<Words> {
+        let asked = self.asked.as_ref()?.0.current().filter(|_| self.boxes.contains(root))?;
+        let cancel = asked.cancel.and_then(|i| asked.buttons.get(i));
+        Some(words([
+            (self.focused_in(root), UiAction::Confirm, &own.select),
+            (cancel.is_some(), UiAction::Back, cancel.map_or("", |c| c)),
+        ]))
+    }
 }
 
 /// The list of the screen on `root`; empty for one that gives none.
@@ -115,6 +218,31 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
             say(s.model.can_delete && saved, UiAction::Context1, &labels.delete);
             say(true, UiAction::Back, &labels.back);
         }
+    } else if let Ok(s) = screens.options.get(root) {
+        return s.legend(labels, l);
+    } else if let (Ok((s, parts)), Some(keymap)) = (screens.keybinds.get(root), &screens.keymap) {
+        let asking = screens.rebinder.as_ref().is_some_and(|r| r.0.pending().is_some());
+        return s.legend(labels, l, parts, &screens.keybind_cells, &keymap.0, asking);
+    } else if let Ok(s) = screens.journal.get(root) {
+        return s.legend(labels, l, screens.focused_in(root));
+    } else if let Ok(s) = screens.dialogue.get(root) {
+        return s.legend(labels, l);
+    } else if let Ok(s) = screens.inventory.get(root) {
+        return s.legend(labels, l);
+    } else if let Ok(s) = screens.container.get(root) {
+        return s.legend(labels, l);
+    } else if let Ok(s) = screens.trade.get(root) {
+        return s.legend(labels, l, &screens.service_labels);
+    } else if let Ok(s) = screens.services.get(root) {
+        return s.legend(labels, l, &screens.service_labels);
+    } else if let Ok(s) = screens.craft.get(root) {
+        return s.legend(labels, l);
+    } else if let Ok(s) = screens.compose.get(root) {
+        return s.legend(labels, l);
+    } else if let Ok(s) = screens.sweet_spot.get(root) {
+        return s.legend(labels, l);
+    } else if let Some(list) = screens.message(root, l).or_else(|| screens.reader(root, l)) {
+        return list;
     }
     out
 }
@@ -135,7 +263,7 @@ pub(crate) struct Pad<'w> {
     rebinder: Option<Res<'w, UiRebinder>>,
 }
 
-/// The line of the screen that has the input, over it and under the message boxes.
+/// The line of the screen that has the input, over it.
 #[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn sync_legend(
     mut commands: Commands,
@@ -145,7 +273,7 @@ pub(crate) fn sync_legend(
     stack: Res<ScreenStackRes>,
     pad: Pad,
     screens: Screens,
-    roots: Query<(Entity, &UiScreenRoot)>,
+    roots: Query<(Entity, &UiScreenRoot, Option<&GlobalZIndex>), Without<Legend>>,
     mut bars: Query<(Entity, &mut Legend, &mut GlobalZIndex)>,
     mut nodes: Query<&mut Node>,
 ) {
@@ -180,10 +308,15 @@ pub(crate) fn sync_legend(
     let glyph = crate::carry::glyphs(pad.keymap.as_deref(), pad.mode.as_deref(), pad.family.as_deref());
     let mut words: Vec<(String, String)> = Vec::new();
     if let Some(target) = target {
-        let list = roots.iter().filter(|(_, r)| r.0 == target.id).flat_map(|(root, _)| legend_of(root, &screens, &labels, &own));
-        words = list.map(|(action, word)| (glyph(action), word)).filter(|(glyph, _)| !glyph.is_empty()).collect();
-        let over = GlobalZIndex(screen_z(target.layer, stack.0.layer(target.layer).len()));
-        z.set_if_neq(over);
+        let mut top = screen_z(target.layer, stack.0.layer(target.layer).len());
+        let mut list = Words::new();
+        for (root, _, z) in roots.iter().filter(|(_, r, _)| r.0 == target.id) {
+            // A message box draws above its layer.
+            top = z.map_or(top, |z| top.max(z.0 + 1));
+            list.extend(legend_of(root, &screens, &labels, &own));
+        }
+        words = list.into_iter().map(|(action, word)| (glyph(action), word)).filter(|(glyph, _)| !glyph.is_empty()).collect();
+        z.set_if_neq(GlobalZIndex(top));
     }
     if let Ok(mut node) = nodes.get_mut(bar) {
         show(&mut node, !words.is_empty());

@@ -186,8 +186,9 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then the mouse.
 - Do: Start: a line at the bottom says A Select, B Resume. Go to Load, A: select a save, X Delete joins the line. B, B. Select: the map's line has
   LB and RB for the zoom. Y: the bag has its own line and no second one. Move the mouse in a menu: the line goes; press a pad button: it is back.
-- Reach: `sf_ui_screens` `tests_legend`, `mw_rpg_bevy` `an_override_turns_the_legend_on`. Without the flag there is no line.
-- Not there yet: options, key bindings, journal, books, dialogue, containers, trade, services, brewing, spellmaking, lockpicking, message boxes.
+  Start, Options: on a slider row there is no Select, on a switch there is. Talk to someone: B says Goodbye. Open a chest: X How many?, Y Take all.
+- Look for: is each word true and clear, does the line hide anything at the bottom of a menu, does it fit on one line in a trade?
+- Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_on`. Without the flag there is no line.
 - Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need? (3) Should it be on for everybody?
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)

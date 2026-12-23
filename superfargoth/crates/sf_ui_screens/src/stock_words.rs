@@ -138,6 +138,13 @@ stock_words!(LegendLabels {
     next: "legend-next",
     zoom_in: "legend-zoom-in",
     zoom_out: "legend-zoom-out",
+    less: "legend-less",
+    more: "legend-more",
+    clear: "legend-clear",
+    deal: "legend-deal",
+    move_item: "legend-move",
+    turn: "legend-turn",
+    auto: "legend-auto",
 });
 
 // `texts` are the host's, by the label keys its rows carry.

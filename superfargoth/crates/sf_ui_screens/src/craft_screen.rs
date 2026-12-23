@@ -18,9 +18,11 @@ use bevy_picking::events::PointerPress;
 use bevy_text::EditableText;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
-use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UiAction, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
+use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{ScreenColors, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, text_field};
 use crate::{is_target, on_target, screen_of};
 
@@ -406,6 +408,20 @@ fn write_model(commands: &mut Commands, model: &CraftScreenModel, parts: &mut Cr
     relabel(commands, parts.make, model.make_label.clone(), if model.ready { colors.text } else { colors.muted });
     for (entity, on) in [(parts.less, model.less), (parts.more, model.more), (parts.make, model.ready)] {
         set_disabled(commands, entity, !on);
+    }
+}
+
+impl CraftScreen {
+    /// What the buttons do now (`legend.rs`; checked against [`CraftScreen::activate`]; the router's Back closes it).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        let (live, word) = match self.focus {
+            Some(CraftPart::Slot(n)) => (self.model.slots.get(n).is_some_and(|s| s.filled), &own.select),
+            // Confirm in the text or on the amount goes on to Make.
+            Some(CraftPart::Name | CraftPart::Amount) => (true, &own.next),
+            Some(CraftPart::Make) => (self.model.ready, &own.select),
+            focus => (focus.is_some(), &own.select),
+        };
+        words([(live, UiAction::Confirm, word), (true, UiAction::Back, &labels.back)])
     }
 }
 

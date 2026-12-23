@@ -1,9 +1,13 @@
 //! The button legend (`legend.rs`): a pad only, menus only, from the live keymap.
 
+use std::sync::Arc;
+
 use sf_ui::Device;
-use sf_ui_bevy::{GamepadFamily, InputMode, UiAction};
+use sf_ui_bevy::{GamepadFamily, InputMode, MessageBoxConfig, MessageBoxView, MessageBoxes, RichReader, UiAction};
 
 use super::*;
+use super::{tests_chargen, tests_compose, tests_craft, tests_map};
+use crate::tests_services::{list_screen, trade_screen};
 use crate::{Legend, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
 
 fn legend_ui(device: Device) -> Ui {
@@ -114,4 +118,215 @@ fn an_override_turns_the_legend_on() {
     assert!(line(&mut ui).is_empty(), "off by default");
     ui.world_mut().insert_resource(LegendShown(true));
     assert_eq!(line(&mut ui).len(), 2);
+}
+
+/// Open `bundle` in a fresh UI with a pad.
+fn on_pad(bundle: impl Bundle) -> (Ui, Entity) {
+    let mut ui = legend_ui(Device::Gamepad);
+    let root = ui.open("lockpick", bundle);
+    (ui, root)
+}
+
+/// What `button` says it does.
+fn says(line: &[String], word: &str) -> bool {
+    line.iter().any(|h| h.ends_with(word))
+}
+
+fn open_scroll(ui: &mut Ui, lines: usize, takeable: bool) {
+    let root = ui.open("lockpick", Node { width: Val::Px(500.0), height: Val::Px(300.0), ..default() });
+    let mut doc = sf_ui::RichDoc::default();
+    for i in 0..lines {
+        let mut line = sf_ui::Paragraph::new(sf_ui::Align::Start);
+        line.push_text(&format!("Line {i} of a long letter."), &sf_ui::RunStyle::default());
+        doc.push(sf_ui::Block::Paragraph(line));
+    }
+    ui.world_mut().spawn((RichReader::scroll(Arc::new(doc)).takeable(takeable), ChildOf(root)));
+    ui.frames(6);
+}
+
+#[test]
+fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
+    let registry = demo::registry();
+    let mut model = OptionsModel::from_settings(&registry, None, None);
+    let (mut ui, root) = on_pad(OptionsScreen::new(model.clone()));
+    show_options_page(&mut ui, root, "gameplay");
+    ui.frames(2);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let list = line(&mut ui);
+        assert!(says(&list, "Previous") && says(&list, "Next") && says(&list, "Back"), "{list:?}");
+        let focus = ui.world().get::<OptionsScreen>(root).unwrap().focus().clone();
+        seen.push((focus, says(&list, "Select")));
+        ui.tap(GamepadButton::DPadDown);
+    }
+    let row = |k: &str| OptionsFocus::Row(k.into());
+    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (OptionsFocus::Keybinds, true)]);
+
+    model.pages.truncate(1);
+    let (mut ui, _) = on_pad(OptionsScreen::new(model));
+    let list = line(&mut ui);
+    assert!(!says(&list, "Previous") && !says(&list, "Next") && says(&list, "Back"), "{list:?}");
+}
+
+#[test]
+fn a_count_dialog_offers_only_yes_and_no() {
+    let inventory = DemoInventory::new(12);
+    let (mut ui, root) = on_pad(demo::DemoContainer::default().screen(&inventory));
+    assert!(says(&line(&mut ui), "Take all"));
+    let several = {
+        let screen = ui.world().get::<ContainerScreen>(root).unwrap();
+        screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).map(|(k, _)| *k).unwrap()
+    };
+    ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().container.set_focus(Some(several));
+    assert!(says(&line(&mut ui), "How many?"));
+    ui.tap(GamepadButton::West);
+    assert_eq!(line(&mut ui), ["AOK", "BCancel"]);
+    ui.tap(GamepadButton::East);
+    assert!(says(&line(&mut ui), "Take all"), "back in the panes");
+}
+
+#[test]
+fn an_empty_container_has_no_take_all() {
+    let inventory = DemoInventory::new(12);
+    let screen = demo::DemoContainer { loadout: sf_rpg::Loadout::new() }.screen(&inventory);
+    let (mut ui, _) = on_pad(screen);
+    let list = line(&mut ui);
+    assert!(!says(&list, "Take all") && says(&list, "Back"), "{list:?}");
+}
+
+#[test]
+fn goodbye_is_named_only_when_it_is_allowed() {
+    let mut ui = legend_ui(Device::Gamepad);
+    let root = open_dialogue(&mut ui);
+    assert!(says(&line(&mut ui), "BGoodbye"));
+    ui.world_mut().get_mut::<DialogueScreen>(root).unwrap().view.activate(DialogueFocus::Topic(sf_rpg::RecordId::new("ferries"))).unwrap();
+    ui.world_mut().resource_scope(|world, mut demo_world: Mut<DemoWorld>| {
+        world.resource_scope(|world, mut talk: Mut<demo::DemoTalk>| {
+            let mut screen = world.get_mut::<DialogueScreen>(root).unwrap();
+            let ask = sf_rpg_ui::DialogueRequest::Ask(sf_rpg::RecordId::new("ferries"));
+            talk.apply(&mut demo_world.world, &mut screen.view, &ask);
+        });
+    });
+    assert_eq!(dialogue(&ui, root).0.view.mode(), DialogueMode::Choosing);
+    assert_eq!(line(&mut ui), ["ASelect"], "an answer is due");
+}
+
+#[test]
+fn a_trade_names_what_each_part_of_it_does() {
+    let (mut ui, root) = on_pad(trade_screen());
+    let list = line(&mut ui);
+    assert!(says(&list, "Inventory") && says(&list, "The deal") && says(&list, "BCancel"), "{list:?}");
+    assert!(!says(&list, "Accept") && !says(&list, "Reset") && !says(&list, "Trader"), "nothing is staged, and this is the trader's side: {list:?}");
+    ui.tap(GamepadButton::RightThumb);
+    let list = line(&mut ui);
+    assert!(!says(&list, "The deal") && says(&list, "Trader") && says(&list, "BBack"), "{list:?}");
+    assert!(ui.world().get::<TradeScreen>(root).is_some());
+}
+
+#[test]
+fn an_offer_out_of_reach_has_no_select_and_a_question_has_no() {
+    let (mut ui, _) = on_pad(list_screen());
+    assert!(says(&line(&mut ui), "Select"));
+    ui.tap(GamepadButton::DPadDown);
+    let list = line(&mut ui);
+    assert!(!says(&list, "Select") && says(&list, "Close"), "too dear: {list:?}");
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    assert_eq!(line(&mut ui), ["ASelect", "BNo"]);
+}
+
+#[test]
+fn composing_says_what_back_does_now() {
+    for (model, back) in [(tests_compose::model(1, None), "BClose"), (tests_compose::model(1, Some(0)), "BDone"), (tests_compose::asking(1), "BNever mind")] {
+        let (mut ui, _) = on_pad(ComposeScreen::new(model));
+        let list = line(&mut ui);
+        assert_eq!(list.last().map(String::as_str), Some(back), "{list:?}");
+    }
+}
+
+#[test]
+fn a_letter_names_take_and_its_pages_only_when_there_are() {
+    let mut ui = legend_ui(Device::Gamepad);
+    open_scroll(&mut ui, 60, true);
+    let list = line(&mut ui);
+    assert!(says(&list, "XTake") && says(&list, "Next") && !says(&list, "Previous") && says(&list, "BClose"), "{list:?}");
+    let mut ui = legend_ui(Device::Gamepad);
+    open_scroll(&mut ui, 1, false);
+    let list = line(&mut ui);
+    assert!(!says(&list, "Take") && !says(&list, "Next") && says(&list, "BClose"), "{list:?}");
+}
+
+#[test]
+fn clear_is_named_on_a_slot_that_can_be_cleared() {
+    let mut ui = legend_ui(Device::Gamepad);
+    open_keybinds(&mut ui);
+    assert!(!says(&line(&mut ui), "Clear"), "the last input of an action that needs one stays");
+    let mut steps = 0;
+    while !says(&line(&mut ui), "XClear") {
+        steps += 1;
+        assert!(steps < 40, "no slot can be cleared");
+        ui.tap(GamepadButton::DPadDown);
+    }
+    ui.tap(GamepadButton::West);
+    ui.tap(GamepadButton::West);
+    let list = line(&mut ui);
+    assert!(!says(&list, "Clear") && says(&list, "Back"), "nothing left to clear: {list:?}");
+}
+
+#[test]
+fn a_message_box_names_its_way_out() {
+    let mut ui = Ui::with(|app| {
+        app.insert_resource(UiRegistryRes(registry_with_modal())).insert_resource(LegendShown(true));
+        app.insert_resource(MessageBoxConfig { screen: "confirm".into(), ..MessageBoxConfig::default() });
+    });
+    ui.world_mut().resource_mut::<InputMode>().0 = Device::Gamepad;
+    let config = ui.world().resource::<MessageBoxConfig>().clone();
+    ui.world_mut().resource_mut::<MessageBoxes>().show("Sure?", vec!["Yes".into(), "Never".into()], &config);
+    ui.frames(3);
+    let cancel = ui.world().resource::<MessageBoxes>().0.current().unwrap().cancel;
+    let list = line(&mut ui);
+    assert!(says(&list, "Select"), "{list:?}");
+    assert_eq!(list.len(), 1 + usize::from(cancel.is_some()), "{list:?}");
+    let bar = ui.world_mut().query_filtered::<&GlobalZIndex, With<Legend>>().single(ui.world()).unwrap().0;
+    let under = ui.world_mut().query_filtered::<&GlobalZIndex, With<MessageBoxView>>().single(ui.world()).unwrap().0;
+    assert!(bar > under, "over the box's backdrop");
+}
+
+/// Every stock screen, opened from made-up models, says something, and Back where Back does something.
+#[test]
+fn every_stock_screen_names_its_buttons() {
+    type Open = fn(&mut Ui);
+    let stock: &[(&str, bool, Open)] = &[
+        ("pause", true, |ui| _ = ui.open("pause", PauseMenuScreen::new(PauseMenuModel::default()))),
+        // Its Back is the app's to give; the demo gives none.
+        ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()))),
+        ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
+        ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
+        ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
+        ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
+        ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),
+        ("saves", true, |ui| _ = ui.open("saveload", saveload_model())),
+        ("options", true, |ui| _ = ui.open("options", OptionsScreen::new(OptionsModel::from_settings(&demo::registry(), None, None)))),
+        ("key bindings", true, |ui| _ = open_keybinds(ui)),
+        ("journal", true, |ui| _ = open_journal(ui)),
+        ("letter", true, |ui| open_scroll(ui, 60, true)),
+        ("dialogue", true, |ui| _ = open_dialogue(ui)),
+        ("inventory", true, |ui| _ = open_inventory(ui, 12)),
+        ("container", true, |ui| _ = ui.open("container", demo::DemoContainer::default().screen(&DemoInventory::new(12)))),
+        ("trade", true, |ui| _ = ui.open("container", trade_screen())),
+        ("services", true, |ui| _ = ui.open("container", list_screen())),
+        ("crafting", true, |ui| _ = ui.open("lockpick", CraftScreen::new(tests_craft::model(&[1, 2], 2)))),
+        ("composing", true, |ui| _ = ui.open("lockpick", ComposeScreen::new(tests_compose::model(1, None)))),
+        ("lock", true, |ui| _ = ui.open("lockpick", SweetSpotScreen::default())),
+        ("map", true, |ui| _ = ui.open("lockpick", tests_map::screen())),
+    ];
+    for (name, back, open) in stock {
+        let mut ui = legend_ui(Device::Gamepad);
+        open(&mut ui);
+        let list = line(&mut ui);
+        println!("{name}: {list:?}");
+        assert!(!list.is_empty(), "{name} names nothing");
+        assert_eq!(list.iter().any(|h| h.starts_with('B')), *back, "{name}: {list:?}");
+        assert!(list.iter().all(|h| h.chars().count() > 1), "{name}: a button without a word: {list:?}");
+    }
 }

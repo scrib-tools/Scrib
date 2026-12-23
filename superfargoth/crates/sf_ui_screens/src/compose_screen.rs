@@ -27,6 +27,8 @@ use bevy_ui_widgets::{Activate, ScrollArea, SliderRange, SliderStep, SliderValue
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
+use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled,
     set_label, spawn_slider, text_field, thumb_left,
@@ -718,6 +720,28 @@ fn write_lines(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut 
         if let Some(entity) = entity {
             relabel(commands, entity, text.clone(), colors.text);
         }
+    }
+}
+
+impl ComposeScreen {
+    /// What the buttons do now (`legend.rs`; checked against [`ComposeScreen::activate`] and [`ComposeScreen::back`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        let (live, word) = match self.focus {
+            // A number steps with left and right only.
+            Some(ComposePart::Value(key)) => {
+                (self.row(key).is_some_and(|r| matches!(r.value, ComposeValue::Choice { .. }) && r.value.moves(true)), &own.select)
+            }
+            // Confirm in the text goes on to Make.
+            Some(ComposePart::Name) => (true, &own.next),
+            Some(ComposePart::Make) => (self.model.ready, &own.select),
+            focus => (focus.is_some(), &own.select),
+        };
+        let said = match self.back() {
+            ComposeIntent::Cancel => self.model.question.as_ref().map_or("", |q| &q.cancel_label),
+            ComposeIntent::Done => &self.model.done_label,
+            _ => &self.model.close_label,
+        };
+        words([(live, UiAction::Confirm, word.as_str()), (true, UiAction::Back, if said.is_empty() { &labels.back } else { said })])
     }
 }
 
