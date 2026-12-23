@@ -53,7 +53,8 @@ hulls, then a covering primitive, one hull, else V-HACD), `items.check` settles 
 and mass (`item_mass` from weight): `mw_physics`. Items insert asleep and stay put until disturbed (`undisturbed` flag,
 `world.rs`; `disturbs`: a gameplay-touched dynamic body, or a kinematic one faster than `PhysicsParams::standing_speed`;
 never a character capsule, which disturbs only through its capped push pass, fix plan slice 12); one whose overlay `physics` blob says it left awake (`ItemMotion`, `sf_physics_bevy/src/stream.rs`) goes
-back in awake with its velocities, never held (a spill, a throw across a cell edge). Cloth rules: `mw_physics/src/cloth.rs`.
+back in awake with its velocities, never held (a spill, a throw across a cell edge). The blob `physics.small` (`SMALL_STATE_OWNER`) puts an item on
+`DEBRIS` whatever its size (an arrow that was shot): feet and flights pass it, the focus ray finds it. Cloth rules: `mw_physics/src/cloth.rs`.
 
 **Ragdolls**: `sf_ragdoll` cooks `RagdollDef` (`cook.rs`, `mw_bake/src/ragdoll.rs`: humanoids 75 kg), `RagdollInstance`
 (`instance.rs`), powered stable-PD drives (`powered.rs`), reaction machine (`react.rs`). Runtime `sf_physics_bevy/src/ragdoll.rs`;

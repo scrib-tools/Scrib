@@ -75,7 +75,7 @@ pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, Ragd
 pub use sf_ragdoll;
 pub use stream::{
     BodyLoader, CollisionReady, ItemBase, ItemBody, ItemContent, ItemMotion, ItemPivot, KinematicPlacements, PhysicsBodySource, PhysicsHook, PhysicsShapeSource,
-    PhysicsStreaming, STATE_OWNER, STATE_VERSION, ShapeLoader, hook_items, hook_physics,
+    PhysicsStreaming, SMALL_STATE_OWNER, STATE_OWNER, STATE_VERSION, ShapeLoader, hook_items, hook_physics,
 };
 
 /// Plugin settings (physics.md defaults).

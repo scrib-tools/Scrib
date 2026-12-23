@@ -119,6 +119,9 @@ pub struct ItemBase {
 
 /// Overlay state owner of item bodies (`PlacementOverlay::set_state`).
 pub const STATE_OWNER: &str = "physics";
+/// Overlay state owner of an item that counts as small whatever its size and weight, by any blob: it lies on
+/// [`Layer::DEBRIS`], so feet and flights pass it, and it can still be looked at and taken (an arrow that was shot).
+pub const SMALL_STATE_OWNER: &str = "physics.small";
 /// Version byte of the `physics` state blob: v1 = asleep flag, linear and
 /// angular velocity (6 × f32 LE).
 pub const STATE_VERSION: u8 = 1;
@@ -190,6 +193,8 @@ struct Pending {
     item: bool,
     /// An item whose overlay blob says it left awake ([`ItemMotion`]).
     motion: Option<ItemMotion>,
+    /// The overlay says it counts as small ([`SMALL_STATE_OWNER`]).
+    small: bool,
 }
 
 /// Streamed placements whose static body is inserted `Kinematic` instead of
@@ -432,7 +437,7 @@ impl PlacementSpawner for PhysicsHook {
         }
         let key = (cx.worldspace.clone(), p.id);
         remove_placed(world, &key);
-        let mut motion = None;
+        let (mut motion, mut small) = (None, false);
         if item && let Some(overlay) = world.get_resource::<WorldOverlay>() {
             // Visuals that stayed loaded carry the transform from before a move.
             let overlay = overlay.0.read().expect("overlay lock");
@@ -445,6 +450,7 @@ impl PlacementSpawner for PhysicsHook {
                 p.transform = moved.transform;
             }
             motion = overlay.state(p.id, STATE_OWNER).and_then(ItemMotion::decode).filter(|m| !m.asleep);
+            small = overlay.state(p.id, SMALL_STATE_OWNER).is_some();
         }
         let support = !item
             && world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.supports.is_some() && b.items.is_support(cx.worldspace, &p));
@@ -459,7 +465,7 @@ impl PlacementSpawner for PhysicsHook {
             if item {
                 s.item_cells.insert(key.clone(), cx.cell);
             }
-            s.pending.insert(key.clone(), Pending { shape, placement: p, radius: placement.radius, item, motion });
+            s.pending.insert(key.clone(), Pending { shape, placement: p, radius: placement.radius, item, motion, small });
             s.order.push_back(key);
         }
     }
@@ -875,7 +881,7 @@ pub(crate) fn apply_inserts(
                         let p = &pending.placement;
                         let Some(content) = bodies.as_ref().map(|b| b.items.clone()) else { continue };
                         let ItemBody { mass, hold } = content.item_body(&key.0, p, body.volume);
-                        let layer = item_layer(&settings, mass, &body, p.transform.scale);
+                        let layer = if pending.small { Layer::DEBRIS } else { item_layer(&settings, mass, &body, p.transform.scale) };
                         let shape = ShapeRef::Body(body);
                         // An item that left moving comes back moving, never held
                         // (`hold` is for resting items).
