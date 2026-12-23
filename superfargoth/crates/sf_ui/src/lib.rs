@@ -40,6 +40,8 @@
 //! - [`hud_edit`]: the player's changes to the HUD's layout before they are kept, and their undo;
 //! - [`hud_layout`]: the HUD's parts and arrangements as records, and where a part stands (ui.md "HUD layout");
 //!   [`hud_file`]: the player's own on disk.
+//! - [`setup`]: the steps of the first start as records, and the run through them; [`progress`]: how far long work is, and
+//!   the time left.
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 pub mod backdrop;
@@ -57,13 +59,17 @@ mod main_menu;
 mod mods;
 pub mod motion;
 mod notify;
+mod own_file;
 mod paginate;
 mod presets;
+pub mod progress;
 mod rebind;
 pub mod records;
 mod registry;
 mod rich_text;
 mod settings;
+pub mod setup;
+pub mod setup_folders;
 mod sizes;
 mod stack;
 mod theme;
@@ -88,6 +94,10 @@ mod tests_display;
 mod tests_mods;
 #[cfg(test)]
 mod tests_notify;
+#[cfg(test)]
+mod tests_progress;
+#[cfg(test)]
+mod tests_setup;
 #[cfg(test)]
 mod tests_text;
 #[cfg(test)]
