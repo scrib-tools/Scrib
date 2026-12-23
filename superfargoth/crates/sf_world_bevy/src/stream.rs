@@ -766,8 +766,9 @@ impl Streaming {
     /// Refuses (`None`, nothing changed; retry on a later frame, the refusal allocates nothing)
     /// when `from == to`, when either cell is not resident in `ws`, when `to` has no revealed
     /// `Level::Near` group, when a stage of either cell is in flight (its work holds a copy of
-    /// the Active list), or when a static scene of `from` covers `id` (scene-drawn statics
-    /// never move). On success the placement's entry (its load-time pose: hooks find the entity
+    /// the Active list), or when a static scene of `from` draws `id` (a scene-drawn static never
+    /// moves; one a [`PromoteToEntity`] turned into an entity does, once that entity is there).
+    /// On success the placement's entry (its load-time pose: hooks find the entity
     /// by its id) leaves `from`'s Active list and joins `to`'s when `to` is Active
     /// ([`Rehomed::listed`]); with `to` at `Level::Near` it is dropped (`to`'s activation
     /// fetches its list again), and with no entry in `from` (a Near-only `from`, or an id that
@@ -778,7 +779,8 @@ impl Streaming {
         }
         let parent = self.rt.cells.get(&(ws.clone(), to))?.groups.get(&Level::Near)?.entity;
         let source = self.rt.cells.get_mut(&(ws.clone(), from))?;
-        if source.groups.values().any(|g| g.covered.contains(&id)) {
+        let promoting = |g: &Group| self.rt.promotions.iter().any(|p| p.group == g.entity && p.placements[p.index].placement.id == id);
+        if source.groups.values().any(|g| g.covered.contains(&id) && (!g.promoted.contains(&id) || promoting(g))) {
             return None;
         }
         let moved = source.active.as_mut().and_then(|list| {
