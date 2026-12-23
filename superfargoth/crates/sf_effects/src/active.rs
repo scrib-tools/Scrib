@@ -159,7 +159,7 @@ pub struct ActiveSource {
     pub source: SourceRef,
     pub class: SourceClass,
     pub caster: Option<ActorRef>,
-    /// The fixed tick it landed on.
+    /// The fixed tick it landed on, read through [`Self::age`]: a load on an earlier tick puts it before tick 0, round the end.
     pub started: u32,
     pub flags: InstanceFlags,
     /// A copy of the rolled entries: a removed record still ends cleanly.
@@ -167,6 +167,12 @@ pub struct ActiveSource {
 }
 
 impl ActiveSource {
+    /// Fixed ticks since it landed.
+    #[must_use]
+    pub const fn age(&self, tick: u32) -> u32 {
+        tick.wrapping_sub(self.started)
+    }
+
     pub fn is_live(&self) -> bool {
         self.effects.iter().any(|e| e.phase.is_live())
     }

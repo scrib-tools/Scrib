@@ -255,3 +255,25 @@ fn a_spell_named_like_a_released_sentence_is_refused_alone() {
     assert_eq!(source(&t, "ember_ward/then").effects[0].effect.as_str(), "lab_burn");
     assert!(SourceTable::new(t.sources).is_ok());
 }
+
+/// The whole spell goes, whichever of its names the game has, and the message tells whose file it is.
+#[test]
+fn a_spell_goes_whole_when_the_game_has_one_of_its_names() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let source = db.add_source("wards.mod", &[]);
+    assert_eq!(apply_record_file(&mut db, source, CONTENT, RecordFormat::Ron).unwrap().errors, []);
+    let refused = |effect: &str, spell: &str| {
+        let (mut t, _) = MagicTables::build(&db, &stats(), &Limits::default());
+        let all = t.sources.len();
+        let issues = t.refuse_taken(&db, |e| e.as_str() == effect, |s| s.as_str() == spell);
+        let issues: Vec<String> = issues.iter().map(|i| format!("{i} ({})", i.by)).collect();
+        (issues, all - t.sources.len(), t.sources.iter().any(|s| s.id.as_str().starts_with("ember_ward")))
+    };
+    assert_eq!(refused("", ""), (vec![], 0, true));
+    let half = "sf.effects.spell `ember_ward`: the game has a `ember_ward/then`, which this one releases; give this one another id (wards.mod)";
+    assert_eq!(refused("", "ember_ward/then"), (vec![half.to_owned()], 2, false));
+    let whole = "sf.effects.spell `ember_ward`: the game has one of this name; give this one another id (wards.mod)";
+    assert_eq!(refused("", "ember_ward"), (vec![whole.to_owned()], 2, false));
+    assert_eq!(refused("lab_burn", "").0, ["sf.effects.effect `lab_burn`: the game has one of this name; give this one another id (wards.mod)"]);
+}

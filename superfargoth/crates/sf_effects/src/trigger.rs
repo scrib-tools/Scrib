@@ -149,6 +149,7 @@ fn runs(source: &ActiveSource, trigger: &Trigger) -> bool {
 }
 
 /// The triggers that wait for `fact`; each fires once, however often its source runs on the carrier. `clock`: the carrier's.
+/// What a dead carrier still runs answers its death ([`When::Dies`]) and nothing else; what it cast before lands as ever.
 pub fn fire(env: &TriggerEnv<'_>, fact: &TriggerFact, clock: &mut TriggerClock, out: &mut Released) {
     let Some(me) = (env.bodies)(fact.carrier) else { return };
     if let Some(source) = &fact.source {
@@ -156,6 +157,9 @@ pub fn fire(env: &TriggerEnv<'_>, fact: &TriggerFact, clock: &mut TriggerClock, 
         for (i, trigger) in triggers.iter().enumerate().filter(|(_, t)| t.on == fact.on) {
             release(env, fact, &me, (source, Some(fact.carrier), i), trigger, clock, out);
         }
+        return;
+    }
+    if me.is_dead() && fact.on != When::Dies {
         return;
     }
     let mut done: SmallVec<[(&RecordId, usize); 4]> = SmallVec::new();
@@ -170,14 +174,14 @@ pub fn fire(env: &TriggerEnv<'_>, fact: &TriggerFact, clock: &mut TriggerClock, 
     }
 }
 
-/// The `Every` triggers of `carrier` that are due, counted from the landing of their source.
+/// The `Every` triggers of `carrier`, unless it is dead, that are due, counted from the landing of their source.
 pub fn every(env: &TriggerEnv<'_>, carrier: ActorRef, clock: &mut TriggerClock, out: &mut Released) {
-    let Some(me) = (env.bodies)(carrier) else { return };
+    let Some(me) = (env.bodies)(carrier).filter(|me| !me.is_dead()) else { return };
     for source in me.active.sources() {
         let Some(def) = env.sources.get(&source.source.record) else { continue };
         for (i, trigger) in def.triggers.iter().enumerate() {
             let When::Every(seconds) = trigger.on else { continue };
-            let age = env.tick.saturating_sub(source.started);
+            let age = source.age(env.tick);
             if age > 0 && age.is_multiple_of(ticks_for(seconds, env.dt).max(1)) && runs(source, trigger) {
                 let fact = TriggerFact { on: trigger.on, carrier, other: None, source: None, amount: None, distance_m: None, depth: 0 };
                 release(env, &fact, &me, (&source.source, source.caster, i), trigger, clock, out);

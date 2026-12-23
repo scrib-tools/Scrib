@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_effects::{
     ActorRef, Body, CastClock, CastEnv, CastInput, CastStep, EffectEnv, EffectEvent, Released, SILENCED, Tag,
-    RecordId, TriggerClock, TriggerEnv, TriggerFact, cast_failed, every, fire, refusal, release_op, run_cast,
+    RecordId, TriggerClock, TriggerEnv, TriggerFact, cast_failed, cast_input, cast_time, every, fire, refusal, release_op,
 };
 use sf_stats_bevy::Stats;
 
@@ -20,7 +20,7 @@ use crate::{EffectCommand, EffectIndex, Effects, PendingEffectOut, Tables, Trigg
 pub struct CastCommand {
     pub caster: ActorRef,
     pub input: CastInput,
-    /// With a press: [`Casts::contact`] from now on.
+    /// With a press that starts a cast: [`Casts::contact`] from then on.
     pub target: Option<ActorRef>,
 }
 
@@ -96,12 +96,6 @@ pub(crate) fn run_casts(
             warn!("effects: cast command for {caster:?}, which has no effects; dropped");
             continue;
         };
-        if let Some(press) = commands.iter().rfind(|c| matches!(c.input, CastInput::Press(_)))
-            && casting.clock.is_none()
-        {
-            casting.contact = press.target;
-        }
-        let input: Vec<CastInput> = commands.iter().map(|c| c.input.clone()).collect();
         let sheet = sheet.map(|s| s.view(&stats.0));
         let env = EffectEnv {
             tags: &fx.tags,
@@ -110,10 +104,22 @@ pub(crate) fn run_casts(
         };
         let refusal = |source: &RecordId, pulse| refusal(&env, &fx.active, &fx.book, source, pulse, tick);
         let env = CastEnv { sources: &tables.sources.0, refusal: &refusal, silenced: fx.has_tag(&defs.0, &silenced), tick, dt };
-        for (source, step) in run_cast(&mut casting.clock, &input, &env) {
+        let mut done: Vec<(RecordId, CastStep, Option<ActorRef>)> = Vec::new();
+        let dead = body(caster).is_some_and(|b| b.is_dead());
+        for command in commands.into_iter().filter(|c| !dead || !matches!(c.input, CastInput::Press(_))) {
+            // The press that starts a cast brings its target; one during a cast does nothing.
+            if matches!(command.input, CastInput::Press(_)) && casting.clock.is_none() {
+                casting.contact = command.target;
+            }
+            let answers = cast_input(&mut casting.clock, &command.input, &env);
+            done.extend(answers.into_iter().map(|(source, step)| (source, step, casting.contact)));
+        }
+        let answers = cast_time(&mut casting.clock, &env);
+        done.extend(answers.into_iter().map(|(source, step)| (source, step, casting.contact)));
+        for (source, step, contact) in done {
             match step {
                 CastStep::Release { pulse } => {
-                    let op = release_op(caster, source.clone(), pulse, casting.contact, tick);
+                    let op = release_op(caster, source.clone(), pulse, contact, tick);
                     release.write(EffectCommand::new(caster, vec![op]));
                 }
                 CastStep::Refused(reason) => {

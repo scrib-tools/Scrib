@@ -205,3 +205,46 @@ fn the_same_ticks_release_the_same_bytes() {
     };
     assert_eq!(bytes(), bytes());
 }
+
+/// A mark of 30 s with a beat of 20 s, saved at 19 s and loaded by a game that has just started, beats once, a second later.
+#[test]
+fn a_beat_goes_on_over_a_load_and_a_restart() {
+    let more = r#"define(kind: "sf.effects.word", id: "beat", value: (word: Then(effect: "lab_ward", duration_s: 30.0, on: Every(20.0), to: Me))),
+        define(kind: "sf.effects.spell", id: "x", value: (words: ["self", "beat", "self", "flame"])),"#;
+    let mut before = lab(more);
+    before.tick = 5000;
+    start(&mut before, "x");
+    (0..19 * 60).for_each(|_| before.turn());
+    let me = &before.beings[&ME];
+    let mut saved = postcard::to_allocvec(&EffectsSave::capture(&me.set, &me.book, before.tick)).unwrap();
+    for _ in 0..2 {
+        let mut after = lab(more);
+        let save: EffectsSave = postcard::from_bytes(&saved).unwrap();
+        let (set, book, report) = save.restore(&after.defs, &after.sources, after.tick, &mut EffectIdAlloc::default());
+        assert!(report.is_empty());
+        // Saved again at once, the age is still the same.
+        saved = postcard::to_allocvec(&EffectsSave::capture(&set, &book, after.tick)).unwrap();
+        after.beings.get_mut(&ME).unwrap().set = set;
+        (0..20 * 60).for_each(|_| after.turn());
+        assert_eq!(after.landed(ME, "lab_burn"), [61]);
+    }
+}
+
+/// The dead neither answer a blow nor beat; what they cast before still lands and releases.
+#[test]
+fn the_dead_answer_nothing_but_what_they_cast_lands() {
+    let more = r#"define(kind: "sf.effects.word", id: "beat", value: (word: Then(effect: "lab_ward", duration_s: 9.0, on: Every(0.5), to: Me))),
+        define(kind: "sf.effects.spell", id: "x", value: (words: ["self", "beat", "self", "flame"])),"#;
+    let mut lab = lab(more);
+    lab.sources = SourceTable::new(lab.sources.defs().iter().cloned().chain([chain("echo", "answer", 0), chain("answer", "none", 0)]).collect()).unwrap();
+    start(&mut lab, "x");
+    start(&mut lab, "ember_ward");
+    lab.hurt(ME, 150.0);
+    lab.facts = vec![happened(When::Struck, ME, FOE)];
+    (0..60).for_each(|_| lab.turn());
+    assert_eq!((lab.landed(FOE, "lab_burn").len(), lab.landed(ME, "lab_burn").len()), (0, 0));
+    let echo = inflict(&lab.sources, "echo", ME);
+    lab.queue.push((FOE, echo));
+    (0..4).for_each(|_| lab.turn());
+    assert_eq!(lab.landed(FOE, "lab_burn").len(), 2);
+}

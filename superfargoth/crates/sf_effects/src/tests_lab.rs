@@ -106,7 +106,7 @@ impl Lab {
 
     /// Takes `amount` off `who`'s life.
     pub(crate) fn hurt(&mut self, who: ActorRef, amount: f32) {
-        let op = StatOp::PoolAdjust { pool: LIFE, delta: -amount, below_zero: false, above_max: false };
+        let op = StatOp::PoolAdjust { pool: LIFE, delta: -amount, below_zero: true, above_max: false };
         let cause = sf_stats::Cause { kind: sf_stats::CauseKind::Debug, source: None, tick: self.tick };
         self.take(EffectOut { stat_ops: vec![(who, op, cause)], ..EffectOut::default() });
     }

@@ -183,3 +183,24 @@ fn a_ward_answers_and_its_limits_come_from_the_tunables() {
     set(&mut app, "magic.trigger.max_depth", "0");
     assert_eq!((echoes(&mut app), struck(&mut app, 1)), (1, 0));
 }
+
+/// The target is that of the press that starts the cast, whatever else is pressed on the tick.
+#[test]
+fn a_cast_strikes_whom_its_own_press_named() {
+    let release = CastStep::Release { pulse: 0 };
+    // Let go of one, the next pressed on the same tick.
+    let mut app = app();
+    send(&mut app, CastInput::Press("stream".into()), Some(RAT));
+    updates(&mut app, 3);
+    let (rat, me) = (stings(&app, RAT), stings(&app, HERO));
+    send(&mut app, CastInput::LetGo, None);
+    send(&mut app, CastInput::Press("stream".into()), Some(HERO));
+    assert_eq!(updates(&mut app, 3), [CastStep::Done, CastStep::Started, release]);
+    assert_eq!((stings(&app, RAT) - rat, stings(&app, HERO) - me), (0, 1));
+    // A second press without a target does nothing to the first.
+    let mut app = self::app();
+    send(&mut app, CastInput::Press("stream".into()), Some(RAT));
+    send(&mut app, CastInput::Press("slow".into()), None);
+    assert_eq!(updates(&mut app, 3), [CastStep::Started, release]);
+    assert_eq!(stings(&app, RAT), 1);
+}

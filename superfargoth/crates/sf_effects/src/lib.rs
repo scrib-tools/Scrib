@@ -53,7 +53,8 @@ pub use def::{
 pub use book::{BookRejection, GameMinutes, SourceDef, SourceFlags, SourceTable, SourceTableError, SpellBook};
 pub use facts::{Body, Conditions, MagicFacts, MagicNamespaces, Party, nobody};
 pub use casting::{
-    BrokenBy, Breaks, CastClock, CastEnv, CastInput, CastPhase, CastStep, CastSteps, Casting, cast_failed, release_op, run_cast,
+    BrokenBy, Breaks, CastClock, CastEnv, CastInput, CastPhase, CastStep, CastSteps, Casting, cast_failed, cast_input, cast_time,
+    release_op, run_cast,
 };
 pub use data::{
     Change, EFFECT_RECORD, EffectData, Learn, MagicIssue, MagicTables, Quantity, SPELL_RECORD, Shape, SpellData, WORD_RECORD, Word,

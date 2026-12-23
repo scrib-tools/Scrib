@@ -276,6 +276,37 @@ impl MagicTables {
         }
         (Self { effects, words, sources }, issues)
     }
+
+    /// Leaves out what the game has already: an effect it has, and a whole spell when it has the spell's id or that of a
+    /// sentence it releases.
+    pub fn refuse_taken(&mut self, db: &RecordDb, effect: impl Fn(&EffectKey) -> bool, source: impl Fn(&RecordId) -> bool) -> Vec<MagicIssue> {
+        let mut issues = Vec::new();
+        self.effects.retain(|def| {
+            let taken = effect(&def.key);
+            if taken {
+                let message = "the game has one of this name; give this one another id".to_owned();
+                issues.push(issue::<EffectData>(db, EFFECT_RECORD, &RecordId::new(def.key.as_str()), message));
+            }
+            !taken
+        });
+        let mut left = std::mem::take(&mut self.sources).into_iter().peekable();
+        while let Some(first) = left.next() {
+            let mut spell = vec![first];
+            // A sentence that was released comes right behind the one whose trigger names it.
+            while let Some(next) = left.next_if(|next| spell[spell.len() - 1].triggers.iter().any(|t| t.then == next.id)) {
+                spell.push(next);
+            }
+            let id = &spell[0].id;
+            match spell.iter().find(|s| source(&s.id)) {
+                None => self.sources.extend(spell),
+                Some(taken) => {
+                    let which = if taken.id == *id { "one of this name".to_owned() } else { format!("a `{}`, which this one releases", taken.id) };
+                    issues.push(issue::<SpellData>(db, SPELL_RECORD, id, format!("the game has {which}; give this one another id")));
+                }
+            }
+        }
+        issues
+    }
 }
 
 /// The issue of a record of type `T`, with the source that wrote it last.

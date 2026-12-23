@@ -136,39 +136,55 @@ impl CastEnv<'_> {
     }
 }
 
-/// One fixed tick of one caster: what happened in order, then the time. So a cast that breaks on the tick it was due does
-/// not leave, and a held one that is tapped leaves once.
+/// One fixed tick of one caster: what happened in order ([`cast_input`]), then the time ([`cast_time`]). So a cast that breaks
+/// on the tick it was due does not leave, and a held one that is tapped leaves once.
 pub fn run_cast(clock: &mut Option<CastClock>, input: &[CastInput], env: &CastEnv<'_>) -> CastSteps {
+    let mut out: CastSteps = input.iter().flat_map(|input| cast_input(clock, input, env)).collect();
+    out.extend(cast_time(clock, env));
+    out
+}
+
+/// One thing that happens to a caster; for a host that must know which one a step answers.
+pub fn cast_input(clock: &mut Option<CastClock>, input: &CastInput, env: &CastEnv<'_>) -> CastSteps {
     let mut out = CastSteps::new();
-    if env.silenced {
-        end(clock, CastStep::Broke(BrokenBy::Silence), &mut out);
-    }
-    for input in input {
-        let casting = clock.as_ref().and_then(|c| env.casting(&c.source).ok());
-        match input {
-            CastInput::Press(source) if clock.is_none() => press(clock, source, env, &mut out),
-            CastInput::Press(_) => {}
-            CastInput::LetGo => {
-                if matches!(casting, Some(Casting::Held { .. })) {
-                    end(clock, CastStep::Done, &mut out);
-                }
+    silence(clock, env, &mut out);
+    let casting = clock.as_ref().and_then(|c| env.casting(&c.source).ok());
+    match input {
+        CastInput::Press(source) if clock.is_none() => press(clock, source, env, &mut out),
+        CastInput::Press(_) => {}
+        CastInput::LetGo => {
+            if matches!(casting, Some(Casting::Held { .. })) {
+                end(clock, CastStep::Done, &mut out);
             }
-            CastInput::Harmed { staggered, guarded } => {
-                let Some(Casting::WindUp { breaks, .. } | Casting::Held { breaks, .. }) = casting else { continue };
-                let broken = match breaks {
-                    Breaks::Hit => *staggered || !guarded,
-                    Breaks::Stagger => *staggered,
-                    Breaks::Never => false,
-                };
-                if broken {
-                    end(clock, CastStep::Broke(BrokenBy::Harm), &mut out);
-                }
-            }
-            CastInput::Gone => end(clock, CastStep::Broke(BrokenBy::Gone), &mut out),
         }
+        CastInput::Harmed { staggered, guarded } => {
+            let Some(Casting::WindUp { breaks, .. } | Casting::Held { breaks, .. }) = casting else { return out };
+            let broken = match breaks {
+                Breaks::Hit => *staggered || !guarded,
+                Breaks::Stagger => *staggered,
+                Breaks::Never => false,
+            };
+            if broken {
+                end(clock, CastStep::Broke(BrokenBy::Harm), &mut out);
+            }
+        }
+        CastInput::Gone => end(clock, CastStep::Broke(BrokenBy::Gone), &mut out),
     }
+    out
+}
+
+/// The time of one tick, after all its [`cast_input`]s.
+pub fn cast_time(clock: &mut Option<CastClock>, env: &CastEnv<'_>) -> CastSteps {
+    let mut out = CastSteps::new();
+    silence(clock, env, &mut out);
     pass(clock, env, &mut out);
     out
+}
+
+fn silence(clock: &mut Option<CastClock>, env: &CastEnv<'_>, out: &mut CastSteps) {
+    if env.silenced {
+        end(clock, CastStep::Broke(BrokenBy::Silence), out);
+    }
 }
 
 fn end(clock: &mut Option<CastClock>, step: CastStep, out: &mut CastSteps) {

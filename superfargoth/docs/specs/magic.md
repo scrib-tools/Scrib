@@ -112,7 +112,7 @@ pub enum When { Cast, Lands, Ends, Strikes, Struck, Kills, Dies, Worn, TakenOff,
   strikes, is struck, used, time passes are triggers of the same type, whose cost names the item's own meter. No second kind of trigger.
 - **Firing** (`fire`, `every` in `trigger.rs`): a `TriggerFact { on, carrier, other, source, amount, distance_m, depth }`. Combat facts come from whoever knows, as
   `TriggerFactMessage`; each landing by somebody that had an effect reports one `Lands` in `EffectOut::facts` (`self` is the caster, the other the body landed on; `source` limits it
-  to that source's own triggers). `Every` counts from its source's landing. A trigger fires as `EffectOp::Release { source, item, target, rolls, depth }`: deliver a source of
+  to that source's own triggers). `Every` counts from its source's landing, also over a load. A dead carrier answers `Dies` only; what it cast before still lands and releases. A trigger fires as `EffectOp::Release { source, item, target, rolls, depth }`: deliver a source of
   the table without book, chance or cast cost. It runs on the **next** tick, so a trigger never recurses inside a step. Its `Delivery` has `aim` (whom a bolt flies at; `None` for a
   cast) and `depth`; a landing with a depth is `EffectOp::Land`. The item that struck joins the fact with M2.
 - The definition is looked up in the source table, not copied into the instance: **the save format stays**. If the record is gone, the effect ends
@@ -335,7 +335,7 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
    `CastStep { Started | Release { pulse } | Done | Broke(BrokenBy) | Refused(reason) }`; after `Started` exactly one of the last three ends it. A source without `casting` is refused.
 6. **Built.** `sf_effects_bevy/src/magic.rs`: in `CastCommand { caster, input, target }` and `TriggerFactMessage`, out `CastStepMessage`; components `Casts { clock, contact }` and `TriggerClocks`, required by `Effects`.
    In `EffectSystems::Commands`: `run_casts` **before** `run_commands` (a release becomes `EffectOp::Pulse` in the same tick; above 0 it skips the cooldown check), after it
-   `end_failed_holds` and `run_triggers`. The tunables. A touch strikes `Casts::contact`, which the press sets and the host may keep current.
+   `end_failed_holds` and `run_triggers`. The tunables. A touch strikes `Casts::contact`, which the press that starts the cast sets and the host may keep current. The dead start nothing.
 7. **Built** (`cast/words.rs`, `effects.rs` `read_words`: again when the records or the limits change). Game: `mw_mods` registers the kinds (`base_record_db` and `register_kinds`, beside `sf_effects::page`); `mw_rpg_bevy/src/effects.rs` appends `MagicTables` to the table and sources it builds (an id already taken by the
    game: issue, the game's stays) and logs the issues. `cast/bolts.rs` flies `SourceDef::travel` when set. `cast/readied.rs`: for a source that has words, `CastCue::Start` sends `Press`, the button's release `LetGo`, `Cancelled` sends
    `Harmed { staggered: true }`, and the `Release` cue does nothing; other sources go the old way. `HitLanded` on a character sends `Harmed` and the facts `Struck` and `Strikes`. With `magic.words.enabled` off such a source is not offered or cast.
