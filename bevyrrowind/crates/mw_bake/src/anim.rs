@@ -340,9 +340,10 @@ impl Step for AnimGroupsStep {
     }
     /// 2: a zero-length loop (`Jump`) is kept as `loop_range` (its hold
     /// point), so `Group@head` / `Group@tail` resolve. 3: attack parts
-    /// (`Group@slash.strike`, `.small`, `.antic`, ...).
+    /// (`Group@slash.strike`, `.small`, `.antic`, ...). 4: `draw`, `hold` and `loose` of a section that lets
+    /// something go (BG-473: without the step up, a bake from before kept every bow without a clip).
     fn version(&self) -> u32 {
-        3
+        4
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         cx.file(subject);
@@ -1233,6 +1234,12 @@ mod tests {
             sections: vec![("chop".into(), 0.2, 0.8)],
             attack_parts: vec![("chop.strike".into(), (0.2, 0.5), None), ("chop.antic".into(), (0.4, 0.4), Some(0.2))],
         }
+    }
+
+    /// The parts are stored in the product: a new one needs a new version, or old bakes never get it (BG-473).
+    #[test]
+    fn new_attack_parts_come_with_a_new_version_of_the_groups() {
+        assert_eq!((AnimGroupsStep.version(), mw_graphs::ATTACK_SUBPARTS.join(" ")), (4, "strike small medium large antic over draw hold loose".into()));
     }
 
     #[test]

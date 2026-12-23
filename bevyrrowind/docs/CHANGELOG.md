@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Bows, crossbows and knives get their clips from a bake over an older one (BG-473); the synthetic test levels start again (BG-480).
 - 2026-12-23 A hit deals the held weapon's own damage, with Strength, skill and weight (`mw.combat.weapon_damage.enabled`, on; the owner agreed). The rat hunt was played with it from New Game to the pay and through a restart.
 - 2026-12-23 People speak first when a quest says so, and quests take people and things away and bring them back, in view and saved (DQ-7, DQ-9). Nobody chats while fighting you (BG-377).
 - 2026-12-23 Save lists: a manual save over a quicksave is called what it is and F9 leaves it alone, the newest is on top, damaged saves are marked, a load past several saves says how many; deleting a save written over a quicksave leaves the quicksave (BG-425, BG-443).
