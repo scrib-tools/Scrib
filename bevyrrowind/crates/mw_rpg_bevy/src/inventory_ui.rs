@@ -230,13 +230,16 @@ pub(crate) fn screens() -> UiRegistry {
 
 // ============================================================ the catalog
 
-/// `info` of a filled soul gem says whose soul it holds (`OpenMW` `mwclass/misc.cpp` `getToolTipInfo`).
-fn name_soul(db: &RecordDb, stack: &ItemStack, mut info: ItemInfo) -> ItemInfo {
-    if let Some(soul) = mw_rpg::soul_of(&stack.attrs) {
-        let name = db.get::<tes3::esp::Creature>(soul).map(|c| c.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(soul.as_str());
-        info.name = format!("{} ({name})", info.name);
-    }
-    info
+/// `name` of an item whose pieces hold `attrs`: a filled soul gem says whose soul it holds (`OpenMW` `mwclass/misc.cpp`
+/// `getToolTipInfo`).
+pub(crate) fn with_soul(db: &RecordDb, attrs: &Attrs, name: String) -> String {
+    let Some(soul) = mw_rpg::soul_of(attrs) else { return name };
+    let whose = db.get::<tes3::esp::Creature>(soul).map(|c| c.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(soul.as_str());
+    format!("{name} ({whose})")
+}
+
+fn name_soul(db: &RecordDb, stack: &ItemStack, info: ItemInfo) -> ItemInfo {
+    ItemInfo { name: with_soul(db, &stack.attrs, info.name), ..info }
 }
 
 /// Item display data from the records: Morrowind's item classes share name, icon, weight, value.

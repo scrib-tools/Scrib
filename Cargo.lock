@@ -5859,10 +5859,12 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "mw_base",
+ "postcard",
  "serde",
  "sf_ids",
  "sf_interaction",
  "sf_records",
+ "sf_rpg",
  "sf_tunables",
  "sf_world",
  "smallvec",
