@@ -9306,6 +9306,7 @@ dependencies = [
  "bevy_pbr",
  "bevy_time",
  "bevy_transform",
+ "bevy_ui",
  "bevy_ui_widgets",
  "bevy_window",
  "sf_action",

@@ -29,7 +29,6 @@ use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_math::Vec2;
-use bevy_transform::prelude::GlobalTransform;
 use bevy_ui::UiTargetCamera;
 use mw_game_core::player::{PlayerBody, PlayerMode};
 use mw_player_bevy::hud::heading_degrees;
@@ -288,18 +287,19 @@ fn toggle(
     }
 }
 
-/// The open map follows the marks, the camera's heading (the compass's) and what the player explored, discovered and pinned.
+/// The open map follows the marks, the player's look (the compass's heading) and what the player explored, discovered and pinned.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show(
     marks: Res<MapMarks>,
     book: Option<Res<MapBookRes>>,
     known: Res<MapRevealRes>,
     localizer: Option<Res<UiLocalizer>>,
-    cameras: Query<&GlobalTransform, With<PlayerCamera>>,
+    cameras: Query<&PlayerCamera>,
     mut screens: Query<&mut MapScreen>,
     mut zoom: Local<f32>,
 ) {
-    let heading = cameras.iter().next().and_then(|t| heading_degrees(*t.forward())).unwrap_or(0.0);
+    // The player's look, not the camera's own way: before a page the camera faces the page, which sways with the hands.
+    let heading = cameras.iter().next().and_then(|c| heading_degrees(c.look().forward())).unwrap_or(0.0);
     for mut screen in &mut screens {
         let on = |spot: &Option<MapSpot>| spot.as_ref().filter(|s| s.layer == screen.layer.id).map(|s| s.at);
         let (here, target) = (on(&marks.here).map(|at| (at, heading)), on(&marks.target));

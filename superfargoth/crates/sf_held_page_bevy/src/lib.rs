@@ -13,7 +13,8 @@
 //! **While it is held** ([`PageInHands`] on the sheet):
 //! - The sheet is where its use has it, and not drawn before it is. The camera looks at it ([`CameraFrame`]).
 //! - The page's image has as many rows as the page covers on the screen (up to `ui.held_page.image_px_max`).
-//! - The mouse's free cursor points at the page. With a gamepad a stick does, on a page that asks for it (`stick_pointer`).
+//! - The mouse's free cursor points at the page, unless a screen above the page's takes the input (a message box) or the cursor
+//!   is on a node that [`CoversPages`]. With a gamepad a stick does, on a page that asks for it (`stick_pointer`).
 //! - The paper has a light of its own (`ui.held_page.min_page_luminance`), the same in every light: Bevy adds a material's
 //!   emission after the exposure, so it is a share of the screen's white, lost in the day and enough at night.
 //!
@@ -31,7 +32,7 @@ mod tests;
 
 use bevy_app::{App, First, Plugin, PostUpdate, Update};
 use bevy_asset::Assets;
-use bevy_camera::visibility::Visibility;
+use bevy_camera::visibility::{InheritedVisibility, Visibility};
 use bevy_camera::Camera;
 use bevy_color::{Color, ColorToComponents, LinearRgba};
 use bevy_ecs::prelude::*;
@@ -43,6 +44,7 @@ use bevy_mesh::{Mesh, Mesh3d};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_time::{Real, Time};
 use bevy_transform::components::{GlobalTransform, Transform};
+use bevy_ui::{ComputedNode, UiGlobalTransform};
 use bevy_window::{PrimaryWindow, Window};
 use sf_action::MoveKind;
 use sf_action_bevy::{ActionCharacter, ActionRules};
@@ -51,8 +53,8 @@ use sf_camera_bevy::{CameraFrame, CameraSystems, PlayerCamera};
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_interaction_bevy::sf_interaction::held_page::HeldPage;
 use sf_interaction_bevy::sf_interaction::object_use::Bounds;
-use sf_interaction_bevy::{ActiveUse, ObjectUseData, ObjectUseSystems, PropPlacement, StartUse, StopUse, UseProp};
-use sf_physics_bevy::HeldAttach;
+use sf_interaction_bevy::{ActiveUse, HeldProp, ObjectUseData, ObjectUseSystems, PropPlacement, StartUse, StopUse, UseProp};
+use sf_physics_bevy::{HeldAttach, Holder};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::Device;
@@ -146,7 +148,7 @@ pub enum Busy {
     Armed,
     /// A move that is not standing, walking or sneaking.
     Moving(MoveKind),
-    /// Another object use: something else is in the hands.
+    /// Another object use, or something carried or dragged: the hands are full.
     Using,
 }
 
@@ -168,6 +170,17 @@ pub fn hands_busy(rules: Option<&ActionRules>, c: &ActionCharacter) -> Option<Bu
     let kind = rules.and_then(|r| r.rules.get(c.state.mov))?.rule.kind;
     (!matches!(kind, MoveKind::Locomotion | MoveKind::Sneak)).then_some(Busy::Moving(kind))
 }
+
+/// What a holder carries, if anything: the link to it, and the physics that hold it (on the player nothing else does).
+type Carried = (Has<HeldProp>, Option<&'static Holder>);
+
+fn carries((linked, holder): (bool, Option<&Holder>)) -> bool {
+    linked || holder.is_some_and(|h| h.carrier.held().is_some())
+}
+
+/// A node on the window that is before every page (a tool's panel): the mouse on it is the window's.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct CoversPages;
 
 /// Where the parts of a held page run; none without one.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -224,7 +237,7 @@ pub struct HeldPages<'w, 's> {
     rules: Option<Res<'w, ActionRules>>,
     meshes: Option<ResMut<'w, Assets<Mesh>>>,
     materials: Option<ResMut<'w, Assets<StandardMaterial>>>,
-    holders: Query<'w, 's, (&'static ActionCharacter, Has<ActiveUse>, Option<&'static ChildOf>)>,
+    holders: Query<'w, 's, (&'static ActionCharacter, Has<ActiveUse>, Carried, Option<&'static ChildOf>)>,
     cameras: Query<'w, 's, Option<&'static Camera>, With<PlayerCamera>>,
     held: Query<'w, 's, &'static PageInHands>,
 }
@@ -237,9 +250,9 @@ impl HeldPages<'_, '_> {
             warn!("held page: no page `{}`", page.as_str());
             return None;
         };
-        let (character, using, parent) = self.holders.get(holder).ok()?;
+        let (character, using, carried, parent) = self.holders.get(holder).ok()?;
         let view = self.cameras.get(camera).ok()?;
-        if let Some(why) = hands_busy(self.rules.as_deref(), character).or(using.then_some(Busy::Using)) {
+        if let Some(why) = hands_busy(self.rules.as_deref(), character).or((using || carries(carried)).then_some(Busy::Using)) {
             info!("held page: `{}` not taken out: {why:?}", page.as_str());
             return None;
         }
@@ -301,7 +314,7 @@ fn rows(def: &HeldPage, view: &Camera, max: u32) -> Option<u32> {
 }
 
 /// The last device used to the pages: the mouse where its cursor is free, or the stick.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn aim(
     mode: Option<Res<InputMode>>,
     data: Res<ObjectUseData>,
@@ -309,10 +322,16 @@ fn aim(
     // cameras: all (the reader's, by entity)
     cameras: Query<(&Camera, &GlobalTransform)>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    screens: Res<ScreenStackRes>,
+    covers: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<CoversPages>>,
     mut pointer: ResMut<PagePointer>,
 ) {
     let Some((sheet, page)) = held.iter().next() else { return };
-    pointer.aim = if mode.is_some_and(|m| m.0 == Device::Gamepad) {
+    let physical = windows.iter().next().and_then(Window::physical_cursor_position);
+    let covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
+    pointer.aim = if covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
+        PageAim::Off
+    } else if mode.is_some_and(|m| m.0 == Device::Gamepad) {
         let stick = data.page(&page.page).is_some_and(|d| d.stick_pointer);
         if stick { PageAim::Stick(sheet, UiAction::NavStick) } else { PageAim::Off }
     } else {
