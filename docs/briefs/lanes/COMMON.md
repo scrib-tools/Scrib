@@ -16,6 +16,8 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    - Put the line `SHEET FOR THE OWNER: <path> at <hash>` into the pull request's description, directly under its first line. The answer comes as a comment of the coordination.
    - Until the answer: build only what every option needs, or take your next row. Never wait idle, never build one option as if it were chosen.
    - This replaces "the owner delegated them" for big features. Smaller design questions stay yours: decide from opened sources, write "(decided by the agents, owner to confirm)".
-4. **No more Morrowind magic** until the owner has gone through the magic brainstorm: no new row of enchanting, soul gems, recharging, spellmaking or new spell
-   effects, in any lane. What is built stays, switched off. Faults named by a review or a red CI are still repaired.
+4. **Magic: only through the new spec** `superfargoth/docs/specs/magic.md`, which `claude/lane-items` writes and owns. The owner answered the magic sheet on
+   2026-12-23 (the answers are in `items.md`), so magic needs no second sheet. No other lane adds spells, effects or ways to cast before that spec is on its
+   branch, and then only what the spec gives that lane. Still no straight ports of Morrowind's enchanting, soul gems, recharging or spellmaking: they come
+   back as data on the new layer. What is built stays, switched off. Faults named by a review or a red CI are still repaired.
 5. When your pull request's first line says `lane DONE`, end at once, unless your file in this folder has a row that is not done.
