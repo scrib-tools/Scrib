@@ -91,7 +91,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
   of their cell and written into the overlay at the landing (so the arrival autosave has them there), and the screen stays black until
   their body stands beside the player (`mw.ai.follow.door_step_m`). Staying: `stayoutside` (hook `StaysOutside`, answered by
-  `mw_rpg_bevy`) going inside from the exterior, and a fighter against the player, who gives up.
+  `mw_rpg_bevy`) going inside from the exterior, a fighter against the player, who gives up, and one on the run (`AiFlight`
+  not `over`; no fare either).
   A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
   for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
   A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is
@@ -178,6 +179,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf steps out of it, and an opener who
   starts inside the arc does so before it opens (BG-408). Creatures without the Biped or Weapon flag open no doors. Fighters
   (combat moves them, not `MoveIntent`) are steered out by `fighters_make_way` (`NpcSteer`, over what their fight asks).
+- **Foe or not** (`fighter.rs` `stand_down`): combat marks whoever engages a target `Fighter::hostile` (locks, soft aim). The AI
+  takes its own mark (`AiFoe`) back once the fighter has no `AiCombat`, no target and no hostility left; losing sight ends nothing.
 - **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
   actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
   counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, on the actor's own
