@@ -6,7 +6,7 @@ Bevy 0.20.1, from source: a set's condition is evaluated once, before its first 
 `on_message` keeps its own cursor, a skipped system's cursor may lag: nothing is lost if the condition reads every message the set reads. Read all
 cursors before `||`. A change seen by the condition is still seen by the skipped system.
 
-1. [ ] **`mw_saves_bevy`** (10 systems to 0). `menu.rs:103`: `open, host, checked, relist, pictures::arrive, checks::arrive` in one set, `display` stays outside.
+1. [x] **`mw_saves_bevy`** (10 systems to 0). `menu.rs:103`: `open, host, checked, relist, pictures::arrive, checks::arrive` in one set, `display` stays outside.
    Runs when `UiRegistryRes` exists and: unread `OpenSaveLoad`/`SaveLoadEvent`/`VerifyDone`/`SaveDone`, a `SaveLoadScreen` entity, check rows or a running check, `shots.read` not empty
    (not `shots.on` alone: it would stay true for ever). `death.rs:41`: both resources, and dead now, dead last frame (`Local`), `stack.is_open(DEATH)`, a `DeathScreen`, unread `DeathScreenEvent`.
 2. [ ] **`mw_audio_bevy`** `script_sound.rs:63` (4 to 0): unread `LoadDone`/`ScriptSay`/`ScriptMusic`, the switch differs from a `Local<Option<bool>>`, or `lines` not empty.

@@ -115,6 +115,8 @@ use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 mod capture;
 mod checks;
+#[cfg(test)]
+mod counts;
 pub mod death;
 mod greetings;
 #[cfg(test)]
@@ -122,6 +124,8 @@ mod job_tests;
 pub mod menu;
 mod pictures;
 mod quests;
+#[cfg(test)]
+mod rest_tests;
 mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 pub use pictures::PictureRead;
