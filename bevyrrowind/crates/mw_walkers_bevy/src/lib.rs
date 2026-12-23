@@ -64,6 +64,9 @@ pub mod logical;
 pub mod mannerism;
 pub mod moves;
 pub mod nav;
+pub mod nav_tiles;
+#[cfg(test)]
+mod nav_tiles_tests;
 pub mod noise_emitters;
 pub mod performer;
 pub mod physics;
