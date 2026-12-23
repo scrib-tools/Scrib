@@ -4528,6 +4528,8 @@ mod wear_drag;
 
 #[path = "tests_chargen.rs"]
 mod tests_chargen;
+#[path = "tests_chargen_windows.rs"]
+mod tests_chargen_windows;
 #[path = "tests_craft.rs"]
 mod tests_craft;
 #[path = "tests_compose.rs"]

@@ -23,7 +23,7 @@ use sf_ui_inventory::{InventoryData, QuantityPicker};
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::{
-    ChargenBody, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ComposeOption, ComposeQuestion, ComposeRow,
+    ChargenBody, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
@@ -247,6 +247,9 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "level up", open: level_up },
     SizeCase { name: "creation text", open: |w, long| creation(w, long, 0) },
     SizeCase { name: "creation options", open: |w, long| creation(w, long, 1) },
+    SizeCase { name: "creation window text", open: creation_window_text },
+    SizeCase { name: "creation window lists", open: creation_window_lists },
+    SizeCase { name: "creation window review", open: creation_window_review },
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
     SizeCase { name: "hud", open: hud },
@@ -654,6 +657,39 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         ready: true,
     };
     open(w, "lockpick", ChargenScreen::new(model))
+}
+
+fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, detail: String) -> Entity {
+    let model = ChargenWindowsModel {
+        window: "open".into(),
+        size: None,
+        parts,
+        detail,
+        notice: name(long, 0, "Say who you are."),
+        back: Some(pick(long, "Back", LONG_BUTTON)),
+        done: pick(long, "Next", LONG_BUTTON),
+    };
+    open(w, "lockpick", ChargenWindowsScreen::new(model))
+}
+
+fn creation_window_text(w: &mut World, long: bool) -> Entity {
+    let field = ChargenWindowPart::Text { title: pick(long, "Moniker", LONG_BUTTON), value: name(long, 0, "Ash") };
+    creation_window(w, long, vec![field], String::new())
+}
+
+fn creation_window_lists(w: &mut World, long: bool) -> Entity {
+    let list = |title: &str, count| ChargenWindowPart::List {
+        title: pick(long, title, LONG_BUTTON),
+        options: (0..count).map(|i| name(long, i, "Sort")).collect(),
+        picked: Some(1),
+    };
+    creation_window(w, long, vec![list("Kin", 12), list("Nature", 2), list("Hat", 9), list("Scarf", 9)], pick(long, "Whistling +5", &description()))
+}
+
+fn creation_window_review(w: &mut World, long: bool) -> Entity {
+    let links = ["Moniker", "Kin", "Trade", "Omen"].iter().enumerate();
+    let links = links.map(|(i, label)| ChargenLink { label: pick(long, label, LONG_BUTTON), value: name(long, i, "Sort") }).collect();
+    creation_window(w, long, vec![ChargenWindowPart::Links(links)], pick(long, "Health 40", &description()))
 }
 
 fn loading(w: &mut World, long: bool) -> Entity {

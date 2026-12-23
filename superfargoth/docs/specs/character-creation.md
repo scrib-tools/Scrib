@@ -63,6 +63,13 @@ Confirm. The look of the screen is being asked again (sheet in `docs/reviews/`).
 
 Slice 3 comes before the feature is called done: a creator whose choice nobody notices is broken.
 
+## Windows instead of tabs (built 2026-12-23, headless only, off)
+
+`show: windows` on the flow asks the same steps in one window after another, in the order of its `windows` (`ChargenWindow`: id, title, steps, size,
+what it says when a pick is missing). `ChargenWalk` (`sf_rpg/src/chargen/walk.rs`) is the stage machine: Done, Back, reopened from the review; `chained` for a
+new game, `scripted` where a script opens each window. The screen is `sf_ui_screens/src/chargen_windows.rs`. Windows that cannot make a character
+(`windows_problem`) are not shown: the tabs are, with a warning. Morrowind's use and what is still to come: `bevyrrowind/docs/specs/chargen-classic.md`.
+
 ## Head and hair (built 2026-12-22, headless only)
 
 Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no tab in code.

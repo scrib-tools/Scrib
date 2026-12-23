@@ -42,6 +42,7 @@
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
 //! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
 //! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
+//! - [`chargen_windows`]: the same as one window after another, over an app-filled [`ChargenWindowsModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
 //!   player's moves go out as [`SweetSpotEvent`]s.
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
@@ -62,6 +63,7 @@
 
 mod carry;
 pub mod chargen_screen;
+pub mod chargen_windows;
 pub mod compose_screen;
 pub mod container;
 pub mod craft_screen;
@@ -126,6 +128,9 @@ use sf_ui_bevy::{InterfaceLimits, ScreenStackRes, UiScreenRoot, UiSettings, UiSy
 pub use carry::CarryView;
 pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
+};
+pub use chargen_windows::{
+    ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
 };
 pub use compose_screen::{
     ComposeIntent, ComposeOption, ComposePart, ComposeQuestion, ComposeRow, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeScreenParts,
@@ -236,6 +241,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<LevelUpScreenEvent>()
             .add_message::<MapScreenEvent>()
             .add_message::<ChargenScreenEvent>()
+            .add_message::<ChargenWindowsEvent>()
             .add_message::<CraftScreenEvent>()
             .add_message::<ComposeScreenEvent>()
             .add_message::<SweetSpotEvent>()
@@ -268,6 +274,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(hud_edit::on_hud_edit_gone)
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
+            .add_observer(chargen_windows::on_chargen_windows_part)
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
             .add_observer(compose_screen::on_compose_part)
@@ -349,7 +356,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, hud_edit::spawn_hud_edit, chargen_screen::spawn_chargen_screen, craft_screen::spawn_craft_screen, compose_screen::spawn_compose_screen, sweet_spot_screen::spawn_sweet_spot, setup_screen::spawn_setup_screen.run_if(any_with_component::<SetupScreen>)),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, hud_edit::spawn_hud_edit, (chargen_screen::spawn_chargen_screen, chargen_windows::spawn_chargen_windows), craft_screen::spawn_craft_screen, compose_screen::spawn_compose_screen, sweet_spot_screen::spawn_sweet_spot, setup_screen::spawn_setup_screen.run_if(any_with_component::<SetupScreen>)),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -366,7 +373,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input, setup_screen::setup_screen_input.run_if(any_with_component::<SetupScreen>)),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, (chargen_screen::chargen_screen_input, chargen_windows::chargen_windows_input), craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input, setup_screen::setup_screen_input.run_if(any_with_component::<SetupScreen>)),
                     main_menu::main_menu_input,
                     options::options_input,
                     stick_scroll::scroll_by_stick,
@@ -391,7 +398,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, compose_screen::sync_compose_screen, sweet_spot_screen::sync_sweet_spot, setup_screen::sync_setup_screen.run_if(any_with_component::<SetupScreen>)),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain(), (chargen_screen::sync_chargen_screen, chargen_windows::sync_chargen_windows), craft_screen::sync_craft_screen, compose_screen::sync_compose_screen, sweet_spot_screen::sync_sweet_spot, setup_screen::sync_setup_screen.run_if(any_with_component::<SetupScreen>)),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

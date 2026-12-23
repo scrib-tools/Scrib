@@ -1,11 +1,18 @@
 //! Character creation as data (`superfargoth/docs/specs/character-creation.md`): a flow of steps (record
 //! [`FLOW_RECORD`]) and the player's picks ([`ChargenChoices`]). No game, no UI, no rules: what a pick means is the
 //! host's. The step defaults are the quick start.
+//!
+//! The same steps can be asked in two ways ([`ChargenShow`]): as tabs in any order, or as the flow's `windows`, one after
+//! another ([`walk`]).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
+
+pub mod walk;
+
+pub use walk::{ChargenWalk, WalkStep};
 
 /// The record kind of [`ChargenFlow`].
 pub const FLOW_RECORD: &str = "sf.chargen.flow";
@@ -21,6 +28,84 @@ pub struct ChargenFlow {
     /// What the finished character starts with, whoever they are.
     #[serde(default)]
     pub grants: Vec<Grant>,
+    #[serde(default)]
+    pub show: ChargenShow,
+    /// The windows of [`ChargenShow::Windows`], in order; the tabs never look at them.
+    #[serde(default)]
+    pub windows: Vec<ChargenWindow>,
+}
+
+/// How a flow is asked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargenShow {
+    /// One window with a tab per step, in any order.
+    #[default]
+    Tabs,
+    /// One window after another ([`ChargenWalk`]).
+    Windows,
+}
+
+/// One window of [`ChargenShow::Windows`]. The last window's Done ends the creation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChargenWindow {
+    pub id: String,
+    /// What a review step calls it.
+    pub title: WindowText,
+    /// The steps it asks, side by side.
+    pub steps: Vec<WindowStep>,
+    /// Width and height (px at the text size 100 %); absent: the screen's own for what is in it.
+    #[serde(default)]
+    pub size: Option<(u16, u16)>,
+    /// Said when Done finds a required step without a pick; absent: nothing is said.
+    #[serde(default)]
+    pub missing: Option<WindowText>,
+}
+
+/// A step in a window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowStep {
+    /// The id of one of the flow's steps.
+    pub id: String,
+    /// Over its field or list; absent: nothing.
+    #[serde(default)]
+    pub title: Option<WindowText>,
+    /// A new character starts without the step's default.
+    #[serde(default)]
+    pub blank: bool,
+}
+
+/// A text of a window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowText {
+    /// This Fluent message.
+    Text(String),
+    /// The game's own text of this name.
+    Host(String),
+}
+
+impl ChargenFlow {
+    /// The place in `steps` of the step `id`.
+    #[must_use]
+    pub fn step(&self, id: &str) -> Option<usize> {
+        self.steps.iter().position(|s| s.id == id)
+    }
+
+    /// Why the windows cannot make a character: none, a step that is not there, or a required one nobody asks for.
+    #[must_use]
+    pub fn windows_problem(&self) -> Option<String> {
+        if self.windows.is_empty() {
+            return Some("no windows".into());
+        }
+        let asked = || self.windows.iter().flat_map(|w| &w.steps);
+        if let Some(step) = asked().find(|s| self.step(&s.id).is_none()) {
+            return Some(format!("a window asks for {:?}, which is no step", step.id));
+        }
+        let unasked = self.steps.iter().find(|s| s.required && s.kind != StepKind::Review && s.default.is_none() && !asked().any(|a| a.id == s.id));
+        unasked.map(|s| format!("no window asks for {:?}, which is required and has no default", s.id))
+    }
 }
 
 /// Something a new character is given.
@@ -126,6 +211,16 @@ impl ChargenChoices {
         Self(flow.steps.iter().filter_map(|s| Some((s.id.clone(), s.default.clone()?))).collect())
     }
 
+    /// What the windows start from: the defaults, without those of the steps that start `blank`.
+    #[must_use]
+    pub fn for_windows(flow: &ChargenFlow) -> Self {
+        let mut choices = Self::defaults(flow);
+        for step in flow.windows.iter().flat_map(|w| &w.steps).filter(|s| s.blank) {
+            choices.0.remove(&step.id);
+        }
+        choices
+    }
+
     #[must_use]
     pub fn get(&self, step: &str) -> Option<&str> {
         self.0.get(step).map(String::as_str)
@@ -181,10 +276,14 @@ mod tests {
     ]"#;
 
     fn flow() -> ChargenFlow {
+        parse(FILE)
+    }
+
+    fn parse(text: &str) -> ChargenFlow {
         let mut db = RecordDb::new();
         register_kinds(&mut db).unwrap();
         let source = db.add_source("test", &[]);
-        let outcome = apply_record_file(&mut db, source, FILE, RecordFormat::Ron).unwrap();
+        let outcome = apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap();
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         db.get::<ChargenFlow>(&RecordId::new("made_up")).unwrap().clone()
     }
@@ -203,6 +302,32 @@ mod tests {
         assert!(choices.missing(&flow).is_empty());
         assert_eq!(choices.of_host(&flow, "nom"), Some("Ash"));
         assert_eq!(choices.of_host(&flow, "other"), None);
+    }
+
+    #[test]
+    fn a_flow_without_a_word_on_it_shows_tabs_and_windows_are_in_the_files_order() {
+        assert_eq!(flow().show, ChargenShow::Tabs);
+        assert!(flow().windows_problem().is_some(), "no windows to show");
+        let rows = [
+            r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true)], missing: Some(Host("NoName"))),"#,
+            r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")], size: Some((640, 400))),"#,
+            r#"(id: "end", title: Text("t-sum"), steps: [(id: "summary")]),"#,
+        ];
+        let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
+        let flow = with([0, 1, 2]);
+        assert_eq!((flow.show, flow.windows_problem()), (ChargenShow::Windows, None));
+        let ids = |f: &ChargenFlow| f.windows.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&flow), ["who", "keep", "end"]);
+        assert_eq!(ids(&with([1, 0, 2])), ["keep", "who", "end"], "one line moved");
+        assert_eq!(ChargenChoices::defaults(&flow).get("keepsake"), Some("locket"));
+        assert_eq!(ChargenChoices::for_windows(&flow).get("keepsake"), None, "it starts blank");
+
+        let mut unasked = flow.clone();
+        unasked.windows.remove(0);
+        assert!(unasked.windows_problem().unwrap().contains("moniker"), "nobody could finish");
+        let mut unknown = flow;
+        unknown.windows[1].steps[1].id = "shoe".into();
+        assert!(unknown.windows_problem().unwrap().contains("shoe"));
     }
 
     #[test]
