@@ -1,6 +1,7 @@
 //! Wall time of every system, summed in the process: which systems fill a schedule, without a trace file.
 //!
-//! Needs an exe built with `bevy/trace` (Bevy's `system` spans); without it the table stays empty. The layer
+//! Needs an exe built with `bevy/trace` (Bevy's `system` spans; without it the table stays empty) and
+//! `bevy/debug` (without it every system has the same placeholder name). The layer
 //! only adds up durations, so a run of any length writes a few megabytes, where a Chrome trace of one walk
 //! takes 14 GB. With a schedule on the single-threaded executor its systems run one after another on the
 //! main thread: the rows of that schedule then sum to its wall time and rank what to cut.
