@@ -585,6 +585,8 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         use crate::vitals::testing::{FATIGUE, HEALTH, MAGICKA, sheet};
         use sf_stats_bevy::sf_stats::{Cause, CauseKind, PlayerKey, StatOp, StatOwner};
         let mut app = app();
+        // The clock stands still: fatigue comes back with time, and a slow machine would show some of it.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::ZERO));
         let bars = |app: &App| app.world().resource::<HudView>().bars.iter().map(|b| (b.id.clone(), b.current, b.max)).collect::<Vec<_>>();
         let want = |h: f32, m: f32, f: f32| vec![("health".into(), h, 35.0), ("magicka".into(), m, 50.0), ("fatigue".into(), f, 200.0)];
         assert_eq!(bars(&app), want(35.0, 50.0, 200.0));

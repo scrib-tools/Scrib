@@ -392,7 +392,10 @@ fn attribute_errors(
         else {
             continue;
         };
-        if state.roots_wait && state.root.as_ref().is_some_and(|h| h.id() == *id) {
+        // Not `LoadedWithDependencies`: flair resets the nodes on `Modified` alone, and the former may still come from the reload
+        // before this one, which would swap the classes too early and leave the old theme's values.
+        let applied = matches!(event, AssetEvent::Added { .. } | AssetEvent::Modified { .. });
+        if applied && state.roots_wait && state.root.as_ref().is_some_and(|h| h.id() == *id) {
             state.roots_wait = false;
             state.roots_dirty = true;
         }
