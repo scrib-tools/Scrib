@@ -139,6 +139,7 @@ pub fn base_record_db() -> RecordDb {
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
+    sf_audio::register_kinds(&mut db).expect("music kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -567,6 +568,8 @@ impl ContentAdapter for MwAdapter {
         register_hit_feel_kind(db).expect("hit feel kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
+        // Which music when (`sf.audio.music`; any mod may add or patch moods, audio.md "Moods").
+        sf_audio::register_kinds(db).expect("music kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

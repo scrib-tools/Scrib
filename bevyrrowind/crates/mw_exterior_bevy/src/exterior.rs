@@ -206,7 +206,12 @@ struct SeaPlaneScaffold;
 /// # Errors
 /// As [`build`].
 pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::error::Error>> {
-    build(vfs, options, false)?.run();
+    // A bench or a screenshot that fails is a failed measurement, not a crash.
+    let played = options.perf.bench.is_none() && options.screenshot.is_none();
+    let exit = build(vfs, options, false)?.run();
+    if played {
+        crate::crash_report::ended(&exit);
+    }
     Ok(())
 }
 
@@ -247,7 +252,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // The log plugin first: it installs the tracing subscriber, and a system's trace spans are made when the
     // system is added (`bevy_ecs` `SystemMeta::new`). Every system added before it (characters, animation,
     // walkers: all above `DefaultPlugins` here) had dead spans and was missing from every trace (2026-11-22).
-    app.add_plugins(bevy::log::LogPlugin::default());
+    // Its extra layer keeps the last lines for a crash report.
+    app.add_plugins(bevy::log::LogPlugin { custom_layer: sf_diag_bevy::crash::log_layer, ..default() });
     let render = options.render;
     mw_environment_bevy::render::RenderSettings::init(&mut app);
     mw_game_core::shipped_errors(&mut app);
@@ -894,6 +900,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
     crate::leave::add(&mut app, options.start_in_main_menu);
+    // A crash's report, and what the next start says of it (`crash_report.rs`; after `DefaultPlugins`, whose panic hook it goes before).
+    crate::crash_report::add(&mut app, options.start_in_main_menu);
     // The Display page (`display_page.rs`) first, for its place before Graphics; the release start opens the window as saved.
     match crate::display_page::plugin(&vfs, options.start_in_main_menu && perf.resolution.is_none()) {
         Ok(page) => _ = app.add_plugins(page),

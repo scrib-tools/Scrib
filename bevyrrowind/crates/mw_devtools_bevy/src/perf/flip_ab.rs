@@ -184,7 +184,7 @@ impl Plugin for FlipAbPlugin {
             if let Err(why) = start(app.world_mut(), schedule) {
                 error!("{why}");
                 eprintln!("error: {why}");
-                std::process::exit(2);
+                sf_diag_bevy::sf_diag::crash::exit(2);
             }
             info!("perf ab: {}", schedule.describe());
         }

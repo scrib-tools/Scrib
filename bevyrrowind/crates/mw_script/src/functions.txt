@@ -138,7 +138,7 @@ Goodbye                 -                   void   dialogue    live     -
 ForceGreeting           -                   void   dialogue    later    r
 ClearInfoActor          -                   void   dialogue    later    r
 Say                     text,text           void   audio       live     r
-SayDone                 -                   int    audio       stub=1   r
+SayDone                 -                   int    audio       live     r
 
 # --- inventory, equipment -----------------------------------------------------------------
 AddItem                 id,num              void   inventory   live     r

@@ -31,6 +31,8 @@ struct TestWorld {
     deaths: HashMap<RecordId, i32>,
     /// Whose `OnDeath` is unread.
     died: Vec<Target>,
+    /// Whose script line is not over.
+    speaking: Vec<Target>,
 }
 
 impl MwWorld for TestWorld {
@@ -45,6 +47,9 @@ impl MwWorld for TestWorld {
     }
     fn died_unseen(&self, _: &ConversationCtx, target: &Target) -> bool {
         self.died.contains(target)
+    }
+    fn say_done(&self, _: &ConversationCtx, target: &Target, said: &[&Target]) -> bool {
+        !self.speaking.contains(target) && !said.contains(&target)
     }
     fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
         self.globals.get(name).copied()
@@ -424,6 +429,21 @@ set state to OnDeath
 set state to OnDeath"),
         [state(3.0), state(0.0), ResultEffect::DeathSeen { target: Target::Speaker }, state(1.0), state(0.0)]
     );
+}
+
+/// `SayDone` reads 0 while the world says its target speaks, and from a `Say` of the same result on.
+#[test]
+fn say_done_waits_for_the_line() {
+    let mut f = Fixture::new();
+    let state = |v: f32| ResultEffect::SetLocal { target: Target::Speaker, name: id("state"), value: v };
+    f.env.speaking.push(Target::Player);
+    let ops = f.run("set state to SayDone
+Say \"vo\\a.mp3\" \"\"
+set state to SayDone
+set state to player->SayDone
+set state to other_npc->SayDone");
+    let said = ResultEffect::Say { target: Target::Speaker, path: "sound/vo/a.mp3".into(), subtitle: String::new() };
+    assert_eq!(ops, [state(1.0), said, state(0.0), state(0.0), state(1.0)]);
 }
 
 /// DQ-15a: the crime calls and `ShowMap` become effects in call order; `GetPCInJail` reads the

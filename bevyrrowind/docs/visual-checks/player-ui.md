@@ -460,6 +460,15 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   font and look, and this walk through real data.
 - Status: awaiting owner. Source: quests.md "Tracked quest".
 
+### CR-1: After a crash the main menu says where the report is (`cargo dev`, the release start; superfargoth diag.md "Crash report")
+- Kind: the game itself, dev build. New game or Continue, then backquote console `crash.test`: the game ends at once, unsaved.
+  Start it again the same way; quit it; start it a third time.
+- Look for: the second start shows one line over the main menu, long enough to read and whole on screen, with the path of the
+  report; the third start shows nothing. Open the file: your name, your folders and your computer's name are nowhere in it, and
+  the graphics card is.
+- Reached by: `crash_report::tests::the_next_start_tells_where_the_report_is_once`. Log line: `crash report: the last run did not end by itself`.
+- Status: awaiting owner (built 2026-12-22, not run here: no display).
+
 ## Inventory (ROADMAP 2.2c, INV1; `superfargoth/docs/specs/inventory.md`)
 
 ### INV1: the character screen (`cargo dev scene level-inventory`, 12:00, default flags)

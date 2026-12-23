@@ -138,6 +138,55 @@ fn a_struck_timid_actor_flees_and_never_engages() {
 }
 
 #[test]
+fn a_shot_from_far_off_sends_it_as_far_again() {
+    // An open field, 60 m by 110 m; the shooter is 35 m off: farther than `flee_m` already.
+    let row = ".".repeat(60);
+    let mut app = app("flee", &vec![row.as_str(); 110]);
+    let e = npc(&mut app);
+    let home = wpos(HOME + Vec3::new(0.0, 0.0, 35.0));
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = home;
+    let player = target(&mut app, HOME);
+    step(&mut app);
+    hit(&mut app, e, player);
+    // Struck again before its way has come: the way of the new blow counts.
+    step(&mut app);
+    hit(&mut app, e, player);
+    run(&mut app, e, 60);
+    let refuge = |app: &App| at(app, e).delta_f32(app.world().get::<AiFlight>(e).unwrap().refuge().expect("a way")).length();
+    println!("{:.1} m to run after a shot from 35 m", refuge(&app));
+    assert!(refuge(&app) > 25.0, "{:?}", app.world().get::<AiFlight>(e));
+    // Asleep before its way came: awake it asks for the same.
+    hit(&mut app, e, player);
+    step(&mut app);
+    app.world_mut().entity_mut(e).insert(Dormant);
+    step(&mut app);
+    app.world_mut().entity_mut(e).remove::<Dormant>();
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = home;
+    run(&mut app, e, 60);
+    assert!(refuge(&app) > 25.0, "{:?}", app.world().get::<AiFlight>(e));
+}
+
+#[test]
+fn a_near_blow_asks_for_flee_m_only() {
+    // A corridor along z: 31 m of floor from the player past the actor, 34 m behind the player. `flee_m` lies ahead; two
+    // metres more only behind them, and that is no way.
+    let rows: Vec<String> =
+        (0..70).map(|z| (0..60).map(|x| if (29..32).contains(&x) && z >= 4 { '.' } else { '#' }).collect()).collect();
+    let mut app = app("flee", &rows.iter().map(String::as_str).collect::<Vec<_>>());
+    let e = npc(&mut app);
+    let z = 33.5;
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = wpos(Vec3::new(30.5, 0.0, z));
+    let player = target(&mut app, Vec3::new(30.5, 0.0, z + 2.0));
+    step(&mut app);
+    hit(&mut app, e, player);
+    run(&mut app, e, 30);
+    let f = app.world().get::<AiFlight>(e).unwrap();
+    let away = f.threat_at.delta_f32(f.refuge().expect("a way")).length();
+    println!("refuge {away:.1} m from who struck it");
+    assert!((29.0..31.5).contains(&away), "{away} m: {f:?}");
+}
+
+#[test]
 fn a_bold_actor_still_fights() {
     let mut app = yard("fight");
     let e = npc(&mut app);

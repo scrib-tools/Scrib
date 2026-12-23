@@ -665,6 +665,12 @@ bare tops above 425 m; cameras `ridge`, `clearing`, `skyline`, `wood`, `overview
 own trees (`level/scatter.rs`), made anew when `bigworld.density_scale` changes; the game never has one. `CanopyPlugin` runs in the game,
 off by default. Near trees (`NearTreesPlugin`, also off by default) stand to about 200 m, cards (`TreeImpostorsPlugin`, off by default too) from there to where the far forest is complete. Proof: `level/forest_lab_tests.rs`.
 
+## Fight music level (row 6b, 2026-12-22; awaiting owner, AU-7)
+
+Scene `level-fight-music` (`levels/fight-music.ron` + `.kit.ron`): a 40 m floor, the player with a sword, one guard of the
+game's own AI 6 m ahead, `audio.music.battle` and `audio.script.enabled` on. No Rust of its own; the panel's rows are the tunables and three buttons that run
+console lines (AU-8). Any kit has such buttons: `action: "console <line>"` (`level/kit.rs` `console_rows`).
+
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 
 Scene `level-particles` (`levels/particles.ron` + `.kit.ron`): 26 m floor at dusk, `fx.enabled` on. `level/effects.rs`, for any level with the
