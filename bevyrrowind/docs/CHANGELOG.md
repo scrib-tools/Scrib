@@ -4,6 +4,17 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 
 - 2026-12-23 A potion drunk in the bag and saved there keeps its effect after loading, as do the skill from a book or a brew and a spell just paid for; before, both the bottle and the effect were gone.
 - 2026-12-23 Standing on a crate is no safe spot: a fighter strikes at who stands as high as its weapon goes (`combat.npc.pick.height_reach_m` is the least height it tries).
+- 2026-12-23 Quests act on people: scripted objects answer a use, scripted beds offer sleep, followers and escorts walk along (doors, trips, saves), people attack when a quest says so (DQ-6, DQ-8 part, AI38).
+- 2026-12-23 Skill books teach once per character. The prompt, a container and a book say Steal exactly where it is a theft; an unowned chest is none; containers have a limit. People who see a theft say so.
+- 2026-12-23 Options, Gameplay: mouse and controller sensitivity, invert up and down, field of view (BG-316).
+- 2026-12-23 Everybody in a fight shows the weapon they fight with. Bows, crossbows and throwing for the player and for the people of the world (C8b, C8e); off (`mw.combat.ranged.enabled`, `.npc.enabled`).
+- 2026-12-23 Uses of objects are files (IN49, IN34): take, give, restore, say, refuse with a reason, levers that work other objects; the hand or a clip shows each use; ladders are climbed (IN43); scene `level-touch-lab`. Moving furniture and throws that hurt: off.
+- 2026-12-23 Brewing potions (`alchemy.enabled`), spellmaking (`spellmaking.enabled`) and gear that wears out (`mw.rules.item_wear`): built, off until looked at. Pins on the map: right click, or Confirm in the middle.
+- 2026-12-23 Items' magic: descriptions with effects and charge, items and scrolls in the magic window, weapons that cast when they strike; off (`magic.items.enabled`, `.strikes.enabled`). No effect brings a dead character back.
+- 2026-12-23 Sound, off until heard: battle and death music (`audio.music.battle`), script voices and music (`audio.script.enabled`). Timid people run away (`ai.flight.enabled`, off). People cross ledges with the player's moves (`ai.nav.link.walkers`, off).
+- 2026-12-23 Main menu in sharp text with a chosen background, Continue names its save; off (`ui.main_menu.look`).
+- 2026-12-23 A crash leaves a report without personal data in `<user data>/crashes`; the next start says where. Damaged models, clips, plugins and a mod's broken files cost only what is damaged. No autosave in the main menu (BG-393).
+- 2026-12-23 Sample: save and load, a job with a reward, main menu, pause, `--mod <folder>`, a starter guide. Scene `world-walk`: a generated world on foot with its own rocks and stand-in plants (WG-G1).
 - 2026-12-23 Sample: a post to practise on and a creature that sees, hunts and strikes; dying and coming back, all in text files. A weapon's path can come from a text file (`sf_combat`).
 - 2026-12-23 Your own swings do the same: with a dagger or a short sword the step toward the foe goes on to where that blade lands, before it stopped at a longsword's distance (BG-455).
 - 2026-12-23 People fight at the distance of the weapon they hold: someone with a dagger steps in close, before they swung at the air from where a longsword would reach (BG-454).
