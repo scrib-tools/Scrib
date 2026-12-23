@@ -809,3 +809,28 @@ fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
     let at = app.world().get::<ActionBody>(defender).unwrap().loco.position.offset(Vec3::Y);
     app.world_mut().write_message(LandShot { shot, by, defender, at, direction: Vec3::Z });
 }
+
+/// The weapon is in the hand while a fighter has somebody to fight, and away again once it is a walker; a bystander promoted by the
+/// player's sword leaves its own away.
+#[test]
+fn a_fighter_has_its_weapon_out_from_its_first_target_to_its_demotion() {
+    use sf_character::Readiness;
+    use sf_character_bevy::CharacterReadiness;
+    use sf_combat_bevy::npc::NpcEngage;
+    let (mut app, player) = armed();
+    let out = |app: &App, who: Entity| app.world().get::<CharacterReadiness>(who).is_some_and(|r| r.0 == Readiness::Drawn);
+    let (foe, bystander) = (walker(&mut app, player, 4.0), walker(&mut app, player, 5.0));
+    let me = app.world().get::<ActionCharacter>(player).unwrap().id;
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!([foe, bystander].iter().all(|&e| app.world().get::<NpcFighter>(e).is_some() && !out(&app, e)));
+    app.world_mut().entity_mut(foe).insert(NpcEngage { target: Some(me) });
+    frames(&mut app, 3);
+    assert!(out(&app, foe) && !out(&app, bystander));
+    app.world_mut().entity_mut(foe).remove::<NpcEngage>();
+    frames(&mut app, 60);
+    assert!(out(&app, foe), "still a fighter");
+    tap_f(&mut app);
+    frames(&mut app, 60 * 8);
+    assert!(app.world().get::<NpcFighter>(foe).is_none() && !out(&app, foe), "a walker, its weapon away");
+}
