@@ -7,10 +7,17 @@ use crate::handover::Handover;
 use crate::{BakeError, Baker, Digest, Inputs, Manifest, Outcome, ProductKey, Store};
 
 /// The products of `steps`, as a finished bake left them.
+#[derive(Debug)]
 pub(crate) struct Pin {
     steps: BTreeSet<String>,
     products: Arc<Manifest>,
     store: Store,
+}
+
+impl Pin {
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
+    }
 }
 
 impl Baker {
