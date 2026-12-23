@@ -20,19 +20,35 @@ use sf_audio::{
 use sf_tunables_bevy::TunablesAppExt;
 
 use crate::{
-    AudioBank, AudioCues, AudioEvent, AudioMixer, CueInstance, PlaySound, Player, SoundAt, Start, Voice, listener_pos, spawn_voice,
+    AudioBank, AudioCues, AudioEvent, AudioMixer, CueInstance, PlaySound, Player, SoundAt, Start, Voice, listener_pos, spawn_voice, tell,
 };
 
 /// The impact state: fill `.0.map` (surface pairs -> cues) from the content adapter.
 #[derive(Resource, Default, Clone, Debug)]
 pub struct ContactAudio(pub ImpactAudio);
 
+/// Whether [`play_contacts`] moved the clock of the impacts this frame. In a frame it does not run in, [`Self::rest`] does,
+/// or a thing that bounces would still be in the cooldown of its first hit when it lands again.
+#[derive(Resource, Default)]
+pub(crate) struct ContactClock {
+    moved: bool,
+}
+
+impl ContactClock {
+    /// After [`play_contacts`], every frame.
+    pub(crate) fn rest(&mut self, impacts: &mut ContactAudio, dt: f32) {
+        if !std::mem::take(&mut self.moved) {
+            impacts.0.wait(dt);
+        }
+    }
+}
+
 /// `audio.impact.enabled`: the physics bridge reports contacts at all.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImpactsOn(pub bool);
 
 pub(crate) fn add(app: &mut App) {
-    app.init_resource::<ContactAudio>().insert_resource(ImpactsOn(IMPACT_ENABLED.default_value()));
+    app.init_resource::<ContactAudio>().init_resource::<ContactClock>().insert_resource(ImpactsOn(IMPACT_ENABLED.default_value()));
     let _ = app.add_tunable(&IMPACT_ENABLED).bind_resource(|on: &mut ImpactsOn, v| on.0 = v);
     let _ = app.add_tunable(&IMPACT_MIN_SPEED).bind_resource(|c: &mut ContactAudio, v| c.0.params.min_speed = v);
     let _ = app.add_tunable(&IMPACT_FULL_SPEED).bind_resource(|c: &mut ContactAudio, v| c.0.params.full_speed = v);
@@ -68,12 +84,12 @@ const MIN_LEVEL: f32 = 1e-4;
 pub struct SlideVoice(pub u64);
 
 /// Runs the frame's contacts through the impact state: hits become [`PlaySoundScaled`], slide
-/// loops start, follow their contact, and stop.
+/// loops start, follow their contact, and stop. Without either the clock is [`ContactClock`]'s.
 #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
 pub(crate) fn play_contacts(
     time: Res<Time<Real>>,
     mut contacts: MessageReader<ContactSound>,
-    mut state: ResMut<ContactAudio>,
+    (mut state, mut clock): (ResMut<ContactAudio>, ResMut<ContactClock>),
     mut cues: ResMut<AudioCues>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
@@ -87,10 +103,9 @@ pub(crate) fn play_contacts(
 ) {
     let samples: Vec<ContactSample> = contacts.read().map(|c| c.0).collect();
     if samples.is_empty() && state.0.slide_count() == 0 {
-        // The clock goes on, or a thing that bounces would still be in the cooldown of its first hit when it lands again.
-        state.0.wait(time.delta_secs());
         return;
     }
+    clock.moved = true;
     let frame = state.0.tick(time.delta_secs(), &samples);
     for hit in frame.impacts {
         let play = PlaySound { cue: hit.cue, at: SoundAt::Point(Vec3::from_array(hit.at)) };
@@ -105,7 +120,7 @@ pub(crate) fn play_contacts(
                 }
                 let Some(cue) = cues.0.resolve(&cue) else { continue };
                 let Some(file) = bank.0.get(&cue.sound) else { continue };
-                events.write(AudioEvent::Cue { cue: cue.cue.clone(), sound: cue.sound.clone(), bus: cue.bus });
+                tell(&mut events, AudioEvent::Cue { cue: cue.cue.clone(), sound: cue.sound.clone(), bus: cue.bus });
                 // The core eases the level: the voice's target follows it, so the loop fade stays out
                 // (and above 0: a loop at level 0 with target 0 is dropped by `fade_voices`).
                 let level = level.max(MIN_LEVEL);
@@ -126,7 +141,7 @@ pub(crate) fn play_contacts(
             SlideChange::Stop { body } => {
                 if let Some(e) = playing.remove(&body) {
                     if let Ok((voice, _)) = slides.get(e) {
-                        events.write(AudioEvent::LoopStop { sound: voice.sound.clone() });
+                        tell(&mut events, AudioEvent::LoopStop { sound: voice.sound.clone() });
                     }
                     commands.entity(e).try_despawn();
                 }
