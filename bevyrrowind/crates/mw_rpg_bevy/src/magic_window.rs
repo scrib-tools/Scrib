@@ -205,6 +205,22 @@ pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&
     if leaves_as(def, bolts).is_none() { Some(not_offered(def)) } else { nothing(def, defs).then_some("magic-no-effect") }
 }
 
+/// [`idle`] in the running game.
+pub(crate) fn idle_of(texts: &SpellTexts, def: &SourceDef) -> Option<&'static str> {
+    let page = texts.page()?;
+    idle(def, page.defs, page.bolts)
+}
+
+/// What casting `def` costs and its chance in percent, as a row says it: a refused plan names no cost, so the content's own;
+/// no chance when it never fails.
+pub(crate) fn shown(def: &SourceDef, plan: Option<CastPlan>) -> (f32, Option<f32>) {
+    let (cost, chance) = match plan {
+        Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),
+        _ => (def.cost.unwrap_or(0.0), 1.0),
+    };
+    (cost, (chance < 1.0).then(|| (chance.max(0.0) * 100.0).floor()))
+}
+
 /// What the rows are read against.
 pub(crate) struct Page<'a> {
     db: &'a RecordDb,
@@ -239,14 +255,10 @@ impl Page<'_> {
 
     fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> SheetRow {
         let name = self.name(&def.id);
-        // A refused plan names no cost: the content's own.
-        let (cost, chance) = match plan {
-            Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),
-            _ => (def.cost.unwrap_or(0.0), 1.0),
-        };
+        let (cost, percent) = shown(def, plan);
         let cost_shown = ("cost", FluentValue::from(f64::from(cost.round())));
-        let value = if chance < 1.0 {
-            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from((chance.max(0.0) * 100.0).floor())))])
+        let value = if let Some(percent) = percent {
+            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from(percent)))])
         } else if def.class == SourceClass::Power && cost <= 0.0 {
             String::new()
         } else {
@@ -272,11 +284,9 @@ impl Page<'_> {
         self.sources.get(spell).map(|def| self.lines(def, None).join("\n"))
     }
 
-    /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
-    /// that nothing comes of the spell.
-    fn effect(&self, e: &EffectEntry, all_nothing: bool) -> String {
+    /// What an effect is called, with the skill or attribute it works on.
+    pub(crate) fn effect_name(&self, e: &EffectEntry) -> String {
         let info = self.fx.info_by_key(&e.effect);
-        let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
         // The label's own key means the game has no text for it.
         let label = info.and_then(|i| effect_label(i.index)).unwrap_or_default();
         let mut name = text(self.db, self.l, label, &[]);
@@ -291,6 +301,15 @@ impl Page<'_> {
             };
             name = say(self.l, "magic-effect-stat", &[("effect", name.into()), ("stat", stat.into())]);
         }
+        name
+    }
+
+    /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
+    /// that nothing comes of the spell.
+    pub(crate) fn effect(&self, e: &EffectEntry, all_nothing: bool) -> String {
+        let info = self.fx.info_by_key(&e.effect);
+        let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
+        let mut name = self.effect_name(e);
         if !all_nothing && self.defs.get(&e.effect).is_none() {
             name = say(self.l, "magic-effect-nothing", &[("effect", name.into())]);
         }

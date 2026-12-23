@@ -619,6 +619,46 @@ alchemy-full = All four places are taken.
 alchemy-impossible = This cannot be brewed.
 alchemy-refuse-combat = You can't brew while enemies are fighting you
 
+# Spellmaking (dialogue/spellmaking.rs). The game's own words come first where its data has them.
+spellmaking-title = Spellmaking
+spellmaking-effects = Effects you know
+spellmaking-no-effects = You know no effect that can be put into a spell.
+spellmaking-spell = The spell
+spellmaking-empty = Choose an effect to begin.
+spellmaking-which-skill = Which skill?
+spellmaking-which-attribute = Which attribute?
+spellmaking-cancel = Cancel
+spellmaking-range = Range
+spellmaking-range-self = Self
+spellmaking-range-touch = Touch
+spellmaking-range-target = Target
+spellmaking-lowest = Lowest strength
+spellmaking-highest = Highest strength
+spellmaking-duration = Duration
+spellmaking-duration-value = { $seconds } s
+spellmaking-area = Area
+spellmaking-area-value = { $feet } ft
+spellmaking-remove = Remove
+spellmaking-done = Done
+spellmaking-cost = Magicka
+spellmaking-price = Price
+spellmaking-chance = Chance
+spellmaking-chance-value = { $chance }%
+spellmaking-gold = Your gold
+spellmaking-name = Name
+spellmaking-buy = Buy
+spellmaking-close = Close
+spellmaking-missing-effect = Choose an effect first.
+spellmaking-missing-name = Give the spell a name.
+spellmaking-no-cost = This spell would cost nothing to cast.
+spellmaking-no-gold = You do not have enough gold.
+spellmaking-full = A spell can have no more effects.
+spellmaking-twice = That effect is in the spell already.
+spellmaking-not-offered = That effect cannot be used.
+spellmaking-known = You know this spell already.
+spellmaking-impossible = This spell cannot be made.
+spellmaking-refuse-combat = Not while enemies are fighting you
+
 # Bows (mw.combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped
 shot-wrong-ammo = This ammunition does not fit your weapon

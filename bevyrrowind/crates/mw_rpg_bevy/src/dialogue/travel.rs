@@ -181,6 +181,11 @@ impl Rpg {
         self.pass_time_ms(ms);
     }
 
+    /// Whether an actor fights the host's player now ([`keep_hunted`]).
+    pub(super) fn hunted(&self) -> bool {
+        self.travel.hunted
+    }
+
     fn refuse_trip(&mut self, sale: Sale) {
         let Sale { ctx, kind, entry, .. } = sale;
         self.service_events.push(event(&ctx, ServiceEventKind::EntryRefused { kind, entry, reason: unavailable() }));
@@ -211,7 +216,7 @@ pub(super) fn add(app: &mut App) {
 
 /// Whether a loaded actor fights the player, for the trips' "not while hunted" check.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn keep_hunted(mut rpg: ResMut<Rpg>, fights: Query<&AiCombat>) {
+pub(super) fn keep_hunted(mut rpg: ResMut<Rpg>, fights: Query<&AiCombat>) {
     let hunted = fights.iter().any(|f| f.target.target == PerceptTarget::Player(HOST_KEY));
     if rpg.travel.hunted != hunted {
         rpg.bypass_change_detection().travel.hunted = hunted;
@@ -293,7 +298,7 @@ fn answer_trips(mut messages: MessageReader<TripMsg>, trips: Res<ActiveTrips>, m
                 rpg.service_events.push(event(&ctx, kind));
                 stack.0.close("dialogue");
             }
-            TripMsg::Effect { effect: TravelEffect::Pay { amount }, .. } => rpg.pay(&ctx, *amount),
+            TripMsg::Effect { effect: TravelEffect::Pay { amount }, .. } => _ = rpg.pay(&ctx, *amount),
             TripMsg::Effect { effect: TravelEffect::SkipClock { ms }, .. } => rpg.rest_through(ctx.player, *ms),
             TripMsg::Effect { .. } => {}
             TripMsg::Arrived(_) => {

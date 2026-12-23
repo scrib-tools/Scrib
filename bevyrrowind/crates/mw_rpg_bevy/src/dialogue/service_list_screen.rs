@@ -322,6 +322,7 @@ mod tests {
     use super::*;
     use crate::stats::MwStats;
 
+    mod making;
     mod repair;
     mod spells;
 
@@ -512,8 +513,12 @@ mod tests {
             .0
             .push(&registry(), "dialogue")
             .unwrap();
-        if services.contains(ServiceFlags::OFFERS_SPELLS) {
+        if services.intersects(ServiceFlags::OFFERS_SPELLS | ServiceFlags::OFFERS_SPELLMAKING) {
             crate::effects::add(&mut app, &db);
+        }
+        if services.contains(ServiceFlags::OFFERS_SPELLMAKING) {
+            app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+            crate::dialogue::spellmaking::add(&mut app);
         }
         app.finish();
         (app, screen)

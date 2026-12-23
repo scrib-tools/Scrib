@@ -1,0 +1,157 @@
+//! Having a spell made over the dialogue, headless, with the real effects layer and the seller of `spells.rs`.
+
+use sf_tunables_bevy::{SetBy, SetTunable};
+use sf_ui_screens::{ComposeIntent, ComposeScreenModel, ComposeValue};
+use tes3::esp::{EffectId, EffectSchool, MagicEffect, MagicEffectData, MagicEffectFlags};
+
+use super::spells::{casts, knows, learn, seller_of};
+use super::*;
+use crate::created::CreatedRecords;
+use crate::dialogue::spellmaking::{self, Maker, Refusal, SpellmakingEvent, SpellmakingRequest, row};
+use crate::effects::test_records::{HEAL_SPELL, RACE_POWER, TOUCH_SPELL};
+
+const HEAL: u64 = 75; // the MGEF index
+const FORTIFY: u64 = 79;
+
+/// A spellmaker, and a player who knows a heal and a Fortify Strength.
+fn maker(gold: u32) -> (App, Entity) {
+    let (mut app, dialogue) = seller_of(ServiceFlags::OFFERS_SPELLMAKING, gold, &[], |db| {
+        let later = db.add_source("spellmaking", &[]);
+        for (id_, effect_id) in [("restorehealth", EffectId::RestoreHealth), ("fortifyattribute", EffectId::FortifyAttribute)] {
+            let flags = MagicEffectFlags::from_bits_truncate(mw_effects::flag::ALLOW_SPELLMAKING);
+            let data = MagicEffectData { base_cost: 5.0, school: EffectSchool::Restoration, flags, ..Default::default() };
+            db.define(later, id(id_), MagicEffect { effect_id, data, ..Default::default() }).unwrap();
+        }
+    });
+    let db = app.world().resource::<MwStats>().db.clone();
+    app.insert_resource(CreatedRecords::new(db.clone())).insert_resource(crate::inventory::ItemRecords(db)).insert_resource(words());
+    learn(&mut app, StatOwner::Player(HOST_KEY), &[HEAL_SPELL, TOUCH_SPELL, RACE_POWER]);
+    switch(&mut app, true);
+    (app, dialogue)
+}
+
+fn switch(app: &mut App, on: bool) {
+    app.world_mut().write_message(SetTunable::new("spellmaking.enabled", on.to_string(), SetBy::Console));
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn offered(app: &App, dialogue: Entity) -> bool {
+    let actions = app.world().get::<DialogueScreen>(dialogue).unwrap().view.actions();
+    actions.iter().any(|a| a.id == ActionId::new(MwService::Spellmaking.id()))
+}
+
+fn open(app: &mut App, dialogue: Entity) {
+    say(app, dialogue, DialogueRequest::Action { action: ActionId::new(MwService::Spellmaking.id()), option: None });
+    app.update();
+}
+
+fn shown(app: &mut App) -> Option<ComposeScreenModel> {
+    use bevy_ecs::system::RunSystemOnce;
+    app.world_mut().run_system_once(|maker: Maker| spellmaking::model(&maker)).unwrap()
+}
+
+/// What a screen sends, all in one frame.
+fn ask(app: &mut App, intents: &[ComposeIntent]) -> Vec<SpellmakingEvent> {
+    for intent in intents {
+        let fx = app.world().resource::<crate::effects::MwEffectsRes>().0.clone();
+        let request = spellmaking::asks(app.world().resource::<Rpg>().making().unwrap(), &fx, intent).expect("means something");
+        app.world_mut().write_message::<SpellmakingRequest>(request);
+    }
+    app.world_mut().resource_mut::<Messages<SpellmakingEvent>>().clear();
+    app.update();
+    app.world_mut().resource_mut::<Messages<SpellmakingEvent>>().drain().collect()
+}
+
+fn total(m: &ComposeScreenModel, label: &str) -> String {
+    m.totals.iter().find(|t| t.label == label).map(|t| t.value.clone()).unwrap_or_default()
+}
+
+#[test]
+fn the_switch_offers_the_service() {
+    let (mut app, dialogue) = maker(100);
+    assert!(offered(&app, dialogue));
+    switch(&mut app, false);
+    assert!(!offered(&app, dialogue));
+    open(&mut app, dialogue);
+    assert_eq!(app.world().resource::<Rpg>().making(), None);
+}
+
+#[test]
+fn buying_takes_the_gold_and_teaches_the_spell() {
+    let (mut app, dialogue) = maker(1000);
+    open(&mut app, dialogue);
+    let m = shown(&mut app).expect("open");
+    assert_eq!(m.options.iter().map(|o| o.key).collect::<Vec<_>>(), [FORTIFY, HEAL], "by name, no power");
+    assert!(!m.ready && m.note == "Choose an effect first.");
+    ask(&mut app, &[ComposeIntent::Add(HEAL)]);
+    // Two steps in one frame both count.
+    ask(&mut app, &[ComposeIntent::Step { row: row::LOWEST, by: 2 }, ComposeIntent::Step { row: row::LOWEST, by: 2 }, ComposeIntent::Set { row: row::DURATION, value: 3 }]);
+    let m = shown(&mut app).unwrap();
+    let values: Vec<_> = m.rows.iter().filter_map(|r| if let ComposeValue::Number { value, .. } = r.value { Some((r.key, value)) } else { None }).collect();
+    assert_eq!(values, [(row::LOWEST, 5), (row::HIGHEST, 5), (row::DURATION, 3)], "no area on oneself");
+    assert!(m.ready && m.options[1].marked && !m.name.is_empty(), "{m:?}");
+    let price: u64 = total(&m, "Price").parse().unwrap();
+    assert!(price > 0 && total(&m, "Chance").is_empty(), "never fails, so no chance, as in the magic window");
+    // Two presses in one frame.
+    let events = ask(&mut app, &[ComposeIntent::Make, ComposeIntent::Make]);
+    let [SpellmakingEvent::Made { spell, .. }] = &events[..] else { panic!("{events:?}") };
+    assert_eq!((gold(&app), app.world().resource::<Rpg>().services.gold(TRAINER)), (1000 - price, Some(100 + price.cast_signed())));
+    assert_eq!(app.world().resource::<Rpg>().making(), None);
+    app.update();
+    stat_tick(&mut app);
+    assert_eq!(knows(&mut app, spell.as_str()), 1);
+    assert!(casts(&mut app, spell.as_str()));
+    // The same again: known, nothing paid.
+    open(&mut app, dialogue);
+    ask(&mut app, &[ComposeIntent::Add(HEAL)]);
+    ask(&mut app, &[ComposeIntent::Set { row: row::LOWEST, value: 5 }, ComposeIntent::Set { row: row::DURATION, value: 3 }]);
+    assert_eq!(ask(&mut app, &[ComposeIntent::Make]), [SpellmakingEvent::Refused(Refusal::Known)]);
+    assert_eq!(gold(&app), 1000 - price);
+}
+
+#[test]
+fn too_little_gold_or_a_refused_record_changes_nothing() {
+    let (mut app, dialogue) = maker(1);
+    open(&mut app, dialogue);
+    ask(&mut app, &[ComposeIntent::Add(HEAL)]);
+    ask(&mut app, &[ComposeIntent::Set { row: row::LOWEST, value: 100 }]);
+    let poor = Refusal::Rule(mw_crafting::spellmaking::Refusal::TooLittleGold);
+    assert_eq!(ask(&mut app, &[ComposeIntent::Make]), [SpellmakingEvent::Refused(poor)]);
+    assert!(app.world().resource::<CreatedRecords>().overlay().created.is_empty());
+    app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(id(GOLD), 9999, Attrs::new()).unwrap();
+    app.world_mut().remove_resource::<CreatedRecords>();
+    assert_eq!(ask(&mut app, &[ComposeIntent::Make]), [SpellmakingEvent::Refused(Refusal::Impossible)]);
+    assert_eq!(gold(&app), 10_000);
+}
+
+#[test]
+fn an_effect_on_an_attribute_asks_which() {
+    let (mut app, dialogue) = maker(100);
+    open(&mut app, dialogue);
+    ask(&mut app, &[ComposeIntent::Add(FORTIFY)]);
+    let m = shown(&mut app).unwrap();
+    assert_eq!((m.question.map(|q| q.options.len()), m.entries.len()), (Some(8), 0));
+    ask(&mut app, &[ComposeIntent::Answer(0)]);
+    let m = shown(&mut app).unwrap();
+    assert_eq!((m.question, m.entries.len()), (None, 1));
+    assert!(m.name.contains(": ") && !m.name.contains('\u{2068}'), "{:?}", m.name);
+}
+
+#[test]
+fn a_load_goodbye_and_a_better_disposition() {
+    let (mut app, dialogue) = maker(100);
+    open(&mut app, dialogue);
+    app.world_mut().resource_mut::<Rpg>().close_service_sessions(); // what a load and a new game call (`mw_saves_bevy`)
+    assert_eq!(app.world().resource::<Rpg>().making(), None);
+    open(&mut app, dialogue);
+    ask(&mut app, &[ComposeIntent::Add(HEAL)]);
+    ask(&mut app, &[ComposeIntent::Set { row: row::LOWEST, value: 100 }]);
+    let price = |app: &mut App| total(&shown(app).unwrap(), "Price").parse::<u32>().unwrap();
+    let before = price(&mut app);
+    app.world_mut().resource_mut::<Rpg>().state.npcs.set(TRAINER, 50, 100);
+    assert!(price(&mut app) < before);
+    say(&mut app, dialogue, DialogueRequest::Goodbye);
+    assert_eq!(app.world().resource::<Rpg>().making(), None);
+}

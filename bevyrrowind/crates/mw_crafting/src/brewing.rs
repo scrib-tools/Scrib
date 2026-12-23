@@ -1,4 +1,4 @@
-//! How potions made in play look and sound: kind `mw.brewing`, one record per kind of thing brewed ([`POTION`]). The
+//! How things made in play look and sound: kind `mw.brewing`, one record per kind of thing ([`POTION`], [`SPELL`]). The
 //! game's own rows are `base/records/brewing.ron`; a mod adds a look by patching the list.
 
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,9 @@ pub const BREWING_KIND: &str = "mw.brewing";
 
 /// The record of what a mortar makes.
 pub const POTION: &str = "potion";
+
+/// The record of a spell someone made for the player: its `made` sound.
+pub const SPELL: &str = "spell";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

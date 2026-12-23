@@ -14,4 +14,6 @@
     made: Some("potion success"),
     failed: Some("potion fail"),
   )),
+  // A spell bought from a spellmaker (OpenMW ca5e2576 apps/openmw/mwgui/spellcreationdialog.cpp 659).
+  define(kind: "mw.brewing", id: "spell", value: (made: Some("mysticism hit"))),
 ]
