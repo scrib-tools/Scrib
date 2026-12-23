@@ -6,8 +6,8 @@ use sf_ai::{
     PerceptClock, PerceptTarget, Stimulus,
 };
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCombatConfig, AiConcernFeeds, AiConcernRules, AiDirectives, AiFlightConfig, AiHostilities, AiPerceptClock,
-    AiPerceptionSettings, AiRelations, AiSeeks,
+    AiActor, AiAwareness, AiCombatConfig, AiConcernFeeds, AiConcernRules, AiDirectives, AiFleeRequest, AiFlightConfig, AiHostilities,
+    AiPerceptClock, AiPerceptionSettings, AiRelations, AiSeeks,
 };
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
@@ -64,6 +64,7 @@ fn watch(saved: Option<DirectiveStack>, sees: bool) -> App {
     let mut app = app(60, 0);
     app.init_resource::<AiDirectives>().init_resource::<AiHostilities>().init_resource::<AiPerceptClock>().init_resource::<AiCombatConfig>();
     app.init_resource::<AiFlightConfig>().init_resource::<AiConcernFeeds>().init_resource::<AiConcernRules>().init_resource::<AiRelations>();
+    app.add_message::<AiFleeRequest>();
     app.world_mut().resource_mut::<CrimeView>().players[0].place.worldspace = Some(WorldspaceId::new("hall"));
     app.world_mut().resource_mut::<AiDirectives>().insert(saved.unwrap_or_else(|| DirectiveStack::new(GUARD, GameTime::default())));
     let mut meter = AiAwareness::default();
