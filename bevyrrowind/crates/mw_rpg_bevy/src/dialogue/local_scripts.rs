@@ -409,7 +409,9 @@ impl ObjectLocals {
 
     /// What the next tick's distances see; `moved` is swapped in.
     pub(super) fn set_places(&mut self, centre: Option<&RegionCell>, player: Option<[f64; 3]>, moved: &mut HashMap<u128, (RegionCell, [f64; 3])>) {
-        self.centre = centre.cloned();
+        if self.centre.as_ref() != centre {
+            self.centre = centre.cloned();
+        }
         self.player = player;
         std::mem::swap(&mut self.moved, moved);
     }
@@ -493,6 +495,20 @@ impl ObjectLocals {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often [`LocalScripts::sync_stacks`] looked at the items' scripts.
+    static STACK_LOOKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// A holder's stacks at the last [`LocalScripts::sync_stacks`].
+#[derive(Clone)]
+struct Held {
+    /// Every stack, scripted or not: the same list again needs no look at any item's script.
+    all: Vec<(StackId, RecordId)>,
+    scripted: BTreeMap<LocalKey, String>,
+}
+
 /// The local instances and the references they come from (owned by [`super::GlobalScripts`]).
 #[derive(Clone)]
 pub(super) struct LocalScripts {
@@ -507,7 +523,7 @@ pub(super) struct LocalScripts {
     fresh: Vec<LocalKey>,
     /// Per holder, its scripted stacks and their scripts at the last [`Self::sync_stacks`]
     /// (absent: not synced since a clear or load).
-    stacks: HashMap<u128, BTreeMap<LocalKey, String>>,
+    stacks: HashMap<u128, Held>,
     /// Stack instances removed since the last [`Self::publish`].
     gone: Vec<LocalKey>,
     /// The centre and radius the instances were last synced to.
@@ -614,24 +630,37 @@ impl LocalScripts {
         reports
     }
 
+    /// Nothing to do while the list is the last call's.
+    ///
     /// The instances of `holder`'s scripted stacks matched to its inventory `stacks` (module
     /// docs): a stack new since the last call starts zeroed, one gone since (or whose script
     /// changed) loses its instance. The first call after a clear or load diffs against the
     /// instances, so loaded stack instances keep their locals.
-    pub(super) fn sync_stacks<'a>(&mut self, set: &ScriptSet, holder: u128, stacks: impl IntoIterator<Item = (StackId, &'a RecordId)>) {
+    pub(super) fn sync_stacks<'a>(&mut self, set: &ScriptSet, holder: u128, stacks: impl Iterator<Item = (StackId, &'a RecordId)> + Clone) {
+        if self.stacks.get(&holder).is_some_and(|held| {
+            let mut seen = held.all.iter();
+            stacks.clone().all(|(id, item)| seen.next().is_some_and(|(i, was)| *i == id && was == item)) && seen.next().is_none()
+        }) {
+            return;
+        }
+        #[cfg(test)]
+        STACK_LOOKS.with(|n| n.set(n.get() + 1));
         let refs = &self.refs;
+        let all = stacks.clone().map(|(id, item)| (id, item.clone())).collect();
         let wanted: BTreeMap<LocalKey, &str> = stacks
-            .into_iter()
             .filter_map(|(id, item)| Some((LocalKey::Stack { holder, stack: u64::from(id.0) }, refs.item_script(item.as_str())?)))
             .collect();
         let instances = &self.instances;
-        let previous = self.stacks.entry(holder).or_insert_with(|| {
-            instances
+        let held = self.stacks.entry(holder).or_insert_with(|| Held {
+            all: Vec::new(),
+            scripted: instances
                 .iter()
                 .filter(|(k, _)| matches!(k, LocalKey::Stack { holder: h, .. } if *h == holder))
                 .map(|(k, i)| (k, i.script.clone()))
-                .collect()
+                .collect(),
         });
+        held.all = all;
+        let previous = &mut held.scripted;
         if previous.len() == wanted.len() && previous.iter().zip(&wanted).all(|((a, s), (b, t))| a == b && s == t) {
             return;
         }
@@ -713,7 +742,9 @@ impl LocalScripts {
     /// everything rebuilt, parked ones from their saved locals.
     pub(super) fn publish(&mut self, set: &ScriptSet, objects: &mut ObjectLocals, full: bool, player: Option<[f64; 3]>) {
         objects.player = player;
-        objects.region.clone_from(&self.synced);
+        if objects.region != self.synced {
+            objects.region.clone_from(&self.synced);
+        }
         let values = &mut objects.values;
         if full {
             values.clear();
@@ -1470,6 +1501,23 @@ mod tests {
         tick_at(&mut rpg, &mut scripts, RegionCell::Exterior(5, 5));
         assert_eq!(c(&scripts, ring), Some(4.0), "carried items run wherever the player is");
         assert_eq!(n(&scripts, NEAR), None, "while the chest is parked");
+    }
+
+    /// The bag's scripts are looked up when a stack comes or goes, not in every tick.
+    #[test]
+    fn an_unchanged_bag_is_not_looked_through_again() {
+        let (mut rpg, mut scripts) = new_game_with(carried());
+        let looks = |rpg: &mut Rpg, scripts: &mut GlobalScripts, ticks: u32| {
+            STACK_LOOKS.with(|n| n.set(0));
+            (0..ticks).for_each(|_| tick_at(rpg, scripts, RegionCell::Exterior(0, 0)));
+            STACK_LOOKS.with(std::cell::Cell::get)
+        };
+        assert_eq!(looks(&mut rpg, &mut scripts, 100), 1, "an empty bag, once");
+        let ring = pick_up(&mut rpg);
+        assert_eq!(looks(&mut rpg, &mut scripts, 100), 1, "the ring came");
+        assert_eq!(c(&scripts, ring), Some(100.0), "and its script ran in every tick");
+        rpg.state.pc.loadout.add(id("dq_ring"), 1, sf_rpg::Attrs::new()).unwrap();
+        assert!(looks(&mut rpg, &mut scripts, 100) <= 1);
     }
 
     #[test]

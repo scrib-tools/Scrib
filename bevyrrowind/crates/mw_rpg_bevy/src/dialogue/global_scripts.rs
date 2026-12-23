@@ -486,7 +486,9 @@ impl GlobalScripts {
         self.locals.sync_stacks(&self.set, PLAYER_HOLDER, carried(rpg));
         self.take_writes(rpg);
         let cell_changed = self.centre != self.last_centre;
-        self.last_centre.clone_from(&self.centre);
+        if cell_changed {
+            self.last_centre.clone_from(&self.centre);
+        }
         rpg.script_locals.now = Moment { cell_changed, ..self.moment };
         rpg.script_locals.objects.set_places(self.centre.as_ref(), self.player, &mut self.moved);
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
@@ -610,7 +612,7 @@ fn only_queued(op: &ResultEffect) -> bool {
 }
 
 /// The player's stacks and what they are.
-fn carried(rpg: &Rpg) -> impl Iterator<Item = (sf_rpg::StackId, &RecordId)> {
+fn carried(rpg: &Rpg) -> impl Iterator<Item = (sf_rpg::StackId, &RecordId)> + Clone {
     rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.id, &s.item))
 }
 
