@@ -24,3 +24,17 @@ How it is cut:
 - Tests with made-up steps: not found, wrong folder, a failure and another try, stopped and gone on, nothing to do, one more step added by a file alone. A clickable sketch under `docs/reviews/`.
 - The command `bevyrrowind bake` stays as it is for developers, with the same progress as lines.
 In two slices, each READY for itself: first the steps, the progress and the screen with made-up steps; then the real ones.
+
+# New row (2026-12-23, 22:35), right after the first start: character creation exactly as in the original
+The owner's answer to the sheet of 946dbf14f: "we should port the exact same as Morrowind first, then yeah the plan you have for a generic one is okay". So the classic version first, by their order (the rule
+"never build the classic side early" does not hold here); the generic one of the sheet (look A, plain dark, then the other ways to a class for any game) comes after it, not before version 1.
+- **Reference:** OpenMW, read and ported, file and commit cited: `apps/openmw/mwgui/charactercreation.cpp` (order, going back, what follows what), `race.cpp`, `class.cpp`, `birth.cpp`, `review.cpp`, `textinput.cpp`,
+  and the window layouts beside them. Whatever they do, we do: the same questions, fields, order, texts (from the player's own data) and results. Doubt is settled by that source, never by memory.
+- **Slice 1, the windows:** name, race (turning head and body, sex, face, hair, skills, specials), class by all three ways (the ten questions, the list, making one's own), birthsign, review with going back to each.
+  New Game opens them in the original's order. That order puts the name first; the owner said earlier today that it should come last and now "the exact same": keep the order in the record file, original first,
+  so one line changes it.
+- **Slice 2, the opening:** the original's own scripts open them, on the ship and in the census office (`EnableNameMenu`, `EnableRaceMenu`, `EnableClassMenu`, `EnableBirthMenu`, `EnableStatReviewMenu` and what the
+  chargen scripts need besides). No such instruction was found in our Rust code by name on 2026-12-23: check first, then add them to the script runner. New Game then starts on the ship.
+- It is content and adapter work in `bevyrrowind/`; the framework names no game. Today's tabbed screen stays, switchable in the record file, and is what version 1 ships with unless a slice is READY and green by
+  2026-12-24 20:00. Tests: each way to a class, going back, the same numbers as OpenMW for a race, class and sign. No looks until the owner's sitting on the 25th.
+
