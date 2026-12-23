@@ -95,7 +95,7 @@ pub mod barks;
 pub mod checks;
 pub mod crime_hooks;
 pub mod exchanges;
-mod fight_disposition;
+pub mod fight_disposition;
 mod global_scripts;
 #[cfg(test)]
 mod hidden_tests;

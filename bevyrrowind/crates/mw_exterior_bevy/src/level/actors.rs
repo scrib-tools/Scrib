@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use mw_graphs::names::params as gp;
+use mw_rpg_bevy::stats::MwStats;
 use mw_walkers_bevy::fight_sight::FightSetting;
 use mw_walkers_bevy::walkers::{Scripted, Walker};
 use sf_anim_bevy::Animator;
@@ -27,6 +28,8 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_level::Level;
 use sf_physics_bevy::ImpactOnCharacter;
 use sf_records::{RecordDb, RecordId};
+use sf_stats_bevy::sf_stats::{Cause, CauseKind, StatOp};
+use sf_stats_bevy::{PendingStatEvents, StatRules, Stats};
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
 use sf_world_bevy::{PlacementSpawner, PlacementSpawners, SpawnCx};
 use tes3::esp::{Creature, Npc};
@@ -209,7 +212,7 @@ pub fn add(app: &mut App, actors: Arc<[ActorSetup]>) {
     app.insert_resource(LevelActors(actors))
         .add_message::<ImpactOnCharacter>()
         .add_systems(PostStartup, install)
-        .add_systems(Update, script)
+        .add_systems(Update, (script, anger))
         // The path follower is NPC gameplay: on the fixed tick, with the walkers (NV7a); after the
         // reactions and the corridor (which writes `IDLE` for a goal-less corridor), so the path's
         // intent is the last word on the tick and the two never fight (`AI8i`).
@@ -246,6 +249,35 @@ pub struct ActorScript {
     fidgets: Option<FidgetPicker>,
 }
 
+/// The Fight rating of a `hostile` level actor: the highest one a record can hold.
+// tunables: const (the top of the record's byte)
+const HOSTILE_FIGHT: u8 = u8::MAX;
+
+/// A `hostile` level actor's stats sheet gets [`HOSTILE_FIGHT`] when it arrives: the RPG layer keeps the rating the
+/// on-sight check reads equal to the sheet's (`mw_rpg_bevy` `fight_disposition`).
+#[allow(clippy::type_complexity)]
+fn anger(
+    actors: Res<LevelActors>,
+    game: Option<Res<MwStats>>,
+    rules: Option<Res<StatRules>>,
+    mut events: Option<ResMut<PendingStatEvents>>,
+    mut fresh: Query<(&LevelActor, &mut Stats), Or<(Added<Stats>, Added<LevelActor>)>>,
+) {
+    let (Some(game), Some(rules)) = (game, rules) else { return };
+    let [_, fight, ..] = game.table.idx.ai_settings;
+    for (actor, mut stats) in &mut fresh {
+        if !actors.0.get(actor.index).is_some_and(|s| s.def.hostile) {
+            continue;
+        }
+        let mut out = Vec::new();
+        let cause = Cause { kind: CauseKind::Load, source: None, tick: 0 };
+        stats.apply(&game.table.table, &rules.0, &[StatOp::SetBase { stat: fight, value: f32::from(HOSTILE_FIGHT) }], cause, &mut out);
+        if let Some(events) = &mut events {
+            events.0.append(&mut out);
+        }
+    }
+}
+
 /// Once `walkers.rs` gave a level actor its mover: its script replaces the
 /// `AI_W` scaffold and local avoidance (scripted paths stay on their line), and its directives give it none back ([`Scripted`]). The perception
 /// reactions (`Reaction`, the navmesh corridor and the searcher) stay: a scripted actor still
@@ -258,9 +290,10 @@ fn script(mut commands: Commands, actors: Res<LevelActors>, mut fresh: Query<(En
         if actors.0.get(actor.index).is_some_and(|s| s.def.watchful) {
             commands.entity(entity).try_insert(sf_ai_bevy::AiWatchful);
         }
-        // `hostile`: the on-sight rule of every placed character, with the highest rating a record can hold.
+        // `hostile`: the on-sight rule of every placed character. This rating stands while the actor has no stats sheet;
+        // with one, the sheet's is copied over it each tick (`anger`).
         if let Some(mut fight) = fight.filter(|_| actors.0.get(actor.index).is_some_and(|s| s.def.hostile)) {
-            fight.fight = i32::from(u8::MAX);
+            fight.fight = i32::from(HOSTILE_FIGHT);
         }
         let Some(setup) = actors.0.get(actor.index).filter(|s| !s.def.ai) else { continue };
         // A step list (MQ19, `steps.rs`) is the actor's whole script.
@@ -535,25 +568,52 @@ mod tests {
         assert!(read("ai-lab.ron").actors.iter().all(|a| !a.watchful), "the AI lab's NPCs are villagers");
     }
 
-    /// A `hostile` level actor attacks the player on sight however mild its record and however well it likes the player;
-    /// one without the word keeps its record's rating.
+    /// A `hostile` level actor attacks the player on sight however mild its record and its stats sheet and however well
+    /// it likes the player; one without the word keeps its record's rating. With the RPG layer copying the sheet's Fight
+    /// onto the actor each tick, as in the game, and without a sheet.
     #[test]
     fn hostile_level_actors_attack_on_sight() {
+        use mw_stats::{MwGmst, MwTable, SkillInfo, openmw_rules};
         use mw_walkers_bevy::fight_sight::hostile_on_sight_of;
+        use sf_stats_bevy::sf_stats::{Inputs, StatOwner};
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let db = Arc::new(db);
+        let table = Arc::new(MwTable::with_skills([SkillInfo { governing: 0, specialization: 0, use_values: [1.0, 0.0, 0.0, 0.0] }; 27]).unwrap());
+        let rules = openmw_rules(&table, &MwGmst::vanilla());
+
         let mut app = App::new();
+        app.add_plugins((TimePlugin, sf_stats_bevy::SfStatsPlugin));
         let mut raider = setup("raider", true, 0);
         raider.def.hostile = true;
         add(&mut app, Arc::from(vec![raider, setup("villager", true, 1)]));
+        mw_rpg_bevy::dialogue::fight_disposition::add(&mut app);
         let mild = FightSetting { fight: 0, flee: 0, disposition: 100, npc: true, ignore_height: false };
-        let spawn = |app: &mut App, index: usize| {
+        let spawn = |app: &mut App, index: usize, sheet: bool| {
             let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
-            app.world_mut().spawn((LevelActor { index }, mover, mild)).id()
+            let id = PlacementId(index as u128 + 1 + if sheet { 10 } else { 0 });
+            let e = app.world_mut().spawn((LevelActor { index }, CharacterPlacement(id), mover, mild)).id();
+            if sheet {
+                let (owner, inputs) = (StatOwner::Actor(ActorKey(id.0)), Inputs::default());
+                let calm = [StatOp::SetBase { stat: table.idx.ai_settings[1], value: 0.0 }];
+                let sheet = mw_stats::new_sheet(&table, &rules, owner, &inputs, &calm).0;
+                app.world_mut().entity_mut(e).insert(Stats::new(owner, sheet, inputs));
+            }
+            e
         };
-        let (raider, villager) = (spawn(&mut app, 0), spawn(&mut app, 1));
-        app.update();
+        let all = [(0, true), (0, false), (1, true), (1, false)].map(|(i, sheet)| (i, sheet, spawn(&mut app, i, sheet)));
+        app.insert_resource(sf_stats_bevy::StatTableRes(Arc::new(table.table.clone())))
+            .insert_resource(StatRules(Arc::new(rules)))
+            .insert_resource(MwStats { table, gmst: MwGmst::vanilla(), db: Arc::clone(&db) })
+            .insert_resource(mw_rpg_bevy::dialogue::Rpg::new(db).unwrap());
         let gmst = mw_ai::settings::FightGmst::default();
-        let attacks = |e| hostile_on_sight_of(app.world().get::<FightSetting>(e).unwrap(), 2000.0, true, &gmst);
-        assert!(attacks(raider), "the raider");
-        assert!(!attacks(villager), "the villager");
+        for _ in 0..3 {
+            app.update();
+            app.world_mut().run_schedule(FixedUpdate);
+            for (i, sheet, e) in all {
+                let attacks = hostile_on_sight_of(app.world().get::<FightSetting>(e).unwrap(), 2000.0, true, &gmst);
+                assert_eq!(attacks, i == 0, "{} with a sheet: {sheet}", ["the raider", "the villager"][i]);
+            }
+        }
     }
 }
