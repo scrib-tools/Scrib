@@ -104,6 +104,8 @@ The selection is pure; nothing fires until the player picks.
   (`event.reply` joins the pre-interned event keys, `rules/facts.rs` `event`, so the emitter needs no table); the reserved
   outcome concept `talk.open` instead opens the dialogue window with that speaker (the session's normal open path).
   `ReplyResolved { end: Picked(slot), rule: Some(id) }`.
+- **Too far to talk** (BG-153): a pick whose outcome is `talk.open` is refused while the speaker is farther than
+  `dialogue.interrupt.leave_range_m`, where a conversation ends; the offer stays open and other replies still work.
 - **Ignore:** on `deadline.at_tick`, or when player and speaker are farther apart than `dialogue.replies.leave_m`
   (walking away is ignoring, as Left ends a conversation; not the conversation's 6 m `leave_range_m`, since a bark may
   address the player from farther than that): a `BarkCue` on `reply.<set>.ignored` (urgency `Reaction`), and

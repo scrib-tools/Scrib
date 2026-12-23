@@ -92,6 +92,8 @@ in-game observation; OpenMW used only as a black-box oracle.
    Correction 2026-11-25 (UESP, verify in DQ-6): `OnPCEquip`, `OnPCDrop`, `OnPCSoulGemUse`, `OnPCRepair` are mostly declared
    as `short` locals that the engine sets to 1 and the script resets (W1's `ShadowedName` hits),
    and a `PCSkipEquip` local blocks equipping; the host sets them as variables, not edge flags.
+   Built: `OnPCEquip` and `PCSkipEquip` for uses from the bag (`dialogue/item_flags.rs`; a book sets `PCSkipEquip`, not `OnPCEquip`,
+   OpenMW `5ce1fd46` inventorywindow.cpp `useItem`). `OnPCAdd`, `OnPCDrop`, `OnPCSoulGemUse`, `OnPCRepair` are not.
 5. **Message boxes.** `MessageBox "fmt" args... "button"...`: OpenMW `std::format` substitution (`ui-adapter.md` "As built (MessageBox formatting)"; lowering written 2026-11-08, UNTESTED);
    without buttons a timed notification, with buttons a modal; `GetButtonPressed` returns −1
    until chosen, then the index once.
@@ -384,7 +386,7 @@ Today, by family:
 | `Lock`/`Unlock`/`GetLocked` | not bound | DQ-7 |
 | `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
-| `AddItem`/`RemoveItem`/`GetItemCount` | live in results and console | scripts: DQ-4 |
+| `AddItem`/`RemoveItem`/`GetItemCount` | live in results, console and scripts; a levelled list gives what it rolls, a gold pile is coins (`dialogue/script_items.rs`) | an unknown id is added as named (OpenMW reports it) |
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |
 | `Choice`, `Goodbye`, `ModDisposition`/`SetDisposition` | live in results | outside results, `GetDisposition`: DQ-9 |
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |

@@ -247,3 +247,50 @@ fn real_install_load_time() {
     let apply: Duration = files.iter().map(|f| f.apply_time).sum();
     eprintln!("best total {:.1} ms (apply {:.1} ms), median total {:.1} ms", ms(*best), ms(apply), ms(runs[2].0));
 }
+
+fn ids(plugin: &Plugin) -> Vec<String> {
+    plugin.objects.iter().map(|o| o.editor_id().into_owned()).collect()
+}
+
+#[test]
+fn a_cut_off_file_keeps_the_records_before_the_cut() {
+    let whole = bytes(vec![header(FileType::Esp, &[]), stat("zz_a", "a.nif"), stat("zz_b", "b.nif")]);
+    assert!(read_plugin(&whole).1.is_empty());
+    let start_of_b = whole.len() - bytes(vec![stat("zz_b", "b.nif")]).len();
+    for cut in start_of_b + 1..whole.len() {
+        let (plugin, damage) = read_plugin(&whole[..cut]);
+        assert_eq!(plugin.objects.len(), 2, "cut at {cut}");
+        assert_eq!(ids(&plugin)[1], "zz_a");
+        assert_eq!(damage, [format!("cut off or broken at byte {start_of_b} of {cut}: the 2 records before it are kept")]);
+    }
+}
+
+#[test]
+fn a_record_that_does_not_parse_is_left_out_alone() {
+    let mut broken = bytes(vec![stat("zz_bad", "bad.nif")]);
+    broken[..4].copy_from_slice(b"ZZZZ");
+    let mut file = bytes(vec![header(FileType::Esp, &[]), stat("zz_a", "a.nif")]);
+    let at = file.len();
+    file.extend(broken);
+    file.extend(bytes(vec![stat("zz_b", "b.nif")]));
+    let (plugin, damage) = read_plugin(&file);
+    assert_eq!(ids(&plugin)[1..], ["zz_a", "zz_b"]);
+    assert_eq!(damage.len(), 1);
+    assert!(damage[0].starts_with(&format!("ZZZZ record at byte {at} left out: ")), "{damage:?}");
+}
+
+/// The lines of a topic that is lost must not join the topic before it.
+#[test]
+fn a_lost_topic_takes_its_lines_with_it() {
+    let topic = |id: &str| -> TES3Object { Dialogue { id: id.into(), ..Dialogue::default() }.into() };
+    let line = |id: &str| -> TES3Object { DialogueInfo { id: id.into(), ..DialogueInfo::default() }.into() };
+    let mut file = bytes(vec![header(FileType::Esp, &[]), topic("zz one"), line("1")]);
+    let mut lost = bytes(vec![topic("zz two")]);
+    lost[16..20].copy_from_slice(b"ZZZZ"); // its first field
+    file.extend(lost);
+    file.extend(bytes(vec![line("2"), topic("zz three"), line("3")]));
+    let (plugin, damage) = read_plugin(&file);
+    assert_eq!(plugin.objects.len(), 5, "{damage:?}");
+    assert_eq!(damage.len(), 1);
+    assert!(damage[0].starts_with("DIAL record"));
+}

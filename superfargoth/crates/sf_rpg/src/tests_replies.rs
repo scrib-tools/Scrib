@@ -24,7 +24,7 @@ const GUARD: ActorKey = ActorKey(7);
 const OTHER: ActorKey = ActorKey(8);
 
 fn params() -> ReplyParams {
-    ReplyParams { max: 3, window_ticks: 50, gap_ticks: 200, leave_m: 15.0 }
+    ReplyParams { max: 3, window_ticks: 50, gap_ticks: 200, leave_m: 15.0, talk_m: 6.0 }
 }
 
 fn id(s: &str) -> RecordId {
@@ -181,7 +181,7 @@ impl Rig {
 
     fn pick(&mut self, offer: u32, value: i32, now: u64) -> Result<crate::replies::ReplyStep, PickRejected> {
         let cmd = ReplyCommand::Pick { player: PlayerId::HOST, offer, value };
-        self.offers.pick(&cmd, &self.db, &mut self.mem, DialogueTick(now))
+        self.offers.pick(&cmd, &self.world, &self.db, &mut self.mem, DialogueTick(now))
     }
 
     fn tick(&mut self, now: u64) -> Vec<crate::replies::ReplyStep> {
@@ -349,6 +349,22 @@ fn talk_open_asks_the_host_for_a_session_without_a_cue() {
     assert!(step.open_talk);
     assert_eq!(step.cue, None);
     assert_eq!(step.resolved.end, ReplyEnd::Picked(id("talk")));
+}
+
+/// BG-153: from too far away the window does not open; the offer stays, and so do the replies one can call out.
+#[test]
+fn talk_open_needs_the_speaker_in_talking_range() {
+    let mut r = Rig::new();
+    let offer = r.offer(&line(GUARD, BarkUrgency::Greet, Some("guard")), 100).expect("offer").id;
+    r.world.actors.insert(GUARD, 6.1);
+    assert_eq!(r.pick(offer, 2, 101), Err(PickRejected::TooFar));
+    r.world.actors.insert(GUARD, 5.9);
+    assert!(r.pick(offer, 2, 102).expect("near again").open_talk);
+
+    let mut r = Rig::new();
+    let offer = r.offer(&line(GUARD, BarkUrgency::Greet, Some("guard")), 100).expect("offer").id;
+    r.world.actors.insert(GUARD, 12.0);
+    assert!(r.pick(offer, 0, 101).is_ok());
 }
 
 #[test]

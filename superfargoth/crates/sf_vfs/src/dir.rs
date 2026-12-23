@@ -12,25 +12,43 @@ pub struct DirSource {
     root: PathBuf,
     files: HashMap<VfsPath, (PathBuf, FileStat)>,
     skipped: usize,
+    unreadable: Vec<String>,
 }
 
 impl DirSource {
     /// Recursively indexes `root`. Files whose names are not valid UTF-8 are
-    /// skipped and counted in [`DirSource::skipped`].
+    /// skipped and counted in [`DirSource::skipped`]; an entry below `root` that cannot be read is
+    /// left out and named in [`DirSource::unreadable`]. Only an unreadable `root` is an error.
     pub fn scan(label: impl Into<String>, root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
-        let mut source = Self { label: label.into(), root: root.clone(), files: HashMap::new(), skipped: 0 };
-        source.walk(&root, &root)?;
+        let mut source = Self { label: label.into(), root: root.clone(), files: HashMap::new(), skipped: 0, unreadable: Vec::new() };
+        source.walk(&root, std::fs::read_dir(&root)?);
         Ok(source)
     }
 
-    fn walk(&mut self, root: &Path, dir: &Path) -> io::Result<()> {
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
+    fn walk(&mut self, root: &Path, dir: std::fs::ReadDir) {
+        for entry in dir {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    self.unreadable.push(e.to_string());
+                    continue;
+                }
+            };
             let path = entry.path();
-            let file_type = entry.file_type()?;
+            let mut unreadable = |e: io::Error| self.unreadable.push(format!("{}: {e}", path.display()));
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(e) => {
+                    unreadable(e);
+                    continue;
+                }
+            };
             if file_type.is_dir() {
-                self.walk(root, &path)?;
+                match std::fs::read_dir(&path) {
+                    Ok(below) => self.walk(root, below),
+                    Err(e) => unreadable(e),
+                }
             } else if file_type.is_file() {
                 let relative = path.strip_prefix(root).expect("walked paths stay under root");
                 match relative.to_str().map(VfsPath::new) {
@@ -46,7 +64,6 @@ impl DirSource {
                 }
             }
         }
-        Ok(())
     }
 
     pub fn root(&self) -> &Path {
@@ -56,6 +73,11 @@ impl DirSource {
     /// Files skipped because their names could not be represented.
     pub fn skipped(&self) -> usize {
         self.skipped
+    }
+
+    /// Folders and files left out because they could not be read, each with the reason.
+    pub fn unreadable(&self) -> &[String] {
+        &self.unreadable
     }
 }
 
