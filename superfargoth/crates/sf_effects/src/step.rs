@@ -161,7 +161,11 @@ pub fn apply_book(
             }
             EffectOp::Skip { seconds } => step.advance(set, ticks_for(*seconds, ctx.dt), out),
             EffectOp::Cast { source, target, rolls } => {
-                let cast = CastOp { source, target: *target, rolls: *rolls };
+                let cast = CastOp { source, target: *target, rolls: *rolls, pulse: 0 };
+                step.cast(env, set, book, &cast, ctx.ids, out);
+            }
+            EffectOp::Pulse { source, target, rolls, pulse } => {
+                let cast = CastOp { source, target: *target, rolls: *rolls, pulse: *pulse };
                 step.cast(env, set, book, &cast, ctx.ids, out);
             }
             EffectOp::UseItem { item, source, entries, cost, charge, target, rolls } => {
@@ -241,11 +245,78 @@ struct Step<'a> {
     dt: f32,
 }
 
-/// One `Cast` op's fields.
+/// One `Cast` or `Pulse` op's fields.
 struct CastOp<'a> {
     source: &'a RecordId,
     target: Option<ActorRef>,
     rolls: RollSeed,
+    pulse: u16,
+}
+
+/// A cast nothing forbids.
+struct Planned<'a> {
+    def: &'a SourceDef,
+    /// Who pays; `None`: nobody has to.
+    pool: Option<StatIdx>,
+    cost: f32,
+    chance: f32,
+    cooldown: u32,
+}
+
+/// Why the caster cannot release `source` on `tick` as this pulse of a cast; `None`: it can, unless it fizzles.
+/// `env`, `set` and `book` are the caster's.
+pub fn refusal(env: &EffectEnv<'_>, set: &ActiveSet, book: &SpellBook, source: &RecordId, pulse: u16, tick: u32) -> Option<CastFailReason> {
+    plan(env, set, book, source, pulse, tick).err()
+}
+
+/// Everything that can refuse a cast before it costs anything. Pulses after the first of a held cast have no cooldown
+/// and no recharge to wait for: the pulse before them started it.
+fn plan<'a>(
+    env: &EffectEnv<'a>,
+    set: &ActiveSet,
+    book: &SpellBook,
+    source: &RecordId,
+    pulse: u16,
+    tick: u32,
+) -> Result<Planned<'a>, CastFailReason> {
+    let def = env.sources.get(source).ok_or(CastFailReason::UnknownSource)?;
+    if !book.knows(source) {
+        return Err(CastFailReason::NotKnown);
+    }
+    if (Carried { own: env.tags, active: set, defs: env.defs }).has(&Tag::new(SILENCED)) {
+        return Err(CastFailReason::Silenced);
+    }
+    let sheet = env.sheet.filter(|_| def.is_castable()).ok_or(CastFailReason::NotCastable)?;
+    if pulse == 0 && book.recharging(source, def.recharge, env.time) {
+        return Err(CastFailReason::Recharging);
+    }
+    // `None` twice: a pool that is named and not there pays nothing, so it casts nothing.
+    let named = def.cost_of.as_ref().map(|k| env.stats.idx(k));
+    if named == Some(None) {
+        return Err(CastFailReason::NotCastable);
+    }
+    let pool = named.flatten();
+    let query = CastQuery {
+        defs: env.defs,
+        source: &def.id,
+        class: def.class,
+        entries: &def.effects,
+        cost: def.cost,
+        pool,
+        always_succeeds: def.flags.always_succeeds,
+        cooldown: def.cooldown,
+        ready_at: book.ready_at(source).filter(|_| pulse == 0),
+        tick,
+        caster: sheet,
+        skill: def.skill.as_ref().and_then(|k| env.stats.idx(k)),
+    };
+    match env.cast.plan(&query) {
+        CastPlan::Refused(reason) => Err(reason),
+        CastPlan::Ready { cost, chance, cooldown } => {
+            let pool = pool.or_else(|| env.stats.role(Role::Mana)).filter(|_| cost > 0.0);
+            Ok(Planned { def, pool, cost, chance, cooldown })
+        }
+    }
 }
 
 /// What leaves the caster's hand: a cast's entries, a used item's, or what a trigger releases.
@@ -911,44 +982,11 @@ impl Step<'_> {
         let fail = |out: &mut EffectOut, reason| {
             out.events.push(EffectEvent::CastFailed { caster, source: c.source.clone(), reason, tick });
         };
-        let Some(def) = self.src_defs.get(c.source) else { return fail(out, CastFailReason::UnknownSource) };
-        if !book.knows(c.source) {
-            return fail(out, CastFailReason::NotKnown);
-        }
-        if (Carried { own: env.tags, active: set, defs: self.defs }).has(&Tag::new(SILENCED)) {
-            return fail(out, CastFailReason::Silenced);
-        }
-        let Some(sheet) = env.sheet.filter(|_| def.is_castable()) else { return fail(out, CastFailReason::NotCastable) };
-        if book.recharging(c.source, def.recharge, env.time) {
-            return fail(out, CastFailReason::Recharging);
-        }
-        // `None` twice: a pool that is named and not there pays nothing, so it casts nothing.
-        let named = def.cost_of.as_ref().map(|k| self.stats.idx(k));
-        if named == Some(None) {
-            return fail(out, CastFailReason::NotCastable);
-        }
-        let pool = named.flatten();
-        let query = CastQuery {
-            defs: self.defs,
-            source: &def.id,
-            class: def.class,
-            entries: &def.effects,
-            cost: def.cost,
-            pool,
-            always_succeeds: def.flags.always_succeeds,
-            cooldown: def.cooldown,
-            ready_at: book.ready_at(c.source),
-            tick,
-            caster: sheet,
-            skill: def.skill.as_ref().and_then(|k| self.stats.idx(k)),
+        let Planned { def, pool, cost, chance, cooldown } = match plan(env, set, book, c.source, c.pulse, tick) {
+            Err(reason) => return fail(out, reason),
+            Ok(planned) => planned,
         };
-        let (cost, chance, cooldown) = match env.cast.plan(&query) {
-            CastPlan::Refused(reason) => return fail(out, reason),
-            CastPlan::Ready { cost, chance, cooldown } => (cost, chance, cooldown),
-        };
-        if cost > 0.0
-            && let Some(pool) = pool.or_else(|| self.stats.role(Role::Mana))
-        {
+        if let Some(pool) = pool {
             let spend = StatOp::PoolAdjust { pool, delta: -cost, below_zero: false, above_max: false };
             out.stat_ops.push((caster, spend, Cause { kind: CauseKind::Effect, source: None, tick }));
         }

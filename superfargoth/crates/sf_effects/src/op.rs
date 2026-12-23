@@ -124,6 +124,9 @@ pub enum EffectOp {
         rolls: RollSeed,
         depth: u8,
     },
+    /// A `Cast` that a [`crate::CastClock`] released: `pulse` counts the releases of one held cast from 0, and those after
+    /// the first ask for no cooldown but set it anew.
+    Pulse { source: RecordId, target: Option<ActorRef>, rolls: RollSeed, pulse: u16 },
 }
 
 /// The request phase of a [`crate::Archetype::Request`] effect. `Tick` comes with periodic

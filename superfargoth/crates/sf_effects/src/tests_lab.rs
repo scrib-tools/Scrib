@@ -10,9 +10,10 @@ use sf_stats::{
 };
 
 use crate::{
-    ActiveSet, ActorRef, Body, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut, EffectRequest,
+    ActiveSet, ActorRef, Body, CastClock, CastEnv, CastInput, CastStep, CastSteps, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut, EffectRequest,
     EffectRules, EffectTable, GameMinutes, Released, RollSeed, SourceTable, SpellBook, Tag, TriggerClock, TriggerEnv, TriggerFact,
-    TriggerLimits, apply_book, every, fire, tick,
+    TriggerLimits, apply_book, cast_failed, every, fire, refusal, release_op,
+    run_cast, tick,
 };
 
 pub(crate) const LIFE: StatIdx = StatIdx(0);
@@ -54,6 +55,8 @@ pub(crate) struct Lab {
     ids: EffectIdAlloc,
     pub events: Vec<EffectEvent>,
     pub requests: Vec<EffectRequest>,
+    /// What each is casting.
+    pub casts: BTreeMap<ActorRef, Option<CastClock>>,
     pub limits: TriggerLimits,
     clocks: BTreeMap<ActorRef, TriggerClock>,
     /// What happened since the triggers were last asked.
@@ -88,6 +91,7 @@ impl Lab {
             ids: EffectIdAlloc::default(),
             events: Vec::new(),
             requests: Vec::new(),
+            casts: [ME, FOE].map(|who| (who, None)).into(),
             limits: TriggerLimits::default(),
             clocks: [ME, FOE].map(|who| (who, TriggerClock::default())).into(),
             facts: Vec::new(),
@@ -159,6 +163,36 @@ impl Lab {
                 EffectRequest::Effect { .. } => {}
             }
         }
+    }
+
+    /// This tick of `who`'s cast, and what it releases at the other; the steps.
+    pub(crate) fn cast(&mut self, who: ActorRef, input: &[CastInput]) -> Vec<CastStep> {
+        let mut clock = self.casts.get_mut(&who).unwrap().take();
+        let steps: CastSteps = {
+            let me = &self.beings[&who];
+            let sheet = me.sheet.view(&self.stats);
+            let env = EffectEnv {
+                tags: &me.tags,
+                ..EffectEnv::new(&self.defs, &self.stats, &self.sources, &self.rules, Some(sheet), GameMinutes::default())
+            };
+            let refusal = |source: &RecordId, pulse| refusal(&env, &me.set, &me.book, source, pulse, self.tick);
+            let silenced = me.set.has_tag(&self.defs, &Tag::new(crate::SILENCED));
+            run_cast(&mut clock, input, &CastEnv { sources: &self.sources, refusal: &refusal, silenced, tick: self.tick, dt: DT })
+        };
+        let mut out: Vec<CastStep> = steps.iter().map(|(_, step)| *step).collect();
+        let before = self.events.len();
+        for (source, step) in steps {
+            if let CastStep::Release { pulse } = step {
+                self.run(who, &[release_op(who, source, pulse, Some(if who == ME { FOE } else { ME }), self.tick)]);
+            }
+        }
+        for event in &self.events[before..] {
+            if let EffectEvent::CastFailed { source, reason, .. } = event {
+                out.extend(cast_failed(&mut clock, source, *reason).map(|(_, step)| step));
+            }
+        }
+        self.casts.insert(who, clock);
+        out
     }
 
     pub(crate) fn ask_triggers(&mut self) {
