@@ -429,6 +429,10 @@ impl PlacementOverlay {
             out.buckets.entry((WorldspaceId::new(ws), p.transform.pos.cell.to_array())).or_default().insert(id);
             out.placed.insert(id, (WorldspaceId::new(ws), p));
         }
+        // Older builds kept the stamp of a change made before the removal, which would bring back what was taken. A
+        // removal is no `State` (the class of an object that is there), so such a stamp is always one of those.
+        let removed = &out.removed;
+        out.deltas.retain(|id, d| d.class != ResetClass::State || !removed.contains(id));
         Ok(out)
     }
 }
