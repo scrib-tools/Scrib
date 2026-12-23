@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What items can do: decision sheet (2026-12-23)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; --head:#f1ebe1; --track:#e7dfd2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; --head:#2e2a24; --track:#3a342c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap: break-word; }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 29px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 38px 0 10px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 17px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  .lede, .note { color: var(--muted); }
+  .note { font-size: 14.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card p { margin: 6px 0 0; font-size: 15.5px; }
+  .card.pick { border: 2px solid var(--pick); }
+  .tag { display:inline-block; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 7px; margin-bottom: 10px; }
+  .rec { color: var(--pick); }
+  .facts { padding-left: 20px; margin: 0; }
+  .facts li { margin: 0 0 11px; }
+  .q { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 16px; margin: 10px 0; }
+  .q .rec { font-size: 15px; margin-top: 4px; }
+  dl { margin: 0; display: grid; grid-template-columns: minmax(90px, 150px) 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  dt, dd { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 15.5px; }
+  dt { font-weight: 700; }
+  dt:first-of-type, dt:first-of-type + dd { border-top: 0; }
+  .sketch { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; font-size: 15.5px; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--pick); color: var(--bg); border-color: var(--pick); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .item { display: flex; gap: 16px; align-items: center; margin: 14px 0; }
+  .item svg { flex: 0 0 74px; width: 74px; height: 74px; }
+  .item > div { flex: 1; min-width: 0; }
+  .track { height: 12px; background: var(--track); border-radius: 6px; overflow: hidden; margin: 6px 0; }
+  .fill { height: 100%; width: 100%; background: var(--accent); }
+  @media (prefers-reduced-motion: no-preference) { .fill { transition: width .2s; } }
+  #say { min-height: 3.1em; margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>What items can do</h1>
+<p class="lede">Swords that wear down, lamps that burn oil, rings that hold a charge, bombs that go off, a cloak that grows with you. Most of the machinery is the same whatever you choose. <b>One choice is yours because it changes how the game feels: what happens to a weapon you use a lot.</b></p>
+<p><span class="rec"><b>We recommend B:</b></span> looking after your gear makes it better than normal, and using it never makes it worse than normal. Nothing breaks.</p>
+
+<h2>Try the three ways</h2>
+<div class="sketch">
+  <div class="row" role="group" aria-label="Choose a way">
+    <button type="button" data-way="A" aria-pressed="false">A: It breaks</button>
+    <button type="button" data-way="B" aria-pressed="true">B: It loses its edge</button>
+    <button type="button" data-way="C" aria-pressed="false">C: It never wears</button>
+  </div>
+  <div class="item">
+    <svg viewBox="0 0 74 74" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+        <path id="blade" d="M25 43 L59 9 L65 9 L65 15 L31 49 Z"/>
+        <path d="M18 39 L35 56 M24 50 L12 62"/>
+        <path id="crack" d="M43 21 L47 29 L43 31 L51 37" stroke="var(--accent)" visibility="hidden"/>
+      </g>
+    </svg>
+    <div>
+      <b>Iron sword</b>, damage <b id="dmg">24</b>
+      <div class="track" id="track"><div class="fill" id="fill"></div></div>
+      <span class="note" id="meter">Edge 10 of 10</span>
+    </div>
+  </div>
+  <div class="row">
+    <button type="button" id="hit">Fight (3 hits)</button>
+    <button type="button" id="care">Sharpen</button>
+  </div>
+  <p id="say" aria-live="polite"></p>
+  <p class="note" style="margin:0">The numbers are made up to show the idea.</p>
+</div>
+
+<h2>The three ways</h2>
+<span class="tag">Our opinion</span>
+<div class="grid">
+  <div class="card"><h3>A. Gear wears out and breaks</h3>
+    <p><b>Feels like:</b> Morrowind. Every fight costs something, smiths and repair hammers matter, and you carry a spare.</p>
+    <p><b>Cost:</b> small. Gear that breaks is built and switched off; repair at a smith is built. Still missing: repair hammers, a worn sword that hits weaker, and a clear warning before it breaks.</p>
+    <p><b>Risk:</b> high. This is the known quarrel. Players may save their best sword instead of using it.</p></div>
+  <div class="card pick"><h3>B. Gear loses its edge, never breaks</h3>
+    <p><b>Feels like:</b> preparing for a hunt. A sharpened blade or oiled armour is better for a while. Skip it and you still have a good sword.</p>
+    <p><b>Cost:</b> medium. The bonus, the sharpening and how the game shows it are new and need balancing.</p>
+    <p><b>Risk:</b> low to medium. If the bonus is too big, it becomes a chore again; too small, nobody bothers.</p></div>
+  <div class="card"><h3>C. Gear never wears</h3>
+    <p><b>Feels like:</b> pure action. You never think about upkeep. Only magic charges and fuel run down.</p>
+    <p><b>Cost:</b> smallest.</p>
+    <p><b>Risk:</b> low for fun, but smiths, hammers and the repair skill lose their purpose, and there is one less thing to spend gold on.</p></div>
+</div>
+<p class="note" style="margin-top:12px">None of them locks us in. A can stay as a “classic” switch for people who want Morrowind's way, and a mod can choose its own.</p>
+
+<h2>What other games do</h2>
+<span class="tag">Facts, each from the page linked</span>
+<ul class="facts">
+  <li><b>Zelda: Breath of the Wild</b>: weapons break after a number of hits. <a href="https://github.com/saschb2b/game-mechanics/blob/main/docs/games/zelda-botw/weapon-degradation.md">One game designer's study</a> credits it with making you try every weapon and keeping treasure useful. It also lists the complaints: a reward you cannot keep, constant menus in a fight, and avoiding fights to save weapons. The Master Sword tires and recharges instead of breaking, and the study finds that less annoying. A fan-made cheat for playing it on a PC is a <a href="https://github.com/cemu-project/cemu_graphic_packs/blob/master/src/BreathOfTheWild/Cheats/Durability/rules.txt">wear setting that goes up to “Unbreakable”</a>.</li>
+  <li><b>Kingdom Come: Deliverance II</b> has worn gear, grindstones and repair kits. <a href="https://github.com/XinLinYu/kcd2-infinite-durability-freshness">One player's mod</a> removes the wear, and calls “hunting down a blacksmith after every skirmish” much less fun. It keeps sharpening.</li>
+  <li><b>Shattered Pixel Dungeon</b>: the game it grew from added wear on upgraded gear, to stop players from putting every upgrade into one weapon. Its maker writes that <a href="https://github.com/00-Evan/shattered-pixel-dungeon/blob/master/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/ui/changelist/v0_2_X_Changes.java">“many players felt that degradation ruined the fun”</a>, and left it out. Wear did help <a href="https://github.com/00-Evan/shattered-pixel-dungeon/blob/master/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/ui/changelist/v0_6_X_Changes.java">thrown weapons</a>: they used to break on one hit, now they last several, and there are fewer to hoard. It also has <a href="https://raw.githubusercontent.com/00-Evan/shattered-pixel-dungeon/master/core/src/main/assets/messages/items/items.properties">a cloak that grows stronger the more you use it, and a cape that gains energy from the damage you take, then turns blows back on the attacker</a>.</li>
+  <li><b>Dungeon Crawl Stone Soup</b> took upkeep out step by step. <a href="https://raw.githubusercontent.com/crawl/crawl/master/crawl-ref/docs/changelog.txt">Its list of changes</a> says that items are no longer destroyed and acid harms gear only for a while (2014), and that recharging scrolls are gone (2018). Wands of one kind pool their charges and vanish when empty. Some other magic items recharge as you gain experience.</li>
+  <li><b>Skyrim</b>: enchanted weapons run on a charge that soul gems refill. <a href="https://github.com/arifkulpu/Soulkeeper-Intelligent-Automatic-Soul-Gem-Weapon-Recharging-for-Skyrim">One mod</a> refills them for you and lets charge creep back by itself, because of weapons running dry in a fight and “clunky” gem menus. <a href="https://github.com/marthofdoom/MEO">Another</a> drops charge entirely: its enchantments never drain and grow with your kills.</li>
+</ul>
+<p class="note" style="margin-top:12px"><b>How sure is this?</b> The big game sites and forums could not be opened for this sheet. What players feel comes from one maker, one designer and a few mods, not from a survey. B's closest model is <a href="https://gist.github.com/v1ld/dd59626f8774a0615402dc0d2f906cac">a Witcher 3 mod</a>: sharpening there is used up by fighting and lasts forever otherwise. But that mod keeps wear once the sharpening is gone. We found no big game that does exactly B.</p>
+
+<h2>Why B</h2>
+<span class="tag">Our opinion</span>
+<p>In these sources, people mostly dislike losing something they earned and being sent away from the adventure to fix it. Few seem to mind preparing. B keeps the smith, the hammer and the gold they cost, but turns a punishment into a treat. It also suits a combat game where you should want to use your best sword.</p>
+
+<h2>What you get whichever you choose</h2>
+<p>An item can have any number of <b>meters</b> (edge, oil, charge) and can act at five <b>moments</b>: while worn, when used, when it strikes, when you are struck, as time passes. One more such item is one more text file, for us and for mods. This is the next thing we build. Examples we made up:</p>
+<dl>
+  <dt>Oil lamp</dt><dd>Burns oil while lit, dims first, then goes out. Oil fills it again.</dd>
+  <dt>Storm ring</dt><dd>Holds five charges. Each use sends one spark.</dd>
+  <dt>Quick boots</dt><dd>You run faster while you wear them.</dd>
+  <dt>Thorn cape</dt><dd>Stores the blows you take, then gives one back.</dd>
+  <dt>Fire pot</dt><dd>Light it, throw it, it goes off. Gone after one use.</dd>
+</dl>
+<p class="note" style="margin-top:12px"><b>Already built, switched off until you have tried it:</b> magic items that work when worn, used or striking, their charge, and soul gems that refill it.</p>
+
+<h2>Four questions</h2>
+<div class="q"><b>1. Weapons and armour: A, B or C?</b><div class="rec">We would say: B, with A as a classic switch.</div></div>
+<div class="q"><b>2. Charge on magic items: comes back by itself, only with soul gems, or both?</b><div class="rec">We would say: both. Slowly by itself, at once with a gem.</div></div>
+<div class="q"><b>3. In the game itself, do the lamps and torches you carry burn out: yes or no?</b><div class="rec">We would say: yes, slowly and with a clear warning, so that a dark cave needs a little planning.</div></div>
+<div class="q"><b>4. Which items get better with use: none, a few, or all?</b><div class="rec">We would say: a few special ones with a name. If all of them do, swapping to a new find feels like a loss.</div></div>
+</main>
+<script>
+(function () {
+  var MAX = 10, way = 'B', left = MAX;
+  var T = {
+    A: { meter: 'Condition', care: 'Repair at a smith', start: 'A new sword. It hits weaker as it wears, and one day it breaks.' },
+    B: { meter: 'Edge', care: 'Sharpen', start: 'Freshly sharpened: better than a normal sword (20).' },
+    C: { meter: '', care: 'Nothing to do', start: 'It hits the same on the first day and the last.' }
+  };
+  function $(id) { return document.getElementById(id); }
+  function draw(text) {
+    var t = T[way], c = way === 'C', broken = way === 'A' && left === 0;
+    $('dmg').textContent = broken ? 'none' : c ? 20 : way === 'A' ? 10 + left : left > 0 ? 24 : 20;
+    $('track').style.visibility = c ? 'hidden' : 'visible';
+    $('fill').style.width = left / MAX * 100 + '%';
+    $('meter').textContent = c ? 'No meter' : t.meter + ' ' + left + ' of ' + MAX;
+    $('crack').setAttribute('visibility', broken ? 'visible' : 'hidden');
+    $('hit').disabled = broken;
+    $('care').disabled = c || left === MAX;
+    $('care').textContent = t.care;
+    $('say').textContent = text;
+    document.querySelectorAll('[data-way]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.way === way)); });
+  }
+  document.querySelectorAll('[data-way]').forEach(function (b) {
+    b.addEventListener('click', function () { way = b.dataset.way; left = MAX; draw(T[way].start); });
+  });
+  $('hit').addEventListener('click', function () {
+    if (way === 'C') return draw('Still the same sword. You never think about it.');
+    left = Math.max(0, left - 3);
+    if (way === 'A') return draw(left ? 'It hits a little weaker. How far is the next smith?' : 'It breaks and leaves your hand. You need a spare or a smith.');
+    draw(left ? 'Still sharp, still better than normal.' : 'The edge is gone. It is a normal sword again, and stays one.');
+  });
+  $('care').addEventListener('click', function () { left = MAX; draw(way === 'A' ? 'Repaired, for some gold. As good as new.' : 'Sharp again. A small treat before the next fight.'); });
+  draw(T.B.start);
+}());
+</script>
+</body>
+</html>
