@@ -914,7 +914,7 @@ fn cell_look(equipped: bool, focused: bool, held: bool, colors: &ScreenColors) -
     )
 }
 
-/// The item tooltip: name, weight and value, stats (with deltas when compared), placed beside
+/// The item tooltip: name, weight and value, its text, stats (with deltas when compared), placed beside
 /// its cell inside the screen.
 #[derive(Debug)]
 pub(crate) struct Tooltip {
@@ -1029,6 +1029,7 @@ impl Tooltip {
                 ),
                 None,
             ));
+            lines.extend(row.info.line.clone().map(|line| (line, None)));
             let stat_name = |id: &RecordId| {
                 stat_labels
                     .iter()

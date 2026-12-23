@@ -27,6 +27,7 @@
 //!   lacks it (a dev shortcut; vanilla's console has `AddSpell` for that).
 //!
 //! - **Items** ([`items`]): an item whose enchantment is cast by hand is readied and cast the same way, on its charge.
+//! - **Strikes** ([`strikes`]): a landed blow casts what its weapon carries.
 //!
 //! Not yet: breaking Invisibility on a cast (A7), NPC casts (AI).
 
@@ -55,6 +56,7 @@ pub mod fx;
 pub mod harm;
 pub mod items;
 pub mod readied;
+pub mod strikes;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
 // tunables: const (record format fact)
@@ -83,6 +85,7 @@ pub fn add(app: &mut App) {
     fx::add(app);
     harm::add(app);
     items::add(app);
+    strikes::add(app);
     readied::add(app);
 }
 
@@ -143,13 +146,13 @@ pub fn spell_skill_uses(
     }
 }
 
-/// Whether `owner` has no health left; without stats nobody is dead.
+/// Whether `owner`'s health is depleted; without stats nobody is dead.
 fn is_dead(owner: StatOwner, table: Option<&StatTableRes>, index: Option<&StatIndex>, sheets: &Query<&Stats>) -> bool {
-    let health = || {
+    let dead = || {
         let (table, sheet) = (table?, sheets.get(index?.get(owner)?).ok()?);
-        Some(sheet.view(&table.0).current(table.0.role(Role::Health)?))
+        Some(sheet.view(&table.0).is_depleted(table.0.role(Role::Health)?))
     };
-    health().is_some_and(|h| h <= 0.0)
+    dead().unwrap_or(false)
 }
 
 /// Host side of [`CastRequest`] (see the module docs). Only the host player casts here, and only alive: a heal
@@ -281,4 +284,6 @@ pub(crate) mod bolt_look_tests;
 #[cfg(test)]
 mod fx_tests;
 #[cfg(test)]
-mod items_tests;
+mod strikes_tests;
+#[cfg(test)]
+pub(crate) mod items_tests;

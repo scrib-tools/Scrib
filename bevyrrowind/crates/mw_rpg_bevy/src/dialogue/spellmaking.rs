@@ -269,7 +269,7 @@ impl Maker<'_, '_> {
     fn line(&self, entry: &Effect, whole: bool) -> String {
         let alone = Spell { effects: vec![entry.clone()], ..Spell::default() };
         let (Some(page), Some(def)) = (self.texts.page(), self.source(&alone)) else { return String::new() };
-        def.effects.first().map(|e| if whole { page.effect(e, false) } else { page.effect_name(e) }).unwrap_or_default()
+        def.effects.first().map(|e| if whole { page.effect(e, false, false) } else { page.effect_name(e) }).unwrap_or_default()
     }
 
     /// The first effect's name.

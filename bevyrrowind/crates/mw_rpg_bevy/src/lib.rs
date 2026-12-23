@@ -33,6 +33,7 @@ pub mod wear;
 pub mod wear_camera;
 pub mod item_drop;
 pub mod item_pictures;
+pub mod item_magic;
 pub mod item_use;
 pub mod level_up;
 pub mod place;

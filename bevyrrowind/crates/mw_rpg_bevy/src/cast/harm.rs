@@ -4,7 +4,8 @@
 //! turns to them, fights back or flees by its own policy (`sf_ai_bevy::combat::answer_hits`).
 //!
 //! - **What counts**: an effect whose definition is harmful ([`EffectFlags::harmful`], data), applied to
-//!   someone other than its caster. A resisted effect or a missed touch says nothing.
+//!   someone other than its caster. A resisted effect or a missed touch says nothing,
+//!   nor does one that lands on the dead: a strike's, whose blow already killed, would be a new assault after the murder.
 //! - **By whom**: the caster's body in the world. The player's effects live on its character, an entity nobody can
 //!   see; its target perceives, and blames, the player's body.
 //! - **Harm**: the magnitudes against the target's max health, the threat a stronger spell builds.
@@ -20,10 +21,11 @@ use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::EffectEvent;
 use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, EffectTableRes};
 use sf_stats_bevy::sf_stats::{Role, StatOwner};
-use sf_stats_bevy::{StatTableRes, Stats};
+use sf_stats_bevy::{StatSystems, StatTableRes, Stats};
 
+/// Before the effects' own ops land on the sheets: a spell that kills is still an attack on the living.
 pub(super) fn add(app: &mut App) {
-    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.after(EffectSystems::Out));
+    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.after(EffectSystems::Out).before(StatSystems::Apply));
 }
 
 /// This tick's harmful effects, reported to their targets' perception (module docs).
@@ -57,7 +59,11 @@ pub fn report_harm(
     for (target, caster, magnitude) in harmed {
         let Some(victim) = index.get(target) else { continue };
         let Ok((stats, body)) = actors.get(victim) else { continue };
-        let max = stats.and_then(|s| Some(s.view(&table.0).max(table.0.role(Role::Health)?))).unwrap_or(0.0);
+        let health = stats.and_then(|s| Some((s.view(&table.0), table.0.role(Role::Health)?)));
+        if health.as_ref().is_some_and(|(sheet, health)| sheet.is_depleted(*health)) {
+            continue;
+        }
+        let max = health.map_or(0.0, |(sheet, health)| sheet.max(health));
         let by = index.get(caster).map(|by| if characters.contains(by) { player_body.iter().next().unwrap_or(by) } else { by });
         out.write(AiDamaged {
             victim,

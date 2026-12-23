@@ -590,6 +590,10 @@ character-detail-changed = { $value } now, { $base } without effects
 magic-title = Magic
 magic-powers = Powers
 magic-other = Other spells
+magic-items = Magic items
+magic-scrolls = Scrolls
+magic-charge = { $left } / { $full }
+magic-pieces = { $count }
 magic-cost = { $cost }
 magic-cost-chance = { $cost } · { $chance }%
 magic-not-yet = Spells that fly at a target cannot be cast yet.
@@ -606,6 +610,13 @@ magic-effect-area = within { $metres } m
 magic-on-self = on yourself
 magic-on-touch = on touch
 magic-on-target = on a target
+
+# An item's magic in its description: how it is cast, then the effects (magic-effect-*)
+item-magic-once = Cast once, then used up
+item-magic-strike = Cast when it strikes
+item-magic-use = Cast when used
+item-magic-constant = Works while worn
+item-magic-charge = { $how }, charge { $charge }
 
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
 service-repair-empty = You have nothing that needs repair.

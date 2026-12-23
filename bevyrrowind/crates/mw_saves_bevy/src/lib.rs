@@ -1819,6 +1819,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A ring made and enchanted in play, saved while worn and loaded in a new process: it acts there, once.
+    #[test]
+    #[allow(clippy::float_cmp, reason = "exact values: saves are logic")]
+    fn a_worn_ring_enchanted_in_play_acts_once_after_a_load() {
+        use std::time::Duration;
+
+        use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+        use mw_rpg_bevy::created::get_or_create;
+        use mw_rpg_bevy::worn::WornSettings;
+        use sf_effects_bevy::Effects;
+        use sf_stats_bevy::sf_stats::StatOwner;
+        use sf_stats_bevy::{StatTableRes, Stats};
+        use tes3::esp::{AttributeId2, Clothing, ClothingType, Effect, EffectId2, EffectRange, EnchantType, Enchanting, SkillId2};
+
+        let root = temp_root("worn-created");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let start = || {
+            let mut app = drop_app(root.clone(), &db);
+            app.add_plugins(TimePlugin)
+                .insert_resource(Time::<Fixed>::from_hz(60.0))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+            mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            mw_rpg_bevy::item_use::add(&mut app);
+            // The first frame writes the tunables' defaults.
+            app.update();
+            app.world_mut().resource_mut::<WornSettings>().enabled = true;
+            app
+        };
+        // Strength and the number of running sources, some ticks on.
+        let read = |app: &mut App| {
+            for _ in 0..4 {
+                app.update();
+            }
+            let table = app.world().resource::<StatTableRes>().0.clone();
+            let mut q = app.world_mut().query::<(&Stats, &Effects)>();
+            let (s, fx) = q.iter(app.world()).find(|(s, _)| s.owner == StatOwner::Player(HOST_KEY)).expect("the player");
+            (s.view(&table).modified(table.find("strength").unwrap()), fx.active.sources().len())
+        };
+        let mut app = start();
+        let (base, innate) = read(&mut app);
+        let might = Effect {
+            magic_effect: EffectId2::FortifyAttribute,
+            skill: SkillId2::None,
+            attribute: AttributeId2::Strength,
+            range: EffectRange::OnSelf,
+            area: 0,
+            duration: 1,
+            min_magnitude: 11,
+            max_magnitude: 11,
+        };
+        let mut ench = Enchanting { effects: vec![might], ..Default::default() };
+        ench.data.enchant_type = EnchantType::ConstantEffect;
+        let ench = get_or_create(app.world_mut(), "ENCH", "enchantment", &ench).unwrap();
+        let mut ring = Clothing { enchanting: ench.as_str().into(), ..Default::default() };
+        ring.data.clothing_type = ClothingType::Ring;
+        let ring = get_or_create(app.world_mut(), "CLOT", "ring", &ring).unwrap();
+        let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(ring, 1, sf_rpg::Attrs::new()).unwrap();
+        app.world_mut().write_message(mw_rpg_bevy::item_use::UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let file = save_file(&mut app);
+
+        let mut app = start();
+        assert_eq!(read(&mut app), (base, innate));
+        load_file(&mut app, file);
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Another save's records replace this game's, and a new game starts with none.
     #[test]
     fn loading_an_older_save_forgets_created_records() {

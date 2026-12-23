@@ -9,8 +9,9 @@
 //! Per fixed tick ([`StatSystems`] in `FixedUpdate`, chained):
 //! 1. `FixedFirst`: [`StatTick`] advances (the tick events carry).
 //! 2. [`StatSystems::Apply`]: every [`StatCommand`] written since the last tick is applied in
-//!    write order, one `sf_stats::apply` call per command (atomic per command, stats.md
-//!    "Operations"). A command for an owner without a sheet is dropped with a warning.
+//!    write order, one `sf_stats::apply_within` call per command (atomic per command, stats.md
+//!    "Operations"); an owner's death is judged after all of them. A command for an owner without a sheet is dropped
+//!    with a warning.
 //! 3. [`StatSystems::Combat`]: the content's combat glue (vitals differences back, stats.md
 //!    "Consumers"); empty here. The content orders it after its combat step and orders
 //!    `Apply` before its vitals refresh.
@@ -32,7 +33,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_time::Time;
 pub use sf_stats;
-use sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Rules, Sheet, SheetRead, SourceId, StatEvent, StatOp, StatOwner, StatTable, TickCtx};
+use sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Life, Rules, Sheet, SheetRead, SourceId, StatEvent, StatOp, StatOwner, StatTable, TickCtx};
 
 #[cfg(test)]
 mod tests;
@@ -188,15 +189,31 @@ fn apply_commands(
         commands.clear();
         return;
     };
+    let mut lives: HashMap<StatOwner, Life> = HashMap::new();
+    let first = pending.0.len();
     for c in commands.read() {
         let Some(mut s) = index.get(c.owner).and_then(|e| stats.get_mut(e).ok()) else {
             warn!("stats: command for {:?}, which has no sheet; dropped", c.owner);
             continue;
         };
         let cause = Cause { kind: c.cause, source: c.source, tick: tick.0 };
-        let rejected = s.apply(&table.0, &rules.0, &c.ops, cause, &mut pending.0);
+        let s = &mut *s;
+        let life = lives.entry(s.owner).or_insert_with(|| Life::of(&table.0, &s.sheet));
+        let ctx = ApplyCtx { owner: s.owner, cause, inputs: &s.inputs };
+        let rejected = sf_stats::apply_within(&table.0, &rules.0, &mut s.sheet, &c.ops, &ctx, life, &mut pending.0);
         if rejected > 0 {
             warn!("stats: {rejected} of {} ops for {:?} rejected", c.ops.len(), c.owner);
+        }
+    }
+    // A pool a later command brought back was not depleted, and one that fell twice was once: by the last.
+    let mut told = Vec::new();
+    for i in (first..pending.0.len()).rev() {
+        let StatEvent::Depleted { owner, pool, .. } = pending.0[i] else { continue };
+        let still = index.get(owner).and_then(|e| stats.get(e).ok()).is_some_and(|s| s.view(&table.0).is_depleted(pool));
+        if still && !told.contains(&(owner, pool)) {
+            told.push((owner, pool));
+        } else {
+            pending.0.remove(i);
         }
     }
 }
