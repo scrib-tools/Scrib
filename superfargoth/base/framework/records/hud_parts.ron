@@ -1,7 +1,7 @@
 // The parts of the HUD a layout may arrange (`ui.hud_part`, ui.md "HUD layout"). The id is the one the part's node carries.
 // A part stands, and is as large and as clear, as its code and the theme draw it, until a `place` says otherwise, here or in
 // a `ui.hud_layout`: (anchor: TopRight, offset: (0, 60), scale: 1.2, opacity: 0.8, shown: Never), each field optional.
-// `offset` counts from the anchor inwards, in 1/1080 of the screen's height.
+// `offset` counts from the anchor inwards, in 1/1080 of the screen's height; without an anchor, from where the part stands by itself.
 // A mod moves a part's default place with
 //   patch(kind: "ui.hud_part", id: "hud.compass", set: { "place": (anchor: TopRight, offset: (0, 12)) })
 // and adds a part under a new id by saying what it shows, something the game already has:

@@ -24,7 +24,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use bevy_math::{Rect, Vec2};
-use bevy_text::{StrikethroughColor, TextBackgroundColor, TextColor, UnderlineColor};
+use bevy_text::{EmSize, RemSize, StrikethroughColor, TextBackgroundColor, TextColor, UnderlineColor};
 use bevy_ui::prelude::*;
 use bevy_ui::widget::{InlineImage, TextShadow};
 use bevy_ui::{BorderGradient, OuterColor, UiSystems, Val2};
@@ -262,6 +262,32 @@ impl Spot {
         };
         Anchor9::new(side(self.left, self.right, self.width), side(self.top, self.bottom, Val::Auto))
     }
+
+    /// How far inwards from [`Self::anchor`]'s point of the screen the node's own point stands by itself, in physical pixels.
+    /// `size`: its own, unscaled.
+    fn stands(&self, screen: &HudScreenSize, pixels: f32, size: Vec2) -> Vec2 {
+        let anchor = self.anchor();
+        // No part hangs by its font's size.
+        let (em, rem) = (EmSize::default(), RemSize::default());
+        let axis = |side: Side, length: f32, start: Val, end: Val, before: Val, after: Val, extent: f32| {
+            let px = |val: Val| val.resolve(pixels, length, Vec2::new(screen.width, screen.height), em, rem).unwrap_or(0.0);
+            match (side, start, end) {
+                (Side::Start, ..) => px(start) + px(before),
+                (Side::End, ..) => px(end) + px(after),
+                // Its edge is on the middle, and most often a margin of half its size pulls it back.
+                (_, Val::Percent(50.0), _) => px(before) + extent / 2.0,
+                (_, _, Val::Auto) => px(start) + px(before),
+                (_, Val::Auto, _) => -px(end) - px(after),
+                _ => (px(start) + px(before) - px(end) - px(after)) / 2.0,
+            }
+        };
+        let m = &self.margin;
+        // A margin in percent is of the width on both axes; nobody writes one here.
+        Vec2::new(
+            axis(anchor.x(), screen.width, self.left, self.right, m.left, m.right, size.x),
+            axis(anchor.y(), screen.height, self.top, self.bottom, m.top, m.bottom, size.y),
+        )
+    }
 }
 
 /// On a part that is moved or scaled: what its own code and the theme say, and what was written over it.
@@ -319,8 +345,11 @@ impl Shape<'_> {
         (spot, Val2::percent(self.hold(anchor.x()), self.hold(anchor.y())))
     }
 
-    /// At `anchor` and `offset`, kept on the screen by its `size` in physical pixels.
-    fn moved(&self, anchor: Anchor9, offset: (f32, f32), size: Vec2) -> (Spot, Val2) {
+    /// At `anchor` and `offset`, kept on the screen by its `size` in physical pixels. Without an anchor the offset counts from
+    /// where the node stands by itself.
+    fn moved(&self, anchor: Option<Anchor9>, offset: (f32, f32), size: Vec2) -> (Spot, Val2) {
+        let own = anchor.is_none().then(|| self.own.stands(&self.screen, self.pixels, size));
+        let anchor = anchor.unwrap_or_else(|| self.own.anchor());
         let size = size * self.scale;
         let mut spot = Spot {
             position_type: PositionType::Absolute,
@@ -348,9 +377,15 @@ impl Shape<'_> {
         }
         // The second node grows away from the first, from the middle too.
         let pivot_y = if self.below.is_some() && anchor.y() == Side::Middle { Side::Start } else { anchor.y() };
-        let down = offset.1 + self.below.unwrap_or(0.0) * self.scale;
-        let axis = |length: f32, side: Side, pivot: Side, offset: f32, extent: f32, start: &mut Val, end: &mut Val, margin: &mut Val| {
-            let inwards = Val::Px(self.screen.inwards(length, side, pivot, offset, extent) / self.pixels);
+        // Where it stands by itself it is under the first already.
+        let below = self.below.unwrap_or(0.0) * if own.is_some() { self.scale - 1.0 } else { self.scale };
+        let down = offset.1 + below;
+        let axis = |length: f32, side: Side, pivot: Side, (from, offset): (Option<f32>, f32), extent: f32, start: &mut Val, end: &mut Val, margin: &mut Val| {
+            let inwards = match from {
+                Some(from) => HudScreenSize::kept(length, side, pivot, from + offset * self.screen.unit(), extent),
+                None => self.screen.inwards(length, side, pivot, offset, extent),
+            };
+            let inwards = Val::Px(inwards / self.pixels);
             match side {
                 Side::Start => *start = inwards,
                 Side::End => *end = inwards,
@@ -358,8 +393,8 @@ impl Shape<'_> {
             }
             if pivot == Side::Middle { -50.0 } else { self.hold(pivot) }
         };
-        let x = axis(self.screen.width, anchor.x(), anchor.x(), offset.0, size.x, &mut spot.left, &mut spot.right, &mut spot.margin.left);
-        let y = axis(self.screen.height, anchor.y(), pivot_y, down, size.y, &mut spot.top, &mut spot.bottom, &mut spot.margin.top);
+        let x = axis(self.screen.width, anchor.x(), anchor.x(), (own.map(|o| o.x), offset.0), size.x, &mut spot.left, &mut spot.right, &mut spot.margin.left);
+        let y = axis(self.screen.height, anchor.y(), pivot_y, (own.map(|o| o.y), down), size.y, &mut spot.top, &mut spot.bottom, &mut spot.margin.top);
         (spot, Val2::percent(x, y))
     }
 }
@@ -400,7 +435,7 @@ fn place_parts(mut commands: Commands, layout: Res<HudLayout>, mut parts: Query<
             let (spot, translation) = if place.moves() {
                 // Its size is last frame's: known only once it stood free.
                 let size = if shaped.as_ref().is_some_and(|s| s.moved) { computed.size() } else { Vec2::ZERO };
-                shape.moved(place.anchor.unwrap_or_else(|| own.0.anchor()), place.offset.unwrap_or_default(), size)
+                shape.moved(place.anchor, place.offset.unwrap_or_default(), size)
             } else {
                 shape.scaled()
             };

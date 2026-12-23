@@ -350,7 +350,8 @@ The HUD's parts stand where a layout puts them (2026-12-22; the player's file an
 - **Records.** `ui.hud_part` (id = the one on the part's node; `label`, `shows`, `place`, `sample`, `move`, `resize`; `framework/records/hud_parts.ron`)
   and `ui.hud_layout` (`parts`: part id to place). A place is `(anchor, offset, scale, opacity, shown)`, each optional. `anchor`
   is one of nine points, the screen's and the part's own; `offset` goes inwards from it in 1/1080 of the screen's height, at an
-  edge from the margin `ui.hud.safe_pct`. Settled per field: the player's layout, the chosen one, the part's record.
+  edge from the margin `ui.hud.safe_pct`. An offset no layout and no record gives an anchor counts from where the part stands by
+  itself (its own insets, whatever unit), inwards from the side it hangs on. Settled per field: the player's layout, the chosen one, the part's record.
 - **Nothing said, nothing written** (`sf_ui_bevy/src/hud_layout.rs`): node, transform and colours stay as code and theme have them.
 - **Place**: absolute insets, written after the theme and before Bevy's layout, kept on the screen by last frame's size; scaled by
   `UiTransform` about the anchor. What others write to those fields meanwhile is kept for the reset.

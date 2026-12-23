@@ -183,6 +183,29 @@ fn a_moved_prompt_stays_centred_with_its_list_beside_it() {
     }
 }
 
+/// An offset alone counts from where the part stands by itself, whatever hangs it there: a mod need not know that place.
+#[test]
+fn an_offset_without_an_anchor_counts_from_the_parts_own_place() {
+    for (size, ui_scale) in [(SCREENS[1], 1.0), (SCREENS[2], 1.5), (SCREENS[3], 1.0)] {
+        let mut app = app(size, ui_scale, &PARTS);
+        let ids = ["hud.prompt", "hud.compass", "hud.bars", "hud.marks", "hud.quest", "hud.toasts"];
+        let own = ids.map(|id| drawn(&mut app, id));
+        let list = node(&mut app, "sf-hud-prompt-list");
+        let list_at = |app: &App| app.world().get::<UiGlobalTransform>(list).unwrap().translation;
+        let list_own = list_at(&app);
+        for offset in [(0.0, 0.0), (0.0, 20.0), (30.0, 0.0)] {
+            lay(&mut app, &ids.map(|id| (id, HudPlace { offset: Some(offset), ..default() })));
+            // Inwards: up from the bottom, left from the right.
+            for ((id, own), inwards) in ids.into_iter().zip(own).zip([Vec2::ONE, -Vec2::ONE, vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0)]) {
+                let (moved, want) = (drawn(&mut app, id).center() - own.center(), Vec2::from(offset) * inwards * size.y as f32 / 1080.0);
+                assert!((moved - want).abs().max_element() <= 1.5, "{id} {offset:?} {size} {ui_scale}: {moved} for {want}");
+            }
+            let moved = list_at(&app) - list_own;
+            assert!((moved - Vec2::from(offset) * size.y as f32 / 1080.0).abs().max_element() <= 1.5, "the list: {moved}");
+        }
+    }
+}
+
 #[test]
 fn a_reset_puts_the_nodes_back() {
     let mut app = app(SCREENS[1], 1.0, &PARTS);

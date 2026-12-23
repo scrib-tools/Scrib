@@ -147,7 +147,8 @@ pub struct HudPlace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Anchor9>,
     /// From the anchor, inwards (from the middle: right, down), in 1/1080 of the screen's height. At an edge it counts from
-    /// the safe margin ([`HUD_SAFE_PCT`]); below 0 it goes into the margin.
+    /// the safe margin ([`HUD_SAFE_PCT`]); below 0 it goes into the margin. Without an anchor it counts from where the part
+    /// stands by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<(f32, f32)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -314,10 +315,15 @@ impl HudScreenSize {
     #[must_use]
     pub fn inwards(&self, length: f32, side: Side, pivot: Side, offset: f32, extent: f32) -> f32 {
         let margin = if side == Side::Middle { 0.0 } else { self.safe };
-        let free = length - extent;
+        Self::kept(length, side, pivot, margin + offset * self.unit(), extent)
+    }
+
+    /// `from` its reference inwards ([`Self::inwards`]), kept on the screen.
+    #[must_use]
+    pub fn kept(length: f32, side: Side, pivot: Side, from: f32, extent: f32) -> f32 {
         let inwards = |start: f32| side.inwards() * (start + pivot.share() * extent - side.share() * length);
-        let (a, b) = (inwards(0.0), inwards(free));
-        (margin + offset * self.unit()).clamp(a.min(b), a.max(b))
+        let (a, b) = (inwards(0.0), inwards(length - extent));
+        from.clamp(a.min(b), a.max(b))
     }
 
     /// The top left corner of a part of `size` (as drawn) at `anchor` and `offset`, kept on the screen.
