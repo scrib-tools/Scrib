@@ -210,6 +210,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
     ("mw_script", mw_script::SCRIPT_TUNABLES),
     ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
+    ("sf_ui_screens::stealth_eye", mw_rpg_bevy::player_options::STEALTH_EYE_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

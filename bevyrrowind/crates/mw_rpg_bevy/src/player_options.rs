@@ -15,6 +15,8 @@ pub use sf_ui::BACKDROP_TUNABLES;
 pub use sf_ui::MAIN_MENU_TUNABLES;
 /// The tunables of the first start's time estimate, for the game catalog; its host registers them (`sf_ui_screens::SetupPlugin`).
 pub use sf_ui::progress::PROGRESS_TUNABLES;
+/// The sneak eye's tunables, for the game catalog; its host registers them (`sf_ui_screens::StealthEyePlugin`).
+pub use sf_ui_screens::stealth_eye::TUNABLES as STEALTH_EYE_TUNABLES;
 /// The tunables of the theme, for the game catalog.
 pub use sf_ui::{SIZE_TUNABLES, THEME_TUNABLES};
 
