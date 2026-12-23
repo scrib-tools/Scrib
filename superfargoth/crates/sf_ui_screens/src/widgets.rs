@@ -98,6 +98,10 @@ pub struct ScreenColors {
     pub reticle: f32,
     pub reticle_line: f32,
     pub reticle_closed: f32,
+    /// The HUD's sneak eye: its width and height wide open, its line and how far above the crosshair it ends (px).
+    pub eye: [f32; 2],
+    pub eye_line: f32,
+    pub eye_above: f32,
 }
 
 impl Default for ScreenColors {
@@ -128,6 +132,9 @@ impl Default for ScreenColors {
             reticle: 48.0,
             reticle_line: 2.0,
             reticle_closed: 0.3,
+            eye: [34.0, 18.0],
+            eye_line: 2.0,
+            eye_above: 32.0,
         }
     }
 }

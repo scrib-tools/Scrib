@@ -1560,10 +1560,11 @@ fn update_focus(
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
     (listed, localizer): (Res<FocusBodies>, Option<Res<sf_ui_bevy::UiLocalizer>>),
-    mut last: Local<LastOwner>,
-    #[cfg(test)] mut scans: Option<ResMut<OwnerScans>>,
+    (mut last, mut called): (Local<LastOwner>, Local<LastName>),
+    #[cfg(test)] (mut scans, mut words): (Option<ResMut<OwnerScans>>, Option<ResMut<WordsBuilt>>),
 ) {
-    focus.target = None;
+    // Its words are used again while the player looks at the same thing.
+    let shown = focus.target.take();
     focus.hit = None;
     focus.at = None;
     let Some(db) = activation.db.as_deref() else { return };
@@ -1617,16 +1618,55 @@ fn update_focus(
     focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
     // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
     if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
-        let name = focus_bodies::name(b, localizer.as_deref());
-        focus.target = Some(FocusTarget { handle, record: b.record.clone(), name, verb: None, distance, extras: PromptExtras::default() });
+        let name = called.of(b, localizer.as_ref(), || {
+            #[cfg(test)]
+            if let Some(n) = words.as_mut() {
+                n.0 += 1;
+            }
+        });
+        let (record, name) = same_words(shown, handle, &b.record, name);
+        focus.target = Some(FocusTarget { handle, record, name, verb: None, distance, extras: PromptExtras::default() });
         return;
     }
     let Some(placed) = placements.loaded.get(&handle) else { return };
-    let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
-    let Some((name, verb)) = cached else { return };
+    if !names.contains_key(&placed.record) {
+        names.insert(placed.record.clone(), activatable(db, &placed.record));
+    }
+    let Some(Some((name, verb))) = names.get(&placed.record) else { return };
     // A dead body offers its search, whatever the living record offers.
     let verb = if dead.contains(&handle) { dead_body_verb(db, &placed.record) } else { *verb };
-    focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
+    let (record, name) = same_words(shown, handle, &placed.record, name);
+    focus.target = Some(FocusTarget { handle, record, name, verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
+}
+
+/// The record and name of the target `handle`: those of `shown`, the frame before's, while they still say the same.
+fn same_words(shown: Option<FocusTarget>, handle: ScriptHandle, record: &str, name: &str) -> (String, String) {
+    match shown {
+        Some(t) if t.handle == handle && t.record == record && t.name == name => (t.record, t.name),
+        _ => (record.to_owned(), name.to_owned()),
+    }
+}
+
+/// What the prompt called the last [`FocusBody`], so that its text key is looked up once per thing looked at
+/// and language, not once per frame.
+#[derive(Default)]
+struct LastName(Option<(FocusBody, Option<bevy_ecs::change_detection::Tick>, String)>);
+
+/// How often [`LastName`] looked a name up.
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct WordsBuilt(usize);
+
+impl LastName {
+    /// The name of `body` in `localizer`'s words; `built` is told when it was looked up.
+    fn of(&mut self, body: &FocusBody, localizer: Option<&Res<sf_ui_bevy::UiLocalizer>>, built: impl FnOnce()) -> &str {
+        let written = localizer.map(DetectChanges::last_changed);
+        if !self.0.as_ref().is_some_and(|(b, w, _)| b == body && *w == written) {
+            built();
+            self.0 = Some((body.clone(), written, focus_bodies::name(body, localizer.map(|l| &**l))));
+        }
+        self.0.as_ref().map_or("", |(.., name)| name)
+    }
 }
 
 /// What the focus ray hits in the physics world: placed statics, doors and items. Terrain is

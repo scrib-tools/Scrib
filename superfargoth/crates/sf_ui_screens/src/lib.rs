@@ -94,6 +94,7 @@ mod setup_run;
 pub mod setup_screen;
 pub mod sheet_screen;
 pub mod slide;
+pub mod stealth_eye;
 mod stock_words;
 mod stick_scroll;
 pub mod sweet_spot_screen;
@@ -189,6 +190,7 @@ pub use theme::ThemePlugin;
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
 pub use wear_drag::BodyAsk;
 pub use wear::{STAGE_SHARE, WearParts, WearStage, WearSlotCell, WearState};
+pub use stealth_eye::{EyeState, StealthEye, StealthEyeParts, StealthEyePlugin, StealthEyeSettings, StealthEyeView};
 pub use widgets::{ScreenColors, StatBar};
 
 /// Ordering of the screens' systems in `Update`, after the router's dispatch.
