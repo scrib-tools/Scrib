@@ -45,6 +45,8 @@ pub struct CombatConfig {
     pub chase_replan_m: f32,
     /// How often (s) a fighter looks whether its target can be walked straight to.
     pub chase_look_s: f32,
+    /// How far (m) a fighter goes from a target it has no way to.
+    pub unreachable_back_m: f32,
 }
 
 impl Default for CombatConfig {
@@ -78,6 +80,8 @@ impl Default for CombatConfig {
             chase_replan_m: 1.0,
             // tunables: const (default of ai.combat.chase_look_s, bound in sf_ai_bevy::combat)
             chase_look_s: 0.25,
+            // tunables: const (default of ai.combat.unreachable_back_m, bound in sf_ai_bevy::combat)
+            unreachable_back_m: 12.0,
         }
     }
 }

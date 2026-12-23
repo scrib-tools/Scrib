@@ -8,8 +8,9 @@ use bevy_ecs::prelude::*;
 use glam::Vec3;
 use sf_action::{Command, MoveKind};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
-use sf_ai::{CombatMethod, CombatTarget};
-use sf_combat_bevy::npc::{NpcLook, NpcSteer};
+use sf_ai::{CombatMethod, CombatTarget, PerceptTarget};
+use sf_combat::npc::NpcIntent;
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller_bevy::ControllerSystems;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
@@ -44,7 +45,12 @@ fn game_order(app: &mut App) {
 
 /// The yard with fighters that chase; their fights are the test's own ([`fighter`]).
 fn yard(blocks: &[Block], kinds: &[TraverseKind]) -> App {
-    let mut app = yard_with(blocks, &[], kinds);
+    yard_and(blocks, &[], kinds)
+}
+
+/// [`yard`] with blocks the navmesh knows nothing of.
+fn yard_and(blocks: &[Block], unseen: &[Block], kinds: &[TraverseKind]) -> App {
+    let mut app = yard_with(blocks, unseen, kinds);
     game_order(&mut app);
     let count = |mut clock: ResMut<AiPerceptClock>| clock.tick += 1;
     app.init_resource::<AiFighterConfig>()
@@ -265,7 +271,11 @@ fn a_target_in_the_air_is_chased_to_where_it_stood() {
 
 /// The whole drive over the yard: a hit fighter decides for itself, and both tunables come from the store.
 fn driven(overrides: &[(&str, &str)]) -> (App, Entity, Entity) {
-    let mut app = yard_with(&ledge(2.0), &[], &[TraverseKind::Mantle]);
+    driven_in(&ledge(2.0), overrides)
+}
+
+fn driven_in(blocks: &[Block], overrides: &[(&str, &str)]) -> (App, Entity, Entity) {
+    let mut app = yard_with(blocks, &[], &[TraverseKind::Mantle]);
     game_order(&mut app);
     app.init_resource::<Walls>().add_plugins((AiSightPlugin::<Walls>::default(), AiConcernPlugin::<Walls>::default()));
     app.update();
@@ -308,4 +318,213 @@ fn the_switch_and_the_time_between_looks_bind_from_the_store() {
     // Looks at 0, 2 s and 4 s after the fight began: the target went up 1 s into it.
     let late = ticks_to_a_path(&[ON, ("ai.combat.chase_look_s", "2")]).expect("the next look");
     assert!((40..=130).contains(&late), "{late}");
+}
+
+/// How far a fighter backs off in these tests: the yard is 24 m long.
+const BACK_M: f32 = 6.0;
+
+fn backs_off_by(app: &mut App, back_m: f32) {
+    app.world_mut().resource_mut::<AiCombatConfig>().0.unreachable_back_m = back_m;
+}
+
+fn off(app: &App, a: Entity, b: Entity) -> f32 {
+    (feet(app, a) - feet(app, b)).with_y(0.0).length()
+}
+
+/// `ticks` of standing still facing whom it fights, off by `back_m` at least; the paths asked meanwhile.
+fn stands_off(app: &mut App, e: Entity, target: Entity, back_m: f32, ticks: usize) -> usize {
+    let (at, mut asked) = (feet(app, e), BTreeSet::new());
+    for tick in 0..ticks {
+        app.update();
+        let gone = (feet(app, e) - at).length();
+        assert!(gone < 0.3 && off(app, e, target) >= back_m - 0.3, "tick {tick}: moved {gone}, {} off", off(app, e, target));
+        let w = app.world();
+        // No look of its own: the fight turns it to whom it is engaged with.
+        assert!(w.get::<NpcLook>(e).is_none() && w.get::<NpcSteer>(e).is_some_and(|s| s.gait == 0.0));
+        assert!(w.get::<NpcEngage>(e).is_some_and(|g| g.target.is_some()));
+        asked.extend(w.get::<NavCorridor>(e).unwrap().pending);
+    }
+    asked.len()
+}
+
+/// Runs until the fighter stands off, `back_m` away.
+fn backs_off(app: &mut App, e: Entity, target: Entity, back_m: f32) {
+    let done = (0..600).any(|_| {
+        app.update();
+        off(app, e, target) >= back_m - 0.1 && app.world().get::<NpcSteer>(e).is_some_and(|s| s.gait == 0.0)
+    });
+    assert!(done, "{} off at {}", off(app, e, target), feet(app, e));
+    for _ in 0..30 {
+        app.update();
+    }
+}
+
+/// It goes back and waits, asking again now and then, and is there at once when its target comes down.
+#[test]
+fn a_fighter_with_no_way_up_backs_off_and_waits_until_its_target_comes_down() {
+    let mut app = yard(&ledge(3.5), &[TraverseKind::Mantle]);
+    backs_off_by(&mut app, BACK_M);
+    let target = player(&mut app, Vec3::new(9.0, 3.5, 4.0));
+    let e = fighter(&mut app, Vec3::new(6.0, 0.0, 4.0), Vec3::new(9.0, 3.5, 4.0));
+    backs_off(&mut app, e, target, BACK_M);
+    let asked = stands_off(&mut app, e, target, BACK_M, 420);
+    assert!((2..=3).contains(&asked), "{asked} paths in 7 s, one per ai.combat.reposition_wait_s");
+
+    let down = WorldPos::ORIGIN.offset(Vec3::new(6.5, 0.0, 4.0));
+    app.world_mut().get_mut::<ActionBody>(target).unwrap().teleport(down, 0.0);
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    let went = chase(&mut app, e, target, 360);
+    assert!(went.met, "{} off", off(&app, e, target));
+}
+
+/// Nearer than it wants when there is no more room.
+#[test]
+fn a_fighter_backs_off_no_farther_than_the_ground_goes() {
+    let mut app = yard(&ledge(3.5), &[]);
+    let target = player(&mut app, Vec3::new(9.0, 3.5, 4.0));
+    let e = fighter(&mut app, Vec3::new(6.0, 0.0, 4.0), Vec3::new(9.0, 3.5, 4.0));
+    // 8 m of ground below the ledge, 12 m wanted.
+    for _ in 0..360 {
+        app.update();
+    }
+    let far = off(&app, e, target);
+    assert!(far > 4.0, "{far}");
+    let _ = stands_off(&mut app, e, target, far, 420);
+}
+
+/// The path to a target on a rock without a navmesh is a whole one, to the ground beside it.
+#[test]
+fn a_target_on_a_rock_the_navmesh_does_not_know_is_out_of_reach() {
+    let mut app = yard_and(&[block(0.0, 0.0, 24.0, 8.0, 0.0)], &[block(11.0, 3.0, 13.0, 5.0, 2.0)], &[]);
+    backs_off_by(&mut app, BACK_M);
+    let up = Vec3::new(12.0, 2.0, 4.0);
+    let target = player(&mut app, up);
+    let e = fighter(&mut app, Vec3::new(9.0, 0.0, 4.0), up);
+    backs_off(&mut app, e, target, BACK_M);
+    let _ = stands_off(&mut app, e, target, BACK_M, 300);
+}
+
+/// Off to the side of the mesh, at the same height, but farther than the ring from any place it can stand.
+#[test]
+fn a_target_past_the_edge_of_the_navmesh_is_out_of_reach() {
+    let mut app = yard_and(&[block(0.0, 0.0, 14.0, 8.0, 0.0)], &[block(14.0, 0.0, 24.0, 8.0, 0.0)], &[]);
+    backs_off_by(&mut app, BACK_M);
+    let there = Vec3::new(15.4, 0.0, 4.0);
+    let target = player(&mut app, there);
+    let e = fighter(&mut app, Vec3::new(12.0, 0.0, 4.0), there);
+    app.world_mut().get_mut::<AiCombat>(e).unwrap().ring_m = 1.0;
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    backs_off(&mut app, e, target, BACK_M);
+}
+
+/// Jumps on the flat, over and over: another height is not another place.
+#[test]
+fn a_jumping_target_never_makes_a_fighter_back_off() {
+    let mut app = yard(&[block(0.0, 0.0, 24.0, 8.0, 0.0)], &[]);
+    let at = Vec3::new(12.0, 0.0, 4.0);
+    let target = player(&mut app, at);
+    let e = fighter(&mut app, Vec3::new(4.0, 0.0, 4.0), at);
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    for _ in 0..5 {
+        app.update();
+    }
+    for tick in 0..480 {
+        let up = (f32::from(u16::try_from(tick % 60).unwrap()) / 60.0 * std::f32::consts::PI).sin() * 2.0;
+        let mut body = app.world_mut().get_mut::<ActionBody>(target).unwrap();
+        body.loco.position = WorldPos::ORIGIN.offset(at + Vec3::Y * up);
+        if up > 0.01 {
+            body.loco.grounded = None;
+        }
+        app.update();
+        let w = app.world();
+        let seen = w.get::<ActionBody>(target).unwrap().loco.position;
+        assert!(!w.get::<AiChase>(e).is_some_and(|c| c.found_no_way(PLAYER, seen, 0, 1.0)), "tick {tick}");
+        assert!(tick < 360 || off(&app, e, target) < RING_M + 0.3, "tick {tick}: {} off", off(&app, e, target));
+    }
+}
+
+/// While others have their turn it waits round the corner instead of walking up to its target.
+#[test]
+fn a_waiting_fighter_without_a_clear_view_holds_its_ring() {
+    const WAIT_M: f32 = 4.0;
+    for holds in [true, false] {
+        // A wall across the yard with a gap at its side.
+        let wall = [block(0.0, 0.0, 24.0, 8.0, 0.0), block(10.0, 0.0, 10.6, 6.5, 3.0)];
+        let mut app = yard(&wall, &[]);
+        let at = Vec3::new(12.0, 0.0, 4.0);
+        let target = player(&mut app, at);
+        let e = fighter(&mut app, Vec3::new(3.0, 0.0, 4.0), at);
+        let intent = if holds { NpcIntent::Wait { ring_m: WAIT_M } } else { NpcIntent::Close { to_m: RING_M } };
+        app.world_mut().entity_mut(e).insert(FighterIntent(Some(intent)));
+        let mut nearest = f32::INFINITY;
+        for _ in 0..600 {
+            app.update();
+            nearest = nearest.min(off(&app, e, target));
+        }
+        assert_eq!(nearest > WAIT_M - 0.8, holds, "{nearest}");
+        assert!(nearest < WAIT_M + 0.1, "{nearest}");
+    }
+}
+
+/// How far a fighter goes from a target out of reach.
+fn backed_m(overrides: &[(&str, &str)]) -> f32 {
+    let (mut app, e, target) = driven_in(&ledge(3.5), overrides);
+    app.world_mut().get_mut::<ActionBody>(target).unwrap().teleport(WorldPos::ORIGIN.offset(Vec3::new(9.0, 3.5, 4.0)), 0.0);
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    for _ in 0..300 {
+        app.update();
+    }
+    off(&app, e, target)
+}
+
+#[test]
+fn how_far_it_backs_off_binds_from_the_store() {
+    const ON: (&str, &str) = ("ai.nav.link.fighters", "true");
+    let near = backed_m(&[ON, ("ai.combat.unreachable_back_m", "4")]);
+    let far = backed_m(&[ON, ("ai.combat.unreachable_back_m", "7")]);
+    assert!((3.7..5.5).contains(&near) && far > 6.7, "{near}, {far}");
+}
+
+/// Two it is hostile to: it leaves the near one it has no way to for the other, and only with the switch.
+#[test]
+fn a_fighter_turns_from_a_target_it_cannot_reach_to_one_it_can() {
+    for on in ["true", "false"] {
+        let (mut app, e, _) = driven_in(&ledge(3.5), &[("ai.nav.link.fighters", on)]);
+        let other = PerceptTarget::Actor(ActorKey(3));
+        let to = Vec3::new(1.0, 0.0, 6.5);
+        let third = walker(&mut app, 3, to, to);
+        app.world_mut().entity_mut(third).insert((AiActor(ActorKey(3)), Perceivable { target: other, chest_m: CHEST, head_m: HEAD }));
+        let target = {
+            let w = app.world_mut();
+            w.query_filtered::<Entity, With<Perceivable>>().iter(w).find(|&p| w.get::<Perceivable>(p).unwrap().target == PLAYER).unwrap()
+        };
+        app.world_mut().get_mut::<ActionBody>(target).unwrap().teleport(WorldPos::ORIGIN.offset(Vec3::new(9.0, 3.5, 4.0)), 0.0);
+        app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+        let at = app.world().get::<ActionBody>(e).unwrap().loco.position;
+        app.world_mut().write_message(AiDamaged { victim: e, by: Some(third), at, harm: 0.2 });
+        let turned = (0..180).any(|_| {
+            app.update();
+            app.world().get::<AiCombat>(e).is_some_and(|f| f.target.target == other)
+        });
+        assert_eq!(turned, on == "true");
+    }
+}
+
+/// Down again while it still walks away: it turns round at the next look, not at the end of its way.
+#[test]
+fn a_fighter_backing_off_turns_round_when_its_target_comes_down() {
+    let mut app = yard(&ledge(3.5), &[]);
+    let target = player(&mut app, Vec3::new(9.0, 3.5, 4.0));
+    let e = fighter(&mut app, Vec3::new(7.0, 0.0, 4.0), Vec3::new(9.0, 3.5, 4.0));
+    let heads = |app: &App| app.world().get::<NpcSteer>(e).map_or(0.0, |s| WorldPos::ORIGIN.delta_f32(s.to).x - feet(app, e).x);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(heads(&app) < -0.5, "away");
+    app.world_mut().get_mut::<ActionBody>(target).unwrap().teleport(WorldPos::ORIGIN.offset(Vec3::new(7.5, 0.0, 4.0)), 0.0);
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    for _ in 0..20 {
+        app.update();
+    }
+    assert!(heads(&app) > 0.0, "back");
 }

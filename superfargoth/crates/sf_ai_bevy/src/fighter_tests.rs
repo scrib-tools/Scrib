@@ -15,11 +15,15 @@ use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::npc::NpcIntent;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
-use sf_controller::MoverParams;
+use sf_controller::{GroundHit, MoverParams, SurfaceId};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
+use sf_nav::{AgentClassId, NavError};
+use sf_nav_bevy::NavCorridor;
+use sf_world::{Location, WorldspaceId};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
+use crate::link_cross::LinkCrossSettings;
 use crate::sight_tests::{CHEST, EYE, HEAD, PLAYER, Walls, app as sight_app, mover, step, wpos};
 use crate::{AiActor, AiCombat, AiConcernPlugin, AiDamaged, AiEngaged, AiFighterConfig, AiHostilities, AiObserver, AiSightPlugin, Perceivable};
 
@@ -121,6 +125,36 @@ fn a_walker_asks_to_be_promoted_only_inside_its_ring() {
     let w = app.world();
     assert_eq!(w.get::<NpcEngage>(npc), Some(&NpcEngage { target: Some(PLAYER_ID) }), "inside the ring: promote me");
     assert!(w.get::<NpcSteer>(npc).is_none(), "a walker is never steered");
+}
+
+/// A walker with no way to its target asks from anywhere, so a fighter's ways and its backing off cover it too.
+#[test]
+fn a_walker_with_no_way_to_its_target_asks_to_be_promoted_from_afar() {
+    for (on, failed, asks) in [(true, true, true), (false, true, false), (true, false, false)] {
+        let mut app = app();
+        app.insert_resource(LinkCrossSettings { fighters: on, ..LinkCrossSettings::default() });
+        let nav = NavCorridor::new(ActorKey(1), AgentClassId(0), WorldspaceId::new("yard"), 2.0);
+        let npc = app.world_mut().spawn((AiActor(ActorKey(1)), AiObserver { eye_m: EYE }, mover(Vec3::ZERO, 0.0), nav)).id();
+        let to = Vec3::new(0.0, 0.0, 6.0);
+        let target = player(&mut app, to);
+        app.world_mut().get_mut::<ActionBody>(target).unwrap().loco.grounded = Some(GroundHit::new(wpos(to), Vec3::Y, 0.0, SurfaceId(0)));
+        step(&mut app);
+        hit(&mut app, npc, target);
+        steps(&mut app, 30);
+        assert!(app.world().get::<NpcEngage>(npc).is_none());
+        let fight = *app.world().get::<AiCombat>(npc).unwrap();
+        let mut nav = app.world_mut().get_mut::<NavCorridor>(npc).unwrap();
+        // The answer to another errand is none to this one.
+        nav.set_goal(Location::new(WorldspaceId::new("yard"), wpos(Vec3::new(30.0, 0.0, 0.0))));
+        nav.failed = Some(NavError::GoalOffMesh);
+        steps(&mut app, 2);
+        assert!(app.world().get::<NpcEngage>(npc).is_none());
+        let mut nav = app.world_mut().get_mut::<NavCorridor>(npc).unwrap();
+        nav.set_goal(Location::new(WorldspaceId::new("yard"), fight.goal));
+        nav.failed = failed.then_some(NavError::GoalOffMesh);
+        steps(&mut app, 2);
+        assert_eq!(app.world().get::<NpcEngage>(npc).is_some(), asks, "switch {on}, failed {failed}");
+    }
 }
 
 #[test]

@@ -9,7 +9,12 @@
 //!   the last known place. Past `ai.combat.chase_replan_m` the path is asked again, once a look at most, and the fighter
 //!   walks on along the old one meanwhile.
 //! - **The steer**: the corridor's velocity as an [`NpcSteer`], and an [`NpcLook`] along it, so a fighter going round a house
-//!   does not run sideways. Without any path it goes straight, as it does without a corridor (a body the host gives none).
+//!   does not run sideways. A fighter that waits its turn holds its ring once within it at the target's height. From off the
+//!   mesh there is no path: it goes straight, as it does without a corridor (a body the host gives none).
+//! - **No way** ([`leads_to`]: the path failed, or ends out of the ring or at another height): the fighter remembers it
+//!   ([`AiChase::found_no_way`], which [`crate::combat`] scores the target by), goes `ai.combat.unreachable_back_m` away from the
+//!   target, or as far as it can, and stands facing it. There it asks again after `ai.combat.reposition_wait_s` or when the
+//!   target moved, and stands on until a path leads there. It keeps looking meanwhile: a clear look ends all this at once.
 //! - **Off** (`ai.nav.link.fighters`), or the fight over: the corridor's goal goes and the fight steers alone. Whoever owns
 //!   the body ends a crossing it waits for.
 
@@ -21,13 +26,14 @@ use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use glam::Vec3;
 use sf_action_bevy::{ActionBody, ActionCharacter, Operated};
-use sf_ai::{CombatMethod, PerceptTarget};
-use sf_combat_bevy::npc::{NpcLook, NpcSteer, NpcTuning};
+use sf_ai::{CombatConfig, CombatMethod, PerceptTarget};
+use sf_combat::npc::NpcIntent;
+use sf_combat_bevy::npc::{FighterIntent, NpcLook, NpcSteer, NpcTuning};
 use sf_controller::Gait;
 use sf_controller_bevy::{Dormant, Held, LocomotionIntent};
 use sf_coords::WorldPos;
-use sf_nav::{DEFAULT_EXTENT, NavBackend, PathPriority};
-use sf_nav_bevy::{CorridorBody, NavCorridor, NavCorridorSettings, NavMeshes, NavQueries, NavSystems, step_corridor};
+use sf_nav::{DEFAULT_EXTENT, NavBackend, NavError, PathPriority};
+use sf_nav_bevy::{CorridorBody, LinkAnswer, LinkFailure, NavCorridor, NavCorridorSettings, NavMeshes, NavQueries, NavSystems, step_corridor};
 use sf_world::Location;
 
 use crate::AiActor;
@@ -45,6 +51,29 @@ const CLEAR_LOOKS: u8 = 2;
 // tunables: const (rounding of a ray that ends on the mesh's edge; far below a body's width)
 const RAY_END_M: f32 = 0.1;
 
+/// What the corridor's path was asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Asked {
+    #[default]
+    Nothing,
+    /// To the target, at this place.
+    Target(WorldPos),
+    /// Away from the target; the corridor's goal as this chase last saw it.
+    Away(WorldPos),
+}
+
+/// A target this fighter found no way to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct NoWay {
+    target: PerceptTarget,
+    /// Where the target stood.
+    at: WorldPos,
+    /// The tick it asks again.
+    until: u64,
+    /// It is as far from there as it goes.
+    backed: bool,
+}
+
 /// How a fighter goes after its target (module docs). Not saved: a load looks again.
 #[derive(Component, Clone, Debug, Default)]
 pub struct AiChase {
@@ -52,13 +81,97 @@ pub struct AiChase {
     leads: bool,
     clear_looks: u8,
     next_look: u64,
-    /// The place the corridor's path was asked to.
-    asked: Option<WorldPos>,
+    asked: Asked,
+    no_way: Vec<NoWay>,
     /// Where the target last stood.
     footing: Option<(PerceptTarget, WorldPos)>,
 }
 
+/// One fighter's tick: what its chase goes by.
+struct Tick<'a> {
+    who: PerceptTarget,
+    feet: WorldPos,
+    goal: WorldPos,
+    ring_m: f32,
+    height_reach_m: f32,
+    now: u64,
+    wait_ticks: u64,
+    /// This tick looks at the way.
+    looks: bool,
+    operated: bool,
+    cfg: &'a CombatConfig,
+    body: (&'a ActionCharacter, &'a ActionBody),
+}
+
+impl Tick<'_> {
+    fn moved(&self, from: WorldPos) -> bool {
+        from.delta_f32(self.goal).length() > self.cfg.chase_replan_m
+    }
+
+    /// Whether it is as near the end of its corridor as a stick brings it (one pushed less than its dead zone moves nobody).
+    fn at_end(&self, nav: &NavCorridor) -> bool {
+        nav.corridor().is_some_and(|c| meets(self.feet, c.target().pos, nav.follower.arrival_radius, self.height_reach_m))
+    }
+
+    /// Whether a path answered that it leads to the target (`None`: no answer for where it is now).
+    fn leads(&self, nav: &NavCorridor, asked: WorldPos) -> Option<bool> {
+        if self.moved(asked) { None } else { leads_to(nav, asked, self.ring_m, self.height_reach_m) }
+    }
+}
+
+/// What a fighter does this tick.
+enum Way {
+    /// Goes by this velocity over its full speed.
+    Go(Vec3),
+    Stand,
+    /// As the fight steers.
+    Straight,
+    /// Something else moves it.
+    Moved,
+}
+
+fn flat_m(a: WorldPos, b: WorldPos) -> f32 {
+    a.delta_f32(b).with_y(0.0).length()
+}
+
+/// Whether a way that ends at `end` is good enough for a fight with someone at `at`: within the ring, at its height.
+fn meets(end: WorldPos, at: WorldPos, ring_m: f32, height_reach_m: f32) -> bool {
+    end.delta_f32(at).y.abs() <= height_reach_m && flat_m(end, at) <= ring_m
+}
+
+/// Whether the path `nav` asked for leads to a fight with someone at `at` ([`meets`] at its end). `None`: no answer yet, or
+/// none to be had from off the mesh.
+pub(crate) fn leads_to(nav: &NavCorridor, at: WorldPos, ring_m: f32, height_reach_m: f32) -> Option<bool> {
+    if nav.pending.is_some() {
+        return None;
+    }
+    if let Some(e) = &nav.failed {
+        return (*e != NavError::StartOffMesh).then_some(false);
+    }
+    if nav.is_arrived() {
+        return Some(true);
+    }
+    nav.corridor().filter(|c| !c.needs_replan()).map(|c| meets(c.target().pos, at, ring_m, height_reach_m))
+}
+
 impl AiChase {
+    /// Whether this fighter has no way to `target`, seen at `pos`: forgotten once the target went `replan_m` from there (a
+    /// jump up is no other place) or the time is up without another try.
+    #[must_use]
+    pub fn found_no_way(&self, target: PerceptTarget, pos: WorldPos, now: u64, replan_m: f32) -> bool {
+        self.no_way.iter().any(|n| {
+            let off = n.at.delta_f32(pos);
+            n.target == target && now <= n.until && off.with_y(off.y.min(0.0)).length() <= replan_m
+        })
+    }
+
+    /// No way to the target where it is now.
+    fn refuse(&mut self, t: &Tick) {
+        let backed = self.no_way.iter().any(|n| n.target == t.who && n.backed && !t.moved(n.at));
+        self.no_way.retain(|n| n.target != t.who);
+        self.no_way.push(NoWay { target: t.who, at: t.goal, until: t.now + t.wait_ticks, backed });
+    }
+
     /// Where the fight wants it (module docs, "The goal"); `target`: the target's feet, and whether it stands on them.
     fn goal(&mut self, fight: &AiCombat, target: Option<(WorldPos, bool)>) -> Option<WorldPos> {
         let who = fight.target.target;
@@ -69,7 +182,8 @@ impl AiChase {
                 if stands {
                     self.footing = Some((who, feet));
                 }
-                Some(self.footing.filter(|f| f.0 == who).map_or(feet, |f| f.1))
+                // Never seen to stand yet, it comes down in a moment: until then the fight's own steer.
+                self.footing.filter(|f| f.0 == who).map(|f| f.1)
             }
         }
     }
@@ -85,24 +199,119 @@ impl AiChase {
         }
     }
 
-    /// Sends the corridor to `goal`, when it has none of ours or the goal moved more than `replan_m`.
-    fn ask(&mut self, nav: &mut NavCorridor, goal: WorldPos, replan_m: f32) {
-        let ours = nav.goal.is_some() && self.asked.is_some();
-        if ours && (nav.pending.is_some() || self.asked.is_some_and(|a| a.delta_f32(goal).length() <= replan_m)) {
+    /// Sends the corridor to the target, when it has none of ours or the target moved.
+    fn ask(&mut self, nav: &mut NavCorridor, t: &Tick) {
+        let ours = nav.goal.is_some() && matches!(self.asked, Asked::Target(_));
+        if ours && (nav.pending.is_some() || (nav.failed.is_none() && matches!(self.asked, Asked::Target(at) if !t.moved(at)))) {
             return;
         }
-        let to = Location::new(nav.worldspace.clone(), goal);
+        let to = Location::new(nav.worldspace.clone(), t.goal);
         if ours { nav.move_goal(to) } else { nav.set_goal(to) }
-        self.asked = Some(goal);
+        self.asked = Asked::Target(t.goal);
     }
 
     /// The corridor is its owner's again: a goal this chase gave it goes, another's stays.
     fn release(&mut self, nav: &mut NavCorridor) {
-        let asked = self.asked.take();
-        if nav.goal.as_ref().is_some_and(|g| Some(g.pos) == asked) {
+        let asked = std::mem::take(&mut self.asked);
+        if let Asked::Target(at) | Asked::Away(at) = asked
+            && nav.goal.as_ref().is_some_and(|g| g.pos == at)
+        {
             nav.clear_goal();
         }
         self.leads = false;
+    }
+
+    /// A tick along the way to the target.
+    fn follow(&mut self, nav: &mut NavCorridor, t: &Tick, ways: &mut Ways) -> Way {
+        let busy = t.operated || nav.at_link().is_some();
+        let v = ways.step(nav, t.body);
+        if !busy
+            && let Asked::Target(at) = self.asked
+            && t.leads(nav, at) == Some(false)
+        {
+            self.refuse(t);
+            self.stop(nav);
+            return Way::Stand;
+        }
+        match v {
+            Some(_) if !t.operated && nav.failed.is_some() && nav.corridor.is_none() => Way::Straight,
+            // A corridor brakes for its goal, not for the end of a part of the way.
+            Some(_) if !t.operated && nav.falls_short().is_some() && t.at_end(nav) => Way::Stand,
+            Some(v) if !t.operated => Way::Go(v),
+            _ => Way::Moved,
+        }
+    }
+
+    /// Drops the way under way; the corridor stays this chase's. At a link it had just come to, its moves do not begin.
+    fn stop(&mut self, nav: &mut NavCorridor) {
+        if nav.at_link().is_some() {
+            nav.answer_link(LinkAnswer::Failed(LinkFailure::Interrupted));
+        }
+        self.release(nav);
+        self.leads = true;
+    }
+
+    /// A tick with no way to the target (module docs, "No way"); `i`: its entry in the memory.
+    fn back_off(&mut self, i: usize, nav: &mut NavCorridor, t: &Tick, ways: &mut Ways) -> Way {
+        self.leads = true;
+        let away = flat_m(t.feet, t.goal) >= t.cfg.unreachable_back_m;
+        let busy = t.operated || nav.at_link().is_some();
+        match self.asked {
+            Asked::Away(goal) if nav.goal.as_ref().is_some_and(|g| g.pos == goal) => {
+                let v = ways.step(nav, t.body);
+                if let Some(g) = &nav.goal {
+                    self.asked = Asked::Away(g.pos);
+                }
+                if busy {
+                    return Way::Moved;
+                }
+                if away || nav.is_arrived() || nav.failed.is_some() || t.at_end(nav) {
+                    self.no_way[i].backed = true;
+                    self.stop(nav);
+                    return Way::Stand;
+                }
+                v.map_or(Way::Stand, Way::Go)
+            }
+            // Asked again: it stands until a path leads there.
+            Asked::Target(at) => {
+                let _ = ways.step(nav, t.body);
+                if busy {
+                    return Way::Moved;
+                }
+                match t.leads(nav, at) {
+                    Some(true) => {
+                        self.no_way.remove(i);
+                    }
+                    Some(false) => {
+                        self.refuse(t);
+                        self.stop(nav);
+                    }
+                    // Off the mesh: no path, but the straight way.
+                    None if nav.failed.is_some() => {
+                        self.no_way.remove(i);
+                    }
+                    None if t.moved(at) && nav.pending.is_none() => self.stop(nav),
+                    None => {}
+                }
+                Way::Stand
+            }
+            Asked::Nothing | Asked::Away(_) => {
+                let no = &mut self.no_way[i];
+                no.backed |= away;
+                if !no.backed {
+                    // Along the ground, however high the target stands, and a little past the line it stops at.
+                    let from = t.goal.offset(Vec3::Y * t.goal.delta_f32(t.feet).y);
+                    nav.set_away(Location::new(nav.worldspace.clone(), from), t.cfg.unreachable_back_m + nav.follower.arrival_radius);
+                    self.asked = Asked::Away(from);
+                } else if t.now >= no.until || (t.looks && t.moved(no.at)) {
+                    // Remembered until the answer.
+                    no.until = t.now + t.wait_ticks;
+                    self.asked = Asked::Nothing;
+                    self.ask(nav, t);
+                }
+                Way::Stand
+            }
+        }
     }
 }
 
@@ -111,13 +320,12 @@ pub(crate) fn add(app: &mut App) {
     app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(AiFighterSystems));
 }
 
-/// Whether the mesh leads straight from `from` to `to`, and ends at its height.
-fn clear(backend: &dyn NavBackend, nav: &NavCorridor, from: WorldPos, to: WorldPos, height_reach_m: f32) -> bool {
+/// Whether the mesh leads straight from `from` to `to`, and ends within `ring_m` of it at its height.
+fn clear(backend: &dyn NavBackend, nav: &NavCorridor, from: WorldPos, to: WorldPos, ring_m: f32, height_reach_m: f32) -> bool {
     let on_mesh = |p| backend.nearest(&Location::new(nav.worldspace.clone(), p), nav.class, DEFAULT_EXTENT, &nav.filter);
     let (Some(start), Some(goal)) = (on_mesh(from), on_mesh(to)) else { return false };
     backend.raycast(&start, &goal.loc, &nav.filter).is_ok_and(|ray| {
-        let short = ray.end.pos.delta_f32(goal.loc.pos).with_y(0.0).length();
-        short <= RAY_END_M && ray.end.pos.delta_f32(to).y.abs() <= height_reach_m
+        flat_m(ray.end.pos, goal.loc.pos) <= RAY_END_M && meets(ray.end.pos, to, ring_m, height_reach_m)
     })
 }
 
@@ -137,7 +345,7 @@ impl Ways<'_> {
 
     /// Steps a fighter's corridor by a tick: the velocity it asks for, over the body's full speed. The corridor brakes for
     /// that speed, and is a walker's own again after the tick.
-    fn step(&mut self, nav: &mut NavCorridor, character: &ActionCharacter, body: &ActionBody) -> Option<Vec3> {
+    fn step(&mut self, nav: &mut NavCorridor, (character, body): (&ActionCharacter, &ActionBody)) -> Option<Vec3> {
         let (Some(time), Some(settings), Some(meshes), Some(queries)) = (&self.time, &self.settings, &self.meshes, &mut self.queries) else {
             return None;
         };
@@ -157,6 +365,7 @@ type Chasers = (
     Option<&'static mut AiChase>,
     Option<&'static AiCombat>,
     Option<(&'static ActionCharacter, &'static ActionBody)>,
+    Option<&'static FighterIntent>,
     Has<LentBody>,
     Has<Operated>,
 );
@@ -185,8 +394,8 @@ pub fn chase_targets(
         targets.extend(npcs.iter().map(|(a, b)| (PerceptTarget::Actor(a.0), (b.loco.position, rests(&b.loco)))));
         targets.extend(perceivable.iter().map(|(p, b)| (p.target, (b.loco.position, rests(&b.loco)))));
     }
-    for (entity, mut nav, chase, fight, acts, lent, operated) in &mut chasers {
-        let (Some(fight), Some((character, body)), true) = (fight, acts, on && !lent) else {
+    for (entity, mut nav, chase, fight, acts, intent, lent, operated) in &mut chasers {
+        let (Some(fight), Some(body), true) = (fight, acts, on && !lent) else {
             if let Some(mut chase) = chase {
                 if chase.leads {
                     commands.entity(entity).remove::<NpcLook>();
@@ -200,40 +409,78 @@ pub fn chase_targets(
             commands.entity(entity).insert(AiChase::default());
             continue;
         };
-        let feet = body.loco.position;
-        let goal = chase.goal(fight, targets.get(&fight.target.target).copied());
-        if clock.tick >= chase.next_look {
+        let feet = body.1.loco.position;
+        let who = fight.target.target;
+        let goal = chase.goal(fight, targets.get(&who).copied());
+        let looks = clock.tick >= chase.next_look;
+        chase.no_way.retain(|n| n.target == who || clock.tick <= n.until);
+        let tick = goal.map(|goal| Tick {
+            who,
+            feet,
+            goal,
+            ring_m: fight.ring_m,
+            height_reach_m,
+            now: clock.tick,
+            wait_ticks: ticks(cfg.0.reposition_wait_s, clock.tick_s),
+            looks,
+            operated,
+            cfg: &cfg.0,
+            body,
+        });
+        if looks {
             chase.next_look = clock.tick + ticks(cfg.0.chase_look_s, clock.tick_s);
             let led = chase.leads;
-            let straight = goal.and_then(|g| ways.meshes.as_ref().map(|m| clear(&*m.0, &nav, feet, g, height_reach_m)));
+            let straight = goal.and_then(|g| ways.meshes.as_ref().map(|m| clear(&*m.0, &nav, feet, g, fight.ring_m, height_reach_m)));
             chase.look(straight, operated || nav.at_link().is_some());
-            match goal {
-                Some(goal) if chase.leads => chase.ask(&mut nav, goal, cfg.0.chase_replan_m),
-                _ if !chase.leads && led => {
-                    chase.release(&mut nav);
-                    commands.entity(entity).remove::<NpcLook>();
-                }
-                _ => {}
+            if straight == Some(true) {
+                chase.no_way.retain(|n| n.target != who);
+            }
+            if led && !chase.leads {
+                chase.release(&mut nav);
+                commands.entity(entity).remove::<NpcLook>();
             }
         }
-        if !chase.leads {
+        let Some(t) = tick else { continue };
+        let refused = chase.no_way.iter().position(|n| n.target == who);
+        if refused.is_none() && !chase.leads {
             continue;
         }
-        let v = ways.step(&mut nav, character, body);
-        let Some(v) = v.filter(|_| !operated) else { continue };
-        let mut e = commands.entity(entity);
-        if nav.failed.is_some() && nav.corridor.is_none() {
-            // No way: straight on, as the fight steers.
-            e.remove::<NpcLook>();
-        } else if v == Vec3::ZERO {
-            e.insert(NpcSteer { to: feet, gait: 0.0 });
-            if nav.pending.is_none() {
-                e.remove::<NpcLook>();
-            }
+        // Its turn has not come: it holds the ring, and goes on the moment it may.
+        let waits = matches!(intent, Some(FighterIntent(Some(NpcIntent::Wait { ring_m }))) if meets(feet, t.goal, *ring_m, height_reach_m));
+        let way = if let Some(i) = refused {
+            chase.back_off(i, &mut nav, &t, &mut ways)
         } else {
-            let ahead = feet.offset(v.with_y(0.0).normalize_or_zero());
+            if looks {
+                chase.ask(&mut nav, &t);
+            }
+            if waits && !operated && nav.at_link().is_none() { Way::Stand } else { chase.follow(&mut nav, &t, &mut ways) }
+        };
+        steer(&mut commands.entity(entity), &way, &t, fight.method, nav.pending.is_some());
+    }
+}
+
+/// Puts a fighter's way in its [`NpcSteer`] and [`NpcLook`]; `asks`: a path is asked for, so it stands only a moment.
+fn steer(e: &mut EntityCommands, way: &Way, t: &Tick, method: CombatMethod, asks: bool) {
+    match *way {
+        Way::Moved => {}
+        Way::Straight => {
+            e.remove::<NpcLook>();
+        }
+        Way::Go(v) if v != Vec3::ZERO => {
+            let ahead = t.feet.offset(v.with_y(0.0).normalize_or_zero());
             // tunables: const (a full stick)
             e.insert((NpcSteer { to: ahead, gait: v.length().min(1.0) }, NpcLook(ahead)));
+        }
+        Way::Go(_) | Way::Stand => {
+            e.insert(NpcSteer { to: t.feet, gait: 0.0 });
+            if asks && !matches!(way, Way::Stand) {
+                // A moment on the way.
+            } else if method == CombatMethod::Search {
+                // Engaged with nobody, it would look nowhere.
+                e.insert(NpcLook(t.goal));
+            } else {
+                e.remove::<NpcLook>();
+            }
         }
     }
 }
