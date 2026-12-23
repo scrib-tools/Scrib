@@ -10,7 +10,7 @@ Since batch 6 `FixedUpdate` and `Update` run on one thread: a system that does n
   - Then the index: `swim` and `swim_bodies` note the bodies that touch water in a resource; `breathe` walks that list and the holders of
     a `Breath`, under one run condition (list empty and no holder: it does not run). `breath_tests.rs` adds the breath rule without
     the swim rule, so the resource is optional: without it, ask for everybody.
-- [ ] **`swim`, `swim_bodies`, `swift_swim`** (`mw_environment_bevy/src/swim.rs`).
+- [x] **`swim`, `swim_bodies`, `swift_swim`** (`mw_environment_bevy/src/swim.rs`).
   - `BodyEffects::running` and `::magnitude` walk a sheet per body and tick. Keep a set of the sheets with a running Water Walking or
     Swift Swim, renewed from `Changed<Effects>`; while it is empty nobody is looked up. A stale entry only costs the old lookup.
   - `swift_swim` is a second pass over the same bodies: its halves belong into `swim` and `swim_bodies` (before the flying check).

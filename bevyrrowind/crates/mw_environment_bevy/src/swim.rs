@@ -13,8 +13,9 @@
 //! **Swift Swim (SW-12):** every body's `MoverParams::swim_speed_scale` is the live
 //! `move.swim.speed_scale` times `1 + 0.01 x` the running `SwiftSwim` magnitude on its sheet
 //! (`OpenMW` `apps/openmw/mwmechanics/actor.hpp:28-34`: `swimSpeed *= 1 + 0.01 * SwiftSwim`), written
-//! only when it changes. The sheet is found as the breath system finds it: the player's on the
-//! [`PlayerCharacter`] ([`HOST_KEY`]), anyone else's on the body or a child.
+//! only when it changes, by [`swim`] and [`swim_bodies`], for a flying body too. The sheet is found as the breath system finds it: the player's on the
+//! [`PlayerCharacter`] ([`HOST_KEY`]), anyone else's on the body or a child. No body's sheet is looked up while none anywhere has a
+//! running Swift Swim or Water Walking ([`BodyEffects`]).
 //!
 //! **Stroke (TUN-W):** `move.swim.vertical_ratio` and `move.swim.pitch_below_m` (`sf_action`, SW-5)
 //! are bound live into [`SwimStrokeSettings`] and written into every [`ActionCharacter`]'s
@@ -33,7 +34,7 @@
 //! those (the breath rule) never asks about anybody on land.
 
 use bevy_app::{App, FixedUpdate};
-use bevy_ecs::entity::EntityIndexSet;
+use bevy_ecs::entity::{EntityHashSet, EntityIndexSet};
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_log::info;
@@ -72,6 +73,10 @@ mod water_walk_tests;
 #[cfg(test)]
 #[path = "wading_tests.rs"]
 mod wading_tests;
+
+#[cfg(test)]
+#[path = "swim_crowd_tests.rs"]
+mod crowd_tests;
 
 /// The swim stroke's tunable (`move.swim.speed_scale`, `sf_controller`), registered here because
 /// the game is what binds it live (SW-12), for the app's tunables catalog.
@@ -165,7 +170,6 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
         (
             swim.in_set(ControllerSystems::Drive).after(crate::water::step),
             swim_bodies.before(ActionSystems::Move).after(crate::water::step),
-            swift_swim.before(ControllerSystems::Step).before(ActionSystems::Move),
             swim_stroke.before(ActionSystems::Step),
         ),
     );
@@ -240,17 +244,20 @@ pub(crate) fn swim(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
-    walk: Res<WaterWalkEffect>,
-    fx: BodyEffects,
+    mut fx: BodyEffects,
     mut exterior: Local<Option<WorldspaceId>>,
     mut in_water: ResMut<InWater>,
     mut movers: Query<(Entity, &mut Mover, Has<ActionBody>), Without<Dormant>>,
     bodies: Query<(Entity, &ActionBody)>,
 ) {
     let ws = worldspace(&active, &mut exterior);
+    fx.renew();
     in_water.0.clear();
     for (e, mut mover, led) in &mut movers {
-        let walks = fx.running(e, false, &walk.0);
+        let Spelled { walks, stroke } = fx.of(e, false);
+        if mover.params.swim_speed_scale.to_bits() != stroke.to_bits() {
+            mover.params.swim_speed_scale = stroke;
+        }
         let Some(w) = water_of(&water, ws, &settings, &mover.loco, &mover.params, walks) else {
             if mover.loco.water_floor.is_some() {
                 mover.loco.water_floor = None;
@@ -292,14 +299,17 @@ pub(crate) fn swim_bodies(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
-    walk: Res<WaterWalkEffect>,
-    fx: BodyEffects,
+    mut fx: BodyEffects,
     mut exterior: Local<Option<WorldspaceId>>,
     mut bodies: Query<(Entity, &mut ActionBody, Has<PlayerBody>)>,
 ) {
     let ws = worldspace(&active, &mut exterior);
+    fx.renew();
     for (entity, mut body, player) in &mut bodies {
-        let walks = fx.running(entity, player, &walk.0);
+        let Spelled { walks, stroke } = fx.of(entity, player);
+        if body.params.swim_speed_scale.to_bits() != stroke.to_bits() {
+            body.params.swim_speed_scale = stroke;
+        }
         let Some(w) = water_of(&water, ws, &settings, &body.loco, &body.params, walks) else {
             if body.loco.water_floor.is_some() {
                 body.loco.water_floor = None;
@@ -334,15 +344,55 @@ pub(crate) fn swim_bodies(
     }
 }
 
-/// The sheets' effects a body's Swift Swim is read from (module docs).
+/// What the running effects on a body's sheet make of it in the water.
+#[derive(Clone, Copy)]
+struct Spelled {
+    /// A Water Walking effect runs, whatever its magnitude (a no-magnitude effect carries none to sum).
+    walks: bool,
+    /// The stroke share ([`speed_scale`]).
+    stroke: f32,
+}
+
+/// The sheets' effects a body's Water Walking and Swift Swim are read from (module docs). Each system that has one keeps its own list
+/// of the sheets with such an effect, brought up to date as it starts ([`Self::renew`]), so it knows what it would have read.
 #[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct BodyEffects<'w, 's> {
     effects: Query<'w, 's, &'static Effects>,
     players: Query<'w, 's, (&'static PlayerCharacter, &'static Effects)>,
     children: Query<'w, 's, &'static Children>,
+    walk: Res<'w, WaterWalkEffect>,
+    speed: Res<'w, SwimSpeedSettings>,
+    all: Query<'w, 's, (Entity, &'static Effects)>,
+    changed: Query<'w, 's, (Entity, &'static Effects), Changed<Effects>>,
+    /// The sheets with a running Water Walking or Swift Swim.
+    spelled: Local<'s, EntityHashSet>,
+    #[cfg(test)]
+    looked: Option<Res<'w, crowd_tests::Looked>>,
 }
 
 impl BodyEffects<'_, '_> {
+    /// Takes the sheets that changed since the last run into the list (all of them when the effects' keys may have changed), and the
+    /// gone out of it.
+    fn renew(&mut self) {
+        let (walk, swift) = (&self.walk.0, &self.speed.swift_swim);
+        let spelled = |fx: &Effects| fx.active.sources().iter().flat_map(|s| &s.effects).any(|a| a.phase == Phase::Running && (a.effect == *walk || a.effect == *swift));
+        if self.walk.is_changed() || self.speed.is_changed() {
+            self.spelled.clear();
+            self.spelled.extend(self.all.iter().filter(|(_, fx)| spelled(fx)).map(|(e, _)| e));
+            return;
+        }
+        for (e, fx) in &self.changed {
+            if spelled(fx) {
+                self.spelled.insert(e);
+            } else {
+                self.spelled.remove(&e);
+            }
+        }
+        if !self.spelled.is_empty() {
+            self.spelled.retain(|e| self.effects.contains(*e));
+        }
+    }
+
     /// Body `e`'s sheet (`player`: the player's body).
     fn sheet(&self, e: Entity, player: bool) -> Option<&Effects> {
         if player {
@@ -352,16 +402,17 @@ impl BodyEffects<'_, '_> {
         }
     }
 
-    /// The running `key` magnitude on body `e`'s sheet, 0 with none.
-    fn magnitude(&self, e: Entity, player: bool, key: &EffectKey) -> f32 {
-        self.sheet(e, player).map_or(0.0, |fx| fx.active.magnitude(key, None))
-    }
-
-    /// Whether a `key` effect runs on body `e`'s sheet, whatever its magnitude (a no-magnitude
-    /// effect such as Water Walking carries none to sum).
-    fn running(&self, e: Entity, player: bool, key: &EffectKey) -> bool {
-        self.sheet(e, player)
-            .is_some_and(|fx| fx.active.sources().iter().flat_map(|s| &s.effects).any(|a| a.phase == Phase::Running && a.effect == *key))
+    /// What runs on body `e`'s sheet.
+    fn of(&self, e: Entity, player: bool) -> Spelled {
+        let nobody = self.spelled.is_empty();
+        #[cfg(test)]
+        let nobody = crowd_tests::looks(self.looked.as_deref(), nobody);
+        let sheet = if nobody { None } else { self.sheet(e, player) };
+        let walks = |fx: &Effects| fx.active.sources().iter().flat_map(|s| &s.effects).any(|a| a.phase == Phase::Running && a.effect == self.walk.0);
+        Spelled {
+            walks: sheet.is_some_and(walks),
+            stroke: speed_scale(self.speed.base, sheet.map_or(0.0, |fx| fx.active.magnitude(&self.speed.swift_swim, None))),
+        }
     }
 }
 
@@ -374,30 +425,6 @@ pub(crate) fn swim_stroke(settings: Res<SwimStrokeSettings>, mut characters: Que
         if have != (settings.vertical_ratio.to_bits(), settings.pitch_below.to_bits()) {
             c.params.swim_vertical_ratio = settings.vertical_ratio;
             c.params.swim_pitch_below = settings.pitch_below;
-        }
-    }
-}
-
-/// Swift Swim on every awake mover and every action body (module docs); a body is only written
-/// (and marked changed) when its share differs.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn swift_swim(
-    settings: Res<SwimSpeedSettings>,
-    fx: BodyEffects,
-    mut movers: Query<(Entity, &mut Mover), Without<Dormant>>,
-    mut bodies: Query<(Entity, &mut ActionBody, Has<PlayerBody>)>,
-) {
-    let want = |e, player| speed_scale(settings.base, fx.magnitude(e, player, &settings.swift_swim));
-    for (e, mut mover) in &mut movers {
-        let w = want(e, false);
-        if mover.params.swim_speed_scale.to_bits() != w.to_bits() {
-            mover.params.swim_speed_scale = w;
-        }
-    }
-    for (e, mut body, player) in &mut bodies {
-        let w = want(e, player);
-        if body.params.swim_speed_scale.to_bits() != w.to_bits() {
-            body.params.swim_speed_scale = w;
         }
     }
 }
