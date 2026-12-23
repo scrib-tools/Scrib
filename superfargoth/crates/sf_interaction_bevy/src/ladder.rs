@@ -366,6 +366,11 @@ fn share(t_s: f32, len_s: f32) -> f32 {
     k * k * (3.0 - 2.0 * k)
 }
 
+/// Whether a hit, or another forced move, has `c`'s body.
+pub(crate) fn forced(rules: Option<&ActionRules>, c: &ActionCharacter) -> bool {
+    rules.and_then(|r| r.rules.get(c.state.mov)).is_some_and(|r| r.rule.kind == MoveKind::Forced)
+}
+
 /// A forced move started on a rider, or the host said so: it lets go on that tick.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn struck(
@@ -383,8 +388,7 @@ fn struck(
     }
     riders.0.retain(|&key, u| {
         let Ok((c, mut body)) = bodies.get_mut(u.entity) else { return true };
-        let forced = rules.as_ref().and_then(|r| r.rules.get(c.state.mov)).is_some_and(|r| r.rule.kind == MoveKind::Forced);
-        let why = match (forced, said.contains(&u.entity)) {
+        let why = match (forced(rules.as_deref(), c), said.contains(&u.entity)) {
             (true, _) => LetGo::Struck,
             (_, true) => LetGo::Host,
             _ => return true,
