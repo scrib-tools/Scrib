@@ -23,6 +23,7 @@ use sf_coords::WorldPos;
 use sf_ids::GameInstant;
 use sf_world::{Location, PlacementId, WorldspaceId};
 
+use crate::ambient::apply_ambient_edges_noting;
 use crate::{
     AiAmbient, AiAmbientEdges, AiAmbientSettings, AiAmbientStats, AiAmbientSystems, AiAmbientTick, AiDirectives, AiLogical,
     AiLogicalStats, AiPromoteQueue, AiPromoteSettings, AiTierZero, AmbientSeams,
@@ -373,4 +374,29 @@ fn a_shelterer_that_comes_after_everybody_left_leaves_too() {
     app.world_mut().resource_mut::<AiDirectives>().insert(sheltering);
     tick(&mut app, t(16, 2), 0.0);
     assert_eq!(shape(&app, AWAKE), vec![REC]);
+}
+
+#[test]
+fn a_stack_is_noted_as_it_was_before_the_tick_first() {
+    let mut app = app(t(12, 0), true, Vec::new());
+    tick(&mut app, t(12, 0), 0.8);
+    let mut directives = app.world().resource::<AiDirectives>().clone();
+    let settings = *app.world().resource::<AiAmbientSettings>();
+    let mut ambient = AiAmbient::new(Rules { lamps: Vec::new() }, cal());
+    let reading = |storm| AmbientInput { storm, rain: 0.0, hour: 12.0 };
+    ambient.read(reading(0.8), &settings.keys, t(12, 0));
+    ambient.read(reading(0.0), &settings.keys, t(12, 1));
+    let (mut edges, mut store, mut noted) = (AiAmbientEdges::default(), AiLogical::default(), Vec::new());
+    let seams = AmbientSeams { shelter: &Cover { public: true }, lamps: &Lamps };
+    // Both are seen for the first time an hour after the storm: a first pick and a leave in one tick, then a rest.
+    for now in [t(13, 0), t(13, 1)] {
+        apply_ambient_edges_noting(
+            &mut edges, &mut directives, &mut store, Some(&ambient), settings.free, seams, &|_| Some(ext(0.0)), now, &ModernPolicy,
+            &mut Vec::new(), &mut |s| noted.push((s.actor(), s.len())),
+        );
+    }
+    let first = |k| noted.iter().find(|(a, _)| *a == k).map(|(_, n)| *n);
+    assert_eq!((first(AWAKE), first(SLEEPER)), (Some(3), Some(3)), "with its shelter still on it");
+    assert_eq!(noted.len(), 4, "a pick and a leave each, on the first tick alone");
+    assert!(directives.iter().all(|s| s.len() == 1));
 }
