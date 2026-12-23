@@ -12,7 +12,7 @@ use mw_player_bevy::combat::ReadiedCast;
 use mw_rpg_bevy::cast::bolt_look::BoltLook;
 use mw_rpg_bevy::cast::bolts::BoltsInFlight;
 use mw_rpg_bevy::cast::readied::Readied;
-use mw_rpg_bevy::effects::test_records::{TARGET_SPELL, spell_db};
+use mw_rpg_bevy::effects::test_records::{TARGET_SPELL, spell_db, words_db};
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, TagId, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_character_bevy::Character;
@@ -51,7 +51,11 @@ fn level() -> Level {
 fn range() -> Range {
     let mut level = level();
     level.player_known = vec![TARGET_SPELL.to_owned()];
-    let ws = worldspace(LEVEL);
+    open(level, spell_db(&[("rat", 20)]))
+}
+
+fn open(level: Level, db: Arc<sf_records::RecordDb>) -> Range {
+    let ws = worldspace(&level.name);
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
@@ -67,10 +71,12 @@ fn range() -> Range {
         .init_resource::<Ends>()
         // As `exterior::run` starts a level.
         .insert_resource(ActiveWorldspace(Some(ws.clone())));
-    mw_rpg_bevy::stats::add(&mut app, Some(spell_db(&[("rat", 20)])));
+    mw_rpg_bevy::stats::add(&mut app, Some(db));
+    // The sparring partners', as the player's plugin has them.
+    sf_tunables_bevy::TunablesAppExt::register_tunables(&mut app, mw_player_bevy::dummy::TUNABLES);
     app.add_plugins(SfProjectilePlugin::<Physics>::default());
     add(&mut app, &level);
-    let kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
+    let kit = crate::level::kit::find(&level.name).expect("the kit parses").expect("the level has a kit");
     app.insert_resource(ActiveKit { scene: "level-spell-range".into(), kit }).add_plugins(ScenekitPlugin);
     app.add_systems(Update, |mut m: MessageReader<ProjectileEnded>, mut e: ResMut<Ends>| e.0.extend(m.read().map(|e| e.hit)));
 
@@ -212,4 +218,29 @@ fn real_install_the_ranges_spell_flies_and_its_target_lives() {
     let spell = sources.0.get(&RecordId::new(&level.player_known[0])).expect("the spell has a record");
     assert_eq!(mw_rpg_bevy::cast::readied::leaves_as(spell, true), Some("target"));
     assert_eq!(super::super::actors::resolve(&level, &content.db).len(), level.actors.len());
+}
+
+/// CB-WORDS: the player knows the level's four spells and has the first in hand, the panel is bound, an attacker stands there,
+/// and the scene opens it with both switches on.
+#[test]
+fn the_spell_words_level_teaches_its_four_spells() {
+    let level = crate::level::find("spell-words").expect("the level loads").1;
+    assert!(level.spawns.iter().any(|s| mw_player_bevy::dummy::DummyKind::of_spawn(&s.name) == Some(mw_player_bevy::dummy::DummyKind::Sparring)));
+    let known: Vec<RecordId> = level.player_known.iter().map(|id| RecordId::new(id)).collect();
+    let mut range = open(level, words_db(&[]));
+    range.switch(true);
+    let ready = range.app.world().resource::<Readied>().source.clone();
+    assert!(ready.is_none_or(|id| !known.contains(&id)), "off in the game");
+    range.app.world_mut().write_message(SetTunable::new("magic.words.enabled", "true", SetBy::Console));
+    range.ticks(3);
+    let world = range.app.world();
+    let player = world.resource::<EffectIndex>().get(StatOwner::Player(HOST_KEY)).unwrap();
+    let book = &world.get::<Effects>(player).unwrap().book;
+    assert!(known.len() == 4 && known.iter().all(|id| book.knows(id)));
+    assert_eq!((world.resource::<Readied>().source.as_ref(), range.offered()), (known.first(), Some(TagId::of("target"))));
+    let (kit, tunables, actions) = (&world.resource::<ActiveKit>().kit, world.resource::<sf_tunables_bevy::Tunables>(), world.resource::<sf_scenekit_bevy::KitActions>());
+    kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-spell-words\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    assert!(scene.contains("\"magic.bolt.enabled=true\"") && scene.contains("\"magic.words.enabled=true\""));
 }

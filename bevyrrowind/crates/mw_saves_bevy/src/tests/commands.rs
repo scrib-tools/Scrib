@@ -241,3 +241,23 @@ fn a_potion_drunk_before_the_save_works_after_the_load() {
     }
     let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&other));
 }
+
+/// A press and a blow that waited while a screen was open belong to the game that was left.
+#[test]
+fn a_press_and_a_blow_under_way_do_not_outlive_a_load() {
+    use sf_effects_bevy::sf_effects::{CastInput, TriggerFact, When};
+    use sf_effects_bevy::{CastCommand, CastStepMessage, TriggerFactMessage};
+    let (mut app, root) = game("press");
+    let file = save_file(&mut app);
+    stand_still(&mut app);
+    app.world_mut().write_message(CastCommand { caster: PLAYER, input: CastInput::Press(RecordId::new("any")), target: None });
+    let fact = TriggerFact { on: When::Struck, carrier: PLAYER, other: None, source: None, amount: None, distance_m: None, depth: 0 };
+    app.world_mut().write_message(TriggerFactMessage(fact));
+    load_file(&mut app, file);
+    assert_eq!(app.world().resource::<Messages<TriggerFactMessage>>().iter_current_update_messages().count(), 0);
+    let mut steps = app.world().resource::<Messages<CastStepMessage>>().get_cursor_current();
+    ticks(&mut app);
+    // Even a press that is refused says so.
+    assert_eq!(steps.read(app.world().resource::<Messages<CastStepMessage>>()).count(), 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
