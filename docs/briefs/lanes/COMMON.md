@@ -24,3 +24,10 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    branch, and then only what the spec gives that lane. Still no straight ports of Morrowind's enchanting, soul gems, recharging or spellmaking: they come
    back as data on the new layer. What is built stays, switched off. Faults named by a review or a red CI are still repaired.
 5. When your pull request's first line says `lane DONE`, end at once, unless your file in this folder has a row that is not done.
+6. **One CI run per finished slice** (2026-12-23, 12:15). All lanes share about five runs at a time, a run takes 35 to 50 minutes, and most were cancelled by the
+   next push before they ended, so finished work waited behind them.
+   - Still push after every commit that compiles, but put `[skip ci]` at the end of the message of the last commit in the push. No run starts, and one that is running goes on.
+   - When a slice is finished and you mean to write READY: push its last commit without the mark (or an empty commit). That is the hash for READY. While its run is
+     queued or running, push only with the mark.
+   - Instead of the runs in between, run clippy and the named tests of what you touched in your own session, as before. A red run is repaired in one push without the mark.
+   - READY only ever names a hash whose own run is green, never one with the mark.
