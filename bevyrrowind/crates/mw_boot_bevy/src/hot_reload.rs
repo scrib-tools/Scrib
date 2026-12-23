@@ -283,7 +283,8 @@ mod dev {
         }
 
         /// The watcher sees a mod's `tunables/` folder: a file saved, added and removed on disk comes out as
-        /// `RecordsChanged` with the value in `LiveRecords`; a bad line is not one of its errors.
+        /// `RecordsChanged` with the value in `LiveRecords`; a bad line is not one of its errors. So does a line
+        /// uncommented in the person's own folder, and it wins.
         #[test]
         fn a_saved_tunables_file_reaches_the_live_records() {
             let tmp = tempfile::tempdir().unwrap();
@@ -296,8 +297,19 @@ mod dev {
             write(&user.join("profiles/test.toml"), "enabled = [\"mine\"]\n");
             let install = mw_install::MorrowindInstall::open(&game).unwrap();
             let adapter = mw_mods::MwAdapter::new(install, Vec::new());
-            let mods = mw_mods::Mods::open(adapter, mw_mods::UserDirs::new(&user), "test").unwrap();
+            let personal = sf_mods::TunablesFolder {
+                root: user.join("mods/my-tunables"),
+                id: sf_mods::ModId::new("my-tunables").unwrap(),
+                namespaces: &[],
+            };
+            personal.create().unwrap();
+            let mut mods = mw_mods::Mods::open(adapter, mw_mods::UserDirs::new(&user), "test").unwrap();
+            mods.profile.personal = Some(personal.id.clone());
             let loaded = mods.load(&sf_script::API_VERSION);
+            // As a first start: the files come after the scan.
+            let mut store = sf_tunables::Tunables::default();
+            store.register(sf_tunables::Spec::float("kite.pull_n", 4.5)).unwrap();
+            personal.refresh(&store);
             let vfs = loaded.vfs.clone();
             assert!(loaded.mods.iter().any(|m| m.id().as_str() == "mine"), "{:?}", loaded.report.issues);
             super::super::keep_profile(mods, loaded);
@@ -323,13 +335,20 @@ mod dev {
             };
             let pull = Some(RecordValue::Float(6.25));
             let (sent, got, _) = saved(&|| write(&file, "kite.pull_n = 6.25 # stronger\nkite.oops\n"));
-            assert_eq!((got, sent.files.as_slice()), (pull.clone(), ["tunables/kite.toml".to_owned()].as_slice()));
+            assert_eq!(got, pull);
+            // The own folder's file, written after the scan, comes along with the first change.
+            assert!(sent.files.contains(&"tunables/kite.toml".to_owned()), "{:?}", sent.files);
             assert!(!sent.errors.iter().any(|e| e.contains("kite.toml")), "{:?}", sent.errors);
             let new = mine.join("assets/tunables/new.toml");
             let (_, got, added) = saved(&|| write(&new, "kite.new = true\n"));
             assert_eq!((got, added), (pull.clone(), Some(RecordValue::Bool(true))));
             let (_, got, added) = saved(&|| std::fs::remove_file(&new).unwrap());
             assert_eq!((got, added), (pull, None));
+            let own = personal.files().join("kite.toml");
+            let text = std::fs::read_to_string(&own).unwrap();
+            let (sent, got, _) = saved(&|| write(&own, &text.replace("#kite.pull_n = 4.5", "kite.pull_n = 7.25")));
+            assert_eq!(got, Some(RecordValue::Float(7.25)));
+            assert!(sent.files.contains(&"tunables/my/kite.toml".to_owned()), "{:?}", sent.files);
         }
     }
 }

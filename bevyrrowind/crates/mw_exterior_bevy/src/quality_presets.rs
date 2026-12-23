@@ -190,6 +190,20 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
     book
 }
 
+/// Every catalogued tunable at the value a start with `db`'s records gives it: what the mods set, then the
+/// graphics levels saved in the options menu. The flags and environment of one run are left out: the
+/// person's tunables files show these values (`mw_boot_bevy::mods::MyTunables`) and stay the same from run
+/// to run.
+pub fn start_store(db: &RecordDb) -> Result<sf_tunables_bevy::sf_tunables::Tunables, String> {
+    let mut store = Tunables(mw_devtools_bevy::perf::tunables::catalog_store()?);
+    let book = apply(&mut store, Some(db), Quality::default(), &Off::default(), None);
+    if let Some(path) = crate::graphics_page::machine_file() {
+        let saved = crate::graphics_page::load_saved(&path, &book);
+        crate::graphics_page::apply_start_levels(&mut store, &book, &saved, None);
+    }
+    Ok(store.0)
+}
+
 /// The parallax new loads bind at a level (its `texture.parallax.*`), for `mw_assets::set_parallax`
 /// before the app is built (the exterior then follows the tunables live).
 pub fn level_parallax(quality: Quality) -> Option<mw_assets::Parallax> {
@@ -579,6 +593,48 @@ mod tests {
         bind_live(&mut app);
         app.update();
         app
+    }
+
+    /// The person's folder over the real catalog: every tunable is in one file, at what a plain start gives it,
+    /// and with every `#` gone each file reads without a bad line and the registry takes every value.
+    #[test]
+    fn the_tunables_folder_holds_the_whole_catalog() {
+        use sf_tunables_bevy::sf_tunables::place::parse;
+        let store = start_store(mw_environment_bevy::shadow_tunables::base_records()).expect("the catalog");
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = sf_mods::TunablesFolder {
+            root: tmp.path().to_owned(),
+            id: sf_mods::ModId::new(mw_boot_bevy::mods::MY_TUNABLES).unwrap(),
+            namespaces: mw_boot_bevy::mods::TUNABLE_NAMESPACES,
+        };
+        folder.create().unwrap();
+        let done = folder.refresh(&store);
+        assert!(done.failed.is_empty(), "{:?}", done.failed);
+        assert!(folder.refresh(&store).written.is_empty(), "a second start writes nothing");
+
+        let mut held: BTreeMap<String, usize> = BTreeMap::new();
+        let mut fresh = mw_devtools_bevy::perf::tunables::catalog_store().unwrap();
+        for path in &done.written {
+            let text = std::fs::read_to_string(path).unwrap();
+            let bare = |line: &str| line.strip_prefix('#').filter(|l| !l.starts_with('#')).unwrap_or(line).to_owned();
+            let place = parse(&text.lines().map(bare).collect::<Vec<_>>().join("\n"));
+            assert!(place.bad.is_empty(), "{}: {:?}", path.display(), place.bad);
+            for line in place.lines {
+                *held.entry(line.name.clone()).or_default() += 1;
+                let record = tp::TunableRecord { value: line.value, source: String::new(), at: String::new() };
+                let refused = tp::apply_mod_values(&mut fresh, [(line.name.as_str(), &record, "mine")]);
+                assert!(refused.is_empty(), "{refused:?}");
+            }
+        }
+        for (id, t) in store.iter() {
+            assert_eq!(held.get(t.name()), Some(&1), "{}", t.name());
+            let read = fresh.get(fresh.id(t.name()).unwrap());
+            assert!(tp::values_match(read, store.get(id)), "{}: {read} is not {}", t.name(), t.value());
+        }
+        println!("{} tunables in {} files", held.len(), done.written.len());
+        // What the start's graphics level writes shows, not the default below it.
+        let level = level_values(Quality::default());
+        assert!(level.keys().any(|name| store.id(name).is_some_and(|id| store.var(id).value() != store.var(id).default())));
     }
 
     /// A saved record file (`RecordsChanged` with `LiveRecords`, as the dev watcher sends them) sets the value

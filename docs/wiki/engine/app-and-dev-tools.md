@@ -132,7 +132,10 @@ Live A/B and console variables as above.
 `--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`), applied in
 `Plugin::finish` once every plugin registered; a refused name or value logs and exits 2 before the first frame.
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
-(logged); benches only the files they are passed. A def's `env_alias` (deprecated env switch) sets the same layer at
+(logged); benches only the files they are passed. To find and keep values, edit the generated folder
+`<user data>/mods/my-tunables/tunables/my/`, one file per system: a dev run refreshes it at start and prints its path,
+`bevyrrowind tunables --my` does so without a window. It loads last, in interactive runs only, outside the bake fingerprint
+and what a save records (`mw_boot_bevy/src/mods.rs` `MyTunables`, `sf_mods/src/personal.rs`). A def's `env_alias` (deprecated env switch) sets the same layer at
 registration. Console: `vars` (value, unit, kind/range, layer), `help <name>` (source, lifetime, env alias, layers),
 `tunables diff`. Perf: `--set` in `perf suite` and `--arm`, `perf sweep --var set:<name>`; every run report gets a
 "Tunables" section (report meta `tunables`). A crate's `TUNABLES` list goes in `perf/tunables.rs` `CATALOG` (a run

@@ -199,10 +199,22 @@ behaviour on top of `Live`/`Recompile`.
     values a record wrote that no record has now (other code writes the `Mod` layer too), keeps the last good value
     for a refused record and for a mod with an unreadable file, and logs each change with "applies on restart", or
     the layer that outranks it. A tunable the graphics preset writes stays the preset's.
-  - `place::render` writes one system's file from the registry (`##` help, `#name = value` to uncomment) and keeps a
-    person's lines word for word; nothing calls it yet (the generated folder, item 5).
   - Not covered: two mods with a file at the same path both apply, but only the later one's edits are noticed live (the
     watcher reports winning files). Name files after your mod.
+- **The generated folder** (as built 2026-12-23, HOUSE-5 item 5): `<user data>/mods/my-tunables/tunables/my/<system>.toml`,
+  every catalogued tunable with kind, range, unit, default and help on a `##` line and `#name = value` below it. Remove
+  the `#`, change the value, save. An interactive dev run writes it at start, `bevyrrowind tunables --my` without a window.
+  - Generic half: `sf_mods::TunablesFolder` (`create` before the scan, `refresh` after the load) over `place::render`.
+    Files follow from the names (`place::system_of`; the game passes its namespaces, `mw`). A person's lines stay word for
+    word; an unchanged file isn't written; a changed one goes through a temporary file and a rename; one that can't be
+    read is left alone, in one warning. The file of a system that is gone stays as it was.
+  - **Value shown**: what a plain start gives (`quality_presets::start_store`): default, the other mods' records, the saved
+    graphics levels. Not `--quality`, `--set`, `<user data>/tunables.toml` or the options menu's saved feature switches.
+  - **Loading**: `Profile::personal`, set by the run and never stored. It loads after every mod and depends on all of them,
+    so an override is no `RecordConflict`. `LoadedProfile::shared_mods` (the fingerprint, `ProfileIdentity`) leaves it out.
+    Benchmarks, screenshots, bakes and tests never load it, even if the profile lists it. A release build loads an
+    existing folder in interactive runs and doesn't write it.
+  - Not covered: a graphics preset still outranks a person's value (item 4).
 - **Perf harness**: `--set` is a run setting like `--off` and `--env`, so `perf suite --arm "b:--set
   shadow.lamp.count=4"` and `perf sweep --var set:shadow.lamp.count --values 0,4,8` need only the parser
   (`bevyrrowind/apps/bevyrrowind/src/perf/sweep.rs` `Step`, `ab.rs` arms). Every perf report gets a "tunables"

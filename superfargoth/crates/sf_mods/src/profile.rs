@@ -42,6 +42,12 @@ pub struct Profile {
     pub bindings: InputBindings,
     #[serde(default, skip_serializing_if = "ScriptLimits::is_unset")]
     pub limits: ScriptLimits,
+    /// The mod with the player's own values, picked by the host for this run and not stored in the
+    /// file. It loads after every other one, whether `enabled` lists it or not, and knows them all, so
+    /// what it overrides is no conflict. Nothing outside the run depends on it: the profile fingerprint
+    /// and [`LoadedProfile::shared_mods`](crate::LoadedProfile::shared_mods) leave it out.
+    #[serde(skip)]
+    pub personal: Option<ModId>,
 }
 
 /// Script resource limits for every mod context of this profile. Unset values
