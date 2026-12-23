@@ -25,6 +25,8 @@ mod spray_tests;
 mod flow;
 mod grid;
 mod lu;
+#[cfg(test)]
+mod made_river;
 pub mod save;
 pub mod world;
 #[cfg(test)]
@@ -554,7 +556,7 @@ impl Network {
                 }
             };
             #[cfg(test)]
-            spent::tell(grid.cells.len());
+            spent::tell(grid.cells.len(), grid.cell);
             if let Some(next) = next {
                 grid = next;
                 continue;
