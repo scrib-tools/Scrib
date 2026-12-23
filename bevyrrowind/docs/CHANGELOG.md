@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 A limit on how many lamp shadow faces are redrawn in one frame (`shadow.lamp.static_faces_per_frame`, off), against slow frames near lamps (BG-356).
 - 2026-12-23 Two switches for the console: people and you blocking each other (`move.bodies_block.enabled`), and a falling body sliding off an edge (`move.edge_slide.enabled`); both on.
 - 2026-12-23 A bake that loses a file on the way tries once more instead of ending in an error (BG-487); the test player starts without a window (BG-490).
 - 2026-12-23 Menus: themes change live, the HUD can be laid out in an edit mode (pause menu, HUD layout), text size is an option.
