@@ -50,7 +50,7 @@ use sf_rpg_ui::{Alphabet, DialogueRequest, DialogueView, JournalLabels, JournalS
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_ui::{Layer, UiRegistry, register_kinds};
 use sf_ui_bevy::{
-    MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, Toasts, UiRegistryRes,
+    MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, UiRegistryRes,
     UiScreenRoot, UiTextPlugin,
 };
 use sf_ui_screens::{
@@ -100,10 +100,16 @@ mod global_scripts;
 #[cfg(test)]
 mod hidden_tests;
 mod in_combat;
-mod key_words;
+pub(crate) mod item_flags;
+#[cfg(test)]
+mod item_flags_tests;
+pub(crate) mod key_words;
 mod lab_voices;
 mod local_scripts;
 pub mod look;
+#[cfg(test)]
+mod notice_tests;
+mod notices;
 mod persuasion;
 mod pin;
 #[cfg(test)]
@@ -111,6 +117,11 @@ mod regreet_tests;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+mod script_items;
+#[cfg(test)]
+mod script_items_tests;
+#[cfg(test)]
+mod script_text_tests;
 mod script_lines;
 mod script_uses;
 #[cfg(test)]
@@ -339,12 +350,19 @@ pub struct Talk {
 
 /// The game's RPG host: content, state, the result runner.
 #[derive(Resource)]
+#[allow(clippy::struct_excessive_bools)] // four separate switches, bound live, no state machine
 pub struct Rpg {
     content: Content,
     pub state: RpgState,
     results: MwResults,
     /// Message boxes and sounds result scripts asked for (UI and audio events, not saved).
     events: Vec<ResultEffect>,
+    /// Journal entries written outside a conversation, not told yet ([`notices`]; not saved).
+    journal_added: Vec<RpgEvent>,
+    /// Levelled lists scripts gave since the start, so two in one minute roll apart ([`script_items`]; not saved).
+    lists_rolled: u64,
+    /// The player is told what a quest did: tunable `mw.quest.notices`, bound live by [`add`].
+    pub show_quest_notices: bool,
     /// Sheet changes result scripts asked for (stats.md S7), sent as `StatCommand`s by
     /// `send_stat_commands`; the next fixed tick applies them.
     stat_commands: Vec<StatCommand>,
@@ -835,6 +853,9 @@ impl Rpg {
             clock: None,
             clock_calendar: false,
             calendar: None,
+            journal_added: Vec::new(),
+            lists_rolled: 0,
+            show_quest_notices: notices::NOTICES.default_value(),
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
@@ -933,10 +954,12 @@ impl Rpg {
         for report in self.results.drain_reports() {
             debug!("new game: {report}");
         }
+        let told = self.journal_added.len();
         // While he is still registered: the journal text's macros may name the speaker.
         for e in kept.into_iter().chain(topics.iter().cloned().map(ResultEffect::AddTopic)) {
             let _ = self.apply(None, &ctx, e, sheets);
         }
+        self.journal_added.truncate(told); // where the game starts, no news
         self.content.actors.remove(&SPEAKER);
         self.new_game_toggles = toggles;
         if !locals.is_empty() {
@@ -1030,16 +1053,17 @@ impl Rpg {
         self.content.actors.contains_key(&key)
     }
 
-    /// Result effects are waiting for [`Rpg::take_events`] (check before taking, so a
+    /// Result effects or journal news are waiting for [`show_events`] (check before taking, so a
     /// `ResMut<Rpg>` isn't marked changed every frame: the journal re-lays out on changes).
     pub fn has_events(&self) -> bool {
-        !self.events.is_empty()
+        !(self.events.is_empty() && self.journal_added.is_empty())
     }
 
     /// What waits here for its reader and what is open, by name: a long session must come back to the same counts.
-    pub fn held(&self) -> [(&'static str, usize); 8] {
+    pub fn held(&self) -> [(&'static str, usize); 9] {
         [
             ("events", self.events.len()),
+            ("journal news", self.journal_added.len()),
             ("stat commands", self.stat_commands.len()),
             ("AI pushes", self.ai_pushes.len()),
             ("trade sessions", self.sessions.len()),
@@ -1234,7 +1258,7 @@ impl Rpg {
             }
             events.extend(self.apply(Some(&mut *talk), &ctx, effect, sheets));
         }
-        view.apply_events(&events);
+        self.tell(view, ctx.player, &events);
         self.refresh_view(talk, view, sheets);
     }
 
@@ -1307,25 +1331,16 @@ impl Rpg {
                 if let Some(cmd) = cmd {
                     events.extend(self.state.world.apply(cmd).unwrap_or_default());
                 }
+                if talk.is_none() && self.show_quest_notices {
+                    self.journal_added.extend(events.iter().filter(|e| matches!(e, RpgEvent::JournalAdded { .. })).cloned());
+                }
             }
             ResultEffect::SetJournalIndex { quest, index } => {
                 events.extend(self.state.world.apply(MwDialogue::set_journal_index(&quest, index)).unwrap_or_default());
             }
             ResultEffect::AddTopic(t) => events.extend(self.state.world.apply(RpgCommand::AddTopic(t)).unwrap_or_default()),
-            ResultEffect::AddItem { target, item, count } => {
-                if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
-                    let _ = inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() });
-                }
-            }
-            // `RemoveItem` removes what there is (no error past zero).
-            ResultEffect::RemoveItem { target, item, count } => {
-                if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
-                    let count = count.min(u32::try_from(inv.loadout.count(&item)).unwrap_or(u32::MAX));
-                    if count > 0 {
-                        let _ = inv.apply(RpgCommand::RemoveItem { holder, item, count });
-                    }
-                }
-            }
+            ResultEffect::AddItem { target, item, count } => events.extend(self.add_items(ctx, &target, &item, count, sheets)),
+            ResultEffect::RemoveItem { target, item, count } => events.extend(self.remove_items(ctx, &target, &item, count, sheets)),
             ResultEffect::Choices(choices) => {
                 let Some(talk) = talk else {
                     warn!("console: Choice needs a conversation");
@@ -1370,7 +1385,12 @@ impl Rpg {
             ResultEffect::SetGlobal { name, value } => {
                 self.state.globals.insert(name, value);
             }
-            e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
+            // Its names and globals have this moment's value; the key names are the screen's ([`show_events`]).
+            ResultEffect::MessageBox { text, buttons } => {
+                let text = self.text_for(ctx.player, &text, sheets);
+                self.events.push(ResultEffect::MessageBox { text, buttons });
+            }
+            e @ (ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
             e @ ResultEffect::Say { .. } => self.say(ctx, e),
             // The context player's sheet, or the actor's by its key (net rule 6: never a singleton).
             ResultEffect::Stats { target, ops } => {
@@ -1545,7 +1565,14 @@ pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
 /// The game side's dialogue tunables (the framework's are `sf_rpg::TUNABLES` and
 /// `sf_rpg_ui::TUNABLES`); the game catalog lists all three.
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
-    &[&checks::PERCENT_PER_POINT, &exchanges::EAR_HEIGHT_M, &look::ATTIRE_FULL_GOLD, &persuasion::SHOW_ODDS, &talk_requests::GREETING_WAIT_S];
+    &[
+        &checks::PERCENT_PER_POINT,
+        &exchanges::EAR_HEIGHT_M,
+        &look::ATTIRE_FULL_GOLD,
+        &notices::NOTICES,
+        &persuasion::SHOW_ODDS,
+        &talk_requests::GREETING_WAIT_S,
+    ];
 
 /// Registers every dialogue tunable (the systems' own bindings come with their `add`) and binds
 /// the ones [`Rpg`] reads.
@@ -1553,6 +1580,7 @@ pub(crate) fn register_tunables(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
+    let _ = app.add_tunable(&notices::NOTICES).bind_resource(|r: &mut Rpg, v| r.show_quest_notices = v);
 }
 
 /// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the base folder's
@@ -2241,11 +2269,11 @@ pub(crate) fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<R
 }
 
 /// Result-script message boxes: with buttons a modal box, without a timed toast (Morrowind's
-/// button-less boxes time out). Sounds, voices and music go to audio ([`script_audio`], DQ-14).
+/// button-less boxes time out) or a line of the open talk, as the journal's news ([`notices`]). Sounds, voices and music go to audio ([`script_audio`], DQ-14).
 #[allow(clippy::needless_pass_by_value)]
 fn show_events(
     mut rpg: ResMut<Rpg>,
-    mut toasts: ResMut<Toasts>,
+    mut notices: notices::Notices,
     mut boxes: ResMut<MessageBoxes>,
     config: Option<Res<MessageBoxConfig>>,
     keys: key_words::KeyWords,
@@ -2254,11 +2282,13 @@ fn show_events(
     if !rpg.has_events() {
         return;
     }
+    let added = rpg.take_journal_added();
+    notices.journal(&rpg, &added);
     for event in rpg.take_events() {
-        let Some(event) = audio.send(event, &mut toasts) else { continue };
+        let Some(event) = audio.send(event, &mut notices.toasts) else { continue };
         match event {
             ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
-                toasts.push(keys.expand(&text));
+                notices.say(&rpg, keys.expand(&text));
             }
             ResultEffect::MessageBox { text, buttons } => {
                 let config = config.as_deref().cloned().unwrap_or_default();

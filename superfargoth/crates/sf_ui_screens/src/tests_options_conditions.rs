@@ -175,6 +175,23 @@ fn phase_and_trait_conditions_hold_until_the_context_is_known() {
     assert!(model.row("t.e").unwrap().enabled);
 }
 
+/// A screen that is open when a monitor comes or goes: its rows follow what the store was told.
+#[test]
+fn a_trait_the_store_was_told_about_decides_the_row_also_later() {
+    let mut store = sf_ui::SettingsStore::new(&registry());
+    let enabled = |model: &OptionsModel| model.row("t.e").unwrap().enabled;
+    store.set_trait("rt", true);
+    let mut model = OptionsModel::from_settings(&registry(), Some(&store), None);
+    assert!(enabled(&model), "nobody spoke about dlss");
+    for present in [false, true] {
+        store.set_trait("dlss", present);
+        assert!(model.follow(&store));
+        assert!(!model.follow(&store), "nothing new");
+        model.refresh();
+        assert_eq!(enabled(&model), present);
+    }
+}
+
 #[test]
 fn order_sorts_rows_within_the_page_stable_on_ties() {
     // Load order a, b, c (hidden), d (order -1), e (order 1): d first, e last, the rest (0) in
@@ -243,4 +260,29 @@ fn options_screen_follows_conditions_when_a_value_changes() {
     let settled = tick(&ui);
     ui.frames(3);
     assert_eq!(tick(&ui), settled, "no refresh loop");
+}
+
+/// The tabs follow the `ui.option_page` records; a page without one comes last, in load order, and a record without
+/// settings makes no page.
+#[test]
+fn pages_follow_their_records_and_a_mods_page_comes_last() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("UI record kinds register");
+    let base = db.add_source("base", &[]);
+    let setting = |id: &str, page: &str| {
+        format!(r#"define(kind: "ui.setting", id: "{id}", value: (label: "set-x", page: "{page}", kind: Bool(default: true))),"#)
+    };
+    let page = |id: &str, order: i32| format!(r#"define(kind: "ui.option_page", id: "{id}", value: (order: {order})),"#);
+    let rows: String = [("t.1", "kettles"), ("t.2", "unplaced"), ("t.3", "spoons"), ("t.4", "also_unplaced"), ("t.5", "lids")]
+        .map(|(id, p)| setting(id, p))
+        .concat();
+    let records = [page("spoons", -5), page("lids", 7), page("kettles", 20), page("empty", 0)].concat();
+    let outcome = apply_record_file(&mut db, base, &format!("[{rows}{records}]"), RecordFormat::Ron).expect("parse");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let (registry, errors) = UiRegistry::build(&db);
+    assert!(errors.is_empty(), "{errors:?}");
+    let model = OptionsModel::from_settings(&registry, None, None);
+    let ids: Vec<&str> = model.pages.iter().map(|p| p.id.as_str()).collect();
+    // `audio` and `interface` are the framework's own settings, without records here.
+    assert_eq!(ids, ["spoons", "lids", "kettles", "audio", "interface", "unplaced", "also_unplaced"]);
 }

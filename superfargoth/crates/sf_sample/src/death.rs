@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use sf_death_bevy::{DeathPhase, DeathSystems, DeathTiming, LoadMostRecent, PlayerDeath};
 use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
-use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, ScreenLabels, ScreenSystems};
+use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, ScreenSystems};
 
 use crate::{fight, player};
 
@@ -13,9 +13,8 @@ use crate::{fight, player};
 const DEATH: &str = "death"; // content: code (the screen this module fills)
 
 pub(crate) fn add_screen(app: &mut App) {
-    app.add_systems(Startup, words)
-        // The engine's cycle ends once it sees the dead body gone.
-        .add_systems(Update, (player::enter, fight::place).chain().run_if(chosen).before(DeathSystems))
+    // The engine's cycle ends once it sees the dead body gone.
+    app.add_systems(Update, (player::enter, fight::place).chain().run_if(chosen).before(DeathSystems))
         .add_systems(Update, load.before(DeathSystems))
         .add_systems(Update, show.after(DeathSystems).before(ScreenSystems::Spawn));
 }
@@ -23,15 +22,6 @@ pub(crate) fn add_screen(app: &mut App) {
 /// Whether the player lives: the dead open no list and talk to nobody.
 pub(crate) fn alive(death: Res<PlayerDeath>) -> bool {
     !death.is_dead()
-}
-
-fn words(strings: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
-    let labels = &mut *labels;
-    for (label, key) in [(&mut labels.death_title, "death-title"), (&mut labels.death_respawn, "death-respawn"), (&mut labels.death_load_recent, "death-load")] {
-        if let Some(words) = strings.0.text(key) {
-            *label = words;
-        }
-    }
 }
 
 fn load(mut choices: MessageReader<DeathScreenEvent>, mut out: MessageWriter<LoadMostRecent>) {

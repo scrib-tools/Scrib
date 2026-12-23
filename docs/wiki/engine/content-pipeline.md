@@ -38,7 +38,12 @@ conflicts from disjoint-field merges (`report.rs`).
   inherited, controllers to tracks). `mw_bake::to_model` (`importer.rs:207`) adapts it for the bake.
 - Damaged models: `mw_nif/src/damage.rs` refuses loops of nodes, controllers or extra data, graphs too deep or repeated too
   often, and an object count the file has no bytes for (`ModelError::Damaged`). Keys and controller times that are no numbers
-  are dropped (`anim.rs`). The player's combat and rule files fall back to the shipped one each (`PlayerFiles::from_vfs`).
+  are dropped (`anim.rs`). Text keys with wild times are left out (`kf.rs`). The player's combat and rule files fall
+  back to the shipped one each (`PlayerFiles::from_vfs`).
+- Damaged content elsewhere: a plugin cut off or with a record that does not parse keeps its other records
+  (`mw_records` `read_plugin`); an unreadable folder costs its own files (`DirSource::unreadable`); `Vfs::read_parsed` takes
+  the highest version of a file that parses (the bake's `animation/sources.ron` and move rules); a bake step that panics
+  fails its own product (`sf_bake` `contained`). Each is one line naming the file and its mod, layer or product.
 - NIF controllers play in `mw_assets/src/animation.rs`: node keyframes and visibility per instance (`animate_nodes` `:296`);
   material controllers (UV scroll, alpha, diffuse/emissive colour) once per model on the global clock, stepped at 30 Hz
   (`MATERIAL_ANIM_HZ` `:42`), a pure function of step time, writing a `StandardMaterial` only when the value differs

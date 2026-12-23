@@ -211,6 +211,10 @@ pub struct InteractParams {
     pub home_near_m: f32,
     /// Links one use may pass on through before the chain is cut, count (range 1-32).
     pub link_max_steps: u8,
+    /// Used objects move as their `motions` say.
+    pub motion_enabled: bool,
+    /// A motion whose record gives no time takes this long each way, s (range 0-5).
+    pub motion_move_s: f32,
     /// A ladder is climbed at this speed, m/s (range 0.3-4).
     pub ladder_speed_mps: f32,
     /// Going down is this many times as fast (range 0.5-4).
@@ -419,6 +423,10 @@ impl Default for InteractParams {
             home_near_m: 0.05,
             // tunables: const (bound from interact.link.max_steps in sf_interaction_bevy (IN34); Guess)
             link_max_steps: 8,
+            // tunables: const (bound from interact.motion.enabled in sf_interaction_bevy; on: only what a record says moves)
+            motion_enabled: true,
+            // tunables: const (bound from interact.motion.move_s in sf_interaction_bevy; Guess)
+            motion_move_s: 0.35,
             // tunables: const (bound from interact.ladder.* in sf_interaction_bevy (IN43); Guess)
             ladder_speed_mps: 1.2,
             // tunables: const (as above)

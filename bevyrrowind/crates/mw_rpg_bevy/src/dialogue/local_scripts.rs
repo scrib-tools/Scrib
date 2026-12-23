@@ -462,6 +462,16 @@ impl ObjectLocals {
         Some((ty, value as f32))
     }
 
+    /// A carried `item`'s stack `key` addressed before its instance's first tick (picked up and used in one menu): its
+    /// locals read 0 until then, [`LocalScripts::sync_stacks`] starts the instance before it takes the writes.
+    pub(super) fn meet_stack(&mut self, key: LocalKey, item: &RecordId) {
+        if !self.values.contains_key(&key)
+            && let Some(script) = self.refs.item_script(item.as_str())
+        {
+            self.values.insert(key, ObjectValues { script: script.to_owned(), live: true, locals: Vec::new() });
+        }
+    }
+
     /// Writes `key.name`, converted to its type, and queues it; `false`: its script declares no
     /// such local.
     pub(super) fn set(&mut self, declared: &Declared, key: LocalKey, name: &str, value: f32) -> bool {

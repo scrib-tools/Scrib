@@ -453,6 +453,27 @@ fn a_closed_screen_root_despawns_the_same_frame() {
     assert!(world.get_entity(early).is_ok());
 }
 
+/// A screen spawned, pushed and closed before the router looks leaves nothing on screen (BG-153); one spawned ahead of its
+/// push stays, though its screen was closed in an earlier frame.
+#[test]
+fn a_screen_closed_in_the_frame_it_opened_leaves_no_root() {
+    let mut h = Harness::new();
+    h.push("menu");
+    h.app.update();
+    let root = h.app.world_mut().spawn(UiScreenRoot("pause".into())).id();
+    h.push("pause");
+    h.app.world_mut().resource_mut::<ScreenStackRes>().0.close("pause");
+    h.app.update();
+    assert!(h.app.world().get_entity(root).is_err(), "no window without a screen behind it");
+
+    let early = h.app.world_mut().spawn(UiScreenRoot("pause".into())).id();
+    h.app.update();
+    assert!(h.app.world().get_entity(early).is_ok(), "spawned ahead of its push");
+    h.push("pause");
+    h.app.update();
+    assert!(h.app.world().get_entity(early).is_ok());
+}
+
 /// A root spawned and pushed in the same frame (one system: spawn, then push) survives that
 /// frame; a root marked [`UiKeepWhenClosed`] survives its close.
 #[test]

@@ -294,10 +294,16 @@ impl ClipRules {
     }
 }
 
+/// Seconds one clip may last. Every joint has a transform per frame while it cooks, so a damaged file's stop time would
+/// otherwise ask for more memory than there is, and a refused allocation ends the process.
+const MAX_CLIP_SECONDS: f32 = 1200.0; // tunables: const (a guard, twenty minutes: a longer take is cut by its range)
+
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum CookError {
     #[error("bad clip range {0}..{1}")]
     BadRange(f32, f32),
+    #[error("clip range {0}..{1} is longer than {MAX_CLIP_SECONDS} s")]
+    TooLong(f32, f32),
     #[error("curve of {0:?} has inconsistent keys")]
     BadCurve(String),
     #[error("frame data size mismatch")]
@@ -457,6 +463,9 @@ fn cook_plain(skeleton: &Skeleton, profile: Option<&RigProfile>, source: &Source
         return Err(CookError::BadRange(start, end));
     }
     let duration = end - start;
+    if duration > MAX_CLIP_SECONDS {
+        return Err(CookError::TooLong(start, end));
+    }
     let rm_joint = skeleton.root_motion_joint().filter(|_| {
         let r = &rules.root_motion;
         r.extract && (r.horizontal || r.vertical || r.yaw || r.attitude) && rules.additive.is_none()

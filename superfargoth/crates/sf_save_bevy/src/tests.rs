@@ -766,6 +766,20 @@ fn a_good_backup_stands_in_for_its_damaged_save() {
     assert!(matches!(verified(&mut a, LoadSource::Path(first.path)), Err(LoadError::Corrupt { fallback, .. }) if fallback == bak));
 }
 
+/// A backup whose rename back failed is listed by its own name. Saved over, it stays: the new save goes to the save's name.
+#[test]
+fn a_save_over_a_lone_backup_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let first = save(&mut a, SaveRequest::quick());
+    let bak = sf_save::with_suffix(&first.path, "bak");
+    std::fs::rename(&first.path, &bak).unwrap();
+    let over = save(&mut a, SaveRequest::to_path(&bak));
+    assert_eq!(over.path, first.path);
+    let report = load(&mut a, LoadRequest::latest(Some(SaveReason::Quick))).unwrap();
+    assert_eq!((report.path, report.meta.save_id), (bak, first.save_id));
+}
+
 /// The first of three is loaded and saved over: the newest of its world from then on.
 #[test]
 fn an_overwrite_after_loading_an_older_save_is_the_newest() {

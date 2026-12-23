@@ -68,3 +68,5 @@ mod tests_bash;
 mod shot_tests;
 #[cfg(test)]
 mod shot_look_tests;
+#[cfg(test)]
+mod stock_words_tests;
