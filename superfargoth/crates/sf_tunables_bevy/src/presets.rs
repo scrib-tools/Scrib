@@ -10,12 +10,13 @@
 //!   (also logged: what applies on restart, to new spawns, what stays above the preset).
 //! - The host inserts [`Presets`] (a [`PresetBook`] built from its records: [`preset_records`],
 //!   [`mod_values`] read them from a [`RecordDb`]); without it the drivers are plain tunables.
+//! - [`reload_mod_values`]: the `sf.tunable` records again after one of their files was saved.
 
 use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use sf_records::RecordDb;
-use sf_tunables::presets::{PresetBook, PresetRecord, TunableRecord};
+use sf_tunables::presets::{PresetBook, PresetRecord, Reloaded, TunableRecord};
 
 use crate::{SetBy, TunableSystems, Tunables, TunablesAppExt};
 
@@ -97,6 +98,23 @@ pub fn mod_values(db: &RecordDb) -> Vec<(String, TunableRecord, String)> {
         .collect();
     out.sort_by_key(|(order, ..)| *order);
     out.into_iter().map(|(_, name, r, owner)| (name, r, owner)).collect()
+}
+
+/// The `Mod` layer brought up to date with `db` after a record file changed
+/// ([`sf_tunables::presets::reload_mod_values`], also for `broken`: the mods with a file that could not
+/// be read), and logged: each changed value and when it applies, what a stronger layer holds back, what
+/// was refused. Run it before [`TunableSystems::Apply`], so bindings follow the same frame.
+pub fn reload_mod_values(tunables: &mut Tunables, db: &RecordDb, broken: &[&str]) -> Reloaded {
+    let values = mod_values(db);
+    let records = values.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));
+    let done = sf_tunables::presets::reload_mod_values(tunables, records, broken);
+    for line in done.lines(tunables) {
+        info!("tunables reload: {line}");
+    }
+    for refused in &done.refused {
+        warn!("tunables reload: {refused}");
+    }
+    done
 }
 
 /// `sf.tunable_preset` records, in load order of their last writer: `(record, mod)` for

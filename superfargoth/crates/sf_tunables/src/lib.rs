@@ -13,6 +13,7 @@
 //! - [`Tunables::rows`] / [`Tunables::dump_markdown`]: the stable, sorted dump.
 //! - [`presets`]: presets as data (`sf.tunable` and `sf.tunable_preset` records, the
 //!   `sf.graphics_preset` and `sg.*` drivers; slice T5b).
+//! - [`place`]: a mod's values as a text file (`tunables/<anything>.toml`): line parser and renderer.
 //!
 //! - [`FeatureSwitch`] / [`FeatureSwitches`]: feature switches on bool or choice tunables, with
 //!   their category, cost timers, requirements and availability (`docs/specs/feature-switches.md`).
@@ -24,6 +25,7 @@ mod def;
 mod dump;
 mod feature;
 mod meta;
+pub mod place;
 pub mod presets;
 mod store;
 mod value;
@@ -32,6 +34,8 @@ mod value;
 mod tests;
 #[cfg(test)]
 mod tests_feature;
+#[cfg(test)]
+mod tests_place;
 #[cfg(test)]
 mod tests_presets;
 

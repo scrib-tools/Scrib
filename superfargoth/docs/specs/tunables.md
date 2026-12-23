@@ -188,6 +188,21 @@ behaviour on top of `Live`/`Recompile`.
   "...")`, applied at the `Mod` layer through `sf_records`/`sf_mods` with their patch, conflict and hot-reload
   machinery (mods.md "Native record files", "Hot reload"). A `Dev` tunable is settable from mods too (Skyrim-style
   ini tweaks are the modding norm); `Scope` only hides it from menus.
+- **A mod's text file** (as built 2026-12-23, HOUSE-5 items 1-3): every `tunables/<anything>.toml` of a mod, folders inside
+  included, sets values, one per line: `shadow.lamp.fade_m = [35, 45]  # why`. No manifest entry. `NativeRecords` turns
+  each line into the mod's `sf.tunable` record (`sf_tunables::place::parse`), after its other record files, so load
+  order, patches and direct readers work as for `records/*.ron`.
+  - A line that can't be read is skipped and warned about as `file:line` (`IssueKind::SkippedLine`, not an error: the
+    rest applies). `[sections]` are not read, nor anything below one: a name must mean the same on every line. An
+    unknown name or a refused value is known where the records apply, and names its line too (`TunableRecord::at`).
+  - **Saved in a dev build it is live**, and so is a `records/*.ron`: `reload_mod_values` sets what is new, clears only
+    values a record wrote that no record has now (other code writes the `Mod` layer too), keeps the last good value
+    for a refused record and for a mod with an unreadable file, and logs each change with "applies on restart", or
+    the layer that outranks it. A tunable the graphics preset writes stays the preset's.
+  - `place::render` writes one system's file from the registry (`##` help, `#name = value` to uncomment) and keeps a
+    person's lines word for word; nothing calls it yet (the generated folder, item 5).
+  - Not covered: two mods with a file at the same path both apply, but only the later one's edits are noticed live (the
+    watcher reports winning files). Name files after your mod.
 - **Perf harness**: `--set` is a run setting like `--off` and `--env`, so `perf suite --arm "b:--set
   shadow.lamp.count=4"` and `perf sweep --var set:shadow.lamp.count --values 0,4,8` need only the parser
   (`bevyrrowind/apps/bevyrrowind/src/perf/sweep.rs` `Step`, `ab.rs` arms). Every perf report gets a "tunables"

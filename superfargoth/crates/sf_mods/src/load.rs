@@ -253,7 +253,7 @@ fn record_step(
         if check_files && !is_folder_mod(manifest) {
             check_mounted_files(manifest, files, issues);
         }
-        for RecordFile { path: file, name: path, listed } in files.record_files(&manifest.content.records) {
+        for RecordFile { path: file, name: path, listed } in files.all_record_files(&manifest.content.records) {
             if !files.contains(&file) {
                 continue; // reported by validation
             }
@@ -485,7 +485,7 @@ fn summarize(vfs: &Vfs, mods: &[LoadedMod]) -> Vec<ModSummary> {
                 unique: 0,
                 overrides: BTreeMap::new(),
                 overridden_by: BTreeMap::new(),
-                record_files: m.files(vfs).record_files(&manifest.content.records).len(),
+                record_files: m.files(vfs).all_record_files(&manifest.content.records).len(),
                 script_entry_points: manifest.content.scripts.len(),
                 styles: manifest.ui.styles.len(),
             }

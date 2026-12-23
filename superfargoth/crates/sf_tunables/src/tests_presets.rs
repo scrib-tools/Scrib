@@ -102,8 +102,8 @@ fn a_hand_change_reads_custom_and_a_reset_goes_back() {
 fn layers_mod_under_preset_under_console() {
     let mut t = store();
     let book = book(&t, &records(), &[]);
-    let fade = TunableRecord { value: T("35,45".into()), source: "measured: x".into() };
-    let bias = TunableRecord { value: F(2.0), source: String::new() };
+    let fade = TunableRecord { value: T("35,45".into()), source: "measured: x".into(), at: String::new() };
+    let bias = TunableRecord { value: F(2.0), source: String::new(), at: String::new() };
     let refused = presets::apply_mod_values(&mut t, [("t.fade_m", &fade, "base"), ("t.bias", &bias, "base"), ("t.nope", &bias, "m2")]);
     assert_eq!(refused.len(), 1, "unknown name refused: {refused:?}");
     let (fade_id, bias_id) = (t.id("t.fade_m").unwrap(), t.id("t.bias").unwrap());

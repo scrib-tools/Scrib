@@ -19,13 +19,13 @@
 //! here are `Dev` tunables with no menu row; and it carries no per-value provenance. The shape
 //! (driver, levels, merge by driver) is the same, so a Graphics page can map onto it later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AnyDef, ArgKind, Def, Group, Lifetime, Scope, SetBy, SetOutcome, Source, TunableId, Tunables,
+    AnyDef, ArgKind, Def, Group, Lifetime, Scope, SetBy, SetOutcome, Source, Tunable, TunableId, Tunables,
     Value, def,
 };
 
@@ -163,6 +163,10 @@ pub struct TunableRecord {
     /// Why this value (`industry: ...`, `measured: <ledger line>`, `owner: <date>`, `guess`).
     #[serde(default)]
     pub source: String,
+    /// The line it was read from (`tunables/shadows.toml:12`), named when the value is refused.
+    /// Never in a file, and gone once another mod patches the record.
+    #[serde(skip)]
+    pub at: String,
 }
 
 /// `sf.tunable_preset`: a driver's levels. Records naming the same driver merge in load order, a
@@ -204,23 +208,114 @@ pub fn apply_mod_values<'a>(
     store: &mut Tunables,
     records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, &'a str)>,
 ) -> Vec<String> {
-    let mut refused = Vec::new();
-    for (name, record, owner) in records {
-        let Some(id) = store.id(name) else {
-            refused.push(format!("{TUNABLE_KIND} {name} (mod {owner}): no such tunable"));
-            continue;
-        };
-        let note = format!("mod {owner}: {}", or_guess(&record.source));
-        let result = store
+    records.into_iter().filter_map(|(name, record, owner)| apply_mod_value(store, name, record, owner).err()).collect()
+}
+
+fn apply_mod_value(store: &mut Tunables, name: &str, record: &TunableRecord, owner: &str) -> Result<SetOutcome, String> {
+    let note = format!("{NOTE_PREFIX}{owner}: {}", or_guess(&record.source));
+    let result = match store.id(name) {
+        None => Err("no such tunable".to_owned()),
+        Some(id) => store
             .var(id)
             .kind()
             .parse(&record.value.text())
-            .and_then(|v| store.set_noted(id, v, SetBy::Mod, Some(note)));
-        if let Err(e) = result {
-            refused.push(format!("{TUNABLE_KIND} {name} (mod {owner}): {e}"));
+            .and_then(|v| store.set_noted(id, v, SetBy::Mod, Some(note))),
+    };
+    result.map_err(|e| {
+        let at = if record.at.is_empty() { String::new() } else { format!("{}: ", record.at) };
+        format!("{at}{TUNABLE_KIND} {name} (mod {owner}): {e}")
+    })
+}
+
+/// How the note of a value a record wrote starts; the mod and its reason follow. Other code writes
+/// the `Mod` layer too, with notes of its own or none.
+const NOTE_PREFIX: &str = "mod ";
+
+/// The mod whose record wrote `tunable`'s `Mod` value; `None` when other code did, or nothing.
+fn record_owner(tunable: &Tunable) -> Option<&str> {
+    Some(tunable.note(SetBy::Mod)?.strip_prefix(NOTE_PREFIX)?.split_once(": ")?.0)
+}
+
+/// One tunable a reload touched.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReloadedValue {
+    pub id: TunableId,
+    /// The value in effect before.
+    pub was: Value,
+    /// The stronger layer that stays in effect, so the edit shows nothing; `None`: the value changed.
+    pub outranked: Option<SetBy>,
+}
+
+/// What [`reload_mod_values`] did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reloaded {
+    /// The `Mod` values that are new or gone.
+    pub values: Vec<ReloadedValue>,
+    /// As [`apply_mod_values`] returns them; each of these keeps the value it had.
+    pub refused: Vec<String>,
+}
+
+impl Reloaded {
+    /// One line per value for the log: what it is now and when it applies, or what holds it back.
+    pub fn lines(&self, store: &Tunables) -> Vec<String> {
+        let line = |v: &ReloadedValue| {
+            let t = store.var(v.id);
+            let name = t.name();
+            if let Some(by) = v.outranked {
+                let value = t.layer(SetBy::Mod).map_or_else(|| "removed".to_owned(), |m| format!("= {m}"));
+                return format!("{name} {value} has no effect: the {} sets it to {}", by.describe(), t.value());
+            }
+            let when = t.meta().lifetime.notice().map_or_else(String::new, |n| format!("; {n}"));
+            format!("{name} = {} (was {}){when}", t.value(), v.was)
+        };
+        self.values.iter().map(line).collect()
+    }
+}
+
+/// Brings the `Mod` layer up to date with the records as they are after an edit (`records`: all of
+/// them, as for [`apply_mod_values`]). Unlike a start it leaves the layer standing:
+///
+/// - a value a record wrote before and none does now is cleared, so the layer below shows. Kept when
+///   its mod is one of `broken`: a file of it could not be read, so the record may only seem gone;
+/// - a value other code wrote stays unless a record names that tunable;
+/// - a refused record leaves the last good value.
+pub fn reload_mod_values<'a>(
+    store: &mut Tunables,
+    records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, &'a str)>,
+    broken: &[&str],
+) -> Reloaded {
+    let mut out = Reloaded::default();
+    let mut gone: BTreeSet<TunableId> = store
+        .iter()
+        .filter(|(_, t)| record_owner(t).is_some_and(|owner| !broken.contains(&owner)))
+        .map(|(id, _)| id)
+        .collect();
+    for (name, record, owner) in records {
+        let before = store.id(name).map(|id| (id, store.var(id).value().clone(), store.var(id).layer(SetBy::Mod).cloned()));
+        let result = apply_mod_value(store, name, record, owner);
+        let Some((id, was, layer)) = before else {
+            out.refused.extend(result.err());
+            continue;
+        };
+        gone.remove(&id);
+        match result {
+            Ok(SetOutcome::Changed) => out.values.push(ReloadedValue { id, was, outranked: None }),
+            Ok(SetOutcome::Outranked(by)) if store.var(id).layer(SetBy::Mod) != layer.as_ref() => {
+                out.values.push(ReloadedValue { id, was, outranked: Some(by) });
+            }
+            Ok(_) => {}
+            Err(e) => out.refused.push(e),
         }
     }
-    refused
+    for id in gone {
+        let was = store.var(id).value().clone();
+        let changed = store.clear(id, SetBy::Mod);
+        let by = store.var(id).set_by();
+        if changed || by > SetBy::Mod {
+            out.values.push(ReloadedValue { id, was, outranked: (!changed).then_some(by) });
+        }
+    }
+    out
 }
 
 fn or_guess(source: &str) -> &str {
