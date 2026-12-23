@@ -771,16 +771,18 @@ impl Host<'_, '_, '_, '_> {
                 return Some(failed(format!("no path to where it is reached from ({:.2}, {off:.2} m away)", stand.feet)));
             }
             let within = if stand.yaw.is_some() { self.rules.exec.arrive_dist_m } else { self.rules.reach_m };
-            if let Some(short) = n.falls_short().filter(|short| work.walk.is_some() && *short > within) {
+            if let Some(short) = n.falls_short().filter(|short| work.walk.is_some() && *short > within && !n.awaits_tiles()) {
                 self.stand_still(work);
                 return Some(failed(format!("no way to where it is reached from ({:.2}, {off:.2} m away): the way ends {short:.2} m before it", stand.feet)));
             }
             if off > within && !(work.walk.is_some() && n.is_arrived()) {
+                // The way there may still be built: it waits, no longer than its time on the way (`interact.activity.way_max_s`).
+                let waits = work.walk.is_some() && n.awaits_tiles();
                 let speed = self.body.walk_mps * self.body.held.map_or(1.0, |h| h.gates.speed_mul);
                 if let Some(n) = self.nav.as_deref_mut() {
                     walk(n, self.queries.as_deref_mut(), self.body.space, &mut work.walk, goal, speed, self.rules.exec.arrive_dist_m);
                 }
-                return Some(progress(work, off, self.rules.exec.progress_min_m));
+                return Some(if waits { one(JobEvent::Progressed) } else { progress(work, off, self.rules.exec.progress_min_m) });
             }
             self.stand_still(work);
             work.arrived = true;

@@ -26,6 +26,9 @@
 //!   reports [`PathStatus::Partial`] with [`PathReply::at_ring_edge`]. The rest of the route beyond the
 //!   edge is the route graph's ([`crate::route_graph`]; not joined yet: `NV12e`). An [`Goal::AnyOf`]
 //!   keeps only its covered candidates when some are covered. [`Goal::Away`] is never rewritten.
+//! - **What a short answer ends near** ([`PathReply::near_end`]): a request that failed or fell short also says which tiles lie
+//!   round the end of its path and under its goal, and what is known of each. Only a change of one of them can lead on from
+//!   there; one that is [`TileState::Building`] makes the answer "not yet" instead of "no way".
 //! - **Mesh changes**: a tile a running job touched that is removed fails the job with
 //!   [`NavError::MeshChanged`] (the backend's rule); the reply carries the error, the AI
 //!   re-requests.
@@ -41,7 +44,7 @@ use sf_world::Location;
 
 use crate::{
     AgentClassId, Goal, JobState, NavBackend, NavError, NavRing, PathJob, PathQuery, PathResult,
-    PathStatus, SliceBudget, TileState,
+    PathStatus, SliceBudget, TileKey, TileState,
 };
 
 /// Bisection steps for the ring-edge point: 2^-20 of the start-to-goal segment (1 mm on 1 km).
@@ -98,6 +101,25 @@ pub struct QueryBudget {
 /// Which locations lie on tiles whose navmesh content is known: the ring edge's hook.
 pub trait NavCoverage {
     fn covers(&self, class: AgentClassId, at: &Location) -> bool;
+
+    /// The class's tiles that touch the one `at` lies in, that one too, and what is known of each. `None`: nobody keeps
+    /// count of tiles here.
+    fn tiles_round(&self, _class: AgentClassId, _at: &Location) -> Option<Vec<NearTile>> {
+        None
+    }
+
+    /// The class's tile at `at` ([`Self::tiles_round`]).
+    fn tile_at(&self, _class: AgentClassId, _at: &Location) -> Option<NearTile> {
+        None
+    }
+}
+
+/// A tile an answer ends near ([`PathReply::near_end`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NearTile {
+    pub key: TileKey,
+    /// What was known of it then; `None`: not read, or beyond the ring.
+    pub state: Option<TileState>,
 }
 
 /// Everything is covered (no residency: tests, tools, a fully loaded mesh): no ring-edge rewrite.
@@ -128,6 +150,22 @@ impl NavCoverage for NavRing {
             .filter(|k| k.class == class)
             .any(|k| matches!(self.state(k), Some(TileState::Resident | TileState::Empty)))
     }
+
+    fn tiles_round(&self, class: AgentClassId, at: &Location) -> Option<Vec<NearTile>> {
+        let size = self.layout().classes.iter().find(|c| c.class == class)?.tile_size;
+        Some(self.near(class, at, size).collect())
+    }
+
+    fn tile_at(&self, class: AgentClassId, at: &Location) -> Option<NearTile> {
+        self.near(class, at, 0.0).next()
+    }
+}
+
+impl NavRing {
+    fn near(&self, class: AgentClassId, at: &Location, radius: f32) -> impl Iterator<Item = NearTile> {
+        let keys = self.layout().tiles_within(at, radius).into_iter().filter(move |k| k.class == class);
+        keys.map(|key| NearTile { state: self.state(&key), key })
+    }
 }
 
 /// A finished request.
@@ -145,6 +183,9 @@ pub struct PathReply {
     pub slices: u32,
     /// The goal was beyond the covered tiles: the path ends at the ring edge (`Partial`).
     pub at_ring_edge: bool,
+    /// Of an answer that failed or fell short: the tiles round the end of its path (of a failure: round its start) and the
+    /// goal's, as the ring knew them. `None`: the path leads to the goal, or nobody keeps count of tiles.
+    pub near_end: Option<Vec<NearTile>>,
 }
 
 /// What one tick's run did.
@@ -176,6 +217,20 @@ struct Pending {
     iterations: u32,
     slices: u32,
     at_ring_edge: bool,
+    class: AgentClassId,
+    /// Where it starts, and the goal it was asked for when that is one place.
+    from: Location,
+    goal: Option<Location>,
+}
+
+impl Pending {
+    /// [`PathReply::near_end`] of an answer that ends at `end`.
+    fn near_end(&self, end: &Location, coverage: &dyn NavCoverage) -> Option<Vec<NearTile>> {
+        let mut near = coverage.tiles_round(self.class, end)?;
+        let goal = self.goal.as_ref().and_then(|g| coverage.tile_at(self.class, g));
+        near.extend(goal.filter(|g| near.iter().all(|n| n.key != g.key)));
+        Some(near)
+    }
 }
 
 /// One job's slice in a [`TickBatch`]: run it once with [`Slice::run`], on any thread.
@@ -280,11 +335,18 @@ impl QueryService {
         };
         self.next_seq += 1;
         self.totals.requests += 1;
+        let goal = match &query.goal {
+            Goal::Point(at) | Goal::Near { at, .. } => Some(at.clone()),
+            Goal::AnyOf(_) | Goal::Away { .. } => None,
+        };
         self.pending.insert(
             id,
             Pending {
                 priority,
                 tick,
+                class: query.class,
+                from: query.from.clone(),
+                goal,
                 work: Work::Waiting(query),
                 iterations: 0,
                 slices: 0,
@@ -421,8 +483,8 @@ impl QueryService {
     }
 
     /// Takes a planned batch back: finished jobs become replies (ready at the next boundary),
-    /// the others wait for their next slice.
-    pub fn commit(&mut self, batch: TickBatch) -> TickReport {
+    /// the others wait for their next slice. `coverage` is what [`Self::plan`] was given.
+    pub fn commit(&mut self, batch: TickBatch, coverage: &dyn NavCoverage) -> TickReport {
         let mut report = TickReport::default();
         for s in batch.slices {
             self.open.remove(&s.id);
@@ -459,6 +521,11 @@ impl QueryService {
                 }
                 JobState::Failed(e) => Err(e),
             };
+            let near_end = match &result {
+                Ok(r) if r.status == PathStatus::Partial => pending.near_end(r.waypoints.last().unwrap_or(&pending.from), coverage),
+                Ok(_) => None,
+                Err(_) => pending.near_end(&pending.from, coverage),
+            };
             report.finished += 1;
             self.totals.finished += 1;
             self.ready.push((
@@ -471,6 +538,7 @@ impl QueryService {
                     iterations: pending.iterations,
                     slices: pending.slices,
                     at_ring_edge: pending.at_ring_edge,
+                    near_end,
                 },
             ));
         }
@@ -487,7 +555,7 @@ impl QueryService {
     ) -> TickReport {
         let mut batch = self.plan(tick, coverage);
         batch.run_serial(backend);
-        self.commit(batch)
+        self.commit(batch, coverage)
     }
 
     /// The replies ready at `tick` (finished in an earlier tick's run), in [`RequestId`] order.
@@ -510,7 +578,7 @@ impl QueryService {
         while !self.pending.is_empty() {
             let mut batch = self.plan_with(tick, coverage, true);
             batch.run_serial(backend);
-            self.commit(batch);
+            self.commit(batch, coverage);
         }
         self.drain_ready(tick)
     }

@@ -17,7 +17,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Bake** (`sf_nav_bake`): `nav.tiles` (per tile, reads recorded as dynamic inputs so a moved wall re-bakes only its
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
-  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); no queue or worker calls it yet.
+  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;
@@ -35,7 +35,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
-  nearest first; `TileState::Building`, not covered meanwhile); the game passes none yet. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
+  nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
+  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, and a change of a tile
+  round the path's end or under the goal asks for another path at once; any other mesh change does so once per
+  `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
+  `interact.activity.way_max_s`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
   by `RequestId`, node-budgeted slices on `FixedUpdate`, replies at the next tick. Corridor driver `NavCorridorPlugin`
   (`sf_nav_bevy/src/corridor.rs:189`): `NavCorridor` steps `PathCorridor` in `NavSystems::Corridor` (inside
   `ControllerSystems::Drive`, between `Publish` and `Queries`) and feeds corners into `PathFollower`
@@ -43,7 +47,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Game side** (`mw_walkers_bevy/src/nav.rs:67`, added at `exterior.rs:313`): Recast backend, a mesh for every
   walking agent of the records (shipped: `humanoid`, `bevyrrowind/base/records/nav_agents.ron`; actors path as `humanoid`),
   `NavPlugin`, `NavQueryPlugin`, `NavCorridorPlugin` and `NavRingPlugin`, anchor = the first `Gameplay` streaming
-  anchor, draw frame from the floating origin. A bake without `nav.tiles` logs one line and adds nothing. Debug draw is
+  anchor, draw frame from the floating origin. Tiles the bake left out are built in play
+  (`mw_walkers_bevy/src/nav_tiles.rs` `GameTiles`, kept in `<bake store>/nav-live`): the builder is opened with the first tile that is
+  really missing, never over a whole bake. A bake that can't be built on (older: no `mw.nav.space` or `mw.nav.agents`; another navmesh
+  version) logs one line and its holes stay; one whose tiles have another size than the records' agents now gives a warning
+  to bake again and no navmesh at all; without any `nav.tiles` as well there is no navmesh. Debug draw is
   compiled into every build for now (the crate enables `debug`).
 - **AI core** (`sf_ai`, Bevy-free): ids, decision `trace`, typed `WorldState`, HTN `Library` and planner (`htn`,
   MTR compare, bounded backtracking), per-actor `DirectiveStack` with `ModernPolicy` (`directive`), `AiSave` shape for

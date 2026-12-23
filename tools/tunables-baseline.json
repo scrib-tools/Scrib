@@ -1242,7 +1242,7 @@
     "sf_nav_bevy": {
       "T": 0,
       "?": 8,
-      "C": 4,
+      "C": 5,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1968,7 +1968,7 @@
     "sf_water": {
       "T": 37,
       "?": 39,
-      "C": 115,
+      "C": 124,
       "tunables": [
         "src/lib.rs TWIN_RESOLUTION",
         "src/records.rs WaterOptics.refraction_strength",

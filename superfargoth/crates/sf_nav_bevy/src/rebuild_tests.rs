@@ -28,6 +28,7 @@ use sf_tunables_bevy::{SetBy, Tunables};
 use sf_world::{Anchor, AnchorId, AnchorRole, Budgets, Location, TickInput, WorldspaceId};
 use sf_world_bevy::{Streaming, StreamingConfig};
 
+use crate::corridor::CORRIDOR_FAR_RETRY_S;
 use crate::corridor_tests::{FlatFloor, GROUND, H, RoomGround, filter, loc, table, ws, wpos, xyz};
 use crate::rebuild::{REBUILD_BUSY, REBUILD_MAX_SWAPS, REBUILD_WORKERS, REBUILD_WORKERS_LOADING};
 use crate::residency::{RING_LOAD_M, RING_READS_IN_FLIGHT, RING_UNLOAD_M};
@@ -316,6 +317,120 @@ fn a_person_stands_at_the_last_tile_until_the_rest_is_built_and_then_arrives() {
     shop.release();
     rig.until("the goal", |app| nav(app).is_arrived());
     assert!((x(&rig.app) - 50.0).abs() < 1.0, "x {}", x(&rig.app));
+}
+
+/// A walker at `from` on its way to `to`.
+fn walker(rig: &mut Rig, from: f32, to: f32) -> Entity {
+    let mut nav = NavCorridor::new(ActorKey(1), H, ws(), 2.2).with_filter(filter());
+    nav.set_goal(loc(to, 0.0, 4.0));
+    let body = Mover::new(wpos(from, 0.0, 4.0), 0.0, MoverParams::default(), WorldPos::ORIGIN);
+    rig.app.world_mut().spawn((body, MoveIntent::default(), nav)).id()
+}
+
+fn nav_of(app: &App, walker: Entity) -> &NavCorridor {
+    app.world().get::<NavCorridor>(walker).unwrap()
+}
+
+/// Path searches asked for so far.
+fn searches(app: &mut App) -> u64 {
+    app.world_mut().resource_mut::<NavQueries>().totals().requests
+}
+
+#[test]
+fn a_way_that_ends_at_a_tile_being_built_is_not_yet_until_the_build_ends() {
+    let bake = Bake::of([0, 3]);
+    let shop = bake.shop();
+    shop.hold(0..TILES_X);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.queued(5);
+    let person = walker(&mut rig, 4.0, 28.0);
+    rig.until("a path to the hole", |app| nav_of(app, person).falls_short().is_some());
+    for _ in 0..300 {
+        rig.frame();
+        let nav = nav_of(&rig.app, person);
+        assert!(nav.awaits_tiles() && nav.failed.is_none());
+    }
+    // The next tiles can't be built: no way after all.
+    shop.set(|d| {
+        d.broken.extend([1, 2]);
+        d.held.retain(|x| *x > 2);
+    });
+    rig.until("the failed builds", |app| [1, 2].iter().all(|x| state(app, *x) == Some(TileState::Failed)));
+    rig.until("the answer", |app| !nav_of(app, person).awaits_tiles());
+    assert!(nav_of(&rig.app, person).falls_short().is_some(), "it falls short for good");
+}
+
+#[test]
+fn a_body_on_a_tile_being_built_has_not_failed_yet() {
+    for fails in [false, true] {
+        let bake = Bake::of([1]);
+        let shop = bake.shop();
+        shop.hold(0..TILES_X);
+        shop.set(|d| d.broken.extend(fails.then_some(0)));
+        let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+        rig.queued(6);
+        let person = walker(&mut rig, 4.0, 12.0);
+        rig.until("the answer", |app| nav_of(app, person).awaits_tiles());
+        let asked = searches(&mut rig.app);
+        for _ in 0..100 {
+            rig.frame();
+            assert_eq!(nav_of(&rig.app, person).failed, None);
+        }
+        assert_eq!(searches(&mut rig.app), asked, "it waits, it doesn't ask");
+        shop.release();
+        if fails {
+            rig.until("the refusal", |app| nav_of(app, person).failed.is_some() && !nav_of(app, person).awaits_tiles());
+        } else {
+            rig.until("the goal", |app| nav_of(app, person).is_arrived());
+        }
+    }
+}
+
+#[test]
+fn a_tile_that_never_comes_is_not_waited_for() {
+    let bake = Bake::of(0..TILES_X);
+    let shop = bake.shop();
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.until("every tile", all_resident);
+    // Past the end of the world, and past the ring.
+    for goal in [60.0, 500.0] {
+        let person = walker(&mut rig, 50.0, goal);
+        rig.until("a path to the end of the world", |app| nav_of(app, person).falls_short().is_some());
+        assert!(!nav_of(&rig.app, person).awaits_tiles());
+        rig.app.world_mut().despawn(person);
+    }
+}
+
+#[test]
+fn a_tile_that_comes_in_far_from_the_end_of_a_short_way_asks_for_no_path() {
+    let bake = Bake::of([0, 3]);
+    let shop = bake.shop();
+    shop.hold([1, 4, 5, 6]);
+    shop.set(|d| d.broken.insert(2));
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    // Its turn to ask for a far change comes in none of these frames.
+    rig.tune(&CORRIDOR_FAR_RETRY_S, 600.0);
+    // The queue's first thread stays at tile 1.
+    rig.tune(&REBUILD_WORKERS, 2);
+    rig.until("the refused tile", |app| state(app, 2) == Some(TileState::Failed));
+    let person = walker(&mut rig, 7.0, 28.0);
+    rig.until("a path to the hole", |app| nav_of(app, person).falls_short().is_some());
+    for _ in 0..60 {
+        rig.frame();
+    }
+    let asked = searches(&mut rig.app);
+    shop.set(|d| d.held.retain(|x| *x == 1));
+    rig.until("the far tiles", |app| resident(app) == [0, 3, 4, 5, 6]);
+    for _ in 0..60 {
+        rig.frame();
+    }
+    assert_eq!(searches(&mut rig.app), asked, "no search for a far tile");
+    shop.release();
+    rig.until("the near tile", |app| state(app, 1) == Some(TileState::Resident));
+    for _ in 0..60 {
+        rig.frame();
+    }
+    assert!(searches(&mut rig.app) > asked, "one for a near one");
 }
 
 #[test]
