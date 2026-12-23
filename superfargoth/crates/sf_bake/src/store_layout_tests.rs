@@ -9,6 +9,13 @@
 //! in 304.5 MiB); the rest 30 KB on average (`bake-adapter.md`: 793 MB for 26,208 products) with a long tail. The two
 //! averages are real, the spread around them (log-normal) and the bytes are made up.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "sizes and averages of made-up products"
+)]
+
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -262,7 +269,7 @@ fn measure_one_file_per_product_against_packs() {
                     fs::write(&tmp, encode(bytes)).unwrap();
                     fs::rename(&tmp, &path).unwrap();
                 });
-            })
+            });
         });
         wide.add("write: files, no look first, no folder call", each(wall, count));
 

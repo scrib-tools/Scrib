@@ -285,6 +285,67 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
 - **Loading.** `sf_model_bevy`'s `baked://` asset source resolves (step, subject) through the manifest; not an
   `sf_vfs` layer, so a re-bake swaps the manifest without rebuilding the VFS index.
 
+## Store layout: one file per product or packs
+
+(2026-12-23, decided by the agents, owner to confirm.) **One file per product stays; packs are designed, not built.** The gain
+is not in our code or in Linux's file calls; if there is one, it is Windows' virus scanner, which only the laptop can show.
+
+- **Rule, written before the numbers.** A product costs about 4 ms of a thread for its step plus the store. Packs are built when
+  they take 10 % off: 0.4 ms of thread time a product. A cheaper cure with the same files when it takes 20 % off the store's own.
+- **Measured** (`sf_bake/src/store_layout_tests.rs`, sizes and their source there; 4-core Linux, ext4, files in the system's
+  cache, test build, median of 5 rounds: 50,000 products of 422 MB, then 250,000 of 2.1 GB).
+
+  | 4 threads at work, µs of one a product | files, 50,000 | packs, 50,000 | files, 250,000 | packs, 250,000 |
+  |---|---|---|---|---|
+  | write (hash and LZ4 alone: 23; 27) | 62 (61-68) | 43 (40-51) | 85 (78-95) | 59 (53-59) |
+  | read in a random order | 14.5 (14.4-16.2) | 9.3 (9.0-11.5) | 15 (14-18) | 11 (10-12) |
+  | whole store: full look | 22 ms | 49 ms | 157 ms | 270 ms |
+  | whole store: delete | 0.7 s | 0.03 s | 44 s (24-53) | 0.2 s |
+
+  One thread, today's write at 250,000: hash 4.6, LZ4 20.5, look 6.6, folder 1.4, create 22, write 5.7, close 0.6, rename 5.2.
+  Packs save 18 to 26 µs, about 0.6 % of a product, 1.6 s of a bake of 250,000 on 4 threads: **not built**. The same files without
+  the look and the folder call: 58 (55-67) and 81 (68-93), within the spread, not built either. Only deleting is far
+  dearer with files, and a bake deletes nothing.
+- **Windows, from sources opened 2026-12-23.** The scanner's time falls on closing a written file and is CPU-bound
+  ([rustup `diskio/mod.rs`](https://github.com/rust-lang/rustup/blob/master/src/diskio/mod.rs)): 16,009 closes took 40 s on 4
+  threads with Defender, 12 s without ([rustup#1850](https://github.com/rust-lang/rustup/pull/1850)), 10 and 3 ms of a thread
+  each. About 7,900 files unpacked in 56 s, 6.8 s without ([go#26055](https://github.com/golang/go/issues/26055)), 6 ms each;
+  119,954 files in 28m38s, 3m14s with an exclusion, 1m29s with protection off
+  ([WinDev#27](https://github.com/microsoft/WinDev/issues/27); later about 3 min after a Defender change). Our own: 6 ms a cold
+  open (DECISIONS 2026-11-11). At 3 to 10 ms a product packs would pass the rule many times over: 250,000 files are 50 to 160 s of
+  16 threads. Other people's machines, not a measurement of ours.
+- **Settled on the laptop:** STATE of the lane, or `STORE_LAYOUT_PRODUCTS=10000 cargo test -p sf_bake --lib store_layout --
+  --ignored --nocapture`: its last line against 400 µs. Once more with `TEMP` in a folder the scanner leaves out: the difference
+  is the scanner.
+- **What a crash leaves today.** A bake that dies leaves no half object under a name (temporary file, then rename), and no
+  manifest names a lost one. A power cut is not covered: nothing is flushed, `get` does not hash, and a file of zeros reads as a
+  raw product of zeros (its tag is 0). A flush a file costs 0.2-1.1 ms here, one of a whole pack 10-63 ms.
+
+**The packs, if the laptop says so.**
+
+- *Files.* `packs/<random>.pack`: a magic, then records `length u32, digest, 8 bytes of the blake3 of what follows, today's
+  encoded bytes`. Products over a limit (`bake.pack_under_kib`, 0 = off, the default) stay files: they are
+  few, and deleting one gives its bytes back. Git keeps loose objects beside packs in the same way (`gc.auto` packs over 6,700,
+  `transfer.unpackLimit` keeps a received pack from 100 objects on).
+- *Writing.* A pack belongs to one process, which holds a lock on it, takes a new one past 256 MiB and never appends to an old
+  one. One record is one write, before its digest enters the index and before its trace. `save_manifest` and `save_early` flush
+  the open packs first: more than today's guarantee, at one flush a bake.
+- *Reading.* Index: pack, offset, length by digest. A closed pack has its index beside it (temporary file, rename), else the
+  headers are walked; a torn last record is passed over, never cut off, its writer may live. A digest in no pack is looked for as
+  a file, then in packs that grew or are new: another process's. So an old store works as it is, with nothing upgraded.
+  One handle a pack; `open_raw` and `tail` give a new handle and the record's offset (they already return a start), so `Store`'s
+  interface and pinned stores do not change. Nothing maps objects into memory.
+- *A lost object.* A pack that is gone, or a record whose digest in its header is another: the index forgets it and `put` stores it
+  again, as `forget_lost` does.
+- *`gc`.* A pack with nothing a manifest names is deleted; one over half dead, unlocked, has its live records copied to a new
+  pack, flushed, then goes. A game that held the old one: `std` opens with `FILE_SHARE_DELETE`, its reads go on; a new open finds
+  the copy by looking again.
+- *Tests.* Cut at every offset of the last records, a torn end with a second writer behind it, writers and a reader at once in
+  two processes, an old store, `gc` under a reader, same bytes back.
+- *To measure first:* whether the scanner reads a whole pack again at the first open after it grew ("full look, packs" shows it).
+- *A smaller cure to try beside it:* close written files on more threads, as rustup does (22 to 11 s there); same files, but the
+  trace must wait for the rename.
+
 ## Verification
 
 - Unit tests (`sf_bake`): hits, an invalidation matrix (file, record, param, version), early cut-off, dynamic reads,
