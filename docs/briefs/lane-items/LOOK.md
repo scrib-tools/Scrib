@@ -1,15 +1,24 @@
 # Next after row 5, needed by row 6: things made in play are seen on the body and in the hand
 
-Slice B (e1ca59700) made the fight's records follow. A made weapon still never reaches `state.held` under its id, because its record's
-own `id` is empty, so in the game it does not fight yet either. Plan from reading, untested:
+A made weapon never reaches `state.held` under its id. Read against the code on 2026-12-23, not built. Smaller than the first plan: no
+swap of `HeldRules` or `Characters`, no `Arc` fields. Their caches go by `BODY` part and model path, never by item.
 
-1. `mw_actors` `held.rs`: `Loadout` gets `weapon_id` / `left_id` from the item looked up; used by `held_items` (~333-353) and `held_ids` in
-   `body.rs` (~62). `source.rs` `order_worn` (~517) uses the id passed in, not `item.id()`.
-2. `MwActors::with_records(&self, db)`: parts, wearables, skins, probe and held_models behind `Arc`; keep the start's db; a small `made` map of
-   wearables for ARMO / CLOT whose record is not `ptr::eq` to the start's, looked at first. Built from the start's each time, so nothing stale stays.
-3. `MwCharacters::with_records`: manifest, animation and cloth behind `Arc`.
-4. `sf_character_bevy`: `Characters::set_content`, the `Shared` caches as `Arc` fields so that they survive.
-5. `mw_actors_bevy` `set_records(world, db)`: swap `HeldRules` and `Characters`, then `set_changed` on the characters whose ids name another
-   record now. Call it from `created::show`.
+Why it fails, two causes:
+- The record's own `id` is empty (`created.rs` `stored`), and `held_items` (`mw_actors/src/held.rs`), `held_ids` (`body.rs`) and `order_worn`
+  (`source.rs`) name the item by it.
+- `MwActors.db` is the start's `Arc`; `HeldRules::graph_params` and `torch_info` (`mw_actors_bevy/src/held.rs`) read it too.
 
-Then one test of the whole chain: made, in the bag, equipped, `state.held`, `Wielded`, attack stats.
+Design:
+1. `mw_rpg_bevy/src/created.rs` `CreatedRecords::over`: apply a copy of the overlay whose values have their empty `id` field set to the
+   record's id, so a made record is like the content's for every reader. The saved value stays empty, so equal things still stack.
+   `get_or_create`'s "reads back" check compares with that filled value.
+2. `MwActors`: `items: RwLock<Arc<RecordDb>>`, the start's at first, with `items()` and `set_items(&self, db)`. `held_equipped`, `order_worn`,
+   `graph_params` and `torch_info` look items up there. `BODY`, `RACE`, `NPC_` stay with `db`.
+3. `sf_character` `PartLookup::wearable` returns `Option<Cow<Wearable>>`: the table's, else built on demand from `items()` (`MwActors::wearable`
+   is cheap). `order_worn` keeps an item that `wearable` knows. Other implementers: `RecordDb`, the tests of `sf_character_bevy`.
+4. `mw_actors_bevy::held::set_records(world, db)`, called by `created::show`: `set_items`, then `set_changed` on each `EquippedHeld` (held is
+   compared before it is written), and on a `Character` whose worn wearables differ between the old and the new records (a load can
+   give the same `save:` id to another thing).
+
+Then one test of the whole chain over made-up records, for a weapon, a shield and a body armour, nothing set by hand in the middle: made, in the
+bag, equipped, `state.held` / `state.worn`, `Wielded`, attack stats, defence.
