@@ -72,6 +72,7 @@ pub mod journal;
 pub mod keybinds;
 pub mod keyed;
 pub mod labels;
+mod legend;
 pub mod loading;
 pub mod main_menu;
 pub mod options;
@@ -104,7 +105,7 @@ mod tests_quests;
 #[cfg(test)]
 mod tests_replies;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use sf_ui_bevy::{ScreenStackRes, UiScreenRoot, UiSystems, UiTextSystems};
 
@@ -128,6 +129,7 @@ pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin,
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
+pub use legend::{Legend, LegendLabels, LegendShown};
 pub use loading::{LoadingModel, LoadingParts, LoadingScreen, loading_z};
 pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
@@ -194,6 +196,7 @@ impl Plugin for SfScreensPlugin {
         }
         app.init_resource::<ScreenColors>()
             .init_resource::<ScreenLabels>()
+            .init_resource::<LegendShown>()
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
             .add_message::<DialogueRequestEvent>()
@@ -331,6 +334,8 @@ impl Plugin for SfScreensPlugin {
                 )
                     .in_set(ScreenSystems::Input),
             )
+            // The stack as it stands after every Update system.
+            .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems))
             .add_systems(

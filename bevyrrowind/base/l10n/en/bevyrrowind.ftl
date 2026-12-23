@@ -741,3 +741,10 @@ spellmaking-refuse-combat = Not while enemies are fighting you
 # Bows (mw.combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped
 shot-wrong-ammo = This ammunition does not fit your weapon
+
+# The menus' button legend (pad)
+legend-select = Select
+legend-previous = Previous
+legend-next = Next
+legend-zoom-in = Zoom in
+legend-zoom-out = Zoom out

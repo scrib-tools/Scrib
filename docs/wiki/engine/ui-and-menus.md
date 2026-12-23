@@ -93,6 +93,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
   the look stick zoom (locomotion-and-action.md); Toggle POV keeps Tab and an empty pad slot. The journal
   opens by its action (J, no pad button) or the pause menu's Journal entry (`mw_rpg_bevy/src/dialogue/journal_open.rs`, `JournalOpen`).
+- **Button legend (pad)**: `sf_ui_screens/src/legend.rs`: one bar of its own at the bottom (`sf-legend`), over the input target and under the message boxes,
+  only on a pad and never for the HUD layer; `legend_of` has each screen's list from its live state, the buttons come from `UiKeymap`. `ui.legend.enabled`,
+  off by default. Lists: pause, main menu, death, rest, level up, sheets, map, character creation, save / load. No list yet, so no bar: see KM-6.
 - **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
   (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in

@@ -173,6 +173,11 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     set(&mut labels.revert, "options-revert");
     set(&mut labels.confirm_leave, "options-confirm-leave");
     set(&mut labels.keep, "options-keep");
+    set(&mut labels.legend.select, "legend-select");
+    set(&mut labels.legend.previous, "legend-previous");
+    set(&mut labels.legend.next, "legend-next");
+    set(&mut labels.legend.zoom_in, "legend-zoom-in");
+    set(&mut labels.legend.zoom_out, "legend-zoom-out");
     if let Some(t) = localizer.0.template("options-confirm-keep", &["seconds"]) {
         labels.confirm_keep = t;
     }

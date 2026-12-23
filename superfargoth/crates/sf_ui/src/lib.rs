@@ -57,6 +57,7 @@ mod rebind;
 pub mod records;
 mod registry;
 mod rich_text;
+pub mod legend;
 pub mod scroll;
 mod settings;
 mod stack;
