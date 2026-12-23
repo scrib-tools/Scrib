@@ -302,6 +302,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   through its own door); `ai.sendto` does not yet.
   The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
+**Idle costs** (`mw_walkers_bevy`): a wanderer asks the navmesh whether it stands on it only when its body, corridor filter or
+the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). A system that waits for an ask or a component
+(`StartErrand`, `WalkerErrand`, `MannerismRun`, `UseAlign`, `AiLinkCrossed`, ...) has a run condition for it; new ones get one too
+and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which reads each system's last run (the ones that would run there without their condition).
+
 ## Bevy features used
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).
 
