@@ -65,6 +65,7 @@ pub mod chargen_screen;
 pub mod container;
 pub mod dialogue;
 pub mod hud;
+mod hud_layouts;
 pub mod inventory;
 pub mod journal;
 pub mod keybinds;
@@ -192,6 +193,7 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<ScreenLabels>()
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
+            .init_resource::<sf_ui_bevy::HudLayout>()
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
             .add_message::<ContainerEvent>()
@@ -317,6 +319,7 @@ impl Plugin for SfScreensPlugin {
                 )
                     .in_set(ScreenSystems::Input),
             )
+            .add_systems(Update, hud_layouts::offer_layouts.before(ScreenSystems::Spawn))
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems))
             .add_systems(

@@ -10,11 +10,14 @@
 //!   Bevy draws a node again only when a component of it changed, and then reads the faded colours; so the two passes
 //!   report no change, but for the frame the opacity itself changes.
 //! - A part that never shows has the opacity 0: `Display` and `Visibility` stay with the part's own code.
+//! - **The player's file** ([`sf_ui::hud_file`]) lies beside the profile of [`UiProfile`]: read when the profile is loaded,
+//!   written only by [`HudLayout::keep`]. The arrangement under it is the setting `ui.hud.layout`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
-use bevy_app::{App, First, Last, Plugin, PostUpdate};
+use bevy_app::{App, First, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_color::{Alpha, Color};
 use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
@@ -26,9 +29,11 @@ use bevy_ui::prelude::*;
 use bevy_ui::widget::{InlineImage, TextShadow};
 use bevy_ui::{BorderGradient, OuterColor, UiSystems, Val2};
 use sf_records::RecordDb;
-use sf_tunables_bevy::TunablesAppExt;
-use sf_ui::hud_layout::{Anchor9, HUD_SAFE_PCT, HudScreenSize, Side, hud_layouts, hud_parts, place_of};
-use sf_ui::{HudLayoutDef, HudPartDef, HudPlace};
+use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
+use sf_ui::hud_layout::{Anchor9, HUD_LAYOUT_ACTIVE, HUD_SAFE_PCT, HudScreenSize, Side, hud_layouts, hud_parts, place_of};
+use sf_ui::{HudFileError, HudLayoutDef, HudPartDef, HudPlace, hud_layout_path, read_hud_layout, write_hud_layout};
+
+use crate::UiProfile;
 
 /// On the node of a HUD part: the id of its `ui.hud_part` record. Several nodes may be one part. Without a record the node
 /// is never touched.
@@ -58,7 +63,8 @@ impl HudPart {
 pub struct HudLayout {
     parts: BTreeMap<String, HudPartDef>,
     layouts: BTreeMap<String, HudLayoutDef>,
-    chosen: Option<String>,
+    /// The setting's value, then what the game itself set: the first that has a record is in use.
+    choice: [String; 2],
     player: HudLayoutDef,
     safe_pct: f32,
 }
@@ -68,7 +74,7 @@ impl Default for HudLayout {
         Self {
             parts: BTreeMap::new(),
             layouts: BTreeMap::new(),
-            chosen: None,
+            choice: <[String; 2]>::default(),
             player: HudLayoutDef::default(),
             safe_pct: HUD_SAFE_PCT.default_value(),
         }
@@ -94,19 +100,34 @@ impl HudLayout {
         &self.layouts
     }
 
-    /// The arrangement under the player's own; `None` or an unknown one: the parts' defaults.
-    pub fn choose(&mut self, layout: Option<String>) {
-        self.chosen = layout;
-    }
-
+    /// The arrangement under the player's own, by the setting `ui.hud.layout`; the game's own when the player's pick has no
+    /// record (its mod is gone). `None`: the parts' defaults.
     #[must_use]
     pub fn chosen(&self) -> Option<&str> {
-        self.chosen.as_deref()
+        self.choice.iter().map(String::as_str).find(|id| self.layouts.contains_key(*id))
     }
 
-    /// The player's own arrangement, over the chosen one.
+    /// The player's own arrangement, over the chosen one, for this run only ([`Self::keep`] also writes it).
     pub fn set_player(&mut self, layout: HudLayoutDef) {
         self.player = layout;
+    }
+
+    /// The player's own arrangement from now on: in use at once and written to the file beside `profile` (memory only without
+    /// one, or without its folder). A failed write is logged and returned; the arrangement is in use all the same.
+    pub fn keep(&mut self, layout: HudLayoutDef, profile: Option<&UiProfile>) -> Result<(), HudFileError> {
+        self.player = layout;
+        let Some(file) = profile.and_then(player_file) else { return Ok(()) };
+        match write_hud_layout(&file, &self.player) {
+            Ok(None) => Ok(()),
+            Ok(Some(aside)) => {
+                log::warn!("HUD layout: the file that did not read is now {}", aside.display());
+                Ok(())
+            }
+            Err(e) => {
+                log::warn!("HUD layout not saved: {e}");
+                Err(e)
+            }
+        }
     }
 
     #[must_use]
@@ -117,7 +138,7 @@ impl HudLayout {
     /// Where the part `id` stands now, settled; nothing for one without a record.
     #[must_use]
     pub fn place(&self, id: &str) -> HudPlace {
-        let chosen = self.chosen.as_ref().and_then(|id| self.layouts.get(id));
+        let chosen = self.chosen().and_then(|id| self.layouts.get(id));
         self.parts.get(id).map(|part| place_of(id, part, chosen.into_iter().chain([&self.player]))).unwrap_or_default()
     }
 
@@ -140,10 +161,45 @@ impl Plugin for HudLayoutPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HudLayout>().init_resource::<Unfaded>();
         let _ = app.add_tunable(&HUD_SAFE_PCT).bind_resource(|layout: &mut HudLayout, v| layout.safe_pct = v);
+        app.register_tunables(&[&HUD_LAYOUT_ACTIVE]);
+        app.add_systems(PreUpdate, load_player.run_if(resource_exists_and_changed::<UiProfile>)).add_systems(Update, follow_choice);
         app.configure_sets(PostUpdate, HudPlaceSystems.after(UiSystems::Propagate).before(UiSystems::Content))
             .add_systems(PostUpdate, place_parts.in_set(HudPlaceSystems))
             .add_systems(First, unfade_parts)
             .add_systems(Last, fade_parts);
+    }
+}
+
+/// The file of the player's own arrangement.
+fn player_file(profile: &UiProfile) -> Option<PathBuf> {
+    profile.dir.as_deref().map(|dir| hud_layout_path(dir, &profile.profile.name))
+}
+
+/// The player's own arrangement from the file, once per profile. One that does not read stays as it is, and unused.
+fn load_player(profile: Res<UiProfile>, mut layout: ResMut<HudLayout>, mut loaded: Local<Option<PathBuf>>) {
+    let file = player_file(&profile);
+    if *loaded == file {
+        return;
+    }
+    let read = file.as_deref().map(read_hud_layout).transpose().unwrap_or_else(|e| {
+        log::warn!("HUD layout not read, the default shows until a new one is kept: {e}");
+        None
+    });
+    layout.set_player(read.flatten().unwrap_or_default());
+    *loaded = file;
+}
+
+/// `ui.hud.layout` to the arrangement in use.
+fn follow_choice(tunables: Res<Tunables>, mut layout: ResMut<HudLayout>) {
+    if !tunables.is_changed() {
+        return;
+    }
+    let Some(id) = tunables.id(HUD_LAYOUT_ACTIVE.name()) else { return };
+    // What the framework, the game and its mods set: every layer below the player's.
+    let own = tunables.var(id).layers().take_while(|(by, _)| *by < SetBy::User).last();
+    let choice = [tunables.text(id).to_owned(), own.map_or_else(String::new, |(_, value)| value.to_string())];
+    if layout.choice != choice {
+        layout.choice = choice;
     }
 }
 

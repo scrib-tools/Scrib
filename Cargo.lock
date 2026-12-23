@@ -10395,6 +10395,7 @@ dependencies = [
  "fluent-bundle",
  "imagesize",
  "indexmap",
+ "ron",
  "semver",
  "serde",
  "sf_mods",

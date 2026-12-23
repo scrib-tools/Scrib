@@ -3,6 +3,7 @@
 
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 
+use crate::hud_file::{hud_layout_path, read_hud_layout, write_hud_layout};
 use crate::hud_layout::{
     Anchor9, HUD_SAFE_PCT, HUD_UNITS, HudLayoutDef, HudPartDef, HudPlace, HudScreenSize, HudShown, hud_layouts, hud_parts,
     place_of, register_hud_kinds,
@@ -47,7 +48,7 @@ fn db() -> RecordDb {
 }
 
 fn layout(id: &str, place: HudPlace) -> HudLayoutDef {
-    HudLayoutDef { parts: [(id.to_owned(), place)].into() }
+    HudLayoutDef { parts: [(id.to_owned(), place)].into(), ..HudLayoutDef::default() }
 }
 
 #[test]
@@ -133,4 +134,52 @@ fn a_part_stays_on_the_screen() {
             assert!((-100.01..=0.01).contains(&x), "{screen:?} {anchor:?}: {x}");
         }
     }
+}
+
+fn files(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+/// The player's file is read back as written, and its text in a `define` is a mod's layout.
+#[test]
+fn a_players_file_is_a_layout_in_the_words_of_the_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = hud_layout_path(&dir.path().join("profiles"), "anna.b");
+    assert!(read_hud_layout(&path).unwrap().is_none(), "no file yet");
+    let place = HudPlace { anchor: Some(Anchor9::TopRight), offset: Some((-3.5, 60.0)), opacity: Some(0.6), ..HudPlace::default() };
+    let mut kept = layout("hud.tide", place);
+    kept.parts.insert("hud.moon".into(), HudPlace { shown: Some(HudShown::Never), ..HudPlace::default() });
+    for layout in [HudLayoutDef::default(), kept.clone()] {
+        assert_eq!(write_hud_layout(&path, &layout).unwrap(), None);
+        assert_eq!(read_hud_layout(&path).unwrap(), Some(layout));
+        assert_eq!(files(path.parent().unwrap()), ["anna.b.hud.ron"]);
+    }
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut db = RecordDb::new();
+    register_hud_kinds(&mut db).unwrap();
+    let source = db.add_source("harbour", &[]);
+    let rows = format!("[define(kind: \"ui.hud_layout\", id: \"mine\", value: {text})]");
+    let outcome = apply_record_file(&mut db, source, &rows, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?} in {text}", outcome.errors);
+    assert_eq!(hud_layouts(&db)["mine"], kept);
+}
+
+/// What does not read is moved aside by a new layout, each time under a free name, and never lost.
+#[test]
+fn a_file_that_does_not_read_is_kept_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = hud_layout_path(dir.path(), "anna");
+    for (n, broken) in ["(parts: {", "(partz: {})"].into_iter().enumerate() {
+        std::fs::write(&path, broken).unwrap();
+        assert!(read_hud_layout(&path).is_err(), "{broken}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        let aside = write_hud_layout(&path, &HudLayoutDef::default()).unwrap().expect("moved aside");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), broken);
+        assert_eq!(read_hud_layout(&path).unwrap(), Some(HudLayoutDef::default()));
+        assert_eq!(files(dir.path()).len(), n + 2);
+    }
+    assert_eq!(files(dir.path()), ["anna.hud.broken.ron", "anna.hud.broken2.ron", "anna.hud.ron"]);
 }

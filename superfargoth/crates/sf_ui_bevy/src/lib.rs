@@ -57,6 +57,8 @@ mod tests;
 #[cfg(test)]
 mod tests_display;
 #[cfg(test)]
+mod tests_hud_file;
+#[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
 mod tests_settings;

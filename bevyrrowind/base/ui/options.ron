@@ -20,6 +20,11 @@
     kind: Choice(default: "automatic", options: ["automatic", "drawn", "original"]),
     visible_if: [(setting: "ui.main_menu.look", is: "modern")],
   )),
+  // The arrangements are the `ui.hud_layout` records of the mods; "default" needs none.
+  define(kind: "ui.setting", id: "ui.hud.layout", value: (
+    label: "set-hud-layout", description: "set-hud-layout-desc", page: "interface", group: "hud",
+    kind: Choice(default: "default", options: ["default"], options_from: "hud.layouts"),
+  )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),

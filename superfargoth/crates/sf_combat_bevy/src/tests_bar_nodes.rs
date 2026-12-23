@@ -176,7 +176,7 @@ fn the_target_bar_keeps_its_place_at_another_interface_size_and_fades_with_the_l
     let place = HudPlace { opacity: Some(0.5), scale: Some(2.0), offset: Some((50.0, 50.0)), ..HudPlace::default() };
     let mut layout = app.world_mut().resource_mut::<HudLayout>();
     layout.set_records(&db);
-    layout.set_player(HudLayoutDef { parts: [("hud.target".to_owned(), place)].into() });
+    layout.set_player(HudLayoutDef { parts: [("hud.target".to_owned(), place)].into(), ..HudLayoutDef::default() });
     app.world_mut().entity_mut(me).insert(LockOn(dummy));
     frame(&mut app, 2);
     let theme = Color::srgba(0.1, 0.2, 0.3, 0.8);

@@ -92,7 +92,7 @@ fn offer_themes(registry: Res<UiRegistryRes>, localizer: Option<Res<UiLocalizer>
         && !themes.is_empty()
         && registry.0.theme(stored).is_none()
     {
-        themes.push(SettingOption { id: stored.clone(), label: missing(stored, words) });
+        themes.push(SettingOption { id: stored.clone(), label: missing(stored, "theme-not-installed", words) });
     }
     if store.0.offered(THEMES).unwrap_or_default() != themes {
         for issue in store.0.offer_options(THEMES, themes) {
@@ -101,8 +101,8 @@ fn offer_themes(registry: Res<UiRegistryRes>, localizer: Option<Res<UiLocalizer>
     }
 }
 
-/// A theme's name for the player: its string, else what the record says, a key made readable.
-fn name(key: &str, words: Option<&Localizer>) -> String {
+/// A record's name for the player: its string, else what the record says, a key made readable.
+pub(crate) fn name(key: &str, words: Option<&Localizer>) -> String {
     match words {
         Some(l) if l.has(key) => l.format(key, None).into_owned(),
         _ if key.contains(char::is_whitespace) => key.to_owned(),
@@ -110,10 +110,10 @@ fn name(key: &str, words: Option<&Localizer>) -> String {
     }
 }
 
-fn missing(id: &str, words: Option<&Localizer>) -> String {
-    const KEY: &str = "theme-not-installed";
-    let Some(l) = words.filter(|l| l.has(KEY)) else { return format!("{id} (not installed)") };
+/// The name of a stored id no record has, by the string `key`.
+pub(crate) fn missing(id: &str, key: &str, words: Option<&Localizer>) -> String {
+    let Some(l) = words.filter(|l| l.has(key)) else { return format!("{id} (not installed)") };
     let mut args = FluentArgs::new();
     args.set("name", id.to_owned());
-    l.format(KEY, Some(&args)).into_owned()
+    l.format(key, Some(&args)).into_owned()
 }

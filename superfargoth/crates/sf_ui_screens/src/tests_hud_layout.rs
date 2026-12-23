@@ -76,7 +76,7 @@ fn frames(app: &mut App, n: usize) {
 
 fn lay(app: &mut App, parts: &[(&str, HudPlace)]) {
     let parts = parts.iter().map(|(id, place)| ((*id).to_owned(), *place)).collect();
-    app.world_mut().resource_mut::<HudLayout>().set_player(HudLayoutDef { parts });
+    app.world_mut().resource_mut::<HudLayout>().set_player(HudLayoutDef { parts, ..HudLayoutDef::default() });
     frames(app, 3);
 }
 

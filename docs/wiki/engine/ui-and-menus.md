@@ -94,6 +94,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and
   `unfade_parts` (`First`) multiply colours. A part nobody arranges is never written. `HudBoxes::drawn(id)` gives its box. The game
   loads the records in `mw_player_bevy/src/hud.rs` `add_layout`. A point projected into `Val::Px` is divided by `UiScale`.
+  - *Player's file* (`sf_ui/src/hud_file.rs`): `<profiles>/<profile>.hud.ron`, one `HudLayoutDef` in the words of the records.
+    Read when `UiProfile` arrives or names another file (`load_player`), written only by `HudLayout::keep(layout, profile)`
+    (temporary file, then rename). One that does not read is left alone; `keep` moves it to `<profile>.hud.broken.ron` first.
+  - *Setting* `ui.hud.layout` (row in `bevyrrowind/base/ui/options.ron`): the `ui.hud_layout` under the player's own. The record
+    gone: the game's own (`sf.tunable`), else the parts' defaults (`HudLayout::chosen`). `sf_ui_screens/src/hud_layouts.rs`
+    offers the records as `hud.layouts`, a missing one marked.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
   the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
   counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).

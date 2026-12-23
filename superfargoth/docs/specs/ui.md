@@ -345,7 +345,7 @@ define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "u
 
 ### HUD layout
 
-The HUD's parts stand where a layout puts them (2026-12-22, no player's file, setting or edit screen yet).
+The HUD's parts stand where a layout puts them (2026-12-22; the player's file and the setting 2026-12-23; no edit screen yet).
 
 - **Records.** `ui.hud_part` (id = the one on the part's node; `place`, `move`, `resize`; `framework/records/hud_parts.ron`)
   and `ui.hud_layout` (`parts`: part id to place). A place is `(anchor, offset, scale, opacity, shown)`, each optional. `anchor`
@@ -356,6 +356,12 @@ The HUD's parts stand where a layout puts them (2026-12-22, no player's file, se
   `UiTransform` about the anchor. What others write to those fields meanwhile is kept for the reset.
 - **Opacity**: colours multiplied in `Last`, put back in `First`. Bevy 0.20 extracts a node again only when a component of it
   changed, so a change of the opacity is reported once. `Never` is opacity 0; `Display` and `Visibility` stay the part's own.
+- **The player's own** lies beside the profile, `<profile>.hud.ron`: one layout in the words of the record files, so its text in a
+  `define` is a mod's layout. Written only when the player keeps one, whole (temporary file, then rename). A file that does not
+  read changes nothing and stays; keeping a new layout moves it aside (`<profile>.hud.broken.ron`, then `broken2`).
+- **Setting `ui.hud.layout`**: the arrangement under the player's own, `default` (needs no record) or a `ui.hud_layout` id. `label` is
+  the option's text. A pick whose mod is gone stays stored and in the list, marked; the game's own shows meanwhile.
+  The player's own stays on top when another arrangement is picked (decided by the agents, owner to confirm).
 - **One more part or layout needs:** a file for a layout or a new default; a new part needs its node (`HudPart`) and a record.
 - **Decided by the agents, owner to confirm:** the enemy bar over a head, the crosshair and the mark on a locked target can only
   be faded, the mark with the crosshair; a record or layout that names an anchor without an offset starts at offset 0, for an offset
