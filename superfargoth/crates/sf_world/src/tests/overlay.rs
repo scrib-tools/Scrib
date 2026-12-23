@@ -275,6 +275,174 @@ fn a_v1_overlay_loads_with_no_deltas() {
     assert!(PlacementOverlay::from_bytes(&postcard::to_stdvec(&v9).unwrap()).is_err());
 }
 
+/// The overlay [`V2_BYTES`] was written from: one of everything v2 holds.
+fn lived_in() -> PlacementOverlay {
+    let mut o = PlacementOverlay::new();
+    let chair = placement("chair", DVec3::new(20.0, 1.0, 10.0), Some("small.mesh"), PlacementClass::Dynamic);
+    o.remove(PlacementId(7));
+    o.move_to(&chair, &Location::new(ws("world"), WorldPos::from_f64(DVec3::new(12.0, 1.0, 14.0))), Quat::IDENTITY);
+    o.mark(chair.id, ResetClass::Broken, 1234);
+    let cup = o.spawn(ws("cave"), placement("cup", DVec3::new(14.0, 1.0, 12.0), None, PlacementClass::Dynamic));
+    o.set_state(cup, "physics", vec![4, 5]);
+    o
+}
+
+/// [`lived_in`] as the last build that wrote format v2 saved it. Never regenerate it: players have these bytes.
+const V2_BYTES: &str = "5346574f02010701c5aadc99aac5e3ac9ff69efcdee591cc8f8f030101c5aadc99aac5e3ac9ff69efcdee591cc8f8f03010770687973696373\
+                        020405060463617665057468696e670363757005776f726c640563686169720a736d616c6c2e6d6573680200c5aadc99aac5e3ac9ff69efcde\
+                        e591cc8f8f03010200000000000060410000803f000040410000000000000000000000000000803f00010003e8e4cb93a0c6a490d4a9dafbba\
+                        a3958ecca703010406000000000040410000803f000060410000000000000000000000000000803f000100";
+/// The rest of it: the reset stamps, which v1 did not have.
+const V2_DELTAS: &str = "01e8e4cb93a0c6a490d4a9dafbbaa3958ecca70304d209";
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+/// The saved bytes of the older formats: v1, then v2.
+fn older_bytes() -> [Vec<u8>; 2] {
+    let mut v1 = unhex(V2_BYTES);
+    v1[4] = 1; // the version, after the magic
+    [v1, unhex(&format!("{V2_BYTES}{V2_DELTAS}"))]
+}
+
+/// DQ-7: the bytes of older saves load whole, with nothing hidden; saved again they are format v3 and still the same.
+#[test]
+fn older_overlay_bytes_load_with_nothing_hidden() {
+    let [v1, v2] = older_bytes();
+    let chair = PlacementId::from_key("test", b"chair");
+    let mut without_stamps = lived_in();
+    without_stamps.mark(chair, ResetClass::Pinned, 0);
+    for (bytes, want) in [(v1, without_stamps), (v2, lived_in())] {
+        let o = PlacementOverlay::from_bytes(&bytes).unwrap();
+        assert_eq!(o, want, "format v{}", bytes[4]);
+        assert!(o.is_removed(PlacementId(7)) && o.placed(chair).is_some());
+        assert_eq!(o.disabled().count(), 0);
+        let again = o.to_bytes();
+        assert_eq!(again[4], 3, "written as v3");
+        assert_eq!(PlacementOverlay::from_bytes(&again).unwrap(), want);
+    }
+}
+
+/// DQ-7: a blob cut short anywhere, of any format, and one of a format this build does not know (a newer build's) are
+/// refused, never half read.
+#[test]
+fn a_cut_or_newer_overlay_is_refused() {
+    let mut o = lived_in();
+    assert!(o.set_disabled(PlacementId(9), true));
+    let v3 = o.to_bytes();
+    let [v1, v2] = older_bytes();
+    for bytes in [&v1, &v2, &v3] {
+        assert!(PlacementOverlay::from_bytes(bytes).is_ok());
+        for end in 0..bytes.len() {
+            assert!(PlacementOverlay::from_bytes(&bytes[..end]).is_err(), "v{} cut at {end} of {}", bytes[4], bytes.len());
+        }
+    }
+    for version in [0, 4, 9] {
+        let mut other = v3.clone();
+        other[4] = version;
+        let err = PlacementOverlay::from_bytes(&other).unwrap_err();
+        assert!(matches!(err, CodecError::Version { found, expected: 3 } if found == u16::from(version)), "{err}");
+    }
+}
+
+/// DQ-7: a hidden placement is left out of its cell and `hidden_in` lists it instead, authored, moved or spawned;
+/// moving it, removing it and putting it back never show it, only `set_disabled(false)` does.
+#[test]
+fn a_hidden_placement_stays_hidden_wherever_it_goes_until_shown() {
+    let params = IndexParams::default();
+    let at = |x: f64| DVec3::new(x, 1.0, 10.0);
+    let guard = placement("guard", at(10.0), None, PlacementClass::Actor);
+    let lamp = placement("lamp", at(20.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let far = placement("far", at(150.0), None, PlacementClass::Dynamic);
+    let (pages, _) = build_pages(&params, vec![guard.clone(), lamp.clone(), far.clone()], &models);
+    let page = &pages[0];
+    let (home, next) = (params.partition.cell_of(guard.transform.pos), params.partition.cell_of(far.transform.pos));
+    let hidden = |o: &PlacementOverlay, world: &str, cell| {
+        let indexed = page.cell(cell).map_or(&[][..], |c| &c.placements[..]);
+        o.hidden_in(&ws(world), page.partition, cell, indexed)
+    };
+    let ids = |list: Vec<IndexedPlacement>| list.iter().map(|p| p.placement.id).collect::<Vec<_>>();
+    let mut shown = vec![guard.id, lamp.id];
+    shown.sort_unstable();
+    let sorted = |mut v: Vec<PlacementId>| {
+        v.sort_unstable();
+        v
+    };
+
+    let mut o = PlacementOverlay::new();
+    assert!(!o.set_disabled(guard.id, false), "it was shown already");
+    assert!(o.set_disabled(guard.id, true));
+    assert!(!o.set_disabled(guard.id, true), "hidden already: nothing changed");
+    assert!(o.is_disabled(guard.id) && !o.is_removed(guard.id));
+    assert_eq!(cell_ids(&o, "world", page, home), [lamp.id]);
+    let indexed = page.cell(home).unwrap().placements.iter().find(|p| p.placement.id == guard.id).unwrap();
+    assert_eq!(hidden(&o, "world", home), std::slice::from_ref(indexed), "as the index has it, its radius too");
+    assert!(hidden(&o, "world", next).is_empty());
+
+    // Moved while hidden: hidden in the cell it is in now, and nowhere else.
+    let there = Location::new(ws("world"), WorldPos::from_f64(at(140.0)));
+    o.move_to(&guard, &there, Quat::IDENTITY);
+    assert_eq!(cell_ids(&o, "world", page, next), [far.id]);
+    assert_eq!(cell_ids(&o, "world", page, home), [lamp.id]);
+    assert!(hidden(&o, "world", home).is_empty());
+    let in_next = hidden(&o, "world", next);
+    assert_eq!((in_next[0].placement.transform.pos, in_next[0].radius, in_next.len()), (there.pos, 0.0, 1));
+    // Back home, still hidden; saved and loaded, still hidden.
+    o.place(ws("world"), guard.clone());
+    assert_eq!(cell_ids(&o, "world", page, home), [lamp.id]);
+    let mut o = PlacementOverlay::from_bytes(&o.to_bytes()).unwrap();
+    assert_eq!(o.disabled().collect::<Vec<_>>(), [guard.id]);
+
+    // Removed wins over hidden, and putting it back leaves it hidden.
+    o.remove(guard.id);
+    assert!(o.is_removed(guard.id) && o.is_disabled(guard.id));
+    assert!(hidden(&o, "world", home).is_empty(), "nothing to show");
+    o.set_disabled(guard.id, false);
+    assert_eq!(cell_ids(&o, "world", page, home), [lamp.id], "shown again, but it is gone");
+    o.set_disabled(guard.id, true);
+    o.place(ws("world"), guard.clone());
+    assert_eq!(cell_ids(&o, "world", page, home), [lamp.id]);
+    assert!(o.set_disabled(guard.id, false));
+    assert_eq!(sorted(cell_ids(&o, "world", page, home)), shown);
+    assert!(hidden(&o, "world", home).is_empty());
+
+    // A spawned one: hidden and shown the same way; once removed it is forgotten, flag included.
+    let cup = o.spawn(ws("world"), placement("cup", at(12.0), None, PlacementClass::Dynamic));
+    o.set_disabled(cup, true);
+    assert_eq!(sorted(cell_ids(&o, "world", page, home)), shown);
+    assert_eq!(ids(hidden(&o, "world", home)), [cup]);
+    assert!(hidden(&o, "cave", home).is_empty(), "another worldspace");
+    o.remove(cup);
+    assert_eq!(o.disabled().count(), 0);
+}
+
+/// DQ-7: a reset undoes what the world may undo by itself. Who is hidden is the story's: an authored placement goes home
+/// and stays hidden; a spawned one is forgotten, flag included.
+#[test]
+fn a_reset_never_shows_a_hidden_placement() {
+    let params = IndexParams::default();
+    let chair = placement("chair", DVec3::new(20.0, 1.0, 10.0), Some("small.mesh"), PlacementClass::Dynamic);
+    let (pages, _) = build_pages(&params, vec![chair.clone()], &models);
+    let page = &pages[0];
+    let home = params.partition.cell_of(chair.transform.pos);
+    let indexed = &page.cell(home).unwrap().placements[..];
+
+    let mut o = PlacementOverlay::new();
+    o.move_to(&chair, &Location::new(ws("world"), WorldPos::from_f64(DVec3::new(12.0, 1.0, 14.0))), Quat::IDENTITY);
+    o.mark(chair.id, ResetClass::Broken, 0);
+    let junk = o.spawn(ws("world"), placement("junk", DVec3::new(14.0, 1.0, 12.0), None, PlacementClass::Dynamic));
+    o.mark(junk, ResetClass::Ephemeral, 0);
+    o.set_disabled(chair.id, true);
+    o.set_disabled(junk, true);
+
+    assert_eq!(o.reconcile(&ws("world"), page.partition, home, indexed, 10, |_, _| Some(5)).len(), 2);
+    assert!(o.placed(chair.id).is_none() && !o.is_spawned(junk));
+    assert_eq!(o.disabled().collect::<Vec<_>>(), [chair.id]);
+    assert!(cell_ids(&o, "world", page, home).is_empty());
+    assert_eq!(o.hidden_in(&ws("world"), page.partition, home, indexed), indexed, "at its authored place");
+}
+
 /// An overlay from before a removal dropped the earlier stamp: a used and taken object's `State` stamp goes on load, a
 /// break's stamp, a standing object's and a taken one's other classes stay.
 #[test]

@@ -196,6 +196,10 @@ pub struct LadderDef {
     pub chain: SmallVec<[Vec3; 4]>,
     /// Rung spacing, m.
     pub rung_spacing: f32,
+    /// The clip family a climber shows: `<clips>.up` (a loop whose root rises), `.down` and `.idle` (each optional). None:
+    /// it keeps its standing pose.
+    #[serde(default)]
+    pub clips: Option<String>,
 }
 
 /// A pose slot plus a job set (IN42 builds the job loop).

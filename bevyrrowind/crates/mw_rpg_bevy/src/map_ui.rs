@@ -45,7 +45,7 @@ use sf_rpg::PlayerId;
 use sf_tunables_bevy::TunableSystems;
 use sf_ui::{Layer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{LoadingScreen, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapTiles, ScreenLabels, ScreenSystems};
+use sf_ui_screens::{LoadingScreen, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapTiles, ScreenSystems};
 use sf_world_bevy::{FadeTransition, PlayerPlace};
 
 use crate::dialogue::crime_hooks::ShowMapRequest;
@@ -155,7 +155,7 @@ pub fn add(app: &mut App, data: Option<MapData>) {
     // Once, before anything of the first `Update` (a load) needs the book.
     app.add_systems(PreUpdate, index_places.after(TunableSystems::Bind).run_if(resource_exists::<MapPlaces>));
     app.add_systems(Update, show_map.run_if(on_message::<ShowMapRequest>.and_then(resource_exists::<MapData>)));
-    app.add_systems(Update, (localize_labels.run_if(resource_exists_and_changed::<UiLocalizer>), pins_full.run_if(on_message::<MapCommandDone>)));
+    app.add_systems(Update, pins_full.run_if(on_message::<MapCommandDone>));
     // The screens' plugin has it too; a world without screens still runs the condition.
     app.add_message::<MapScreenEvent>();
     app.add_systems(Update, pin.after(ScreenSystems::Input).run_if(on_message::<MapScreenEvent>));
@@ -215,16 +215,6 @@ fn pins_full(mut done: MessageReader<MapCommandDone>, localizer: Option<Res<UiLo
     let full = done.read().filter(|d| matches!(d.result, Err(MapError::Pin(PinError::PinsFull)))).count() > 0;
     if let (true, Some(mut toasts)) = (full, toasts) {
         toasts.push(localizer.map_or_else(|| "map-pins-full".to_owned(), |l| l.0.format("map-pins-full", None).into_owned()));
-    }
-}
-
-/// The map's own words, from the Fluent file (English fallbacks in `ScreenLabels::default`).
-fn localize_labels(localizer: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
-    let labels = &mut *labels;
-    for (field, key) in [(&mut labels.map_pin, "map-pin"), (&mut labels.map_unpin, "map-unpin")] {
-        if localizer.0.has(key) {
-            *field = localizer.0.format(key, None).into_owned();
-        }
     }
 }
 

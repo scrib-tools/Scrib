@@ -47,7 +47,7 @@ pub mod surf;
 #[cfg(feature = "weather")]
 pub mod weather;
 
-pub use contacts::{ContactAudio, ContactSound, PlaySoundScaled, SlideVoice};
+pub use contacts::{ContactAudio, ContactSound, ImpactsOn, PlaySoundScaled, SlideVoice};
 pub use mood::{Moods, MusicFacts};
 pub use sound::Sound;
 
@@ -246,6 +246,7 @@ struct Due;
 impl Plugin for SfAudioPlugin {
     fn build(&self, app: &mut App) {
         mood::add(app);
+        contacts::add(app);
         app.init_resource::<AudioMixer>()
             .init_resource::<ListenerOutdoors>()
             .init_resource::<AudioVolumes>()
@@ -254,7 +255,6 @@ impl Plugin for SfAudioPlugin {
             .init_resource::<AmbienceLoops>()
             .init_resource::<Music>()
             .init_resource::<OneShotSets>()
-            .init_resource::<ContactAudio>()
             .insert_resource(AudioBank(self.bank.clone()))
             .insert_resource(Playback(self.playback))
             .init_resource::<BrokenSounds>()

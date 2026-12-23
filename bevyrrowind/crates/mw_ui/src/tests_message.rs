@@ -336,5 +336,6 @@ fn key_names_in_a_text_become_the_bound_key() {
     let key = |word: &str| (word == "journal").then(|| "J".to_owned());
     assert_eq!(expand_actions("Press ^ActionJournal to use", &key), "Press J to use");
     assert_eq!(expand_actions("^actionjournal, ^ActionRestMenu.", &key), "J, RestMenu.");
+    assert_eq!(expand_actions("50% off, %ActionJournal", &key), "50% off, J", "a book's text writes either sign");
     assert_eq!(expand_actions("2^3 é^ ^PCName ^action", &key), "2^3 é^ ^PCName ^action", "nothing else changes");
 }

@@ -261,6 +261,42 @@ fn a_book_image_is_the_first_file_there_is() {
     assert_eq!(image_url("other://zorp.png", has), "other://zorp.png");
 }
 
+/// Nobody speaks in a book: its `%Name` and `%Race` are the reader's, a rank is nobody's.
+#[test]
+fn a_book_calls_its_reader_by_name() {
+    let text = page_of("Know, %Name, last of the %Race: %Rank%Faction-");
+    assert!(text.contains("Know, Ilbe, last of the Marshfolk: -"), "{text}");
+}
+
+#[test]
+fn a_book_names_the_players_key() {
+    let text = page_of("Press %ActionJump, or ^ActionCrouch.");
+    assert!(text.contains("Press P, or O."), "{text}");
+}
+
+/// The page of a made-up book saying `text`, read by Ilbe of the Marshfolk, who jumps with P and sneaks with O.
+fn page_of(text: &str) -> String {
+    use mw_controls_bevy::Control;
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source("test", &[]);
+    let book = Book { id: "zorp tract".into(), text: format!("{text}<BR>"), ..Book::default() };
+    db.define(src, RecordId::new("zorp tract"), book).unwrap();
+    let folk = tes3::esp::Race { id: "zorpfolk".into(), name: "Marshfolk".into(), ..Default::default() };
+    db.define(src, RecordId::new("zorpfolk"), folk).unwrap();
+    let mut app = app(Arc::new(db));
+    let reader_is = crate::chargen::PlayerIdentity { name: "Ilbe".into(), race: RecordId::new("zorpfolk"), ..Default::default() };
+    app.world_mut().resource_mut::<Rpg>().set_player_identity(Some(&reader_is));
+    let mut keymap = mw_controls_bevy::keymap();
+    for (control, key) in [(Control::Jump, "key:KeyP"), (Control::Sneak, "key:KeyO")] {
+        keymap.set(&control.id(), sf_ui::Device::Kbm, &[key]).unwrap();
+    }
+    app.insert_resource(sf_ui_bevy::UiKeymap(keymap));
+    app.world_mut().write_message(ReadOpen { item: RecordId::new("zorp tract"), from: ReadFrom::Bag });
+    app.update();
+    format!("{:?}", reader(&mut app).1.doc)
+}
+
 /// The first quest's directions, as the player finds them in the bag at the start.
 #[test]
 fn real_install_the_first_directions_name_the_player() {

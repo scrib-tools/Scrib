@@ -314,6 +314,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     }
     if !perf.off.has(Part::Physics) {
         mw_walkers_bevy::physics::add(&mut app, options.store.clone(), (*manifest).clone(), options.physics_debug, options.actors.clone());
+        crate::item_surfaces::add(&mut app);
         // Deaths stay testable (owner 2026-11-02: replaces the `I` debug key, PH-14/PH-16).
         sf_console_bevy::ConsoleAppExt::add_console_command(
             &mut app,
@@ -908,12 +909,12 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::leave::add(&mut app, options.start_in_main_menu);
     // A crash's report, and what the next start says of it (`crash_report.rs`; after `DefaultPlugins`, whose panic hook it goes before).
     crate::crash_report::add(&mut app, options.start_in_main_menu);
-    // The Display page (`display_page.rs`) first, for its place before Graphics; the release start opens the window as saved.
+    // The Display page (`display_page.rs`) before the store is made; the release start opens the window as saved.
     match crate::display_page::plugin(&vfs, options.start_in_main_menu && perf.resolution.is_none()) {
         Ok(page) => _ = app.add_plugins(page),
         Err(e) => warn!("display page: {e}"),
     }
-    crate::pause_menu::add(&mut app);
+    crate::pause_menu::add(&mut app, options.actors.as_deref());
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
     app.add_plugins(crate::advanced_page::AdvancedPagePlugin { apply_saved: options.menu_graphics && !bench });

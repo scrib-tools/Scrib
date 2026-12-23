@@ -13,6 +13,7 @@
 //! - [`ids`] and [`convert`]: stable identities and unit/axis conversion.
 
 pub mod changes;
+pub mod item_surfaces;
 pub mod convert;
 pub mod groundcover;
 pub mod ids;

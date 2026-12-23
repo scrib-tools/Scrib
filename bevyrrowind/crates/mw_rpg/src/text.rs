@@ -1,4 +1,7 @@
-//! Dialogue text macros (rpg-adapter.md "Text"; `OpenMW` `Interpreter::fixDefinesDialog`).
+//! Text macros of dialogue lines, script messages and books (rpg-adapter.md "Text"), after `OpenMW` (GPL-3.0) `5ce1fd46`
+//! `components/interpreter/defines.cpp`: `fixDefinesDialog` for a line somebody says, `fixDefinesMsgBox` and
+//! `fixDefinesBook` for a text nobody says ([`Macro::unspoken`]). The key names (`^ActionJournal`) are the UI's
+//! (`mw_ui::message::expand_actions`).
 
 /// A dialogue macro (`%PCName`, `^Name`, ...).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -16,6 +19,20 @@ pub enum Macro {
     Rank,
     NextRank,
     Cell,
+}
+
+impl Macro {
+    /// What the macro stands for where nobody speaks (a script's message, a book's page): the speaker's name, race and
+    /// class are the player's, faction and ranks are nothing (`None`: an empty text).
+    pub fn unspoken(self) -> Option<Self> {
+        Some(match self {
+            Self::Name => Self::PcName,
+            Self::Race => Self::PcRace,
+            Self::Class => Self::PcClass,
+            Self::PcRank | Self::PcNextRank | Self::Faction | Self::Rank | Self::NextRank => return None,
+            Self::PcName | Self::PcRace | Self::PcClass | Self::PcCrimeLevel | Self::Cell => self,
+        })
+    }
 }
 
 /// Names, longest first so a prefix match picks the longest (`PCName` before `Name`).

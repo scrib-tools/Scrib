@@ -217,6 +217,9 @@ pub fn emission_names(model: &Model) -> Vec<String> {
     out
 }
 
+/// Cycles of a controller written out over one timeline.
+const MAX_CYCLES: f32 = 50_000.0; // tunables: const (a memory guard, fits `u16`; a second-long loop fills half a day)
+
 /// A particle system's emission window on the animation timeline, as
 /// `(time, 1 emitting / 0 not)` step keys from time 0 to `end` (or the
 /// controller's stop, if later). The actor's animation time is the
@@ -252,10 +255,18 @@ pub fn emission_keys(system: &ParticleSystem, end: f32) -> Vec<(f32, f32)> {
     let mut times = Vec::new();
     if period.is_finite() {
         // The period holding animation time 0, then on to `end`.
-        let mut k = ((timing.phase - timing.start) / period).floor();
-        while to_time(0.0, k) < end {
+        let first = ((timing.phase - timing.start) / period).floor();
+        let cycles = (end - to_time(0.0, first)) * timing.frequency / period;
+        if cycles.is_nan() || cycles > MAX_CYCLES {
+            return vec![(0.0, 1.0)]; // too fast to tell apart from a steady stream, or times that are no numbers
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // at most MAX_CYCLES
+        for i in 0..=cycles.max(0.0).ceil() as u16 {
+            let k = first + f32::from(i);
+            if to_time(0.0, k) >= end {
+                break;
+            }
             times.extend(edges.iter().map(|&u| to_time(u, k)));
-            k += 1.0;
         }
     } else {
         times.extend(edges.iter().map(|&u| to_time(u, 0.0)));
@@ -314,6 +325,17 @@ mod tests {
         assert_eq!(keys, [(0.0, 1.0), (2.0, 0.0)]);
         // No window: always on.
         assert_eq!(emission_keys(&system((0.0, 0.0), (0.0, 4.0), Cycle::Loop), 10.0), [(0.0, 1.0)]);
+    }
+
+    /// Damaged files: a cycle of no length to speak of, times that are no numbers, a phase where one cycle no longer counts.
+    #[test]
+    fn wild_controller_times_end() {
+        let fast = emission_keys(&system((0.0, 1.0e-9), (0.0, 4.0e-9), Cycle::Loop), 600.0);
+        assert_eq!(fast, [(0.0, 1.0)]);
+        assert_eq!(emission_keys(&system((1.0, 2.0), (0.0, 4.0), Cycle::Loop), f32::INFINITY), [(0.0, 1.0)]);
+        let mut late = system((1.0, 2.0), (0.0, 4.0), Cycle::Loop);
+        late.timing.phase = 1.0e30;
+        assert!(emission_keys(&late, 600.0).len() < 1000);
     }
 
     #[test]

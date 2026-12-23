@@ -386,7 +386,7 @@ fn the_dev_sample_weapon_and_shirt_equip_over_real_records() {
     }
     for item in ["iron dagger", "common_shirt_01"] {
         let stack = rpg.state.pc.loadout.inventory().stacks().iter().find(|s| s.item.as_str() == item).unwrap().id;
-        assert_eq!(super::toggle_equip(&rules, &mut rpg.state.pc.loadout, stack, None), Ok(true), "{item} equips");
+        assert_eq!(super::toggle_equip(&rules, &mut rpg.state.pc.loadout, &UseItemRequest { player: PlayerId::HOST, stack, slot: None }), Ok(true), "{item} equips");
     }
     assert_eq!(super::hands(&rpg), vec!["iron dagger".to_owned()]);
 }

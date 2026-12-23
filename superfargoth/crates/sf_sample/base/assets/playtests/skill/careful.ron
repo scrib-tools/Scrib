@@ -1,0 +1,12 @@
+// Waits out of reach, backs off from nearly every blow it sees coming, and swings only after one (fields: `Skill` in
+// superfargoth/crates/sf_playtest/src/skill.rs). One more kind of player is one more file here. All numbers are guesses.
+(
+    reaction_ticks: 15,
+    reaction_spread_ticks: 4,
+    sees_m: 40.0,
+    sees_deg: 50.0,
+    turns_deg_s: 360.0,
+    stands_m: 1.6,
+    defends: (how: StepBack, chance: 0.95),
+    swings: (at_m: 0.7, into: [Recovering, Hurt], most: 2, every_ticks: 26, spread_ticks: 3, aim_error_deg: 10.0),
+)

@@ -78,8 +78,8 @@ pub struct ServiceScreenEvent {
     pub intent: ServiceIntent,
 }
 
-/// Fixed strings of the service screens, already localized by the app (English fallbacks
-/// here), and the app's table for the `LabelRef` keys services carry (row labels, titles,
+/// Fixed strings of the service screens (English here; their Fluent ids are the table in `stock_words.rs`, where a new
+/// field needs its row), and the app's table for the `LabelRef` keys services carry (row labels, titles,
 /// refusal reasons). A key missing from `texts` shows as itself.
 #[derive(Resource, Clone, Debug)]
 pub struct ServiceLabels {

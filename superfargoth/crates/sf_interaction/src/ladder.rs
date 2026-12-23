@@ -98,3 +98,49 @@ pub fn nearest_end(slot: &SlotDef, ladder: &LadderDef, s_m: f32, valid: impl Fn(
     let left = |e: &Entrance| if e.side == Side::Top { length(ladder) - s_m } else { s_m };
     slot.entrances.iter().filter(|e| valid(e)).min_by(|a, b| left(a).total_cmp(&left(b))).copied()
 }
+
+/// What a climber shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClimbClip {
+    #[default]
+    Up,
+    Down,
+    /// At rest where its hands and feet fit: the climb loops' start.
+    Idle,
+}
+
+/// Slower than this a climber is still, m/s.
+// tunables: const (zero of a speed read back, not feel)
+const STILL_MPS: f32 = 1e-3;
+
+/// The clip for a climber `s_m` up the chain at `speed_mps`, that showed `was`: its way's loop; still, that loop goes on
+/// being held, or [`ClimbClip::Idle`] within `idle_near` (a share of the loop, whose length is `loop_m`) of the loop's start.
+#[must_use]
+pub fn climb_clip(was: ClimbClip, s_m: f32, speed_mps: f32, loop_m: f32, idle_near: f32) -> ClimbClip {
+    if speed_mps > STILL_MPS {
+        return ClimbClip::Up;
+    }
+    if speed_mps < -STILL_MPS {
+        return ClimbClip::Down;
+    }
+    let up = climb_share(ClimbClip::Up, s_m, loop_m);
+    match was {
+        _ if up.min(1.0 - up) < idle_near => ClimbClip::Idle,
+        ClimbClip::Down => ClimbClip::Down,
+        ClimbClip::Up | ClimbClip::Idle => ClimbClip::Up,
+    }
+}
+
+/// How far through its loop `clip` is, in [0, 1), for a climber `s_m` up the chain whose loop climbs `loop_m`. The place
+/// alone decides it, so a grip stays on its rung: the way down runs through the loop's poses backwards, and a loop made for
+/// it starts where the way up does. 0 for [`ClimbClip::Idle`], which runs on time, and for a loop that climbs nothing.
+#[must_use]
+pub fn climb_share(clip: ClimbClip, s_m: f32, loop_m: f32) -> f32 {
+    let loops = s_m / loop_m;
+    if clip == ClimbClip::Idle || loop_m <= 0.0 || !loops.is_finite() {
+        return 0.0;
+    }
+    let share = if clip == ClimbClip::Down { -loops } else { loops }.rem_euclid(1.0);
+    // `rem_euclid` rounds a hair below 0 up to 1.
+    if share < 1.0 { share } else { 0.0 }
+}

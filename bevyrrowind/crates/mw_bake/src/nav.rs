@@ -136,13 +136,37 @@ pub fn classes() -> Vec<BuildConfig> {
 /// # Errors
 /// A move rule file is missing or does not load.
 pub fn linked_classes(vfs: &Vfs, t: &Tunables) -> Result<Vec<BuildConfig>, String> {
-    let mut rules = RuleSetBuilder::new();
-    for path in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH] {
-        let bytes = VfsPath::new(path).map_err(|e| e.to_string()).and_then(|p| vfs.read(&p).map_err(|e| e.to_string()));
-        let text = String::from_utf8(bytes.map_err(|e| format!("{path}: {e}"))?).map_err(|e| format!("{path}: {e}"))?;
-        rules.add_ron(&Origin::Framework, text.trim_start_matches('\u{feff}'));
+    // A rule may name one of another file, so each file is judged with the lowest (the framework's) version of the other,
+    // and a mod's that breaks the set is left out for the one below it.
+    let paths = [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH];
+    let build = |texts: &[String; 2]| {
+        let mut set = RuleSetBuilder::new();
+        for text in texts {
+            set.add_ron(&Origin::Framework, text);
+        }
+        set.build().map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
+    };
+    let mut texts = [String::new(), String::new()];
+    for (text, path) in texts.iter_mut().zip(paths) {
+        let p = VfsPath::new(path).map_err(|e| format!("{path}: {e}"))?;
+        let lowest = *vfs.providers(&p).first().ok_or_else(|| format!("{path}: not found"))?;
+        let bytes = vfs.source(lowest).read(&p).map_err(|e| format!("{path}: {e}"))?;
+        String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?.trim_start_matches('\u{feff}').clone_into(text);
     }
-    let rules = rules.build().map_err(|e| format!("move rules: {e:?}"))?;
+    for (i, path) in paths.into_iter().enumerate() {
+        let p = VfsPath::new(path).map_err(|e| format!("{path}: {e}"))?;
+        let with = |text: &str| {
+            let mut set = texts.clone();
+            text.clone_into(&mut set[i]);
+            build(&set).map(|_| set)
+        };
+        let (set, refused) = vfs.read_parsed(&p, with);
+        for line in refused {
+            eprintln!("nav links: {line}");
+        }
+        texts = set.unwrap_or(texts);
+    }
+    let rules = build(&texts).map_err(|e| format!("move rules: {e}"))?;
     let mut classes = classes();
     for c in classes.iter_mut().filter(|c| c.class.id == HUMANOID) {
         let (height, radius) = (c.class.height, c.class.radius);
