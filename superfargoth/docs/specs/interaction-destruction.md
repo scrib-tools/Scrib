@@ -126,7 +126,8 @@ on an `ignore_external` def (Bethesda's flag: only a quest breaks it).
 
 **Blows (C14), as built.** `sf_interaction_bevy` `blow.rs` (`physics`): a `Blow { id, amount, kind, culprit, rays, radius, way }` on
 every tick a weapon can hit; each ray is a sphere cast, the first body stops it; one `PropDamage` per `BlowId` and object, and a
-`BlowLanded` (point, normal, material) for its look. `BlowWay::Swing` also meets what stands low under the way: at most
+`BlowLanded` (point, normal, material) for its look and sound (the host's: a record per material name in `sf.fx.surface` and
+`sf.audio.impact`; where the swing's wall ray meets the same fixed body, the object's effect stands alone). `BlowWay::Swing` also meets what stands low under the way: at most
 `interact.blow.low_m` (m, 0-3, `Guess` 1.6, 0 = off) below it, within its reach, nothing between it and the hilt (a level swing at
 1.25 m passes 0.45 m over a 0.8 m crate). `BlowWay::Flight` (for what flies) is spent on the first object: the host writes one from tick to tick
 over the whole flight, for a flight passes light loose things and only its end is a hit in combat. Written by who knows the weapon, from combat's `BladeSwept`

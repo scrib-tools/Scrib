@@ -55,6 +55,10 @@ impact! {
         "One thing makes at most one hit sound in this time, unless it is hit much harder";
     IMPACT_OVERRIDE_RATIO: "audio.impact.override_ratio" = 2.0, 1.0..20.0, Unit::Ratio, override_ratio,
         "So many times harder than its last hit, a thing sounds again at once";
+    IMPACT_BLOW_NS: "audio.impact.blow_ns" = 10.0, 0.0..200.0, Unit::None, blow_ns,
+        "How hard a weapon's blow on an object counts (N·s): which of its material's sounds it reaches";
+    IMPACT_BLOW_VOLUME: "audio.impact.blow_volume" = 1.0, 0.0..1.0, Unit::Ratio, blow_volume,
+        "How loud a weapon's blow on an object is, times the sound's own volume";
     IMPACT_SLIDE_MIN: "audio.impact.slide_min_mps" = 0.4, 0.0..10.0, Unit::None, slide_min,
         "A thing that slides is heard from this speed (m/s)";
     IMPACT_SLIDE_FULL: "audio.impact.slide_full_mps" = 3.0, 0.1..50.0, Unit::None, slide_full,
@@ -88,6 +92,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPACT_COOLDOWN_S,
     &IMPACT_OVERRIDE_RATIO,
     &IMPACT_MAX_PER_TICK,
+    &IMPACT_BLOW_NS,
+    &IMPACT_BLOW_VOLUME,
     &IMPACT_SLIDE_MIN,
     &IMPACT_SLIDE_FULL,
     &IMPACT_SLIDE_MIN_LEVEL,
