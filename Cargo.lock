@@ -9810,6 +9810,7 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_app_bevy",
  "sf_base",
  "sf_camera",
  "sf_camera_bevy",
@@ -9831,6 +9832,7 @@ dependencies = [
  "sf_rpg",
  "sf_rpg_ui",
  "sf_save",
+ "sf_save_bevy",
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_tunables",
@@ -9842,6 +9844,7 @@ dependencies = [
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
+ "tempfile",
  "toml",
  "workspace-hack",
 ]

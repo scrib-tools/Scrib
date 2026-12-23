@@ -8,4 +8,7 @@
   define(kind: "sample.item", id: "sample/plank", value: (
     name: "item-plank", interact: "sample/item", shape: Box(size: (0.15, 0.1, 0.6)), material: Orange, hold: (0.4, 0.8, 0.25),
   )),
+  define(kind: "sample.item", id: "sample/medal", value: (
+    name: "item-medal", interact: "sample/item", shape: Box(size: (0.2, 0.2, 0.05)), material: Yellow, hold: (0.4, 0.8, 0.25),
+  )),
 ]

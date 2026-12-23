@@ -6,8 +6,12 @@ mod attack;
 mod death;
 mod door;
 mod fight;
+mod guide;
 mod items;
+mod job;
+mod menu;
 mod playtest;
+mod save;
 mod start;
 mod talk;
 mod use_objects;
@@ -34,27 +38,52 @@ struct Run {
 
 impl Run {
     fn new(content: Content) -> Self {
-        Self::with(content, |_| {})
+        Self::saving(content, None)
     }
 
     /// `more` adds to the app before its first frame.
     fn with(content: Content, more: impl FnOnce(&mut App)) -> Self {
+        Self::built(content, None, false, more)
+    }
+
+    /// With its saves below `folder`.
+    fn saving(content: Content, folder: Option<&std::path::Path>) -> Self {
+        Self::opened(content, folder, false)
+    }
+
+    /// On the main menu, or in the level.
+    fn opened(content: Content, folder: Option<&std::path::Path>, menu: bool) -> Self {
+        Self::built(content, folder, menu, |_| {})
+    }
+
+    fn built(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
-        app.add_plugins((content.styles(), MinimalPlugins, TransformPlugin, InputPlugin))
+        let styles = content.styles();
+        let mut game = SamplePlugin::new(content).expect("the files are sound");
+        if let Some(folder) = folder {
+            game = game.saving_in(folder);
+        }
+        if menu {
+            game = game.with_menu();
+        }
+        app.add_plugins((styles, MinimalPlugins, TransformPlugin, InputPlugin))
             .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
-            .add_plugins((SamplePlugin::new(content).expect("the files are sound"), HudPlugin))
+            .add_plugins((game, HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
         more(&mut app);
         app.finish();
         app.cleanup();
         app.update();
-        let player = Self::find_player(&mut app);
-        let hud = app.world_mut().query_filtered::<Entity, With<HudParts>>().single(app.world()).ok();
+        let (player, hud) = (Self::find_player(&mut app), Self::find_hud(&mut app));
         Self { app, player, hud }
     }
 
     fn find_player(app: &mut App) -> Entity {
         app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).expect("one player")
+    }
+
+    fn find_hud(app: &mut App) -> Option<Entity> {
+        app.world_mut().query_filtered::<Entity, With<HudParts>>().single(app.world()).ok()
     }
 
     fn start() -> Self {
@@ -69,6 +98,10 @@ impl Run {
             // Back from the dead they have another body.
             if self.app.world().get::<Player>(self.player).is_none() {
                 self.player = Self::find_player(&mut self.app);
+            }
+            // The main menu has none.
+            if self.hud.is_none_or(|hud| self.app.world().get::<HudParts>(hud).is_none()) {
+                self.hud = Self::find_hud(&mut self.app);
             }
             assert!(self.feet().is_finite(), "the character's position is not a number");
         }

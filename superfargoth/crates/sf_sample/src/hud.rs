@@ -1,24 +1,28 @@
 //! The engine's HUD (`sf_ui_screens`) on the sample's `hud` screen and theme (`records/ui.ron`). What it shows is
-//! [`sf_ui_screens::HudView`]; `usable.rs` writes the prompt.
+//! [`sf_ui_screens::HudView`]; `usable.rs` writes the prompt, `jobs.rs` what to do next.
 
 use bevy::prelude::*;
+use sf_app_bevy::AppPhase;
+use sf_app_bevy::bevy_state::prelude::OnEnter;
 use sf_combat_bevy::EnemyBarsPlugin;
 use sf_ui_bevy::{SfUiPlugin, UiCommands, UiScreenRoot, UiTextPlugin};
 use sf_ui_css::UiCssPlugin;
-use sf_ui_screens::{HudScreen, SfScreensPlugin};
+use sf_ui_screens::{HudScreen, QuestLinePlugin, SfScreensPlugin};
 
 /// The HUD's screen record.
-const HUD: &str = "hud"; // content: code (the screen the engine's `HudScreen` is put on)
+pub(crate) const HUD: &str = "hud"; // content: code (the screen the engine's `HudScreen` is put on)
 
 /// Shows the HUD. Needs [`crate::Content::styles`], Bevy's text and UI plugins and [`crate::SamplePlugin`] before it.
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, UiCssPlugin, EnemyBarsPlugin)).add_systems(Startup, open);
+        app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, UiCssPlugin, EnemyBarsPlugin)).add_systems(OnEnter(AppPhase::InGame), open);
         crate::list::add(app);
         crate::talk::add_window(app);
         crate::death::add_screen(app);
+        crate::jobs::add_line(app);
+        crate::menu::add(app);
     }
 }
 

@@ -22,6 +22,7 @@ sf_action.workspace = true
 sf_action_bevy.workspace = true
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
+sf_app_bevy.workspace = true
 sf_base.workspace = true
 sf_camera.workspace = true
 sf_camera_bevy.workspace = true
@@ -41,6 +42,7 @@ sf_physics_bevy = { workspace = true, features = ["controller"] }
 sf_records.workspace = true
 sf_rpg.workspace = true
 sf_rpg_ui.workspace = true
+sf_save_bevy.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_tunables.workspace = true
@@ -60,6 +62,7 @@ workspace-hack.workspace = true
 sf_playtest.workspace = true
 sf_playtest_bevy.workspace = true
 sf_save.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
