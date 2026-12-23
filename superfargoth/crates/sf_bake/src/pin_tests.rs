@@ -262,3 +262,30 @@ fn threads_asking_at_once_all_get_the_product() {
     let sizes = got[0].map(|d| live.store().get(&d).unwrap().len());
     assert_eq!(sizes, [7, 7, 14, 14]);
 }
+
+/// The last bytes of a product, read in place.
+struct Last;
+impl Step for Last {
+    fn id(&self) -> &'static str {
+        "last"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, _: &str, _: &mut PlanCx) -> Result<(), BakeError> {
+        Ok(())
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        Ok(cx.product_tail("text", subject)?.last(5)?)
+    }
+}
+
+#[test]
+fn the_end_of_a_pinned_product_comes_from_the_finished_bake() {
+    let f = Fixture::new();
+    let bake = f.bake(&[]);
+    let mut live = f.live(&bake);
+    live.register(Last);
+    let (digest, _) = live.product_inline(&ProductKey::new("last", "a")).unwrap();
+    assert_eq!(live.store().get(&digest).unwrap(), b"text ");
+}

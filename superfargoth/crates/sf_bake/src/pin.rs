@@ -49,6 +49,11 @@ impl Baker {
         Some(pin.products.products.get(key).copied().ok_or_else(|| BakeError::NotInBake(key.clone())))
     }
 
+    /// The store that holds the products of `step`.
+    pub(crate) fn store_of(&self, step: &str) -> &Store {
+        self.pin_of(step).map_or(&self.store, |pin| &pin.store)
+    }
+
     /// The bytes of a resolved product, from the store that holds it.
     pub(crate) fn read(&self, step: &str, subject: &str, digest: &Digest) -> Result<Vec<u8>, BakeError> {
         let Some(pin) = self.pin_of(step) else { return Ok(self.store.get(digest)?) };
