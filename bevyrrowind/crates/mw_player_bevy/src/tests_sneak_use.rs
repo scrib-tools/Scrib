@@ -1,5 +1,5 @@
 //! The Sneak use from the awareness the game runs: real `sf_ai` meters fed sight and damage stimuli; the timer's
-//! `OpenMW` structure; the contact window tunable.
+//! `OpenMW` structure; the contact window tunable; the sneak eye, from people round the real player.
 
 #![allow(clippy::float_cmp)]
 
@@ -8,7 +8,10 @@ use sf_ai::{AwarenessConfig, PerceptClock, Stimulus};
 use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_coords::WorldPos;
 
+use sf_action::Mode;
+
 use super::*;
+use crate::tests_combat::armed_with;
 
 /// 60 Hz perception ticks.
 // tunables: const (test fixture)
@@ -77,4 +80,148 @@ fn the_contact_window_tunable_reaches_the_rule() {
     app.update();
     assert_eq!(app.world().resource::<SneakUseSettings>().contact_window_s, 2.0);
     assert_eq!(observer_notice(&watcher, true, 160, ticks(&app)), Notice::Avoided);
+}
+
+/// The perception tick of the eye's tests.
+// tunables: const (test fixture)
+const NOW: u64 = 100;
+
+/// The real player with the use source and the eye, which `on` switches on; nobody round them.
+fn eyed(on: bool) -> (App, Entity) {
+    let (mut app, player) = armed_with(|app| {
+        app.add_plugins((TunablesPlugin, sf_ui_screens::StealthEyePlugin));
+        app.init_resource::<sf_ui_screens::widgets::ScreenColors>();
+        add(app);
+    });
+    app.insert_resource(AiPerceptionSettings::default()).insert_resource(AiPerceptClock { tick: NOW, tick_s: TICK_S });
+    if on {
+        app.world_mut().write_message(SetTunable::new("ui.stealth.enabled", "true", SetBy::Console));
+        app.update();
+    }
+    (app, player)
+}
+
+/// One tick with the player sneaking (or not): what the eye says.
+fn eye_of(app: &mut App, player: Entity, sneaking: bool) -> Option<EyeState> {
+    let mut character = app.world_mut().get_mut::<ActionCharacter>(player).unwrap();
+    character.state.mode.mode = if sneaking { Mode::Sneak } else { Mode::FreeRun };
+    character.output.intent.gait = if sneaking { Gait::Sneak } else { Gait::Run };
+    app.world_mut().run_system_cached(sneak_uses).unwrap();
+    app.world().resource::<StealthEyeView>().0.map(|e| e.state)
+}
+
+/// Somebody with `meter`, `metres` from the player.
+fn onlooker(app: &mut App, player: Entity, key: u128, metres: f32, meter: AwarenessMeter) -> Entity {
+    let at = app.world().get::<ActionBody>(player).unwrap().loco.position.offset(Vec3::X * metres);
+    let mover = Mover::new(at, 0.0, crate::feel::mover_params(), WorldPos::ORIGIN);
+    app.world_mut().spawn((AiActor(sf_ai::ActorKey(key)), AiAwareness(meter), mover)).id()
+}
+
+fn alerted() -> AwarenessMeter {
+    let mut m = AwarenessMeter::new();
+    m.apply(&AwarenessConfig::default(), &Stimulus::Damage { by: Some(HOST), at: WorldPos::ORIGIN }, clock(NOW));
+    m
+}
+
+/// A meter a long look has raised part of the way.
+fn suspicious() -> AwarenessMeter {
+    let mut m = AwarenessMeter::new();
+    m.apply(&AwarenessConfig::default(), &Stimulus::Sight { target: HOST, gain: 0.5, pos: WorldPos::ORIGIN, velocity: Vec3::ZERO, concerned: true }, clock(NOW));
+    assert_eq!(m.band(HOST).exposure(), Exposure::Caution, "the fixture");
+    m
+}
+
+#[test]
+fn alone_the_eye_is_shut_and_standing_up_takes_it_away() {
+    let (mut app, player) = eyed(true);
+    assert_eq!(eye_of(&mut app, player, false), None);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+    assert_eq!(eye_of(&mut app, player, false), None);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+    app.world_mut().entity_mut(player).insert(sf_death_bevy::Dead);
+    assert_eq!(eye_of(&mut app, player, true), None, "the dead hide from nobody");
+    app.world_mut().entity_mut(player).remove::<sf_death_bevy::Dead>();
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+    app.world_mut().entity_mut(player).remove::<PlayerBody>();
+    app.world_mut().run_system_cached(sneak_uses).unwrap();
+    assert_eq!(app.world().resource::<StealthEyeView>().0, None, "no player, no eye");
+}
+
+#[test]
+fn swimming_shows_no_eye() {
+    let (mut app, player) = eyed(true);
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.mode = MoverMode::Swim { surface: 0.0 };
+    assert_eq!(eye_of(&mut app, player, true), None);
+}
+
+#[test]
+fn off_by_default_nothing_is_shown_and_an_override_shows_it() {
+    let (mut app, player) = eyed(false);
+    onlooker(&mut app, player, 1, 3.0, alerted());
+    assert_eq!(eye_of(&mut app, player, true), None);
+    app.world_mut().write_message(SetTunable::new("ui.stealth.enabled", "true", SetBy::Console));
+    app.update();
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open));
+    app.world_mut().write_message(SetTunable::new("ui.stealth.enabled", "false", SetBy::Console));
+    app.update();
+    assert_eq!(eye_of(&mut app, player, true), None, "off again in the middle of sneaking");
+}
+
+/// The trap: a passer-by's meter never rises, so the meters alone would say hidden in plain view.
+#[test]
+fn a_passer_by_in_plain_view_is_seen_though_its_meter_is_low() {
+    let (mut app, player) = eyed(true);
+    let meter = seen_at(NOW, false);
+    assert_eq!(meter.band(HOST).exposure(), Exposure::Hidden, "the trap");
+    let far = onlooker(&mut app, player, 1, 60.0, meter.clone());
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut), "too far to mind");
+    app.world_mut().despawn(far);
+    onlooker(&mut app, player, 1, 3.0, meter);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open));
+}
+
+#[test]
+fn the_worst_observer_wins_at_any_distance_and_the_dead_no_longer_count() {
+    let (mut app, player) = eyed(true);
+    onlooker(&mut app, player, 1, 3.0, AwarenessMeter::new());
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut), "near, and sees nothing");
+    let guard = onlooker(&mut app, player, 2, 5.0, suspicious());
+    app.world_mut().entity_mut(guard).insert(perception::AiWatchful);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Half));
+    let level = app.world().resource::<StealthEyeView>().0.unwrap().level;
+    assert!(level > 0.0 && level < 1.0, "{level}");
+    let archer = onlooker(&mut app, player, 3, 60.0, alerted());
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open));
+    app.world_mut().entity_mut(archer).insert(Dead);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Half));
+    app.world_mut().entity_mut(guard).insert(Dormant);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+}
+
+#[test]
+fn a_follower_never_opens_the_eye() {
+    let (mut app, player) = eyed(true);
+    onlooker(&mut app, player, 1, 2.0, alerted());
+    let (who, now) = (sf_ai::ActorKey(1), sf_ai::GameTime::default());
+    let mut stack = sf_ai::DirectiveStack::new(who, now);
+    let follow = sf_ai::DirectiveKind::Follow(sf_ai::ActorKey::player(HOST_KEY));
+    stack.push(sf_ai::DirectiveSpec::new(follow, sf_ai::DirectiveSource::Quest), now, &mw_ai::policy::MorrowindPolicy, &mut Vec::new());
+    let mut all = AiDirectives::default();
+    all.insert(stack);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open));
+    app.insert_resource(all);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+}
+
+/// The eye and the skill ask the same rule: whatever earns no skill because it was noticed is never shown as hidden.
+#[test]
+fn the_eye_is_never_shut_when_the_skill_says_noticed() {
+    for meter in [AwarenessMeter::new(), seen_at(NOW, true), seen_at(NOW, false), seen_at(1, false), suspicious(), alerted()] {
+        for concerned in [false, true] {
+            let notice = observer_notice(&meter, concerned, NOW, 30);
+            let watched = Watched::NOBODY.and(&meter, notice, true);
+            assert_eq!(watched.notice, notice);
+            assert!(notice != Notice::Noticed || watched.eye().state == EyeState::Open, "{meter:?}, concerned {concerned}");
+        }
+    }
 }

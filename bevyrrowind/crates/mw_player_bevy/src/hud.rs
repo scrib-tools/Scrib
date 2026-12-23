@@ -92,6 +92,7 @@ pub fn bar_values<'a>(table: &'a StatTable, stats: &'a Stats) -> impl Iterator<I
 /// The HUD root, its view-model and the systems that drive them. Called from [`crate::add`];
 /// the screens themselves come from `SfScreensPlugin` (`dialogue::add`).
 pub fn add(app: &mut App) {
+    app.add_plugins(sf_ui_screens::StealthEyePlugin);
     app.init_resource::<HudView>()
         .init_resource::<HudReticle>()
         .add_systems(Startup, spawn_root)
@@ -100,6 +101,8 @@ pub fn add(app: &mut App) {
 
 /// The tunables of the HUD's layout, for the game catalog.
 pub use sf_ui::HUD_TUNABLES;
+/// The tunables of the sneak eye, for the game catalog; [`crate::sneak_use`] says what it shows.
+pub use sf_ui_screens::stealth_eye::TUNABLES as STEALTH_EYE_TUNABLES;
 
 /// The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; ui.md "HUD layout"): from the loaded records, and
 /// again after a saved record file.

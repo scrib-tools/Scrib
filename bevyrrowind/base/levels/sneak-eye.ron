@@ -1,0 +1,30 @@
+// The sneak eye (superfargoth docs/specs/crime.md "Prompt and HUD"; visual check SNK-1; controls sneak-eye.kit.ron): two people
+// with a wall between them, both looking north (-z), away from the start: a guard on watch, whose awareness climbs, and a
+// passer-by, who does not mind the player and so sees at once or not at all, near by only.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw 0 faces north.
+// Open with `bevyrrowind scene level-sneak-eye`, then F11 drops the player under the camera.
+(
+    name: "sneak-eye",
+    description: "Sneak eye: a guard on watch and a passer-by, both seen from behind, a wall between them and one ahead of the guard",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "start", eye: (0.0, 1.7, 22.0), target: (0.0, 1.7, 0.0)),
+        (name: "overview", eye: (24.0, 22.0, 24.0), target: (0.0, 0.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 22.0)),
+        (name: "guard", at: (8.0, 0.0, 0.0)),
+        (name: "passer-by", at: (-8.0, 0.0, 0.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (80.0, 90.0)), at: (0.0, 0.0, 0.0)),
+        // Neither sees the other's side.
+        (name: "between", shape: Box(size: (0.4, 3.0, 44.0)), at: (0.0, 0.0, -18.0), material: Grey),
+        (name: "hide", shape: Box(size: (5.0, 2.5, 0.4)), at: (8.0, 0.0, -9.0), material: Orange),
+    ],
+    actors: [
+        (id: "imperial guard", spawn: "guard", watchful: true),
+        (id: "fargoth", spawn: "passer-by"),
+    ],
+)

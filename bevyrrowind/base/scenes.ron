@@ -1743,6 +1743,16 @@
             flags: ["--weather", "clear", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["FR-1"],
         ),
+        (
+            name: "level-sneak-eye",
+            level: "sneak-eye",
+            camera: "start",
+            hour: 12.0,
+            description: "Sneak eye: a guard on watch (right) and a passer-by (left), both seen from behind, a wall between them and an orange one ahead of the guard; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it. Insert opens the panel: the eye on / off, how soon it closes, how fast its lid moves, the dark edges",
+            look_for: "an eye above the crosshair only while sneaking: shut behind both; before the guard it opens by steps, behind the orange wall it closes again; before the passer-by it is open at once within 7 m and shut farther away; gone on standing up",
+            flags: ["--weather", "clear", "--set", "ui.stealth.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
+            checks: ["SNK-1"],
+        ),
         // ---- Body lab (levels/body-lab.ron; controls levels/body-lab.kit.ron) ----
         (
             name: "level-body-lab",
