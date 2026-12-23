@@ -752,8 +752,7 @@ fn push_water(input: &mut TileInput, b: &NavTileBounds, y: f32) {
 
 impl NavGeometrySource for MwNavSource {
     fn regions(&self, ws: &WorldspaceId) -> Vec<NavRegion> {
-        let region = |(min, max)| vec![NavRegion { region: REGION, origin: REGION_ORIGIN, min, max }];
-        self.spaces.get(ws).map(|s| region(s.extent())).unwrap_or_default()
+        self.spaces.get(ws).map(|s| vec![s.region()]).unwrap_or_default()
     }
 
     fn tile_input(
@@ -986,8 +985,8 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavS
     report
 }
 
-/// [`bake_nav`] over a `world` already read, since `started`.
-fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup: NavSetup, started: Instant) -> NavReport {
+/// [`bake_nav`] over a `world` already read, since `started` (tests bake a made-up one).
+pub fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup: NavSetup, started: Instant) -> NavReport {
     let mut report = NavReport::default();
     let worldspaces = world.worldspaces();
     report.worldspaces = worldspaces.len();

@@ -6613,6 +6613,7 @@ dependencies = [
  "sf_world",
  "sf_world_bevy",
  "sf_worldgen",
+ "tempfile",
  "tes3",
  "workspace-hack",
 ]
@@ -8522,6 +8523,7 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_anim",
+ "sf_bake",
  "sf_calendar",
  "sf_combat",
  "sf_combat_bevy",
@@ -8541,6 +8543,7 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_view_bevy",
  "sf_world",
+ "tempfile",
  "workspace-hack",
 ]
 

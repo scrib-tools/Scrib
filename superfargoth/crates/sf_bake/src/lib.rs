@@ -583,12 +583,12 @@ impl Baker {
     /// over (a planned cycle) are resolved inline, where cycles are reported.
     fn schedule(&self, roots: &[ProductKey]) {
         let graph = self.discover(roots);
+        // Listed before the first one starts: a node freed by a running one is started there, never here a second time.
+        let ready: Vec<usize> = (0..graph.keys.len()).filter(|&i| graph.pending[i].load(Ordering::Acquire) == 0).collect();
         rayon::in_place_scope(|s| {
-            for (i, pending) in graph.pending.iter().enumerate() {
-                if pending.load(Ordering::Acquire) == 0 {
-                    let graph = &graph;
-                    s.spawn(move |s| self.run_node(graph, i, s));
-                }
+            for i in ready {
+                let graph = &graph;
+                s.spawn(move |s| self.run_node(graph, i, s));
             }
         });
         for (i, key) in graph.keys.iter().enumerate() {

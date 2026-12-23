@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4537,
+    "rows": 4549,
     "T": 1173,
-    "C": 2646,
+    "C": 2658,
     "?": 718
   },
   "crates": {
@@ -1247,7 +1247,7 @@
     "sf_nav_bevy": {
       "T": 0,
       "?": 8,
-      "C": 4,
+      "C": 5,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1352,13 +1352,13 @@
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 16,
+      "C": 17,
       "tunables": []
     },
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 10,
+      "C": 11,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1972,7 +1972,7 @@
     "sf_water": {
       "T": 37,
       "?": 39,
-      "C": 115,
+      "C": 124,
       "tunables": [
         "src/lib.rs TWIN_RESOLUTION",
         "src/records.rs WaterOptics.refraction_strength",
