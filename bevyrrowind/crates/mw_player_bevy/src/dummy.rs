@@ -50,6 +50,8 @@ use sf_coords::WorldPos;
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp};
+use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
+use sf_console_bevy::sf_tunables_bevy::sf_tunables::{AnyDef, Def, Net, Source, def};
 use sf_world_bevy::{ActiveWorldspace, from_grid, to_grid};
 
 use crate::avatar::PlayerFeed;
@@ -139,6 +141,18 @@ pub const BOSS_NAME: &str = "Sparring Partner";
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KnockdownPrimed(pub Tier);
 
+pub const SPARRING_ENABLED: Def<bool> = def!(bool "mw.combat.sparring.enabled" = true)
+    .help("Sparring partners fight; off: they stand (a test scene's panel switches them on)")
+    .source(Source::Guess)
+    .net(Net::Gameplay);
+
+/// The dummies' tunables (the game catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&SPARRING_ENABLED];
+
+/// The live value of [`SPARRING_ENABLED`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+struct SparringOn(bool);
+
 /// The dummy systems. Called from [`crate::add`].
 pub fn add(app: &mut App) {
     systems::<Physics>(app);
@@ -146,6 +160,8 @@ pub fn add(app: &mut App) {
 
 /// [`add`] with the ground probe `P` (tests use a static level).
 pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
+    app.insert_resource(SparringOn(SPARRING_ENABLED.default_value())).register_tunables(TUNABLES);
+    let _ = app.add_tunable(&SPARRING_ENABLED).bind_resource(|s: &mut SparringOn, v| s.0 = v);
     app.init_resource::<ActiveWorldspace>()
         .init_resource::<KnockdownBlow>()
         .init_resource::<DummyBoss>()
@@ -285,12 +301,13 @@ pub fn spawn_kind(commands: &mut Commands, index: u32, kind: DummyKind, (feet, y
 /// body (module docs, "Sparring"); none in reach of the rules (no living player, still waiting for the ground): nobody.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn engage(
+    on: Res<SparringOn>,
     players: Query<(&ActionCharacter, &ActionBody, &Combatant), (With<PlayerBody>, Without<TrainingDummy>)>,
     mut dummies: Query<(&ActionBody, &mut NpcEngage, Has<AwaitingGround>), With<Sparring>>,
 ) {
     for (body, mut engage, waiting) in &mut dummies {
         let feet = body.loco.position;
-        let target = if waiting {
+        let target = if waiting || !on.0 {
             None
         } else {
             players

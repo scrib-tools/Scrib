@@ -134,11 +134,15 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`LevelledSeed::BY_RECORD`). Worn and held pieces are equipped, so not for sale; a search of the body opens the same store.
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
-- **Magic as files, not in the game yet** (`superfargoth/docs/specs/magic.md` M1 steps 1 to 3; `sf_effects/src/data.rs`): records
+- **Magic as files, off in the game** (`magic.words.enabled`; the host's half: `mw_rpg_bevy/src/cast/words.rs`, tables: `read_words` in
+  `mw_rpg_bevy/src/effects.rs`, content: `base/records/magic_words.ron`; `superfargoth/docs/specs/magic.md` M1; `sf_effects/src/data.rs`): records
   `sf.effects.effect`, `.word`, `.spell`; `MagicTables::build` reads them, leaves bad ones out and names them (`MagicIssue`).
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
-  (`sf_effects/src/facts.rs`). `Trigger` and `Casting` are only data so far: nothing fires them or runs the clock.
+  (`sf_effects/src/facts.rs`). `run_casts` and
+  `run_triggers` (`sf_effects_bevy/src/magic.rs:62`) stand around `run_commands`: a `CastCommand` drives the casting clock (`run_cast`, `sf_effects/src/casting.rs:141`),
+  which says what it did in `CastStepMessage`; triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
+  `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
   every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made

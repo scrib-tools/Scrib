@@ -516,10 +516,16 @@ impl ShoreWaves {
         }
     }
 
+    /// Whether anything of these waves is at shore distance `d`; [`Self::eval_on`] is all zero where not. (Written so that a
+    /// NaN distance is not reached.)
+    #[must_use]
+    pub fn reaches(&self, d: f32) -> bool {
+        d < self.band && d > -self.land_margin && !(self.amplitude <= 0.0 && self.swash <= 0.0)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn eval_trains(&self, omega: &[f32; TRAINS], d: f32, o: f32, beta: f32, dir: Vec2, noise: Vec2, t: f32) -> ShoreWave {
-        // (`!(a && b)` also rejects a NaN distance.)
-        if !(d < self.band && d > -self.land_margin) || (self.amplitude <= 0.0 && self.swash <= 0.0) {
+        if !self.reaches(d) {
             return ShoreWave::default();
         }
         let h = beta * d.max(0.0);

@@ -118,7 +118,7 @@ pub fn lands(magic: &MwEnchantment, item: ItemKey, attacker: StatOwner, victim: 
     let entries = &magic.source.effects;
     let landing = |on: StatOwner, entries: Vec<EffectEntry>| {
         let source = SourceRef { record: magic.source.id.clone(), item: Some(item) };
-        let delivery = Delivery { source, class: magic.source.class, caster: attacker, entries: entries.into(), rolls };
+        let delivery = Delivery { source, class: magic.source.class, caster: attacker, entries: entries.into(), rolls, aim: None, depth: 0 };
         (!delivery.entries.is_empty()).then(|| EffectCommand::new(on, vec![delivery.inflict()]))
     };
     let own = landing(attacker, entries.iter().filter(on_attacker).cloned().collect());

@@ -456,7 +456,9 @@ pub fn container_view(db: &RecordDb, items: &dyn ItemCatalog, slots: &SlotTable,
 /// The container window's title: the CONT record's name (`OpenMW` `ContainerWindow::setPtr`:
 /// `getClass().getName`), the id when it has none.
 pub fn container_title(db: &RecordDb, record: &RecordId) -> String {
-    // A container's name, or a searched body's (`body_loot.rs`).
+    // A container's name, or a searched body's (`body_loot.rs`); one placed by a list has the name of what the list shows.
+    let picked = db.get::<tes3::esp::LeveledCreature>(record).and_then(|_| mw_actors::leveled_pick(db, record));
+    let record = picked.as_ref().map_or(record, |(_, id)| id);
     let name = db
         .get::<Container>(record)
         .map(|c| c.name.clone())

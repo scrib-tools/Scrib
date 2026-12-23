@@ -328,6 +328,7 @@ AL-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Brewing a potion
 SR-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Repairing your own gear with a hammer from the bag: damaged pieces with condition, the tool's uses, the result of a try (scene level-self-repair, 2026-12-23)
 SPM-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Having a spell made: effects, which attribute, range, strength, duration, area, price, name, Buy (scene level-spellmaking, 2026-12-23)
 WR-1 | awaiting owner | [combat](visual-checks/combat.md) | Gear that breaks in a fight: sword, shield and armour come off with a message and cannot be put on again (scene level-gear-wear, 2026-12-22)
+CB-WORDS | awaiting owner | [combat](visual-checks/combat.md) | Spells made of words: three ways of casting, a ward that answers, a broken cast (scene level-spell-words, 2026-12-23)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
 CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, throwing knives: the flight, where it lands, click against hold, the reload, the empty hand (scene level-archery, 2026-12-22)
 CB-28 | awaiting owner | [combat](visual-checks/combat.md) | An enemy who shoots: seeing the draw in time, its aim, its body, what it does close by (scene level-archer, 2026-12-22)
