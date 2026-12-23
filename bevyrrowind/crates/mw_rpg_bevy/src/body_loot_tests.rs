@@ -8,6 +8,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use mw_actors::{CREATURE_KIND, NPC_KIND};
+use mw_actors_bevy::held::EquippedHeld;
 use mw_walkers_bevy::physics::Dead;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_interaction_bevy::UseApproved;
@@ -18,7 +19,7 @@ use sf_script_bevy::{Activated, PLAYER};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 use sf_ui_screens::{ContainerEvent, ContainerIntent, ContainerScreen};
 use sf_world::PlacementId;
-use tes3::esp::{Armor, ArmorType, Creature, FixedString, MiscItem, Npc};
+use tes3::esp::{Armor, ArmorType, Creature, CreatureFlags, FixedString, MiscItem, Npc, Weapon};
 
 use super::{DeadBodies, LootRequest, SEARCHED_BLOB, Searched, apply_loots, dress_bodies, request_loots, searched_again, track_dead};
 use crate::dialogue::{Rpg, RpgState};
@@ -29,6 +30,7 @@ use crate::inventory_ui::{CONTAINER_SCREEN, OpenContainer, PcSlots, host_contain
 const BODY: u128 = (0xB0D1 << 64) | 7;
 const CUIRASS: &str = "test_cuirass";
 const BOTTLE: &str = "test_bottle";
+const STICK: &str = "flat_stick";
 
 fn db() -> Arc<RecordDb> {
     let mut db = RecordDb::new();
@@ -39,6 +41,10 @@ fn db() -> Arc<RecordDb> {
     db.define(src, RecordId::new("test_corpse"), npc).unwrap();
     let rat = Creature { id: "test_rat".into(), name: "Test Rat".into(), inventory: inv(&[(2, BOTTLE)]), ..Default::default() };
     db.define(src, RecordId::new("test_rat"), rat).unwrap();
+    let mut zorp = Creature { id: "zorp".into(), creature_flags: CreatureFlags::WEAPON_AND_SHIELD, inventory: inv(&[(1, STICK), (1, BOTTLE)]), ..Default::default() };
+    zorp.data.combat = 40;
+    db.define(src, RecordId::new("zorp"), zorp).unwrap();
+    db.define(src, RecordId::new(STICK), Weapon { id: STICK.into(), ..Default::default() }).unwrap();
     let mut cuirass = Armor { id: CUIRASS.into(), name: "Test Cuirass".into(), mesh: "a\\cuirass.nif".into(), ..Default::default() };
     cuirass.data.armor_type = ArmorType::Cuirass;
     cuirass.data.armor_rating = 10;
@@ -169,6 +175,28 @@ fn a_dead_creatures_inventory_comes_from_its_record() {
     let rpg = app.world().resource::<Rpg>();
     assert_eq!(rpg.state.pc.loadout.count(&RecordId::new(BOTTLE)), 2);
     assert!(rpg.state.inventories[&ActorKey(BODY)].loadout.inventory().stacks().is_empty());
+}
+
+#[test]
+fn a_creatures_weapon_leaves_its_hand_when_taken() {
+    let db = db();
+    let mut app = app(&db);
+    let corpse = body(&mut app, CREATURE_KIND, "zorp", true);
+    press(&mut app);
+    let (screen, rows, .., (from, to)) = window(&mut app).expect("Search opened the window");
+    assert_eq!(app.world().get::<Searched>(corpse).unwrap().held, [RecordId::new(STICK)], "it died with the stick in its hand");
+    let told = |app: &App| app.world().get::<EquippedHeld>(corpse).cloned();
+    assert_eq!(told(&app), None, "opening alone leaves its hands as they are");
+    let take = |app: &mut App, item: &str| {
+        let stack = rows.iter().find(|(_, i, _)| i.as_str() == item).expect("listed").0;
+        app.world_mut().write_message(ContainerEvent { screen, intent: ContainerIntent::Move { from, to, stack, count: 1 } });
+        app.update();
+        app.update();
+    };
+    take(&mut app, BOTTLE);
+    assert_eq!(told(&app), None, "a bottle was never in its hand");
+    take(&mut app, STICK);
+    assert_eq!(told(&app), Some(EquippedHeld::default()), "the stick is out of its hand");
 }
 
 /// Deaths saved: a body searched before it last spawned (its cell loaded again, a save loaded: the overlay's

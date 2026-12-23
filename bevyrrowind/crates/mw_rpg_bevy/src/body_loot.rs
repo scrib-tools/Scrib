@@ -16,21 +16,19 @@
 //! - **No crime**: the crime host reads dead bodies as `ActorTargetState::Dead` (`mw_crime_bevy`), and `sf_crime`'s
 //!   `StandardUse` lets a dead actor's things go free (`OpenMW` containeritemmodel.cpp 256-258).
 //! - **The look follows the store** ([`dress_bodies`]): once searched ([`Searched`]), the body wears
-//!   `mw_rpg::worn_items` of its store and an NPC holds what its hands still hold (`EquippedHeld`), written only when
+//!   `mw_rpg::worn_items` of its store and holds what its hands still hold (`EquippedHeld`), written only when
 //!   they change, so gear taken off disappears (an outfit swap keeps the rig: the ragdoll stays).
 //! - **Across streaming and saves**: the death is the world overlay's (`mw_walkers_bevy::deaths`), the store is
 //!   `MwRpgSave`'s, and the first search leaves the [`SEARCHED_BLOB`] marker on the body's placement in the overlay, so
 //!   a body that comes back searched ([`searched_again`]) wears its store again, not its record's gear.
 //!
-//! Not here: a knocked-out NPC's search (crime's helpless-victim rule, `mw_interaction` `KNOCKED_OUT`), a creature's
-//! held weapon leaving its hands (the held hook reads NPC records only).
+//! Not here: a knocked-out NPC's search (crime's helpless-victim rule, `mw_interaction` `KNOCKED_OUT`).
 
 use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_actors::NPC_KIND;
 use mw_actors::body::body_inventory;
 use mw_actors_bevy::held::EquippedHeld;
 use mw_interaction::{DefaultAction, runs_default};
@@ -223,12 +221,7 @@ pub fn dress_bodies(mut commands: Commands, rpg: Res<Rpg>, mut bodies: Query<(En
         }
         let held = hands(&store.loadout);
         if held != searched.held {
-            let npc = matches!(&*character, Character::Record { kind, .. } if kind.eq_ignore_ascii_case(NPC_KIND));
-            if npc {
-                commands.entity(entity).try_insert(EquippedHeld(held.iter().map(|i| i.as_str().to_owned()).collect()));
-            } else {
-                debug!("search: a creature's held items stay on its body (the held hook reads NPC records only)");
-            }
+            commands.entity(entity).try_insert(EquippedHeld(held.iter().map(|i| i.as_str().to_owned()).collect()));
             searched.held = held;
         }
     }
