@@ -94,7 +94,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   makes it a `Blow` (weapon record's damage, else fists; culprit = `InteractionUser`, else the `CombatSheet`'s owner);
   `sf_interaction_bevy/src/blow.rs` casts it, also down to what stands low before the fighter (`interact.blow.low_m`), and writes one
   `PropDamage` per blow and object plus `BlowLanded` (no reader yet). It goes through the registered objects once per blow, for those near it. An arrow or a throw is one `Flight` blow along its way
-  (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`.
+  (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`. In the touch lab (IN-BREAK): `mw_exterior_bevy/src/level/touch_lab_tests/breaks.rs`; only a level's `placed` records break, its greybox objects are no placements.
 - **Breaking out.** `mw_rpg_bevy/src/breakable.rs` (IN38b2) on each removing `Destroyed` after `Release`:
   `remove_broken` -> `ActivePlacements::remove_live` (`mw_scripts_bevy/src/lib.rs`: hooks, overlay removal, the
   container's `LiveRoot` visuals; containers are live there since IN38b2) plus an item's `ItemPivot`, or overlay

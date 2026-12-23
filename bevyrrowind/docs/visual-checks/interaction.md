@@ -119,6 +119,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: hands do not meet the rungs exactly; no clip for getting on and off; stopped halfway the pose is frozen.
 - Status: awaiting owner (2026-12-23; never run in the game).
 
+### IN-BREAK: A weapon breaks a crate (`owner_launch.sh scene level-touch-lab`; C14)
+- Kind: test scene `level-touch-lab`; from the start turn round to the south-east: a crate, a barrel of drinks, and a dark stand with a pot and a cup, 5 to 8.5 m east, 2 m south of you. An iron club is in your hand, a long bow and arrows in the bag. How much a crate and a barrel hold is on the panel. Proof in `last.log`: no `placed ... is no placeable record`, per break `break <id> stage 0: Live`, for the barrel `spill <id>: N of M stacks`.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::breaks` (the shipped level streamed in, a blow at each body, then no body, nothing live, the barrel's bottles in the world); from the attack button, an arrow and a throw: `mw_rpg_bevy` `prop_attack_tests`. With an install, never run yet: `breaks::the_things_to_break_are_real_records` (`--ignored`).
+- Do: draw the club, hit the crate until it breaks, then the barrel, then the pot; the cup with fists or the bow; take a bottle; save, load.
+- Ask (yes/no): (1) Does each thing break and is it gone at once, so that you can walk where it stood? (2) Do the barrel's bottles lie on the ground, and can you take one? (3) Is the number of hits right? (4) After the load, is all of it still gone and the loot still there?
+- Known, not part of this check: a blow has no sound or dust of its own yet; pieces shrink as they go (BG-155); the crate may be empty.
+- Status: awaiting owner.
+
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
 - Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.
 - Reachable (headless): `mw_interaction_bevy` `tests_furniture_carry` (the shipped records, taps of the interact buttons: chair carried, put down, at rest, saved, its seat moved; table dragged; counter refused); the slower walk `mw_walkers_bevy` `physics_carry_tests`. Not run on real data: the pieces' real shapes, and the table's height in the level is a guess.

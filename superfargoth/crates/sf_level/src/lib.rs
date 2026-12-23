@@ -381,6 +381,9 @@ pub struct Placed {
     pub at: Vec3,
     #[serde(default)]
     pub yaw: f32,
+    /// `at` is where it stands: the lowest point of its shape, which only the host knows, not its origin.
+    #[serde(default)]
+    pub stands: bool,
 }
 
 /// An item the player wears from the start (see [`Level::player_worn`]).
