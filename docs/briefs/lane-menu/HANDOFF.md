@@ -18,6 +18,8 @@ Built, all behind options with today's look as the default, none seen running:
 
 ## Next, in order
 At work since 2026-12-23 05:55 UTC: slice 2 (a), (b), (c) of row 5, then slice 3.
+Review of 06:07 UTC: its points 1 to 3 (journal tabs, "Continue" in Classic, container at 1280x720) belong to this slice; point 4: `KNOWN` must tell everyday
+words from long ones. Then the two open points on the HUD edit mode below.
 
 Row 4 is built; its notes that still hold:
    - A mod cannot patch one part inside a `ui.hud_layout` (dots in the ids split the path): it defines a layout of its own. A mod's own `.ftl` is not read
