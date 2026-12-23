@@ -122,6 +122,8 @@ use smallvec::SmallVec;
 
 pub mod activate;
 pub mod bash;
+#[cfg(feature = "physics")]
+pub mod blow;
 pub mod data;
 #[cfg(feature = "physics")]
 pub mod debris;
@@ -244,6 +246,8 @@ pub use furniture::{
 pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
 pub use focus::{FocusCandidates, FocusOwnedSystems, FocusState, InteractInput, InteractionCommits, PlayerFocus, TakeOffences};
 pub use forget::forget_world;
+#[cfg(feature = "physics")]
+pub use blow::{BLOW_LAYERS, Blow, BlowId, BlowLanded, BlowSystems};
 #[cfg(feature = "physics")]
 pub use impact::{CharacterStruck, ImpactCursor, ImpactSystems, StrikeSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};

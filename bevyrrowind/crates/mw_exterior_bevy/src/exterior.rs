@@ -892,6 +892,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::breakable::add(&mut app, mw_interaction_bevy::breakable::spill_params);
     // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
     mw_rpg_bevy::bash::add(&mut app);
+    mw_rpg_bevy::prop_blows::add(&mut app);
     // BG-395: fights wear the player's gear (`mw.rules.item_wear`).
     mw_rpg_bevy::wear::add(&mut app);
     // IN49b: what a use's record asks of the game (items, text, sound), and why a use was refused.
