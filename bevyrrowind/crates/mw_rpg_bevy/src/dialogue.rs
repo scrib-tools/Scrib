@@ -1392,6 +1392,8 @@ impl Rpg {
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
             ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
+            // `View` names nothing a script can move yet, so none comes (D-doors slice 3).
+            ResultEffect::MoveObject { placement, pose } => debug!("result scripts: {placement:032x} moved to {pose:?}: not in the game yet"),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events

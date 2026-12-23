@@ -159,7 +159,7 @@ impl Scene {
             if chairs.contains(&p.id) {
                 let object = Frame { translation: p.transform.pos.to_f64().as_vec3(), rotation: p.transform.rotation };
                 seats.insert(p.id, (defs[&p.base.id].clone(), object));
-                app.world_mut().resource_mut::<Furniture>().list(&ws, bevy_math::IVec3::ZERO, p, RecordId::new("chair"));
+                app.world_mut().resource_mut::<Furniture>().list(&ws, bevy_math::IVec3::ZERO, p, Some(RecordId::new("chair")));
             }
         }
         let home = WorldPos::from_f64((table + start).as_dvec3());

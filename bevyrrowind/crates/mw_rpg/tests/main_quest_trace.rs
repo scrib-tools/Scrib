@@ -525,6 +525,7 @@ impl<'w> Bot<'w> {
             | ResultEffect::ShowRestMenu { .. }
             | ResultEffect::ForceGreeting { .. }
             | ResultEffect::SetEnabled { .. }
+            | ResultEffect::MoveObject { .. }
             | ResultEffect::DeathSeen { .. }
             | ResultEffect::Ai { .. }
             | ResultEffect::Fight { .. } => {}

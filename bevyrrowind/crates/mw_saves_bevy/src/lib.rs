@@ -2171,7 +2171,7 @@ mod tests {
         physics.insert(&ws, &BodyDesc::fixed(at(0.0, -0.5), ShapeRef::Box(Vec3::new(20.0, 0.5, 20.0)), Layer::STATIC));
         let body = physics.insert(&ws, &BodyDesc::fixed(placement.transform, ShapeRef::Box(Vec3::splat(0.3)), Layer::STATIC));
         app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, STOOL, body);
-        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, RecordId::new("stool"));
+        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, Some(RecordId::new("stool")));
         app.world_mut().write_message(LoosenFurniture { placement: STOOL });
         app.world_mut().run_schedule(FixedUpdate);
         let mut physics = app.world_mut().resource_mut::<Physics>();

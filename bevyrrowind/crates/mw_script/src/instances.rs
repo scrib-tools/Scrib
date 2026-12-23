@@ -28,9 +28,9 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::aifn::AiCall;
-use crate::ast::{Call, Ident, Script, Target, VarRef, VarType};
+use crate::ast::{Axis, Call, Ident, Script, Target, VarRef, VarType};
 use crate::functions::{Function, FunctionTable};
-use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, WorldRead, store};
+use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, MoveCall, PlaceRead, RunError, ScriptOp, WorldRead, store};
 use crate::locals::LocalKey;
 use crate::resolve::Env;
 use crate::statfn::StatCall;
@@ -602,6 +602,12 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     }
     fn disabled(&mut self, target: &Target) -> Option<bool> {
         self.inner.disabled(target)
+    }
+    fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
+        self.inner.move_object(target, call)
+    }
+    fn placed(&mut self, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        self.inner.placed(target, read, axis)
     }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)

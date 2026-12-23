@@ -111,7 +111,7 @@ fn app(kind: BodyKind, list: bool) -> (App, BodyId, Entity) {
     physics.worlds.set_active(Some(ws()));
     app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws(), CHAIR, body);
     if list {
-        app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), RecordId::new("chair"));
+        app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), Some(RecordId::new("chair")));
     }
     app.world_mut().write_message(IndexChange::Insert {
         placement: CHAIR,
@@ -217,7 +217,7 @@ fn refusals_name_why() {
     assert_eq!(seen(&app).refused, vec![FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotListed }]);
     assert!(seen(&app).promoted.is_empty());
 
-    app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), RecordId::new("chair"));
+    app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), Some(RecordId::new("chair")));
     app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose: pulled(0.2), keep_claims: false });
     fixed(&mut app, 3);
     assert_eq!(seen(&app).refused[1], FurnitureRefused { placement: CHAIR, why: FurnitureRefusal::NotPromoted });
@@ -493,4 +493,39 @@ fn a_save_writes_a_sliding_chair_where_it_is() {
     let home = home::stored(app.world().resource::<WorldOverlay>(), CHAIR).unwrap();
     assert!(home.pos.delta_f32(start().pos).length() < 1e-4);
     assert_eq!(copy.state(CHAIR, HOME_STATE_OWNER), app.world().resource::<WorldOverlay>().0.read().unwrap().state(CHAIR, HOME_STATE_OWNER));
+}
+
+/// A piece only the game moves (no prop class) turns, is written where it is by a save in mid-turn, and rests; it has no home.
+#[test]
+fn a_piece_without_a_class_turns_and_rests_with_no_home_and_a_save_has_it_in_mid_turn() {
+    let (mut app, body, _) = app(BodyKind::Fixed, false);
+    app.world_mut().resource_mut::<Furniture>().list(&ws(), CELL, placement(), None);
+    app.world_mut().write_message(PromoteFurniture { placement: CHAIR });
+    let turned = |ticks: u8| WorldTransform { rotation: Quat::from_rotation_y(f32::from(ticks) * 0.05) * start().rotation, ..start() };
+    let has = |overlay: &sf_world::PlacementOverlay, ticks: u8| {
+        let to = overlay.placed(CHAIR).expect("written").1.transform;
+        assert!(to.pos.delta_f32(start().pos).length() < 1e-3 && to.rotation.angle_between(turned(ticks).rotation) < 1e-3, "{to:?}");
+        assert!(overlay.state(CHAIR, HOME_STATE_OWNER).is_none(), "no home");
+    };
+    let live = |app: &App| app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    for i in 1..=10 {
+        app.world_mut().write_message(MoveFurniture { placement: CHAIR, pose: turned(i), keep_claims: false });
+        fixed(&mut app, 1);
+    }
+    let mut copy = live(&app);
+    furniture::persist_moved_furniture(app.world(), &mut copy);
+    has(&copy, 10);
+    assert!(live(&app).placed(CHAIR).is_none() && seen(&app).rested.is_empty(), "still turning");
+
+    fixed(&mut app, 3);
+    assert_eq!(seen(&app).rested.len(), 1);
+    assert_eq!(kind(&app, body), Some(BodyKind::Fixed));
+    has(&live(&app), 10);
+
+    // Carried off, it has none either.
+    app.world_mut().write_message(LoosenFurniture { placement: CHAIR });
+    fixed(&mut app, 1);
+    let mut copy = live(&app);
+    furniture::persist_moved_furniture(app.world(), &mut copy);
+    assert!(copy.state(CHAIR, HOME_STATE_OWNER).is_none(), "no home");
 }

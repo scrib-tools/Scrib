@@ -114,7 +114,7 @@ fn gate(
             Some(IN_USE)
         } else if let Some(piece) = furniture.as_deref().and_then(|f| f.get(target)) {
             let held = |body| physics.as_deref().and_then(|p| p.world(&piece.worldspace)?.layer(body)).is_some_and(|l| l.contains(Layer::HELD));
-            let mass = uses.as_deref().and_then(|d| d.table().class(&piece.class)).and_then(|c| c.mass_kg);
+            let mass = uses.as_deref().and_then(|d| d.table().class(piece.class.as_ref()?)).and_then(|c| c.mass_kg);
             let limits = holders.iter().next().map(|h| h.carrier.limits);
             match piece.state {
                 PieceState::Promoted { .. } | PieceState::Moving { .. } => Some(IN_USE),

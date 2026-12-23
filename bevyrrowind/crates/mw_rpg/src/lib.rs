@@ -25,6 +25,7 @@ mod rules;
 mod runner;
 mod script_ai;
 mod script_host;
+pub mod script_pose;
 mod script_stats;
 mod repair;
 mod services;
@@ -68,6 +69,7 @@ pub use activation::{ActivationFlags, UseRule, UseVerb};
 pub use api::{Checkpoint, CrimeCall, GameOp, GameRun, GameView, MwWorld, ScriptVar};
 pub use runner::{MwResultRunner, MwResults, ResultReport, ResultState, WorldEnv};
 pub use script_ai::{AiPush, MwAi, NoAi};
+pub use script_pose::ScriptPose;
 pub use script_host::{ScriptHost, ScriptReport, ScriptReports};
 pub use services::{
     BarterPriceIn, BarterTerms, EffectiveValueIn, FollowerPricing, HaggleIn, HaggleOut, PartyTerms, RULE_BARTER_HAGGLE,

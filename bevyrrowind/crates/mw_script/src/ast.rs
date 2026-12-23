@@ -206,6 +206,14 @@ pub enum Axis {
     Z,
 }
 
+impl Axis {
+    /// Its place in an `[x, y, z]`.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArithOp {
     Add,

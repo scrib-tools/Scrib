@@ -3,7 +3,7 @@
 //! chair pulled out by its backrest), its slots follow the body, and the pose it rests at persists.
 //!
 //! - **Registry** ([`Furniture`]): the game lists each movable piece of its R0 placements (which
-//!   ones is the game's data: a bound prop class) with its worldspace, streaming cell and
+//!   ones is the game's data: a bound prop class, or none for a piece only the game moves) with its worldspace, streaming cell and
 //!   placement at activation, and unlists it at deactivation ([`leave`]).
 //! - **Promote** ([`PromoteFurniture`]): the piece's `Fixed` body turns kinematic
 //!   (`PhysicsWorld::set_fixed_kinematic`) and streaming is asked to spawn its visuals as an entity
@@ -40,7 +40,8 @@
 //! - **In a save** ([`persist_moved_furniture`]) and when its cell unloads ([`leave`]) a piece that is not at rest is written
 //!   as its rest would: a moving one where it stands, a loose one put down below where it is (`put_down`), standing.
 //!
-//! - **Home** (`crate::home`): a use's first move stores where the piece stood; a loose piece belongs where it rests.
+//! - **Home** (`crate::home`): a use's first move stores where the piece stood; a loose piece belongs where it rests. A piece without a
+//!   prop class (the game moves it, no use does) has none.
 //!
 //! Without physics resources every system does nothing.
 
@@ -154,8 +155,8 @@ pub struct Piece {
     pub cell: IVec3,
     /// The placement, at its last rest pose.
     pub placement: Placement,
-    /// Its prop class (the game's binding): the uses that move it.
-    pub class: RecordId,
+    /// Its prop class (the game's binding): the uses that move it. `None`: only the game's own moves do, and it has no home.
+    pub class: Option<RecordId>,
     pub state: PieceState,
     /// A loose piece's pose when a placement last left, and where it lands from there ([`leave`]).
     lands: Option<(WorldTransform, WorldTransform)>,
@@ -167,7 +168,7 @@ pub struct Furniture(BTreeMap<PlacementId, Piece>);
 
 impl Furniture {
     /// Lists a resident piece (activation); a piece listed again starts over as resident.
-    pub fn list(&mut self, worldspace: &WorldspaceId, cell: IVec3, placement: Placement, class: RecordId) {
+    pub fn list(&mut self, worldspace: &WorldspaceId, cell: IVec3, placement: Placement, class: Option<RecordId>) {
         let piece = Piece { worldspace: worldspace.clone(), cell, placement, class, state: PieceState::Resident, lands: None };
         self.0.insert(piece.placement.id, piece);
     }
@@ -337,7 +338,7 @@ pub fn persist_moved_furniture(world: &World, overlay: &mut PlacementOverlay) {
 /// `piece` rests at `pose`; a loose one belongs there from now on (module docs, "Home").
 fn write_rest(overlay: &mut PlacementOverlay, piece: &Piece, pose: &WorldTransform) {
     overlay.move_to(&piece.placement, &Location::new(piece.worldspace.clone(), pose.pos), pose.rotation);
-    if matches!(piece.state, PieceState::Loose { .. }) {
+    if piece.class.is_some() && matches!(piece.state, PieceState::Loose { .. }) {
         crate::home::store_in(overlay, piece.placement.id, pose);
     }
 }
@@ -430,7 +431,7 @@ fn drive(
             world.set_fixed_kinematic(body, true);
         }
         if world.set_kinematic_target(body, pose) {
-            if let Some(overlay) = overlay.as_deref().filter(|_| !matches!(piece.state, PieceState::Moving { .. }))
+            if let Some(overlay) = overlay.as_deref().filter(|_| piece.class.is_some() && !matches!(piece.state, PieceState::Moving { .. }))
                 && crate::home::stored(overlay, placement).is_none()
             {
                 crate::home::store(overlay, placement, &piece.placement.transform);
@@ -474,7 +475,7 @@ fn loosen(
             refused.write(FurnitureRefused { placement, why: FurnitureRefusal::NoBody });
             continue;
         };
-        let mass = data.as_deref().and_then(|d| d.table().class(&piece.class)).and_then(|c| c.mass_kg);
+        let mass = data.as_deref().and_then(|d| d.table().class(piece.class.as_ref()?)).and_then(|c| c.mass_kg);
         let Some(world) = physics.world_mut(&piece.worldspace) else { continue };
         let layer = world.layer(body).unwrap_or(Layer::STATIC);
         if !world.set_fixed_dynamic(body, true, mass) {

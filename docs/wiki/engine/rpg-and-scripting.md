@@ -154,6 +154,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   still wants one asks again. Saved as `mw/greetings`, who is talking for a script included (saves.md). It ends when the
   two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
   the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
+- **Turning and sliding objects** (DQ-7, 2026-12-23; nothing moves in the game yet): `Rotate`, `RotateWorld`, `Move`,
+  `MoveWorld`, `SetAngle`, `SetAtStart` -> `Host::move_object` (`MoveCall`) -> `GameRun::move_object` -> `ScriptPose::change`
+  (`mw_rpg/src/script_pose.rs`: units and unwrapped degrees, `f64`) -> `GameOp::MoveObject` with the absolute pose, only when it
+  changed. `GetAngle`, `GetPos` and the starting ones -> `Host::placed`. `MwWorld::script_pose` says what scripts can move
+  (`None`, the default: logged once as not implemented). `first_unbound` still names these calls, so an object whose script
+  uses them keeps its default use (activators have none).
 - **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
   (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
   when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets

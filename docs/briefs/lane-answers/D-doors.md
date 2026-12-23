@@ -77,3 +77,14 @@ Paths: MW=bevyrrowind/crates, SF=superfargoth/crates, FU=SF/sf_interaction_bevy/
 
 **One more needs:** a script line. **Docs:** both wiki pages, `scripting-adapter.md`, ledger `dialogue-quests.md`, ROADMAP DQ-7, `docs/bugs.md`.
 **D-disable** touches the same `api.rs` and `interp.rs` lines: not at the same time.
+
+## State, 2026-12-23: slices 1 and 2 are built, nothing moves in the game yet. For slices 3 and 4:
+- Built: `Piece.class: Option`; ten builtins -> `MoveCall` / `PlaceRead` -> `mw_rpg/src/script_pose.rs` `ScriptPose` -> `GameOp::MoveObject` (`Rpg::apply` only logs). No
+  `PoseChange`: `MoveCall` serves. `persist_moved_furniture` was there already.
+- The table above is wrong on OpenMW: `World::rotateObject` defaults to the inverse order, so `Rotate` and `SetAtStart` draw X first too. Ours: `Rotate` keeps the order,
+  `SetAtStart` is the record's pose, so an object tilted on two axes does not jump. (decided by the agents, owner to confirm)
+- `first_unbound` still names the ten (`Builtin::places`), or a door would lose its default use while nothing moves. Slice 3 lifts that only for a script whose targets can
+  move; `DOOR` records never do. A thing outside the set logs once and pushes no op.
+- Slice 3 implements `View::script_pose` and `View::script_place`. Unscripted things a script calls something on have a name now (`names_in`, `ScriptRefs::build`).
+- Slice 4: `script_transform(at, pose.turn(), scale)`; blob = `ScriptPose::encode` / `decode`; `index.rs` still lists only pieces with a class. Batch 6 (#33) changes `furniture.rs`
+  and `index.rs` (`motions`, `MotionPivot`, `hand_over`): merge `main` first if it is in, and look whether `MotionPivot` serves better than `FurniturePivot`.

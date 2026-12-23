@@ -391,7 +391,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - **Furniture promotion (IN6a, 2026-12-03)**: `sf_interaction_bevy/src/furniture.rs` (`physics` feature). The game lists
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`
-  `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). `PromoteFurniture` -> body `Fixed` to
+  `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). A piece may have no class (only the
+  game moves it): no use, no home. `PromoteFurniture` -> body `Fixed` to
   kinematic (`PhysicsWorld::set_fixed_kinematic`) + `PromoteToEntity` for its cell; `MoveFurniture` -> kinematic target
   (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
