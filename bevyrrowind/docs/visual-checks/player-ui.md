@@ -542,7 +542,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Reached by: `crash_report::tests::the_next_start_tells_where_the_report_is_once`. Log line: `crash report: the last run did not end by itself`.
 - Status: awaiting owner (built 2026-12-22, not run here: no display).
 
-### DJ-19: The player is told what a quest did (ROADMAP 2.4, 2026-12-23)
+### DJ-18: The player is told what a quest did (ROADMAP 2.4, 2026-12-23)
 - Kind: real place, `cargo dev view "Seyda Neen" --set mw.quest.notices=true`. Off in the game; console `mw.quest.notices true` or
   `false`, live.
 - Do: Shift+U (the ring), talk to Fargoth (E), "ring", give it back: the log names the ring that left. Goodbye. Console:
@@ -678,7 +678,7 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Questions: (1) Is a pin easy to see, and to tell from the arrow and the target? (2) Does removing one work where you expect it? (3) Is it clear with a pad that the ring is where the pin goes? (4) Is right click the button you want for it?
 - Not seen by the builder.
 
-### DJ-18: how much a person likes you (`bevyrrowind scene level-talk-lab`, camera `talk`, noon, clear)
+### DJ-19: how much a person likes you (`bevyrrowind scene level-talk-lab`, camera `talk`, noon, clear)
 - Kind: test scene, awaiting owner (2026-12-23). On in this scene, off in the game (`ui.dialogue.standing`). Insert: "How much they like you (talk window)" shows and hides it in the open window.
 - Do: F11, walk to Arrille, talk. Persuasion: Admire a few times, a bribe. Barter: buy something at the asked price. Goodbye, then talk again.
 - Look for: under the name a thin bar in the text's colour and "NN/100"; both move at once; after Goodbye only part of it lasts. Off: no gap.

@@ -14,7 +14,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "DJ-18", look_for: "talk to someone: a thin bar and a number under the name; Persuasion, then Admire; as Arrille, Barter and close a deal", questions: [
+    ( id: "DJ-19", look_for: "talk to someone: a thin bar and a number under the name; Persuasion, then Admire; as Arrille, Barter and close a deal", questions: [
       "Is it clear without a word that this is how much the person likes you?",
       "Does it move at once after Admire, a bribe and a deal?",
       "Is it quiet enough, and easy to read?",

@@ -16,7 +16,7 @@
 //!   player react to a theft (`bark.thief`), "Fight starts" start a fight (`bark.attack`), through the real
 //!   bark queue (`mw_rpg_bevy::dialogue::lab_voices`: stand-ins for crime's witnesses and the AI's combat
 //!   start, not built yet).
-//! - How much a person likes the player (DJ-18): on in this scene (`ui.dialogue.standing`, off in the game); the
+//! - How much a person likes the player (DJ-19): on in this scene (`ui.dialogue.standing`, off in the game); the
 //!   panel's switch shows and hides it under the name in the open window.
 
 use bevy::prelude::*;

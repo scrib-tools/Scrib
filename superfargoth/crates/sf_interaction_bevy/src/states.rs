@@ -111,6 +111,14 @@ pub fn restore_blob(placement: PlacementId, bytes: &[u8], states: &mut ObjectSta
     }
 }
 
+/// The state tags [`restore_blob`] puts back from `bytes`, for a host that draws an object before it is resident.
+#[must_use]
+pub fn blob_tags(placement: PlacementId, bytes: &[u8]) -> SmallVec<[TagId; 4]> {
+    let (mut states, mut fire) = (ObjectStates::default(), Fire::new());
+    restore_blob(placement, bytes, &mut states, &mut fire, Tick::default());
+    states.tags(placement)
+}
+
 fn signature(placement: PlacementId, states: &ObjectStates, queued: &[PlacementId]) -> Signature {
     Signature { tags: states.saved_tags(placement), queued: queued.contains(&placement) }
 }

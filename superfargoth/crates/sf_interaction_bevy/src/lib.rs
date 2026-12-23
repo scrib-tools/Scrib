@@ -220,7 +220,7 @@ pub use held::{HeldEnd, HeldUse, HeldUseEnded, HeldUseSystems, HeldUses, HoldId}
 pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo, LetGoOfLadder};
 pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
 #[cfg(feature = "physics")]
-pub use motion::{Mover, Movers};
+pub use motion::{MotionPivot, MotionPivots, Mover, Movers};
 pub use outcome::{OutcomeRequested, OutcomeSystems, meant_verb};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
@@ -260,7 +260,7 @@ pub use seat::{
     seat_target,
 };
 pub use states::{
-    OBJECT_STATES_BLOB_VERSION, ObjectStateSystems, ObjectStatesChanged, ObjectStatesRest, object_blob, restore_blob,
+    OBJECT_STATES_BLOB_VERSION, ObjectStateSystems, ObjectStatesChanged, ObjectStatesRest, blob_tags, object_blob, restore_blob,
 };
 pub use world_change::{ChangeInbox, ChangeOwners, ChangeOwnership, WorldChangeSystems, WorldChanged};
 pub use seat_clips::{SIT_APPROACH, SIT_ENTER, SIT_EXIT, SIT_LOOP, SeatClipSets, SeatClipSystems, SeatSet, bind_seat_clips, pose_clip_family, sort_pose_clips};

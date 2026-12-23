@@ -573,6 +573,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
         heading: name(long, 0, "Who are you?"),
+        figure: true,
         tabs,
         preview: pick(long, "Health 40", &description()),
         figure: true,

@@ -61,8 +61,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   The game (`mw_interaction_bevy/src/links.rs`) keeps those in the overlay (owner `link`) and names references `ref:<content file>#<index>` (one no loaded cell has is reported, not named); a level names its objects `level:<level>/<name>` (`mw_exterior_bevy/src/level/link_names.rs`).
   A level object whose def has a door slot swings: kinematic body in `DoorBodies` and a `DoorPivot` from `level::spawn`, its rest saved by `door::save_rest`, restored in `object_states.rs`. Shown in `touch-lab`: lever and gate, button and bell, a stuck lever.
 - **A used object moves.** `motions` of an `sf.interact.def` (`sf_interaction/src/motion.rs`: `while` tags, `move`, `turn`, `swing`) pose
-  what is drawn, then its body (`sf_interaction_bevy/src/motion.rs`, `Movers` filled by the host). Level objects only: no
-  placement of the game's world has an entry yet. Spec `interaction-outcomes.md` "As built (motion)".
+  what is drawn, then its body (`sf_interaction_bevy/src/motion.rs`, `Movers` filled by the host): level objects (`level::spawn`) and
+  streamed statics, activators and containers (`mw_interaction_bevy/src/index.rs` `by_motions`: visuals under a `MotionPivot`,
+  `Mover::streamed` while in R0; posed from the saved states outside it). Baked meshes leave them out (`mw_bake/src/far.rs`
+  `moving_objects`, also `scene.rs`). No real object has `motions` yet. Spec `interaction-outcomes.md` "As built (motion)".
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers

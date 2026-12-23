@@ -18,7 +18,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   serde with integer clocks and no singleton player (`state.rs`), so it is net-ready.
   A warped traversal moves without collision: one stopped halfway (a blow, a knockdown) is put at the nearest clear
   place between its two ends (`sf_controller/src/clear.rs`, called in `sf_action_bevy` `move_bodies`), and a body
-  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`). Any body, the player too.
+  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`; live switch `move.edge_slide.enabled`). Any body, the player too.
   The walk button (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`; Caps Lock in `mw_controls_bevy`) caps the sampled stick just under
   `run_threshold`, so keys walk as a light analog stick does; sprint and sneak keep their gait.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:
@@ -184,8 +184,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   position command stays alive (no circling). The braking numbers are the body's mover's: `step_params`
   (`sf_action_bevy/src/lib.rs`) fills `CharacterParams::arrival` and `halflife_velocity` each tick from
   `ActionBody::params`. Real seats, real clips: every stance sits (`mw_exterior_bevy/src/sit_repro_tests.rs`, ignored).
-- **Bodies block each other.** Action bodies among themselves: `sf_action_bevy` `block_actors`. Everybody a `Mover` moves blocks an
-  action body through `OtherBodies`, filled each tick by `mw_walkers_bevy/src/body_block.rs`; only the action body gives way (BG-28).
+- **Bodies block each other.** Action bodies among themselves: `sf_action_bevy` `block_actors`. Action bodies and `Mover`s (townspeople)
+  block each other both ways through two lists `sf_physics_bevy/src/body_block.rs` fills each tick (`OtherBodies` for the first,
+  `BlockingBodies` for the second): whoever walks into the other goes back, one that stands is never pushed (BG-28, BG-431). A mover
+  of another worldspace says so with `BodySpace`.
 - **Slot aliases and seats** (AN26c): a rule names fixed slots (`interact.sit.enter|loop|exit`, `SEAT_RULES`); a character's
   `ActionAliases` (`sf_action_bevy/src/lib.rs:136`, `sf_action::SlotAliases` in `sf_action/src/alias.rs`) maps a rule slot to the clip
   slot to time and warp with (`Aliased` source in `step_actions`); `ActionOutput::slot` stays the rule's. The seat binder

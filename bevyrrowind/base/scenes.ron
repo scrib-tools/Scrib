@@ -1159,7 +1159,7 @@
             hour: 12.0,
             description: "Greybox range for bow, crossbow and throwing knives at noon: the player with a bow and arrows equipped, the others in the pack, townspeople 5, 15 and 40 m ahead, a wall right of the line of fire (cameras: range, side; F draws the weapon, hold and let go LMB shoots, hold RMB aims, X cast, Tab view, Insert kit panel: weapon and settings)",
             look_for: "F, then hold LMB about a second and let go: an arrow flies to what the middle of the screen covers, points along its way and is gone where it hits; the pose holds while the button is held. Then the crossbow with its bolts and the knives, from the panel: a click shoots too",
-            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true"],
+            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true", "--set", "ai.flight.enabled=true"],
             checks: ["CB-26"],
         ),
         (
@@ -1557,7 +1557,7 @@
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
             flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
-            checks: ["DJ-15", "DJ-18"],
+            checks: ["DJ-15", "DJ-19"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (
