@@ -6,8 +6,8 @@
 //!   made in play are reused, never the content's (`OpenMW` `apps/openmw/mwmechanics/alchemy.cpp`
 //!   `Alchemy::getRecord`, 4e718b5), so making something can't mint a quest item.
 //! - **Who sees it:** everybody who reads [`ItemRecords`], [`Rpg::records`], the focus prompt's records
-//!   (`mw_player_bevy::set_focus_records`), a fighter's weapon and armour (`mw_player_bevy::set_item_records`) or
-//!   [`LiveRecords`]: [`publish`] replaces them all. The layer is built
+//!   (`mw_player_bevy::set_focus_records`), a fighter's weapon and armour (`mw_player_bevy::set_item_records`),
+//!   what is held and worn on the body (`mw_actors_bevy::held::set_items`) or [`LiveRecords`]: [`publish`] replaces them all. The layer is built
 //!   whole each time, so a load can't leave the last game's records behind. A host that keeps the content's own
 //!   `Arc` from the start does not see them.
 //! - **Change detection:** only [`Rpg`] counts as changed. The content did not change, so nothing that builds a
@@ -16,7 +16,7 @@
 //! - **Load and new game:** the save section calls [`replace`] with the save's list, empty when the save has none.
 //!   A new game is the baseline's load.
 //! - A record's own `id` field is stored empty: the id is not known before the record is stored, and it would make
-//!   every value differ. The record id is the only id.
+//!   every value differ. Whoever reads the layer finds it filled with the record's id, as in a content record.
 
 use std::sync::Arc;
 
@@ -27,7 +27,7 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_rpg::MwEquipRules;
 use serde::Serialize;
 use sf_records::{RecordDb, RecordId, SourceId, Value};
-use sf_save_bevy::sections::{RecordOverlay, SavedValue, Skipped};
+use sf_save_bevy::sections::{CreatedRecord, RecordOverlay, SavedValue, Skipped};
 
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
@@ -63,7 +63,8 @@ impl CreatedRecords {
         let mut db = RecordDb::over(base.clone());
         let content: Vec<SourceId> = (0u32..).zip(base.sources()).map(|(n, _)| SourceId(n)).collect();
         let source = db.add_source("save", &content);
-        let skipped = self.overlay.apply(&mut db, source);
+        let created = self.overlay.created.iter().map(|c| CreatedRecord { value: with_id(&c.value, c.id.as_str()), ..c.clone() }).collect();
+        let skipped = RecordOverlay { created, patches: self.overlay.patches.clone(), next_id: self.overlay.next_id }.apply(&mut db, source);
         (Arc::new(db), skipped)
     }
 }
@@ -108,7 +109,7 @@ pub fn get_or_create<T: Serialize>(world: &mut World, kind: &str, stem: &str, va
     let (db, skipped) = created.over(&base);
     let wrong = match (skipped.into_iter().find(|s| s.id == id), db.value_of(kind, &id)) {
         (Some(s), _) => Some(s.error),
-        (None, Ok(Some(back))) if SavedValue::from(&back) == value => None,
+        (None, Ok(Some(back))) if SavedValue::from(&back) == with_id(&value, id.as_str()) => None,
         (None, back) => Some(format!("it reads back as {back:?}")),
     };
     if let Some(e) = wrong {
@@ -123,15 +124,20 @@ pub fn get_or_create<T: Serialize>(world: &mut World, kind: &str, stem: &str, va
 /// `value` as the save keeps it, its own `id` field emptied (module docs).
 fn stored<T: Serialize>(value: &T) -> Result<SavedValue, CreateError> {
     let value = Value::from_serialize(value).map_err(|e| CreateError::Value(e.to_string()))?;
-    let mut value = SavedValue::from(&value);
+    Ok(with_id(&SavedValue::from(&value), ""))
+}
+
+/// `value` with its own `id` field, where it has one, set to `id`.
+fn with_id(value: &SavedValue, id: &str) -> SavedValue {
+    let mut value = value.clone();
     if let SavedValue::Struct(fields) = &mut value {
         for (_, v) in fields.iter_mut().filter(|(name, _)| name == "id") {
-            if let SavedValue::String(id) = v {
-                id.clear();
+            if let SavedValue::String(own) = v {
+                id.clone_into(own);
             }
         }
     }
-    Ok(value)
+    value
 }
 
 /// The created records are `overlay`'s from now on, and no others: a load, a new game.
@@ -175,6 +181,7 @@ fn show(world: &mut World, db: Arc<RecordDb>) {
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.set_records(db.clone());
     }
+    mw_actors_bevy::held::set_items(world, db.clone());
     mw_player_bevy::set_item_records(world, db.clone());
     mw_player_bevy::set_focus_records(world, db);
 }

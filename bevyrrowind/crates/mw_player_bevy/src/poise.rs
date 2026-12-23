@@ -269,7 +269,8 @@ pub(crate) struct PoiseRecords {
     rules: EquipRules,
 }
 
-pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
+/// The poise pools and what the outfits weigh, over the records `db`. Called from [`crate::add`].
+pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     app.init_resource::<PoiseOverride>()
         .add_systems(Update, (redress_on_change, redress_on_override.run_if(resource_changed::<PoiseOverride>), dress_poise).chain());
     if let Some(db) = db {

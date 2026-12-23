@@ -59,3 +59,5 @@ mod tests_bash;
 mod shot_tests;
 #[cfg(test)]
 mod shot_look_tests;
+#[cfg(test)]
+mod created_look_tests;

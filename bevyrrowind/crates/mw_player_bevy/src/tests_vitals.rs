@@ -457,7 +457,7 @@ fn changing_armour_changes_the_load_the_poise_and_the_rating_at_once() {
     assert_eq!(plates(&app), 0, "nothing worn, all flesh");
 }
 
-/// Items made in play (their own `id` empty) are in the fight as content is; records replaced under the same id, or gone,
+/// Items made in play (here even with their own `id` empty) are in the fight as content is; records replaced under the same id, or gone,
 /// leave nothing of the old ones.
 #[test]
 fn made_items_fight_and_replaced_ones_leave_nothing() {

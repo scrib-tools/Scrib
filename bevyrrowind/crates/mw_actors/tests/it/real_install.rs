@@ -116,7 +116,7 @@ fn npcs_and_creatures_dress_from_the_records() {
         let (r, v) = dress(&a, &vfs, id, None);
         assert_eq!(r.skeleton.as_str(), "meshes/base_animkna.nif");
         assert!(slot(&v, "tail").is_some(), "{id} ({race}) has no tail: {v:?}");
-        assert!(!r.worn.iter().any(|w| matches!(a.wearable(w).map(|w| &w.parts), Some(p) if p.iter().any(|(s, _)| a.slots().name(*s) == Some("head")))));
+        assert!(!r.worn.iter().any(|w| matches!(a.wearable(w).map(|w| w.into_owned().parts), Some(p) if p.iter().any(|(s, _)| a.slots().name(*s) == Some("head")))));
     }
 
     // A woman: female skin where it exists, male parts as the fallback.

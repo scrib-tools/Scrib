@@ -119,7 +119,7 @@ pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Characte
     held_weapon_record(db, character).map(|(_, w)| w)
 }
 
-/// [`held_weapon`] with the id it is held by: the record's own `id` is empty in one made in play.
+/// [`held_weapon`] with the id it is held by.
 #[must_use]
 pub fn held_weapon_record<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<(RecordId, &'a Weapon)> {
     let sf_character_bevy::Character::Record { state, .. } = character else { return None };

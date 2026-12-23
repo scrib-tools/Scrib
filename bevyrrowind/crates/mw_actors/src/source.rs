@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use glam::{Affine3A, Vec3};
 use sf_character::{
@@ -126,6 +126,8 @@ type SkinTable = [Option<RecordId>; PRT_COUNT];
 /// skin tables at construction.
 pub struct MwActors {
     db: Arc<RecordDb>,
+    /// The records an item is looked up in: `db`, or `db` with the items made in play over it ([`Self::set_items`]).
+    items: RwLock<Arc<RecordDb>>,
     vfs: Arc<Vfs>,
     probe: Box<ModelProbe>,
     slots: SlotRegistry,
@@ -209,6 +211,7 @@ impl MwActors {
         }
         let mut this = Self {
             skins: skin_tables(&db),
+            items: RwLock::new(Arc::clone(&db)),
             db,
             vfs,
             probe,
@@ -224,7 +227,7 @@ impl MwActors {
         let mut wearables = HashMap::new();
         for (id, item) in this.db.iter::<Armor>().map(|(i, a)| (i, Item::Armor(a))).chain(this.db.iter::<Clothing>().map(|(i, c)| (i, Item::Clothing(c)))) {
             for female in [false, true] {
-                wearables.insert(wearable_id(id.as_str(), female), this.wearable(item, female));
+                wearables.insert(wearable_id(id.as_str(), female), this.look(item, female));
             }
         }
         this.wearables = wearables;
@@ -244,6 +247,17 @@ impl MwActors {
 
     pub fn db(&self) -> &RecordDb {
         &self.db
+    }
+
+    /// The records items equipped by hand are looked up in (their weapon type, armour, light), those made in play among them.
+    pub fn items(&self) -> Arc<RecordDb> {
+        Arc::clone(&self.items.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Items are looked up in `items` from now on: [`Self::db`]'s records with those made in play over them. Bodies, races and
+    /// people stay [`Self::db`]'s, and so does the look of every item it has.
+    pub fn set_items(&self, items: Arc<RecordDb>) {
+        *self.items.write().unwrap_or_else(PoisonError::into_inner) = items;
     }
 
     /// Number of part records known (built or not).
@@ -270,7 +284,7 @@ impl MwActors {
     /// female and the item has one, else the male one. Slots without a `BODY`
     /// are reserved (hidden), as are a robe's and a skirt's cover slots, and
     /// the hair under anything on the head.
-    fn wearable(&self, item: Item<'_>, female: bool) -> Wearable {
+    fn look(&self, item: Item<'_>, female: bool) -> Wearable {
         let (layer, reserve): (Layer, &[usize]) = match item {
             Item::Armor(_) => (layer::ARMOR, &[]),
             Item::Clothing(c) => match c.data.clothing_type {
@@ -412,7 +426,7 @@ impl MwActors {
     /// them; `person`, else the record, gives the sex (the shield's part).
     pub fn held_equipped(&self, id: &RecordId, person: Option<&Person>, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
         let npc = self.db.get::<Npc>(id).ok_or_else(|| CharacterError::UnknownBase { kind: NPC_KIND.to_owned(), id: id.clone() })?;
-        Ok(self.held_items(&held::equipped(&self.db, items), as_person(npc, person).npc_flags.contains(NpcFlags::FEMALE)))
+        Ok(self.held_items(&held::equipped(&self.items(), items), as_person(npc, person).npc_flags.contains(NpcFlags::FEMALE)))
     }
 
     /// A loadout as framework held items: models from the VFS (missing
@@ -423,7 +437,7 @@ impl MwActors {
             loadout,
             |mesh| {
                 let path = vfs_model(mesh)?;
-                let mut cache = self.held_models.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut cache = self.held_models.lock().unwrap_or_else(PoisonError::into_inner);
                 let offset = *cache.entry(path.clone()).or_insert_with(|| {
                     self.vfs.contains(&path).then(|| {
                         let probed = (self.probe)(&path).unwrap_or(PartModel::new(false));
@@ -511,12 +525,9 @@ impl MwActors {
     /// Wearable ids for items, ordered so that `resolve` (later wins within a
     /// layer) reproduces the original priority ties (earlier slot wins).
     fn order_worn<'a>(&self, items: impl Iterator<Item = &'a str>, female: bool) -> Vec<WearableRef> {
+        let records = self.items();
         let mut found: Vec<(EquipSlot, RecordId)> = items
-            .filter_map(|id| {
-                let item = Item::find(&self.db, &RecordId::new(id))?;
-                Some((item.slots()[0], wearable_id(item.id(), female)))
-            })
-            .filter(|(_, w)| self.wearables.contains_key(w))
+            .filter_map(|id| Some((Item::find(&records, &RecordId::new(id))?.slots()[0], wearable_id(id, female))))
             .collect();
         found.sort_by_key(|f| std::cmp::Reverse(f.0));
         found.into_iter().map(|(_, w)| w).collect()
@@ -562,8 +573,9 @@ impl PartLookup for MwActors {
         entry.part.get_or_init(|| self.build_part(&entry.source)).as_ref()
     }
 
-    fn wearable(&self, id: &RecordId) -> Option<&Wearable> {
-        self.wearables.get(id)
+    /// The content's from the table; an item made in play is built from its record each time (a few lookups per outfit build).
+    fn wearable(&self, id: &RecordId) -> Option<Cow<'_, Wearable>> {
+        self.wearables.get(id).map(Cow::Borrowed).or_else(|| Some(Cow::Owned(self.look(Item::find(&self.items(), &wearable_item(id))?, id.as_str().ends_with("#f")))))
     }
 }
 

@@ -38,8 +38,8 @@ use mw_graphs::Stance;
 use mw_world::LightAnimation;
 use sf_character::{Hand, Readiness};
 use sf_character_bevy::{Character, CharacterBody, CharacterReadiness, CharacterSystems, HeldLightSlot, HeldProps};
-use sf_records::RecordDb;
-use tes3::esp::{Light, LightFlags, Weapon};
+use sf_records::{RecordDb, RecordId};
+use tes3::esp::{Armor, Clothing, Light, LightFlags, Weapon};
 
 use crate::actors::MwCharacters;
 
@@ -148,11 +148,39 @@ impl HeldRules {
     pub fn graph_params(&self, readiness: Readiness, held: Option<&HeldProps>) -> [(&'static str, f32); 2] {
         let props = held.map(|p| p.props.as_slice()).unwrap_or_default();
         let main = props.iter().find(|p| p.item.hand == Hand::Main);
-        let weapon = main.and_then(|p| self.0.actors().db().get::<Weapon>(&p.item.item)).map(|w| w.data.weapon_type);
+        let weapon = main.and_then(|p| self.0.actors().items().get::<Weapon>(&p.item.item).map(|w| w.data.weapon_type));
         let torch = props.iter().any(|p| p.item.shows_off_hand_light(readiness));
         let params = [Stance::of_weapon(readiness, weapon).value(), if torch { 1.0 } else { 0.0 }];
         [(mw_graphs::names::params::STANCE, params[0]), (mw_graphs::names::params::TORCH, params[1])]
     }
+}
+
+/// The records items are looked up in, replaced (items made in play, a load; [`mw_actors::MwActors::set_items`]). Whoever wears or
+/// holds an id that is another item now is dressed anew: a load can give a made item's id to another one. Nobody else changes.
+pub fn set_items(world: &mut World, items: Arc<RecordDb>) {
+    let Some(rules) = world.get_resource::<HeldRules>() else { return };
+    let old = rules.0.actors().items();
+    rules.0.actors().set_items(Arc::clone(&items));
+    let mut characters = world.query::<(&mut Character, Option<&mut EquippedHeld>)>();
+    for (mut character, held) in characters.iter_mut(world) {
+        let Character::Record { state, .. } = &*character else { continue };
+        let worn = state.worn.iter().flatten().any(|id| other_item(&old, &items, id));
+        let in_hand = held.as_ref().is_some_and(|h| h.0.iter().any(|id| other_item(&old, &items, &RecordId::new(id))));
+        if worn || in_hand {
+            character.set_changed();
+        }
+        if let Some(mut held) = held.filter(|_| in_hand) {
+            held.set_changed();
+        }
+    }
+}
+
+/// `id` is not the same thing to wear or hold in `new` as in `old`.
+fn other_item(old: &RecordDb, new: &RecordDb, id: &RecordId) -> bool {
+    old.get::<Weapon>(id) != new.get::<Weapon>(id)
+        || old.get::<Armor>(id) != new.get::<Armor>(id)
+        || old.get::<Clothing>(id) != new.get::<Clothing>(id)
+        || old.get::<Light>(id) != new.get::<Light>(id)
 }
 
 /// The day cycle the dark rule reads (BG-83): the host inserts the content's (`Morrowind.ini`
@@ -235,7 +263,7 @@ fn clock_dark(time: Option<&sf_sky_bevy::GameClock>, config: Option<&sf_sky_bevy
 
 /// The held override for an actor: the dark loadout while dark, else the
 /// recipe's own (daylight) one.
-fn held_override(rules: &MwCharacters, kind: &str, id: &sf_records::RecordId, dark: bool) -> Option<Vec<sf_character::HeldItem>> {
+fn held_override(rules: &MwCharacters, kind: &str, id: &RecordId, dark: bool) -> Option<Vec<sf_character::HeldItem>> {
     if !dark {
         return None;
     }
@@ -287,7 +315,7 @@ fn light_held_slots(
 ) {
     let calibration = calibration.map(|c| *c).unwrap_or_default();
     for (entity, slot, layers) in &slots {
-        let Some(info) = torch_info(rules.0.actors().db(), slot) else { continue };
+        let Some(info) = torch_info(&rules.0.actors().items(), slot) else { continue };
         let mut light = calibration.point_light(&info);
         light.intensity *= tuning.intensity_scale(&calibration, info.radius);
         light.radius = tuning.source_radius_m;
@@ -424,7 +452,7 @@ mod tests {
     fn torch_slots_light_with_the_record_or_the_slot() {
         let db = RecordDb::new();
         let slot = HeldLightSlot {
-            item: sf_records::RecordId::new("torch"),
+            item: RecordId::new("torch"),
             light: sf_character::HeldLight { attach_node: None, color: Vec3::new(1.0, 0.6, 0.3), radius: 3.0 },
         };
         let info = torch_info(&db, &slot).expect("no record: the slot's own light");
@@ -475,7 +503,7 @@ mod tests {
     fn torch_arm_follows_a_shown_off_hand_light() {
         let mount = sf_character::Mount::at("Shield Bone");
         let light = sf_character::HeldLight { attach_node: None, color: Vec3::ONE, radius: 3.0 };
-        let mut torch = sf_character::HeldItem::always(sf_records::RecordId::new("torch"), sf_vfs::VfsPath::new("l/t.nif").unwrap(), Hand::Off, mount);
+        let mut torch = sf_character::HeldItem::always(RecordId::new("torch"), sf_vfs::VfsPath::new("l/t.nif").unwrap(), Hand::Off, mount);
         torch.light = Some(light);
         assert!(torch.shows_off_hand_light(Readiness::Sheathed) && torch.shows_off_hand_light(Readiness::Drawn));
         torch.drawn = None; // hidden while a two-hander is drawn
