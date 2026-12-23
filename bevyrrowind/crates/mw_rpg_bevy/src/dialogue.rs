@@ -338,7 +338,7 @@ pub struct Rpg {
     ai_pushes: Vec<ScriptAiPush>,
     /// Fights scripts started and stopped, in call order, sent as [`ScriptFight`] messages by `send_ai_pushes`.
     fights: Vec<ScriptFight>,
-    /// Uses and the rest screen scripts asked for, sent by [`script_uses`] and `crate::rest`.
+    /// Uses, talks and the rest screen scripts asked for, sent by [`script_uses`], [`talk_requests`] and `crate::rest`.
     pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
     crime: crime_hooks::CrimeHooks,
@@ -1296,8 +1296,7 @@ impl Rpg {
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
-            // Carried this far; nothing opens the talk yet.
-            ResultEffect::ForceGreeting { target } => debug!("result scripts: a forced greeting of {target:?} opens nothing yet"),
+            ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
@@ -1473,7 +1472,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
             Update,
-            (track_actors, dev_give_ring, talk_on_activate.after(ActivationSystems::Default), talk_requests::talk_on_request, toggle_journal, open_at_start)
+            (
+                track_actors,
+                dev_give_ring,
+                talk_on_activate.after(ActivationSystems::Default),
+                talk_requests::talk_on_request,
+                talk_requests::greet_for_scripts,
+                toggle_journal,
+                open_at_start,
+            )
                 .chain()
                 .before(ScreenSystems::Spawn),
         )

@@ -348,6 +348,23 @@ unhandled; `Scoped` forwards them), `GameOp::Say { target, path, subtitle }` / `
 `soundextensions.cpp`). `mw_rpg_bevy::dialogue::script_audio`: `PlaySound` -> `sf_audio_bevy::PlaySound` at the
 listener; `Say` -> `ScriptSay` (speaker resolved in `Rpg::apply`, subtitle as a toast); `StreamMusic` -> `ScriptMusic`.
 
+### `ForceGreeting` (DQ-9, as built)
+
+A global script, an object's script, a dialogue result or the console names someone; their talk opens with the ordinary
+greeting selection, wherever they stand (OpenMW 4e718b50 `mwscript/dialogueextensions.cpp:161-190`: no rule about range,
+sight, sleep or hostility, and nobody walks up). `GameOp::ForceGreeting` -> `ScriptUses::greetings` ->
+`talk_requests::greet_for_scripts`, `TalkCause::Script`. Ours, where OpenMW differs (decided by the agents, owner to
+confirm):
+
+- **A talk, a menu or a message box is open:** the talk waits and opens on the first free frame, one person at a time in
+  the order asked, each once however often the script asks. OpenMW puts it on top, and another person takes the window
+  over. An arrest of the same frame goes first.
+- **Nobody there:** a dead person, one whose body is not loaded and a creature are dropped with a debug line. OpenMW also
+  talks to someone in an unloaded cell; our talk ends when its speaker is gone (BG-49).
+- **Far away:** such a talk ends once the two are `dialogue.interrupt.leave_range_m` farther apart than when it opened.
+- Who waits is not saved. A script that asks every tick and never stops itself greets again after every close, as in
+  OpenMW.
+
 ## The Luau layer later (parked), and OpenMW Lua mods (option)
 
 - **Luau** (`superfargoth/docs/specs/scripting.md`, parked after L3) binds the framework operations as `@sf/*` and
@@ -389,7 +406,8 @@ Today, by family:
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |
 | `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | audio: a `ScriptSay`/`ScriptMusic` player (`docs/bugs.md`); `SayDone`, `PlaySound3D*`, `StopSound` |
 | AI packages, combat, death/hit events | stub, never fire | ai-adapter MA* (Stage 2) |
-| Magic, weather, `ShowMap`, `ForceGreeting` | stub | their lanes; `ForceGreeting` DQ-9 |
+| `ForceGreeting` | live from scripts, results and the console ("`ForceGreeting`" above) | a result greeting again in its own window: DQ-9 |
+| Magic, weather, `ShowMap` | stub | their lanes |
 
 ## Verification
 

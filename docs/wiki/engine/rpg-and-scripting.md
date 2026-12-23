@@ -140,6 +140,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`GameOp::Activate`) comes back as a `ScriptActivate` before `Collect`, so locks judge it then. `ShowRestMenu` opens the
   rest screen (`rest.rs` `ask_rest`). A script outside `ACTI` with an unbound call (`mw_script::first_unbound`) keeps the
   default and is logged once; a failed script loses its flags at the end of the tick; load and restart clear everything.
+- **`ForceGreeting`** (DQ-9, 2026-12-23): `Host::force_greeting` -> `GameOp::ForceGreeting` -> `ScriptUses::greetings`
+  (each person once, not saved) -> `dialogue/talk_requests.rs` `greet_for_scripts`: the talk opens on the first frame without
+  a talk, menu or message box, at any distance, `TalkCause::Script`. Dead, unloaded and creatures: dropped. It ends when the
+  two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again only after
+  its window closes.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
