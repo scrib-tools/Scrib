@@ -42,6 +42,7 @@
 //!   [`hud_file`]: the player's own on disk.
 //! - [`setup`]: the steps of the first start as records, and the run through them; [`progress`]: how far long work is, and
 //!   the time left.
+//! - [`page`]: the tunables of a page lying in the world (`sf_ui_bevy::page`).
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 pub mod backdrop;
@@ -60,6 +61,7 @@ mod mods;
 pub mod motion;
 mod notify;
 mod own_file;
+pub mod page;
 mod paginate;
 mod presets;
 pub mod progress;
