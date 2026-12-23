@@ -6,13 +6,13 @@
 <p>At your 2560x1440, full screen, plugged in, one run each. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High (23 December, 02:35)</td><td>15.2 ms, 66 fps (16.7: met)</td><td>22.0 ms (20: missed)</td></tr>
-<tr><td>Balmora, walking, Medium (23 December, 02:38)</td><td>13.3 ms, 75 fps (11.1: missed)</td><td>19.1 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, High (23 December, 14:39)</td><td>15.6 ms, 64 fps (16.7: met)</td><td>22.9 ms (20: missed)</td></tr>
+<tr><td>Balmora, walking, Medium (23 December, 14:40)</td><td>14.3 ms, 70 fps (11.1: missed)</td><td>20.9 ms (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High (22 December, 23:26)</td><td>17.3 ms, 58 fps (16.7: missed)</td><td>19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium (22 December, 23:26)</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.9 ms (13.3: missed)</td></tr>
 </table>
 <p>The two standing lines come from a measuring mode that animated all 356 people of the town in full. The graphics card was the limit there, so the typical frame is probably right. That fault is gone in the walking runs. The standing scene was to be measured again, but somebody was using the machine.</p>
-<p><b>All four lines are of the version of 23 December, 02:30.</b> Three batches of new work since then, about 100,000 lines, have no frame rate number yet. On Medium, no graphics setting can bring the walk under its target: the game's logic thread alone took about 11.9 ms a frame against 11.1, and most of that time has no name yet.</p>
+<p><b>The walking lines are of the newest build (dd49cf0dc, the next batch); the standing lines are older.</b> Against the build of 02:30 (15.2 and 13.3 ms) the walk lost 0.5 ms on High, which is within the noise, and 1.1 ms on Medium, which is a real loss. The game logic that runs at a fixed pace takes 0.8 ms more in both, the per-frame logic 0.5 ms more; which part of it is not known yet. One run each.</p>
 <p>What got faster: the game recomputed every river and lake on every frame. Without that, Balmora on High at 1920x1080 went from 26.7 to 13.3 ms. It repairs a slowdown that came in on 21 December. High is still 1.9 ms slower, standing at 1440p, than on 14 December, mostly from water, glass and the fog on them.</p>
 <p>Two changes meant to calm the stutter while walking, on since yesterday, show no gain in one run each. Two others would bring High under its target when standing, but may change the picture, so they wait for your eyes: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
@@ -33,6 +33,7 @@
 <li><b>Walk</b> with Caps Lock held.</li>
 <li><b>Drink a potion in the bag and save there:</b> after loading, the effect is still there. Before, bottle and effect were both gone.</li>
 <li><b>No safe spot on a table or crate:</b> a fighter strikes as high as their weapon goes. People in a fight now hold the weapon they fight with.</li>
+<li><b>Pull a lever, press a button, climb a ladder</b> (next batch; tried in the test place for things to touch): the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
 <li><b>Put a pin on the map</b> with the right mouse button (the map offers it; placing one was not tried).</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
 </ul>
@@ -45,7 +46,7 @@
 <li>Books lying in the world open with E and have a Take button.</li>
 <li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
 <li>Your own footsteps, by the boots you wear.</li>
-<li>People block your way. You slide round them; they may still walk into you (BG-431).</li>
+<li>People block your way and you block theirs. A first try to measure it in Balmora failed because of the test script.</li>
 <li>Murder counts as a crime.</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
 <li>Hit in the middle of a climb, you no longer end up inside the ledge; walking slowly off an edge, you slide off it.</li>
@@ -100,5 +101,5 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>The work of eleven helpers is in the main version since 11:11 on 23 December. The next batch has waited for its automatic tests since 11:46. Until it is in, no test scene opens in the main version, and the test player that should play quests without a window does not find the main menu. That batch was played in the real game on 23 December: the rat job from New Game to its payment without extra health, saved, quit and continued. The batch after it joins the work of ten helpers (faces and hair, themes and your own HUD layout, more of the game by controller, ladders you climb, merchants with fuller shelves). It was started in the real game on 23 December at 13:40: New Game, save, quit and Continue give the same world. Its test places for climbing and for things to touch open without errors, and somebody stood on top of a 2 m block there. Everything else in it has not been looked at in the game yet. Four things in these two batches are on by default without having been seen working in the game: people and you blocking each other, levers and buttons that move, the ladder, the hand reaching out on use. One automatic check is red (a style rule; repaired, to be confirmed).</p>
+<p>Nothing was refused. The main version has the first five batches since 14:05 on 23 December, and its test scenes open again. The next batch joins ten helpers' work (faces and hair, themes, your own HUD layout, more by controller, ladders, fuller shops). New Game, save, quit and Continue give the same world in it; most of the rest has not been looked at in the game. It waits for its automatic tests and for the cause of the lost frame time. The test player that should play quests without a window still finds no main menu. The hand reaching out on use, and people and you blocking each other, are on by default without having been seen working.</p>
 </body></html>
