@@ -79,7 +79,7 @@ Bevy evaluates a set's condition once, just before the set's first system. `run_
 5. **Done**; the fixed one still compares every tick, since `sf_combat_bevy` (npc.rs:502, :709) writes a fighter's `view_turn_limit` and counts on the reset. P: `tune` merged and conditional; Update -3, FixedUpdate -1. BENCH: tunables are no longer looked up every frame.
 6. **Done**, fed by `Changed<CharacterBody>`: `sf_character_bevy` (lib.rs:1058) writes a swapped body in place. P: `start_rig_builds` pending list. BENCH: known creatures and people are not walked each frame.
 7. **Done**, in two commits. `write_reach`, `refill`, `prime_knockdown`, `prime_lethal` and `land_knockdown` rest too: their conditions name everything they look at, and the two primes run once more after disarming. `opt_in` and `promote` still run. P: fighter, dummy and hit sets. BENCH: fixed step with nobody fighting.
-8. I: index, furniture and pending-use sets; log systems merged. BENCH: fixed step and Update with nothing used.
+8. **Done**, a condition per system instead of one per set: the two `restore` have no common order after the fixed-tick writers of `IndexChange`. I: index, furniture and pending-use sets; log systems merged. BENCH: fixed step and Update with nothing used.
 9. P: `drive_hud`, then `refresh_vitals`. BENCH: HUD with nothing changing; stats of bystanders.
 10. P: `opt_in` spread, behind a switch that is off.
 
