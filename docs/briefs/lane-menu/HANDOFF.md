@@ -17,7 +17,7 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
-State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 lacks its wiring in `main.rs` and the Options row (below); no session at work.
+State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 lacks the Options row (below); no session at work.
 **First: the first start** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok). Design: `bevyrrowind/docs/specs/setup.md`; sketch `docs/reviews/first-start-2026-12-23.html`.
 - **Slice 1 is built** (83f9a8866, aece8ccd4): `sf_ui` `progress.rs`, `setup.rs`, `setup_folders.rs`; `sf_ui_screens` `setup_screen.rs`, `setup_run.rs`, `setup_labels.rs`. No host opens it yet.
   - A host: `sf_ui::setup::setup_steps(&db)`; `SetupRun::start(SetupPlan { steps, places, verbs, choices, rules })`, verbs by `SetupVerbs::default().with(name, check, action)`; `Finished` at once = no screen.
@@ -26,19 +26,10 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
     `sf_ui::progress::PROGRESS_TUNABLES` in the `CATALOG`, perhaps `.sf-setup*` rules in the sheets.
   - Never run: drive letters on Windows, pasting, a real drop from the system, a real mouse hit.
 - **Slice 2, the real steps.** Built: the framework's repairs, the bake's progress and stop, **b** (records, words, verb, remembered folder, accepted failure) and the library half of **c**.
-  **No start opens the screen yet: `main.rs` is unchanged.** Left: c's wiring, d.
+  Left: d.
   - Built: `mw_boot_bevy/src/first_start.rs` (`Setup {Look, Again, Skip}` with `parse`, `remember_folder`, `plan`, `Prepared::take`, `restart_args`, `ask_restart`, `restart`), `setup_app.rs` (`add_source`, `add`,
     `SetupEnded`), `base/records/setup_steps.ron`, `ui.screen` `setup`, `setup-*` words, `mw_install::remember` + `Origin::Remembered`, `SetupVerbs::made_from` + `SetupChoices.accepted`. Tests: `first_start_tests.rs`, `setup_app_tests.rs`.
-  - **c, left, all in `apps/bevyrrowind`:**
-    1. `Cli`: a hidden `--setup`, `value_parser = first_start::Setup::parse`, default `Look`; not `global`. With a command it means nothing.
-    2. First line of `run`, before `playtest`: `first_start::remember_folder(cli.user_data.as_deref())`. Nothing calls it yet, so no command finds the remembered folder.
-    3. The arm without a command. `Skip`: `detect_install` and `play` as today. Else `plan(cli.morrowind, setup == Again, tunables)`, tunables as in `Command::Bake` (`store_with(&run_overrides(..)?)`), and `SetupRun::start`.
-       `Finished { complete: true }` at once: open the install at `run.folders().get(FOLDER_STEP)`, name it to the crash report (`detect_install` does that) and `play` with `prepared.take(folder)`;
-       `play_options` calls `load` today, give it the content instead.
-       Anything else: a new `setup_window.rs`, about 40 lines: `setup_app::add_source`, `DefaultPlugins` with a window (`PerfFlags::window`, `exterior.rs` 433) and the log layer, `setup_app::add(&mut app, run, mw_controls_bevy::strings())`
-       (the app does not depend on that crate yet), `Camera2d`, `app.run()`. Then `ended.get()`: `Start(folder)` = `first_start::ask_restart(Setup::Skip, folder)`; `Quit` or none = end.
-    4. `main`: `first_start::restart()` **after** `crash::end()`, or the new process takes the old one's mark for a crash.
-    5. Tests: `--setup` parses, is hidden, and the commands parse as before.
+  - **c is wired** (`main.rs` `start`, `setup_window.rs`): `--setup look|again|skip`, hidden; `restart()` after `crash::end()`.
   - Not checked for c: that the window exits while the worker thread still runs (products are written whole); keys, pad and mouse in a real window (the headless test presses Enter only).
   - **d. Options, "Prepare again", not begun.** `SettingKind::Action` rows are skipped (`options.rs:471`). The row's event calls `ask_restart(Setup::Again, None)` and exits. Simplest: offered only from the main menu's Options, where nothing is
     unsaved. `restart_args` keeps a command such as `view`: offer it only in a run without one. The words `setup-again-*` are there.

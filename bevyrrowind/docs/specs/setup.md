@@ -1,6 +1,6 @@
 # The first start: a setup screen inside the game
 
-Status: being built (2026-12-23, lane menu), headless only: the steps, the verb and the screen's app are there, **`main.rs` does not open them yet**. Decided by the owner 2026-12-23: inside the game, no launcher; while it
+Status: being built (2026-12-23, lane menu), headless only: a start without a command opens the screen when something is to be prepared (`apps/bevyrrowind/src/main.rs` `start`, `setup_window.rs`); left: "Prepare again" in Options. Decided by the owner 2026-12-23: inside the game, no launcher; while it
 prepares the player sees progress and nothing else; no character making there. Downloads, licences and mod list import are
 a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mods directory and profiles"), menus.md.
 

@@ -10,6 +10,7 @@ mod level;
 mod mods;
 mod perf;
 mod scenes;
+mod setup_window;
 mod sweep;
 mod world;
 mod world_content;
@@ -20,6 +21,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use mw_boot_bevy::bake::cache_root;
+use mw_boot_bevy::first_start::{self, Setup};
 use mw_boot_bevy::{load, mount};
 use mw_devtools_bevy::perf::{Off, Part, Perf, PerfFlags};
 use mw_environment_bevy::render::{RenderSettings, parse_sun_cascades};
@@ -27,10 +29,11 @@ use mw_environment_bevy::water::{WaterInputs, WaterMode};
 use mw_environment_bevy::weather::{WeatherCommand, WeatherSetup, parse_weather};
 use mw_exterior_bevy::exterior::{ExteriorOptions, Quality};
 use mw_install::{MorrowindInstall, Origin};
-use mw_records::KindVisitor;
+use mw_records::{KindVisitor, LoadedContent};
 use mw_viewers_bevy::view::{Baked, SkinnedView, ViewOptions};
 use sf_diag_bevy::sf_diag::crash;
 use sf_records::{RecordDb, RecordId};
+use sf_ui::setup::{SetupRun, SetupState};
 use sf_vfs::{DirEntry, Vfs, VfsPath};
 
 #[derive(Parser)]
@@ -48,6 +51,9 @@ struct Cli {
     /// `BEVYRROWIND_USER_DATA` environment variable, else `<local data dir>/bevyrrowind`).
     #[arg(long, global = true)]
     user_data: Option<PathBuf>,
+    /// What a start without a command does first; one start of the program hands it to the next.
+    #[arg(long, hide = true, value_parser = Setup::parse, default_value = "look")]
+    setup: Setup,
     /// None: launch the game ([`play`]).
     #[command(subcommand)]
     command: Option<Command>,
@@ -972,6 +978,8 @@ fn main() -> ExitCode {
     install_crash_report(&cli);
     let done = run(cli);
     crash::end();
+    // After the end is marked: the next process would take this one's mark for a crash.
+    let done = done.and_then(|()| first_start::restart());
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -1002,18 +1010,23 @@ fn install_crash_report(cli: &Cli) {
 /// [`MorrowindInstall::detect`], and the crash report no longer says where the player keeps the game.
 fn detect_install(explicit: Option<&std::path::Path>) -> Result<(MorrowindInstall, Origin)> {
     let found = MorrowindInstall::detect(explicit)?;
+    name_install(&found.0);
+    Ok(found)
+}
+
+fn name_install(install: &MorrowindInstall) {
     if let Some(crash) = crash::current() {
-        for folder in [&found.0.data_files, &found.0.root] {
+        for folder in [&install.data_files, &install.root] {
             crash.name_folder(&std::path::absolute(folder).unwrap_or_else(|_| folder.clone()), "<game data>", crash::Tail::Whole);
         }
     }
-    Ok(found)
 }
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[allow(clippy::too_many_lines, reason = "the subcommand dispatch: one short arm per command")]
 fn run(cli: Cli) -> Result {
+    first_start::remember_folder(cli.user_data.as_deref());
     if let Some(Command::Playtest { name, window, stay }) = &cli.command {
         // Before the profile below is chosen: a playthrough never touches the player's own folder.
         return playtest::run(cli.morrowind.as_deref(), &cli.profile, name, window.then_some(playtest::Window { stay: *stay }));
@@ -1025,8 +1038,7 @@ fn run(cli: Cli) -> Result {
         mw_devtools_bevy::perf::tunables::set_user_file(dir.join(mw_devtools_bevy::perf::tunables::USER_FILE_NAME));
     }
     let Some(command) = cli.command else {
-        let (install, _) = detect_install(cli.morrowind.as_deref())?;
-        return play(&install);
+        return start(cli.morrowind.as_deref(), cli.setup);
     };
     let command = match command {
         Command::Detect => return detect(cli.morrowind.as_deref()),
@@ -1445,17 +1457,37 @@ fn delight_from_env(install: &MorrowindInstall, vfs: Vfs, cache: Option<PathBuf>
     Ok(mw_boot_bevy::delight::mount(install, vfs, cache, enabled))
 }
 
-/// No subcommand: the game. The streamed exterior in player mode at the new-game start, the
+/// No subcommand: the setup screen when something is to be prepared (`docs/specs/setup.md`), else the game, over the content the
+/// look has read.
+fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
+    use mw_devtools_bevy::perf::tunables::{run_overrides, store_with};
+    if setup == Setup::Skip {
+        return play(&detect_install(morrowind)?.0, None);
+    }
+    // The bake's, as the `bake` command without flags has them.
+    let (plan, prepared) = first_start::plan(morrowind, setup == Setup::Again, || Ok(store_with(&run_overrides(&[], &[], true, None)?)?));
+    let run = SetupRun::start(plan);
+    match (run.state(), run.folders().get(first_start::FOLDER_STEP)) {
+        (SetupState::Finished { .. }, Some(folder)) => {
+            let install = MorrowindInstall::open(folder)?;
+            name_install(&install);
+            play(&install, prepared.take(folder))
+        }
+        _ => setup_window::show(run),
+    }
+}
+
+/// The game. The streamed exterior in player mode at the new-game start, the
 /// arrival marker of [`START_CELL`]'s door into the exterior (feet on it, facing its heading),
 /// under the main menu (`mw_exterior_bevy::main_menu`) until New game.
-fn play(install: &MorrowindInstall) -> Result {
-    let (vfs, options) = play_options(install)?;
+fn play(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Result {
+    let (vfs, options) = play_options(install, content)?;
     mw_exterior_bevy::exterior::run(vfs, options)
 }
 
-/// The game as a player starts it, on its main menu.
-fn play_options(install: &MorrowindInstall) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
-    let (vfs, content) = load(install, false)?;
+/// The game as a player starts it, on its main menu; over `content` when it was read before.
+fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
+    let (vfs, content) = content.map_or_else(|| load(install, false), Ok)?;
     let vfs = delight_from_env(install, vfs, None)?;
     let office = mw_world::find_cell(&content.db, START_CELL)
         .filter(|c| c.is_interior())
@@ -1863,6 +1895,23 @@ mod tests {
             assert_eq!(flags.quality, Some(Quality::ExtremelyLow), "{spelling}");
         }
         assert!(Cli::try_parse_from(["bevyrrowind", "view", "-2,-9", "--quality", "epic"]).is_err());
+    }
+
+    #[test]
+    fn the_setup_flag_is_hidden_and_for_the_start_alone() {
+        use clap::CommandFactory;
+        assert_eq!(parse(&[]).setup, Setup::Look);
+        for (word, setup) in [("skip", Setup::Skip), ("again", Setup::Again)] {
+            let cli = parse(&["--morrowind", "x", "--setup", word]);
+            assert_eq!((cli.setup, cli.command.is_none()), (setup, true));
+        }
+        assert!(Cli::try_parse_from(["bevyrrowind", "--setup", "maybe"]).is_err());
+        assert_eq!(parse(&["info"]).setup, Setup::Look);
+        assert!(!Cli::command().render_long_help().to_string().contains("--setup"));
+        // What a start hands to the next one parses.
+        let args = first_start::restart_args(["--profile".into(), "p".into()], Setup::Skip, Some("a b".as_ref()));
+        let next = Cli::try_parse_from(std::iter::once("bevyrrowind".into()).chain(args)).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((next.setup, next.profile.as_str(), next.morrowind), (Setup::Skip, "p", Some("a b".into())));
     }
 
     #[test]

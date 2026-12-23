@@ -60,7 +60,7 @@ impl Host for Game<'_> {
         if let Some(user) = self.user.take() {
             empty(&user).map_err(|e| format!("{}: {e}", user.display()))?;
         }
-        let (vfs, options) = crate::play_options(self.install).map_err(|e| e.to_string())?;
+        let (vfs, options) = crate::play_options(self.install, None).map_err(|e| e.to_string())?;
         let mut app = mw_exterior_bevy::exterior::build(vfs, options, true).map_err(|e| e.to_string())?;
         app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin)
             .insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1))
@@ -126,7 +126,7 @@ impl Watched {
 
 /// In the real window at normal speed. A window can be opened once per process, so a file that quits and starts again ends there.
 fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Result {
-    let (vfs, options) = crate::play_options(install)?;
+    let (vfs, options) = crate::play_options(install, None)?;
     let mut app = mw_exterior_bevy::exterior::build(vfs, options, false)?;
     let (play, skill, name, page) = (todo.play.clone(), todo.skill.clone(), todo.name.to_owned(), todo.report(false));
     let seen: Arc<Mutex<Watched>> = Arc::new(Mutex::new(Watched { step: (0, play.steps.len()), ..Watched::default() }));
