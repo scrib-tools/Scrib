@@ -163,6 +163,22 @@
     color: var(--mw-header);
 }
 
+/* How much the speaker likes you: a thin framed bar in the text's own colour, its number beside it. */
+.sf-dialogue-standing-bar {
+    width: 160px;
+    height: 8px;
+    border: 1px;
+    border-color: var(--mw-frame-thin);
+}
+
+.sf-dialogue-standing-bar .sf-bar-fill {
+    background-color: var(--mw-normal);
+}
+
+.sf-dialogue-standing-number {
+    color: var(--mw-normal);
+}
+
 .sf-dialogue-log,
 .sf-dialogue-side {
     padding: 8px;

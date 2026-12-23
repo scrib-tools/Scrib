@@ -96,6 +96,8 @@ fn host_trade(
         match &event.intent {
             ServiceIntent::Request(request) if trades.contains(event.screen) => {
                 rpg.service_request(&mut active.talk, &mut window.view, request, &sheets, tick);
+                // A deal changes how much the merchant likes the player, and the player's gold.
+                rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
             }
             // The list screen's requests and Close: `service_list_screen.rs`.
             ServiceIntent::Request(_) | ServiceIntent::Close => {}

@@ -1476,7 +1476,7 @@ pub(super) mod tests {
     }
 
     /// Presses Barter and returns the session it opened.
-    fn open_barter(
+    pub(crate) fn open_barter(
         rpg: &mut Rpg,
         talk: &mut Talk,
         view: &mut DialogueView,
@@ -1491,7 +1491,7 @@ pub(super) mod tests {
         opened.unwrap_or_else(|| panic!("no session: {events:?}"))
     }
 
-    fn request(
+    pub(crate) fn request(
         rpg: &mut Rpg,
         talk: &mut Talk,
         view: &mut DialogueView,
@@ -1862,7 +1862,7 @@ pub(super) mod tests {
     }
 
     /// The host player's and the merchant's sheets: Personality 50 for both.
-    struct TestSheets {
+    pub(crate) struct TestSheets {
         table: MwTable,
         player: Sheet,
         npc: Sheet,
@@ -1882,7 +1882,7 @@ pub(super) mod tests {
         }
     }
 
-    fn test_sheets() -> TestSheets {
+    pub(crate) fn test_sheets() -> TestSheets {
         test_sheets_with(0.0)
     }
 

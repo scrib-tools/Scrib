@@ -58,6 +58,8 @@ dialogue-req-need = { $name } -/{ $need }
 dialogue-check-score = { $stat } { $have }/{ $dc }
 dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
+# How much the speaker likes you, beside its bar under the name (the words of sf_ui_screens ScreenLabels).
+dialogue-standing = { $value }/{ $highest }
 dialogue-persuasion-odds = [{ $percent }%] { $label }
 dialogue-subtitle = { $name }: { $text }
 journal-day = { $date } { $month } (Day { $day })

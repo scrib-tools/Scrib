@@ -113,6 +113,8 @@ pub mod spellmaking;
 pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
+#[cfg(test)]
+mod standing_tests;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -321,6 +323,7 @@ pub struct Talk {
 
 /// The game's RPG host: content, state, the result runner.
 #[derive(Resource)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, each its own tunable or fact
 pub struct Rpg {
     content: Content,
     pub state: RpgState,
@@ -375,6 +378,8 @@ pub struct Rpg {
     /// The Persuasion submenu shows each attempt's exact odds (Modern, DQ-43a; Classic shows
     /// none): tunable `mw.persuasion.show_odds`, bound live by [`add`].
     pub show_persuasion_odds: bool,
+    /// The window shows how much the speaker likes the player ([`Rpg::standing`]): tunable `ui.dialogue.standing`, bound live.
+    pub show_standing: bool,
     /// The words the host writes for the player (Fluent, [`words`]).
     pub words: words::DialogueWords,
     /// The stats the showcase checks file tests (`checks::tested_stats`): what the talk lab's
@@ -790,6 +795,7 @@ impl Rpg {
             clock_calendar: false,
             calendar: None,
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
+            show_standing: sf_rpg_ui::SHOW_STANDING.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
             stolen_vet: None,
@@ -1392,6 +1398,7 @@ pub(crate) fn register_tunables(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
+    let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
 }
 
 /// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the base folder's

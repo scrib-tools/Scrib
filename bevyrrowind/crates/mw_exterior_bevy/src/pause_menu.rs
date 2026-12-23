@@ -175,6 +175,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     if let Some(t) = localizer.0.template("dialogue-interjection", &["skill", "text"]) {
         labels.interjection = t;
     }
+    if let Some(t) = localizer.0.template("dialogue-standing", &["value", "highest"]) {
+        labels.standing = t;
+    }
 }
 
 /// Keeps the HUD screen open (a load clears only the Menu and Modal layers).

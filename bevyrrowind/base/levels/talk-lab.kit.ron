@@ -10,9 +10,16 @@ Kit(
       Button( id: "chat", label: "The pair chats", action: "chat", key: "Alt+7" ),
       Button( id: "thief", label: "Theft seen (nearest NPC)", action: "thief", key: "Alt+8" ),
       Button( id: "attack", label: "Fight starts (nearest NPC)", action: "attack", key: "Alt+9" ),
+      Toggle( id: "standing", label: "How much they like you (talk window)", tunable: "ui.dialogue.standing" ),
     ]),
   ],
   checks: [
+    ( id: "DJ-18", look_for: "talk to someone: a thin bar and a number under the name; Persuasion, then Admire; as Arrille, Barter and close a deal", questions: [
+      "Is it clear without a word that this is how much the person likes you?",
+      "Does it move at once after Admire, a bribe and a deal?",
+      "Is it quiet enough, and easy to read?",
+      "Do you want it on in the game?",
+    ]),
     ( id: "DJ-11", look_for: "Arrille's options; Skills +5 and Forget checks between tries", questions: [
       "Is it clear what a locked option needs and what you have?",
       "Do the odds next to the check feel honest after a few tries (Forget checks between)?",

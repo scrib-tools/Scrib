@@ -158,6 +158,20 @@ no map (test level, generated world) = a toast, no bake = the map opens and says
   `@topic#` markers (none in Morrowind.esm dialogue, counted 2026-10-21). Each link is a `TextSpan` (framework spec,
   "Dialogue hyperlinks"). Text macros (`%PCName`, `%PCRace`, ...) are expanded by `mw_rpg` first (`rpg-adapter.md`).
 - `Choice` in dialogue results renders as choice buttons in the dialogue screen.
+- **How much the speaker likes you** (decided by the agents 2026-12-23, owner to confirm): under the name, a thin bar and
+  "NN/100" in the text's own colour; NPCs only; no word, mood icon, odds or red and green.
+  - Read in source: OpenMW `5ce1fd46`, `apps/openmw/mwgui/dialogue.cpp` 789-832 `updateDisposition`: NPCs only, range 100, bar and
+    text from the same `getDerivedDisposition`, every frame (`onFrame`); `openmw_dialogue_window.layout`: the bar lies above
+    the topic list, the number on it.
+  - Search summaries only, the pages could not be opened from the build machine: Oblivion shows the number, 0 to 100, in the
+    middle of its persuasion wheel (gamepressure.com, "How to persuade"); Baldur's Gate 3 players report that a trader's attitude
+    is mostly not shown (Steam discussion 6045572598933100318). Nothing found on Kingdom Come 2 or Bannerlord.
+  - Choice: the number stays, since the original gives it and Persuasion asks the player to act on it; it sits by the name, whom it
+    is about, not over the topics.
+  - As built: `sf_rpg_ui` `Standing`, `DialogueView::set_standing`; `Rpg::standing` (the disposition the lines, the odds and the
+    barter terms read), set by `Rpg::refresh_actions`: after each step, each trade request and every frame. Only another value
+    redraws. Switch `ui.dialogue.standing`, off in the game until the owner's look, on in `level-talk-lab` (DJ-18).
+    Not here: OpenMW also ends a paid-off witness's crime modifier at this place.
 - Journal uses `tx_menubook` in `mw_classic`; quests, topics index and search come from the
   framework's journal screen.
 
@@ -244,7 +258,7 @@ hover and dead links (BG-47/48), walk-away (BG-49), message-box cursor (BG-46).
 | Menu pause | every GUI mode pauses the world (`scripts/omw/ui.lua:14-17`, `datetimemanager.cpp:259`) | only the pause menu; inventory, journal, container run the world (player controls pause) | **5: you can be hit while in the inventory** |
 | Container | take, take all (closes), Dispose of Corpse, pickpocket model, owner in tooltip (`container.cpp:229-330`) | two panes, move, X count, take all closes; owned flag only | Dispose of Corpse, owner line |
 | Barter | +/- balance (repeat), Max Sale, Offer refusals (`tradewindow.cpp:388-535`) | list panes, stepper, accept/cancel (PUI-SV3 awaiting owner) | check first |
-| Dialogue | link/over/pressed colours, services in the topic list, disposition bar, choices pre-select nothing on pad (`dialogue.cpp:690`) | links fixed (UI-1); action buttons; hover = background, not `color_link_over` | classic look: hover colour, disposition bar |
+| Dialogue | link/over/pressed colours, services in the topic list, disposition bar, choices pre-select nothing on pad (`dialogue.cpp:690`) | links fixed (UI-1); action buttons; hover = background, not `color_link_over`; disposition bar built, off until the look (DJ-18) | classic look: hover colour |
 | Message boxes | 3 stacked toasts, timed by length; modal boxes pause, cursor only for them (`messagebox.cpp`, `windowmanagerimp.cpp:663`) | toasts + modal; cursor fixed (UI-1) | none known |
 | Windows | movable, resizable, pinnable, places saved (`windowmanagerimp.cpp:1994-2056`) | fixed centred frames | classic look only; DJ-1 wish |
 | Journal | book, quests active/all, letter index, pad (`journalwindow.cpp`) | same shape | none known |

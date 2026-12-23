@@ -891,3 +891,25 @@ fn action_requests_are_plain_data_and_no_session_step() {
         Some(UiValue::Bool(false))
     );
 }
+
+/// The host sets the standing every frame: only another value redraws the window. What the rules let past the scale's
+/// ends is shown at the end.
+#[test]
+fn an_unchanged_standing_is_no_new_version() {
+    let mut h = Host::open();
+    assert_eq!(h.view.standing(), None, "none unless the host gives one");
+    let v0 = h.view.version();
+    h.view.set_standing(None);
+    assert_eq!(h.view.version(), v0);
+    h.view.set_standing(Some(Standing::new(40, 100)));
+    let v1 = h.view.version();
+    assert!(v1 > v0);
+    let focus = h.view.focus().cloned();
+    h.view.set_standing(Some(Standing::new(40, 100)));
+    assert_eq!(h.view.version(), v1, "the same value: no change");
+    h.view.set_standing(Some(Standing::new(41, 100)));
+    assert!(h.view.version() > v1);
+    assert_eq!(h.view.focus().cloned(), focus, "the focus stays");
+    let shown = |value| Standing::new(value, 100).value();
+    assert_eq!((shown(-20), shown(0), shown(100), shown(130)), (0, 0, 100, 100));
+}
