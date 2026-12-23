@@ -1221,9 +1221,7 @@ impl Rpg {
                 let cmd = {
                     let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
                     let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
-                    self.content.dialogue.journal_command(&self.state.world, &quest, index, self.game_time(), |t| {
-                        rules.expand(ctx, t)
-                    })
+                    self.content.dialogue.journal_command(&self.state.world, &quest, index, self.game_time(), |t| rules.expand(ctx, t))
                 };
                 if let Some(cmd) = cmd {
                     events.extend(self.state.world.apply(cmd).unwrap_or_default());
