@@ -37,6 +37,7 @@
 //! - [`apply_level`], [`derived_level`] and [`sync_driver`]: `ui.setting_preset`
 //!   levels behind a Choice driver that reads "custom" when no level matches
 //!   (menus.md "Settings v2").
+//! - [`hud_edit`]: the player's changes to the HUD's layout before they are kept, and their undo;
 //! - [`hud_layout`]: the HUD's parts and arrangements as records, and where a part stands (ui.md "HUD layout");
 //!   [`hud_file`]: the player's own on disk.
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
@@ -45,6 +46,7 @@ pub mod backdrop;
 mod conditions;
 pub mod display;
 pub mod hud_file;
+pub mod hud_edit;
 pub mod hud_layout;
 mod ids;
 mod input;
@@ -98,6 +100,7 @@ mod tests_settings_trial;
 
 pub use conditions::{Condition, PHASE_FRONTEND, PHASE_IN_GAME, SettingValueMatch, evaluate};
 pub use main_menu::{MAIN_MENU_LOOK, MAIN_MENU_TUNABLES, MAIN_MENU_WAIT_S, MainMenuLook};
+pub use hud_edit::HudEdit;
 pub use hud_file::{HudFileError, hud_layout_path, read_hud_layout, write_hud_layout};
 pub use hud_layout::{HUD_LAYOUT_ACTIVE, HUD_LAYOUTS, HUD_TUNABLES, HudLayoutDef, HudPartDef, HudPlace, HudShown, HudShows, register_hud_kinds};
 pub use backdrop::{

@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
+use crate::hud_edit::{HUD_GRID, HUD_OPACITY_MIN, HUD_OPACITY_STEP, HUD_SCALE_MAX, HUD_SCALE_MIN, HUD_SCALE_STEP, HUD_STEP, HUD_STEP_FAST};
+
 /// Record kind of [`HudPartDef`].
 pub const HUD_PART_KIND: &str = "ui.hud_part";
 /// Record kind of [`HudLayoutDef`].
@@ -51,7 +53,18 @@ pub const HUD_LAYOUT_ACTIVE: Def<&'static str> = def!(text "ui.hud.layout" = "de
 pub const HUD_LAYOUTS: &str = "hud.layouts";
 
 /// Every tunable of the HUD's layout.
-pub const HUD_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&HUD_SAFE_PCT, &HUD_LAYOUT_ACTIVE];
+pub const HUD_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &HUD_SAFE_PCT,
+    &HUD_LAYOUT_ACTIVE,
+    &HUD_STEP,
+    &HUD_STEP_FAST,
+    &HUD_SCALE_MIN,
+    &HUD_SCALE_MAX,
+    &HUD_SCALE_STEP,
+    &HUD_OPACITY_MIN,
+    &HUD_OPACITY_STEP,
+    &HUD_GRID,
+];
 
 /// One end of an axis, or its middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

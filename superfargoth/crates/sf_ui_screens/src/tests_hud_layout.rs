@@ -15,10 +15,10 @@ use sf_ui_bevy::{HudBoxes, HudLayout, HudPart, HudShaped, SfUiPlugin, Toasts, Ui
 
 use crate::*;
 
-const PARTS: [&str; 8] = ["hud.bars", "hud.compass", "hud.prompt", "hud.marks", "hud.quest", "hud.replies", "hud.toasts", "hud.crosshair"];
-const SCREENS: [UVec2; 5] = [UVec2::new(1280, 720), UVec2::new(1920, 1080), UVec2::new(2560, 1440), UVec2::new(3440, 1440), UVec2::new(1280, 800)];
+pub(crate) const PARTS: [&str; 8] = ["hud.bars", "hud.compass", "hud.prompt", "hud.marks", "hud.quest", "hud.replies", "hud.toasts", "hud.crosshair"];
+pub(crate) const SCREENS: [UVec2; 5] = [UVec2::new(1280, 720), UVec2::new(1920, 1080), UVec2::new(2560, 1440), UVec2::new(3440, 1440), UVec2::new(1280, 800)];
 
-fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
+pub(crate) fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -64,7 +64,7 @@ fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
 }
 
 /// The records of `parts` and the rows `more`, as at the start and after a reload.
-fn set_records(app: &mut App, parts: &[&str], more: &str) {
+pub(crate) fn set_records(app: &mut App, parts: &[&str], more: &str) {
     let mut db = RecordDb::new();
     register_hud_kinds(&mut db).unwrap();
     let source = db.add_source("test", &[]);
@@ -74,7 +74,7 @@ fn set_records(app: &mut App, parts: &[&str], more: &str) {
     app.world_mut().resource_mut::<HudLayout>().set_records(&db);
 }
 
-fn frames(app: &mut App, n: usize) {
+pub(crate) fn frames(app: &mut App, n: usize) {
     for _ in 0..n {
         app.update();
     }
@@ -90,12 +90,12 @@ fn at(anchor: Anchor9, offset: (f32, f32)) -> HudPlace {
     HudPlace { anchor: Some(anchor), offset: Some(offset), ..default() }
 }
 
-fn node(app: &mut App, name: &str) -> Entity {
+pub(crate) fn node(app: &mut App, name: &str) -> Entity {
     let mut parts = app.world_mut().query::<(Entity, &UiPart)>();
     parts.iter(app.world()).find(|(_, p)| p.0 == name).unwrap_or_else(|| panic!("no {name}")).0
 }
 
-fn drawn(app: &mut App, id: &str) -> Rect {
+pub(crate) fn drawn(app: &mut App, id: &str) -> Rect {
     let mut boxes = bevy::ecs::system::SystemState::<HudBoxes>::new(app.world_mut());
     boxes.get(app.world()).unwrap().drawn(id).unwrap_or_else(|| panic!("{id} shows nothing"))
 }

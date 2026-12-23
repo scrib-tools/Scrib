@@ -50,6 +50,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }
+sf_mods.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

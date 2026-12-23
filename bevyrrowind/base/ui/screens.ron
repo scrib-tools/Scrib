@@ -2,4 +2,6 @@
 // `mw_rpg_bevy` `magic_window.rs`; the older screens still stand in their hosts.
 [
   define(kind: "ui.screen", id: "magic", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
+  // The HUD's edit mode, over the HUD itself (`mw_player_bevy` `hud.rs` keeps it in view under this one).
+  define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
 ]

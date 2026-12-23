@@ -534,7 +534,8 @@ fn a_screen_owning_its_focus_gets_directions_instead() {
         seen,
         [UiNavEvent {
             direction: CompassOctant::South,
-            screen: "confirm".into()
+            screen: "confirm".into(),
+            repeated: false,
         }]
     );
     // Focus the screen sets itself stays, and confirm activates it.

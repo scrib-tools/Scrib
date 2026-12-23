@@ -55,6 +55,8 @@ use crate::{Focus, FocusTarget, PlayerMode};
 
 /// The HUD's screen id (its `ui.screen` record is `mw_exterior_bevy::pause_menu`'s).
 pub const HUD_SCREEN: &str = "hud";
+/// The HUD's edit mode (`base/ui/screens.ron`): the one menu the HUD stays in view under.
+pub const HUD_EDIT_SCREEN: &str = "hud_edit";
 /// The player's NPC record (Morrowind.esm).
 pub(crate) const PLAYER_RECORD: &str = "player";
 /// Bar ids (`.sf-hud-bar.<id>` in the theme sheet, `hud-bar-<id>` in the Fluent file) and the
@@ -213,7 +215,7 @@ fn drive_hud(
     view.set_if_neq(want);
 }
 
-/// The HUD shows in player mode with a body, while no menu, modal or console is open.
+/// The HUD shows in player mode with a body, while no menu but its own edit mode, no modal and no console is open.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show_hud(
     mode: Res<PlayerMode>,
@@ -221,7 +223,7 @@ fn show_hud(
     console: Option<Res<ConsoleOpen>>,
     mut roots: Query<(&UiScreenRoot, &mut Visibility), With<HudScreen>>,
 ) {
-    let menu = stack.is_some_and(|s| s.0.top(Layer::Menu).is_some() || s.0.top(Layer::Modal).is_some());
+    let menu = stack.is_some_and(|s| s.0.top(Layer::Menu).is_some_and(|m| m.id.as_str() != HUD_EDIT_SCREEN) || s.0.top(Layer::Modal).is_some());
     let console = console.is_some_and(|c| c.0);
     let shown = mode.on && mode.body.is_some() && !menu && !console;
     let want = if shown { Visibility::Inherited } else { Visibility::Hidden };
@@ -261,6 +263,11 @@ value = { layer = "Hud", implementation = { Template = "hud" } }
 kind = "ui.screen"
 id = "pause"
 value = { layer = "Menu", implementation = { Template = "pause" } }
+
+[[define]]
+kind = "ui.screen"
+id = "hud_edit"
+value = { layer = "Menu", implementation = { Template = "hud_edit" } }
 "#;
 
     fn registry() -> UiRegistry {
@@ -398,6 +405,13 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         app.world_mut().resource_mut::<ScreenStackRes>().0.close("pause");
         frames(&mut app, 2);
         assert_eq!(hud_root(&mut app).1, Visibility::Inherited);
+
+        // Its own edit mode is over the HUD it arranges.
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, HUD_EDIT_SCREEN).expect("edit mode opens");
+        frames(&mut app, 2);
+        assert_eq!(hud_root(&mut app).1, Visibility::Inherited, "in view under its edit mode");
+        app.world_mut().resource_mut::<ScreenStackRes>().0.close(HUD_EDIT_SCREEN);
+        frames(&mut app, 2);
 
         // The console hides it too; the free camera (no player mode) as well.
         app.world_mut().insert_resource(ConsoleOpen(true));

@@ -17,6 +17,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use bevy_camera::visibility::Visibility;
 use bevy_app::{App, First, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_color::{Alpha, Color};
 use bevy_ecs::entity::EntityHashMap;
@@ -140,6 +141,13 @@ impl HudLayout {
     pub fn place(&self, id: &str) -> HudPlace {
         let chosen = self.chosen().and_then(|id| self.layouts.get(id));
         self.parts.get(id).map(|part| place_of(id, part, chosen.into_iter().chain([&self.player]))).unwrap_or_default()
+    }
+
+    /// Where it stands without the player's own arrangement.
+    #[must_use]
+    pub fn place_without_player(&self, id: &str) -> HudPlace {
+        let chosen = self.chosen().and_then(|id| self.layouts.get(id));
+        self.parts.get(id).map(|part| place_of(id, part, chosen)).unwrap_or_default()
     }
 
     /// The screen a node is laid out on, in physical pixels.
@@ -546,10 +554,12 @@ fn fade_gradient(gradient: &mut Gradient, paint: impl Fn(&mut Color)) {
     }
 }
 
+type BoxedPart = (Entity, &'static HudPart, &'static Node, Option<&'static HudShaped>, Option<&'static Visibility>);
+
 /// Where the parts were drawn.
 #[derive(SystemParam)]
 pub struct HudBoxes<'w, 's> {
-    parts: Query<'w, 's, (Entity, &'static HudPart)>,
+    parts: Query<'w, 's, BoxedPart>,
     children: Query<'w, 's, &'static Children>,
     nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
 }
@@ -564,11 +574,39 @@ impl HudBoxes<'_, '_> {
             let size = computed.size() * at.to_scale_angle_translation().0;
             (size.min_element() > 0.0).then(|| Rect::from_center_size(at.translation, size))
         };
-        let nodes = self.parts.iter().filter(|(_, part)| part.id == id && part.below.is_none());
-        let held = nodes.filter_map(|(node, _)| match self.children.get(node) {
+        let nodes = self.parts.iter().filter(|(_, part, _, _, seen)| part.id == id && part.below.is_none() && *seen != Some(&Visibility::Hidden));
+        let held = nodes.filter_map(|(node, ..)| match self.children.get(node) {
             Ok(children) => children.iter().filter_map(rect).reduce(|a, b| a.union(b)),
             Err(_) => rect(node),
         });
         held.reduce(|a, b| a.union(b))
+    }
+
+    /// The box of the part `id` on the screen of `target` as `layout` has it now, for whoever arranges it: as large as it was
+    /// drawn last frame, or as its record's `sample` while it shows nothing (then the second value is false). `None`: a part
+    /// that shows nothing and says nowhere where it stands.
+    #[must_use]
+    pub fn arranged(&self, id: &str, layout: &HudLayout, target: &ComputedUiRenderTargetInfo) -> Option<(Rect, bool)> {
+        let (place, screen, pixels) = (layout.place(id), layout.screen(target), target.scale_factor());
+        let drawn = self.drawn(id);
+        let size = drawn.map_or_else(|| Vec2::from(layout.parts.get(id).map_or((0.0, 0.0), |p| p.sample)) * pixels * place.drawn_scale(), |r| r.size());
+        let corner = if let Some(anchor) = place.anchor {
+            Vec2::from(screen.corner(anchor, place.offset.unwrap_or_default(), size.into()))
+        } else if let Some(drawn) = drawn {
+            drawn.min
+        } else {
+            let (_, _, node, shaped, _) = self.parts.iter().find(|(_, part, ..)| part.id == id && part.below.is_none())?;
+            let own = shaped.map_or_else(|| Spot::of(node), |s| s.own.0);
+            if [own.left, own.right, own.top, own.bottom] == [Val::Auto; 4] {
+                return None;
+            }
+            let from = own.stands(&screen, pixels, size) + Vec2::from(place.offset.unwrap_or_default()) * screen.unit();
+            let axis = |length: f32, side: Side, from: f32, extent: f32| {
+                side.share() * (length - extent) + side.inwards() * HudScreenSize::kept(length, side, side, from, extent)
+            };
+            let anchor = own.anchor();
+            Vec2::new(axis(screen.width, anchor.x(), from.x, size.x), axis(screen.height, anchor.y(), from.y, size.y))
+        };
+        Some((Rect::from_corners(corner, corner + size), drawn.is_some()))
     }
 }

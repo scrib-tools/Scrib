@@ -10499,6 +10499,7 @@ dependencies = [
  "bevy_ui_widgets",
  "sf_action",
  "sf_map",
+ "sf_mods",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
@@ -10507,6 +10508,7 @@ dependencies = [
  "sf_ui_bevy",
  "sf_ui_css",
  "sf_ui_inventory",
+ "tempfile",
  "workspace-hack",
 ]
 

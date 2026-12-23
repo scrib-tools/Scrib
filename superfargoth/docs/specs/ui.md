@@ -345,7 +345,7 @@ define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "u
 
 ### HUD layout
 
-The HUD's parts stand where a layout puts them (2026-12-22; the player's file and the setting 2026-12-23; no edit screen yet).
+The HUD's parts stand where a layout puts them (2026-12-22; the player's file, the setting and the edit mode by keys and pad 2026-12-23; not yet: its mouse, its pause menu entry).
 
 - **Records.** `ui.hud_part` (id = the one on the part's node; `label`, `shows`, `place`, `sample`, `move`, `resize`; `framework/records/hud_parts.ron`)
   and `ui.hud_layout` (`parts`: part id to place). A place is `(anchor, offset, scale, opacity, shown)`, each optional. `anchor`
@@ -368,6 +368,13 @@ The HUD's parts stand where a layout puts them (2026-12-22; the player's file an
   up. Classes: `.sf-hud-part.hud-tide` for `hud.tide`, inside it the usual `.sf-hud-mark.<id>` and `.sf-hud-bar.<id>`, `.sf-hud-text`,
   `.sf-hud-image`. It always has a place: without an anchor top left, and `move: false` or `resize: false` keep the record's own.
   Records reloaded live add and remove it. `shows` belongs under a new id: on a part code draws it adds a second node.
+- **Edit mode** (2026-12-23, `sf_ui/src/hud_edit.rs`, `sf_ui_screens/src/hud_edit.rs`, screen record `hud_edit`): a full screen over
+  the HUD, which stays in view. A named box per part, as drawn or as large as `sample`. Rows: part, size, opacity, shown; reset part,
+  reset all (asks), undo, keep, back (asks when changed). Q E / bumpers pick a part, confirm takes hold and lets go, the directions
+  move it (`ui.hud.step`, held `ui.hud.step_fast`), R / Y resets it, T / LT shows the grid. The HUD shows the draft at once, only
+  Keep writes; any other end puts back what was. A value equal to the default is left out, so a later default reaches the player.
+  (decided by the agents, owner to confirm:) the panel stands at the edge away from the picked part and goes while one is moved;
+  a moved part hangs on the nearest anchor, offsets in whole units; Keep that cannot write stays open and says so.
 - **One more part or layout needs:** a file for a layout, a new default or a part that shows what the game has; a new kind of
   value needs its node (`HudPart`) and a record.
 - **Decided by the agents, owner to confirm:** the enemy bar over a head, the crosshair and the mark on a locked target can only
