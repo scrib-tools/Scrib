@@ -1517,6 +1517,8 @@ fn container_each_pane_scrolls_alone_and_hover_never_does() {
     ui.tap(GamepadButton::South);
     assert!(ui.world().resource::<ScreenStackRes>().0.is_open("container"), "still open");
     assert!(take_container(&mut ui).is_empty());
+    ui.tap(GamepadButton::West);
+    assert!(take_container(&mut ui).is_empty() && container(&ui, root).0.count_dialog().is_none(), "nor does \"how many\" act on it");
     ui.tap(GamepadButton::DPadDown);
     let (screen, parts) = container(&ui, root);
     assert!(parts.cell_of(ContainerSide::Player, screen.player.focus().unwrap()).is_some(), "in view again");

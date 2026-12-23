@@ -639,7 +639,7 @@ pub(crate) fn container_input(
     mut stack: ResMut<ScreenStackRes>,
     style: Res<InventoryGridStyle>,
     time: Res<Time<Real>>,
-    mut screens: Query<(Entity, &UiScreenRoot, &mut ContainerScreen)>,
+    mut screens: Query<(Entity, &UiScreenRoot, &mut ContainerScreen, Option<&ContainerParts>)>,
     mut out: MessageWriter<ContainerEvent>,
 ) {
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
@@ -651,7 +651,7 @@ pub(crate) fn container_input(
             MouseScrollUnit::Pixel => -w.y / WHEEL_LINE,
         })
         .sum();
-    for (entity, root, mut screen) in &mut screens {
+    for (entity, root, mut screen, parts) in &mut screens {
         let screen = &mut *screen;
         for nav in navs.iter().filter(|n| n.screen == root.0) {
             let (dx, dy): (isize, isize) = match nav.direction {
@@ -698,7 +698,9 @@ pub(crate) fn container_input(
                     None
                 }
                 UiAction::Context1 if screen.count.is_none() => {
-                    focused.and_then(|stack| screen.ask_count(side, stack))
+                    // As Confirm: nothing for a stack that is scrolled out of view.
+                    let shown = |&stack: &StackId| parts.is_some_and(|p| p.cell_of(side, stack).is_some());
+                    focused.filter(shown).and_then(|stack| screen.ask_count(side, stack))
                 }
                 UiAction::Context2 if screen.count.is_none() => screen.take_all(),
                 UiAction::Back => {
