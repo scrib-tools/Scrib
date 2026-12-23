@@ -32,8 +32,8 @@ use sf_rpg_ui::{
 };
 use sf_ui::{Inline, Paragraph, RunStyle, TextMeasure};
 use sf_ui_bevy::{
-    DOC_LINE_BREAK, MeasureScale, ParleyMeasure, RichTextMeasure, RichTextTheme, UiAction,
-    UiActionEvent, UiDefaultFocus, UiScreenRoot, UiSettings,
+    DOC_LINE_BREAK, MeasureScale, ParleyMeasure, RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, UiAction,
+    UiActionEvent, UiDefaultFocus, UiScreenRoot, UiSettings, spawn_sheet_probe,
 };
 
 use crate::keyed::KeyedChildren;
@@ -166,6 +166,7 @@ struct MadeFor {
     size: (u32, u32),
     scale: MeasureScale,
     pages: usize,
+    sheet: SheetFont,
 }
 
 /// What the side panel was drawn for.
@@ -314,6 +315,7 @@ pub(crate) fn spawn_journal(
                     ChildOf(page),
                 ))
                 .id();
+            spawn_sheet_probe(&mut commands, *body);
         }
         let controls = commands
             .spawn((
@@ -530,9 +532,7 @@ impl BookMeasure for JournalMeasure<'_> {
     }
 
     fn line_height(&self, style: BlockStyle) -> f32 {
-        let size = block_run_style(style).size;
-        self.theme.font_size
-            * size
+        self.theme.size(&block_run_style(style))
             * self.scale.text_scale
             * self.theme.line_height
             * self.scale.scale_factor
@@ -552,7 +552,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
     mut journals: Query<(Entity, &mut JournalUi, &mut JournalParts)>,
     mut nodes: Query<&mut Node>,
     mut measure: RichTextMeasure,
-    theme: Res<RichTextTheme>,
+    (theme, sheets): (Res<RichTextTheme>, SheetFonts),
     labels: Res<ScreenLabels>,
     (mut seen_out, mut track_out): (MessageWriter<JournalSeenChanged>, MessageWriter<TrackAsked>),
 ) {
@@ -587,15 +587,17 @@ pub(crate) fn layout_journal<R: JournalSource>(
             size: (size.x.to_bits(), size.y.to_bits()),
             scale,
             pages,
+            sheet: sheets.of(parts.bodies[0]),
         };
-        let gap = theme.gap(text_scale) * scale.scale_factor;
         let fresh = parts.made_for.as_ref() != Some(&made_for);
+        let theme = theme.under(made_for.sheet.clone());
+        let gap = theme.gap(text_scale) * scale.scale_factor;
         // Pagination and intents need the game data and the measure; most frames need neither.
         let changed =
             !ui.opened || fresh || source.is_changed() || theme_changed || !ui.intents.is_empty();
         if changed {
             let measure = JournalMeasure {
-                inner: RefCell::new(measure.at(scale)),
+                inner: RefCell::new(measure.at(&theme, scale)),
                 width: size.x,
                 theme: theme.clone(),
                 scale,
@@ -647,7 +649,6 @@ pub(crate) fn layout_journal<R: JournalSource>(
                         slice.range.clone(),
                         n > 0,
                         &theme,
-                        scale,
                         gap / scale.scale_factor,
                         &colors,
                     );
@@ -742,7 +743,6 @@ fn spawn_slice(
     range: Range<usize>,
     gap_before: bool,
     theme: &RichTextTheme,
-    scale: MeasureScale,
     gap: f32,
     colors: &ScreenColors,
 ) {
@@ -781,6 +781,7 @@ fn spawn_slice(
             ChildOf(container),
         ));
     }
+    // At its own size: the player's text size comes on top for every text (`sf_ui_bevy::text_size`).
     let run = block_run_style(block.style);
     let text = commands
         .spawn((
@@ -789,7 +790,7 @@ fn spawn_slice(
                 linebreak: DOC_LINE_BREAK,
                 ..TextLayout::default()
             },
-            theme.text_font(&run, scale.text_scale),
+            theme.text_font(&run, 1.0),
             theme.line_height(),
             TextColor(theme.color),
             ChildOf(container),
@@ -818,7 +819,7 @@ fn spawn_slice(
         };
         let mut span = commands.spawn((
             TextSpan::new(text_piece.trim_end_matches('\n')),
-            theme.text_font(&run, scale.text_scale),
+            theme.text_font(&run, 1.0),
             theme.line_height(),
             TextColor(theme.color),
             ChildOf(text),

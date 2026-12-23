@@ -17,10 +17,11 @@ use bevy_picking::Pickable;
 use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use sf_action::{Prompt, TagId, TargetId};
-use sf_ui::ActionRef;
-use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
+use sf_ui::{ActionRef, HudShows};
+use sf_ui_bevy::{GamepadFamily, HudPart, InputMode, UiKeymap};
 use sf_ui_css::UiClass;
 
+use crate::hud_shown::ShownParts;
 use crate::keyed::KeyedChildren;
 use crate::widgets::{ScreenColors, StatBar, classes, label, label_in, part, show, spawn_bar};
 
@@ -137,10 +138,21 @@ pub struct HudParts {
     shown: Option<(HudView, [Option<String>; 2])>,
     marks: KeyedChildren<String>,
     marks_shown: Option<HudMarks>,
+    pub(crate) shown_parts: ShownParts,
 }
 
 impl HudParts {
-    /// The bar entity of a bar id.
+    /// The node of a part only its record makes (`ui.hud_part` with `shows`).
+    pub fn shown_part(&self, id: &str) -> Option<Entity> {
+        self.shown_parts.get(id).map(|part| part.node)
+    }
+
+    /// Has the bars and marks written again: another set of parts takes some out of the columns.
+    pub(crate) fn fill_again(&mut self) {
+        (self.shown, self.marks_shown) = (None, None);
+    }
+
+    /// The bar entity of a bar id, in the common column.
     pub fn bar(&self, id: &str) -> Option<Entity> {
         self.bars.get(&id.to_owned())
     }
@@ -178,6 +190,7 @@ impl HudParts {
         self.list
     }
 
+    /// The mark of an id, in the common column.
     pub fn mark(&self, id: &str) -> Option<Entity> {
         self.marks.get(&id.to_owned())
     }
@@ -212,7 +225,7 @@ pub(crate) fn spawn_hud(
         ));
         let bars = commands
             .spawn((
-                part("sf-hud-bars"),
+                (part("sf-hud-bars"), HudPart::new("hud.bars")),
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Px(16.0),
@@ -226,7 +239,7 @@ pub(crate) fn spawn_hud(
             .id();
         let compass = commands
             .spawn((
-                part("sf-hud-compass"),
+                (part("sf-hud-compass"), HudPart::new("hud.compass")),
                 HudSlot("hud.compass"),
                 Node {
                     position_type: PositionType::Absolute,
@@ -245,7 +258,7 @@ pub(crate) fn spawn_hud(
             .id();
         let crosshair = commands
             .spawn((
-                part("sf-hud-crosshair"),
+                (part("sf-hud-crosshair"), HudPart::new("hud.crosshair")),
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Percent(50.0),
@@ -262,7 +275,7 @@ pub(crate) fn spawn_hud(
         let reticle = spawn_reticle(&mut commands, root, &colors);
         let prompt = commands
             .spawn((
-                part("sf-hud-prompt"),
+                (part("sf-hud-prompt"), HudPart::new("hud.prompt")),
                 // A full-width row centred under the crosshair, whatever the text's width.
                 Node {
                     position_type: PositionType::Absolute,
@@ -296,6 +309,7 @@ pub(crate) fn spawn_hud(
             shown: None,
             marks: KeyedChildren::new(marks),
             marks_shown: None,
+            shown_parts: ShownParts::new(),
         });
     }
 }
@@ -347,6 +361,8 @@ fn spawn_prompt_parts(
     let list = commands
         .spawn((
             part("sf-hud-prompt-list"),
+            // 4 % of the height under the prompt, as the two nodes stand.
+            HudPart::below("hud.prompt", 43.2),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
@@ -414,38 +430,22 @@ pub(crate) fn sync_hud(
         {
             continue;
         }
-        // Bars, keyed by id: a bar that stays keeps its entity; values update in place.
+        // Bars, keyed by id: a bar that stays keeps its entity; values update in place. One with a part of its own
+        // (`hud_shown.rs`) is drawn there.
         let colors = &*colors;
-        hud.bars.sync(
-            &mut commands,
-            view.bars.iter().map(|b| b.id.clone()),
-            |commands, id| {
-                let row = commands
-                    .spawn((
-                        Name::new("sf-hud-bar-row"),
-                        sf_ui_bevy::UiPart("sf-hud-bar-row"),
-                        UiClass(format!("sf-hud-bar-row {id}")),
-                        Node {
-                            column_gap: Val::Px(6.0),
-                            align_items: AlignItems::Center,
-                            ..Node::default()
-                        },
-                    ))
-                    .id();
-                commands.spawn((label("sf-hud-bar-label", "", colors), ChildOf(row)));
-                let bar = StatBar {
-                    current: 0.0,
-                    max: 0.0,
-                    kind: id.clone(),
-                };
-                spawn_bar(commands, row, "sf-hud-bar", bar, colors);
-                row
-            },
-        );
-        for bar in &view.bars {
-            let Some(row) = hud.bars.get(&bar.id) else {
-                continue;
-            };
+        let own = |id: &str| hud.shown_parts.values().any(|part| matches!(&part.shows, HudShows::Bar(bar) if bar == id));
+        let column = view.bars.iter().filter(|b| !own(&b.id)).map(|b| b.id.clone());
+        hud.bars.sync(&mut commands, column, |commands, id| spawn_bar_row(commands, id, colors));
+        let mut rows: Vec<(Entity, &HudBar)> = view.bars.iter().filter_map(|b| Some((hud.bars.get(&b.id)?, b))).collect();
+        for part in hud.shown_parts.values() {
+            let HudShows::Bar(id) = &part.shows else { continue };
+            let bar = view.bars.iter().find(|b| b.id == *id);
+            if let Ok(mut node) = nodes.get_mut(part.node) {
+                show(&mut node, bar.is_some());
+            }
+            rows.extend(bar.map(|bar| (part.content, bar)));
+        }
+        for (row, bar) in rows {
             let (text, current, max) = (bar.label.clone(), bar.current, bar.max);
             commands
                 .queue(move |world: &mut World| update_bar_row(world, row, &text, current, max));
@@ -551,6 +551,30 @@ fn sync_prompt(
     }
 }
 
+/// A bar's label and the bar, without a parent yet.
+pub(crate) fn spawn_bar_row(commands: &mut Commands, id: &str, colors: &ScreenColors) -> Entity {
+    let row = commands
+        .spawn((
+            Name::new("sf-hud-bar-row"),
+            sf_ui_bevy::UiPart("sf-hud-bar-row"),
+            UiClass(format!("sf-hud-bar-row {id}")),
+            Node {
+                column_gap: Val::Px(6.0),
+                align_items: AlignItems::Center,
+                ..Node::default()
+            },
+        ))
+        .id();
+    commands.spawn((label("sf-hud-bar-label", "", colors), ChildOf(row)));
+    let bar = StatBar {
+        current: 0.0,
+        max: 0.0,
+        kind: id.to_owned(),
+    };
+    spawn_bar(commands, row, "sf-hud-bar", bar, colors);
+    row
+}
+
 /// Writes one bar row's label and values (children: label, bar).
 fn update_bar_row(world: &mut World, row: Entity, label: &str, current: f32, max: f32) {
     let Some(children) = world.get::<Children>(row).map(|c| c.to_vec()) else {
@@ -568,26 +592,45 @@ fn update_bar_row(world: &mut World, row: Entity, label: &str, current: f32, max
     }
 }
 
-/// [`HudMarks`] → one muted text per mark, in id order (written only when the marks change).
-pub(crate) fn sync_hud_marks(mut commands: Commands, marks: Option<Res<HudMarks>>, colors: Res<ScreenColors>, mut huds: Query<&mut HudParts>) {
+/// [`HudMarks`] → one muted text per mark, in id order (written only when the marks change); one with a part of its own
+/// (`hud_shown.rs`) is drawn there.
+pub(crate) fn sync_hud_marks(
+    mut commands: Commands,
+    marks: Option<Res<HudMarks>>,
+    colors: Res<ScreenColors>,
+    mut huds: Query<&mut HudParts>,
+    mut nodes: Query<&mut Node>,
+) {
     let marks = marks.map(|m| m.clone()).unwrap_or_default();
     for mut hud in &mut huds {
         let hud = &mut *hud;
         if hud.marks_shown.as_ref() == Some(&marks) {
             continue;
         }
-        hud.marks.sync(&mut commands, marks.0.keys().cloned(), |commands, id| {
-            let mark = commands.spawn((label("sf-hud-mark", "", &colors), Pickable::IGNORE)).id();
-            commands.entity(mark).insert(UiClass(format!("sf-hud-mark {id}")));
-            mark
-        });
-        for (id, text) in &marks.0 {
-            if let Some(e) = hud.marks.get(id) {
-                commands.entity(e).insert((Text::new(text.clone()), TextColor(colors.muted)));
+        let own = |id: &str| hud.shown_parts.values().any(|part| matches!(&part.shows, HudShows::Mark(mark) if mark == id));
+        let column = marks.0.keys().filter(|id| !own(id)).cloned();
+        hud.marks.sync(&mut commands, column, |commands, id| spawn_mark(commands, id, &colors));
+        let mut texts: Vec<(Entity, &String)> = marks.0.iter().filter_map(|(id, text)| Some((hud.marks.get(id)?, text))).collect();
+        for part in hud.shown_parts.values() {
+            let HudShows::Mark(id) = &part.shows else { continue };
+            let text = marks.0.get(id);
+            if let Ok(mut node) = nodes.get_mut(part.node) {
+                show(&mut node, text.is_some());
             }
+            texts.extend(text.map(|text| (part.content, text)));
+        }
+        for (mark, text) in texts {
+            commands.entity(mark).insert((Text::new(text.clone()), TextColor(colors.muted)));
         }
         hud.marks_shown = Some(marks.clone());
     }
+}
+
+/// A mark's text, without a parent yet.
+pub(crate) fn spawn_mark(commands: &mut Commands, id: &str, colors: &ScreenColors) -> Entity {
+    let mark = commands.spawn((label("sf-hud-mark", "", colors), Pickable::IGNORE)).id();
+    commands.entity(mark).insert(UiClass(format!("sf-hud-mark {id}")));
+    mark
 }
 
 /// The reticle's box, centred in a full-screen row whatever size a theme gives it, and its ring.
@@ -597,6 +640,7 @@ fn spawn_reticle(commands: &mut Commands, root: Entity, colors: &ScreenColors) -
     let screen = commands
         .spawn((
             part("sf-hud-reticle-screen"),
+            HudPart::new("hud.crosshair"),
             Node { position_type: PositionType::Absolute, width: whole, height: whole, ..centred.clone() },
             Pickable::IGNORE,
             ChildOf(root),
@@ -651,6 +695,7 @@ fn spawn_marks(commands: &mut Commands, root: Entity) -> Entity {
     commands
         .spawn((
             part("sf-hud-marks"),
+            HudPart::new("hud.marks"),
             Node {
                 position_type: PositionType::Absolute,
                 right: Val::Px(16.0),

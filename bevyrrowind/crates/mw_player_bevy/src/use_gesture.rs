@@ -6,6 +6,8 @@
 //!   stopped. A clip the body does not have is logged once, and the hand reaches.
 //! - **Reach**: the right hand with the weapon away, else the left; none if that hand holds something. The weight rises,
 //!   holds and falls to 0; the target stays within the arm ([`reach_point`]). [`crate::grip`] feeds it to the hand IK.
+//! - **A use that goes on** ([`UseGestureAsked::held`]): its clip loops, or its hand stays, until [`HeldUses`] has it no more.
+//!   What had to stop on the way (a draw, a clip without a loop range that ended, the object behind the body) starts again.
 //! - A move that owns the body or its arms, something carried or an object use lets the hand go.
 
 use std::collections::BTreeSet;
@@ -20,6 +22,7 @@ use sf_action::{LEFT, RIGHT};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
 use sf_anim::RootMotionMode;
 use sf_anim_bevy::Animator;
+use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, MontageId, SlotId, SlotRequest};
 use sf_character::{Hand, Readiness};
 use sf_character_bevy::HeldProps;
@@ -28,7 +31,7 @@ use sf_console_bevy::sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net,
 use sf_controller::CharacterFrame;
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
-use sf_interaction_bevy::ActiveUse;
+use sf_interaction_bevy::{ActiveUse, HeldUses, HoldId};
 
 use crate::avatar::PlayerFeed;
 use crate::combat::Stance;
@@ -111,6 +114,8 @@ pub struct UseGestureAsked {
     pub clip: Option<String>,
     /// Where the object was touched.
     pub at: WorldPos,
+    /// The gesture lasts as long as this use.
+    pub held: Option<HoldId>,
 }
 
 /// Clips asked for that the body does not have, logged once each.
@@ -122,6 +127,8 @@ pub(crate) struct MissingClips(pub BTreeSet<String>);
 pub struct UseGesture {
     pub(crate) reach: Option<Reach>,
     pub(crate) clip: Option<Playing>,
+    /// The use that goes on, to start its gesture again.
+    going_on: Option<UseGestureAsked>,
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +136,7 @@ pub(crate) struct Playing {
     name: String,
     slot: SlotId,
     id: MontageId,
+    held: Option<HoldId>,
 }
 
 /// A hand on its way to a point and back.
@@ -146,6 +154,7 @@ pub(crate) struct Reach {
     pub weight: f32,
     /// The palm on the wall the hand leaned on when it was taken: kept, so the wrist does not turn at once ([`crate::grip`]).
     pub palm: Option<Quat>,
+    held: Option<HoldId>,
 }
 
 impl UseGesture {
@@ -156,17 +165,18 @@ impl UseGesture {
 }
 
 impl Reach {
-    fn step(&mut self, goal: Option<Vec3>, held: bool, s: &UseGestureSettings, dt: f32) {
+    /// `free`: the hand is; `stays`: it does not go back by itself.
+    fn step(&mut self, goal: Option<Vec3>, (free, stays): (bool, bool), s: &UseGestureSettings, dt: f32) {
         self.t += dt;
         let Some((w, since)) = self.back.as_mut() else {
-            let Some(goal) = goal.filter(|_| held) else {
+            let Some(goal) = goal.filter(|_| free) else {
                 self.back = Some((self.weight, 0.0));
                 return;
             };
             let k = smooth(self.t / s.rise_s);
             let (start, w) = self.from.unwrap_or((goal, 0.0));
             (self.target, self.weight) = (start.lerp(goal, k), w + (1.0 - w) * k);
-            if self.t >= s.rise_s + s.hold_s {
+            if !stays && self.t >= s.rise_s + s.hold_s {
                 self.back = Some((self.weight, 0.0));
             }
             return;
@@ -230,14 +240,15 @@ type Around<'w> = (Option<Res<'w, ActionRules>>, Option<Res<'w, Focus>>, Option<
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn run(
     mut asked: MessageReader<UseGestureAsked>,
-    (time, settings): (Res<Time>, Res<UseGestureSettings>),
+    (time, settings, uses): (Res<Time>, Res<UseGestureSettings>, Option<Res<HeldUses>>),
     (rules, focus, records): Around,
     mut missing: ResMut<MissingClips>,
     held: Query<(&HeldProps, &ChildOf), With<PlayerAvatar>>,
     mut bodies: Query<Bodies, With<PlayerBody>>,
     mut animators: Query<(&mut Animator, Option<&Transform>), Without<PlayerBody>>,
 ) {
-    let asked = asked.read().last().filter(|_| settings.enabled);
+    let new = asked.read().last().filter(|_| settings.enabled);
+    let on = |held: Option<HoldId>| held.is_some_and(|id| uses.as_ref().is_some_and(|u| u.get(id).is_some()));
     for (body, character, transform, feed, stance, using, mut gesture, entity) in &mut bodies {
         let Some((mut a, drawn_body)) = feed.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let a = &mut *a;
@@ -255,8 +266,18 @@ pub(crate) fn run(
         if gesture.clip.as_ref().is_some_and(|p| !ours(a, p)) {
             gesture.clip = None;
         }
-        let same = asked.is_some_and(|q| q.clip.is_some() && q.clip == gesture.clip.as_ref().map(|p| p.name.clone()));
-        if (!free || (asked.is_some() && !same))
+        if let Some(q) = new.filter(|q| on(q.held)) {
+            gesture.going_on = Some(q.clone());
+        } else if gesture.going_on.as_ref().is_some_and(|q| !on(q.held)) {
+            gesture.going_on = None;
+        }
+        // A held gesture that nothing shows any more starts again.
+        let idle = gesture.clip.is_none() && gesture.reach.is_none();
+        let again = gesture.going_on.clone().filter(|_| idle && settings.enabled);
+        let asked = new.or(again.as_ref());
+        let over = gesture.clip.as_ref().is_some_and(|p| p.held.is_some() && !on(p.held));
+        let same = asked.is_some_and(|q| q.clip.is_some() && q.clip == gesture.clip.as_ref().map(|p| p.name.clone())) && !over;
+        if (!free || over || (asked.is_some() && !same))
             && let Some(p) = gesture.clip.take()
         {
             a.instance.stop_slot(&asset.binding(), p.slot, settings.blend_out_s);
@@ -272,11 +293,15 @@ pub(crate) fn run(
                         root_motion: RootMotionMode::Ignore,
                         blend_in: settings.blend_in_s,
                         blend_out: settings.blend_out_s,
+                        loops: if on(q.held) { LOOP_FOREVER } else { 0 },
                         ..SlotRequest::new(MontageClip::Bound(clip))
                     };
                     match a.instance.play_slot(&asset.binding(), slot, req) {
-                        Ok(id) => gesture.clip = Some(Playing { name: name.clone(), slot, id }),
-                        Err(e) => bevy_log::warn!("use gesture: {name} did not start ({e})"),
+                        Ok(id) => gesture.clip = Some(Playing { name: name.clone(), slot, id, held: q.held }),
+                        Err(e) => {
+                            bevy_log::warn!("use gesture: {name} did not start ({e})");
+                            gesture.going_on = None;
+                        }
                     }
                 }
             } else {
@@ -285,23 +310,26 @@ pub(crate) fn run(
                 {
                     bevy_log::warn!("use gesture: the player's body has no clip {name:?} (animation/sources.ron): the hand reaches");
                 }
-                reach_to = hand.map(|hand| (hand, q.at));
+                reach_to = hand.map(|hand| (hand, q.at, q.held));
             }
         }
 
         let shape = crate::grip::brace_body(a, body, drawn_body.map_or(Vec3::ONE, |t| t.scale));
         let drawn = CharacterFrame::new(body.frame_origin.offset(transform.translation), Mover::yaw_of(transform.rotation));
         let goal = |hand: usize, at: WorldPos| reach_point(drawn.to_local(at), shape.shoulders[hand], shape.arms[hand], hand, &settings);
-        if let Some((hand, at)) = reach_to
+        if let Some((hand, at, held)) = reach_to
             && let Some(target) = goal(hand, at)
         {
             let last = gesture.reach.filter(|r| r.hand == hand);
             let from = last.map(|r| (r.target, r.weight));
-            gesture.reach = Some(Reach { hand, at, t: 0.0, from, back: None, target, weight: from.map_or(0.0, |f| f.1), palm: last.and_then(|r| r.palm) });
+            gesture.reach = Some(Reach { hand, at, t: 0.0, from, back: None, target, weight: from.map_or(0.0, |f| f.1), palm: last.and_then(|r| r.palm), held });
         }
         let clip = gesture.clip.is_some();
         if let Some(r) = &mut gesture.reach {
-            r.step(goal(r.hand, r.at), hand == Some(r.hand) && !clip, &settings, time.delta_secs());
+            // A use that is over lets the hand go back at once.
+            let stays = on(r.held);
+            let may = hand == Some(r.hand) && !clip && (stays || r.held.is_none());
+            r.step(goal(r.hand, r.at), (may, stays), &settings, time.delta_secs());
             if r.done() {
                 gesture.reach = None;
             }

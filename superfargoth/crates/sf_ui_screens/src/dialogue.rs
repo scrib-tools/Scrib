@@ -12,6 +12,8 @@
 //! - the host's action buttons above the topic list (`disabled` and `submenu` classes) and,
 //!   while one's submenu is open, a modal panel with its options over a dimmed window (the
 //!   backdrop blocks the pointer; the view takes only the options' focus);
+//! - under the speaker's name, how much they like the player ([`DialogueView::standing`]): a bar and
+//!   its number, only to look at; nothing, and no gap, without one;
 //! - the topic list (sorted rows, `new` and `disabled` classes) with Goodbye under it;
 //! - the choices, numbered (keys 1-9 pick them).
 //!
@@ -27,6 +29,7 @@ use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
+use bevy_picking::Pickable;
 use bevy_picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
@@ -35,7 +38,7 @@ use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_rpg::RecordId;
 use sf_rpg_ui::{
     ActionId, DialogueAction, DialogueFocus, DialogueMode, DialogueNav, DialogueRequest, DialogueView, Entry,
-    EntryId, EntryKind, LinkState, interjection_line,
+    EntryId, EntryKind, LinkState, Standing, fill, interjection_line,
 };
 use sf_ui_bevy::{
     ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot,
@@ -45,8 +48,8 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
-    ScreenColors, centred_window, classes, label, label_in, part, part_as, part_with, relabel, role,
-    set_disabled, spawn_button, spawn_framed_button,
+    ScreenColors, StatBar, centred_window, classes, label, label_in, line, part, part_as, part_with, relabel, role,
+    set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -79,6 +82,7 @@ pub struct DialogueTarget(pub DialogueFocus);
 #[derive(Component, Debug)]
 pub struct DialogueParts {
     speaker: Entity,
+    standing: StandingParts,
     log: Entity,
     entries: KeyedChildren<EntryId>,
     shown: HashMap<EntryId, EntryKind>,
@@ -167,6 +171,11 @@ impl DialogueParts {
         self.goodbye
     }
 
+    /// The row under the name with the speaker's standing (hidden without one), its bar and its number.
+    pub fn standing(&self) -> [Entity; 3] {
+        [self.standing.row, self.standing.bar, self.standing.number]
+    }
+
     pub fn log(&self) -> Entity {
         self.log
     }
@@ -183,6 +192,36 @@ impl DialogueParts {
             DialogueFocus::SubAction(o) => self.submenu_option(o),
         }
     }
+}
+
+/// How much the speaker likes the player: a row with a bar and the number in text.
+#[derive(Clone, Copy, Debug)]
+struct StandingParts {
+    row: Entity,
+    bar: Entity,
+    number: Entity,
+}
+
+/// The standing as its bar's value (an empty one while nothing shows).
+fn standing_bar(standing: Option<Standing>) -> StatBar {
+    #[allow(clippy::cast_precision_loss)] // a scale of points
+    let part = |of: fn(Standing) -> u32| standing.map_or(0.0, |s| of(s) as f32);
+    StatBar { current: part(Standing::value), max: part(Standing::highest), kind: String::new() }
+}
+
+/// Spawns the standing's row under `parent`, hidden. The fill is the text's colour, not a health bar's.
+fn spawn_standing(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> StandingParts {
+    let row = commands
+        .spawn((
+            part("sf-dialogue-standing"),
+            Node { display: Display::None, ..line() },
+            ChildOf(parent),
+        ))
+        .id();
+    let bar = spawn_bar_in(commands, row, "sf-dialogue-standing-bar", standing_bar(None), colors.text, colors);
+    let number = commands.spawn((label("sf-dialogue-standing-number", "", colors), ChildOf(row))).id();
+    commands.entity(row).insert_recursive::<Children>(Pickable::IGNORE);
+    StandingParts { row, bar, number }
 }
 
 /// The open submenu as drawn: the action it shows (options included), redrawn whole when
@@ -227,7 +266,7 @@ fn spawn_submenu(
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(4.0),
                 padding: UiRect::all(Val::Px(12.0)),
-                min_width: Val::Px(240.0),
+                min_width: text_px(240.0),
                 max_height: Val::Percent(90.0),
                 ..Node::default()
             },
@@ -283,8 +322,8 @@ pub(crate) fn spawn_dialogue(
                 flex_direction: FlexDirection::Row,
                 column_gap: Val::Px(12.0),
                 padding: UiRect::all(Val::Px(12.0)),
-                width: Val::Px(900.0),
-                height: Val::Px(560.0),
+                width: text_px(900.0),
+                height: text_px(560.0),
                 max_width: Val::Percent(100.0),
                 max_height: Val::Percent(100.0),
                 ..Node::default()
@@ -309,6 +348,7 @@ pub(crate) fn spawn_dialogue(
                 ChildOf(main),
             ))
             .id();
+        let standing = spawn_standing(&mut commands, main, &colors);
         let log = commands
             .spawn((
                 part_as("sf-dialogue-log", role::BOX),
@@ -350,7 +390,7 @@ pub(crate) fn spawn_dialogue(
                 part_as("sf-dialogue-side", role::BOX),
                 Node {
                     flex_direction: FlexDirection::Column,
-                    width: Val::Px(220.0),
+                    width: text_px(220.0),
                     row_gap: Val::Px(8.0),
                     ..Node::default()
                 },
@@ -396,6 +436,7 @@ pub(crate) fn spawn_dialogue(
             .insert(DialogueTarget(DialogueFocus::Goodbye));
         commands.entity(root).insert(DialogueParts {
             speaker,
+            standing,
             log,
             entries: KeyedChildren::new(log),
             shown: HashMap::new(),
@@ -544,6 +585,7 @@ pub(crate) fn sync_dialogue(
         &mut DialogueScreen,
         &mut DialogueParts,
     )>,
+    mut standings: Query<(&mut Node, Option<&mut StatBar>)>,
     mut focus: ResMut<InputFocus>,
 ) {
     for (root_entity, root, mut screen, mut parts) in &mut screens {
@@ -564,6 +606,18 @@ pub(crate) fn sync_dialogue(
             commands
                 .entity(parts.speaker)
                 .insert(Text::new(view.speaker()));
+            let standing = view.standing();
+            if let Ok((mut node, _)) = standings.get_mut(parts.standing.row) {
+                show(&mut node, standing.is_some());
+            }
+            if let Ok((_, Some(mut bar))) = standings.get_mut(parts.standing.bar) {
+                bar.set_if_neq(standing_bar(standing));
+            }
+            if let Some(s) = standing {
+                let (value, highest) = (s.value().to_string(), s.highest().to_string());
+                let text = fill(&labels.standing, &[("value", &value), ("highest", &highest)]);
+                commands.entity(parts.standing.number).insert(Text::new(text));
+            }
             commands
                 .entity(root_entity)
                 .insert(classes("sf-dialogue sf-window", &[(view.mode().as_str(), true)]));

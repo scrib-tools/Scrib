@@ -66,6 +66,8 @@ fn app_with(db: Arc<RecordDb>, guard: &str, extra: impl FnOnce(&mut App)) -> (Ap
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / HZ)))
         .insert_resource(Time::<Fixed>::from_hz(HZ));
     barks::add(&mut app);
+    // Never cut by the wall clock: a loaded machine would push a greeting to the next tick.
+    app.world_mut().resource_mut::<barks::BarkSettings>().tick_budget_ms = 60_000.0;
     super::add_host(&mut app);
     crate::dialogue::reply_panel::add(&mut app);
     let guards = [3.0, 4.0].map(|x| {

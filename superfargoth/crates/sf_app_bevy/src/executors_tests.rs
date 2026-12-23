@@ -61,13 +61,14 @@ fn threads_of_next_update(app: &mut App) -> usize {
 fn a_switch_moves_its_schedule_to_the_main_thread_and_back_live() {
     let mut app = app();
     app.update();
-    assert_eq!(*app.world().resource::<SingleThreaded>(), SingleThreaded::default());
-    assert!(threads_of_next_update(&mut app) > 1, "Bevy's default: the probes overlap on workers");
+    assert_eq!(app.world().resource::<SingleThreaded>().0, [false, true, false, true], "the shipped defaults");
+    set(&mut app, "app.executor.single.update", "off");
+    assert!(threads_of_next_update(&mut app) > 1, "multithreaded: the probes overlap on workers");
 
     // On: applied in the next `First` (the tunable binds in `PreUpdate`).
     set(&mut app, "app.executor.single.update", "on");
     set(&mut app, "app.executor.single.post_update", "on");
-    assert_eq!(app.world().resource::<SingleThreaded>().0, [false, true, true, false]);
+    assert_eq!(app.world().resource::<SingleThreaded>().0, [false, true, true, true]);
     assert_eq!(threads_of_next_update(&mut app), 1, "every probe on the calling thread");
     assert!(app.world().resource::<Threads>().0.lock().unwrap().contains(&std::thread::current().id()));
 

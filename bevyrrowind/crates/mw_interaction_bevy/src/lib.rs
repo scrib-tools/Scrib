@@ -134,6 +134,10 @@ mod tests_furniture;
 #[cfg(test)]
 mod tests_furniture_carry;
 #[cfg(test)]
+mod tests_furniture_cross;
+#[cfg(test)]
+mod tests_motion;
+#[cfg(test)]
 mod tests_held;
 #[cfg(test)]
 mod tests_hearing_reach;

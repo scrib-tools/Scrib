@@ -48,7 +48,7 @@ use bevy_ecs::system::SystemState;
 use bevy_log::{debug, info, warn};
 use mw_interaction::breakable::draw;
 use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, SpillParams, health_loss, kept_count, lost_fraction, scatter, spill_draw};
-use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH, MwItemClass, item_health, trade_item};
+use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH, ATTR_RESTOCK, MwItemClass, item_health, trade_item};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements, LiveRoot};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::{self, BreakAction};
@@ -303,9 +303,19 @@ pub(crate) fn charge_left(attrs: &Attrs) -> Option<f32> {
     }
 }
 
+/// What a stack says of its pieces beside their condition and charge, for the loose item they become; never the mark of a
+/// shop's endless stock, which is the store's own.
+pub(crate) fn loose_extra(attrs: &Attrs) -> Attrs {
+    let mut extra = attrs.clone();
+    for own in [ATTR_HEALTH, ATTR_CHARGE, ATTR_RESTOCK] {
+        extra.remove(&RecordId::new(own));
+    }
+    extra
+}
+
 /// What a loose item gives back to the stack it becomes.
 pub(crate) fn loose_attrs(loose: &LooseItem) -> Attrs {
-    let mut attrs = Attrs::new();
+    let mut attrs = loose.extra.clone();
     if let Some(health) = loose.health {
         attrs.set(ATTR_HEALTH, AttrValue::Int(health.into()));
     }
@@ -338,7 +348,7 @@ pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Place
 /// What each of a broken container's `stacks` leaves on the floor, in store order (a stack that
 /// loses every piece is left out): the pieces kept ([`kept_count`] of [`lost_fraction`]`(overkill)`,
 /// gold whole) and, for weapons and armour with a condition, the condition left after
-/// [`health_loss`] (`None` = full). A restocking stack spills its count once: the loose item
+/// [`health_loss`] (`None` = full); its other properties ([`loose_extra`]) as they are. A restocking stack spills its count once: the loose item
 /// carries no restock mark.
 #[must_use]
 pub fn spill_stacks(db: &RecordDb, stacks: &[ItemStack], seed: u64, overkill: f32, owned: bool, p: &SpillParams) -> Vec<(RecordId, LooseItem)> {
@@ -359,7 +369,7 @@ pub fn spill_stacks(db: &RecordDb, stacks: &[ItemStack], seed: u64, overkill: f3
                 let recorded = s.attrs.get(&health_key).is_some();
                 (recorded || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
             });
-            Some((s.item.clone(), LooseItem { count, owned, health, charge: charge_left(&s.attrs) }))
+            Some((s.item.clone(), LooseItem { count, owned, health, charge: charge_left(&s.attrs), extra: loose_extra(&s.attrs) }))
         })
         .collect()
 }

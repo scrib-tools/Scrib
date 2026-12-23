@@ -23,10 +23,10 @@ use sf_ui_bevy::{ScreenStackRes, UiAction, UiNavEvent, UiOwnsFocus, UiScreenRoot
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::widgets::{ScreenColors, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, text_field};
+use crate::widgets::{ScreenColors, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, text_field, text_px};
 use crate::{is_target, on_target, screen_of};
 
-/// The window and its right side (px); layout constants, a theme may restyle them.
+/// The window and its right side (px at the text size 100 %); layout constants, a theme may restyle them.
 const WINDOW: Vec2 = Vec2::new(1080.0, 680.0); // tunables: const (UI layout size, px)
 const RIGHT_WIDTH: f32 = 520.0; // tunables: const (UI layout width, px)
 /// The longest name (characters).
@@ -285,8 +285,8 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         ));
         let window = Node {
             padding: UiRect::all(Val::Px(16.0)),
-            width: Val::Px(WINDOW.x),
-            height: Val::Px(WINDOW.y),
+            width: text_px(WINDOW.x),
+            height: text_px(WINDOW.y),
             max_width: Val::Percent(96.0),
             max_height: Val::Percent(96.0),
             ..column(10.0)
@@ -303,7 +303,7 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let no_items = text(&mut commands, "sf-craft-no-items", list);
         let items = commands.spawn((part("sf-craft-list"), Node { flex_shrink: 0.0, ..column(2.0) }, ChildOf(list))).id();
 
-        let right = commands.spawn((part("sf-craft-right"), Node { width: Val::Px(RIGHT_WIDTH), flex_shrink: 0.0, ..column(8.0) }, ChildOf(body))).id();
+        let right = commands.spawn((part("sf-craft-right"), Node { width: text_px(RIGHT_WIDTH), flex_shrink: 0.0, ..column(8.0) }, ChildOf(body))).id();
         let slots = commands.spawn((part("sf-craft-slots"), Node { flex_shrink: 0.0, ..column(4.0) }, ChildOf(right))).id();
         let result_title = text(&mut commands, "sf-craft-title", right);
         let results = commands.spawn((part_as("sf-craft-result", role::BOX), scroll_box(), ScrollArea, ChildOf(right))).id();

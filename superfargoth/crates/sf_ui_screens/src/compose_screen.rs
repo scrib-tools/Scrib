@@ -31,11 +31,11 @@ use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled,
-    set_label, spawn_slider, text_field, thumb_left,
+    set_label, spawn_slider, text_field, text_px, thumb_left,
 };
 use crate::{is_target, on_target, screen_of};
 
-/// The window and its right side (px); layout constants, a theme may restyle them.
+/// The window and its right side (px at the text size 100 %); layout constants, a theme may restyle them.
 const WINDOW: Vec2 = Vec2::new(1120.0, 760.0); // tunables: const (UI layout size, px)
 const RIGHT_WIDTH: f32 = 620.0; // tunables: const (UI layout width, px)
 /// A value's text, so the sliders stand in one column; and the slider's own width ([`spawn_slider`]).
@@ -471,8 +471,8 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
         ));
         let window = Node {
             padding: UiRect::all(Val::Px(16.0)),
-            width: Val::Px(WINDOW.x),
-            height: Val::Px(WINDOW.y),
+            width: text_px(WINDOW.x),
+            height: text_px(WINDOW.y),
             max_width: Val::Percent(96.0),
             max_height: Val::Percent(96.0),
             ..column(10.0)
@@ -490,7 +490,7 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
         let list = |commands: &mut Commands, parent| commands.spawn((part("sf-compose-list"), Node { flex_shrink: 0.0, ..column(2.0) }, ChildOf(parent))).id();
         let options = list(&mut commands, options);
 
-        let right = commands.spawn((part("sf-compose-right"), Node { width: Val::Px(RIGHT_WIDTH), flex_shrink: 0.0, ..column(8.0) }, ChildOf(body))).id();
+        let right = commands.spawn((part("sf-compose-right"), Node { width: text_px(RIGHT_WIDTH), flex_shrink: 0.0, ..column(8.0) }, ChildOf(body))).id();
         let entries_title = text(&mut commands, "sf-compose-title", right);
         let entries = commands.spawn((part_as("sf-compose-entries", role::BOX), scroll_box(), ScrollArea, ChildOf(right))).id();
         let no_entries = text(&mut commands, "sf-compose-none", entries);
@@ -557,7 +557,7 @@ fn spawn_row(commands: &mut Commands, row: &ComposeRow, colors: &ScreenColors) -
     let signs = if slider.is_some() { ["-", "+"] } else { ["<", ">"] };
     let less = step(commands, signs[0], ComposePart::Less(row.key));
     let width = if slider.is_some() { TEXT_WIDTH } else { TEXT_WIDTH + GAP + SLIDER_WIDTH };
-    let text = Node { width: Val::Px(width), flex_shrink: 0.0, overflow: Overflow::clip(), ..Node::default() };
+    let text = Node { width: text_px(width), flex_shrink: 0.0, overflow: Overflow::clip(), ..Node::default() };
     let text = commands.spawn((label("sf-compose-value", "", colors), TextLayout::no_wrap(), text, ChildOf(controls))).id();
     let slider = slider.map(|(bar, state)| {
         let made = spawn_slider(commands, controls, ["sf-compose-slider", "sf-compose-thumb"], bar, state, colors);

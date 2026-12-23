@@ -297,6 +297,21 @@ fn a_blow_breaks_fragile_contents_by_risk() {
     assert_eq!(fragile_losses(&db, &stacks, 1.0, 7), vec![(RecordId::new(POTION), 3), (RecordId::new(GLASS), 1)]);
 }
 
+/// A potion made in play is in the talk's and the bag's records, not in those the game started with: it breaks like another.
+#[test]
+fn a_blow_breaks_a_potion_made_in_play() {
+    let mut app = chest_app();
+    let made = RecordId::new("save:potion.0");
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    let mut db = RecordDb::over(contents_db());
+    let src = db.add_source("save", &[]);
+    db.define(src, made.clone(), Alchemy::default()).unwrap();
+    rpg.set_records(Arc::new(db));
+    rpg.state.inventories.get_mut(&ActorKey(CHEST.0)).unwrap().loadout.add(made, 2, Attrs::new()).unwrap();
+    land(&mut app, PLAYER_USER, BashResult { contents_risk: 1.0, ..BashResult::default() });
+    assert_eq!(chest(&app), vec![(SWORD.to_owned(), 1)]);
+}
+
 #[test]
 fn an_actors_blow_changes_nothing() {
     let actor = UserKey::Actor(ActorKey(7));

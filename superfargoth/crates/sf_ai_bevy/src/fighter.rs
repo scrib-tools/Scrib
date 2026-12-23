@@ -4,7 +4,8 @@
 //!
 //! - **A walker** (a `Mover`) in an `Engage` fight within its ring radius of the target gets an [`NpcEngage`] naming
 //!   the target's character: that asks the host to promote it to an action character (C17a); the walkers' own combat
-//!   phase walked it there on the navmesh.
+//!   phase walked it there on the navmesh. With `ai.nav.link.fighters` on it asks from anywhere once its path to the
+//!   target failed or ends short of it: a fighter has more ways, and backs off without one ([`crate::chase`]).
 //! - **A fighter** (an action character): `Engage` = [`NpcEngage`] with the target, and an [`NpcSteer`] to the point
 //!   on the line to the target at the standoff C6 asked for last tick ([`FighterIntent`]: `Close { to_m }`, `Wait {
 //!   ring_m }`; before C6 said anything, the drive's ring radius). Before ring slots (AI36) the wait point is on the
@@ -41,18 +42,20 @@ use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
 use sf_combat_bevy::Combatant;
-use crate::link_cross::LentBody;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller::{Gait, LocomotionIntent};
 use sf_controller_bevy::{ControllerSystems, MoveIntent};
 use sf_coords::WorldPos;
+use sf_nav_bevy::NavCorridor;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
 use crate::AiActor;
 use crate::body::{AiBody, loco};
-use crate::combat::{AiCombat, AiCombatSystems, AiHostilities};
+use crate::chase::{Footing, leads_to};
+use crate::combat::{AiCombat, AiCombatConfig, AiCombatSystems, AiHostilities};
 use crate::flight::AiFlight;
+use crate::link_cross::{LentBody, LinkCrossSettings, rests};
 use crate::perception::{AiAwareness, AiPerceptionSettings, Perceivable};
 use crate::sight::AiPerceptClock;
 
@@ -144,6 +147,7 @@ type Actors = (
     Has<AiEngaged>,
     (Option<&'static AiFlight>, Option<&'static NpcLook>, Option<&'static Combatant>, Has<AiFoe>),
     Has<LentBody>,
+    Option<&'static NavCorridor>,
 );
 
 type Wary = (
@@ -241,20 +245,27 @@ pub fn engage_fighters(
     actors: Query<Actors, Or<(With<AiCombat>, With<AiEngaged>, With<AiFlight>)>>,
     perceivable: Query<(&Perceivable, &ActionCharacter, &ActionBody)>,
     npcs: Query<(&AiActor, &ActionCharacter, &ActionBody)>,
+    (links, combat): (Option<Res<LinkCrossSettings>>, Option<Res<AiCombatConfig>>),
     mut commands: Commands,
-    mut targets: Local<HashMap<PerceptTarget, (CharacterId, WorldPos)>>,
+    mut targets: Local<HashMap<PerceptTarget, (CharacterId, WorldPos, bool)>>,
 ) {
     if actors.is_empty() {
         return;
     }
+    let replan_m = combat.filter(|_| links.is_some_and(|l| l.fighters)).map(|c| c.0.chase_replan_m);
+    // Its path to where the target was seen, not the last errand's. One that reaches a target from below is no walker any more.
+    let no_way = |nav: &NavCorridor, fight: &AiCombat, footing: &Footing| {
+        replan_m.is_some_and(|m| nav.goal.as_ref().is_some_and(|g| g.pos.delta_f32(fight.goal).length() <= m))
+            && leads_to(nav, fight.goal, fight.ring_m, footing) == Some(false)
+    };
     targets.clear();
     for (p, ch, body) in &perceivable {
-        targets.insert(p.target, (ch.id, body.loco.position));
+        targets.insert(p.target, (ch.id, body.loco.position, rests(&body.loco)));
     }
     for (a, ch, body) in &npcs {
-        targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position));
+        targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position, rests(&body.loco)));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look, combatant, foe), lent) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look, combatant, foe), lent, nav) in &actors {
         let fighter = fighter && !lent;
         let pos = loco(body).position;
         if let Some(flight) = flight.filter(|f| fighter && !f.over) {
@@ -294,7 +305,8 @@ pub fn engage_fighters(
             }
         } else {
             let close = pos.delta_f32(fight.goal).with_y(0.0).length() <= fight.ring_m;
-            let asks = (fight.method == CombatMethod::Engage && close).then(|| target.map(|t| t.0)).flatten();
+            let far = !close && target.is_some_and(|t| t.2) && nav.zip(body.0).is_some_and(|(n, m)| no_way(n, fight, &Footing::walks(&m.params)));
+            let asks = (fight.method == CombatMethod::Engage && (close || far)).then(|| target.map(|t| t.0)).flatten();
             // A walker only ever asks to be promoted; the walkers' combat phase moves it.
             (asks.map(Some), None)
         };
@@ -305,7 +317,8 @@ pub fn engage_fighters(
                     e.insert(NpcEngage { target });
                 }
                 if !ours {
-                    e.insert(AiEngaged);
+                    // Where it looked before the fight is the fight's now.
+                    e.insert(AiEngaged).remove::<NpcLook>();
                 }
                 // Before combat's next step, which counts it as a foe; a walker is a fighter by then.
                 if !foe && target.is_some() && combatant.is_none_or(|c| !c.fighter.hostile) {

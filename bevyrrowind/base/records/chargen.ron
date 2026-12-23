@@ -1,6 +1,8 @@
 // Character creation (superfargoth/docs/specs/character-creation.md), kind `sf.chargen.flow`, id `new_game`.
 // The `default` of each step is the quick start: a new game that skips creation is this character. `source` `Host(..)`
-// asks the game for `name`, `race`, `sex` (`male` / `female`), `class` or `birthsign`; the picks are record ids.
+// asks the game for `name`, `race`, `sex` (`male` / `female`), `head`, `hair`, `class` or `birthsign`; the picks are record ids.
+// `head` and `hair` list the playable body parts of the race and sex picked (a mod's new part record is one more); without a
+// `default`, or with one that does not fit them, the first is picked. A race without any does not block the start.
 // `skip: true` beside `steps`: New Game starts as the defaults without asking.
 // `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
 // the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
@@ -10,6 +12,8 @@
     (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
     (id: "race", title: "chargen-step-race", kind: pick_one, source: Some(Host("race")), default: Some("Dark Elf"), required: true),
     (id: "sex", title: "chargen-step-sex", kind: pick_one, source: Some(Host("sex")), default: Some("male"), required: true),
+    (id: "head", title: "chargen-step-head", kind: pick_one, source: Some(Host("head"))),
+    (id: "hair", title: "chargen-step-hair", kind: pick_one, source: Some(Host("hair"))),
     (id: "class", title: "chargen-step-class", kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true),
     (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
     (id: "review", title: "chargen-step-review", kind: review),

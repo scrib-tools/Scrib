@@ -38,15 +38,17 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_camera::visibility::Visibility;
 use bevy_transform::prelude::*;
+use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::breath::Breath;
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use sf_camera::{AimStage, ViewChoice};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
+use sf_records::RecordDb;
 use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{HudLayout, ScreenStackRes, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
@@ -56,6 +58,8 @@ use crate::{Focus, FocusTarget, PlayerMode};
 
 /// The HUD's screen id (its `ui.screen` record is `mw_exterior_bevy::pause_menu`'s).
 pub const HUD_SCREEN: &str = "hud";
+/// The HUD's edit mode (`base/ui/screens.ron`): the one menu the HUD stays in view under.
+pub const HUD_EDIT_SCREEN: &str = "hud_edit";
 /// The player's NPC record (Morrowind.esm).
 pub(crate) const PLAYER_RECORD: &str = "player";
 /// Bar ids (`.sf-hud-bar.<id>` in the theme sheet, `hud-bar-<id>` in the Fluent file) and the
@@ -92,6 +96,23 @@ pub fn add(app: &mut App) {
         .init_resource::<HudReticle>()
         .add_systems(Startup, spawn_root)
         .add_systems(Update, (drive_hud.after(crate::FocusUpdate), show_hud).before(ScreenSystems::Sync));
+}
+
+/// The tunables of the HUD's layout, for the game catalog.
+pub use sf_ui::HUD_TUNABLES;
+
+/// The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; ui.md "HUD layout"): from the loaded records, and
+/// again after a saved record file.
+pub(crate) fn add_layout(app: &mut App, db: Option<&RecordDb>) {
+    let mut layout = app.world_mut().get_resource_or_init::<HudLayout>();
+    if let Some(db) = db {
+        layout.set_records(db);
+    }
+    app.add_systems(Update, live_layout.run_if(resource_exists_and_changed::<LiveRecords>));
+}
+
+fn live_layout(live: Res<LiveRecords>, mut layout: ResMut<HudLayout>) {
+    layout.set_records(&live.0);
 }
 
 fn spawn_root(mut commands: Commands) {
@@ -274,7 +295,7 @@ fn drive_hud(
     }
 }
 
-/// The HUD shows in player mode with a body, while no menu, modal or console is open.
+/// The HUD shows in player mode with a body, while no menu but its own edit mode, no modal and no console is open.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show_hud(
     mode: Res<PlayerMode>,
@@ -282,7 +303,7 @@ fn show_hud(
     console: Option<Res<ConsoleOpen>>,
     mut roots: Query<(&UiScreenRoot, &mut Visibility), With<HudScreen>>,
 ) {
-    let menu = stack.is_some_and(|s| s.0.top(Layer::Menu).is_some() || s.0.top(Layer::Modal).is_some());
+    let menu = stack.is_some_and(|s| s.0.top(Layer::Menu).is_some_and(|m| m.id.as_str() != HUD_EDIT_SCREEN) || s.0.top(Layer::Modal).is_some());
     let console = console.is_some_and(|c| c.0);
     let shown = mode.on && mode.body.is_some() && !menu && !console;
     let want = if shown { Visibility::Inherited } else { Visibility::Hidden };
@@ -307,7 +328,6 @@ mod tests {
     use sf_ui_bevy::{SfUiPlugin, UiRegistryRes, UiTextPlugin};
     use sf_ui_screens::SfScreensPlugin;
     use sf_ui_screens::hud::HudParts;
-    use sf_records::RecordDb;
 
     use super::*;
     use crate::FocusTarget;
@@ -323,6 +343,11 @@ value = { layer = "Hud", implementation = { Template = "hud" } }
 kind = "ui.screen"
 id = "pause"
 value = { layer = "Menu", implementation = { Template = "pause" } }
+
+[[define]]
+kind = "ui.screen"
+id = "hud_edit"
+value = { layer = "Menu", implementation = { Template = "hud_edit" } }
 "#;
 
     fn registry() -> UiRegistry {
@@ -460,6 +485,13 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         app.world_mut().resource_mut::<ScreenStackRes>().0.close("pause");
         frames(&mut app, 2);
         assert_eq!(hud_root(&mut app).1, Visibility::Inherited);
+
+        // Its own edit mode is over the HUD it arranges.
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, HUD_EDIT_SCREEN).expect("edit mode opens");
+        frames(&mut app, 2);
+        assert_eq!(hud_root(&mut app).1, Visibility::Inherited, "in view under its edit mode");
+        app.world_mut().resource_mut::<ScreenStackRes>().0.close(HUD_EDIT_SCREEN);
+        frames(&mut app, 2);
 
         // The console hides it too; the free camera (no player mode) as well.
         app.world_mut().insert_resource(ConsoleOpen(true));
@@ -676,6 +708,8 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         use crate::vitals::testing::{FATIGUE, HEALTH, MAGICKA, sheet};
         use sf_stats_bevy::sf_stats::{Cause, CauseKind, PlayerKey, StatOp, StatOwner};
         let mut app = app();
+        // The clock stands still: fatigue comes back with time, and a slow machine would show some of it.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::ZERO));
         let bars = |app: &App| app.world().resource::<HudView>().bars.iter().map(|b| (b.id.clone(), b.current, b.max)).collect::<Vec<_>>();
         let want = |h: f32, m: f32, f: f32| vec![("health".into(), h, 35.0), ("magicka".into(), m, 50.0), ("fatigue".into(), f, 200.0)];
         assert_eq!(bars(&app), want(35.0, 50.0, 200.0));
@@ -843,5 +877,66 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         app.insert_resource(GamepadFamily(PadFamily::PlayStation));
         frames(&mut app, 1);
         assert_ne!(text(&app, glyph), xbox, "the other pad's name for it");
+    }
+
+    /// Every part the game's HUD spawns is in the shipped record file, whose defaults move, scale and fade nothing.
+    #[test]
+    fn the_shipped_records_know_every_part_and_change_none() {
+        use sf_ui_bevy::{HudPart, HudShaped};
+        type Look = (Entity, Node, UiTransform, Option<BackgroundColor>, Option<TextColor>);
+        fn looks(app: &mut App) -> Vec<Look> {
+            frames(app, 2);
+            let mut nodes = app.world_mut().query::<(Entity, &Node, &UiTransform, Option<&BackgroundColor>, Option<&TextColor>)>();
+            let mut looks: Vec<_> = nodes.iter(app.world()).map(|(e, n, t, b, c)| (e, n.clone(), *t, b.copied(), c.copied())).collect();
+            looks.sort_by_key(|l| l.0);
+            looks
+        }
+        let mut app = app();
+        // No fades: only the layout may change a colour here.
+        let mut toasts = app.world_mut().resource_mut::<sf_ui_bevy::Toasts>();
+        let config = toasts.config().without_fades();
+        toasts.set_config(config);
+        toasts.push("A line");
+        let before = looks(&mut app);
+        let mut db = RecordDb::new();
+        sf_ui::register_hud_kinds(&mut db).unwrap();
+        let base = db.add_source("base", &[]);
+        let file = sf_base::FRAMEWORK.dir().unwrap().join("framework/records/hud_parts.ron");
+        let outcome = sf_records::apply_record_file(&mut db, base, &std::fs::read_to_string(file).unwrap(), sf_records::RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        add_layout(&mut app, Some(&db));
+        assert_eq!(looks(&mut app), before);
+        let world = app.world_mut();
+        assert_eq!(world.query::<&HudShaped>().iter(world).count(), 0);
+        let ids: std::collections::BTreeSet<_> = world.query::<&HudPart>().iter(world).map(|p| p.id.clone().into_owned()).collect();
+        let layout = world.resource::<HudLayout>();
+        // The enemy bars' nodes come with the combat plugins.
+        let ids: std::collections::BTreeSet<_> = ids.into_iter().chain(["hud.target".to_owned(), "hud.boss".to_owned()]).collect();
+        assert!(ids.len() >= 8 && ids.iter().all(|id| layout.parts().contains_key(id)), "{ids:?}");
+        // The record says the crosshair and the mark on a target stay where they are.
+        assert!(!layout.parts()["hud.crosshair"].can_move && !layout.parts()["hud.target"].can_move);
+    }
+
+    /// A saved record file adds a part to the game's HUD while it runs, and takes it away: a bar the game has, out of its column.
+    #[test]
+    fn a_saved_record_adds_a_part_and_takes_it_away() {
+        let mut app = app();
+        add_layout(&mut app, None);
+        for (row, own) in [
+            ("", false),
+            (r#"define(kind: "ui.hud_part", id: "hud.tide", value: (shows: Bar("fatigue"), place: (anchor: Top)))"#, true),
+            ("", false),
+        ] {
+            let mut db = RecordDb::new();
+            sf_ui::register_hud_kinds(&mut db).unwrap();
+            let harbour = db.add_source("quiet_harbour", &[]);
+            let outcome = sf_records::apply_record_file(&mut db, harbour, &format!("[{row}]"), sf_records::RecordFormat::Ron).unwrap();
+            assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+            app.insert_resource(LiveRecords(std::sync::Arc::new(db)));
+            frames(&mut app, 2);
+            let parts = app.world_mut().query::<&HudParts>().single(app.world()).unwrap();
+            assert_eq!((parts.shown_part("hud.tide").is_some(), parts.bar("fatigue").is_none()), (own, own), "{row}");
+            assert!(parts.bar("health").is_some());
+        }
     }
 }

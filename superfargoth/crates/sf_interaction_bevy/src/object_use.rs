@@ -23,7 +23,7 @@
 //! The shell does not log: [`ObjectUseData::issues`] are the last rebuild's skipped rows and [`UseWarning`]s the
 //! runtime's problems (missing clip, mark, bone, unmet `keep`), each once per run; the game logs them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
@@ -36,7 +36,7 @@ use sf_interaction::data::{DataIssue, Vocabulary};
 use sf_interaction::data::PoseFamilies;
 use sf_interaction::mannerism::MannerismTable;
 use sf_interaction::object_use::{
-    Bounds, CarryGates, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip,
+    Bounds, CarryGates, GripHand, Hands, KeepRule, ObjectUse, ObjectUseTable, OnInterrupt, PropClass, PropMotion, Then, Toward, UseGrip,
 };
 use sf_interaction::use_run::{
     ClipMark, MARK_ATTACH, MARK_RELEASE, UsePhase, UseRun, UseTimeline, compose, faced_grip, grasp_time, hand_on_grip, inverse,
@@ -171,7 +171,14 @@ pub struct ObjectUser {
 /// only while a use runs on the holder, together with its [`UseClock`]: a run's first step waits for them
 /// ([`ActiveUse::awaits_host`]), so bones written before the run exists would start it without its clock.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
-pub struct HolderBones(pub HashMap<String, Frame>);
+pub struct HolderBones(pub HashMap<String, Frame>, pub Option<HolderBody>);
+
+/// How the holder's body stands as its bones are sampled: its facing (+Z ahead, +Y up) and its scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HolderBody {
+    pub rotation: Quat,
+    pub scale: Vec3,
+}
 
 /// The playing use clip's marks and playhead, written by the host (from the clip family it plays for the use).
 /// `timeline: None`: the family has no clip (the use runs untimed and warns once).
@@ -354,6 +361,8 @@ pub enum PropPlacement {
     InHand { side: usize, offset: Frame },
     /// Moved by its track (or held still) at `world`.
     Track,
+    /// Held before the body ([`PropMotion::BeforeBody`]) at `world`, which goes with the frame its bones were sampled in.
+    OnBody,
 }
 
 /// The prop of a running use: its pose this frame (kinematic: the host writes it, no physics).
@@ -594,6 +603,50 @@ fn stop_uses(
     }
 }
 
+/// What a use's `keep` rules are met with this frame. `budget`: the most they turn it, radians.
+struct Keeping<'a> {
+    rules: &'a [KeepRule],
+    timeline: &'a UseTimeline,
+    now: f32,
+    class: &'a PropClass,
+    bounds: &'a Bounds,
+    points: &'a BTreeMap<String, (String, Vec3)>,
+    bones: &'a HashMap<String, Frame>,
+    budget: f32,
+}
+
+/// `pivot` (a wrist, a prop's own centre) turned in place so that the prop at `offset` from it meets the rules; the last
+/// rule's problem, if one has any.
+fn keep_turned(k: &Keeping, pivot: Frame, offset: &Frame) -> (Frame, Option<UseProblem>) {
+    let (mut turned, mut budget, mut problem) = (pivot, k.budget, None);
+    for (i, rule) in k.rules.iter().enumerate() {
+        if rule.during.as_deref().is_some_and(|w| !k.timeline.in_window(w, k.now)) {
+            continue;
+        }
+        let prop = compose(&turned, offset);
+        let target = match &rule.toward {
+            Toward::WorldUp => Vec3::Y,
+            Toward::WorldDown => Vec3::NEG_Y,
+            Toward::Body(point) => {
+                let Some((b, t)) = k.points.get(point) else { continue };
+                let Some(f) = k.bones.get(b) else {
+                    problem = Some(UseProblem::NoBone(b.clone()));
+                    continue;
+                };
+                compose(f, &Frame { translation: *t, rotation: Quat::IDENTITY }).translation
+                    - compose(&prop, &Frame { translation: k.bounds.centre(), rotation: Quat::IDENTITY }).translation
+            }
+        };
+        let (turn, met) = keep_correction(prop.rotation, keep_subject(rule, k.class, k.bounds), target, rule.within, budget);
+        budget -= turn.angle_between(Quat::IDENTITY).abs();
+        turned.rotation = (turn * turned.rotation).normalize();
+        if !met {
+            problem = Some(UseProblem::KeepUnmet(i));
+        }
+    }
+    (turned, problem)
+}
+
 /// A holder running a use, as [`step_uses`] reads it.
 type Holder<'a> = (Entity, &'a ObjectUser, &'a HolderBones, Option<&'a UseClock>, &'a mut ActiveUse, &'a mut UseHands);
 
@@ -671,6 +724,8 @@ fn step_uses(
                 warnings.write(warn(UseProblem::NoPlace));
             }
         }
+        let untimed_run = clock.is_none_or(|c| c.timeline.is_none());
+        let before = matches!(u.prop_motion, PropMotion::BeforeBody { .. });
         let edges = active.run.advance(timeline, now, dt);
         let bone = |name: &str| bones.0.get(name).copied();
         let main = carrier(u, user);
@@ -679,6 +734,7 @@ fn step_uses(
         let palm_obj = |g: &UseGrip| faced_grip(g, class, &bounds, holder_dir);
         let track = !matches!(u.prop_motion, PropMotion::FollowHand);
         let reach_s = p.use_reach_s;
+        let rules = Keeping { rules: &u.keep, timeline, now, class, bounds: &bounds, points: &frame.points, bones: &bones.0, budget: p.use_keep_max_wrist_deg.to_radians() };
 
         // The prop.
         let mut ik: [Option<(Frame, f32)>; 2] = [None, None];
@@ -702,34 +758,9 @@ fn step_uses(
                 let on_grip = prop_in_hand(&frame.palm[main], &palm_obj(grip));
                 let offset = active.attach_from.map_or(on_grip, |from| lerp_frame(&from, &on_grip, blend));
                 // Keep rules turn the carrying hand about its wrist, within the wrist budget.
-                let mut budget = p.use_keep_max_wrist_deg.to_radians();
-                let mut corrected = hand;
-                for (i, rule) in u.keep.iter().enumerate() {
-                    if rule.during.as_deref().is_some_and(|w| !timeline.in_window(w, now)) {
-                        continue;
-                    }
-                    let prop = compose(&corrected, &offset);
-                    let subject = keep_subject(rule, class, &bounds);
-                    let target = match &rule.toward {
-                        Toward::WorldUp => Vec3::Y,
-                        Toward::WorldDown => Vec3::NEG_Y,
-                        Toward::Body(point) => {
-                            let Some((b, t)) = frame.points.get(point) else { continue };
-                            let Some(f) = bone(b) else {
-                                warnings.write(warn(UseProblem::NoBone(b.clone())));
-                                continue;
-                            };
-                            compose(&f, &Frame { translation: *t, rotation: Quat::IDENTITY }).translation
-                                - compose(&prop, &Frame { translation: bounds.centre(), rotation: Quat::IDENTITY }).translation
-                        }
-                    };
-                    let (turn, met) = keep_correction(prop.rotation, subject, target, rule.within, budget);
-                    budget -= turn.angle_between(Quat::IDENTITY).abs();
-                    corrected.rotation = (turn * corrected.rotation).normalize();
-                    if !met && !active.warned_keep {
-                        active.warned_keep = true;
-                        warnings.write(warn(UseProblem::KeepUnmet(i)));
-                    }
+                let (corrected, unmet) = keep_turned(&rules, hand, &offset);
+                if let Some(problem) = unmet.filter(|problem| !matches!(problem, UseProblem::KeepUnmet(_)) || !std::mem::replace(&mut active.warned_keep, true)) {
+                    warnings.write(warn(problem));
                 }
                 let kept = (corrected.rotation != hand.rotation).then_some((corrected, blend));
                 // The carrying hand in the world: toward a put-down's destination by `release`, else easing off the
@@ -756,6 +787,22 @@ fn step_uses(
                 active.last_hand = Some(hand.translation);
                 (compose(&corrected, &offset), PropPlacement::InHand { side: main, offset })
             }
+            (_, PropMotion::BeforeBody { point, at }) => {
+                let on = frame.points.get(point).and_then(|(b, t)| Some(compose(&bone(b)?, &Frame { translation: *t, rotation: Quat::IDENTITY }).translation));
+                let (Some(on), Some(body)) = (on, bones.1) else {
+                    warnings.write(warn(UseProblem::NoBone(point.clone())));
+                    end(&mut commands, &mut ended, holder, &active, UseOutcome::Released, active.start);
+                    continue;
+                };
+                let centre = Frame { translation: on + body.rotation * (at.translation * body.scale), rotation: (body.rotation * at.rotation).normalize() };
+                let about = Frame { translation: -bounds.centre(), rotation: Quat::IDENTITY };
+                let (turned, unmet) = keep_turned(&rules, centre, &about);
+                if let Some(problem) = unmet.filter(|problem| !matches!(problem, UseProblem::KeepUnmet(_)) || !std::mem::replace(&mut active.warned_keep, true)) {
+                    warnings.write(warn(problem));
+                }
+                // Taken from where it lies, as a prop in the hand is.
+                (lerp_frame(&active.start, &compose(&turned, &about), blend), PropPlacement::OnBody)
+            }
             (_, motion) => {
                 let progress = track_progress(timeline, now);
                 let share = match (motion, active.travel) {
@@ -773,11 +820,16 @@ fn step_uses(
         let mut pose: [Option<(String, f32)>; 2] = [None, None];
         for g in &u.grips {
             let side = hand_side(g.hand, main);
-            let on = reach_weight(now, grasp_time(timeline, side == LEFT, track), reach_s);
+            let on = if before && untimed_run {
+                // No clip to reach with: the hands rise with the time held.
+                reach_weight(active.run.held_s, reach_s, reach_s)
+            } else {
+                reach_weight(now, grasp_time(timeline, side == LEFT, track), reach_s)
+            };
             let carrying = matches!(placement, PropPlacement::InHand { side: s, .. } if s == side);
             if !carrying && on > 0.0 {
                 ik[side] = Some((hand_on_grip(&world, &palm_obj(g), &frame.palm[side]), on));
-                fixed[side] = !matches!(placement, PropPlacement::InHand { .. });
+                fixed[side] = matches!(placement, PropPlacement::Rest | PropPlacement::Track);
             }
             pose[side] = g.pose.clone().map(|name| (name, g.curl * on));
         }

@@ -40,8 +40,8 @@ use sf_ui::{
 use crate::nav::UiFocusable;
 use crate::router::{UiActionEvent, UiScreenRoot};
 use crate::text_measure::{
-    DOC_LINE_BREAK, MeasureScale, RichImages, RichTextMeasure, RichTextTheme, image_logical_size,
-    justify,
+    DOC_LINE_BREAK, MeasureScale, RichImages, RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, image_logical_size,
+    justify, spawn_sheet_probe,
 };
 use crate::{ScreenStackRes, UiAction, UiSettings};
 
@@ -202,6 +202,7 @@ struct MadeFor {
     scale: MeasureScale,
     page_view: PageView,
     theme_tick: u32,
+    sheet: SheetFont,
 }
 
 #[derive(Clone, Debug)]
@@ -349,7 +350,7 @@ pub(crate) fn spawn_reader_chrome(
 }
 
 fn spawn_body(commands: &mut Commands, parent: Entity, reader: Entity, index: usize) -> Entity {
-    commands
+    let body = commands
         .spawn((
             part("sf-reader-page-body"),
             Node {
@@ -360,7 +361,9 @@ fn spawn_body(commands: &mut Commands, parent: Entity, reader: Entity, index: us
             ReaderBody { reader, index },
             ChildOf(parent),
         ))
-        .id()
+        .id();
+    spawn_sheet_probe(commands, body);
+    body
 }
 
 /// A reader button was activated (click, Enter, gamepad confirm).
@@ -541,6 +544,7 @@ pub(crate) fn layout_readers(
     server: Option<Res<AssetServer>>,
     image_assets: Res<Assets<Image>>,
     theme_ticks: Res<ThemeTick>,
+    sheets: SheetFonts,
 ) {
     let text_scale = settings.as_ref().map_or(1.0, |s| s.text_scale);
     let preset_view = if settings
@@ -583,6 +587,7 @@ pub(crate) fn layout_readers(
             scale,
             page_view,
             theme_tick: theme_ticks.0,
+            sheet: sheets.of(chrome.bodies[0]),
         };
         // An outside change to the bookmark reopens there.
         if state.own_bookmark.is_some_and(|b| b != reader.bookmark)
@@ -599,7 +604,8 @@ pub(crate) fn layout_readers(
             ) {
                 continue;
             }
-            let Some(pagination) = paginate(&reader, size, &mut measure, scale) else {
+            let theme = measure.theme().under(made_for.sheet.clone());
+            let Some(pagination) = paginate(&reader, size, &mut measure, &theme, scale) else {
                 continue; // fonts still loading
             };
             state.view = pagination.view_of(reader.bookmark, page_view);
@@ -644,6 +650,7 @@ pub(crate) fn layout_readers(
         }
         let pages = pagination.view(state.view, page_view);
         let width = pagination.format().width;
+        let theme = measure.theme().under(state.made_for.as_ref().map(|m| m.sheet.clone()).unwrap_or_default());
         draw_pages(
             &mut commands,
             &chrome,
@@ -651,6 +658,7 @@ pub(crate) fn layout_readers(
             pages,
             width,
             &mut measure,
+            &theme,
             scale,
             &image_assets,
         );
@@ -693,14 +701,15 @@ fn paginate(
     reader: &RichReader,
     size: bevy_math::Vec2,
     measure: &mut RichTextMeasure,
+    theme: &RichTextTheme,
     scale: MeasureScale,
 ) -> Option<Pagination> {
     let format = match reader.layout {
         ReaderLayout::Book => PageFormat::page(size.x, size.y),
         ReaderLayout::Scroll => PageFormat::scroll(size.x),
     }
-    .with_gap(measure.theme().gap(scale.text_scale) * scale.scale_factor);
-    let mut m = measure.at(scale);
+    .with_gap(theme.gap(scale.text_scale) * scale.scale_factor);
+    let mut m = measure.at(theme, scale);
     let pagination = Pagination::paginate(&reader.doc, &mut m, format);
     (!m.incomplete()).then_some(pagination)
 }
@@ -714,18 +723,19 @@ fn draw_pages(
     pages: &[Page],
     width: f32,
     measure: &mut RichTextMeasure,
+    theme: &RichTextTheme,
     scale: MeasureScale,
     image_assets: &Assets<Image>,
 ) {
     let tails: Vec<_> = {
-        let mut m = measure.at(scale);
+        let mut m = measure.at(theme, scale);
         pages
             .iter()
             .map(|page| fragment_tails(doc, page, &mut m, width))
             .collect()
     };
     let ctx = FragmentCtx {
-        theme: measure.theme(),
+        theme,
         scale,
         images: measure.images(),
         image_assets,
@@ -975,7 +985,8 @@ pub fn spawn_paragraph(
     tail: Option<&Paragraph>,
     ctx: &FragmentCtx,
 ) -> Entity {
-    let ts = ctx.scale.text_scale;
+    // At its own size: the player's text size comes on top for every text (`text_size.rs`); the measurer has it in its scale.
+    let own = 1.0;
     let text = commands
         .spawn((
             Text::new(""),
@@ -983,7 +994,7 @@ pub fn spawn_paragraph(
                 justify: justify(paragraph.align),
                 linebreak: DOC_LINE_BREAK,
             },
-            ctx.theme.text_font(&RunStyle::default(), ts),
+            ctx.theme.text_font(&RunStyle::default(), own),
             ctx.theme.line_height(),
             TextColor(ctx.theme.color),
         ))
@@ -1003,7 +1014,7 @@ pub fn spawn_paragraph(
                 };
                 let mut span = commands.spawn((
                     TextSpan::new(run.clone()),
-                    ctx.theme.text_font(style, ts),
+                    ctx.theme.text_font(style, own),
                     ctx.theme.line_height(),
                     TextColor(color),
                     ChildOf(text),

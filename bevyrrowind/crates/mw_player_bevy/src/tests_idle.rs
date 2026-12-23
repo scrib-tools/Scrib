@@ -78,6 +78,30 @@ fn a_standing_player_gets_no_new_activity() {
     assert!(listens(&app, player));
 }
 
+/// The place the player last stood in this life ([`ArrivalSpot`]) is written when it changes, not while they stand still.
+#[test]
+fn the_last_place_stood_is_written_only_when_it_moves() {
+    let (mut app, player) = standing();
+    let at = |app: &App| app.world().resource::<ArrivalSpot>().1.clone();
+    app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(WorldspaceId::new("test"));
+    app.add_systems(Last, |spot: Res<ArrivalSpot>, mode: Res<PlayerMode>, mut n: ResMut<Writes>| n.0 += usize::from(spot.is_changed()) + usize::from(mode.is_changed()));
+    for _ in 0..3 {
+        app.update();
+    }
+    let stood = at(&app).expect("a place stood on");
+    writes(&mut app);
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!((writes(&mut app), at(&app)), (0, Some(stood.clone())), "standing writes neither");
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.motion.yaw += 1.0;
+    app.update();
+    assert!((at(&app).unwrap().1 - stood.1).abs() > 0.5, "a turn alone, in its frame");
+    app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(WorldspaceId::new("next door"));
+    app.update();
+    assert_eq!(at(&app).unwrap().0.worldspace.as_str(), "next door");
+}
+
 #[test]
 fn a_pause_switches_the_input_once_and_a_revive_under_it_is_switched_off_again() {
     let (mut app, player) = standing();

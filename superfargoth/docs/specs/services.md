@@ -115,7 +115,7 @@ pub struct TradeSession {
 
 - `stage(side, source, stack, count)`: adds or grows a line (same `(side, source, stack)` merges); `count` is
   capped by what the holder has now minus what other lines already stage from it. `unstage(line, count)`.
-  Each change re-quotes the touched line through `ServiceRules::quote` and recomputes `merchant_offer`; when not
+  Each change re-quotes the touched line and the later lines of its item (`QuoteLine::before`: their pieces come after) through `ServiceRules::quote` and recomputes `merchant_offer`; when not
   `haggled`, `balance = merchant_offer`, else `balance` moves by the same delta (OpenMW `updateOffer` keeps the
   player's haggle margin as lines change).
 - `set_balance(v)`: haggling. Sign is fixed by the deal direction (the player cannot turn "I pay" into "you pay";
@@ -127,7 +127,7 @@ pub struct TradeSession {
      co-op guest's container move). No partial deals.
   3. `PlayerCantAfford` if `balance < 0` and the player's currency count < `-balance`;
      `MerchantCantAfford` if `balance > 0` and the purse < `balance` (purse mode `Unlimited` skips this).
-  4. `vet_deal` (adapter: stolen goods). A veto carries its own effects (confiscation) and closes the session.
+  4. `vet_deal` (adapter: stolen goods). A veto carries its own effects (confiscation) and says whether it closes the session (`DealVeto::closes`); else the offer stays.
   5. If `balance != merchant_offer`, `haggle(...)` with the caller's roll; `HaggleFailed` keeps the session open.
   6. `Settlement { commands: Vec<RpgCommand>, purse_delta: i64, effects: Vec<ServiceEffect> }`: one
      `MoveStack` per line (restocking Buy lines become `AddItem` copies to the player instead), the currency

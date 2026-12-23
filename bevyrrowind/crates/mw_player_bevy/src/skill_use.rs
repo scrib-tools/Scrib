@@ -6,7 +6,8 @@
 //! - **Weapon**: a landed hit by the player: the wielded weapon's skill, `Weapon_SuccessfulHit` 0
 //!   (`mwclass/npc.cpp:636-641`, `mwmechanics/combat.cpp:276`); bare hands: Hand-to-hand. The weapon is the
 //!   first weapon record among the dressed character's held items; its type picks the skill ([`weapon_skill`],
-//!   `components/esm3/loadskil.hpp:53-77` for the use kinds).
+//!   `components/esm3/loadskil.hpp:53-77` for the use kinds). A shot trains the skill it left with ([`shot_note`]),
+//!   whatever its shooter holds when it lands.
 //! - **Block**: a hit the player's guard held, `Block_Success` 0 (`combat.cpp:173`).
 //! - **Armour**: a hit on the player that was not held and dealt damage (`healthDamage > 0`), by the armour the hit
 //!   meets: its weight class's skill or Unarmored for flesh (`Armor_HitByOpponent` 0, `loadskil.hpp:53`; call site
@@ -66,6 +67,18 @@ pub fn weapon_skill(t: WeaponType) -> &'static str {
     }
 }
 
+/// What a shot of a weapon of type `t` carries to its hit ([`HitLanded::note`]): the skill it trains.
+#[must_use]
+pub fn shot_note(t: WeaponType) -> TagId {
+    TagId::of(weapon_skill(t))
+}
+
+/// The skill a [`shot_note`] names; every type that shoots trains the same one.
+fn noted_skill(note: TagId) -> Option<&'static str> {
+    use WeaponType::{MarksmanBow, MarksmanCrossbow, MarksmanThrown};
+    [MarksmanBow, MarksmanCrossbow, MarksmanThrown].map(weapon_skill).into_iter().find(|s| TagId::of(s) == note)
+}
+
 /// The skill a hit trains by what it met: the weight class of the armour piece, Unarmored for anything else (flesh).
 #[must_use]
 pub fn armour_skill(material: TagId) -> &'static str {
@@ -121,7 +134,8 @@ pub(crate) fn combat_uses(
             struck.push((hit.attacker, hit.defender, hit.damage.total() > 0.0));
         }
         if let Some(owner) = owner_of(hit.attacker) {
-            let skill = dressed.of(hit.attacker).map_or("handtohand", |(_, c)| held_weapon_skill(&records, c));
+            let held = || dressed.of(hit.attacker).map_or("handtohand", |(_, c)| held_weapon_skill(&records, c));
+            let skill = hit.note.and_then(noted_skill).unwrap_or_else(held);
             uses.push((owner, skill, kind::WEAPON_HIT));
         }
         if hit.guard == sf_combat::GuardResult::Held

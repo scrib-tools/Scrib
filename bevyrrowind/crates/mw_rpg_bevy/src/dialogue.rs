@@ -71,8 +71,10 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 use sf_effects_bevy::sf_effects::SourceClass;
 use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
 
+use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
+use crate::magic_window::Acting;
 use crate::stats::MwStats;
 
 /// The player as dialogue filters and texts read them. Without an identity (an old save, no creation flow):
@@ -131,10 +133,13 @@ mod script_uses_tests;
 mod script_fights_tests;
 mod services;
 pub mod service_list_screen;
+mod shop_stock;
 pub mod spellmaking;
 pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
+#[cfg(test)]
+mod standing_tests;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -151,7 +156,7 @@ use global_scripts::ScriptLocals;
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, start_calendar, trade_config};
+pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -349,7 +354,7 @@ pub struct Talk {
 
 /// The game's RPG host: content, state, the result runner.
 #[derive(Resource)]
-#[allow(clippy::struct_excessive_bools)] // four separate switches, bound live, no state machine
+#[allow(clippy::struct_excessive_bools)] // independent switches, each its own tunable or fact
 pub struct Rpg {
     content: Content,
     pub state: RpgState,
@@ -414,6 +419,8 @@ pub struct Rpg {
     /// The Persuasion submenu shows each attempt's exact odds (Modern, DQ-43a; Classic shows
     /// none): tunable `mw.persuasion.show_odds`, bound live by [`add`].
     pub show_persuasion_odds: bool,
+    /// The window shows how much the speaker likes the player ([`Rpg::standing`]): tunable `ui.dialogue.standing`, bound live.
+    pub show_standing: bool,
     /// The words the host writes for the player (Fluent, [`words`]).
     pub words: words::DialogueWords,
     /// The stats the showcase checks file tests (`checks::tested_stats`): what the talk lab's
@@ -852,6 +859,7 @@ impl Rpg {
             lists_rolled: 0,
             show_quest_notices: notices::NOTICES.default_value(),
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
+            show_standing: sf_rpg_ui::SHOW_STANDING.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
             stolen_vet: None,
@@ -967,6 +975,11 @@ impl Rpg {
     /// The loaded records (the console's `CenterOnCell` reads CELL, REGN, LAND and GMST).
     pub fn records(&self) -> &RecordDb {
         &self.content.records
+    }
+
+    /// As [`Self::records`], to read them while the state changes.
+    pub(crate) fn records_arc(&self) -> Arc<RecordDb> {
+        self.content.records.clone()
     }
 
     /// The same content with other records made in play over it (`created.rs`). What is built from the content
@@ -1296,7 +1309,7 @@ impl Rpg {
             let store = crate::inventory::container_store(&mut self.state, &self.content.records, key, record, crate::inventory::player_level(sheets));
             return Some((Holder::Actor(key), store));
         }
-        Some((Holder::Actor(key), self.npc_store(key)))
+        Some((Holder::Actor(key), self.npc_store(key, crate::inventory::player_level(sheets))?))
     }
 
     /// One result-script effect, with `OpenMW`'s semantics (`apps/openmw/mwscript/
@@ -1487,10 +1500,8 @@ pub fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("UI record kinds register");
     let base = db.add_source("bevyrrowind", &[]);
-    for (records, what) in [(SCREENS, "game screens"), (mw_boot_bevy::ui_theme::THEME_RECORD, "UI theme")] {
-        let outcome = apply_record_file(&mut db, base, records, RecordFormat::Toml).expect(what);
-        assert!(outcome.errors.is_empty(), "{what}: {:?}", outcome.errors);
-    }
+    let outcome = apply_record_file(&mut db, base, SCREENS, RecordFormat::Toml).expect("game screens");
+    assert!(outcome.errors.is_empty(), "game screens: {:?}", outcome.errors);
     UiRegistry::build(&db).0
 }
 
@@ -1544,6 +1555,7 @@ pub(crate) fn register_tunables(app: &mut App) {
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
     let _ = app.add_tunable(&notices::NOTICES).bind_resource(|r: &mut Rpg, v| r.show_quest_notices = v);
+    let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
 }
 
 /// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the base folder's
@@ -1568,7 +1580,7 @@ pub fn pack_texts(vfs: Option<&sf_vfs::Vfs>) -> PackTexts {
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vfs: Option<&sf_vfs::Vfs>) {
     let Some(db) = db else { return };
     let hz = app.world().get_resource::<bevy_time::Time<bevy_time::Fixed>>().map_or(DEFAULT_TICK_HZ, barks::fixed_hz);
-    let mut rpg = match Rpg::new_with(db, hz, &pack_texts(vfs)) {
+    let mut rpg = match Rpg::new_with(Arc::clone(&db), hz, &pack_texts(vfs)) {
         Ok(r) => r,
         Err(e) => {
             warn!("dialogue off: {e}");
@@ -1651,8 +1663,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     pin::add(app);
     walk_away::add(app);
     crate::quest_track::add(app);
-    // The Morrowind theme over the stock screens (content: the builtin mod's sheet).
-    mw_boot_bevy::ui_theme::add(app);
+    // The player's theme over the stock screens (records and sheets: the builtin mod's and every other mod's).
+    mw_boot_bevy::ui_theme::add(app, &db);
 }
 
 /// An actor's key: its placement id (stable across cell loads, what saves address), else the
@@ -1681,6 +1693,7 @@ pub struct DialogueSheets<'w, 's> {
     magic: Option<Res<'w, MwEffectsRes>>,
     costs: Option<Res<'w, MwEffectGmstRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
+    off: Option<Res<'w, EffectsOff>>,
     bolts: Option<Res<'w, BoltSettings>>,
 }
 
@@ -1698,8 +1711,8 @@ fn cast_cost(sources: &SourceTableRes, spell: &RecordId) -> Option<i32> {
 }
 
 /// [`MwSheets::spell_idle`]: as the magic window says it.
-fn spell_idle(sources: &SourceTableRes, defs: &EffectTableRes, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
-    crate::magic_window::idle(sources.0.get(spell)?, &defs.0, bolts.is_some_and(|b| b.enabled))
+fn spell_idle(sources: &SourceTableRes, defs: Acting, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
+    crate::magic_window::idle(sources.0.get(spell)?, defs, bolts.is_some_and(|b| b.enabled))
 }
 
 impl DialogueSheets<'_, '_> {
@@ -1748,7 +1761,7 @@ impl MwSheets for DialogueSheets<'_, '_> {
     }
 
     fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
-        spell_idle(self.sources.as_deref()?, self.defs.as_deref()?, self.bolts.as_deref(), spell)
+        spell_idle(self.sources.as_deref()?, Acting { defs: &self.defs.as_deref()?.0, off: self.off.as_deref() }, self.bolts.as_deref(), spell)
     }
 }
 
@@ -1803,7 +1816,7 @@ impl MwSheets for WorldSheets<'_> {
     }
 
     fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
-        spell_idle(self.0.get_resource()?, self.0.get_resource()?, self.0.get_resource(), spell)
+        spell_idle(self.0.get_resource()?, Acting { defs: &self.0.get_resource::<EffectTableRes>()?.0, off: self.0.get_resource() }, self.0.get_resource(), spell)
     }
 }
 

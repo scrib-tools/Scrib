@@ -50,7 +50,11 @@ pub(crate) fn feed_panel(
         CONTEXT.clone_into(&mut view.context);
     }
     let Some(offer) = offers.as_deref().and_then(|o| o.current(PlayerId::HOST)) else { return };
-    if view.panel.as_ref().is_some_and(|p| p.offer() == offer.id) {
+    if let Some(panel) = view.panel.as_ref().filter(|p| p.offer() == offer.id) {
+        let mut next = panel.clone();
+        if next.refresh(offer) {
+            view.panel = Some(next);
+        }
         return;
     }
     let label = |line: &sf_rpg::rules::LineRef| rpg.as_deref().and_then(|r| r.reply_text(line)).map(str::to_owned);

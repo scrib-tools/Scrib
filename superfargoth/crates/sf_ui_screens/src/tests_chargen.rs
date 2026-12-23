@@ -21,6 +21,7 @@ pub(super) fn model() -> ChargenScreenModel {
         note: "All set".into(),
         confirm_label: "Begin".into(),
         ready: true,
+        figure: true,
     }
 }
 
@@ -167,4 +168,19 @@ fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     let color = |ui: &Ui, e| ui.world().get::<TextColor>(e).unwrap().0;
     assert_eq!(color(&ui, still), theme, "a row whose state did not change");
     assert_ne!(color(&ui, old), theme, "the old pick is no longer the pick");
+}
+
+#[test]
+fn the_figure_has_room_only_while_there_is_one() {
+    let mut ui = typing_ui();
+    let root = open(&mut ui);
+    ui.frames(3);
+    let display = |ui: &Ui| {
+        let figure = ui.world().get::<ChargenScreenParts>(root).unwrap().figure();
+        ui.world().get::<Node>(figure).unwrap().display
+    };
+    assert_eq!(display(&ui), Display::Flex);
+    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model.figure = false;
+    ui.frames(2);
+    assert_eq!(display(&ui), Display::None);
 }

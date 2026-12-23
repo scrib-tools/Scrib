@@ -1,0 +1,194 @@
+//! The theme `quiet` through the real sheets: no original picture on what it restyles, the base's page boxes, a focus that is
+//! seen by colour and shape, readable text. The nodes are stand-ins with the screens' names and classes, not the screens.
+
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
+use bevy::prelude::*;
+use bevy::ui_widgets::Button as WidgetButton;
+use sf_ui_bevy::{UiScreenRoot, UiStyleRoot};
+use sf_ui_css::{UiClass, UiCssReport};
+use sf_ui_screens::loading::{LoadingModel, LoadingScreen};
+
+use super::mod_tests::{app, pick, with_the_mod};
+use super::*;
+use crate::ui_frames::{FRAME_SETS, FRAMES_CSS, css_rule};
+
+const SHEET: &str = "ui/themes/quiet/theme.css";
+
+/// The game's loaded content with the packed frames' sheet on top, as an install has it.
+fn loaded(dir: &std::path::Path) -> sf_mods::LoadedProfile {
+    let mut loaded = with_the_mod(dir);
+    let insets = mw_bake::ui_frames::Insets { top: 4, right: 4, bottom: 4, left: 4 };
+    let css: String = FRAME_SETS.iter().map(|set| css_rule(set, &format!("ui/themes/morrowind/frames/{}.png", set.name), insets)).collect();
+    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css))));
+    loaded
+}
+
+/// Updates until `done`, for the sheets load off the frame.
+fn until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
+    for _ in 0..1000 {
+        app.update();
+        if done(app) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("never: {what}");
+}
+
+/// A part as a screen spawns it: its name, its classes, a text in it. `button`: the headless button too.
+fn part(app: &mut App, parent: Entity, classes: &str, button: bool) -> Entity {
+    let name = classes.split_whitespace().next().unwrap().to_owned();
+    let mut part = app.world_mut().spawn((Name::new(name), UiClass::new(classes), Node::default(), BackgroundColor::default(), ChildOf(parent)));
+    part.with_child((Text::new("word"), TextColor::default()));
+    if button {
+        part.insert(WidgetButton);
+    }
+    part.id()
+}
+
+/// The original picture on `entity`, by its path.
+fn picture(app: &App, entity: Entity) -> Option<String> {
+    app.world().get::<ImageNode>(entity)?.image.path().map(ToString::to_string)
+}
+
+fn text_color(app: &App, entity: Entity) -> Color {
+    let text = app.world().get::<Children>(entity).unwrap()[0];
+    app.world().get::<TextColor>(text).unwrap().0
+}
+
+/// A box's size without its padding and border: where its text goes.
+fn inner(app: &App, entity: Entity) -> (f32, f32) {
+    let node = app.world().get::<Node>(entity).unwrap();
+    let px = |v: Val| if let Val::Px(v) = v { v } else { panic!("{v:?}") };
+    let (p, b) = (node.padding, node.border);
+    (
+        px(node.width) - [p.left, p.right, b.left, b.right].map(px).iter().sum::<f32>(),
+        px(node.height) - [p.top, p.bottom, b.top, b.bottom].map(px).iter().sum::<f32>(),
+    )
+}
+
+#[test]
+fn quiet_draws_no_original_picture_and_the_base_has_them_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(&loaded(dir.path()), None);
+    let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+    let pictured = ["sf-journal-book", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-options-rows sf-box", "sf-message-box-panel"]
+        .map(|c| part(&mut app, root, c, false));
+    let [journal, book, scroll, ..] = pictured;
+    let buttons = ["sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell equipped"].map(|c| part(&mut app, root, c, true));
+    let drawn: Vec<Entity> = pictured.into_iter().chain(buttons).collect();
+    let boxes = [journal, book, scroll, part(&mut app, journal, "sf-reader-page", false), part(&mut app, book, "sf-reader-page", false), part(&mut app, scroll, "sf-reader-scroll", false)];
+    let all = |app: &App| drawn.iter().all(|e| picture(app, *e).is_some());
+    until(&mut app, "the base's pictures", all);
+    let before: Vec<_> = drawn.iter().map(|e| picture(&app, *e)).collect();
+    let sizes = boxes.map(|b| inner(&app, b));
+    assert_eq!(sizes[3..], [(360.0, 480.0), (360.0, 480.0), (615.0, 352.0)]);
+
+    pick(&mut app, "quiet");
+    until(&mut app, "no picture", |app| drawn.iter().all(|e| picture(app, *e).is_none()));
+    assert_eq!(boxes.map(|b| inner(&app, b)), sizes, "the text boxes keep their size");
+    for paper in [journal, book, scroll] {
+        assert!(app.world().get::<BackgroundGradient>(paper).is_some_and(|g| !g.0.is_empty()), "a drawn page");
+    }
+    assert!(app.world().get::<BackgroundGradient>(buttons[2]).is_some(), "the mark of a worn piece");
+    let issues = &app.world().resource::<UiCssReport>().issues;
+    assert!(issues.is_empty(), "{issues:?}");
+
+    pick(&mut app, "morrowind");
+    until(&mut app, "the base's pictures again", all);
+    assert_eq!(drawn.iter().map(|e| picture(&app, *e)).collect::<Vec<_>>(), before);
+    assert_eq!(boxes.map(|b| inner(&app, b)), sizes);
+    assert!(drawn.iter().all(|e| app.world().get::<BackgroundGradient>(*e).is_none() && app.world().get::<Outline>(*e).is_none()));
+}
+
+/// Every kind of button lights by colour and by shape; the shape is a bar (gradient) or an edge (outline in the accent).
+#[test]
+fn quiet_shows_the_focus_by_colour_and_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(&loaded(dir.path()), Some("quiet"));
+    let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+    let kinds = [
+        "sf-options-row", "sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell", "sf-inventory-cell equipped",
+        "sf-dialogue-choice", "sf-reader-next", "sf-sheet-row muted", "sf-journal-row selected", "sf-options-tab selected", "sf-saveload-row disabled",
+    ];
+    let buttons = kinds.map(|c| part(&mut app, root, c, true));
+    let look = |app: &App, e: Entity| {
+        let world = app.world();
+        (text_color(app, e), world.get::<BackgroundGradient>(e).cloned(), world.get::<Outline>(e).map(|o| (o.color, o.width)))
+    };
+    let framed = buttons[1];
+    until(&mut app, "the sheet", |app| app.world().get::<Outline>(framed).is_some());
+    app.world_mut().resource_mut::<InputFocusVisible>().0 = true;
+    for (kind, button) in kinds.into_iter().zip(buttons) {
+        let plain = look(&app, button);
+        app.world_mut().resource_mut::<InputFocus>().set(button, FocusCause::Navigated);
+        app.update();
+        app.update();
+        let lit = look(&app, button);
+        assert_ne!(plain.0, lit.0, "{kind}: the colour");
+        assert!(plain.1 != lit.1 || plain.2 != lit.2, "{kind}: the shape");
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        app.update();
+        app.update();
+        assert_eq!(look(&app, button), plain, "{kind}: left again");
+    }
+}
+
+/// The loading screen is drawn by `quiet`, without the splash, and stays the framework's in the default look.
+#[test]
+fn only_quiet_draws_the_loading_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(&loaded(dir.path()), None);
+    let screen = app.world_mut().spawn((LoadingScreen::new(LoadingModel::default()), UiClass::new("sf-loading"))).id();
+    let splash = app.world_mut().spawn((UiClass::new("sf-loading-backdrop"), Node::default(), ChildOf(screen))).id();
+    for _ in 0..20 {
+        app.update();
+    }
+    assert!(app.world().get::<UiStyleRoot>(screen).is_none());
+    pick(&mut app, "quiet");
+    until(&mut app, "the splash is out", |app| app.world().get::<Node>(splash).unwrap().display == Display::None);
+    assert!(app.world().get::<BackgroundGradient>(screen).is_some());
+}
+
+/// 4.5:1 (WCAG AA) for every text on a window's plate over the brightest world, and for every ink on the page's darkest paper.
+#[test]
+fn quiet_text_reads_on_the_plate_and_on_the_page() {
+    let sheet = mw_base::GAME.text(SHEET);
+    let base = shipped_rules();
+    let token = |name: &str| -> Vec<f64> {
+        let of = |s: &str| s.lines().find(|l| l.trim_start().starts_with(&format!("{name}: rgb"))).map(str::to_owned);
+        let line = of(&sheet).or_else(|| of(&base)).unwrap_or_else(|| panic!("no {name}"));
+        line.split(['(', ')']).nth(1).unwrap().split(',').map(|n| n.trim().parse().unwrap()).collect()
+    };
+    let luminance = |c: &[f64]| {
+        let lin = |v: f64| if v / 255.0 <= 0.04045 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) };
+        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    };
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let plate = token("--mw-panel");
+    let over_white: Vec<f64> = plate[..3].iter().map(|c| c * plate[3] + 255.0 * (1.0 - plate[3])).collect();
+    let on_plate = [
+        "--mw-normal", "--mw-normal-over", "--mw-normal-pressed", "--mw-disabled", "--mw-header", "--mw-link", "--mw-link-over", "--mw-answer",
+        "--mw-answer-over", "--mw-answer-pressed", "--mw-notify", "--mw-negative", "--quiet-accent",
+    ];
+    let on_page = ["--mw-journal-topic", "--mw-journal-link", "--mw-journal-link-over", "--mw-journal-link-pressed", "--page-heading", "--page-focus"];
+    let page = token("--page-shade");
+    let texts = on_plate.map(|n| (n, over_white.clone())).into_iter().chain(on_page.map(|n| (n, page.clone())));
+    for (name, ground) in texts {
+        let ratio = ratio(luminance(&token(name)), luminance(&ground));
+        println!("{name}: {ratio:.2}");
+        assert!(ratio >= 4.5, "{name}: {ratio:.2}");
+    }
+}
+
+/// The player reads its name in the list, from the shipped strings.
+#[test]
+fn quiet_is_offered_by_its_name() {
+    let words = mw_base::GAME.text("l10n/en/bevyrrowind.ftl");
+    let db = mw_mods::base_record_db();
+    let (registry, conflicts) = UiRegistry::build(&db);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    let quiet = registry.theme("quiet").expect("the record");
+    assert!(words.lines().any(|l| l == format!("{} = Quiet", quiet.def.name)));
+    assert!(registry.theme_shows_focus("quiet") && registry.theme_styles_loading("quiet") && !registry.theme_styles_loading("morrowind"));
+}

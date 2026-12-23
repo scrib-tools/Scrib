@@ -19,7 +19,7 @@ use super::*;
 use crate::defense::DefenseRecords;
 use crate::vitals::CombatSheet;
 
-const SKILLS: [&str; 5] = ["longblade", "handtohand", "block", "heavyarmor", "unarmored"];
+const SKILLS: [&str; 6] = ["longblade", "marksman", "handtohand", "block", "heavyarmor", "unarmored"];
 
 #[derive(Resource, Default)]
 struct Used(Vec<(StatIdx, u8)>);
@@ -84,6 +84,7 @@ fn hit(attacker: Entity, defender: Entity, guard: GuardResult) -> HitLanded {
         damage: Dealt::default(),
         buildup: Dealt::default(),
         push: 0.0,
+        note: None,
         raw: 0.0,
         absorbed: 0.0,
     }
@@ -153,6 +154,24 @@ fn bare_hands_train_hand_to_hand() {
     app.world_mut().write_message(hit(player, foe, GuardResult::Unguarded));
     app.world_mut().run_schedule(FixedUpdate);
     assert_eq!(app.world().resource::<Used>().0, vec![(table.find("handtohand").unwrap(), 0)]);
+}
+
+/// A shot trains the skill it left with: with a sword in hand by the time it lands, and with bare hands after the last thrown piece.
+#[test]
+fn a_shot_trains_the_skill_it_left_with() {
+    let (mut app, player, foe, table) = setup();
+    let skill = |k: &str| (table.find(k).unwrap(), 0);
+    let shot = |t| HitLanded { note: Some(shot_note(t)), ..hit(player, foe, GuardResult::Unguarded) };
+    app.world_mut().write_message(shot(WeaponType::MarksmanBow));
+    app.world_mut().write_message(hit(player, foe, GuardResult::Unguarded));
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(app.world().resource::<Used>().0, vec![skill("marksman"), skill("longblade")]);
+    if let Character::Record { state, .. } = &mut *app.world_mut().get_mut::<Character>(player).unwrap() {
+        state.held = None;
+    }
+    app.world_mut().write_message(shot(WeaponType::MarksmanThrown));
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(app.world().resource::<Used>().0.last(), Some(&skill("marksman")));
 }
 
 #[test]

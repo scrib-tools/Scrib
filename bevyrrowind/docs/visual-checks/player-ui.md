@@ -332,6 +332,26 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   sticks out past the track. S2b1: a pane right of the rows shows the hovered (else focused) row: label, description,
   disabled reason, "Default: 100%"; hover never moves the keyboard highlight. Fallback colours. Owner 2026-11-11: works; "just a list", keybinds worse (separate window, not centred). Status: confirmed with follow-up.
 
+### HL-1: HUD layout (in play, 2026-12-23, awaiting owner)
+- Load a save, Esc (Start) > HUD layout, after Options. Sketch to click first: `docs/reviews/hud-layout-2026-12-23.html`.
+- Do: drag the compass to the middle of the top edge and the bars beside it; wheel over the bars; fade one part and hide another; Keep, and look at the HUD in
+  play. Then again by keys or pad: Q / E or the bumpers pick a part, Enter / A takes hold, the directions move it, T / LT shows the grid. Restart: it is still so.
+- Look for: a named box round every part, hidden ones too; the part jumps onto edges, middle and other parts when dragged near; the panel is never over the picked part.
+- Known: a part in the middle of the panel's own edge is under it, pick that one with the arrows of the row Part; crosshair and enemy bars only fade.
+- Reach: `mw_exterior_bevy` `hud_edit_reach_tests` (from Esc and from Start to Keep, read by a new game), `sf_ui_screens` `tests_hud_edit` (mouse).
+- Questions: 1. Is it clear at once how to move a part? 2. Does the jump help, or get in the way? 3. Is the panel out of your way? 4. Is a held direction too slow
+  or too fast?
+
+### TH-1: the Quiet theme (release start, 2026-12-22, awaiting owner)
+- Run the game with no arguments. Options > Interface > Theme > Quiet (applies at once; Classic is the default). Sketch: `docs/reviews/themes-2026-12-23.html`.
+- Do: walk the options with keys or pad; quit from the pause menu to see its question; load a save (loading screen); open the journal, a book, a scroll and a
+  chest. Then Theme > Classic.
+- Look for: dark plates with thin lines, no ornamental frames; books as drawn paper; the lit part in amber with a bar or an edge; no splash while loading.
+- Known: item icons until the drawn item is ready, pictures inside books, the videos and the main menu (own setting) stay as they are.
+- Reach: `mw_boot_bevy` `ui_theme::quiet_tests` (offered, picked and left through the real sheets, on stand-in nodes).
+- Questions: 1. Is everything readable, on windows and on paper? 2. Do you always see at once which part is lit? 3. Does the drawn book look like something to
+  read, or too bare? 4. Is Classic exactly as before after switching back?
+
 ### OP-2: the Display page (ROADMAP 2.2b S3, 2026-12-22, awaiting owner; steered through once by an agent 2026-12-23: all four answers yes on a 1920x1080 monitor)
 - The game itself (no arguments, not `view` or `scene`: those ignore the saved window). Options, page Display.
 - Do: Window Mode to Windowed, Window Size a step or two, Apply, and answer nothing for 15 s. Apply again and Keep. Switch
@@ -656,4 +676,12 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Look for: a small red dot with a dark rim where you clicked, staying on its place when the map moves and zooms. Bottom right one line: the button and "Pin" or "Remove pin". The thin ring in the middle is there with keys or a pad only.
 - Reach: `sf_ui_screens` `a_right_press_pins_the_spot_and_again_removes_it`, `the_ring_is_there_only_without_a_mouse`; `mw_rpg_bevy` `a_pad_pins_the_middle_of_the_map_and_takes_it_away`; `mw_saves_bevy` `a_pin_survives_save_and_load`.
 - Questions: (1) Is a pin easy to see, and to tell from the arrow and the target? (2) Does removing one work where you expect it? (3) Is it clear with a pad that the ring is where the pin goes? (4) Is right click the button you want for it?
+- Not seen by the builder.
+
+### DJ-19: how much a person likes you (`bevyrrowind scene level-talk-lab`, camera `talk`, noon, clear)
+- Kind: test scene, awaiting owner (2026-12-23). On in this scene, off in the game (`ui.dialogue.standing`). Insert: "How much they like you (talk window)" shows and hides it in the open window.
+- Do: F11, walk to Arrille, talk. Persuasion: Admire a few times, a bribe. Barter: buy something at the asked price. Goodbye, then talk again.
+- Look for: under the name a thin bar in the text's colour and "NN/100"; both move at once; after Goodbye only part of it lasts. Off: no gap.
+- Reach: `mw_rpg_bevy` `admire_moves_the_standing_at_once`, `a_good_deal_moves_it` (made-up records); `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it` (the switch is on the panel).
+- Questions: (1) Is it clear without a word that this is how much the person likes you? (2) Does it move at once after Admire, a bribe and a deal? (3) Is it quiet enough, and easy to read? (4) Do you want it on in the game?
 - Not seen by the builder.

@@ -1,7 +1,7 @@
 //! The button legend: one line at the bottom that names the pad's buttons of the open screen and what they do now. Only while
 //! a pad is in use, and never for the HUD layer (play). Every screen says its own list ([`legend_of`]; from its live
 //! state, checked against its input function); the buttons come from the live keymap, so a rebind or another pad family shows
-//! at once. The Carry and Wear views name their verbs in their own footer and give no list here.
+//! at once. The Carry and Wear views and the HUD's edit mode name their verbs in their own line and give no list here.
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;

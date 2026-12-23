@@ -79,7 +79,7 @@ fn lag_arms(
     time: Res<Time<Virtual>>,
     rules: Option<Res<ActionRules>>,
     cameras: Query<&PlayerCamera>,
-    bodies: Query<(&Transform, &PlayerFeed, &ActionCharacter, Has<HeldHost>, Has<ActiveUse>), With<PlayerBody>>,
+    bodies: Query<(&Transform, &PlayerFeed, &ActionCharacter, Option<&HeldHost>, Has<ActiveUse>), With<PlayerBody>>,
     mut animators: Query<(&mut Animator, &Transform)>,
     mut own: Query<&mut ArmsTrail>,
     mut lag: Local<ArmsLag>,
@@ -101,7 +101,7 @@ fn lag_arms(
     };
     let owner = rules.as_ref().and_then(|r| r.rules.get(character.state.mov)).map(|r| &r.rule.owner);
     let reaching = [HAND_IK_L, HAND_IK_R].iter().any(|name| animator.param(name).is_some_and(|id| animator.instance.params.get(id)[0] > 0.0));
-    let free = matches!(owner, Some(Owner::Sim)) && !held && !using && !reaching;
+    let free = matches!(owner, Some(Owner::Sim)) && !held.is_some_and(HeldHost::busy) && !using && !reaching;
     let behind = lag.update(look, free, &p, time.delta_secs());
     // Last frame's dip: the rig runs after the bones are written.
     let lower = dip * p.arms_dip * lag.free();

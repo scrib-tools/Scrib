@@ -38,6 +38,7 @@
 use glam::{Quat, Vec3};
 use sf_interaction::{BreakAction, DestructibleDef, Stage, TagId, splitmix64};
 use sf_records::RecordId;
+use sf_rpg::Attrs;
 use smallvec::{SmallVec, smallvec};
 
 use crate::tunables::{BreakParams, SpillParams};
@@ -385,13 +386,16 @@ pub const LOOSE_STATE_OWNER: &str = "mw.loose";
 pub const LOOSE_VERSION: u8 = 1;
 /// The version of a blob that says how much charge is left.
 pub const LOOSE_VERSION_CHARGE: u8 = 2;
+/// The version of a blob that carries more of the stack's own properties.
+pub const LOOSE_VERSION_EXTRA: u8 = 3;
 const LOOSE_LEN: usize = 10;
 const LOOSE_CHARGE_LEN: usize = LOOSE_LEN + 4;
 
 /// What a spilled stack carries in its placement's overlay blob (`mw.loose` v1 = `[1, count u32 LE,
-/// owned u8, health i32 LE (-1 = full)]`; v2, a partly used enchantment, adds `charge f32 LE`): the take gives this
-/// instead of the reference's count.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// owned u8, health i32 LE (-1 = full)]`; v2, a partly used enchantment, adds `charge f32 LE`; v3, a stack with other
+/// properties, adds the charge (NaN = full), then them in `postcard`): the take gives this instead of the reference's count.
+/// The oldest version that holds everything is written.
+#[derive(Clone, Debug, PartialEq)]
 pub struct LooseItem {
     pub count: u32,
     /// The container had an owner (theft comes with crime, `IN28`).
@@ -400,32 +404,49 @@ pub struct LooseItem {
     pub health: Option<i32>,
     /// Enchantment charge left; `None` = full.
     pub charge: Option<f32>,
+    /// What else the stack says of its pieces (whose soul a gem holds), as it is.
+    pub extra: Attrs,
 }
 
 impl LooseItem {
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut blob = Vec::with_capacity(LOOSE_CHARGE_LEN);
-        blob.push(if self.charge.is_some() { LOOSE_VERSION_CHARGE } else { LOOSE_VERSION });
+        blob.push(match self.charge {
+            _ if !self.extra.is_empty() => LOOSE_VERSION_EXTRA,
+            Some(_) => LOOSE_VERSION_CHARGE,
+            None => LOOSE_VERSION,
+        });
         blob.extend_from_slice(&self.count.to_le_bytes());
         blob.push(u8::from(self.owned));
         blob.extend_from_slice(&self.health.map_or(-1, |h| h.max(0)).to_le_bytes());
-        if let Some(charge) = self.charge {
-            blob.extend_from_slice(&charge.to_le_bytes());
+        if self.extra.is_empty() {
+            blob.extend(self.charge.iter().flat_map(|c| c.to_le_bytes()));
+            return blob;
         }
-        blob
+        blob.extend_from_slice(&self.charge.unwrap_or(f32::NAN).to_le_bytes());
+        // Keys, numbers and ids into a growing buffer: nothing in it can fail.
+        postcard::to_extend(&self.extra, blob).unwrap_or_default()
     }
 
     /// Reads a blob; `None` for another version or length.
     #[must_use]
     pub fn decode(blob: &[u8]) -> Option<Self> {
-        let charge = match (blob.first()?, blob.len()) {
-            (&LOOSE_VERSION, LOOSE_LEN) => None,
-            (&LOOSE_VERSION_CHARGE, LOOSE_CHARGE_LEN) => Some(f32::from_le_bytes([blob[10], blob[11], blob[12], blob[13]])),
+        let charge = || f32::from_le_bytes([blob[10], blob[11], blob[12], blob[13]]);
+        let (charge, extra) = match (blob.first()?, blob.len()) {
+            (&LOOSE_VERSION, LOOSE_LEN) => (None, Attrs::new()),
+            (&LOOSE_VERSION_CHARGE, LOOSE_CHARGE_LEN) => (Some(charge()), Attrs::new()),
+            (&LOOSE_VERSION_EXTRA, LOOSE_CHARGE_LEN..) => {
+                let (extra, rest) = postcard::take_from_bytes(&blob[LOOSE_CHARGE_LEN..]).ok()?;
+                if !rest.is_empty() {
+                    return None;
+                }
+                (Some(charge()).filter(|c| !c.is_nan()), extra)
+            }
             _ => return None,
         };
         let count = u32::from_le_bytes([blob[1], blob[2], blob[3], blob[4]]);
         let health = i32::from_le_bytes([blob[6], blob[7], blob[8], blob[9]]);
-        Some(Self { count, owned: blob[5] != 0, health: (health >= 0).then_some(health), charge })
+        Some(Self { count, owned: blob[5] != 0, health: (health >= 0).then_some(health), charge, extra })
     }
 }

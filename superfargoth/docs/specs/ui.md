@@ -83,7 +83,7 @@ Binds the mod contract ([full text](archive/ui-history.md#r2b-bevy_flair-licence
   and picking's `Hovered` (required component, `sf_ui_css`), so themes style `:hover`, `:active` (the widget's
   `Pressed`) and `:focus-visible` (`InputFocusVisible`: on for pad and arrow-key navigation, off once the mouse
   is used, `sf_ui_bevy` device/nav). The code focus ring (`ScreenColors::focus_ring`) follows the same rule;
-  a theme that shows focus itself sets it to `None`.
+  a theme that shows focus itself says so (`shows_focus`) and has none.
 
 ## Stack decision
 
@@ -177,7 +177,7 @@ pub struct ListModel<K, T> { /* keyed rows, version, sort + filter descriptors *
 // ---- sf_ui_bevy ----
 #[derive(Resource)] pub struct UiSettings {                  // live; change = restyle, no respawn
     pub theme: ThemeId, pub preset: PresetId,
-    pub text_scale: f32, pub hud_scale: f32, pub menu_scale: f32,
+    pub text_scale: f32,
     pub high_contrast: bool, pub reduce_motion: bool, pub classic_windows: bool,
 }
 #[derive(Resource)] pub struct InputMode(pub Device);       // Kbm | Gamepad; root attribute `input`
@@ -238,7 +238,15 @@ overrides are saved; the rebinding sample offers swap on duplicates).
   optional classic windows (several open at once, draggable and resizable, geometry saved per
   screen). **Controller-first**: full-screen screens with tabs, larger rows, action bar,
   focus-driven tooltips. Default preset from the device at first launch; switchable live.
-- Layout in `Rem`/`Em`; root size = reference (1080p) × UI scale × text scale; separate HUD,
+- **Text size, as built 2026-12-23** (decided by the agents, owner to confirm): `ui.size.text` (0.75 to 1.5 in quarters, a slider in
+  percent, Options > Interface > Text size) goes on every text in one pass (`sf_ui_bevy/src/text_size.rs`), whoever wrote its
+  font and in whatever unit. It is lent after the sheets and taken back in `First`, so code and sheets only see a text's own
+  size; no widget multiplies by itself. `RemSize` follows, for boxes that hold text. At 1 nothing is written. The interface scale (`UiScale`) is a separate option, not built.
+- **Boxes for text, as built 2026-12-23**: lengths of windows, columns and message boxes are `widgets::text_px` (rem), exact at 100 %. The clip test
+  (`sf_ui_screens/src/tests_sizes.rs`, table `demo::sizes`, check `demo::clip`) runs every screen at 75, 100, 125 and 150 % on 1920x1080 under a
+  made-up 20 px sheet. Left on its list: names in the item windows' cells (the tooltip has them whole), the journal's tabs, filters and
+  page text, the sheet's description, the creation screen's name field. Not run yet: the game's sheets, 1280x720.
+- The aim: layout in `Rem`/`Em`; root size = reference (1080p) × UI scale × text scale; separate HUD,
   menu and text scales. Defaults meet XAG 101 (18 px PC, 26 px controller preset); every screen
   lays out at 1280×720 with 200 % text (a test). Icons mipmapped.
 - **Role classes** (2026-11-11, `widgets::role`): after its part name a stock part may carry `sf-window` (a
@@ -336,6 +344,66 @@ What the code does where it differs from the sketches above. Details, tests and 
   `audio_volume_key`/`audio_muted_key`; audio.md "Volume mixer"). A record with a built-in's id retunes it.
 - **Not done yet**: `UiSettings` isn't fed from `ui.setting` values; Lua (parked). (The game app now calls
   `insert_from_profile`; U6 added PlayStation/Switch glyph names.)
+
+### Themes from mods
+
+As built 2026-12-22 (decided by the agents, owner to confirm). A mod adds a theme with a record and a sheet, no code:
+
+```ron
+define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "ui/dusk/theme.css", based_on: "the_games_theme"))
+```
+
+- `based_on`: the base's sheets first, then this one's, all in layer `theme`; high contrast sheets after all of them. The root
+  class is the picked theme's only (`theme-dusk`).
+- `shows_focus`: the sheet lights the focused part, so no framework ring; not said: as the base, else the ring.
+- `styles_loading`: the sheet draws the loading screen too (`.sf-loading*`); not said: as the base, else its plain look.
+- `ui.theme.active` holds the pick, live. The game names its own with an `sf.tunable` record. An unknown id shows the game's own,
+  stays stored and is offered as "(not installed)".
+- A mod's `[ui] styles` sheets lie over every theme. Not read yet: `fonts` (it would repaginate books), `icons`, `sounds`, `presets`.
+
+### HUD layout
+
+The HUD's parts stand where a layout puts them (2026-12-22; the player's file, the setting and the edit mode by keys and pad 2026-12-23; not yet: its mouse, its pause menu entry).
+
+- **Records.** `ui.hud_part` (id = the one on the part's node; `label`, `shows`, `place`, `sample`, `move`, `resize`; `framework/records/hud_parts.ron`)
+  and `ui.hud_layout` (`parts`: part id to place). A place is `(anchor, offset, scale, opacity, shown)`, each optional. `anchor`
+  is one of nine points, the screen's and the part's own; `offset` goes inwards from it in 1/1080 of the screen's height, at an
+  edge from the margin `ui.hud.safe_pct`. An offset no layout and no record gives an anchor counts from where the part stands by
+  itself (its own insets, whatever unit), inwards from the side it hangs on. Settled per field: the player's layout, the chosen one, the part's record.
+- **Nothing said, nothing written** (`sf_ui_bevy/src/hud_layout.rs`): node, transform and colours stay as code and theme have them.
+- **Place**: absolute insets, written after the theme and before Bevy's layout, kept on the screen by last frame's size; scaled by
+  `UiTransform` about the anchor. What others write to those fields meanwhile is kept for the reset.
+- **Opacity**: colours multiplied in `Last`, put back in `First`. Bevy 0.20 extracts a node again only when a component of it
+  changed, so a change of the opacity is reported once. `Never` is opacity 0; `Display` and `Visibility` stay the part's own.
+- **The player's own** lies beside the profile, `<profile>.hud.ron`: one layout in the words of the record files, so its text in a
+  `define` is a mod's layout. Written only when the player keeps one, whole (temporary file, then rename). A file that does not
+  read changes nothing and stays; keeping a new layout moves it aside (`<profile>.hud.broken.ron`, then `broken2`).
+- **Setting `ui.hud.layout`**: the arrangement under the player's own, `default` (needs no record) or a `ui.hud_layout` id. `label` is
+  the option's text. A pick whose mod is gone stays stored and in the list, marked; the game's own shows meanwhile.
+  The player's own stays on top when another arrangement is picked (decided by the agents, owner to confirm).
+- **A part a record makes** (2026-12-23): `shows` draws something the game has: `Mark(id)`, `Bar(id)`, `Text(key or text)`,
+  `Image(VFS path)`. The mark or bar leaves the common column, also while a layout hides the part. Gone while its mark or bar is not
+  up. Classes: `.sf-hud-part.hud-tide` for `hud.tide`, inside it the usual `.sf-hud-mark.<id>` and `.sf-hud-bar.<id>`, `.sf-hud-text`,
+  `.sf-hud-image`. It always has a place: without an anchor top left, and `move: false` or `resize: false` keep the record's own.
+  Records reloaded live add and remove it. `shows` belongs under a new id: on a part code draws it adds a second node.
+- **Edit mode** (2026-12-23, `sf_ui/src/hud_edit.rs`, `sf_ui_screens/src/hud_edit.rs`, screen record `hud_edit`): a full screen over
+  the HUD, which stays in view. A box per part, as drawn or as large as `sample`, with its name when it is empty or hidden. Rows: part, size, opacity, shown; reset part,
+  reset all (asks), undo, keep, back (asks when changed). Q E / bumpers pick a part, confirm takes hold and lets go, the directions
+  move it (`ui.hud.step`, held `ui.hud.step_fast`), R / Y resets it, T / LT shows the grid. Mouse: a press
+  picks, a drag moves and lines up (`ui.hud.snap_px`: safe edges, middle, other parts, then the grid while it shows; the keys never
+  jump), the wheel over a part scales it, a press beside the parts lets go. The game opens it from the pause menu. The HUD shows the draft at once, only
+  Keep writes; any other end puts back what was. A value equal to the default is left out, so a later default reaches the player.
+  (decided by the agents, owner to confirm:) the panel stands at the edge away from the picked part and goes while one is moved;
+  a moved part hangs on the nearest anchor, offsets in tenths of a unit; Keep that cannot write stays open and says so.
+- **One more part or layout needs:** a file for a layout, a new default or a part that shows what the game has; a new kind of
+  value needs its node (`HudPart`) and a record.
+- **Decided by the agents, owner to confirm:** the enemy bar over a head, the crosshair and the mark on a locked target can only
+  be faded, the mark with the crosshair; a record or layout that names an anchor without an offset starts at offset 0, for an offset
+  from another anchor means nothing; a layout may go into the safe margin with an offset below 0; a part with a width of its own
+  (the quest line, the boss bar) keeps it, only full-width rows shrink to their text.
+- **Limits:** large scales draw soft text (glyphs are rasterised unscaled); UI materials are not faded (no part has one); a
+  mod's `.ftl` is not read by the game yet, so its labels and texts are the text itself; a
+  patch cannot reach one part inside a `ui.hud_layout`, for the dot in its id splits the path: define the layout again.
 
 ### Fallback fonts (BG-427, 2026-12-22)
 

@@ -11,8 +11,8 @@
 //!   each check integrates.
 //! - [`RayQueue`]: the one shared ray queue (sight, light, concern rays), at most
 //!   `max_rays_per_tick` casts, oldest first, overflow carried to the next tick; a sight request casts
-//!   the chest ray, then the head ray only if the chest is blocked (≤ 2). Results come out in
-//!   [`ActorKey`] order. The cast itself is the caller's [`LineOfSight`] (physics in `sf_ai_bevy`).
+//!   the chest ray, then the head ray only if the chest is blocked (≤ 2), then, for a request given
+//!   [`RayRequest::partial`] points, each of them until one is clear. Results come out in [`ActorKey`] order. The cast itself is the caller's [`LineOfSight`] (physics in `sf_ai_bevy`).
 //! - [`SightCache`]: the last line-of-sight result per (observer, target), valid `sight_cache_s`
 //!   unless either side moved more than `cache_move_m`.
 
@@ -283,7 +283,29 @@ pub enum RaySubject {
     Id(u64),
 }
 
-/// A queued request: one ray to `to`, and if that is blocked one more to `fallback` (≤ 2).
+/// Most [`RayRequest::partial`] points.
+// tunables: const (capacity: inline points of a request; how far they count is `ai.perception.partial_m`)
+pub const PARTIAL_POINTS: usize = 4;
+
+/// A point of a body that shows past partial cover (a shoulder, a hip): its height above the feet and its offset to
+/// the observer's right, across the line of sight (negative = left), meters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SightPoint {
+    pub up_m: f32,
+    pub side_m: f32,
+}
+
+impl SightPoint {
+    /// Where the point of a body standing at `feet` is for an observer whose eye is at `eye`.
+    #[must_use]
+    pub fn at(self, feet: WorldPos, eye: WorldPos) -> WorldPos {
+        let to = eye.delta_f32(feet).with_y(0.0).normalize_or_zero();
+        feet.offset(Vec3::Y * self.up_m + to.cross(Vec3::Y) * self.side_m)
+    }
+}
+
+/// A queued request: one ray to `to`, if that is blocked one more to `fallback` (≤ 2), and if that is blocked too the
+/// `partial` points in order until one is clear.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayRequest {
     pub owner: ActorKey,
@@ -292,12 +314,19 @@ pub struct RayRequest {
     pub from: WorldPos,
     pub to: WorldPos,
     pub fallback: Option<WorldPos>,
+    pub partial: [Option<WorldPos>; PARTIAL_POINTS],
 }
 
 impl RayRequest {
     /// A sight request: the chest ray, then the head ray only if the chest is blocked.
     pub fn sight(observer: ActorKey, target: PerceptTarget, eye: WorldPos, chest: WorldPos, head: WorldPos) -> Self {
-        Self { owner: observer, kind: RayKind::Sight, subject: RaySubject::Target(target), from: eye, to: chest, fallback: Some(head) }
+        Self { owner: observer, kind: RayKind::Sight, subject: RaySubject::Target(target), from: eye, to: chest, fallback: Some(head), partial: [None; PARTIAL_POINTS] }
+    }
+
+    /// The end of ray `step` (0 = `to`, 1 = `fallback`, then `partial`) or of the next one there is, with its step.
+    fn ray_from(&self, step: usize) -> Option<(usize, WorldPos)> {
+        let ends = [Some(self.to), self.fallback].into_iter().chain(self.partial);
+        ends.enumerate().skip(step).find_map(|(i, p)| p.map(|p| (i, p)))
     }
 
     fn same_job(&self, other: &Self) -> bool {
@@ -339,12 +368,25 @@ pub enum LosOutcome {
     ClearFallback,
     /// Every ray was blocked.
     Blocked,
+    /// `to` and `fallback` were blocked, a `partial` point clear (sight: a shoulder past a post).
+    Partial,
 }
 
 impl LosOutcome {
     /// Whether the subject is in sight.
     pub fn visible(self) -> bool {
         !matches!(self, Self::Blocked)
+    }
+
+    /// The share of a sight check's gain this outcome gives: `partial_gain` for a partly covered target, `None` out
+    /// of sight.
+    #[must_use]
+    pub fn gain_share(self, partial_gain: f32) -> Option<f32> {
+        match self {
+            Self::Clear | Self::ClearFallback => Some(1.0),
+            Self::Partial => Some(partial_gain),
+            Self::Blocked => None,
+        }
     }
 }
 
@@ -376,15 +418,29 @@ pub struct RayQueueFull(pub usize);
 struct Pending {
     req: RayRequest,
     enqueued: u64,
-    /// The first ray was blocked on an earlier tick: the fallback is next.
-    first_blocked: bool,
+    /// The next ray ([`RayRequest::ray_from`]): those before it were blocked, on this tick or an earlier one.
+    step: usize,
     done: Option<LosOutcome>,
 }
 
 impl Pending {
     fn segment(&self) -> LosRay {
-        let to = if self.first_blocked { self.req.fallback.unwrap_or(self.req.to) } else { self.req.to };
+        let to = self.req.ray_from(self.step).map_or(self.req.to, |(_, p)| p);
         LosRay { owner: self.req.owner, kind: self.req.kind, subject: self.req.subject, from: self.req.from, to }
+    }
+
+    /// Takes the result of the ray [`Self::segment`] gave: finished, or on to the next one.
+    fn settle(&mut self, clear: bool) {
+        let step = self.req.ray_from(self.step).map_or(0, |(i, _)| i);
+        self.done = match (clear, step) {
+            (true, 0) => Some(LosOutcome::Clear),
+            (true, 1) => Some(LosOutcome::ClearFallback),
+            (true, _) => Some(LosOutcome::Partial),
+            (false, _) => {
+                self.step = step + 1;
+                self.req.ray_from(self.step).is_none().then_some(LosOutcome::Blocked)
+            }
+        };
     }
 }
 
@@ -425,13 +481,13 @@ impl RayQueue {
     pub fn push(&mut self, req: RayRequest, now: u64) -> Result<(), RayQueueFull> {
         if let Some(p) = self.pending.iter_mut().find(|p| p.req.same_job(&req)) {
             p.req = req;
-            p.first_blocked = false;
+            p.step = 0;
             return Ok(());
         }
         if self.pending.len() >= self.capacity {
             return Err(RayQueueFull(self.capacity));
         }
-        self.pending.push_back(Pending { req, enqueued: now, first_blocked: false, done: None });
+        self.pending.push_back(Pending { req, enqueued: now, step: 0, done: None });
         Ok(())
     }
 
@@ -440,56 +496,33 @@ impl RayQueue {
         self.pending.retain(|p| p.req.owner != owner);
     }
 
-    /// Casts up to `max_rays` rays, oldest request first: each request's next ray, then the
-    /// fallbacks of those just blocked while rays remain. Finished requests go to `out` (cleared
+    /// Casts up to `max_rays` rays, oldest request first: each request's next ray, then the next
+    /// one of those just blocked, and so on while rays remain. Finished requests go to `out` (cleared
     /// first), sorted by (owner [`ActorKey`], kind, subject); the rest stay queued, in order.
     pub fn process(&mut self, max_rays: u32, los: &mut impl LineOfSight, out: &mut Vec<RayResult>) -> RayTickStats {
         out.clear();
         let mut budget = usize::try_from(max_rays).unwrap_or(usize::MAX);
         let mut cast = 0usize;
 
-        // Pass 1: each of the oldest requests casts its next ray.
+        // Each pass: the next ray of the oldest requests still open. A pass after the first only runs with rays left,
+        // so every request had its first.
         let first = budget.min(self.pending.len());
-        self.batch.clear();
-        self.slot.clear();
-        for (i, p) in self.pending.iter().take(first).enumerate() {
-            self.batch.push(p.segment());
-            self.slot.push(i);
-        }
-        self.cast_batch(los);
-        cast += self.batch.len();
-        budget -= self.batch.len();
-        for (&i, &clear) in self.slot.iter().zip(&self.clear) {
-            let p = &mut self.pending[i];
-            p.done = match (clear, p.first_blocked, p.req.fallback.is_some()) {
-                (true, false, _) => Some(LosOutcome::Clear),
-                (true, true, _) => Some(LosOutcome::ClearFallback),
-                (false, false, true) => {
-                    p.first_blocked = true;
-                    None
-                }
-                (false, _, _) => Some(LosOutcome::Blocked),
-            };
-        }
-
-        // Pass 2: fallbacks of requests blocked in pass 1 (in queue order) while rays remain.
-        self.batch.clear();
-        self.slot.clear();
-        for (i, p) in self.pending.iter().take(first).enumerate() {
-            if budget == 0 {
-                break;
-            }
-            if p.done.is_none() {
+        while budget > 0 {
+            self.batch.clear();
+            self.slot.clear();
+            for (i, p) in self.pending.iter().enumerate().take(first).filter(|(_, p)| p.done.is_none()).take(budget) {
                 self.batch.push(p.segment());
                 self.slot.push(i);
-                budget -= 1;
             }
-        }
-        self.cast_batch(los);
-        cast += self.batch.len();
-        for (&i, &clear) in self.slot.iter().zip(&self.clear) {
-            let p = &mut self.pending[i];
-            p.done = Some(if clear { LosOutcome::ClearFallback } else { LosOutcome::Blocked });
+            if self.batch.is_empty() {
+                break;
+            }
+            self.cast_batch(los);
+            cast += self.batch.len();
+            budget -= self.batch.len();
+            for (&i, &clear) in self.slot.iter().zip(&self.clear) {
+                self.pending[i].settle(clear);
+            }
         }
 
         for p in &self.pending {

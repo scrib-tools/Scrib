@@ -4523,6 +4523,8 @@ mod tests_compose;
 mod sweet_spot;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
+#[path = "tests_standing.rs"]
+mod tests_standing;
 #[path = "tests_map.rs"]
 mod tests_map;
 #[path = "tests_stick.rs"]

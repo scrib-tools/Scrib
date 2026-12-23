@@ -5,6 +5,7 @@
 //!
 //! - **Blob**: `[OBJECT_STATES_BLOB_VERSION, fire rest bytes (FIRE_REST_LEN), states rest bytes]`; an
 //!   empty blob = fresh (no state, no heat, nothing burning or queued), the host may drop its entry.
+//! - **Not saved**: a state of a use that goes on ([`ObjectStates::add_unsaved`]) is in no blob and no change.
 //! - **Changes** ([`ObjectStateSystems`], `FixedUpdate` after [`FireSystems`]): a placement whose
 //!   state tags or queued ignition differ from its last written blob writes one
 //!   [`ObjectStatesChanged`] (a refreshed TTL or a heat change alone writes nothing; the last write
@@ -77,7 +78,7 @@ pub(crate) fn build(app: &mut App) {
 #[must_use]
 pub fn object_blob(placement: PlacementId, states: &ObjectStates, fire: &Fire, now: Tick) -> Vec<u8> {
     let f = fire.rest_bytes(placement, now);
-    if states.states(placement).is_empty() && f == Fire::new().rest_bytes(placement, now) {
+    if states.saved_tags(placement).is_empty() && f == Fire::new().rest_bytes(placement, now) {
         return Vec::new();
     }
     let s = states.rest_bytes(placement, now);
@@ -110,8 +111,16 @@ pub fn restore_blob(placement: PlacementId, bytes: &[u8], states: &mut ObjectSta
     }
 }
 
+/// The state tags [`restore_blob`] puts back from `bytes`, for a host that draws an object before it is resident.
+#[must_use]
+pub fn blob_tags(placement: PlacementId, bytes: &[u8]) -> SmallVec<[TagId; 4]> {
+    let (mut states, mut fire) = (ObjectStates::default(), Fire::new());
+    restore_blob(placement, bytes, &mut states, &mut fire, Tick::default());
+    states.tags(placement)
+}
+
 fn signature(placement: PlacementId, states: &ObjectStates, queued: &[PlacementId]) -> Signature {
-    Signature { tags: states.tags(placement), queued: queued.contains(&placement) }
+    Signature { tags: states.saved_tags(placement), queued: queued.contains(&placement) }
 }
 
 /// Drops `placement`'s state tags from the mirror (before its states change).

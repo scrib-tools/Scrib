@@ -16,7 +16,7 @@ use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{SheetRow, SheetRowChosen, SheetScreen};
-use tes3::esp::{AttributeId2, Effect, EffectId2, EffectRange, SkillId2, Spell, SpellData, SpellType};
+use tes3::esp::{AttributeId2, Effect, EffectId, EffectId2, EffectRange, MagicEffect, SkillId2, Spell, SpellData, SpellType};
 
 use super::{MAGIC, MagicOpen};
 use crate::cast::items_tests::{self, RING, SCROLL};
@@ -28,6 +28,8 @@ use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, RACE_ABILITY, RACE_PO
 const DEAD_SPELL: &str = "made_up_mark";
 /// SPEL: Dispel on self, of Mysticism.
 const SCHOOL_SPELL: &str = "made_up_dispel";
+/// SPEL: Soul Trap on self.
+const TRAP_SPELL: &str = "made_up_trap";
 
 fn spell(id: &str, magic_effect: EffectId2) -> Spell {
     let effect = Effect { magic_effect, skill: SkillId2::None, attribute: AttributeId2::None, range: EffectRange::OnSelf, area: 0, duration: 3, min_magnitude: 2, max_magnitude: 4 };
@@ -151,6 +153,28 @@ fn a_spell_without_a_built_effect_says_so() {
     let flies = row(&mut app, TARGET_SPELL);
     assert!(flies.muted && flies.detail.starts_with("Spells that fly at a target cannot be cast yet.\n"), "{}", flies.detail);
     assert_eq!(row(&mut app, TOUCH_SPELL).detail, "fortifyattribute: Strength, 10 points, for 10 s, on touch");
+}
+
+/// An effect that is built and has a switch of its own reads as not built while that is off, at once.
+#[test]
+fn a_spell_whose_effect_is_switched_off_says_so() {
+    let (mut app, _) = with_a_bag_of(|d| {
+        let src = d.add_source("trap", &[]);
+        d.define(src, RecordId::new("soultrap"), MagicEffect { effect_id: EffectId::SoulTrap, ..MagicEffect::default() }).unwrap();
+        d.define(src, RecordId::new(TRAP_SPELL), spell(TRAP_SPELL, EffectId2::SoulTrap)).unwrap();
+    });
+    app.world_mut().write_message(EffectCommand::new(StatOwner::Player(HOST_KEY), vec![EffectOp::Learn { source: RecordId::new(TRAP_SPELL) }]));
+    frames(&mut app);
+    open(&mut app);
+    for on in [false, true, false] {
+        let mut t = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+        let id = t.id("magic.souls.enabled").expect("registered");
+        t.set_text(id, if on { "true" } else { "false" }).expect("a switch value");
+        frames(&mut app);
+        let trap = row(&mut app, TRAP_SPELL);
+        assert_eq!((trap.muted, trap.detail.contains("This does nothing yet.")), (!on, !on), "{on}: {}", trap.detail);
+        assert!(!row(&mut app, HEAL_SPELL).muted, "the others are as they were");
+    }
 }
 
 /// A pick while the world is paused is marked at once; the one that flies says why not and moves nothing.
