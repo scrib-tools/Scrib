@@ -11,13 +11,12 @@
 use mw_actors::body::body_inventory;
 use mw_actors::held::{LevelledSeed, entry_stacks};
 use mw_actors::{CREATURE_KIND, NPC_KIND};
-use mw_rpg::{MwEquipKind, MwEquipRules, record_entry_stack};
+use mw_rpg::{MwEquipKind, MwEquipRules, gold_as_001, record_entry_stack};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, CharacterRpg};
 use tes3::esp::{Creature, Npc};
 
 use crate::body_loot::wear_look;
-use crate::inventory::gold_as_001;
 
 /// The store of actor `key`, a placement of `base`, filled for the first time at the player's `level` (module docs):
 /// negative counts as restocking stacks, gold as `Gold_001`, what the look wears and holds equipped. Empty for a record that
