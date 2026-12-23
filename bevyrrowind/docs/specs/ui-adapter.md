@@ -292,7 +292,7 @@ the test `every_play_action_has_a_pad_way` holds the rule, `no_two_pad_defaults_
 | B | dodge (tap), sprint (hold) | | LT | cast the readied spell |
 | X, d-pad right | use, second verb | | d-pad left | ready the next spell |
 | Y | inventory | | d-pad down | draw or sheathe the weapon |
-| L3, R3 | sneak, lock on | | d-pad up | first or third person |
+| L3, R3 | sneak, lock on | | d-pad up | first or third person (tap), zoom (hold, with the right stick) |
 | Select, Start | map, pause menu | | Start, then an entry | character, magic, journal, rest, save, load |
 
 - **D-pad down draws and sheathes** because it was the only button free on foot. While quick replies or the verb list are up they
@@ -300,6 +300,11 @@ the test `every_play_action_has_a_pad_way` holds the rule, `no_two_pad_defaults_
   had guessed the same button: it needs another one. `OpenMW` readies the weapon on X
   ([bindingsmanager.cpp:367-386](https://github.com/OpenMW/openmw/blob/4e718b5/apps/openmw/mwinput/bindingsmanager.cpp#L367-L386)),
   which is Use here.
+- **D-pad up** (`Control::ZoomHold`, engine `sf_camera_bevy` `CameraZoomHold`): let go within `camera.zoom.tap_s` (0.25 s, OpenMW's
+  `camera.lua` at 4e718b50) it switches the view, on the release; held longer the right stick up and down zooms the third-person
+  camera, `camera.zoom.stick_rate` wheel notches a second. The look holds still from the press on, so a push meant for the zoom
+  never turns the view; a short press always switches, whatever the stick does. In first person nothing zooms and the look goes on.
+  Works while locked on. Tab stays a row of its own (Toggle POV) and switches on the press; its pad slot is empty.
 - **The journal** is an entry of the pause menu, between Magic and Rest, as the character and magic windows are; the menu closes and
   the journal opens, B goes back to play. `OpenMW` has it on LB (same file), our guard. J is a row of the key bindings now, still J by
   default, with an empty pad slot the player can fill; Shift+J stays the development key. A script's text that names the journal's

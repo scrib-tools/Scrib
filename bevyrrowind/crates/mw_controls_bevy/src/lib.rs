@@ -16,8 +16,8 @@
 //!   stick look, South (A / Cross) jump, West (X / Square) use, East (B / Circle) dodge / sprint
 //!   (Dark Souls, Elden Ring), right bumper attack, right trigger heavy attack (R1 / R2), left bumper
 //!   guard (L1, Elden Ring), left trigger cast, left-stick click sneak, d-pad up first/third
-//!   person, d-pad right Use Secondary, d-pad left next spell, d-pad down ready weapon, right-stick
-//!   click lock-on (Elden Ring's R3). No pad zoom yet. What has no button of its own is in the pause
+//!   person (tap, on release) and zoom (held, with the right stick), d-pad right Use Secondary, d-pad left next spell, d-pad down ready weapon, right-stick
+//!   click lock-on (Elden Ring's R3). What has no button of its own is in the pause
 //!   menu (`ui-adapter.md` "Gamepad in play").
 //! - **Hold or toggle.** Sprint, sneak and walk hold by default (owner rule: everything holds); each can
 //!   switch to toggle per action (`sf_ui::PressMode`, profile `press = "toggle"`, the keybinds
@@ -89,6 +89,8 @@ pub enum Control {
     Move,
     Look,
     Zoom,
+    /// Gamepad: tap switches first and third person, hold and the look stick zooms (`sf_camera_bevy::CameraZoomHold`).
+    ZoomHold,
     Jump,
     /// Dodge / Sprint on one button (combat-adapter.md "C1b"): tap rolls on release, hold sprints
     /// (`sf_action_bevy::PlayerAction::DodgeSprint`). Keeps the `sprint` name (saved profiles).
@@ -129,7 +131,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 26] = [
+    pub const ALL: [Control; 27] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -137,6 +139,7 @@ impl Control {
         Control::Move,
         Control::Look,
         Control::Zoom,
+        Control::ZoomHold,
         Control::Jump,
         Control::Sprint,
         Control::Sneak,
@@ -167,6 +170,7 @@ impl Control {
             Control::Move => "move",
             Control::Look => "look",
             Control::Zoom => "zoom",
+            Control::ZoomHold => "zoom_hold",
             Control::Jump => "jump",
             Control::Sprint => "sprint",
             Control::Sneak => "sneak",
@@ -206,6 +210,8 @@ impl Control {
             Control::Move => ActionDef::stick(CONTEXT, name, ["stick:Left"]),
             Control::Look => ActionDef::stick(CONTEXT, name, ["mouse_motion", "stick:Right"]).slots(1, 1),
             Control::Zoom => button(&["mouse_wheel"]).slots(1, 0),
+            // A pad's alone: it needs the look stick beside it. Tap and hold on one button as OpenMW's view button.
+            Control::ZoomHold => button(&["pad:DPadUp"]).slots(0, 1),
             Control::Jump => button(&["key:Space", "pad:South"]),
             Control::Sprint => button(&["key:ShiftLeft", "pad:East"]).press(PressMode::Hold),
             Control::Sneak => button(&["key:ControlLeft", "pad:LeftThumb"]).press(PressMode::Hold),
@@ -213,7 +219,8 @@ impl Control {
             Control::Use => button(&["key:KeyE", "pad:West"]).press(PressMode::Hold),
             // Q (interaction-actions.md R1); DPadRight, the one single button free on foot (R3).
             Control::UseSecondary => button(&["key:KeyQ", "pad:DPadRight"]).press(PressMode::Hold),
-            Control::ToggleView => button(&["key:Tab", "pad:DPadUp"]),
+            // On press. A pad taps `ZoomHold`; the player can bind a pad button of its own here.
+            Control::ToggleView => button(&["key:Tab"]),
             Control::Inventory => button(&["key:KeyI", "pad:North"]),
             // No default: a new key is the owner's decision. The pause menu opens the window; the player can bind one.
             Control::Character => button(&[]),
@@ -886,7 +893,8 @@ mod tests {
             Control::Character => Some("the pause menu's Character entry"),
             Control::Journal => Some("the pause menu's Journal entry"),
             Control::QuickSave | Control::QuickLoad => Some("the pause menu's Save and Load entries"),
-            Control::Zoom => Some("not yet"),
+            Control::Zoom => Some("the look stick while Zoom (hold) is held"),
+            Control::ToggleView => Some("a tap of Zoom (hold)"),
             _ => None,
         }
     }

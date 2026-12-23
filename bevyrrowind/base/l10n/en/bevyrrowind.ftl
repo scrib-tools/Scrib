@@ -19,6 +19,7 @@ keybind-gameplay-walk = Walk
 keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
 keybind-gameplay-toggle_view = Toggle POV
+keybind-gameplay-zoom_hold = Toggle POV (tap), Zoom (hold)
 keybind-gameplay-inventory = Inventory
 keybind-gameplay-character = Character
 keybind-gameplay-journal = Journal

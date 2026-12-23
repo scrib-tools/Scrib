@@ -8,7 +8,7 @@
 //! 2. `RunFixedMainLoop`, [`CameraSystems::Look`] (before the fixed loop, after
 //!    `ActionSystems::Gather`): the followed character's move writes its first-person look
 //!    limits (`MoveRule.look` while committed, centred on the body's yaw), then look input,
-//!    zoom, view toggle and shoulder swap; the player's look (free, first-person limited, or
+//!    zoom (wheel, or the look stick while the zoom button is held), view toggle and shoulder swap; the player's look (free, first-person limited, or
 //!    eased onto a [`LockOn`] target) goes into the sampler as the next commands' `view`, so
 //!    gameplay (and a co-op host) sees the limited look the player has, and the move stick is
 //!    resolved against the look's yaw (camera-relative movement). Shake, framing and push-in
@@ -60,7 +60,7 @@ pub use sf_camera::eye::TUNABLES as EYE_TUNABLES;
 pub use sf_camera::feel::TUNABLES as FEEL_TUNABLES;
 /// The player's own view settings (`camera.look.*`, `camera.fov_deg`), for the host to register.
 pub use sf_camera::player::TUNABLES as PLAYER_VIEW_TUNABLES;
-pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, LookDevice, LookInput, spawn_camera_actions};
+pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, CameraZoomHold, CameraZoomStick, LookDevice, LookInput, spawn_camera_actions};
 
 /// The shell's sets (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -183,11 +183,16 @@ pub struct ZoomParams {
     pub max: f32,
     /// Factor change per zoom step.
     pub step: f32,
+    /// Zoom steps a second at full stick while the zoom button is held (`camera.zoom.stick_rate`).
+    pub stick_rate: f32,
+    /// The zoom button let go within this time switches the view, seconds (`camera.zoom.tap_s`).
+    pub tap_s: f32,
 }
 
 impl Default for ZoomParams {
     fn default() -> Self {
-        Self { min: 0.5, max: 1.5, step: 0.1 }
+        use sf_camera::player::{ZOOM_STICK_RATE, ZOOM_TAP_S};
+        Self { min: 0.5, max: 1.5, step: 0.1, stick_rate: ZOOM_STICK_RATE.default_value(), tap_s: ZOOM_TAP_S.default_value() }
     }
 }
 
@@ -265,6 +270,8 @@ pub struct PlayerCamera {
     look: Look,
     idle_look: f32,
     zoom: f32,
+    /// How long the zoom button is held, seconds, while it is.
+    zoom_held: Option<f32>,
     locked: Option<Entity>,
     /// A lock press found no target: ease behind the character ([`Self::recentre`]).
     recentring: bool,
@@ -303,6 +310,7 @@ impl PlayerCamera {
             look: Look::default(),
             idle_look: 0.0,
             zoom: 1.0,
+            zoom_held: None,
             locked: None,
             recentring: false,
             orbit: OrbitRig::new(Shoulder::Right),
@@ -383,6 +391,25 @@ impl PlayerCamera {
     pub fn zoom_by(&mut self, steps: f32) {
         let z = self.params.zoom;
         self.zoom = (self.zoom - steps * z.step).clamp(z.min, z.max);
+    }
+
+    /// One frame of the zoom button (`held`) and the stick that zooms (-1 out to 1 in): a tap switches the view when it is
+    /// let go, held longer the stick zooms, in third person as the wheel does. Whether the look holds still meanwhile.
+    fn zoom_button(&mut self, held: bool, stick: f32, dt: f32) -> bool {
+        let z = self.params.zoom;
+        self.zoom_held = match (self.zoom_held, held) {
+            (before, true) => Some(before.map_or(0.0, |s| s + dt)),
+            (Some(s), false) if s < z.tap_s => {
+                self.toggle_view();
+                None
+            }
+            (_, false) => None,
+        };
+        let third = self.settings.view == ViewChoice::ThirdPerson;
+        if third && self.zoom_held.is_some_and(|s| s >= z.tap_s) {
+            self.zoom_by(stick * z.stick_rate * dt);
+        }
+        third && held
     }
 
     /// Adds shake trauma to this camera only.
@@ -529,8 +556,10 @@ fn update_look(
             cam.zoom_by(input.zoom);
         }
 
-        let delta = Look { yaw: -input.look.x, pitch: input.look.y };
-        cam.idle_look = if delta == Look::default() { cam.idle_look + dt } else { 0.0 };
+        let still = cam.zoom_button(input.zoom_hold, input.zoom_stick, dt);
+        let delta = if still { Look::default() } else { Look { yaw: -input.look.x, pitch: input.look.y } };
+        // The auto camera waits while the zoom button is held, too.
+        cam.idle_look = if delta == Look::default() && !still { cam.idle_look + dt } else { 0.0 };
         let p = cam.params;
         cam.look = match (cam.settings.view, cam.locked) {
             (ViewChoice::FirstPerson, _) => {

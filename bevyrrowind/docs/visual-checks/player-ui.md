@@ -164,6 +164,14 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Questions: (1) Does Start, Journal open it, and B bring you back to play? (2) Is the menu a good enough place, or do you want a
   button for it? (3) Does J still open and close it?
 
+### KM-4: First / third person and zoom on the pad (`scene level-sparring`, player mode)
+- Kind: test level, awaiting owner (built 2026-12-23, not run: no display). Pad only, then one key.
+- Do: tap d-pad up: first person; tap it again: third person. Hold d-pad up and push the right stick up, then down: the camera
+  comes nearer and goes farther, the view does not turn. Click R3 at somebody and zoom again. Then on the keyboard: Tab.
+- Reach: `mw_player_bevy` `tests_zoom` (pad buttons and stick through the game's bindings). Values: `camera.zoom.tap_s`, `camera.zoom.stick_rate`.
+- Questions: (1) Does a tap switch the view every time, and a hold never? (2) Is the zoom's speed right? (3) Does Tab still switch
+  at once?
+
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
 ### UI-1: UI fix pass 1: message box cursor, dialogue links, walk-away (`view "Seyda Neen" --open-ui message`)

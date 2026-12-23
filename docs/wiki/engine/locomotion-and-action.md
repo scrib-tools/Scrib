@@ -56,6 +56,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `update_look` `:378`.
 - **First-person eye**: a fixed eye (`eye_height` 1.62 m, `eye_forward` 0.12 m, pitch +-85 deg;
   `sf_camera_bevy/src/lib.rs:118-131`, used at `:502-518`). It is not yet the head joint and ignores actor height.
+- **Zoom and view switch** (`sf_camera_bevy/src/lib.rs` `zoom_button`, `zoom_by`): the wheel zooms the third-person arm; a pad's `CameraZoomHold`
+  let go within `camera.zoom.tap_s` switches the view, held longer `CameraZoomStick` (the look stick's vertical axis, read before the look and
+  not taken from it) zooms at `camera.zoom.stick_rate` while the look holds still, locked on too. `CameraToggleView` (Tab) switches on press.
 - **First-person eye rig (written 2026-12-17, never compiled or run; `camera.fp.rig` off = the fixed eye above and the old facing)**:
   the maths in `sf_camera/src/eye.rs` (eye on the head joint, steadied, pushed off walls) and `feel.rs` (landing dip, roll, push,
   footfall pulse, wider view, arms lag), the shell in `sf_camera_bevy/src/lib.rs` `update_rig`, the player host in
