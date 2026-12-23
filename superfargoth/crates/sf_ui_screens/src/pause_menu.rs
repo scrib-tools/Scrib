@@ -53,6 +53,9 @@ pub enum PauseChoice {
     Save,
     Load,
     Options,
+    /// Opens the HUD's edit mode ([`crate::HudEditScreen`]) on top. Not in [`PauseChoice::ALL`]: an app whose HUD stays in view
+    /// under it lists it.
+    HudLayout,
     /// Back to the app's front end (after a yes/no: unsaved progress is lost).
     MainMenu,
     Quit,
@@ -85,6 +88,7 @@ impl PauseChoice {
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
             Self::Options => &labels.options,
+            Self::HudLayout => &labels.pause_hud_layout,
             Self::MainMenu => &labels.main_menu,
             Self::Quit => &labels.quit,
         }
@@ -101,6 +105,7 @@ impl PauseChoice {
             Self::Save => "save",
             Self::Load => "load",
             Self::Options => "options",
+            Self::HudLayout => "hud-layout",
             Self::MainMenu => "main-menu",
             Self::Quit => "quit",
         }
