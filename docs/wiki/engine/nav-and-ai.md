@@ -27,7 +27,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   in X ms` (perception lab 60 tiles, ~80 ms cold in debug). The level's `placed` Morrowind records are not in it.
 - **Nav runtime shell** (`sf_nav_bevy`): `NavMeshes` resource, `nav.stats`, `nav.path <from> <to>` (the walk between two points, read only; the play scripts steer by it), `nav.draw tiles|paths` debug layers, and
   `NavRingPlugin` (`sf_nav_bevy/src/residency.rs`): nav tiles are the world streaming scheduler's `nav.tiles` grid
-  product (`sf_world/src/products.rs`, streaming.md "Grid products"): wanted within `ai.nav.ring.load_m` (256 m) of
+  product (`sf_world/src/products.rs`, streaming.md "Grid products"; planned per worldspace, only when its own anchors changed): wanted within `ai.nav.ring.load_m` (256 m) of
   every gameplay anchor and of each door prefetch's arrival point, kept to `unload_m` (320 m), kept 5 s after leaving a
   worldspace; read + decoded on the IO pool (`ai.nav.ring.reads_in_flight` 8), `add_tile`/`remove_tile` on the main
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
