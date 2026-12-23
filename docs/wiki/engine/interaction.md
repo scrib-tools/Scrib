@@ -136,7 +136,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`claims.rs:114`), invalidation reasons. Requests are applied as one sorted batch per tick
   (`apply_batch`, `claims.rs:601`) in `InteractionSystems::Apply` (`FixedUpdate`, `lib.rs:412`); results go out
   as `ClaimAnswered` / `ClaimChanged`.
-- **Focus and verbs.** The game turns the focus ray's first hit (from the camera's line, past the player's own depth:
+- **Focus and verbs.** What a player aims at is the engine's (`sf_interaction_bevy/src/aim.rs`, BG-418): `by_eye`, the first
+  hit on the camera's line, for a crosshair; `by_facing`, a score from where the body stands, without one (the sample). The
+  game turns `by_eye`'s hit (from the camera's line, past the player's own depth:
   who stands behind them is skipped, BG-405) into one `FocusCandidates` per fixed tick
   (`mw_interaction_bevy/src/input.rs:106`). `InteractionSystems::Focus` (`sf_interaction_bevy/src/focus.rs:212`)
   keeps each player's `FocusState` with a `FocusStabilizer` (`sf_interaction/src/verbs.rs:65`: switch margin +

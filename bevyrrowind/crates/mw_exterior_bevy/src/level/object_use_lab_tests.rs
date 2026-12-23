@@ -388,13 +388,12 @@ fn the_lab_cup_stands_on_the_table_top() {
     assert!((bottom - top).abs() < 0.01, "the cup stands on the table top: its bottom at {bottom} m, the top at {top} m (origin {} m above its bottom)", -lo.y);
 }
 
-/// The player can aim at the cup (owner 2026-12-03, IN-OU: no prompt on it): the focus ray (`mw_player_bevy`
-/// `focus_ray`: the first hit on the statics', props' and debris' layers; a body with no placement, the table,
+/// The player can aim at the cup (owner 2026-12-03, IN-OU: no prompt on it): the focus ray (`sf_interaction_bevy`
+/// `aim::by_eye`: the first hit on the statics', props' and debris' layers; a body with no placement, the table,
 /// blocks) from a standing eye on each side the NPC and the chair leave open hits the cup's body first.
 #[test]
 fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
     use sf_controller::ProbeQuery;
-    use sf_physics::Layer;
     let Some((physics, ws, body, pose, _)) = cup_on_table() else { return };
     let w = physics.world(&ws).expect("the lab's world");
     let (lo, hi) = w.local_bounds(body).expect("the cup's bounds");
@@ -404,7 +403,7 @@ fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
         for eye_y in [1.2, 1.7] {
             let eye = WorldPos::from_f64((at + offset).with_y(eye_y).as_dvec3());
             let to = eye.delta_f32(aim);
-            let hit = w.probe(Layer::STATIC.union(Layer::PROP).union(Layer::DEBRIS)).cast(&ProbeQuery::ray(eye, to.normalize(), to.length() + 1.0));
+            let hit = w.probe(sf_interaction_bevy::aim::AIM_LAYERS).cast(&ProbeQuery::ray(eye, to.normalize(), to.length() + 1.0));
             println!("{side}, eye {eye_y} m: first hit {:?}", hit.as_ref().map(|(b, h)| (*b == body, h.distance)));
             assert_eq!(hit.map(|(b, _)| b), Some(body), "from the {side} (eye {eye_y} m) the focus ray hits the cup first");
         }

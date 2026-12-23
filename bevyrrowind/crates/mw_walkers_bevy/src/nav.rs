@@ -39,6 +39,8 @@ pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
 pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
 pub use sf_nav_bake::routes::TUNABLES as ROUTE_BAKE_TUNABLES;
+/// How near a door an arrival marker is still its approach (`mw_exterior_bevy` registers it; the bake reads its default).
+pub const DOOR_APPROACH_TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] = &[&mw_ai::nav::DOOR_APPROACH_M];
 
 /// Whether the manifest holds any `nav.tiles` product.
 fn has_tiles(manifest: &Manifest) -> bool {

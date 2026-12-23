@@ -68,6 +68,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_picture_bevy", sf_picture_bevy::TUNABLES),
     ("sf_stage_bevy", sf_stage_bevy::TUNABLES),
     ("sf_groundcover", sf_groundcover::tunables::TUNABLES),
+    ("sf_groundcover::statics", sf_groundcover::tunables::STATICS_TUNABLES),
     ("sf_groundcover_bevy", sf_groundcover_bevy::tunables::TUNABLES),
     ("sf_atmos_bevy", sf_atmos_bevy::TUNABLES),
     ("sf_weather_bevy", sf_weather_bevy::TUNABLES),
@@ -79,6 +80,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky::sun_gate", sf_sky_bevy::sf_sky::sun_gate::TUNABLES),
     ("sf_sky::sun_step", sf_sky_bevy::sf_sky::sun_step::TUNABLES),
     ("sf_sky::cascade_hold", sf_sky_bevy::sf_sky::cascade_hold::TUNABLES),
+    ("sf_sky_bevy::moon", sf_sky_bevy::MOON_TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
@@ -117,10 +119,13 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::errand", sf_ai_bevy::errand::TUNABLES),
     ("sf_ai_bevy::follow", sf_ai_bevy::follow::TUNABLES),
     ("sf_ai_bevy::schedule", sf_ai_bevy::schedule::SCHEDULE_TUNABLES),
+    ("sf_ai_bevy::logical", sf_ai_bevy::PROMOTE_TUNABLES),
     ("sf_ai_bevy::ambient", sf_ai_bevy::AMBIENT_TUNABLES),
     ("sf_crime_bevy", sf_crime_bevy::TUNABLES),
     ("sf_save_bevy", sf_save_bevy::TUNABLES),
     ("sf_death_bevy", sf_death_bevy::TUNABLES),
+    ("mw_walkers_bevy::ambient", mw_walkers_bevy::ambient::SHELTER_TUNABLES),
+    ("mw_walkers_bevy::in_view", mw_walkers_bevy::in_view::TUNABLES),
     ("mw_walkers_bevy::door_openers", mw_walkers_bevy::door_openers::SCHEDULE_TUNABLES),
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::challenge", sf_crime_bevy::CHALLENGE_TUNABLES),
@@ -150,6 +155,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_nav_bevy::corridor", mw_walkers_bevy::nav::CORRIDOR_TUNABLES),
     ("sf_nav_bevy::link_view", mw_walkers_bevy::nav::LINK_VIEW_TUNABLES),
     ("sf_nav_bake::links", mw_walkers_bevy::nav::LINK_BAKE_TUNABLES),
+    ("mw_ai::nav", mw_walkers_bevy::nav::DOOR_APPROACH_TUNABLES),
     ("sf_nav_bake::routes", mw_walkers_bevy::nav::ROUTE_BAKE_TUNABLES),
     ("sf_texture::stream", sf_texture::stream::TUNABLES),
     ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
@@ -498,7 +504,11 @@ mod tests {
                 assert!(store.id(&name).is_some(), "{name} is not in CATALOG");
             }
         }
-        for name in ["ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s"] {
+        // One of each list a run of 2026-12-23 reported missing.
+        for name in [
+            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "mw.ai.view.max_m",
+            "mw.nav.door_approach_m", "groundcover.statics.reach_m", "sky.lightning.flash_max", "sky.moon.sky_scatter",
+        ] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");
         }
     }
