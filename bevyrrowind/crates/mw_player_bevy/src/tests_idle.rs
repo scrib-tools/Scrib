@@ -1,6 +1,7 @@
 //! What a player who does nothing costs (`docs/briefs/lane-gaps/perf-player.md`): tests that count runs and writes, never
 //! time. [`system_counts`] says how many systems the player's plugin puts into each schedule.
 
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::schedule::{InternedScheduleLabel, ScheduleLabel, Schedules};
 
 use super::tests::app;
@@ -228,4 +229,72 @@ fn known_creatures_are_not_looked_at_again() {
     app.world_mut().entity_mut(late).insert(mover);
     assert_eq!(looks(&mut app, 1), 1);
     assert!(known(&app, "again"));
+}
+
+/// When `system` last ran in `schedule`: Bevy leaves it alone while a condition holds the system back.
+fn last_run<M>(app: &App, schedule: impl ScheduleLabel, system: impl IntoSystem<(), (), M>) -> Tick {
+    let kind = IntoSystem::into_system(system).system_type();
+    let schedule = app.world().resource::<Schedules>().get(schedule).expect("the schedule");
+    let mut systems = schedule.systems().expect("it ran");
+    systems.find(|(_, s)| s.system_type() == kind).expect("the system is registered").1.get_last_run()
+}
+
+/// Of the systems in `schedule`: how many stood still over `frames` frames, and how many there are.
+fn still(app: &mut App, schedule: impl ScheduleLabel + Clone, frames: usize) -> (usize, usize) {
+    let runs = |app: &App| -> Vec<Tick> {
+        let schedule = app.world().resource::<Schedules>().get(schedule.clone()).expect("the schedule");
+        schedule.systems().expect("it ran").map(|(_, s)| s.get_last_run()).collect()
+    };
+    let before = runs(app);
+    tests_npc::frames(app, frames);
+    (runs(app).iter().zip(&before).filter(|(now, was)| now == was).count(), before.len())
+}
+
+/// Nobody fights: nothing of the fighters runs. The first one is seen in the tick it is promoted, its death in the tick of
+/// the blow, and once it is gone everything rests again.
+#[test]
+fn without_a_fighter_no_fighter_system_runs() {
+    use fighter_arms::{arm_fighters, feel_crowd, roll_packs, write_reach};
+    use link_bodies::settle;
+    use npc_fighters::{Dying, NpcFighter, bring_out, bury, demote, mark_dying};
+    let (mut app, player) = tests_npc::armed_with(|_| {});
+    let runs = |app: &App| {
+        [
+            last_run(app, FixedUpdate, bring_out),
+            last_run(app, FixedUpdate, demote),
+            last_run(app, FixedUpdate, settle),
+            last_run(app, FixedUpdate, roll_packs),
+            last_run(app, FixedUpdate, feel_crowd),
+            last_run(app, FixedUpdate, arm_fighters),
+            last_run(app, FixedUpdate, write_reach),
+            last_run(app, FixedUpdate, mark_dying),
+            last_run(app, FixedUpdate, bury),
+        ]
+    };
+    let npc = tests_npc::walker(&mut app, player, 1.2);
+    let rest = runs(&app);
+    println!("(still, all) in FixedUpdate: {:?}", still(&mut app, FixedUpdate, 100));
+    assert_eq!(runs(&app), rest, "100 ticks beside a sheathed sword");
+    tests::hold_key(&mut app, KeyCode::KeyF, true);
+    let mut waited = 0;
+    let mut before = runs(&app);
+    while app.world().get::<NpcFighter>(npc).is_none() {
+        assert!(waited < 60, "never promoted");
+        (before, waited) = (runs(&app), waited + 1);
+        tests_npc::frames(&mut app, 1);
+    }
+    let now = runs(&app);
+    assert_eq!(before, rest, "until then nothing");
+    assert!(now[..8].iter().zip(&before).all(|(now, was)| now != was), "all in the tick of its promotion");
+    assert_eq!(now[8], rest[8], "nobody to bury");
+    tests::hold_key(&mut app, KeyCode::KeyF, false);
+    // Its death, told in the tick the blow lands, and the burial in the next one.
+    app.world_mut().write_message(sf_combat_bevy::CombatantDied { who: npc, killer: None });
+    tests_npc::frames(&mut app, 1);
+    assert!(app.world().get::<Dying>(npc).is_some());
+    tests_npc::frames(&mut app, 1);
+    assert!(app.world().get::<NpcFighter>(npc).is_none(), "buried");
+    let rest = runs(&app);
+    still(&mut app, FixedUpdate, 100);
+    assert_eq!(runs(&app), rest, "at rest again");
 }
