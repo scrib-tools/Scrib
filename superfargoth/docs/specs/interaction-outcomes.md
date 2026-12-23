@@ -50,6 +50,7 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 | `noise` | `(reach_m, kind, reveals_maker)` others hear, through the existing noise path |
 | `gives`, `takes`, `stats` | item and amount, stat and amount: names the host resolves |
 | `opens` | a screen of the host's (a station's menu) |
+| `held` | the use goes on (an instrument played) until one of its `adds` goes, or the user does what `until` says: `Move`, `Jump`, `Hit`, all three when not given. Needs a state in `adds` |
 
 States and links are the framework's; everything else goes out as one message `OutcomeRequested` that the host carries out.
 A name the host does not know is a logged data issue, never a crash. Every outcome must have something to notice: an
@@ -119,6 +120,23 @@ A chain of links ends after a tunable number of steps.
 - **The screen's rules stay**: brewing still needs a mortar in the bag, `alchemy.enabled` (off) and no fight; a refusal is a toast. Whether
   a station brings its own tools is open (owner).
 - **Shown in `touch-lab`**: a mat and a brewing table; only records.
+
+**As built (held, 2026-12-23).** A use that goes on until stopped. (decided by the agents, owner to confirm)
+- **Record**: `verb: "play_on", adds: { "played": UntilRemoved }, held: (until: [Move, Jump, Hit])`. The state says that it goes on:
+  "Stop" is an ordinary second verb that `requires` it and `removes` it; a `Secs` state is a longest time. `held` without
+  `adds` drops the record.
+- **Shell** (`sf_interaction_bevy::held`): `HeldUses`, one per actor and per target (a new one ends the old). Between the choice of
+  a tick's move and the move it ends when a state is gone, the object is unloaded, the user is gone or down, or by `until` (a hit:
+  any forced move, as for a ladder). Its states always go with it; `HeldUseEnded` says why, once.
+- **The stick** counts only once it was at rest since the start (`CharacterParams::deadzone`). Until then the user is held still:
+  pressed while walking up, the use would else end at once, or the player would walk away playing.
+- **Never saved**: `ObjectStates::add_unsaved`; `rest_bytes`, the blob and its change signature leave such a state out. A plain
+  `add` of the same state makes it saved. A state that was there before the use, saved, stays so in a save made meanwhile.
+- **Host**: `OutcomeRequested::held` is a `HoldId`; what shows the use asks `HeldUses` for it each frame, so leaving the world ends it
+  too (no message then). `sound` is a loop at the object that fades out (`mw_rpg_bevy::use_loop`); the gesture's clip loops, or the
+  hand stays (`mw_player_bevy::use_gesture`), and starts again after what had to interrupt it.
+- **Shown in `touch-lab`**: a drumble; only records. Stand-in: its sound (an item sound). No clip of an instrument is known.
+- Not built: characters who play, others who listen (its `noise` is made once, at the start), a camera or body pose of its own.
 
 **As built (IN34, core and shell, 2026-12-22).** Core `sf_interaction::link`, shell `sf_interaction_bevy::link`.
 - **Record**: `define(kind: "sf.interact.link", id: "mill_gate", value: (from: "level:mill/crank", to: ["level:mill/gate"],

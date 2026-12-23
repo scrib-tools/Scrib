@@ -26,6 +26,7 @@ fn unread<M: Message>(world: &mut World) {
 /// Forgets every object of the world just left (module docs).
 pub fn forget_world(world: &mut World) {
     ladder::forget(world);
+    held::forget(world);
     macro_rules! each {
         ($f:ident: $($t:ty),* $(,)?) => { $($f::<$t>(world);)* };
     }
@@ -42,5 +43,5 @@ pub fn forget_world(world: &mut World) {
     #[cfg(feature = "physics")]
     each!(unread: CharacterStruck);
     each!(unread: IndexChange, ObjectStatesChanged, ObjectStatesRest, DoorChanged, DoorRest, LightChanged, LightRest);
-    each!(unread: DestructChanged, DestructRest, PropDamage, LinkPended, LinkPendingRest, LinkSettled, ClaimRequest, UseApproved);
+    each!(unread: DestructChanged, DestructRest, PropDamage, LinkPended, LinkPendingRest, LinkSettled, HeldUseEnded, ClaimRequest, UseApproved);
 }

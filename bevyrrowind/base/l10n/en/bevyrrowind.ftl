@@ -401,6 +401,7 @@ object-touch-button = Button
 object-touch-stuck-lever = Rusty lever
 object-touch-mat = Sleeping mat
 object-touch-brewing-table = Brewing table
+object-touch-drumble = Drumble
 touch-bell-rung = The bell rings out.
 touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
 touch-basin-drunk = Cool water. You feel less tired.

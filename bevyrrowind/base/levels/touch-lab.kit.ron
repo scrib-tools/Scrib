@@ -39,5 +39,11 @@ Kit(
       "With the switch off, does the brewing table say that you can't use it? With it on, does the brewing screen open?",
       "Is it clear in the brewing screen that you still need a mortar of your own?",
     ]),
+    ( id: "IN-HELD", look_for: "the orange drumble behind the row, east of the ladder: press the interact key while you walk up to it, then stop with the same key, by walking off and by a jump; save and load while you play", questions: [
+      "Do you stop and play when you press the key while walking up?",
+      "Is it clear how to stop, and does it stop at once each way?",
+      "Does the sound go on as long as you play, and fade when you stop?",
+      "Is it silent after the load?",
+    ]),
   ],
 )

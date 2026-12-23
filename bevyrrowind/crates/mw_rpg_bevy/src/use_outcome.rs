@@ -7,6 +7,7 @@
 //!   nothing of these.
 //! - **For all to notice** ([`present`]), whoever used it: `sound` and `effect`, at the object. The player's own hand on it
 //!   (not a link's use) asks for the gesture (`clip`, or a reach: `mw_player_bevy::use_gesture`).
+//! - **A use that goes on** (`held`): its `sound` is a loop until it ends ([`crate::use_loop`]), its gesture lasts as long.
 //! - **Screens** (`opens`): only the player's own hand opens one, as [`UseScreenAsked`]. Each screen gives its name
 //!   ([`add_screen`]) and reads the message in its own file, where its own rules may still refuse, on screen.
 //! - **Refusals** ([`tell`]): the record's text, else the game's for a lock, a trap and an unpaid price.
@@ -79,6 +80,7 @@ pub fn add_screen(app: &mut App, screen: &'static str) {
 }
 
 pub fn add(app: &mut App) {
+    crate::use_loop::add(app);
     app.init_resource::<UseScreens>()
         .add_message::<UseScreenAsked>()
         .add_message::<PlaySound>()
@@ -208,14 +210,14 @@ fn exchange(
 
 /// What anyone near notices (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn present(
+pub(crate) fn present(
     mut asked: MessageReader<OutcomeRequested>,
     (cues, bank): (Option<Res<AudioCues>>, Option<Res<AudioBank>>),
     (frames, origin): (Res<InteractionFrames>, Option<Res<WorldOrigin>>),
     focus: Option<Res<Focus>>,
     (mut sounds, mut effects, mut gestures): (MessageWriter<PlaySound>, MessageWriter<FxRequest>, MessageWriter<UseGestureAsked>),
     (screens, mut opened): (Res<UseScreens>, MessageWriter<UseScreenAsked>),
-    mut logged: Logged,
+    (mut commands, mut logged): (Commands, Logged),
 ) {
     for o in asked.read() {
         let e = &o.effects;
@@ -225,6 +227,8 @@ fn present(
             let known = cues.as_ref().is_some_and(|c| c.0.groups.contains_key(&cue)) || bank.as_ref().is_some_and(|b| b.0.get(&cue).is_some());
             if !known {
                 issue(&mut logged, &o.outcome, format!("sound: no cue {name:?}"));
+            } else if let Some(held) = o.held {
+                crate::use_loop::start(&mut commands, cue, held, o.target);
             } else if let Some(place) = place {
                 let cell = origin.as_ref().map_or(IVec3::ZERO, |o| o.cell);
                 sounds.write(PlaySound { cue, at: SoundAt::Point(origin_relative(cell, place)) });
@@ -237,7 +241,7 @@ fn present(
             // Where the eye rests on it, else where it stands.
             let seen = focus.as_ref().filter(|f| f.hit.is_some_and(|h| h.handle.0 == o.target.0)).and_then(|f| f.at);
             if let Some(at) = seen.or(place) {
-                gestures.write(UseGestureAsked { clip: e.clip.clone(), at });
+                gestures.write(UseGestureAsked { clip: e.clip.clone(), at, held: o.held });
             }
         }
         if let Some(name) = &e.opens {

@@ -138,6 +138,7 @@ pub mod furniture;
 pub mod home;
 #[cfg(feature = "physics")]
 pub mod impact;
+pub mod held;
 pub mod ladder;
 pub mod light;
 pub mod mannerism;
@@ -175,6 +176,8 @@ mod tests_focus;
 mod tests_furniture;
 #[cfg(all(test, feature = "physics"))]
 mod tests_impact;
+#[cfg(test)]
+mod tests_held;
 #[cfg(all(test, feature = "physics"))]
 mod tests_strike;
 #[cfg(test)]
@@ -213,6 +216,7 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
+pub use held::{HeldEnd, HeldUse, HeldUseEnded, HeldUseSystems, HeldUses, HoldId};
 pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo, LetGoOfLadder};
 pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
 #[cfg(feature = "physics")]
@@ -1069,6 +1073,7 @@ impl Plugin for InteractionPlugin {
         outcome::build(app);
         link::build(app);
         ladder::build(app);
+        held::build(app);
         bind!(app, PRIORITY_AMBIENT, |p, v| p.priority_ambient = to_u8(v));
         bind!(app, PRIORITY_SCHEDULE, |p, v| p.priority_schedule = to_u8(v));
         bind!(app, PRIORITY_QUEST, |p, v| p.priority_quest = to_u8(v));

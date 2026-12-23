@@ -16,9 +16,8 @@ use mw_rpg_bevy::effects::test_records::spell_db;
 use mw_rpg_bevy::inventory::ItemRecords;
 use mw_rpg_bevy::stats::MwStats;
 use sf_audio_bevy::{AudioCues, PlaySound};
-use sf_interaction_bevy::sf_interaction::DOOR_STATE_OWNER;
-use sf_interaction_bevy::{DoorPivots, Doors, LinkReport, OutcomeRequested};
-use sf_controller::ProbeQuery;
+use sf_interaction_bevy::sf_interaction::{DOOR_STATE_OWNER, TagId};
+use sf_interaction_bevy::{DoorPivots, Doors, HeldUses, InteractionStateTags, LinkReport, OutcomeRequested};
 use sf_physics_bevy::PhysicsPlugin;
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_script_bevy::ScriptsPlugin;
@@ -29,6 +28,10 @@ use sf_ui_bevy::{Toasts, UiLocalizer};
 use sf_world::{Location, PlacementId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 use tes3::esp::{Alchemy, Ingredient, MiscItem};
+
+use sf_action::{ActionClass, ActionState, BASE_RULES, CharacterId, CharacterParams, Origin, RuleKey, RuleSetBuilder, SlotInfo, SlotTable, ViewDir};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, SfActionPlugin};
+use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
 
 use super::aim_tests::{look, stand};
 use super::*;
@@ -208,7 +211,7 @@ fn the_labs_records_and_texts_have_no_issue() {
     let data = app.world().resource::<InteractionData>();
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
-    assert_eq!(kit.checks.len(), 4);
+    assert_eq!(kit.checks.len(), 5);
     let words = &app.world().resource::<UiLocalizer>().0;
     for p in sf_level_bevy::points::points(&shipped()) {
         assert!(words.has(&mw_player_bevy::focus_bodies::name_key(p.def.as_str())), "{}: a name", p.def);
@@ -650,46 +653,42 @@ fn the_items_and_sounds_exist_in_the_install() {
     }
 }
 
-/// `IN43`: the ladder as the player climbs it: the prompt says Climb at its foot, a tap puts the body on it, forward goes
-/// up onto the platform; from there down again; a jump halfway falls.
-#[test]
-fn the_ladder_is_climbed_up_and_down_and_let_go() {
-    use sf_action::{ActionClass, ActionState, BASE_RULES, CharacterId, CharacterParams, Origin, RuleKey, RuleSetBuilder, SlotInfo, SlotTable, ViewDir};
-    use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, Carried, SfActionPlugin};
-    use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
-    use sf_coords::WorldPos;
+/// The lab's floor and its platform.
+#[derive(Resource)]
+struct Floor;
 
-    /// The lab's floor and its platform.
-    #[derive(Resource)]
-    struct Floor;
-    impl GroundProbe for Floor {
-        fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
-            for (q, out) in queries.iter().zip(out) {
-                let at = q.origin.to_f64().as_vec3();
-                let floor = if at.z < -4.0 && at.y > 3.19 { 3.2 } else { 0.0 };
-                let gap = at.y - q.radius - q.half_height - floor;
-                let point = WorldPos::from_f64(Vec3::new(at.x, floor, at.z).as_dvec3());
-                *out = (q.dir.y < -0.99 && gap <= q.max).then(|| GroundHit::new(point, Vec3::Y, gap.max(0.0), SurfaceId::default()));
-            }
+impl GroundProbe for Floor {
+    fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+        for (q, out) in queries.iter().zip(out) {
+            let at = q.origin.to_f64().as_vec3();
+            let floor = if at.z < -4.0 && at.y > 3.19 { 3.2 } else { 0.0 };
+            let gap = at.y - q.radius - q.half_height - floor;
+            let point = WorldPos::from_f64(Vec3::new(at.x, floor, at.z).as_dvec3());
+            *out = (q.dir.y < -0.99 && gap <= q.max).then(|| GroundHit::new(point, Vec3::Y, gap.max(0.0), SurfaceId::default()));
         }
     }
-    #[derive(Resource, Default)]
-    struct Keys(f32, bool);
-    /// How often the weapon was asked away.
-    #[derive(Resource, Default)]
-    struct Away(usize);
+}
 
-    let mut app = lab();
+/// How far forward the stick is, and a press of jump.
+#[derive(Resource, Default)]
+struct Keys(f32, bool);
+
+/// A body that stands at `at`.
+fn standing(at: Vec3) -> ActionBody {
+    ActionBody::new(Locomotion::new(WorldPos::from_f64(at.as_dvec3()), 0.0), MoverParams::default(), WorldPos::ORIGIN)
+}
+
+/// The lab's player gets a body that walks and jumps by [`Keys`], on the lab's ground at `at`.
+fn on_foot(app: &mut App, at: Vec3) -> Entity {
     let slots = ["loco.move", "air.fall"].into_iter().fold(SlotTable::new(), |t, s| t.with(s, SlotInfo::looping()));
-    let slots = ["air.jump", "air.land.normal", "air.land.hard"].into_iter().fold(slots, |t, s| t.with(s, SlotInfo::once(0.3)));
+    let slots = ["air.jump", "air.land.normal", "air.land.hard", "hurt"].into_iter().fold(slots, |t, s| t.with(s, SlotInfo::once(0.3)));
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, &BASE_RULES);
+    rules.add_ron(&Origin::Mod("test".into()), r#"[(id: "hurt", kind: Forced, category: Forced, slots: ["hurt"])]"#);
     app.add_plugins(SfActionPlugin::<Floor>::default())
         .insert_resource(ActionRules { rules: rules.build().expect("base rules"), slots: Box::new(slots) })
         .insert_resource(Floor)
         .init_resource::<Keys>()
-        .init_resource::<Away>()
-        .add_systems(Last, |mut away: ResMut<Away>, mut asked: MessageReader<mw_player_bevy::combat::PutAway>| away.0 += asked.read().count())
         .add_systems(
             FixedUpdate,
             (|mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>| {
@@ -706,9 +705,25 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
             .in_set(ActionSystems::Sample),
         );
     let me = app.world_mut().query_filtered::<Entity, With<PlayerBody>>().single(app.world()).expect("the player");
-    let at = |v: Vec3| Locomotion::new(WorldPos::from_f64(v.as_dvec3()), 0.0);
     let character = ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
-    app.world_mut().entity_mut(me).insert((character, ActionBody::new(at(Vec3::new(0.3, 0.0, -2.9)), MoverParams::default(), WorldPos::ORIGIN)));
+    app.world_mut().entity_mut(me).insert((character, standing(at)));
+    me
+}
+
+/// `IN43`: the ladder as the player climbs it: the prompt says Climb at its foot, a tap puts the body on it, forward goes
+/// up onto the platform; from there down again; a jump halfway falls.
+#[test]
+fn the_ladder_is_climbed_up_and_down_and_let_go() {
+    use sf_action_bevy::Carried;
+
+    /// How often the weapon was asked away.
+    #[derive(Resource, Default)]
+    struct Away(usize);
+
+    let mut app = lab();
+    app.init_resource::<Away>()
+        .add_systems(Last, |mut away: ResMut<Away>, mut asked: MessageReader<mw_player_bevy::combat::PutAway>| away.0 += asked.read().count());
+    let me = on_foot(&mut app, Vec3::new(0.3, 0.0, -2.9));
     let feet = |app: &App| app.world().get::<ActionBody>(me).expect("a body").loco.position.to_f64().as_vec3();
     let hold = |app: &mut App, forward: f32, n: usize| {
         app.world_mut().resource_mut::<Keys>().0 = forward;
@@ -742,11 +757,103 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
     assert!(feet(&app).y.abs() < 0.02 && feet(&app).z > -3.3, "down again: {}", feet(&app));
     assert_eq!(std::mem::take(&mut app.world_mut().resource_mut::<Away>().0), 1, "and away once from the top");
 
-    *app.world_mut().get_mut::<ActionBody>(me).expect("a body") = ActionBody::new(at(Vec3::new(0.3, 0.0, -2.9)), MoverParams::default(), WorldPos::ORIGIN);
+    *app.world_mut().get_mut::<ActionBody>(me).expect("a body") = standing(Vec3::new(0.3, 0.0, -2.9));
     foot(&mut app);
     hold(&mut app, 1.0, 80);
     assert!(feet(&app).y > 1.3 && app.world().get::<Carried>(me).is_some());
     app.world_mut().resource_mut::<Keys>().1 = true;
     frames(&mut app, 60);
     assert!(feet(&app).y.abs() < 0.02 && app.world().get::<Carried>(me).is_none(), "it fell: {}", feet(&app));
+}
+
+/// Whether the drumble is played: the hold, its state, the loop at it. All of them or none.
+fn plays(app: &mut App) -> bool {
+    use sf_audio_bevy::LoopEmitter;
+    let held = app.world().resource::<HeldUses>().of(sf_script_bevy::PLAYER).is_some();
+    let state = app.world().resource::<InteractionStateTags>().tags(drumble_id()).contains(&TagId::of("played"));
+    let mut loops = app.world_mut().query::<&LoopEmitter>();
+    let loops: Vec<_> = loops.iter(app.world()).map(|l| l.cue.clone()).collect();
+    let sound = held.then(|| RecordId::new("Item Apparatus Down"));
+    assert_eq!((held, loops), (state, sound.into_iter().collect()));
+    held
+}
+
+fn drumble_id() -> PlacementId {
+    link_names::names(&shipped()).find(|(n, _)| n == "level:touch-lab/drumble").expect("it has a name").1
+}
+
+/// The player before the drumble with a body, playing it.
+fn playing() -> (App, Entity) {
+    playing_in(lab())
+}
+
+fn playing_in(mut app: App) -> (App, Entity) {
+    let me = on_foot(&mut app, Vec3::new(4.0, 0.0, -3.5));
+    play_it(&mut app);
+    (app, me)
+}
+
+fn play_it(app: &mut App) {
+    face(app, "drumble");
+    assert_eq!(prompt(app), offers("Play", "Drumble", None));
+    assert!(!plays(app));
+    tap(app, false);
+    assert!(plays(app));
+}
+
+/// `IN49` held: from the interact button to playing, for as long as the player stays; Stop, a step, a jump and a hit each
+/// end it, and it can be played again.
+#[test]
+fn the_drumble_is_played_until_stop_a_step_a_jump_or_a_hit() {
+    let (mut app, me) = playing();
+    frames(&mut app, 5 * 60);
+    assert!(plays(&mut app));
+    assert_eq!(prompt(&app), offers("Stop", "Drumble", None));
+    let ends: [fn(&mut App, Entity); 4] = [
+        |app, _| tap(app, false),
+        |app, _| app.world_mut().resource_mut::<Keys>().0 = -1.0,
+        |app, _| app.world_mut().resource_mut::<Keys>().1 = true,
+        |app, me| {
+            let hurt = sf_action::Forced { rule: RuleKey::of("hurt"), side: 0 };
+            app.world_mut().get_mut::<ActionCharacter>(me).expect("a body").state.forced = Some(hurt);
+        },
+    ];
+    for (i, end) in ends.into_iter().enumerate() {
+        end(&mut app, me);
+        frames(&mut app, 4);
+        assert!(!plays(&mut app), "{i}");
+        app.world_mut().resource_mut::<Keys>().0 = 0.0;
+        frames(&mut app, 60);
+        assert!(!plays(&mut app), "{i}: and stays so");
+        play_it(&mut app);
+    }
+    assert!(noticed(&mut app).1.is_empty(), "the loop is its only sound");
+}
+
+/// Saved while playing, it loads silent and free, in a new game, in place and from the menu.
+#[test]
+fn a_save_made_while_playing_loads_as_not_playing() {
+    for load in [load_in_place, load_from_menu] {
+        let mut app = lab();
+        app.add_plugins(sf_app_bevy::AppPhasePlugin { after_boot: AppPhase::Loading }).add_message::<TravelArrived>();
+        follow_world(&mut app);
+        frames(&mut app, 3);
+        let (mut app, _) = playing_in(app);
+        let saved = copy(&app);
+        mw_interaction_bevy::object_states::persist_object_states(app.world(), &mut saved.0.write().unwrap());
+        assert!(saved.0.read().unwrap().state(drumble_id(), mw_interaction_bevy::object_states::OWNER).is_none());
+        load(&mut app, &saved);
+        assert!(!plays(&mut app));
+        play_it(&mut app);
+        play_it(&mut lab_with(saved));
+    }
+}
+
+/// The way to the main menu ends it, loop and all.
+#[test]
+fn leaving_the_world_stops_the_drumble() {
+    let (mut app, _) = playing();
+    mw_interaction_bevy::forget_world(app.world_mut());
+    frames(&mut app, 2);
+    assert!(!plays(&mut app));
 }
