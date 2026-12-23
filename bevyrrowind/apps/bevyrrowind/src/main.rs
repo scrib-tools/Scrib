@@ -334,10 +334,10 @@ enum Command {
         command: mods::ModsCommand,
     },
     /// Every declared tunable (name, default, unit, range, source, lifetime, net, scope, env alias,
-    /// where): `--md` writes the index (`docs/tunables-index.md`), `--json` prints JSON. Needs no
+    /// where): `--md` writes the index (a local file, not in git), `--json` prints JSON. Needs no
     /// install. Set one for a run with `view ... --set name=value` (tunables.md).
     Tunables {
-        /// Write the Markdown index to `--out` (default: `docs/tunables-index.md` at the repo root,
+        /// Write the Markdown index to `--out` (default: `docs/tunables-index.md` at the repo root, ignored by git,
         /// found from the current folder up).
         #[arg(long)]
         md: bool,

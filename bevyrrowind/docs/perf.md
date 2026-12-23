@@ -337,7 +337,7 @@ target/profiling/bench-ab.exe perf suite statics_ab balmora_walk balmora --resol
 A single benchmark without the runner: `view <cell> --bench benchmarks/<file>.json [--resolution WxH]
 [--bench-out dir] [--bench-baseline path|none] [--bench-seconds N] [--hitch-ms N] [--off ...] [--set name=value]`.
 
-**Tunables in runs** (tunables.md slice T3; names in `docs/tunables-index.md`). `--set name=value` is a run setting
+**Tunables in runs** (tunables.md slice T3; names: `bevyrrowind tunables --md`). `--set name=value` is a run setting
 like `--off` and `--env`: `perf suite <tag> balmora --set select.gate=on`, an arm `--arm "b:--set select.gate=on"`, or
 a sweep `perf sweep <tag> balmora --var set:stream.select.move_m --values 2,4,8` (one `--set` per step; a pair value
 `a,b` can't be swept, the values list is comma-split). A refused name or value fails the run (exit 2, reason in

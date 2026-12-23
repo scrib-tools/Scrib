@@ -266,9 +266,11 @@ per system asserts `def.max <= CAPACITY`. Raising a capacity is a code change, b
 ### Self-documentation
 
 - `bevyrrowind tunables --md` dumps every registered def (name, default, effective value under each preset level,
-  unit, range, source, lifetime, net, scope, `file:line`) into `docs/tunables-index.md`, generated like
-  `node tools/decisions-index.mjs`; `--json` for tools. The wiki pages' "Switches and counters" sections link their
-  prefix in it.
+  unit, range, source, lifetime, net, scope, `file:line`) into `docs/tunables-index.md`, on demand and
+  ignored by git; `--json` for tools. It left the repository on 2026-12-23 (HOUSE-5): a committed copy is stale the moment
+  a lane adds a tunable, and conflicts in every merge. So it needs no staleness check either: every copy is written from
+  the binary at hand, and whether the catalog behind it is complete is checked at the source (`tunables-catalog.mjs`, below).
+  To edit values, use the generated folder ("my-tunables", above), not the index.
 - `tools/tunables-census.mjs` (slice T0) keeps finding what is *not* migrated. Its `--check` mode (slice T0)
   holds a per-crate baseline of T-class consts and fails when a crate's count rises: a ratchet that enforces the
   hygiene rule without a big-bang migration.

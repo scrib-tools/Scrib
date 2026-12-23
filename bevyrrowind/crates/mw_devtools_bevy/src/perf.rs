@@ -73,7 +73,7 @@ pub struct PerfFlags {
     pub hitch_ms: Option<f64>,
     /// Set a tunable for this run, `name=value` (repeatable; the command-line layer, above mods,
     /// presets and the options, under the console). An unknown name or bad value fails the run.
-    /// `bevyrrowind tunables --md` lists them (`docs/tunables-index.md`).
+    /// `bevyrrowind tunables --md` writes a list of them.
     #[arg(long = "set", value_name = "NAME=VALUE")]
     pub set: Vec<String>,
     /// Tunables file (TOML, `name = value`; `[section]` tables prefix their keys), applied before

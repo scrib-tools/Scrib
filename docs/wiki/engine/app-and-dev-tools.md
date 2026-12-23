@@ -127,8 +127,8 @@ Feature switches (every feature's live on/off, `toggle`, `features`, Ctrl+F3 pan
 `--off <parts>`, `--bench`, `--resolution`, `--hitch-ms`/`BEVYRROWIND_HITCH_MS`, `BEVYRROWIND_BRP_PORT`.
 Live A/B and console variables as above.
 
-**Tunables** (spec `superfargoth/docs/specs/tunables.md`; index `docs/tunables-index.md`, regenerate with
-`bevyrrowind tunables --md`, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
+**Tunables** (spec `superfargoth/docs/specs/tunables.md`; index: not in git, `bevyrrowind tunables --md`
+writes a current one, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
 `--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`), applied in
 `Plugin::finish` once every plugin registered; a refused name or value logs and exits 2 before the first frame.
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
@@ -144,7 +144,7 @@ warns about a declared tunable missing from it; CI fails: `tools/tunables-catalo
 **Graphics presets, live** (tunables T5b; `mw_exterior_bevy/src/quality_presets.rs`, `sf_tunables/src/presets.rs`):
 levels `extremely_low`, `low`, `medium`, `high`, `ultra` of `sf.graphics_preset`, which sets the groups `sg.view_distance`,
 `sg.shadows`, `sg.lighting`, `sg.post`, `sg.textures`, `sg.effects`, `sg.water`, `sg.sky` (values: the builtin mod's
-`bevyrrowind/base/records/graphics_presets.ron`, table in `docs/tunables-index.md`). Start level
+`bevyrrowind/base/records/graphics_presets.ron`, table in the index `tunables --md` writes). Start level
 `--quality <level>` (`extremely-low` too; `BEVYRROWIND_QUALITY`; beats the menu's saved levels). Switch while running:
 **Esc > Options > Graphics** (overall + one row per group, live behind the menu, saved per machine in
 `<user data>/machine.toml`, T5d; overlay note says what changed); console `preset` (list), `preset ultra`, `preset shadows low`, or
