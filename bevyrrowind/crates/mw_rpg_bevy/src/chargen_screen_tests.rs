@@ -42,7 +42,8 @@ fn the_screen_lists_the_playable_records_and_its_preview_is_the_character_confir
     let host = app.world().get::<ChargenHost>(screen).unwrap().clone();
     let counts: Vec<usize> = host.options.iter().map(Vec::len).collect();
     println!("options per step {counts:?}");
-    assert_eq!(counts, [0, 10, 2, 21, 13, 0], "name, races, sexes, classes, birthsigns, review");
+    assert!(counts[3] > 1 && counts[4] > 1, "heads and hairs of the default race and sex");
+    assert_eq!([&counts[..3], &counts[5..]].concat(), [0, 10, 2, 21, 13, 0], "name, races, sexes, classes, birthsigns, review");
     let model = shown(&app, screen);
     assert!(model.ready, "the defaults are a character: {}", model.note);
     for tab in &model.tabs {
@@ -98,5 +99,5 @@ fn a_flow_with_fewer_steps_shows_fewer_tabs() {
     let edit = |t: String| t.replace("    (id: \"review\", title: \"chargen-step-review\", kind: review),\n", "").replace('\r', "");
     let Some(mut app) = ui(edit) else { return };
     let screen = open_screen(&mut app, true);
-    assert_eq!(shown(&app, screen).tabs.len(), 5);
+    assert_eq!(shown(&app, screen).tabs.len(), 7);
 }

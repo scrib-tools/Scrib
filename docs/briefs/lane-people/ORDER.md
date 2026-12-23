@@ -1,24 +1,23 @@
-# Order for the cloud lane `claude/lane-climb`
+# Order for the cloud lane `claude/lane-people`
 
-You are the CLIMB builder of Scrib (Rust, Bevy 0.20): enemies and other people reach higher places as the player does. An unattended cloud session: nobody answers questions or looks at pictures. The owner wants a playable game as early as possible, well before 24 December 2026.
+You are the PEOPLE builder of Scrib (Rust, Bevy 0.20): who the player is, and how guards and witnesses behave. An unattended cloud session: nobody answers questions or looks at pictures. The owner wants a playable game as early as possible, well before 24 December 2026.
 
 # Start
-1. Your branch `claude/lane-climb` exists: its first commit (message starts with `Seed:`) only brings this file. If its last commit is younger than 60 minutes and does not start with `Seed:`, another session of this lane is at work: end at once. If its pull request's first line says `lane DONE`, end at once. Otherwise merge `origin/main` into it and go on from the pull request's description (state, next step, comments).
+1. Your branch `claude/lane-people` exists: its first commit (message starts with `Seed:`) only brings this file. If its last commit is younger than 60 minutes and does not start with `Seed:`, another session of this lane is at work: end at once. If its pull request's first line says `lane DONE`, end at once. Otherwise merge `origin/main` into it and go on from the pull request's description (state, next step, comments).
 2. Read CONTRIBUTING.md first; it is binding, with the exceptions below. Then ROADMAP section 3 (`bevyrrowind/docs/ROADMAP.md`: the game in six milestones, lowest first), `docs/wiki/engine/content-as-data.md`, and for each row its system's wiki page and spec (`docs/SYSTEMS.md`), ledger lines and bug entries (`docs/bugs.md`, by number).
 3. Before each row: search the code, the open pull requests and `origin/main` for it. Something already built is not built again: say so in the pull request and take the next row. The rows were written from the documents, not checked against the code: trust the code.
 
 # Your rows, in order, one commit or more each
-1. NV9 of `superfargoth/docs/specs/nav.md` ("Links", and the owner's line of 2026-11-11): links found by themselves at bake time from ledges inside a mover class's mantle, vault and drop limits, per class; synthetic levels first. How others do it: UE NavLink generation, Unity's auto off-mesh links, Recast's jump link builder. Deterministic, cached to disk, cost measured on the synthetic town.
-2. A walker crosses such a link with the player's own moves (`superfargoth/base/framework/rules/traversal.ron`, the mantle clips that exist), not by teleport or slide; two never use one ledge at once; one who is hit or dies on a link ends somewhere valid.
-3. A fighter whose target stands higher climbs to it, drops down after it, or goes around, by path cost. No path at all: it does not stand and stare, it backs into cover or out of range (the shooters come from the combat lane).
-4. Creatures by class: which may climb, vault or jump, and how high, is data in the class record. A rat does not mantle; a person does.
-5. The debug view shows links and why one was refused; a small synthetic test level with three heights for the owner's look.
+1. Choosing a head and hair in character creation (CHAIN-1): the choices come from the records for the race and sex picked, the body shown changes at once, the choice is saved and dialogue and the inventory figure use it. A mod's new head appears by adding its record.
+2. A guard notices a wanted player in time (BG-378), through the general awareness rules, never a guard special case.
+3. A witness who is no guard walks to report the crime, or the report never arrives if he is stopped (BG-381; the timer is a named scaffold to remove).
+4. A thief's trade (`docs/roadmaps/crime.md`): someone who buys stolen goods, who that is comes from data; others refuse or recognise their own.
+5. A person guards with the weapon in hand (BG-417). A person interrupted while moving a chair recovers (BG-260).
+6. The sheet in both hands: slice H2 of `superfargoth/docs/specs/map-in-hand.md`, a small test level only, for the owner's look. Nothing after H2.
 
-You own: link generation and crossing in `sf_nav*`, the walkers' use of moves on a link, targets out of reach in combat AI. Free climbing on walls (`parkour.md`) stays parked. Others own: saves, options, dialogue replies, the quest line (`claude/lane-life`); bows, throwing, archers (`claude/lane-combat`); map, magic window, services, alchemy, spellmaking (`claude/lane-screens`); scripts, followers, script fights (`claude/lane-answers`); theft prompts, fleeing, sounds, gamepad layout, sneak eye, crash report (`claude/lane-gaps`); character creation, guards, witnesses, fences (`claude/lane-people`); enchanted items (`claude/lane-items`); crashes and leaks (`claude/lane-solid`); uses of objects (`claude/lane-touch`); main menu, theme art, HUD layout (`claude/lane-menu`); the plain sample (`claude/lane-sample-2`). Work beside them, never in their files where you can avoid it.
+You own: character creation's appearance part, guard and witness behaviour, fences. Others own: saves, options, dialogue replies and the quest line (`claude/lane-life`); bows and combat (`claude/lane-combat`); map, magic window, alchemy, spellmaking (`claude/lane-screens`); script AI, followers, script fights (`claude/lane-answers`); fleeing, a theft witness's words, BG-400, theft prompts, sneak eye, gamepad (`claude/lane-gaps`); enchanted items (`claude/lane-items`); crashes and leaks (`claude/lane-solid`).
 
-Never wait for a merge: when a pull request is READY, go on with the next row on top of it in the same branch and keep the description's first line true for the last green commit.
-
-A row is done when a headless test over made-up content shows that a player reaches it, and the pull request says exactly how to try it in the game. No claim about the look or sound. The last slice removes `docs/briefs/lane-climb/`; then the first line of the pull request is `READY, lane DONE`.
+A row is done when a headless test over made-up content shows that a player reaches it, and the pull request says exactly how to try it in the game. No claim about the look or sound. The last slice removes `docs/briefs/lane-people/`; then the first line of the pull request is `READY, lane DONE`.
 
 # Exceptions to CONTRIBUTING for this lane
 - Design questions marked as needing the owner: the owner delegated them. Research how shipped games do it (sources opened in this run), pick, write the reasons in the spec, marked "(decided by the agents, owner to confirm)". Generic engine first, Morrowind through its adapter and data.

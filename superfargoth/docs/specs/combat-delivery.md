@@ -44,8 +44,8 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   (spells, enchanted ammo). Bevy entities exist only for visuals, spawned from the spawn event on host and clients alike
   (one presentation path).
 - **Spec** (content record kind `Projectile`): `ProjectileSpec { radius, speed: (min, max) /* by strength */,
-  gravity_scale, drag /* 1/m, quadratic */, life_s, on_impact: Stick | Bounce { restitution, max } | Break | Burst(AreaKey),
-  surfaces: Vec<(SurfaceId, Impact)>, on_block: Break | Drop, stick_depth_m, visual: TagId }`.
+  gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m), surfaces: {name: Impact}, keep),
+  on_block: Break | Drop, visual: TagId }`. `impact` is built as data (`Impacts`), the game does not act on it yet; bounce is later.
 - **Integrate** per fixed tick (dt = 1/60), semi-implicit Euler in this order: `vel += (g × gravity_scale − drag × |vel| ×
   vel) × dt; p1 = p0 + vel × dt`. One segment per tick is exact enough: a parabola's sagitta over one tick is `g dt² / 8`
   = 0.34 mm, and the segment covers the full displacement, so nothing tunnels at any speed (100 m/s = 1.67 m per tick).
@@ -78,6 +78,12 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - Entry point: the closest approach, then bisection for the first touch (the gap along a line is convex); exact with the capsule's caps, where the
   back-off of the plan holds only for an endless cylinder.
 - Every launch ends exactly once with its token (`Character`, `World`, `Expired`, `Cleared`). At the cap the oldest expires (decided by the agents, owner to confirm).
+
+- What the world stops (2026-12-23, decided by the agents, owner to confirm): `Ended.{surface, on_mover}` from the host's `WorldHit`; `Impacts::on(surface name, on_mover, roll)`
+  is what is left of it (left out: nothing, so spells stay as they are; in what moves a stick falls; `keep` = share not lost).
+- **Stick, the physics half** (same day): no `StuckSet`. What sticks will be an ordinary item placement without a `physics` blob: 8 cm deep in a wall it stays to the millimetre,
+  asleep and through an engine wake; touched, it falls and is saved where it fell. The overlay word `physics.small` puts it on `DEBRIS`, so
+  feet and later shots pass it. Next: the game places it (`docs/research/arrows-stick-and-sound-plan-2026-12-23.md` section D).
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
@@ -334,13 +340,14 @@ Classic content may set melee `spare_allies: false`.
   needs `mw.combat.ranged.enabled`). `mw_player_bevy/src/fighter_arms.rs` gives a fighter the class of the weapon it holds when that class has a
   sheet of its own and a file `combat/tactics/<sheet>.ron`; a launcher also needs a `Quiver { ammo, left }` that fits. Else the sword's sheet, as before.
   - `mw_rpg_bevy/src/shot.rs` serves player and fighters: the shooter's own stats, an NPC's piece from its quiver, never the player's pack.
-  - **Out of arrows**: "Hand to hand" below. The quiver outlives a demotion, is not in the corpse's loot and is not saved.
+  - **Out of arrows**: "Hand to hand" below. The quiver outlives a demotion. For somebody placed in the world it counts what
+    their store holds, so it is saved and the corpse has what was not shot (2026-12-23); a level's sparring partner has only the quiver.
   - **Skill**: `bow.ron` and `crossbow.ron` leave it to `combat.npc.skill.default` (0.5): +-3 degrees on a standing target, about 0.8 m at 15 m.
   - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`.
   - **People of the world** (S8 slice 5, 2026-12-23; decided by the agents, owner to confirm; never seen; behind the same two switches):
     what the host gave a person to hold, else the roll its body is dressed from, decides its class; `Quiver` = that roll's real
     count of the best fitting ammunition, or of the thrown weapon. Rolled once, when it begins to fight: demotion gives nothing back,
-    streaming out and in fills it again (accepted). `AiCombatReach` makes the AI's ring the band's far edge less `band_margin_m` (bow
+    nor does streaming out and in. `AiCombatReach` makes the AI's ring the band's far edge less `band_margin_m` (bow
     29 m): there a walker becomes a fighter. Gone when the quiver is empty or a switch goes off. Melee people have none, as before.
     `tactics/thrown.ron`: 3 to 14 m, 2 s between throws (guesses).
   - **The weapon shows** (S8 slice 5, first part, 2026-12-23; decided by the agents, owner to confirm; never seen; no switch, melee and

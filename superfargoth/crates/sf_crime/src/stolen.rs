@@ -12,8 +12,11 @@
 //!   (`confiscateStolenItems`, MM 1048-1077); [`StolenLedger::take_from`] gives one owner's lots
 //!   back (`confiscateStolenItemToOwner`, MM 1004-1046).
 //! - [`stolen_veto`] is the services veto: the victim merchant confiscates in both presets, others
-//!   refuse hot goods in Modern unless [`FenceRules::accepts`]; fences buy them at
-//!   [`fence_price`].
+//!   refuse hot goods in Modern unless [`FenceRules::price_mult`] says it is a fence; fences buy them at
+//!   [`fence_price`]. Which pieces of a sale are hot is one count for the veto and the price
+//!   ([`hot_pieces`], [`sale_price`]).
+//! - **Who is a fence is data**: `sf.crime.fence` records ([`FENCE_KIND`], [`FenceTable`]) keyed `npc:<id>`,
+//!   `class:<id>` or `faction:<id>`; of a merchant's [`MerchantView::keys`] the first with a row decides.
 //!
 //! MM = `apps/openmw/mwmechanics/mechanicsmanagerimp.cpp` at `OpenMW` commit `ca5e2576`
 //! (crime-adapter.md "Stolen items (A1)").
@@ -23,7 +26,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordError, RecordId};
 use sf_rpg::service::{DealVeto, LabelRef, Side, TradeLine};
 
 use crate::ownership::OwnerKey;
@@ -233,20 +236,104 @@ pub struct MerchantView {
     pub actor: ActorKey,
     /// Its primary faction (`isItemStolenFrom` matches it).
     pub faction: Option<RecordId>,
+    /// The ids of the [`FENCE_KIND`] rows that may speak of it, the most particular first ([`FenceTable::pick`]).
+    pub keys: Vec<RecordId>,
 }
 
-/// Adapter rule: which merchants buy hot goods (crime.md decision 11; Skyrim, KCD2 fences).
+/// Which merchants buy hot goods, and at what price (crime.md decision 11; Skyrim, KCD2 fences).
 pub trait FenceRules: Send + Sync {
-    fn accepts(&self, merchant: &MerchantView, item: &RecordId) -> bool;
+    /// The fraction of the plain price `merchant` pays for a hot piece of `item`; `None`: it is no fence.
+    fn price_mult(&self, merchant: &MerchantView, item: &RecordId) -> Option<f32>;
 }
 
-/// No fences (Morrowind content: none unless a mod flags a merchant).
+/// No fences.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoFences;
 
 impl FenceRules for NoFences {
-    fn accepts(&self, _merchant: &MerchantView, _item: &RecordId) -> bool {
-        false
+    fn price_mult(&self, _merchant: &MerchantView, _item: &RecordId) -> Option<f32> {
+        None
+    }
+}
+
+/// Record kind: who buys hot goods. The id is one of a merchant's [`MerchantView::keys`]: `npc:<id>`, `class:<id>`
+/// or `faction:<id>`.
+pub const FENCE_KIND: &str = "sf.crime.fence";
+
+/// A [`FENCE_KIND`] record.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FenceDef {
+    /// `false`: no fence, whatever a less particular row says.
+    #[serde(default = "yes")]
+    pub buys: bool,
+    /// The fraction of the plain price it pays for a hot piece, 0-1; absent: the host's (`crime.fence.fresh_price_mult`).
+    #[serde(default)]
+    pub price: Option<f32>,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+/// Registers [`FENCE_KIND`]. Call once before loading mods.
+///
+/// # Errors
+/// The kind name is already registered with another type.
+pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<FenceDef>(FENCE_KIND)
+}
+
+/// The fence rows in force.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FenceTable(BTreeMap<RecordId, FenceDef>);
+
+impl FenceTable {
+    /// The rows of `db`; the second value lists the refused ones (a price outside 0-1), which count as absent.
+    #[must_use]
+    pub fn from_db(db: &RecordDb) -> (Self, Vec<String>) {
+        let (mut table, mut errors) = (Self::default(), Vec::new());
+        for (key, def) in db.iter::<FenceDef>() {
+            match def.price {
+                Some(p) if !(0.0..=1.0).contains(&p) => {
+                    errors.push(format!("{FENCE_KIND} {}: price {p} is not within 0-1; ignored", key.as_str()));
+                }
+                _ => {
+                    table.0.insert(key.clone(), *def);
+                }
+            }
+        }
+        (table, errors)
+    }
+
+    /// The row of the first of `keys` that has one.
+    #[must_use]
+    pub fn pick(&self, keys: &[RecordId]) -> Option<&FenceDef> {
+        keys.iter().find_map(|k| self.0.get(k))
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// The fences of the records, any item.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecordFences {
+    pub table: FenceTable,
+    /// What a row without a price pays (`crime.fence.fresh_price_mult`).
+    pub fresh_price_mult: f32,
+}
+
+impl FenceRules for RecordFences {
+    fn price_mult(&self, merchant: &MerchantView, _item: &RecordId) -> Option<f32> {
+        self.table.pick(&merchant.keys).filter(|d| d.buys).map(|d| d.price.unwrap_or(self.fresh_price_mult))
     }
 }
 
@@ -277,15 +364,23 @@ pub const CONFISCATE_LABEL: &str = "crime.stolen.confiscate";
 pub const REFUSE_LABEL: &str = "crime.stolen.refuse";
 
 impl StolenRefusal {
-    /// The services veto (`sf_rpg` `DealVeto`; no effects: the crime host applies the confiscation).
+    /// The services veto (`sf_rpg` `DealVeto`; no effects: the crime host applies the confiscation). A refusal leaves
+    /// the trade open; a confiscation ends it, as Morrowind does (`OpenMW` `tradewindow.cpp`).
     #[must_use]
     pub fn to_deal_veto(&self) -> DealVeto {
         let label = match self {
             Self::Confiscate(_) => CONFISCATE_LABEL,
             Self::Refuse(_) => REFUSE_LABEL,
         };
-        DealVeto { reason: LabelRef(RecordId::new(label)), effects: Vec::new() }
+        DealVeto { reason: LabelRef(RecordId::new(label)), closes: matches!(self, Self::Confiscate(_)), effects: Vec::new() }
     }
+}
+
+/// The hot pieces among the first `n` sold of an item the player holds `held` of, `stolen` of them stolen: honest copies
+/// go first.
+#[must_use]
+pub fn hot_pieces(n: u32, held: u32, stolen: u32) -> u32 {
+    n.saturating_sub(held.saturating_sub(stolen)).min(stolen)
 }
 
 /// The stolen-goods check of a deal's sell lines (crime.md `StolenVeto`): `held(item)` is what the
@@ -312,7 +407,7 @@ pub fn stolen_veto(
         }
         let hot = match policy {
             VetoPolicy::VictimOnly => count.min(stolen),
-            VetoPolicy::Hot => count.saturating_sub(held(item).saturating_sub(stolen)).min(stolen),
+            VetoPolicy::Hot => hot_pieces(count, held(item), stolen),
         };
         if hot == 0 {
             continue;
@@ -330,7 +425,7 @@ pub fn stolen_veto(
             left -= n;
             confiscate.push(Confiscated { item: item.clone(), owner: owner.clone(), count: n });
         }
-        if policy == VetoPolicy::Hot && left > 0 && !fences.accepts(merchant, item) {
+        if policy == VetoPolicy::Hot && left > 0 && fences.price_mult(merchant, item).is_none() {
             refuse.push(item.clone());
         }
     }
@@ -349,4 +444,43 @@ pub fn stolen_veto(
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // prices are far below 2^53
 pub fn fence_price(price: i64, mult: f32) -> i64 {
     ((price as f64) * f64::from(mult.max(0.0))).floor() as i64
+}
+
+/// Some pieces of one item on a sale's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaleLine<'a> {
+    pub item: &'a RecordId,
+    /// Pieces of the same item on the sale's earlier lines.
+    pub before: u32,
+    pub count: u32,
+    /// What the player holds of the item before the deal.
+    pub held: u32,
+}
+
+/// What `merchant` pays for `line`, `plain(n)` being the honest price of `n` of its pieces: a fence pays
+/// [`fence_price`] for the hot ones ([`hot_pieces`], as [`stolen_veto`] counts them), everybody else the plain price
+/// (the veto stops what they will not buy). [`VetoPolicy::VictimOnly`] knows no hot goods. Pure.
+pub fn sale_price(
+    ledger: &StolenLedger,
+    line: SaleLine<'_>,
+    merchant: &MerchantView,
+    fences: &dyn FenceRules,
+    policy: VetoPolicy,
+    plain: impl Fn(u32) -> i64,
+) -> i64 {
+    let stolen = ledger.stolen_count(line.item);
+    let hot = match policy {
+        VetoPolicy::VictimOnly => 0,
+        VetoPolicy::Hot => {
+            hot_pieces(line.before.saturating_add(line.count), line.held, stolen) - hot_pieces(line.before, line.held, stolen)
+        }
+    };
+    match fences.price_mult(merchant, line.item) {
+        Some(mult) if hot > 0 => {
+            let honest = line.count - hot;
+            // A price rule may ask 1 for nothing (`max(1)`), so nothing is never priced.
+            (if honest > 0 { plain(honest) } else { 0 }).saturating_add(fence_price(plain(hot), mult))
+        }
+        _ => plain(line.count),
+    }
 }

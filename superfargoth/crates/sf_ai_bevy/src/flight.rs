@@ -12,7 +12,9 @@
 //!   `ai.morale.replan_m`, or after a new blow. Struck from farther off than that, a place that much farther still. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
 //!   the last through their corridor, a fighter is steered from one to the next. The end of the way: stand and face the
 //!   threat ([`AiFlight::next`] is `None`), which is also what a cornered actor does (a partial way) and one with no way.
-//!   A way that leads past the threat, nearer than `ai.morale.clear_m`, is no way: nobody runs into who struck them.
+//!   A way that leads past the threat, nearer than `ai.morale.clear_m`, is no way, nor is one that comes more than
+//!   `ai.morale.nearer_m` nearer to it than the actor stands: nobody runs at who struck them. Struck from afar with such a
+//!   way only, the actor asks for half as much farther, and half again, down to `ai.morale.replan_m`: to the end of the street.
 //! - **Over**: standing farther than `ai.morale.rally_m` with the threat unseen for `ai.morale.rally_s`, or
 //!   `ai.morale.give_up_s` after the last blow, unless the threat is still at its heels (known within `ai.morale.rally_m`
 //!   during the last `ai.morale.rally_s`) and it has somewhere to run. The threat's awareness entry goes (else the actor would search for it) and
@@ -62,6 +64,10 @@ pub const CLEAR_M: Def<f32> = gp(def!(float "ai.morale.clear_m" = 2.0)
     .range(0.0, 20.0)
     .unit(Unit::Meters)
     .help("A fleeing NPC never takes a way that leads past the threat nearer than this; with no other way it stands cornered"));
+pub const NEARER_M: Def<f32> = gp(def!(float "ai.morale.nearer_m" = 5.0)
+    .range(0.0, 50.0)
+    .unit(Unit::Meters)
+    .help("A fleeing NPC never takes a way that comes more than this nearer to the threat than it stands"));
 pub const RALLY_M: Def<f32> = gp(def!(float "ai.morale.rally_m" = 20.0)
     .range(1.0, 200.0)
     .unit(Unit::Meters)
@@ -79,7 +85,7 @@ pub const HURRY: Def<f32> = gp(def!(float "ai.morale.hurry" = 2.5)
     .help("A fleeing walker's speed as a multiple of its walk"));
 
 /// This module's tunables (the game's catalog lists them).
-pub const FLIGHT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &FLEE_M, &REPLAN_M, &CLEAR_M, &RALLY_M, &RALLY_S, &GIVE_UP_S, &HURRY];
+pub const FLIGHT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &FLEE_M, &REPLAN_M, &CLEAR_M, &NEARER_M, &RALLY_M, &RALLY_S, &GIVE_UP_S, &HURRY];
 
 /// The values of [`FLIGHT_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -88,6 +94,7 @@ pub struct AiFlightConfig {
     pub flee_m: f32,
     pub replan_m: f32,
     pub clear_m: f32,
+    pub nearer_m: f32,
     pub rally_m: f32,
     pub rally_s: f32,
     pub give_up_s: f32,
@@ -101,6 +108,7 @@ impl Default for AiFlightConfig {
             flee_m: FLEE_M.default_value(),
             replan_m: REPLAN_M.default_value(),
             clear_m: CLEAR_M.default_value(),
+            nearer_m: NEARER_M.default_value(),
             rally_m: RALLY_M.default_value(),
             rally_s: RALLY_S.default_value(),
             give_up_s: GIVE_UP_S.default_value(),
@@ -130,10 +138,18 @@ pub struct AiFlight {
     planned: Option<WorldPos>,
     /// The way of the last blow has not come yet.
     fresh: bool,
+    /// Struck from afar: how much farther from the threat than it stood the place last asked for is; 0: none asked yet.
+    farther: f32,
     request: Option<RequestId>,
 }
 
 impl AiFlight {
+    /// A flight that starts at perception tick `now`, with no way yet.
+    #[must_use]
+    pub fn begin(from: PerceptTarget, threat_at: WorldPos, home: (WorldPos, f32), now: u64) -> Self {
+        Self { from, threat_at, home, way: Vec::new(), over: false, struck: now, stood: None, planned: None, fresh: true, farther: 0.0, request: None }
+    }
+
     /// The point to run to next; `None`: stand and face [`Self::threat_at`].
     #[must_use]
     pub fn next(&self) -> Option<WorldPos> {
@@ -171,6 +187,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&FLEE_M).bind_resource(|c: &mut C, v| c.flee_m = v);
     let _ = app.add_tunable(&REPLAN_M).bind_resource(|c: &mut C, v| c.replan_m = v);
     let _ = app.add_tunable(&CLEAR_M).bind_resource(|c: &mut C, v| c.clear_m = v);
+    let _ = app.add_tunable(&NEARER_M).bind_resource(|c: &mut C, v| c.nearer_m = v);
     let _ = app.add_tunable(&RALLY_M).bind_resource(|c: &mut C, v| c.rally_m = v);
     let _ = app.add_tunable(&RALLY_S).bind_resource(|c: &mut C, v| c.rally_s = v);
     let _ = app.add_tunable(&GIVE_UP_S).bind_resource(|c: &mut C, v| c.give_up_s = v);
@@ -235,7 +252,7 @@ pub fn start_flights(
         let body = loco(body);
         let home = match flight {
             Some(mut f) if !f.over => {
-                (f.from, f.threat_at, f.struck, f.stood, f.planned, f.fresh) = (from, threat_at, now, None, None, true);
+                (f.from, f.threat_at, f.struck, f.stood, f.planned, f.fresh, f.farther) = (from, threat_at, now, None, None, true, 0.0);
                 continue;
             }
             Some(f) => f.home,
@@ -246,18 +263,7 @@ pub fn start_flights(
         }
         started.push(r.victim);
         cues.write(cue(r.actor, FLEE, BarkUrgency::Combat, None, tick.as_deref().copied().unwrap_or_default()));
-        commands.entity(r.victim).insert(AiFlight {
-            from,
-            threat_at,
-            home,
-            way: Vec::new(),
-            over: false,
-            struck: now,
-            stood: None,
-            planned: None,
-            fresh: true,
-            request: None,
-        });
+        commands.entity(r.victim).insert(AiFlight::begin(from, threat_at, home, now));
     }
 }
 
@@ -329,8 +335,12 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
             flight.fresh &= flight.planned.is_none();
             // No way at all: it stands until the threat moves.
             flight.way = reply.result.map(|r| r.waypoints.into_iter().map(|l| l.pos).collect()).unwrap_or_default();
-            if leads_past(pos, &flight.way, flight.threat_at, cfg.clear_m) {
+            if leads_at(pos, &flight.way, flight.threat_at, cfg) {
                 flight.way.clear();
+                // As far as asked lies only behind the threat: less far may still lie on this side.
+                if !flight.fresh && 0.5 * flight.farther >= cfg.replan_m {
+                    (flight.planned, flight.fresh, flight.farther) = (None, true, 0.5 * flight.farther);
+                }
             }
         } else if q.is_pending(id) {
             return;
@@ -348,7 +358,12 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
     }
     // Struck from beyond `flee_m`, they stand far enough already; any place that much farther from the threat is at least
     // `flee_m` from here. Nearer, more than `flee_m` could leave only a place behind the threat, which is no way.
-    let min_dist = if flight.fresh && away >= cfg.flee_m { cfg.flee_m + away } else { cfg.flee_m };
+    flight.farther = match flight.farther {
+        _ if !flight.fresh || away < cfg.flee_m => 0.0,
+        0.0 => cfg.flee_m,
+        less => less,
+    };
+    let min_dist = if flight.farther > 0.0 { away + flight.farther } else { cfg.flee_m };
     let ws = &nav.worldspace;
     let goal = Goal::Away { from: Location::new(ws.clone(), flight.threat_at), min_dist };
     let query = PathQuery::new(nav.class, Location::new(ws.clone(), pos), goal, nav.filter.clone());
@@ -356,10 +371,11 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
     flight.planned = Some(flight.threat_at);
 }
 
-/// Whether the way from `pos` leads past `threat`: nearer than `clear_m`, and nearer than half of what lies between them now
-/// (who stands right beside the threat may still slip off).
-fn leads_past(pos: WorldPos, way: &[WorldPos], threat: WorldPos, clear_m: f32) -> bool {
-    let near = clear_m.min(0.5 * pos.delta_f32(threat).length());
+/// Whether the way from `pos` leads at `threat`: past it nearer than `clear_m`, and nearer than half of what lies between them
+/// now (who stands right beside the threat may still slip off), or more than `nearer_m` nearer than `pos` is.
+fn leads_at(pos: WorldPos, way: &[WorldPos], threat: WorldPos, cfg: &AiFlightConfig) -> bool {
+    let away = pos.delta_f32(threat).length();
+    let near = cfg.clear_m.min(0.5 * away).max(away - cfg.nearer_m);
     std::iter::once(&pos).chain(way).zip(way).any(|(a, b)| {
         let (leg, to) = (a.delta_f32(*b), a.delta_f32(threat));
         let t = (to.dot(leg) / leg.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);

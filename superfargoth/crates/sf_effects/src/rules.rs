@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use sf_records::RecordId;
-use sf_stats::{SheetRead, StatIdx};
+use sf_stats::{Role, SheetRead, StatIdx};
 
 use crate::active::{ActorRef, InstanceFlags, SourceClass};
 use crate::def::{EffectDef, EffectKey, EffectTable};
@@ -95,7 +95,7 @@ pub trait LandModel: Send + Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastFailReason {
     Silenced,
-    /// The caster's `Mana` pool does not cover the cost.
+    /// The pool that pays does not cover the cost: the caster's `Mana`, or the source's `cost_of`.
     NoMana,
     /// The book's cooldown (or power recharge) has not run out.
     Recharging,
@@ -129,6 +129,8 @@ pub struct CastQuery<'a> {
     pub entries: &'a [EffectEntry],
     /// The source's fixed cost (`SourceDef::cost`); `None` = computed from the entries.
     pub cost: Option<f32>,
+    /// The pool that pays (`SourceDef::cost_of`); `None`: the sheet's `Mana` role ([`CastQuery::paid_from`]).
+    pub pool: Option<StatIdx>,
     /// `SourceDef` `always_succeeds`: the chance is 1 whatever the rule says.
     pub always_succeeds: bool,
     /// The source's cooldown in fixed ticks (a `SourceDef` field, E3); 0 = none.
@@ -140,6 +142,14 @@ pub struct CastQuery<'a> {
     pub caster: SheetRead<'a>,
     /// The skill the source's school uses, resolved by content; `None` = no skill.
     pub skill: Option<StatIdx>,
+}
+
+impl CastQuery<'_> {
+    /// What the pool that pays holds now; 0 without one.
+    #[must_use]
+    pub fn paid_from(&self) -> f32 {
+        self.pool.or_else(|| self.caster.role(Role::Mana)).map_or(0.0, |i| self.caster.current(i))
+    }
 }
 
 /// Casting: cost, chance, cooldown and refusals. Pure; the host spends and rolls.

@@ -22,6 +22,7 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_camera::visibility::VisibilitySystems;
 use bevy_ecs::prelude::*;
 use bevy_hanabi::{EffectSystems, HanabiPlugin};
+use bevy_render::RenderApp;
 use bevy_transform::TransformSystems;
 use sf_fx::Library;
 use sf_render_order_bevy::RenderOrderPlugin;
@@ -44,13 +45,29 @@ pub enum FxSystems {
     Run,
 }
 
+/// `bevy_hanabi`, also in an app without a renderer (a test player without a window): its `finish` takes the render app for
+/// granted. Whoever draws particles adds this one, once.
+pub struct ParticlesPlugin;
+
+impl Plugin for ParticlesPlugin {
+    fn build(&self, app: &mut App) {
+        HanabiPlugin.build(app);
+    }
+
+    fn finish(&self, app: &mut App) {
+        if app.get_sub_app(RenderApp).is_some() {
+            HanabiPlugin.finish(app);
+        }
+    }
+}
+
 /// Plays effects (see the crate). Adds `bevy_hanabi` and the render order if nobody has; the world must be on `big_space` grids.
 pub struct FxPlugin;
 
 impl Plugin for FxPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<HanabiPlugin>() {
-            app.add_plugins(HanabiPlugin);
+        if !app.is_plugin_added::<ParticlesPlugin>() {
+            app.add_plugins(ParticlesPlugin);
         }
         // Holds `TranslucentFog`.
         if !app.is_plugin_added::<RenderOrderPlugin>() {

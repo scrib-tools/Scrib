@@ -20,7 +20,7 @@ use bevy_transform::components::Transform;
 use sf_world_bevy::{ActivateCx, ActiveWorldspace, OverlayReset, PlacementSpawner, Rehomed, SpawnCx, WorldOverlay};
 
 use crate::stream::{ItemCrossing, item_crossings, rehome_found_items};
-use crate::{CarryInput, Holder, ItemBody, ItemContent, ItemMotion, ItemPivot, Physics, PhysicsBodySource, PhysicsHook, PhysicsPlugin, PhysicsShapeSource, PhysicsStreaming, STATE_OWNER};
+use crate::{CarryInput, Holder, ItemBody, ItemContent, ItemMotion, ItemPivot, Physics, PhysicsBodySource, PhysicsHook, PhysicsPlugin, PhysicsShapeSource, PhysicsStreaming, SMALL_STATE_OWNER, STATE_OWNER};
 
 const ID: PlacementId = PlacementId(9);
 
@@ -416,4 +416,64 @@ fn a_hidden_item_gets_no_body() {
     assert!(app.world().get_resource::<PhysicsStreaming>().is_none_or(|s| s.pending_count() == 0), "nothing on its way in");
     hide(&app, false);
     let _body = activate(&mut app, &ws, &hook(), cell_entity);
+}
+
+/// A stick of 0.7 m along Z, 2 cm thick, its origin in the middle.
+fn stick() -> Arc<sf_physics::BodyShape> {
+    let (h, l) = (0.01, 0.35);
+    let p: Vec<Vec3> = (0..8)
+        .map(|i| Vec3::new(if i & 1 == 0 { -h } else { h }, if i & 2 == 0 { -h } else { h }, if i & 4 == 0 { -l } else { l }))
+        .collect();
+    let t = vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+    Arc::new(fit_render(&p, &t, &FitSettings::default()).unwrap())
+}
+
+/// An arrow in a wall (combat-delivery.md "Stick"): placed 8 cm deep and without a `physics` blob it stays to the millimetre,
+/// whatever the engine wakes; touched, it falls out, and it comes back where it fell, never where it stuck. The word
+/// `physics.small` puts it on the debris layer, however long it is, and a reload keeps that.
+#[test]
+fn a_stick_in_a_wall_stays_until_it_is_touched() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    let shape = stick();
+    app.insert_resource(PhysicsBodySource { loader: Arc::new(move |_: &str| Some(shape.clone())), items: Arc::new(Items { hold: false }), supports: None });
+    // The wall's face is 8 cm behind the stick's end at z = 0.35.
+    let wall = WorldTransform { pos: base().offset(Vec3::new(0.0, 1.0, 0.27 + 0.5)), ..WorldTransform::IDENTITY };
+    let insert = |app: &mut App, at, half| {
+        let at = WorldTransform { pos: at, ..WorldTransform::IDENTITY };
+        app.world_mut().resource_mut::<Physics>().insert(&ws, &BodyDesc::fixed(at, ShapeRef::Box(half), Layer::STATIC));
+    };
+    insert(&mut app, wall.pos, Vec3::new(2.0, 2.0, 0.5));
+    let cell = app.world_mut().spawn_empty().id();
+    let hook = hook();
+    let cx = ActivateCx { worldspace: &ws, cell: IVec3::ZERO, cell_entity: cell, discard: false };
+    let world = |app: &App| app.world().resource::<Physics>().world(&ws).unwrap().pose(app.world().resource::<PhysicsStreaming>().body(&ws, ID).unwrap()).unwrap();
+    let layer = |app: &App, b| app.world().resource::<Physics>().world(&ws).unwrap().layer(b);
+
+    let b = activate(&mut app, &ws, &hook, cell);
+    assert_eq!(layer(&app, b), Some(Layer::PROP), "0.7 m long: by its size no debris");
+    hook.deactivate(app.world_mut(), &cx, &item());
+    app.world().resource::<WorldOverlay>().0.write().unwrap().set_state(ID, SMALL_STATE_OWNER, Vec::new());
+    let b = activate(&mut app, &ws, &hook, cell);
+    assert_eq!(layer(&app, b), Some(Layer::DEBRIS));
+
+    let start = world(&app);
+    run(&mut app, 120);
+    assert_eq!(world(&app).pos, start.pos, "left alone");
+    // A static that streams in against it wakes it in the engine.
+    insert(&mut app, base().offset(Vec3::new(0.0, 1.0, -0.4)), Vec3::new(0.1, 0.1, 0.1));
+    run(&mut app, 120);
+    let moved = start.pos.delta(world(&app).pos).length();
+    assert!(moved < 1e-3, "an engine wake moved it {moved} m");
+
+    app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().wake(b);
+    run(&mut app, 120);
+    let fell = world(&app);
+    assert!(start.pos.delta(fell.pos).y < -0.9, "touched, it falls: {:?}", start.pos.delta(fell.pos));
+    hook.deactivate(app.world_mut(), &cx, &item());
+    let b = activate(&mut app, &ws, &hook, cell);
+    run(&mut app, 30);
+    let back = fell.pos.delta(world(&app).pos).length();
+    assert!(back < 1e-2, "it comes back where it fell, {back} m off");
+    assert_eq!(layer(&app, b), Some(Layer::DEBRIS), "a reload keeps the word");
 }

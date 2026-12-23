@@ -587,3 +587,31 @@ fn a_timid_escort_runs_from_the_drawn_weapon_and_then_leads_on() {
     let served = s.app.world().resource::<AiDirectives>().get(ActorKey(FRIEND.0)).is_some_and(|d| d.serving().is_some());
     assert!(left < 1.5 && !served, "there and done: {left} m, served {served}");
 }
+
+/// The place an arrival without ground goes back to is a spot in the world it names, in every frame of a real fade: the
+/// new world is the active one before the body is there.
+#[test]
+fn the_place_last_stood_on_is_never_the_old_spot_in_the_new_world() {
+    #[derive(Resource, Default)]
+    struct Seen(Vec<Location>);
+    let mut s = scene();
+    let player = s.player;
+    s.app.world_mut().entity_mut(player).insert(PlayerBody);
+    s.app
+        .insert_resource(PlayerMode { on: true, paused: false, body: Some(player), last_ground: None })
+        .init_resource::<ArrivalSpot>()
+        .init_resource::<Physics>()
+        .init_resource::<Seen>()
+        .add_systems(Update, fall_guard())
+        .add_systems(Last, |spot: Res<ArrivalSpot>, mut seen: ResMut<Seen>| seen.0.extend(spot.1.iter().map(|s| s.0.clone())));
+    s.settle();
+    s.travel(&landing());
+    s.travel(&Location::new(outside(), home()));
+    let seen = std::mem::take(&mut s.app.world_mut().resource_mut::<Seen>().0);
+    for (ws, spot) in [(outside(), home()), (inside(), landing().pos)] {
+        let there: Vec<_> = seen.iter().filter(|l| l.worldspace == ws).collect();
+        assert!(!there.is_empty(), "stood in {}", ws.as_str());
+        let off = there.iter().map(|l| l.pos.delta_f32(spot).length()).fold(0.0, f32::max);
+        assert!(off < 0.5, "{off} m from where the player stood in {}", ws.as_str());
+    }
+}

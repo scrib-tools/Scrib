@@ -12,7 +12,7 @@
 
 use mw_rpg::{LevelledRoll, MwSheets, Target, gold_as_001, initial_items};
 use sf_records::RecordId;
-use sf_rpg::{ActorKey, Attrs, ConversationCtx, RpgCommand, RpgEvent};
+use sf_rpg::{ActorKey, Attrs, ConversationCtx, Holder, RpgCommand, RpgEvent};
 use tes3::esp::LeveledItem;
 
 use super::Rpg;
@@ -23,10 +23,15 @@ impl Rpg {
         let holder = self.content.target(ctx, target, &self.script_locals);
         let given = self.script_gives(holder, item, count, crate::inventory::player_level(sheets));
         let mut events = Vec::new();
-        if let Some((holder, inv)) = self.character(ctx, target, sheets) {
-            for (item, count) in given {
-                events.extend(inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() }).unwrap_or_default());
-            }
+        // Nobody the talk knows (a creature): what it is given is kept, without what its record carries.
+        let known = self.character(ctx, target, sheets).map(|(holder, _)| holder);
+        let Some(to) = known.or(holder.map(Holder::Actor)) else { return events };
+        let inv = match to {
+            Holder::Actor(key) => self.state.inventories.entry(key).or_default(),
+            Holder::Player(_) => &mut self.state.pc,
+        };
+        for (item, count) in given {
+            events.extend(inv.apply(RpgCommand::AddItem { holder: to, item, count, attrs: Attrs::new() }).unwrap_or_default());
         }
         events
     }

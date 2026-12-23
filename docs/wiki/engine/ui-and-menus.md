@@ -33,6 +33,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
+- **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
+  Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
+  the word as it is. No list in the game. One more word = field, row, line in the game's `.ftl`; without the row the crate does not compile, without the
+  line `mw_rpg_bevy` `stock_words_tests` names it. `leave.rs` `questions` words the two leave questions again while the pause menu is open. An open
+  screen shows a new language only where it reads its labels each frame (questions, values); buttons and titles made at opening wait for the next one.
 - **Themes**: `ui.theme` records of every loaded mod (the game's: `bevyrrowind/base/records/ui_themes.ron`), taken by `mw_boot_bevy/src/ui_theme.rs` `add`
   (`UiRegistry::set_looks`; again after a saved record file in dev builds). `based_on` puts the base's sheets first in the same layer
   (`UiRegistry::theme_chain`); an unknown base or a circle is left out and warned once. The pick is `ui.theme.active`
@@ -45,11 +50,6 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   nothing in bevy_flair 0.9). `styles_loading` in a record gives the loading screen the sheet (`theme.rs` `style_loading`); without it the sheet's `.sf-loading*`
   rules reach nothing. Still pictures: item icons until the drawn item is ready, pictures in books, videos, the main menu's own looks.
 - **The game's sheet**: `ui/morrowind/theme.css` plus tokens read from `Morrowind.ini` (`ui_theme.rs` `tokens`) and the packed frames (`FRAMES_IMPORT`).
-- **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
-  Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
-  the word as it is. No list in the game. One more word = field, row, line in the game's `.ftl`; without the row the crate does not compile, without the
-  line `mw_rpg_bevy` `stock_words_tests` names it. `leave.rs` `questions` words the two leave questions again while the pause menu is open. An open
-  screen shows a new language only where it reads its labels each frame (questions, values); buttons and titles made at opening wait for the next one.
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.
@@ -64,7 +64,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
   `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
-- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
+- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Character, Magic, Journal, Rest, Save, Load, Options,
   Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
@@ -100,6 +100,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
   `DialogueView::notice(text)` adds a line nobody says (`EntryKind::Notice`, class `notice` as the journal's); it is scrolled to
   unless the step brought a spoken line, which is read from its top.
+  Under the name, how much the speaker likes the player: `DialogueView::set_standing(Option<Standing>)`, a bar and its number
+  (`ScreenLabels::standing`), no focus, no clicks, no gap without one. Switch `ui.dialogue.standing`, read by the host; off in the game.
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
   nodes exist (a cell spawned this frame binds next frame), rows spawn at their place; icons show at open (IV-1).
   Use on a weapon/armour/clothing/tool toggles equip (`mw_rpg_bevy/src/item_use.rs`, `MwEquipRules`); the avatar's
@@ -144,6 +146,15 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
+- **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
+  its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
+  the look stick zoom (locomotion-and-action.md); Toggle POV keeps Tab and an empty pad slot. The journal
+  opens by its action (J, no pad button) or the pause menu's Journal entry (`mw_rpg_bevy/src/dialogue/journal_open.rs`, `JournalOpen`).
+- **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
+  (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
+  parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
+  `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `mw_player_bevy/src/menu_cursor.rs`.
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
@@ -197,7 +208,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   In play the body's `ActionMoveLimit` (`mw_player_bevy/src/encumbrance.rs`, rule `mw_combat::load::LoadParams::move_limit`,
   tunables `inventory.load.*`) refuses Sprint, scales speed and sprint/jump stamina (inventory.md "Weight").
 - **An item's magic** (`mw_rpg_bevy/src/item_magic.rs`): `ItemMagic::over(&catalog)` adds how it is cast, charge left of full and the effects
-  to `ItemInfo::line` (several lines) in every window that lists items; words from the magic window's `Page::item`. A new item window wraps its catalog too.
+  to `ItemInfo::line` (several lines) in every window that lists items; words from the magic window's `Page::item`. While the switch of
+  its kind is off, or nothing carries it there (a target spell while `magic.bolt.enabled` is off; ammunition), the first line says it does nothing yet. A new item window wraps its catalog too.
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
   item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
   trade windows keep the window cells and the same tabs without Equipped.
@@ -240,7 +252,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   `StageBackdrop` blends it from the bag's scrim to the chosen `inv.backdrop` row (`BackdropChoice`; add a background = a row: colour, image, glow colour/strength/reach, `dim`
   factor). The leaving page is placed one width from the arriving one (`slide::advance_leaving`, after `UiMotionSystems`). Slot mark: node `sf-wear-mark`, style `.sf-wear-mark` in the
   theme with `--quiet-mark-color/-width` (kind = which `border-*-width` sides the rule sets). A click on a slot selects; right click / X (`Context3`) takes off what it wears.
-- **Drop** (INV4): an `inv.category` row lists it under `more` (`SideVerb`), which can never be the main action. `UiAction::Context1` -> `InventoryIntent::Drop` (a stack opens the shared count dialog, `CountFor`) -> `DropItemRequest` -> `item_drop.rs` `apply_item_drops`: place (`drop_place`, `items.drop.*`), bag to overlay in one step, answer. `LooseMark` lets another host (crime: stolen lots, blob `mw.stolen`) keep its mark on the placement and `shrink` it when one piece of a dropped stack breaks (`breakable.rs` `take_out` lays the rest again as a new placement). A change to a dropped item never stamps it (`PlacementOverlay::mark_change`); an item with no model is refused (`inventory-refuse-no-model`).
+- **Drop** (INV4): an `inv.category` row lists it under `more` (`SideVerb`), which can never be the main action. `UiAction::Context1` -> `InventoryIntent::Drop` (a stack opens the shared count dialog, `CountFor`) -> `DropItemRequest` -> `item_drop.rs` `apply_item_drops`: place (`drop_place`, `items.drop.*`), bag to overlay in one step, answer. `LooseMark` lets another host (crime: stolen lots, blob `mw.stolen`) keep its mark on the placement and `shrink` it when one piece of a dropped stack breaks (`breakable.rs` `take_out` lays the rest again as a new placement). The pieces keep their condition, charge and other properties (`mw_interaction` `LooseItem`); `name_lying` adds a filled gem's soul to the use prompt's name. A change to a dropped item never stamps it (`PlacementOverlay::mark_change`); an item with no model is refused (`inventory-refuse-no-model`).
 - **Eat** (INV5): the `ingredient` category lists Use as "Eat"; `item_use.rs` `apply_item_use` branches on INGR: `mw_effects::map_ingredient` (OpenMW 0.49.0 `rollIngredientEffect`, first effect only, roll 0 to 99 from the seeded rolls, a miss uses the piece up, no first effect or no MGEF refuses). Sound `Swallow` through the `inventory.use.ingredient` feel row.
 - **Pictures** (P1b): `ItemInfo::{model, keywords}` -> `ItemPicture` on the node (`set_picture`, `sf_ui_screens/src/inventory.rs`) -> `sf_item_pictures_bevy` `show` (PostUpdate, after the layout) -> `Pictures::ask` (`sf_picture_bevy`). Game side `mw_rpg_bevy/src/item_pictures.rs`: model path, rows, texture stamp, folder `<cache>/pictures`. One more kind of item: an `inv.icon_rule` row. Container and trade windows keep their icons. A query of "the" camera says which (`tools/camera-census.mjs`).
 - **On the body** (INV6b): `item_use.rs` `wear_equipped` writes the worn items (no hands, no ammunition) to the avatar's `CharacterState::worn`; the character rebuilds
@@ -257,6 +269,8 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 **Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic (columns of sections of rows, a progress line, one detail line); the host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`). Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).
 
 **Magic window** (U-P6): the same `sheet_screen`, with rows that can be chosen: a `SheetRow` with a `key` sends `SheetRowChosen { screen, key }` on click or confirm; `chosen` draws the mark at its start (`sf-sheet-mark`, class `chosen`), `muted` makes it quiet (class `muted`, colour in the theme sheet). The mouse focuses the row it comes over, not one that scrolls under it at rest. Host `mw_rpg_bevy::magic_window`, opened by the pause menu's Magic entry, no key; the world pauses. Groups are `sf.effects.book_section` records (`sf_effects::page::arrange`, `bevyrrowind/base/records/magic_window.ron`), the screen's record is `bevyrrowind/base/ui/screens.ron`. A pick is `PickSpell` (`mw_rpg_bevy::cast::readied`): `Readied` shows it at once, the book's selection follows on the next fixed tick (after closing). A quiet row's first line says why: it only flies (`magic-not-yet`, cannot be picked), no effect of it is built (`magic-no-effect`), or the caster is refused now (`spell-*`); the last two can be picked. Items cast by hand (`CastItems::iter`, none while `magic.items.enabled` is off) are listed by the sections that name what a cast costs (`items: [Charge]` or `[Piece]`), a row per stack with the charge left of the full one or the count; the pick is `PickItem`, which wears the item in the paused world too. Their row key is `ITEM <stack>`: ids are lower case, so no spell has it. Several `SheetScreen`s can exist: each host filters on its `UiScreenRoot` id.
+
+**Repair screen** (off with `self_repair.enabled`): the same `sheet_screen` again, no part of its own: host `mw_rpg_bevy::self_repair_screen` over `self_repair`'s session, both end together (`follow`). A piece's row key is its stack's number, so choosing it is one try. A sheet's focus is a place, not a key: a host whose rows come and go moves it after writing the model (`settle`: the row it was on, else the one now there, else the last, else Close). The result stands in every row's `detail`, so the mouse never hides it.
 
 **Composing screen** (spellmaking, off with `spellmaking.enabled`): `sf_ui_screens::compose_screen` is generic: options with a mark on the left (a question takes their place), entries on the right with the open one's values and Done/Remove under it, totals, a name field, Make, Close; the app fills `ComposeScreenModel`, the screen sends `ComposeIntent`. `ComposeScreen::settle` moves the focus when parts appear or go (a question's first answer, an entry's first value, back to where it came from). It takes Back itself (`UiHandlesBack`): question, values, then `Close`. A held left or right repeats one step at a time (`NavRepeat`). The host is `mw_rpg_bevy::dialogue::spellmaking_screen` over `spellmaking`'s session; both end together (`follow`), and the world goes on as in the conversation under it. Shared by several screens (`widgets.rs`): `text_field`, `spawn_slider`, `column`, `line`, `scroll_box`.
 

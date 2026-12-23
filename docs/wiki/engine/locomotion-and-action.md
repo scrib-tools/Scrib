@@ -18,7 +18,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   serde with integer clocks and no singleton player (`state.rs`), so it is net-ready.
   A warped traversal moves without collision: one stopped halfway (a blow, a knockdown) is put at the nearest clear
   place between its two ends (`sf_controller/src/clear.rs`, called in `sf_action_bevy` `move_bodies`), and a body
-  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`). Any body, the player too.
+  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`; live switch `move.edge_slide.enabled`). Any body, the player too.
   The walk button (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`; Caps Lock in `mw_controls_bevy`) caps the sampled stick just under
   `run_threshold`, so keys walk as a light analog stick does; sprint and sneak keep their gait.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:
@@ -45,6 +45,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Bevy glue**: `sf_controller_bevy/src/lib.rs:1-40` (`Drive`, `Step`, then `Feed` in `AnimSystems::Probe`: velocity,
   moved delta, turn rate into each `Animator`). `ControllerSettings` `:259` (`moving_speed`, `run_speed`,
   `foot_probes`).
+- **Arrivals** (door, trip, load, first spawn): `mw_player_bevy/src/lib.rs` `await_ground` holds the body until the collision is in, then puts it on
+  the ground. Nothing below at all: the nearest ground in sight within 32 m (`near_ground`), else once back to where the player last stood
+  (`ArrivalSpot`), else any ground near (BG-33). Falls into the void come back through the same path (`guard_fall`).
 - **Player feel**: `bevyrrowind/crates/mw_player_bevy/src/feel.rs:15-33` (accel half-life 0.07 s, brake 0.05 s,
   turn 720/1080/480/540 deg/s walk/run/sprint/sneak, gravity 18). `avatar.rs:213-289` feeds the graph (parameters,
   drive, foot probes) from the **drawn** root; velocity is a finite difference of the drawn root (`:230-252`,
@@ -56,6 +59,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `update_look` `:378`.
 - **First-person eye**: a fixed eye (`eye_height` 1.62 m, `eye_forward` 0.12 m, pitch +-85 deg;
   `sf_camera_bevy/src/lib.rs:118-131`, used at `:502-518`). It is not yet the head joint and ignores actor height.
+- **Zoom and view switch** (`sf_camera_bevy/src/lib.rs` `zoom_button`, `zoom_by`): the wheel zooms the third-person arm; a pad's `CameraZoomHold`
+  let go within `camera.zoom.tap_s` switches the view, held longer `CameraZoomStick` (the look stick's vertical axis, read before the look and
+  not taken from it) zooms at `camera.zoom.stick_rate` while the look holds still, locked on too. `CameraToggleView` (Tab) switches on press.
 - **First-person eye rig (written 2026-12-17, never compiled or run; `camera.fp.rig` off = the fixed eye above and the old facing)**:
   the maths in `sf_camera/src/eye.rs` (eye on the head joint, steadied, pushed off walls) and `feel.rs` (landing dip, roll, push,
   footfall pulse, wider view, arms lag), the shell in `sf_camera_bevy/src/lib.rs` `update_rig`, the player host in
@@ -65,7 +71,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
-- **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
+- **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
+  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, not yet acted on), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
@@ -87,7 +94,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   In the game (`mw.combat.ranged.npc.enabled`, off): `mw_player_bevy/src/fighter_arms.rs` gives an NPC the sheet of the weapon it holds and keeps
   its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
   `thrown.ron`. People of the world: weapon and quiver come once from the record's own roll, the one its body is dressed from
-  (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`), and `AiCombatReach` brings them to the band's far edge, where a
+  (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`). For somebody placed the quiver is the count of its store
+  (`shot.rs` `sync_quivers`; `loose` takes the piece there): saved, searched, not filled again by a body spawned anew. `AiCombatReach` brings them to the band's far edge, where a
   walker is promoted.
   `sf_combat_bevy/src/shot_line.rs` (part of the projectile plugin) says what is in the way (`ShotLine`: world, ally): no draw starts
   without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
@@ -104,7 +112,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
   the nearest body within `seek` and `cone`). The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). An NPC picks a move from as far as that blade lands on its
-  target's limbs (`sf_combat/src/npc.rs` `blade_reach`, less `combat.npc.pick.reach_inset_m`; a tactics row's own `reach` wins). A row that lands on no one logs one `combat whiff:` line
+  target's limbs (`sf_combat/src/npc.rs` `blade_reach`, less `combat.npc.pick.reach_inset_m`; a tactics row's own `reach` wins). Up and down it goes as far as the blade does (`blade_heights`), at least `combat.npc.pick.height_reach_m`. A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
   (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`: every character with `Lockable` (the game's `npc_fighters.rs` gives it to each promoted fighter), one who fights before a bystander, the cone from the camera's distance (`combat.lock.view_back`); soft aim `sf_combat/src/aim.rs:61`, never a bystander; Morrowind sheets
   `bevyrrowind/base/combat/movesets/sword_1h.ron` (windows live on the slot: moves share a slot only with the
@@ -174,8 +182,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   position command stays alive (no circling). The braking numbers are the body's mover's: `step_params`
   (`sf_action_bevy/src/lib.rs`) fills `CharacterParams::arrival` and `halflife_velocity` each tick from
   `ActionBody::params`. Real seats, real clips: every stance sits (`mw_exterior_bevy/src/sit_repro_tests.rs`, ignored).
-- **Bodies block each other.** Action bodies among themselves: `sf_action_bevy` `block_actors`. Everybody a `Mover` moves blocks an
-  action body through `OtherBodies`, filled each tick by `mw_walkers_bevy/src/body_block.rs`; only the action body gives way (BG-28).
+- **Bodies block each other.** Action bodies among themselves: `sf_action_bevy` `block_actors`. Action bodies and `Mover`s (townspeople)
+  block each other both ways through two lists `sf_physics_bevy/src/body_block.rs` fills each tick (`OtherBodies` for the first,
+  `BlockingBodies` for the second): whoever walks into the other goes back, one that stands is never pushed (BG-28, BG-431). A mover
+  of another worldspace says so with `BodySpace`.
 - **Slot aliases and seats** (AN26c): a rule names fixed slots (`interact.sit.enter|loop|exit`, `SEAT_RULES`); a character's
   `ActionAliases` (`sf_action_bevy/src/lib.rs:136`, `sf_action::SlotAliases` in `sf_action/src/alias.rs`) maps a rule slot to the clip
   slot to time and warp with (`Aliased` source in `step_actions`); `ActionOutput::slot` stays the rule's. The seat binder
@@ -192,7 +202,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 **Shooting** (`mw.combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
 `withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
 struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
-`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is filled by
+`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. The shot carries the skill it left with (`Shot::note`, handed back as
+`HitLanded.note`, read by `mw_player_bevy/src/skill_use.rs`): what the shooter holds when it lands does not matter. `Command.aim` is filled by
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring

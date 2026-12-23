@@ -50,6 +50,7 @@ pub mod notify;
 pub mod profile;
 pub mod reader;
 pub mod router;
+pub mod scroll;
 pub mod settings;
 pub mod text_measure;
 pub mod text_size;
@@ -96,6 +97,7 @@ pub use notify::{
     MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
+pub use scroll::{UiScrollEvent, UiScrollSpeed};
 pub use settings::{
     SettingChanged, UiMachineSettings, emit_setting_changes, load_machine_settings,
     sync_machine_settings,
@@ -268,6 +270,8 @@ impl Plugin for SfUiPlugin {
             .add_message::<UiActionEvent>()
             .add_message::<UiRebindEvent>()
             .add_message::<UiNavEvent>()
+            .init_resource::<UiScrollSpeed>()
+            .add_message::<UiScrollEvent>()
             .add_message::<SettingChanged>()
             .add_observer(router::record_activation)
             .add_systems(
@@ -312,6 +316,8 @@ impl Plugin for SfUiPlugin {
                     router::track_typing,
                     router::dispatch_actions.run_if(ui_input_open),
                     nav::navigate.run_if(ui_input_open),
+                    scroll::stick_scroll.run_if(ui_input_open),
+                    scroll::scroll_areas,
                 )
                     .chain()
                     .in_set(UiSystems::Dispatch),

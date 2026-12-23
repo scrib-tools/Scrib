@@ -93,6 +93,7 @@ pub mod setup_screen;
 pub mod sheet_screen;
 pub mod slide;
 mod stock_words;
+mod stick_scroll;
 pub mod sweet_spot_screen;
 pub mod theme;
 pub mod trade;
@@ -368,6 +369,7 @@ impl Plugin for SfScreensPlugin {
                     (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input, setup_screen::setup_screen_input.run_if(any_with_component::<SetupScreen>)),
                     main_menu::main_menu_input,
                     options::options_input,
+                    stick_scroll::scroll_by_stick,
                 )
                     .in_set(ScreenSystems::Input),
             )

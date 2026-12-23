@@ -51,11 +51,11 @@ const MAX: f32 = 50.0;
 const ALL: (f32, f32, f32) = (-5.0, -4.0, 7.0);
 const NOTHING: (f32, f32, f32) = (0.0, 0.0, 0.0);
 
-struct Rig {
-    app: App,
+pub(super) struct Rig {
+    pub(super) app: App,
     /// The player's sheet and body.
     hero: Entity,
-    body: Entity,
+    pub(super) body: Entity,
     rat: Entity,
 }
 
@@ -92,9 +92,15 @@ fn define(d: &mut RecordDb) {
 
 /// The player with a rat in front, and a body that can strike.
 fn rig() -> Rig {
+    rig_of(|_| {})
+}
+
+/// As [`rig`], with `more` records.
+pub(super) fn rig_of(more: impl FnOnce(&mut RecordDb)) -> Rig {
     let mut db = crate::effects::test_records::spell_db(&[]);
     let d = Arc::get_mut(&mut db).expect("not shared yet");
     define(d);
+    more(d);
     let mut clock = GameClock::default();
     // Only skipped time passes: the refill is exact.
     clock.paused = true;
@@ -118,7 +124,7 @@ fn rig() -> Rig {
 }
 
 impl Rig {
-    fn run(&mut self) {
+    pub(super) fn run(&mut self) {
         for _ in 0..3 {
             self.app.update();
         }
@@ -131,13 +137,13 @@ impl Rig {
         self.run();
     }
 
-    fn stat_op(&mut self, owner: StatOwner, key: &str, op: impl Fn(sf_stats_bevy::sf_stats::StatIdx) -> StatOp) {
+    pub(super) fn stat_op(&mut self, owner: StatOwner, key: &str, op: impl Fn(sf_stats_bevy::sf_stats::StatIdx) -> StatOp) {
         let stat = self.app.world().resource::<StatTableRes>().0.find(key).unwrap();
         self.app.world_mut().write_message(StatCommand::new(owner, CauseKind::Rules, vec![op(stat)]));
     }
 
     /// A fighter of a record, as the world places it.
-    fn spawn(&mut self, kind: &str, id: &str, key: u128) -> Entity {
+    pub(super) fn spawn(&mut self, kind: &str, id: &str, key: u128) -> Entity {
         let sheet = CombatSheet::of(StatOwner::Actor(ActorKey(key)));
         let e = self.app.world_mut().spawn((CharacterPlacement(PlacementId(key)), Character::record(kind, RecordId::new(id)), sheet)).id();
         self.run();
@@ -145,7 +151,7 @@ impl Rig {
     }
 
     /// The player holds `item`, as the moveset has it, from a stack of `count`.
-    fn wield(&mut self, item: &str, count: u32) {
+    pub(super) fn wield(&mut self, item: &str, count: u32) {
         let db = self.app.world().resource::<crate::inventory::ItemRecords>().0.clone();
         let loadout = &mut self.app.world_mut().resource_mut::<Rpg>().state.pc.loadout;
         let stack = loadout.add(RecordId::new(item), count, Attrs::new()).unwrap();
@@ -153,10 +159,11 @@ impl Rig {
         self.app.world_mut().entity_mut(self.body).insert(Wielded { weapon: Some(RecordId::new(item)), class: 0 });
     }
 
-    fn hit(&mut self, attacker: Entity, defender: Entity, guard: GuardResult) {
+    pub(super) fn hit(&mut self, attacker: Entity, defender: Entity, guard: GuardResult) {
         self.app.world_mut().write_message(HitLanded {
             raw: 0.0,
             absorbed: 0.0,
+            note: None,
             attacker,
             defender,
             hit: 0,

@@ -15,9 +15,9 @@
 //! 3. **Keys.** Per face, a hash of its static and of its dynamic casters (entity, mesh, bounds,
 //!    light-relative transform at 1 mm; a skinned or morphed dynamic caster adds the frame). The
 //!    light's pose is its move count, reach and near plane. `CarriedLight` or a move: moving.
-//! 4. **Plan.** [`LocalShadows::plan`] within `shadow.lamp.draws_per_frame` casters (unlimited
-//!    while [`LampCaptureWarmup`]); the component and the drawn faces' lists
-//!    (`CubemapVisibleEntities`) are written from it, listed casters marked view-visible.
+//! 4. **Plan.** [`LocalShadows::plan`] within `shadow.lamp.draws_per_frame` casters and
+//!    `shadow.lamp.static_faces_per_frame` faces (unlimited while [`LampCaptureWarmup`]); the
+//!    component and the drawn faces' lists (`CubemapVisibleEntities`) are written from it, listed casters marked view-visible.
 //! 5. **Feedback.** `PointShadowAtlasFeedback` (and [`LampShadowAtlasReports`]) into
 //!    [`LocalShadows::report`] / [`LocalShadows::lost`].
 //!
@@ -80,11 +80,12 @@ pub const LOG_EVERY_FRAMES: u64 = 120; // tunables: const (fixture: diagnostic l
 /// Folded into a GPU instance batch's caster key.
 const BATCH_TAG: u64 = 0xBA7C; // tunables: const (format: hash tag)
 
-/// `shadow.lamp.v2`, `shadow.lamp.draws_per_frame` and the fit tunables, bound live.
+/// `shadow.lamp.v2`, the two per-frame limits and the fit tunables, bound live.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct LocalShadowsSettings {
     pub v2: bool,
     pub draws_per_frame: u32,
+    pub static_faces_per_frame: u32,
     pub fit: Fit,
 }
 
@@ -109,6 +110,9 @@ pub(crate) fn add(app: &mut App) {
     app.register_tunables(policy::TUNABLES);
     let _v2 = app.add_tunable(&policy::V2).bind_resource(|s: &mut LocalShadowsSettings, v| s.v2 = v);
     let _draws = app.add_tunable(&policy::DRAWS_PER_FRAME).bind_resource(|s: &mut LocalShadowsSettings, v| s.draws_per_frame = v);
+    let _faces = app
+        .add_tunable(&policy::STATIC_FACES_PER_FRAME)
+        .bind_resource(|s: &mut LocalShadowsSettings, v| s.static_faces_per_frame = v);
     let _fill = app.add_tunable(&policy::FIT_FILL).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.fill = v);
     let _hyst = app.add_tunable(&policy::FIT_HYSTERESIS).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.hysteresis = v);
     let _floor = app.add_tunable(&policy::QUEUE_FLOOR).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.queue_floor = v);
@@ -551,7 +555,11 @@ fn local_shadows(
             faces: face_inputs(h, frame, seen),
         });
     }
-    let budget = if inputs.warmup.is_some_and(|w| w.0) { None } else { Some(inputs.settings.draws_per_frame) };
+    let budget = if inputs.warmup.is_some_and(|w| w.0) {
+        None
+    } else {
+        Some(policy::DrawBudget { casters: inputs.settings.draws_per_frame, faces: inputs.settings.static_faces_per_frame })
+    };
     let core = state.core.as_mut().expect("created above");
     let plans = core.plan(&cfg_inputs, budget);
     log_ready(&mut state.lights, &plans, frame);

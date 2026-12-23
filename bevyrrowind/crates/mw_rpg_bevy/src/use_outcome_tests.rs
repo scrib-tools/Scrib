@@ -30,8 +30,16 @@ const BASE: &str = r#"[
     define(kind: "sf.interact.verb", id: "bless", value: (label: "Bless")),
     define(kind: "sf.interact.verb", id: "guarded", value: (label: "Guarded")),
     define(kind: "sf.interact.verb", id: "odd", value: (label: "Odd")),
+    define(kind: "sf.interact.verb", id: "browse", value: (label: "Browse")),
+    define(kind: "sf.interact.verb", id: "peer", value: (label: "Peer")),
+    define(kind: "sf.interact.verb", id: "hum", value: (label: "Hum")),
+    define(kind: "sf.interact.verb", id: "hush", value: (label: "Hush")),
+    define(kind: "sf.interact.outcome", id: "hum", value: (verb: "hum", adds: { "humming": UntilRemoved }, sound: "splash", held: ())),
+    define(kind: "sf.interact.outcome", id: "hush", value: (verb: "hush", removes: ["humming"])),
+    define(kind: "sf.interact.outcome", id: "browse", value: (verb: "browse", opens: "made_up_screen")),
+    define(kind: "sf.interact.outcome", id: "peer", value: (verb: "peer", opens: "no_such_screen")),
     define(kind: "sf.interact.def", id: "basins", value: (verbs: {
-        "fill": (), "drink": (), "bless": (), "guarded": (), "odd": (),
+        "fill": (), "drink": (), "bless": (), "guarded": (), "odd": (), "browse": (), "peer": (), "hum": (), "hush": (),
     })),
     define(kind: "sf.interact.bind", id: "basins", value: (match: (prefix: "basin_"), def: "basins")),
     define(kind: "sf.interact.outcome", id: "fill", value: (
@@ -218,7 +226,7 @@ fn an_effect_plays_at_the_object_and_only_the_players_own_use_is_a_gesture() {
     });
     let at = WorldPos::from_f64(bevy_math::Vec3::from(AT).as_dvec3());
     let effect = PlayFx::new(RecordId::new("ripples"), FxPlace::World(at));
-    let gesture = UseGestureAsked { clip: Some("sip".into()), at };
+    let gesture = UseGestureAsked { clip: Some("sip".into()), at, held: None };
     use_it(&mut app, "drink");
     let shown = std::mem::take(&mut *app.world_mut().resource_mut::<Shown>());
     assert_eq!((shown.0, shown.1), (vec![gesture], vec![effect.clone()]));
@@ -228,6 +236,26 @@ fn an_effect_plays_at_the_object_and_only_the_players_own_use_is_a_gesture() {
     frames(&mut app);
     let shown = app.world().resource::<Shown>();
     assert_eq!((shown.0.len(), shown.1.as_slice()), (0, [effect.clone(), effect].as_slice()));
+}
+
+/// Only a screen somebody gave its name to, and only for the player's own hand.
+#[test]
+fn a_screen_is_asked_for_by_the_players_own_use_alone() {
+    #[derive(Resource, Default)]
+    struct Asked(Vec<UseScreenAsked>);
+    let mut app = app();
+    app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<UseScreenAsked>, mut asked: ResMut<Asked>| asked.0.extend(m.read().cloned()));
+    use_it(&mut app, "browse");
+    assert!(app.world().resource::<Asked>().0.is_empty(), "no such screen yet");
+    add_screen(&mut app, "made_up_screen");
+    use_it(&mut app, "browse");
+    let asked = UseScreenAsked { player: PlayerId::HOST, screen: "made_up_screen".into(), target: BASIN };
+    assert_eq!(app.world().resource::<Asked>().0, [asked]);
+    use_it(&mut app, "peer");
+    press(&mut app, NPC_HANDLE, "browse");
+    app.world_mut().write_message(ScriptActivate { target: Handle(BASIN.0), actor: PLAYER, verb: Some(TagId::of("browse")) });
+    frames(&mut app);
+    assert_eq!(app.world().resource::<Asked>().0.len(), 1);
 }
 
 #[test]
@@ -285,4 +313,50 @@ fn a_scripts_use_nobody_pays_changes_nothing() {
     bottles(&mut app, 1);
     script(&mut app, None);
     assert_eq!((count(&app, MISC_ITEM), count(&app, RESTORE_HEALTH_POTION), state(&app, "rippling")), (0, 2, true));
+}
+
+/// A use that goes on is heard as a loop at its object, wherever the origin is, and fades when the use is over; the
+/// voice is the audio plugin's part and stood in for here.
+#[test]
+fn a_held_use_is_a_loop_at_the_object_until_it_is_over() {
+    use bevy_ecs::hierarchy::ChildOf;
+    use bevy_math::Vec3;
+    use bevy_transform::prelude::Transform;
+    use sf_audio_bevy::{LoopEmitter, Voice};
+    use sf_interaction_bevy::InteractionUser;
+
+    let mut app = app();
+    app.world_mut().spawn(InteractionUser { user: UserKey::Player(HOST_KEY), actor: PLAYER, priority: 200, tags: [].into_iter().collect() });
+    let emitters = |app: &mut App| {
+        let mut q = app.world_mut().query::<(Entity, &LoopEmitter, &Transform)>();
+        q.iter(app.world()).map(|(e, l, t)| (e, l.cue.clone(), t.translation)).collect::<Vec<_>>()
+    };
+    let stop = |app: &mut App| {
+        use_it(app, "hush");
+        frames(app);
+    };
+    use_it(&mut app, "hum");
+    assert!(app.world().resource::<Heard>().0.is_empty(), "no single sound");
+    let all = emitters(&mut app);
+    assert_eq!(all.len(), 1);
+    let (e, cue, at) = all[0].clone();
+    assert_eq!((cue, at), (RecordId::new("splash"), Vec3::new(4.0, 1.0, 5.0)));
+    let voice = Voice { sound: RecordId::new("splash"), bus: sf_audio_bevy::sf_audio::Bus::Sfx, base: 1.0, level: 1.0, target: 1.0, looping: true };
+    let voice = app.world_mut().spawn((voice, ChildOf(e))).id();
+    app.insert_resource(WorldOrigin::new(None, IVec3::ZERO));
+    app.update();
+    assert_eq!(emitters(&mut app)[0].2, Vec3::from(AT), "the origin moved, it did not");
+    assert!((app.world().get::<Voice>(voice).unwrap().target - 1.0).abs() < f32::EPSILON);
+    stop(&mut app);
+    assert!(app.world().get::<Voice>(voice).expect("fading").target.abs() < f32::EPSILON);
+    app.world_mut().despawn(voice);
+    app.update();
+    assert!(emitters(&mut app).is_empty());
+
+    // Left with the world, with no voice yet.
+    use_it(&mut app, "hum");
+    assert_eq!(emitters(&mut app).len(), 1);
+    sf_interaction_bevy::forget_world(app.world_mut());
+    app.update();
+    assert!(emitters(&mut app).is_empty());
 }

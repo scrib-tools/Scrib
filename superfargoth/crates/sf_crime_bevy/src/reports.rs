@@ -150,8 +150,9 @@ impl CrimeLaw {
         self.reports.values()
     }
 
-    /// Puts a loaded player's ledgers and open reports back (`crime_load`).
-    pub(crate) fn restore(&mut self, player: PlayerId, ledgers: Vec<(JurisdictionId, CrimeLedger)>, reports: Vec<Report>) {
+    /// Puts a loaded player's ledgers and open reports back (`crime_load`) at tick `now`: a report's age is not saved in
+    /// this session's ticks, so its timeout starts again.
+    pub(crate) fn restore(&mut self, player: PlayerId, ledgers: Vec<(JurisdictionId, CrimeLedger)>, reports: Vec<Report>, now: u64) {
         self.ledgers.retain(|(p, _), _| *p != player);
         self.reports.retain(|_, r| r.offender != player);
         for (j, l) in ledgers {
@@ -160,6 +161,7 @@ impl CrimeLaw {
         for mut r in reports {
             // The saved offender id may differ from this session's (a co-op join order): the key decides.
             r.offender = player;
+            r.born = now;
             self.next_report = ReportId(self.next_report.0.max(r.id.0 + 1));
             self.reports.insert(r.id, r);
         }

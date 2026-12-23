@@ -146,8 +146,8 @@ impl PartLookup for Content {
     fn part(&self, id: &RecordId) -> Option<&BodyPart> {
         self.parts.get(id)
     }
-    fn wearable(&self, id: &RecordId) -> Option<&Wearable> {
-        self.wearables.get(id)
+    fn wearable(&self, id: &RecordId) -> Option<std::borrow::Cow<'_, Wearable>> {
+        self.wearables.get(id).map(std::borrow::Cow::Borrowed)
     }
 }
 

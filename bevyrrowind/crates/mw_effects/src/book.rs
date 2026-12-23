@@ -79,6 +79,10 @@ impl MwSource {
             skill,
             cooldown: 0,
             recharge: self.recharge.map(Recharge::span),
+            travel: None,
+            casting: None,
+            cost_of: None,
+            triggers: Vec::new(),
         }
     }
 }

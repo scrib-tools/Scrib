@@ -423,3 +423,41 @@ fn measure_tick_cost() {
         whole.as_secs_f64() * 1e3 / f64::from(n)
     );
 }
+
+/// Each `magic.words.*` value set by hand reaches what the content compiles with.
+#[test]
+fn an_override_changes_what_words_may_do() {
+    use sf_effects::*;
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, sf_tunables_bevy::TunablesPlugin, SfEffectsPlugin));
+    let mut words = Words::default();
+    let mut word = |id: &str, word, cost_times| {
+        let data = WordData { title: String::new(), text: String::new(), word, tags: vec![], cost: 4.0, cost_times, max: 9, learn: Learn::Basic };
+        words.insert(id.into(), data);
+    };
+    word("me", Word::Travels { shape: Shape::OnSelf, casting: None }, 1.0);
+    word("hum", Word::Does { effect: "hum".into(), magnitude: (8.0, 8.0), duration_s: 0.0, area_m: 0.0 }, 1.0);
+    word("free", Word::Changes { fits: vec![], what: vec![] }, 0.0);
+    word("then", Word::Then { effect: "hum".into(), duration_s: 1.0, on: When::Struck, to: Toward::Me, when: vec![], chance: 1.0, cooldown_s: 1.0 }, 1.0);
+    let table = EffectTable::new(vec![EffectDef::new("hum", Archetype::Mark)]).unwrap();
+    let mut made = |set: Option<(&str, &str)>, sentence: &str| {
+        if let Some((name, value)) = set {
+            app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::SetBy::Console));
+        }
+        app.update();
+        app.update();
+        let words_of = sentence.split(' ').map(String::from).collect();
+        let spell = SpellData { title: String::new(), words: words_of, casting: None, cost: None, cost_of: None, skill: None, cooldown_s: 0.0, tags: vec![] };
+        compile(&"x".into(), &spell, &words, &table, &app.world().resource::<WordLimits>().0).map(|made| {
+            let main = &made[0];
+            (main.cost.unwrap(), main.effects.last().unwrap().magnitude.0)
+        })
+    };
+    let twice = "me hum hum free";
+    let (cost, second) = made(None, twice).unwrap();
+    assert_eq!((cost, second), (4.0 + 4.0 + 1.0, 8.0 * 0.7));
+    assert_eq!(made(Some(("magic.words.repeat_share", "0.5")), twice).unwrap().1, 4.0);
+    assert_eq!(made(Some(("magic.words.min_cost_share", "0.5")), twice).unwrap().0, 10.0);
+    assert!(made(None, "me then me hum").is_ok() && made(Some(("magic.words.max_then", "0")), "me then me hum").is_err());
+    assert!(made(Some(("magic.words.max", "3")), twice).is_err());
+}

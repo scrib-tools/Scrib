@@ -20,7 +20,8 @@
 //!   person, else the stick or facing) with line of sight, cast only for candidates in reach;
 //!   [`SoftAim`] carries it to `Sense::soft_target` (the attack's `Turn` windows aim at it).
 //! - **First person** (`Command::face_view`): no hard lock; a held one breaks, presses do nothing.
-//! - Not yet: switching by a stick flick (C4; `LockRequest::Next` already switches).
+//! - Not yet: switching by a stick flick (C4; `LockRequest::Next` already switches). It must ignore the stick while the
+//!   camera's zoom button is held (`sf_camera_bevy::CameraZoomHold`): the stick zooms then.
 
 use std::marker::PhantomData;
 

@@ -25,7 +25,7 @@ use mw_rpg::{
 };
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, PlayerId, RpgCommand, SessionState};
-use sf_rpg_ui::{ActionId, ActionOption, DialogueAction, DialogueRequest, DialogueView, fill};
+use sf_rpg_ui::{ActionId, ActionOption, DialogueAction, DialogueRequest, DialogueView, Standing, fill};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOwner};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
@@ -42,6 +42,9 @@ pub const SHOW_ODDS: Def<bool> = def!(bool "mw.persuasion.show_odds" = true)
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
+
+/// The top of the disposition scale as shown (`DialogueWindow::updateDisposition`: `setProgressRange(100)`).
+const HIGHEST_DISPOSITION: u32 = 100; // tunables: const (the formula's own scale, `mw_rpg::derived_disposition`)
 
 /// The Persuasion button's [`ActionId`] (its options' ids are in [`PERSUASION_OPTIONS`]).
 pub const PERSUASION_ACTION: &str = "persuasion";
@@ -177,12 +180,22 @@ impl Rpg {
         sheets: &dyn MwSheets,
         roll: u8,
     ) -> Option<PersuasionInput> {
-        let actor = self.content.actors.get(&speaker).filter(|a| a.facts.npc)?;
-        let disposition = {
-            let cx = self.content.disposition_ctx(&self.state, sheets, player, speaker, actor);
-            self.content.disposition.disposition(&cx)
-        };
+        let disposition = self.npc_disposition(player, speaker, sheets)?;
         persuasion_input(sheets, player, speaker, kind, disposition, roll)
+    }
+
+    /// `speaker`'s disposition towards `player` as every rule of the dialogue reads it; `None` unless a registered NPC.
+    fn npc_disposition(&self, player: PlayerId, speaker: ActorKey, sheets: &dyn MwSheets) -> Option<i32> {
+        self.content.actors.get(&speaker).filter(|a| a.facts.npc)?;
+        self.disposition_toward(speaker, sheets, player)
+    }
+
+    /// What the window shows of it under the name (`DialogueWindow::updateDisposition`, `OpenMW` 5ce1fd46, `mwgui/dialogue.cpp`
+    /// 789-819: NPCs only, the same derived number for the bar and the text); `None` for a creature, and while
+    /// [`Rpg::show_standing`] is off.
+    pub fn standing(&self, player: PlayerId, speaker: ActorKey, sheets: &dyn MwSheets) -> Option<Standing> {
+        let shown = self.show_standing.then(|| self.npc_disposition(player, speaker, sheets)).flatten()?;
+        Some(Standing::new(shown, HIGHEST_DISPOSITION))
     }
 
     /// `player`'s odds of a `kind` attempt on `speaker` now, permille ([`persuasion_odds`]: the
@@ -227,13 +240,14 @@ impl Rpg {
 
     /// The dialogue window's action buttons for `talk`'s speaker: Persuasion (NPCs only), then
     /// one button per service offer, as `OpenMW`'s `updateTopicsPane` lists them
-    /// ([`Rpg::service_actions`]). Called after every conversation step and every routed
-    /// action, so a bribe's enabled state follows the player's gold.
+    /// ([`Rpg::service_actions`]); and [`Rpg::standing`]. Called after every conversation step, every routed
+    /// action and every frame of a talk, so a bribe's enabled state follows the player's gold.
     pub fn refresh_actions(&self, talk: &Talk, view: &mut DialogueView, sheets: &dyn MwSheets) {
         let player = talk.session.ctx().player;
         let mut actions: Vec<DialogueAction> = self.persuasion_action(player, talk.speaker, sheets).into_iter().collect();
         actions.extend(self.service_actions(talk));
         view.set_actions(actions);
+        view.set_standing(self.standing(player, talk.speaker, sheets));
     }
 
     /// A pressed action button or submenu option ([`DialogueRequest::Action`]): a Persuasion

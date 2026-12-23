@@ -19,8 +19,10 @@ keybind-gameplay-walk = Walk
 keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
 keybind-gameplay-toggle_view = Toggle POV
+keybind-gameplay-zoom_hold = Toggle POV (tap), Zoom (hold)
 keybind-gameplay-inventory = Inventory
 keybind-gameplay-character = Character
+keybind-gameplay-journal = Journal
 keybind-gameplay-attack = Attack
 keybind-gameplay-heavy_attack = Heavy Attack
 keybind-gameplay-guard = Guard
@@ -58,6 +60,8 @@ dialogue-req-need = { $name } -/{ $need }
 dialogue-check-score = { $stat } { $have }/{ $dc }
 dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
+# How much the speaker likes you, beside its bar under the name (the words of sf_ui_screens ScreenLabels).
+dialogue-standing = { $value }/{ $highest }
 dialogue-persuasion-odds = [{ $percent }%] { $label }
 dialogue-subtitle = { $name }: { $text }
 dialogue-item-added = { $item } has been added to your inventory.
@@ -75,6 +79,7 @@ keybind-ui-nav_down = Menu Down
 keybind-ui-nav_left = Menu Left
 keybind-ui-nav_right = Menu Right
 keybind-ui-nav_stick = Menu Navigate
+keybind-ui-scroll_stick = Menu Scroll
 keybind-ui-confirm = Select
 keybind-ui-back = Back
 keybind-ui-tab_prev = Previous Tab
@@ -384,6 +389,7 @@ pause-main-menu = Main menu
 pause-level-up = Level up
 pause-character = Character
 pause-magic = Magic
+pause-journal = Journal
 pause-rest = Rest / Wait
 pause-hud-layout = HUD layout
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
@@ -412,6 +418,11 @@ object-touch-lever = Lever
 object-touch-gate = Gate
 object-touch-button = Button
 object-touch-stuck-lever = Rusty lever
+object-touch-mat = Sleeping mat
+object-touch-brewing-table = Brewing table
+object-touch-drumble = Drumble
+object-touch-knocking-board = Knocking board
+object-touch-wash-stand = Wash stand
 touch-bell-rung = The bell rings out.
 touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
 touch-basin-drunk = Cool water. You feel less tired.
@@ -419,6 +430,8 @@ touch-basin-filled = You fill the bottle.
 touch-cookpot-cooked = The brew thickens into a potion.
 touch-shrine-prayed = You feel blessed.
 touch-shrine-blessed = You are still blessed. Come back later.
+touch-wash-stand-washed = You wash your hands and face.
+touch-wash-stand-clean = You have only just washed.
 touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
 
 ## Notices while leaving (mw_exterior_bevy leave.rs).
@@ -448,7 +461,9 @@ inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
 inventory-verb-read = Read
+inventory-verb-recharge = Recharge an item
 inventory-verb-mix = Mix
+inventory-verb-repair = Repair
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all
@@ -492,6 +507,7 @@ container-take-all-owned = Steal all
 container-owned = { $name } (owned)
 inventory-value = Value
 inventory-owner = Owner
+self-repair-refuse-combat = You can't repair while enemies are fighting you
 inventory-refuse-nothing = Nothing to do with it here
 inventory-refuse-cannot = You can't use this
 inventory-refuse-broken = It is broken and has to be repaired first
@@ -600,6 +616,8 @@ rest-hours = { $hours ->
 chargen-step-name = Name
 chargen-step-race = Race
 chargen-step-sex = Sex
+chargen-step-head = Face
+chargen-step-hair = Hair
 chargen-step-class = Class
 chargen-step-birthsign = Birthsign
 chargen-step-review = Review
@@ -613,6 +631,9 @@ chargen-text-hint = Type a name, or take a suggested one. Suggestions follow you
 chargen-suggest = Suggest a name
 chargen-sex-female = Female
 chargen-sex-male = Male
+# A head or hair has no name of its own: its number in the list.
+chargen-head-option = Face { $n }
+chargen-hair-option = Hair { $n }
 chargen-skills = Skills
 chargen-gives = Gives
 chargen-specialization = Specialization
@@ -663,6 +684,8 @@ lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. E
 
 ## Crime (mw_crime_bevy witness.rs)
 crime-reported = Your crime has been reported. Bounty: +{ $amount } gold
+crime-stolen-refuse = Some of this is stolen, and the merchant will not buy it. Take it out of the offer to go on.
+crime-stolen-confiscate = You offered stolen goods to their owner, who takes them back.
 
 ## Casting (mw_rpg_bevy cast/readied.rs)
 spell-readied = { $name }
@@ -681,6 +704,20 @@ character-pool = { $now } / { $max }
 character-detail-next = { $percent }% of the way to { $next }
 character-detail-level = { $now } of { $total } skill increases towards level { $next }
 character-detail-changed = { $value } now, { $base } without effects
+
+# Recharging with a soul gem (mw_rpg_bevy::recharge)
+recharge-title = Recharge an item
+recharge-items = Items short of charge
+recharge-about = { $gem } with the soul of { $soul }, size { $size }. You have { $count }.
+recharge-none = None of your items is short of charge.
+recharge-done = { $item } got { $points ->
+    [one] { $points } point
+   *[other] { $points } points
+} of charge back.
+recharge-failed = That did not work. { $item } got no charge, and the soul is gone.
+recharge-last-gem = That was your last %s with this soul.
+recharge-refuse-combat = You cannot do that while someone is fighting you.
+recharge-refuse-empty = This gem holds no soul.
 
 # The magic window (records/magic_window.ron)
 magic-title = Magic
@@ -752,6 +789,26 @@ alchemy-nothing-in-common = These ingredients have no effect in common.
 alchemy-full = All four places are taken.
 alchemy-impossible = This cannot be brewed.
 alchemy-refuse-combat = You can't brew while enemies are fighting you
+
+# Repairing one's own gear (self_repair_screen.rs). The game's own words come first where its data has them.
+self-repair-title = Repair
+self-repair-about = Choose a piece to repair it. Every try takes one use of the tool.
+self-repair-pieces = Damaged gear
+self-repair-condition = { $condition } / { $best }
+self-repair-tool = Tool in use
+self-repair-tool-none = None
+self-repair-tool-state = { $uses-word }: { $uses }, { $quality-word }: { $quality }
+self-repair-uses = Uses
+self-repair-quality = Quality
+self-repair-close = Close
+self-repair-mended = { $item }: { $result } (+{ $points })
+self-repair-missed = { $item }: { $result }
+self-repair-success = Repair successful.
+self-repair-failed = Repair failed.
+self-repair-used-up = Your { $tool } is used up.
+self-repair-nothing-left = You have nothing left that needs repair.
+self-repair-no-tool = You have no other tool of this kind.
+self-repair-impossible = This cannot be repaired.
 
 # Spellmaking (dialogue/spellmaking.rs). The game's own words come first where its data has them.
 spellmaking-title = Spellmaking

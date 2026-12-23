@@ -17,9 +17,14 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
-State 2026-12-23 10:00 UTC: slices 1 to 3 of row 5 are built; a session is at work on the first start (setup screen).
+State 2026-12-23 10:00 UTC: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 is next; no session at work.
 **First: the first start** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok). Design: `bevyrrowind/docs/specs/setup.md`; sketch `docs/reviews/first-start-2026-12-23.html`.
-- **Slice 1** (framework: `sf_ui` `progress.rs`, `setup.rs`; `sf_ui_screens` `setup_screen.rs`, made-up steps): being built by an agent of the session of 10:00 UTC. In the log: committed or not.
+- **Slice 1 is built** (83f9a8866, aece8ccd4): `sf_ui` `progress.rs`, `setup.rs`, `setup_folders.rs`; `sf_ui_screens` `setup_screen.rs`, `setup_run.rs`, `setup_labels.rs`. No host opens it yet.
+  - A host: `sf_ui::setup::setup_steps(&db)`; `SetupRun::start(SetupPlan { steps, places, verbs, choices, rules })`, verbs by `SetupVerbs::default().with(name, check, action)`; `Finished` at once = no screen.
+    Else `SfScreensPlugin` + `SetupPlugin` + `SetupDriver::new(run)`, push `setup` with the root `(UiScreenRoot("setup".into()), SetupScreen::default())`, wait for `SetupEvent::Finished { complete }` or `Quit`.
+  - The game must bring: a `ui.screen` record `setup`, the `ui.setup_step` records, the words (ids in `stock_words.rs`, English in `setup_labels.rs`) in its `.ftl`, `SetupLabels` in `mw_rpg_bevy`'s `stock_words_tests`,
+    `sf_ui::progress::PROGRESS_TUNABLES` in the `CATALOG`, perhaps `.sf-setup*` rules in the sheets.
+  - Never run: drive letters on Windows, pasting, a real drop from the system, a real mouse hit.
 - **Slice 2, the real steps**, read from the code, not started:
   - `apps/bevyrrowind/src/main.rs` `run`, the arm without a command: `detect_install`, then `play`. Before `play`: `mods::load_content` gives the fingerprint; compare it with
     `Store::profile_fingerprint(profile_name(install))` (as `bake_status` in the app's `mods.rs`); no manifest products = Missing, another fingerprint = Changed and usable. Hand the loaded content on to `play`, or the start loads it twice.
@@ -33,7 +38,7 @@ State 2026-12-23 10:00 UTC: slices 1 to 3 of row 5 are built; a session is at wo
   - Options "Prepare again": `SettingKind::Action` rows are skipped by the options screen today (`options.rs:471`), so that needs a way to show one.
   - Stage words in `base/l10n/en/bevyrrowind.ftl`; weights in the record file are guesses until the laptop times a run.
 Then the everyday faults of slice 3, slice 4, row 6.
-Open from the review of 08:06 UTC: the message of an unreadable HUD layout may run out behind the loading screen (`tell_unread` in `mw_player_bevy/src/hud.rs`: wait for the loading screen too); what other lanes meet
+From the review of 08:06 UTC: what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
 
 Row 4 is built; its notes that still hold:
