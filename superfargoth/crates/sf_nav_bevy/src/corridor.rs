@@ -346,6 +346,20 @@ impl NavCorridor {
         }
     }
 
+    /// Moves the goal (someone it walks after) and asks for a path there, walking on along the corridor it has until
+    /// that path is in (as Detour's crowd does with a moved target). Without a corridor in the goal's worldspace, or
+    /// while another path is still asked for, this is [`Self::set_goal`].
+    pub fn move_goal(&mut self, goal: Location) {
+        let walks_on = self.pending.is_none() && !self.arrived && self.worldspace == goal.worldspace;
+        let Some(corridor) = self.corridor.as_mut().filter(|_| walks_on) else {
+            self.set_goal(goal);
+            return;
+        };
+        corridor.mark_needs_replan();
+        self.goal = Some(goal);
+        self.failed = None;
+    }
+
     /// Clears the active goal and stops following.
     pub fn clear_goal(&mut self) {
         self.goal = None;

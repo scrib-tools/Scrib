@@ -237,7 +237,8 @@ pub fn engage_fighters(
                     e.insert(NpcEngage { target });
                 }
                 if !ours {
-                    e.insert(AiEngaged);
+                    // Where it looked before the fight is the fight's now.
+                    e.insert(AiEngaged).remove::<NpcLook>();
                 }
             }
             None if ours => {

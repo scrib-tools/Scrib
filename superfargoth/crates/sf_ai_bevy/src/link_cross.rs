@@ -149,6 +149,14 @@ pub const LINK_WALKERS: Def<bool> = def!(bool "ai.nav.link.walkers" = false)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.nav.link.fighters`: [`LinkCrossSettings::fighters`].
+pub const LINK_FIGHTERS: Def<bool> = def!(bool "ai.nav.link.fighters" = false)
+    .help("Fighters follow a path to a target they cannot walk straight to, over navmesh links too, with their own moves")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LINK_TIMEOUT_S,
@@ -164,6 +172,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &LINK_LOAN_S,
     &LINK_PRESSES,
     &LINK_WALKERS,
+    &LINK_FIGHTERS,
 ];
 
 /// How bodies cross links (bound live from [`TUNABLES`]).
@@ -182,6 +191,8 @@ pub struct LinkCrossSettings {
     pub loan_s: f32,
     /// Whether walkers route over links: their host reads it, and lends them the body.
     pub walkers: bool,
+    /// Whether fighters follow a path to their target ([`crate::chase`]) and route over links: their host reads it too.
+    pub fighters: bool,
 }
 
 impl Default for LinkCrossSettings {
@@ -202,6 +213,7 @@ impl Default for LinkCrossSettings {
             body_wait_s: LINK_BODY_WAIT_S.default_value(),
             loan_s: LINK_LOAN_S.default_value(),
             walkers: LINK_WALKERS.default_value(),
+            fighters: LINK_FIGHTERS.default_value(),
         }
     }
 }
@@ -283,6 +295,7 @@ impl Plugin for LinkCrossPlugin {
         let _loan_s = app.add_tunable(&LINK_LOAN_S).bind_resource(|s: &mut LinkCrossSettings, v| s.loan_s = v);
         let _presses = app.add_tunable(&LINK_PRESSES).bind_resource(|s: &mut LinkCrossSettings, v| s.rules.presses = v);
         let _walkers = app.add_tunable(&LINK_WALKERS).bind_resource(|s: &mut LinkCrossSettings, v| s.walkers = v);
+        let _fighters = app.add_tunable(&LINK_FIGHTERS).bind_resource(|s: &mut LinkCrossSettings, v| s.fighters = v);
     }
 }
 

@@ -147,6 +147,20 @@ fn the_arrive_radius_binds_from_the_store_and_changes_the_steer() {
     assert!((steer.gait - 0.5).abs() < 1e-4, "0.1 m over the overridden 0.2 m: {steer:?}");
 }
 
+/// What it looked at before a fight (a guard turning back to its post) does not turn it away in the fight.
+#[test]
+fn a_fight_ends_an_older_look() {
+    let mut app = app();
+    let npc = fighter(&mut app, 1);
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    app.world_mut().entity_mut(npc).insert(NpcLook(wpos(Vec3::NEG_Z)));
+    hit(&mut app, npc, target);
+    steps(&mut app, 3);
+    let w = app.world();
+    assert!(w.get::<AiEngaged>(npc).is_some() && w.get::<NpcLook>(npc).is_none());
+}
+
 /// BG-419: a target that steps around a fighter (which only a brain in reach would turn) is still its target 60 s later;
 /// with `ai.perception.keep_m` 0 the fight is over by then, with the target standing beside it.
 #[test]

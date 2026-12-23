@@ -85,9 +85,9 @@ fn rules() -> ActionRules {
     ActionRules { rules: b.build().unwrap(), slots: Box::new(slots) }
 }
 
-type Block = (Vec3, Vec3);
+pub(crate) type Block = (Vec3, Vec3);
 
-fn block(x0: f32, z0: f32, x1: f32, z1: f32, top: f32) -> Block {
+pub(crate) fn block(x0: f32, z0: f32, x1: f32, z1: f32, top: f32) -> Block {
     (Vec3::new(x0, -1.0, z0), Vec3::new(x1, top, z1))
 }
 
@@ -95,7 +95,7 @@ fn ws() -> WorldspaceId {
     WorldspaceId::new("yard")
 }
 
-fn loc(p: Vec3) -> Location {
+pub(crate) fn loc(p: Vec3) -> Location {
     Location::new(ws(), WorldPos::ORIGIN.offset(p))
 }
 
@@ -124,7 +124,7 @@ fn yard(blocks: &[Block], kind: TraverseKind) -> App {
 }
 
 /// [`yard`] with links of all these kinds, and `unseen` blocks the navmesh knows nothing of.
-fn yard_with(blocks: &[Block], unseen: &[Block], kinds: &[TraverseKind]) -> App {
+pub(crate) fn yard_with(blocks: &[Block], unseen: &[Block], kinds: &[TraverseKind]) -> App {
     let only = |k: TraverseKind, band: (f32, f32)| if kinds.contains(&k) { band } else { (0.0, 0.0) };
     let envelope = TraverseEnvelope {
         mantle: only(TraverseKind::Mantle, (0.54, 2.25)),
@@ -171,7 +171,7 @@ fn yard_with(blocks: &[Block], unseen: &[Block], kinds: &[TraverseKind]) -> App 
     app
 }
 
-/// The body's own driver: its corridor's way on the stick, unless something else operates it.
+/// The body's own driver: its corridor's way on the stick, unless something else operates it or it fights.
 #[allow(clippy::needless_pass_by_value)]
 fn follow(
     time: Res<Time>,
@@ -179,7 +179,7 @@ fn follow(
     settings: Res<NavCorridorSettings>,
     meshes: Res<NavMeshes>,
     mut queries: ResMut<NavQueries>,
-    mut bodies: Query<(&mut NavCorridor, &mut ActionCharacter, &ActionBody, Has<Operated>)>,
+    mut bodies: Query<(&mut NavCorridor, &mut ActionCharacter, &ActionBody, Has<Operated>), Without<crate::AiCombat>>,
 ) {
     for (mut nav, mut c, body, operated) in &mut bodies {
         let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false };
@@ -192,7 +192,7 @@ fn follow(
     }
 }
 
-fn walker(app: &mut App, id: u64, at: Vec3, goal: Vec3) -> Entity {
+pub(crate) fn walker(app: &mut App, id: u64, at: Vec3, goal: Vec3) -> Entity {
     let mut nav = NavCorridor::new(ActorKey(id.into()), H, ws(), 2.0).with_filter(QueryFilter::default().with_links());
     nav.set_goal(loc(goal));
     let c = ActionCharacter::new(CharacterId(id), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
@@ -200,7 +200,7 @@ fn walker(app: &mut App, id: u64, at: Vec3, goal: Vec3) -> Entity {
     app.world_mut().spawn((nav, c, body)).id()
 }
 
-fn feet(app: &App, e: Entity) -> Vec3 {
+pub(crate) fn feet(app: &App, e: Entity) -> Vec3 {
     WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(e).unwrap().loco.position)
 }
 
@@ -210,7 +210,7 @@ fn drawn(app: &App, e: Entity) -> Vec3 {
     WorldPos::ORIGIN.delta_f32(body.poses().1.position) + body.correction.offset
 }
 
-fn kind(app: &App, e: Entity) -> MoveKind {
+pub(crate) fn kind(app: &App, e: Entity) -> MoveKind {
     let c = app.world().get::<ActionCharacter>(e).unwrap();
     app.world().resource::<ActionRules>().rules.get(c.state.mov).unwrap().rule.kind
 }
@@ -254,7 +254,7 @@ fn arrive(app: &mut App, bodies: &[Entity]) -> (Vec<Vec<MoveKind>>, usize) {
 }
 
 /// Floor, and a ledge of height `top` over `x > 8`.
-fn ledge(top: f32) -> [Block; 2] {
+pub(crate) fn ledge(top: f32) -> [Block; 2] {
     [block(0.0, 0.0, 24.0, 8.0, 0.0), block(8.0, 0.0, 24.0, 8.0, top)]
 }
 

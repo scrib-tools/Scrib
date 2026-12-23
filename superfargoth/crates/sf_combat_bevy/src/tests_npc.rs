@@ -202,6 +202,31 @@ fn a_fighter_engaged_with_nobody_turns_to_its_look() {
     assert!(yaw.cos() < -0.9, "still {} degrees", yaw.to_degrees());
 }
 
+/// Closing in, a fighter looks where its way round leads; without a look, and at its target, it faces the target.
+#[test]
+fn a_fighter_that_closes_in_looks_along_its_way_and_in_reach_at_its_target() {
+    let mut app = fight_app(TABLE);
+    spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    let far = Vec3::new(0.0, 0.0, 8.0);
+    let npc = spawn(&mut app, NPC, far, std::f32::consts::PI);
+    let look = crate::npc::NpcLook(WorldPos::ORIGIN.offset(far + Vec3::X * 50.0));
+    app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, look));
+    let turns = |app: &mut App, to: f32| {
+        for _ in 0..120 {
+            app.update();
+        }
+        let yaw = app.world().get::<ActionBody>(npc).unwrap().loco.motion.yaw;
+        assert!((yaw - to).cos() > 0.95, "{} instead of {}", yaw.to_degrees(), to.to_degrees());
+    };
+    turns(&mut app, std::f32::consts::FRAC_PI_2);
+    assert!(matches!(intent(&app, npc), Some(NpcIntent::Close { .. })));
+    app.world_mut().entity_mut(npc).remove::<crate::npc::NpcLook>();
+    turns(&mut app, std::f32::consts::PI);
+    app.world_mut().get_mut::<ActionBody>(npc).unwrap().teleport(WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, 0.95)), std::f32::consts::PI);
+    app.world_mut().entity_mut(npc).insert(look);
+    turns(&mut app, std::f32::consts::PI);
+}
+
 /// A fighter whose body another owner moves (over a link) lets go of its token at once, and a second one attacks.
 #[test]
 fn a_fighter_moved_by_another_owner_frees_its_token() {

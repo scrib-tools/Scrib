@@ -158,6 +158,14 @@ pub const CHASE_REPLAN_M: Def<f32> = def!(float "ai.combat.chase_replan_m" = 1.0
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live)
     .help("How far the target moves before an approaching NPC plans its path again");
+pub const CHASE_LOOK_S: Def<f32> = def!(float "ai.combat.chase_look_s" = 0.25)
+    .range(0.05, 2.0)
+    .unit(Unit::Seconds)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("How often a fighter looks whether it can walk straight to its target or must follow a path");
 
 /// The hostility, target-choice and approach tunables (`ai.combat.*`), bound by [`crate::AiConcernPlugin`].
 pub const COMBAT_TUNABLES: &[&dyn AnyDef] = &[
@@ -174,6 +182,7 @@ pub const COMBAT_TUNABLES: &[&dyn AnyDef] = &[
     &ENGAGE_M,
     &REPOSITION_WAIT_S,
     &CHASE_REPLAN_M,
+    &CHASE_LOOK_S,
 ];
 
 /// The combat core's values ([`CombatConfig`]), from the tunables store.
@@ -287,6 +296,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&ENGAGE_M).bind_resource(|c: &mut C, v| c.0.engage_m = v);
     let _ = app.add_tunable(&REPOSITION_WAIT_S).bind_resource(|c: &mut C, v| c.0.reposition_wait_s = v);
     let _ = app.add_tunable(&CHASE_REPLAN_M).bind_resource(|c: &mut C, v| c.0.chase_replan_m = v);
+    let _ = app.add_tunable(&CHASE_LOOK_S).bind_resource(|c: &mut C, v| c.0.chase_look_s = v);
 }
 
 /// This tick's hits, answered by each victim's temperament (module docs).
@@ -460,6 +470,6 @@ pub fn decide_combat(
 
 /// `s` seconds in perception ticks (at least 1).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few seconds at a fixed rate
-fn ticks(s: f32, tick_s: f32) -> u64 {
+pub(crate) fn ticks(s: f32, tick_s: f32) -> u64 {
     if tick_s > 0.0 && s.is_finite() { ((s / tick_s).ceil() as u64).max(1) } else { 1 }
 }

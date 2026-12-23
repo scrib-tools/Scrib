@@ -187,6 +187,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.combat.engage_m | 1.0 | 0-5 m | beyond the ring: approach, inside: C6 |
 | ai.combat.reposition_wait_s | 3.0 | 0.5-20 s | wait at a partial path end |
 | ai.combat.chase_replan_m | 1.0 | 0.25-10 m | the target moves this far: the approach replans (AI15b) |
+| ai.combat.chase_look_s | 0.25 | 0.05-2 s | between a fighter's looks whether it can walk straight to its target |
 | ai.combat.shout_m | 25 | 0-100 m | engage shout reach (Notify) |
 | ai.ring.slots | 8 | 4-16 count | slots per circle (KoA: 8) |
 | ai.ring.outer_step_m | 1.5 | 0.5-5 m | outer circle offset |
@@ -276,7 +277,11 @@ Temperament `bravery`, `can_yield`, `accepts_yield` and the `attacked` concern r
   observers and targets, hearing, `decide_combat`); walker-only steps (executor, discovery, tier allocation) keep
   `Mover`. `fight` sets `Fighter.hostile` once engaged with someone (C17a promotes not hostile). Not built:
   `UnawareOf` + `CombatSystems::Sense` (needs `DefenderState.unaware` fed per unit in `sf_combat::step`); a fighter
-  searches by steering straight to the LKP, not the walkers' AI8f search; straight steer, no nav path (a fighter is
-  within a few metres). Tests: `sf_ai_bevy` `fighter_tests` (3), `mw_player_bevy` `tests_npc`
+  searches by steering to the LKP, not the walkers' AI8f search; the steer is straight unless the chase leads (next). Tests: `sf_ai_bevy` `fighter_tests` (3), `mw_player_bevy` `tests_npc`
   `a_struck_npc_that_fights_back_engages_and_swings_at_the_player` (the game's own sight, hit bridge and concern rows:
   light1 at the player within 4 s), `a_steer_moves_a_promoted_npc_engaged_with_nobody`.
+- **The chase (NV9a, 2026-12-23).** `sf_ai_bevy::chase` (`chase_targets`, in `NavSystems::Corridor` after `AiFighterSystems`,
+  switch `ai.nav.link.fighters`): when a mesh ray to the target is not clear, the fighter's corridor writes the `NpcSteer`
+  instead of the line to the standoff, and an `NpcLook` along the way, which `fight` follows while its intent is `Close` (it
+  waits, guards and strikes facing the target). Clear again: this module's own steer stands, unchanged. A fight that starts
+  drops an older `NpcLook`. Rules and links: nav.md "Links". Not built: what it does with no full way.

@@ -1574,7 +1574,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         FixedUpdate,
         crate::door_pass::fighters_make_way
             .run_if(resource_exists::<sf_interaction_bevy::DoorSweeps>)
-            .after(sf_ai_bevy::AiFighterSystems),
+            .after(sf_ai_bevy::AiFighterSystems)
+            .after(sf_ai_bevy::chase::chase_targets),
     )
     .add_systems(Update, (report_modes, crate::link_cross::report_links));
     // AI10c2: tier 0 in the game (enter the store, step, promote and place the bodies).

@@ -2,7 +2,8 @@
 //! (`sf_ai_bevy::link_cross`) and gives it back (nav.md "Links").
 //!
 //! - **Who may** ([`opt_in`], `ai.nav.link.walkers`): only a walker with a move of its own (`sf.ai.moves_of`) and what an
-//!   action body needs ([`Moveset`]: a creature's rig sheet is built, a weapon rig never is) routes over links.
+//!   action body needs ([`Moveset`]: a creature's rig sheet is built, a weapon rig never is) routes over links. A fighter
+//!   has its own switch, `ai.nav.link.fighters`, and crosses in its own body while it chases a target (`sf_ai_bevy::chase`).
 //! - **The loan** (`npc_fighters::promote`): standing at a link it gets the fighter's components under a [`LentBody`],
 //!   which keeps its [`Mover`]. To the AI it stays a walker: not hostile, no engagement, no token. Its corridor, its
 //!   `Walker` and what it is at stay on it.
@@ -19,6 +20,7 @@ use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND, NPC_KIND};
 use mw_walkers_bevy::physics::Dead;
 use sf_action::MoveKind;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
+use sf_ai_bevy::chase::AiChase;
 use sf_ai_bevy::link_cross::{Crossing, LentBody, LinkCrossSettings, rests};
 use sf_anim_bevy::AnimLod;
 use sf_character_bevy::{Character, CharacterBody};
@@ -64,13 +66,14 @@ impl Moveset<'_> {
     }
 }
 
-type Walkers = (&'static Character, &'static CharacterBody, &'static Stats, &'static mut NavCorridor);
+type Routed = (&'static Character, &'static CharacterBody, &'static Stats, &'static mut NavCorridor, Has<NpcFighter>);
 
 /// Who routes over links, live (module docs, "Who may").
-#[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn opt_in(settings: Res<LinkCrossSettings>, moveset: Moveset, mut walkers: Query<Walkers, (With<Mover>, Without<Dead>)>) {
-    for (character, body, stats, mut nav) in &mut walkers {
-        let may = settings.walkers && nav.filter.links.limits != Some(LinkLimits::NONE) && moveset.of(character, body, stats).is_some();
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub(crate) fn opt_in(settings: Res<LinkCrossSettings>, moveset: Moveset, mut bodies: Query<Routed, (Or<(With<Mover>, With<NpcFighter>)>, Without<LentBody>, Without<Dead>)>) {
+    for (character, body, stats, mut nav, fighter) in &mut bodies {
+        let on = if fighter { settings.fighters } else { settings.walkers };
+        let may = on && nav.filter.links.limits != Some(LinkLimits::NONE) && moveset.of(character, body, stats).is_some();
         if may == nav.filter.uses_links() {
             continue;
         }
@@ -93,7 +96,7 @@ type Lent = (
     Option<&'static NpcEngage>,
 );
 
-/// Loans that end (module docs, "Back"), and fighters that no longer wait at a ledge.
+/// Loans that end (module docs, "Back"), and fighters that wait at a ledge for a chase that is over.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 pub(crate) fn settle(
     mut commands: Commands,
@@ -103,7 +106,7 @@ pub(crate) fn settle(
     tuning: Option<Res<CombatTuning>>,
     weapons: Query<(&ActionBody, &Stance)>,
     mut lent: Query<Lent, (Without<Downed>, Without<Dying>)>,
-    mut fighters: Query<(&mut NavCorridor, Option<&Crossing>), (With<NpcFighter>, Without<LentBody>)>,
+    mut fighters: Query<(&mut NavCorridor, Option<&Crossing>), (With<NpcFighter>, Without<LentBody>, Without<AiChase>)>,
     mut lods: Query<&mut AnimLod>,
 ) {
     for (mut nav, crossing) in &mut fighters {

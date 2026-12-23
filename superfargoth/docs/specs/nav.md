@@ -521,12 +521,18 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
 - **A walker's loan** (`LentBody`; the game's `link_bodies.rs`): a walker at a link gets an action body for that link; its own
   mover waits in the component, its corridor, goal and routine stay on it, and it is given back when it stands or swims again. The AI
-  treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's, its goal then lost).
+  treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's).
 - **A loan that ends early**: the walkers' processing range puts a lent body to sleep like a mover (its space is no longer
   the active one, its cells unload), and one that finds no place to stand for `ai.nav.link.loan_s` counts as a failed link. In
   the air or inside the edge its place is the link's start, for a save or an unload too (`LentBody::place`).
 - **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
-- **Not done**: a fighter follows no corridor, and one whose space is no longer the active one is not put to sleep.
+- **A fighter's chase** (`sf_ai_bevy::chase`, `ai.nav.link.fighters`: off, on in synthetic levels): every
+  `ai.combat.chase_look_s` a mesh ray to the target's place says whether it can walk straight. Not clear, or ending at another
+  height: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
+  last stood; it moves (`NavCorridor::move_goal`) past `ai.combat.chase_replan_m`, once a look at most. The corridor is stepped
+  at the fighter's running speed, so it brakes for a link's start. The fight over, it keeps its body and a wait at a ledge ends.
+- **Not done**: a fighter with only part of a way stands at its end, and one with none goes straight as before (no backing off,
+  no other target); one whose space is no longer the active one is not put to sleep.
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.

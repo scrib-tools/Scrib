@@ -43,6 +43,8 @@ pub struct CombatConfig {
     pub reposition_wait_s: f32,
     /// The approach goal moves this far (m) before the path is planned again.
     pub chase_replan_m: f32,
+    /// How often (s) a fighter looks whether its target can be walked straight to.
+    pub chase_look_s: f32,
 }
 
 impl Default for CombatConfig {
@@ -74,6 +76,8 @@ impl Default for CombatConfig {
             reposition_wait_s: 3.0,
             // tunables: const (default of ai.combat.chase_replan_m, bound in sf_ai_bevy::combat)
             chase_replan_m: 1.0,
+            // tunables: const (default of ai.combat.chase_look_s, bound in sf_ai_bevy::combat)
+            chase_look_s: 0.25,
         }
     }
 }

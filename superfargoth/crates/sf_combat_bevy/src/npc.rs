@@ -46,8 +46,8 @@ pub struct NpcSteer {
     pub gait: f32,
 }
 
-/// What a fighter engaged with nobody looks at (the AI's reaction to something noticed): it turns on the spot to this point.
-/// Read only while its [`NpcEngage`] names no living target.
+/// What a fighter looks at instead of its target: engaged with nobody, the place something was noticed (it turns on the spot
+/// to it); closing in, the way it goes round to its target. Near enough to wait, guard or strike it faces the target.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct NpcLook(pub WorldPos);
 
@@ -425,13 +425,10 @@ fn fight(
             if let Some(s) = steer {
                 cmd.stick = steer_stick(me.pos, s);
             }
-            if let Some(NpcLook(at)) = look {
-                let to = me.pos.delta_f32(*at);
-                if Vec2::new(to.x, to.z).length_squared() > 1e-8 {
-                    cmd.view = ViewDir { yaw: to.x.atan2(to.z), pitch: 0.0 };
-                    cmd.turn_with_view = true;
-                    ch.params.view_turn_limit = tuning.turn_limit_deg.to_radians();
-                }
+            if let Some(view) = look.and_then(|l| toward(me.pos, l)) {
+                cmd.view = view;
+                cmd.turn_with_view = true;
+                ch.params.view_turn_limit = tuning.turn_limit_deg.to_radians();
             }
             intent.0 = None;
             ch.command = cmd;
@@ -597,6 +594,9 @@ fn fight(
             }
             NpcIntent::Close { to_m } => {
                 cmd.turn_with_view = true;
+                if let Some(view) = look.and_then(|l| toward(me.pos, l)) {
+                    cmd.view = view;
+                }
                 cmd.stick = steer.map_or_else(|| if duelist { ring_stick(flat, *to_m, 0.0) } else { Vec2::ZERO }, |s| steer_stick(me.pos, s));
             }
             NpcIntent::Wait { ring_m } => {
@@ -608,6 +608,12 @@ fn fight(
         intent.0 = Some(chosen);
         ch.command = cmd;
     }
+}
+
+/// The view toward an [`NpcLook`] point, `None` standing on it.
+fn toward(from: WorldPos, NpcLook(at): &NpcLook) -> Option<ViewDir> {
+    let to = from.delta_f32(*at);
+    (Vec2::new(to.x, to.z).length_squared() > 1e-8).then(|| ViewDir { yaw: to.x.atan2(to.z), pitch: 0.0 })
 }
 
 /// The stick toward an [`NpcSteer`] point (world x, z), at its gait.

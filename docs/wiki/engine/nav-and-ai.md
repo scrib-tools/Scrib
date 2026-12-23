@@ -284,7 +284,8 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   holds at the link's start, the operator drives an action body over by commands and its own move rules, one body at a
   ledge at a time. A walker borrows that body for the link and keeps its goal; asleep, or after
   `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
-  `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`); a fighter does not follow a corridor yet (nav.md "Links").
+  `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A fighter follows its corridor in its own body when a mesh ray
+  to its target is not clear (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels; nav.md "Links").
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight
