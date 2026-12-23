@@ -1010,7 +1010,7 @@ fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
                 End::Death => slay(&mut app, npc),
                 End::Knockdown => {
                     let point = app.world().get::<Mover>(npc).unwrap().loco.position;
-                    app.world_mut().write_message(ImpactOnCharacter { entity: npc, impulse: KNOCKDOWN_IMPULSE + 5.0, point, direction: Vec3::X, shape: None });
+                    app.world_mut().write_message(ImpactOnCharacter { entity: npc, by: None, impulse: KNOCKDOWN_IMPULSE + 5.0, point, direction: Vec3::X, shape: None });
                 }
                 End::TierZero => {
                     app.world_mut().entity_mut(npc).insert(Dormant);

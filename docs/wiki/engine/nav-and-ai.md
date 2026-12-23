@@ -72,7 +72,31 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `sf_ai::exec::PlanRunner`, `AI_W` idle rolls and PGRD wander destination hints from `wander.rs`) drive ground
   wanderers over the resident navmesh via `NavCorridor` (`walkers.rs:703`), recording decisions into `AiTraces`
   (`AiActor` from `CharacterPlacement`), and falling back to PGRD polyline `PathFollower` walks only for fliers/swimmers
-  or unbaked cells (`PathWalkScaffold` removed in MA3). No combat AI or following yet.
+  or unbaked cells (`PathWalkScaffold` removed in MA3).
+  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`mw_walkers_bevy/src/follow.rs`; pace and
+  speed `sf_ai/src/follow.rs`, tunables `ai.follow.*` in `sf_ai_bevy/src/follow.rs`): stands within 3.66 m and turns to them, runs past
+  6.43 m and as long as the leader is faster than its walk, at most 7.5 m/s; the second follower on 2.74 m farther out. Beside a leader who stands it
+  stops early by its glide and keeps its place (`Following::holds`), so the next one behind does not push it on. The corridor
+  re-aims with `NavCorridor::move_goal`, which walks on along the old path until the new one is in. It ends by its hours or at its
+  end point (`PackageExtra::FollowUntil`: in the named cell, or outside when none is named; a script's is kept by actor and directive in
+  `follow_ends.rs` `FollowEnds`, saved as `mw/follow_ends`, not on the body). A follower minds no crowding or
+  tailing by its leader (`personal_space.rs`) and says no Hello. Left
+  behind, it stays where it stood (tier 0 knows no place of the player's, so it never jumps there) and walks on once they are back.
+  Near a drawn weapon a follower is a fighter like everybody (so it can be struck): with no fight of its own `drive_directives` goes on
+  serving its `Follow` or `Escort` (`in_company`), the corridor reads its feet from `sf_nav_bevy::NavBody`, and `AiWalks` has
+  `sf_ai_bevy/src/fighter.rs` `walk_fighters` steer the fighter by its `MoveIntent` (`NpcSteer`, `NpcLook`). A fight takes over at once,
+  and so does a flight (`AiFlight`: a timid one that is struck; a weapon merely drawn frightens nobody): it runs, and once that is over `drive_directives` takes the flight off and the company goes on from
+  there (an escort waits there until who it leads comes).
+  Through a load door (`follow_doors.rs`; both kinds of body, `AiBody`): `StartTravel.party` (true for doors and paid trips) has the living followers within
+  `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
+  of their cell and written into the overlay at the landing (so the arrival autosave has them there), and the screen stays black until
+  their body stands beside the player (`mw.ai.follow.door_step_m`). Staying: `stayoutside` (hook `StaysOutside`, answered by
+  `mw_rpg_bevy`) going inside from the exterior, and a fighter against the player, who gives up.
+  A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
+  for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
+  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is
+  over `ai.escort.wait_m` (6.43 m plus half its size) behind, goes on within `ai.escort.resume_m` (3.57 m), waits when the place is in
+  another worldspace (no doors), and finishes at the place with them near. At tier 0 it holds while it leads a player.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
   `mw_ai/src/wander.rs`): the same `Walker`, which stands, rolls its idles, makes gestures, can be given errands and activities, and
   walks back when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the
@@ -154,6 +178,15 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf steps out of it, and an opener who
   starts inside the arc does so before it opens (BG-408). Creatures without the Biped or Weapon flag open no doors. Fighters
   (combat moves them, not `MoveIntent`) are steered out by `fighters_make_way` (`NpcSteer`, over what their fight asks).
+- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
+  actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
+  counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, that much farther still when struck from beyond it, on the actor's own
+  `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`) is dropped: cornered, as is one already in the farthest corner (the way ends where they stand). Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the
+  last blow unless the threat is still at its heels (known within `rally_m`) and it has somewhere to run: the meter forgets the threat and the host walks it home. Walkers: `Phase::Flee` in `mw_walkers_bevy/src/reaction.rs` (runs at `ai.morale.hurry` x walk to `AiFlight::refuge`, stands facing the threat, then
+  Return). A promoted fighter (anyone near a drawn weapon): `engage_fighters` (`sf_ai_bevy/src/fighter.rs`) engages it with nobody and steers it (`NpcSteer`) from point to point
+  of `AiFlight::way`, `NpcLook` at the threat once it stands; far from the weapon it is demoted and the walker finishes the flight and goes to `AiFlight::home`. Not saved.
+  Who else asks for one: a crime's witness or victim (`sf_crime_bevy/src/pursuit.rs` `apply_reactions` asks `AttackAnswers` before a `Fight`; the law always fights), and without
+  a temperament (creatures, Classic) the Flee of the sheet (`SetFlee` counts; the record's without a sheet) and health (`mw_walkers_bevy/src/flee_rating.rs`, OpenMW's rating >= 100). Fliers and swimmers have no corridor: they fight on.
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
@@ -161,12 +194,18 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   listeners by `WorldGraph::path_distance` through doors and into other worldspaces, closed doors + `closed_door_m`,
   `hearing.rs` `PortalPaths`; tier 1 straight line in its space; no `NavWorldGraph`: straight line, same space only). A landed hit (`HitLanded`, `mw_walkers_bevy/src/hurt.rs`) is an `AiDamaged` (`sf_ai_bevy/src/damage.rs`, set
   `AiPerceptionSystems::Damage`, after combat's `Apply`): the defender is Alerted toward the hit's credit at its feet on
-  that tick (MA15b); damage and a landed notify (MA15a) force the next tick's sight check. An Alerted actor keeps contact with its target behind its back within `ai.perception.keep_m` of where it last saw it (`AwarenessMeter::keeps`, BG-419). Hostility (AI15a2, `sf_ai_bevy/src/combat.rs`, `AiCombatSystems` after Damage): the victim's temperament answers the hit through the `attacked` concern row: fight back = an `Attacked` entry in `AiHostilities` (by actor key, threat += `AiDamaged::harm`, the game's damage / max health), flee = an `AiFleeRequest` (read by AI37), freeze = nothing; an entry the meter does not place again for `ai.combat.forget_s` is dropped; a hostile target's sight and footsteps are concerned (climb to Alerted); saved in `sf/ai` v6, rebased to the clock on load. The combat drive (AI15b, `decide_combat`, weight 5 in `drives.ron`) acts on it: an NPC with an Alerted or Searching hostile carries `AiCombat` (target, engage/search/hold, LKP, ring radius) and `AiPin(Combat)`, cues one `bark.attack`; walkers run it as `Phase::Combat` (`reaction.rs`: walk to ring range and face, wait on no path, search, Return when the drive drops). Fighters (C17a) are driven by AI15c (`sf_ai_bevy/src/fighter.rs`): inside its ring a walker gets combat's `NpcEngage` (the game promotes it and keeps it while engaged), a fighter is steered to C6's standoff (`NpcSteer`, arrival `ai.combat.arrive_m`) and C6 presses the buttons; sight, hearing and the drive read a `Mover` or an `ActionBody` (`body.rs`). A walker whose strongest entry is Searching stops wandering and searches (`search.rs`: LKP, look,
+  that tick (MA15b); damage and a landed notify (MA15a) force the next tick's sight check. An Alerted actor keeps contact with its target behind its back within `ai.perception.keep_m` of where it last saw it (`AwarenessMeter::keeps`, BG-419). Hostility (AI15a2, `sf_ai_bevy/src/combat.rs`, `AiCombatSystems` after Damage): the victim's temperament answers the hit through the `attacked` concern row: fight back = an `Attacked` entry in `AiHostilities` (by actor key, threat += `AiDamaged::harm`, the game's damage / max health), flee = an `AiFleeRequest` (read by `flight.rs`, next bullet), freeze = nothing; an entry the meter does not place again for `ai.combat.forget_s` is dropped; a hostile target's sight and footsteps are concerned (climb to Alerted); saved in `sf/ai` v6, rebased to the clock on load. The combat drive (AI15b, `decide_combat`, weight 5 in `drives.ron`) acts on it: an NPC with an Alerted or Searching hostile carries `AiCombat` (target, engage/search/hold, LKP, ring radius) and `AiPin(Combat)`, cues one `bark.attack`; walkers run it as `Phase::Combat` (`reaction.rs`: walk to ring range and face, wait on no path, search, Return when the drive drops). Fighters (C17a) are driven by AI15c (`sf_ai_bevy/src/fighter.rs`): inside its ring a walker gets combat's `NpcEngage` (the game promotes it and keeps it while engaged), a fighter is steered to C6's standoff (`NpcSteer`, arrival `ai.combat.arrive_m`) and C6 presses the buttons; sight, hearing and the drive read a `Mover` or an `ActionBody` (`body.rs`). A walker whose strongest entry is Searching stops wandering and searches (`search.rs`: LKP, look,
   widening rings) while the band is held, until the ttl gives up, then decays and wanders again.
 - **Who attacks on sight** (BG-428): only a *concerned* observer's awareness rises (`AiWatchful`, `AiConcerning`, or hostile already). The game puts an actor on watch
   while its Fight rating would make it attack from where it stands (`mw_walkers_bevy/src/fight_sight.rs` `watch_whom_it_would_fight`, mark `Aggressive`); once Alerted,
-  `hostile_on_sight` makes it hostile. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
+  `hostile_on_sight` makes it hostile. The rating is the *modified* Fight of the actor's sheet, a creature's too, so `SetFight`, `ModFight` and a taunt count from
+  the next tick on (`mw_rpg_bevy/src/dialogue/fight_disposition.rs`, set `FightSettingSystems`, before Sight); no sheet = the record's. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
   the walkers' `ReactState` rule, through `NpcLook`).
+- **Fights by script** (`StartCombat` / `StopCombat`; `mw_walkers_bevy/src/script_fights.rs`, one message `ScriptFight`, after Damage and before the
+  combat decision): a start is a `Script` entry in `AiHostilities` plus Alerted at the target's feet, as a blow does, so someone looking away engages; one running from that target runs on, and fights when it sees them again after the flight;
+  already hostile, dead or absent = nothing. A stop drops the actor's fights on both sides, and both forget each other (`AwarenessMeter::forget`), so a
+  follower follows on instead of searching. Gap: actor against actor does not come to blows (only the player is a sight target, and a walker's blows
+  need a fighter opposite); allies neither join nor stop with it.
 - **Tiers** (AI9; `sf_ai_bevy/src/alloc.rs`): the allocator gives each awake `AiActor` an `AiTier` (Full / Reduced /
   Logical, caps per CPU tier) and a staggered `first_decide_tick`. Sight checks at its tier's period (AI9e). The wander
   HTN plans on its decide ticks only (AI9g, `mw_walkers_bevy/src/walkers.rs:840` `AiDecideGate::due` ->
@@ -212,7 +251,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `sf_ai_bevy::AiBodilessStats`, also on `ai.stats`).
   Tier 0 core (AI10a, `sf_ai/src/logical.rs`): `LogicalState::step` jumps event to event
   (route arrival, `DirectiveStack::next_deadline`, `LogicalEnv::next_window_edge` hook), each served kind taken up
-  through `LogicalTransitions::transition` (StayNear waits in place or walks home, GoTo/Escort walk and end
+  through `LogicalTransitions::transition` (StayNear waits in place or walks home, GoTo/Escort walk (not an escort of a player: it holds) and end
   `Completed` at the arrival minute, Follow stands at the leader's logical position, Use walks then holds, Fight holds,
   Custom registered; `validate` fails at load for an unregistered custom kind). Routes advance at walk speed in
   simulated seconds (game ms / `time_scale`), arrival fixed when the route is taken up. `fast_forward` = step + the
@@ -286,10 +325,13 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   holds at the link's start, the operator drives an action body over by commands and its own move rules, one body at a
   ledge at a time. A walker borrows that body for the link and keeps its goal; asleep, or after
   `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
-  `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A fighter follows its corridor in its own body when a mesh ray
-  to its target is not clear, and backs off when no way ends on its level or within strike (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels; nav.md "Links").
+  `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A body nobody takes over links (`CorridorBody::crosses_links` false:
+  every `NavBody`, a fighter that follows or leads) gets paths on the ground only, whatever its filter says, and leaves a link it
+  waits at (nav.md "Links"). A fighter in a fight follows its corridor in its own body when a mesh ray to its target is not clear
+  (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels). A way counts when it ends on the target's
+  level, or where one of its openers hits by the picker's own height rule (`Standing::hits`, `MoveReach::goes_to`). With none it
+  backs off `ai.combat.unreachable_back_m`, waits and asks again, or takes a target it can reach; one that shoots stays where it shoots from.
   All of it on one floor: level `climb-lab` (scene `level-climb`), proven by `bevyrrowind/crates/mw_exterior_bevy/src/level/climb_lab_tests.rs`.
-  With no way there it backs off `ai.combat.unreachable_back_m`, waits and asks again, or takes a target it can reach.
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight

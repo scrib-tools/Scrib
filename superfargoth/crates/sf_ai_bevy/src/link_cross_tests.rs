@@ -182,7 +182,7 @@ fn follow(
     mut bodies: Query<(&mut NavCorridor, &mut ActionCharacter, &ActionBody, Has<Operated>), Without<crate::AiCombat>>,
 ) {
     for (mut nav, mut c, body, operated) in &mut bodies {
-        let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false };
+        let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false, crosses_links: true };
         let out = step_corridor(&b, &mut nav, time.delta_secs(), &settings, &*meshes.0, &mut queries, None);
         if !operated {
             let v = out.map_or(Vec3::ZERO, |i| i.desired_velocity);

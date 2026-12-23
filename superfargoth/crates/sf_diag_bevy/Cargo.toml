@@ -55,8 +55,13 @@ bevy_render = { workspace = true, optional = true }
 bevy_time = { workspace = true, features = ["std"] }
 # Transform of the fly-through camera.
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+# The crash report's log layer (`crash`): `LogPlugin::custom_layer`'s type.
+bevy_log.workspace = true
 log.workspace = true
 sf_diag.workspace = true
+# `diag.crash.*`.
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

@@ -18,7 +18,8 @@ def to_menu():
 
 def new_game():
     step('creation opens', click('New Game', True) and until(lambda: find('Begin', True), 15))
-    step('the world is there', click('Begin', True) and until(in_world, 120))
+    begun = lambda: not find('Begin', True) or (click('Begin', True) and time.sleep(1))  # a click on the screen's first frame can miss
+    step('the world is there', until(begun, 15) and until(in_world, 120))
     while click('Ok', True, wait=2):
         pass
 

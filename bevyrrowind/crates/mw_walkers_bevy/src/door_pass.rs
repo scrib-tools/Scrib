@@ -49,11 +49,11 @@ use std::collections::{BTreeMap, HashSet};
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_ai_bevy::{AiActor, AiDirectives, AiEngaged, AiLogicalBody, AiSlotSettings, AiWary};
+use sf_ai_bevy::{AiActor, AiDirectives, AiEngaged, AiLogicalBody, AiSlotSettings, AiWalking, AiWary};
 use sf_character_bevy::Character;
 use sf_combat_bevy::npc::{NpcEngage, NpcSteer};
-use sf_controller::LocomotionIntent;
-use sf_controller_bevy::{Dormant, MoveIntent, Mover};
+use sf_controller::{Locomotion, LocomotionIntent};
+use sf_controller_bevy::{Dormant, MoveIntent, Mover, MoverParams};
 use sf_ids::ActorKey;
 use sf_interaction_bevy::sf_interaction::{
     Granted, Hold, KindTag, Op, Request, SlotRef, SlotTerms, SlotUser, TagFilter, TagId, UserKey, VERB_OPEN, swing_sign,
@@ -219,10 +219,10 @@ fn path_crosses(door: &Doorway, feet: Vec3, corners: impl Iterator<Item = Vec3>,
 
 /// How far the mover glides once its intent stands: the speed over its braking velocity spring
 /// (exponential decay, `v * halflife / ln 2`, the upper bound of the critically damped spring).
-fn brake_m(mover: &Mover) -> f32 {
-    let springs = &mover.params.springs;
+pub(crate) fn brake_m(params: &MoverParams, loco: &Locomotion) -> f32 {
+    let springs = &params.springs;
     let halflife = springs.halflife_brake.unwrap_or(springs.halflife_velocity);
-    mover.loco.motion.velocity.with_y(0.0).length() * halflife / std::f32::consts::LN_2
+    loco.motion.velocity.with_y(0.0).length() * halflife / std::f32::consts::LN_2
 }
 
 /// Stands the mover where it is, facing `at`.
@@ -262,20 +262,20 @@ pub(crate) fn fighters_make_way(
     sweeps: Res<DoorSweeps>,
     doors: Res<Doors>,
     fighters: Query<
-        (Entity, &ActionBody, Has<NpcEngage>, Has<MakingWay>, Has<AiWary>, Has<AiEngaged>),
+        (Entity, &ActionBody, Has<NpcEngage>, Has<MakingWay>, (Has<AiWary>, Has<AiEngaged>, Has<AiWalking>)),
         (With<AiActor>, With<ActionCharacter>, Without<crate::physics::Dead>, Without<sf_ai_bevy::link_cross::LentBody>),
     >,
     mut commands: Commands,
 ) {
     let swinging = swinging(&sweeps, &doors);
-    for (entity, body, engaged, making_way, wary, fighting) in &fighters {
+    for (entity, body, engaged, making_way, (wary, fighting, walking)) in &fighters {
         let feet = body.loco.position.to_f64().as_vec3();
         let Some((way, opening)) = swinging.iter().find(|(way, _)| way.in_arc(feet, body.params.radius)) else {
             if making_way {
                 let mut e = commands.entity(entity);
                 e.remove::<(MakingWay, NpcSteer)>();
                 // Nobody else steers it: the engagement was this system's.
-                if !wary && !fighting {
+                if !wary && !fighting && !walking {
                     e.remove::<NpcEngage>();
                 }
             }
@@ -386,7 +386,7 @@ pub(crate) fn drive_door_passes(
             continue;
         };
         let at_wait =
-            way.side(feet) * pass.side > 0.0 && way.side(feet).abs() <= way.clearance(pass.side, radius) + brake_m(mover);
+            way.side(feet) * pass.side > 0.0 && way.side(feet).abs() <= way.clearance(pass.side, radius) + brake_m(&mover.params, &mover.loco);
         let in_arc = way.in_arc(feet, radius);
         match pass.phase {
             PassPhase::Asking => match answers.get(&key) {

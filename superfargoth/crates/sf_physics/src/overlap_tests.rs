@@ -174,6 +174,30 @@ fn rest_below_drops_a_body_onto_what_is_under_it() {
     assert!(w.rest_below(resting, 10.0, Layer::WORLD).is_none(), "a removed body");
 }
 
+/// A body pressed against a wall (as the solver leaves it, a little inside) is still dropped to the floor, whichever way
+/// the wall faces, a box or a mesh; one whose bottom is in the floor stays.
+#[test]
+fn rest_below_slides_down_a_wall_it_is_pressed_against() {
+    let half = Vec3::new(0.25, 0.45, 0.25);
+    for turn in [0.0, 0.3, 1.1, 2.5] {
+        for mesh in [false, true] {
+            let mut w = PhysicsWorld::new(WorldPos::ORIGIN, PhysicsParams::default());
+            ground(&mut w, WorldPos::ORIGIN);
+            let rotation = Quat::from_rotation_y(turn);
+            let shape = if mesh { ShapeRef::Mesh(box_mesh(-WALL, WALL)) } else { ShapeRef::Box(WALL) };
+            w.insert(&BodyDesc::fixed(WorldTransform { rotation, ..at(WorldPos::ORIGIN.offset(Vec3::Y)) }, shape, Layer::STATIC));
+            let from = WorldPos::ORIGIN.offset(rotation * Vec3::X * (WALL.x + half.x - 0.002) + Vec3::Y * 1.2);
+            let body = w.insert(&BodyDesc::new(BodyKind::Dynamic { asleep: false }, WorldTransform { rotation, ..at(from) }, ShapeRef::Box(half), Layer::PROP));
+            w.refresh_queries();
+            let landed = w.rest_below(body, 10.0, Layer::WORLD).expect("the floor");
+            assert!((landed.pos.to_f64().y - 0.45).abs() < 2e-3, "wall turned {turn}, mesh {mesh}: {:?}", landed.pos);
+            let low = WorldTransform { pos: landed.pos.offset(Vec3::NEG_Y * 0.002), ..landed };
+            let stays = w.rest_below_from(body, low, 10.0, Layer::WORLD).expect("the floor");
+            assert!(low.pos.delta_f32(stays.pos).length() < 1e-4, "in the floor by 2 mm: {:?}", stays.pos);
+        }
+    }
+}
+
 #[test]
 fn the_gap_is_measured_from_the_asked_pose_and_only_within_reach() {
     let (w, door) = door_world();

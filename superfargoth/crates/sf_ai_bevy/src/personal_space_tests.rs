@@ -157,3 +157,29 @@ fn the_personal_space_tunables_bind_from_the_store() {
     let want = AiPersonalSpaceConfig { personal_r_m: 2.0, crowd_s: 4.0, tail_r_m: 6.0, tail_s: 7.0, tail_travel_m: 9.0, press_s: 10.0 };
     assert_eq!(*app.world().resource::<AiPersonalSpaceConfig>(), want);
 }
+
+/// Who follows or escorts the marked actor walks with it: no tailing, no crowding; anyone else still minds.
+#[test]
+fn a_follower_does_not_mind_its_leader() {
+    use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, ModernPolicy};
+    let near = |kind: Option<DirectiveKind>| {
+        let mut app = App::new();
+        let mut store = AiDirectives::default();
+        let mut stack = DirectiveStack::new(ActorKey(1), GameTime::default());
+        if let Some(kind) = kind {
+            stack.push(DirectiveSpec::new(kind, DirectiveSource::Script), GameTime::default(), &ModernPolicy, &mut Vec::new());
+        }
+        store.insert(stack);
+        app.insert_resource(store).init_resource::<AiPerceptClock>().insert_resource(CFG);
+        app.add_systems(bevy::prelude::Update, personal_space::track_personal_space);
+        let mover = |x: f64| Mover::new(WorldPos::from_f64(glam::DVec3::new(x, 0.0, 0.0)), 0.0, sf_controller_bevy::MoverParams::default(), WorldPos::ORIGIN);
+        app.world_mut().spawn((AiActor(ActorKey(1)), mover(0.5)));
+        let me = app.world_mut().spawn((Perceivable { target: sf_ai::PerceptTarget::Actor(ActorKey(9)), chest_m: 1.2, head_m: 1.6 }, AiPersonalSpace, mover(0.0))).id();
+        app.update();
+        let space = app.world().get::<AiSpace>(me).unwrap();
+        (space.crowd.is_some(), space.tail.is_some())
+    };
+    assert_eq!(near(None), (true, true));
+    assert_eq!(near(Some(DirectiveKind::Follow(ActorKey(9)))), (false, false));
+    assert_eq!(near(Some(DirectiveKind::Follow(ActorKey(5)))), (true, true));
+}

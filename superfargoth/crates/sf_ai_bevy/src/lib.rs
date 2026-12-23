@@ -69,6 +69,8 @@ pub mod discovery;
 pub mod errand;
 pub mod fighter;
 pub mod exec;
+pub mod flight;
+pub mod follow;
 pub mod glance;
 #[cfg(feature = "debug")]
 mod gizmos;
@@ -106,9 +108,10 @@ pub use exec::{
 pub use gizmos::AiGizmoVar;
 #[cfg(feature = "debug")]
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
-pub use combat::{AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
+pub use combat::{AttackAnswers, AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
-pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiWary, FIGHTER_TUNABLES};
+pub use flight::{AiFlight, AiFlightConfig, FLIGHT_TUNABLES};
+pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
@@ -128,6 +131,7 @@ pub use perception::{
 };
 pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
 pub use errand::{AiErrandSettings, add_errand_tunables};
+pub use follow::{AiEscortSettings, AiFollowSettings, add_follow_tunables};
 pub use slots::{AiSlotSettings, ClaimTier, add_slot_tunables};
 pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,
@@ -179,6 +183,8 @@ mod chase_tests;
 mod combat_tests;
 #[cfg(test)]
 mod fighter_tests;
+#[cfg(test)]
+mod flight_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]

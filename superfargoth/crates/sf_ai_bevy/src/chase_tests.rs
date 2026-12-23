@@ -9,7 +9,7 @@ use glam::Vec3;
 use sf_action::{Command, MoveKind};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_ai::{CombatMethod, CombatTarget, PerceptTarget};
-use sf_combat::npc::NpcIntent;
+use sf_combat::npc::{MoveReach, NpcIntent, Standing};
 use sf_combat_bevy::npc::{FighterIntent, NpcBrain, NpcEngage, NpcLook, NpcSteer, NpcTuning};
 use sf_controller::MoverMode;
 use sf_controller_bevy::ControllerSystems;
@@ -538,12 +538,14 @@ fn below_a_ledge(height_m: f32, back_m: f32, kinds: &[TraverseKind]) -> (App, En
     let target = player(&mut app, up);
     app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
     let e = fighter(&mut app, Vec3::new(8.0, 0.0, 4.0), up);
-    app.world_mut().entity_mut(e).insert(NpcBrain { reach_m: REACH_M, ..NpcBrain::default() });
+    let standing = vec![Standing { far_m: REACH_M, shoots: false, reach: MoveReach { rise_m: RISE_M, ..MoveReach::default() } }];
+    app.world_mut().entity_mut(e).insert(NpcBrain { standing, ..NpcBrain::default() });
     (app, e, target)
 }
 
-/// A sword's reach.
+/// A sword's reach, and how high it goes.
 const REACH_M: f32 = 1.5;
+const RISE_M: f32 = 1.7;
 
 /// Runs until the fighter stands, and a second more: how far off its target it is.
 fn stands_at(app: &mut App, e: Entity, target: Entity) -> f32 {
@@ -569,14 +571,33 @@ fn a_fighter_below_a_ledge_fights_whom_it_reaches_and_backs_off_from_one_farther
     app.world_mut().get_mut::<ActionBody>(target).unwrap().teleport(back, 0.0);
     backs_off(&mut app, e, target, BACK_M);
 
-    // Too high for its body, or for its margin: no fight from below.
+    // Too high for its blade, or for the tunable: no fight from below.
     let (mut app, e, target) = below_a_ledge(2.5, 0.1, &[]);
     backs_off(&mut app, e, target, BACK_M);
     let (mut app, e, target) = below_a_ledge(2.5, 0.1, &[]);
     app.init_resource::<NpcTuning>();
-    app.world_mut().resource_mut::<NpcTuning>().pick.height_margin_m = 0.9;
+    app.world_mut().resource_mut::<NpcTuning>().pick.height_reach_m = 2.6;
     let near = stands_at(&mut app, e, target);
-    assert!(near <= REACH_M, "{near}: the margin is the picker's own");
+    assert!(near <= REACH_M, "{near}: the height is the picker's own");
+}
+
+/// Below one it has no way to it holds its distance while it can shoot, and comes to the end of its way, not back, when it cannot.
+#[test]
+fn a_shooter_with_no_way_keeps_its_fights_own_steer_and_backs_off_from_nobody() {
+    for shoots in [true, false] {
+        let (mut app, e, target) = below_a_ledge(3.5, 2.0, &[]);
+        let intent = if shoots { NpcIntent::Wait { ring_m: 6.0 } } else { NpcIntent::Close { to_m: 4.0 } };
+        let standing = vec![Standing { far_m: 20.0, shoots: true, reach: MoveReach::default() }];
+        app.world_mut().entity_mut(e).insert((FighterIntent(Some(intent)), NpcBrain { standing, ..NpcBrain::default() }));
+        for tick in 0..420 {
+            app.update();
+            let seen = app.world().get::<ActionBody>(target).unwrap().loco.position;
+            assert!(!app.world().get::<AiChase>(e).is_some_and(|c| c.found_no_way(PLAYER, seen, 0, 1.0)), "tick {tick}");
+            assert!(!shoots || app.world().get::<NavCorridor>(e).unwrap().goal.is_none(), "tick {tick}: no way asked for");
+        }
+        let far = off(&app, e, target);
+        assert!(if shoots { (far - 6.0).abs() < 0.3 } else { far < 4.0 }, "shoots: {shoots}, {far} off");
+    }
 }
 
 #[test]

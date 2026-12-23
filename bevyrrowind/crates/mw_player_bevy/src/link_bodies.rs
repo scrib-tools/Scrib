@@ -23,7 +23,8 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
 use sf_ai_bevy::chase::AiChase;
 use sf_ai_bevy::link_cross::{Crossing, LentBody, LinkCrossSettings, rests};
 use sf_anim_bevy::AnimLod;
-use sf_character_bevy::{Character, CharacterBody};
+use sf_character::Readiness;
+use sf_character_bevy::{Character, CharacterBody, CharacterReadiness};
 use sf_combat::{CompiledSheet, Vitals};
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::Combatant;
@@ -34,6 +35,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
 use crate::creature_fighters::CreatureRigs;
+use crate::fighter_arms::{self, PutAway};
 use crate::npc_fighters::{ActionSet, Dying, NpcFighter, nearest, weapons_out};
 use crate::takeover::Downed;
 
@@ -94,6 +96,7 @@ type Lent = (
     Has<Crossing>,
     Has<Dormant>,
     Option<&'static NpcEngage>,
+    Option<&'static PutAway>,
 );
 
 /// Loans that end (module docs, "Back"), and fighters that wait at a ledge for a chase that is over.
@@ -119,7 +122,7 @@ pub(crate) fn settle(
     }
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     let weapons = weapons_out(&weapons);
-    for (root, loan, mut npc, body, character, combatant, dressed, mut nav, crossing, asleep, engage) in &mut lent {
+    for (root, loan, mut npc, body, character, combatant, dressed, mut nav, crossing, asleep, engage, put_away) in &mut lent {
         // Asleep first: a weapon near it by its numbers alone is in another space.
         if !asleep && (engage.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(body.loco.position, &weapons))) {
             commands.entity(root).remove::<LentBody>();
@@ -146,7 +149,8 @@ pub(crate) fn settle(
         mover.frame_origin = body.frame_origin;
         mover.snap();
         // The mover first: a loan that ends without one is a body lost to a fight (`mw_walkers_bevy` `body_lost.rs`).
-        commands.entity(root).insert(mover).remove::<(ActionSet, LentBody)>();
+        commands.entity(root).insert(mover).remove::<(ActionSet, LentBody)>().insert(CharacterReadiness(Readiness::Sheathed));
+        fighter_arms::lay_down(&mut commands, root, put_away);
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }

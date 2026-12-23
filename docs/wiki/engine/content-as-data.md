@@ -43,13 +43,14 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | What a quest asks for, by stage (read once the tracked quest has its host) | `sf.quest.steps` | `quest_steps.ron` |
-| A group of the magic window (which spells, title, column) | `sf.effects.book_section` | `magic_window.ron` |
+| A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (so far the magic window's; the older ones are still in their hosts, BG-401) | `ui.screen` | `bevyrrowind/base/ui/screens.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
 | What a swing throws up on a wall, a tree or a rock, by the surface's name | `sf.fx.surface` | `surface_fx.ron` |
 | What a landed hit shows (and may override in its feel), by weapon weight, tier and struck material | `sf.combat.hit_feel` | `hit_feel.ron` |
+| Which music plays when (a mood: its folders and tracks, when, priority) | `sf.audio.music` | `music.ron` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 ## How it works

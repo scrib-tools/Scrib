@@ -414,6 +414,7 @@ fn queue_sight(
             Option<&AiEffectivePerception>,
             Option<&AiTier>,
             Has<AiWatchful>,
+            Option<&crate::AiFlight>,
         ),
         Without<Dormant>,
     >,
@@ -449,7 +450,7 @@ fn queue_sight(
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
 
-    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful) in &mut observers {
+    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful, flight) in &mut observers {
         let mover = crate::body::loco(body);
         let period = match tier.map(|t| t.tier) {
             Some(Tier::Logical) => continue,
@@ -495,7 +496,7 @@ fn queue_sight(
                         alertness: meter.0.alertness(&eff.cfg, t.target, now),
                     };
                     let Some(gain) = sight_gain(&eff.sight, &s.sight, &s.budget, &check, dt) else { continue };
-                    let concerned = concerned(watchful, t.concerning, hostile.is_some_and(|h| h.get(t.target).is_some()));
+                    let concerned = concerned(watchful, t.concerning, hostile.is_some_and(|h| h.get(t.target).is_some()) || flight.is_some_and(|f| f.flees(t.target)));
                     if let Some(outcome) = cache.0.get(actor.0, t.target, eye, t.chest, now, &s.budget) {
                         if outcome.visible() {
                             hits.push(SightHit {

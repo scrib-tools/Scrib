@@ -1,6 +1,6 @@
 //! ENCH records as effect sources (effects-adapter.md "Records -> `SourceDef`", slice A6): all four types mapped with
 //! their cost and charge, what a use costs and how fast charge comes back, and which enchantment an item carries. The host
-//! runs constant ones (`mw_rpg_bevy::worn`) and those cast by hand (`mw_rpg_bevy::cast::items`); strikes come later.
+//! runs constant ones (`mw_rpg_bevy::worn`) and those cast by hand (`mw_rpg_bevy::cast::items`) or by a blow (`mw_rpg_bevy::cast::strikes`).
 //!
 //! Ported from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`: `apps/openmw/mwmechanics/spellutil.cpp`
 //! (`calcEffectCost` 42-79 and `getTotalCost` 23-39 with `EffectCostMethod::GameEnchantment`: as a spell's, but a
@@ -16,7 +16,7 @@ use sf_records::{RecordDb, RecordId};
 use tes3::esp::{Armor, Book, Clothing, EffectRange, EnchantType, Enchanting, EnchantingFlags, GameSetting, GameSettingValue, Weapon};
 
 use crate::mgef::MwEffects;
-use crate::source::{MapNote, MwEffectGmst, MwSource, SourceFlags, cost_from, info_of, map_effects};
+use crate::source::{EffectCostMethod, MapNote, MwEffectGmst, MwSource, SourceFlags, effect_cost_by, info_of, map_effects};
 
 /// When an enchantment acts (`ESM::Enchantment::Type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,7 +107,7 @@ pub fn map_enchantment(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, e
             .effects
             .iter()
             .filter_map(|e| Some((info_of(fx, e).ok()?, e)))
-            .map(|(info, e)| cost_from(info, e, *g, 0).max(0.0) * if e.range == EffectRange::OnTarget { 1.5 } else { 1.0 })
+            .map(|(info, e)| effect_cost_by(EffectCostMethod::GameEnchantment, info, e, g).max(0.0) * if e.range == EffectRange::OnTarget { 1.5 } else { 1.0 })
             .sum();
         (total, total.round() * charge.of(trigger) as f32)
     } else {
@@ -134,14 +134,15 @@ pub fn map_enchantment(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, e
 }
 
 /// Every ENCH record of `db` by id, and what the mapping changed. A table of its own, not rows of the `SourceTable`: an
-/// enchantment may share its id with a spell.
+/// enchantment may share its id with a spell. A source is named by the key: a record made in play has an empty `id` field.
 #[must_use]
 pub fn enchantments(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, db: &RecordDb) -> (BTreeMap<RecordId, MwEnchantment>, Vec<MapNote>) {
     let mut all = Vec::new();
     let table = db
         .iter::<Enchanting>()
         .map(|(id, e)| {
-            let (mapped, notes) = map_enchantment(fx, g, charge, e);
+            let (mut mapped, notes) = map_enchantment(fx, g, charge, e);
+            mapped.source.id = id.clone();
             all.extend(notes);
             (id.clone(), mapped)
         })

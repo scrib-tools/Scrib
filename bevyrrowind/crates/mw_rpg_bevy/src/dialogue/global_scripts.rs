@@ -47,6 +47,7 @@ use mw_script::{
     ScriptSet, first_unbound,
 };
 use serde::{Deserialize, Serialize};
+use mw_walkers_bevy::follow_doors::StaysOutside;
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_world_bevy::WorldPosOf;
@@ -586,12 +587,23 @@ fn set_slot(set: &ScriptSet, instances: &mut GlobalInstances, id: &str, slot: us
     }
 }
 
+/// Whether `actor`'s script keeps it from following the player inside: its local `stayoutside` is 1 (`OpenMW`
+/// `actionteleport.cpp` @ 4e718b50, `getFollowers`).
+fn stays_outside(world: &World, actor: ActorKey) -> bool {
+    world
+        .get_resource::<GlobalScripts>()
+        .and_then(|scripts| scripts.object_local(actor.0, "stayoutside"))
+        .is_some_and(|(_, value)| (value - 1.0).abs() < 0.5)
+}
+
 /// Starts the new game's globals over `rpg` and ticks them, with the local scripts of the
 /// player's region, on `FixedUpdate`.
 pub fn add(app: &mut App, rpg: &mut Rpg) {
     app.insert_resource(GlobalScripts::new_game(rpg))
+        .insert_resource(StaysOutside(std::sync::Arc::new(stays_outside)))
         .init_resource::<ScriptRegion>()
-        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, tick_global_scripts).chain());
+        .init_resource::<super::ScriptLines>()
+        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, super::script_lines::sync, tick_global_scripts).chain());
 }
 
 /// The moment and the bodies the scripts read.

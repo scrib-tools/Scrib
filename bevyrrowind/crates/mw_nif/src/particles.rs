@@ -276,7 +276,10 @@ impl Simulation {
         const STEP: f32 = 1.0 / 30.0;
         let duration = system.max_lifetime().min(10.0);
         let mut t = now - duration;
-        while t < now {
+        // Counted: far along the clock, a step is lost in `t`'s rounding.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 10 s of steps")]
+        let steps = (duration / STEP).ceil() as usize;
+        for _ in 0..steps {
             let emits = emitting.unwrap_or_else(|| system.emits_at(t));
             self.step(system, STEP, emits, system.emitter_transform, &[]);
             t += STEP;
@@ -315,11 +318,15 @@ impl Simulation {
         } else {
             self.pending = 0.0;
         }
-        while self.pending >= 1.0 {
-            self.pending -= 1.0;
-            if self.particles.len() >= system.max_particles {
-                continue;
-            }
+        // The rate comes from a file: whatever it says, no more are born than there is room for.
+        if !self.pending.is_finite() {
+            self.pending = 0.0;
+        }
+        let due = self.pending.max(0.0).floor();
+        self.pending -= due;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a whole count, saturating")]
+        let births = (due as usize).min(system.max_particles.saturating_sub(self.particles.len()));
+        for _ in 0..births {
             let targets = if targets.is_empty() { system.targets.as_slice() } else { targets };
             let particle = self.spawn(system, emitter, targets);
             self.particles.push(particle);
@@ -448,6 +455,22 @@ mod tests {
             initial_color: Vec4::ONE,
             initial_size: 0.2,
             modifiers: vec![Modifier::GrowFade { grow: 0.5, fade: 0.5 }],
+        }
+    }
+
+    /// A damaged file's rate, or a very late clock: the step still ends.
+    #[test]
+    fn a_wild_birth_rate_or_clock_does_not_hang() {
+        for birth_rate in [f32::INFINITY, f32::MAX, 1.0e12, f32::NAN, -5.0] {
+            let system = ParticleSystem { birth_rate, ..torch() };
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut sim = Simulation::new(7);
+                sim.prewarm(&system, 1.0e9, Some(true));
+                tx.send(sim.particles.len())
+            });
+            let alive = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("never ended");
+            assert!(alive <= 20, "{birth_rate}: {alive}");
         }
     }
 

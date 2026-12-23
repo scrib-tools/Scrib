@@ -168,7 +168,7 @@ impl GroundProbe for MwGround {
 /// The walkers' ground runs on physics (`PhysicsProbe` over the active
 /// world: statics, terrain chunks and props, physics.md "Queries"); false
 /// with `--off physics`, where [`MwGround`]'s `StaticWorld` stays the ground.
-#[derive(Resource, Clone, Copy)]
+#[derive(Default, Resource, Clone, Copy)]
 pub(crate) struct GroundOnPhysics(pub(crate) bool);
 
 /// The ground the mover uses, for the scaffold's own probes and stats.
@@ -761,18 +761,19 @@ pub(crate) fn attach(
 fn fight_setting_of(content: &WalkerContent, id: &RecordId, ignore_height: bool) -> Option<crate::fight_sight::FightSetting> {
     let picked = mw_actors::leveled_pick(&content.db, id).map(|(_, picked)| picked);
     let id = picked.as_ref().unwrap_or(id);
-    // `tes3` reads Fight signed; the ESM field is a byte.
+    // `tes3` reads Fight and Flee signed; the ESM field is a byte.
     #[allow(clippy::cast_sign_loss)]
     let fight = |f: i8| i32::from(f as u8);
     if let Some(npc) = content.db.get::<Npc>(id) {
         return Some(crate::fight_sight::FightSetting {
             fight: fight(npc.ai_data.fight),
+            flee: fight(npc.ai_data.flee),
             disposition: i32::from(npc.data.disposition),
             npc: true,
             ignore_height,
         });
     }
-    content.db.get::<Creature>(id).map(|c| crate::fight_sight::FightSetting { fight: fight(c.ai_data.fight), disposition: 50, npc: false, ignore_height })
+    content.db.get::<Creature>(id).map(|c| crate::fight_sight::FightSetting { fight: fight(c.ai_data.fight), flee: fight(c.ai_data.flee), disposition: 50, npc: false, ignore_height })
 }
 
 /// A wanderer's [`Walker`] and its [`Avoider`] as [`attach`] gives them at spawn (and the
@@ -1018,8 +1019,10 @@ fn drive(
     ) in &mut walkers
     {
         let walker = &mut *walker;
-        // Somebody on post is not pushed off it: the others go round. A reaction's stands step aside, as before one had a post.
-        let holds = walker.driver.planner.keeps_post() && body.driver(Channel::Pose) != Some(Part::Reaction);
+        // Somebody on post is not pushed off it: the others go round, as round a follower beside its leader. A reaction's
+        // stands step aside, as before one had a post.
+        let beside_leader = directive.and_then(|d| d.following()).is_some_and(crate::follow::Following::holds);
+        let holds = (walker.driver.planner.keeps_post() || beside_leader) && body.driver(Channel::Pose) != Some(Part::Reaction);
         if avoider.holds != holds {
             avoider.holds = holds;
         }
@@ -1503,7 +1506,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
 /// and [`drive`] on the fixed tick before [`NavSystems::Corridor`] (which turns its `MoveTo` goals
 /// into `MoveIntent`), then [`apply_held_intent`] after it. Shared by [`add`] and the headless
 /// drive tests, so they run the game's schedule.
-fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
+pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     if !app.is_plugin_added::<AiPlugin>() {
         app.add_plugins(AiPlugin::default());
     }
@@ -1512,11 +1515,14 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         report: None,
     })
     .insert_resource(WanderVocab(vocab))
+    .init_resource::<MwGround>()
+    .init_resource::<GroundOnPhysics>()
     .init_resource::<AiExecSettings>()
     .init_resource::<WanderSettings>()
     .init_resource::<AiExecTick>()
     .init_resource::<WanderModes>()
     .init_resource::<crate::script_ai::AiRuns>()
+    .init_resource::<crate::follow_ends::FollowEnds>()
     .add_message::<crate::script_ai::ScriptAiPush>()
     // AI12e2: the GoTo drive writes its door crossings, the host moves the bodies.
     .add_message::<sf_ai_bevy::AiLinkCrossed>()
@@ -1536,6 +1542,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             crate::link_cross::cross_bodies.after(crate::directive_drive::drive_directives),
             // MA2c3a: the dead run no package (`GetCurrentAIPackage` -1).
             crate::script_ai::clear_dead_runs.after(crate::directive_drive::drive_directives),
+            crate::follow_ends::settle_ends.after(crate::directive_drive::drive_directives),
             // MA2d2: the directive stack's serving directive, between the reactions and the wander.
             crate::directive_drive::drive_directives
                 .in_set(ControllerSystems::Drive)
@@ -1559,6 +1566,10 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             apply_held_intent
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
+                .before(crate::reaction::ReactionSystems::Apply),
+            crate::follow::face_leaders
+                .in_set(ControllerSystems::Drive)
+                .after(apply_held_intent)
                 .before(crate::reaction::ReactionSystems::Apply),
             // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
             // corridor and the held intents, whose walk it overrides while it waits).
@@ -1596,6 +1607,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
+    crate::follow_doors::add(app);
+    sf_ai_bevy::add_follow_tunables(app);
     crate::performer::add(app);
     add_slot_uses(app);
     // AI31: errands over a held prop (fetch, carry, place or give).
@@ -2300,6 +2313,10 @@ mod fight_sight_tests;
 mod directive_drive_tests;
 
 #[cfg(test)]
+#[path = "follow_tests.rs"]
+mod follow_tests;
+
+#[cfg(test)]
 #[path = "slot_use_tests.rs"]
 mod slot_use_tests;
 #[cfg(test)]
@@ -2328,6 +2345,10 @@ mod use_verb_tests;
 #[cfg(test)]
 #[path = "script_ai_tests.rs"]
 mod script_ai_tests;
+
+#[cfg(test)]
+#[path = "script_fights_tests.rs"]
+mod script_fights_tests;
 
 #[cfg(test)]
 #[path = "greeting_tests.rs"]

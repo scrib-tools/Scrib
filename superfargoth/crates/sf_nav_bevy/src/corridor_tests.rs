@@ -551,7 +551,7 @@ fn a_mesh_change_rearms_the_corridor_of_another_owners_body() {
     }
     let step = |time: Res<Time>, settings: Res<NavCorridorSettings>, meshes: Res<NavMeshes>, mut queries: ResMut<NavQueries>, mut bodies: Query<&mut NavCorridor>| {
         for mut nav in &mut bodies {
-            let body = CorridorBody { position: wpos(3.0, 0.0, 8.0), params: &MoverParams::default(), inactive: false };
+            let body = CorridorBody { position: wpos(3.0, 0.0, 8.0), params: &MoverParams::default(), inactive: false, crosses_links: true };
             let _ = step_corridor(&body, &mut nav, time.delta_secs(), &settings, &*meshes.0, &mut queries, None);
         }
     };

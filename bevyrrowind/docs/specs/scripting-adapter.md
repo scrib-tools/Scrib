@@ -347,6 +347,7 @@ unhandled; `Scoped` forwards them), `GameOp::Say { target, path, subtitle }` / `
 `correctSoundPath` / `correctMusicPath` (`sound/`, `music/` + the normalized file, `api::asset_path`; 4e718b50
 `soundextensions.cpp`). `mw_rpg_bevy::dialogue::script_audio`: `PlaySound` -> `sf_audio_bevy::PlaySound` at the
 listener; `Say` -> `ScriptSay` (speaker resolved in `Rpg::apply`, subtitle as a toast); `StreamMusic` -> `ScriptMusic`.
+`mw_audio_bevy::script_sound` plays both (2026-12-22, BG-146; superfargoth audio.md "Scripts"), off in the game: `audio.script.enabled`.
 
 ## The Luau layer later (parked), and OpenMW Lua mods (option)
 
@@ -387,7 +388,7 @@ Today, by family:
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |
 | `Choice`, `Goodbye`, `ModDisposition`/`SetDisposition` | live in results | outside results, `GetDisposition`: DQ-9 |
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |
-| `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | audio: a `ScriptSay`/`ScriptMusic` player (`docs/bugs.md`); `SayDone`, `PlaySound3D*`, `StopSound` |
+| `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | played by `mw_audio_bevy::script_sound` (`audio.script.enabled`, off), `SayDone` waits for the line (`dialogue/script_lines.rs`; 1 when none plays); `PlaySound3D*`, `StopSound` |
 | AI packages, combat, death/hit events | stub, never fire | ai-adapter MA* (Stage 2) |
 | Magic, weather, `ShowMap`, `ForceGreeting` | stub | their lanes; `ForceGreeting` DQ-9 |
 

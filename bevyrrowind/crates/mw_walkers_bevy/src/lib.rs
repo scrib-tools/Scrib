@@ -10,6 +10,7 @@
 //! sight reads them (`MA18`). `directives`: record AI packages onto each new actor's directive stack (`MA2d1`);
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
+//! `script_fights`: `StartCombat` and `StopCombat` as hostilities.
 //! `activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
 //! `doing`: a schedule's `Do` window starts activities (LF-3).
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
@@ -42,6 +43,10 @@ pub mod door_openers;
 pub mod door_pass;
 pub mod errand;
 pub mod fight_sight;
+pub mod flee_rating;
+mod follow;
+pub mod follow_doors;
+pub mod follow_ends;
 mod footing;
 pub mod greeting;
 pub mod held_host;
@@ -68,6 +73,7 @@ pub mod reactions;
 pub mod relations;
 pub mod schedule_edges;
 pub mod script_ai;
+pub mod script_fights;
 pub mod search;
 pub mod send_to;
 pub mod sight;

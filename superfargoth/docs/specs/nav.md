@@ -519,6 +519,8 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
   towards it), the drawn body glides after it, and a body falling with an edge under a part of it rolls off that edge, sideways at most as far as it falls in the tick. In
   the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
+- **Bodies nobody takes over** (`CorridorBody::crosses_links` false; `NavBody`, a fighter walked by its routine): their paths
+  keep to the ground whatever the filter says; one that becomes such a body at a link, or on a way over one, asks a new path.
 - **A walker's loan** (`LentBody`; the game's `link_bodies.rs`): a walker at a link gets an action body for that link; its own
   mover waits in the component, its corridor, goal and routine stay on it, and it is given back when it stands or swims again. The AI
   treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's).
@@ -532,9 +534,9 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   level than the target's: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
   last stood; it moves (`NavCorridor::move_goal`) past `ai.combat.chase_replan_m`, once a look at most. The corridor is stepped
   at the fighter's running speed, so it brakes for a link's start. The fight over, it keeps its body and a wait at a ledge ends.
-- **No way** (same switch; rules in ai-combat.md "reposition"): the path failed, or ends neither on the target's level within the ring nor within strike.
+- **No way** (same switch; rules in ai-combat.md "reposition"): the path failed, or ends neither on the target's level within the ring nor where an opener hits (`Standing::hits`, the picker's height rule).
   The fighter backs off (`NavCorridor::set_away`: `Goal::Away`, whose end becomes the goal, so the walk arrives) and stands
-  there. `Goal::Away` stands `min_dist` off inside a large polygon, not at its middle. From off the mesh it goes straight.
+  there. One that stands where it shoots from asks no way. `Goal::Away` stands `min_dist` off inside a large polygon, not at its middle. From off the mesh it goes straight.
 - **Not done**: a fighter whose space is no longer the active one is not put to sleep. A walker rocks to and fro at the end
   of a partial path (the corridor brakes for a whole one only).
 

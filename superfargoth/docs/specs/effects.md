@@ -197,6 +197,9 @@ death for `caster_linked`), by filter (`Cure`: archetype, source tag, dispel wit
 magnitude), `Clear` (death, debug). Every path emits end ops then `Ended { reason }`. Removing an unknown instance
 is a no-op (aggregation: nothing to drift).
 
+As built, a death clears nothing: the dead one's effects age, end and send their requests, and an absorb's caster gets its
+end, but nothing they do raises its health (stats.md "Operations", the depleted pool rule).
+
 ### Worn items (as built 2026-12-22)
 
 No `Equip`/`Unequip` ops: `worn_ops` (`sf_effects/src/worn.rs`) compares what is worn with the running `ItemConstant`

@@ -28,7 +28,7 @@
 //! follow's end point ride beside the spec ([`PackageExtra`]); the stack policy is `MA2b`.
 
 use mw_world::convert::world_pos;
-use mw_world::ids::interior;
+use mw_world::ids::{exterior, interior};
 use sf_ai::{ActorKey, DirectiveKind, DirectiveSource, DirectiveSpec, Limit};
 use sf_records::RecordId;
 use sf_world::{Location, PlacementId, WorldspaceId};
@@ -72,7 +72,8 @@ pub enum PackageExtra {
     /// The same of an `AI_W` with a distance of 0 that no package before it takes away from its spawn: the actor's post is
     /// its placement.
     Post(Wander),
-    /// `AI_F`'s end point: following is done once near it (`aifollow.cpp:174`).
+    /// `AI_F`'s end point: following is done once near it (`aifollow.cpp:174-191`), in the cell the package names or,
+    /// when it names none, outside only.
     FollowUntil(Location),
 }
 
@@ -195,7 +196,9 @@ pub fn directive(
             let extra = if is_nowhere(p.location) {
                 PackageExtra::None
             } else {
-                PackageExtra::FollowUntil(at(destination_worldspace(&p.cell, ctx), p.location))
+                // No cell named: it ends outside, also when it was told to follow inside a room.
+                let there = if p.cell.is_empty() { exterior() } else { interior(&p.cell) };
+                PackageExtra::FollowUntil(at(there, p.location))
             };
             (DirectiveKind::Follow(who), p.reset != 0, esm_hours(p.duration), extra)
         }

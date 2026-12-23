@@ -49,7 +49,13 @@ impl ShotAimSettings {
     /// Where a shot leaves `body`: on its axis, so no wall is ever between the two.
     #[must_use]
     pub fn muzzle(&self, body: &ActionBody) -> WorldPos {
-        body.loco.position.offset(Vec3::Y * (body.params.height * self.height_frac))
+        body.loco.position.offset(Vec3::Y * self.muzzle_m(body))
+    }
+
+    /// How far over `body`'s feet that is, m.
+    #[must_use]
+    pub fn muzzle_m(&self, body: &ActionBody) -> f32 {
+        body.params.height * self.height_frac
     }
 }
 

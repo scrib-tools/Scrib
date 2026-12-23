@@ -11,8 +11,10 @@
 //!   does not run sideways. A fighter that waits its turn holds its ring once within it, no storey above or below. From off the
 //!   mesh there is no path: it goes straight, as it does without a corridor (a body the host gives none).
 //! - **A way counts** ([`Footing::meets`]) when it ends on the target's level within the ring, where the fighter walks on, or
-//!   where it stands for good and still hits: its openers' reach ([`NpcBrain::reach_m`]) and the picker's own height rule
-//!   ([`height_gap`]). So one below a ledge fights whom it reaches at the edge, and does not wait under one farther in.
+//!   where it stands for good and still hits: one of its openers does ([`NpcBrain::standing`]), by the picker's own rule for
+//!   heights ([`Standing::hits`]). So one below a ledge fights whom it reaches at the edge, and does not wait under one farther in.
+//! - **A shooter** that stands where it shoots from needs no way: the fight keeps its distance, whatever lies between. Out of its
+//!   shot's reach, or with something in the line, it comes closer along the corridor like everyone.
 //! - **No way** ([`leads_to`]: the path failed, or its end does not count): the fighter remembers it
 //!   ([`AiChase::found_no_way`], which [`crate::combat`] scores the target by), goes `ai.combat.unreachable_back_m` away from the
 //!   target, or as far as it can, and stands facing it. There it asks again after `ai.combat.reposition_wait_s` or when the
@@ -29,18 +31,19 @@ use bevy_time::prelude::*;
 use glam::Vec3;
 use sf_action_bevy::{ActionBody, ActionCharacter, Operated};
 use sf_ai::{CombatConfig, CombatMethod, PerceptTarget};
-use sf_combat::npc::{NpcIntent, height_gap};
-use sf_combat_bevy::npc::{FighterIntent, NpcBrain, NpcLook, NpcSteer, NpcTuning};
-use sf_controller::{Gait, MoverMode, MoverParams};
+use sf_combat::npc::{NpcIntent, Standing};
+use sf_combat_bevy::npc::{FighterIntent, NpcBrain, NpcLook, NpcSteer, NpcTuning, hover_m};
+use sf_controller::{Gait, MoverParams};
 use sf_controller_bevy::{Dormant, Held, LocomotionIntent};
 use sf_coords::WorldPos;
 use sf_nav::{DEFAULT_EXTENT, NavBackend, NavError, PathPriority};
-use sf_nav_bevy::{CorridorBody, LinkAnswer, LinkFailure, NavCorridor, NavCorridorSettings, NavMeshes, NavQueries, NavSystems, step_corridor};
+use sf_nav_bevy::{CorridorBody, LinkAnswer, LinkFailure, NavBody, NavCorridor, NavCorridorSettings, NavMeshes, NavQueries, NavSystems, step_corridor};
 use sf_world::Location;
 
 use crate::AiActor;
 use crate::combat::{AiCombat, AiCombatConfig, ticks};
-use crate::fighter::AiFighterSystems;
+use crate::fighter::engage_fighters;
+use crate::flight::AiFlight;
 use crate::link_cross::{LentBody, LinkCrossSettings, rests};
 use crate::perception::Perceivable;
 use crate::sight::AiPerceptClock;
@@ -99,7 +102,7 @@ struct Tick<'a> {
     feet: WorldPos,
     goal: WorldPos,
     ring_m: f32,
-    footing: Footing,
+    footing: Footing<'a>,
     now: u64,
     wait_ticks: u64,
     /// This tick looks at the way.
@@ -168,29 +171,26 @@ fn flat_m(a: WorldPos, b: WorldPos) -> f32 {
 
 /// What a fighter makes of the place a way ends at.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Footing {
+pub(crate) struct Footing<'a> {
     /// The step it takes up or down.
     step_m: f32,
     tall_m: f32,
     /// How high it hovers over the place it is at.
     hover_m: f32,
-    /// How far it hits from where it stands; 0: not known, or a walker.
-    reach_m: f32,
-    /// How tall its target is.
-    target_tall_m: f32,
-    /// `combat.npc.pick.height_margin_m`, m.
-    margin: f32,
+    /// What it hits with from where it stands; none: not known, or a walker.
+    strikes: &'a [Standing],
+    /// `combat.npc.pick.height_reach_m`, m.
+    height_reach_m: f32,
 }
 
-impl Footing {
+impl<'a> Footing<'a> {
     /// A body that only walks up to its target.
     pub(crate) fn walks(params: &MoverParams) -> Self {
         Self { step_m: params.step_up.max(params.step_down), tall_m: params.height, ..Self::default() }
     }
 
-    fn fights(body: &ActionBody, reach_m: f32, target_tall_m: f32, margin_m: f32) -> Self {
-        let hover_m = if let MoverMode::Fly { hover: Some(h) } = body.loco.mode { h } else { 0.0 };
-        Self { hover_m, reach_m, target_tall_m, margin: margin_m, ..Self::walks(&body.params) }
+    fn fights(body: &ActionBody, strikes: &'a [Standing], height_reach_m: f32) -> Self {
+        Self { hover_m: hover_m(body), strikes, height_reach_m, ..Self::walks(&body.params) }
     }
 
     /// Whether `end` is on the level of `at` and within `ring_m` of it: it can walk on from there.
@@ -201,8 +201,9 @@ impl Footing {
     /// Whether a way that ends within `arrive_m` of `end` is good enough for a fight with someone at `at` (module docs, "A way
     /// counts").
     fn meets(&self, end: WorldPos, at: WorldPos, ring_m: f32, arrive_m: f32) -> bool {
-        let gap = height_gap(end.delta_f32(at).y - self.hover_m, self.tall_m, self.target_tall_m);
-        self.level(end, at, ring_m) || (gap <= self.margin && flat_m(end, at) + arrive_m <= self.reach_m)
+        // From ground to ground, as the picker counts a height ([`hover_m`]).
+        let (off_m, height_m) = (flat_m(end, at) + arrive_m, end.delta_f32(at).y);
+        self.level(end, at, ring_m) || self.strikes.iter().any(|s| s.hits(off_m, height_m, self.height_reach_m))
     }
 }
 
@@ -382,9 +383,10 @@ impl AiChase {
     }
 }
 
-/// Adds the chase (called by [`crate::AiConcernPlugin`] after the fighter glue it steers over).
+/// Adds the chase (called by [`crate::AiConcernPlugin`] after the fighter glue it steers over). Not after all of
+/// [`crate::AiFighterSystems`]: a fighter that walks follows the corridors' intents, so that part comes later.
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(AiFighterSystems));
+    app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(engage_fighters));
 }
 
 /// Whether the mesh leads straight from `from` to `to`, and ends within `ring_m` of it on its level.
@@ -419,7 +421,7 @@ impl Ways<'_> {
         let run = character.params.gaits.get(Gait::Run).forward * character.params.normal.speed_scale;
         let own = (nav.follower.speed, nav.follower.gait, nav.priority);
         (nav.follower.speed, nav.follower.gait, nav.priority) = (run, Gait::Run, PathPriority::Combat);
-        let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false };
+        let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false, crosses_links: true };
         let out = step_corridor(&b, nav, time.delta_secs(), settings, &*meshes.0, queries, None);
         (nav.follower.speed, nav.follower.gait, nav.priority) = own;
         Some(out.unwrap_or(LocomotionIntent::IDLE).desired_velocity / run.max(f32::EPSILON))
@@ -434,7 +436,7 @@ type Chasers = (
     Option<(&'static ActionCharacter, &'static ActionBody)>,
     Option<&'static FighterIntent>,
     Option<&'static NpcBrain>,
-    Has<LentBody>,
+    (Has<LentBody>, Has<NavBody>, Option<&'static AiFlight>),
     Has<Operated>,
 );
 
@@ -450,21 +452,23 @@ pub fn chase_targets(
     perceivable: Query<(&Perceivable, &ActionBody), With<ActionCharacter>>,
     npcs: Query<(&AiActor, &ActionBody), With<ActionCharacter>>,
     mut commands: Commands,
-    mut targets: Local<HashMap<PerceptTarget, (WorldPos, bool, f32)>>,
+    mut targets: Local<HashMap<PerceptTarget, (WorldPos, bool)>>,
 ) {
     if chasers.is_empty() {
         return;
     }
     let on = links.is_some_and(|l| l.fighters) && ways.ready();
-    let margin_m = tuning.map_or_else(NpcTuning::default, |t| *t).pick.height_margin_m;
-    let seen = |b: &ActionBody| (b.loco.position, rests(&b.loco), b.params.height);
+    let height_reach_m = tuning.map_or_else(NpcTuning::default, |t| *t).pick.height_reach_m;
+    let seen = |b: &ActionBody| (b.loco.position, rests(&b.loco));
     targets.clear();
     if on {
         targets.extend(npcs.iter().map(|(a, b)| (PerceptTarget::Actor(a.0), seen(b))));
         targets.extend(perceivable.iter().map(|(p, b)| (p.target, seen(b))));
     }
-    for (entity, mut nav, chase, fight, acts, intent, brain, lent, operated) in &mut chasers {
-        let (Some(fight), Some(body), true) = (fight, acts, on && !lent) else {
+    for (entity, mut nav, chase, fight, acts, intent, brain, (lent, walked, flight), operated) in &mut chasers {
+        // Lent, walked by its routine or running away: another owner steps its corridor.
+        let own = !lent && !walked && flight.is_none_or(|f| f.over);
+        let (Some(fight), Some(body), true) = (fight, acts, on && own) else {
             if let Some(mut chase) = chase {
                 if chase.leads {
                     commands.entity(entity).remove::<NpcLook>();
@@ -481,8 +485,19 @@ pub fn chase_targets(
         let feet = body.1.loco.position;
         let who = fight.target.target;
         let target = targets.get(&who).copied();
-        let goal = chase.goal(fight, target.map(|t| (t.0, t.1)));
-        let footing = Footing::fights(body.1, brain.map_or(0.0, |b| b.reach_m), target.map_or(0.0, |t| t.2), margin_m);
+        let goal = chase.goal(fight, target);
+        let strikes = brain.map_or(&[][..], |b| &b.standing);
+        let comes = matches!(intent, None | Some(FighterIntent(None | Some(NpcIntent::Close { .. }))));
+        let shoots = !comes && goal.is_some_and(|g| strikes.iter().any(|s| s.shoots && flat_m(feet, g) <= s.far_m));
+        if shoots && !operated && nav.at_link().is_none() {
+            if chase.leads {
+                commands.entity(entity).remove::<NpcLook>();
+            }
+            chase.release(&mut nav);
+            chase.no_way.retain(|n| n.target != who);
+            continue;
+        }
+        let footing = Footing::fights(body.1, strikes, height_reach_m);
         let looks = clock.tick >= chase.next_look;
         chase.no_way.retain(|n| n.target == who || clock.tick <= n.until);
         let tick = goal.map(|goal| Tick {

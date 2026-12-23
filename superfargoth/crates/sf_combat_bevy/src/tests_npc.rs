@@ -9,11 +9,12 @@ use sf_action::CharacterId;
 use sf_action_bevy::ActionBody;
 use sf_combat::npc::{NpcIntent, Tactics};
 use sf_combat::tokens::{TokenEventKind, TokenKind};
+use sf_combat::{HurtShape, SocketTracks};
 use sf_controller::MoverMode;
 use sf_coords::WorldPos;
 
 use crate::npc::{DuelistSteer, FighterIntent, NpcBrain, NpcEngage, NpcFightPlugin, NpcSteer, NpcTuning, TacticsBook, TokenLedger, TokenNote};
-use crate::Combatant;
+use crate::{CombatData, Combatant};
 use crate::tests::{DUMMY, Log, Sheet, app, spawn};
 
 /// The fighter's id (the harness's attacker id 1 never spawns: its script would press for it).
@@ -256,35 +257,119 @@ fn a_fighter_moved_by_another_owner_frees_its_token() {
     }));
 }
 
-/// Heights are the bodies' own: whether a fighter in reach seen from above swings goes by how tall both really are and how
-/// high each stands or hovers.
+/// Heights are the bodies' own: whether a fighter without a measured blade (a claw) in reach seen from above swings goes by how
+/// tall both really are and how high each stands or hovers.
 #[test]
 fn a_fighter_swings_at_a_target_its_body_is_level_with() {
-    // Who hovers how high and how tall each is: the fighter, its target.
-    let swings = |npc_at: (f32, f32), dummy_at: (f32, f32)| {
+    // Who hovers or stands (on a crate) how high and how tall each is: the fighter, its target.
+    let swings = |npc_at: (f32, f32), dummy_at: (f32, f32), hover: bool| {
+        // Its strike has no baked track here, so no blade is measured.
         let mut app = fight_app(TABLE);
+        app.world_mut().resource_mut::<CombatData>().sockets = SocketTracks::default();
         let mut spawned = |id, (up, tall): (f32, f32), z, yaw| {
-            let e = spawn(&mut app, id, Vec3::new(0.0, up, z), yaw);
+            let at = Vec3::new(0.0, up, z);
+            let e = spawn(&mut app, id, at, yaw);
             let mut body = app.world_mut().get_mut::<ActionBody>(e).unwrap();
             body.params.height = tall;
-            if up > 0.0 {
-                body.loco.mode = MoverMode::Fly { hover: Some(up) };
-            }
-            e
+            let radius = body.params.radius;
+            app.world_mut().get_mut::<Combatant>(e).unwrap().fighter.hurt = HurtShape::from_capsule(radius, tall);
+            (e, at)
         };
-        spawned(DUMMY, dummy_at, 0.0, 0.0);
-        let npc = spawned(NPC, npc_at, 0.95, std::f32::consts::PI);
-        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        let (dummy, npc) = (spawned(DUMMY, dummy_at, 0.0, 0.0), spawned(NPC, npc_at, 0.95, std::f32::consts::PI));
+        app.world_mut().entity_mut(npc.0).insert(NpcEngage { target: Some(DUMMY) });
         let swung = (0..60).any(|_| {
+            // Held in place: only what it wants counts here.
+            for (e, at) in [dummy, npc] {
+                let mut body = app.world_mut().get_mut::<ActionBody>(e).unwrap();
+                (body.loco.position, body.loco.vertical_speed) = (WorldPos::ORIGIN.offset(at), 0.0);
+                if hover && at.y > 0.0 {
+                    body.loco.mode = MoverMode::Fly { hover: Some(at.y) };
+                }
+            }
             app.update();
-            matches!(intent(&app, npc), Some(NpcIntent::Attack { .. }))
+            matches!(intent(&app, npc.0), Some(NpcIntent::Attack { .. }))
         });
-        let reach_m = app.world().get::<NpcBrain>(npc).unwrap().reach_m;
-        assert!((0.8..=1.1).contains(&reach_m), "{reach_m}: inside its only opener's band");
+        // What it stands and hits with, which its way to a target goes by, says the same.
+        let height_m = if hover { 0.0 } else { dummy_at.0 - npc_at.0 };
+        let stands = app.world().get::<NpcBrain>(npc.0).unwrap().standing.iter().any(|s| s.hits(0.95, height_m, NpcTuning::default().pick.height_reach_m));
+        assert_eq!(stands, swung, "{npc_at:?} against {dummy_at:?}");
         swung
     };
-    assert!(swings((1.5, 1.2), (0.0, 1.8)), "hovering over one on the ground");
-    assert!(swings((0.0, 1.8), (1.3, 1.8)) && swings((1.3, 1.8), (0.0, 1.8)), "one of them on a crate");
-    assert!(!swings((0.0, 1.8), (2.5, 1.8)) && !swings((2.5, 1.8), (0.0, 1.8)), "a storey apart");
-    assert!(swings((0.0, 3.0), (2.5, 1.8)), "a giant");
+    const TALL: f32 = 1.8;
+    assert!(swings((1.5, 1.2), (0.0, TALL), true), "hovering over one on the ground");
+    assert!(swings((0.0, TALL), (1.3, TALL), false) && swings((1.3, TALL), (0.0, TALL), false), "one of them on a crate");
+    assert!(!swings((0.0, TALL), (2.5, TALL), false) && !swings((2.5, TALL), (0.0, TALL), false), "a storey apart");
+    assert!(swings((0.0, 3.2), (2.5, TALL), false), "a giant");
+    assert!(swings((0.0, 0.5), (1.0, TALL), false), "something small beside someone on a low wall");
+    assert!(!swings((0.0, 0.5), (1.5, TALL), false), "out of its reach");
+}
+
+/// A flyer that hovers higher than a blade's height limit over the ground its target stands on attacks all the same; a body
+/// as high up without a hover does not.
+#[test]
+fn a_hovering_fighter_attacks_who_stands_below_it() {
+    for (hovers, attacks) in [(true, true), (false, false)] {
+        let mut app = fight_app(TABLE);
+        spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+        let at = Vec3::new(0.0, 1.5, 1.0);
+        let npc = spawn(&mut app, NPC, at, std::f32::consts::PI);
+        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        let mut attacked = false;
+        for _ in 0..120 {
+            // Held in place: only what it wants counts here.
+            let mut body = app.world_mut().get_mut::<ActionBody>(npc).unwrap();
+            body.loco.position = WorldPos::ORIGIN.offset(at);
+            body.loco.mode = MoverMode::Fly { hover: hovers.then_some(1.5) };
+            app.update();
+            attacked |= matches!(intent(&app, npc), Some(NpcIntent::Attack { .. }));
+        }
+        assert_eq!(attacked, attacks, "hovers: {hovers}");
+    }
+}
+
+/// Someone on a crate higher than `combat.npc.pick.height_reach_m` is no safe spot: a fighter whose blade goes up that far
+/// closes in, swings and lands; one whose blade stays level does not swing.
+#[test]
+fn a_fighter_strikes_who_stands_as_high_as_its_blade_goes() {
+    for (upwards, lands) in [(1.0, true), (0.0, false)] {
+        let mut app = fight_app(TABLE);
+        let up = Vec3::new(0.0, 1.5, 0.0);
+        let dummy = spawn(&mut app, DUMMY, up, 0.0);
+        let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 3.0), std::f32::consts::PI);
+        app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.weapon.b.y = upwards;
+        app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+        let mut seen = Vec::new();
+        for _ in 0..240 {
+            // Held on its crate.
+            let mut body = app.world_mut().get_mut::<ActionBody>(dummy).unwrap();
+            (body.loco.position, body.loco.vertical_speed) = (WorldPos::ORIGIN.offset(up), 0.0);
+            app.update();
+            let now = (feet(&app, npc), intent(&app, npc));
+            if seen.last().is_none_or(|(_, i)| *i != now.1) {
+                seen.push(now);
+            }
+        }
+        let hits = &app.world().resource::<Log>().0;
+        assert_eq!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), lands, "blade up by {upwards} m: {seen:?}");
+    }
+}
+
+/// From a crate it strikes whom its blade gets down to on the ground, and nobody else's.
+#[test]
+fn a_fighter_on_a_crate_strikes_who_stands_as_low_as_its_blade_goes() {
+    for (tip_up, lands) in [(-2.0, true), (0.0, false)] {
+        let mut app = fight_app(TABLE);
+        let dummy = spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+        let up = Vec3::new(0.0, 1.3, 1.0);
+        let npc = spawn(&mut app, NPC, up, std::f32::consts::PI);
+        app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.weapon.b.y = tip_up;
+        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        for _ in 0..240 {
+            let mut body = app.world_mut().get_mut::<ActionBody>(npc).unwrap();
+            (body.loco.position, body.loco.vertical_speed) = (WorldPos::ORIGIN.offset(up), 0.0);
+            app.update();
+        }
+        let hits = &app.world().resource::<Log>().0;
+        assert_eq!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), lands, "blade tip {tip_up} m");
+    }
 }

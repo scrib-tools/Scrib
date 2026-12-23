@@ -8,8 +8,9 @@
 //!   the geometry (`travel_m`, `sweep_m`, `arc_deg`) from the bake's root motion and socket track.
 //!   A blade's sweep comes from the weapon in the fighter's hand ([`blade_reach`]), less `combat.npc.pick.reach_inset_m`.
 //!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both),
-//!   `|bearing| ≤ arc / 2` and the bodies level enough: at most `combat.npc.pick.height_margin_m` of clear height between
-//!   them ([`height_gap`]), so one on a crate, in a hollow or hovering is within reach, one a storey up is not.
+//!   `|bearing| ≤ arc / 2` and the strike gets to the target's height ([`MoveReach::goes_to`]: its feet at most
+//!   `combat.npc.pick.height_reach_m` above or below, or farther as long as the strike itself still touches it, [`blade_heights`]).
+//!   A fighter that cannot come nearer asks the same of its openers ([`Standing::hits`]).
 //! - **Punish**: against a target in `Recovery { ticks_left }`, rows that hit within `ticks_left`
 //!   (startup; the root travel is inside it) × `punish_mult`, slower ones × `punish_slow_mult`.
 //! - **Chains**: while a move runs, only its row's `chain` continuations are candidates, and only
@@ -19,6 +20,8 @@
 //!   else `Wait` on the ring with a token request for the best row that lacks one; else `Close` to
 //!   the band of the best row out of reach; else `Wait`. Moves never read a swing direction
 //!   (decision 7): the move names its clip.
+//! - **Shooting** rows (their move is a draw, [`TacticRow::shoots`]): the fighter stands and waits where it is, but inside the row's
+//!   band by `combat.delivery.ranged.band_margin_m`: too near it backs off, in band it stays.
 //! - Reactions (C6c) are [`crate::npc_react`] (the table's `react` odds, `NpcState.reacted_to`); boss
 //!   phases (C6f) come later and their table field is ignored until then.
 
@@ -78,10 +81,16 @@ pub const REACH_INSET_M: Def<f32> = def!(float "combat.npc.pick.reach_inset_m" =
     .help("A fighter swings once its target stands this far inside the reach measured from its own blade (it may turn or lean away while the swing runs)")
     .net(Net::Gameplay);
 
-pub const HEIGHT_MARGIN_M: Def<f32> = def!(float "combat.npc.pick.height_margin_m" = 0.3)
-    .range(0.0, 2.0)
+pub const BAND_MARGIN_M: Def<f32> = def!(float "combat.delivery.ranged.band_margin_m" = 1.0)
+    .range(0.0, 5.0)
     .unit(Unit::Meters)
-    .help("A fighter swings at a target up to this far above its own head or below its own feet, body to body; beyond it closes in")
+    .help("A fighter that shoots stands at least this far inside its shot's distance band, on both ends")
+    .net(Net::Gameplay);
+
+pub const HEIGHT_REACH_M: Def<f32> = def!(float "combat.npc.pick.height_reach_m" = 1.2)
+    .range(0.3, 4.0)
+    .unit(Unit::Meters)
+    .help("A fighter swings at a target whose feet are at most this far above or below its own, and farther as long as its strike touches; beyond it closes in")
     .source(Source::Guess)
     .net(Net::Gameplay);
 
@@ -112,7 +121,7 @@ pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Opt
 }
 
 /// The picker tunables of `f32` type.
-pub const TUNABLES: [&Def<f32>; 8] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M, &HEIGHT_MARGIN_M];
+pub const TUNABLES: [&Def<f32>; 9] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M, &HEIGHT_REACH_M, &BAND_MARGIN_M];
 
 /// The pick stream's salt (each random stream of a fighter has its own: pick, react, aim).
 pub const SALT_PICK: u64 = 0x7069_636b_0000_0001;
@@ -128,7 +137,8 @@ pub struct PickTuning {
     pub habit_min: f32,
     pub ring_margin_m: f32,
     pub reach_inset_m: f32,
-    pub height_margin_m: f32,
+    pub band_margin_m: f32,
+    pub height_reach_m: f32,
 }
 
 impl Default for PickTuning {
@@ -150,7 +160,8 @@ impl PickTuning {
             habit_min: read(&HABIT_MIN),
             ring_margin_m: read(&RING_MARGIN_M),
             reach_inset_m: read(&REACH_INSET_M),
-            height_margin_m: read(&HEIGHT_MARGIN_M),
+            band_margin_m: read(&BAND_MARGIN_M),
+            height_reach_m: read(&HEIGHT_REACH_M),
         }
     }
 }
@@ -170,6 +181,11 @@ pub struct MoveReach {
     pub sweep_m: f32,
     /// Swept yaw span plus the turn the move allows during its startup, degrees.
     pub arc_deg: f32,
+    /// How far over the fighter's feet a target's may be for the strike to touch it still, m (0: not measured, the tunable alone
+    /// counts).
+    pub rise_m: f32,
+    /// The same below them.
+    pub drop_m: f32,
 }
 
 impl MoveReach {
@@ -190,13 +206,19 @@ impl MoveReach {
     #[must_use]
     pub fn of(spec: &MoveSpec, travel_m: f32, sweep_m: f32, arc_deg: f32) -> Self {
         let (startup_ticks, active_ticks, recovery_ticks) = Self::timing(spec);
-        Self { startup_ticks, active_ticks, recovery_ticks, travel_m, sweep_m, arc_deg }
+        Self { startup_ticks, active_ticks, recovery_ticks, travel_m, sweep_m, arc_deg, rise_m: 0.0, drop_m: 0.0 }
     }
 
     /// Farthest centre distance it hits at, against a target of `radius_m`.
     #[must_use]
     pub fn reach_max(&self, radius_m: f32) -> f32 {
         self.sweep_m + self.travel_m + radius_m
+    }
+
+    /// Whether the strike gets to a target whose feet are `height_m` over the fighter's: the one rule for heights in a fight.
+    #[must_use]
+    pub fn goes_to(&self, height_m: f32, height_reach_m: f32) -> bool {
+        (-self.drop_m.max(height_reach_m)..=self.rise_m.max(height_reach_m)).contains(&height_m)
     }
 }
 
@@ -261,8 +283,6 @@ pub struct TargetView {
     pub bearing_deg: f32,
     /// Its feet over the fighter's, m.
     pub height_m: f32,
-    /// How tall it is, m.
-    pub tall_m: f32,
     pub speed_mps: f32,
     pub phase: TargetPhase,
     pub poise_broken: bool,
@@ -324,12 +344,16 @@ pub struct TacticRow {
     pub reach: Option<MoveGeometry>,
     /// What a whiffed swing of this row does to its own fighter (C6f; the runtime effect is not built yet).
     pub whiff: Option<Whiff>,
+    /// Its move is a draw (`MoveDef::draw`): it shoots. Read off the sheet by whoever holds the table, not table data; such a row
+    /// needs a `band`.
+    #[serde(skip)]
+    pub shoots: bool,
 }
 
 impl Default for TacticRow {
     fn default() -> Self {
         // tunables: const (a content row's unset fields: neutral weight, no cooldown; the table data sets them)
-        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None, whiff: None }
+        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None, whiff: None, shoots: false }
     }
 }
 
@@ -398,43 +422,93 @@ impl MoveGeometry {
 /// claymore's. `None`: no blade row, no baked track, or nothing touches ahead.
 #[must_use]
 pub fn blade_reach(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &WeaponShape, target: &HurtShape, limbs: Option<&HurtSet>) -> Option<f32> {
-    // tunables: const (sampling: steps per hit window, a swing's window is 5 to 15 ticks)
-    const STEPS: u16 = 16;
-    // tunables: const (numerical precision of the measured distance)
-    const PRECISION_M: f32 = 0.02;
-    let mut blades = Vec::new();
-    for hit in spec.hits.iter().filter(|h| h.source == HitSource::Blade) {
-        for i in 0..=STEPS {
-            let t = hit.start.0 + (hit.end.0.saturating_sub(hit.start.0)) * u32::from(i) / u32::from(STEPS);
-            let Some((slot, clip_t)) = spec.slot_at(ClockTime(t)) else { continue };
-            let Some(track) = sockets.socket(slot) else { continue };
-            blades.push((track.point(clip_t, weapon.a), track.point(clip_t, weapon.b)));
-        }
-    }
-    let scale = target.rig_scale.max(1e-3);
-    let mut posed = PosedLimbs::new();
-    if let Some(l) = limbs {
-        l.pose(&l.rest, Vec3::ZERO, std::f32::consts::PI, &mut posed);
-    }
-    // No body is touched farther out than its rim past the blade's farthest point.
-    let rim = |own: f32, (a, b, radius): &(Vec3, Vec3, f32)| own.max((a.with_y(0.0).length().max(b.with_y(0.0).length()) + radius) * scale);
-    let extent = if limbs.is_some() { posed.iter().fold(0.0, rim) } else { target.radius.max(target.head_radius) };
-    let far = blades.iter().map(|(p, q)| p.z.max(q.z)).filter(|z| z.is_finite()).fold(f32::NEG_INFINITY, f32::max) + weapon.radius + extent;
-    let touches = |d: f32| {
-        let at = Vec3::new(0.0, 0.0, d);
-        blades.iter().any(|&(p, q)| match limbs {
-            None => target.gap(at, std::f32::consts::PI, p, q, weapon.radius) <= 0.0,
-            Some(_) => HurtSet::nearest(&posed, (p - at) / scale, (q - at) / scale, weapon.radius / scale).is_some_and(|(g, ..)| g <= 0.0),
-        })
-    };
-    let mut d = far;
+    let swing = Swept::new(spec, sockets, weapon, target, limbs);
+    let mut d = swing.far();
     while d > 0.0 {
-        if touches(d) {
+        if swing.touches(Vec3::new(0.0, 0.0, d)) {
             return Some(d);
         }
         d -= PRECISION_M;
     }
     None
+}
+
+/// How far over and how far below the attacker's feet a target's may be for that same blade ([`blade_reach`]) to touch it still,
+/// `at_m` ahead, m (each 0 where it touches nobody that way). `None`: it touches nothing there at any height.
+#[must_use]
+pub fn blade_heights(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &WeaponShape, target: &HurtShape, limbs: Option<&HurtSet>, at_m: f32) -> Option<(f32, f32)> {
+    let swing = Swept::new(spec, sockets, weapon, target, limbs);
+    let (low, high) = (swing.bottom(), swing.top());
+    let touches = |h: &f32| swing.touches(Vec3::new(0.0, *h, at_m));
+    let step = |from: f32, by: f32| std::iter::successors(Some(from), move |h| Some(h + by));
+    let highest = step(high, -PRECISION_M).take_while(|h| *h >= low).find(touches)?;
+    let lowest = step(low, PRECISION_M).take_while(|h| *h <= high).find(touches)?;
+    Some((highest.max(0.0), (-lowest).max(0.0)))
+}
+
+// tunables: const (numerical precision of the measured distances)
+const PRECISION_M: f32 = 0.02;
+
+/// A move's blade at every step of its hit windows, and the body it is measured against (facing the attacker).
+struct Swept<'a> {
+    blades: Vec<(Vec3, Vec3)>,
+    weapon: &'a WeaponShape,
+    target: &'a HurtShape,
+    scale: f32,
+    /// The limbs at rest; `None`: the capsule counts.
+    posed: Option<PosedLimbs>,
+}
+
+impl<'a> Swept<'a> {
+    fn new(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &'a WeaponShape, target: &'a HurtShape, limbs: Option<&HurtSet>) -> Self {
+        // tunables: const (sampling: steps per hit window, a swing's window is 5 to 15 ticks)
+        const STEPS: u16 = 16;
+        let mut blades = Vec::new();
+        for hit in spec.hits.iter().filter(|h| h.source == HitSource::Blade) {
+            for i in 0..=STEPS {
+                let t = hit.start.0 + (hit.end.0.saturating_sub(hit.start.0)) * u32::from(i) / u32::from(STEPS);
+                let Some((slot, clip_t)) = spec.slot_at(ClockTime(t)) else { continue };
+                let Some(track) = sockets.socket(slot) else { continue };
+                blades.push((track.point(clip_t, weapon.a), track.point(clip_t, weapon.b)));
+            }
+        }
+        let posed = limbs.map(|l| {
+            let mut posed = PosedLimbs::new();
+            l.pose(&l.rest, Vec3::ZERO, std::f32::consts::PI, &mut posed);
+            posed
+        });
+        Self { blades, weapon, target, scale: target.rig_scale.max(1e-3), posed }
+    }
+
+    /// No body is touched farther out than its rim past the blade's farthest point.
+    fn far(&self) -> f32 {
+        let rim = |own: f32, (a, b, radius): &(Vec3, Vec3, f32)| own.max((a.with_y(0.0).length().max(b.with_y(0.0).length()) + radius) * self.scale);
+        let extent = self.posed.as_ref().map_or_else(|| self.target.radius.max(self.target.head_radius), |p| p.iter().fold(0.0, rim));
+        self.blades.iter().map(|(p, q)| p.z.max(q.z)).filter(|z| z.is_finite()).fold(f32::NEG_INFINITY, f32::max) + self.weapon.radius + extent
+    }
+
+    /// No body whose feet are higher than the blade's highest point is touched (its limbs and capsule start at the feet).
+    fn top(&self) -> f32 {
+        self.blades.iter().map(|(p, q)| p.y.max(q.y)).filter(|y| y.is_finite()).fold(f32::NEG_INFINITY, f32::max) + self.weapon.radius
+    }
+
+    /// Nor is one whose highest point is under the blade's lowest.
+    fn bottom(&self) -> f32 {
+        let tall = self.posed.as_ref().map_or_else(
+            || (self.target.top.y + self.target.radius).max(self.target.head.y + self.target.head_radius),
+            |p| p.iter().fold(0.0, |tall: f32, (a, b, radius)| tall.max((a.y.max(b.y) + radius) * self.scale)),
+        );
+        self.blades.iter().map(|(p, q)| p.y.min(q.y)).filter(|y| y.is_finite()).fold(f32::INFINITY, f32::min) - self.weapon.radius - tall
+    }
+
+    /// Whether the blade touches the target with its feet at `at`.
+    fn touches(&self, at: Vec3) -> bool {
+        let (radius, scale) = (self.weapon.radius, self.scale);
+        self.blades.iter().any(|&(p, q)| match &self.posed {
+            None => self.target.gap(at, std::f32::consts::PI, p, q, radius) <= 0.0,
+            Some(posed) => HurtSet::nearest(posed, (p - at) / scale, (q - at) / scale, radius / scale).is_some_and(|(g, ..)| g <= 0.0),
+        })
+    }
 }
 
 impl Tactics {
@@ -556,8 +630,6 @@ pub struct PickInput<'a> {
     /// The world's net seed.
     pub seed: u64,
     pub view: TargetView,
-    /// How tall the fighter is, m.
-    pub tall_m: f32,
     /// The target's hurt radius, m.
     pub target_radius_m: f32,
     /// Own health fraction.
@@ -627,22 +699,38 @@ pub fn row_weight(base: f32, row: &TacticRow, reach: &MoveReach, input: &PickInp
     if w.is_finite() { w.max(0.0) } else { 0.0 }
 }
 
-/// The clear height between two upright bodies, m: 0 while they overlap seen from the side. `height_m`: the target's feet
-/// over the fighter's; `own_m` and `target_m`: how tall they are.
-#[must_use]
-pub fn height_gap(height_m: f32, own_m: f32, target_m: f32) -> f32 {
-    (height_m - own_m).max(-(height_m + target_m)).max(0.0)
+/// An opener as it hits from where the fighter stands: its sweep without its travel, which a wall or a ledge stops, or its shot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Standing {
+    /// How far it gets, centre to centre, m.
+    pub far_m: f32,
+    pub shoots: bool,
+    pub reach: MoveReach,
 }
 
-/// How far a fighter that cannot come nearer reaches with its openers, centre to centre, m: their sweep without their
-/// travel, which a wall or a ledge stops. 0 with none that hits from where it stands.
-#[must_use]
-pub fn standing_reach(tactics: &Tactics, reach: &dyn Fn(&str) -> Option<MoveReach>, target_radius_m: f32) -> f32 {
-    let of = |row: &TacticRow| {
-        let far = reach(&row.mov)?.sweep_m + target_radius_m;
-        row.band.map_or(Some(far), |(min, max)| (min <= far).then_some(far.min(max)))
-    };
-    tactics.rows.iter().filter(|r| !r.chain_only).filter_map(of).fold(0.0, f32::max)
+impl Standing {
+    /// Whether it hits a target `dist_m` off seen from above, its feet `height_m` over the fighter's: by the picker's own rule for
+    /// heights ([`candidates`]), so nobody stands where nothing is ever picked.
+    #[must_use]
+    pub fn hits(&self, dist_m: f32, height_m: f32, height_reach_m: f32) -> bool {
+        dist_m <= self.far_m && (self.shoots || self.reach.goes_to(height_m, height_reach_m))
+    }
+}
+
+/// The openers a fighter that cannot come nearer has left ([`Standing`]); a band that begins farther out than its move gets is
+/// no way to hit.
+pub fn standing<'a>(tactics: &'a Tactics, reach: &'a dyn Fn(&str) -> Option<MoveReach>, target_radius_m: f32) -> impl Iterator<Item = Standing> + 'a {
+    tactics.rows.iter().filter(|r| !r.chain_only).filter_map(move |row| {
+        let reach = reach(&row.mov)?;
+        let sweep = reach.sweep_m + target_radius_m;
+        let far_m = match row.band {
+            Some((_, max)) if row.shoots => max,
+            Some((min, _)) if min > sweep => return None,
+            Some((_, max)) => sweep.min(max),
+            None => sweep,
+        };
+        Some(Standing { far_m, shoots: row.shoots, reach })
+    })
 }
 
 /// The candidate rows of this tick (module docs): openers, or the running move's continuations.
@@ -669,9 +757,8 @@ pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tu
         }
         let reach_max = reach.reach_max(input.target_radius_m);
         let band = row.band.unwrap_or((0.0, reach_max));
-        // Distances are seen from above: a target on a ledge overhead is near, and out of reach all the same.
-        let level = height_gap(v.height_m, input.tall_m, v.tall_m) <= tuning.height_margin_m;
-        let in_band = level && band.0 <= v.dist_m && v.dist_m <= band.1;
+        // Distances are seen from above: a target on a ledge overhead is near, and out of a blade's reach all the same. A shot goes up and down.
+        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1 && (row.shoots || reach.goes_to(v.height_m, tuning.height_reach_m));
         let in_arc = v.bearing_deg.abs() <= reach.arc_deg / 2.0;
         if !(in_band && in_arc) {
             out.far.push((row.mov.clone(), band, w));
@@ -695,6 +782,15 @@ fn heaviest<T>(items: &[T], weight: impl Fn(&T) -> f32) -> Option<&T> {
 /// Own best reach over the table's rows (for the waiting ring).
 fn own_reach(input: &PickInput<'_>, tactics: &Tactics) -> f32 {
     tactics.rows.iter().filter_map(|r| (input.reach)(&r.mov)).map(|r| r.reach_max(input.target_radius_m)).fold(0.0, f32::max)
+}
+
+/// Where a fighter `dist_m` off stands to shoot by `row`: right there, but `margin_m` inside its band (a band too narrow for
+/// that: its middle). `None`: the row does not shoot.
+#[must_use]
+pub fn shooting_m(row: &TacticRow, dist_m: f32, margin_m: f32) -> Option<f32> {
+    let band = row.band.filter(|_| row.shoots)?;
+    let (lo, hi) = (band.0 + margin_m, band.1 - margin_m);
+    Some(if lo < hi { dist_m.clamp(lo, hi) } else { f32::midpoint(band.0, band.1) })
 }
 
 /// Picks this tick's intent (module docs) and the token to ask for. A chosen attack enters the
@@ -732,19 +828,22 @@ pub fn pick(input: &PickInput<'_>, tactics: &Tactics, state: &mut NpcState, tuni
     if input.running.is_some() {
         return (NpcIntent::Hold, None);
     }
-    let ring_m = own_reach(input, tactics) + tuning.ring_margin_m;
-    if let Some((_, kind, _, reach_max)) = heaviest(&c.wanting, |w| w.2) {
+    let stand = |row: Option<&TacticRow>| row.and_then(|r| shooting_m(r, input.view.dist_m, tuning.band_margin_m));
+    let ring = |row: Option<&TacticRow>| stand(row).unwrap_or_else(|| own_reach(input, tactics) + tuning.ring_margin_m);
+    if let Some((mov, kind, _, reach_max)) = heaviest(&c.wanting, |w| w.2) {
         let since = *state.waiting_since.get_or_insert(input.tick);
         #[allow(clippy::cast_precision_loss)] // ticks of one fight
         let waited_s = input.tick.0.saturating_sub(since.0) as f32 / TICK_HZ as f32;
         let placement = tokens.placement(input.view.dist_m, *reach_max, waited_s, false);
         let request = TokenRequest { who: input.who, target: input.target, kind: *kind, placement };
-        return (NpcIntent::Wait { ring_m }, Some(request));
+        return (NpcIntent::Wait { ring_m: ring(tactics.row(mov)) }, Some(request));
     }
-    if let Some((_, band, _)) = heaviest(&c.far, |f| f.2) {
-        return (NpcIntent::Close { to_m: f32::midpoint(band.0, band.1) }, None);
+    if let Some((mov, band, _)) = heaviest(&c.far, |f| f.2) {
+        return (NpcIntent::Close { to_m: stand(tactics.row(mov)).unwrap_or_else(|| f32::midpoint(band.0, band.1)) }, None);
     }
-    (NpcIntent::Wait { ring_m }, None)
+    // Nothing legal. A fighter with a shot (one that still has a reach) waits where it shoots from.
+    let shots: Vec<&TacticRow> = tactics.rows.iter().filter(|r| r.shoots && (input.reach)(&r.mov).is_some()).collect();
+    (NpcIntent::Wait { ring_m: ring(heaviest(&shots, |r| r.weight).copied()) }, None)
 }
 
 #[cfg(test)]

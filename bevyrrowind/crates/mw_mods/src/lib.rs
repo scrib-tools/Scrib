@@ -126,6 +126,7 @@ pub fn base_record_db() -> RecordDb {
     mw_rpg::travel::register_kinds(&mut db).expect("travel kind kind registers once");
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
+    sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -137,8 +138,10 @@ pub fn base_record_db() -> RecordDb {
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
+    mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
+    sf_audio::register_kinds(&mut db).expect("music kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -562,10 +565,16 @@ impl ContentAdapter for MwAdapter {
         sf_effects::page::register_kinds(db).expect("book section kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
+        // How potions made in play look and sound (`mw.brewing`; any mod may patch it, crafting-adapter.md "Alchemy").
+        mw_crafting::brewing::register_kind(db).expect("brewing kind registers once");
         // What a landed hit feels and looks like (`sf.combat.hit_feel`; any mod may add or patch rows, combat-hit-feel.md).
         register_hit_feel_kind(db).expect("hit feel kind registers once");
+        // What may lie behind the main menu (`ui.backdrop`; any mod may add or patch them, menus.md section 2).
+        sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
+        // Which music when (`sf.audio.music`; any mod may add or patch moods, audio.md "Moods").
+        sf_audio::register_kinds(db).expect("music kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

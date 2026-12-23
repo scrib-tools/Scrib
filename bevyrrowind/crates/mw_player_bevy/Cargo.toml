@@ -35,6 +35,8 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_window = { workspace = true, features = ["std"] }
 # Hit feel materials (`hit_feel.rs`, C29m): the worn outfit of an `NPC_` record (in the graph through `mw_walkers_bevy`).
 mw_actors.workspace = true
+# `EquippedHeld`: a shooter takes up another weapon (`fighter_arms.rs`).
+mw_actors_bevy.workspace = true
 mw_ai.workspace = true
 # `LiveRecords`: the hit feel rows of a saved file (`hit_feel.rs`).
 mw_boot_bevy.workspace = true
@@ -110,6 +112,11 @@ bevy = { workspace = true, features = ["ui"] }
 # The moved player tests: input plugins, a level as the ground, a keymap profile, VFS paths.
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 sf_level.workspace = true
+# A seated walker's corridor (the promotion of a sitter).
+sf_nav.workspace = true
+sf_nav_bevy.workspace = true
+# The followers' door test: the navmesh regions of the walkers.
+mw_bake.workspace = true
 # A ledge in the navmesh (`link_bodies_tests.rs`).
 sf_nav_recast.workspace = true
 sf_mods.workspace = true

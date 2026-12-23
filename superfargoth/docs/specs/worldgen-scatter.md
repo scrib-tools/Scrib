@@ -452,6 +452,12 @@ for WG-E1c3 and WG-V1b. Order a to h, then i, j, m; then the density fix o.1, o.
   table): x10s 2.21 M rocks (talus 0.13 M, outcrop 0.90 M, field 1.19 M), 9-26 /ha per unit, pack models 25 % (outcrop 50 %,
   field 7 %); fitted D talus 1.51, outcrop 1.81, field 1.99 (declared 2); rock layer +44 s on the first load (296 vs 252 s),
   `rocks.bin` 159 MB; at budget 200k rocks keep 8 % (16,286). Numbers: ledger.
+- **World walk, data half** (2026-12-22, `sf_worldgen::standin`, `world::scatter` `start_m` / `on_ground_of` / `place_from`;
+  `mw_worldgen` `world_scatter.rs`): a world folder's own rocks and plants as index placements, a list and a class per
+  layer (`SCATTER_PLANTS`; rocks by the library-rock path), plants as model `standin/<species>`, posed on the ground of
+  the shown filter. A `[[species]]` row may carry `look` (shape and colours of its stand-in; none = its layer's);
+  `scatter.start_clear_m` (load value) keeps the start free. Not wired: no spawner, no `view world:` content, no
+  layer switches yet. One rock in ~1100 leaves the ground when sunk: the shown ground steps by a metre within cm.
 
 ## Tunables
 
