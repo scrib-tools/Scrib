@@ -151,6 +151,12 @@ and scripts are not in that number.
    products are preset-independent (far field J1, LOD selection, mip choice are runtime choices), so a preset change
    never bakes. The few bake params (de-light strength, terrain layer size) change only from an Options control that
    says "requires a rebake (~N s)" and runs the incremental bake on the start screen.
+   **Two parts** (2026-12-23; decided by the agents, owner to confirm): what a start needs is made and saved first, and the
+   game may start; the far field, rock libraries, map and running water follow. They stand behind the point because the game
+   starts without them and no earlier step reads them. Until the next start after the end: large things up to 3 km are drawn
+   one by one (more cost a frame, `docs/ledger/statics.md` 2026-10-12), nothing stands beyond, the map shows places only, rivers are the files' own.
+   Static scene, texture cook, demand and catalog stay before the point: without them the frame suffers everywhere. The
+   navmesh stays until missing tiles are built in play. Host list: `mw_bake::early::LATER`; mechanism: `Store::save_early`.
 3. **Incremental at start**: on every start the host computes the profile fingerprint (stat-based, < 1 s warm); a
    mismatch with the stored one runs the bake behind the start screen before the menu. Traces rebuild only products
    whose inputs changed, so a texture mod costs the de-light of its textures (and terrain layers if a land texture
