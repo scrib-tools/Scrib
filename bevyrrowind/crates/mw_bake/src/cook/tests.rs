@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ddsfile::{D3DFormat, Dds, NewD3dParams};
-use sf_bake::{BakeError, Baker, Digest, Input, Inputs, Store};
+use sf_bake::{BakeError, Baker, Digest, HashedFile, Input, Inputs, Store};
 use sf_mods::{NormalY, TextureSection};
 use sf_vfs::{MemSource, Vfs, VfsPath};
 
@@ -864,4 +864,216 @@ fn every_static_material_gets_tangents() {
     }
     assert_eq!(materials.into_iter().collect::<Vec<_>>(), [0, 1, 2], "every material cooked");
     assert_eq!(tangent_rule().version, 3);
+}
+
+/// A mod folder that counts whole-file reads.
+struct Counted(sf_vfs::DirSource, Arc<std::sync::atomic::AtomicUsize>);
+
+impl VfsSource for Counted {
+    fn label(&self) -> &str {
+        self.0.label()
+    }
+    fn visit_files(&self, visit: &mut dyn FnMut(VfsPath)) {
+        self.0.visit_files(visit);
+    }
+    fn read(&self, path: &VfsPath) -> std::io::Result<Vec<u8>> {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.read(path)
+    }
+    fn real_path(&self, path: &VfsPath) -> Option<std::path::PathBuf> {
+        self.0.real_path(path)
+    }
+}
+
+/// The game's inputs; `twice`: as they were, a file read for its hash and again for its use.
+struct Files {
+    inputs: crate::inputs::VfsInputs,
+    twice: bool,
+}
+
+impl Inputs for Files {
+    fn file_fingerprint(&self, path: &str) -> Result<Option<Digest>, BakeError> {
+        self.inputs.file_fingerprint(path)
+    }
+    fn hash_file(&self, path: &str) -> Result<Option<HashedFile>, BakeError> {
+        Ok(self.inputs.hash_file(path)?.map(|(fp, bytes)| (fp, bytes.filter(|_| !self.twice))))
+    }
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, BakeError> {
+        self.inputs.read_file(path)
+    }
+    fn record_fingerprint(&self, kind: &str, id: &str) -> Result<Option<Digest>, BakeError> {
+        self.inputs.record_fingerprint(kind, id)
+    }
+}
+
+/// A made-up install with `textures` as loose files, and the reads of them so far.
+struct Folder {
+    root: tempfile::TempDir,
+    vfs: Arc<Vfs>,
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Folder {
+    fn new<'a>(textures: impl IntoIterator<Item = (&'a str, Vec<u8>)>) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("Data Files");
+        std::fs::create_dir_all(data.join("textures")).unwrap();
+        std::fs::write(data.join("Morrowind.esm"), b"").unwrap();
+        for (path, bytes) in textures {
+            std::fs::write(data.join(path), bytes).unwrap();
+        }
+        let reads = Arc::default();
+        let source = Counted(sf_vfs::DirSource::scan("Data Files", &data).unwrap(), Arc::clone(&reads));
+        Self { vfs: Arc::new(Vfs::builder().mount(source).build()), root, reads }
+    }
+
+    /// A session's inputs; `memo` keeps the hashes between sessions.
+    fn inputs(&self, memo: &str, twice: bool) -> Arc<Files> {
+        let install = mw_install::MorrowindInstall::open(self.root.path()).unwrap();
+        Arc::new(Files { inputs: crate::inputs::VfsInputs::new(self.vfs.clone(), &install, self.root.path().join(memo)), twice })
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// `texture.cook` over a mod folder: a cold bake reads each texture once (twice before), a warm one never, and every
+/// product of the cook is the same.
+#[test]
+fn a_cold_cook_reads_each_texture_once() {
+    let folder = Folder::new([
+        ("textures/a.png", png(16, 16, 0)),
+        ("textures/b.png", png(16, 16, 9)),
+        ("textures/c.dds", dds(D3DFormat::DXT1, 16, 16, 5)),
+    ]);
+    let uses: Vec<TextureUse> = REFS.iter().map(|r| use_of(r, Role::Albedo, None, false)).collect();
+    let report = DelightReport { uses, ..DelightReport::default() };
+    let made = |memo: &str, twice: bool| {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let session = || {
+            let inputs = folder.inputs(memo, twice);
+            let mut baker = Baker::new(store.clone(), inputs.clone());
+            let cooked = bake_cook(&mut baker, &folder.vfs, &report, &TextureSources::default());
+            assert!(cooked.failures.is_empty(), "{:?}", cooked.failures);
+            inputs.inputs.save().unwrap();
+            (baker.manifest().products, folder.reads())
+        };
+        let ((cold, reads), (warm, warm_reads)) = (session(), session());
+        assert_eq!((warm, warm_reads), (cold.clone(), 0));
+        (cold, reads)
+    };
+    let (old, new) = (made("old", true), made("new", false));
+    assert_eq!((old.1, new.1), (6, 3));
+    assert_eq!(old.0, new.0);
+}
+
+/// The meta read from an object's end is [`split_product`]'s, raw or compressed; a damaged or short product has none,
+/// and none panics.
+#[test]
+fn a_meta_is_read_from_the_end_of_its_product() {
+    let dir = tempfile::tempdir().unwrap();
+    let meta = CookMeta::skipped(CookSkip::Unsupported, CookAlpha::Blend);
+    let whole = product(vec![3; 5000], &meta).unwrap();
+    let ends = |word: u32| [b"0123456789".as_slice(), &word.to_le_bytes()].concat();
+    let cases = [
+        whole.clone(),
+        product(Vec::new(), &meta).unwrap(),
+        whole[..whole.len() - 1].to_vec(),
+        whole[..whole.len() - 4].to_vec(),
+        whole[whole.len() - 4..].to_vec(),
+        ends(0),
+        ends(10),
+        ends(11),
+        ends(u32::MAX),
+        b"xyz".to_vec(),
+        Vec::new(),
+    ];
+    for compress in [false, true] {
+        let store = Store::open(dir.path().join(if compress { "lz4" } else { "raw" })).unwrap();
+        for bytes in &cases {
+            let object = store.put(bytes, compress).unwrap();
+            let read = tail_meta(&mut store.tail(&object).unwrap()).unwrap();
+            assert_eq!(read, split_product(bytes).map(|(_, meta)| meta), "{} bytes", bytes.len());
+        }
+    }
+    assert_eq!(split_product(&cases[0]), Some((5000, meta)));
+}
+
+/// `texture.cook.meta` as it was: the whole cooked file read for its last bytes.
+struct WholeMeta;
+
+impl Step for WholeMeta {
+    fn id(&self) -> &'static str {
+        "meta.old"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
+        cx.product(COOK_STEP, subject);
+        Ok(())
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        let bytes = cx.product(COOK_STEP, subject)?;
+        Ok(postcard::to_stdvec(&split_product(&bytes).unwrap().1).unwrap())
+    }
+}
+
+/// A cook of no work: the source as it is, then a meta.
+struct CopyCook;
+
+impl Step for CopyCook {
+    fn id(&self) -> &'static str {
+        COOK_STEP
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
+        cx.file(subject);
+        Ok(())
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        let meta = CookMeta::skipped(CookSkip::Unsupported, CookAlpha::Blend);
+        Ok(product(cx.read_file(subject)?, &meta).unwrap())
+    }
+    fn compress(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+#[ignore = "measurement: reading each source once, and each meta from the end of its product"]
+fn cook_reads_old_and_new() {
+    // 200 sources of 5.5 MiB, a 2048 x 2048 BC7 with its mips.
+    let names: Vec<String> = (0..200).map(|i| format!("textures/{i}.dds")).collect();
+    let folder = Folder::new(names.iter().enumerate().map(|(i, n)| {
+        let mut x = i as u64 + 1;
+        let bytes = std::iter::repeat_with(|| {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (x >> 32) as u32
+        });
+        (n.as_str(), bytes.take(5632 * 256).flat_map(u32::to_le_bytes).collect())
+    }));
+    let keys = |step: &str| -> Vec<ProductKey> { names.iter().map(|n| ProductKey::new(step, n.as_str())).collect() };
+    for round in 0..2 {
+        for twice in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::open(dir.path()).unwrap();
+            let mut baker = Baker::new(store, folder.inputs(&format!("memo{round}{twice}"), twice));
+            baker.register(CopyCook).register(MetaStep).register(WholeMeta);
+            let cook = baker.bake(&keys(COOK_STEP));
+            let meta = baker.bake(&keys(if twice { "meta.old" } else { META_STEP }));
+            assert_eq!(cook.failures().count() + meta.failures().count(), 0);
+            println!(
+                "{}: 200 sources, 1.1 GB: read, hashed and stored {:.2} s ({} reads); metas {:.3} s",
+                if twice { "old" } else { "new" },
+                cook.elapsed.as_secs_f64(),
+                folder.reads(),
+                meta.elapsed.as_secs_f64()
+            );
+        }
+    }
 }

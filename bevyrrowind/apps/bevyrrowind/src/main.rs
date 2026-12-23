@@ -308,6 +308,9 @@ enum Command {
         /// Cache root (default: `<local data dir>/bevyrrowind/bake`).
         #[arg(long)]
         cache: Option<PathBuf>,
+        /// Look at every product even when nothing changed since the last bake.
+        #[arg(long, conflicts_with = "only_map")]
+        full: bool,
         /// Bake only the world map (reads the terrain and routes of the last bake, changes nothing else).
         #[arg(long)]
         only_map: bool,
@@ -1079,9 +1082,9 @@ fn run(cli: Cli) -> Result {
             unreachable!()
         }
         Command::Info { conflicts } => info(&install, &origin, conflicts),
-        Command::Bake { cache, only_map: false, set, tunables, .. } => {
+        Command::Bake { cache, only_map: false, full, set, tunables, .. } => {
             use mw_devtools_bevy::perf::tunables::{run_overrides, store_with};
-            mw_boot_bevy::bake::run(&install, cache, &store_with(&run_overrides(&set, &tunables, true, None)?)?)
+            mw_boot_bevy::bake::run(&install, cache, &store_with(&run_overrides(&set, &tunables, true, None)?)?, full)
         }
         Command::Bake { cache, only_map: true, map_out, map_png, .. } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),

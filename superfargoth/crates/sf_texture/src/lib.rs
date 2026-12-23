@@ -42,6 +42,6 @@ pub use ktx2_out::{
 pub use profile::{PackProfile, PackRole, Product, Quirk, Slot, SuffixRule, apply, plan_products};
 pub use remap::{ChannelMap, Remap, RemapError, Src, fill_empty_level0, plan};
 pub use rewrap::{
-    BcSource, Container, CookReason, Rewrap, Rewrapped, SkipReason, canonical, decode_level,
+    BcSource, Container, CookReason, Rewrap, Rewrapped, SkipReason, canonical, decode_every, decode_level,
     encode_level, read_source, rewrap, rewrap_mapped, target_format, with_srgb,
 };

@@ -340,3 +340,53 @@ fn twig_atlases_are_cutouts_decals_and_crusts_are_not() {
         assert!(!alpha_is_cutout(&histogram(h, s, f)), "{name}");
     }
 }
+
+/// The texels a far mean looks at, decoded alone, are those of the whole picture: every container, block-aligned or
+/// not, below and above the size from which texels are left out.
+#[test]
+fn texels_decoded_alone_are_those_of_the_whole_picture() {
+    let mut state = 0x9E37_79B9_u32;
+    let mut noise = |len: usize| -> Vec<u8> {
+        let mut out = vec![0; len];
+        for b in &mut out {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            *b = state.to_le_bytes()[1];
+        }
+        out
+    };
+    let mut strides = std::collections::BTreeSet::new();
+    for (w, h) in [(4, 4), (60, 37), (512, 512), (640, 512), (1001, 702), (1024, 1024), (2048, 1024), (2048, 2048)] {
+        let texels = w as usize * h as usize;
+        let mut files = Vec::new();
+        for (format, dxgi) in [
+            (BlockFormat::Bc1, DxgiFormat::BC1_UNorm),
+            (BlockFormat::Bc2, DxgiFormat::BC2_UNorm),
+            (BlockFormat::Bc3, DxgiFormat::BC3_UNorm_sRGB),
+            (BlockFormat::Bc4, DxgiFormat::BC4_UNorm),
+            (BlockFormat::Bc5, DxgiFormat::BC5_UNorm),
+            (BlockFormat::Bc7, DxgiFormat::BC7_UNorm_sRGB),
+        ] {
+            let blocks = noise(sf_texture::level_len(format, w, h));
+            files.push((format!("{format:?}.dds"), dx10(dxgi, &blocks, w, h)));
+            files.push((format!("{format:?}.ktx2"), write_ktx2(format, w, h, &[&blocks])));
+        }
+        files.push(("bgra.dds".into(), dds(D3DFormat::A8R8G8B8, &noise(texels * 4), w, h)));
+        files.push(("565.dds".into(), dds(D3DFormat::R5G6B5, &noise(texels * 2), w, h)));
+        files.push(("rgba.ktx2".into(), ktx2(37, w, h, &noise(texels * 4))));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::write_buffer_with_format(&mut png, &noise(texels * 3), w, h, ExtendedColorType::Rgb8, image::ImageFormat::Png).unwrap();
+        files.push(("rgb.png".into(), png.into_inner()));
+        for (name, bytes) in files {
+            let whole = decode_rgba(&name, &bytes).unwrap_or_else(|e| panic!("{name} {w}x{h}: {e}"));
+            let whole = sf_lod::TextureImage { width: whole.width, height: whole.height, rgba: whole.rgba }.mean_texels();
+            let alone = decode_texels(&name, &bytes, sf_lod::mean_stride).unwrap_or_else(|e| panic!("{name} {w}x{h}: {e}"));
+            assert!(whole.0 == alone, "{name} {w}x{h}");
+            assert_eq!(alone.len() / 4, texels.div_ceil(sf_lod::mean_stride(texels)));
+        }
+        strides.insert(sf_lod::mean_stride(texels));
+    }
+    assert_eq!(Vec::from_iter(strides), [1, 4, 5, 10, 16, 32, 64]);
+    assert!(decode_texels("cut.dds", &dds(D3DFormat::DXT1, &[7; 8], 4, 4)[..130], sf_lod::mean_stride).is_err());
+}

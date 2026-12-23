@@ -9495,6 +9495,7 @@ dependencies = [
  "gltf",
  "meshopt",
  "postcard",
+ "rayon",
  "serde",
  "sf_bake",
  "tempfile",

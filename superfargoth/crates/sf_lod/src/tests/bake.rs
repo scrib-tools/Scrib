@@ -20,7 +20,7 @@ use super::Rng;
 use crate::bake::{FarBake, IMPOSTOR_STEP, POLICY_STEP, decode_policy};
 use crate::{FarBakeSettings, FarDirectory, FarPolicy, ImpostorAtlas, NodeBlob};
 
-fn box_mesh(min: Vec3, max: Vec3, color: [f32; 4]) -> MeshData {
+pub(super) fn box_mesh(min: Vec3, max: Vec3, color: [f32; 4]) -> MeshData {
     let mut m = MeshData::default();
     let corners: Vec<Vec3> =
         (0..8).map(|i| Vec3::new(if i & 1 == 0 { min.x } else { max.x }, if i & 2 == 0 { min.y } else { max.y }, if i & 4 == 0 { min.z } else { max.z })).collect();
@@ -74,7 +74,7 @@ fn models() -> BTreeMap<&'static str, Model> {
     out
 }
 
-struct Files(HashMap<String, Vec<u8>>);
+pub(super) struct Files(pub(super) HashMap<String, Vec<u8>>);
 
 impl Inputs for Files {
     fn file_fingerprint(&self, path: &str) -> Result<Option<Digest>, BakeError> {
@@ -88,7 +88,7 @@ impl Inputs for Files {
     }
 }
 
-struct PostcardImporter;
+pub(super) struct PostcardImporter;
 
 impl ModelImporter for PostcardImporter {
     fn extensions(&self) -> &[&str] {
@@ -102,7 +102,7 @@ impl ModelImporter for PostcardImporter {
     }
 }
 
-struct Source(BTreeMap<RegionId, Vec<Placement>>);
+pub(super) struct Source(pub(super) BTreeMap<RegionId, Vec<Placement>>);
 
 impl WorldSource for Source {
     fn regions(&self, _: &WorldspaceId, out: &mut dyn FnMut(RegionId, Fingerprint)) {
@@ -157,13 +157,14 @@ fn bake(threads: usize, dir: &std::path::Path) -> (Store, Manifest) {
     baker.register(MeshCookStep { importers: importers.clone(), settings: CookSettings::default(), tangents: None });
     baker.register(MeshRestStep { importers, settings: CookSettings::default(), tangents: None });
     WorldBake::new(Arc::new(world()), IndexParams::default()).register(&mut baker);
-    FarBake::with_textures(Arc::new(crate::DefaultFarSource), FarBakeSettings::default(), Arc::new(RawDecoder)).register(&mut baker);
+    let far = FarBake::with_textures(Arc::new(crate::DefaultFarSource), FarBakeSettings::default(), Arc::new(RawDecoder));
+    far.register(&mut baker);
     let ws = WorldspaceId::new("t/ext");
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("pool");
     pool.install(|| {
         let r = WorldBake::bake_worldspaces(&baker, std::slice::from_ref(&ws));
         assert_eq!(r.failures().count(), 0);
-        let r = FarBake::bake_worldspaces(&baker, std::slice::from_ref(&ws));
+        let r = far.bake_worldspaces(&baker, std::slice::from_ref(&ws));
         let failures: Vec<String> = r.failures().map(|(k, e)| format!("{k}: {e}")).collect();
         assert!(failures.is_empty(), "{failures:?}");
     });

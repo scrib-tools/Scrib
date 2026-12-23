@@ -54,16 +54,27 @@ conflicts from disjoint-field merges (`report.rs`).
   every frame, so one coming into view is current one frame later. Untracked materials animate as before.
 
 **Bake.** `sf_bake` is a build system with constructive traces over a blake3 store (spec: Build Systems a la Carte).
-`Step` (`sf_bake/src/lib.rs:93`) has `plan` (known inputs) and `run` (reads recorded through `RunCx`); `ProductKey`
-(step + subject) `:45`; `Baker` `:335` runs keys in parallel (rayon) and reuses a product when planned inputs and every
+`Step` (`sf_bake/src/lib.rs:106`) has `plan` (known inputs) and `run` (reads recorded through `RunCx`); `ProductKey`
+(step + subject) `:49`; `Baker` `:418` runs keys in parallel (rayon) and reuses a product when planned inputs and every
 dynamic read still match. `Store` (`store.rs:56`): `objects/ab/cdef..`, `traces.log`, `profiles/` manifests; `FileHashMemo`
 (`memo.rs`) caches file hashes by stat. `VfsInputs` (`mw_bake/src/inputs.rs`) gives file and record fingerprints.
+A file read to hash it (`Inputs::hash_file`) is handed to the step of the same build, so a cold bake reads it once and the
+product is made of the bytes its hash is of (`handover.rs`: 256 MiB at most, dropped with the build). A few bytes behind a
+large raw product: `RunCx::product_tail`.
 `bevyrrowind bake` (`apps/bevyrrowind/src/main.rs:126,750`) runs `mw_boot_bevy/src/bake.rs:23` in this order: models
 (`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook` (`mw_bake/src/lib.rs:151`), exterior
 (`terrain.*`, `world.*`), nav (`mw.nav.cell/links`, `nav.tiles/links/coarse`), far field (`lod.*`), actors
 (skeleton/anim cook, graph compile), item bodies, scripts (MWScript to Luau), de-light and texture cook
 (`texture.*`), static scene (`scene.cells`, `scene.chains`). Cache root defaults to `<local data dir>/bevyrrowind/bake`.
 It prints a `BakeSummary` and saves the profile manifest.
+`FarBake::bake_worldspaces` (`sf_lod/src/bake.rs`) goes texture averages (`lod.texture`, one per texture and kind of mean),
+policies, nodes: a product that several threads want at once is made by each of them, so what is shared comes first.
+
+**Nothing changed.** A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
+profile fingerprint, executable, tunables, animation folders). The next bake ends right after `load_content` when the stamp,
+the manifest, every object and the solved waters are still the same (`sf_bake/src/finish.rs` `Store::last_finish`); else it
+says why it looks. A refusal that fails no bake (a rejected clip, a map) is told again by every skip; a disk error leaves no
+stamp. A new build looks once.
 
 ## Bevy features used
 
@@ -72,7 +83,7 @@ None in the logic crates (Bevy-free by design). Bevy side: `sf_vfs/src/bevy.rs` 
 
 ## Switches and counters
 
-`--cache <dir>`; `BakeReport`/`StepStats` (`lib.rs:258,276`) count hits, runs and time per step.
+`--cache <dir>`; `--full` looks at every product though nothing changed; `BakeReport`/`StepStats` (`lib.rs:341,359`) count hits, runs and time per step.
 Re-run bake after changing animation slots or sources.
 
 ## Known limits
