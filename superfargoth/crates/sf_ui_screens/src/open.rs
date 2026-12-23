@@ -1,5 +1,5 @@
-//! Which screens are open. The systems of a closed screen do not start, and with every screen closed one condition answers
-//! for all of them.
+//! Which screens are open. The systems of a closed screen do not start: one condition per screen answers for all of its own.
+//! An outer set over all screens would save nothing: Bevy 0.20 asks every condition of a system, also when the first said no.
 //!
 //! One more screen: a row in `screens!`, and its systems go `.in_set(Open::<Row>)`. What a screen reads per frame beside its
 //! own component belongs in [`Arrived`], or a screen that opens reads the messages of the frame before it.
@@ -12,12 +12,6 @@ use bevy_input::mouse::MouseWheel;
 use bevy_input_focus::InputFocus;
 use sf_ui_bevy::{FileDragAndDrop, UiActionEvent, UiNavEvent, UiRebindEvent};
 
-/// `Or` of a list of any length (Bevy's takes fifteen).
-macro_rules! any_of {
-    ($last:ty) => { With<$last> };
-    ($first:ty, $($rest:ty),+) => { Or<(With<$first>, any_of!($($rest),+))> };
-}
-
 macro_rules! screens {
     ($($row:ident: $screen:ty,)+) => {
         /// The systems of one screen: they run while it is there.
@@ -26,12 +20,9 @@ macro_rules! screens {
             $($row,)+
         }
 
-        type AnyScreen = any_of!($($screen),+);
-
-        /// Asked once a frame for each set, and only for [`AnyOpen`] while nothing is open.
+        /// Asked once a frame for each set.
         pub(crate) fn configure(app: &mut App) {
-            app.configure_sets(Update, AnyOpen.run_if(open::<AnyScreen>));
-            $(app.configure_sets(Update, Open::$row.run_if(open::<With<$screen>>).in_set(AnyOpen));)+
+            $(app.configure_sets(Update, Open::$row.run_if(open::<With<$screen>>));)+
         }
     };
 }
@@ -61,10 +52,6 @@ screens! {
     Loading: crate::LoadingScreen,
     Setup: crate::SetupScreen,
 }
-
-/// Every set of [`Open`].
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct AnyOpen;
 
 /// The messages the screens' input systems read. A closed screen's readers must see them too, or it would answer, once
 /// opened, to the press that opened it.
