@@ -1,14 +1,12 @@
 //! Repairing one's own gear, the game's host (`docs/specs/crafting-adapter.md` "Repair by the player", slice RP2): Use on
 //! a repair tool in the bag opens a session, and each try on a damaged piece costs the tool one use. The rules are
-//! `mw_rpg::self_repair`. **There is no screen yet (RP3).**
+//! `mw_rpg::self_repair`, the screen `crate::self_repair_screen`.
 //!
 //! - **Request in, event out:** [`RepairRequest`] tries or closes; the answer is a [`RepairEvent`], kept as the session's
 //!   `note` for the screen. The session stays open after a try.
-//! - **For the screen:** it opens and closes with [`RepairSession::open`] (`alchemy_screen::follow` is the pattern) and
-//!   shows [`bench`] of it: the tool with its uses and quality (words `sUses`, `sQuality`), and the damaged pieces by name.
-//!   A row's `stack` goes into [`RepairRequest::Mend`]; after a try the rows are read again, as a piece that is whole joins
-//!   its like and its stack id is gone. Words for the note: `sRepairSuccess`, `sRepairFailed`, `sNotifyMessage51` with the
-//!   tool's name when `tool_gone`. The sounds are played here (`ui.feel` rows `self_repair.*`).
+//! - **For the screen:** [`bench`] of the session: the tool with its uses and quality, and the damaged pieces by name. A
+//!   row's `stack` goes into [`RepairRequest::Mend`]; after a try the rows are read again, as a piece that is whole joins
+//!   its like and its stack id is gone. The sounds are played here (`ui.feel` rows `self_repair.*`).
 //! - **A try:** one piece is split off a stack of tools, so only that one wears; at 0 it is gone and the next of the same
 //!   record in the bag is taken up. Without one the session goes on with no tool and every try is refused.
 //! - **The roll** counts the tries of this run as well as the tick, because an open screen stops the tick.
@@ -217,7 +215,7 @@ pub struct RepairOut<'w> {
 
 /// Host side of [`RepairRequest`] (module docs). Requests without a session do nothing.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn apply_requests(
+pub(crate) fn apply_requests(
     mut requests: MessageReader<RepairRequest>,
     records: Option<Res<ItemRecords>>,
     rpg: Option<ResMut<Rpg>>,

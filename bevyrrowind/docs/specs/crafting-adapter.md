@@ -276,7 +276,6 @@ leaves it, so the piece stacks with whole ones. A damaged stack is mended as one
 **As built (RP2, host, 2026-12-23; decided by the agents, owner to confirm).** `mw_rpg_bevy/src/self_repair.rs`, off
 (`self_repair.enabled`): Use on a tool opens a session (`RepairOpen`), `RepairRequest::Mend(stack)` is one try,
 `RepairEvent` its answer and the session's note, `bench` what a screen shows. The bag's "Repair" verb needs the switch.
-**No screen yet (RP3):** with the switch on, Use opens a session nobody sees.
 
 - A fight refuses every try as well as the opening (OpenMW: the opening only).
 - Nothing to choose the tool with, only the next of the same record is taken up (OpenMW: also a click on the tool).
@@ -284,6 +283,17 @@ leaves it, so the piece stacks with whole ones. A damaged stack is mended as one
 - The roll counts the tries as well as the tick, as for a brew: an open screen stops the tick.
 - `onpcrepair` is set on the script of the stack that holds the piece (`Rpg::set_carried_local`).
 - The sounds are `ui.feel` rows in `records/self_repair.ron`. Invisibility is not broken, as by no use of an item yet.
+
+**As built (RP3, screen, 2026-12-23; decided by the agents, owner to confirm).** `mw_rpg_bevy/src/self_repair_screen.rs` over
+`sf_ui_screens::sheet_screen`, the window of rows of the magic menu, unchanged: left the damaged pieces with condition as
+number and line, right the tool in use (uses, quality) and Close, at the bottom what came of the last try and what stops the
+next. Choosing a piece is one try; the window stays open and the world waits. A piece that is whole leaves the list: the
+focus goes to the next one, at the end to the one before, with none left to Close. The smith's list was not reused: it is
+built on a provider, prices and gold. Scene `level-self-repair` (SR-1). Proof: `self_repair_screen_tests`,
+`level/self_repair_lab_tests.rs`.
+
+- A smith's repair sounds too (BG-413): `list_events` sends the feel action `service.bought` with the service's name, and the
+  row `service.bought.mw.repair` in `records/self_repair.ron` names the sound; another service needs a row.
 
 ### Recharge (`mw.recharge`)
 

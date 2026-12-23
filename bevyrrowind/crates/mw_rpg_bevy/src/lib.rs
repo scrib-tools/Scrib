@@ -45,6 +45,9 @@ pub mod reading;
 mod reading_tests;
 pub mod rest;
 pub mod self_repair;
+pub mod self_repair_screen;
+#[cfg(test)]
+mod self_repair_screen_tests;
 #[cfg(test)]
 mod self_repair_tests;
 pub mod shot;

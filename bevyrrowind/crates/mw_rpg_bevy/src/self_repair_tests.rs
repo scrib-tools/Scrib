@@ -22,15 +22,20 @@ use crate::effects::test_records;
 use crate::inventory::ItemRecords;
 use crate::self_repair::{Refusal, RepairEvent, RepairRequest, RepairSession, bench};
 
-const SWORD: &str = "test_reed_sword";
-const HAMMER: &str = "test_clay_hammer";
+pub(crate) const SWORD: &str = "test_reed_sword";
+pub(crate) const HAMMER: &str = "test_clay_hammer";
 
-fn worn(health: i64) -> Attrs {
+pub(crate) fn worn(health: i64) -> Attrs {
     Attrs::new().with(ATTR_HEALTH, AttrValue::Int(health)).with("test.mark", AttrValue::Int(7))
 }
 
 /// A sword (best condition 1000) and a hammer (3 uses) of quality 0.5; `items` in the bag, repairing switched on.
 fn app(items: &[(&str, u32, Attrs)]) -> App {
+    app_with(items, |_| {})
+}
+
+/// [`app`] with `extra` on it.
+pub(crate) fn app_with(items: &[(&str, u32, Attrs)], extra: impl FnOnce(&mut App)) -> App {
     let mut db = test_records::db(&[]);
     {
         let db = Arc::get_mut(&mut db).expect("not shared yet");
@@ -54,18 +59,19 @@ fn app(items: &[(&str, u32, Attrs)]) -> App {
     app.insert_resource(rpg).insert_resource(ItemRecords(db)).init_resource::<sf_ai_bevy::AiHostilities>();
     crate::item_use::add(&mut app);
     crate::self_repair::add(&mut app);
+    extra(&mut app);
     switch(&mut app, true);
     app
 }
 
-fn switch(app: &mut App, on: bool) {
+pub(crate) fn switch(app: &mut App, on: bool) {
     app.world_mut().write_message(SetTunable::new("self_repair.enabled", on.to_string(), SetBy::Console));
     app.update();
     app.update();
 }
 
 /// 90: every try succeeds, and the skill still learns; 0: only a roll of 0 does.
-fn set_skill(app: &mut App, value: f32) {
+pub(crate) fn set_skill(app: &mut App, value: f32) {
     let table = app.world().resource::<StatTableRes>().0.clone();
     let ops = ["armorer", "strength", "luck"].map(|key| StatOp::SetBase { stat: table.find(key).expect(key), value });
     app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops.to_vec()));

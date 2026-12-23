@@ -698,6 +698,26 @@ alchemy-full = All four places are taken.
 alchemy-impossible = This cannot be brewed.
 alchemy-refuse-combat = You can't brew while enemies are fighting you
 
+# Repairing one's own gear (self_repair_screen.rs). The game's own words come first where its data has them.
+self-repair-title = Repair
+self-repair-about = Choose a piece to repair it. Every try takes one use of the tool.
+self-repair-pieces = Damaged gear
+self-repair-condition = { $condition } / { $best }
+self-repair-tool = Tool in use
+self-repair-tool-none = None
+self-repair-tool-state = { $uses-word }: { $uses }, { $quality-word }: { $quality }
+self-repair-uses = Uses
+self-repair-quality = Quality
+self-repair-close = Close
+self-repair-mended = { $item }: { $result } (+{ $points })
+self-repair-missed = { $item }: { $result }
+self-repair-success = Repair successful.
+self-repair-failed = Repair failed.
+self-repair-used-up = Your { $tool } is used up.
+self-repair-nothing-left = You have nothing left that needs repair.
+self-repair-no-tool = You have no other tool of this kind.
+self-repair-impossible = This cannot be repaired.
+
 # Spellmaking (dialogue/spellmaking.rs). The game's own words come first where its data has them.
 spellmaking-title = Spellmaking
 spellmaking-effects = Effects you know

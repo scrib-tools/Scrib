@@ -118,7 +118,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
   List services (training, travel, spells, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
   press re-checks the row (`buy_entry`; gone or changed = refused, no gold) and `apply_service_effects` applies it at once.
-  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells (`mw_rpg/src/spell_sale.rs`): the
+  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. A purchase sends the feel action
+  `service.bought` with the service's name (`mw.repair`, ...); a `ui.feel` row `service.bought.<name>` gives it a sound. Spells (`mw_rpg/src/spell_sale.rs`): the
   castable ones of the seller's book and record the player lacks, no race powers; an autocalc seller's are computed
   (`mw_effects::auto_npc_spells`, learned in `attach_actor_stats`). A bought one waits in `Rpg::paid_spells`, known to the
   lists, until the fixed tick puts it in the book (`services::teach_spells`).
@@ -164,8 +165,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
 
-**Repairing one's own gear** (`mw_rpg_bevy/src/self_repair.rs`; off, `self_repair.enabled`; **no screen yet**): Use on a hammer in the
-bag opens a `RepairSession`; `RepairRequest` in, `RepairEvent` out, `bench` tells the tool and the damaged pieces. Rules:
+**Repairing one's own gear** (`mw_rpg_bevy/src/self_repair.rs`; off, `self_repair.enabled`, on in scene `level-self-repair`; screen
+`self_repair_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a hammer in the bag opens a `RepairSession`; `RepairRequest` in, `RepairEvent` out, `bench` tells the tool and the damaged pieces. Rules:
 `mw_rpg/src/self_repair.rs`; sounds: `base/records/self_repair.ron`. A tool's uses and a piece's condition are the same attribute,
 `mw_rpg::ATTR_HEALTH`; none means whole. `Rpg::set_carried_local` tells a carried item's script what happened to it.
 
