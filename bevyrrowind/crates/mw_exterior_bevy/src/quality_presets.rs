@@ -60,6 +60,8 @@ pub fn register(app: &mut App) {
         // `sg.shadows` sizes the lamp atlas per level (shadow fix F4); also registered by the
         // shadow plugin (the same def: one tunable).
         &sf_sky_bevy::sf_sky::shadow_atlas::STATIC_SIZE_PX,
+        // `sg.post` picks the network DLSS runs.
+        &sf_sky_bevy::quality::DLSS_MODEL,
         // `sg.water` writes the shore window's cells (S1b) and the clipmap's rings (M4).
         &sf_shore::tunables::CELLS,
         &sf_water_bevy::WATER_CLIPMAP_BASE_SPACING,
@@ -921,6 +923,7 @@ mod tests {
             (qt::BLOOM.name(), Value::Bool(!low)),
             (qt::BLOOM_INTENSITY.name(), Value::Float(0.1)),
             (q::UPSCALING.name(), text(upscaling)),
+            (q::DLSS_MODEL.name(), text(if quality == Quality::Medium { "k" } else { "default" })),
             (CLOUD_MAP_PER_SAMPLE.name(), Value::Bool(high)),
             (qt::WATER_QUALITY.name(), text(water)),
             (

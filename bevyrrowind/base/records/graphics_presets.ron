@@ -142,16 +142,20 @@
     driver: "sg.post",
     source: "industry: screen-space-effects research 4.11 (bloom); ROADMAP 1.3 (temporal resolve)",
     levels: {
-      "extremely_low": { "render.bloom": false, "render.bloom.intensity": 0.1, "render.upscaling": "performance" },
-      "low": { "render.bloom": false, "render.bloom.intensity": 0.1, "render.upscaling": "off" },
-      "medium": { "render.bloom": true, "render.bloom.intensity": 0.1, "render.upscaling": "auto" },
-      "high": { "render.bloom": true, "render.bloom.intensity": 0.1, "render.upscaling": "quality" },
-      "ultra": { "render.bloom": true, "render.bloom.intensity": 0.1, "render.upscaling": "quality" },
+      "extremely_low": { "render.bloom": false, "render.bloom.intensity": 0.1, "render.upscaling": "performance", "render.dlss.model": "k" },
+      "low": { "render.bloom": false, "render.bloom.intensity": 0.1, "render.upscaling": "off", "render.dlss.model": "default" },
+      "medium": { "render.bloom": true, "render.bloom.intensity": 0.1, "render.upscaling": "auto", "render.dlss.model": "k" },
+      "high": { "render.bloom": true, "render.bloom.intensity": 0.1, "render.upscaling": "quality", "render.dlss.model": "default" },
+      "ultra": { "render.bloom": true, "render.bloom.intensity": 0.1, "render.upscaling": "quality", "render.dlss.model": "default" },
     },
     sources: {
       "extremely_low": {
         "render.bloom": "industry: UE sg.PostProcessQuality 0 (r.BloomQuality 0); Low already off",
         "render.upscaling": "industry: NVIDIA DLSS programming guide (Performance mode = 50% render scale, the low-end recommendation); UE sg.ResolutionQuality low",
+        "render.dlss.model": "owner: 2026-12-23, as Medium: the same mode and network",
+      },
+      "medium": {
+        "render.dlss.model": "owner: 2026-12-23: no difference to NVIDIA's own choice (m) in the game; k costs 0.70 ms less at 1440p",
       },
       "high": {
         "render.upscaling": "owner: 2026-11-17: DLSS Quality on High (DLSS auto picks Performance at 2560x1440, 3.69 MP); the frame target is 1440p + DLSS Quality",
