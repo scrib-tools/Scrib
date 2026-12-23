@@ -21,6 +21,7 @@
 //!   ([`screen_z`]), so menus draw over the HUD and modals over menus.
 //! - **Device** ([`device`]): last-used device switches [`InputMode`] the same frame, and the
 //!   last pad's vendor sets [`GamepadFamily`] for glyphs (`sf_ui::glyph`).
+//! - **Pages** ([`page`]): any screen on a flat rectangle in the world, with the mouse on it.
 //! - **Settings** ([`settings`]): [`SettingChanged`] for every effective store change, and
 //!   `Machine` settings in a per-machine file ([`load_machine_settings`]).
 //! - **Profile** ([`profile`]): [`insert_from_profile`] builds registry, settings, strings and
@@ -46,6 +47,7 @@ pub mod keybinds;
 pub mod motion;
 pub mod nav;
 pub mod notify;
+pub mod page;
 pub mod profile;
 pub mod reader;
 pub mod router;
@@ -60,6 +62,8 @@ mod tests;
 mod tests_display;
 #[cfg(test)]
 mod tests_hud_file;
+#[cfg(test)]
+mod tests_page;
 #[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
@@ -96,6 +100,7 @@ pub use notify::{
     MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
+pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
 pub use scroll::{UiScrollEvent, UiScrollSpeed};
 pub use settings::{
     SettingChanged, UiMachineSettings, emit_setting_changes, load_machine_settings,
@@ -223,6 +228,7 @@ pub enum UiSystems {
 pub struct SfUiPlugin;
 
 impl Plugin for SfUiPlugin {
+    #[allow(clippy::too_many_lines)] // a list of registrations
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<DirectionalNavigationPlugin>()
             && !app.world().contains_resource::<DirectionalNavigationMap>()
@@ -231,6 +237,9 @@ impl Plugin for SfUiPlugin {
         }
         if !app.is_plugin_added::<HudLayoutPlugin>() {
             app.add_plugins(HudLayoutPlugin);
+        }
+        if !app.is_plugin_added::<UiPagePlugin>() {
+            app.add_plugins(UiPagePlugin);
         }
         #[cfg(windows)]
         app.add_systems(PreUpdate, device::read_key_names.before(UiSystems::Device));

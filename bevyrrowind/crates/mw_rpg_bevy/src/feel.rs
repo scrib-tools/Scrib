@@ -18,6 +18,8 @@ use crate::inventory::ItemRecords;
 
 /// The motion verbs' tunables, for the game catalog.
 pub use sf_ui::motion::MOTION_TUNABLES;
+/// How pages in the world are drawn and pointed at, for the game catalog (`sf_ui_bevy::UiPagePlugin` registers them).
+pub use sf_ui::page::PAGE_TUNABLES;
 /// How menus scroll by stick, for the game catalog.
 pub use sf_ui::scroll::SCROLL_TUNABLES;
 

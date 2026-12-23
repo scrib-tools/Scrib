@@ -40,6 +40,7 @@
 //! - [`hud_edit`]: the player's changes to the HUD's layout before they are kept, and their undo;
 //! - [`hud_layout`]: the HUD's parts and arrangements as records, and where a part stands (ui.md "HUD layout");
 //!   [`hud_file`]: the player's own on disk.
+//! - [`page`]: the tunables of a page lying in the world (`sf_ui_bevy::page`).
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 pub mod backdrop;
@@ -57,6 +58,7 @@ mod main_menu;
 mod mods;
 pub mod motion;
 mod notify;
+pub mod page;
 mod paginate;
 mod presets;
 mod rebind;
