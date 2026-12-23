@@ -403,3 +403,17 @@ fn a_held_item_saves_on_the_ground_under_its_holder() {
     assert!((d.x - under.x).abs() < 1e-4 && (d.z - under.z).abs() < 1e-4, "straight under the hand");
     assert_eq!(ItemMotion::decode(copy.state(ID, STATE_OWNER).unwrap()), Some(ItemMotion::DROPPED));
 }
+
+/// DQ-7: an item hidden before its cell activates gets no body; shown again it does.
+#[test]
+fn a_hidden_item_gets_no_body() {
+    let ws = WorldspaceId::new("test");
+    let mut app = app(&ws, false);
+    let cell_entity = app.world_mut().spawn_empty().id();
+    let hide = |app: &App, on| app.world().resource::<WorldOverlay>().0.write().unwrap().set_disabled(ID, on);
+    hide(&app, true);
+    hook().activate(app.world_mut(), &ActivateCx { worldspace: &ws, cell: IVec3::ZERO, cell_entity, discard: false }, &item());
+    assert!(app.world().get_resource::<PhysicsStreaming>().is_none_or(|s| s.pending_count() == 0), "nothing on its way in");
+    hide(&app, false);
+    let _body = activate(&mut app, &ws, &hook(), cell_entity);
+}

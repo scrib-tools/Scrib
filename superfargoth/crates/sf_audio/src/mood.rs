@@ -3,20 +3,12 @@
 //! what is true now ([`MusicFacts`]) and ticks.
 
 use serde::{Deserialize, Serialize};
-use sf_records::{RecordDb, RecordError, RecordId};
+use sf_records::{RecordDb, RecordId};
 
 use crate::MusicPlayer;
 
 /// Record kind of a mood; the record id is its name.
 pub const MUSIC_KIND: &str = "sf.audio.music";
-
-/// Registers the music kind.
-///
-/// # Errors
-/// It is registered already.
-pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<MusicMood>(MUSIC_KIND)
-}
 
 /// When a mood applies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,7 +125,7 @@ impl MusicMoods {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MusicCommand;
+    use crate::{MusicCommand, register_kinds};
 
     /// Made-up moods: `(name, folder, when, priority, once)`; each folder has two tracks, `void` none.
     fn moods(rows: &[(&str, &str, MoodWhen, i32, bool)]) -> (MusicMoods, MusicPlayer) {

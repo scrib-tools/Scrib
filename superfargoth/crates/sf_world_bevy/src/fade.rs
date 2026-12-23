@@ -185,6 +185,12 @@ impl FadeTransition {
         world.insert_resource(Self::default());
     }
 
+    /// A blackout that has just begun to fade out. For tests of what waits for a fade, in apps without its systems.
+    #[must_use]
+    pub fn begun() -> Self {
+        Self { phase: FadePhase::Out { t: 0.0, travel: None }, ..Self::default() }
+    }
+
     /// Keeps the screen black one more frame (call each frame, before
     /// [`crate::StreamingSystems::Transition`], while something the arrival
     /// needs isn't ready: shadow maps, GPU caches). Honoured only during the

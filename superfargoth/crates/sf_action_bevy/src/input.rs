@@ -37,6 +37,11 @@ impl PlayerInput {
     }
 }
 
+/// Something else than the devices feeds this player's sampler (a test player, a replay): the devices' stick and buttons are
+/// not gathered while it is there. Whoever inserts it removes it.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct InputTaken;
+
 /// Tags each spawned action entity with what it feeds, so one query reads them all.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerAction {
@@ -132,10 +137,12 @@ impl Plugin for ActionInputPlugin {
     }
 }
 
+type Gathered = (&'static mut PlayerInput, &'static Actions<PlayerControls>, &'static ContextActivity<PlayerControls>);
+
 /// Frame rate: action state into the sampler (edges are kept until the next tick samples them). While the context is off,
 /// its buttons are lost, not let go ([`InputSampler::lose`]).
 fn gather(
-    mut players: Query<(&mut PlayerInput, &Actions<PlayerControls>, &ContextActivity<PlayerControls>)>,
+    mut players: Query<Gathered, Without<InputTaken>>,
     actions: Query<(&PlayerAction, &TriggerState, &ActionValue)>,
 ) {
     for (mut input, list, active) in &mut players {

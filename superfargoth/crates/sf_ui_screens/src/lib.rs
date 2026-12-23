@@ -86,6 +86,7 @@ pub mod service_list;
 pub mod map_screen;
 pub mod sheet_screen;
 pub mod slide;
+mod stock_words;
 pub mod sweet_spot_screen;
 pub mod trade;
 pub mod wear;
@@ -103,7 +104,7 @@ mod tests_quests;
 #[cfg(test)]
 mod tests_replies;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use sf_ui_bevy::{ScreenStackRes, UiScreenRoot, UiSystems, UiTextSystems};
 
@@ -284,6 +285,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(service_list::on_service_part)
             .add_observer(service_list::on_service_row_over)
             .add_message::<sf_ui_bevy::motion::UiFeelEvent>()
+            .add_systems(PreUpdate, stock_words::localize.run_if(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>))
             .configure_sets(Update, sf_ui_bevy::motion::UiMotionSystems.after(ScreenSystems::Sync))
             .configure_sets(
                 Update,

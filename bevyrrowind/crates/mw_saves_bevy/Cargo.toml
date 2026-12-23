@@ -105,6 +105,9 @@ sf_crime.workspace = true
 sf_map.workspace = true
 postcard.workspace = true
 sf_script_bevy.workspace = true
+# A job played through the game's own plugins (`job_tests`): UI, text and assets, the use pipeline.
+bevy.workspace = true
+sf_interaction_bevy.workspace = true
 
 [lints]
 workspace = true

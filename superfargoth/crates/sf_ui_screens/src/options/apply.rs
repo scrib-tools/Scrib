@@ -70,8 +70,11 @@ impl OptionsModel {
     /// The rows the store decides about follow it: a `Confirm` row's value in force (an Apply, a
     /// revert, the app's own write), and the options of a choice with `options_from`. A staged
     /// value stays staged while it is still an option. Whether anything changed.
-    pub(super) fn follow(&mut self, store: &SettingsStore) -> bool {
-        let mut changed = false;
+    pub(crate) fn follow(&mut self, store: &SettingsStore) -> bool {
+        let mut changed = self.store_traits != *store.traits();
+        if changed {
+            self.store_traits.clone_from(store.traits());
+        }
         let rules = &self.rules;
         let rows = self.pages.iter_mut().flat_map(|p| &mut p.rows);
         for row in rows.chain(&mut self.hidden) {

@@ -2,7 +2,7 @@
 //!
 //! All conditions in a list must hold; an empty list always does. Conditions read
 //! other settings' values, the platform traits the app reports (`dlss`, `rt`,
-//! `multi_monitor`, `gamepad`; the `SettingTraits` resource on the Bevy side)
+//! `multi_monitor`, `gamepad`; [`crate::SettingsStore::set_trait`])
 //! and the menu phase, so no setting needs code of its own to grey out or hide.
 
 use serde::{Deserialize, Serialize};
