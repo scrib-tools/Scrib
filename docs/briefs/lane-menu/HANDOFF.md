@@ -23,6 +23,9 @@ Row 4 is built; its notes that still hold:
    - The quest line stays right-aligned at a left anchor; a reply panel set to Never still lifts the toasts.
    - A part in the middle of the panel's own edge is under the panel: keys or the arrows pick it. Each wheel notch is one undo.
    - Mouse tests need real picking: `Mouse` in `tests_hud_edit.rs` (a window, a pointer, visibility set by hand).
+   - From the review of 04:04 UTC (2026-12-23), open: Back with a part held undoes one step only, so after a turn of the wheel the size goes back and the place stays
+     (`sf_ui_screens/src/hud_edit.rs`, the wheel marks the draft again); a layout file that does not read is told to the log only, not to the player.
+   - A push cancels the CI run before it, and the Windows tests take about 35 minutes: hold pushes until a run you need has ended.
 1. **Row 5, `DESIGN-SIZES.md`.** Slice 1 (text pass, row `ui.size.text`, books cut for the sheet's font) is built. Left, in order:
    - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, table `scr/demo/sizes.rs`, check `scr/demo/clip.rs`; made-up 20 px sheet, 1920x1080 only). `SIZES_LIST=1 ... tests_sizes --nocapture` prints
      the list `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored` writes every node's place at 100 %, for a diff before and after. Still faulty, at the size named and every larger one:
