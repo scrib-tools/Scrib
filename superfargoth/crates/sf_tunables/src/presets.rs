@@ -226,13 +226,45 @@ impl From<&Owner> for Owner {
     }
 }
 
+/// A mod's record that is not in effect, and why ([`Tunables::refused_records`]).
+#[derive(Clone, Debug)]
+pub(crate) struct HeldRecord {
+    record: TunableRecord,
+    owner: Owner,
+    why: String,
+}
+
+impl HeldRecord {
+    pub(crate) fn why(&self) -> &str {
+        &self.why
+    }
+
+    /// Its tunable is there now.
+    pub(crate) fn retry(self, store: &mut Tunables, id: TunableId) {
+        let name = store.var(id).name().to_owned();
+        let _held_again = apply_or_hold(store, &name, &self.record, &self.owner);
+    }
+}
+
 /// Writes `sf.tunable` records at the `Mod` layer, in order (`(tunable name, record, mod)`; a later
-/// one wins). Returns the refused ones (unknown name, a value the kind refuses).
+/// one wins). Returns the refused ones (unknown name, a value the kind refuses). The store keeps those:
+/// one whose tunable is registered later is in effect from then on.
 pub fn apply_mod_values<'a, O: Into<Owner>>(
     store: &mut Tunables,
     records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, O)>,
 ) -> Vec<String> {
-    records.into_iter().filter_map(|(name, record, owner)| apply_mod_value(store, name, record, &owner.into()).err()).collect()
+    records.into_iter().filter_map(|(name, record, owner)| apply_or_hold(store, name, record, &owner.into()).err()).collect()
+}
+
+/// [`apply_mod_value`]; the store holds a refused record.
+fn apply_or_hold(store: &mut Tunables, name: &str, record: &TunableRecord, owner: &Owner) -> Result<SetOutcome, String> {
+    let result = apply_mod_value(store, name, record, owner);
+    let name = name.to_ascii_lowercase();
+    match &result {
+        Ok(_) => drop(store.held.remove(&name)),
+        Err(why) => drop(store.held.insert(name, HeldRecord { record: record.clone(), owner: owner.clone(), why: why.clone() })),
+    }
+    result
 }
 
 fn apply_mod_value(store: &mut Tunables, name: &str, record: &TunableRecord, owner: &Owner) -> Result<SetOutcome, String> {
@@ -252,8 +284,8 @@ fn apply_mod_value(store: &mut Tunables, name: &str, record: &TunableRecord, own
     })
 }
 
-/// How the note of a value a record wrote starts; the mod and its reason follow. Other code writes
-/// the `Mod` layer too, with notes of its own or none.
+/// How the note of a value a record wrote starts; the mod and its reason follow. A value code set on the
+/// `Mod` layer has another note or none.
 const NOTE_PREFIX: &str = "mod ";
 
 /// The mod whose record wrote `tunable`'s `Mod` value; `None` when other code did, or nothing.
@@ -303,21 +335,25 @@ impl Reloaded {
 /// - a value a record wrote before and none does now is cleared, so the layer below shows. Kept when
 ///   its mod is one of `broken`: a file of it could not be read, so the record may only seem gone;
 /// - a value other code wrote stays unless a record names that tunable;
-/// - a refused record leaves the last good value.
+/// - a refused record leaves the last good value;
+/// - the records that wait for their tunable are these from now on.
 pub fn reload_mod_values<'a, O: Into<Owner>>(
     store: &mut Tunables,
     records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, O)>,
     broken: &[&str],
 ) -> Reloaded {
     let mut out = Reloaded::default();
+    let waited = std::mem::take(&mut store.held);
+    let mut named = BTreeSet::new();
     let mut gone: BTreeSet<TunableId> = store
         .iter()
         .filter(|(_, t)| record_owner(t).is_some_and(|owner| !broken.contains(&owner)))
         .map(|(id, _)| id)
         .collect();
     for (name, record, owner) in records {
+        named.insert(name.to_ascii_lowercase());
         let before = store.id(name).map(|id| (id, store.var(id).value().clone(), store.var(id).layer(SetBy::Mod).cloned()));
-        let result = apply_mod_value(store, name, record, &owner.into());
+        let result = apply_or_hold(store, name, record, &owner.into());
         let Some((id, was, layer)) = before else {
             out.refused.extend(result.err());
             continue;
@@ -332,6 +368,7 @@ pub fn reload_mod_values<'a, O: Into<Owner>>(
             Err(e) => out.refused.push(e),
         }
     }
+    store.held.extend(waited.into_iter().filter(|(name, held)| broken.contains(&held.owner.name.as_str()) && !named.contains(name)));
     for id in gone {
         let was = store.var(id).value().clone();
         let changed = store.clear(id, SetBy::Mod);

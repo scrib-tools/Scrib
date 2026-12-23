@@ -114,6 +114,14 @@ pub fn reload_mod_values(tunables: &mut Tunables, db: &RecordDb, broken: &[&str]
     done
 }
 
+/// Warns about each mod's record that is not in effect ([`sf_tunables::Tunables::refused_records`]: an unknown
+/// name, a refused value). For `PostStartup`: every plugin has registered its tunables by then.
+pub fn warn_refused_records(tunables: Res<Tunables>) {
+    for refused in tunables.refused_records() {
+        warn!("{refused}");
+    }
+}
+
 /// `next`, built from the records after an edit, in place of the presets the app runs ([`PresetBook::replace`]):
 /// the levels in use are written again. Logs what changed and `issues` ([`PresetBook::build`]'s).
 pub fn reload_presets(tunables: &mut Tunables, presets: &mut Presets, next: PresetBook, issues: &[String]) {

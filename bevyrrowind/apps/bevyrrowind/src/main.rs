@@ -1358,7 +1358,7 @@ fn write_my_tunables(morrowind: Option<&std::path::Path>) -> Result {
     use mw_boot_bevy::mods;
     let folder = mods::my_tunables_folder().ok_or("no user data folder; pass --user-data")?;
     let store = match detect_install(morrowind) {
-        Ok((install, _)) => mw_exterior_bevy::quality_presets::start_store(&mods::load(&mods::open(&install, false)?).records)?,
+        Ok((install, _)) => mw_exterior_bevy::quality_presets::start_store(&mods::load(&mods::open(&install, true)?).records)?,
         Err(e) => {
             eprintln!("the game was not found ({e}): the values are the base game's, without your other mods");
             mw_exterior_bevy::quality_presets::start_store(mw_environment_bevy::shadow_tunables::base_records())?

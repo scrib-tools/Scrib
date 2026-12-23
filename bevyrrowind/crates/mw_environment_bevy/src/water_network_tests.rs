@@ -220,3 +220,30 @@ fn measure_many_waters() {
         println!("{count} networks: {:.0} ns a question, {map:.2} ms a foam map of 320 x 320 at 0.5 m", asked * 100.0);
     }
 }
+
+/// A mod's lines for the running waters are read while the water is built, before any schedule ran: the switch, and the
+/// settings a kept water is compared with.
+#[test]
+fn a_mods_lines_reach_the_running_waters_as_they_are_built() {
+    use sf_tunables_bevy::sf_tunables::presets::{RecordValue, TunableRecord, apply_mod_values};
+    let tmp = std::env::temp_dir().join(format!("bevyrrowind-running-waters-{}", std::process::id()));
+    let mut lake = waters("lake", vec![], vec![], vec![Pool { at: DVec2::new(50.0, 0.0), level: 4.0 }]);
+    lake.folder = Some(tmp.clone());
+    let mut defaults = App::new();
+    let baked = NetworkSettings { search_cells: 50_000, ..settings(&mut defaults, None) };
+    assert!(solve_or_load(&job(&lake, baked), &tmp).network.is_ok());
+    let runs = |world: bool| {
+        let line = |value| TunableRecord { value, source: String::new(), at: String::new() };
+        let (cells, world) = (line(RecordValue::Int(50_000)), line(RecordValue::Bool(world)));
+        let mut app = App::new();
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), AssetPlugin::default(), TunablesPlugin));
+        apply_mod_values(&mut app.world_mut().resource_mut::<Tunables>(), [("water.network.search_cells", &cells, "mine"), ("water.network.world", &world, "mine")]);
+        let mut inputs = crate::water::WaterInputs::default();
+        inputs.running.push((lake.clone(), Vec::new()));
+        crate::water::add_running(&mut app, &mut inputs);
+        app.world().contains_resource::<WaterNetworks>()
+    };
+    let seen = [runs(true), runs(false)];
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert_eq!(seen, [true, false]);
+}

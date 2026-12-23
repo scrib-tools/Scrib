@@ -139,7 +139,10 @@ and what a save records (`mw_boot_bevy/src/mods.rs` `MyTunables`, `sf_mods/src/p
 registration. Console: `vars` (value, unit, kind/range, layer), `help <name>` (source, lifetime, env alias, layers),
 `tunables diff`. Perf: `--set` in `perf suite` and `--arm`, `perf sweep --var set:<name>`; every run report gets a
 "Tunables" section (report meta `tunables`). A crate's `TUNABLES` list goes in `perf/tunables.rs` `CATALOG` (a run
-warns about a declared tunable missing from it; CI fails: `tools/tunables-catalog.mjs --check` names it and the line to add).
+warns about a declared tunable missing from it; CI fails: `tools/tunables-catalog.mjs --check` names it and the line to add). `mw_exterior_bevy` lies above that crate: its tunables go in its own `quality_presets::CATALOG`
+(in the folder, not in the index). Layers, weak to strong: default, content (a game setting, a class record), mod, preset, config,
+command line, code, console. A mod's value for a tunable that a later plugin registers waits in the store and is there in the
+next line (`sf_tunables/src/presets.rs` `apply_mod_values`); one still not in effect after start-up is a warning.
 
 **Graphics presets, live** (tunables T5b; `mw_exterior_bevy/src/quality_presets.rs`, `sf_tunables/src/presets.rs`):
 levels `extremely_low`, `low`, `medium`, `high`, `ultra` of `sf.graphics_preset`, which sets the groups `sg.view_distance`,

@@ -8,7 +8,7 @@ onto the core; nothing else in the console changes.
 <!-- agent-summary -->
 > **Agent summary (2026-11-16).** Core built (T1: `sf_tunables`); Bevy side built (T2: `sf_tunables_bevy`, the
 > console on its shared store); app wiring is T3. One registry
-> of named, typed, ranged values with a unit, a source ("provenance") and a lifetime, set through ordered layers (default < mod < preset < user < command line < code <
+> of named, typed, ranged values with a unit, a source ("provenance") and a lifetime, set through ordered layers (default < content < mod < preset < user < command line < code <
 > console/BRP), live through Bevy change detection on the settings resources systems already read. Console variables
 > become tunables; `ui.setting_preset` levels become bundles of tunables; perf arms and sweeps set them with `--set`.
 > Read next: "Design" to add a tunable; "What stays a const" before migrating; "Migration" for the slice order.
@@ -133,10 +133,22 @@ truths": `PointShadowBudget` keeps the generic 15/25 m, Bevyrrowind's base mod s
 Each tunable stores one optional value per layer; the effective value is the highest layer set. Layers, weak to
 strong (extends `sf_console::SetBy`, same order as UE's `SetBy`):
 
-1. `Default` (the def), 2. `Mod` (records, load order; later mod wins, conflicts reported by `sf_mods`),
-3. `Preset` (the level a preset driver wrote), 4. `User` (the options menu / machine file / profile; was `Config`),
-5. `CommandLine` (`--set`, `--tunables <file>`, env aliases, perf arms), 6. `Code` (a system decides at run time,
-e.g. a run without ray tracing forces `render.gi off`), 7. `Console` (typed lines and BRP).
+1. `Default` (the def), 2. `Content` (what the game's own content says in its own format: a class record, a game
+setting), 3. `Mod` (records, load order; later mod wins, conflicts reported by `sf_mods`),
+4. `Preset` (the level a preset driver wrote), 5. `User` (the options menu / machine file / profile; was `Config`),
+6. `CommandLine` (`--set`, `--tunables <file>`, env aliases, perf arms), 7. `Code` (a system decides at run time,
+e.g. a run without ray tracing forces `render.gi off`), 8. `Console` (typed lines and BRP).
+
+**`Content` and waiting records** (as built 2026-12-23, HOUSE-5 repairs). Only `sf.tunable` records write `Mod`. A value
+that game code takes out of other content (`swim.*` and `swim.breath.*` from game settings, `render.emitter.<class>.*`
+from a saved class record) goes to `Content`: a line covers it whichever is written first, and uncovers it when removed.
+- **A record may come before its tunable.** `apply_mod_values` keeps one it could not apply, and `register` tries it
+  again: a plugin that reads a `Restart` tunable in the line after it registers it gets the mod's value, whatever the
+  plugin order. There is no second pass at the start.
+- What is still not in effect after start-up (an unknown name, a refused value) is `Tunables::refused_records`, warned
+  about once in `PostStartup` (`sf_tunables_bevy::presets::warn_refused_records`). A reload replaces the waiting ones.
+- `--set` and `--tunables` still apply in `Plugin::finish`, after such a read; only the names in
+  `quality_presets::start_values` are read early.
 
 **Between `Mod` and `Preset` load order decides** (as built 2026-12-23, HOUSE-5 item 4). A record's value carries its
 mod's place in the load order (`Tunables::set_ordered`, `presets::Owner`), on both layers. A `Mod` value from a mod after
@@ -210,20 +222,20 @@ behaviour on top of `Live`/`Recompile`.
     rest applies). `[sections]` are not read, nor anything below one: a name must mean the same on every line. An
     unknown name or a refused value is known where the records apply, and names its line too (`TunableRecord::at`).
   - **Saved in a dev build it is live**, and so is a `records/*.ron`: `reload_mod_values` sets what is new, clears only
-    values a record wrote that no record has now (other code writes the `Mod` layer too), keeps the last good value
+    values a record wrote that no record has now, keeps the last good value
     for a refused record and for a mod with an unreadable file, and logs each change with "applies on restart", or
     the layer that outranks it. Preset records are live too: the levels in use are written again
     (`PresetBook::replace`), unless a record file can't be read.
   - Not covered: two mods with a file at the same path both apply, but only the later one's edits are noticed live (the
     watcher reports winning files). Name files after your mod.
 - **The generated folder** (as built 2026-12-23, HOUSE-5 item 5): `<user data>/mods/my-tunables/tunables/my/<system>.toml`,
-  every catalogued tunable with kind, range, unit, default and help on a `##` line and `#name = value` below it. Remove
+  every catalogued tunable, those of `mw_exterior_bevy` (`quality_presets::CATALOG`) and one set per emitter class, with kind, range, unit, default and help on a `##` line and `#name = value` below it. Remove
   the `#`, change the value, save. An interactive dev run writes it at start, `bevyrrowind tunables --my` without a window.
   - Generic half: `sf_mods::TunablesFolder` (`create` before the scan, `refresh` after the load) over `place::render`.
     Files follow from the names (`place::system_of`; the game passes its namespaces, `mw`). A person's lines stay word for
     word; an unchanged file isn't written; a changed one goes through a temporary file and a rename; one that can't be
     read is left alone, in one warning. The file of a system that is gone stays as it was.
-  - **Value shown**: what a plain start gives (`quality_presets::start_store`): default, the other mods' records, the saved
+  - **Value shown**: what a plain start gives (`quality_presets::start_store`): default, the game settings, the other mods' records, the saved
     graphics levels. Not `--quality`, `--set`, `<user data>/tunables.toml` or the options menu's saved feature switches.
   - **Loading**: `Profile::personal`, set by the run and never stored. It loads after every mod and depends on all of them,
     so an override is no `RecordConflict`. `LoadedProfile::shared_mods` (the fingerprint, `ProfileIdentity`) leaves it out.

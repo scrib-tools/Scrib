@@ -42,7 +42,6 @@ use sf_world::{
 };
 
 /// `groundcover.statics.reach_m`: how far above the ground a static's bottom may sit and still clear groundcover.
-// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const REACH_M: Def<f32> = def!(float "groundcover.statics.reach_m" = 0.5)
     .range(0.0, 5.0)
     .unit(Unit::Meters)
@@ -51,7 +50,6 @@ pub const REACH_M: Def<f32> = def!(float "groundcover.statics.reach_m" = 0.5)
     .lifetime(Lifetime::Restart);
 
 /// `groundcover.statics.margin_m`: how far past a static's footprint groundcover is cleared.
-// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const MARGIN_M: Def<f32> = def!(float "groundcover.statics.margin_m" = 0.25)
     .range(0.0, 4.0)
     .unit(Unit::Meters)

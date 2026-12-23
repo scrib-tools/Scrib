@@ -21,7 +21,7 @@ use std::sync::{LazyLock, Mutex, PoisonError, RwLock};
 
 use bevy::prelude::*;
 use sf_emitters::{Classes, Terms};
-use sf_tunables_bevy::sf_tunables::{Def, Group, Source, Spec, TunableId, def};
+use sf_tunables_bevy::sf_tunables::{Def, Group, RegisterError, Source, Spec, TunableId, def};
 use sf_tunables_bevy::{SetBy, TunableSystems, Tunables, TunablesAppExt};
 
 /// The source kinds this adapter names (defined beside the far bake's adapter, which resolves the same classes for
@@ -213,39 +213,61 @@ pub fn add(app: &mut App) {
     app.add_systems(PreUpdate, (register_added, register_class_tunables, sync, flames).chain().after(TunableSystems::Bind));
 }
 
-/// Registers `render.emitter.<class>.nits` / `.floor` / `.tint_r` / `.tint_g` / `.tint_b` for new classes; writes a
-/// changed record's values at `Mod`.
+/// Registers one class's `render.emitter.<class>.nits` / `.floor` / `.tint_r` / `.tint_g` / `.tint_b`, its record's
+/// values as the defaults.
+fn register_class(tunables: &mut Tunables, name: &str, class: &sf_emitters::EmitterClass) -> Result<ClassIds, Vec<RegisterError>> {
+    let [nits, floor, r, g, b] = class_values(class);
+    let spec = |field: &str, v: f64, max: f64, help: &str| {
+        // tunables: not in the catalog (one set per emitter class of the loaded records; `register_classes` puts them in the generated folder)
+        Spec::float(&format!("render.emitter.{name}.{field}"), v).float_range(0.0, max).help(help).group(Group::Post)
+    };
+    let tint_help = "Colour the class's light is multiplied by (linear); only its hue counts, the luminance is divided out so the glow keeps its brightness";
+    let results = [
+        tunables.0.register(spec("nits", nits, MAX_SLIDER_NITS, "Physical brightness of the class's texture value 1, nits (scaled by the exposure)")),
+        tunables.0.register(spec("floor", floor, 10.0, "Brightness the class never goes under on screen (1 = its texture), whatever the exposure")),
+        tunables.0.register(spec("tint_r", r, MAX_TINT, tint_help)),
+        tunables.0.register(spec("tint_g", g, MAX_TINT, tint_help)),
+        tunables.0.register(spec("tint_b", b, MAX_TINT, tint_help)),
+    ];
+    if let [Ok(nits), Ok(floor), Ok(r), Ok(g), Ok(b)] = results {
+        Ok(ClassIds { name: name.to_owned(), nits, floor, tint: [r, g, b] })
+    } else {
+        Err(results.into_iter().filter_map(Result::err).collect())
+    }
+}
+
+/// A class record's values, in the order of [`register_class`].
+fn class_values(class: &sf_emitters::EmitterClass) -> [f64; 5] {
+    [class.nits, class.min_on_screen, class.tint[0], class.tint[1], class.tint[2]].map(f64::from)
+}
+
+/// Every class's tunables in a store without an app (the generated tunables folder); the game warns about a class
+/// it can't register.
+pub fn register_classes(tunables: &mut Tunables, classes: &Classes) {
+    for (name, class) in classes.iter() {
+        let _warned_at_the_start = register_class(tunables, name, class);
+    }
+}
+
+/// Registers the tunables of new classes; writes a changed record's values as what the content says, so a mod's line
+/// stands above them.
 fn register_class_tunables(classes: Res<EmitterClasses>, mut tunables: ResMut<Tunables>, mut known: ResMut<ClassTunables>) {
     if !classes.is_changed() {
         return;
     }
     for (name, class) in classes.0.iter() {
-        let values = [f64::from(class.nits), f64::from(class.min_on_screen), f64::from(class.tint[0]), f64::from(class.tint[1]), f64::from(class.tint[2])];
         if let Some(ids) = known.0.iter().find(|k| k.name == name) {
             let all = [ids.nits, ids.floor, ids.tint[0], ids.tint[1], ids.tint[2]];
-            for (id, v) in all.into_iter().zip(values) {
-                if let Err(e) = tunables.0.set_by(id, v.into(), SetBy::Mod) {
+            for (id, v) in all.into_iter().zip(class_values(class)) {
+                if let Err(e) = tunables.0.set_by(id, v.into(), SetBy::Content) {
                     warn!("emitters: class {name}: {e}");
                 }
             }
             continue;
         }
-        let spec = |field: &str, v: f64, max: f64, help: &str| {
-            // tunables: not in the catalog (one set per emitter class of the loaded records; a class's record holds its values)
-            Spec::float(&format!("render.emitter.{name}.{field}"), v).float_range(0.0, max).help(help).group(Group::Post)
-        };
-        let tint_help = "Colour the class's light is multiplied by (linear); only its hue counts, the luminance is divided out so the glow keeps its brightness";
-        let results = [
-            tunables.0.register(spec("nits", values[0], MAX_SLIDER_NITS, "Physical brightness of the class's texture value 1, nits (scaled by the exposure)")),
-            tunables.0.register(spec("floor", values[1], 10.0, "Brightness the class never goes under on screen (1 = its texture), whatever the exposure")),
-            tunables.0.register(spec("tint_r", values[2], MAX_TINT, tint_help)),
-            tunables.0.register(spec("tint_g", values[3], MAX_TINT, tint_help)),
-            tunables.0.register(spec("tint_b", values[4], MAX_TINT, tint_help)),
-        ];
-        if let [Ok(n), Ok(f), Ok(r), Ok(g), Ok(b)] = results {
-            known.0.push(ClassIds { name: name.to_owned(), nits: n, floor: f, tint: [r, g, b] });
-        } else {
-            warn!("emitters: class {name} has no live tunables: {:?}", results.iter().filter_map(|r| r.as_ref().err()).collect::<Vec<_>>());
+        match register_class(&mut tunables, name, class) {
+            Ok(ids) => known.0.push(ids),
+            Err(e) => warn!("emitters: class {name} has no live tunables: {e:?}"),
         }
     }
 }

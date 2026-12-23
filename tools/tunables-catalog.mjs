@@ -18,6 +18,9 @@
 // Declared at run time: a `Spec` / console `VarSpec` built in code is a tunable no list can hold, so it fails too. Declare
 // it with `def!` and hand its `.spec()` to the console, or opt out.
 //
+// `mw_exterior_bevy` depends on that crate, so its tunables stand in its own `quality_presets::CATALOG`, read the same way.
+// `start_store` (the folder, `tunables --my`) registers it; the index (`--md`, `--json`) does not have those.
+//
 // Opt-out, at the declaration (its line, or the comment above it): `// tunables: not in the catalog (reason)`. One above a
 // table or a macro call covers what that declares. An opt-out of a tunable that is in the catalog is an error.
 //
@@ -37,6 +40,8 @@ import { fileURLToPath } from "node:url";
 const APP = "bevyrrowind/apps/bevyrrowind";
 const CATALOG = { crate: "mw_devtools_bevy", path: ["perf", "tunables", "CATALOG"] };
 const LIVE = { crate: "mw_devtools_bevy", path: ["live_switches", "LIVE"] };
+// The crate above the catalog's: `mw_devtools_bevy` cannot name its tunables, `quality_presets::start_store` adds this list.
+const ABOVE = { crate: "mw_exterior_bevy", path: ["quality_presets", "CATALOG"] };
 const CORE = "sf_tunables"; // `def!`, `Def`, `Spec`
 const OPT_OUT = /^\/\/[/!]?\s*tunables:\s*not in the catalog\b\s*(?:\(([^)]*)\))?/;
 
@@ -658,12 +663,13 @@ function analyse(read, dirs) {
   const collect = (v, where) => {
     if (v?.k === "def") { if (v.name !== null) catalogued.add(v.name); } else error(where, `the catalog cannot be followed here: ${v?.why ?? "not a tunable"}`);
   };
-  const catalog = place(CATALOG), live = place(LIVE);
+  const catalog = place(CATALOG), live = place(LIVE), above = place(ABOVE);
+  if (roots.has(ABOVE.crate) && !above) error(ABOVE.crate, `${ABOVE.path.join("::")} is not there: this script's roots must match \`quality_presets::start_store\``);
   for (const [root, item] of [[CATALOG, catalog], [LIVE, live]]) if (!item) error(root.crate, `${root.path.join("::")} is not there: this script's roots must match \`catalog_defs\``);
   const entries = (item) => { const v = valueOf(item); if (v.k !== "list") { error(`${item.mod.file}:${item.line}`, v.why ?? "not a list"); return []; } return v.of; };
-  if (catalog) {
-    entries(catalog).forEach((e, n) => {
-      const where = `${catalog.mod.file}: ${item(catalog, n)}`;
+  for (const held of [catalog, above].filter(Boolean)) {
+    entries(held).forEach((e, n) => {
+      const where = `${held.mod.file}: ${item(held, n)}`;
       const list = e.k === "tuple" ? e.of[1] : e;
       if (list?.k !== "list") collect(list, where); else for (const d of list.of) collect(d, where);
     });
@@ -674,14 +680,15 @@ function analyse(read, dirs) {
   // What to add for a missing one: the widest list that holds it, else its module's own list.
   const lists = modules.flatMap((m) => [...m.items.values()].flat()).filter((x) => x.kind === "value" && show(x.type).includes("AnyDef") && !show(x.type).includes("(") && x !== catalog)
     .map((x) => ({ x, names: valueOf(x).k === "list" ? valueOf(x).of.filter((d) => d.k === "def").map((d) => d.name) : [] }));
-  const spell = (x) => { const p = [...pathOf(x.mod), x.name]; if (x.mod.crate.name === CATALOG.crate) p[0] = "crate"; return p.join("::"); };
+  const spell = (x) => { const p = [...pathOf(x.mod), x.name]; if ([CATALOG.crate, ABOVE.crate].includes(x.mod.crate.name)) p[0] = "crate"; return p.join("::"); };
+  const end = (mod) => `at the end of CATALOG (${(mod.crate.name === ABOVE.crate ? above : catalog)?.mod.file})`;
   const advice = (d) => {
     const held = lists.filter((l) => l.names.includes(d.name)).sort((a, b) => b.names.length - a.names.length)[0];
-    const line = (x) => `\`("${pathOf(x.mod).join("::")}", ${spell(x)}),\` at the end of CATALOG (${catalog?.mod.file})`;
+    const line = (x) => `\`("${pathOf(x.mod).join("::")}", ${spell(x)}),\` ${end(x.mod)}`;
     if (held) return `add ${line(held.x)}`;
     const near = lists.find((l) => l.x.mod === d.mod);
     if (near) return `add it to ${near.x.name} (${near.x.mod.file}:${near.x.line})${near.names.every((n) => catalogued.has(n)) ? "" : ` and ${line(near.x)}`}`;
-    return `put it in a \`pub const TUNABLES: &[&dyn AnyDef]\` of its module and add \`("${pathOf(d.mod).join("::")}", ${pathOf(d.mod).join("::")}::TUNABLES),\` at the end of CATALOG (${catalog?.mod.file})`;
+    return `put it in a \`pub const TUNABLES: &[&dyn AnyDef]\` of its module and add \`("${pathOf(d.mod).join("::")}", ${pathOf(d.mod).join("::")}::TUNABLES),\` ${end(d.mod)}`;
   };
 
   // Opt-outs: on the declaration's or its item's line, or in the comments and attributes right above.
@@ -748,10 +755,19 @@ function selfTest() {
       "b/src/lib.rs": 'pub const LIFT: sf_tunables::Def<f32> = sf_tunables::def!(float "balloon.lift" = 1.0);',
       ...more,
     };
-    return analyse((p) => files[p] ?? null, [APP, "d", "k", "t", "b"]);
+    return analyse((p) => files[p] ?? null, [APP, "d", "k", "t", "b", ...(more["e/Cargo.toml"] ? ["e"] : [])]);
   };
   const A = 'pub const A: Def<f32> = def!(float "kite.a" = 1.0).range(0.0, 2.0);\n';
   const LIST = "pub const TUNABLES: &[&dyn AnyDef] = &[&A];\n";
+  /** The app links `mw_exterior_bevy` too, with two tunables, one of them in the list `rows` may name. */
+  const above = (rows) => run(A + LIST, undefined, {
+    [`${APP}/Cargo.toml`]: '[package]\nname = "bevyrrowind"\n[dependencies]\nmw_devtools_bevy.workspace = true\nmw_exterior_bevy.workspace = true\n',
+    "e/Cargo.toml": '[package]\nname = "mw_exterior_bevy"\n[dependencies]\nmw_devtools_bevy.workspace = true\nsf_tunables.workspace = true\n',
+    "e/src/lib.rs": `pub mod worldgen { use sf_tunables::*; pub const A: Def<f32> = def!(float "exterior.a" = 1.0);
+      pub const TUNABLES: &[&dyn AnyDef] = &[&A];
+      pub const B: Def<f32> = def!(float "exterior.b" = 1.0); }
+      pub mod quality_presets { use sf_tunables::*; use crate::worldgen; ${rows ? `pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[${rows}];` : ""} }`,
+  });
   // [what, result, the errors: one pattern each]
   const cases = [
     ["a def in a catalogued list; the live switches; a crate the game does not link", run(A + LIST), []],
@@ -779,6 +795,8 @@ function selfTest() {
     ["an opt-out with a reason, over an attribute, on a console variable", run(`${A}${LIST}// tunables: not in the catalog (made up)\n#[rustfmt::skip]\npub const B: Def<f32> =\n def!(float "kite.b" = 1.0);\nfn f() {\n let c = 1;\n // tunables: not in the catalog (made up)\n sf_tunables::Spec::bool("kite.draw", true); }`), []],
     ["an opt-out without a reason", run(`${A}${LIST}// tunables: not in the catalog\npub const B: Def<f32> = def!(float "kite.b" = 1.0);`), [/kite\.b is not/, /needs a reason/]],
     ["a stale opt-out, and one at nothing", run(`// tunables: not in the catalog (made up)\n${A}${LIST}\n// tunables: not in the catalog (made up)\nfn f() {}`), [/opt-out of kite\.a is stale/, /no declaration at it/]],
+    ["the crate above the catalog's: its own list, one not in it", above('("e::worldgen", worldgen::TUNABLES)'), [/^e\/src\/lib\.rs:3: exterior\.b .*add it to TUNABLES/]],
+    ["its list is gone", above(null), [/exterior\.a is not/, /exterior\.b is not/, /quality_presets::CATALOG is not there/]],
     ["the roots are gone", run(A + LIST, undefined, { "d/src/live_switches.rs": "" }), [/kite\.tail is not/, /live_switches::LIVE is not there/]],
     ["a module file that is not there, `include!` of Rust", run(`${A}${LIST}pub mod lost;\nfn f() { include!("more.rs"); }`), [/include! of Rust/, /module lost: no file/]],
   ];

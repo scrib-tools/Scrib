@@ -170,3 +170,46 @@ fn a_reload_sets_what_is_new_and_clears_only_what_a_record_wrote() {
     assert_eq!(done.lines(&t), ["kite.pull_n = 7 has no effect: the preset sets it to 1"]);
     assert_eq!(reload(&mut t, "kite.pull_n = 7", &[]), Reloaded::default());
 }
+
+/// A record names a tunable its plugin registers later: the plugin reads the record's value in its next line. What
+/// is still not in effect is told, with its line.
+#[test]
+fn a_record_waits_for_its_tunable() {
+    let mut t = Tunables::default();
+    let start = records("kite.pull_n = 4\nkite.turns = 900\nkite.nope = 1");
+    apply_mod_values(&mut t, start.iter().map(|(n, r)| (n.as_str(), r, "a")));
+    let pull = t.register(Spec::float("kite.pull_n", 3.0).float_range(0.0, 50.0)).unwrap();
+    assert_eq!((t.get(pull), t.var(pull).set_by()), (&Value::Float(4.0), SetBy::Mod));
+    let turns = t.register(Spec::int("kite.turns", 8).int_range(0, 99)).unwrap();
+    assert_eq!(t.get(turns), &Value::Int(8));
+    let why: Vec<_> = t.refused_records().collect();
+    assert_eq!(why.len(), 2, "{why:?}");
+    assert!(why[0].starts_with("tunables/a.toml:3: ") && why[0].contains("no such tunable"), "{why:?}");
+    assert!(why[1].starts_with("tunables/a.toml:2: ") && why[1].contains("0..=99"), "{why:?}");
+
+    // A reload replaces what waits, but for a mod with a file that can't be read.
+    reload(&mut t, "", &["a"]);
+    assert_eq!(t.refused_records().count(), 2);
+    reload(&mut t, "kite.late = 5", &[]);
+    assert_eq!(t.refused_records().count(), 1);
+    let late = t.register(Spec::int("kite.late", 1)).unwrap();
+    assert_eq!((t.get(late), t.refused_records().count()), (&Value::Int(5), 0));
+}
+
+/// What the content says stands under a mod's line, whichever is written first, and comes back when the line goes.
+#[test]
+fn a_removed_line_uncovers_the_contents_value() {
+    let mut t = store();
+    let pull = t.id("kite.pull_n").unwrap();
+    let content = |t: &mut Tunables, v: f64| t.set_noted(pull, Value::Float(v), SetBy::Content, Some("from the kite's card".into())).unwrap();
+    content(&mut t, 8.0);
+    assert_eq!((t.get(pull), t.var(pull).set_by()), (&Value::Float(8.0), SetBy::Content));
+    reload(&mut t, "kite.pull_n = 5", &[]);
+    assert_eq!(t.get(pull), &Value::Float(5.0));
+    content(&mut t, 9.0);
+    assert_eq!((t.get(pull), t.var(pull).set_by()), (&Value::Float(5.0), SetBy::Mod), "written after the line");
+    let done = reload(&mut t, "", &[]);
+    assert_eq!(done.lines(&t), ["kite.pull_n = 9 (was 5)"]);
+    t.set_by(pull, Value::Float(1.0), SetBy::Preset).unwrap();
+    assert_eq!(t.get(pull), &Value::Float(1.0), "a preset ranks above both");
+}
