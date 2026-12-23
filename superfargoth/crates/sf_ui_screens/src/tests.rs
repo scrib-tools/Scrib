@@ -4534,3 +4534,5 @@ mod sweet_spot;
 mod tests_sheet;
 #[path = "tests_map.rs"]
 mod tests_map;
+#[path = "tests_setup.rs"]
+mod tests_setup;

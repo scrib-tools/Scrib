@@ -114,6 +114,8 @@ pub use router::{
     UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
     screen_z,
 };
+/// A file or folder dropped on the window, for a screen that takes one.
+pub use bevy_window::FileDragAndDrop;
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use interface_size::InterfaceLimits;
 pub use text_size::UiTextSizeSystems;

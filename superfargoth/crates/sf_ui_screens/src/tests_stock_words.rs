@@ -18,12 +18,13 @@ fn language<'a>(mark: &str, words: impl Iterator<Item = (&'static str, &'a str)>
 #[test]
 fn a_made_up_language_reaches_every_label() {
     let mut ui = Ui::new();
-    let (screens, services) = (ScreenLabels::default(), ServiceLabels::default());
-    let stock = || screens.words().into_iter().chain(services.words());
+    let (screens, services, setup) = (ScreenLabels::default(), ServiceLabels::default(), SetupLabels::default());
+    let stock = || screens.words().into_iter().chain(services.words()).chain(setup.words());
     ui.world_mut().insert_resource(language("zo", stock()));
     ui.frames(1);
     let (now_screens, now_services) = (ui.world().resource::<ScreenLabels>().clone(), ui.world().resource::<ServiceLabels>().clone());
-    for ((id, now), (_, english)) in now_screens.words().into_iter().chain(now_services.words()).zip(stock()) {
+    let now_setup = ui.world().resource::<SetupLabels>().clone();
+    for ((id, now), (_, english)) in now_screens.words().into_iter().chain(now_services.words()).chain(now_setup.words()).zip(stock()) {
         assert!(now.starts_with(&format!("zo {id}")), "{id}: {now}");
         for filled in english.split('{').skip(1).map(|rest| rest.split_once('}').unwrap().0) {
             assert!(now.contains(&format!("{{{filled}}}")), "{id} lost {filled}: {now}");

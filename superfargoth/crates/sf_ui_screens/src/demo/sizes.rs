@@ -2,6 +2,7 @@
 //! words, and in long ones. Always compiled, so a game can lay the same screens out under its own sheets.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
@@ -14,6 +15,8 @@ use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
 use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{Alphabet, DialogueAction, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
+use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
+use sf_ui::setup_folders::{FolderPage, FolderSpot};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
@@ -26,7 +29,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -40,6 +43,7 @@ pub const LONG_BUTTON: &str = "Something rather longer";
 /// Screens the demo's registry does not have.
 const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
+  define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -230,6 +234,11 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "keybinds", open: keybinds },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
+    SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
+    SizeCase { name: "setup refused", open: |w, long| setup_folder(w, long, true) },
+    SizeCase { name: "setup ready", open: setup_ready },
+    SizeCase { name: "setup working", open: setup_working },
+    SizeCase { name: "setup failed", open: setup_failed },
 ];
 /// The small windows, and what stands over the play.
 pub const SMALL: &[SizeCase] = &[
@@ -515,6 +524,66 @@ fn options(w: &mut World, long: bool) -> Entity {
         }
     }
     open(w, "options", OptionsScreen::new(model))
+}
+
+/// The setup screen with `page`, its buttons in longer words.
+fn setup(w: &mut World, long: bool, page: SetupPage) -> Entity {
+    if long {
+        let mut labels = w.resource_mut::<SetupLabels>();
+        let l = &mut *labels;
+        for word in [&mut l.prepare, &mut l.start_without, &mut l.start_anyway, &mut l.other_folder, &mut l.take, &mut l.keep, &mut l.skip, &mut l.try_again] {
+            *word = LONG_BUTTON.into();
+        }
+        for word in [&mut l.stop, &mut l.quit, &mut l.up, &mut l.left_most_many] {
+            *word = LONG_WORD.into();
+        }
+    }
+    let mut screen = SetupScreen::default();
+    screen.model.page = page;
+    open(w, "setup", screen)
+}
+
+/// A folder's path, deep and of long words when `long`.
+fn folder(long: bool) -> PathBuf {
+    if long { ["/games", LONG_NAME, LONG_WORD, LONG_WORD, LONG_NAME].iter().collect() } else { "/games/Harbour".into() }
+}
+
+fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
+    let place = |i: usize| SetupPlace { step: String::new(), path: folder(long), origin: name(long, i, "Fish shop") };
+    let list = FolderPage {
+        at: Some(folder(long)),
+        up: Some(FolderSpot::Drives),
+        folders: (0..12).map(|i| folder(long).join(name(long, i, "Quay"))).collect(),
+        failed: None,
+    };
+    let page = SetupFolderPage {
+        step: "harbour".into(),
+        label: name(long, 0, "Where is the harbour?"),
+        note: pick(long, "The folder the game was put in.", &description()),
+        places: (0..3).map(place).collect(),
+        refused: refused.then(|| (folder(long), SetupReason::Lacks(name(long, 1, "the bell")))),
+        path: folder(long).display().to_string(),
+        list: Some(list),
+        reading: false,
+        skip: true,
+        keep: true,
+    };
+    setup(w, long, SetupPage::Folder(Box::new(SetupFolderPage { keep: refused, ..page })))
+}
+
+fn setup_ready(w: &mut World, long: bool) -> Entity {
+    let folders = (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long) }).collect();
+    setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders })
+}
+
+fn setup_working(w: &mut World, long: bool) -> Entity {
+    let now = SetupNow { stage: name(long, 0, "The nets"), fraction: 0.4, minutes: Some(12), at_most: true, ..SetupNow::default() };
+    setup(w, long, SetupPage::Working { now, stopping: false })
+}
+
+fn setup_failed(w: &mut World, long: bool) -> Entity {
+    let reason = SetupReason::Panicked(pick(long, "the rope broke", &format!("{LONG_WORD}{LONG_WORD}{LONG_WORD} {}", description().repeat(6))));
+    setup(w, long, SetupPage::Failed { step: name(long, 1, "Mend the nets"), reason, usable: true, skip: true })
 }
 
 fn keybinds(w: &mut World, long: bool) -> Entity {

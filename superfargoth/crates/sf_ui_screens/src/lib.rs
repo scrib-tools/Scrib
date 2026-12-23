@@ -87,6 +87,9 @@ pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod map_screen;
+mod setup_labels;
+mod setup_run;
+pub mod setup_screen;
 pub mod sheet_screen;
 pub mod slide;
 mod stock_words;
@@ -154,6 +157,11 @@ pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
 pub use map_screen::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
+pub use setup_labels::SetupLabels;
+pub use setup_run::{SetupDriver, SetupEvent, SetupPlugin, SetupRules};
+pub use setup_screen::{
+    SetupAct, SetupFolder, SetupFolderPage, SetupIntent, SetupPage, SetupPart, SetupScreen, SetupScreenEvent, SetupScreenModel, SetupScreenParts,
+};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -215,6 +223,7 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<ScreenLabels>()
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
+            .init_resource::<SetupLabels>()
             .init_resource::<sf_ui_bevy::HudLayout>()
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
@@ -232,6 +241,8 @@ impl Plugin for SfScreensPlugin {
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
+            .add_message::<SetupScreenEvent>()
+            .add_message::<sf_ui_bevy::FileDragAndDrop>()
             .add_message::<SheetRowChosen>()
             .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
@@ -261,6 +272,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(compose_screen::on_compose_part)
             .add_observer(compose_screen::on_compose_slider)
             .add_observer(compose_screen::on_compose_press)
+            .add_observer(setup_screen::on_setup_part)
+            .add_observer(setup_screen::on_setup_press)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(main_menu::on_main_menu_point)
             .add_observer(options::on_options_part)
@@ -335,7 +348,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, hud_edit::spawn_hud_edit, chargen_screen::spawn_chargen_screen, craft_screen::spawn_craft_screen, compose_screen::spawn_compose_screen, sweet_spot_screen::spawn_sweet_spot),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, hud_edit::spawn_hud_edit, chargen_screen::spawn_chargen_screen, craft_screen::spawn_craft_screen, compose_screen::spawn_compose_screen, sweet_spot_screen::spawn_sweet_spot, setup_screen::spawn_setup_screen.run_if(any_with_component::<SetupScreen>)),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -352,7 +365,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input, setup_screen::setup_screen_input.run_if(any_with_component::<SetupScreen>)),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -376,7 +389,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, compose_screen::sync_compose_screen, sweet_spot_screen::sync_sweet_spot),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, compose_screen::sync_compose_screen, sweet_spot_screen::sync_sweet_spot, setup_screen::sync_setup_screen.run_if(any_with_component::<SetupScreen>)),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,
