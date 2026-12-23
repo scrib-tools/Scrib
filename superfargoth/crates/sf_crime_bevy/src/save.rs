@@ -21,6 +21,7 @@ use sf_interaction_bevy::InteractionTick;
 
 use crate::host::{CrimeView, ObjectLaws, StolenLedgers};
 use crate::jail::CrimeSentences;
+use crate::pursuit::CrimePursuits;
 use crate::reports::CrimeLaw;
 use crate::walk_report::CrimeReportWalks;
 
@@ -93,6 +94,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     world.insert_resource(sentences);
     world.insert_resource(HeldLaw(held));
     world.insert_resource(CrimeReportWalks::loaded());
+    world.get_resource_or_init::<CrimePursuits>().loaded();
     // The loaded day is a new start: no decay for the days between the running game and the save.
     world.insert_resource(crate::decay::CrimeDecayClock::default());
     world.get_resource_or_init::<ObjectLaws>().restore(save.objects);

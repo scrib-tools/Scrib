@@ -296,11 +296,7 @@ pub fn walk_reports(
     if std::mem::take(&mut walks.loaded)
         && let Some(stacks) = stacks.as_mut()
     {
-        let ours = Some(RecordId::new(ORIGIN));
-        for stack in stacks.iter_mut() {
-            let clock = stack.clock();
-            stack.cancel_where(clock, &ModernPolicy, &mut Vec::new(), |d| d.spec.origin == ours);
-        }
+        drop_saved(stacks, ORIGIN);
     }
     let open = q.open();
     if open.is_empty() && walks.walks.is_empty() {
@@ -429,6 +425,15 @@ pub fn walk_reports(
         }
         false
     });
+}
+
+/// Takes every directive of `origin` off the stacks: after a load nobody owns them yet.
+pub(crate) fn drop_saved(stacks: &mut AiDirectives, origin: &str) {
+    let ours = Some(RecordId::new(origin));
+    for stack in stacks.iter_mut() {
+        let clock = stack.clock();
+        stack.cancel_where(clock, &ModernPolicy, &mut Vec::new(), |d| d.spec.origin == ours);
+    }
 }
 
 /// Takes the walk's directive off its stack.

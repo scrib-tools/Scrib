@@ -220,7 +220,7 @@ Witnesses in the game (`mw_crime_bevy/src/witness.rs`; switch `crime.witness.ena
 NPCs and `LawEnforcer` on guards; `file_violence` files one assault per fight from `AiDamaged` (none when the NPC was hostile
 first) and a murder at `Dead`; `assess_offences` (`AiWitnesses` + `mw_assess`) writes `OffenceAssessed` and a `crime: assessed`
 line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit.rs`): `Fight` = an `AiHostilities` entry
-(`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive, `AiHurry` pace), in reach `Warn` or
+(`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive of origin `crime.pursuit`, `AiHurry` pace; not saved: a load drops the directive and the guard notices again), in reach `Warn` or
 `ArrestRequest::Confront` (it can notice whom its own law wants sooner: `seek_wanted` writes the AI's `AiSeeks`, BG-378; `ai.awareness.sought_alertness`, 1 in the game until its look, which also leaves nobody marked); a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
 arrests it and an open arrest is dismissed. A non-guard's

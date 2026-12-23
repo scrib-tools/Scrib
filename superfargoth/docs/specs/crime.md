@@ -567,7 +567,8 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
 - Elsewhere: bounty is a stat per jurisdiction (`sf.character`), witness crime ids are AI facts, heat is AI29's
   directive, evidence stores are containers. `CurrentJurisdiction` is not saved (re-resolved from the position on
   load); a `Report` saves its jurisdiction. Adapter-side migrations of old single-bounty saves: the adapter's spec.
-- Arrest sessions are not saved (the guard re-offers on sight). A `Sentence` resumes with its `JailClock` (LW15a: held
+- Arrest sessions are not saved (the guard re-offers on sight). Nor is a chase: a load drops the directives of origin
+  `crime.pursuit` (`CrimePursuits::loaded`), and a guard who still sees a wanted player starts a new one. A `Sentence` resumes with its `JailClock` (LW15a: held
   again and marked resumed; its scene restarts on the game's next `Begin`, the days not yet passed). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
 
 **As built (LW7, 2026-11-29):** shape `sf_crime::save` (`CrimeSave`, `PlayerLaw`, `ObjectLawSave::{diff, apply}`,

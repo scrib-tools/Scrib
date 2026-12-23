@@ -3,8 +3,8 @@
 //! - **Reactions** ([`apply_reactions`]): each [`OffenceAssessed`] witness that answers `Fight` becomes hostile to the
 //!   offender in [`AiHostilities`]; `Pursue` starts a chase.
 //! - **Chase** ([`pursue`]): a [`LawEnforcer`] that sees (Alerted) a player its own jurisdiction wants, or was told to
-//!   pursue, walks to it with an `Investigate` directive, re-planned when the player moved `crime.pursuit.replan_m`, at
-//!   `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
+//!   pursue, walks to it with an `Investigate` directive (origin [`ORIGIN`]), re-planned when the player moved
+//!   `crime.pursuit.replan_m`, at `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
 //!   gives up after `crime.pursuit.give_up_s` without sight, and waits `crime.pursuit.retry_s` before asking again. At
 //!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
 //! - **Looking for the wanted** ([`seek_wanted`]): the players its own jurisdiction wants (Warn and up) are whom an
@@ -19,7 +19,8 @@
 //! - **Reports on a timer** ([`carry_reports`]): SCAFFOLD, runs only while `crime.report.walk` is off. A witness that is not
 //!   the law delivers `crime.report.arrive_s` after the offence unless it died first ([`AiCannotReport`]), with nobody
 //!   moving. Delete it with its tunable and the switch once the walk ([`crate::walk_report`]) has passed its look.
-//! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a guard notices again.
+//! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a load
+//!   drops the directives they left on the saved stacks, and a guard notices again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,7 +44,10 @@ use sf_world::Location;
 use crate::arrest::{ArrestRequest, CrimeArrests, LawQuery, ticks_of};
 use crate::host::{CrimeHostSystems, CrimePlayer, CrimeView};
 use crate::reports::{CrimeLaw, LawCommand, LawEffect, OffenceAssessed, ReportUpdate};
-use crate::walk_report::reports_walked;
+use crate::walk_report::{drop_saved, reports_walked};
+
+/// The origin of a chase's directive.
+pub const ORIGIN: &str = "crime.pursuit";
 
 const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
     d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
@@ -166,9 +170,18 @@ pub struct CrimePursuits {
     chases: BTreeMap<ActorKey, Chase>,
     not_before: BTreeMap<ActorKey, u64>,
     fights: BTreeSet<(ActorKey, PlayerId)>,
+    /// A save was loaded: the stacks may hold the chases of its session.
+    loaded: bool,
 }
 
 impl CrimePursuits {
+    /// After a load: nobody chases yet, and what the loaded stacks still hold of a chase is dropped on the next tick.
+    pub(crate) fn loaded(&mut self) {
+        self.chases.clear();
+        self.not_before.clear();
+        self.loaded = true;
+    }
+
     #[must_use]
     pub fn chasing(&self, guard: ActorKey) -> Option<PlayerId> {
         self.chases.get(&guard).map(|c| c.player)
@@ -329,6 +342,11 @@ pub fn pursue(
     let now = q.tick.0.0;
     let ticks = |s: f32| ticks_of(s, q.fixed.as_deref());
     let pursuits = &mut *pursuits;
+    if std::mem::take(&mut pursuits.loaded)
+        && let Some(stacks) = stacks.as_mut()
+    {
+        drop_saved(stacks, ORIGIN);
+    }
     let mut asked: BTreeSet<PlayerId> = BTreeSet::new();
     let mut known: BTreeSet<(PlayerId, JurisdictionId)> = BTreeSet::new();
     let mut kept: BTreeSet<ActorKey> = BTreeSet::new();
@@ -402,7 +420,7 @@ pub fn pursue(
                     stack.cancel(old, clock, &ModernPolicy, &mut events);
                 }
                 let to = DirectiveKind::Investigate(Location::new(space, p.place.pos));
-                let id = stack.push(DirectiveSpec::new(to, DirectiveSource::Reaction), clock, &ModernPolicy, &mut events);
+                let id = stack.push(DirectiveSpec::new(to, DirectiveSource::Reaction).origin(ORIGIN), clock, &ModernPolicy, &mut events);
                 chase.walk = Some((id, p.place.pos));
             }
         }
