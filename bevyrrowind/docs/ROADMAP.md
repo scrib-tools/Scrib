@@ -120,7 +120,7 @@ The player can: make a character, wake up in the world, save, quit, come back to
 
 The player can: get a quest, find the way with journal and map, solve it, get paid.
 
-- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17). Scripts answer a use, followers walk, people attack, speak first, hide and show (batch 4).
+- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17). Scripts answer a use, followers walk, people attack (batch 4).
   Scripts answer a use and scripted beds offer sleep, merged 2026-12-23.
   `docs/roadmaps/dialogue-quests.md`.
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
@@ -157,7 +157,7 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books teach since 2026-12-23; page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
-  Merged 2026-12-23, off: A6 (worn, cast on use, on strike, soul gems, recharging), alchemy (AL-1), spellmaking (SPM-1), gear wear (WR-1). Next: enchanting; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
+  Merged 2026-12-23, off: A6 (worn, cast on use, on strike), alchemy (AL-1), spellmaking, gear wear (WR-1). Next: enchanting; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
 - [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
 
 ### 5. Your own way
@@ -172,8 +172,8 @@ The player can: do the same job by fighting, sneaking, stealing, talking or magi
 
 The player can: two hours without a crash, a dead end or the console, 60 fps on High.
 
-- [~] CHAIN-6 **Gamepad parity** (step 19): ready weapon, journal, zoom, scrolling and map pan by pad merged 2026-12-23 (KM-2 to KM-5 awaiting owner). Left: a button legend, a pad-only pass over every screen (BG-46).
-- [~] 2.6 **Sound**: AU-3..5 wait; battle and death music (AU-7), script voices (AU-8), impact sounds (AU-9) merged 2026-12-23, off; left: UI sounds, voice line of sight and barks, modern beds.
+- [ ] CHAIN-6 **Gamepad parity** (step 19): zoom, ready weapon, cast, map, journal, rest; every screen by pad (BG-46). After CHAIN-2 and CHAIN-5.
+- [~] 2.6 **Sound**: AU-3..5 wait; battle and death music (AU-7), script voices (AU-8) merged 2026-12-23, off; left: UI sounds, voice line of sight and barks, modern beds.
 - [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; next FP-2c, FP-3.
   `superfargoth/docs/specs/first-person.md`.
 - [~] 3.4c **Locomotion rebuild** (step 4; waits on clips): gait set A3 built (WALK-0, LOCO-2 wait); then starts, stops, pivots, turns.
