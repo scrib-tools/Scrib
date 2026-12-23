@@ -209,6 +209,7 @@ fn drink(name: &str) -> (App, PathBuf) {
         .add_message::<mw_rpg_bevy::reading::ReadOpen>()
         .add_message::<mw_rpg_bevy::alchemy::AlchemyOpen>()
         .add_message::<mw_rpg_bevy::self_repair::RepairOpen>()
+        .add_message::<mw_rpg_bevy::recharge::RechargeOpen>()
         .add_systems(Update, item_use::apply_item_use);
     let potion = RecordId::new(FORTIFY_STRENGTH_POTION);
     let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(potion, 2, sf_rpg::Attrs::new()).unwrap();
