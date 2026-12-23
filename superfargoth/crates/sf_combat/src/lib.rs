@@ -68,7 +68,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE,
     &item_use::SPEND_ON_START,
     &lean::ENABLED, &lean::RATE, &lock::VIEW_BACK, &lock::STEP_INSET_M,
-    &lead::LEAD_ITERS, &lead::LEAD_MIN_FRAC, &lead::SETTLE_S,
+    &lead::LEAD_ITERS, &lead::LEAD_MIN_FRAC, &lead::SETTLE_S, &lead::LOST_HOLD_S, &lead::LOS_EVERY_TICKS, &lead::ALLY_CLEAR_M,
     &lint::LIGHT_S, &lint::HEAVY_S,
     &load::MEDIUM, &load::HEAVY, &load::OVER,
     &npc::MEMORY_LEN, &npc::REPEAT_MULT, &npc::PUNISH_MULT, &npc::PUNISH_SLOW_MULT, &npc::HABIT_DECAY_S, &npc::HABIT_MIN, &npc::RING_MARGIN_M, &npc::REACH_INSET_M, &npc::BAND_MARGIN_M, &npc::DUELIST_STRAFE, &npc::TURN_LIMIT_DEG,

@@ -24,7 +24,7 @@ pub const ENABLED: Def<bool> = def!(bool "mw.combat.ranged.enabled" = false)
 
 /// `mw.combat.ranged.npc.enabled`: an NPC with a launcher and ammunition shoots; needs [`ENABLED`] too.
 pub const NPC_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.npc.enabled" = false)
-    .help("Enemies who hold a bow or crossbow and ammunition shoot it (needs mw.combat.ranged.enabled); off: they swing it like a sword")
+    .help("Enemies who hold a bow, crossbow or throwing weapon and something to shoot use it (needs mw.combat.ranged.enabled); off: they swing it like a sword")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)

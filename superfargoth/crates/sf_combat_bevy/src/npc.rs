@@ -11,7 +11,10 @@
 //! intent to the AI and the debug trace; [`TokenNote`] carries the pools' events.
 //!
 //! Shooting (C8e): a row whose move is a draw is played only by a fighter with a [`Launcher`], drawn, aimed and let go by
-//! [`crate::npc_shot`]; its token is held from the press to the tick the shot leaves.
+//! [`crate::npc_shot`]; its token is held from the press to the tick the shot leaves. Where lines are looked for
+//! ([`crate::shot_line`]) no draw starts without a clear one: the fighter comes closer. Blocked during the draw it holds on for
+//! `combat.delivery.ranged.lost_hold_s`; then it shoots past the world where it last aimed with a clear line, and never past an ally:
+//! it dodges out of the draw.
 //!
 //! Tables: [`TacticsBook`] by sheet id (content RON; [`load_tactics`] parses and logs the telegraph lint, C6d).
 //! Tunables: [`NpcTuning`], rebuilt by the host from the store (`combat.npc.*`, declared in `sf_combat`).
@@ -33,6 +36,7 @@ use sf_combat::{CompiledSheet, DrawSpec, HitSource, HurtShape, MoveSpec, SocketS
 use sf_coords::WorldPos;
 
 use crate::npc_shot::{Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
+use crate::shot_line::{ShotLine, ShotLineSettings};
 use crate::{CombatData, CombatSystems, Combatant, HitLanded};
 
 /// Fight `target` (the AI's combat drive or a test level sets it; `None`: engaged with nobody, the fighter only
@@ -335,6 +339,7 @@ type FighterItem<'a> = (
     Option<&'a NpcLook>,
     Has<DuelistSteer>,
     Option<&'a Launcher>,
+    Option<&'a ShotLine>,
 );
 
 /// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
@@ -343,7 +348,7 @@ fn fight(
     tick: Res<ActionTick>,
     tuning: Res<NpcTuning>,
     tables: Res<TacticsBook>,
-    data: Res<CombatData>,
+    (data, lines): (Res<CombatData>, Option<Res<ShotLineSettings>>),
     mut ledger: ResMut<TokenLedger>,
     mut hits: MessageReader<HitLanded>,
     mut set: ParamSet<(Query<(Entity, &ActionCharacter, &ActionBody, &Combatant)>, Query<FighterItem<'_>, Without<Operated>>)>,
@@ -389,7 +394,7 @@ fn fight(
     }
     let skill_scale = data.difficulty.as_ref().map_or(1.0, |d| d.skill_scale);
     let TokenLedger { book, requests, releases } = &mut *ledger;
-    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, launcher) in &mut set.p1() {
+    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, launcher, shot_line) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
         // Engaged with someone = hostile (others near it pay stamina to sprint); the host clears it (C17a demotion).
         if engage.target.is_some() && !combatant.fighter.hostile {
@@ -516,6 +521,8 @@ fn fight(
             let muzzle = l.muzzle(me.pos);
             (muzzle, tuning.lead.aim(&l.flight, muzzle, &seen, now, skill))
         });
+        let way = shot_line.filter(|l| lines.is_some() && l.to == tgt.id);
+        let blocked = way.is_some_and(ShotLine::blocked);
         if flat.length_squared() > 1e-8 {
             cmd.view = ViewDir { yaw: flat.x.atan2(flat.y), pitch: 0.0 };
             cmd.face_view = true;
@@ -592,16 +599,24 @@ fn fight(
                 let dir = turned(dir, yaw, pitch);
                 Some(ShotAim { dir, point: muzzle.offset(dir * far.max(tuning.lead.min_point_m)) })
             });
-            run.aim = aim.or(run.aim);
+            let lost = run.watch(blocked, now) >= ClockTime::from_secs(tuning.lead.lost_hold_s).0 / ClockTime::TICK.0;
+            let (world, ally) = way.map_or((false, false), |l| (l.world, l.ally));
+            // Behind the world it no longer sees where to aim.
+            run.aim = if world { run.aim.or(aim) } else { aim.or(run.aim) };
             if let Some(aim) = run.aim {
                 aim.write(&mut cmd);
             }
             match spec.and_then(|s| s.draw) {
                 Some(d) if launcher.is_some() => {
                     let settled = played(&ch.state) >= ClockTime(d.full.0.saturating_add(ClockTime::from_secs(tuning.lead.settle_s).0));
-                    if !settled {
+                    if ally && lost {
+                        // Out of the draw, to one side; without the breath for it the draw lapses, for the button is up.
+                        let side = if (me.id.0 + u64::from(now.0)).is_multiple_of(2) { 1.0 } else { -1.0 };
+                        cmd.stick = Vec2::new(flat.y, -flat.x).normalize_or_zero() * side;
+                        cmd.buttons.pressed.insert(ActionClass::Dodge);
+                    } else if !settled || (blocked && !lost) {
                         run.hold(&mut cmd);
-                    } else if aim.is_some() {
+                    } else if aim.is_some() || (world && run.aim.is_some()) {
                         run.let_go(&mut cmd);
                     }
                 }
@@ -632,7 +647,8 @@ fn fight(
         let reloading = |c: ActionClass| combatant.fight.reloads.iter().any(|r| r.moveset == sheet.key && r.classes.contains(c));
         let in_range = lead.is_some_and(|(_, lead)| lead.is_some());
         let playing = ch.state.mov;
-        let loaded = |d: &DrawSpec| in_range && !(d.loose == playing && d.reload > ClockTime::ZERO);
+        let clear = lines.is_none() || way.is_some_and(|l| !l.blocked());
+        let loaded = |d: &DrawSpec| in_range && clear && !(d.loose == playing && d.reload > ClockTime::ZERO);
         let can_start = |m: &str| {
             sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| {
                 s.classes.iter().next().is_some_and(|c| !withheld.contains(c) && !reloading(c)) && s.draw.as_ref().is_none_or(loaded)
@@ -671,8 +687,8 @@ fn fight(
         };
         let (mut chosen, request) = pick(&input, tactics, &mut brain.state, &tuning.pick, &tuning.tokens);
         requests.extend(request);
-        // Out of its shot's reach it comes closer, as near as it shoots from at all.
-        if lead.is_some() && !in_range && matches!(chosen, NpcIntent::Wait { .. }) {
+        // Out of its shot's reach, or with something in the way, it comes closer, as near as it shoots from at all.
+        if lead.is_some() && (!in_range || blocked) && matches!(chosen, NpcIntent::Wait { .. }) {
             let nearest = tactics.rows.iter().filter_map(|r| shooting_m(r, 0.0, tuning.pick.band_margin_m)).fold(f32::INFINITY, f32::min);
             chosen = NpcIntent::Close { to_m: nearest.min(seen.view.dist_m) };
         }

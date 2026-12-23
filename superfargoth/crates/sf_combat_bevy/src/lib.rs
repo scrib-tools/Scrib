@@ -55,6 +55,7 @@ pub mod npc;
 pub mod npc_shot;
 pub mod projectile;
 pub mod settings;
+pub mod shot_line;
 mod standard;
 pub mod strike;
 pub mod swing_world;
@@ -76,6 +77,8 @@ mod tests_npc;
 mod tests_npc_shot;
 #[cfg(test)]
 mod tests_projectile;
+#[cfg(test)]
+mod tests_shot_line;
 #[cfg(test)]
 mod tests_settings;
 
@@ -101,7 +104,8 @@ pub enum CombatSystems {
     Step,
     /// After [`Self::Step`]: this tick's launches and clears ([`projectile`], with [`projectile::SfProjectilePlugin`]).
     Launch,
-    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies.
+    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies or a shooter looks
+    /// along its line ([`shot_line`]).
     Targets,
     /// Projectiles in flight against bodies and the world.
     Delivery,
