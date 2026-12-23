@@ -97,7 +97,7 @@ pub(super) struct ScriptLocals {
     /// Writes not yet in the instances, in call order: script id, slot, stored value.
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
-    objects: ObjectLocals,
+    pub(super) objects: ObjectLocals,
     now: Moment,
 }
 

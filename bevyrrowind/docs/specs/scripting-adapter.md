@@ -359,14 +359,28 @@ confirm):
 - **A talk, a menu or a message box is open:** the talk waits and opens on the first free frame, one person at a time in
   the order asked, each once however often the script asks. OpenMW puts it on top, and another person takes the window
   over. An arrest of the same frame goes first.
-- **Nobody there:** a dead person, one whose body is not loaded and a creature are dropped with a debug line. OpenMW also
-  talks to someone in an unloaded cell; our talk ends when its speaker is gone (BG-49).
+- **Not there yet:** a script may ask on arrival, before the body stands there, and only once. While a fade runs everybody
+  waits, also those with a body: it may be the one that goes. After it, one without a body waits while their place (where
+  play put them, else their record's) is in the script region, `mw.dialogue.greeting_wait_s` (10 s, a guess) at most. They
+  hold up nobody else. Limit: a new game's loading screen has no fade, so one asked for there has those 10 s.
+- **Nobody there:** a dead or hidden person, one whose place is outside the region, one who did not come in time and a
+  creature are dropped with a debug line. OpenMW also talks to someone in an unloaded cell; our talk ends when its speaker
+  is gone (BG-49).
 - **Far away:** such a talk ends once the two are `dialogue.interrupt.leave_range_m` farther apart than when it opened.
 - **A result's own speaker** greets again at once in the open window, as in OpenMW: the lines stay, a `Goodbye` or a
   `Choice` before it is undone, one after it counts. Ours: without a greeting now the talk goes on (OpenMW closes the
   window), and a greeting that forces itself greets once more, not without end.
-- Who waits is not saved. A script that asks every tick and never stops itself greets again after every close, as in
-  OpenMW.
+- **The end of a talk takes its speaker's own entry out**, whoever began the talk: a script that asks until an answer
+  changes something asked during the talk too, and would open a second one. If it still wants a talk it asks again on the
+  next tick; one that never stops itself so greets again after every close, as in OpenMW. **What it loses:** a script that
+  asks a single time for its person while that person is already talking (an answer moves the quest on, the script says
+  `ForceGreeting` once) is not heard; the player has to talk to them again. OpenMW greets anew in the open window. A
+  dialogue result that names its own speaker is not affected (above).
+- **A save keeps who waits and who is talking for a script** (`mw/greetings`, the one talking first), and they greet anew
+  once the load's fade is over, by what the world says then. Saves are not refused meanwhile: the script's `doOnce` is in
+  the save, so either would do for the quest, but a refusal also takes the save on quitting (`sf_save_bevy` `leave.rs`
+  leaves without one), and turns down the player's own save for as long as someone waits. Cost: a talk that was nearly over
+  is greeted once more. An older save has no such section and loads as before.
 
 ### `Disable`, `Enable`, `GetDisabled` (DQ-7, as built)
 

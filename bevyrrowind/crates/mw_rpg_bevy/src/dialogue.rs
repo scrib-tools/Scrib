@@ -127,6 +127,7 @@ mod walk_away;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
+pub use talk_requests::{restore_greetings, unheard_greetings};
 pub use script_audio::{ScriptMusic, ScriptSay};
 use global_scripts::ScriptLocals;
 /// The `mw/scripts` section's parts ([`ScriptsSave`]; v1 held a `GlobalsSnapshot` only) and the
@@ -1487,7 +1488,7 @@ pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
 /// The game side's dialogue tunables (the framework's are `sf_rpg::TUNABLES` and
 /// `sf_rpg_ui::TUNABLES`); the game catalog lists all three.
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
-    &[&checks::PERCENT_PER_POINT, &exchanges::EAR_HEIGHT_M, &look::ATTIRE_FULL_GOLD, &persuasion::SHOW_ODDS];
+    &[&checks::PERCENT_PER_POINT, &exchanges::EAR_HEIGHT_M, &look::ATTIRE_FULL_GOLD, &persuasion::SHOW_ODDS, &talk_requests::GREETING_WAIT_S];
 
 /// Registers every dialogue tunable (the systems' own bindings come with their `add`) and binds
 /// the ones [`Rpg`] reads.
@@ -2062,6 +2063,8 @@ fn end_closed_talk(
         closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
     }
     commands.remove_resource::<ActiveTalk>();
+    // A script that asks until the talk changes something asked during it too. If it still wants a talk, it asks again.
+    rpg.script_uses.greetings.retain(|who| *who != active.talk.speaker);
 }
 
 /// Test apps: the framework's router (`SfUiPlugin`, as [`add`] adds it), which despawns closed

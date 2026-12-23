@@ -67,7 +67,7 @@
 //! - **Continue** (the main menu): `LoadSource::Newest` of any reason. It, quickload and the death screen go past saves that
 //!   do not load, and [`notices`] names the newest of those.
 //! - **Notices**: "Quicksaved" / "Saved" / "Loaded" toasts (`sf_ui_bevy::Toasts`, when the UI runs), else log.
-//! - Not yet (leftovers): the load-side identity check and mod diff (S3), a save during dialogue, the host's profile `PlayerKey`
+//! - Not yet (leftovers): the load-side identity check and mod diff (S3), an open talk (one a script began opens anew: [`greetings`]), the host's profile `PlayerKey`
 //!   (a constant for now), localized notices.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,6 +115,7 @@ use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 mod capture;
 pub mod death;
+mod greetings;
 pub mod menu;
 mod pictures;
 mod quests;
@@ -494,15 +495,19 @@ pub fn register(app: &mut App) {
             }
         },
     ))
-    .add_save_section(
-        SaveSection::value(
-            SectionKey::new(OWNER, SCRIPTS).expect("valid key"),
-            SCRIPTS_VERSION,
-            |w: &World| w.get_resource::<GlobalScripts>().zip(w.get_resource::<Rpg>()).map(|(g, rpg)| Some(g.snapshot(rpg))),
-            load_global_scripts,
-        )
-        .typed_step(1, scripts_v1_to_v2),
-    );
+    .add_save_section(scripts_section())
+    // After the scripts: their load forgets who waited.
+    .add_save_section(greetings::section());
+}
+
+fn scripts_section() -> SaveSection {
+    SaveSection::value(
+        SectionKey::new(OWNER, SCRIPTS).expect("valid key"),
+        SCRIPTS_VERSION,
+        |w: &World| w.get_resource::<GlobalScripts>().zip(w.get_resource::<Rpg>()).map(|(g, rpg)| Some(g.snapshot(rpg))),
+        load_global_scripts,
+    )
+    .typed_step(1, scripts_v1_to_v2)
 }
 
 /// `mw/scripts` v1 → v2: the globals kept, no local instance (v1 saved none: they start fresh

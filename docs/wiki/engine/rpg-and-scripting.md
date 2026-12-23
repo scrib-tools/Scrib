@@ -142,8 +142,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   rest screen (`rest.rs` `ask_rest`). A script outside `ACTI` with an unbound call (`mw_script::first_unbound`) keeps the
   default and is logged once; a failed script loses its flags at the end of the tick; load and restart clear everything.
 - **`ForceGreeting`** (DQ-9, 2026-12-23): `Host::force_greeting` -> `GameOp::ForceGreeting` -> `ScriptUses::greetings`
-  (each person once, not saved) -> `dialogue/talk_requests.rs` `greet_for_scripts`: the talk opens on the first frame without
-  a talk, menu or message box, at any distance, `TalkCause::Script`. Dead, unloaded and creatures: dropped. It ends when the
+  (each person once) -> `dialogue/talk_requests.rs` `greet_for_scripts`: the talk opens on the first frame without a fade,
+  talk, menu or message box, at any distance, `TalkCause::Script`. One without a body whose place is in the script region
+  (`ObjectLocals::in_region`) is waited for, `mw.dialogue.greeting_wait_s` at most, and holds nobody up. Dead, hidden, out
+  of the region, creatures: dropped. The end of a talk drops its speaker's own entry (`end_closed_talk`): a script that
+  still wants one asks again. Saved as `mw/greetings`, who is talking for a script included (saves.md). It ends when the
   two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
   the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
 - **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`

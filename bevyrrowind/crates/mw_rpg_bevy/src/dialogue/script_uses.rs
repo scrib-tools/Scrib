@@ -25,14 +25,15 @@ use sf_script_bevy::sf_script::Handle;
 
 use super::{GlobalScripts, Rpg};
 
-/// What the scripts of the last ticks asked for, until its systems send it. Not saved.
+/// What the scripts of the last ticks asked for, until its systems send it. Only `greetings` is saved.
 #[derive(Debug, Default)]
 pub(crate) struct ScriptUses {
     /// `Activate`: placement and the verb the player used.
     pub(super) activations: Vec<(u128, UseVerb)>,
     /// `ShowRestMenu`: on a bed or not.
     pub(crate) rest: Option<bool>,
-    /// `ForceGreeting`: who waits to talk to the player, in the order asked, each once.
+    /// `ForceGreeting`: who waits to talk to the player, in the order asked, each once. Their talk's end takes them out
+    /// too.
     pub(super) greetings: Vec<ActorKey>,
 }
 
