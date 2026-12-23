@@ -3,7 +3,7 @@
 //!
 //! A condition that keeps a message reader from running is also true when a message comes; else the reader would answer to an
 //! old one once it runs again. What stays without a condition, and why: `device::track_input_mode` (it is the reader of the
-//! raw input), `font_fallback` (Bevy empties the font collection and says so nowhere).
+//! raw input).
 
 use bevy_asset::AssetEvent;
 use bevy_ecs::entity::Entities;
