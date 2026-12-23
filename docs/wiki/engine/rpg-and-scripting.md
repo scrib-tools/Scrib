@@ -272,6 +272,9 @@ Test scene: `level-gear-wear` (WR-1).
 No `--off` part. Unknown MWScript functions are reported once per session by `MwResults`.
 
 ## Known limits
+`Rpg` counts as changed after a script tick only when an op changed what its followers read (`only_queued` in
+`dialogue/global_scripts.rs`): a new op that a screen, the bag or the gear must follow stays out of that list.
+
 Global and object (local) scripts run on `FixedUpdate` (`dialogue/global_scripts.rs`); unbound functions are reported
 once and read 0. Deaths (DQ-12): `mw_walkers_bevy/src/deaths.rs` sends `sf_character_bevy::death::CharacterDied` once per
 kept death, `count_deaths` (`dialogue.rs`) fills `RpgState::deaths`, read by the `Dead` filter, `GetDeadCount` and

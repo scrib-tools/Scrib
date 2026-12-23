@@ -48,8 +48,8 @@ pub use db::{
     DialogueLoadError, INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
 };
 pub use disposition::{
-    DispositionExtras, DispositionInput, PlayerFaction, derived_disposition, derived_disposition_unclamped,
-    disposition_input, faction_reaction, faction_standing,
+    DispositionExtras, DispositionInput, PlayerFaction, PlayerStanding, derived_disposition, derived_disposition_unclamped,
+    disposition_input, faction_reaction, faction_standing, player_standing,
 };
 pub use equip::{
     MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, give_outfit, record_outfit, slot_table, worn_items,

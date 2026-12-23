@@ -40,7 +40,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_time::Time;
-use mw_rpg::{ActivationFlags, GameView, NoSheets, ScriptHost, ScriptReports, Target, UseRule, UseVerb, WorldEnv};
+use mw_rpg::{ActivationFlags, GameView, NoSheets, ResultEffect, ScriptHost, ScriptReports, Target, UseRule, UseVerb, WorldEnv};
 use mw_script::ast::VarType;
 use mw_script::{
     FunctionTable, GlobalInstances, GlobalsSnapshot, Interpreter, LoadReport, LocalInstances, LocalKey, LocalsSnapshot,
@@ -478,7 +478,9 @@ impl GlobalScripts {
     /// instance in key order and every running global in start order, the ops applied in call
     /// order; `scriptid.var` writes are taken before the runs and after the ops, and the global
     /// instances published at the end ([`ScriptLocals`]).
-    pub fn tick(&mut self, rpg: &mut Rpg, sheets: &dyn mw_rpg::MwSheets) {
+    ///
+    /// `true`: an op did more than write a variable or fill a queue ([`only_queued`]), so what follows the RPG state looks.
+    pub fn tick(&mut self, rpg: &mut Rpg, sheets: &dyn mw_rpg::MwSheets) -> bool {
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker: NO_SPEAKER, speaker_base: id(""), choice: None };
         // Before the writes: a stack new since the last tick may have been used already (`item_flags`).
         self.locals.sync_stacks(&self.set, PLAYER_HOLDER, carried(rpg));
@@ -523,6 +525,7 @@ impl GlobalScripts {
         // A script that failed or left the region answers no more: its object gets its default use back.
         let running = &self.locals.instances;
         self.uses.retain(|placement| running.is_running(LocalKey::Placement(placement)));
+        let changed = ops.iter().any(|op| !only_queued(op));
         for op in ops {
             // Journal and topic events reach the journal screen on its next change check.
             let _ = rpg.apply(None, &ctx, op, sheets);
@@ -530,6 +533,7 @@ impl GlobalScripts {
         self.take_writes(rpg);
         self.publish(rpg, false);
         self.log_reports();
+        changed
     }
 
     /// `rpg`'s `scriptid.var` and `ref.var` writes into the instances, in call order (each kind).
@@ -580,6 +584,29 @@ impl GlobalScripts {
             }
         }
     }
+}
+
+/// Whether `op` writes a variable, or a queue whose sender looks for itself every frame: nothing that follows a changed
+/// [`Rpg`] (the bag, the gear, the journal, open screens) reads either. Scripts do both in every tick.
+fn only_queued(op: &ResultEffect) -> bool {
+    matches!(
+        op,
+        ResultEffect::SetLocal { .. }
+            | ResultEffect::SetGlobal { .. }
+            | ResultEffect::MessageBox { .. }
+            | ResultEffect::PlaySound(_)
+            | ResultEffect::StreamMusic { .. }
+            | ResultEffect::Say { .. }
+            | ResultEffect::Stats { .. }
+            | ResultEffect::Ai { .. }
+            | ResultEffect::Fight { .. }
+            | ResultEffect::DeathSeen { .. }
+            | ResultEffect::Activate { .. }
+            | ResultEffect::ShowRestMenu { .. }
+            | ResultEffect::ForceGreeting { .. }
+            | ResultEffect::SetEnabled { .. }
+            | ResultEffect::MoveObject { .. }
+    )
 }
 
 /// The player's stacks and what they are.
@@ -661,6 +688,7 @@ struct ScriptWorld<'w, 's> {
     positions: WorldPosOf<'w, 's>,
 }
 
+/// `Rpg` counts as changed only when the scripts changed what its followers read: they run in every tick.
 fn tick_global_scripts(
     mut rpg: ResMut<Rpg>,
     mut scripts: ResMut<GlobalScripts>,
@@ -675,7 +703,9 @@ fn tick_global_scripts(
     }));
     scripts.set_region_centre(region.centre.clone());
     scripts.set_player_position(region.player);
-    scripts.tick(&mut rpg, &sheets);
+    if scripts.tick(rpg.bypass_change_detection(), &sheets) {
+        rpg.set_changed();
+    }
 }
 
 #[cfg(test)]
@@ -748,6 +778,38 @@ mod tests {
         assert!(instance.running);
         assert_eq!(instance.locals.0, [1.0], "the guard ran once");
         assert!(scripts.instances().get(MAIN_SCRIPT).is_none(), "no main record: nothing started");
+    }
+
+    /// Frames in which `Rpg` counted as changed.
+    #[derive(Resource, Default)]
+    struct Changes(u32);
+
+    /// The scripts run in every tick, and `Rpg` counts as changed only with the journal entry, not with the variable
+    /// written in each tick: whatever follows it (bag, gear, screens) rests.
+    #[test]
+    fn a_ticking_script_leaves_the_rpg_state_unchanged() {
+        let mut rpg = Rpg::new(Arc::new(fixture(true))).unwrap();
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+            .insert_resource(Time::<Fixed>::from_hz(60.0))
+            .init_resource::<Changes>();
+        add(&mut app, &mut rpg);
+        app.insert_resource(rpg);
+        app.add_systems(Last, |rpg: Res<Rpg>, mut n: ResMut<Changes>| n.0 += u32::from(rpg.is_changed()));
+        for _ in 0..6 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Rpg>().state.world.quests.stage(&id("dq_q")), 10);
+        let changes = app.world().resource::<Changes>().0;
+        assert!((1..=2).contains(&changes), "the new resource and the tick that wrote the journal: {changes}");
+        app.world_mut().resource_mut::<Changes>().0 = 0;
+        app.world_mut().resource_mut::<Rpg>().bypass_change_detection().state.globals.insert(id("dq_seen"), 0.0);
+        for _ in 0..100 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Rpg>().state.globals.get(&id("dq_seen")), Some(&1.0), "the scripts ran on");
+        assert_eq!(app.world().resource::<Changes>().0, 0, "a hundred ticks that only wrote a variable");
     }
 
     /// A new game over `db`: its `Rpg` and globals, nothing run.

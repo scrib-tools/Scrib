@@ -30,7 +30,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&FADE_S).bind_resource(|s: &mut QuestLineSettings, v| s.fade_s = v);
 }
 
-/// What the followed quest and its line depend on. `Rpg` itself changes with every fixed tick of the scripts.
+/// What the followed quest and its line depend on. `Rpg` itself changes with the bag and much else too.
 #[derive(Clone, PartialEq)]
 struct Basis {
     log: u64,
