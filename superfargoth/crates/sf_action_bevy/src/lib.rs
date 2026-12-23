@@ -50,7 +50,7 @@ use sf_controller::{
 use sf_anim::RootDelta;
 use sf_coords::WorldPos;
 
-pub use input::{ActionInputPlugin, PlayerAction, PlayerControls, PlayerDodgeSprint, PlayerInput, spawn_player_actions};
+pub use input::{ActionInputPlugin, InputTaken, PlayerAction, PlayerControls, PlayerDodgeSprint, PlayerInput, spawn_player_actions};
 
 /// The shell's sets, chained in their schedules (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]

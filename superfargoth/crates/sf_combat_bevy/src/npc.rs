@@ -262,7 +262,7 @@ struct Shown {
 }
 
 /// A running move's phase as an opponent reads it, and the tick its first hit lands (startup only).
-fn phase_of(state: &ActionState, spec: Option<&MoveSpec>, tick: Tick) -> (TargetPhase, Option<Tick>) {
+pub fn phase_of(state: &ActionState, spec: Option<&MoveSpec>, tick: Tick) -> (TargetPhase, Option<Tick>) {
     let Some(spec) = spec else { return (TargetPhase::Idle, None) };
     let t = state.clock.elapsed;
     let ticks = |c: ClockTime| c.0 / ClockTime::TICK.0;

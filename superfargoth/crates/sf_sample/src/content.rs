@@ -122,6 +122,12 @@ impl Content {
         })
     }
 
+    /// The sample's files as the mods leave them.
+    #[must_use]
+    pub fn vfs(&self) -> &Vfs {
+        &self.vfs
+    }
+
     /// Where the HUD's stylesheet is read from. Add it before Bevy's asset plugin.
     #[must_use]
     pub fn styles(&self) -> UiCssSourcePlugin {

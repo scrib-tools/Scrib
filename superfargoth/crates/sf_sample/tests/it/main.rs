@@ -7,6 +7,7 @@ mod death;
 mod door;
 mod fight;
 mod items;
+mod playtest;
 mod start;
 mod talk;
 mod use_objects;
@@ -33,11 +34,17 @@ struct Run {
 
 impl Run {
     fn new(content: Content) -> Self {
+        Self::with(content, |_| {})
+    }
+
+    /// `more` adds to the app before its first frame.
+    fn with(content: Content, more: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         app.add_plugins((content.styles(), MinimalPlugins, TransformPlugin, InputPlugin))
             .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
             .add_plugins((SamplePlugin::new(content).expect("the files are sound"), HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
+        more(&mut app);
         app.finish();
         app.cleanup();
         app.update();

@@ -1,0 +1,11 @@
+// Walks up and swings whatever the other does; sees few blows coming (fields: as in careful.ron).
+(
+    reaction_ticks: 24,
+    reaction_spread_ticks: 8,
+    sees_m: 40.0,
+    sees_deg: 50.0,
+    turns_deg_s: 360.0,
+    stands_m: 0.8,
+    defends: (how: StepBack, chance: 0.15),
+    swings: (at_m: 0.9, into: [Nothing, WindingUp, Striking, Recovering, Hurt], most: 3, every_ticks: 30, spread_ticks: 10, aim_error_deg: 30.0),
+)
