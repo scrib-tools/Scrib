@@ -29,7 +29,7 @@ use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Comm
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_combat::lead::{LeadTuning, turned};
 use sf_combat::lint::{TelegraphFloors, telegraph};
-use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, pick, shooting_m};
+use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, blade_rise, pick, shooting_m};
 use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react, shot_error};
 use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
 use sf_combat::{CompiledSheet, DrawSpec, HitSource, HurtShape, MoveSpec, SocketSource, Tier, WeaponShape};
@@ -96,10 +96,11 @@ pub struct NpcBrain {
     pub sweeps: BladeSweeps,
 }
 
-/// A move, its hit windows' span and its reach, m.
-type RowReach = (RuleKey, Option<(ClockTime, ClockTime)>, Option<f32>);
+/// A move, its hit windows' span, its reach and how high it goes at half of that, m.
+type RowReach = (RuleKey, Option<(ClockTime, ClockTime)>, Option<(f32, f32)>);
 
-/// How far a fighter's moves reach with the blade in its hand ([`blade_reach`]: centre to centre, m), each measured once and
+/// How far and how high a fighter's moves reach with the blade in its hand ([`blade_reach`]: centre to centre, [`blade_rise`]:
+/// feet to feet, m), each measured once and
 /// again when the weapon, the target's body or the move's hit windows change.
 #[derive(Clone, Debug, Default)]
 pub struct BladeSweeps {
@@ -122,7 +123,14 @@ impl BladeSweeps {
             return;
         }
         let (weapon, hurt, rig) = with;
-        let new = (mov, span, spec.and_then(|s| blade_reach(s, &data.sockets, &weapon, &hurt, data.sockets.limbs(rig))));
+        let measured = spec.and_then(|s| {
+            let limbs = data.sockets.limbs(rig);
+            let reach = blade_reach(s, &data.sockets, &weapon, &hurt, limbs)?;
+            // tunables: const (where it is measured: the middle of its reach, where a fighter that closes in ends up)
+            let rise = blade_rise(s, &data.sockets, &weapon, &hurt, limbs, reach / 2.0).unwrap_or(0.0);
+            Some((reach, rise))
+        });
+        let new = (mov, span, measured);
         match row {
             Some(i) => self.rows[i] = new,
             None => self.rows.push(new),
@@ -131,6 +139,15 @@ impl BladeSweeps {
 
     /// The measured reach of `mov`.
     pub(crate) fn of(&self, mov: RuleKey) -> Option<f32> {
+        self.measured(mov).map(|(reach, _)| reach)
+    }
+
+    /// How far over the fighter's feet a target's may be for `mov` to touch it.
+    pub(crate) fn rise(&self, mov: RuleKey) -> Option<f32> {
+        self.measured(mov).map(|(_, rise)| rise)
+    }
+
+    fn measured(&self, mov: RuleKey) -> Option<(f32, f32)> {
         self.rows.iter().find(|r| r.0 == mov)?.2
     }
 }
@@ -678,6 +695,8 @@ fn fight(
         let reach = |m: &str| {
             let s = sheet.moves.moves.get(&sheet.rule_key(m)).filter(|s| s.draw.is_none() || launcher.is_some())?;
             let mut r = tactics.reach_of(m, s, sweeps.of(sheet.rule_key(m)).map(|reach| reach - tgt.radius - inset));
+            // A strike without a measured blade (a claw, a bite) goes as high as the body it belongs to.
+            r.rise_m = sweeps.rise(sheet.rule_key(m)).unwrap_or(combatant.fighter.hurt.top.y);
             if let Some(d) = s.draw {
                 // From the press to the shot; a draw hits nobody itself.
                 let loose = sheet.moves.moves.get(&d.loose).and_then(shot_at).unwrap_or(ClockTime::ZERO);

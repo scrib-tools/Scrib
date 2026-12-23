@@ -75,8 +75,9 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
   the strike volume touches a body inside the hit windows, socket track; points behind or beside do not count, BG-422),
   `arc_deg` (twice the smaller side it covers around straight ahead, plus `Turn` rate × startup). At pick time:
   `reach_max = sweep_m + travel_m + target hurt radius`, `reach_min` = the row's override or 0; legal when `reach_min ≤ d ≤
-  reach_max`, `|bearing| ≤ arc_deg / 2` and `|height_m| ≤ .pick.height_reach_m` (feet to feet: a target on a ledge overhead
-  is near seen from above and out of reach; the fighter closes in).
+  reach_max`, `|bearing| ≤ arc_deg / 2` and `-.pick.height_reach_m ≤ height_m ≤ max(.pick.height_reach_m, rise_m)` (feet to
+  feet: a target on a ledge overhead is near seen from above and out of reach; the fighter closes in). `rise_m`: the highest
+  feet the blade still touches at half its reach (`blade_rise`); no measured blade: the top of the fighter's own body.
   As built (BG-454): a blade's reach comes from the held weapon and the target's limbs at run time (`blade_reach`), not from the table.
 - **Legality**: startable now (an opener from `Loco`, or a chain `from` the running move inside its `Accept` window), off
   cooldown, `rules.can_start` true, row gates pass, token held or kind `None`, phase gate (boss phases).

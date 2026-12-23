@@ -31,7 +31,7 @@ fn tactics() -> Tactics {
 
 /// light: hits after 10 ticks, 1.2 + 0.3 m (1.9 m with the radius), 90°; heavy 30 ticks, 2.2 m, 60°; lunge 25 ticks.
 fn reach(mov: &str) -> Option<MoveReach> {
-    let r = |startup_ticks, sweep_m, travel_m, arc_deg| MoveReach { startup_ticks, active_ticks: 6, recovery_ticks: 20, travel_m, sweep_m, arc_deg };
+    let r = |startup_ticks, sweep_m, travel_m, arc_deg| MoveReach { startup_ticks, active_ticks: 6, recovery_ticks: 20, travel_m, sweep_m, arc_deg, rise_m: 0.0 };
     match mov {
         "light1" | "light2" | "finisher" => Some(r(10, 1.2, 0.3, 90.0)),
         "heavy" => Some(r(30, 1.4, 0.4, 60.0)),
@@ -127,6 +127,22 @@ fn a_target_far_above_or_below_is_closed_in_on_not_attacked() {
     }
     let tall = PickTuning::from_values(|d| if d.name() == HEIGHT_REACH_M.name() { 3.0 } else { d.default_value() }, Def::default_value);
     assert!(matches!(at(2.5, &tall), NpcIntent::Attack { .. }));
+}
+
+/// Someone on a crate over the tunable's height is struck by the moves that go up that far, and only by those.
+#[test]
+fn a_strike_that_goes_higher_reaches_a_target_higher_up() {
+    let (t, tune) = (tactics(), PickTuning::default());
+    let all = book(&[TokenKind::Melee]);
+    let high = |m: &str| reach(m).map(|r| MoveReach { rise_m: if m == "heavy" { 1.7 } else { 0.4 }, ..r });
+    let at = |height_m: f32| {
+        let view = TargetView { height_m, ..view(1.5) };
+        candidates(&PickInput { reach: &high, ..input(&all, view, 0) }, &t, &NpcState::default(), &tune)
+    };
+    assert_eq!(ready(&at(1.1)), ["light1", "heavy"]);
+    assert_eq!(ready(&at(1.6)), ["heavy"]);
+    assert!(ready(&at(1.8)).is_empty());
+    assert!(ready(&at(-1.6)).is_empty(), "upwards only");
 }
 
 /// Filters: a cooling move, a failed gate (heavy never into a guard), a move the sheet can't start now.

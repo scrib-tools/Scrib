@@ -252,3 +252,30 @@ fn a_hovering_fighter_attacks_who_stands_below_it() {
         assert_eq!(attacked, attacks, "hovers: {hovers}");
     }
 }
+
+/// Someone on a crate higher than `combat.npc.pick.height_reach_m` is no safe spot: a fighter whose blade goes up that far
+/// closes in, swings and lands; one whose blade stays level does not swing.
+#[test]
+fn a_fighter_strikes_who_stands_as_high_as_its_blade_goes() {
+    for (upwards, lands) in [(1.0, true), (0.0, false)] {
+        let mut app = fight_app(TABLE);
+        let up = Vec3::new(0.0, 1.5, 0.0);
+        let dummy = spawn(&mut app, DUMMY, up, 0.0);
+        let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 3.0), std::f32::consts::PI);
+        app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.weapon.b.y = upwards;
+        app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+        let mut seen = Vec::new();
+        for _ in 0..240 {
+            // Held on its crate.
+            let mut body = app.world_mut().get_mut::<ActionBody>(dummy).unwrap();
+            (body.loco.position, body.loco.vertical_speed) = (WorldPos::ORIGIN.offset(up), 0.0);
+            app.update();
+            let now = (feet(&app, npc), intent(&app, npc));
+            if seen.last().is_none_or(|(_, i)| *i != now.1) {
+                seen.push(now);
+            }
+        }
+        let hits = &app.world().resource::<Log>().0;
+        assert_eq!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), lands, "blade up by {upwards} m: {seen:?}");
+    }
+}
