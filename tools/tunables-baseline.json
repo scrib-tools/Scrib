@@ -1858,14 +1858,12 @@
       ]
     },
     "sf_ui_bevy": {
-      "T": 18,
+      "T": 16,
       "?": 7,
-      "C": 1,
+      "C": 4,
       "tunables": [
         "src/lib.rs UiSettings.classic_windows",
         "src/lib.rs UiSettings.high_contrast",
-        "src/lib.rs UiSettings.hud_scale",
-        "src/lib.rs UiSettings.menu_scale",
         "src/lib.rs UiSettings.reduce_motion",
         "src/lib.rs UiSettings.text_scale",
         "src/nav.rs NavRepeat.delay",

@@ -111,8 +111,9 @@ fn part(name: &'static str) -> (Name, UiPart) {
     (Name::new(name), UiPart(name))
 }
 
-fn text_font(theme: &RichTextTheme, settings: Option<&UiSettings>) -> bevy_text::TextFont {
-    theme.text_font(&RunStyle::default(), settings.map_or(1.0, |s| s.text_scale))
+/// At its own size: the player's text size comes on top (`text_size.rs`).
+fn text_font(theme: &RichTextTheme) -> bevy_text::TextFont {
+    theme.text_font(&RunStyle::default(), 1.0)
 }
 
 /// Draws the front message box when it changes and keeps its screen open.
@@ -123,7 +124,6 @@ pub(crate) fn sync_message_box(
     config: Res<MessageBoxConfig>,
     theme: Res<RichTextTheme>,
     colors: Res<NotifyColors>,
-    settings: Option<Res<UiSettings>>,
     registry: Option<Res<UiRegistryRes>>,
     mut stack: Option<ResMut<ScreenStackRes>>,
     views: Query<(Entity, &MessageBoxView)>,
@@ -158,7 +158,7 @@ pub(crate) fn sync_message_box(
     if views.iter().any(|(_, v)| v.0 == shown.id) {
         return;
     }
-    let font = text_font(&theme, settings.as_deref());
+    let font = text_font(&theme);
     spawn_message_box(&mut commands, shown, &config, &colors, &font);
 }
 
@@ -399,7 +399,6 @@ pub(crate) fn sync_toasts(
     toasts: Res<Toasts>,
     theme: Res<RichTextTheme>,
     colors: Res<NotifyColors>,
-    settings: Option<Res<UiSettings>>,
     stacks: Query<Entity, With<ToastStack>>,
     mut views: Query<(Entity, &ToastView, &mut BackgroundColor, &Children)>,
     mut texts: Query<(&mut Text, &mut TextColor), Without<TextSpan>>,
@@ -445,7 +444,7 @@ pub(crate) fn sync_toasts(
                 }
             }
         }
-        let font = text_font(&theme, settings.as_deref());
+        let font = text_font(&theme);
         for toast in queue.visible() {
             if views.iter().any(|(_, v, ..)| v.0 == toast.id) {
                 continue;

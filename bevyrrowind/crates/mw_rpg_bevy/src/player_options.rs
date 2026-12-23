@@ -14,7 +14,7 @@ pub use sf_ui::BACKDROP_TUNABLES;
 /// The tunables of the main menu, for the game catalog.
 pub use sf_ui::MAIN_MENU_TUNABLES;
 /// The tunables of the theme, for the game catalog.
-pub use sf_ui::THEME_TUNABLES;
+pub use sf_ui::{SIZE_TUNABLES, THEME_TUNABLES};
 
 /// The rows' file in the game's base.
 const FILE: &str = "ui/options.ron";
@@ -109,7 +109,7 @@ mod tests {
         crate::inventory_ui::bind_camera_settings(&mut app);
         crate::feel::add(&mut app);
         // The player crate registers these in the game.
-        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES).register_tunables(BACKDROP_TUNABLES).register_tunables(MAIN_MENU_TUNABLES).register_tunables(THEME_TUNABLES).register_tunables(sf_ui::HUD_TUNABLES);
+        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES).register_tunables(BACKDROP_TUNABLES).register_tunables(MAIN_MENU_TUNABLES).register_tunables(THEME_TUNABLES).register_tunables(SIZE_TUNABLES).register_tunables(sf_ui::HUD_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);
@@ -129,6 +129,14 @@ mod tests {
             app.update();
             let tunables = app.world().resource::<Tunables>();
             assert_eq!(tunables.get(tunables.id(key).unwrap()), &Value::Str(pick.into()));
+        }
+        // Every step of the text size is one the tunable takes.
+        for percent in [75, 125, 150, 100] {
+            let size = f64::from(percent) / 100.0;
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set("ui.size.text", SettingValue::Float(size)).unwrap();
+            app.update();
+            let tunables = app.world().resource::<Tunables>();
+            assert_eq!(tunables.get(tunables.id("ui.size.text").unwrap()), &Value::Float(size));
         }
         let cell = |app: &App| app.world().resource::<InventoryGridStyle>().quiet_cell;
         assert!((cell(&app) - 84.0).abs() < 1e-6);

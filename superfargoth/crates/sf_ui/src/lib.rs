@@ -64,6 +64,7 @@ pub mod records;
 mod registry;
 mod rich_text;
 mod settings;
+mod sizes;
 mod stack;
 mod theme;
 mod view_model;
@@ -144,6 +145,7 @@ pub use settings::{
     audio_volume_key,
 };
 pub use stack::{OpenScreen, ScreenStack, StackError};
+pub use sizes::{SIZE_TUNABLES, TEXT_SIZE};
 pub use theme::{THEME_ACTIVE, THEME_TUNABLES, THEMES};
 pub use view_model::{UiValue, ViewModel};
 pub use virtual_list::{ListFrame, RowBinding, VirtualList};

@@ -11,7 +11,7 @@ use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::{InteractionPlugin, PickingPlugin, PickingSettings};
 use bevy::prelude::*;
 use bevy::render::texture::ManualTextureViews;
-use bevy::text::{ComputedTextBlock, FontSource, TextPlugin};
+use bevy::text::{ComputedTextBlock, FontSize, FontSource, TextPlugin};
 use bevy::ui::UiPlugin;
 use sf_ui_bevy::{Device, InputMode, UiScreenRoot};
 
@@ -46,6 +46,7 @@ fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
         (InputPlugin, PickingPlugin, InteractionPlugin, UiPlugin),
         UiCssPlugin,
         sf_ui_bevy::HudLayoutPlugin,
+        sf_ui_bevy::text_size::TextSizePlugin,
     ))
     .init_resource::<ManualTextureViews>()
     .init_resource::<InputFocus>()
@@ -341,4 +342,28 @@ fn a_part_the_player_moved_stays_there_when_the_theme_is_saved() {
     (0..5).for_each(|_| app.update());
     let own = node(&app);
     assert_eq!((own.left, own.top), (Val::Px(30.0), Val::Px(10.0)));
+}
+
+/// The player's text size goes over what a sheet writes, inherited sizes and later rules too, and the sheet's own size is back
+/// every frame, so nothing is enlarged twice.
+#[test]
+fn the_text_size_goes_over_the_sheets_sizes() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("ui/a/style.css"), ":root { font-size: 20px; }\n[input=gamepad] #word { font-size: 5vh; }");
+    let mut app = app_from(source(&content), AssetPlugin::default());
+    app.insert_resource(mods(&[("a", "ui/a/style.css")]));
+    let word = app.world_mut().spawn((Name::new("word"), Text::new("word"))).id();
+    app.world_mut().spawn((UiScreenRoot("menu".into()), Node::default())).add_child(word);
+    let size = |app: &App| app.world().get::<TextFont>(word).unwrap().font_size;
+    app.world_mut().resource_mut::<sf_ui_bevy::UiSettings>().text_scale = 1.5;
+    assert!(run_until(&mut app, |app| size(app) == FontSize::Px(30.0)), "{:?}", size(&app));
+    app.insert_resource(InputMode(Device::Gamepad));
+    assert!(run_until(&mut app, |app| size(app) == FontSize::Vh(7.5)), "{:?}", size(&app));
+    for _ in 0..3 {
+        app.update();
+        assert_eq!(size(&app), FontSize::Vh(7.5));
+    }
+    app.world_mut().resource_mut::<sf_ui_bevy::UiSettings>().text_scale = 1.0;
+    app.update();
+    assert_eq!(size(&app), FontSize::Vh(5.0));
 }

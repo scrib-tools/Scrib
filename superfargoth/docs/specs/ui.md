@@ -177,7 +177,7 @@ pub struct ListModel<K, T> { /* keyed rows, version, sort + filter descriptors *
 // ---- sf_ui_bevy ----
 #[derive(Resource)] pub struct UiSettings {                  // live; change = restyle, no respawn
     pub theme: ThemeId, pub preset: PresetId,
-    pub text_scale: f32, pub hud_scale: f32, pub menu_scale: f32,
+    pub text_scale: f32,
     pub high_contrast: bool, pub reduce_motion: bool, pub classic_windows: bool,
 }
 #[derive(Resource)] pub struct InputMode(pub Device);       // Kbm | Gamepad; root attribute `input`
@@ -228,7 +228,12 @@ overrides are saved; the rebinding sample offers swap on duplicates).
   optional classic windows (several open at once, draggable and resizable, geometry saved per
   screen). **Controller-first**: full-screen screens with tabs, larger rows, action bar,
   focus-driven tooltips. Default preset from the device at first launch; switchable live.
-- Layout in `Rem`/`Em`; root size = reference (1080p) × UI scale × text scale; separate HUD,
+- **Text size, as built 2026-12-23** (decided by the agents, owner to confirm): `ui.size.text` (0.75 to 1.5 in quarters, a slider in
+  percent, Options > Interface > Text size) goes on every text in one pass (`sf_ui_bevy/src/text_size.rs`), whoever wrote its
+  font and in whatever unit. It is lent after the sheets and taken back in `First`, so code and sheets only see a text's own
+  size; no widget multiplies by itself. `RemSize` follows, for boxes that hold text (none is in `rem` yet, so text can be cut at
+  125 % and 150 %). At 1 nothing is written. The interface scale (`UiScale`) is a separate option, not built.
+- The aim: layout in `Rem`/`Em`; root size = reference (1080p) × UI scale × text scale; separate HUD,
   menu and text scales. Defaults meet XAG 101 (18 px PC, 26 px controller preset); every screen
   lays out at 1280×720 with 200 % text (a test). Icons mipmapped.
 - **Role classes** (2026-11-11, `widgets::role`): after its part name a stock part may carry `sf-window` (a

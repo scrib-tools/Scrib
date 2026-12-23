@@ -51,6 +51,7 @@ pub mod reader;
 pub mod router;
 pub mod settings;
 pub mod text_measure;
+pub mod text_size;
 
 #[cfg(test)]
 mod tests;
@@ -64,6 +65,8 @@ mod tests_profile;
 mod tests_settings;
 #[cfg(test)]
 mod tests_text;
+#[cfg(test)]
+mod tests_text_size;
 
 use bevy_app::{App, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -111,6 +114,7 @@ pub use router::{
     screen_z,
 };
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
+pub use text_size::UiTextSizeSystems;
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
     RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,
@@ -178,9 +182,8 @@ pub struct UiLocalizer(pub Localizer);
 pub struct UiSettings {
     pub theme: ThemeId,
     pub preset: PresetId,
+    /// The player's text size (`ui.size.text`), put on every text by [`text_size`].
     pub text_scale: f32,
-    pub hud_scale: f32,
-    pub menu_scale: f32,
     pub high_contrast: bool,
     pub reduce_motion: bool,
     pub classic_windows: bool,
@@ -192,8 +195,6 @@ impl Default for UiSettings {
             theme: ThemeId::from("modern"),
             preset: PresetId::from("pc_dense"),
             text_scale: 1.0,
-            hud_scale: 1.0,
-            menu_scale: 1.0,
             high_contrast: false,
             reduce_motion: false,
             classic_windows: false,
@@ -345,7 +346,8 @@ impl Plugin for UiTextPlugin {
         if !app.is_plugin_added::<FallbackFontPlugin>() {
             app.add_plugins(FallbackFontPlugin);
         }
-        app.init_resource::<RichTextTheme>()
+        app.add_plugins(text_size::TextSizePlugin)
+            .init_resource::<RichTextTheme>()
             .init_resource::<MeasureCache>()
             .init_resource::<RichImages>()
             .init_resource::<ReaderLabels>()

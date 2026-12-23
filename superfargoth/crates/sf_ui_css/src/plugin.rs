@@ -20,7 +20,7 @@ use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
 use sf_ui_bevy::{
     Device, FallbackFontPlugin, FallbackFonts, HudPlaceSystems, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
-    UiStyleRoot,
+    UiStyleRoot, UiTextSizeSystems,
 };
 
 use crate::compose::{ComposedSheet, Composition, LayerKind, asset_url};
@@ -111,7 +111,7 @@ impl Plugin for UiCssPlugin {
         app.add_systems(Startup, load_fallback_fonts)
             .add_systems(Update, take_fallback_fonts);
         // A part the player moved keeps its place whatever a sheet writes.
-        app.configure_sets(PostUpdate, HudPlaceSystems.after(StyleSystems::ApplyComputedProperties));
+        app.configure_sets(PostUpdate, (HudPlaceSystems, UiTextSizeSystems).after(StyleSystems::ApplyComputedProperties));
         app.init_resource::<UiCssSheets>()
             .init_resource::<UiCssReport>()
             .init_resource::<UiCssState>()

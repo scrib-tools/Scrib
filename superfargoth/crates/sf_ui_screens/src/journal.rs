@@ -648,7 +648,6 @@ pub(crate) fn layout_journal<R: JournalSource>(
                         slice.range.clone(),
                         n > 0,
                         &theme,
-                        scale,
                         gap / scale.scale_factor,
                         &colors,
                     );
@@ -743,7 +742,6 @@ fn spawn_slice(
     range: Range<usize>,
     gap_before: bool,
     theme: &RichTextTheme,
-    scale: MeasureScale,
     gap: f32,
     colors: &ScreenColors,
 ) {
@@ -782,6 +780,7 @@ fn spawn_slice(
             ChildOf(container),
         ));
     }
+    // At its own size: the player's text size comes on top for every text (`sf_ui_bevy::text_size`).
     let run = block_run_style(block.style);
     let text = commands
         .spawn((
@@ -790,7 +789,7 @@ fn spawn_slice(
                 linebreak: DOC_LINE_BREAK,
                 ..TextLayout::default()
             },
-            theme.text_font(&run, scale.text_scale),
+            theme.text_font(&run, 1.0),
             theme.line_height(),
             TextColor(theme.color),
             ChildOf(container),
@@ -819,7 +818,7 @@ fn spawn_slice(
         };
         let mut span = commands.spawn((
             TextSpan::new(text_piece.trim_end_matches('\n')),
-            theme.text_font(&run, scale.text_scale),
+            theme.text_font(&run, 1.0),
             theme.line_height(),
             TextColor(theme.color),
             ChildOf(text),

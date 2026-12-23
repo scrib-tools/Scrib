@@ -30,7 +30,7 @@ use crate::*;
 const TARGET: UVec2 = UVec2::new(1600, 1000);
 const DEJAVU: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 
-fn ui_app(scale_factor: f32) -> App {
+pub(crate) fn ui_app(scale_factor: f32) -> App {
     ui_app_with(scale_factor, |_| {})
 }
 

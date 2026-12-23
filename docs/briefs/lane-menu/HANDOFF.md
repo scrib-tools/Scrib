@@ -23,6 +23,14 @@ Row 4 is built; its notes that still hold:
    - The quest line stays right-aligned at a left anchor; a reply panel set to Never still lifts the toasts.
    - A part in the middle of the panel's own edge is under the panel: keys or the arrows pick it. Each wheel notch is one undo.
    - Mouse tests need real picking: `Mouse` in `tests_hud_edit.rs` (a window, a pointer, visibility set by hand).
-1. **Row 5, `DESIGN-SIZES.md`**, slices 1 to 4. Test first whether books are measured at 18 px and drawn at the theme's 20 px (read from code only). The marker and enemy bar fix for `UiScale` is done already.
+1. **Row 5, `DESIGN-SIZES.md`.** Slice 1 (text pass, row `ui.size.text`, books cut for the sheet's font) is built. Left, in order:
+   - **Slice 2, the clip test and the boxes: not started, so no screen has been checked and none is known to be free of cut text at 125 or 150 %.** All rows of "Fixed boxes" are open.
+     `scr/tests_sizes.rs` over `Ui::sized` (`scr/tests.rs`), table with a second factor for the interface scale, one app per screen for all factors, the HUD and `hud_edit.rs` in it. First the made-up 40 px box.
+     The shipped sheet belongs to the game and must not be named in `superfargoth/`: `sf_ui_screens` links `sf_ui_css`, so give it a made-up sheet with 20 px; the shipped one goes in `mw_boot_bevy`
+     (`ui_theme_book_tests.rs` has a small app with the real sheet, screens and layout).
+     Boxes: `Val::Rem(px / 20)` follows the text size (`RemSize`), exact at 100 %. `scr/sheet_screen.rs:199` computes a height from the font size in px.
+   - Slices 3 and 4 as designed. In slice 3 `vh` fonts need text x interface in `sf_ui_bevy/src/text_size.rs` `enlarged` and in the measurer. The marker and enemy bar fix for `UiScale` is done already.
+   - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`); no `ui.size.interface` yet.
+   - The size goes on every `TextFont`, so developer panels grow too.
 2. **Row 6**, the modders' page. Tests with made-up mods to copy: `mw_mods` `menu_background`, `mw_boot_bevy/src/ui_theme_mod_tests.rs`.
 3. Untested in row 3: the step from the loaded profile (`mods::load`) to `UiCssSheets.mods`. Two theme switches within one reload may still leave a value of the first (not seen, by reading `sf_ui_css/src/plugin.rs` `attribute_errors`).

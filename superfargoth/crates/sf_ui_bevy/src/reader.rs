@@ -980,7 +980,8 @@ pub fn spawn_paragraph(
     tail: Option<&Paragraph>,
     ctx: &FragmentCtx,
 ) -> Entity {
-    let ts = ctx.scale.text_scale;
+    // At its own size: the player's text size comes on top for every text (`text_size.rs`); the measurer has it in its scale.
+    let own = 1.0;
     let text = commands
         .spawn((
             Text::new(""),
@@ -988,7 +989,7 @@ pub fn spawn_paragraph(
                 justify: justify(paragraph.align),
                 linebreak: DOC_LINE_BREAK,
             },
-            ctx.theme.text_font(&RunStyle::default(), ts),
+            ctx.theme.text_font(&RunStyle::default(), own),
             ctx.theme.line_height(),
             TextColor(ctx.theme.color),
         ))
@@ -1008,7 +1009,7 @@ pub fn spawn_paragraph(
                 };
                 let mut span = commands.spawn((
                     TextSpan::new(run.clone()),
-                    ctx.theme.text_font(style, ts),
+                    ctx.theme.text_font(style, own),
                     ctx.theme.line_height(),
                     TextColor(color),
                     ChildOf(text),
