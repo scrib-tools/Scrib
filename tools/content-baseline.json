@@ -47,7 +47,7 @@
     "src/names.rs pub const ACCENTS: [&str; 2] = [\"antic\", \"over\"];",
     "src/names.rs pub const GET_UPS: [(&str, &str); 4] = [",
     "src/names.rs pub const TURNS: [(&str, &str); 4] = [",
-    "src/source.rs pub const ATTACK_SUBPARTS: [&str; 6] = [\"strike\", \"small\", \"medium\", \"large\", \"antic\", \"over\"];"
+    "src/source.rs pub const ATTACK_SUBPARTS: [&str; 9] = [\"strike\", \"small\", \"medium\", \"large\", \"antic\", \"over\", \"draw\", \"hold\", \"loose\"];"
    ],
    "nametest": [
     "src/names.rs (\"get_up_prone\", \"getup.prone\"),",
@@ -62,11 +62,7 @@
   },
   "mw_interaction": {
    "names": [
-    "src/breakable.rs const CLAY_TOKENS: &[&str] = &[\"redware\", \"pottery\", \"pot\", \"urn\", \"vase\", \"jug\", \"pitcher\", \"bowl\", \"cup\", \"plate\"];",
-    "src/breakable.rs const CONTAINER_MODELS: &[(&str, BreakClass)] = &[",
-    "src/breakable.rs const GLASS_TOKENS: &[&str] = &[\"glass\", \"bottle\", \"flask\"];",
-    "src/breakable.rs const HARD_TOKENS: &[&str] = &[",
-    "src/data.rs pub const TAGS: [&str; 7] = [\"lit\", \"locked\", \"burning\", \"wet\", \"charred\", \"door.open\", crate::defs::USER_NPC];",
+    "src/data.rs pub const TAGS: [&str; 12] = [",
     "src/material.rs const CLOTH_TOKENS: &[&str] = &[\"rug\", \"carpet\", \"tapestry\", \"banner\", \"curtain\", \"bedroll\", \"hammock\", \"pillow\", \"sack\"];",
     "src/material.rs const METAL_TOKENS: &[&str] = &[\"metal\", \"iron\", \"steel\", \"silver\", \"gold\", \"brass\", \"dwrv\", \"dwemer\"];",
     "src/material.rs const STONE_TOKENS: &[&str] = &[\"stone\", \"rock\"];",

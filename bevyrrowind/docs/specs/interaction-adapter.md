@@ -201,7 +201,7 @@ noise: crime emits it, `sf_crime_bevy`, crime-locks.md).
 
 ## Breakables (IN38; bash IN37)
 
-- **Set** (owner: everything breakable breaks, pottery too): `CONT` crates, barrels, clay urns and sacks
+- **Set** (owner: everything breakable breaks, pottery too; records since 2026-12-23: `base/records/breakables.ron`, `mw_interaction` `break_class.rs`): `CONT` crates, barrels, clay urns and sacks
   by their model (`contain_crate*`, `contain_de_crate*`, `contain_barrel*`, `contain_urn*`, `contain_sack*`,
   `contain_com_sack*`; BG-42: the ids are `crate_01`, `CharGen_crate_01`, `com_sack_02`...), `MISC` pottery and glass (redware, pots,
   plates, bottles: baked shard sets), decorative `STAT` urns and pots (promoted on the break). A data table in
@@ -213,7 +213,8 @@ noise: crime emits it, `sf_crime_bevy`, crime-locks.md).
   overkill (owner: a vaporised crate leaves little). A locked breakable breaks like any other, lock included.
 - **Crime**: taking a spilled owned item is theft as today (items keep their owner). Breaking an owned object in view
   is the new **vandalism** offence (owner 2026-11-11): crime's row (MWR1), `arg` = the value destroyed (object and
-  lost contents), bounty like theft.
+  lost contents), bounty like theft. Built 2026-12-23 (C14): `Broke` -> `ObjectBroken` -> `OffenceAttempted`, once per break.
+  A record without a value (a crate) counts nothing itself; the bounty's least is 1.
 - **Doors and locks are bashed open, never destroyed** (IN37): the adapter turns Strength and weapon (or fists) into
   the blow force; crime settles `hp`, `Broken` and the offence.
 - **Scripts**: anything with an `OnActivate` or `OnDeath`-like script, or named by any script (`mw_script` index) other

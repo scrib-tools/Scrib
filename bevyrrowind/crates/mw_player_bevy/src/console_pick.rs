@@ -22,7 +22,7 @@ use sf_physics_bevy::PhysicsBody;
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::WorldPosOf;
 
-use crate::{Aimable, FOCUS_LAYERS, Met, first_met};
+use crate::{Aimable, FOCUS_LAYERS, LastOwner, Met, first_met};
 
 /// `console.pick.reach_m`: how far from the camera a click with the console open selects.
 pub const REACH_M: Def<f32> = def!(float "console.pick.reach_m" = 300.0)
@@ -91,7 +91,7 @@ fn cast(
         Met::Body(body) => {
             let visual = loose.iter().find(|(_, b)| b.id == body && b.worldspace == *ws).map(|(e, _)| e);
             let visual = visual.or_else(|| fixed.iter().find(|(_, b)| b.id == body && b.worldspace == *ws).map(|(e, _)| e));
-            (aimable.owner(ws, body), visual)
+            (aimable.owner(ws, body, &mut LastOwner::default(), || ()), visual)
         }
     };
     let placement = handle.map(|h| PlacementId(h.0));

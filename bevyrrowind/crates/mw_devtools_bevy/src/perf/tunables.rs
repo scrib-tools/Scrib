@@ -146,6 +146,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::relations", mw_walkers_bevy::relations::TUNABLES),
     ("mw_walkers_bevy::walkers", mw_walkers_bevy::walkers::TUNABLES),
     ("sf_nav_bevy::residency", mw_walkers_bevy::nav::RING_TUNABLES),
+    ("sf_nav_bevy::rebuild", mw_walkers_bevy::nav::REBUILD_TUNABLES),
     ("sf_nav_bevy::queries", mw_walkers_bevy::nav::QUERY_TUNABLES),
     ("sf_nav_bevy::corridor", mw_walkers_bevy::nav::CORRIDOR_TUNABLES),
     ("sf_nav_bevy::link_view", mw_walkers_bevy::nav::LINK_VIEW_TUNABLES),
@@ -169,8 +170,10 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::cast::bolts", mw_rpg_bevy::cast::bolts::TUNABLES),
     ("mw_rpg_bevy::cast::bolt_look", mw_rpg_bevy::cast::bolt_look::TUNABLES),
     ("sf_rpg::level_up", mw_rpg_bevy::level_up::TUNABLES),
+    ("mw_player_bevy::dummy", mw_player_bevy::dummy::TUNABLES),
     ("mw_player_bevy::sneak_use", mw_player_bevy::sneak_use::TUNABLES),
     ("mw_player_bevy::console_pick", mw_player_bevy::console_pick::TUNABLES),
+    ("sf_ui::legend", mw_rpg_bevy::feel::LEGEND_TUNABLES),
     ("mw_player_bevy::ladder_climb", mw_player_bevy::ladder_climb::TUNABLES),
     ("sf_ui::backdrop", mw_rpg_bevy::player_options::BACKDROP_TUNABLES),
     ("sf_ui::hud_layout", mw_player_bevy::hud::HUD_TUNABLES),
@@ -207,6 +210,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky_bevy::moon", sf_sky_bevy::MOON_TUNABLES),
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
     ("mw_script", mw_script::SCRIPT_TUNABLES),
+    ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

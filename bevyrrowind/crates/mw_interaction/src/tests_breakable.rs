@@ -7,38 +7,43 @@
 use sf_interaction::{BreakAction, TagId};
 use sf_records::RecordId;
 
+use crate::break_class::tests::{SHIPPED, class};
 use crate::breakable::{
-    BreakClass as C, BreakFacts, Breakable, Eligibility as E, Refusal, Source, class_of, classify, damage_rules,
+    BreakFacts, Breakable, Eligibility as E, Refusal, Source, damage_rules,
     destructible_def, kind, material, without_disable_calls,
 };
 use crate::tunables::BreakParams;
 
 /// A `CONT`'s facts from its model path (its id is an editor name that decides nothing, BG-42); a
 /// `MISC`'s or `STAT`'s from its id.
+fn classify(facts: &BreakFacts) -> E {
+    SHIPPED.classify(facts)
+}
+
 fn facts(source: Source, name: &str) -> BreakFacts<'_> {
     let (id, model) = if source == Source::Container { ("any_editor_id", name) } else { (name, "") };
     BreakFacts { source, id, model, organic: false, activate_script: false, named_by_script: false }
 }
 
-fn ok(class: C, spills: bool) -> E {
-    E::Breakable(Breakable { class, spills })
+fn ok(name: &str, spills: bool) -> E {
+    E::Breakable(Breakable { class: class(name), spills })
 }
 
 #[test]
 fn each_class_from_its_record() {
     for (source, id, want) in [
-        (Source::Container, r"o\Contain_crate_01.NIF", ok(C::Crate, true)),
-        (Source::Container, r"o\contain_DE_crate_logo.NIF", ok(C::Crate, true)),
-        (Source::Container, r"o\contain_barrel10.nif", ok(C::Barrel, true)),
-        (Source::Container, "o/Contain_urn_05.NIF", ok(C::Urn, true)),
-        (Source::Container, r"o\Contain_Com_Sack_02.NIF", ok(C::Sack, true)),
-        (Source::Container, r"o\contain_sack00.nif", ok(C::Sack, true)),
-        (Source::Misc, "misc_com_redware_cup", ok(C::Pottery, false)),
-        (Source::Misc, "misc_de_pot_redware_03", ok(C::Pottery, false)),
-        (Source::Misc, "misc_com_bottle_07", ok(C::Glass, false)),
-        (Source::Misc, "misc_de_glass_green_01", ok(C::Glass, false)),
-        (Source::Static, "furn_de_urn_01", ok(C::Urn, false)),
-        (Source::Static, "furn_com_pot_02", ok(C::Pottery, false)),
+        (Source::Container, r"o\Contain_crate_01.NIF", ok("crate", true)),
+        (Source::Container, r"o\contain_DE_crate_logo.NIF", ok("crate", true)),
+        (Source::Container, r"o\contain_barrel10.nif", ok("barrel", true)),
+        (Source::Container, "o/Contain_urn_05.NIF", ok("urn", true)),
+        (Source::Container, r"o\Contain_Com_Sack_02.NIF", ok("sack", true)),
+        (Source::Container, r"o\contain_sack00.nif", ok("sack", true)),
+        (Source::Misc, "misc_com_redware_cup", ok("pottery", false)),
+        (Source::Misc, "misc_de_pot_redware_03", ok("pottery", false)),
+        (Source::Misc, "misc_com_bottle_07", ok("glass", false)),
+        (Source::Misc, "misc_de_glass_green_01", ok("glass", false)),
+        (Source::Static, "furn_de_urn_01", ok("urn", false)),
+        (Source::Static, "furn_com_pot_02", ok("pottery", false)),
     ] {
         assert_eq!(classify(&facts(source, id)), want, "{id}");
     }
@@ -67,7 +72,7 @@ fn chests_hard_materials_and_architecture_stay_out() {
     ] {
         assert_eq!(classify(&facts(source, id)), E::Not, "{id}");
         let f = facts(source, id);
-        assert_eq!(class_of(source, f.id, f.model), None, "{id}");
+        assert_eq!(SHIPPED.class_of(source, f.id, f.model), None, "{id}");
     }
 }
 
@@ -76,12 +81,12 @@ fn chests_hard_materials_and_architecture_stay_out() {
 #[test]
 fn container_class_comes_from_the_model_not_the_id() {
     let cont = |id, model| BreakFacts { id, model, ..facts(Source::Container, "") };
-    assert_eq!(classify(&cont("CharGen_crate_01", r"o\Contain_crate_01.NIF")), ok(C::Crate, true));
-    assert_eq!(classify(&cont("com_sack_02", r"o\Contain_Com_Sack_02.NIF")), ok(C::Sack, true));
+    assert_eq!(classify(&cont("CharGen_crate_01", r"o\Contain_crate_01.NIF")), ok("crate", true));
+    assert_eq!(classify(&cont("com_sack_02", r"o\Contain_Com_Sack_02.NIF")), ok("sack", true));
     assert_eq!(classify(&cont("contain_crate_01", r"o\contain_chest10.nif")), E::Not);
     // A `MISC` keeps its id tokens: the model is not read.
     let pot = BreakFacts { model: r"m\misc_com_wood_bowl_01.nif", ..facts(Source::Misc, "misc_com_redware_cup") };
-    assert_eq!(classify(&pot), ok(C::Pottery, false));
+    assert_eq!(classify(&pot), ok("pottery", false));
 }
 
 /// BG-42: a script's `Disable` of a record is cut out of the text its names come from; every other
@@ -104,17 +109,17 @@ fn disable_calls_are_cut_and_nothing_else() {
 fn organic_and_scripted_records_are_refused() {
     let crate_id = r"o\Contain_crate_01.NIF";
     let organic = BreakFacts { organic: true, ..facts(Source::Container, crate_id) };
-    assert_eq!(classify(&organic), E::Refused(C::Crate, Refusal::Organic));
+    assert_eq!(classify(&organic), E::Refused(class("crate"), Refusal::Organic));
     let scripted = BreakFacts { activate_script: true, ..facts(Source::Container, crate_id) };
-    assert_eq!(classify(&scripted), E::Refused(C::Crate, Refusal::ActivateScript));
+    assert_eq!(classify(&scripted), E::Refused(class("crate"), Refusal::ActivateScript));
     let named = BreakFacts { named_by_script: true, ..facts(Source::Misc, "misc_com_bottle_01") };
-    assert_eq!(classify(&named), E::Refused(C::Glass, Refusal::NamedByScript));
+    assert_eq!(classify(&named), E::Refused(class("glass"), Refusal::NamedByScript));
     // The organic flag is a container's; a refused record's class is still reported.
     let all = BreakFacts { organic: true, activate_script: true, named_by_script: true, ..facts(Source::Container, r"o\Contain_urn_01.NIF") };
-    assert_eq!(classify(&all), E::Refused(C::Urn, Refusal::Organic));
+    assert_eq!(classify(&all), E::Refused(class("urn"), Refusal::Organic));
     // The organic flag means nothing outside `CONT`.
     let misc = BreakFacts { organic: true, ..facts(Source::Misc, "misc_com_redware_plate") };
-    assert_eq!(classify(&misc), ok(C::Pottery, false));
+    assert_eq!(classify(&misc), ok("pottery", false));
 }
 
 #[test]
@@ -122,16 +127,16 @@ fn def_per_class_removes_at_zero_with_its_debris() {
     let p = BreakParams::default();
     // Each base names its own cut set, lowercase (IN1d1).
     for (b, hp, mat, base, spill) in [
-        (Breakable { class: C::Crate, spills: true }, 15.0, material::WOOD, "Contain_Crate_01", BreakAction::SpillContents),
-        (Breakable { class: C::Barrel, spills: true }, 20.0, material::WOOD, "contain_barrel_01", BreakAction::SpillContents),
-        (Breakable { class: C::Urn, spills: true }, 10.0, material::CLAY, "contain_urn_01", BreakAction::SpillContents),
-        (Breakable { class: C::Urn, spills: false }, 10.0, material::CLAY, "contain_urn_01", BreakAction::None),
-        (Breakable { class: C::Sack, spills: true }, 8.0, material::CLOTH, "contain_sack_01", BreakAction::SpillContents),
-        (Breakable { class: C::Pottery, spills: false }, 2.0, material::CLAY, "misc_de_pot_redware_01", BreakAction::None),
-        (Breakable { class: C::Glass, spills: false }, 1.0, material::GLASS, "misc_de_glass_green_01", BreakAction::None),
+        (Breakable { class: class("crate"), spills: true }, 15.0, material::WOOD, "Contain_Crate_01", BreakAction::SpillContents),
+        (Breakable { class: class("barrel"), spills: true }, 20.0, material::WOOD, "contain_barrel_01", BreakAction::SpillContents),
+        (Breakable { class: class("urn"), spills: true }, 10.0, material::CLAY, "contain_urn_01", BreakAction::SpillContents),
+        (Breakable { class: class("urn"), spills: false }, 10.0, material::CLAY, "contain_urn_01", BreakAction::None),
+        (Breakable { class: class("sack"), spills: true }, 8.0, material::CLOTH, "contain_sack_01", BreakAction::SpillContents),
+        (Breakable { class: class("pottery"), spills: false }, 2.0, material::CLAY, "misc_de_pot_redware_01", BreakAction::None),
+        (Breakable { class: class("glass"), spills: false }, 1.0, material::GLASS, "misc_de_glass_green_01", BreakAction::None),
     ] {
-        assert_eq!(b.class.material(), mat, "{b:?}");
-        let d = destructible_def(&RecordId::new(base), b, &p).expect("a def");
+        assert_eq!(b.class.material, mat, "{b:?}");
+        let d = destructible_def(&RecordId::new(base), &b, &p).expect("a def");
         assert_eq!(d.health, hp, "{b:?}");
         assert_eq!(d.stages.len(), 1, "{b:?}");
         let s = &d.stages[0];
@@ -143,15 +148,15 @@ fn def_per_class_removes_at_zero_with_its_debris() {
     // A tuned health is read from the params.
     let tuned = BreakParams { barrel_hp: 33.0, ..p };
     let barrel = RecordId::new("contain_barrel_01");
-    assert_eq!(destructible_def(&barrel, Breakable { class: C::Barrel, spills: true }, &tuned).map(|d| d.health), Some(33.0));
+    assert_eq!(destructible_def(&barrel, &Breakable { class: class("barrel"), spills: true }, &tuned).map(|d| d.health), Some(33.0));
 }
 
 #[test]
 fn damage_rows() {
     let rows = damage_rules(&BreakParams::default());
     let factor = |k: TagId, m: TagId| rows.iter().find(|r| (r.0, r.1) == (k, m)).map(|r| r.2);
-    assert_eq!(rows.len(), 4 * 4 + 1);
-    for m in material::BREAKABLE {
+    assert_eq!(rows.len(), 4 * 8 + 1);
+    for m in crate::Material::ALL.map(crate::Material::tag) {
         assert_eq!(factor(kind::BLUNT, m), Some(1.0));
         assert_eq!(factor(kind::BLADE, m), Some(0.5));
         assert_eq!(factor(kind::ARROW, m), Some(0.25));
@@ -172,12 +177,12 @@ fn damage_rows() {
 #[test]
 fn classic_yields_no_def_and_no_rows() {
     let classic = BreakParams { enabled: false, ..BreakParams::default() };
-    for class in [C::Crate, C::Barrel, C::Urn, C::Sack, C::Pottery, C::Glass] {
-        assert_eq!(destructible_def(&RecordId::new("contain_crate_01"), Breakable { class, spills: true }, &classic), None, "{class:?}");
+    for name in ["crate", "barrel", "urn", "sack", "pottery", "glass"] {
+        assert_eq!(destructible_def(&RecordId::new("contain_crate_01"), &Breakable { class: class(name), spills: true }, &classic), None, "{name}");
     }
     assert!(damage_rules(&classic).is_empty());
     // The verdict itself is the same (the cook's counts do not change).
-    assert_eq!(classify(&facts(Source::Container, r"o\Contain_crate_01.NIF")), ok(C::Crate, true));
+    assert_eq!(classify(&facts(Source::Container, r"o\Contain_crate_01.NIF")), ok("crate", true));
 }
 
 // `IN38b3c`: the spill maths and the `mw.loose` blob.

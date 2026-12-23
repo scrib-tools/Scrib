@@ -13,7 +13,7 @@
 //! 3. One convex hull when the mesh isn't closed or the hull's volume is
 //!    within [`FitSettings::hull_tolerance`] of the closed mesh's.
 //! 4. Else a convex decomposition (parry's V-HACD), at most
-//!    [`FitSettings::max_hulls`] hulls.
+//!    [`FitSettings::max_hulls`] hulls that together hold the whole mesh.
 //!
 //! Every hull keeps at most [`FitSettings::max_hull_vertices`] points
 //! (farthest-point subset of the hull's vertices, then re-hulled): contact
@@ -39,13 +39,14 @@ pub struct FitSettings {
     pub primitive_tolerance: f32,
     /// A single hull may exceed a closed mesh's volume by this fraction.
     pub hull_tolerance: f32,
-    /// Most hulls of a decomposition.
+    /// Most hulls of a decomposition (rounded down to a power of two; under 4, one hull).
     pub max_hulls: u32,
     /// Most vertices per hull.
     pub max_hull_vertices: u32,
     /// Smallest extent per axis, meters (thinner shapes are padded).
     pub min_extent: f32,
-    /// V-HACD voxel resolution.
+    /// V-HACD voxels along the longest side. It only places the cuts (the hulls are the mesh's own
+    /// surface), and gaps narrower than a voxel close.
     pub resolution: u32,
 }
 
@@ -57,7 +58,7 @@ impl Default for FitSettings {
             max_hulls: 8,
             max_hull_vertices: 32,
             min_extent: 0.01,
-            resolution: 64,
+            resolution: 32,
         }
     }
 }
@@ -264,22 +265,39 @@ pub fn fit_render(positions: &[Vec3], triangles: &[[u32; 3]], settings: &FitSett
     if hull_volume <= mesh_volume * (1.0 + settings.hull_tolerance) {
         return single();
     }
-    let params = VHACDParameters {
-        max_convex_hulls: settings.max_hulls,
-        resolution: settings.resolution,
-        ..VHACDParameters::default()
-    };
-    let decomposition = VHACD::decompose(&params, positions, triangles, false);
-    let parts: Vec<ShapePart> = decomposition
-        .compute_convex_hulls(4)
-        .iter()
-        .take(settings.max_hulls as usize)
-        .filter_map(|(points, _)| hull_part(points, settings))
-        .collect();
+    let parts = decompose(positions, triangles, settings);
     if parts.len() < 2 {
         return single();
     }
     BodyShape::finish(parts, BodySource::Decomposition)
+}
+
+/// The mesh as convex pieces, at most [`FitSettings::max_hulls`], no part of it left out.
+///
+/// parry has no merge step: asked for `n` hulls it splits one level deeper than `n` needs and hands
+/// over every leaf, up to twice as many. So it is asked for half, and every leaf is kept. The pieces
+/// are the hulls of the mesh's own surface inside each leaf (as rapier's `convex_decomposition`), not
+/// of the voxels, which stand out of the mesh by up to a voxel.
+fn decompose(positions: &[Vec3], triangles: &[[u32; 3]], settings: &FitSettings) -> Vec<ShapePart> {
+    // Two levels, four leaves, are the fewest parry splits into.
+    if settings.max_hulls < 4 {
+        return Vec::new();
+    }
+    let params = VHACDParameters {
+        max_convex_hulls: (1 << settings.max_hulls.ilog2()) / 2,
+        resolution: settings.resolution,
+        ..VHACDParameters::default()
+    };
+    VHACD::decompose(&params, positions, triangles, true)
+        .voxel_parts()
+        .iter()
+        .filter(|leaf| !leaf.is_empty())
+        .filter_map(|leaf| {
+            let (surface, _) = leaf.compute_exact_convex_hull(positions, triangles);
+            // A leaf whose surface is flat has no hull: its voxels have one.
+            if surface.is_empty() { piece(&leaf.compute_convex_hull(1).0, settings) } else { piece(&surface, settings) }
+        })
+        .collect()
 }
 
 /// The oriented box of a point set (parry's covariance frame), or the
@@ -314,17 +332,41 @@ fn thin_box(points: &[Vec3], settings: &FitSettings) -> Option<ShapePart> {
 
 /// The hull of `points`, at most `max_hull_vertices` vertices.
 fn hull_part(points: &[Vec3], settings: &FitSettings) -> Option<ShapePart> {
-    let Ok((mut hull, _)) = parry3d::transformation::try_convex_hull(points) else { return thin_box(points, settings) };
-    let max = settings.max_hull_vertices.max(8) as usize;
-    if hull.len() > max {
-        let subset = farthest_points(&hull, max);
-        hull = parry3d::transformation::try_convex_hull(&subset).map(|(h, _)| h).unwrap_or(subset);
-    }
+    let Some(hull) = small_hull(points, settings) else { return thin_box(points, settings) };
     let (_, half) = obb(&hull);
     if half.min_element() * 2.0 < settings.min_extent {
         return thin_box(&hull, settings);
     }
-    Some(ShapePart::new(PartShape::Hull(hull.iter().map(Vec3::to_array).collect()), Vec3::ZERO, Quat::IDENTITY))
+    Some(hull_shape(&hull))
+}
+
+/// A piece of a decomposition: the hull of `points`, stretched to the minimum extent where it is
+/// thinner. (The box of [`thin_box`] would give a cup's round foot four corners.)
+fn piece(points: &[Vec3], settings: &FitSettings) -> Option<ShapePart> {
+    let Some(mut hull) = small_hull(points, settings) else { return thin_box(points, settings) };
+    let (frame, half) = obb(&hull);
+    let stretch = (Vec3::splat(settings.min_extent * 0.5) / half.max(Vec3::splat(f32::MIN_POSITIVE))).max(Vec3::ONE);
+    if stretch != Vec3::ONE {
+        for p in &mut hull {
+            *p = frame * (frame.inverse_transform_point(*p) * stretch);
+        }
+    }
+    Some(hull_shape(&hull))
+}
+
+/// The convex hull of `points` cut down to `max_hull_vertices` vertices; `None` when they are flat.
+fn small_hull(points: &[Vec3], settings: &FitSettings) -> Option<Vec<Vec3>> {
+    let (hull, _) = parry3d::transformation::try_convex_hull(points).ok()?;
+    let max = settings.max_hull_vertices.max(8) as usize;
+    if hull.len() <= max {
+        return Some(hull);
+    }
+    let subset = farthest_points(&hull, max);
+    Some(parry3d::transformation::try_convex_hull(&subset).map(|(h, _)| h).unwrap_or(subset))
+}
+
+fn hull_shape(hull: &[Vec3]) -> ShapePart {
+    ShapePart::new(PartShape::Hull(hull.iter().map(Vec3::to_array).collect()), Vec3::ZERO, Quat::IDENTITY)
 }
 
 /// Deterministic farthest-point subset: the six axis extremes, then the point

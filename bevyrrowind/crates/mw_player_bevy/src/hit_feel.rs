@@ -142,13 +142,24 @@ pub(crate) fn held_armour(db: &RecordDb, state: &sf_character::CharacterState) -
     held.filter(|id| matches!(Item::find(db, id), Some(Item::Armor(_)))).cloned().collect()
 }
 
+/// Fixed tick, after `CombatSystems::Apply`: what follows a landed hit (its effect, sounds, noise, tint, skill uses). The set
+/// runs only in a tick with a new hit or hit cue ([`wake_on_hits`]).
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct HitSystems;
+
+/// [`HitSystems`] rests until something landed. The condition reads with cursors of its own in every tick, so its systems,
+/// which keep theirs meanwhile, miss nothing. Called from `combat::add`, once the messages are there.
+pub(crate) fn wake_on_hits(app: &mut App) {
+    app.configure_sets(FixedUpdate, HitSystems.after(CombatSystems::Apply).run_if(on_message::<HitLanded>.or_eager(on_message::<HitFeelCue>)));
+}
+
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
-    app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.after(CombatSystems::Apply));
+    app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.in_set(HitSystems).after(CombatSystems::Apply));
     if let Some(db) = db {
         app.add_message::<FxRequest>()
             .insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db })
             .add_systems(Update, (dress_materials.after(crate::poise::redress_on_change), load_rows))
-            .add_systems(FixedUpdate, show_hits.after(CombatSystems::Apply));
+            .add_systems(FixedUpdate, show_hits.in_set(HitSystems).after(CombatSystems::Apply));
     }
 }
 
@@ -173,7 +184,7 @@ fn load_rows(records: Res<HitFeelRecords>, live: Option<Res<LiveRecords>>, mut d
 
 /// Each landed hit's particles (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn show_hits(
+pub(crate) fn show_hits(
     mut hits: MessageReader<HitLanded>,
     (records, live): (Res<HitFeelRecords>, Option<Res<LiveRecords>>),
     data: Res<CombatData>,
@@ -221,7 +232,7 @@ fn dress_materials(
 }
 
 /// Each hit cue's sounds, on the struck body.
-fn play_hit_sounds(mut cues: MessageReader<HitFeelCue>, mut sounds: MessageWriter<PlaySound>) {
+pub(crate) fn play_hit_sounds(mut cues: MessageReader<HitFeelCue>, mut sounds: MessageWriter<PlaySound>) {
     for cue in cues.read() {
         for s in hit_sounds(cue.material, cue.guard != GuardResult::Unguarded) {
             sounds.write(PlaySound { cue: RecordId::new(s), at: SoundAt::Entity(cue.defender) });

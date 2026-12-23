@@ -46,6 +46,7 @@
 
 pub mod avatar;
 pub mod aiming;
+mod camera_tune;
 pub mod combat;
 pub mod combat_noise;
 pub mod console_pick;
@@ -147,6 +148,10 @@ const ARRIVAL_GROUND_MARGIN_M: f32 = 3.0;
 /// The body moves anyway after waiting this long for its collision, seconds (a cell that never
 /// comes in must not hang the game; the fade's own cap is `FadeTransition::max_hold_secs`).
 const ARRIVAL_WAIT_MAX_SECS: f32 = 10.0;
+/// ... and this long while its collision is still on its way with nothing to stand on yet, seconds: a slow disk is
+/// no hole. The screen is no longer kept black for it.
+// tunables: const (a safety net for broken content, see ARRIVAL_WAIT_MAX_SECS)
+const ARRIVAL_GIVE_UP_SECS: f32 = 30.0;
 /// Ground placement on an arrival release starts this far above the feet, meters (a marker sunk
 /// into the floor still finds its top; `OpenMW` `World::adjustPosition` lifts 20 units).
 const PLACE_ABOVE_M: f32 = 1.0;
@@ -477,7 +482,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 respawn_on_load.before(sf_death_bevy::DeathSystems),
                 arrive,
                 follow_worldspace,
-                fall_guard(),
                 obstacle,
                 controls_active,
                 grab_cursor,
@@ -485,10 +489,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
             )
                 .chain(),
         )
-        .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
+    add_ground_guards::<Physics>(app);
     held::add(app);
     add_focus(app, db);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
@@ -507,6 +511,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     combat::add(app, sheet, &clips);
     encumbrance::add(app);
     dummy::add(app);
+}
+
+/// The guards that keep ground under the player. Before the fade: its cut makes the new worldspace the active one a
+/// frame before [`arrive`] moves the body there, and a guard in between would remember the old spot in the new place.
+fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
+    app.add_systems(
+        Update,
+        (fall_guard(), await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
+    );
 }
 
 /// `iMaxActivateDist` in meters. `OpenMW` `apps/openmw/mwworld/worldimp.cpp`
@@ -874,7 +887,12 @@ fn apply_mode(
             free.enabled = false;
             info!("player: spawned at {:.1?} in {}", here.pos.to_f64(), here.worldspace.as_str());
         }
-        (true, Some(_)) => free.enabled = false,
+        (true, Some(_)) => {
+            // Checked every frame, for whoever switched it on; written only then.
+            if free.enabled {
+                free.enabled = false;
+            }
+        }
         (false, Some(body)) => {
             commands.entity(body).despawn();
             commands.entity(cam).remove::<PlayerCamera>();
@@ -983,7 +1001,8 @@ pub fn arrive(
 
 /// Releases the arrived body ([`AwaitingGround`]) once the collision around its feet is in and
 /// the fade's destination is ready; keeps the screen black meanwhile, so the frozen frames
-/// never show. Gives up after [`ARRIVAL_WAIT_MAX_SECS`]. On release the feet go onto the ground
+/// never show. Gives up after [`ARRIVAL_WAIT_MAX_SECS`], with nothing to stand on while the collision
+/// still loads after [`ARRIVAL_GIVE_UP_SECS`]. On release the feet go onto the ground
 /// below ([`ground_below`]), which seeds `last_ground` and the [`ArrivalSpot`]. Ground further down
 /// leaves the body as is (it falls, or swims). Nothing below at all, a hole or a floor that never
 /// loaded (BG-33): onto the nearest ground in sight ([`near_ground`]), else back to where the
@@ -1005,7 +1024,8 @@ fn await_ground<P: GroundProbe + Resource>(
     // The player body (`arrive`, `guard_fall`); a training dummy waits on its own (`dummy.rs`).
     mut bodies: Query<(Entity, &mut ActionBody), (With<AwaitingGround>, With<PlayerBody>)>,
 ) {
-    if fade.departing().is_some() {
+    if fade.travel_ahead() {
+        *waited = 0.0; // the next arrival has its whole time
         return; // held until it is there
     }
     let Some((entity, mut body)) = bodies.iter_mut().next() else {
@@ -1023,7 +1043,10 @@ fn await_ground<P: GroundProbe + Resource>(
             fade.hold();
             return;
         }
-        warn!("player: no collision at {:.1?} after {ARRIVAL_WAIT_MAX_SECS} s; moving anyway", feet.to_f64());
+        if loading && *waited < ARRIVAL_GIVE_UP_SECS && ground_below(&*probe, feet, &body.params).is_none() {
+            return;
+        }
+        warn!("player: no collision at {:.1?} after {:.0} s; moving anyway", feet.to_f64(), *waited);
     }
     commands.entity(entity).remove::<AwaitingGround>();
     *waited = 0.0;
@@ -1171,12 +1194,18 @@ fn guard_fall(
     let Ok((mut body, waiting)) = bodies.get_mut(entity) else { return };
     let here = body.loco.render_position();
     if body.loco.grounded.is_some() {
-        mode.last_ground = Some(here);
+        // Standing still leaves both unchanged.
+        if mode.last_ground != Some(here) {
+            mode.last_ground = Some(here);
+        }
         if let Some(ws) = active.0.as_ref().filter(|_| !waiting) {
             let yaw = body.loco.motion.yaw;
-            match &mut spot.1 {
-                Some((stood, facing)) if stood.worldspace == *ws => (stood.pos, *facing) = (here, yaw),
-                other => *other = Some((Location::new(ws.clone(), here), yaw)),
+            let known = spot.1.as_ref().is_some_and(|(stood, facing)| stood.worldspace == *ws && (stood.pos, *facing) == (here, yaw));
+            if !known {
+                match &mut spot.1 {
+                    Some((stood, facing)) if stood.worldspace == *ws => (stood.pos, *facing) = (here, yaw),
+                    other => *other = Some((Location::new(ws.clone(), here), yaw)),
+                }
             }
         }
         return;
@@ -1229,17 +1258,19 @@ fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody
 }
 
 /// [`PlayerMode::paused`] switches the player's input context off. A dead body's stays off
-/// (`sf_death_bevy` owns it until the player is back).
+/// (`sf_death_bevy` owns it until the player is back). A comparison every frame, never a test for a
+/// changed mode: others write the activity too (a revive while paused switches it on). Inserted only
+/// when it differs, since every insert is a command, a sync point and an input observer's run.
+#[allow(clippy::type_complexity)] // system parameters
 fn controls_active(
     mode: Res<PlayerMode>,
     mut commands: Commands,
-    bodies: Query<Entity, (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
+    bodies: Query<(Entity, &ContextActivity<PlayerControls>), (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
 ) {
-    if !mode.is_changed() {
-        return;
-    }
-    for body in &bodies {
-        commands.entity(body).insert(ContextActivity::<PlayerControls>::new(!mode.paused));
+    for (body, activity) in &bodies {
+        if **activity == mode.paused {
+            commands.entity(body).insert(ContextActivity::<PlayerControls>::new(!mode.paused));
+        }
     }
 }
 
@@ -1502,17 +1533,59 @@ impl Aimable<'_, '_> {
     }
 
     /// The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
-    /// keeps placement -> body).
-    fn owner(&self, worldspace: &WorldspaceId, body: BodyId) -> Option<ScriptHandle> {
+    /// keeps placement -> body, `last` the way back; `scanned` is told when that took the walk over all of them).
+    fn owner(&self, worldspace: &WorldspaceId, body: BodyId, last: &mut LastOwner, scanned: impl FnOnce()) -> Option<ScriptHandle> {
         if let Some(b) = self.listed.get(worldspace, body) {
             return Some(ScriptHandle(b.placement.0));
         }
-        let s = self.streaming.as_deref()?;
-        self.placements
-            .loaded
-            .iter()
-            .find(|(h, p)| p.worldspace == worldspace.as_str() && s.body(worldspace, PlacementId(h.0)) == Some(body))
-            .map(|(h, _)| *h)
+        last.of(body, worldspace, &self.placements, self.streaming.as_ref()?, scanned)
+    }
+}
+
+/// Whose body the focus ray hit last, so that [`update_focus`] walks the loaded placements once per thing looked at and not
+/// once per frame (`PhysicsStreaming` answers placement -> body only).
+#[derive(Default)]
+pub(crate) struct LastOwner(Option<(BodyId, Owner)>);
+
+pub(crate) enum Owner {
+    /// Asked again on every use whether it is loaded here and still has this body: a body's id says nothing by itself (each
+    /// worldspace counts its own, a rebuilt one starts over), the two maps do.
+    Placement(ScriptHandle),
+    /// No loaded placement of this worldspace has the body (a splinter of a broken thing). True for exactly as long as nobody
+    /// has written the loaded placements or the streamed bodies since: their change ticks, compared rather than `is_changed`,
+    /// which would miss a write during a frame that never got here (a menu, a fade). In the game something writes them every
+    /// frame, so such a body is searched for every frame, as ever; nobody can say sooner that its placement came.
+    Nobody(WorldspaceId, [bevy_ecs::change_detection::Tick; 2]),
+}
+
+/// How often [`LastOwner`] walked the loaded placements.
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct OwnerScans(usize);
+
+impl LastOwner {
+    /// The loaded placement of `ws` whose body is `body`; `scanned` is told when that took the walk over all of them.
+    fn of(
+        &mut self,
+        body: BodyId,
+        ws: &WorldspaceId,
+        placements: &Res<ScriptPlacements>,
+        streaming: &Res<PhysicsStreaming>,
+        scanned: impl FnOnce(),
+    ) -> Option<ScriptHandle> {
+        let has = |h: ScriptHandle| streaming.body(ws, PlacementId(h.0)) == Some(body);
+        let written = [placements.last_changed(), streaming.last_changed()];
+        match &self.0 {
+            Some((b, Owner::Placement(h))) if *b == body && has(*h) && placements.loaded.get(h).is_some_and(|p| p.worldspace == ws.as_str()) => {
+                return Some(*h);
+            }
+            Some((b, Owner::Nobody(w, seen))) if *b == body && w == ws && *seen == written => return None,
+            _ => {}
+        }
+        scanned();
+        let found = placements.loaded.iter().find(|(h, p)| p.worldspace == ws.as_str() && has(**h)).map(|(h, _)| *h);
+        self.0 = Some((body, found.map_or_else(|| Owner::Nobody(ws.clone(), written), Owner::Placement)));
+        found
     }
 }
 
@@ -1535,6 +1608,8 @@ fn update_focus(
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
     localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
+    mut last: Local<LastOwner>,
+    #[cfg(test)] mut scans: Option<ResMut<OwnerScans>>,
 ) {
     focus.target = None;
     focus.hit = None;
@@ -1553,7 +1628,14 @@ fn update_focus(
     let arm = camera.and_then(PlayerCamera::pose).map_or(0.0, |p| p.arm_length);
     let reach = activation.reach_m;
     let (shapes, dead) = aimable.actor_shapes(&here, reach + arm + 2.0);
-    let owner = |body: BodyId| aimable.owner(&here.worldspace, body);
+    let owner = |body: BodyId| {
+        aimable.owner(&here.worldspace, body, &mut last, || {
+            #[cfg(test)]
+            if let Some(n) = scans.as_mut() {
+                n.0 += 1;
+            }
+        })
+    };
     let world = aimable.physics.world(&here.worldspace);
     let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
@@ -1601,7 +1683,7 @@ pub(crate) fn focus_ray(
     dir: Vec3,
     arm: f32,
     max: f32,
-    owner: impl Fn(BodyId) -> Option<ScriptHandle>,
+    owner: impl FnOnce(BodyId) -> Option<ScriptHandle>,
     actors: &[ActorShape],
 ) -> Option<(ScriptHandle, f32)> {
     let (met, distance) = first_met(world, FOCUS_LAYERS, eye.offset(dir * arm), dir, max, actors)?;
@@ -1713,6 +1795,10 @@ pub(crate) fn floor_below(world: &PhysicsWorld, eye: WorldPos, head_room: f32) -
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_focus;
+#[cfg(test)]
+mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]

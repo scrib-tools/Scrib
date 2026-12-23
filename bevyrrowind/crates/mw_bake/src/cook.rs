@@ -36,7 +36,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sf_bake::{BakeError, Baker, Digest, Inputs, Manifest, PlanCx, ProductKey, RunCx, Step, Store};
+use sf_bake::{BakeError, Baker, Digest, Inputs, Manifest, ObjectTail, PlanCx, ProductKey, RunCx, Step, Store};
 use sf_texture::ktx2_out::is_block_aligned;
 use sf_texture::{
     AlphaUse, Bc7Quality, BlockFormat, Channel, ChannelMap, PackProfile, PackRole, Rewrap, Role as TexRole, SkipReason, SourceY, SuffixRule,
@@ -728,12 +728,30 @@ fn product(ktx2: Vec<u8>, meta: &CookMeta) -> Result<Vec<u8>, postcard::Error> {
     Ok(out)
 }
 
+/// Where the meta starts in a [`product`] of `total` bytes that ends in `word`: the KTX2 bytes, the meta, the meta's
+/// length as a little-endian u32. `None`: no such product.
+fn meta_start(total: u64, word: [u8; 4]) -> Option<u64> {
+    total.checked_sub(4)?.checked_sub(u64::from(u32::from_le_bytes(word)))
+}
+
 /// The KTX2 length and the meta of a `texture.cook` object.
 pub fn split_product(bytes: &[u8]) -> Option<(usize, CookMeta)> {
-    let len_at = bytes.len().checked_sub(4)?;
-    let len = u32::from_le_bytes(bytes[len_at..].try_into().ok()?) as usize;
-    let meta_at = len_at.checked_sub(len)?;
-    Some((meta_at, postcard::from_bytes(&bytes[meta_at..len_at]).ok()?))
+    let (rest, word) = bytes.split_last_chunk::<4>()?;
+    let meta_at = usize::try_from(meta_start(bytes.len() as u64, *word)?).ok()?;
+    Some((meta_at, postcard::from_bytes(&rest[meta_at..]).ok()?))
+}
+
+/// The meta of a `texture.cook` object, read from its end only (an object is megabytes, its meta a few bytes); `None`
+/// as [`split_product`]'s.
+fn tail_meta(product: &mut ObjectTail) -> std::io::Result<Option<CookMeta>> {
+    let total = product.object_len();
+    if total < 4 {
+        return Ok(None);
+    }
+    let word = product.last(4)?.try_into().map_err(|_| std::io::ErrorKind::UnexpectedEof)?;
+    let Some(start) = meta_start(total, word) else { return Ok(None) };
+    // `split_product` over the meta and its length alone.
+    Ok(split_product(&product.last(total - start)?).map(|(_, meta)| meta))
 }
 
 /// `texture.cook`: [`cook_texture`] one planned winner.
@@ -813,8 +831,7 @@ impl Step for MetaStep {
 
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let key = || ProductKey::new(META_STEP, subject);
-        let bytes = cx.product(COOK_STEP, subject)?;
-        let (_, meta) = split_product(&bytes).ok_or_else(|| BakeError::step(&key(), "cook product has no meta"))?;
+        let meta = tail_meta(&mut cx.product_tail(COOK_STEP, subject)?)?.ok_or_else(|| BakeError::step(&key(), "cook product has no meta"))?;
         postcard::to_stdvec(&meta).map_err(|e| BakeError::step(&key(), e))
     }
 }
@@ -874,8 +891,7 @@ impl Step for DepthMetaStep {
 
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let key = || ProductKey::new(DEPTH_META_STEP, subject);
-        let bytes = cx.product(DEPTH_STEP, subject)?;
-        let (_, meta) = split_product(&bytes).ok_or_else(|| BakeError::step(&key(), "depth product has no meta"))?;
+        let meta = tail_meta(&mut cx.product_tail(DEPTH_STEP, subject)?)?.ok_or_else(|| BakeError::step(&key(), "depth product has no meta"))?;
         postcard::to_stdvec(&meta).map_err(|e| BakeError::step(&key(), e))
     }
 }
@@ -1352,15 +1368,14 @@ impl VfsSource for CookedTextureLayer {
     }
 }
 
-/// The length of a product before its meta trailer ([`split_product`]'s layout: bytes, meta,
-/// meta length as a little-endian u32), read from the end of `product` without reading the rest.
+/// The length of a product before its meta trailer ([`meta_start`]), read from the end of `product` without reading the rest.
 fn product_len(product: &mut sf_vfs::FileWindow) -> Option<u64> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let total = product.len();
     product.seek(SeekFrom::Start(total.checked_sub(4)?)).ok()?;
     let mut word = [0u8; 4];
     product.read_exact(&mut word).ok()?;
-    total.checked_sub(4)?.checked_sub(u64::from(u32::from_le_bytes(word)))
+    meta_start(total, word)
 }
 
 /// The normal-map companions the mounted layer serves ([`COMPANIONS_PATH`]): base reference stem

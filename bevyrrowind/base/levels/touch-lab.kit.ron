@@ -12,6 +12,11 @@ Kit(
       Slider( id: "motion_s", label: "Lever's way over and back", tunable: "interact.motion.move_s", min: 0, max: 2, step: 0.05, unit: "s" ),
       Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
     ]),
+    ( name: "Things that break", rows: [
+      Slider( id: "crate_hp", label: "Crate holds", tunable: "mw.rules.interaction.break_crate_hp", min: 1, max: 60, step: 1 ),
+      Slider( id: "barrel_hp", label: "Barrel holds", tunable: "mw.rules.interaction.break_barrel_hp", min: 1, max: 60, step: 1 ),
+      Slider( id: "low", label: "A swing also meets what stands this much lower", tunable: "interact.blow.low_m", min: 0, max: 2, step: 0.05, unit: "m" ),
+    ]),
     ( name: "Screens", rows: [
       Toggle( id: "brewing", label: "The brewing table works", tunable: "alchemy.enabled" ),
     ]),
@@ -44,6 +49,12 @@ Kit(
       "Is it clear how to stop, and does it stop at once each way?",
       "Does the sound go on as long as you play, and fade when you stop?",
       "Is it silent after the load?",
+    ]),
+    ( id: "IN-BREAK", look_for: "south-east of where you start stand a crate, a barrel and a stand with a pot and a cup: draw the club and hit each until it breaks; put the club away and use your fists or the bow from the bag on what is left; save and load after the first one", questions: [
+      "Does each thing you hit break, and is it gone at once, so that you can walk where it stood?",
+      "Does what was in the barrel lie on the ground, and can you take it?",
+      "Is the number of hits right for a crate, a barrel and a pot?",
+      "After the load, is what you broke still gone and the loot still there?",
     ]),
   ],
 )

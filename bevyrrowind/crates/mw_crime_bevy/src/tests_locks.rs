@@ -55,7 +55,7 @@ fn hold(app: &mut App, db: &RecordDb, uses: i64) {
 pub(crate) fn thief(db: &Arc<RecordDb>, skill: f32) -> App {
     let mut app = app(db.clone());
     app.insert_resource(Rpg::new(db.clone()).expect("an Rpg over the install"));
-    app.world_mut().spawn((PlayerBody, InteractionUser { user: sf_interaction::UserKey::Player(HOST_KEY), actor: PLAYER, priority: 0, tags: <_>::default() }));
+    app.world_mut().spawn((PlayerBody, InteractionUser { user: UserKey::Player(HOST_KEY), actor: PLAYER, priority: 0, tags: <_>::default() }));
     app.update();
     // The game's stat table, rules and new player, from the stats plugin (its own systems are not run here).
     let mut stats = App::new();

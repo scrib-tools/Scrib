@@ -647,3 +647,99 @@ fn key_glyphs_follow_the_keyboard() {
         assert!(!k.key_names.learn(key, text), "{key}");
     }
 }
+
+/// A game update put a new action on a button the player had given to another one: the new action starts without it, says
+/// so once, and is not written down, so freeing the button brings its default back at the next start.
+#[test]
+fn a_default_gives_way_to_what_the_player_saved() {
+    let old: BTreeMap<String, toml::Table> = toml::from_str("[gameplay]\nwhistle = { gamepad = [\"pad:DPadDown\"] }").unwrap();
+    let updated = || {
+        let mut k = keymap();
+        for def in [
+            ActionDef::button("gameplay", "whistle", ["key:KeyV"]),
+            ActionDef::button("gameplay", "lantern", ["key:KeyL", "pad:DPadDown"]),
+            ActionDef::button("gameplay", "dodge", ["pad:DPadDown", "pad:North"]).slots(2, 2),
+            ActionDef::button("ui", "list_next", ["pad:DPadDown"]),
+        ] {
+            k.register(def).unwrap();
+        }
+        // Dodge and lantern may share; dodge and whistle may not.
+        k.allow_shared(game("dodge"), game("lantern"));
+        k
+    };
+    let pad = |k: &Keymap, a: &str| k.bound(&game(a), Device::Gamepad).to_vec();
+    let mut k = updated();
+    let issues = k.load_tables(&old);
+    assert_eq!(issues.iter().map(|i| &i.action).collect::<Vec<_>>(), [&game("lantern"), &game("dodge")], "{issues:?}");
+    assert!(issues[0].to_string().contains("pad:DPadDown") && issues[0].message.contains("whistle"), "{}", issues[0]);
+    assert_eq!(pad(&k, "whistle"), ["pad:DPadDown"]);
+    assert!(pad(&k, "lantern").is_empty());
+    assert_eq!(k.bound(&game("lantern"), Device::Kbm), ["key:KeyL"], "the other device stays");
+    assert_eq!(pad(&k, "dodge"), ["pad:North"], "its other default stays");
+    assert_eq!(k.bound(&ui("list_next"), Device::Gamepad), ["pad:DPadDown"], "never live together: no clash");
+    assert!(k.conflicts_of(&game("whistle"), "pad:DPadDown").is_empty());
+    let row = k.rows(None).into_iter().find(|r| r.action == game("lantern")).unwrap();
+    assert!(row.modified && !row.conflicted && row.slots[1].iter().all(Option::is_none), "the screen shows it unbound: {row:?}");
+
+    // Saving and loading again changes nothing.
+    assert_eq!(k.to_tables(), old);
+    // The player moves the whistle: the lantern is back at the next start.
+    k.set(&game("whistle"), Device::Gamepad, &["pad:Mode"]).unwrap();
+    let mut next = updated();
+    assert_eq!(next.load_tables(&k.to_tables()), []);
+    assert_eq!((pad(&next, "lantern"), pad(&next, "dodge")), (vec!["pad:DPadDown".to_owned()], vec!["pad:DPadDown".to_owned(), "pad:North".to_owned()]));
+    // Resetting everything leaves nothing to save.
+    next.load_tables(&old);
+    next.reset_all(None);
+    assert!(next.to_tables().is_empty());
+}
+
+/// Two actions the player put on one button on purpose ("keep both") stay there: both are written down.
+#[test]
+fn keeping_both_survives_the_profile() {
+    let mut k = keymap();
+    let p = k.propose(&slot(game("jump"), Device::Gamepad, 0), "pad:West").unwrap();
+    assert_eq!(p.conflicts.len(), 1);
+    k.apply(&p, Resolution::KeepBoth).unwrap();
+    let tables = k.to_tables();
+    let mut again = keymap();
+    assert_eq!(again.load_tables(&tables), []);
+    for action in ["jump", "use"] {
+        assert_eq!(again.bound(&game(action), Device::Gamepad), ["pad:West"], "{action}");
+    }
+    assert_eq!(again.to_tables(), tables);
+}
+
+/// A required action keeps its last input, and the clash stays on the screen; saved and loaded again it is the same.
+#[test]
+fn a_required_action_never_gives_its_last_input_away() {
+    let tables: BTreeMap<String, toml::Table> =
+        toml::from_str("[ui]\ntab_next = { kbm = [\"key:Escape\", \"key:Backspace\"], gamepad = [\"pad:East\"] }").unwrap();
+    let mut k = keymap();
+    // Three clashes on `back`, one on `open_menu`; two of the four are a last input.
+    assert_eq!(k.load_tables(&tables).len(), 4);
+    assert_eq!(k.bound(&ui("back"), Device::Kbm), ["key:Backspace"]);
+    assert_eq!(k.bound(&ui("back"), Device::Gamepad), ["pad:East"]);
+    assert_eq!(k.conflicts_of(&ui("tab_next"), "pad:East").len(), 1);
+    let mut again = keymap();
+    again.load_tables(&k.to_tables());
+    for (a, b) in k.rows(None).iter().zip(again.rows(None)) {
+        assert_eq!(*a, b);
+    }
+    assert_eq!(again.to_tables(), k.to_tables());
+}
+
+/// An action registered after the profile was read plays by the same rule, whichever of the two the profile names.
+#[test]
+fn a_late_action_gives_way_too() {
+    let tables: BTreeMap<String, toml::Table> =
+        toml::from_str("[gameplay]\njump = { gamepad = [\"pad:North\"] }\nmod_kick = { gamepad = [\"pad:West\"] }").unwrap();
+    let mut k = keymap();
+    assert_eq!(k.load_tables(&tables), []);
+    assert_eq!(k.register(ActionDef::button("gameplay", "mod_roll", ["pad:North"])).unwrap().len(), 1);
+    assert!(k.bound(&game("mod_roll"), Device::Gamepad).is_empty());
+    assert_eq!(k.register(ActionDef::button("gameplay", "mod_kick", ["pad:DPadUp"])).unwrap().len(), 1);
+    assert_eq!(k.bound(&game("mod_kick"), Device::Gamepad), ["pad:West"]);
+    assert!(k.bound(&game("use"), Device::Gamepad).is_empty());
+    assert_eq!(k.to_tables(), tables);
+}

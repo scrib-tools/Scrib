@@ -15,11 +15,11 @@ use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_text::TextColor;
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::Activate;
+use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, label, part, part_as, role, text_px};
+use crate::widgets::{ScreenColors, button, centred_window, label, part, part_as, role, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH};
 use crate::{is_target, on_target, screen_of};
 
 /// The rest window's width (px); a layout constant.
@@ -175,19 +175,22 @@ pub(crate) fn spawn_rest_screen(mut commands: Commands, colors: Res<ScreenColors
                     padding: UiRect::all(Val::Px(16.0)),
                     row_gap: Val::Px(8.0),
                     width: text_px(REST_WIDTH),
-                    max_width: Val::Percent(100.0),
-                    max_height: Val::Percent(100.0),
+                    max_width: WINDOW_MAX_WIDTH,
+                    max_height: WINDOW_MAX_HEIGHT,
+                    // Long words on a small screen: the whole window scrolls.
+                    overflow: Overflow::scroll_y(),
                     ..Node::default()
                 }),
                 BackgroundColor(colors.panel),
+                ScrollArea,
                 ChildOf(root),
             ))
             .id();
-        let heading = commands.spawn((label("sf-rest-heading", screen.model.heading.clone(), &colors), ChildOf(window))).id();
-        let note = commands.spawn((label("sf-rest-note", screen.model.note.clone(), &colors), ChildOf(window))).id();
-        let hours = commands.spawn((label("sf-rest-hours", screen.model.hours_line.clone(), &colors), ChildOf(window))).id();
+        let heading = commands.spawn((label("sf-rest-heading", screen.model.heading.clone(), &colors), Node { flex_shrink: 0.0, ..Node::default() }, ChildOf(window))).id();
+        let note = commands.spawn((label("sf-rest-note", screen.model.note.clone(), &colors), Node { flex_shrink: 0.0, ..Node::default() }, ChildOf(window))).id();
+        let hours = commands.spawn((label("sf-rest-hours", screen.model.hours_line.clone(), &colors), Node { flex_shrink: 0.0, ..Node::default() }, ChildOf(window))).id();
         let list = commands
-            .spawn((part("sf-rest-entries"), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..Node::default() }, ChildOf(window)))
+            .spawn((part("sf-rest-entries"), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_shrink: 0.0, ..Node::default() }, ChildOf(window)))
             .id();
         commands.entity(root).insert(RestScreenParts { heading, note, hours, entries: KeyedChildren::new(list), seen: None });
     }

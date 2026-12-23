@@ -9,6 +9,7 @@ use crate::active::{ActorRef, EffectIdAlloc, InstanceFlags, InstanceId, ItemKey,
 use crate::book::{BookRejection, GameMinutes};
 use crate::def::{ArgRef, CureFilter, EffectKey, Tag};
 use crate::rules::CastFailReason;
+use crate::trigger::TriggerFact;
 
 /// How an entry is delivered. E1 lands every entry on the op's target; delivery filters come
 /// with casting (E3) and area landing (E5).
@@ -57,7 +58,8 @@ pub enum EndReason {
 
 /// One change to an [`crate::ActiveSet`] (and, from E3, its owner's [`crate::SpellBook`]).
 /// E1: landing, ending and skipping time; E3: casting, the book, cures and request answers.
-/// Waiting ops are in saves: new variants and fields go last, and any other change raises the version of the save's section.
+/// Waiting ops are in saves, which name no fields: a new variant goes last, and any other change (a new field too) raises
+/// the version of the save's section.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant, reason = "short-lived per-tick op lists; boxing would change the public op shape")]
 pub enum EffectOp {
@@ -109,6 +111,22 @@ pub enum EffectOp {
     /// A request handler's answer (effects.md "Request"): the effect cannot act, so it ends as
     /// `Invalid` and no `End` request follows. Unknown instance or effect: a no-op.
     Invalidate { instance: InstanceId, index: u8 },
+    /// A trigger of the target fired (magic.md "Triggers"): it delivers `source` of the table as a cast would, without
+    /// book, cost or chance. Touch entries go to `target`, and what flies is aimed at it.
+    Release { source: RecordId, item: Option<ItemKey>, target: Option<ActorRef>, rolls: RollSeed, depth: u8 },
+    /// An `Inflict` that came of a release: `depth` releases led to it.
+    Land {
+        source: SourceRef,
+        class: SourceClass,
+        caster: Option<ActorRef>,
+        entries: EffectList,
+        flags: InstanceFlags,
+        rolls: RollSeed,
+        depth: u8,
+    },
+    /// A `Cast` that a [`crate::CastClock`] released: `pulse` counts the releases of one held cast from 0, and those after
+    /// the first ask for no cooldown but set it anew.
+    Pulse { source: RecordId, target: Option<ActorRef>, rolls: RollSeed, pulse: u16 },
 }
 
 /// The request phase of a [`crate::Archetype::Request`] effect. `Tick` comes with periodic
@@ -129,18 +147,21 @@ pub struct Delivery {
     pub entries: EffectList,
     /// The cast's seed: the same cast lands the same rolls.
     pub rolls: RollSeed,
+    /// Whom to fly at; `None`: wherever the caster aims.
+    pub aim: Option<ActorRef>,
+    /// How many releases led here ([`EffectOp::Release`]); 0: a cast or a blow.
+    pub depth: u8,
 }
 
 impl Delivery {
     /// The op that lands these entries on one target.
     pub fn inflict(&self) -> EffectOp {
-        EffectOp::Inflict {
-            source: self.source.clone(),
-            class: self.class,
-            caster: Some(self.caster),
-            entries: self.entries.clone(),
-            flags: InstanceFlags::default(),
-            rolls: self.rolls,
+        let Self { source, class, caster, entries, rolls, depth, aim: _ } = self.clone();
+        let (caster, flags) = (Some(caster), InstanceFlags::default());
+        if depth == 0 {
+            EffectOp::Inflict { source, class, caster, entries, flags, rolls }
+        } else {
+            EffectOp::Land { source, class, caster, entries, flags, rolls, depth }
         }
     }
 }
@@ -215,6 +236,8 @@ pub struct EffectOut {
     pub events: Vec<EffectEvent>,
     /// Work for game code: `Request` effects, touch and target deliveries (E3).
     pub requests: Vec<EffectRequest>,
+    /// One `Lands` for each landing by somebody that had an effect, for [`crate::fire`].
+    pub facts: Vec<TriggerFact>,
 }
 
 impl EffectOut {
@@ -222,6 +245,7 @@ impl EffectOut {
         self.stat_ops.clear();
         self.events.clear();
         self.requests.clear();
+        self.facts.clear();
     }
 }
 

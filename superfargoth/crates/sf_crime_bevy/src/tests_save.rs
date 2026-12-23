@@ -89,3 +89,23 @@ fn an_absent_players_law_is_kept_and_handed_over_when_it_joins() {
     assert_eq!(b.world().resource::<StolenLedgers>().get(p2).map(|l| l.stolen_count(&rid("silver_cup"))), Some(2));
     let _ = &mut a;
 }
+
+/// What was made in play has no base, before a save or after: its owner is known all the same, and saved again as it is.
+#[test]
+fn a_spilled_piece_keeps_its_owner_over_a_load() {
+    let (chest, piece, free) = (PlacementId(98), PlacementId(97), PlacementId(96));
+    let ownership = sf_crime::Ownership { owner: sf_crime::Owner::Actor(sf_rpg::ActorKey(12)), lifted_by: None };
+    let trap = TrapState { source: Some(rid("trap_frost")) };
+    let mut laws = ObjectLaws::default();
+    laws.insert_base(chest, ObjectLaw { ownership: ownership.clone(), trap, ..ObjectLaw::default() });
+    laws.pass_on(chest, piece);
+    laws.pass_on(free, PlacementId(95));
+    let whose = ObjectLaw { ownership, ..ObjectLaw::default() };
+    assert_eq!((laws.get(piece), laws.get(PlacementId(95))), (Some(&whose), None));
+    let saved = laws.overlay();
+    let mut loaded = ObjectLaws::default();
+    loaded.restore(saved.clone());
+    assert_eq!((loaded.get(piece), loaded.overlay()), (Some(&whose), saved));
+    loaded.restore(Vec::new());
+    assert!(loaded.get(piece).is_none(), "a save from before it broke");
+}

@@ -35,19 +35,8 @@ pub(crate) fn stage(what: &'static str) -> impl Fn(Error) -> NavError {
     move |e| NavError::Backend(format!("tile bake, {what}: {e}"))
 }
 
-fn check_input(input: &TileInput, cfg: &BuildConfig) -> Result<(), NavError> {
+fn check_input(input: &TileInput) -> Result<(), NavError> {
     let bad = |r: String| Err(NavError::InvalidConfig(r));
-    let c = &cfg.class;
-    let ok = c.radius >= 0.0
-        && c.height > 0.0
-        && c.max_climb >= 0.0
-        && (0.0..90.0).contains(&c.max_slope_deg);
-    if !ok {
-        return bad(format!(
-            "agent class {:?}: bad radius, height, climb or slope",
-            c.id
-        ));
-    }
     if input.tri_areas.len() != input.tris.len() {
         return bad(format!(
             "{} triangles but {} triangle areas",
@@ -85,7 +74,7 @@ pub(crate) fn build_tile(
     report: &mut LinkReport,
 ) -> Result<Vec<u8>, NavError> {
     cfg.validate()?;
-    check_input(input, cfg)?;
+    check_input(input)?;
     if input.tris.is_empty() {
         return Ok(Vec::new());
     }

@@ -6,7 +6,7 @@
 //! walking time: the straight leg from where the agent stands to the next approach point at
 //! [`RouteRules::speed_mps`], plus the link's traverse time ([`TraverseTimes`], per
 //! [`LinkKind`]), then the straight leg in the next space, and so on to the goal. The in-space
-//! cost is the straight-line distance between points (like the HPA* stub) until the coarse graph
+//! cost is the straight-line distance between points (like the HPA* stub) until the route graph
 //! (NV12) gives each space its own travel times.
 //!
 //! Door state (open, closed, locked) comes from the host per query; a locked link is refused
@@ -303,7 +303,7 @@ impl WorldGraph {
 
     /// The cheapest route from `from` to `to` in walking time, or `None` when no passable chain
     /// of links joins their worldspaces (or `rules.speed_mps` isn't positive). Same worldspace:
-    /// an empty route costing the straight walk (in-space connectivity is the coarse graph's,
+    /// an empty route costing the straight walk (in-space connectivity is the route graph's,
     /// NV12). `door_state` is the host's current state of each link.
     pub fn route(
         &self,

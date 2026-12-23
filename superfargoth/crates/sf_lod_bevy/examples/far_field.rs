@@ -443,11 +443,12 @@ fn bake() -> Baked {
     baker.register(MeshCookStep { importers, settings: CookSettings::default(), tangents: None });
     let count = generated.count;
     WorldBake::new(Arc::new(Source(generated.regions)), IndexParams::default()).register(&mut baker);
-    FarBake::new(Arc::new(ExampleFar), FarBakeSettings::default()).register(&mut baker);
+    let far_bake = FarBake::new(Arc::new(ExampleFar), FarBakeSettings::default());
+    far_bake.register(&mut baker);
     let keys: Vec<ProductKey> = paths.iter().map(|p| ProductKey::new(MeshCookStep::ID, p.as_str())).collect();
     let cooked = baker.bake(&keys);
     let world = WorldBake::bake_worldspaces(&baker, &[exterior()]);
-    let far = FarBake::bake_worldspaces(&baker, &[exterior()]);
+    let far = far_bake.bake_worldspaces(&baker, &[exterior()]);
     for (key, err) in cooked.failures().chain(world.failures()).chain(far.failures()) {
         eprintln!("bake failed: {key}: {err}");
     }

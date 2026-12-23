@@ -71,8 +71,8 @@
 //!   `IndexChange::Remove` with `OwnerDestroyed`. A [`DestructRest`] restores a saved state.
 //! - Debris (`IN1c`, `physics` feature, `debris` module docs): every client spawns a break's
 //!   cosmetic pieces from its seed within `interact.debris.lod_m` of `PhysicsFocus`, capped at
-//!   `interact.debris.awake_max` (oldest fade first), faded on sleep or after `fade_s`, shrunk over
-//!   `shrink_s`, despawned. Never saved, never gameplay.
+//!   `interact.debris.awake_max` (oldest fade first), faded on sleep or after `fade_s`, sunk over
+//!   `sink_s` at their full size, despawned. Never saved, never gameplay.
 //! - Impacts (`IN4b`, `physics` feature, `impact` module docs): a gated physics contact
 //!   (`interact.impact.*`) is a [`PropDamage`] of kind `impact` on each registered side it touches.
 //!   Its culprit (`IN4c`) is the user who threw either body, while it flies (`impact::Thrown`). A body that hits a
@@ -122,6 +122,8 @@ use smallvec::SmallVec;
 
 pub mod activate;
 pub mod bash;
+#[cfg(feature = "physics")]
+pub mod blow;
 pub mod data;
 #[cfg(feature = "physics")]
 pub mod debris;
@@ -244,6 +246,8 @@ pub use furniture::{
 pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
 pub use focus::{FocusCandidates, FocusOwnedSystems, FocusState, InteractInput, InteractionCommits, PlayerFocus, TakeOffences};
 pub use forget::forget_world;
+#[cfg(feature = "physics")]
+pub use blow::{BLOW_LAYERS, Blow, BlowId, BlowLanded, BlowSystems, BlowWay};
 #[cfg(feature = "physics")]
 pub use impact::{CharacterStruck, ImpactCursor, ImpactSystems, StrikeSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
@@ -443,10 +447,10 @@ pub const DEBRIS_FADE_S: Def<f32> = pres(def!(float "interact.debris.fade_s" = 8
     .range(1.0, 60.0)
     .unit(Unit::Seconds)
     .help("A debris piece fades on sleep or this long after spawning (Chaos sleep removal; IN1c)"));
-pub const DEBRIS_SHRINK_S: Def<f32> = pres(def!(float "interact.debris.shrink_s" = 0.5)
+pub const DEBRIS_SINK_S: Def<f32> = pres(def!(float "interact.debris.sink_s" = 0.5)
     .range(0.1, 3.0)
     .unit(Unit::Seconds)
-    .help("A fading debris piece scales to zero over this, then despawns (Chaos scale on removal; IN1c)"));
+    .help("A fading debris piece sinks out of sight over this, its size kept, then despawns (BG-155)"));
 pub const DEBRIS_SPEED_MPS: Def<f32> = pres(def!(float "interact.debris.speed_mps" = 2.5)
     .range(0.0, 10.0)
     .help("Launch speed of a debris piece away from the hit, m/s (IN1c)"));
@@ -589,6 +593,10 @@ pub const BASH_REACH_M: Def<f32> = gp(def!(float "interact.bash.reach_m" = 2.0)
     .range(0.5, 4.0)
     .unit(Unit::Meters)
     .help("A pending blow lands only with the user's feet within this of the target point (IN37b)"));
+pub const BLOW_LOW_M: Def<f32> = gp(def!(float "interact.blow.low_m" = 1.6)
+    .range(0.0, 3.0)
+    .unit(Unit::Meters)
+    .help("How far below the way of a swing a breakable object is still met; 0 = only on the way itself (C14)"));
 pub const USE_GRIP_BLEND_S: Def<f32> = gp(def!(float "interact.use.grip_blend_s" = 0.15)
     .range(0.0, 1.0)
     .unit(Unit::Seconds)
@@ -737,7 +745,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &DEBRIS_BREAKS_PER_TICK,
     &DEBRIS_AWAKE_MAX,
     &DEBRIS_FADE_S,
-    &DEBRIS_SHRINK_S,
+    &DEBRIS_SINK_S,
     &DEBRIS_SPEED_MPS,
     &DEBRIS_SPREAD,
     &RULES_EVALS_PER_TICK,
@@ -779,6 +787,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &BASH_WINDUP_S,
     &BASH_RECOVER_S,
     &BASH_REACH_M,
+    &BLOW_LOW_M,
     &USE_GRIP_BLEND_S,
     &USE_KEEP_MAX_WRIST_DEG,
     &USE_DROP_VELOCITY_MUL,
@@ -1139,6 +1148,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, BASH_WINDUP_S, |p, v| p.bash_windup_s = v);
     bind!(app, BASH_RECOVER_S, |p, v| p.bash_recover_s = v);
     bind!(app, BASH_REACH_M, |p, v| p.bash_reach_m = v);
+    bind!(app, BLOW_LOW_M, |p, v| p.blow_low_m = v);
     bind!(app, USE_GRIP_BLEND_S, |p, v| p.use_grip_blend_s = v);
     bind!(app, USE_KEEP_MAX_WRIST_DEG, |p, v| p.use_keep_max_wrist_deg = v);
     bind!(app, USE_DROP_VELOCITY_MUL, |p, v| p.use_drop_velocity_mul = v);
@@ -1202,7 +1212,7 @@ fn build_reports(app: &mut App) {
 fn bind_debris(app: &mut App) {
     bind!(app, DEBRIS_AWAKE_MAX, |p, v| p.debris_awake_max = u16::try_from(v).unwrap_or(u16::MAX));
     bind!(app, DEBRIS_FADE_S, |p, v| p.debris_fade_s = v);
-    bind!(app, DEBRIS_SHRINK_S, |p, v| p.debris_shrink_s = v);
+    bind!(app, DEBRIS_SINK_S, |p, v| p.debris_sink_s = v);
     bind!(app, DEBRIS_SPEED_MPS, |p, v| p.debris_speed_mps = v);
     bind!(app, DEBRIS_SPREAD, |p, v| p.debris_spread = v);
     #[cfg(feature = "physics")]

@@ -19,7 +19,7 @@ use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use glam::{DVec3, Quat, Vec3, Vec3A};
 use mw_interaction::breakable::kind;
-use mw_interaction::{BreakClass, Breakable, DebrisParams, debris_set, shell_pieces};
+use mw_interaction::{Breakable, DebrisParams, debris_set, shell_pieces};
 use mw_scripts_bevy::LiveRoot;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::{DebrisPiece, DebrisSets, PropDamage};
@@ -34,6 +34,13 @@ use crate::index::FurnitureHook;
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 
+/// A class of the shipped records.
+fn class(name: &str) -> Arc<mw_interaction::BreakClass> {
+    let (classes, issues) = mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]);
+    assert!(issues.is_empty(), "{issues:?}");
+    classes.get(name).cloned().expect("a shipped class")
+}
+
 const CRATE: PlacementId = PlacementId(90);
 const POT: PlacementId = PlacementId(91);
 const CRATE_BASE: &str = "contain_crate_01";
@@ -46,8 +53,8 @@ const LAYER: usize = 3;
 fn debris_app() -> (App, Entity) {
     let mut app = app();
     let table = BTreeMap::from([
-        (RecordId::new(CRATE_BASE), Breakable { class: BreakClass::Crate, spills: false }),
-        (RecordId::new(POT_BASE), Breakable { class: BreakClass::Pottery, spills: false }),
+        (RecordId::new(CRATE_BASE), Breakable { class: class("crate"), spills: false }),
+        (RecordId::new(POT_BASE), Breakable { class: class("pottery"), spills: false }),
     ]);
     app.insert_resource(BreakablesTable(Arc::new(table)))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
@@ -97,8 +104,8 @@ fn set_of(app: &App, set: &RecordId) -> Vec<(Vec3, Vec3)> {
         .collect()
 }
 
-fn expected(half: Vec3, centre: Vec3, class: BreakClass) -> Vec<(Vec3, Vec3)> {
-    shell_pieces(half, class, &DebrisParams::default()).into_iter().map(|s| (s.half, centre + s.local)).collect()
+fn expected(half: Vec3, centre: Vec3, cut: &str) -> Vec<(Vec3, Vec3)> {
+    shell_pieces(half, class(cut).pieces, &DebrisParams::default()).into_iter().map(|s| (s.half, centre + s.local)).collect()
 }
 
 fn close(a: &[(Vec3, Vec3)], b: &[(Vec3, Vec3)]) -> bool {
@@ -144,7 +151,7 @@ fn a_live_break_cuts_its_set_from_the_visuals_in_model_space_and_dresses_every_p
 
     let set = debris_set(&RecordId::new(CRATE_BASE));
     // Root frame: centre (0, 1, 0), half 1; model space (scale 2 out): centre (0, 0.5, 0), half 0.5.
-    let want = expected(Vec3::splat(0.5), Vec3::new(0.0, 0.5, 0.0), BreakClass::Crate);
+    let want = expected(Vec3::splat(0.5), Vec3::new(0.0, 0.5, 0.0), "crate");
     assert_eq!(want.len(), 8);
     assert!(close(&set_of(&app, &set), &want), "{:?}", set_of(&app, &set));
     let spawned = pieces(&mut app);
@@ -167,7 +174,7 @@ fn a_break_with_no_live_visuals_cuts_a_radius_cube_in_the_flat_colour() {
     smash(&mut app, POT);
 
     let set = debris_set(&RecordId::new(POT_BASE));
-    let want = expected(Vec3::splat(0.3 / 3f32.sqrt()), Vec3::ZERO, BreakClass::Pottery);
+    let want = expected(Vec3::splat(0.3 / 3f32.sqrt()), Vec3::ZERO, "pottery");
     assert_eq!(want.len(), 5, "no lid");
     assert!(close(&set_of(&app, &set), &want), "{:?}", set_of(&app, &set));
     let spawned = pieces(&mut app);
