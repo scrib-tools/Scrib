@@ -44,12 +44,21 @@ fn files_are_read_from_the_vfs_and_a_wrong_one_is_named() {
 
 #[test]
 fn a_name_that_leads_out_of_its_folder_is_none() {
-    for name in ["m1", "far-post_2", "-"] {
+    for name in ["m1", "far-post_2", "-", "a/b"] {
         assert_eq!(plain_name(name), Ok(()));
     }
-    for name in ["", ".", "..", "../m1", "a/b", "a\\b", "/", "C:", "m1 ", "m1.ron", "\u{e4}"] {
+    for name in ["", ".", "..", "../m1", "a/../b", "a//b", "/a", "a/", "a\\b", "/", "C:", "m1 ", "m1.ron", "\u{e4}"] {
         assert!(plain_name(name).is_err(), "{name:?}");
     }
+}
+
+#[test]
+fn a_folder_names_its_playthroughs_in_order() {
+    let file = |path: &str| (path.to_owned(), Vec::new());
+    let source = [file("playtests/odd/b.ron"), file("playtests/odd/a.ron"), file("playtests/odd/notes.txt"), file("playtests/odd/deep/c.ron"), file("playtests/d.ron")];
+    let vfs = Vfs::builder().mount(source.into_iter().fold(MemSource::new("made up"), |s, (path, text)| s.with(&path, text))).build();
+    assert_eq!(Playthrough::names(&vfs, "odd"), ["odd/a", "odd/b"]);
+    assert!(Playthrough::names(&vfs, "d").is_empty(), "a file is no folder");
 }
 
 fn who(name: &str) -> Who {

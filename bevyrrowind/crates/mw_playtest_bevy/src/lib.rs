@@ -1,11 +1,9 @@
 //! The game's side of the test player (spec: `superfargoth/docs/specs/playtest.md`): its own verbs, each made of the engine's
-//! (`Make::chain`), so a file can say what a player means in one step.
+//! (`Make::chain`), so a file can say what a player means in one step. `talk`, `ask` and `take` are the engine's.
 //!
-//! - `talk`: walks up to somebody and speaks to them. `with: (to: "<record>", near: 1.8, says: ["Talk"])`
 //! - `buy`: a service of the open conversation, a row of its list, and the answers after it (a price agreed to).
 //!   `with: (at: "Travel", what: "<row>", then: ["Yes"])`
 //! - `rest`: the pause menu's entry, the hours, and Rest or Wait. `with: (menu: "pause-rest", hours: 2, choose: "rest-wait")`
-//! - `take`: picks up what lies there. `with: (what: "<record>", near: 1.2, says: ["Take"])`
 //! - `go_in`: through the nearest door to a place, until the player stands there. `with: (to: "<worldspace>", near: 1.8, says: ["Open"])`
 //!
 //! [`PlaytestGamePlugin`] also tells the walker what a person who knows the land knows ([`Guide`]: where doors lead, the way over
@@ -37,16 +35,8 @@ const DOOR: &str = "door:";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TalkArgs {
+struct GoInArgs {
     to: String,
-    near: f32,
-    says: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TakeArgs {
-    what: String,
     near: f32,
     says: Vec<String>,
 }
@@ -81,18 +71,6 @@ impl Plugin for PlaytestGamePlugin {
             .insert_resource(rule::RULE)
             .init_resource::<jump::Index>()
             .insert_resource(HeardAsKeys(vec![(ActionClass::Interact, "gameplay.use".to_owned())]))
-            .add_verb("talk", |m| {
-                let a: TalkArgs = m.step.args()?;
-                m.chain(&[
-                    ("go_to", format!("(to: Thing({:?}), near: {:?})", a.to, a.near)),
-                    ("use", format!("(what: Thing({:?}), says: {:?})", a.to, a.says)),
-                    ("wait_for", "Screen(\"dialogue\")".to_owned()),
-                ])
-            })
-            .add_verb("take", |m| {
-                let a: TakeArgs = m.step.args()?;
-                m.chain(&[("go_to", format!("(to: Thing({:?}), near: {:?})", a.what, a.near)), ("use", format!("(what: Thing({:?}), says: {:?})", a.what, a.says))])
-            })
             .add_verb("buy", |m| {
                 let a: BuyArgs = m.step.args()?;
                 let rows = [a.at, a.what].into_iter().chain(a.then);
@@ -111,7 +89,7 @@ impl Plugin for PlaytestGamePlugin {
             })
             .add_verb("rest_hours", |m| Ok(Box::new(Hours { wanted: m.step.args()?, tap: Tap::default() })))
             .add_verb("go_in", |m| {
-                let a: TalkArgs = m.step.args()?;
+                let a: GoInArgs = m.step.args()?;
                 let door = format!("{DOOR}{}", a.to);
                 if m.travel == Travel::Jump {
                     // Behind the door at once: nobody opens it.

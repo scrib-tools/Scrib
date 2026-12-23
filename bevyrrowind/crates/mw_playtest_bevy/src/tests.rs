@@ -9,7 +9,14 @@ use sf_vfs::{DirSource, Vfs, VfsPath};
 use crate::PlaytestGamePlugin;
 
 const BASE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../base");
-const FILES: [&str; 5] = ["m1", "m2", "m3", "bench-fight", "bench-village"];
+const FILES: [&str; 4] = ["m1", "m3", "bench-fight", "bench-village"];
+
+/// [`FILES`] and every quest.
+fn files(vfs: &Vfs) -> Vec<String> {
+    let quests = Playthrough::names(vfs, "quests");
+    assert!(!quests.is_empty());
+    FILES.map(str::to_owned).into_iter().chain(quests).collect()
+}
 
 fn base() -> Vfs {
     Vfs::builder().mount(DirSource::scan("base", BASE).expect("the base folder")).build()
@@ -25,8 +32,9 @@ fn app() -> App {
 #[test]
 fn every_step_of_the_milestones_has_its_verb_arguments_and_keys() {
     let vfs = base();
-    for name in FILES {
-        let play = Playthrough::read(&vfs, name).unwrap_or_else(|e| panic!("{e}"));
+    for name in files(&vfs) {
+        sf_playtest::plain_name(&name).expect("a folder can be made of it");
+        let play = Playthrough::read(&vfs, &name).unwrap_or_else(|e| panic!("{e}"));
         let skill = Skill::read(&vfs, &play.skill).unwrap_or_else(|e| panic!("{e}"));
         if let Start::Level(level) = &play.start {
             assert!(vfs.contains(&VfsPath::new(&format!("levels/{level}.ron")).expect("a path")), "{name}: no level {level}");
@@ -48,7 +56,7 @@ fn every_step_of_the_milestones_has_its_verb_arguments_and_keys() {
 fn every_key_of_a_text_is_in_the_games_language_file() {
     let l10n = std::fs::read_to_string(format!("{BASE}/l10n/en/bevyrrowind.ftl")).expect("the language file");
     // The benches name no text.
-    for name in &FILES[..3] {
+    for name in files(&base()).iter().filter(|n| !n.starts_with("bench-")) {
         let text = std::fs::read_to_string(format!("{BASE}/playtests/{name}.ron")).expect("the file");
         let quoted = text.lines().filter(|l| !l.trim_start().starts_with("//")).flat_map(|l| l.split('"').skip(1).step_by(2));
         let keys: Vec<_> = quoted.filter(|w| w.contains('-') && w.chars().all(|c| c.is_ascii_lowercase() || c == '-')).filter(|w| *w != "eydis fire-eye").collect();
@@ -68,6 +76,8 @@ fn a_verb_of_the_game_names_its_wrong_argument() {
     };
     assert_eq!(refused(r#"(do: "rest", with: (menu: "pause-rest", hours: 2, choose: "rest-wait"), limit: 60)"#), Ok(()));
     assert!(refused(r#"(do: "buy", with: (at: "Travel", wat: "x"), limit: 60)"#).unwrap_err().contains("wat"));
+    assert!(refused(r#"(do: "ask", with: (to: "x", near: 1.0, says: ["Talk"], about: ["y"], hears: ["z"], bye: "Goodbye"), limit: 60)"#).is_ok());
+    assert!(refused(r#"(do: "ask", with: (to: "x", near: 1.0, says: ["Talk"], about: ["y"]), limit: 60)"#).unwrap_err().contains("bye"));
     // An empty prompt would talk to anybody.
     assert!(refused(r#"(do: "talk", with: (to: "x", near: 1.0, says: []), limit: 60)"#).unwrap_err().contains("says"));
 }

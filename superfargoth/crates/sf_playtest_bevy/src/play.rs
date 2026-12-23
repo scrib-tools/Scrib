@@ -8,7 +8,7 @@ use bevy_app::App;
 use bevy_ecs::world::World;
 use bevy_time::TimeUpdateStrategy;
 use log::warn;
-use sf_playtest::{About, Difference, EventLog, Failure, Frames, Playthrough, Skill, State};
+use sf_playtest::{About, Difference, EventLog, Failure, Frames, Playthrough, Skill, Start, State, Travel};
 
 use crate::{Playtest, begin};
 
@@ -32,6 +32,16 @@ pub trait Host {
     /// for a loading screen; the game's goes on.
     fn loads(&self, _: &World) -> bool {
         false
+    }
+
+    /// The game of a playthrough that passed, for the next one ([`batch`]): at its start again, as for a new player, with nothing kept of
+    /// the last. A host whose game can leave to its main menu does that ([`crate::leave_unsaved`]) and saves the load; else it is built anew.
+    ///
+    /// # Errors
+    /// It can't be: the next playthrough gets a host of its own.
+    fn back(&mut self, played: App) -> Result<App, String> {
+        drop(played);
+        self.app()
     }
 }
 
@@ -64,6 +74,8 @@ pub struct Run {
     pub report: Option<String>,
     /// What the frames cost: the CPU alone, no picture is drawn.
     pub frames: Frames,
+    /// Of the player's clock, from the first step to the end of the last.
+    pub ticks: u32,
 }
 
 /// What a playthrough came to.
@@ -105,11 +117,17 @@ impl Play<'_> {
     /// # Errors
     /// The game can't be built, or a step's verb or arguments are wrong.
     pub fn once(&self, mut host: impl Host) -> Result<Run, String> {
-        let mut app = host.app()?;
+        let app = host.app()?;
+        Ok(self.play_in(app, &mut host)?.0)
+    }
+
+    /// One run in `app`, which stands at the start; it comes back as the last step left it, or as `None` if the game has ended itself.
+    fn play_in(&self, mut app: App, host: &mut impl Host) -> Result<(Run, Option<App>), String> {
         app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
         begin(app.world_mut(), self.play, self.skill)?;
         let mut left = self.play.steps.iter().map(|s| u64::from(s.limit) + 1).sum::<u64>() + SPARE;
         let mut loads_since = None;
+        let from = app.world().resource::<Playtest>().sight.tick;
         while *app.world().resource::<Playtest>().state() == State::Running {
             let loads = host.loads(app.world());
             app.world_mut().resource_mut::<Playtest>().waits = loads;
@@ -135,11 +153,13 @@ impl Play<'_> {
                 test.go_on(app.world_mut());
             }
         }
+        let to = app.world().resource::<Playtest>().sight.tick;
         for _ in 0..self.after {
             app.update();
         }
-        let test = app.world().resource::<Playtest>();
-        Ok(Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name), frames: test.frames().clone() })
+        let test = app.world_mut().remove_resource::<Playtest>().ok_or("no playthrough")?;
+        let run = Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name), frames: test.frames().clone(), ticks: to.0.wrapping_sub(from.0) };
+        Ok((run, (!test.ended).then_some(app)))
     }
 
     /// Plays it, writes what its frames cost ([`Self::frames`]), and plays it once more if it is red: with the same seed, on a fresh host. Writes the page about a failed step, and a second one
@@ -148,12 +168,21 @@ impl Play<'_> {
     /// # Errors
     /// As [`Self::once`].
     pub fn run<H: Host>(&self, mut host: impl FnMut() -> H) -> Result<(Outcome, Vec<Run>), String> {
-        // A page of an older run says nothing about this one.
+        self.forget();
+        let one = self.once(host())?;
+        self.settle(one, host)
+    }
+
+    /// A page of an older run says nothing about this one.
+    fn forget(&self) {
         for again in [false, true] {
             _ = std::fs::remove_file(self.report(again));
             _ = std::fs::remove_file(self.frames(again));
         }
-        let one = self.once(host())?;
+    }
+
+    /// The pages of the first run, and the second one if it is red.
+    fn settle<H: Host>(&self, one: Run, mut host: impl FnMut() -> H) -> Result<(Outcome, Vec<Run>), String> {
         self.write_frames(&one, false);
         let State::Failed(first) = one.state.clone() else { return Ok((Outcome::Passed, vec![one])) };
         self.write(&one, false);
@@ -193,8 +222,99 @@ impl Play<'_> {
     }
 
     fn page(&self, path: &Path, text: &str) {
-        if let Err(e) = std::fs::create_dir_all(self.reports).and_then(|()| std::fs::write(path, text)) {
+        if let Err(e) = std::fs::create_dir_all(path.parent().unwrap_or(self.reports)).and_then(|()| std::fs::write(path, text)) {
             warn!("playtest: {}: {e}", path.display());
         }
     }
+}
+
+/// A playthrough of a [`batch`]: its name, and what its files say, or what is wrong with them.
+pub type Listed = (String, Result<(Playthrough, Skill), String>);
+
+/// What one playthrough of a [`batch`] came to; printed, it is one line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub name: String,
+    /// An error: it could not be played at all.
+    pub outcome: Result<Outcome, String>,
+    /// The first run's; 0 if there was none.
+    pub ticks: u32,
+    /// Real time, with the game's start and a second run.
+    pub took: Duration,
+    /// Nobody walked: the way itself is not tested.
+    pub jumps: bool,
+    /// The playthroughs before it in the same life of the game. A red one that does not repeat alone may be their doing.
+    pub after: Vec<String>,
+}
+
+impl Line {
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.outcome == Ok(Outcome::Passed)
+    }
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: ", self.name)?;
+        match &self.outcome {
+            Ok(outcome) => write!(f, "{outcome}")?,
+            Err(e) => write!(f, "not played: {e}")?,
+        }
+        if self.jumps && self.passed() {
+            write!(f, ", by jumps")?;
+        }
+        write!(f, " ({} ticks, {:.1} s)", self.ticks, self.took.as_secs_f64())?;
+        match &self.outcome {
+            Ok(Outcome::NotRepeatable { .. }) if !self.after.is_empty() => write!(f, "; the first run came after {} in the same game, the second was alone", self.after.join(", ")),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Plays one after the other, as [`Play::run`] does each, and tells `told` the line of each as soon as it is known. While they pass and begin in
+/// the same place they share one life of the game ([`Host::back`]); after a red one the next begins in a fresh one, and what can't be played does not stop the others.
+pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, mut host: impl FnMut(&Playthrough) -> H, mut told: impl FnMut(&Line)) -> Vec<Line> {
+    let mut lines = Vec::new();
+    // The game as the last one left it, where that began, and who has played in it.
+    let mut kept: Option<(H, App, Start, Vec<String>)> = None;
+    for (name, files) in plays {
+        let since = Instant::now();
+        let (mut ticks, mut before) = (0, Vec::new());
+        let outcome = files.clone().and_then(|(play, skill)| {
+            let todo = Play { name, play: &play, skill: &skill, reports, after };
+            todo.forget();
+            let again = kept.take().filter(|(_, _, start, _)| *start == play.start).and_then(|(mut host, app, _, played)| match host.back(app) {
+                Ok(app) => Some((host, app, played)),
+                Err(e) => {
+                    warn!("playtest: a fresh game for {name}: {e}");
+                    None
+                }
+            });
+            let (mut life, app, mut played) = match again {
+                Some(again) => again,
+                None => {
+                    let mut life = host(&play);
+                    let app = life.app()?;
+                    (life, app, Vec::new())
+                }
+            };
+            before.clone_from(&played);
+            let (run, left) = todo.play_in(app, &mut life)?;
+            ticks = run.ticks;
+            if let Some(app) = left.filter(|_| run.state == State::Passed) {
+                played.push(name.clone());
+                kept = Some((life, app, play.start.clone(), played));
+            } else {
+                // Its files are closed before the next life of the game.
+                drop(life);
+            }
+            Ok(todo.settle(run, || host(&play))?.0)
+        });
+        let jumps = files.as_ref().is_ok_and(|(play, _)| play.travel == Travel::Jump);
+        let line = Line { name: name.clone(), outcome, ticks, took: since.elapsed(), jumps, after: before };
+        told(&line);
+        lines.push(line);
+    }
+    lines
 }
