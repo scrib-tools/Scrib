@@ -1356,6 +1356,53 @@ pub struct CorpseShape {
     pub height: f32,
 }
 
+/// Whose body the focus ray hit last, so that [`update_focus`] walks the loaded placements once per thing looked at and not
+/// once per frame (`PhysicsStreaming` answers placement -> body only).
+#[derive(Default)]
+struct LastOwner(Option<(BodyId, Owner)>);
+
+enum Owner {
+    /// Asked again on every use whether it is loaded here and still has this body: a body's id says nothing by itself (each
+    /// worldspace counts its own, a rebuilt one starts over), the two maps do.
+    Placement(ScriptHandle),
+    /// No loaded placement of this worldspace has the body (a splinter of a broken thing). True for exactly as long as nobody
+    /// has written the loaded placements or the streamed bodies since: their change ticks, compared rather than `is_changed`,
+    /// which would miss a write during a frame that never got here (a menu, a fade). In the game something writes them every
+    /// frame, so such a body is searched for every frame, as ever; nobody can say sooner that its placement came.
+    Nobody(WorldspaceId, [bevy_ecs::change_detection::Tick; 2]),
+}
+
+/// How often [`LastOwner`] walked the loaded placements.
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct OwnerScans(usize);
+
+impl LastOwner {
+    /// The loaded placement of `ws` whose body is `body`; `scanned` is told when that took the walk over all of them.
+    fn of(
+        &mut self,
+        body: BodyId,
+        ws: &WorldspaceId,
+        placements: &Res<ScriptPlacements>,
+        streaming: &Res<PhysicsStreaming>,
+        scanned: impl FnOnce(),
+    ) -> Option<ScriptHandle> {
+        let has = |h: ScriptHandle| streaming.body(ws, PlacementId(h.0)) == Some(body);
+        let written = [placements.last_changed(), streaming.last_changed()];
+        match &self.0 {
+            Some((b, Owner::Placement(h))) if *b == body && has(*h) && placements.loaded.get(h).is_some_and(|p| p.worldspace == ws.as_str()) => {
+                return Some(*h);
+            }
+            Some((b, Owner::Nobody(w, seen))) if *b == body && w == ws && *seen == written => return None,
+            _ => {}
+        }
+        scanned();
+        let found = placements.loaded.iter().find(|(h, p)| p.worldspace == ws.as_str() && has(**h)).map(|(h, _)| *h);
+        self.0 = Some((body, found.map_or_else(|| Owner::Nobody(ws.clone(), written), Owner::Placement)));
+        found
+    }
+}
+
 /// `OpenMW`'s focus ray (`World::getFocusObject`, `apps/openmw/mwworld/worldimp.cpp`, commit
 /// 4e718b50): from the camera through the screen centre, `iMaxActivateDist` plus the camera
 /// distance long; the hit distance minus the camera distance must be within `iMaxActivateDist`.
@@ -1379,6 +1426,8 @@ fn update_focus(
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
     (listed, localizer): (Res<FocusBodies>, Option<Res<sf_ui_bevy::UiLocalizer>>),
+    mut last: Local<LastOwner>,
+    #[cfg(test)] mut scans: Option<ResMut<OwnerScans>>,
 ) {
     focus.target = None;
     focus.hit = None;
@@ -1396,7 +1445,6 @@ fn update_focus(
     let Some(here) = positions.location(cam) else { return };
     let arm = camera.and_then(PlayerCamera::pose).map_or(0.0, |p| p.arm_length);
     let reach = activation.reach_m;
-    let ws = here.worldspace.as_str();
     let near = reach + arm + 2.0;
     let mut dead = Vec::new();
     let mut shapes: Vec<ActorShape> = actors
@@ -1416,17 +1464,17 @@ fn update_focus(
         }
     }
     // The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
-    // keeps placement -> body).
+    // keeps placement -> body, [`LastOwner`] the way back).
     let owner = |body: BodyId| {
         if let Some(b) = listed.get(&here.worldspace, body) {
             return Some(ScriptHandle(b.placement.0));
         }
-        let s = streaming.as_deref()?;
-        placements
-            .loaded
-            .iter()
-            .find(|(h, p)| p.worldspace == ws && s.body(&here.worldspace, PlacementId(h.0)) == Some(body))
-            .map(|(h, _)| *h)
+        last.of(body, &here.worldspace, &placements, streaming.as_ref()?, || {
+            #[cfg(test)]
+            if let Some(n) = scans.as_mut() {
+                n.0 += 1;
+            }
+        })
     };
     let world = physics.world(&here.worldspace);
     let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
@@ -1475,7 +1523,7 @@ pub(crate) fn focus_ray(
     dir: Vec3,
     arm: f32,
     max: f32,
-    owner: impl Fn(BodyId) -> Option<ScriptHandle>,
+    owner: impl FnOnce(BodyId) -> Option<ScriptHandle>,
     actors: &[ActorShape],
 ) -> Option<(ScriptHandle, f32)> {
     let origin = eye.offset(dir * arm);
@@ -1572,6 +1620,8 @@ pub(crate) fn floor_below(world: &PhysicsWorld, eye: WorldPos, head_room: f32) -
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_focus;
 #[cfg(test)]
 mod tests_idle;
 #[cfg(test)]

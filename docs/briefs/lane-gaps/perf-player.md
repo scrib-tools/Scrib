@@ -75,7 +75,7 @@ Bevy evaluates a set's condition once, just before the set's first system. `run_
 1. P: merge e2ff83565 from `night/batch6`. BENCH: walkers' link rules are no longer worked out each tick.
 2. **Done.** P: `controls_active` compares, `apply_mode` writes only on a change. BENCH: one command and one input observer less per frame while standing or walking.
 3. **Done.** I: `apply_anchors`. BENCH: no scan of all meshes while no light is snuffed.
-4. P: `update_focus` body map. BENCH: aiming at a wall, door or item in a full town.
+4. **Done**, with the last body only, no map (a body's id is never reused within one world; "nobody's" is remembered until the placements or bodies are written). P: `update_focus`. BENCH: aiming at a wall, door or item in a full town.
 5. P: `tune` merged and conditional; Update -3, FixedUpdate -1. BENCH: tunables are no longer looked up every frame.
 6. P: `start_rig_builds` pending list. BENCH: known creatures and people are not walked each frame.
 7. P: fighter, dummy and hit sets. BENCH: fixed step with nobody fighting.
