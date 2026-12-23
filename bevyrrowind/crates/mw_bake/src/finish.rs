@@ -2,8 +2,8 @@
 //! reads, in one digest.
 //!
 //! What goes in: the profile fingerprint (every loose file and archive by size and date, the mods, their order and texture
-//! settings, the generated layers), the install's folders and ini, the running executable, every tunable's value, and the
-//! animation libraries' folders. They are listed whole, not by the manifest's files: `rest_from` takes are read straight from
+//! settings, the generated layers), the install's folders and ini, the running executable, every tunable's value, the ground
+//! texture size the chosen graphics preset loads, and the animation libraries' folders. They are listed whole, not by the manifest's files: `rest_from` takes are read straight from
 //! the folder (`anim.rs` `rest_reference`). The user data folder and the profile's name show in the fingerprint; the
 //! environment names folders only ([`crate::sources::LIBRARY_ENV`]), which are here by what they resolve to.
 //!
@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use mw_install::MorrowindInstall;
 use sf_bake::{Digest, InputStamp, Leftovers, Store};
+use sf_terrain::LayerCap;
 use sf_tunables::Tunables;
 
 use crate::sources::AnimSources;
@@ -25,9 +26,18 @@ pub fn executable() -> io::Result<Digest> {
     sf_bake::hash_file(&std::env::current_exe()?)
 }
 
-/// The stamp of a bake (module docs). `fingerprint`: the profile's; `executable`: [`executable`].
-pub fn stamp(install: &MorrowindInstall, fingerprint: Digest, executable: Digest, tunables: &Tunables, anim: &AnimSources) -> io::Result<Digest> {
-    let mut s = InputStamp::new("mw_bake/finish/1");
+/// The stamp of a bake (module docs). `fingerprint`: the profile's; `executable`: [`executable`]; `ground`:
+/// [`crate::world::ground_cap`], the same for the presets that need the same arrays.
+pub fn stamp(
+    install: &MorrowindInstall,
+    fingerprint: Digest,
+    executable: Digest,
+    tunables: &Tunables,
+    ground: LayerCap,
+    anim: &AnimSources,
+) -> io::Result<Digest> {
+    let mut s = InputStamp::new("mw_bake/finish/2");
+    s.text("ground layers", &format!("{ground:?}"));
     s.digest("profile", &fingerprint).digest("executable", &executable);
     s.text("install", &install.root.to_string_lossy()).text("data files", &install.data_files.to_string_lossy());
     s.file("ini", &install.root.join("Morrowind.ini"))?;
@@ -108,6 +118,7 @@ mod tests {
     use sf_tunables::Spec;
 
     use super::*;
+    use crate::world::ground_cap;
 
     /// A made-up install, library folder and store.
     struct World {
@@ -116,6 +127,7 @@ mod tests {
         fingerprint: Digest,
         executable: Digest,
         tunables: Tunables,
+        texture_cap: Option<u32>,
         product: Digest,
     }
 
@@ -128,15 +140,16 @@ mod tests {
             let install = MorrowindInstall::open(dir.path().join("game")).unwrap();
             let mut tunables = Tunables::default();
             tunables.register(Spec::float("made.up", 1.0)).unwrap();
+            tunables.register_def(&sf_terrain::LAYERS_BAKE_FLOOR_PX).unwrap();
             let product = Store::open(dir.path().join("store")).unwrap().put(b"a product", false).unwrap();
-            Self { dir, install, fingerprint: Digest::of(b"files"), executable: Digest::of(b"build 1"), tunables, product }
+            Self { dir, install, fingerprint: Digest::of(b"files"), executable: Digest::of(b"build 1"), tunables, texture_cap: Some(1024), product }
         }
 
         /// One `bake`: whether it looked. The products are always the same one.
         fn bake(&self, full: bool, failed: bool) -> bool {
             let store = Store::open(self.dir.path().join("store")).unwrap();
             let anim = AnimSources::new(SourcesManifest::default(), self.dir.path().join("clips"));
-            let finishing = Finishing::new(&store, "p", stamp(&self.install, self.fingerprint, self.executable, &self.tunables, &anim));
+            let finishing = Finishing::new(&store, "p", stamp(&self.install, self.fingerprint, self.executable, &self.tunables, ground_cap(self.texture_cap, &self.tunables), &anim));
             if finishing.nothing_to_do(full, Duration::default).unwrap().is_some() {
                 return false;
             }
@@ -163,6 +176,20 @@ mod tests {
         let id = w.tunables.id("made.up").unwrap();
         w.tunables.set_text(id, "2").unwrap();
         w.looks_once("a changed tunable");
+        for lower in [Some(256), Some(512), Some(1024)] {
+            w.texture_cap = lower;
+            assert!(!w.bake(false, false), "{lower:?}: the same ground");
+        }
+        w.texture_cap = Some(2048);
+        w.looks_once("a preset with larger ground textures");
+        w.texture_cap = None;
+        assert!(!w.bake(false, false), "no cap: the same ground");
+        let floor = w.tunables.id("terrain.layers.bake_floor_px").unwrap();
+        w.tunables.set_text(floor, "512").unwrap();
+        w.looks_once("another floor");
+        w.texture_cap = Some(1024);
+        w.looks_once("back to the lower preset");
+        assert_eq!(ground_cap(Some(256), &w.tunables).max_edge, Some(512), "the tunable is the floor");
         w.executable = Digest::of(b"build 2");
         w.looks_once("another build");
         fs::create_dir_all(w.dir.path().join("clips/pack")).unwrap();

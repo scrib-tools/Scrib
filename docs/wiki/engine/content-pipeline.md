@@ -73,6 +73,11 @@ It prints a `BakeSummary` and saves the profile manifest.
 `FarBake::bake_worldspaces` (`sf_lod/src/bake.rs`) goes texture averages (`lod.texture`, one per texture and kind of mean),
 policies, nodes: a product that several threads want at once is made by each of them, so what is shared comes first.
 
+**The preset decides one product.** `terrain.layers` is baked at the size the next start loads: `bake --quality`, else `BEVYRROWIND_QUALITY`,
+else the options menu's saved picks (`machine.toml`), else High, found by the game's own code (`mw_exterior_bevy/src/quality_presets.rs`
+`next_start`, `at_start`). The size is part of the stamp below, so a preset with larger ground textures makes the next bake look and add
+the larger product; presets that need the same size do not. [Terrain](terrain.md).
+
 **Nothing changed.** A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
 profile fingerprint, executable, tunables, animation folders). The next bake ends right after `load_content` when the stamp,
 the manifest, every object and the solved waters are still the same (`sf_bake/src/finish.rs` `Store::last_finish`); else it

@@ -534,7 +534,7 @@ fn nav_bake_cost_over_real_cells() {
     let r = baker.bake(&keys);
     println!("nv4m: models + collision in {:.1?} ({} failed)", t.elapsed(), r.failures().count());
     let t = Instant::now();
-    crate::world::bake_exterior(&mut baker, &db, terrain, layers, &paths);
+    crate::world::bake_exterior(&mut baker, &db, terrain, layers, &paths, sf_terrain::LayerCap::preset(None));
     inputs.save().expect("memo");
     println!("nv4m: exterior + terrain in {:.1?}", t.elapsed());
     let t = Instant::now();

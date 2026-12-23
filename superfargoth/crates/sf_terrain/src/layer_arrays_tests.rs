@@ -90,11 +90,11 @@ impl Step for AllAtOnceStep {
         let mips = size.trailing_zeros() + 1;
         let mut arrays = LayerArrays { table, size, mips, albedo_height: vec![], normal: vec![], ao_roughness: vec![] };
         for files in jobs {
-            let mut maps = [LayerFile::AlbedoHeight, LayerFile::Normal, LayerFile::Arm, LayerFile::Height].into_iter().zip(files).map(|(role, f)| {
+            let mut decoded = [LayerFile::AlbedoHeight, LayerFile::Normal, LayerFile::Arm, LayerFile::Height].into_iter().zip(files).map(|(role, f)| {
                 f.map(|(path, bytes)| self.1.decode(&path, &bytes, role).map_err(|e| err(format!("{path}: {e}")))).transpose()
             });
-            let mut map = || maps.next().unwrap();
-            let (a, mut n, r, h) = (map()?, map()?, map()?, map()?);
+            let mut next = || decoded.next().unwrap();
+            let (a, mut n, r, h) = (next()?, next()?, next()?, next()?);
             if let Some(n) = &mut n {
                 normal_to_array_frame(&mut n.rgba);
             }
@@ -131,11 +131,11 @@ fn bake_arrays(pack: &Arc<Pack>, edge: impl Fn(&TerrainBake, &Baker) -> u32, old
     let start = std::time::Instant::now();
     let digest = baker.product(&ProductKey::new(LAYERS_STEP, edge.to_string()));
     let seconds = start.elapsed().as_secs_f64();
-    let baked = digest
+    let result = digest
         .map(|d| (baker.store().get(&d).unwrap(), std::fs::read(dir.path().join("traces.log")).unwrap()))
         .map_err(|e| e.to_string());
     let manifest = baker.manifest();
-    Arrays { dir, baked, manifest, seconds }
+    Arrays { dir, baked: result, manifest, seconds }
 }
 
 /// Layers with every map: albedo with height, normal, ARM; `edge` gives each layer's size.
