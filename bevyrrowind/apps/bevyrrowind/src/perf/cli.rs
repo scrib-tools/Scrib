@@ -279,6 +279,10 @@ pub struct SuiteArgs {
     /// Longest wait for a quiet machine per run, minutes.
     #[arg(long, default_value_t = 120.0)]
     max_wait_min: f64,
+    /// When the machine is still busy after `--max-wait-min`, start no game and end the suite with the runs it has
+    /// (the nightly check: never a window over somebody's work). Without it the run starts and is flagged.
+    #[arg(long, conflicts_with = "no_wait")]
+    stop_when_busy: bool,
     /// Re-run a scenario this many times when other processes were busy during it.
     #[arg(long, default_value_t = 2)]
     retries: usize,
@@ -600,6 +604,18 @@ impl std::fmt::Display for Void {
 
 impl std::error::Error for Void {}
 
+/// The machine stayed busy and `--stop-when-busy` was given: the suite ends here, without starting the game.
+#[derive(Debug)]
+struct StillBusy(String);
+
+impl std::fmt::Display for StillBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the machine stayed busy ({})", self.0)
+    }
+}
+
+impl std::error::Error for StillBusy {}
+
 /// Why a measured run is dirty: busy or unfocused during it, or (unless `--no-wait`) the quiet wait gave up.
 fn dirty_reason(m: &Measured, no_wait: bool) -> Option<String> {
     m.retry.map(str::to_owned).or_else(|| m.note.as_ref().filter(|_| !no_wait).map(|n| format!("busy before the run ({n})")))
@@ -632,6 +648,12 @@ fn measure(args: &SuiteArgs, exe: &Path, dir: &Path, p: &Planned, busy: &suite::
                     ledger.stopped = Some(format!("{e}, {} times in a row", args.retries + 1));
                 }
                 continue;
+            }
+            Err(e) if e.is::<StillBusy>() => {
+                println!("    not started: {e}; the suite ends here");
+                ledger.dropped.push(format!("{}: not started: {e}", label()));
+                ledger.stopped = Some(e.to_string());
+                return None;
             }
             Err(e) => {
                 eprintln!("    failed: {e}");
@@ -697,6 +719,10 @@ pub(super) fn execute(args: &SuiteArgs, exe: &Path, dir: &Path, plan: &[Planned]
             match run_one(args, exe, dir, p, busy) {
                 Ok(Some(_)) => ledger.warmups += 1,
                 Ok(None) => {}
+                Err(e) if e.is::<StillBusy>() => {
+                    println!("    not started: {e}; the suite ends here");
+                    ledger.stopped = Some(e.to_string());
+                }
                 Err(e) => eprintln!("    warm-up failed: {e}"),
             }
             continue;
@@ -882,6 +908,11 @@ fn wait_quiet(busy: &suite::BusyRules, max_wait: Duration, no_wait: bool) -> Res
         }
         std::thread::sleep(Duration::from_secs(10));
     }
+}
+
+/// The quiet wait gave up (`note`) and the suite was told not to measure then.
+fn refuses_to_start(note: Option<&str>, stop_when_busy: bool) -> Option<StillBusy> {
+    note.filter(|_| stop_when_busy).map(|n| StillBusy(n.to_owned()))
 }
 
 /// Below this graphics clock a GPU's utilisation is idle housekeeping, not
@@ -1109,6 +1140,9 @@ fn run_one(args: &SuiteArgs, exe: &Path, dir: &Path, p: &Planned, busy: &suite::
 
     let max_wait = Duration::from_secs_f64(args.max_wait_min * 60.0);
     let (note, gpu_before, cpu_before) = wait_quiet(busy, max_wait, args.no_wait)?;
+    if let Some(n) = refuses_to_start(note.as_deref(), args.stop_when_busy) {
+        return Err(Box::new(n));
+    }
     let note = note.map(|n| format!("{name}: {n}"));
     if let Some(n) = &note {
         println!("    measuring on a busy machine: {n}");
@@ -1391,5 +1425,13 @@ mod ab_tests {
         }
         let cli = <Cli as clap::Parser>::try_parse_from(["perf", "t", "balmora_walk", "--no-lock", "--dry-run"]).unwrap();
         assert!(cli.suite.no_lock && cli.suite.dry_run);
+    }
+
+    /// The nightly check's switch: a machine that stays busy starts no game; without it the run starts and is flagged.
+    #[test]
+    fn a_busy_machine_starts_no_game_when_told_so() {
+        assert_eq!(refuses_to_start(Some("GPU 80%"), true).map(|b| b.to_string()).as_deref(), Some("the machine stayed busy (GPU 80%)"));
+        assert!(refuses_to_start(Some("GPU 80%"), false).is_none());
+        assert!(refuses_to_start(None, true).is_none());
     }
 }
