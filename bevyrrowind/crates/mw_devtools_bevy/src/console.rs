@@ -916,14 +916,17 @@ pub(crate) mod tests {
     fn mwscript_lines_run_on_the_player_and_commands_still_win() {
         use sf_records::{RecordDb, RecordId};
         let mut app = app();
-        app.insert_resource(mw_rpg_bevy::dialogue::Rpg::new(std::sync::Arc::new(RecordDb::new())).unwrap());
+        let flag = RecordId::new("zz_flag");
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let source = db.add_source("made_up_mod", &[]);
+        db.define(source, flag.clone(), tes3::esp::GlobalVariable { id: "zz_flag".into(), ..Default::default() }).unwrap();
+        app.insert_resource(mw_rpg_bevy::dialogue::Rpg::new(std::sync::Arc::new(db)).unwrap());
         run(&mut app, "player->AddItem gold_001 5");
         run(&mut app, "AddItem \"gold_001\" 2");
         let gold = RecordId::new("gold_001");
         assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.pc.loadout.count(&gold), 7, "{:?}", log(&app));
         // `set <name> to <value>`: a script's global goes to the script, a variable of ours stays ours.
-        let flag = RecordId::new("zz_flag");
-        app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(flag.clone(), 0.0);
         run(&mut app, "set zz_flag to 3");
         assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.globals.get(&flag), Some(&3.0), "{:?}", log(&app));
         run(&mut app, "FooBar 1");
