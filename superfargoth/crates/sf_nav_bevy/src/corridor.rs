@@ -286,6 +286,8 @@ pub struct NavCorridor {
     mesh_changed_since_request: bool,
     waits: Option<LinkWait>,
     fails: LinkFails,
+    /// The next path leads at least this far (m) from the goal, not to it ([`Self::set_away`]).
+    away: Option<f32>,
 }
 
 impl NavCorridor {
@@ -305,6 +307,7 @@ impl NavCorridor {
             mesh_changed_since_request: false,
             waits: None,
             fails: LinkFails::default(),
+            away: None,
         }
     }
 
@@ -325,11 +328,19 @@ impl NavCorridor {
     pub fn set_goal(&mut self, goal: Location) {
         self.worldspace = goal.worldspace.clone();
         self.goal = Some(goal);
+        self.away = None;
         self.corridor = None;
         self.pending = None;
         self.arrived = false;
         self.failed = None;
         self.follower.set_corridor_corners(&[], true);
+    }
+
+    /// Goes away from `from`: to the place at least `min_dist` meters off that is quickest to reach, or the farthest there
+    /// is ([`Goal::Away`]). [`Self::goal`] is `from` until the path is in, then the path's end.
+    pub fn set_away(&mut self, from: Location, min_dist: f32) {
+        self.set_goal(from);
+        self.away = Some(min_dist);
     }
 
     /// Other rules for the ways it may take: a path found or asked for under the old ones is asked for again. One it
@@ -357,12 +368,14 @@ impl NavCorridor {
         };
         corridor.mark_needs_replan();
         self.goal = Some(goal);
+        self.away = None;
         self.failed = None;
     }
 
     /// Clears the active goal and stops following.
     pub fn clear_goal(&mut self) {
         self.goal = None;
+        self.away = None;
         self.corridor = None;
         self.pending = None;
         self.arrived = false;
@@ -435,7 +448,11 @@ impl NavCorridor {
             return;
         };
         queries.cancel_actor(self.actor);
-        let q = PathQuery::new(self.class, from, Goal::Point(goal), self.query_filter(settings));
+        let to = match self.away {
+            Some(min_dist) => Goal::Away { from: goal, min_dist },
+            None => Goal::Point(goal),
+        };
+        let q = PathQuery::new(self.class, from, to, self.query_filter(settings));
         self.pending = Some(queries.request(self.actor, q, self.priority));
         self.mesh_changed_since_request = false;
     }
@@ -544,8 +561,11 @@ fn drive_corridors(
             intent.0 = out;
         }
     }
-    // A body another owner moves over a link: whether the link is still there.
+    // A body another owner moves: whether the mesh changed, and the link it crosses is still there.
     for mut nav in &mut lent {
+        if mesh_changed && !nav.mesh_changed_since_request {
+            nav.mesh_changed_since_request = true;
+        }
         if nav.at_link().is_some() {
             settle_link(&mut nav, &*meshes.0, queries, &settings);
         }
@@ -704,7 +724,12 @@ fn poll_pending_reply(
     };
     nav.pending = None;
     match reply.result {
-        Ok(path) => {
+        Ok(mut path) => {
+            if nav.away.take().is_some() && let Some(end) = path.waypoints.last() {
+                // Its end is the goal from here on, so it leads there: the walk arrives, however near that is.
+                nav.goal = Some(end.clone());
+                path.status = PathStatus::Complete;
+            }
             if let Some(goal) = nav.goal.clone() {
                 let mut c = nav
                     .corridor
