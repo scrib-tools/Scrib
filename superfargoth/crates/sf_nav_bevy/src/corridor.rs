@@ -359,6 +359,20 @@ impl NavCorridor {
         self.failed = None;
     }
 
+    /// Other rules for the ways it may take: a path found or asked for under the old ones is asked for again. One it
+    /// waits at a link of is kept until the answer.
+    pub fn set_filter(&mut self, filter: QueryFilter) {
+        if self.filter == filter {
+            return;
+        }
+        self.filter = filter;
+        self.pending = None;
+        self.failed = None;
+        if self.waits.is_none() {
+            self.corridor = None;
+        }
+    }
+
     /// Clears the active goal and stops following.
     pub fn clear_goal(&mut self) {
         self.goal = None;
@@ -533,6 +547,7 @@ fn drive_corridors(
     mut queries: Option<ResMut<NavQueries>>,
     mut debug_paths: Option<ResMut<NavDebugPaths>>,
     mut movers: Query<(AnyOf<(&Mover, &NavBody)>, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
+    mut lent: Query<&mut NavCorridor, (Without<Mover>, Without<NavBody>)>,
 ) {
     let Some(meshes) = meshes else { return };
     let Some(ref mut queries) = queries else {
@@ -566,6 +581,12 @@ fn drive_corridors(
             step_corridor(&body, &mut nav, dt, &settings, &*meshes.0, queries, debug_paths.as_deref_mut());
         if let Some(out) = out {
             intent.0 = out;
+        }
+    }
+    // A body another owner moves over a link: whether the link is still there.
+    for mut nav in &mut lent {
+        if nav.at_link().is_some() {
+            settle_link(&mut nav, &*meshes.0, queries, &settings);
         }
     }
 }

@@ -36,6 +36,7 @@ use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
+use crate::link_cross::LentBody;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller::{Gait, LocomotionIntent};
 use sf_controller_bevy::{ControllerSystems, MoveIntent};
@@ -132,6 +133,7 @@ type Actors = (
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
     (Option<&'static AiFlight>, Option<&'static NpcLook>),
+    Has<LentBody>,
 );
 
 type Wary = (
@@ -144,6 +146,7 @@ type Wary = (
     Has<NpcLook>,
     Option<&'static mut AiWary>,
     Option<&'static AiFlight>,
+    Has<LentBody>,
 );
 
 /// Turns a fighter with no fight to what it noticed (module docs, "Noticing").
@@ -155,7 +158,8 @@ pub fn wary_fighters(
     mut actors: Query<Wary, Or<(With<ActionCharacter>, With<AiWary>)>>,
     mut commands: Commands,
 ) {
-    for (entity, meter, body, fighter, (fighting, walks), engage, looking, wary, flight) in &mut actors {
+    for (entity, meter, body, fighter, (fighting, walks), engage, looking, wary, flight, lent) in &mut actors {
+        let fighter = fighter && !lent;
         // A fight (the drive's, a level's, a script's), a flight, its routine's walk or the walkers' own reaction takes over.
         let fleeing = flight.is_some_and(|f| !f.over);
         if !fighter || fighting || walks || fleeing || engage.is_some_and(|e| e.target.is_some()) {
@@ -240,7 +244,8 @@ pub fn engage_fighters(
     for (a, ch, body) in &npcs {
         targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look)) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look), lent) in &actors {
+        let fighter = fighter && !lent;
         let pos = loco(body).position;
         if let Some(flight) = flight.filter(|f| fighter && !f.over) {
             let mut e = commands.entity(entity);

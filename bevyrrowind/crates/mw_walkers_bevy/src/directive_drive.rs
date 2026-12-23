@@ -102,6 +102,7 @@ use sf_ai_bevy::body::AiBody;
 use sf_ai_bevy::{AiActor, AiCombat, AiDirectives, AiExecSettings, AiFlight, AiLinkCrossed, AiLinkStats, AiLogicalBody, AiWalks};
 use sf_combat_bevy::npc::NpcEngage;
 use sf_controller::LocomotionIntent;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, MoverMode};
 use sf_coords::WorldPos;
@@ -458,7 +459,7 @@ pub(crate) fn drive_directives(
     mut actors: Query<(
         (
             (Entity, &AiActor, AiBody, &ActorSpace, &mut DirectiveDrive, Option<&mut AiPackageExtras>, Has<Dormant>),
-            (Has<AiLogicalBody>, Has<Scripted>),
+            (Has<AiLogicalBody>, Has<Scripted>, Has<LentBody>),
             (Has<AiCombat>, Option<&NpcEngage>, Option<&AiFlight>, Has<AiWalks>, Option<&mut NavBody>),
         ),
         (
@@ -484,18 +485,22 @@ pub(crate) fn drive_directives(
     let policy = Renewing::default();
     let (views, view_rules) = links.views();
     let follow_tuning = leaders.tuning();
-    let first_followers = follow::firsts(actors.iter().filter(|((_, (logical, _), _), _)| !logical).filter_map(|(((_, actor, _, _, drive, ..), ..), _)| {
+    let first_followers = follow::firsts(actors.iter().filter(|((_, (logical, ..), _), _)| !logical).filter_map(|(((_, actor, _, _, drive, ..), ..), _)| {
         let d = store.get(actor.0)?.serving()?;
         let DirectiveKind::Follow(who) = d.spec.kind else { return None };
         Some((who, drive.since(d.id), actor.0))
     }));
     for (
-        ((entity, actor, whose, space, mut drive, mut extras, dormant), (logical, scripted), (fighting, engage, flight, walks, nav_body)),
+        ((entity, actor, whose, space, mut drive, mut extras, dormant), (logical, scripted, lent), (fighting, engage, flight, walks, nav_body)),
         ((reaction, mut body, hurry), mut walker, mut nav, mut intent, mut avoider, character),
     ) in &mut actors
     {
         if logical {
             // AI10c2: tier 0 in fact; the tier-0 step advances its stack (`crate::logical`), never twice.
+            continue;
+        }
+        if lent {
+            // On its way over a navmesh link: whoever crosses it owns the body; its directives go on when it walks again.
             continue;
         }
         let Some(stack) = store.get_mut(actor.0) else {

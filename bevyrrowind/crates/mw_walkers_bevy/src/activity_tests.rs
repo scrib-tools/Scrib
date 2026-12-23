@@ -23,6 +23,7 @@ use bevy_time::{Time, Virtual};
 use bevy_transform::components::Transform;
 use mw_ai::MorrowindPolicy;
 use sf_ai::{ActorKey, AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit};
+use sf_ai_bevy::link_cross::LentBody;
 use sf_ai_bevy::{AiSightPlugin, AiActor, AiAwareness, AiDirectives, AiLogicalBody};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_action_bevy::ActionBody;
@@ -763,6 +764,23 @@ pub(super) fn promote(app: &mut App, npc: Entity) {
     }
     let body = ActionBody::new(loco, m.params, m.frame_origin);
     app.world_mut().entity_mut(npc).remove::<Mover>().insert((body, crate::walkers::ActionDriven));
+}
+
+/// A body lent for a navmesh link, as `mw_player_bevy`'s `promote` lends it.
+pub(super) fn lend(app: &mut App, npc: Entity) {
+    let own = app.world().get::<Mover>(npc).unwrap().clone();
+    app.world_mut().entity_mut(npc).insert(LentBody(own));
+    promote(app, npc);
+}
+
+/// The loan is over, as `mw_player_bevy`'s `settle` ends it.
+pub(super) fn give_back(app: &mut App, npc: Entity) {
+    let mut e = app.world_mut().entity_mut(npc);
+    let body = e.take::<ActionBody>().expect("a lent body");
+    let mut own = e.get::<LentBody>().expect("a loan").0.clone();
+    own.loco = body.loco;
+    own.snap();
+    e.insert(own).remove::<(crate::walkers::ActionDriven, LentBody)>();
 }
 
 /// The fight is over, as `demote` and the walkers' mover attach: a new `Mover` where the action body stood.

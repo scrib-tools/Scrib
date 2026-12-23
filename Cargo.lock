@@ -6090,6 +6090,7 @@ dependencies = [
  "sf_mods",
  "sf_nav",
  "sf_nav_bevy",
+ "sf_nav_recast",
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",

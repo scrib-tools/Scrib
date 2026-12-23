@@ -65,6 +65,7 @@ pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod fighter_arms;
+mod link_bodies;
 pub mod npc_fighters;
 pub mod player_view;
 pub mod poise;

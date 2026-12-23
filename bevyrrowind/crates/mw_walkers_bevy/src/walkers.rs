@@ -50,6 +50,8 @@ use mw_graphs::names::params as gp;
 use sf_ai::{
     ExecConfig, ExecContext, NavCommand, NavMoveState, Tier, TraceEntry,
 };
+use sf_action_bevy::ActionBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_ai_bevy::{
     AiActor, AiDecideGate, AiExecPlugin, AiExecSettings, AiExecTick, AiLibrary, AiLogicalBody, AiPlugin, AiTier, AiTraces,
     add_exec_tunables, to_controller_gait,
@@ -443,7 +445,7 @@ pub fn add_held(app: &mut App) {
             (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give, crate::body_lost::empty_hands).chain().before(PhysicsSystems::Carry),
         )
         // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
-        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step))
+        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step).after(sf_action_bevy::ActionSystems::Move))
         // A held use's stand pose (reach and place): the walker aligns onto it before the use starts.
         .add_systems(
             FixedUpdate,
@@ -504,6 +506,7 @@ pub fn add_slot_uses(app: &mut App) {
         .add_message::<crate::activity::ActivityInPlace>()
         .add_observer(crate::slot_use::release_on_remove)
         .add_observer(crate::body_lost::on_mover_gone)
+        .add_observer(crate::body_lost::on_loan_over)
         .add_observer(crate::body_lost::on_held)
         .add_systems(
             FixedUpdate,
@@ -653,7 +656,7 @@ fn setup_of(content: &WalkerContent, id: &RecordId) -> Setup {
 
 /// Gives dressed characters their mover (and wanderers their walker); not the player's avatar
 /// (the action layer moves it).
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value, clippy::type_complexity)]
 pub(crate) fn attach(
     mut commands: Commands,
     content: Res<WalkerContent>,
@@ -672,6 +675,7 @@ pub(crate) fn attach(
     >,
     bodies: Query<&Transform>,
     links: Query<(Option<&sf_world_bevy::StreamCell>, Option<&ChildOf>)>,
+    link_moves: crate::moves::MoveSource,
 ) {
     for (entity, character, body, transform, parent, placement) in &fresh {
         let Character::Record { id, .. } = character else {
@@ -741,7 +745,8 @@ pub(crate) fn attach(
         // perception reactions (search, walk back to its post), with or without a wander.
         if matches!(setup.mode, MoverMode::Ground) && (wanders || placement.is_some()) {
             let actor_key = ActorKey(placement.map_or(u128::from(entity.to_bits()), |p| p.0.0));
-            let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
+            let mut filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
+            filter.links.limits = Some(link_moves.limits(&content.db, id, body));
             e.insert((
                 NavCorridor::new(actor_key, mw_bake::nav::HUMANOID, location.worldspace.clone(), walk_speed)
                     .with_filter(filter),
@@ -827,6 +832,9 @@ type Unprocessed = Without<Held>;
 /// the floor that arrived a few frames later (fallfix, 2026-10-18). Exterior
 /// movers also wait for the terrain heights around them.
 ///
+/// A walker on a body lent for a navmesh link ([`LentBody`]) follows the same rule: who lent it takes it back when it goes
+/// [`Dormant`]. A fighter does not (gap: it is stepped against the active space wherever it stands).
+///
 /// `Update`, at frame rate (`NV7a`): host state like streaming (which colliders
 /// are resident, the camera's AI range), not a gameplay rule; a change lands
 /// at the next tick boundary, so a mover never parks or wakes mid-tick.
@@ -838,7 +846,7 @@ fn processing_range(
     ready: GroundReady,
     pos_of: WorldPosOf,
     cams: Query<Entity, With<mw_game_core::exterior::ExteriorCamera>>,
-    movers: Query<(Entity, Ref<Mover>, &ActorSpace, Has<Dormant>), Unprocessed>,
+    movers: Query<(Entity, Option<Ref<Mover>>, Option<&ActionBody>, &ActorSpace, Has<Dormant>), (Unprocessed, Or<(With<Mover>, With<LentBody>)>)>,
     mut lods: Query<&mut AnimLod>,
 ) {
     let scheduler = streaming.scheduler();
@@ -847,8 +855,8 @@ fn processing_range(
         let eye = cams.iter().find_map(|e| pos_of.get(e))?;
         Some((eye, wake * wake, sleep * sleep))
     });
-    for (entity, mover, space, dormant) in &movers {
-        let pos = mover.loco.position;
+    for (entity, mover, lent, space, dormant) in &movers {
+        let Some(pos) = mover.as_ref().map(|m| m.loco.position).or(lent.map(|b| b.loco.position)) else { continue };
         let in_ai_range = if space.0 == exterior_ws
             && let Some((anchor, wake_sq, sleep_sq)) = ai_anchor
         {
@@ -863,7 +871,7 @@ fn processing_range(
             && scheduler.covers(&space.0, pos, PROCESS_MARGIN, Level::Active)
             && !(dormant && ready.loading(&space.0, pos));
         // A fresh mover starts dormant (`attach`): it still gets its significance.
-        if awake != dormant && !mover.is_added() {
+        if awake != dormant && !mover.as_ref().is_some_and(DetectChanges::is_added) {
             continue;
         }
         // `try_`: streaming may despawn the mover before these commands apply.
@@ -881,7 +889,7 @@ fn processing_range(
             }
             commands.entity(entity).try_insert(Dormant);
         }
-        if let Some(mut lod) = mover.animator.and_then(|a| lods.get_mut(a).ok()) {
+        if let Some(mut lod) = mover.and_then(|m| lods.get_mut(m.animator?).ok()) {
             lod.significance = if awake { 1.0 } else { DORMANT_SIGNIFICANCE };
             lod.idle_skip_a3 = !awake;
         }
@@ -1401,6 +1409,8 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     if !sf_ai_bevy::load_drives(app.world_mut(), &db) {
         warn!("walkers: no drive records loaded (none, or refused); NPCs keep the framework drives");
     }
+    crate::moves::load(app.world_mut(), &db);
+    crate::moves::add(app);
     add_drive(app, vocab);
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
@@ -2193,6 +2203,26 @@ mod tests {
         assert!(app.world().get::<Dormant>(free).is_some(), "out of range: parked");
         assert!(app.world().get::<Dormant>(held).is_none(), "the range touched a held mover");
         assert!(app.world().get::<Held>(held).is_some());
+    }
+
+    /// A walker on a body lent for a link has no [`Mover`]: the range puts it to sleep all the same, and leaves a
+    /// fighter's body alone.
+    #[test]
+    fn processing_range_parks_a_lent_body_whose_space_is_not_the_active_one() {
+        let ws = WorldspaceId::new("test");
+        let mut app = App::new();
+        app.insert_resource(Streaming::new(StreamingConfig::default()))
+            .insert_resource(ActiveWorldspace(Some(WorldspaceId::new("elsewhere"))))
+            .init_resource::<MwGround>()
+            .insert_resource(GroundOnPhysics(false))
+            .add_systems(Update, processing_range);
+        let own = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        let body = super::ActionBody::new(own.loco.clone(), own.params, WorldPos::ORIGIN);
+        let lent = app.world_mut().spawn((super::LentBody(own), body.clone(), ActorSpace(ws.clone()))).id();
+        let fighter = app.world_mut().spawn((body, ActorSpace(ws))).id();
+        app.update();
+        assert!(app.world().get::<Dormant>(lent).is_some(), "out of range: parked");
+        assert!(app.world().get::<Dormant>(fighter).is_none());
     }
 
     /// The `mw.ai.wander.*` tunable defaults and [`mw_ai::WanderTuning::default`] (the Bevy-free

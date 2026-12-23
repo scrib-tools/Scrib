@@ -201,3 +201,31 @@ fn a_fighter_engaged_with_nobody_turns_to_its_look() {
     let yaw = app.world().get::<ActionBody>(npc).unwrap().loco.motion.yaw;
     assert!(yaw.cos() < -0.9, "still {} degrees", yaw.to_degrees());
 }
+
+/// A fighter whose body another owner moves (over a link) lets go of its token at once, and a second one attacks.
+#[test]
+fn a_fighter_moved_by_another_owner_frees_its_token() {
+    const SECOND: CharacterId = CharacterId(4);
+    let mut app = fight_app(TABLE);
+    // One attacker at a time, and no hold runs out by itself.
+    let mut tuning = *app.world().resource::<NpcTuning>();
+    tuning.tokens = sf_combat::tokens::TokenTuning { caps: sf_combat::tokens::TokenCaps { melee: 1, ranged: 1, charged: 1 }, hold_max_s: 1e3, ..tuning.tokens };
+    app.insert_resource(tuning);
+    spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    let first = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 0.95), std::f32::consts::PI);
+    let second = spawn(&mut app, SECOND, Vec3::new(0.0, 0.0, -0.95), 0.0);
+    app.world_mut().entity_mut(first).insert(NpcEngage { target: Some(DUMMY) });
+    let holds = |app: &App, who| app.world().resource::<TokenLedger>().book.holds(who, DUMMY, TokenKind::Melee);
+    assert!((0..60).any(|_| {
+        app.update();
+        holds(&app, NPC)
+    }));
+    app.world_mut().entity_mut(first).insert(sf_action_bevy::Operated);
+    app.world_mut().entity_mut(second).insert(NpcEngage { target: Some(DUMMY) });
+    app.update();
+    assert!(!holds(&app, NPC) && intent(&app, first).is_none());
+    assert!((0..60).any(|_| {
+        app.update();
+        holds(&app, SECOND)
+    }));
+}

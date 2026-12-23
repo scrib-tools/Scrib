@@ -117,6 +117,7 @@ pub fn base_record_db() -> RecordDb {
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
+    sf_ai::register_move_kinds(&mut db).expect("move kind registers once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     sf_crime::challenge::register_kinds(&mut db).expect("challenge kinds register once");
@@ -529,6 +530,7 @@ impl ContentAdapter for MwAdapter {
         mw_ai::schedules::register_schedule_kinds(db).expect("schedule kinds register once");
         // What world changes concern NPCs (`sf.ai.concern_kind`, `sf.ai.concern_feed`; any mod may patch them).
         sf_ai::register_concern_kinds(db).expect("concern kinds register once");
+        sf_ai::register_move_kinds(db).expect("move kind registers once");
         // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
         // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
