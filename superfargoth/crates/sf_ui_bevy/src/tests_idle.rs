@@ -2,6 +2,7 @@
 
 use std::any::TypeId;
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::ecs::schedule::ScheduleLabel;
@@ -16,7 +17,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::notify::UnderToasts;
 use crate::tests::registry;
-use crate::tests_text::{bare_ui_app_with, ui_app_with};
+use crate::tests_text::{add_image, bare_ui_app_with, settle, synthetic_doc, ui_app_with};
 use crate::*;
 
 /// The system that starts each frame, with the reason in `rest.rs`.
@@ -190,4 +191,58 @@ fn a_change_waits_for_the_menu_to_close() {
     assert!(!app.world().resource::<UiProfile>().dirty && files() == 1);
     frames(&mut app, 2);
     assert_eq!(started(&mut app, &ours), []);
+}
+
+/// An open book draws when it is turned, resized or set in another size, and rests in between.
+#[test]
+fn an_open_book_draws_only_on_a_cause() {
+    let (mut app, ours) = (app(), ours());
+    for (name, w, h) in [("plate", 300, 220), ("glyph", 24, 30), ("parchment", 64, 64)] {
+        add_image(&mut app, name, w, h);
+    }
+    let doc = Arc::new(synthetic_doc(30));
+    let root = app.world_mut().spawn((UiScreenRoot("book".into()), Node::default())).id();
+    let reader = app.world_mut().spawn((RichReader::book(doc), ChildOf(root))).id();
+    let rests = |app: &mut App, what: &str| {
+        frames(app, 10);
+        for _ in 0..20 {
+            assert_eq!(started(app, &ours), [], "{what}");
+        }
+    };
+    let state = |app: &App| {
+        let state = app.world().get::<ReaderState>(reader).unwrap();
+        (state.view(), state.view_count())
+    };
+    settle(&mut app, reader);
+    rests(&mut app, "open");
+    let (view, pages) = state(&app);
+    assert!(view == 0 && pages > 1);
+
+    app.world_mut().write_message(ReaderEvent { reader, action: ReaderAction::Next });
+    assert!(has(&started(&mut app, &ours), type_of(reader::layout_readers)));
+    assert_eq!(state(&app).0, 1);
+    rests(&mut app, "turned");
+
+    // The host opens it at its start again.
+    app.world_mut().get_mut::<RichReader>(reader).unwrap().bookmark = default();
+    app.update();
+    assert_eq!(state(&app).0, 0);
+    rests(&mut app, "put back");
+
+    app.world_mut().resource_mut::<UiSettings>().text_scale = 1.5;
+    frames(&mut app, 3);
+    let larger = state(&app).1;
+    assert!(larger > pages, "{larger} views in larger letters, {pages} before");
+    app.world_mut().resource_mut::<UiSettings>().text_scale = 1.0;
+    frames(&mut app, 3);
+    assert_eq!(state(&app).1, pages);
+    rests(&mut app, "text size");
+
+    let mut nodes = app.world_mut().query::<(&Name, &mut Node)>();
+    for (_, mut page) in nodes.iter_mut(app.world_mut()).filter(|(name, _)| name.as_str() == "sf-reader-page") {
+        page.height = px(300);
+    }
+    frames(&mut app, 3);
+    assert!(state(&app).1 > pages, "a lower page holds less");
+    rests(&mut app, "size");
 }

@@ -27,10 +27,10 @@ use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
-use bevy_text::{TextColor, TextLayout, TextSpan, Underline};
+use bevy_text::{TextColor, TextFont, TextLayout, TextSpan, Underline};
 use bevy_ui::prelude::*;
 use bevy_ui::widget::InlineImage;
-use bevy_ui::{InteractionDisabled, ScrollPosition};
+use bevy_ui::{ComputedUiRenderTargetInfo, InteractionDisabled, ScrollPosition};
 use bevy_ui_widgets::{Activate, Button};
 use sf_ui::{
     Block, DocPos, Fragment, ImageRef, Inline, Page, PageFormat, PageView, Pagination, Paragraph,
@@ -162,6 +162,8 @@ pub struct ReaderState {
     /// Bookmark written by the reader itself (so an outside change is seen).
     own_bookmark: Option<DocPos>,
     chrome: Option<Chrome>,
+    /// Drawn with all it needs: nothing waits for a layout, a font or an image.
+    settled: bool,
 }
 
 impl ReaderState {
@@ -552,6 +554,7 @@ pub(crate) fn layout_readers(
     };
     for (mut reader, mut state) in &mut readers {
         let state = &mut *state;
+        state.settled = false;
         let Some(chrome) = state.chrome.clone() else {
             continue;
         };
@@ -636,6 +639,7 @@ pub(crate) fn layout_readers(
                 reader.bookmark = at;
                 state.own_bookmark = Some(at);
             }
+            state.settled = true;
             continue;
         }
         for (fragment, parent) in &fragments {
@@ -671,6 +675,7 @@ pub(crate) fn layout_readers(
             );
         }
         state.shown = Some(shown);
+        state.settled = true;
         let bookmark = pages.first().map_or(DocPos::default(), |p| p.start);
         if reader.layout == ReaderLayout::Book && reader.bookmark != bookmark {
             reader.bookmark = bookmark;
@@ -688,6 +693,28 @@ pub(crate) fn layout_readers(
             reader.layout == ReaderLayout::Book && state.view >= last,
         );
     }
+}
+
+type MovedPage = (With<ReaderBody>, Or<(Changed<ComputedNode>, Changed<ComputedUiRenderTargetInfo>)>);
+
+/// Run condition of what draws the readers: one is new, was changed or turned, waits for something, or its place, its sheet's
+/// fonts or what texts are measured by changed.
+pub(crate) fn readers_moved(
+    readers: Query<(Ref<RichReader>, &ReaderState)>,
+    pages: Query<(), MovedPage>,
+    scrolls: Query<(), Changed<ScrollPosition>>,
+    fonts: Query<(), Changed<TextFont>>,
+    settings: Option<Res<UiSettings>>,
+    ticks: Res<ThemeTick>,
+) -> bool {
+    let turned = |state: &ReaderState| state.shown != Some((state.generation, state.view));
+    readers.iter().any(|(reader, state)| reader.is_changed() || !state.settled || turned(state))
+        || (!readers.is_empty()
+            && (!pages.is_empty()
+                || !scrolls.is_empty()
+                || !fonts.is_empty()
+                || ticks.is_changed()
+                || settings.is_some_and(|s| s.is_changed())))
 }
 
 /// The reader's document cut for a page body of `size` (physical pixels);

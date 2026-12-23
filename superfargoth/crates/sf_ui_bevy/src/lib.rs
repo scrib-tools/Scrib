@@ -413,7 +413,7 @@ impl Plugin for UiTextPlugin {
                         .run_if(rest::theme_or_fonts_changed),
                     (reader::spawn_reader_chrome, reader::layout_readers)
                         .chain()
-                        .run_if(any_with_component::<RichReader>),
+                        .run_if(reader::readers_moved),
                     notify::sync_message_box.run_if(resource_changed::<MessageBoxes>),
                     (notify::tick_toasts, notify::sync_toasts)
                         .chain()
