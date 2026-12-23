@@ -114,7 +114,7 @@ as-built paragraph are in [archive/ai-adapter-history.md](archive/ai-adapter-his
      `mw_doors_bevy::arrival_rotation`) from `mw_exterior_bevy/src/nav_links.rs` into Bevy-free `mw_ai::nav` (new module, no new dependency: `glam`, `sf_world`, `mw_world` are there); the bake
      and MA21 call that one function, so door nodes equal `WorldGraph` approaches bit for bit. Node id = `RouteNodeId`
      over (`LinkId`, side) (nav.md), the key NV12e joins on; the builder connects doors (`door_connect_m`). The bake's
-     own approach (`mw.nav.links`, ≤ 6 m from the door volume's floor centre, NV4b) feeds only `nav.coarse` and goes
+     own approach (`mw.nav.links`, ≤ 6 m from the door volume's floor centre, NV4b) has no reader (`nav.coarse` is gone) and goes
      with it in NV12d.
   6. **No island filter**: small components are real places (camps, shrines, islets) and carry door nodes; queries
      answer `Unreachable` or `NoJoin`. The measurement prints a component-size histogram (revisit trigger).

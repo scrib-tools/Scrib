@@ -9,7 +9,7 @@
 //!   ([`BRP_STATS_METHOD`]) for the app that owns BRP.
 //! - `nav.draw <layer> [actor]`: toggles a debug draw layer ([`NavDraw`]). Built: `tiles` (every
 //!   resident tile's polygons, walls brighter) and `paths [actor]` (paths recorded in
-//!   [`NavDebugPaths`], one actor's or all). `links`, `doors`, `obstacles`, `boundary`, `coarse` and
+//!   [`NavDebugPaths`], one actor's or all). `links`, `doors`, `obstacles`, `boundary` and
 //!   `graph` print which slice builds their data. `nav.draw off` clears every layer.
 //! - Feature `debug`: the layers as immediate-mode gizmos (UE's navmesh show flag, Detour's
 //!   `duDebugDrawNavMesh`), drawn only when the app has Bevy's gizmo plugin; positions go through

@@ -1,6 +1,6 @@
 [package]
 name = "sf_nav_bake"
-description = "Bevy-free navmesh bake steps for superfargoth (nav.md \"Bake\"): nav.tiles, nav.links and nav.coarse on sf_bake, over the adapter's NavGeometrySource, and nav.routes over its RouteSource"
+description = "Bevy-free navmesh bake steps for superfargoth (nav.md \"Bake\"): nav.tiles and nav.links on sf_bake, over the adapter's NavGeometrySource, and nav.routes over its RouteSource"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

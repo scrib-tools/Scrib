@@ -383,7 +383,7 @@ pub trait NavBackend: Send + Sync {
     }
 
     /// Decodes a tile blob from [`NavBackend::build_tile`] without making it resident (bake side:
-    /// door polygons and the coarse graph's border nodes, nav.md "Bake").
+    /// door polygons, nav.md "Bake").
     fn read_tile_blob(&self, blob: &[u8]) -> Result<BlobTile, NavError> {
         let _ = blob;
         Err(NavError::Unsupported("read_tile_blob"))

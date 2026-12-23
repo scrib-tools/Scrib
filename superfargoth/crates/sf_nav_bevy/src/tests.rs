@@ -290,7 +290,6 @@ fn smoke_over_a_test_bake() {
         ("doors", "NV4"),
         ("obstacles", "NV10"),
         ("boundary", "NV7b"),
-        ("coarse", "NV12"),
         ("graph", "NV11"),
     ] {
         assert_eq!(

@@ -23,8 +23,8 @@
 //! - **The ring edge**: when the start is on resident tiles but the goal is not (per
 //!   [`NavCoverage`]; [`NavRing`] implements it), the job paths to the last covered point on the
 //!   straight line towards the goal (a [`Goal::Near`] of [`QueryBudget::edge_radius_m`]) and
-//!   reports [`PathStatus::Partial`] with [`PathReply::at_ring_edge`]. The coarse route beyond the
-//!   edge (nav.md: "plus the coarse route") waits for the coarse graph (NV12). An [`Goal::AnyOf`]
+//!   reports [`PathStatus::Partial`] with [`PathReply::at_ring_edge`]. The rest of the route beyond the
+//!   edge is the route graph's ([`crate::route_graph`]; not joined yet: `NV12e`). An [`Goal::AnyOf`]
 //!   keeps only its covered candidates when some are covered. [`Goal::Away`] is never rewritten.
 //! - **Mesh changes**: a tile a running job touched that is removed fails the job with
 //!   [`NavError::MeshChanged`] (the backend's rule); the reply carries the error, the AI

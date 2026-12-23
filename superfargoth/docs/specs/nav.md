@@ -97,7 +97,7 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
   a cost per agent class, flags for filters (swimmers, avoid-hazard). The adapter's table names them, not the framework.
 - **Nav regions**: meshes split into regions of at most `region_size` (16 km: f32 precision, poly-ref bits), each a
   Detour mesh in local coordinates with a `WorldPos` origin (landmass's islands); every Morrowind worldspace is one
-  region (NV0 verifies). Region borders are coarse nodes; corridors hand over there. NV2: one Detour mesh per
+  region (NV0 verifies). Corridors hand over there. NV2: one Detour mesh per
   (worldspace, class, region), origin set with `RecastBackend::set_region_origin`.
 - **Tiles** (bake product): one blob per `TileKey`, backend format, LZ4. NV0 calibrates: humanoid cs 0.15 m, ch 0.1 m,
   128 voxels per side (19.2 m); `large` cs ≈ 0.5 m (`cs ≈ radius / 2`).
@@ -105,7 +105,7 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
 - **Route graph** (bake, per worldspace, class mask per edge; replaces the HPA* "coarse graph", NV12): junctions,
   anchors and door approach nodes, polyline edges with walk-metre costs. ≤ 1.5 MiB Vvardenfell; always resident.
   "Route graph".
-- **Worldspace graph** (`WorldGraph`, built at load from `DoorLink`s + the coarse graphs): nodes are worldspaces,
+- **Worldspace graph** (`WorldGraph`, built at load from `DoorLink`s + the route graphs): nodes are worldspaces,
   edges are link ends with an approach point on each side, walking cost through, and flags (`Seamless`, `FadeOnly`,
   `OneWay`); dynamic door state (open, locked) comes from the host each tick.
 - **Door polygons** (bake product): the bake drops door leaves from the geometry and marks each doorway footprint with
@@ -150,7 +150,7 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
 - `map(loc, link) -> Location`: through the link's rigid transform (`DoorLink::cross`).
 - `path_distance(a, b, max_hops) -> Option<(f32, SmallVec<LinkId>)>`: same space = straight distance; else the
   cheapest `WorldGraph` route of straight legs through each opening's centre (hearing, OpenMW `heard`); `Cost::Walk`
-  uses coarse-graph costs (AI timing).
+  uses route-graph costs (AI timing).
 - `line_of_sight(a, b, los) -> Los`: same space = one ray; across a link only if **seamless and open** (`openness >
   0`): ray A → opening, then mapped point → B. Fade-only or shut links block sight; hearing through them takes the
   adapter's `door_attenuation`. Rays go through a `LosProvider` (batched in `sf_physics`): no Rapier in `sf_nav`.
@@ -161,12 +161,12 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   bounds plus a border (Recast tile border), whose reads (cooked collision products, terrain heights, water level)
   are recorded as dynamic dependencies. A mod that moves one wall changes only the tiles whose inputs it touched.
 - Step **`nav.links`** per worldspace (off-mesh links, door approach points) and **`nav.routes`** per worldspace (the
-  route graph from the adapter's `RouteSource`; replaces the `nav.coarse` HPA* stub, "Route graph").
+  route graph from the adapter's `RouteSource`; "Route graph"; the `nav.coarse` HPA* stub it replaces was deleted 2026-12-23, nothing read it).
 - Parallel per tile (`sf_bake` execution); empty tiles (open sea, void) produce no object of their own (zero bytes:
   every empty tile shares the store's one empty object).
 - **Where** (NV4a): `sf_nav_bake`, a Bevy-free crate on `sf_bake` + `sf_nav`, backend-agnostic (the host passes a
   `NavBackend`). Not in `sf_nav` (the runtime core must not link the bake) nor `sf_nav_recast` (steps would name a
-  backend); product types (`BakedTile`, `NavLinks`, `CoarseGraph`) live in `sf_nav::baked` so the runtime reads them
+  backend); product types (`BakedTile`, `NavLinks`) live in `sf_nav::baked` so the runtime reads them
   without the bake. Re-bake granularity is the adapter's read granularity: a moved wall re-bakes the tiles whose
   reads (e.g. a cell's placement list) changed. Finer early cutoff (a stored per-tile input product) was rejected: it
   would store the triangle soup, ~3× the navmesh on disk.
@@ -340,12 +340,12 @@ traverse_s } }`, cost in seconds (walk metres / `speed_mps` + traverse), owned b
 "Interfaces" and supersedes `WorldRoute` for the AI.
 Detour joins only inside the ring (Routing level 3).
 
-**Bake.** Step **`nav.routes`** per worldspace replaces `nav.coarse`: input = the adapter's `RouteSource::route_input(cx,
+**Bake.** Step **`nav.routes`** per worldspace (the HPA* stub `nav.coarse` is gone): input = the adapter's `RouteSource::route_input(cx,
 ws) -> RouteInput` (generic nodes, edges, kinds, door ends; reads recorded as dynamic dependencies, so a mod that edits a
 source re-bakes that space), output = postcard `RouteGraph` with `format: u16` (`ROUTE_GRAPH_FORMAT`, bump = rebuild).
 Sources: generated worlds' `roads.json` (NV12b, `sf_worldgen` reader; field layout confirmed there), Morrowind exterior
 pathgrid chains + door approaches (NV12c, `mw_bake`). NV12d measures each edge's Detour walk (reference class, area
-costs) into `cost_m`, clears the bit of a class whose walk fails, and deletes the HPA* stub (`CoarseGraph`, `nav.coarse`).
+costs) into `cost_m`, clears the bit of a class whose walk fails, (the HPA* stub is deleted already, 2026-12-23).
 
 **Tunables** (Guess unless noted; core `Default`s mirror them; runtime ones declared in `sf_nav_bevy`, bake ones in
 `sf_nav_bake`): `ai.nav.route.join_max_m` 250 m (0-2000), `ai.nav.route.offroad_cost_mul` 1.5 ratio (1-5; off-trail
@@ -587,7 +587,7 @@ These scale with the host's CPU tier (ai.md "Tiers and budget"), never with the 
 ## Industry comparison
 
 **Match** UE, Unity, Godot and OpenMW on Recast generation, agent classes as data, area costs and filters, runtime
-changes (door poly state; dirty tiles rebuilt, as UE dynamic regeneration), off-mesh links, a coarse graph above the navmesh, Detour corridor
+changes (door poly state; dirty tiles rebuilt, as UE dynamic regeneration), off-mesh links, a route graph above the navmesh, Detour corridor
 following, RVO-family avoidance (ours ORCA, deterministic) and debug display. **Differ** from OpenMW on when it is
 built (baked per tile, mod-aware; in play only missing or changed tiles, off the frame, cached); **ahead** of OpenMW across load doors (`WorldGraph`,
 fade links only unseen; Bethesda's out-of-view teleport). Full table and sources:
@@ -620,7 +620,7 @@ One deliverable plus its test per slice; research and building are separate.
 | **NV9a-e** links + areas ("Links", NV0c) | a: traversal contract; b: auto drop/jump links per class envelope; c: interaction slots (IN43); d: pathgrid links, area costs per class; e: per-water-body swim polys | roadmap Stage 2 |
 | **NV10a-c** runtime rebuild ("Runtime rebuild") | a: door poly state; b: dirty-tile rebuild + swap; c: missing tiles + disk cache | its Tests; roadmap Stage 5 |
 | **NV11** worldspace graph (a-d1 **built 2026-11-26**) | `LinkId`, `WorldGraph`, `portal_query`, Bevy resource (d1); d2 hearing through it = AI8c3 | exact 3-space routes; LOS only through open seamless links |
-| **NV12** route graph (split a-f by NV0b1 2026-11-26; "Route graph") | a: `RouteGraph` core + builder (`sf_nav`, + `blake3` dep); b: `roads.json` source; c: Morrowind source (`mw_bake`); d: Detour-measured `cost_m`, `nav.coarse` deleted; e: `journey` over route graphs + `WorldGraph`; f: `sf_nav_bevy` resource `NavRouteGraphs` + `nav.routes` console | a: "Route graph" Tests; b: exact graph from a fixture; c: Balmora-Caldera route exists; d: cost within the Detour band; e: exact 3-space journey; f: headless load |
+| **NV12** route graph (split a-f by NV0b1 2026-11-26; "Route graph") | a: `RouteGraph` core + builder (`sf_nav`, + `blake3` dep); b: `roads.json` source; c: Morrowind source (`mw_bake`); d: Detour-measured `cost_m` (`nav.coarse` deleted 2026-12-23); e: `journey` over route graphs + `WorldGraph`; f: `sf_nav_bevy` resource `NavRouteGraphs` + `nav.routes` console | a: "Route graph" Tests; b: exact graph from a fixture; c: Balmora-Caldera route exists; d: cost within the Detour band; e: exact 3-space journey; f: headless load |
 | **NV13a-d** volumes ("Volumes") | a: field bake; b: flight query; c: water bodies + swim query; d: measurement | its Tests; roadmap Stage 3 |
 | **NV14** stuck monitor ("Stuck monitor") | escalation ladder, `NavEvent::Stuck`, `nav.stuck/min` | its Tests; roadmap Stage 1 |
 | **NV15** destruction feed | `Destroyed` on walkable geometry → `NavDirty` (`sf_interaction_bevy` → `sf_nav_bevy`) | roadmap Stage 5 |

@@ -15,14 +15,13 @@ use sf_world::Location;
 use crate::{NavDebugPaths, NavDraw, NavDrawFrame, NavMeshes, NavStats, NavWorldGraphStats, PathLayer};
 
 /// Every `nav.draw` layer, then `off`.
-const LAYERS: [&str; 9] = [
+const LAYERS: [&str; 8] = [
     "tiles",
     "links",
     "doors",
     "obstacles",
     "paths",
     "boundary",
-    "coarse",
     "graph",
     "off",
 ];
@@ -34,7 +33,6 @@ fn not_built(layer: &str) -> Option<&'static str> {
         "doors" => "NV4",
         "obstacles" => "NV10",
         "boundary" => "NV7b",
-        "coarse" => "NV12",
         "graph" => "NV11",
         _ => return None,
     })
@@ -110,7 +108,7 @@ pub(crate) fn register(app: &mut App) {
         CommandSpec::new("nav.draw")
             .help(
                 "Toggle a navmesh debug layer: tiles, paths [actor] (all recorded paths without one), \
-                 links, doors, obstacles, boundary <actor>, coarse, graph; `off` clears every layer",
+                 links, doors, obstacles, boundary <actor>, graph; `off` clears every layer",
             )
             .param(Param::new("layer", ArgKind::choice(&LAYERS)))
             .param(Param::new("actor", ArgKind::Str).optional()),
