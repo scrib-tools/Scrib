@@ -44,14 +44,14 @@ use mw_rpg::{ActivationFlags, GameView, NoSheets, ScriptHost, ScriptReports, Tar
 use mw_script::ast::VarType;
 use mw_script::{
     FunctionTable, GlobalInstances, GlobalsSnapshot, Interpreter, LoadReport, LocalInstances, LocalKey, LocalsSnapshot,
-    ScriptSet, first_unbound,
+    ScriptSet, SourceKind, first_unbound,
 };
 use serde::{Deserialize, Serialize};
 use mw_walkers_bevy::follow_doors::StaysOutside;
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_world_bevy::WorldPosOf;
-use tes3::esp::{Script, StartScript};
+use tes3::esp::{DialogueInfo, Script, StartScript};
 
 use super::local_scripts::{
     Declared, LocalScripts, ObjectLocals, PLAYER_HOLDER, RegionCell, ScriptRegion, UseClass, track_script_region,
@@ -242,6 +242,17 @@ pub struct GlobalScripts {
     missing: HashMap<String, String>,
 }
 
+/// The ids `script` calls something on by name (`"id"->Disable`), lower-cased.
+fn names_in(script: &mw_script::Script, names: &mut HashSet<String>) {
+    script.walk_calls(&mut |call| {
+        if let mw_script::ast::Target::Explicit(id) = &call.target
+            && !names.contains(&id.key)
+        {
+            names.insert(id.key.clone());
+        }
+    });
+}
+
 impl GlobalScripts {
     /// Every script record parsed against `rpg`'s globals, and the new game's start list started
     /// (see the module docs).
@@ -251,6 +262,7 @@ impl GlobalScripts {
         let mut set = ScriptSet::default();
         let mut declared = HashMap::new();
         let mut missing = HashMap::new();
+        let mut named = HashSet::new();
         {
             let view = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &NoSheets };
             let env = WorldEnv(&view);
@@ -262,10 +274,18 @@ impl GlobalScripts {
                 if let Some(call) = set.get(key.as_str()).and_then(|s| first_unbound(s, table)) {
                     missing.insert(key.as_str().to_lowercase(), call);
                 }
+                if let Some(script) = set.get(key.as_str()) {
+                    names_in(script, &mut named);
+                }
                 declared.insert(key.as_str().to_lowercase(), locals.unwrap_or_default());
             }
+            for (_, line) in rpg.content.records.iter::<DialogueInfo>() {
+                if line.script_text.contains("->") {
+                    names_in(&mw_script::parse(&line.script_text, SourceKind::DialogueResult, table).script, &mut named);
+                }
+            }
         }
-        let locals = LocalScripts::new(&rpg.content.records);
+        let locals = LocalScripts::new(&rpg.content.records, &named);
         let objects = ObjectLocals::new(std::sync::Arc::clone(&locals.refs));
         rpg.script_locals = ScriptLocals { declared, objects, ..ScriptLocals::default() };
         let inert = set.inert().count();

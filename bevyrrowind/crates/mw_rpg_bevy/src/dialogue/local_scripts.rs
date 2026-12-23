@@ -8,7 +8,8 @@
 //!   and grouped by its cell: an exterior reference by its cell's grid (or its `moved_cell`
 //!   destination, as the world source delivers it), an interior one by the cell name. The same
 //!   pass indexes, by base, the unscripted references a script can name by base id (NPCs,
-//!   creatures, containers: rule 7's candidates, [`ObjectLocals::resolve`]); they get no instance.
+//!   creatures, containers, and any base a script or a line calls something on: rule 7's candidates,
+//!   [`ObjectLocals::resolve`]); they get no instance.
 //! - **The region** (semantics rule 2): the exterior cells within `mw.script.active_radius`
 //!   ([`mw_script::ACTIVE_RADIUS`], the tunable's default until the store binds it) of the
 //!   player's cell, or the player's interior cell, computed from the player's cell
@@ -59,7 +60,7 @@
 //!
 //! [`GlobalScripts`]: super::GlobalScripts
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -163,7 +164,7 @@ impl UseClass {
 }
 
 /// Every placed reference whose base has a script, by cell, and every reference a script can
-/// target by base id (the scripted ones, NPCs, creatures, containers), by base (see the module
+/// target by base id (the scripted ones, NPCs, creatures, containers, and what a script or line names), by base (see the module
 /// docs).
 #[derive(Default)]
 pub(super) struct ScriptRefs {
@@ -204,7 +205,8 @@ fn base_targetable(db: &RecordDb, id: &RecordId) -> bool {
 
 impl ScriptRefs {
     /// One pass over every cell's references (bases resolved once each).
-    pub(super) fn build(db: &RecordDb) -> Self {
+    /// `named`: the ids (lower-cased) some script or line calls something on, whatever kind of thing they are.
+    pub(super) fn build(db: &RecordDb, named: &HashSet<String>) -> Self {
         let files: Vec<String> = db.sources().iter().map(|s| s.name.to_ascii_lowercase()).collect();
         // Per base: its script, whether it is indexed at all, and its use.
         let mut bases: HashMap<RecordId, (Option<String>, bool, UseClass)> = HashMap::new();
@@ -217,7 +219,7 @@ impl ScriptRefs {
                 let base = RecordId::new(&reference.id);
                 let (script, indexed, class) = bases.entry(base.clone()).or_insert_with(|| {
                     let script = base_script(db, &base);
-                    let indexed = script.is_some() || base_targetable(db, &base);
+                    let indexed = script.is_some() || base_targetable(db, &base) || named.contains(base.as_str());
                     (script, indexed, UseClass::of(db, &base))
                 });
                 let (true, Some(file)) = (*indexed, files.get(source as usize)) else { continue };
@@ -505,9 +507,10 @@ pub(super) struct LocalScripts {
 }
 
 impl LocalScripts {
-    pub(super) fn new(db: &RecordDb) -> Self {
+    /// `named`: the ids scripts and lines call something on ([`ScriptRefs::build`]).
+    pub(super) fn new(db: &RecordDb, named: &HashSet<String>) -> Self {
         Self {
-            refs: Arc::new(ScriptRefs::build(db)),
+            refs: Arc::new(ScriptRefs::build(db, named)),
             instances: LocalInstances::default(),
             parked: BTreeMap::new(),
             left: Vec::new(),
@@ -860,7 +863,7 @@ mod tests {
 
     #[test]
     fn only_scripted_references_are_indexed_by_their_cell() {
-        let refs = ScriptRefs::build(&records());
+        let refs = ScriptRefs::build(&records(), &HashSet::new());
         assert_eq!(refs.refs.len(), 4, "the unscripted chest too (a rule 7 target by base)");
         assert_eq!(refs.script(placement(9)), None, "with no script");
         assert_eq!(refs.cells.values().flatten().count(), 3, "and in no cell: it never runs");
