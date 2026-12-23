@@ -174,8 +174,8 @@ fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Res
         if ended || (now.waits_for_a_new_start && !was.waits_for_a_new_start) {
             let build = if cfg!(debug_assertions) { "dev" } else { "release" };
             let how = format!("Played by a {build} build in its window at normal speed");
-            let text = test.frames().page(&About { name: &name, seed: play.seed, steps: &play.steps, how: &how, target: target(world) });
-            match frames.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&frames, text)) {
+            let table = test.frames().page(&About { name: &name, seed: play.seed, steps: &play.steps, how: &how, target: target(world) });
+            match frames.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&frames, table)) {
                 Ok(()) => println!("playtest {name}: its frames, step by step: {}", frames.display()),
                 Err(e) => eprintln!("{}: {e}", frames.display()),
             }
