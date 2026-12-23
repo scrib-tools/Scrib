@@ -145,3 +145,47 @@ fn a_placement_that_loads_late_is_found_at_once() {
     app.update();
     assert_eq!(app.world().resource::<Focus>().hit.map(|h| h.handle.0), Some(THING));
 }
+
+/// A level's own thing is called by its text key: looked up once per thing and language, however long it is looked at.
+#[test]
+fn a_name_is_looked_up_once_per_thing_and_language() {
+    let (mut app, body) = rig();
+    let list = |app: &mut App, record: &str| {
+        let what = crate::FocusBody { placement: PlacementId(THING), record: record.into(), fallback: record.to_uppercase() };
+        app.world_mut().resource_mut::<FocusBodies>().insert(&ws("yard"), body, what);
+    };
+    let look = |app: &mut App| {
+        app.insert_resource(WordsBuilt::default());
+        seen(app, 100);
+        (app.world().resource::<Focus>().target.as_ref().expect("a target").name.clone(), app.world().resource::<WordsBuilt>().0)
+    };
+    list(&mut app, "gong");
+    assert_eq!(look(&mut app), ("GONG".to_owned(), 1));
+    assert_eq!(look(&mut app), ("GONG".to_owned(), 0));
+    let words = |app: &mut App, text: &str| {
+        let locale: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+        let source = sf_ui::L10nSource { mod_id: "test".into(), locale: locale.clone(), path: "test.ftl".into(), text: text.into() };
+        app.insert_resource(sf_ui_bevy::UiLocalizer(sf_ui::Localizer::build(&[locale], &[source], false).0));
+    };
+    words(&mut app, "object-gong = Brass gong\n");
+    assert_eq!(look(&mut app), ("Brass gong".to_owned(), 1), "the words came");
+    words(&mut app, "object-gong = Messinggong\n");
+    assert_eq!(look(&mut app), ("Messinggong".to_owned(), 1), "another language");
+    list(&mut app, "keg");
+    assert_eq!(look(&mut app), ("KEG".to_owned(), 1), "another thing");
+}
+
+/// The words of the frame before are taken over as they are, not copied, while they are the same thing's.
+#[test]
+fn the_same_things_words_are_not_copied() {
+    let shown = |handle: u128| {
+        Some(FocusTarget { handle: ScriptHandle(handle), record: "cup_01".into(), name: "Cup".into(), verb: None, distance: 1.0, extras: PromptExtras::default() })
+    };
+    let kept = shown(1);
+    let at = kept.as_ref().map(|t| t.name.as_ptr());
+    let (record, name) = same_words(kept, ScriptHandle(1), "cup_01", "Cup");
+    assert_eq!((record.as_str(), name.as_str(), Some(name.as_ptr())), ("cup_01", "Cup", at));
+    let words = |handle, record: &str, name: &str| same_words(shown(1), ScriptHandle(handle), record, name);
+    assert_eq!(words(2, "cup_02", "Mug"), ("cup_02".into(), "Mug".into()));
+    assert_eq!(words(1, "cup_01", "Beaker").1, "Beaker", "the prompt had another word for it");
+}
