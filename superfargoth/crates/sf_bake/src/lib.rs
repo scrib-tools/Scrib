@@ -154,7 +154,24 @@ pub struct RunCx<'a> {
     dynamic: BTreeMap<Input, Digest>,
 }
 
-impl RunCx<'_> {
+/// Reads products by digest, from any thread ([`RunCx::product_reader`]). It records nothing: ask only for
+/// digests this run got from [`RunCx::product_digest`], or the product has a dependency no trace knows.
+#[derive(Clone, Copy, Debug)]
+pub struct ProductReader<'a>(&'a Store);
+
+impl ProductReader<'_> {
+    pub fn get(&self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
+        Ok(self.0.get(digest)?)
+    }
+}
+
+impl<'a> RunCx<'a> {
+    /// For a step over many products: record each with [`RunCx::product_digest`], then read them in parallel
+    /// here. Both together record what [`RunCx::product`] does.
+    pub fn product_reader(&self) -> ProductReader<'a> {
+        ProductReader(&self.baker.store)
+    }
+
     pub fn read_file(&mut self, path: &str) -> Result<Vec<u8>, BakeError> {
         let input = Input::File(path.to_owned());
         let fp = self.baker.fingerprint(&input, self.chain)?;
