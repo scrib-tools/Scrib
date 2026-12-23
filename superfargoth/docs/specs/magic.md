@@ -1,6 +1,6 @@
 # Magic: an open effect layer, spells as sentences of words (`sf_effects`)
 
-Status 2026-12-23: **design**, nothing built. Extends [effects.md](effects.md) (definitions, active instances, saves: unchanged unless said here);
+Status 2026-12-23: M1 steps 1 to 3 built (tags, `needs`, records, words, `compile`; `sf_effects`); steps 4 to 8 open. Extends [effects.md](effects.md) (definitions, active instances, saves: unchanged unless said here);
 flight and areas: [combat-delivery.md](combat-delivery.md). There is **one** effect system, `sf_effects`. Research:
 [design survey](../research/magic-design-survey-2026-12-20.md), [architecture](../research/magic-moddable-architecture-2026-12-20.md).
 "(agents)" below means: decided by the agents, owner to confirm.
@@ -88,7 +88,9 @@ A `Tag` is a dotted lower-case name: `element.fire`, `state.wet`. Asking for `el
 | `caster.stat.<key>`, `target.stat.<key>`, `self.stat.<key>` | the sheet's value (`.pct` behind a pool: 0 to 100) |
 | `event.amount`, `event.distance_m` | what the event reports |
 
-`self` is who carries a trigger, `target` the other party. World facts (`world.hour`, `place.kind`) come from the host's reader unchanged.
+`self` is who carries a trigger, `target` the other party; in `needs` both are the body landed on. As built: a key nobody answers (`world.hour`, `place.kind`
+until the host's reader is wired) and a stat that is not in the table are errors at load, never a condition that silently fails. Type: `Conditions`, written as
+its texts.
 
 ### Triggers: "when this happens, then that"
 
@@ -99,7 +101,7 @@ pub struct Trigger {
     pub on: When,
     pub while_running: Option<EffectKey>, // carrier's events count only while this effect of the source runs; None: while any instance of it does
     pub when: Condition, pub chance: f32, pub cooldown: u32 /* ticks */,
-    pub cost: Option<Cost>, pub to: Toward /* Me | Other */, pub then: RecordId, // a source in the table
+    /* pub cost: Option<Cost>: with the meters, M2 */ pub to: Toward /* Me | Other */, pub then: RecordId, // a source in the table
 }
 pub enum When { Cast, Lands, Ends, Strikes, Struck, Kills, Dies, Worn, TakenOff, Used, Every(f32 /* s */) }
 ```
@@ -152,7 +154,7 @@ pub struct Change { pub of: Quantity /* Magnitude | Duration | Area | WindUp */,
 ```
 
 **`sf.effects.spell`**: `title`, `words: Vec<String>` (required), `casting: Option<Casting>` (else the travel word's, else `Instant`), `cost: Option<f32>` (else from the words),
-`cost_of: Option<String>` (a pool's stat key; else the sheet's `Mana` role), `skill`, `cooldown_s`, `tags`, `spares`.
+`cost_of: Option<String>` (a pool's stat key; else the sheet's `Mana` role), `skill`, `cooldown_s`, `tags` (`spares` comes with M4; until then it is an unknown field).
 
 ### Adding, patching, merging
 
@@ -171,11 +173,13 @@ both hold, a clash is in the conflict report.
 
 ### Checks and messages
 
-`MagicTables::build(db, stats) -> (MagicTables, Vec<MagicIssue>)`. A bad record is left out and reported with the mod that wrote it last; the rest loads. Messages name record,
+`MagicTables::build(db, stats, limits) -> (MagicTables, Vec<MagicIssue>)`; `MagicIssue::by` names the mod. A bad record is left out and reported with the mod that wrote it last; the rest loads. Messages name record,
 field and cure:
 
 ```
 sf.effects.word `flame`: effect `burning` is not defined
+sf.effects.word `mourn`: on: `Dies` is not built yet
+sf.effects.spell `ember_dart`: word 2 `lost` is not defined
 sf.effects.word `ward`: when[0] `self.stat.life <`: malformed condition
 sf.effects.spell `ember_dart`: word 1 `flame` does not travel; a sentence starts with a word that says how it travels
 sf.effects.spell `ember_dart`: word 3 `longer` fits [timed], but `flame` has [element.fire]
@@ -202,15 +206,16 @@ The rule is Ars Nouveau's (form first, a modifier belongs to what stands before 
 
 1. The travel word gives every entry its `Range`, the source its `travel` (projectile record) and the default casting.
 2. Each `does` becomes one `EffectEntry`. Its numbers are `(base + sum of plus) x product of times`; `magnitude` changes both ends. The k-th repeat of one word acts
-   with `magic.words.repeat_share`^(k-1) of its strength (`times` counted from 1), at full price.
+   with `magic.words.repeat_share`^(k-1) of its strength (`times` counted from 1; of a `does` word its magnitude), at full price. Repeats and `max` count per sentence.
+   `WindUp` is the whole spell's: an instant spell given a wind-up becomes a `WindUp`. Changes right behind `travels` must fit every part.
 3. A `then` becomes an entry for its `Mark` effect plus a `Trigger` on the source; its sentence compiles to a second source `<spell>/then`, put in the table, never in a book.
 4. The result has `class: Cast`, the union of tags, the cost and the casting.
 
-`SourceDef` gains `travel: Option<RecordId>`, `casting: Casting`, `cost_of: Option<StatKey>`, `triggers: Vec<Trigger>` (all defaulted by `SourceDef::new`).
+`SourceDef` gains `travel: Option<RecordId>`, `casting: Option<Casting>` (`Some` only for spells made of words: that is how a host tells them from its own), `cost_of: Option<StatKey>`, `triggers: Vec<Trigger>` (all defaulted by `SourceDef::new`).
 
 ### Cost, and what limits a chain
 
-`cost = travels.cost_times x sum over parts( (does.cost + sum changes.cost) x product changes.cost_times ) + the full cost of the released sentence`. It becomes `SourceDef::cost`,
+`cost = travels.cost_times x (travels.cost + sum over parts( (does.cost + sum changes.cost) x does.cost_times x product changes.cost_times )) + the full cost of the released sentence`. It becomes `SourceDef::cost`,
 so the game's `CastModel` still decides skill discount, chance and refusals. For a held spell it is the price of one pulse.
 
 A chain is limited by: the count of words (`magic.words.max`), `max` per word, one `then` per sentence and `magic.words.max_then` nested, the falling strength of repeats at full price, and

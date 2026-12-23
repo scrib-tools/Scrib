@@ -43,6 +43,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | What a quest asks for, by stage (read once the tracked quest has its host) | `sf.quest.steps` | `quest_steps.ron` |
+| A magic effect, a word, a spell made of words (read by the engine, no game registers the kinds yet) | `sf.effects.effect`, `sf.effects.word`, `sf.effects.spell` | `superfargoth/docs/specs/magic.md` M1 |
 | A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (so far the magic window's; the older ones are still in their hosts, BG-401) | `ui.screen` | `bevyrrowind/base/ui/screens.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |

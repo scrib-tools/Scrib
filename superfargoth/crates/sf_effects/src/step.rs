@@ -12,7 +12,8 @@ use crate::active::{
     Phase, SourceClass, SourceRef, StackKey,
 };
 use crate::book::{BookRejection, GameMinutes, SourceDef, SourceTable, SpellBook};
-use crate::def::{ArgKind, ArgRef, Archetype, CureFilter, EffectDef, EffectTable, PoolMode, StackPolicy, StatTarget};
+use crate::def::{ArgKind, ArgRef, Archetype, CureFilter, EffectDef, EffectTable, PoolMode, StackPolicy, StatTarget, Tag};
+use crate::facts::{Body, MagicFacts, Party, nobody};
 use crate::op::{
     Delivery, EffectCtx, EffectEntry, EffectEvent, EffectList, EffectOp, EffectOut, EffectRequest, EndReason, Range,
     Rejection, RequestPhase, RollSeed,
@@ -21,6 +22,7 @@ use crate::rules::{
     CastFailReason, CastModel, CastPlan, CastQuery, EffectRules, ItemModel, ItemQuery, LandModel, ResistQuery, RollQuery,
     roll,
 };
+use crate::tags::{Carried, SILENCED, Tagged};
 
 /// What the step reads besides the active set and the book: content tables, the rules, the
 /// target's own sheet (the caster of `Cast`) and the world clock (power recharges).
@@ -36,10 +38,14 @@ pub struct EffectEnv<'a> {
     pub sheet: Option<SheetRead<'a>>,
     /// The world clock now.
     pub time: GameMinutes,
+    /// The tags content gives the target itself; what its running effects grant comes on top.
+    pub tags: &'a [Tag],
+    /// Everybody beside the target, for the conditions that ask about them ([`nobody`]: their facts are missing).
+    pub others: &'a dyn Fn(ActorRef) -> Option<Body<'a>>,
 }
 
 impl<'a> EffectEnv<'a> {
-    /// The env of one game's [`EffectRules`].
+    /// The env of one game's [`EffectRules`]; no tags and nobody else until the host sets them.
     pub fn new(
         defs: &'a EffectTable,
         stats: &'a StatTable,
@@ -48,7 +54,7 @@ impl<'a> EffectEnv<'a> {
         sheet: Option<SheetRead<'a>>,
         time: GameMinutes,
     ) -> Self {
-        Self { defs, stats, sources, land: &*rules.land, cast: &*rules.cast, items: &*rules.items, sheet, time }
+        Self { defs, stats, sources, land: &*rules.land, cast: &*rules.cast, items: &*rules.items, sheet, time, tags: &[], others: &nobody }
     }
 }
 
@@ -102,6 +108,8 @@ pub fn apply(
         items: &FixedCharge,
         sheet: None,
         time: GameMinutes::default(),
+        tags: &[],
+        others: &nobody,
     };
     apply_book(&env, set, &mut SpellBook::new(), ops, ctx, out);
 }
@@ -123,7 +131,7 @@ pub fn apply_book(
             EffectOp::Inflict { source, class, caster, entries, flags, rolls } => {
                 let landing =
                     Landing { source, class: *class, caster: *caster, entries, flags: *flags, rolls: *rolls };
-                let cured = step.inflict(env.land, set, &landing, ctx.ids, out);
+                let cured = step.inflict(env, set, &landing, ctx.ids, out);
                 step.unlearn(book, &cured, out);
             }
             EffectOp::End { instance, reason } => step.end_instance(set, *instance, *reason, out),
@@ -144,7 +152,7 @@ pub fn apply_book(
                 let cast = Leaving { source: &source, class: SourceClass::ItemCast, entries, target: *target, rolls: *rolls };
                 step.use_item(env, set, book, &cast, (*cost, *charge), ctx.ids, out);
             }
-            EffectOp::Learn { source } => step.learn(env.land, set, book, source, ctx.ids, out),
+            EffectOp::Learn { source } => step.learn(env, set, book, source, ctx.ids, out),
             EffectOp::Forget { source } => step.forget(set, book, source, out),
             EffectOp::Select { source } => step.select(book, source.as_ref(), out),
             EffectOp::Cure { filter, rolls } => {
@@ -320,12 +328,13 @@ impl Kind {
             Archetype::Restore { .. } => Self::Restore,
             Archetype::Drain { .. } => Self::Drain,
             Archetype::Pool { mode, .. } => Self::Pool(*mode),
-            // `Cure` and `Request` write no stat: `emit` returns before `Kind`.
+            // `Cure`, `Request` and `Mark` write no stat: `emit` returns before `Kind`.
             Archetype::Modify { .. }
             | Archetype::MagnitudeStat { .. }
             | Archetype::Absorb { .. }
             | Archetype::Cure { .. }
-            | Archetype::Request { .. } => Self::Modify,
+            | Archetype::Request { .. }
+            | Archetype::Mark => Self::Modify,
         }
     }
 
@@ -463,8 +472,8 @@ impl Step<'_> {
                 });
                 return;
             }
-            // Cures act when they land (`inflict`); nothing to emit.
-            Archetype::Cure { .. } => return,
+            // Cures act when they land (`inflict`), a mark only stands there; nothing to emit.
+            Archetype::Cure { .. } | Archetype::Mark => return,
             _ => {}
         }
         let Some(stat) = self.resolve(def, e.arg.as_ref()) else { return };
@@ -586,12 +595,13 @@ impl Step<'_> {
     #[allow(clippy::too_many_lines, reason = "the application pipeline reads best in one place")]
     fn inflict(
         &self,
-        land: &dyn LandModel,
+        env: &EffectEnv<'_>,
         set: &mut ActiveSet,
         l: &Landing<'_>,
         ids: &mut EffectIdAlloc,
         out: &mut EffectOut,
     ) -> SmallVec<[RecordId; 2]> {
+        let land = env.land;
         let mut cured: SmallVec<[RecordId; 2]> = SmallVec::new();
         let (target, tick) = (self.target, self.tick);
         let reject = |out: &mut EffectOut, entry: &EffectEntry, reason| {
@@ -615,6 +625,10 @@ impl Step<'_> {
             }
             if def.archetype.stat_target().is_some() && self.resolve(def, entry.arg.as_ref()).is_none() {
                 reject(out, entry, Rejection::UnknownStat);
+                continue;
+            }
+            if !def.needs.is_always() && !self.needs_hold(env, set, def, l.caster) {
+                reject(out, entry, Rejection::Needs);
                 continue;
             }
             if !self.stack(set, def.stack_policy(l.class), l, entry, out) {
@@ -697,6 +711,19 @@ impl Step<'_> {
         cured
     }
 
+    /// Whether `def`'s `needs` hold for a landing from `caster` on the target.
+    fn needs_hold(&self, env: &EffectEnv<'_>, set: &ActiveSet, def: &EffectDef, caster: Option<ActorRef>) -> bool {
+        let target = Carried { own: env.tags, active: set, defs: self.defs };
+        let target = Party { sheet: env.sheet, tags: &target };
+        let other = caster.filter(|c| *c != self.target).and_then(|c| (env.others)(c));
+        let tags = other.as_ref().map(|b| b.carried(self.defs));
+        let caster = match (&other, &tags) {
+            (Some(body), Some(tags)) => Some(Party { sheet: body.sheet, tags }),
+            _ => (caster == Some(self.target)).then_some(target),
+        };
+        def.needs.hold(&MagicFacts { caster, target: Some(target), me: Some(target), ..MagicFacts::default() })
+    }
+
     /// Drops cured innate and affliction sources from the book (their instances already ended).
     fn unlearn(&self, book: &mut SpellBook, cured: &[RecordId], out: &mut EffectOut) {
         for record in cured {
@@ -773,7 +800,7 @@ impl Step<'_> {
     /// true)`), rolled from the instance id it is about to get.
     fn learn(
         &self,
-        land: &dyn LandModel,
+        env: &EffectEnv<'_>,
         set: &mut ActiveSet,
         book: &mut SpellBook,
         source: &RecordId,
@@ -797,7 +824,7 @@ impl Step<'_> {
             let rolls = RollSeed(ids.next);
             let landing =
                 Landing { source: &sref, class: def.class, caster: Some(owner), entries: &def.effects, flags, rolls };
-            let cured = self.inflict(land, set, &landing, ids, out);
+            let cured = self.inflict(env, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }
     }
@@ -834,7 +861,7 @@ impl Step<'_> {
     }
 
     /// `Cast` (effects.md "Casting"): book, recharge, the cast model's plan, the cost on the
-    /// caster's `Mana` role, the chance roll (`roll(seed, 0, 2) < chance`, else `Fizzle` with
+    /// source's pool (`cost_of`, else the `Mana` role), the chance roll (`roll(seed, 0, 2) < chance`, else `Fizzle` with
     /// the cost spent), then cooldown, power use and delivery. Refusals spend nothing.
     fn cast(
         &self,
@@ -853,16 +880,26 @@ impl Step<'_> {
         if !book.knows(c.source) {
             return fail(out, CastFailReason::NotKnown);
         }
+        if (Carried { own: env.tags, active: set, defs: self.defs }).has(&Tag::new(SILENCED)) {
+            return fail(out, CastFailReason::Silenced);
+        }
         let Some(sheet) = env.sheet.filter(|_| def.is_castable()) else { return fail(out, CastFailReason::NotCastable) };
         if book.recharging(c.source, def.recharge, env.time) {
             return fail(out, CastFailReason::Recharging);
         }
+        // `None` twice: a pool that is named and not there pays nothing, so it casts nothing.
+        let named = def.cost_of.as_ref().map(|k| self.stats.idx(k));
+        if named == Some(None) {
+            return fail(out, CastFailReason::NotCastable);
+        }
+        let pool = named.flatten();
         let query = CastQuery {
             defs: self.defs,
             source: &def.id,
             class: def.class,
             entries: &def.effects,
             cost: def.cost,
+            pool,
             always_succeeds: def.flags.always_succeeds,
             cooldown: def.cooldown,
             ready_at: book.ready_at(c.source),
@@ -875,9 +912,9 @@ impl Step<'_> {
             CastPlan::Ready { cost, chance, cooldown } => (cost, chance, cooldown),
         };
         if cost > 0.0
-            && let Some(mana) = self.stats.role(Role::Mana)
+            && let Some(pool) = pool.or_else(|| self.stats.role(Role::Mana))
         {
-            let spend = StatOp::PoolAdjust { pool: mana, delta: -cost, below_zero: false, above_max: false };
+            let spend = StatOp::PoolAdjust { pool, delta: -cost, below_zero: false, above_max: false };
             out.stat_ops.push((caster, spend, Cause { kind: CauseKind::Effect, source: None, tick }));
         }
         let chance = if def.flags.always_succeeds { 1.0 } else { chance };
@@ -912,7 +949,7 @@ impl Step<'_> {
             let flags = InstanceFlags::default();
             let landing =
                 Landing { source: c.source, class: c.class, caster: Some(self.target), entries: &own, flags, rolls: c.rolls };
-            let cured = self.inflict(env.land, set, &landing, ids, out);
+            let cured = self.inflict(env, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }
         out.requests.extend(requests);

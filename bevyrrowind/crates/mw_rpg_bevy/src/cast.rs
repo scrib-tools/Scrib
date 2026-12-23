@@ -153,6 +153,7 @@ pub fn spell_skill_uses(
             class: def.class,
             entries: &def.effects,
             cost: def.cost,
+            pool: None,
             always_succeeds: false,
             cooldown: def.cooldown,
             ready_at: None,

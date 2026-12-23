@@ -5529,6 +5529,7 @@ dependencies = [
  "sf_crime_bevy",
  "sf_death_bevy",
  "sf_diag_bevy",
+ "sf_effects",
  "sf_fx",
  "sf_gi_bevy",
  "sf_groundcover",
@@ -9078,7 +9079,9 @@ dependencies = [
  "serde",
  "sf_ids",
  "sf_records",
+ "sf_rpg",
  "sf_stats",
+ "sf_tunables",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -9093,6 +9096,7 @@ dependencies = [
  "bevy_time",
  "sf_effects",
  "sf_stats_bevy",
+ "sf_tunables_bevy",
  "workspace-hack",
 ]
 

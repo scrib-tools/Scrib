@@ -12,8 +12,10 @@ use sf_stats::StatKey;
 use smallvec::SmallVec;
 
 use crate::active::{SourceClass, SourceRef};
+use crate::casting::Casting;
 use crate::def::Tag;
 use crate::op::EffectList;
+use crate::trigger::Trigger;
 
 /// The world clock in game minutes since the game started: what power recharges count. A
 /// view of the host's one clock (`sf_ids::GameInstant`, clock.md), rounded down; the same
@@ -72,10 +74,23 @@ pub struct SourceDef {
     /// Powers: usable again this long after the last use, on the world clock (24 h powers:
     /// `Some(GameMinutes::DAY)`); `None` = no recharge.
     pub recharge: Option<GameMinutes>,
+    /// The projectile record its `Target` entries fly as; `None`: what the game gives such a source.
+    #[serde(default)]
+    pub travel: Option<RecordId>,
+    /// How it is cast. `Some` for spells made of words: [`crate::CastClock`] runs the cast. `None`: the game's cast move
+    /// decides when it leaves.
+    #[serde(default)]
+    pub casting: Option<Casting>,
+    /// The pool that pays `cost`; `None`: the sheet's `Mana` role.
+    #[serde(default)]
+    pub cost_of: Option<StatKey>,
+    /// What it answers while it runs, or when it lands.
+    #[serde(default)]
+    pub triggers: Vec<Trigger>,
 }
 
 impl SourceDef {
-    /// A source with no cost, flags, tags, skill, cooldown or recharge.
+    /// A source with nothing but its effects: no cost, flags, tags, skill, cooldown, recharge, casting or triggers.
     pub fn new(id: &str, class: SourceClass, effects: EffectList) -> Self {
         Self {
             id: RecordId::new(id),
@@ -87,6 +102,10 @@ impl SourceDef {
             skill: None,
             cooldown: 0,
             recharge: None,
+            travel: None,
+            casting: None,
+            cost_of: None,
+            triggers: Vec::new(),
         }
     }
 
