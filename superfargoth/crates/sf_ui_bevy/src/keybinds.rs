@@ -57,6 +57,8 @@ pub fn ui_input_open(rebinder: Res<UiRebinder>) -> bool {
 /// A press is a name held now and not last frame (edges on the input state,
 /// like the device tracker, so any source driving the `Gamepad` components
 /// counts), plus keys and buttons pressed and released within this frame.
+///
+/// Runs only for a capture ([`crate::rest::capture_live`]), so its first frame goes by what the devices say is new.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drive_rebind(
     // Real time: a capture runs out in a paused game too, the only way out of a keyboard slot with a pad.
@@ -67,10 +69,15 @@ pub(crate) fn drive_rebind(
     mut rebinder: ResMut<UiRebinder>,
     mut keymap: ResMut<UiKeymap>,
     mut out: MessageWriter<UiRebindEvent>,
-    mut last_held: Local<Vec<String>>,
+    mut last_held: Local<Option<Vec<String>>>,
 ) {
+    if rebinder.0.capturing().is_none() && !rebinder.0.blocks_ui() {
+        *last_held = None;
+        return;
+    }
     let mut held = Vec::new();
     let mut tapped = Vec::new();
+    let mut pad_new = Vec::new();
     let add = |list: &mut Vec<String>, binding: Binding| {
         if let Some(name) = binding_name(&binding)
             && !list.contains(&name)
@@ -101,6 +108,9 @@ pub(crate) fn drive_rebind(
         for &button in gamepad.get_pressed() {
             add(&mut held, Binding::GamepadButton(button));
         }
+        for &button in gamepad.get_just_pressed() {
+            add(&mut pad_new, Binding::GamepadButton(button));
+        }
         for (stick, value) in [
             ("Left", gamepad.left_stick()),
             ("Right", gamepad.right_stick()),
@@ -111,6 +121,11 @@ pub(crate) fn drive_rebind(
             }
         }
     }
+    // The first frame of a capture: what went down before it is held, not pressed.
+    let last_held = last_held.get_or_insert_with(|| {
+        let new = |name: &&String| tapped.contains(name) || pad_new.contains(name);
+        held.iter().filter(|name| !new(name)).cloned().collect()
+    });
     let mut pressed: Vec<String> = held
         .iter()
         .filter(|n| !last_held.contains(n))
@@ -123,9 +138,6 @@ pub(crate) fn drive_rebind(
     }
     last_held.clone_from(&held);
 
-    if rebinder.0.capturing().is_none() && !rebinder.0.blocks_ui() {
-        return;
-    }
     let version = keymap.0.version();
     let event = rebinder.0.update(
         &mut keymap.bypass_change_detection().0,
