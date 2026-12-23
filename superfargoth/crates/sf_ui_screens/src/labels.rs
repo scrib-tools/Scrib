@@ -103,12 +103,13 @@ pub struct ScreenLabels {
     pub confirm_delete: String,
     /// `pause-title`: the pause menu's heading.
     pub pause_title: String,
-    /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`, `pause-main-menu`,
+    /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`, `pause-main-menu`,
     /// `pause-quit`: its entries.
     pub resume: String,
     pub pause_level_up: String,
     pub pause_character: String,
     pub pause_magic: String,
+    pub pause_journal: String,
     pub pause_rest: String,
     pub pause_save: String,
     pub pause_load: String,
@@ -224,6 +225,7 @@ impl Default for ScreenLabels {
             pause_level_up: s("Level up"),
             pause_character: s("Character"),
             pause_magic: s("Magic"),
+            pause_journal: s("Journal"),
             pause_rest: s("Rest / Wait"),
             pause_save: s("Save game"),
             pause_load: s("Load game"),

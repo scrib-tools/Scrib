@@ -4,7 +4,7 @@
 //! - **Coming**: a `Say` puts its speaker into the copy the scripts read ([`Rpg::line_comes`]), and [`sync`] keeps them
 //!   there until [`super::show_events`] has sent the line to audio.
 //! - **Audible**: audio reads the lines after [`ScriptSaysSent`] in the same frame and writes [`ScriptLines`]: who it
-//!   started, for as long as the voice is there. A line that never starts (no file, the speaker gone, the switch off) is
+//!   started, for as long as the voice is there (out of earshot too, silent). A line that never starts (no file, the speaker gone, the switch off) is
 //!   in neither, so no script waits for it.
 
 use std::collections::BTreeSet;

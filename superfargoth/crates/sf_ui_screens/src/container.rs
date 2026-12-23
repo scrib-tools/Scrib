@@ -62,7 +62,7 @@ impl ContainerSide {
         }
     }
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         match self {
             Self::Container => 0,
             Self::Player => 1,
@@ -107,8 +107,8 @@ pub struct ContainerScreen {
     pub owned: bool,
     /// Display names of stats (the catalog's `StatDef` labels, localized).
     pub stat_labels: Vec<(RecordId, String)>,
-    active: ContainerSide,
-    count: Option<(ContainerSide, StackId, QuantityPicker)>,
+    pub(crate) active: ContainerSide,
+    pub(crate) count: Option<(ContainerSide, StackId, QuantityPicker)>,
     held: Option<(ContainerSide, StackId)>,
 }
 

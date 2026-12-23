@@ -279,6 +279,39 @@ icons and enemy health; **U-P9 in-world talk UI readable and pad-complete** (own
 contrast, backing and placement from the theme (Modern), with gamepad glyphs and D-pad/face-button picks on every one
 (ui.md "Gamepad-complete everywhere"). Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
 
+## Gamepad in play (CHAIN-6, 2026-12-23)
+
+Decided by the agents, owner to confirm. Everything a player does in play works with only a pad: on a button, on a stick, or
+from the pause menu (Start). Only buttons that were free are used; no key changes. Defaults: `mw_controls_bevy` `Control::def`;
+the test `every_play_action_has_a_pad_way` holds the rule, `no_two_pad_defaults_clash_in_play` that no button does two things.
+
+| Pad | Does | | Pad | Does |
+|---|---|---|---|---|
+| left stick, right stick | move (light: walk), look | | RB, RT | light, heavy attack |
+| A | jump | | LB | guard |
+| B | dodge (tap), sprint (hold) | | LT | cast the readied spell |
+| X, d-pad right | use, second verb | | d-pad left | ready the next spell |
+| Y | inventory | | d-pad down | draw or sheathe the weapon |
+| L3, R3 | sneak, lock on | | d-pad up | first or third person (tap), zoom (hold, with the right stick) |
+| Select, Start | map, pause menu | | Start, then an entry | character, magic, journal, rest, save, load |
+
+- **D-pad down draws and sheathes** because it was the only button free on foot. While quick replies or the verb list are up they
+  own the d-pad and swallow the press. The quick item ([combat-adapter.md](combat-adapter.md) "Host details", row C32c, not built)
+  had guessed the same button: it needs another one. `OpenMW` readies the weapon on X
+  ([bindingsmanager.cpp:367-386](https://github.com/OpenMW/openmw/blob/4e718b5/apps/openmw/mwinput/bindingsmanager.cpp#L367-L386)),
+  which is Use here.
+- **D-pad up** (`Control::ZoomHold`, engine `sf_camera_bevy` `CameraZoomHold`): let go within `camera.zoom.tap_s` (0.25 s, OpenMW's
+  `camera.lua` at 4e718b50) it switches the view, on the release; held longer the right stick up and down zooms the third-person
+  camera, `camera.zoom.stick_rate` wheel notches a second. The look holds still from the press on, so a push meant for the zoom
+  never turns the view; a short press always switches, whatever the stick does. In first person nothing zooms and the look goes on.
+  Works while locked on. Tab stays a row of its own (Toggle POV) and switches on the press; its pad slot is empty.
+- **The journal** is an entry of the pause menu, between Magic and Rest, as the character and magic windows are; the menu closes and
+  the journal opens, B goes back to play. `OpenMW` has it on LB (same file), our guard. J is a row of the key bindings now, still J by
+  default, with an empty pad slot the player can fill; Shift+J stays the development key. A script's text that names the journal's
+  key shows the bound input, and the plain word where there is none (`dialogue/key_words.rs`).
+- **In menus the right stick scrolls** (engine action `scroll_stick`, `ui.md` "Input"; `OpenMW` does the same) and pans the map. The
+  mouse cursor hides while the pad is in use and comes back with the mouse or a key (`mw_player_bevy/src/menu_cursor.rs`).
+
 ## Character window (U-P7, built 2026-12-22)
 
 Full screen, quiet, world paused; three columns from records, one line about the focused row (decided by the agents, owner

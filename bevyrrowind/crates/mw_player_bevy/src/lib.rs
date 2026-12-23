@@ -65,6 +65,7 @@ pub mod held;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
+mod menu_cursor;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod fighter_arms;
@@ -478,6 +479,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 obstacle,
                 controls_active,
                 grab_cursor,
+                menu_cursor::hide_menu_cursor,
             )
                 .chain(),
         )
@@ -673,6 +675,16 @@ pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Ent
             }),
             CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
                 e.insert(SwizzleAxis::YXZ);
+            }),
+            CameraAction::ZoomHold => bind(commands, keymap, Control::ZoomHold, action, plain),
+            // The look stick's vertical axis; the sideways one goes to Y, which a single number drops.
+            CameraAction::ZoomStick => bind(commands, keymap, Control::Look, action, |b, e| {
+                e.insert(DeadZone::default());
+                if matches!(b, Binding::MouseMotion { .. }) {
+                    e.insert(Scale::splat(0.0));
+                } else if !sf_ui_bevy::is_vertical_axis(b) {
+                    e.insert(SwizzleAxis::YXZ);
+                }
             }),
             CameraAction::ToggleView => bind(commands, keymap, Control::ToggleView, action, plain),
             CameraAction::SwapShoulder => {}
@@ -1661,6 +1673,10 @@ mod tests;
 mod tests_avatar;
 #[cfg(test)]
 mod tests_held;
+#[cfg(test)]
+mod tests_zoom;
+#[cfg(test)]
+mod tests_menu_cursor;
 #[cfg(test)]
 mod tests_body_lab;
 #[cfg(test)]

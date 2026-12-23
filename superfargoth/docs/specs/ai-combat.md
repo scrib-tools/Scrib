@@ -174,6 +174,9 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 - **Struck from afar** (as built): from `flee_m` or farther off, the place asked for is `flee_m` plus that distance from the
   threat, so the actor runs at least `flee_m`; `flee_m` alone would be met where they stand. From nearer it stays `flee_m`: two
   metres more broke flights in closed yards (the only place that far lay behind the threat, which is no way).
+  When the only place that far lies behind the threat (a wall or a shore close behind the actor), the way comes more than
+  `nearer_m` nearer to it and is not taken; half of `flee_m` farther is asked for, then half again, down to `replan_m`: the
+  actor runs to the wall and stands there.
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says
@@ -235,6 +238,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.give_up_s | 30 | 1-600 s | this long after the last blow: goes home |
 | ai.morale.replan_m | 5 | 0.5-50 m | the threat moved this far: a new way |
 | ai.morale.clear_m | 2 | 0-20 m | a way that passes the threat nearer: not taken |
+| ai.morale.nearer_m | 5 | 0-50 m | a way that comes more than this nearer to the threat than the actor stands: not taken |
 | ai.morale.hurry | 2.5 | 1-4 | a fleeing walker's speed, times its walk |
 | ai.flight.enabled | off | switch | off: a timid person stands where it was struck |
 | ai.morale.cornered_m | 4 | 0-20 m | flee path shorter: cornered |

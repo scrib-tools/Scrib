@@ -210,6 +210,11 @@ on-screen keyboard and default names, held directions repeat. The last-used devi
 glyphs and focus visuals within the frame; it never swaps layout (BG3 lesson). Classic windows
 on gamepad: shoulder buttons cycle open windows, the d-pad moves inside one.
 
+**Scrolling by stick** (decided by the agents, owner to confirm). `scroll_stick` (right stick) moves the open screen's content and
+leaves the focus where it is, `ui.scroll.stick_speed` times the visible height a second at full tilt, in real time. When several parts
+have more than they show, a text goes first (nothing in it takes focus, so nothing else can reach it), then the list that holds
+the focus, then the first. A map pans under it in both directions. The next step of the d-pad brings the focus back in view.
+
 **Keybinds screen (U6).** One keymap holds the UI actions and whatever a game registers
 (gameplay context), each with slots per device (keyboard/mouse, gamepad), defaults and the
 scopes where it is live. The screen lists rows per context and device, captures an input for a
