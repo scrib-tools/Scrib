@@ -314,7 +314,9 @@ is not in our code or in Linux's file calls; if there is one, it is Windows' vir
   ([WinDev#27](https://github.com/microsoft/WinDev/issues/27); later about 3 min after a Defender change). Our own: 6 ms a cold
   open (DECISIONS 2026-11-11). At 3 to 10 ms a product packs would pass the rule many times over: 250,000 files are 50 to 160 s of
   16 threads. Other people's machines, not a measurement of ours.
-- **Settled on the laptop:** STATE of the lane, or `STORE_LAYOUT_PRODUCTS=10000 cargo test -p sf_bake --lib store_layout --
+- **An older sign from the laptop itself** ("Gaps" 11, 2026-11-11): 48,000 files, 42 s of wall for 6 s of step CPU on one thread,
+  so up to about 0.75 ms a file outside the steps, over the rule. It does not say how much of that is the scanner or reading.
+- **Settled on the laptop:** `STORE_LAYOUT_PRODUCTS=10000 cargo test -p sf_bake --lib store_layout --
   --ignored --nocapture`: its last line against 400 µs. Once more with `TEMP` in a folder the scanner leaves out: the difference
   is the scanner.
 - **What a crash leaves today.** A bake that dies leaves no half object under a name (temporary file, then rename), and no
@@ -373,7 +375,7 @@ Gaps (2026-11-11, found by this audit; log, don't chase):
    (`apps/bevyrrowind/src/main.rs` view/exterior options); only `mods` reports "stale". Tier 3 needs it.
 2. **Profile identity.** `mw_bake::profile_name` hashes only the install's archives and content files, so two
    `sf_mods` profiles share one manifest and overwrite it; "switching back is instant" doesn't hold (bake-adapter.md).
-3. **Phases run in sequence** (~9 `bake()` calls): the budget's first lever.
+3. Done 2026-12-23: independent chains run side by side ("Execution").
 4. **No progress events** in `sf_bake` (stats are printed at the end), and no per-step cost model.
 5. **No `bake gc` subcommand** and no auto-gc (the live store grew to 2.5 GB by 2026-10-12).
 6. **No step class (G/P)** and no gameplay digest (co-op).
@@ -386,8 +388,21 @@ Gaps (2026-11-11, found by this audit; log, don't chase):
     sizes. A full `bevyrrowind bake --cache <empty>` on the owner's laptop with all steps records them.
 11. **Small-file I/O**: the store is one file per object and trace (48k files for 793 MB); with Defender the cold
     bake is I/O-bound (6 s of step CPU in a 42 s single-thread wall). If terrain, nav and scene push counts up, pack
-    objects into append-only pack files (git-style) and batch trace writes.
+    objects into append-only pack files (git-style) and batch trace writes. Designed, measured on Linux only: "Store layout".
 12. **No-navmesh fallback** is undefined in nav.md (needed for "degradable" or else navmesh joins the required set).
+
+Left open by the work on the bake's speed (2026-12-23; from reading or made-up content, nothing timed on an install):
+
+13. **`lod.l1`** spends its time in the simplifier (`sf_lod`), not in decoding: the next place to look.
+14. **Navmesh tiles away from the start** still hold back "the game may start"; they can follow once play builds missing tiles.
+15. **`load_content`** was not touched: with many loose files the check "nothing changed" may take more than 3 s.
+16. **The "nothing changed" check** can miss a mod file edited through another hard link (size and date come from the folder's
+    listing), and no test runs the command's own skip on real content or follows a damaged `.bsa` to the stamp.
+17. **After a bake at a lower preset** a higher one with 63 or fewer ground layers keeps the 1024 ground; only the log says so.
+18. **A power cut** can leave a product of zeros that reads as valid ("Store layout"); only deleting it helps.
+19. **Memory** of the far field beside the water solve is not calculated.
+20. Small products (`lod.policy`, `mesh.uv_density`) are read per model from disk by each node or cell; later steps read a shared
+    texture once more each.
 
 Owner questions:
 
