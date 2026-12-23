@@ -207,6 +207,10 @@ jobs:
       - name: tunables census
         if: always()
         run: node tools/tunables-census.mjs --check
+      # Every declared tunable is in the game's catalog, so the person's tunables folder is complete.
+      - name: tunables catalog
+        if: always()
+        run: node tools/tunables-catalog.mjs --self-test && node tools/tunables-catalog.mjs --check
       # A query of "the" camera must say which one: the picture studio has its own beside the game's.
       - name: camera census
         if: always()

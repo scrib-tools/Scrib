@@ -52,6 +52,7 @@ mod tests;
 
 /// `worldgen.road_depth_bias`: the road material's constant depth bias (`StandardMaterial::depth_bias`, wgpu
 /// `DepthBiasState::constant`), on top of the ribbon's `lift_m`, so the ribbon wins over the terrain it lies on.
+// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const ROAD_DEPTH_BIAS: Def<f32> = def!(float "worldgen.road_depth_bias" = 16.0)
     .range(0.0, 2000.0)
     .unit(Unit::None)
@@ -59,6 +60,7 @@ pub const ROAD_DEPTH_BIAS: Def<f32> = def!(float "worldgen.road_depth_bias" = 16
     .source(Source::Guess);
 
 /// `worldgen.road_opacity`: the road material's opacity inside the edge fade (the edges fade to 0 from it).
+// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const ROAD_OPACITY: Def<f32> = def!(float "worldgen.road_opacity" = 1.0)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)

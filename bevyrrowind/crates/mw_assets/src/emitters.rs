@@ -231,6 +231,7 @@ fn register_class_tunables(classes: Res<EmitterClasses>, mut tunables: ResMut<Tu
             continue;
         }
         let spec = |field: &str, v: f64, max: f64, help: &str| {
+            // tunables: not in the catalog (one set per emitter class of the loaded records; a class's record holds its values)
             Spec::float(&format!("render.emitter.{name}.{field}"), v).float_range(0.0, max).help(help).group(Group::Post)
         };
         let tint_help = "Colour the class's light is multiplied by (linear); only its hue counts, the luminance is divided out so the glow keeps its brightness";

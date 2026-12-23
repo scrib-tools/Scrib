@@ -35,6 +35,8 @@ use sf_bake::{Manifest, Store};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
 use sf_map::{MapBook, MapCommand, MapError, MapLayer, MapLayerId, MapPlace, MapRegion, NewPin, PinError, PinOp, PlaceFilter, PlaceKind, RevealRecord, TileId};
+/// The map bake's tunables, for the game catalog.
+pub use sf_map_bake::TUNABLES as MAP_BAKE_TUNABLES;
 use sf_map_bake::{INDEX_FORMAT, MAP_INDEX, MAP_TILE, MapIndex, index_subject, tile_subject};
 use sf_map_bevy::{MapBookRes, MapCommandDone, MapCommandMsg, MapExplorers, MapMarks, MapRevealRes, MapSettings, MapSpot};
 use sf_model_bevy::baked_path;

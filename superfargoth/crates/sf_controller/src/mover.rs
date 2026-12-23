@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sf_anim::spring::{critical_spring, damper};
 use sf_anim::{RigProfile, RigTemplate, RootDelta, attitude_rotation};
 use sf_coords::WorldPos;
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::frame::CharacterFrame;
 use crate::intent::{Gait, LocomotionIntent};
@@ -62,6 +62,9 @@ pub const SWIM_SPEED_SCALE: Def<f32> = def!(float "move.swim.speed_scale" = 0.5)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
+
+/// The mover's tunables, for the game catalog.
+pub const MOVER_TUNABLES: &[&dyn AnyDef] = &[&CRUSH_DEPTH_M, &SWIM_RISE_MPS, &SWIM_SPEED_SCALE];
 
 /// Shape and tuning of one character's mover. Defaults are generic
 /// human-scale values; adapters set their own (race scale, creature size).

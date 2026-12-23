@@ -417,22 +417,26 @@ fn mwscript_names() -> Vec<String> {
 /// [`ConsolePlugin`] and [`LiveAb`]; `ssao` and `contactshadows` need the quality tunables,
 /// `sf_sky_bevy::ShadowQualityPlugin`).
 fn register(app: &mut App) {
+    // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
     let gi =app.add_console_var(VarSpec::bool(GI_VAR, false).help(
         "Dynamic probe GI (sf_gi_bevy), live; starts on where the GI runs (High/Ultra raster, interior start), off and fixed without it (--off gi)",
     ));
     app.add_feature_switch(&GI_SWITCH);
     let gain = sf_gi_bevy::GiVolume::default();
     let gi_intensity = app.add_console_var(
+        // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
         VarSpec::float(GI_INTENSITY_VAR, f64::from(gain.intensity))
             .float_range(0.0, 16.0)
             .help("GI gain: multiplier on the probe irradiance (1 = the traced bounce as is; try 1-4), live on every GI volume; starts as the live volume's"),
     );
     let gi_ambient = app.add_console_var(
+        // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
         VarSpec::float(GI_AMBIENT_VAR, f64::from(gain.ambient_scale))
             .float_range(0.0, 4.0)
             .help("Flat ambient kept inside the GI volume (0 = the probes replace it, 1 = full ambient on top), live on every GI volume; starts as the live volume's"),
     );
     let reflectance = app.add_console_var(
+        // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
         VarSpec::float(TERRAIN_REFLECTANCE_VAR, f64::from(sf_terrain_bevy::DEFAULT_REFLECTANCE))
             .float_range(0.0, 1.0)
             .help("Terrain reflectance, Bevy scale (F0 = 0.16 x r^2; 0.5 = F0 0.04, 0 = no specular), live; wet ground still mixes toward water; starts as the terrain's (RO-16: try 0.2-0.4)"),

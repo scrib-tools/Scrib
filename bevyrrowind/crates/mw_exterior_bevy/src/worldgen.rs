@@ -59,6 +59,7 @@ use crate::rock_materials::{RockTextureTable, material_set};
 
 /// `worldgen.cloud_base_lift_m`: what a generated world adds to every cloud base (the weather's heights are
 /// halved, `CLOUD_WORLD_SCALE`, so the layer sits at ~0.6-1.2 km; a 5.5 km summit needs it near 3 km).
+// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const CLOUD_BASE_LIFT_M: Def<f32> = def!(float "worldgen.cloud_base_lift_m" = 2500.0)
     .range(0.0, 8000.0)
     .unit(Unit::Meters)
@@ -67,6 +68,7 @@ pub const CLOUD_BASE_LIFT_M: Def<f32> = def!(float "worldgen.cloud_base_lift_m" 
 
 /// `worldgen.filter`: the runtime erosion filter on a generated world (live: off shows the guide's bare
 /// Catmull-Rom surface, so the owner sees what the filter adds).
+// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const WORLDGEN_FILTER: Def<bool> = def!(bool "worldgen.filter" = true)
     .help("Generated world: the runtime erosion filter's gully and ridge detail (off: the guide's smooth surface)")
     .source(Source::Guess)
@@ -74,6 +76,7 @@ pub const WORLDGEN_FILTER: Def<bool> = def!(bool "worldgen.filter" = true)
 
 /// `worldgen.octaves`: the filter's octaves at runtime (live). 8 from 160 m at lacunarity 2 end at 1.25 m
 /// (`sf_worldgen::tiles` `runtime_octaves`); fewer drop the finest.
+// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const WORLDGEN_OCTAVES: Def<u32> = def!(count "worldgen.octaves" = 8)
     .range(0, 8)
     .unit(Unit::Count)
@@ -84,6 +87,7 @@ pub const WORLDGEN_OCTAVES: Def<u32> = def!(count "worldgen.octaves" = 8)
 /// `worldgen.sharp`: multiplier on the Phase 3a runtime sharp-landform operators (strata benches, Voronoi
 /// rock fracture blocks, ridged crests). Live: 0 = off (default, owner 2026-11-22 prefers the look without them),
 /// 1 = the full sharp profile, > 1 = more aggressive cliffs and rocky outcrops.
+// tunables: not in the catalog (this crate depends on mw_devtools_bevy, which holds the catalog)
 pub const WORLDGEN_SHARP: Def<f32> = def!(float "worldgen.sharp" = 0.0)
     .range(0.0, 3.0)
     .unit(Unit::Ratio)

@@ -29,7 +29,8 @@ pub const TUNABLES_META: &str = "tunables";
 pub const USER_FILE_NAME: &str = "tunables.toml";
 
 /// Every crate's `TUNABLES` list (crate, list). A crate that declares tunables adds its list here, so
-/// `bevyrrowind tunables --md` shows them; a run logs a warning for a declared tunable that isn't.
+/// `bevyrrowind tunables --md` shows them; a run logs a warning for a declared tunable that isn't, and CI fails
+/// (`node tools/tunables-catalog.mjs --check`, which reads this list and `live_switches::LIVE`).
 pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     // Game copies carrying the old env names first: a def listed twice keeps its first metadata.
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
@@ -180,6 +181,20 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_travel", sf_travel::TUNABLES),
     ("sf_map", sf_map::TUNABLES),
     ("mw_rpg::travel", mw_rpg::travel::TUNABLES),
+    ("sf_ai_bevy::logical", sf_ai_bevy::PROMOTE_TUNABLES),
+    ("mw_walkers_bevy::in_view", mw_walkers_bevy::in_view::TUNABLES),
+    ("mw_walkers_bevy::ambient", mw_walkers_bevy::ambient::TUNABLES),
+    ("mw_ai::nav", mw_walkers_bevy::nav::DOOR_TUNABLES),
+    ("mw_bake::nav::routes", mw_walkers_bevy::nav::ROUTE_JOIN_TUNABLES),
+    ("sf_nav::world_graph", mw_walkers_bevy::nav::TRAVERSE_TUNABLES),
+    ("sf_anim_graph::style", mw_walkers_bevy::walkers::STYLE_TUNABLES),
+    ("sf_anim::distance", sf_anim::DISTANCE_TUNABLES),
+    ("sf_anim::pelvis_fit", sf_anim::PELVIS_FIT_TUNABLES),
+    ("sf_controller::mover", sf_controller::MOVER_TUNABLES),
+    ("sf_sky::night", sf_sky_bevy::sf_sky::MOON_GLOW_TUNABLES),
+    ("sf_sky_bevy::moon", sf_sky_bevy::MOON_TUNABLES),
+    ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
+    ("mw_script", mw_script::SCRIPT_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

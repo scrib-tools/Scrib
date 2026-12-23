@@ -272,6 +272,15 @@ per system asserts `def.max <= CAPACITY`. Raising a capacity is a code change, b
 - `tools/tunables-census.mjs` (slice T0) keeps finding what is *not* migrated. Its `--check` mode (slice T0)
   holds a per-crate baseline of T-class consts and fails when a crate's count rises: a ratchet that enforces the
   hygiene rule without a big-bang migration.
+- `tools/tunables-catalog.mjs --check` (HOUSE-5, CI's no-compile job, ~3 s) fails for a tunable declared in a crate the
+  game links that no list in `CATALOG` or `live_switches::LIVE` holds, and names the line to add. It reads the Rust (modules,
+  `macro_rules!`, `use` and `pub use`, slices of slices) and compares names; an entry it cannot follow is an error. Its
+  result equals `bevyrrowind tunables --json` name for name (2026-12-23: 1953 before, 1993 with what it found). Opt-out at
+  the declaration: `// tunables: not in the catalog (reason)`. Opted out today: `mw_exterior_bevy`'s own (that crate depends on
+  the catalog's), the `part.*` reports, console variables and per-class emitter values made at run time,
+  `water.underwater.post`. It cannot see whether a catalogued tunable is wired: `mw.nav.route.join_m`, `mw.script.*`,
+  `map.bake.*`, `ai.nav.traverse.*`, `anim.style.*`, `anim.cook.distance.*`, `anim.cook.pelvis_fit.*`, `move.crush.depth_m`,
+  `move.swim.rise_mps` and `sky.moon.glow.*` are listed, but no plugin registers them yet: only their defaults are read.
 
 ### Compile time
 

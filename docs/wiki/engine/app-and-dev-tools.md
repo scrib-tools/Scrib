@@ -139,7 +139,7 @@ and what a save records (`mw_boot_bevy/src/mods.rs` `MyTunables`, `sf_mods/src/p
 registration. Console: `vars` (value, unit, kind/range, layer), `help <name>` (source, lifetime, env alias, layers),
 `tunables diff`. Perf: `--set` in `perf suite` and `--arm`, `perf sweep --var set:<name>`; every run report gets a
 "Tunables" section (report meta `tunables`). A crate's `TUNABLES` list goes in `perf/tunables.rs` `CATALOG` (a run
-warns about a declared tunable missing from it).
+warns about a declared tunable missing from it; CI fails: `tools/tunables-catalog.mjs --check` names it and the line to add).
 
 **Graphics presets, live** (tunables T5b; `mw_exterior_bevy/src/quality_presets.rs`, `sf_tunables/src/presets.rs`):
 levels `extremely_low`, `low`, `medium`, `high`, `ultra` of `sf.graphics_preset`, which sets the groups `sg.view_distance`,

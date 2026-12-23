@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub use sf_anim::rig::Side;
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 // ---------------------------------------------------------------- tunables
 
@@ -97,6 +97,19 @@ pub const CHOOSE_HYSTERESIS: Def<f32> = def!(float "anim.style.choose.hysteresis
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
+
+/// The style tunables (`anim.style.*`), for the game catalog.
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &SMOOTH_INJURY_RISE_S,
+    &SMOOTH_INJURY_FALL_S,
+    &SMOOTH_FATIGUE_S,
+    &SMOOTH_LOAD_S,
+    &SMOOTH_MOOD_S,
+    &SMOOTH_INTOX_RISE_S,
+    &SMOOTH_INTOX_FALL_S,
+    &CHOOSE_HOLD_S,
+    &CHOOSE_HYSTERESIS,
+];
 
 // ----------------------------------------------------------------- names
 
