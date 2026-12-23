@@ -484,11 +484,8 @@ pub(crate) fn sync_container(
 ) {
     let colors = &*colors;
     for (root_entity, root, target, mut screen, mut parts) in &mut screens {
-        let height = target.logical_size().y;
-        if height <= 0.0 {
-            // No screen yet: the cells' size comes from its height.
-            continue;
-        }
+        // No screen known yet (the first frame): the reference height, fitted again once it is.
+        let height = Some(target.logical_size().y).filter(|h| *h > 0.0).unwrap_or(1080.0);
         let cells = style.quiet(height);
         let screen = &mut *screen;
         let parts = &mut *parts;

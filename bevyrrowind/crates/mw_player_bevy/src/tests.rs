@@ -697,8 +697,8 @@ fn the_way_back_from_a_place_without_ground_leads_to_where_the_player_stood() {
     let start = home.clone();
     let level = Level::parse(&LEVEL).expect("flat-slopes parses");
     let (mut app, player) = app_on(&level, 60, &mw_controls_bevy::keymap(), move |app| {
-        app.add_plugins((bevy_asset::AssetPlugin::default(), bevy_mesh::MeshPlugin));
-        bevy_asset::AssetApp::init_asset::<bevy_pbr::StandardMaterial>(app);
+        app.add_plugins((AssetPlugin::default(), bevy_mesh::MeshPlugin));
+        app.init_asset::<StandardMaterial>();
         app.add_plugins(sf_world_bevy::WorldStreamingPlugin { config: sf_world_bevy::StreamingConfig::default() })
             .insert_resource(ActiveWorldspace(Some(start)))
             .init_resource::<Physics>()
