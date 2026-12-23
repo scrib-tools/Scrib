@@ -103,6 +103,7 @@ stock_words!(ScreenLabels {
     pause_level_up: "pause-level-up",
     pause_character: "pause-character",
     pause_magic: "pause-magic",
+    pause_journal: "pause-journal",
     pause_rest: "pause-rest",
     pause_hud_layout: "pause-hud-layout",
     pause_save: "pause-save",

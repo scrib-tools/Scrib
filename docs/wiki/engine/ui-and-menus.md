@@ -61,7 +61,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
   `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
-- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
+- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Character, Magic, Journal, Rest, Save, Load, Options,
   Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
@@ -143,6 +143,15 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
+- **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
+  its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
+  the look stick zoom (locomotion-and-action.md); Toggle POV keeps Tab and an empty pad slot. The journal
+  opens by its action (J, no pad button) or the pause menu's Journal entry (`mw_rpg_bevy/src/dialogue/journal_open.rs`, `JournalOpen`).
+- **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
+  (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
+  parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
+  `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `mw_player_bevy/src/menu_cursor.rs`.
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`

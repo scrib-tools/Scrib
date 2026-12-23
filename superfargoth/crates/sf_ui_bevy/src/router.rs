@@ -442,6 +442,7 @@ pub(crate) fn dispatch_actions(
                     | UiAction::NavLeft
                     | UiAction::NavRight
                     | UiAction::NavStick
+                    | UiAction::ScrollStick
             )
             || typing.keeps(action)
         {

@@ -1668,8 +1668,8 @@ fn keybinds_capture_conflict_and_grid_focus() {
     ui.tap(GamepadButton::DPadRight);
     assert_eq!(ui.focus(), Some(up_pad));
     assert_eq!(ui.text_of(up_pad), "D-pad Up");
-    // Down x5 (over the stick row, which has no keyboard slots): confirm, same column.
-    for _ in 0..5 {
+    // Down x6 (over the two stick rows, which have no keyboard slots): confirm, same column.
+    for _ in 0..6 {
         ui.tap(GamepadButton::DPadDown);
     }
     let pad_confirm = ui
@@ -4525,3 +4525,5 @@ mod tests_sheet;
 mod tests_standing;
 #[path = "tests_map.rs"]
 mod tests_map;
+#[path = "tests_stick.rs"]
+mod tests_stick;

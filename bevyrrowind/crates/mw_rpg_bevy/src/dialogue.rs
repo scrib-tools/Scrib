@@ -11,7 +11,7 @@
 //! Opening a conversation: the player activates an NPC (E on the focused placement,
 //! `scripts.rs` writes `Activated`); an approved use (`UseApproved`: no script handled it, no gate
 //! refused it) opens the window
-//! ([`talk_on_activate`]). `J` opens and closes the journal (Back closes it too). While a menu is
+//! ([`talk_on_activate`]). The journal opens and closes by its action (J) or from the pause menu ([`journal_open`]). While a menu is
 //! open the player's controls are paused (`PlayerMode::paused`). Dev: `Shift+U` gives the player
 //! Fargoth's ring (scaffold [`DevGiveRing`]).
 
@@ -46,7 +46,7 @@ use sf_rpg::{
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
 use sf_rpg::talk::{TalkCause, TalkClosed};
-use sf_rpg_ui::{Alphabet, DialogueRequest, DialogueView, JournalLabels, JournalScreen, JournalSeen};
+use sf_rpg_ui::{DialogueRequest, DialogueView, JournalLabels, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_ui::{Layer, UiRegistry, register_kinds};
 use sf_ui_bevy::{
@@ -54,7 +54,7 @@ use sf_ui_bevy::{
     UiScreenRoot, UiTextPlugin,
 };
 use sf_ui_screens::{
-    DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource, JournalUi,
+    DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource,
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
@@ -105,6 +105,7 @@ mod in_combat;
 pub(crate) mod item_flags;
 #[cfg(test)]
 mod item_flags_tests;
+pub mod journal_open;
 pub(crate) mod key_words;
 mod lab_voices;
 mod local_scripts;
@@ -159,8 +160,6 @@ pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar,
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
-/// The journal key (modern default; Morrowind's is also J).
-const JOURNAL_KEY: KeyCode = KeyCode::KeyJ;
 
 fn id(s: &str) -> RecordId {
     RecordId::new(s)
@@ -1498,7 +1497,8 @@ id = "sf.message_box"
 value = { layer = "Modal", input = "modal", implementation = { Template = "message_box" } }
 "#;
 
-pub(crate) fn registry() -> UiRegistry {
+/// The stock screens this host opens and the UI theme's record.
+pub fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("UI record kinds register");
     let base = db.add_source("bevyrrowind", &[]);
@@ -1609,6 +1609,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     talk_requests::add(app);
     crate::hidden::add(app);
     look::add(app);
+    journal_open::add(app);
     words::add(app);
     register_tunables(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, JournalUiPlugin::<Rpg>::default()))
@@ -1620,7 +1621,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<CharacterDied>()
         .insert_resource(UiRegistryRes(registry()))
         .insert_resource(rpg)
-        .init_resource::<JournalSeenStore>()
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
             Update,
@@ -1630,7 +1630,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 talk_on_activate.after(ActivationSystems::Default),
                 talk_requests::talk_on_request,
                 talk_requests::greet_for_scripts,
-                toggle_journal,
                 open_at_start,
             )
                 .chain()
@@ -1965,33 +1964,6 @@ fn open_dialogue(
     true
 }
 
-/// `J` opens the journal when no other menu is open and closes it when it is (Back closes it
-/// too, through the screen stack). The journal opens at its newest spread.
-#[allow(clippy::needless_pass_by_value)]
-fn toggle_journal(
-    mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    seen: Res<JournalSeenStore>,
-) {
-    if !keys.just_pressed(JOURNAL_KEY) || shift(&keys) {
-        return;
-    }
-    if stack.0.is_open("journal") {
-        stack.0.close("journal");
-        return;
-    }
-    if menu_open(&stack) {
-        return;
-    }
-    let screen = JournalScreen::new(Alphabet::default(), 2, seen.0.clone());
-    commands.spawn((UiScreenRoot("journal".into()), JournalUi::new(screen)));
-    if let Err(e) = stack.0.push(&registry.0, "journal") {
-        warn!("journal: {e:?}");
-    }
-}
-
 /// Dev scaffold `--open-ui <screen>`: opens `journal`, `dialogue` (with the first NPC tracked, once
 /// the cell's characters are in) or a sample `message` box, once at start,
 /// so `--screenshot` runs show the theme without keyboard input. Removal path: the UI test
@@ -2014,11 +1986,7 @@ fn open_at_start(
     let Some(screen) = open.0.take() else { return };
     match screen.as_str() {
         "journal" => {
-            let journal = JournalScreen::new(Alphabet::default(), 2, seen.0.clone());
-            commands.spawn((UiScreenRoot("journal".into()), JournalUi::new(journal)));
-            if let Err(e) = stack.0.push(&registry.0, "journal") {
-                warn!("--open-ui journal: {e:?}");
-            }
+            journal_open::open(&mut commands, &mut stack, &registry, &seen);
         }
         "message" => {
             let config = config.as_deref().cloned().unwrap_or_default();
@@ -2317,7 +2285,7 @@ mod tests {
     use super::*;
     use crate::stats::NewGameSheets;
     use mw_install::MorrowindInstall;
-    use sf_rpg_ui::DialogueMode;
+    use sf_rpg_ui::{Alphabet, DialogueMode, JournalScreen};
 
     const FARGOTH: ActorKey = ActorKey(1);
     const ARRILLE: ActorKey = ActorKey(2);

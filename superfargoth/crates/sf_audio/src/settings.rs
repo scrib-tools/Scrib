@@ -33,6 +33,20 @@ pub const SCRIPT_SOUND: Def<bool> = def!(bool "audio.script.enabled" = false)
     .help("Voice lines and music that a script plays are heard (off until the owner passed it: a line shows as text only)")
     .source(Source::Guess);
 
+/// `audio.script.overtime_s`: how much longer than its file a line holds its script.
+pub const SCRIPT_OVERTIME_S: Def<f32> = def!(float "audio.script.overtime_s" = 5.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("A script stops waiting for a voice line this long after its file should have ended (a lost sound device never ends one)")
+    .source(Source::Guess);
+
+/// `audio.script.line_max_s`: the same for a line whose file does not say how long it is.
+pub const SCRIPT_LINE_MAX_S: Def<f32> = def!(float "audio.script.line_max_s" = 120.0)
+    .range(1.0, 1800.0)
+    .unit(Unit::Seconds)
+    .help("A script stops waiting for a voice line of unknown length after this long")
+    .source(Source::Guess);
+
 /// `audio.impact.enabled`: the switch of the sounds of things that hit and slide.
 pub const IMPACT_ENABLED: Def<bool> = def!(bool "audio.impact.enabled" = false)
     .help("Thrown, knocked and dropped things are heard when they hit something (off until the owner passed it)")
@@ -81,6 +95,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MUSIC_CROSSFADE_S,
     &MUSIC_MIN_HOLD_S,
     &SCRIPT_SOUND,
+    &SCRIPT_OVERTIME_S,
+    &SCRIPT_LINE_MAX_S,
     &IMPACT_ENABLED,
     &IMPACT_MIN_SPEED,
     &IMPACT_FULL_SPEED,

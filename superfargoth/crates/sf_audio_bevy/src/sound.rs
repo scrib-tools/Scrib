@@ -5,6 +5,7 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::time::Duration;
 
 use bevy_app::App;
 use bevy_asset::io::Reader;
@@ -12,17 +13,29 @@ use bevy_asset::{Asset, AssetApp, AssetLoader, AssetServer, LoadContext};
 use bevy_audio::{AddAudioSource, AudioPlugin, AudioSource, Decodable};
 use bevy_log::warn;
 use bevy_reflect::TypePath;
+use rodio::Source;
 use sf_vfs::{SharedVfs, VfsPath};
 
 /// A sound a decoder has opened once: it can be played.
 #[derive(Asset, Clone, Debug, TypePath)]
-pub struct Sound(AudioSource);
+pub struct Sound {
+    source: AudioSource,
+    length: Option<Duration>,
+}
+
+impl Sound {
+    /// How long it plays, as its header says (an mp3 without a table of contents: from its first frames, so about); `None`: it does not say.
+    #[must_use]
+    pub fn length(&self) -> Option<Duration> {
+        self.length
+    }
+}
 
 impl Decodable for Sound {
     type Decoder = <AudioSource as Decodable>::Decoder;
 
     fn decoder(&self) -> Self::Decoder {
-        self.0.decoder()
+        self.source.decoder()
     }
 }
 
@@ -68,16 +81,19 @@ impl AssetLoader for SoundLoader {
         let broken = |why: String| SoundError::Broken { origin: self.origin(&path), why };
         let cut = wav_fault(&bytes).map_err(|why| broken(why.to_owned()))?;
         let source = AudioSource { bytes: bytes.into() };
-        rodio::Decoder::builder()
+        let length = rodio::Decoder::builder()
             .with_byte_len(source.bytes.len() as u64)
+            // What an mp3's length is estimated for.
+            .with_seekable(true)
             .with_data(Cursor::new(source.clone()))
             .build()
-            .map_err(|e| broken(e.to_string()))?;
+            .map_err(|e| broken(e.to_string()))?
+            .total_duration();
         if let Some(missing) = cut {
             let origin = from_mod(self.origin(&path).as_ref());
             warn!("audio: {}: {origin}cut off, {missing} bytes are missing: it ends early", path.display());
         }
-        Ok(Sound(source))
+        Ok(Sound { source, length })
     }
 
     fn extensions(&self) -> &[&str] {
@@ -192,6 +208,11 @@ pub(crate) mod tests {
         assert_eq!(load("sound/bell.wav", wav(64)).unwrap().decoder().count(), 64);
         assert_eq!(load("sound/bell.mp3", wav(64)).unwrap().decoder().count(), 64, "a wav renamed to mp3");
         assert_eq!(load("sound/hush.wav", wav(0)).unwrap().decoder().count(), 0, "mods silence a sound with an empty file");
+    }
+
+    #[test]
+    fn a_sound_knows_its_length() {
+        assert_eq!(load("sound/bell.wav", wav(4000)).unwrap().length(), Some(Duration::from_millis(500)));
     }
 
     #[test]

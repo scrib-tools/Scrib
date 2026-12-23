@@ -129,6 +129,8 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
     app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
     // The magic window's (`mw_rpg_bevy::magic_window`).
     app.add_message::<mw_rpg_bevy::magic_window::MagicOpen>();
+    // The journal's (`mw_rpg_bevy::dialogue::journal_open`).
+    app.add_message::<mw_rpg_bevy::dialogue::journal_open::JournalOpen>();
 }
 
 /// The option pages' order again after a saved record file (dev builds); an open options screen shows it when next opened.
@@ -157,6 +159,7 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     }
     let after_options = model.entries.iter().position(|e| e.choice == PauseChoice::Options).map_or(model.entries.len(), |at| at + 1);
     model.entries.insert(after_options, sf_ui_screens::PauseEntry::new(PauseChoice::HudLayout));
+    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Journal));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Magic));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {
@@ -214,10 +217,11 @@ fn host_pause_menu(
     mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
-    (mut open_level_up, mut open_character, mut open_magic): (
+    (mut open_level_up, mut open_character, mut open_magic, mut open_journal): (
         MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
         MessageWriter<mw_rpg_bevy::character_sheet::CharacterOpen>,
         MessageWriter<mw_rpg_bevy::magic_window::MagicOpen>,
+        MessageWriter<mw_rpg_bevy::dialogue::journal_open::JournalOpen>,
     ),
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
@@ -258,6 +262,10 @@ fn host_pause_menu(
             PauseChoice::Magic => {
                 stack.0.close(PAUSE);
                 open_magic.write(mw_rpg_bevy::magic_window::MagicOpen);
+            }
+            PauseChoice::Journal => {
+                stack.0.close(PAUSE);
+                open_journal.write(mw_rpg_bevy::dialogue::journal_open::JournalOpen);
             }
             PauseChoice::Rest => {
                 stack.0.close(PAUSE);
@@ -579,7 +587,7 @@ pub(crate) mod tests {
         assert!(paused(&app), "the game pauses while it is open");
         let mut q = app.world_mut().query::<&PauseMenuScreen>();
         let screen = q.single(app.world()).unwrap();
-        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::HudLayout, PauseChoice::Quit];
+        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::HudLayout, PauseChoice::Quit];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
@@ -707,6 +715,45 @@ pub(crate) mod tests {
         assert!(!open(&app, MAGIC) && !paused(&app));
     }
 
+    /// CHAIN-6: with only a pad, Start, d-pad down to Journal, A: the menu closes and the journal opens on a made-up
+    /// content; East closes it and the world goes on.
+    #[test]
+    fn the_start_menu_opens_the_journal() {
+        use bevy::input::gamepad::{Gamepad, GamepadButton};
+        use mw_rpg_bevy::dialogue::{Rpg, journal_open, registry};
+        let mut app = app_with(|app| {
+            app.insert_resource(UiRegistryRes(registry()));
+            app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&screens());
+            app.insert_resource(Rpg::new(std::sync::Arc::new(RecordDb::new())).expect("made-up content"));
+            app.add_plugins(sf_ui_screens::JournalUiPlugin::<Rpg>::default());
+            journal_open::add(app);
+        });
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        let press = |app: &mut App, button: GamepadButton| {
+            let set = |app: &mut App, down: bool| {
+                let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+                if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
+                pad.analog_mut().set(button, if down { 1.0 } else { 0.0 });
+            };
+            set(app, true);
+            app.update();
+            set(app, false);
+            frames(app, 3);
+        };
+        press(&mut app, GamepadButton::Start);
+        assert!(open(&app, PAUSE));
+        let place = app.world_mut().query::<&PauseMenuScreen>().single(app.world()).unwrap().model.choices().iter().position(|c| *c == PauseChoice::Journal);
+        for _ in 0..place.expect("the menu lists the journal") {
+            press(&mut app, GamepadButton::DPadDown);
+        }
+        press(&mut app, GamepadButton::South);
+        assert!(!open(&app, PAUSE) && open(&app, journal_open::JOURNAL));
+        assert_eq!(roots(&mut app, journal_open::JOURNAL), 1);
+        assert!(paused(&app), "the open journal holds the clock");
+        press(&mut app, GamepadButton::East);
+        assert!(!open(&app, journal_open::JOURNAL) && !paused(&app));
+    }
+
     #[test]
     fn the_pause_menu_rest_entry_opens_the_rest_screen() {
         let mut app = app_with(mw_rpg_bevy::rest::add);
@@ -805,7 +852,7 @@ pub(crate) mod tests {
         assert!(open(&app, PAUSE) && paused(&app));
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
         let mut every = PauseChoice::ALL.to_vec();
-        every.splice(1..1, [PauseChoice::Character, PauseChoice::Magic]);
+        every.splice(1..1, [PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal]);
         every.insert(every.len() - 2, PauseChoice::HudLayout);
         assert_eq!(screen(&mut app).model.choices(), every);
 

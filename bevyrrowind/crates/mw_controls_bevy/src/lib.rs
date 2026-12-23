@@ -15,9 +15,10 @@
 //! - **Gamepad** (modern action-RPG convention; combat C1b, owner 2026-10-27): left stick move, right
 //!   stick look, South (A / Cross) jump, West (X / Square) use, East (B / Circle) dodge / sprint
 //!   (Dark Souls, Elden Ring), right bumper attack, right trigger heavy attack (R1 / R2), left bumper
-//!   guard (L1, Elden Ring), left-stick click sneak, d-pad up first/third
-//!   person, d-pad right Use Secondary, right-stick click lock-on (Elden Ring's R3). No pad zoom or
-//!   ready-weapon default yet.
+//!   guard (L1, Elden Ring), left trigger cast, left-stick click sneak, d-pad up first/third
+//!   person (tap, on release) and zoom (held, with the right stick), d-pad right Use Secondary, d-pad left next spell, d-pad down ready weapon, right-stick
+//!   click lock-on (Elden Ring's R3). What has no button of its own is in the pause
+//!   menu (`ui-adapter.md` "Gamepad in play").
 //! - **Hold or toggle.** Sprint, sneak and walk hold by default (owner rule: everything holds); each can
 //!   switch to toggle per action (`sf_ui::PressMode`, profile `press = "toggle"`, the keybinds
 //!   screen's Hold/Toggle cell). Toggle is `bevy_enhanced_input`'s `Toggle` condition on the
@@ -36,13 +37,14 @@
 //!   person here) shares the use context,
 //!   which stays live while a menu pauses the player, so the same key closes the screen;
 //!   `inventory_ui.rs` reads [`inventory_pressed`].
+//! - **Journal** (J, Morrowind's; no gamepad default, the pause menu opens it) shares the use context the same way;
+//!   `mw_rpg_bevy` `dialogue/journal_open.rs` reads [`JournalAction`].
 //! - **Quicksave / quickload** (F5 / F9, no gamepad default) share the use context too; `saves.rs`
 //!   reads [`QuickSaveAction`] / [`QuickLoadAction`].
 //! - **Keybinds screen** (dev): F10 opens the stock `sf_ui_screens` keybinds screen (every
 //!   context) and closes it; Back closes it too. Bindings save into the selected mod profile
 //!   (`profiles/<name>.toml`) when the menu closes (`sf_ui_bevy` `sync_profile`).
 //! - Dev keys outside the keymap: F11 player / free camera (`player::TOGGLE_KEY`), F10 here.
-//!   TODO(input): the journal's `J` (`dialogue.rs`) moves into the keymap in a later slice.
 
 use bevy_app::{App, PreUpdate, Startup, Update};
 use bevy_camera_controller::free_camera::FreeCamera;
@@ -87,6 +89,8 @@ pub enum Control {
     Move,
     Look,
     Zoom,
+    /// Gamepad: tap switches first and third person, hold and the look stick zooms (`sf_camera_bevy::CameraZoomHold`).
+    ZoomHold,
     Jump,
     /// Dodge / Sprint on one button (combat-adapter.md "C1b"): tap rolls on release, hold sprints
     /// (`sf_action_bevy::PlayerAction::DodgeSprint`). Keeps the `sprint` name (saved profiles).
@@ -104,6 +108,8 @@ pub enum Control {
     Inventory,
     /// Open / close the character window. Unbound until the player binds it.
     Character,
+    /// Open / close the journal.
+    Journal,
     /// Light attack (`ActionClass::Light`); only with the weapon drawn (sheathed it does nothing).
     Attack,
     /// Heavy attack (`ActionClass::Heavy`, Elden Ring's R2).
@@ -125,7 +131,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 25] = [
+    pub const ALL: [Control; 27] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -133,6 +139,7 @@ impl Control {
         Control::Move,
         Control::Look,
         Control::Zoom,
+        Control::ZoomHold,
         Control::Jump,
         Control::Sprint,
         Control::Sneak,
@@ -142,6 +149,7 @@ impl Control {
         Control::ToggleView,
         Control::Inventory,
         Control::Character,
+        Control::Journal,
         Control::Attack,
         Control::HeavyAttack,
         Control::Guard,
@@ -162,6 +170,7 @@ impl Control {
             Control::Move => "move",
             Control::Look => "look",
             Control::Zoom => "zoom",
+            Control::ZoomHold => "zoom_hold",
             Control::Jump => "jump",
             Control::Sprint => "sprint",
             Control::Sneak => "sneak",
@@ -171,6 +180,7 @@ impl Control {
             Control::ToggleView => "toggle_view",
             Control::Inventory => "inventory",
             Control::Character => "character",
+            Control::Journal => "journal",
             Control::Attack => "attack",
             Control::HeavyAttack => "heavy_attack",
             Control::Guard => "guard",
@@ -200,6 +210,8 @@ impl Control {
             Control::Move => ActionDef::stick(CONTEXT, name, ["stick:Left"]),
             Control::Look => ActionDef::stick(CONTEXT, name, ["mouse_motion", "stick:Right"]).slots(1, 1),
             Control::Zoom => button(&["mouse_wheel"]).slots(1, 0),
+            // A pad's alone: it needs the look stick beside it. Tap and hold on one button as OpenMW's view button.
+            Control::ZoomHold => button(&["pad:DPadUp"]).slots(0, 1),
             Control::Jump => button(&["key:Space", "pad:South"]),
             Control::Sprint => button(&["key:ShiftLeft", "pad:East"]).press(PressMode::Hold),
             Control::Sneak => button(&["key:ControlLeft", "pad:LeftThumb"]).press(PressMode::Hold),
@@ -207,10 +219,13 @@ impl Control {
             Control::Use => button(&["key:KeyE", "pad:West"]).press(PressMode::Hold),
             // Q (interaction-actions.md R1); DPadRight, the one single button free on foot (R3).
             Control::UseSecondary => button(&["key:KeyQ", "pad:DPadRight"]).press(PressMode::Hold),
-            Control::ToggleView => button(&["key:Tab", "pad:DPadUp"]),
+            // On press. A pad taps `ZoomHold`; the player can bind a pad button of its own here.
+            Control::ToggleView => button(&["key:Tab"]),
             Control::Inventory => button(&["key:KeyI", "pad:North"]),
             // No default: a new key is the owner's decision. The pause menu opens the window; the player can bind one.
             Control::Character => button(&[]),
+            // J is Morrowind's. No pad button is free: the pause menu opens it there; the player can bind one.
+            Control::Journal => button(&["key:KeyJ"]),
             // Left mouse; the right bumper (souls-likes' R1 light attack).
             Control::Attack => button(&["mouse:Left", "pad:RightTrigger"]),
             // R: the right mouse went to the guard (C2b). Elden Ring PC puts heavy on Shift + left,
@@ -219,7 +234,8 @@ impl Control {
             // Right mouse, the left bumper (L1): the souls-likes' and first-person melee games' guard.
             // Held; toggle is the player's setting.
             Control::Guard => button(&["mouse:Right", "pad:LeftTrigger"]).press(PressMode::Hold),
-            Control::ReadyWeapon => keys("key:KeyF"),
+            // F is Morrowind's; the last d-pad direction free on foot (ui-adapter.md "Gamepad in play").
+            Control::ReadyWeapon => button(&["key:KeyF", "pad:DPadDown"]),
             // X casts what is readied, Z readies the next (effects-adapter.md A5b): both free on foot, under the left
             // hand. On a pad the left trigger, Skyrim's left-hand cast.
             Control::Cast => button(&["key:KeyX", "pad:LeftTrigger2"]),
@@ -424,6 +440,11 @@ pub fn inventory_pressed(actions: &Query<&ActionEvents, With<Action<InventoryAct
 #[action_output(bool)]
 pub struct CharacterAction;
 
+/// Open / close the journal (on the use context: live while a menu is open).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct JournalAction;
+
 /// Quicksave (`saves.rs`; on the use context).
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -589,6 +610,8 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     bind(commands, keymap, Control::Inventory, inventory, |_, _| {});
     let character = commands.spawn((ActionOf::<UseControls>::new(context), Action::<CharacterAction>::new())).id();
     bind(commands, keymap, Control::Character, character, |_, _| {});
+    let journal = commands.spawn((ActionOf::<UseControls>::new(context), Action::<JournalAction>::new())).id();
+    bind(commands, keymap, Control::Journal, journal, |_, _| {});
     let quicksave = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickSaveAction>::new())).id();
     bind(commands, keymap, Control::QuickSave, quicksave, |_, _| {});
     let quickload = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickLoadAction>::new())).id();
@@ -859,6 +882,52 @@ mod tests {
                 assert!(!["key:KeyE", "key:KeyQ", "pad:West", "pad:DPadRight"].contains(&input), "{list:?} on {input}");
             }
         }
+    }
+
+    /// How a pad reaches a play action that has no pad button of its own (`ui-adapter.md` "Gamepad in play"); `None`: it
+    /// must have a default.
+    fn other_pad_way(control: Control) -> Option<&'static str> {
+        match control {
+            Control::MoveForward | Control::MoveBack | Control::MoveLeft | Control::MoveRight => Some("the left stick"),
+            Control::Walk => Some("a light left stick"),
+            Control::Character => Some("the pause menu's Character entry"),
+            Control::Journal => Some("the pause menu's Journal entry"),
+            Control::QuickSave | Control::QuickLoad => Some("the pause menu's Save and Load entries"),
+            Control::Zoom => Some("the look stick while Zoom (hold) is held"),
+            Control::ToggleView => Some("a tap of Zoom (hold)"),
+            _ => None,
+        }
+    }
+
+    /// CHAIN-6: with only a pad, every play action has a button or a stick, or another way that is named.
+    #[test]
+    fn every_play_action_has_a_pad_way() {
+        let keymap = keymap();
+        for control in Control::ALL {
+            let bound = !keymap.defaults(&control.id(), sf_ui::Device::Gamepad).is_empty();
+            match other_pad_way(control) {
+                None => assert!(bound, "{control:?} has no pad default and no other way"),
+                Some(way) => assert!(!bound, "{control:?} has a pad default now, not only {way}"),
+            }
+        }
+        assert_eq!(keymap.defaults(&Control::ReadyWeapon.id(), sf_ui::Device::Gamepad), ["pad:DPadDown"]);
+        assert_eq!(keymap.defaults(&Control::ReadyWeapon.id(), sf_ui::Device::Kbm), ["key:KeyF"], "the key stays");
+    }
+
+    /// In play a pad button does one thing: no two gameplay actions, nor one and a HUD action (menu, map), share one.
+    #[test]
+    fn no_two_pad_defaults_clash_in_play() {
+        let keymap = keymap();
+        let ids = Control::ALL.map(Control::id).into_iter().chain(sf_ui_bevy::UiAction::HUD.map(sf_ui_bevy::UiAction::id));
+        let mut seen = std::collections::HashMap::new();
+        for id in ids {
+            for input in keymap.defaults(&id, sf_ui::Device::Gamepad) {
+                if let Some(other) = seen.insert(input.clone(), id.clone()) {
+                    panic!("{id:?} and {other:?} share {input}");
+                }
+            }
+        }
+        assert!(seen.contains_key("pad:Start"), "the HUD's own buttons are counted");
     }
 
     /// An app with the use and list contexts (headless input).
