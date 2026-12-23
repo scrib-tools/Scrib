@@ -864,7 +864,12 @@ fn apply_mode(
             free.enabled = false;
             info!("player: spawned at {:.1?} in {}", here.pos.to_f64(), here.worldspace.as_str());
         }
-        (true, Some(_)) => free.enabled = false,
+        (true, Some(_)) => {
+            // Checked every frame, for whoever switched it on; written only then.
+            if free.enabled {
+                free.enabled = false;
+            }
+        }
         (false, Some(body)) => {
             commands.entity(body).despawn();
             commands.entity(cam).remove::<PlayerCamera>();
@@ -1082,7 +1087,10 @@ fn guard_fall(
     let Ok((mut body, waiting)) = bodies.get_mut(entity) else { return };
     let here = body.loco.render_position();
     if body.loco.grounded.is_some() {
-        mode.last_ground = Some(here);
+        // Standing still leaves `PlayerMode` unchanged.
+        if mode.last_ground != Some(here) {
+            mode.last_ground = Some(here);
+        }
         return;
     }
     if waiting {
@@ -1127,17 +1135,19 @@ fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody
 }
 
 /// [`PlayerMode::paused`] switches the player's input context off. A dead body's stays off
-/// (`sf_death_bevy` owns it until the player is back).
+/// (`sf_death_bevy` owns it until the player is back). A comparison every frame, never a test for a
+/// changed mode: others write the activity too (a revive while paused switches it on). Inserted only
+/// when it differs, since every insert is a command, a sync point and an input observer's run.
+#[allow(clippy::type_complexity)] // system parameters
 fn controls_active(
     mode: Res<PlayerMode>,
     mut commands: Commands,
-    bodies: Query<Entity, (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
+    bodies: Query<(Entity, &ContextActivity<PlayerControls>), (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
 ) {
-    if !mode.is_changed() {
-        return;
-    }
-    for body in &bodies {
-        commands.entity(body).insert(ContextActivity::<PlayerControls>::new(!mode.paused));
+    for (body, activity) in &bodies {
+        if **activity == mode.paused {
+            commands.entity(body).insert(ContextActivity::<PlayerControls>::new(!mode.paused));
+        }
     }
 }
 
@@ -1562,6 +1572,8 @@ pub(crate) fn floor_below(world: &PhysicsWorld, eye: WorldPos, head_room: f32) -
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]

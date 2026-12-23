@@ -73,7 +73,7 @@ Bevy evaluates a set's condition once, just before the set's first system. `run_
 
 ## 5. Order of commits
 1. P: merge e2ff83565 from `night/batch6`. BENCH: walkers' link rules are no longer worked out each tick.
-2. P: `controls_active` compares, `apply_mode` writes only on a change. BENCH: one command and one input observer less per frame while standing or walking.
+2. **Done.** P: `controls_active` compares, `apply_mode` writes only on a change. BENCH: one command and one input observer less per frame while standing or walking.
 3. I: `apply_anchors`. BENCH: no scan of all meshes while no light is snuffed.
 4. P: `update_focus` body map. BENCH: aiming at a wall, door or item in a full town.
 5. P: `tune` merged and conditional; Update -3, FixedUpdate -1. BENCH: tunables are no longer looked up every frame.
