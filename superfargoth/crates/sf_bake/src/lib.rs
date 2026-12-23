@@ -19,10 +19,12 @@
 //! domain data. Spec: `docs/specs/bake.md`.
 
 mod digest;
+mod finish;
 mod memo;
 mod store;
 
 pub use digest::Digest;
+pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
 pub use memo::{FileHashMemo, StatKey};
 pub use store::{GcReport, Manifest, Store};
 
@@ -424,6 +426,15 @@ impl Baker {
             })
             .collect();
         Manifest { products }
+    }
+
+    /// Every product that could not be made this session, sorted by key.
+    pub fn failures(&self) -> Vec<(ProductKey, Arc<BakeError>)> {
+        let resolved = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut failed: Vec<_> =
+            resolved.iter().filter_map(|(k, slot)| Some((k.clone(), slot.done.get()?.as_ref().err()?.clone()))).collect();
+        failed.sort_by(|a, b| a.0.cmp(&b.0));
+        failed
     }
 
     pub fn step_stats(&self) -> BTreeMap<&'static str, StepStats> {
