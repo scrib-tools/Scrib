@@ -35,6 +35,7 @@
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::{EntityHashSet, EntityIndexSet};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_log::info;
@@ -353,6 +354,9 @@ struct Spelled {
     stroke: f32,
 }
 
+/// Sheets written since the last look, parked ones too.
+type NewSheets = (Changed<Effects>, Allow<Disabled>);
+
 /// The sheets' effects a body's Water Walking and Swift Swim are read from (module docs). Each system that has one keeps its own list
 /// of the sheets with such an effect, brought up to date as it starts ([`Self::renew`]), so it knows what it would have read.
 #[derive(bevy_ecs::system::SystemParam)]
@@ -362,8 +366,9 @@ pub(crate) struct BodyEffects<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     walk: Res<'w, WaterWalkEffect>,
     speed: Res<'w, SwimSpeedSettings>,
-    all: Query<'w, 's, (Entity, &'static Effects)>,
-    changed: Query<'w, 's, (Entity, &'static Effects), Changed<Effects>>,
+    /// The parked ones too, here and in `changed`: coming back with their place is no change of theirs.
+    all: Query<'w, 's, (Entity, &'static Effects), Allow<Disabled>>,
+    changed: Query<'w, 's, (Entity, &'static Effects), NewSheets>,
     /// The sheets with a running Water Walking or Swift Swim.
     spelled: Local<'s, EntityHashSet>,
     #[cfg(test)]
@@ -389,7 +394,7 @@ impl BodyEffects<'_, '_> {
             }
         }
         if !self.spelled.is_empty() {
-            self.spelled.retain(|e| self.effects.contains(*e));
+            self.spelled.retain(|e| self.all.contains(*e));
         }
     }
 

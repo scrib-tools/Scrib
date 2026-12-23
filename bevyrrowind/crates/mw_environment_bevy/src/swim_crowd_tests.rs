@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use bevy_app::{App, FixedUpdate};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use glam::Vec3;
@@ -168,7 +169,34 @@ fn a_crowd_without_such_a_spell_is_not_looked_up() {
     }
 }
 
-/// Four thousand ticks of potions, people who fly, swim, sleep, lose their sheet, come and go: the stroke and the water floor of everybody are on each
+/// A place is parked while the player is indoors: who walks on its water for good still does when it is back.
+#[test]
+fn a_lasting_spell_outlives_its_place_being_parked() {
+    let mut app = app(false);
+    let people: Vec<_> = (1..4).map(|n| spawn(&mut app, n, 0.0)).collect();
+    let walk = WaterWalkEffect::default().0;
+    let park = |app: &mut App, away: bool| {
+        for e in people.iter().flatten() {
+            let mut e = app.world_mut().entity_mut(*e);
+            if away { e.insert(Disabled) } else { e.remove::<Disabled>() };
+        }
+    };
+    let floors = |app: &App| people.iter().filter(|p| made(app, p[0]).expect("a body").1.is_some()).count();
+    app.update();
+    for n in 1..4 {
+        drink(&mut app, n, walk.clone(), 0.0, 1000.0);
+    }
+    app.update();
+    app.update();
+    assert_eq!(floors(&app), 3);
+    park(&mut app, true);
+    looked(&mut app, 100);
+    park(&mut app, false);
+    app.update();
+    assert_eq!(floors(&app), 3, "back with their place");
+}
+
+/// Four thousand ticks of potions, people who fly, swim, sleep, are parked with their place, lose their sheet, come and go: the stroke and the water floor of everybody are on each
 /// tick those of looking everybody up.
 #[test]
 fn floors_and_strokes_are_those_of_looking_everybody_up() {
@@ -206,6 +234,16 @@ fn floors_and_strokes_are_those_of_looking_everybody_up() {
                     people[n as usize][i] = spawn(app, n, y);
                 }
                 19 => app.world_mut().resource_mut::<SwimSpeedSettings>().base = if y < 0.0 { 0.5 } else { 0.7 },
+                20..22 => {
+                    for e in [body, sheet_on] {
+                        app.world_mut().entity_mut(e).insert(Disabled);
+                    }
+                }
+                22..26 => {
+                    for e in [body, sheet_on] {
+                        app.world_mut().entity_mut(e).remove::<Disabled>();
+                    }
+                }
                 _ => {}
             }
             app.update();
