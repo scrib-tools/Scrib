@@ -281,13 +281,13 @@ pub struct HitLanded {
     /// The rules' push on the defender's body, N·s (`sf_combat::Outcome::push`): the impulse its physical reaction
     /// takes at `point`, along the blow. 0: none.
     pub push: f32,
-    /// A shot's own note (`sf_combat::Shot::note`): what the host wrote on it as it left. A blade has none.
-    pub note: Option<TagId>,
     /// Health damage the blow carried before the defender's guard, armour, resistances and the difficulty
     /// (`sf_combat::Outcome::raw`).
     pub raw: f32,
     /// Health damage the armour alone took off (`sf_combat::Outcome::absorbed`).
     pub absorbed: f32,
+    /// A shot's own note (`sf_combat::Shot::note`): what the host wrote on it as it left. A blade has none.
+    pub note: Option<TagId>,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
