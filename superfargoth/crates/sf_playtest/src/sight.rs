@@ -3,7 +3,7 @@
 use glam::{DVec3, Vec2, Vec3};
 use sf_action::{CharacterId, ClassSet, LockRequest, Tick, ViewDir};
 
-use crate::Screen;
+use crate::{Screen, Spot};
 
 /// What the test player knows this tick. Whoever fills it puts in only what a person could see.
 #[derive(Clone, Debug, Default)]
@@ -91,6 +91,8 @@ pub struct Hands {
     pub lock: LockRequest,
     /// The key that is down, for screens and whatever else hears the devices themselves.
     pub key: Option<Key>,
+    /// No device can do this: the player is taken there by the host (`travel: Jump`).
+    pub jump: Option<Spot>,
 }
 
 /// A key, by what the player's keymap calls it: which one it is on the keyboard is the player's setting.

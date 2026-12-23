@@ -5,6 +5,7 @@
     start: Level("village"),
     seed: 1,
     skill: "careful",
+    travel: Walk,
     dismiss: ["Ok"],
     steps: [
         (do: "wait_for", with: Screen("hud"), limit: 1200),

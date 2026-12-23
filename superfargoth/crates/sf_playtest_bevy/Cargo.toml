@@ -35,6 +35,7 @@ sf_combat.workspace = true
 sf_combat_bevy.workspace = true
 # The ground probe: nobody sees through a wall.
 sf_controller.workspace = true
+sf_coords.workspace = true
 # The stages of a frame, timed.
 sf_diag_bevy.workspace = true
 sf_playtest.workspace = true

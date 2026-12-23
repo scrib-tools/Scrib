@@ -10,6 +10,7 @@
 //! [`PlaytestGamePlugin`] also tells the walker what a person who knows the land knows ([`Guide`]: where doors lead, the way over
 //! the navmesh), and that Use is a key of the keymap here (`mw_controls_bevy` reads the action, not the player's sampler).
 
+mod jump;
 #[cfg(test)]
 mod tests;
 
@@ -23,7 +24,7 @@ use sf_coords::WorldPos;
 use sf_nav::{Goal, PathQuery, QueryFilter};
 use sf_nav_bevy::NavMeshes;
 use sf_physics_bevy::Physics;
-use sf_playtest::{Hands, Key, Progress, Tap, Way};
+use sf_playtest::{Hands, Key, Progress, Tap, Travel, Way};
 use sf_playtest_bevy::{Guide, HeardAsKeys, Now, PlaytestAppExt, PlaytestPlugin, Verb};
 use sf_save_bevy::SaveConfig;
 use sf_world::Location;
@@ -65,6 +66,8 @@ impl Plugin for PlaytestGamePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PlaytestPlugin::<Physics>::default())
             .insert_resource(Guide { place: door_to, way: way_to })
+            .insert_resource(jump::JUMPS)
+            .init_resource::<jump::Index>()
             .insert_resource(HeardAsKeys(vec![(ActionClass::Interact, "gameplay.use".to_owned())]))
             .add_verb("talk", |m| {
                 let a: TalkArgs = m.step.args()?;
@@ -94,6 +97,10 @@ impl Plugin for PlaytestGamePlugin {
             .add_verb("go_in", |m| {
                 let a: TalkArgs = m.step.args()?;
                 let door = format!("{DOOR}{}", a.to);
+                if m.travel == Travel::Jump {
+                    // Behind the door at once: nobody opens it.
+                    return m.chain(&[("go_to", format!("(to: Thing({door:?}), near: {:?})", a.near)), ("arrive", format!("{:?}", a.to))]);
+                }
                 m.chain(&[
                     ("go_to", format!("(to: Thing({door:?}), near: {:?})", a.near)),
                     ("use", format!("(what: Thing({door:?}), says: {:?})", a.says)),

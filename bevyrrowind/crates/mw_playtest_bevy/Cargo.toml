@@ -12,7 +12,11 @@ doctest = false
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std"] }
 glam.workspace = true
+# The camera that travels, and a reference's id.
+mw_game_core.workspace = true
+mw_world.workspace = true
 serde.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
@@ -30,6 +34,7 @@ sf_world_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+sf_controller.workspace = true
 bevy_enhanced_input.workspace = true
 mw_base.workspace = true
 mw_controls_bevy.workspace = true

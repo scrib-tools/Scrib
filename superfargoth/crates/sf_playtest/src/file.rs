@@ -23,10 +23,23 @@ pub struct Playthrough {
     pub seed: u64,
     /// Who plays: `playtests/skill/<skill>.ron`.
     pub skill: String,
+    /// How `go_to`, and what is made of it, gets there.
+    #[serde(default)]
+    pub travel: Travel,
     /// Buttons, by key or words, that are chosen whenever they come up between other things: a message box to be read and closed.
     #[serde(default)]
     pub dismiss: Vec<String>,
     pub steps: Vec<Step>,
+}
+
+/// How the player gets from place to place. The steps are the same either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum Travel {
+    /// In one step, as through a door: for whatever is not about the way.
+    #[default]
+    Jump,
+    /// On foot.
+    Walk,
 }
 
 /// Where a playthrough begins. The host goes there before the first tick.

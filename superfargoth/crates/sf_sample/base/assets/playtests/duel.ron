@@ -5,6 +5,7 @@
     start: Level("duel"),
     seed: 1,
     skill: "careful",
+    travel: Walk,
     steps: [
         (do: "fight", with: (foe: "sample/brute"), expect: [Died("sample/brute")], limit: 7200),
     ],

@@ -12,7 +12,7 @@ use sf_app_bevy::AppPhase;
 use sf_playtest::{About, Playthrough, Skill, Start, State as Played, Target};
 use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
 use sf_playtest_bevy::{Host, Outcome, Play, Playtest, begin};
-use sf_world_bevy::{ActiveWorldspace, RevealGate, Streaming};
+use sf_world_bevy::{ActiveWorldspace, FadeTransition, RevealGate, Streaming};
 
 /// Pages about failed steps, and each playthrough's own user folder.
 const FOLDER: &str = "target/playtest";
@@ -77,6 +77,7 @@ impl Host for Game<'_> {
             .insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1))
             // What desktop GPUs take, so the textures load.
             .insert_resource(bevy::image::CompressedImageFormatSupport(bevy::image::CompressedImageFormats::BC))
+            .add_systems(First, unseen)
             .add_systems(Update, settle);
         app.finish();
         app.cleanup();
@@ -94,12 +95,20 @@ impl Host for Game<'_> {
     }
 }
 
-/// The world is built, or streams in for the first time.
+/// The world is built, streams in for the first time, or a door's black screen waits for what is behind it.
 fn loads(world: &World) -> bool {
     match world.get_resource::<State<AppPhase>>().map(State::get) {
         Some(AppPhase::Loading) => true,
-        Some(AppPhase::InGame) => !world.contains_resource::<Settled>(),
+        Some(AppPhase::InGame) => !world.contains_resource::<Settled>() || world.get_resource::<FadeTransition>().is_some_and(FadeTransition::is_holding),
         _ => false,
+    }
+}
+
+/// Without a window nobody sees a fade: a travel is over when its place is there. Its patience is counted in the game's time, which runs
+/// ahead of the disk here, so the runner's own (`loads`) takes its place. A new world has the fade's defaults again: each frame.
+fn unseen(fade: Option<ResMut<FadeTransition>>) {
+    if let Some(mut fade) = fade.filter(|f| f.fade_secs > 0.0) {
+        (fade.fade_secs, fade.max_hold_secs) = (0.0, f32::INFINITY);
     }
 }
 
@@ -257,6 +266,19 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&user).expect("it is there").map(|e| e.expect("an entry").file_name()).collect();
         assert_eq!(left, [mw_exterior_bevy::INTRO_SEEN_FILE], "the saves are gone, and the intro counts as seen");
         assert_eq!(std::fs::read_dir(folder.path()).expect("it is there").count(), 1);
+    }
+
+    /// A new world brings the fade back, and it is off again before the next frame's travel.
+    #[test]
+    fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk() {
+        let mut app = App::new();
+        app.init_resource::<FadeTransition>().add_systems(First, unseen);
+        for _ in 0..2 {
+            app.update();
+            let fade = app.world().resource::<FadeTransition>();
+            assert_eq!((fade.fade_secs, fade.max_hold_secs), (0.0, f32::INFINITY));
+            FadeTransition::reset(app.world_mut());
+        }
     }
 
     /// The game's own setting asks for vsync; while the playthrough runs the window has none.

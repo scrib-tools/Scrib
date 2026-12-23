@@ -44,7 +44,7 @@ use sf_combat::npc::TargetPhase;
 use sf_combat_bevy::npc::{NpcTuning, phase_of};
 use sf_combat_bevy::{CombatData, Combatant, CombatantDied, HitLanded, LockOwner};
 use sf_controller::{GroundProbe, ProbeQuery};
-use sf_playtest::{Choose, ChooseArgs, Dice, Doing, EventLog, Frames, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
+use sf_playtest::{Choose, ChooseArgs, Dice, Doing, EventLog, Frames, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Spot, Travel, Sight, Skill, State, Step, What, Who, Words};
 use sf_diag_bevy::{DiagCounters, FramePhasePlugin};
 use sf_ui_bevy::UiLocalizer;
 
@@ -71,6 +71,11 @@ pub struct Now<'a> {
 pub trait Verb: Send + Sync {
     /// One tick.
     fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress;
+
+    /// What it waits for, for the page of a step that ran out of ticks; `""`: what the file says.
+    fn waits_for(&self) -> String {
+        String::new()
+    }
 }
 
 /// What a verb is made of.
@@ -78,6 +83,7 @@ pub struct Make<'a> {
     /// Its arguments: [`Step::args`].
     pub step: &'a Step,
     pub skill: &'a Skill,
+    pub travel: Travel,
     pub dice: Dice,
     /// The player's language.
     pub words: Words<'a>,
@@ -93,14 +99,17 @@ impl Make<'_> {
         let known = self.world.get_resource::<Verbs>().ok_or("no verbs")?;
         let make = |(name, with): &(&str, String)| {
             let make = known.0.get(*name).ok_or_else(|| format!("no verb {name}"))?;
-            make(&Make { step: &Step::new(name, with)?, skill: self.skill, dice: self.dice.clone(), words: self.words, world: self.world }).map_err(|e| format!("{name}: {e}"))
+            make(&Make { step: &Step::new(name, with)?, skill: self.skill, travel: self.travel, dice: self.dice.clone(), words: self.words, world: self.world }).map_err(|e| format!("{name}: {e}"))
         };
-        Ok(Box::new(Chain { parts: parts.iter().map(make).collect::<Result<_, _>>()?, at: 0 }))
+        let says = parts.iter().map(|(name, with)| format!("{name} {with}")).collect();
+        Ok(Box::new(Chain { parts: parts.iter().map(make).collect::<Result<_, _>>()?, says, at: 0 }))
     }
 }
 
 struct Chain {
     parts: Vec<Box<dyn Verb>>,
+    /// Each part as a file would have it.
+    says: Vec<String>,
     at: usize,
 }
 
@@ -115,6 +124,11 @@ impl Verb for Chain {
             other => other,
         }
     }
+
+    fn waits_for(&self) -> String {
+        let Some(part) = self.parts.get(self.at) else { return String::new() };
+        Some(part.waits_for()).filter(|w| !w.is_empty()).unwrap_or_else(|| self.says[self.at].clone())
+    }
 }
 
 /// What a person knows of the world beyond what is in view, told by the game: signposts and a map. `None` where it has none.
@@ -124,6 +138,21 @@ pub struct Guide {
     pub place: fn(&World, &str) -> Option<glam::DVec3>,
     /// The corners of the way between two places on foot.
     pub way: fn(&World, glam::DVec3, glam::DVec3) -> Option<Vec<glam::DVec3>>,
+}
+
+/// How the game takes the player somewhere in one step (`travel: Jump`): the path its doors and fast travel take, so the place loads, its
+/// scripts run and who follows comes. The one thing of the test player that changes the world, and only [`jump`] calls it.
+#[derive(Resource, Clone, Copy)]
+pub struct Jumps {
+    /// Where somebody, something or a place of this name is, near or far, loaded or not: who is there in the flesh first.
+    pub find: fn(&World, &str) -> Option<Spot>,
+    /// The part of the world the player is in ([`Spot::space`]).
+    pub here: fn(&World) -> String,
+    /// Whether the ground around a place of that part is there to be felt.
+    pub loaded: fn(&World, glam::DVec3) -> bool,
+    /// What the arrival still waits for, in words; `None`: nothing.
+    pub waits: fn(&World) -> Option<String>,
+    pub go: fn(&mut World, &Spot),
 }
 
 /// The buttons this game hears from the keymap itself and not from its player's input, each as `<context>.<action>`: the test player
@@ -246,6 +275,12 @@ impl Playtest {
         self.runner.acting().is_some_and(|i| self.runner.verb(i) == verbs::START_AGAIN)
     }
 
+    /// What the hands do in this tick.
+    #[must_use]
+    pub fn hands(&self) -> &Hands {
+        &self.hands
+    }
+
     /// What happened since [`begin`]; it goes on after the last step.
     #[must_use]
     pub fn log(&self) -> &EventLog {
@@ -265,7 +300,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
     let make = |(i, step): (usize, &Step)| {
         let at = |e: String| format!("step {} ({}): {e}", i + 1, step.verb);
         let make = known.0.get(&step.verb).ok_or_else(|| at(format!("no such verb; there are {:?}", known.0.keys())))?;
-        make(&Make { step, skill, dice: Dice::new(play.seed, i as u64), words: &words, world: world_now }).map_err(at)
+        make(&Make { step, skill, travel: play.travel, dice: Dice::new(play.seed, i as u64), words: &words, world: world_now }).map_err(at)
     };
     let verbs = play.steps.iter().enumerate().map(make).collect::<Result<_, _>>()?;
     let runner = Runner::new(play.steps.clone(), &words);
@@ -326,7 +361,7 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
         let plays = |test: Option<Res<Playtest>>| test.is_some_and(|t| !t.waits);
         app.init_schedule(PlayerTick)
             .add_systems(First, frames::measure.run_if(begun))
-            .add_systems(PlayerTick, (look::<G>, act, press).chain())
+            .add_systems(PlayerTick, (look::<G>, act, press, jump).chain())
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
             .add_systems(FixedLast, blows.run_if(begun))
@@ -454,7 +489,12 @@ fn act(world: &mut World) {
         let asked = keys.asked.get_or_insert_default();
         asked.extend(hands.key.clone().filter(|k| !asked.contains(k)));
         let (before, step) = (runner.state().clone(), runner.step());
+        let ran_out = progress == Progress::Going;
         runner.advance(progress, sight, log);
+        if let (State::Failed(_), State::Running) = (runner.state(), &before) {
+            let what = if box_up.is_some() { "a message box to close".to_owned() } else { verbs.get(step).map_or_else(String::new, |v| v.waits_for()) };
+            if ran_out { runner.waited(&what); }
+        }
         if runner.step() != step {
             let verb = runner.verb(step).to_owned();
             info!("playtest: step {} ({verb}) done at tick {}", step + 1, sight.tick.0);
@@ -465,6 +505,16 @@ fn act(world: &mut World) {
         }
         test.note_failure();
     });
+}
+
+/// The one place that writes the world: the step's wish to be elsewhere goes to the game.
+fn jump(world: &mut World) {
+    let Some(spot) = world.resource_mut::<Playtest>().hands.jump.take() else { return };
+    let Some(jumps) = world.get_resource::<Jumps>().copied() else { return };
+    info!("playtest: a jump to {spot:?}");
+    // What was seen until now is another place's.
+    world.resource_mut::<Playtest>().keys.typing = true;
+    (jumps.go)(world, &spot);
 }
 
 /// The hands on the player's input, as a device's would be.

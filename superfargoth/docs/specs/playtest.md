@@ -45,8 +45,8 @@ So the player and its step format are ours; everything under them exists.
 ## Design
 
 - **On the fixed tick**, and on real time while a screen pauses the game. The test player reads the world and writes what a player's input layer
-  writes: `PlayerInput`'s sampler (stick, view, buttons, lock request) for the body, key messages for the screens. Nothing sleeps. It never writes game state: no teleport, no console,
-  no health. A step that needs that is marked `setup` and printed as such.
+  writes: `PlayerInput`'s sampler (stick, view, buttons, lock request) for the body, key messages for the screens. Nothing sleeps. It never writes game state: no console,
+  no health; the one exception is the jump ("Travel"). A step that needs that is marked `setup` and printed as such.
 - **It knows what a person could see:** screens and their words, the focus prompt, characters in view and what they do. A script
   that needs hidden state for a decision is a fault of the script.
 - **A playthrough is a file** (`playtests/<name>.ron`, read through `sf_vfs`): start (new game, save, level), seed, steps. A step has one verb,
@@ -97,6 +97,23 @@ to 2 taken. So the sample's brute is no test of skill: swinging without pause ke
 - Who casts is seen to cast (`Doing::Casting`) until the spell leaves the hand, and the defence answers it as a blow. `phase_of` (`sf_combat_bevy`) has no word for it and
   reads it as idle, so foes do not react to a cast.
 - Waiting, the player gives no ground: the first version backed off from the brute until both fell off the level.
+
+## Travel: jump or walk
+
+Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough has `travel`: `Jump`, the default, or `Walk`. Files about the way itself (`m1`,
+`m3`, the benches, `job`, `duel`) say `travel: Walk`. The steps are the same either way; `by` is for who walks.
+
+- **The jump is a deliberate exception** to "never writes game state". A verb still only reads the world: it puts the wish into `Hands::jump`, and one system
+  (`jump`, `sf_playtest_bevy`) hands it to the game's `Jumps`: where a name is, whether its ground is loaded, what an arrival waits for, and the travel. A game without
+  `Jumps` refuses such a file before the first tick.
+- `go_to` (`sf_playtest::JumpTo`): a goal whose ground is not loaded is travelled to first; then a free floor is looked for around it by the ground probe (within `near`,
+  on its level first, nothing solid between) and taken, facing it. None: the step fails and says so. A goal that walked off meanwhile is followed.
+- The game (`mw_playtest_bevy/src/jump.rs`) writes a door's `StartTravel { party: true }` and is there when the fade is over. Names: a record, `ref:<content file>#<index>`,
+  `door:<worldspace>`. The body in the player's worldspace first, then the overlay, then the whole world index. `go_in` lands behind the nearest door to a place, or
+  from elsewhere the first of the content; the door is not opened, so its lock and script are not tried.
+- The player's clock stands still while a travel's black screen waits for the disk. Without a window the fades take no time, and the fade does not give up
+  by itself: its patience is counted in game time, which runs ahead of the disk there.
+- A step out of ticks says what it waited for.
 
 ## As built (PT-5)
 
