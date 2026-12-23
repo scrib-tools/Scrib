@@ -99,10 +99,10 @@ use sf_ai::{
     NavCommand, OperatorKind, leg_operators,
 };
 use sf_ai_bevy::body::AiBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_ai_bevy::{AiActor, AiCombat, AiDirectives, AiExecSettings, AiFlight, AiLinkCrossed, AiLinkStats, AiLogicalBody, AiWalks};
 use sf_combat_bevy::npc::NpcEngage;
 use sf_controller::LocomotionIntent;
-use sf_ai_bevy::link_cross::LentBody;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, MoverMode};
 use sf_coords::WorldPos;

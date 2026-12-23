@@ -47,6 +47,8 @@ pub mod shot;
 pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
+pub mod struck;
+pub mod use_outcome;
 pub mod worn;
 
 #[cfg(test)]

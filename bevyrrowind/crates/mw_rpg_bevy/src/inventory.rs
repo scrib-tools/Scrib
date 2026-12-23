@@ -364,7 +364,7 @@ pub fn take_placement(world: &mut World, id: PlacementId) -> Option<()> {
 /// Adds `count` of `item` to `player`'s loadout (one player character until co-op N slices); a
 /// gold pile goes in as [`GOLD`] (module docs), with `attrs` (a spilled item's condition). Returns
 /// the id it added.
-fn give(state: &mut RpgState, player: PlayerId, item: &RecordId, count: u32, attrs: Attrs) -> RecordId {
+pub(crate) fn give(state: &mut RpgState, player: PlayerId, item: &RecordId, count: u32, attrs: Attrs) -> RecordId {
     let item = gold_as_001(item);
     let command = RpgCommand::AddItem { holder: Holder::Player(player), item: item.clone(), count, attrs };
     if let Err(e) = state.pc.apply(command) {

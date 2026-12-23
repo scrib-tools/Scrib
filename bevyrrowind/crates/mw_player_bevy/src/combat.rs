@@ -1071,7 +1071,7 @@ fn player_item_use(
 }
 
 /// Whether the body plays an upper-body move (C32: a drink): a draw or sheathe waits for it.
-fn upper_move(rules: Option<&sf_action_bevy::ActionRules>, character: &ActionCharacter) -> bool {
+pub(crate) fn upper_move(rules: Option<&sf_action_bevy::ActionRules>, character: &ActionCharacter) -> bool {
     rules.and_then(|r| r.rules.get(character.state.mov)).is_some_and(|r| r.rule.layer == sf_action::Layer::Upper)
 }
 

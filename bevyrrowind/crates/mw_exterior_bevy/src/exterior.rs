@@ -894,6 +894,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::bash::add(&mut app);
     // BG-395: fights wear the player's gear (`mw.rules.item_wear`).
     mw_rpg_bevy::wear::add(&mut app);
+    // IN49b: what a use's record asks of the game (items, text, sound), and why a use was refused.
+    mw_rpg_bevy::use_outcome::add(&mut app);
+    // IN36: a thrown or falling thing hurts whom it hits (`interact.impact.hurts_people`, off).
+    mw_rpg_bevy::struck::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);
@@ -926,6 +930,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);
+    sf_save_bevy::SaveAppExt::on_load_reset(&mut app, mw_interaction_bevy::object_states::forget_restored);
     // ROADMAP 2.1: the player character, orbit camera and activation focus (`player.rs`).
     // A test scene with its own camera keeps it (F11 still turns the player on).
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);

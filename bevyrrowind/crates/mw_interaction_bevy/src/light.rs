@@ -538,3 +538,13 @@ pub(crate) fn log_indexed(mut log: ResMut<LightLog>) {
         info!("interact: {n} lights indexed in {worldspace} cell ({x}, {y}, {z})");
     }
 }
+
+/// No light is resident any more ([`crate::forget_world`]).
+pub(crate) fn forget(world: &mut World) {
+    if let Some(mut r) = world.get_resource_mut::<ResidentLights>() {
+        r.0.clear();
+    }
+    if let Some(mut r) = world.get_resource_mut::<LightAnchors>() {
+        r.0.clear();
+    }
+}

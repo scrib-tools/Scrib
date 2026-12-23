@@ -1,0 +1,39 @@
+// Synthetic test level (docs/specs/test-levels.md, "Touch lab"; IN49b, owner check IN-TOUCH): made-up objects in a row,
+// each used through the game's own prompt. What each does is its record in `base/records/touch.ron`, named here by
+// `interact:`; there is no code for any of them.
+// Meters, y up, x east, z south; yaw in degrees, 0 faces -z; `at` = footprint centre at the bottom.
+// Open with `bevyrrowind scene level-touch-lab`.
+//   stuck lever x -8 | button x -6 | bell x -4 | supply crate x -2 | basin x 0 | cookpot x 2 | shrine x 4 | lever x 6 | gate x 8
+// Behind the row, z -4: a ladder onto a platform 3.2 m high.
+// The lever works the gate, the button the bell: the links are records too, and name the objects as they are named here.
+(
+    name: "touch-lab",
+    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate, one that is stuck and a ladder onto a platform; each does what its record says when used",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "row", eye: (0.0, 4.5, 12.0), target: (0.0, 0.6, 0.0)),
+    ],
+    spawns: [
+        // The player faces the row from its south side, in front of the basin.
+        (name: "start", at: (0.0, 0.0, 3.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (20.0, 16.0))),
+        (name: "bell", shape: Cylinder(radius: 0.3, height: 1.4), at: (-4.0, 0.0, 0.0), material: Yellow, interact: Some("touch/bell")),
+        (name: "supply crate", shape: Box(size: (0.9, 0.8, 0.7)), at: (-2.0, 0.0, 0.0), material: Orange, interact: Some("touch/supplies")),
+        (name: "basin", shape: Cylinder(radius: 0.6, height: 0.8), at: (0.0, 0.0, 0.0), material: Blue, interact: Some("touch/basin")),
+        (name: "cookpot", shape: Cylinder(radius: 0.4, height: 0.7), at: (2.0, 0.0, 0.0), material: Dark, interact: Some("touch/cookpot")),
+        (name: "shrine", shape: Box(size: (0.7, 1.6, 0.5)), at: (4.0, 0.0, 0.0), material: Purple, interact: Some("touch/shrine")),
+        (name: "button", shape: Box(size: (0.3, 1.1, 0.3)), at: (-6.0, 0.0, 0.0), material: Red, interact: Some("touch/button")),
+        (name: "stuck lever", shape: Box(size: (0.2, 1.1, 0.2)), at: (-8.0, 0.0, 0.0), material: Dark, interact: Some("touch/stuck_lever")),
+        (name: "lever", shape: Box(size: (0.2, 1.1, 0.2)), at: (6.0, 0.0, 0.0), material: Red, interact: Some("touch/lever")),
+        (name: "gate post west", shape: Box(size: (0.15, 2.2, 0.15)), at: (6.9, 0.0, 0.0), material: Dark),
+        (name: "gate", shape: Box(size: (2.0, 2.0, 0.1)), at: (8.0, 0.0, 0.0), material: Orange, interact: Some("touch/gate")),
+        (name: "platform", shape: Box(size: (3.0, 3.2, 2.4)), at: (0.0, 0.0, -5.2), material: Dark),
+        (name: "ladder", shape: Box(size: (0.6, 3.45, 0.1)), at: (0.0, 0.0, -3.95), material: Yellow, interact: Some("touch/ladder")),
+        (name: "ladder post west", shape: Box(size: (0.08, 4.2, 0.08)), at: (-0.36, 0.0, -3.95), material: Orange),
+        (name: "ladder post east", shape: Box(size: (0.08, 4.2, 0.08)), at: (0.36, 0.0, -3.95), material: Orange),
+        (name: "gate post east", shape: Box(size: (0.15, 2.2, 0.15)), at: (9.1, 0.0, 0.0), material: Dark),
+    ],
+)

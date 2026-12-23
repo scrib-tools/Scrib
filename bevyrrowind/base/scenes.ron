@@ -1554,6 +1554,26 @@
             flags: ["--weather", "clear"],
             checks: ["IN-OU", "IN-60"],
         ),
+        // ---- Touch lab (levels/touch-lab.ron, IN49b; what each object does: records/touch.ron) ----
+        (
+            name: "level-touch-lab",
+            level: "touch-lab",
+            hour: 12.0,
+            description: "Touch lab (IN49b, IN34): a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that opens and closes a gate and one that is stuck; the player uses each through its prompt, and each does what its record says; noon, clear",
+            look_for: "each object shows its name and its action when aimed at; after a use a message, a sound or the thing it works says what happened; a refused use says why; the gate swings away from the row and stays as the lever left it",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true"],
+            checks: ["IN-TOUCH", "IN-GESTURE"],
+        ),
+        // ---- Furniture lab (levels/furniture-lab.ron, IN6; what moves: records/object_use.ron) ----
+        (
+            name: "level-furniture-lab",
+            level: "furniture-lab",
+            hour: 12.0,
+            description: "Furniture lab (IN6): a stool, a chair, a bench, a table and a bar counter in a row; the player takes the Move action on each: light ones are carried, heavy ones dragged, the counter is too heavy; noon, clear",
+            look_for: "each piece offers Move after its first action; it follows the player, stays where it is let go and can be sat on there; the counter says it is too heavy",
+            flags: ["--weather", "clear", "--set", "mw.rules.interaction.move_furniture=true"],
+            checks: ["IN-MOVE"],
+        ),
         // ---- Pose lab (levels/pose-lab.ron; controls levels/pose-lab.kit.ron) ----
         (
             name: "level-pose-lab",
@@ -1765,6 +1785,16 @@
             description: "Perception lab, impacts: a stack of three 5 kg crates and two loose ones 6 m ahead of a guard by a street light; from behind him, throw V balls at the stack or walk into it (F11 player at the camera; WASD runs on a keyboard (walk = half stick on a gamepad), Ctrl hold sneak, Shift hold sprint; V throws a ball; console (backquote) `set ai.perception false|true` hides/shows the perception gizmos, on at start)",
             look_for: "the crates topple; object impact noises are not built yet (IN18): no noise ring and no band change from a crate or a ball, only the player's own footsteps register (setup kept ready for IN18)",
             flags: ["--set", "ai.perception=true"],
+        ),
+        (
+            name: "level-perception-throw",
+            level: "perception-lab",
+            camera: "impacts",
+            hour: 12.0,
+            description: "Thrown things hurt (IN36): a guard with a bottle, a cup and a bucket on the ground beside him; the player picks one up, throws it at him from about 2 m, and again with nobody hit; noon, clear",
+            look_for: "a thrown thing that hits the guard costs him health and he turns on the player; one that misses, is held against him or lies on the ground does nothing to him; the player is not hurt by their own throw",
+            flags: ["--weather", "clear", "--set", "interact.impact.hurts_people=true"],
+            checks: ["IN-THROW"],
         ),
         (
             name: "level-shapes-bench",

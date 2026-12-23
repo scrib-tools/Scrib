@@ -22,17 +22,19 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use mw_player_bevy::{FocusBodies, FocusBody};
 use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
+use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Resolved};
 use sf_level::{Level, Material, Shape};
-use sf_physics::{BodyDesc, BodyKind, Layer, MeshShape, ShapeRef};
+use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsBody};
 use sf_world::{IndexParams, IndexReader, MemoryIndex, Placement, WorldIndex, WorldspaceId, build_directory, build_pages};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_app_bevy::WorldAlive;
-use sf_app_bevy::bevy_state::prelude::OnEnter;
-use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
+use sf_app_bevy::bevy_state::prelude::{OnEnter, OnExit};
+use sf_world_bevy::{Streaming, StreamingSystems, TravelArrived, WorldIndexSource, WorldspaceRegistry, to_grid};
 
 pub mod actors;
 pub mod ai_lab;
@@ -44,6 +46,7 @@ pub mod nav;
 mod pack;
 pub mod rock_lab;
 pub mod kit;
+mod link_names;
 pub mod screen_edges_lab;
 pub mod shadow_lab;
 pub mod talk_lab;
@@ -58,6 +61,13 @@ pub mod steps;
 pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
+#[cfg(test)]
+mod aim_tests;
+#[cfg(test)]
+mod touch_lab_tests;
+#[cfg(test)]
+#[path = "level/throw_tests.rs"]
+mod throw_tests;
 #[cfg(test)]
 mod live;
 #[cfg(test)]
@@ -344,6 +354,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         pose_lab::add(app, &setup.level);
     }
     sf_level_bevy::points::add(app, &setup.level);
+    link_names::add(app, &setup.level);
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
@@ -384,10 +395,40 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         .add_systems(PreStartup, interior_environment)
         .add_systems(Startup, stand_ins_on)
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
+        .init_resource::<FocusBodies>()
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
         .add_systems(Update, orbit_lights)
         .add_systems(Last, report_ready);
     hold(app);
+    follow_world(app);
+}
+
+/// The level's hook objects are in the interaction index while the world stands, and come back with what a loaded save
+/// kept of them: after the main menu, and in place (the cut of the load's fade, once the overlay is the save's).
+fn follow_world(app: &mut App) {
+    app.add_systems(OnEnter(WorldAlive), sf_level_bevy::points::enter)
+        .add_systems(OnExit(WorldAlive), (take_down, sf_level_bevy::points::leave))
+        .add_systems(
+            Update,
+            sf_level_bevy::points::reload
+                .after(StreamingSystems::Transition)
+                .run_if(|mut arrived: MessageReader<TravelArrived>| arrived.read().filter(|a| a.reload).count() > 0),
+        );
+}
+
+/// The bodies of the level's objects that are not props: they stand in no cell, so nothing else takes them out.
+#[derive(Resource, Debug, Default)]
+struct FixedBodies(Vec<BodyId>);
+
+/// The world is left: a level built again must not stand in its old bodies, which the player's ray would meet first.
+fn take_down(level: Res<ActiveLevel>, mut aims: ResMut<FocusBodies>, fixed: Option<ResMut<FixedBodies>>, physics: Option<ResMut<Physics>>) {
+    aims.clear();
+    let (Some(mut fixed), Some(mut physics)) = (fixed, physics) else { return };
+    if let Some(world) = physics.world_mut(&level.0.worldspace) {
+        for id in fixed.0.drain(..) {
+            world.remove(id);
+        }
+    }
 }
 
 /// Labels a level primitive (BRP `world_find_entities_by_name` finds it by its name).
@@ -412,6 +453,9 @@ fn spawn(
     mut images: ResMut<Assets<Image>>,
     mut physics: Option<ResMut<Physics>>,
     mut surfaces: ResMut<Surfaces>,
+    aims: Option<ResMut<FocusBodies>>,
+    mut interaction: Option<ResMut<InteractionData>>,
+    mut doors: Option<ResMut<DoorBodies>>,
 ) {
     let started = Instant::now();
     let ActiveLevel(LevelSetup { level, worldspace: ws, .. }) = &*level;
@@ -419,22 +463,16 @@ fn spawn(
     let grid = images.add(grid_image());
     let mut palette: Vec<(Material, Handle<StandardMaterial>)> = Vec::new();
     let (mut bodies, mut props, mut triangles) = (0, 0, 0);
+    let mut fixed = Vec::new();
+    // What the player can aim at: each hook object's body, under the placement its def is indexed at (BG-240).
+    let mut unread = FocusBodies::default();
+    let aims = aims.map_or(&mut unread, ResMut::into_inner);
+    aims.clear();
+    let points = sf_level_bevy::points::points(level);
     for (i, object) in level.objects.iter().enumerate() {
         let mut data = object.mesh();
         triangles += data.indices.len() / 3;
-        let material = if let Some((_, h)) = palette.iter().find(|(m, _)| *m == object.material) {
-            h.clone()
-        } else {
-            let [r, g, b] = object.material.srgb();
-            let h = materials.add(StandardMaterial {
-                base_color: Color::srgb(r, g, b),
-                base_color_texture: Some(grid.clone()),
-                perceptual_roughness: 0.85,
-                ..StandardMaterial::default()
-            });
-            palette.push((object.material, h.clone()));
-            h
-        };
+        let material = paint(&mut palette, object.material, &grid, &mut materials);
         let at = WorldPos::from_f64(object.at.as_dvec3());
         let (cell, mut transform) = to_grid(at);
         transform.rotation = object.rotation();
@@ -449,6 +487,7 @@ fn spawn(
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc });
+            list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
             commands.spawn((
@@ -466,13 +505,22 @@ fn spawn(
             props += 1;
             continue;
         }
+        let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
+        // One whose def is a door's: its body and its mesh follow the leaf (`sf_interaction_bevy::door_body`).
+        let swings = points.iter().find(|p| p.index == i).filter(|p| interaction.as_deref_mut().is_some_and(|data| is_door(data, p)));
+        let mut leaf = swings.map(|_| DoorBody::streamed(ws.clone(), pose));
         if object.collide
             && let Some(physics) = physics.as_deref_mut()
         {
             let mesh = collision(object, &data, &mut surfaces.0);
             if let Some(shape) = MeshShape::new(&mesh) {
-                let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
-                physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
+                let kind = if leaf.is_some() { BodyKind::Kinematic } else { BodyKind::Fixed };
+                let id = physics.insert(ws, &BodyDesc::new(kind, pose, ShapeRef::Mesh(shape), Layer::STATIC));
+                if let Some(leaf) = &mut leaf {
+                    *leaf = DoorBody::owned(ws.clone(), pose, id);
+                }
+                list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
+                fixed.push(id);
                 bodies += 1;
             }
         }
@@ -485,22 +533,62 @@ fn spawn(
             transform,
             RenderLayers::layer(entry.layer),
             ChildOf(entry.root),
+        ));
+        if let (Some(p), Some(leaf), Some(doors)) = (swings, leaf, doors.as_deref_mut()) {
+            doors.insert(p.placement, leaf);
+            let origin = at.offset(-transform.translation);
+            spawned.insert(DoorPivot { worldspace: ws.clone(), id: p.placement, origin, doorway: middle(&data) });
+        } else {
             // Level geometry: world statics for the lamp shadows (a lab that animates one marks
             // it movable, `shadow_lab::animate_movers`).
-            sf_sky_bevy::lamp_cache::LampShadowMobility::Static,
-        ));
+            spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
+        }
         // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
         if object.no_shelter {
             spawned.insert(sf_surface_bevy::NoSurfaceShelter);
         }
     }
-    // `dummy*` spawns: training dummies (scaffold `TrainingDummy`, combat C1b, `levels/arena.ron`);
-    // `sparring*`: sparring dummies that duel the player (combat C2a, C6e, `levels/sparring.ron`).
+    spawn_dummies(&mut commands, level, entry.root);
+    commands.insert_resource(FixedBodies(fixed));
+    info!(
+        "level {}: {} objects ({triangles} triangles), {bodies} static colliders, {props} props, {} to aim at, {} actors, spawned in {:.2} ms (F11: player)",
+        level.name,
+        level.objects.len(),
+        aims.len(),
+        level.actors.len(),
+        started.elapsed().as_secs_f64() * 1e3
+    );
+}
+
+/// The grid material of `colour`, one per colour of the level (`palette`).
+fn paint(
+    palette: &mut Vec<(Material, Handle<StandardMaterial>)>,
+    colour: Material,
+    grid: &Handle<Image>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    if let Some((_, h)) = palette.iter().find(|(m, _)| *m == colour) {
+        return h.clone();
+    }
+    let [r, g, b] = colour.srgb();
+    let h = materials.add(StandardMaterial {
+        base_color: Color::srgb(r, g, b),
+        base_color_texture: Some(grid.clone()),
+        perceptual_roughness: 0.85,
+        ..StandardMaterial::default()
+    });
+    palette.push((colour, h.clone()));
+    h
+}
+
+/// `dummy*` spawns: training dummies (scaffold `TrainingDummy`, combat C1b, `levels/arena.ron`);
+/// `sparring*`: sparring dummies that duel the player (combat C2a, C6e, `levels/sparring.ron`).
+fn spawn_dummies(commands: &mut Commands, level: &Level, root: Entity) {
     let mut dummies = 0;
     for (s, kind) in level.spawns.iter().filter_map(|s| Some((s, mw_player_bevy::dummy::DummyKind::of_spawn(&s.name)?))) {
         // Level yaw: degrees, 0 faces -z; the mover's 0 faces +z.
         let yaw = s.yaw.to_radians() + std::f32::consts::PI;
-        let body = mw_player_bevy::dummy::spawn_kind(&mut commands, dummies, kind, (WorldPos::from_f64(s.at.as_dvec3()), yaw), entry.root);
+        let body = mw_player_bevy::dummy::spawn_kind(commands, dummies, kind, (WorldPos::from_f64(s.at.as_dvec3()), yaw), root);
         if let (Some((weapon, _)), Some((ammo, left))) = (s.carries.first(), s.carries.last()) {
             let quiver = mw_player_bevy::fighter_arms::Quiver { ammo: sf_records::RecordId::new(ammo), left: *left };
             commands.entity(body).insert((InHand(weapon.clone()), quiver));
@@ -510,13 +598,25 @@ fn spawn(
     if dummies > 0 {
         info!("level {}: {dummies} dummies (training and sparring)", level.name);
     }
-    info!(
-        "level {}: {} objects ({triangles} triangles), {bodies} static colliders, {props} props, {} actors, spawned in {:.2} ms (F11: player)",
-        level.name,
-        level.objects.len(),
-        level.actors.len(),
-        started.elapsed().as_secs_f64() * 1e3
-    );
+}
+
+/// Whether the def that hook object `p` names is a swing door's. Asked once, as the level is built: a def that becomes
+/// one in a live reload swings after the next start.
+fn is_door(data: &mut InteractionData, p: &sf_level_bevy::points::Point) -> bool {
+    matches!(data.resolve(&p.facts(), None), Resolved::Data(d) if d.def.door().is_some())
+}
+
+/// The middle of a mesh's bounds.
+fn middle(data: &sf_level::MeshData) -> Vec3 {
+    let (low, high) = data.positions.iter().map(|p| Vec3::from(*p)).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+    if low.is_finite() { (low + high) * 0.5 } else { Vec3::ZERO }
+}
+
+/// The body `id` of a hook object (`point`) is one the player can aim at.
+fn list_aim(aims: &mut FocusBodies, ws: &WorldspaceId, id: BodyId, point: Option<&sf_level_bevy::points::Point>, name: &str) {
+    if let Some(p) = point {
+        aims.insert(ws, id, FocusBody { placement: p.placement, record: p.def.as_str().to_owned(), fallback: name.to_owned() });
+    }
 }
 
 /// What a dummy holds instead of the level's `player_held`: the first item its spawn point `carries`.

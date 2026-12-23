@@ -534,10 +534,14 @@ fn load_global_scripts(world: &mut World, saved: Option<ScriptsSave>) {
 
 /// A copy of the live overlay with the resident items physics moved and the resident actors that
 /// moved written in, as their deactivation would (save.md "One path for unload and save"): a crate
-/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest.
+/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest, a chair in someone's hands
+/// on the floor below. Object states too: a use
+/// is in the items at once and in the overlay a tick later.
 fn snapshot_overlay(world: &World) -> Option<sf_world::PlacementOverlay> {
     let mut copy = world.get_resource::<WorldOverlay>()?.0.read().unwrap_or_else(PoisonError::into_inner).clone();
     sf_physics_bevy::stream::persist_moved_items(world, &mut copy);
+    sf_interaction_bevy::furniture::persist_moved_furniture(world, &mut copy);
+    mw_interaction_bevy::object_states::persist_object_states(world, &mut copy);
     mw_walkers_bevy::poses::persist_actor_poses(world, &mut copy);
     mw_rpg_bevy::stats::persist_actor_stats(world, &mut copy);
     Some(copy)
@@ -563,9 +567,9 @@ fn close_menus(world: &mut World) {
 
 /// The player's gameplay body: the action state and the mover state.
 fn player_body(world: &World) -> Option<sections::CharacterBody> {
-    let mut q = world.try_query_filtered::<(&sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
-    let (character, body) = q.iter(world).next()?;
-    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.loco.clone() })
+    let mut q = world.try_query_filtered::<(Entity, &sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
+    let (entity, character, body) = q.iter(world).next()?;
+    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.resting(world.get(entity)) })
 }
 
 /// Where the player stands: the body's feet and facing, else the free camera's eye lowered to
@@ -573,7 +577,9 @@ fn player_body(world: &World) -> Option<sections::CharacterBody> {
 fn player_pose(world: &World) -> Option<(Location, f32, ViewChoice)> {
     let worldspace = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
     let view = world.try_query::<&PlayerCamera>().and_then(|mut q| q.iter(world).next().map(PlayerCamera::view)).unwrap_or_default();
-    if let Some(body) = world.try_query_filtered::<&sf_action_bevy::ActionBody, With<PlayerBody>>().and_then(|mut q| q.iter(world).next().map(|b| (b.loco.render_position(), b.loco.motion.yaw)))
+    if let Some(body) = world.try_query_filtered::<(Entity, &sf_action_bevy::ActionBody), With<PlayerBody>>()
+        .and_then(|mut q| q.iter(world).next().map(|(e, b)| b.resting(world.get(e))))
+        .map(|loco| (loco.render_position(), loco.motion.yaw))
     {
         // Body yaw is `Look`'s (0 = +z).
         return Some((Location::new(worldspace, body.0), wrap(body.1 + std::f32::consts::PI), view));
@@ -2120,6 +2126,49 @@ mod tests {
         };
         assert_eq!(sf_save_bevy::sf_save::encode(&save), v1);
         assert_eq!(sf_save_bevy::sf_save::decode::<FollowEndsSave>(v1).expect("v1 reads"), save);
+    }
+
+    /// A piece of furniture held in the air when the game is saved stands on the floor below after the load.
+    #[test]
+    fn furniture_in_the_hands_is_on_the_floor_after_a_load() {
+        use bevy_app::FixedUpdate;
+        use sf_interaction_bevy::{Furniture, InteractionPlugin, LoosenFurniture};
+        use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
+        use sf_physics_bevy::{Physics, PhysicsStreaming};
+        use sf_world::{Placement, PlacementClass, PlacementFlags, RecordRef};
+
+        const STOOL: PlacementId = PlacementId(80);
+        let root = temp_root("furniture");
+        let mut app = bare_app(root.clone());
+        app.add_plugins(InteractionPlugin).init_resource::<WorldOverlay>().init_resource::<Physics>().init_resource::<PhysicsStreaming>();
+        let ws = WorldspaceId::from("made_up");
+        let at = |x: f32, y: f32| WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(x, y, 0.0)), ..WorldTransform::IDENTITY };
+        let placement = Placement {
+            id: STOOL,
+            base: RecordRef::new("stat", "made_up_stool"),
+            model: None,
+            transform: at(0.0, 0.3),
+            class: PlacementClass::Static,
+            flags: PlacementFlags::empty(),
+        };
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        physics.insert(&ws, &BodyDesc::fixed(at(0.0, -0.5), ShapeRef::Box(Vec3::new(20.0, 0.5, 20.0)), Layer::STATIC));
+        let body = physics.insert(&ws, &BodyDesc::fixed(placement.transform, ShapeRef::Box(Vec3::splat(0.3)), Layer::STATIC));
+        app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, STOOL, body);
+        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, RecordId::new("stool"));
+        app.world_mut().write_message(LoosenFurniture { placement: STOOL });
+        app.world_mut().run_schedule(FixedUpdate);
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.world_mut(&ws).unwrap();
+        assert!(w.set_layer(body, Layer::HELD) && w.set_pose(body, at(4.0, 1.7)));
+        w.refresh_queries();
+
+        save(&mut app);
+        assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().placed(STOOL).is_none(), "the live overlay is as it was");
+        load(&mut app);
+        let to = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(STOOL).expect("saved").1.transform.pos;
+        assert!(at(4.0, 0.3).pos.delta_f32(to).length() < 0.01, "{to:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

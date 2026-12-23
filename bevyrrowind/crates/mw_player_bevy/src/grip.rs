@@ -18,7 +18,9 @@
 //!   use space of [`mw_walkers_bevy::held_host::UseSpace`], turned into character space with the frame the
 //!   bones were sampled in. A body running a use braces neither hand.
 //!
-//! Per hand the ledge grip wins while its weight is above 0; then the held prop; otherwise the brace. Targets go into
+//! - **Use gesture** ([`crate::use_gesture`]): the hand that reaches to a used object; the brace leaves that hand.
+//!
+//! Per hand the ledge grip wins while its weight is above 0; then the held prop, the gesture, otherwise the brace. Targets go into
 //! the drawn body's character space (its feet and yaw, unscaled by the body's scale, as
 //! [`crate::avatar::feed`] converts). With neither, the weight is 0 and the target cleared: these
 //! slots belong to this feed.
@@ -47,6 +49,7 @@ use mw_game_core::player::PlayerBody;
 use crate::avatar::PlayerFeed;
 use crate::combat::Stance;
 use crate::dummy::TrainingDummy;
+use crate::use_gesture::UseGesture;
 
 /// The graph's left-hand IK target slot.
 pub const HAND_L: &str = mw_graphs::names::ik::HAND_L;
@@ -73,8 +76,8 @@ pub(crate) fn feed(
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     physics: Option<Res<Physics>>,
-    players: Query<
-        (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>, Option<(&UseHands, &UseSpace)>, Has<ActiveUse>),
+    mut players: Query<
+        (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>, Option<(&UseHands, &UseSpace)>, Has<ActiveUse>, Option<&mut UseGesture>),
         Or<(With<PlayerBody>, With<TrainingDummy>, With<crate::npc_fighters::NpcFighter>)>,
     >,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
@@ -84,7 +87,7 @@ pub(crate) fn feed(
 ) {
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     braces.retain(|e, _| players.contains(*e));
-    for (entity, body, character, transform, feed, stance, held, in_use) in &players {
+    for (entity, body, character, transform, feed, stance, held, in_use, mut gesture) in &mut players {
         let Some((mut animator, body_transform)) = feed.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let a = &mut *animator;
         let grip = character.state.warp.and_then(|w| w.grip);
@@ -109,6 +112,9 @@ pub(crate) fn feed(
             b.desired = drawn.dir_to_local(character.output.intent.desired_velocity * Vec3::new(1.0, 0.0, 1.0));
             b.velocity = drawn.dir_to_local(body.loco.motion.velocity * Vec3::new(1.0, 0.0, 1.0));
             b.free = [!in_use, !in_use && matches!(stance, None | Some(Stance::Sheathed))];
+            for (i, free) in b.free.iter_mut().enumerate() {
+                *free &= !gesture.as_ref().is_some_and(|g| g.takes(i));
+            }
             b.active = brace_active(body, character);
             // The rig's palm axes, once per skeleton.
             b.palms = *palms.entry(std::sync::Arc::as_ptr(&a.asset.skeleton).addr()).or_insert_with(|| {
@@ -125,7 +131,14 @@ pub(crate) fn feed(
             });
             // A braced hand also turns its palm onto the face (model space = character space).
             let on_wall = brace.and_then(|b| b[i].target.map(|t| ((t, b[i].rotation), b[i].weight))).filter(|(_, w)| *w > 0.0);
-            let feed = hold.or(used).or(on_wall);
+            // The hand a use's gesture reaches with; from a wall it leaned on it goes over, and keeps its palm.
+            let gestured = gesture.as_mut().and_then(|g| g.reach.as_mut()).filter(|r| r.hand == i && r.weight > 0.0).map(|r| {
+                let wall = on_wall.map(|((t, turn), w)| (t, turn, w));
+                r.palm = wall.and_then(|(_, turn, _)| turn).or(r.palm);
+                let (at, w) = wall.map_or((r.target, r.weight), |(t, _, w)| (t.lerp(r.target, r.weight / (r.weight + w)), w.max(r.weight)));
+                ((at, r.palm), w)
+            });
+            let feed = hold.or(used).or(gestured).or(on_wall);
             if let Some(k) = a.asset.graph.ik_target(slot)
                 && let Some(target) = a.drive.ik_targets.get_mut(k)
             {
@@ -149,7 +162,7 @@ pub(crate) fn brace_active(body: &ActionBody, character: &ActionCharacter) -> bo
 /// The brace's body from the animator's last model pose: each hand IK op's upper-arm joint as
 /// the shoulder and its two bones as the arm (character space, times the body's `scale`), else
 /// the estimate from the mover's height.
-fn brace_body(a: &Animator, body: &ActionBody, scale: Vec3) -> BraceBody {
+pub(crate) fn brace_body(a: &Animator, body: &ActionBody, scale: Vec3) -> BraceBody {
     let mut b = BraceBody::estimate(body.params.height);
     let model = &a.output.model;
     if !a.output.posed {

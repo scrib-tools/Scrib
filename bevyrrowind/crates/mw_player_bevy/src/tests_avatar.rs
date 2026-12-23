@@ -37,7 +37,7 @@ fn walk_clip(skeleton: &Skeleton) -> Clip {
 }
 
 /// A graph with the humanoid's montage slot and the waist mantle as a slot clip.
-fn asset() -> Arc<AnimAsset> {
+pub(crate) fn asset() -> Arc<AnimAsset> {
     let skeleton = biped();
     let clip = walk_clip(&skeleton);
     let ron = r#"(
