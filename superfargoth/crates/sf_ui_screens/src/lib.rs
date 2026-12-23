@@ -75,6 +75,7 @@ pub mod journal;
 pub mod keybinds;
 pub mod keyed;
 pub mod labels;
+mod legend;
 pub mod loading;
 pub mod main_menu;
 mod open;
@@ -116,7 +117,7 @@ mod tests_replies;
 #[cfg(test)]
 mod tests_sizes;
 
-use bevy_app::{App, Plugin, PreUpdate, Update};
+use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
@@ -145,6 +146,7 @@ pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin,
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
+pub use legend::{Legend, LegendLabels, LegendShown};
 pub use loading::{LoadingModel, LoadingParts, LoadingScreen, loading_z};
 pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
@@ -215,6 +217,8 @@ impl Plugin for SfScreensPlugin {
         let _ = app.add_tunable(&sf_ui::TEXT_SIZE).bind_resource(|s: &mut UiSettings, v| s.text_scale = v);
         app.init_resource::<ScreenColors>()
             .init_resource::<ScreenLabels>()
+            .init_resource::<LegendShown>()
+            .init_resource::<LegendLabels>()
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
             .init_resource::<sf_ui_bevy::HudLayout>()
@@ -395,6 +399,8 @@ impl Plugin for SfScreensPlugin {
                     inventory::follow_text_size.run_if(resource_changed::<UiSettings>.or_else(resource_changed::<InventoryGridStyle>)),
                 )
                     .before(ScreenSystems::Spawn))
+            // The stack as it stands after every Update system.
+            .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).in_set(Open::Inventory))
             .add_systems(

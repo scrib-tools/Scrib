@@ -52,16 +52,21 @@ pub(crate) struct Moveset<'w> {
 }
 
 impl Moveset<'_> {
-    /// The sheet (a creature's own, C6f; the player's for a person) and the vitals it starts with.
-    pub(crate) fn of(&self, character: &Character, body: &CharacterBody, stats: &Stats) -> Option<(&CompiledSheet, Vitals)> {
+    /// The sheet of its moves: a creature's own (C6f), the player's for a person.
+    fn moves(&self, character: &Character, body: &CharacterBody) -> Option<&CompiledSheet> {
         let Character::Record { kind, .. } = character else { return None };
         let person = self.combat.as_ref()?.sheet.as_ref()?;
-        let sheet = match &**kind {
-            NPC_KIND => person,
+        match &**kind {
+            NPC_KIND => Some(person),
             // Built off the frame (`creature_fighters::start_rig_builds`): until then it waits as a walker.
-            CREATURE_KIND | LEVELED_CREATURE_KIND => self.rigs.ready(&body.skeleton)?,
-            _ => return None,
-        };
+            CREATURE_KIND | LEVELED_CREATURE_KIND => self.rigs.ready(&body.skeleton),
+            _ => None,
+        }
+    }
+
+    /// Its moves and the vitals it starts with.
+    pub(crate) fn of(&self, character: &Character, body: &CharacterBody, stats: &Stats) -> Option<(&CompiledSheet, Vitals)> {
+        let sheet = self.moves(character, body)?;
         let table = &self.table.as_ref()?.0;
         let vitals = crate::vitals::vitals_of(&stats.view(table), crate::vitals::roles(table)?, None);
         (vitals.health.cur > 0.0).then_some((sheet, vitals))
@@ -70,12 +75,31 @@ impl Moveset<'_> {
 
 type Routed = (&'static Character, &'static CharacterBody, &'static Stats, &'static mut NavCorridor, Has<NpcFighter>);
 
-/// Who routes over links, live (module docs, "Who may").
+/// How often [`opt_in`] read somebody's health.
+#[cfg(test)]
+#[derive(Resource, Default)]
+pub(crate) struct HealthReads(usize);
+
+/// Who routes over links, live (module docs, "Who may"). The sheet comes last and only for its health: the stats layer
+/// writes every sheet each tick, so its change says nothing.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-pub(crate) fn opt_in(settings: Res<LinkCrossSettings>, moveset: Moveset, mut bodies: Query<Routed, (Or<(With<Mover>, With<NpcFighter>)>, Without<LentBody>, Without<Dead>)>) {
+pub(crate) fn opt_in(
+    settings: Res<LinkCrossSettings>,
+    moveset: Moveset,
+    mut bodies: Query<Routed, (Or<(With<Mover>, With<NpcFighter>)>, Without<LentBody>, Without<Dead>)>,
+    #[cfg(test)] mut reads: Option<ResMut<HealthReads>>,
+) {
+    let any = settings.walkers || settings.fighters;
+    let table = moveset.table.as_ref().filter(|_| any).and_then(|t| Some((&*t.0, crate::vitals::roles(&t.0)?.0)));
+    let alive = |stats: &Stats| table.is_some_and(|(table, health)| crate::vitals::health_of(&stats.view(table), health).cur > 0.0);
     for (character, body, stats, mut nav, fighter) in &mut bodies {
         let on = if fighter { settings.fighters } else { settings.walkers };
-        let may = on && nav.filter.links.limits != Some(LinkLimits::NONE) && moveset.of(character, body, stats).is_some();
+        let able = on && nav.filter.links.limits != Some(LinkLimits::NONE) && moveset.moves(character, body).is_some();
+        #[cfg(test)]
+        if let Some(n) = reads.as_mut() {
+            n.0 += usize::from(able);
+        }
+        let may = able && alive(stats);
         if may == nav.filter.uses_links() {
             continue;
         }

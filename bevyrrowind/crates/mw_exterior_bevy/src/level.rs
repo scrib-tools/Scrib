@@ -63,14 +63,14 @@ pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
 #[cfg(test)]
+mod impact_sounds_tests;
+#[cfg(test)]
 mod aim_tests;
 #[cfg(test)]
 mod touch_lab_tests;
 #[cfg(test)]
 #[path = "level/throw_tests.rs"]
 mod throw_tests;
-#[cfg(test)]
-mod impact_sounds_tests;
 #[cfg(test)]
 mod live;
 #[cfg(test)]

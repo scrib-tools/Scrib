@@ -162,6 +162,26 @@ fn a_pad_moves_scales_fades_and_hides_and_back_restores_all() {
     assert_eq!(drawn(&mut app, "hud.compass"), compass);
 }
 
+/// The screen says its buttons in its own line, the pad's as well: the legend adds no second one.
+#[test]
+fn its_own_line_names_the_pads_buttons_and_the_legend_none() {
+    let mut app = hud_app(SCREENS[1], 1.0, &PARTS);
+    app.insert_resource(LegendShown(true));
+    open(&mut app);
+    let hint = |app: &mut App| {
+        let mut lines = app.world_mut().query::<(&UiClass, &Text)>();
+        lines.iter(app.world()).find(|(c, _)| c.0.split_whitespace().any(|c| c == "sf-hud-edit-hint")).expect("the line").1.0.clone()
+    };
+    let keys = hint(&mut app);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    press(&mut app, pad, GamepadButton::RightTrigger);
+    assert_eq!(app.world().resource::<sf_ui_bevy::InputMode>().0, sf_ui::Device::Gamepad);
+    let on_pad = hint(&mut app);
+    assert!(!on_pad.is_empty() && on_pad != keys, "{keys:?} {on_pad:?}");
+    let bars = app.world_mut().query_filtered::<&Node, With<Legend>>().iter(app.world()).map(|n| n.display).collect::<Vec<_>>();
+    assert!(!bars.is_empty() && bars.iter().all(|d| *d == Display::None), "{bars:?}");
+}
+
 #[test]
 fn resets_and_undo_and_a_hidden_part_found_again() {
     let mut app = editing(SCREENS[1]);

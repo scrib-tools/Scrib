@@ -22,7 +22,7 @@ use sf_stats_bevy::sf_stats::{ActorKey, PlayerKey};
 use sf_nav::{AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, BuildConfig, LinkRules, MAX_CLASSES, NavBackend, QueryFilter, TileInput, TileKey, TraverseEnvelope};
 use sf_nav_bevy::{NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin, NavSystems};
 use sf_nav_recast::{RecastBackend, RecastConfig};
-use sf_console_bevy::sf_tunables_bevy::{Tunables, sf_tunables::SetBy};
+use sf_console_bevy::sf_tunables_bevy::{Tunables, sf_tunables::{Def, SetBy}};
 use sf_world::{Location, WorldspaceId};
 
 use super::*;
@@ -374,6 +374,107 @@ fn a_walker_whose_lent_body_never_stands_is_put_back_at_the_links_start_in_time(
     }
 }
 
+/// Somebody who stands without a goal, limited to `limits`.
+fn stander(app: &mut App, e: Entity, limits: LinkLimits) -> Entity {
+    let mut filter = QueryFilter::default();
+    filter.links.limits = Some(limits);
+    let nav = NavCorridor::new(ActorKey(u128::from(e.to_bits())), AgentClassId(0), WorldspaceId::new("test"), 1.5).with_filter(filter);
+    app.world_mut().entity_mut(e).insert(nav);
+    e
+}
+
+fn over_links(app: &App, e: Entity) -> bool {
+    app.world().get::<NavCorridor>(e).expect("a corridor").filter.uses_links()
+}
+
+fn set_health(app: &mut App, e: Entity, health: f32) {
+    let stats = crate::vitals::testing::sheet(app, sf_stats_bevy::sf_stats::StatOwner::Actor(ActorKey(u128::from(e.to_bits()))), [health, 50.0, 200.0]);
+    app.world_mut().entity_mut(e).insert(stats);
+}
+
+fn switch(app: &mut App, on: bool) {
+    switch_of(app, &LINK_WALKERS, on);
+}
+
+fn switch_of(app: &mut App, def: &'static Def<bool>, on: bool) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.0.id_of(def).unwrap();
+    t.0.write(id, on, SetBy::Console).unwrap();
+}
+
+/// The health reads of `n` updates and how many ticks they were.
+fn health_reads(app: &mut App, n: usize) -> (usize, usize) {
+    app.insert_resource(HealthReads::default());
+    let tick = |app: &App| app.world().resource::<sf_action_bevy::ActionTick>().0.0;
+    let t0 = tick(app);
+    frames(app, n);
+    (app.world().resource::<HealthReads>().0, usize::try_from(tick(app) - t0).unwrap())
+}
+
+/// 500 walkers: who may not cross for a reason that needs no sheet has it never opened; the others' health is one read a
+/// tick.
+#[test]
+fn a_walker_that_may_not_cross_has_no_sheet_opened() {
+    let (mut app, player) = yard(true);
+    let mut able = Vec::new();
+    for i in 0..500 {
+        let e = walker(&mut app, player, 12.0);
+        // A creature without a rig has no sheet of moves; then those without reach.
+        if i % 5 < 2 {
+            app.world_mut().entity_mut(e).insert(Character::record(CREATURE_KIND, sf_records::RecordId::new("test_beast")));
+        }
+        stander(&mut app, e, if i % 5 == 2 || i % 5 == 3 { LinkLimits::NONE } else { person() });
+        if i % 5 == 4 {
+            able.push(e);
+        }
+    }
+    frames(&mut app, 3);
+    let (reads, ticks) = health_reads(&mut app, 100);
+    assert!(ticks >= 90, "{ticks}");
+    assert_eq!(reads, able.len() * ticks, "400 of 500 sheets stay closed");
+    assert!(able.iter().all(|&e| over_links(&app, e)));
+    switch(&mut app, false);
+    frames(&mut app, 1);
+    assert!(!able.iter().any(|&e| over_links(&app, e)), "off for all in the same tick");
+    assert_eq!(health_reads(&mut app, 100).0, 0, "off: nobody's");
+}
+
+/// After a long rest every reason counts in the tick it comes.
+#[test]
+fn who_may_cross_changes_in_the_same_tick() {
+    let (mut app, player) = yard(true);
+    let e = walker(&mut app, player, 12.0);
+    let e = stander(&mut app, e, person());
+    let step = |app: &mut App, want: bool, why: &str| {
+        frames(app, 1);
+        assert_eq!(over_links(app, e), want, "{why}");
+        frames(app, 100);
+        assert_eq!(over_links(app, e), want, "{why}, and it stays");
+    };
+    step(&mut app, true, "a person");
+    set_health(&mut app, e, 0.5);
+    step(&mut app, false, "less than one point of health is none");
+    set_health(&mut app, e, 60.0);
+    step(&mut app, true, "well again");
+    let limits = |app: &mut App, to: LinkLimits| {
+        let mut nav = app.world_mut().get_mut::<NavCorridor>(e).unwrap();
+        let mut filter = nav.filter.clone();
+        filter.links.limits = Some(to);
+        nav.set_filter(filter);
+    };
+    limits(&mut app, LinkLimits::NONE);
+    step(&mut app, false, "no reach");
+    limits(&mut app, person());
+    step(&mut app, true, "reach again");
+    let combat = app.world().resource::<PlayerCombat>().clone();
+    app.world_mut().resource_mut::<PlayerCombat>().sheet = None;
+    step(&mut app, false, "no moves");
+    app.insert_resource(combat);
+    step(&mut app, true, "moves again");
+    switch(&mut app, false);
+    step(&mut app, false, "off");
+}
+
 /// The yard with the fight's steer and its chase as the game orders them, and a walker below that fights the player on the
 /// ledge: it is near enough at once to be given a fighter's body.
 fn hunted(fighters: bool) -> (App, Entity, Entity) {
@@ -383,9 +484,7 @@ fn hunted(fighters: bool) -> (App, Entity, Entity) {
     app.configure_sets(FixedUpdate, (AiFighterSystems.after(ActionSystems::Move), ControllerSystems::Drive.after(ActionSystems::Move)))
         .add_systems(FixedUpdate, (count, engage_fighters).chain().in_set(AiFighterSystems))
         .add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(AiFighterSystems));
-    let mut t = app.world_mut().resource_mut::<Tunables>();
-    let id = t.0.id_of(&LINK_FIGHTERS).unwrap();
-    t.0.write(id, fighters, SetBy::Console).unwrap();
+    switch_of(&mut app, &LINK_FIGHTERS, fighters);
     let up = WorldPos::ORIGIN.offset(TOP);
     app.world_mut().get_mut::<ActionBody>(player).unwrap().teleport(up, 0.0);
     let target = PerceptTarget::Player(PlayerKey(1));
@@ -395,6 +494,25 @@ fn hunted(fighters: bool) -> (App, Entity, Entity) {
     let fight = AiCombat { target: CombatTarget { target, since_tick: 0 }, method: CombatMethod::Engage, goal: up, ring_m: 9.0, barked: true };
     app.world_mut().entity_mut(e).insert(fight);
     (app, player, e)
+}
+
+/// A fighter's own switch decides for it, in the same tick, and its sheet is opened only while that one is on.
+#[test]
+fn a_fighter_follows_its_own_switch_alone() {
+    let (mut app, _, e) = hunted(true);
+    assert!((0..60).any(|_| {
+        app.update();
+        app.world().get::<NpcFighter>(e).is_some()
+    }));
+    switch(&mut app, false);
+    frames(&mut app, 1);
+    assert!(over_links(&app, e), "the walkers' switch is not its own");
+    let (reads, ticks) = health_reads(&mut app, 5);
+    assert!(ticks > 0 && reads == ticks, "one read a tick: {reads} in {ticks}");
+    switch_of(&mut app, &LINK_FIGHTERS, false);
+    frames(&mut app, 1);
+    assert!(!over_links(&app, e), "off in the same tick");
+    assert_eq!(health_reads(&mut app, 5).0, 0, "off: not opened");
 }
 
 #[test]

@@ -180,8 +180,8 @@ impl Ui {
 // ---------------------------------------------------------------- trade
 
 /// The demo chest as the provider (every stack priced 10), the demo player (every stack 5).
-fn open_trade() -> (Ui, Entity) {
-    let mut ui = Ui::new();
+/// A trader's twelve goods and the player's.
+pub(crate) fn trade_screen() -> TradeScreen {
     let inventory = DemoInventory::new(8);
     let chest = DemoContainer::default();
     let config = TradeConfig {
@@ -201,8 +201,12 @@ fn open_trade() -> (Ui, Entity) {
         let stacks: Vec<StackId> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
         view.set_prices(pane, stacks.into_iter().map(|s| (s, Some(price))));
     }
-    let screen = TradeScreen::new(view).with_title("Trader");
-    let root = ui.open("container", screen);
+    TradeScreen::new(view).with_title("Trader")
+}
+
+fn open_trade() -> (Ui, Entity) {
+    let mut ui = Ui::new();
+    let root = ui.open("container", trade_screen());
     (ui, root)
 }
 
@@ -406,9 +410,8 @@ fn entries() -> Vec<ServiceEntry> {
     ]
 }
 
-#[test]
-fn service_list_buys_skips_disabled_rows_and_confirms_travel() {
-    let mut ui = Ui::new();
+/// Three offers: one to buy at once, one too dear, one that asks first.
+pub(crate) fn list_screen() -> ServiceListScreen {
     let mut view = ServiceListView::new(
         ActorKey(7),
         kind(),
@@ -418,7 +421,13 @@ fn service_list_buys_skips_disabled_rows_and_confirms_travel() {
     );
     view.set_player_gold(100);
     view.set_entries(entries());
-    let root = ui.open("inventory", ServiceListScreen::new(view));
+    ServiceListScreen::new(view)
+}
+
+#[test]
+fn service_list_buys_skips_disabled_rows_and_confirms_travel() {
+    let mut ui = Ui::new();
+    let root = ui.open("inventory", list_screen());
     let id = |s: &str| EntryId(RecordId::new(s));
     let row = |ui: &Ui, s: &str| {
         ui.world()

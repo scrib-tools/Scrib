@@ -80,6 +80,7 @@ use sf_ui_bevy::{
 use self::apply::{Ask, Leaving, provided};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     Question, ScreenColors, StatBar, WindowFrame, button, classes, framed_button, framed_window,
     label, part, part_as, relabel, role, set_disabled, show, spawn_button,
@@ -1737,6 +1738,35 @@ pub(crate) fn sync_options(
         {
             focus.set(target, FocusCause::Navigated);
         }
+    }
+}
+
+impl OptionsScreen {
+    /// What the buttons do now (`legend.rs`; checked against [`options_input`] and [`on_options_part`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        let asking = self.asking.is_some();
+        // A slider steps with left and right only.
+        let picks = match &self.focus {
+            OptionsFocus::Row(key) => self.rows().iter().any(|r| {
+                r.key == *key && r.enabled && !matches!(r.kind, OptionKind::Int { .. } | OptionKind::Float { .. }) && r.stepped(1).is_some()
+            }),
+            OptionsFocus::Start => false,
+            _ => true,
+        };
+        let pages = !asking && self.model.pages.len() > 1;
+        let back = if self.asking_keep() {
+            &labels.revert
+        } else if asking {
+            &labels.no
+        } else {
+            &labels.back
+        };
+        words([
+            (picks, UiAction::Confirm, &own.select),
+            (pages, UiAction::TabPrev, &own.previous),
+            (pages, UiAction::TabNext, &own.next),
+            (true, UiAction::Back, back),
+        ])
     }
 }
 

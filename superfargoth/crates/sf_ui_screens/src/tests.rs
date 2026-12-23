@@ -4672,6 +4672,8 @@ mod all_tests {
 #[path = "tests_wear_drag.rs"]
 mod wear_drag;
 
+#[path = "tests_legend.rs"]
+mod tests_legend;
 #[path = "tests_chargen.rs"]
 mod tests_chargen;
 #[path = "tests_craft.rs"]
@@ -4688,3 +4690,5 @@ mod tests_standing;
 mod tests_map;
 #[path = "tests_stick.rs"]
 mod tests_stick;
+#[path = "tests_pad.rs"]
+mod tests_pad;

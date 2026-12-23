@@ -619,6 +619,11 @@
     font-size: 1.9vh;
 }
 
+/* The menus' button legend, at the bottom of the screen. */
+.sf-legend {
+    background-color: var(--quiet-plate);
+}
+
 .sf-carry-name,
 .sf-carry-delta {
     color: var(--quiet-text);

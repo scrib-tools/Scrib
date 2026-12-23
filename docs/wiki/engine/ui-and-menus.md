@@ -151,6 +151,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
   the look stick zoom (locomotion-and-action.md); Toggle POV keeps Tab and an empty pad slot. The journal
   opens by its action (J, no pad button) or the pause menu's Journal entry (`mw_rpg_bevy/src/dialogue/journal_open.rs`, `JournalOpen`).
+- **Button legend (pad)**: `sf_ui_screens/src/legend.rs`: one bar of its own at the bottom (`sf-legend`), over the input target (a message box too),
+  only on a pad and never for the HUD layer; the buttons come from `UiKeymap`. `ui.legend.enabled`,
+  off by default. Every stock screen, books and message boxes give a list from their live state: in `legend_of`, or `legend()` beside the screen's
+  input function (change both together). A button that does nothing now is left out. Carry and Wear name theirs in their own footer.
+  A new screen: `legend()`, an arm in `legend_of`, a line in the table `STOCK` (`tests_legend.rs`), which
+  `tests_pad.rs` also opens, moves in, confirms and closes with a pad alone.
 - **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
   (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
@@ -202,6 +208,14 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   `read_key_names` (Windows layout, real window only) and `learn_key_names`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
 - **Reserved inputs:** `Keymap::reserve("ui", "mouse:Left")` (`sf_ui_bevy/src/actions.rs`): no menu action takes the click; a
   saved binding that has it falls back to its default, a capture waits for another input.
+- **Saved bindings against new defaults:** a default the profile does not name gives way to the same input saved on an action it conflicts
+  with (`Keymap::load_tables`, `register`): that action starts unbound there, one warning a start; it is not written to the profile, so
+  freeing the input brings the default back at the next start. A `required` action keeps its last input and the conflict shows. "Keep
+  both" writes both actions down.
+- **A context switched off while its button is down** (`require_reset`): the switch runs before `EnhancedInputSystems::Prepare`, else play
+  hears the button for one frame (`mw_rpg_bevy/src/dialogue/replies.rs` `sync_context`).
+- **A key capture ends by itself** after 5 s without a valid input, in real time (menus pause `Time<Virtual>`): a pad player's way out of
+  a keyboard slot.
 - **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and
   drag are the window layout's only.
 - **Load (INV7, 2026-12-20):** the bar shows carried / limit once the game calls `set_capacity`: `inventory_ui::feed_capacity`
