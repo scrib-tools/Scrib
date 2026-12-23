@@ -358,7 +358,14 @@ fn talk_open_needs_the_speaker_in_talking_range() {
     let offer = r.offer(&line(GUARD, BarkUrgency::Greet, Some("guard")), 100).expect("offer").id;
     r.world.actors.insert(GUARD, 6.1);
     assert_eq!(r.pick(offer, 2, 101), Err(PickRejected::TooFar));
+    // The offer says so, for that option alone, from the next tick until the player is near again.
+    let far = |r: &Rig| r.offers.current(PlayerId::HOST).expect("open").options.iter().map(|o| o.too_far).collect::<Vec<_>>();
+    assert_eq!(far(&r), [false; 3]);
+    assert!(r.tick(101).is_empty());
+    assert_eq!(far(&r), [false, false, true]);
     r.world.actors.insert(GUARD, 5.9);
+    assert!(r.tick(102).is_empty());
+    assert_eq!(far(&r), [false; 3]);
     assert!(r.pick(offer, 2, 102).expect("near again").open_talk);
 
     let mut r = Rig::new();
