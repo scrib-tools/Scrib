@@ -72,3 +72,26 @@ fn same_inputs_same_bits() {
         assert_eq!(*bits, (0.25_f32 * (i - 0.5)).to_bits(), "linear formula at {i}");
     }
 }
+
+/// `IN36`: a body that hits a person: its own gates, linear, capped.
+#[test]
+fn a_body_hits_a_person_over_its_gates_linear_and_capped() {
+    let p = InteractParams {
+        impact_body_speed_min_mps: 4.0,
+        impact_body_impulse_min_ns: 4.0,
+        impact_body_damage_per_ns: 0.5,
+        impact_body_damage_max: 20.0,
+        ..params()
+    };
+    let bits = |impulse: f32, speed: f32| body_damage(impulse, speed, &p).to_bits();
+    let zero = 0.0_f32.to_bits();
+    assert_eq!((bits(1.0e6, 3.999), bits(4.0, 10.0), bits(-9.0, 10.0)), (zero, zero, zero), "slow, light, none");
+    // 0.5 x (10 - 4) = 3 and 0.5 x (40 - 4) = 18, exact in f32; the speed is only a gate.
+    assert_eq!((bits(10.0, 4.0), bits(40.0, 4.0), bits(40.0, 40.0)), (3.0_f32.to_bits(), 18.0_f32.to_bits(), 18.0_f32.to_bits()));
+    assert_eq!(bits(1.0e6, 10.0), 20.0_f32.to_bits(), "the cap");
+    for bad in [f32::NAN, f32::INFINITY] {
+        assert_eq!((bits(bad, 10.0), bits(40.0, bad)), (zero, zero));
+    }
+    // The defaults: an average throw is 6 N·s, a 1 kg jug at 6 m/s.
+    assert_eq!(body_damage(6.0, 6.0, &InteractParams::default()).to_bits(), 4.0_f32.to_bits());
+}

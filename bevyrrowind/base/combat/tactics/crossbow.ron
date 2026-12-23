@@ -1,0 +1,8 @@
+// How an NPC fights with the crossbow sheet (`movesets/crossbow.ron`), as `bow.ron` says for the bow. No cooldown: the draw's own
+// `reload` is the pause between two bolts.
+(
+    sheet: "crossbow",
+    react: (dodge: (0.05, 0.25)),
+    geometry: (sweep_m: 0.0, arc_deg: 20.0),
+    rows: [(move: "draw", token: Some(Ranged), band: Some((6.0, 30.0)))],
+)

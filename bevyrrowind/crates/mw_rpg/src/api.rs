@@ -28,7 +28,7 @@ use sf_stats::StatOp;
 
 use crate::activation::UseVerb;
 use crate::filter::ActorFacts;
-use crate::script_ai::{AiPush, MwAi, NoAi, pushes_to};
+use crate::script_ai::{AiPush, MwAi, NoAi, fights, pushes_to};
 use crate::script_stats::StatOverlay;
 use crate::stats::{MwSheets, NoSheets};
 use crate::text::GlobalNumber;
@@ -123,6 +123,12 @@ pub enum GameOp {
         target: Target,
         push: AiPush,
     },
+    /// `StartCombat` (`on`: whom `target` fights from now on) or `StopCombat` (`None`: every fight of `target` ends).
+    /// `target` is never the player. Whether anyone involved is dead is the host's to check.
+    Fight {
+        target: Target,
+        on: Option<Target>,
+    },
     /// `[ref->]Say`: `target` speaks the voice file `path` (normalized, under `sound/`) with
     /// `subtitle`. Audio and subtitle events, never state (DQ-14).
     Say {
@@ -211,6 +217,13 @@ pub trait MwWorld {
     fn pc_traveling(&self, ctx: &ConversationCtx) -> bool {
         let _ = ctx;
         false
+    }
+
+    /// `SayDone`: no script line of `target` is coming or audible. `said`: who got a line earlier in this run, which the
+    /// world does not know yet. Default: `true` (no voices), so a script that waits for its line goes on.
+    fn say_done(&self, ctx: &ConversationCtx, target: &Target, said: &[&Target]) -> bool {
+        let _ = (ctx, target, said);
+        true
     }
 
     /// `GetDeadCount`: how many actors with this base record died. Default: none (no death host).
@@ -533,6 +546,15 @@ impl<'a> GameRun<'a> {
         self.ops.push(GameOp::Say { target, path: asset_path("sound", file), subtitle: text.to_owned() });
     }
 
+    /// `SayDone`: the world's [`MwWorld::say_done`], told whose lines this run already holds. `OpenMW` at 4e718b50
+    /// (`soundextensions.cpp` `OpSayDone`, `mwsound/soundmanagerimp.cpp` `sayDone`) answers 0 only while the voice plays,
+    /// not while its file still loads (`mSaySoundsQueue`): a script that asks right after its `Say` would go on and cut the
+    /// line. We count a line from its `Say` on.
+    pub fn say_done(&self, target: &Target) -> bool {
+        let said: Vec<&Target> = self.ops.iter().filter_map(|op| if let GameOp::Say { target, .. } = op { Some(target) } else { None }).collect();
+        self.view.env.say_done(self.view.ctx, target, &said)
+    }
+
     /// `StreamMusic` (`OpStreamMusic`): the track under `music/`.
     pub fn stream_music(&mut self, file: &str) {
         self.ops.push(GameOp::StreamMusic { path: asset_path("music", file) });
@@ -627,12 +649,19 @@ impl<'a> GameRun<'a> {
 
     /// Runs an AI package function on `target`: a read returns the world's answer
     /// ([`MwWorld::ai`]: `GetAIPackageDone` 1 or 0, `GetCurrentAIPackage` the type id or -1); a
-    /// push appends its [`GameOp::Ai`] and returns 0.
+    /// push appends its [`GameOp::Ai`], a fight order its [`GameOp::Fight`], and returns 0.
     pub fn ai(&mut self, target: &Target, call: &AiCall) -> f64 {
         let ai = self.view.env.ai();
         match call {
             AiCall::PackageDone => f64::from(u8::from(ai.package_done(self.view.ctx, target))),
             AiCall::CurrentPackage => f64::from(ai.current_package(self.view.ctx, target)),
+            AiCall::StartCombat { .. } | AiCall::StopCombat => {
+                if fights(target) {
+                    let on = if let AiCall::StartCombat { target } = call { Some(object(target)) } else { None };
+                    self.ops.push(GameOp::Fight { target: target.clone(), on });
+                }
+                0.0
+            }
             _ => {
                 if let Some(push) = AiPush::from_call(call)
                     && pushes_to(target, &push)

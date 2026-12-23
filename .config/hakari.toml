@@ -103,6 +103,7 @@ workspace-members = [
     "mw_bake",
     "mw_base",
     "mw_combat",
+    "mw_crafting",
     "mw_crime",
     "mw_delirium",
     "mw_effects",

@@ -109,7 +109,7 @@ fn travel_to(w: &mut JailWorld, place: &sf_crime::PlaceView) {
         return;
     };
     let to = Location::new(worldspace, place.pos.offset(Vec3::Y * ARRIVAL_EYE_M));
-    travel.write(StartTravel { traveler: cam, to, rotation: Quat::IDENTITY, reload: false });
+    travel.write(StartTravel { traveler: cam, to, rotation: Quat::IDENTITY, reload: false, party: false });
 }
 
 /// Classic's skill loss over the 27 skills, seeded by the game day (module docs).

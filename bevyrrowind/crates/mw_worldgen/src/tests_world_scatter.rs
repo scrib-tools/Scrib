@@ -1,0 +1,103 @@
+//! A world folder's own rocks and plants as placements, and the place a walk starts at.
+
+use super::*;
+use sf_rockgen::{Aabb, Library, RockLods, Variant};
+use sf_worldgen::filter::FilterParams;
+use sf_worldgen::reach::{ReachGround, ReachMap, ReachValues};
+use sf_worldgen::tiles::GuideTiles;
+use sf_worldgen::world::{WorldRequest, run_world, scatter::start_m};
+use std::path::Path;
+
+const RECIPE: &str = "format = 1\nname = \"Small Walk\"\nseed = 5\nextent_m = [1600, 1600]\nspacing_m = 16\nsea_level_m = 0\n\
+    geology = \"rocks.toml\"\nspecies = \"plants.toml\"\nstart_m = [300, 0]\n[values]\n\"world.margin_m\" = 300\n\"world.young_steps\" = 80\n\
+    [ground]\nrelief_m = 200\n[coast]\nsea = [[[-3000, -3000], [-500, -3000], [-500, 3000], [-3000, 3000]]]\n";
+
+/// A one-variant library per built-in class: bounds only, no mesh.
+fn libs() -> Libraries {
+    let bounds = Aabb { min: [-1.0, -0.8, -0.5], max: [1.0, 0.8, 0.5] };
+    let one = || Library { key: 1, size_m: 2.0, variants: vec![Variant { seed: 1, lods: RockLods { lods: Vec::new(), bounds, hash: 1 }, hull: None }] };
+    Libraries::new(sf_rockgen::ClassTable::builtin().iter().map(|c| (c.name.clone(), one())))
+}
+
+// Coordinates; counts far under 2^52.
+#[allow(clippy::many_single_char_names, clippy::cast_precision_loss)]
+/// Prints and checks what a walker finds at the start of the world in `dir`.
+fn facts(dir: &Path) {
+    let tiles = GuideTiles::open(dir, sf_world::WorldspaceId::new("walk")).unwrap();
+    // As the viewer shows it: the filter without its sharp landforms, not the folder's own values.
+    let shown: FilterParams = tiles.params().with_sharp_scale(0.0);
+    let tiles = tiles.with_params(shown);
+    let g = |x: f64, y: f64| f64::from(tiles.height(x, -y, 0));
+    let t0 = std::time::Instant::now();
+    let ws = WorldScatter::load(dir).unwrap().on_ground_of(shown);
+    let load_s = t0.elapsed().as_secs_f64();
+    let [x, y, guide_z] = start_m(dir).unwrap().expect("a start");
+    let prm = Params { focus: Some([x, y]), ..Params::default() };
+    let t0 = std::time::Instant::now();
+    let out = placements(&ws, &prm, Some([x, y]), Some(&libs()));
+    println!("load {load_s:.2} s, place {:.2} s, dropped {}", t0.elapsed().as_secs_f64(), out.dropped);
+
+    let slope = (g(x + 2.0, y) - g(x - 2.0, y)).hypot(g(x, y + 2.0) - g(x, y - 2.0)).atan2(4.0).to_degrees();
+    println!("start {x:.0} {y:.0}: guide {guide_z:.1} m, shown {:.1} m, slope over 4 m {slope:.1} deg", g(x, y));
+    let sea = tiles.guide().sea_level_m;
+    assert!(g(x, y) > sea && !ws.water().wet(x, y, g(x, y)), "the start is in water");
+    // The ground on foot from the start, 1 km each way.
+    let (cell_m, n) = (4.0, 501);
+    let origin = [x - 1000.0, y + 1000.0];
+    let grid = ReachGround::sample(origin, n, n, cell_m, |x, y| (g(x, y), ws.water().wet(x, y, g(x, y)))).unwrap();
+    let map = ReachMap::flood(&grid, &[grid.cell_at(x, y).unwrap()], &ReachValues { cell_m, ..Default::default() }).unwrap();
+    let ha = (0..n * n).filter(|&i| map.foot.reached(i)).count() as f64 * cell_m * cell_m / 1e4;
+    println!("on foot from the start, within 1 km: {ha:.0} ha of {:.0}", (n * n) as f64 * cell_m * cell_m / 1e4);
+    // tunables: const (test: the patch is no ledge)
+    assert!(ha > 10.0, "{ha} ha");
+    // The bake's own limit on the guide is `world.start_slope_deg` (12 deg); the filter adds gullies to it.
+    let walk = ReachValues::default().max_walk_deg;
+    assert!(slope < walk, "the start is steeper than a body walks: {slope} deg");
+
+    let off: Vec<f64> = ws.place(&prm).1.iter().map(|r| (r.pos[2] - g(r.pos[0], r.pos[1])).abs()).collect();
+    assert!(off.iter().all(|&o| o < 0.01), "a rock is picked off the shown ground");
+    let mut ids = std::collections::HashSet::new();
+    for (name, list) in &out.lists {
+        let (mut near, mut astray) = (0, 0);
+        for p in list {
+            let at = p.transform.pos.to_f64();
+            let d = (at.x - x).hypot(-at.z - y);
+            near += usize::from(d < 100.0);
+            assert!(ids.insert(p.id), "{name}: a second {:?}", p.id);
+            let info = &out.models[p.model.as_ref().unwrap()];
+            let r = p.transform.scale.x * info.max.x.max(-info.min.x);
+            assert!(d >= f64::from(r) * 0.99, "{name} stands on the start: {d} m");
+            // A plant's base is on the ground; a rock's own up axis crosses the ground inside the rock.
+            let over = |t: f32| {
+                let q = at + (p.transform.rotation * Vec3::Y * t).as_dvec3();
+                q.y - g(q.x, -q.z)
+            };
+            let half = p.transform.scale.max_element();
+            let ok = if name == "rocks" { over(-half) < 0.0 && over(half) > 0.0 } else { over(0.0).abs() < 0.01 };
+            astray += usize::from(!ok);
+        }
+        println!("{name}: {} placed, {near} within 100 m of the start, {astray} not across the ground once sunk", list.len());
+        // Sinking moves a rock some cm sideways, and the shown ground has a few steps of a metre in that.
+        assert!(astray * 100 <= list.len() && (name == "rocks" || astray == 0), "{name}: {astray}");
+        assert!(!list.is_empty(), "no {name}");
+    }
+}
+
+#[test]
+fn a_small_world_gives_every_layer_and_a_free_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let worlds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../superfargoth/base/framework/worldgen/worlds");
+    std::fs::write(dir.path().join("small.toml"), RECIPE).unwrap();
+    for (from, to) in [("skerry_sound.geology.toml", "rocks.toml"), ("skerry_sound.species.toml", "plants.toml")] {
+        std::fs::copy(worlds.join(from), dir.path().join(to)).unwrap();
+    }
+    let out = dir.path().join("out");
+    run_world(&WorldRequest { recipe: dir.path().join("small.toml"), seed: None, out: out.clone(), sets: Vec::new() }).unwrap();
+    facts(&out);
+}
+
+#[test]
+#[ignore = "measurement: a baked world folder, SCRIB_WORLD=<folder>"]
+fn facts_of_a_baked_world() {
+    facts(Path::new(&std::env::var("SCRIB_WORLD").expect("SCRIB_WORLD=<folder>")));
+}

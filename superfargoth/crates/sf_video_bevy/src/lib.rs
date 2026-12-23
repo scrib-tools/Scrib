@@ -58,6 +58,7 @@ mod control;
 #[cfg(test)]
 mod tests_audio;
 
+pub use sf_video;
 pub use audio::{VideoAudio, VideoAudioSource, VideoAudioStream};
 pub use control::{DUCKED_BUSES, SKIP_KEYS, SKIP_MOUSE, SKIP_PAD, VIDEO_DUCK_DB, VIDEO_DUCK_HOLD};
 
@@ -150,7 +151,7 @@ pub struct VideoSystems;
 /// The video formats players probe, as a resource. `Default` registers the built-in formats (Bink 1);
 /// register more with `registry.0.register(..)` before players start.
 #[derive(Resource, Default)]
-pub struct VideoDecoderRegistry(pub VideoDecoders);
+pub struct VideoDecoderRegistry(pub Arc<VideoDecoders>);
 
 /// Written once when a player that doesn't loop reaches the end of its video, when its video fails
 /// to open or decode, or when it is skipped (after its [`VideoSkipped`]). Not written for a player

@@ -1,37 +1,58 @@
-//! An NPC's on-sight Fight check reads its derived disposition toward the player (`MA10a`; `mw_walkers_bevy`
-//! `fight_sight`, "Disposition"): `OpenMW`'s `getFightTerm` (`apps/openmw/mwmechanics/combat.cpp`, master 34994ca6)
-//! takes `getDerivedDisposition(actor)` for an NPC, 50 for a creature. Each fixed tick, before the check, every
-//! registered NPC's [`FightSetting::disposition`] becomes [`Rpg::disposition_toward`] the host (the dialogue's model:
-//! race, Personality, faction standing, bounty, `ModDisposition`); written only when it changed.
+//! What the on-sight Fight check and the flee rating read of an actor, kept current (`MA10a`; `mw_walkers_bevy` `fight_sight`, "Input" and
+//! "Disposition"), as `OpenMW`'s `getFightTerm` (`apps/openmw/mwmechanics/combat.cpp` @ 4e718b50, :556-565) reads it.
+//! Each fixed tick, before the check puts anyone on watch; written only when it changed:
+//!
+//! - **Fight**: [`FightSetting::fight`] becomes the *modified* Fight of the actor's sheet (`getAiSetting(Fight).getModified()`),
+//!   so `SetFight`, `ModFight` and a taunt count. An NPC or a creature; an actor without a sheet keeps its record's value.
+//! - **Flee**: [`FightSetting::flee`] likewise, so `SetFlee`, `ModFlee` and an intimidation count (`flee_rating`;
+//!   `vanillaRateFlee`, `apps/openmw/mwmechanics/aicombataction.cpp` @ 5f3aafb, :457-488, reads the modified Flee).
+//! - **Disposition**: a registered NPC's [`FightSetting::disposition`] becomes [`Rpg::disposition_toward`] the host (the
+//!   dialogue's model: race, Personality, faction standing, bounty, `ModDisposition`); a creature's stays 50.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
-use sf_rpg::PlayerId;
-use mw_walkers_bevy::fight_sight::{FightSetting, FightSightSystems};
+use mw_rpg::MwSheets;
+use sf_rpg::{ActorKey, PlayerId};
+use mw_walkers_bevy::fight_sight::{FightSetting, FightSettingSystems};
 use sf_character_bevy::CharacterPlacement;
 
 use super::{DialogueSheets, Rpg, key};
 
 pub(super) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, derive_fight_disposition.before(FightSightSystems));
+    app.add_systems(FixedUpdate, derive_fight_setting.in_set(FightSettingSystems));
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn derive_fight_disposition(
+fn derive_fight_setting(
     rpg: Option<Res<Rpg>>,
     sheets: DialogueSheets,
     mut actors: Query<(Entity, Option<&CharacterPlacement>, &mut FightSetting)>,
 ) {
     let Some(rpg) = rpg else { return };
     for (e, placement, mut setting) in &mut actors {
+        let actor = key(e, placement);
+        if let Some((fight, flee)) = sheet_ratings(&sheets, actor)
+            && (setting.fight, setting.flee) != (fight, flee)
+        {
+            (setting.fight, setting.flee) = (fight, flee);
+        }
         if !setting.npc {
             continue;
         }
-        let Some(d) = rpg.disposition_toward(key(e, placement), &sheets, PlayerId::HOST) else { continue };
+        let Some(d) = rpg.disposition_toward(actor, &sheets, PlayerId::HOST) else { continue };
         if setting.disposition != d {
             setting.disposition = d;
         }
     }
+}
+
+/// `actor`'s modified Fight and Flee; `None`: it has no sheet (or the game has no stats).
+#[allow(clippy::cast_possible_truncation, reason = "AI settings are whole numbers stored as f32 on the sheet")]
+fn sheet_ratings(sheets: &DialogueSheets, actor: ActorKey) -> Option<(i32, i32)> {
+    let t = sheets.table()?;
+    let [_, fight, flee, _] = t.idx.ai_settings;
+    let sheet = sheets.actor(actor)?.view(&t.table);
+    Some((sheet.modified(fight) as i32, sheet.modified(flee) as i32))
 }
 
 #[cfg(test)]
@@ -39,7 +60,6 @@ mod tests {
     use std::sync::Arc;
 
     use sf_records::{RecordDb, RecordId};
-    use sf_rpg::ActorKey;
 
     use super::*;
 
@@ -55,12 +75,12 @@ mod tests {
         db.define(src, RecordId::new("fd_townsman"), npc).unwrap();
         let mut rpg = Rpg::new(Arc::new(db)).unwrap();
         let mut app = App::new();
-        let e = app.world_mut().spawn(FightSetting { fight: 70, disposition: 10, npc: true, ignore_height: false }).id();
-        let creature = app.world_mut().spawn(FightSetting { fight: 90, disposition: 50, npc: false, ignore_height: false }).id();
+        let e = app.world_mut().spawn(FightSetting { fight: 70, flee: 0, disposition: 10, npc: true, ignore_height: false }).id();
+        let creature = app.world_mut().spawn(FightSetting { fight: 90, flee: 0, disposition: 50, npc: false, ignore_height: false }).id();
         let k: ActorKey = key(e, None);
         assert!(rpg.add_actor(k, &RecordId::new("fd_townsman"), "Balmora"));
         rpg.state.npcs.set(k, 10, 80);
-        app.insert_resource(rpg).add_systems(bevy_app::Update, derive_fight_disposition);
+        app.insert_resource(rpg).add_systems(bevy_app::Update, derive_fight_setting);
         app.update();
         assert_eq!(app.world().get::<FightSetting>(e).unwrap().disposition, 80, "derived, not the record's 10");
         assert_eq!(app.world().get::<FightSetting>(creature).unwrap().disposition, 50, "a creature stays 50");

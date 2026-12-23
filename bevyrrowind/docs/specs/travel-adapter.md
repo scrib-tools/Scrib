@@ -160,6 +160,9 @@ travel executor (`with_followers: false`, 0 ms; travel.md non-goals) so the "tra
 - **Placement:** framework ring offset (`travel.follow.ring_m`) in both presets; OpenMW stacks them on the player's
   spot, which only overlaps bodies.
 - Effects (Mark, Recall, Interventions) and propylons take no followers (`spelleffects.cpp`, TV-R1 sec. 5).
+- **As built:** `mw_walkers_bevy/src/follow_doors.rs`, one rule for doors and trips: radius `mw.ai.follow.door_m`, spots by
+  `mw.ai.follow.door_step_m` (`travel.follow.ring_m` is in the plan but not read). `travel_company` gives the desk who comes along
+  to a place outside and to one inside (`DeskCall::followers`); who is really taken is decided as the screen goes black.
 
 ## Gates (TV10)
 

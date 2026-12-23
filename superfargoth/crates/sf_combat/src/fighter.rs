@@ -1,7 +1,7 @@
 //! Fighters, vitals and the per-character fight state (combat.md "Fighter and vitals").
 
 use serde::{Deserialize, Serialize};
-use sf_action::{CharacterId, MovesetKey, RuleKey, TargetId, Tick};
+use sf_action::{CharacterId, ClassSet, ClockTime, MovesetKey, RuleKey, TargetId, Tick};
 use smallvec::SmallVec;
 
 use crate::hitstop::HitStop;
@@ -149,13 +149,55 @@ pub struct FightState {
     pub using: Option<crate::UseRun>,
     /// The draw move playing, and how long it has been held (move time).
     #[serde(default)]
-    pub draw: Option<(RuleKey, sf_action::ClockTime)>,
+    pub draw: Option<(RuleKey, ClockTime)>,
+    /// Launchers being loaded again after a shot, one entry per sheet and classes.
+    #[serde(default)]
+    pub reloads: SmallVec<[Reload; 1]>,
     /// The trunk's bend toward the swing's target ([`crate::lean`]).
     #[serde(default)]
     pub lean: crate::Lean,
 }
 
+/// A launcher being loaded again ([`crate::DrawDef::reload`]): the draw's classes may not start anything while the
+/// fighter carries its sheet. It runs on through other moves and other weapons.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reload {
+    pub moveset: MovesetKey,
+    pub classes: ClassSet,
+    pub left: ClockTime,
+    pub len: ClockTime,
+}
+
+impl Reload {
+    /// How far it is, 0 (the shot just left) to 1 (ready).
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn share(&self) -> f32 {
+        1.0 - self.left.0 as f32 / self.len.0.max(1) as f32
+    }
+}
+
 impl FightState {
+    /// The reload of the sheet `moveset`, if one runs (the longest left, of several).
+    #[must_use]
+    pub fn reload(&self, moveset: MovesetKey) -> Option<&Reload> {
+        self.reloads.iter().filter(|r| r.moveset == moveset).max_by_key(|r| r.left)
+    }
+
+    /// A shot left the launcher of `new`: its reload starts over.
+    pub fn start_reload(&mut self, new: Reload) {
+        self.reloads.retain(|r| (r.moveset, r.classes) != (new.moveset, new.classes));
+        self.reloads.push(new);
+    }
+
+    /// One tick of every reload.
+    pub fn advance_reloads(&mut self) {
+        for r in &mut self.reloads {
+            r.left.0 = r.left.0.saturating_sub(ClockTime::TICK.0);
+        }
+        self.reloads.retain(|r| r.left > ClockTime::ZERO);
+    }
+
     /// Poise-broken at `now` (C3a: riposte-eligible).
     pub fn poise_broken(&self, now: Tick) -> bool {
         self.poise_broken_until.is_some_and(|t| now.0 < t.0)

@@ -72,12 +72,14 @@ pub mod doing;
 pub mod drive;
 pub mod errand;
 pub mod exec;
+pub mod follow;
 pub mod free_time;
 pub mod htn;
 pub mod ids;
 pub mod light;
 pub mod link_cross;
 pub mod logical;
+pub mod moves;
 pub mod notice;
 pub mod perception;
 pub mod place;
@@ -110,6 +112,7 @@ pub use concern_feed::{
     FeedRaise, apply_default_concerns, register_concern_kinds,
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
+pub use moves::{MOVES_OF_KIND, MovesOf, register_move_kinds};
 pub use temperament::{RungSwap, TEMPERAMENT_KIND, TEMPERAMENT_OF_KIND, TemperamentDef, TemperamentId, TemperamentOfDef, Temperaments};
 pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
@@ -219,6 +222,8 @@ mod tests_doing;
 mod tests_drive;
 #[cfg(test)]
 mod tests_errand;
+#[cfg(test)]
+mod tests_follow;
 #[cfg(test)]
 mod tests_free_time;
 #[cfg(test)]

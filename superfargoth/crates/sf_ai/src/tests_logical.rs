@@ -360,3 +360,16 @@ fn use_near_at_tier_zero_is_its_stay_near() {
         assert_eq!(use_near, stay);
     }
 }
+
+#[test]
+fn an_escort_of_a_player_waits_out_of_view() {
+    let (env, tr) = (Env::new(), LogicalTransitions::new());
+    let c = ctx(&env, &tr);
+    let who = ActorKey::player(sf_ids::PlayerKey(1));
+    let mut stack = DirectiveStack::new(LEADER, GameTime::from_minutes(0));
+    push(&mut stack, DirectiveSpec::new(DirectiveKind::Escort { who, to: at(100.0, 110.0) }, DirectiveSource::Quest));
+    let mut state = LogicalState::new(at(0.0, 0.0), ms(0));
+    let mut events = Vec::new();
+    state.step(&mut stack, ms(60_000_000), &c, &mut events);
+    assert!(events.is_empty() && state.pos == at(0.0, 0.0) && !stack.is_empty());
+}

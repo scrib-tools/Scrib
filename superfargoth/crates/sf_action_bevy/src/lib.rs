@@ -94,7 +94,7 @@ impl<G: GroundProbe + Resource> Plugin for SfActionPlugin<G> {
             .configure_sets(RunFixedMainLoop, ActionSystems::Gather.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
             .configure_sets(RunFixedMainLoop, ActionSystems::Interpolate.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop))
             .add_systems(FixedUpdate, (input::sample.in_set(ActionSystems::Sample), step_actions::<G>.in_set(ActionSystems::Step)))
-            .add_systems(FixedUpdate, move_bodies::<G>.in_set(ActionSystems::Move))
+            .add_systems(FixedUpdate, (carry_bodies, move_bodies::<G>).chain().in_set(ActionSystems::Move))
             .add_systems(RunFixedMainLoop, interpolate.in_set(ActionSystems::Interpolate));
     }
 }
@@ -181,6 +181,18 @@ pub struct AwaitingGround;
 /// left it ([`ActionBody::teleport`]).
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct PhysicsHeld;
+
+/// Another system moves this body along a path of its own (a ladder): every tick it is put at `feet`, without gravity,
+/// steering or collision, drawn smoothly between ticks, and senses as standing. Whoever inserts it keeps it current in
+/// [`ActionSystems::Command`] and removes it: the body then stands on what is under its feet, or falls when the remover
+/// cleared `loco.traversing`.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Carried {
+    pub feet: WorldPos,
+    pub yaw: f32,
+    /// Where the body stands (feet, yaw) if nobody carries it any more, as after a save and load ([`ActionBody::resting`]).
+    pub rest: (WorldPos, f32),
+}
 
 /// The physics layer handed this character's body back ([`Sense::handed_back`], C2c): the content's
 /// physics shell sets it before [`ActionSystems::Step`] once the layer that took an
@@ -317,6 +329,29 @@ impl ActionBody {
         self.prev = self.curr;
     }
 
+    /// The mover state to save: this tick's, or standing at the resting place of a body that is [`Carried`].
+    #[must_use]
+    pub fn resting(&self, carried: Option<&Carried>) -> Locomotion {
+        carried.map_or_else(|| self.loco.clone(), |c| Locomotion::new(c.rest.0, c.rest.1))
+    }
+
+    fn carry(&mut self, to: &Carried) {
+        self.prev = self.curr;
+        let loco = &mut self.loco;
+        loco.position = to.feet;
+        loco.motion.velocity = Vec3::ZERO;
+        loco.motion.acceleration = Vec3::ZERO;
+        loco.motion.yaw = to.yaw;
+        loco.motion.facing_goal = to.yaw;
+        loco.motion.angular_velocity = 0.0;
+        loco.vertical_speed = 0.0;
+        loco.grounded = None;
+        loco.traversing = true;
+        loco.height_offset = 0.0;
+        loco.height_offset_velocity = 0.0;
+        self.curr = TickPose::of(loco);
+    }
+
     /// Replaces the gameplay state with an authoritative one (co-op reconciliation): the
     /// difference goes into the correction spring, so the drawn body glides instead of popping.
     pub fn reconcile(&mut self, loco: Locomotion) {
@@ -342,6 +377,11 @@ impl ActionBody {
         self.prev.position = self.prev.position.offset(shift);
         // What carried it on was the move's, into the thing it was crossing.
         self.loco.motion.velocity = Vec3::ZERO;
+    }
+
+    /// Whether a traversal moves the body without collision: it may be inside what it is crossing.
+    pub fn traversing(&self) -> bool {
+        self.traversal_to.is_some()
     }
 
     /// The previous and current tick poses the interpolation blends.
@@ -593,8 +633,18 @@ pub struct OtherBody {
     pub radius: f32,
 }
 
-/// Bodies the mover steps: none awaits ground or is held by a physics layer.
-type Free = (Without<AwaitingGround>, Without<PhysicsHeld>);
+/// Bodies nothing holds in place.
+type Unheld = (Without<AwaitingGround>, Without<PhysicsHeld>);
+
+/// Puts each [`Carried`] body where its carrier wants it.
+fn carry_bodies(mut carried: Query<(&Carried, &mut ActionBody), Unheld>) {
+    for (to, mut body) in &mut carried {
+        body.carry(to);
+    }
+}
+
+/// Bodies the mover steps: none awaits ground, is held by a physics layer or carried.
+type Free = (Without<AwaitingGround>, Without<PhysicsHeld>, Without<Carried>);
 
 /// Bodies that keep their pose ([`AwaitingGround`], [`PhysicsHeld`]).
 type Holding = Or<(With<AwaitingGround>, With<PhysicsHeld>)>;

@@ -1,0 +1,32 @@
+// The touch lab's questions (scene `level-touch-lab`; test-scene-kit.md, test-levels.md "Touch lab"), on the panel
+// (Insert, pad L3+R3). The objects are used with the game's own keys.
+Kit(
+  title: "Touch lab",
+  sections: [
+    ( name: "What a use shows", rows: [
+      Toggle( id: "gesture", label: "Hand or clip when using something", tunable: "mw.use_gesture.enabled" ),
+      Slider( id: "rise", label: "Hand on its way there", tunable: "mw.use_gesture.rise_s", min: 0.02, max: 1, step: 0.02, unit: "s" ),
+      Slider( id: "hold", label: "Hand stays there", tunable: "mw.use_gesture.hold_s", min: 0, max: 2, step: 0.02, unit: "s" ),
+      Slider( id: "fall", label: "Hand on its way back", tunable: "mw.use_gesture.fall_s", min: 0.02, max: 2, step: 0.02, unit: "s" ),
+      Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key; pull the lever and push it back while you watch the gate, and press the button while the bell is still", questions: [
+      "Does each object show its name and what you can do with it when you aim at it?",
+      "Is it clear after each use what happened (the message, the sound, the items in your bag)?",
+      "Is it clear why a use was refused (filling without a bottle, cooking without ingredients, praying twice, the stuck lever)?",
+      "Do the lever and the button do what you expect: the gate opens and closes, the bell rings?",
+    ]),
+    ( id: "IN-GESTURE", look_for: "use the objects again and watch your hand, in both views, with the weapon away and drawn; the switch and the times are on this panel", questions: [
+      "Does your hand go to what you use?",
+      "Is it quick enough not to be in the way?",
+      "Do drinking at the basin, taking from the crate and cooking look like what they are?",
+    ]),
+    ( id: "IN-LADDER", look_for: "the ladder behind the row, at its foot and from the platform: the interact key, then forward and back; jump off halfway", questions: [
+      "Do you get on the ladder, up onto the platform and down again without a fight with the controls?",
+      "Is the speed right, up and down?",
+      "Do you fall when you jump off halfway?",
+    ]),
+  ],
+)

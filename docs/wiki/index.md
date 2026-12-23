@@ -90,6 +90,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 
 ## Ledgers (`../ledger/`)
 <!-- one line each: link to ../ledger/NAME.md, N entries, last date -->
+[audio](../ledger/audio.md): 1 entry, last 2026-12-22 (battle music)
 [shadows](../ledger/shadows.md): 22 entries, last 2026-11-12 (sun cascades, lamp cache, resets A1-B2, PCSS, lamp reach)
 [sky-weather](../ledger/sky-weather.md): 17 entries, last 2026-11-12 (atmosphere medium P1, clouds, fog, night lighting, rain)
 [water](../ledger/water.md): 1 entry, last 2026-11-12 (water pass, SSPR reflections; older water lines in sky-weather)

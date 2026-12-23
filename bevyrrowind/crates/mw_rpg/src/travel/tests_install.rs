@@ -84,7 +84,7 @@ fn the_three_esms_give_the_measured_providers_and_entries() {
         now: sf_ids::GameInstant(0),
         tick: 0,
         time_scale: 30.0,
-        followers: &[],
+        followers: super::desk::Followers::default(),
         terms: crate::services::BarterTerms { merchant_is_creature: false, disposition: 50, pc: party, npc: party },
         gmst: &gmst,
         follower_pricing: crate::services::FollowerPricing::OpenMw,
