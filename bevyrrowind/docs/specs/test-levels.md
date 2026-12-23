@@ -652,6 +652,12 @@ Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's r
 a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
 and on the panel. Proof: `level/alchemy_lab_tests.rs`.
 
+## Spellmaker's room (2.7 A3, 2026-12-23; awaiting owner, SPM-1)
+
+Scene `level-spellmaking` (`levels/spellmaking.ron` + `.kit.ron`): the brewing room with a spellmaker 3 m in front of the player, who has
+5,000 gold and knows a Fire Damage, a Fortify Attribute and a Restore Health spell (`player_known`). `spellmaking.enabled` is on in the
+scene and on the panel, `magic.bolt.enabled` in the scene. Proof: `level/spellmaking_lab_tests.rs`.
+
 ## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
 
 Scene `level-gear-wear` (`levels/gear-wear.ron` + `.kit.ron`): a 24 m floor, the sparring partner 3 m ahead, the player in iron that is nearly

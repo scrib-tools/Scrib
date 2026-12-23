@@ -1170,6 +1170,15 @@
             checks: ["AL-1"],
         ),
         (
+            name: "level-spellmaking",
+            level: "spellmaking",
+            hour: 12.0,
+            description: "Greybox room for having a spell made: a spellmaker (Estirdalin) 3 m in front of the player, who has 5,000 gold and knows Fire Damage, Fortify Attribute and Restore Health; spellmaking and target spells switched on (camera: room; talk to them, then Spellmaking; Insert kit panel: Spellmaking on / off)",
+            look_for: "the conversation offers Spellmaking; the screen lists the effects you know, the ones in the spell with their values, what it costs to cast, the price and a name; Buy takes the gold and teaches the spell, or says what is missing",
+            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true"],
+            checks: ["SPM-1"],
+        ),
+        (
             name: "level-gear-wear",
             level: "gear-wear",
             hour: 10.0,

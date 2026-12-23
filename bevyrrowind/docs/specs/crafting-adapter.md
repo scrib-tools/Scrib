@@ -170,6 +170,9 @@ generic `sf_ui_screens::compose_screen`. The open effect's values stand under it
 adding an effect opens them, Back or Done closes them. The world goes on, as in the conversation under it (OpenMW pauses).
 Buying closes the screen, back to the conversation.
 
+**As built (A3 test scene, 2026-12-23).** `level-spellmaking` (check SPM-1): a spellmaker 3 m ahead, 5,000 gold, three known spells
+(`player_known`). It switches `magic.bolt.enabled` on too: without flying spells one at target does nothing and is refused.
+
 NPC service (0x08000). `EditorLimits { max_entries 8 (dialog 885), distinct_effects, magnitude 1..100, duration 1..1440,
 area 0..50 }` (slider ranges 100/100/1440/51 in `files/data/mygui/openmw_edit_effect.layout` 41, 53, 77, 100).
 
