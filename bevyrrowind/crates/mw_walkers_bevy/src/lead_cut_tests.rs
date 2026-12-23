@@ -130,7 +130,7 @@ fn cut(app: &mut App, npc: Entity, how: Cut) {
         Cut::Fight => promote(app, npc),
         Cut::Knockdown => {
             let point = app.world().get::<Mover>(npc).unwrap().loco.position;
-            app.world_mut().write_message(ImpactOnCharacter { entity: npc, impulse: KNOCKDOWN_IMPULSE + 5.0, point, direction: Vec3::X, shape: None });
+            app.world_mut().write_message(ImpactOnCharacter { entity: npc, by: None, impulse: KNOCKDOWN_IMPULSE + 5.0, point, direction: Vec3::X, shape: None });
         }
     }
 }
