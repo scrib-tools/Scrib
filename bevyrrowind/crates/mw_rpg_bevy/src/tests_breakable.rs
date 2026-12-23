@@ -473,10 +473,10 @@ fn a_used_lockpick_spills_with_the_uses_it_has_left() {
     for (attrs, left) in [(used, Some(3)), (sf_rpg::Attrs::new(), None)] {
         let mut bag = sf_rpg::Loadout::default();
         bag.add(pick.clone(), 1, attrs.clone()).unwrap();
-        let params = SpillParams { loss_max: 0.0, ..Default::default() };
-        let spilled = crate::breakable::spill_stacks(&db, bag.inventory().stacks(), 1, 100.0, false, &params);
-        assert_eq!((spilled.len(), spilled[0].1.health), (1, left));
-        assert_eq!(crate::breakable::loose_attrs(&spilled[0].1), attrs);
+        let params = mw_interaction::SpillParams { loss_max: 0.0, ..Default::default() };
+        let spilled = crate::breakable::spill_stacks(&db, bag.inventory().stacks(), 1, 100.0, false, |_| false, &params);
+        assert_eq!((spilled.len(), spilled[0].loose.health), (1, left));
+        assert_eq!(crate::breakable::loose_attrs(&spilled[0].loose), attrs);
     }
 }
 

@@ -151,7 +151,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[&SPARRING_ENABLED];
 
 /// The live value of [`SPARRING_ENABLED`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-struct SparringOn(bool);
+pub(crate) struct SparringOn(bool);
 
 /// The dummy systems. Called from [`crate::add`].
 pub fn add(app: &mut App) {
