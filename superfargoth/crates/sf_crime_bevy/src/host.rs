@@ -691,11 +691,7 @@ impl Plugin for CrimeHostPlugin {
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);
-        let _ = app.add_tunable(&TIER_APPRENTICE).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[0] = i32_of(v));
-        let _ = app.add_tunable(&TIER_ADEPT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[1] = i32_of(v));
-        let _ = app.add_tunable(&TIER_EXPERT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[2] = i32_of(v));
-        let _ = app.add_tunable(&TIER_MASTER).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[3] = i32_of(v));
-        let _ = app.add_tunable(&HP_PER_LEVEL).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.hp_per_level = v);
+        bind_locks(app);
         let _ = app.add_tunable(&COOL_DAYS).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_days = v);
         let _ = app.add_tunable(&COOL_DISTANCE_M).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_distance_m = v);
         bind_fences(app);
@@ -705,6 +701,14 @@ impl Plugin for CrimeHostPlugin {
 /// The lock rules in force: the game's, else the standard ones over the settings.
 pub(crate) fn lock_rules(rules: &CrimeHostRules, settings: &CrimeHostSettings) -> Arc<dyn LockRules> {
     rules.locks.clone().unwrap_or_else(|| Arc::new(StandardLockRules(settings.lock)))
+}
+
+fn bind_locks(app: &mut App) {
+    let _ = app.add_tunable(&TIER_APPRENTICE).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[0] = i32_of(v));
+    let _ = app.add_tunable(&TIER_ADEPT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[1] = i32_of(v));
+    let _ = app.add_tunable(&TIER_EXPERT).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[2] = i32_of(v));
+    let _ = app.add_tunable(&TIER_MASTER).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.tier_levels[3] = i32_of(v));
+    let _ = app.add_tunable(&HP_PER_LEVEL).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.hp_per_level = v);
 }
 
 fn bind_fences(app: &mut App) {
