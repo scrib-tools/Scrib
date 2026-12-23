@@ -21,9 +21,9 @@
     spawns: [
         (name: "start", at: (0.0, 0.0, 12.0)),
         (name: "climber", at: (-12.0, 1.0, 0.0), yaw: 90.0),
-        // Within sight of the yellow top, out of sight of the start; facing the yellow top.
+        // Both face the yellow top and see it. The fighter has a climb as its shortest way there, never a ramp.
         (name: "creature", at: (-18.0, 0.0, -12.0), yaw: 127.0),
-        (name: "hostile", at: (14.0, 0.0, -14.0), yaw: 229.0),
+        (name: "hostile", at: (20.0, 0.0, 9.0), yaw: 292.0),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (72.0, 56.0))),
@@ -33,5 +33,12 @@
         (name: "top-3m", shape: Box(size: (5.0, 3.0, 5.0)), at: (9.0, 0.0, 0.0), material: Orange),
         (name: "ramp-3m", shape: Ramp(width: 2.0, rise: 3.0, angle: 25.0), at: (9.0, 0.0, -5.717), yaw: 180.0, material: Orange),
         (name: "pillar-5m", shape: Box(size: (3.0, 5.0, 3.0)), at: (17.0, 0.0, 0.0), material: Red),
+    ],
+    actors: [
+        // The climber: a Balmora commoner whose record lets a schedule have it (as in the AI lab).
+        (id: "dralcea arethi", spawn: "climber", ai: true),
+        // Legs only: `records/moves.ron` gives a creature no moves.
+        (id: "nix-hound", spawn: "creature", ai: true, hostile: true),
+        (id: "elone", spawn: "hostile", ai: true, hostile: true),
     ],
 )

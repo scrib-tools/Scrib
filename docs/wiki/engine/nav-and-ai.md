@@ -288,6 +288,7 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
   `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A fighter follows its corridor in its own body when a mesh ray
   to its target is not clear, and backs off when no way ends on its level or within strike (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels; nav.md "Links").
+  All of it on one floor: level `climb-lab` (scene `level-climb`), proven by `bevyrrowind/crates/mw_exterior_bevy/src/level/climb_lab_tests.rs`.
   With no way there it backs off `ai.combat.unreachable_back_m`, waits and asks again, or takes a target it can reach.
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
