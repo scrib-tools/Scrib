@@ -28,7 +28,6 @@ const SHEET: &str = ":root { font-size: 20px; }";
 /// The faults left: screen, node, the smallest text size (percent) it shows at. A name in a cell of the item windows is a tag: the tooltip has it
 /// whole. `SIZES_LIST=1` with `--nocapture` prints the list as it should stand.
 const KNOWN: &[Known] = &[
-    ("container", "sf-inventory-name", 75),
     ("creation text", "sf-chargen-input", 75),
     ("inventory count", "sf-inventory-name", 75),
     ("inventory", "sf-inventory-name", 75),
