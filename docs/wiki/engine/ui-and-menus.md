@@ -124,7 +124,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
   through `point_at` and never scroll; a stack that leaves hands focus to the one now at its place (`settle_focus`).
   The wheel glides (`glide_by`, `ui.inventory.scroll_ease_s`); the scrollbar strip drags and jumps (`GridScrollbar`).
-- **Container window** (`sf_ui_screens/src/container.rs`): `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
+- **Container window** (`sf_ui_screens/src/container.rs`): both panes use the bag's quiet cells (`GridPane::spawn_quiet`, size
+  `ui.inventory.cell_px`; the name is in the focused stack's tooltip, BG-365), each scrolls alone. `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
   the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
   `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
@@ -143,8 +144,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **An item's magic** (`mw_rpg_bevy/src/item_magic.rs`): `ItemMagic::over(&catalog)` adds how it is cast, charge left of full and the effects
   to `ItemInfo::line` (several lines) in every window that lists items; words from the magic window's `Page::item`. A new item window wraps its catalog too.
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
-  item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
-  trade windows keep the window cells and the same tabs without Equipped.
+  item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). The
+  container window has no tabs; the trade window has its own rows and the same tabs without Equipped.
 - **Feel** (C2): a screen writes `UiFeelEvent { action, variant, on, from }` (`sf_ui_bevy/src/motion.rs`); the `ui.feel` row of the
   action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
   `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put

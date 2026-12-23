@@ -1279,7 +1279,8 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
         let cell = parts
             .cell_of(ContainerSide::Container, *stack)
             .unwrap_or_else(|| panic!("{} has no cell", row.info.name));
-        assert!(ui.text_of(cell).contains(&row.info.name));
+        let count = if row.stack.count > 1 { row.stack.count.to_string() } else { String::new() };
+        assert_eq!(ui.text_of(with_class(&ui, cell, "sf-carry-count")[0]), count, "{}", row.info.name);
         assert_eq!(
             parts.cells(ContainerSide::Player).find(|c| *c == cell),
             None
@@ -1293,6 +1294,7 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
     let (screen, parts) = container(&ui, root);
     assert_eq!(screen.container.focus(), Some(bread));
     assert_eq!(ui.focus(), parts.cell_of(ContainerSide::Container, bread));
+    assert!(ui.text_of(parts.tooltip()).contains("bread"), "the focused stack is named");
     assert!(
         ui.class_of(parts.pane(ContainerSide::Container))
             .contains("active")
@@ -1350,6 +1352,143 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
             .0
             .is_open("container")
     );
+}
+
+/// [`open_container`] with `stacks` of the player's and every icon there.
+fn open_container_full(stacks: usize) -> (Ui, Entity) {
+    let mut ui = Ui::with(|app| {
+        app.init_resource::<ContainerIntents>()
+            .add_systems(Update, collect_container.after(ScreenSystems::Sync));
+        let mut images = app.world_mut().get_resource_or_init::<sf_ui_bevy::RichImages>();
+        for name in ["weapon", "armor", "food", "misc", "all", "gear"] {
+            images.insert(format!("demo/{name}.png"), Handle::default());
+        }
+    });
+    let mut inventory = DemoInventory::new(stacks);
+    inventory.catalog.icons = true;
+    let chest = demo::DemoContainer::default();
+    let screen = chest.screen(&inventory);
+    ui.world_mut().insert_resource(inventory);
+    ui.world_mut().insert_resource(chest);
+    let root = ui.open("container", screen);
+    ui.frames(4);
+    (ui, root)
+}
+
+/// BG-365: both panes show the bag's cells: icon, count and one marker, no name over a picture, in the bag's size, which
+/// follows its option; the focus frame is on the pane in use only.
+#[test]
+fn container_cells_are_the_bags_and_no_name_covers_a_picture() {
+    use crate::inventory::InventoryGridStyle;
+    let (mut ui, root) = open_container_full(12);
+    assert!(with_class(&ui, root, "sf-inventory-name").is_empty(), "no names in the grids");
+    let bound = |ui: &Ui, side| -> Vec<(Entity, sf_rpg::StackId)> {
+        container(ui, root).1.cells(side).filter_map(|c| Some((c, ui.world().get::<InventoryCell>(c)?.0?))).collect()
+    };
+    for (side, stacks) in [(ContainerSide::Container, 5), (ContainerSide::Player, 12)] {
+        let cells = bound(&ui, side);
+        assert_eq!(cells.len(), stacks);
+        let (pane_min, pane_max) = rect_of(&ui, container(&ui, root).1.pane(side));
+        for (cell, stack) in cells {
+            let row = container(&ui, root).0.view(side).row(stack).unwrap();
+            let part = |class: &str| with_class(&ui, cell, class)[0];
+            let (icon, marker) = (part("sf-carry-icon"), part("sf-carry-marker"));
+            assert!(shown(&ui, icon), "{} has its icon", row.info.name);
+            assert_eq!(shown(&ui, marker), row.is_equipped(), "{}: worn", row.info.name);
+            let ((icon_min, icon_max), (_, marker_max)) = (rect_of(&ui, icon), rect_of(&ui, marker));
+            assert!(!shown(&ui, marker) || marker_max.x <= icon_min.x || marker_max.y <= icon_min.y, "marker over icon");
+            let (cell_min, cell_max) = rect_of(&ui, cell);
+            assert!((cell_max - cell_min - Vec2::splat(78.0)).length() < 0.5, "the bag's size: {}", cell_max - cell_min);
+            assert!(icon_min.cmpge(cell_min).all() && icon_max.cmple(cell_max).all(), "icon inside its cell");
+            assert!(cell_min.x >= pane_min.x && cell_max.x <= pane_max.x, "cell inside its pane");
+        }
+    }
+    let frames = |ui: &Ui| with_class(ui, root, "sf-carry-focus").into_iter().filter(|f| shown(ui, *f)).collect::<Vec<_>>();
+    for button in [GamepadButton::LeftTrigger, GamepadButton::RightTrigger] {
+        ui.tap(button);
+        let (screen, parts) = container(&ui, root);
+        let side = screen.active();
+        let cell = parts.cell_of(side, screen.view(side).focus().unwrap()).unwrap();
+        let shown = frames(&ui);
+        assert_eq!(shown.len(), 1, "one frame on {side:?}");
+        assert!((rect_of(&ui, cell).0 - rect_of(&ui, shown[0]).0).length() < 1.5);
+    }
+    let (min, max) = rect_of(&ui, root);
+    assert!((min + max - TARGET.as_vec2()).length() < 2.0, "in the middle of the screen: {min}..{max}");
+
+    ui.world_mut().resource_mut::<InventoryGridStyle>().quiet_cell *= 1.5;
+    ui.frames(4);
+    let (min, max) = rect_of(&ui, bound(&ui, ContainerSide::Container)[0].0);
+    assert!((max.x - min.x - 117.0).abs() < 1.5, "the item size option acts here too: {}", max.x - min.x);
+}
+
+/// A press on a cell moves nothing: it may become a drag to the other pane, which moves the stack once.
+#[test]
+fn container_a_press_may_become_a_drag() {
+    use bevy::picking::events::{PointerDragDrop, PointerDragStart, PointerPress};
+    use bevy::picking::pointer::PointerButton;
+    let (mut ui, root) = open_container_full(12);
+    let bread = stack_named(&ui, root, ContainerSide::Container, "bread");
+    let cell = container(&ui, root).1.cell_of(ContainerSide::Container, bread).unwrap();
+    let onto = container(&ui, root).1.pane(ContainerSide::Player);
+    let (pointer, hit) = pointer_hit(&mut ui);
+    let button = PointerButton::Primary;
+    ui.world_mut().trigger(PointerPress { entity: cell, pointer: pointer.clone(), hit: hit.clone(), button, count: 1 });
+    ui.frames(2);
+    assert!(take_container(&mut ui).is_empty(), "pressed, not let go");
+    ui.world_mut().trigger(PointerDragStart { entity: cell, pointer: pointer.clone(), button, hit: hit.clone() });
+    ui.frames(1);
+    assert_eq!(container(&ui, root).0.held(), Some((ContainerSide::Container, bread)));
+    ui.world_mut().trigger(PointerDragDrop { entity: onto, pointer, button, dropped: cell, hit });
+    ui.frames(2);
+    let moved = ContainerIntent::Move { from: demo::CHEST, to: demo::HOLDER, stack: bread, count: 5 };
+    assert_eq!(take_container(&mut ui), vec![moved]);
+}
+
+/// The wheel glides and a scrollbar drags its own pane only; the pointer never scrolls.
+#[test]
+fn container_each_pane_scrolls_alone_and_hover_never_does() {
+    use bevy::picking::events::PointerPress;
+    use bevy::picking::pointer::PointerButton;
+    let (mut ui, root) = open_container_full(1000);
+    ui.tap(GamepadButton::RightTrigger);
+    let scroll = |ui: &Ui| container(ui, root).0.grids.each_ref().map(sf_ui_inventory::InventoryGrid::scroll);
+    let row = container(&ui, root).0.grids[1].cell_extent();
+    ui.world_mut().write_message(bevy::input::mouse::MouseWheel {
+        unit: bevy::input::mouse::MouseScrollUnit::Line,
+        x: 0.0,
+        y: -1.5,
+        window: Entity::PLACEHOLDER,
+        phase: bevy::input::touch::TouchPhase::Moved,
+    });
+    ui.frames(1);
+    assert!(scroll(&ui)[1] > 0.0 && scroll(&ui)[1] < row, "on its way: {:?}", scroll(&ui));
+    ui.frames(60);
+    let at = scroll(&ui);
+    assert!(at[0] == 0.0 && (at[1] - 1.5 * row).abs() < 0.01, "a row and a half: {at:?} of {row}");
+    // Every cell of the window, the half visible ones too.
+    let cells: Vec<Entity> = container(&ui, root).1.cells(ContainerSide::Player).collect();
+    assert!(cells.len() < 100, "{} cells for 1000 stacks", cells.len());
+    for cell in cells {
+        hover(&mut ui, cell);
+        assert_eq!(scroll(&ui), at, "hover scrolled");
+    }
+    let track = with_class(&ui, container(&ui, root).1.pane(ContainerSide::Player), "sf-carry-scroll")[0];
+    let (top, bottom) = rect_of(&ui, track);
+    let y = |share: f32| Vec2::new(top.x + 2.0, top.y + (bottom.y - top.y) * share);
+    let (mut pointer, hit) = pointer_hit(&mut ui);
+    let button = PointerButton::Primary;
+    pointer.position = y(0.5);
+    ui.world_mut().trigger(PointerPress { entity: track, pointer: pointer.clone(), hit, button, count: 1 });
+    ui.frames(2);
+    let thumb = |ui: &Ui| container(ui, root).0.grids[1].thumb().unwrap();
+    let (start, length) = thumb(&ui);
+    assert!((start + length / 2.0 - 0.5).abs() < 0.01, "pressed: {start} {length}");
+    pointer.position = y(1.4);
+    ui.world_mut().trigger(PointerDrag { entity: track, pointer, button, distance: Vec2::ZERO, delta: Vec2::ZERO });
+    ui.frames(2);
+    assert!((thumb(&ui).0 + length - 1.0).abs() < 0.01, "dragged to the end: {:?}", thumb(&ui));
+    assert_eq!(scroll(&ui)[0], 0.0, "the other pane stays");
 }
 
 /// What taking would steal is said in words and marked for the theme, and only while it holds.

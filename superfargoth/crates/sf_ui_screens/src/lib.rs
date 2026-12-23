@@ -265,6 +265,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(container::on_container_drag_end)
             .add_observer(container::on_container_drop)
             .add_observer(container::on_container_removed)
+            .add_observer(container::on_container_scrollbar_press)
+            .add_observer(container::on_container_scrollbar_drag)
             .add_observer(wear::on_slot_right_press)
             .add_message::<BodyAsk>()
             .add_message::<bevy_picking::pointer::PointerInput>()

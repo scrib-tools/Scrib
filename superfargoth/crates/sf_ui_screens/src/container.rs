@@ -1,6 +1,7 @@
 //! The container (loot) screen (ui.md "Stock screens"): two icon grids side by side, the
 //! container's stacks on the left and the player's on the right, over two
-//! [`InventoryView`]s. It reuses the inventory screen's grid, tooltip, quantity dialog and
+//! [`InventoryView`]s, in the Carry view's quiet cells (icon, count, one marker; the name is in the
+//! tooltip of the focused stack, BG-365). It reuses the inventory screen's grid, tooltip, quantity dialog and
 //! drag ghost (`crate::inventory` shared parts), so a theme styles both alike
 //! (`sf-inventory-*` parts inside `sf-container-pane`s).
 //!
@@ -11,8 +12,8 @@
 //! d-pad moves in a grid and crosses to the other pane at the side edge, LB/RB pick the
 //! container or the player pane, A moves the focused stack whole, X asks how many first
 //! (stacks of more than one), Y takes all, B cancels the dialog, then closes. With a mouse:
-//! hover focuses, click moves a stack, drag one onto the other pane to move it, the wheel
-//! scrolls the pane in use.
+//! hover focuses (and never scrolls), click moves a stack, drag one onto the other pane to move it,
+//! the wheel glides through the pane in use, each pane's scrollbar drags its own list.
 
 use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
@@ -20,11 +21,12 @@ use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_picking::events::{
-    PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOver,
+    PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOver, PointerPress,
 };
 use bevy_text::TextColor;
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, UiGlobalTransform};
+use bevy_time::{Real, Time};
+use bevy_ui::{ComputedNode, ComputedUiRenderTargetInfo, UiGlobalTransform, UiScale};
 use bevy_ui_widgets::Activate;
 use sf_rpg::{Holder, RecordId, StackId};
 use sf_ui_bevy::{
@@ -35,12 +37,12 @@ use sf_ui_css::UiClass;
 use sf_ui_inventory::{InventoryGrid, InventoryView, QuantityPicker};
 
 use crate::inventory::{
-    GridPane, InventoryCell, InventoryGridStyle, SplitDialog, Tooltip, move_ghost, spawn_ghost,
-    weight_text,
+    GridPane, InventoryCell, InventoryGridStyle, SplitDialog, Tooltip, Tracks, drag_bar, move_ghost,
+    press_bar, spawn_ghost, weight_text,
 };
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    ScreenColors, StatBar, classes, label, panel_as, part, role, show, spawn_framed_button,
+    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button,
 };
 use crate::{is_target, screen_of};
 
@@ -159,6 +161,18 @@ impl ContainerScreen {
         match side {
             ContainerSide::Container => &mut self.container,
             ContainerSide::Player => &mut self.player,
+        }
+    }
+
+    /// The pointer is on `stack` of `side`: focused, its pane the one in use, without scrolling.
+    fn point_at(&mut self, side: ContainerSide, stack: StackId) {
+        self.active = side;
+        let view = match side {
+            ContainerSide::Container => &mut self.container,
+            ContainerSide::Player => &mut self.player,
+        };
+        if view.focus() != Some(stack) {
+            self.grids[side.index()].point_at(view, stack);
         }
     }
 
@@ -311,19 +325,18 @@ pub(crate) fn spawn_container(
     roots: Query<Entity, Added<ContainerScreen>>,
 ) {
     for root in &roots {
-        commands.entity(root).insert(panel_as(
-            "sf-container",
-            role::WINDOW,
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(12.0)),
-                row_gap: Val::Px(8.0),
-                width: Val::Px(920.0),
-                height: Val::Px(540.0),
-                ..Node::default()
-            },
-            &colors,
-        ));
+        // Its cells are a share of the screen's height, so the window is one too.
+        let (node, centred) = centred_window(Node {
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::all(Val::Px(12.0)),
+            row_gap: Val::Px(8.0),
+            width: Val::Vh(85.0),
+            min_width: Val::Px(920.0),
+            height: Val::Vh(50.0),
+            min_height: Val::Px(540.0),
+            ..Node::default()
+        });
+        commands.entity(root).insert((panel_as("sf-container", role::WINDOW, node, &colors), centred));
         let row = commands
             .spawn((
                 part("sf-container-panes"),
@@ -355,7 +368,7 @@ pub(crate) fn spawn_container(
                 .id();
             let body = commands
                 .spawn((
-                    part("sf-inventory-body"),
+                    part_as("sf-inventory-body", role::BOX),
                     Node {
                         flex_grow: 1.0,
                         column_gap: Val::Px(4.0),
@@ -364,10 +377,13 @@ pub(crate) fn spawn_container(
                     ChildOf(pane),
                 ))
                 .id();
+            let mut grid = GridPane::spawn_quiet(&mut commands, body, &colors);
+            // A press may become a drag to the other pane.
+            grid.answer_release();
             PaneParts {
                 root: pane,
                 title,
-                grid: GridPane::spawn(&mut commands, body, &colors),
+                grid,
                 seen: None,
             }
         });
@@ -458,6 +474,7 @@ pub(crate) fn sync_container(
     mut screens: Query<(
         Entity,
         &UiScreenRoot,
+        &ComputedUiRenderTargetInfo,
         &mut ContainerScreen,
         &mut ContainerParts,
     )>,
@@ -466,7 +483,13 @@ pub(crate) fn sync_container(
     mut focus: ResMut<InputFocus>,
 ) {
     let colors = &*colors;
-    for (root_entity, root, mut screen, mut parts) in &mut screens {
+    for (root_entity, root, target, mut screen, mut parts) in &mut screens {
+        let height = target.logical_size().y;
+        if height <= 0.0 {
+            // No screen yet: the cells' size comes from its height.
+            continue;
+        }
+        let cells = style.quiet(height);
         let screen = &mut *screen;
         let parts = &mut *parts;
         // An emptied pane hands the pad to the other one.
@@ -481,7 +504,7 @@ pub(crate) fn sync_container(
             let is_active = side == screen.active;
             let pane = &mut parts.panes[i];
             pane.grid
-                .fit(&mut commands, &mut screen.grids[i], &computed, style.window());
+                .fit(&mut commands, &mut screen.grids[i], &computed, cells);
 
             let owned = screen.owned && side == ContainerSide::Container;
             let title = match side {
@@ -617,6 +640,7 @@ pub(crate) fn container_input(
     mut wheel: MessageReader<MouseWheel>,
     mut stack: ResMut<ScreenStackRes>,
     style: Res<InventoryGridStyle>,
+    time: Res<Time<Real>>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut ContainerScreen)>,
     mut out: MessageWriter<ContainerEvent>,
 ) {
@@ -696,7 +720,11 @@ pub(crate) fn container_input(
             }
         }
         if lines != 0.0 && is_target(&stack, root) && screen.count.is_none() {
-            screen.grids[screen.active.index()].scroll_by(lines * (style.cell.y + style.gap));
+            let grid = &mut screen.grids[screen.active.index()];
+            grid.glide_by(lines * grid.cell_extent());
+        }
+        for grid in &mut screen.grids {
+            grid.advance(time.delta_secs(), style.scroll_ease);
         }
     }
 }
@@ -741,8 +769,7 @@ pub(crate) fn on_container_button(
         if screen.count.is_some() {
             return;
         }
-        screen.active = side;
-        screen.view_mut(side).set_focus(Some(*stack));
+        screen.point_at(side, *stack);
         screen.move_whole(side, *stack)
     } else {
         match button {
@@ -802,10 +829,52 @@ pub(crate) fn on_container_cell_over(
     if let Ok(mut screen) = screens.get_mut(root)
         && screen.count.is_none()
     {
-        screen.active = side;
-        if screen.view(side).focus() != Some(*stack) {
-            screen.view_mut(side).set_focus(Some(*stack));
-        }
+        screen.point_at(side, *stack);
+    }
+}
+
+/// A pane's scrollbar pressed: held, or brought there. It scrolls its own pane only.
+pub(crate) fn on_container_scrollbar_press(
+    press: On<PointerPress>,
+    mut tracks: Tracks,
+    panes: Query<&ContainerPane>,
+    parents: Query<&ChildOf>,
+    ui_scale: Option<Res<UiScale>>,
+    mut screens: Query<&mut ContainerScreen>,
+) {
+    let Ok((mut bar, node, at)) = tracks.get_mut(press.entity) else {
+        return;
+    };
+    let Some(root) = screen_of(press.entity, &parents, |e| screens.contains(e)) else {
+        return;
+    };
+    let (Ok(mut screen), Some(side)) = (screens.get_mut(root), pane_of(press.entity, &parents, &panes)) else {
+        return;
+    };
+    let Some(thumb) = screen.grids[side.index()].thumb() else {
+        return;
+    };
+    if let Some(to) = press_bar((&mut bar, node, at), press.pointer.position, ui_scale.as_deref(), thumb) {
+        screen.grids[side.index()].scroll_thumb_to(to);
+    }
+}
+
+pub(crate) fn on_container_scrollbar_drag(
+    drag: On<PointerDrag>,
+    tracks: Tracks,
+    panes: Query<&ContainerPane>,
+    parents: Query<&ChildOf>,
+    ui_scale: Option<Res<UiScale>>,
+    mut screens: Query<&mut ContainerScreen>,
+) {
+    let Some(to) = tracks.get(drag.entity).ok().and_then(|bar| drag_bar(bar, drag.pointer.position, ui_scale.as_deref())) else {
+        return;
+    };
+    let Some(root) = screen_of(drag.entity, &parents, |e| screens.contains(e)) else {
+        return;
+    };
+    if let (Ok(mut screen), Some(side)) = (screens.get_mut(root), pane_of(drag.entity, &parents, &panes)) {
+        screen.grids[side.index()].scroll_thumb_to(to);
     }
 }
 
