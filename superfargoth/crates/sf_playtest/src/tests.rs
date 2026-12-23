@@ -25,7 +25,7 @@ fn files_are_read_from_the_vfs_and_a_wrong_one_is_named() {
     let files = vfs(PLAY, SKILL);
     let play = Playthrough::read(&files, "yard").expect("it reads");
     assert_eq!((play.seed, &play.start), (3, &Start::Level("yard".to_owned())));
-    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned() }));
+    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned(), for_ticks: None }));
     assert_eq!(Skill::read(&files, &play.skill).expect("it reads").reaction_ticks, 10);
     assert!(play.steps[0].args::<Skill>().is_err());
 
@@ -359,7 +359,7 @@ fn a_fight_for_a_time_goes_on_with_the_next_foe() {
         now.seen.push(next);
         let (hands, progress) = f.tick(&now);
         assert_eq!(progress, Progress::Going, "tick {t}");
-        swings += u32::from(t > 25 && hands.held.contains(sf_action::ActionClass::Light));
+        swings += u32::from(t > 25 && hands.held.contains(ActionClass::Light));
     }
     assert!(swings > 0, "it swings at the second one");
     assert_eq!(f.tick(&sight(100, 0.5, Doing::Hurt, 0)).1, Progress::Done);
