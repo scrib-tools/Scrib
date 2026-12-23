@@ -90,7 +90,7 @@
   // A ladder: the chain is where the climber's feet go, bottom to top; it steps off at an entrance.
   define(kind: "sf.interact.verb", id: "climb", value: (label: "Climb", priority: 1)),
   define(kind: "sf.interact.def", id: "touch/ladder", value: (slots: { "climb": Some((
-    kind: Ladder((chain: [(0.0, 0.0, 0.4), (0.0, 3.2, 0.4)], rung_spacing: 0.3)), verb: "climb",
+    kind: Ladder((chain: [(0.0, 0.0, 0.4), (0.0, 3.2, 0.4)], rung_spacing: 0.3, clips: Some("traverse.ladder"))), verb: "climb",
     entrances: [(side: Bottom, approach: (0.0, 0.0, 0.8)), (side: Top, approach: (0.0, 3.2, -0.7))],
   )) })),
   // A button that rings the bell from where it stands: in for a second, then out again.

@@ -209,7 +209,7 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
-pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo};
+pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo, LetGoOfLadder};
 pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
 pub use outcome::{OutcomeRequested, OutcomeSystems, meant_verb};
 #[cfg(feature = "physics")]

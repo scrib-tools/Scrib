@@ -484,6 +484,8 @@ fn the_labs_gestures_and_effects_exist() {
     let (clips, effects) = (named(" clip"), named(" effect"));
     assert!(clips.len() >= 3 && !effects.is_empty(), "{clips:?} {effects:?}");
     assert!(clips.iter().all(|c| slots.contains(&format!("\n    \"{c}\": ("))), "{clips:?}");
+    let ladder = named(", clips");
+    assert!(ladder.len() == 1 && ["up", "down", "idle"].iter().all(|c| slots.contains(&format!("\n    \"{}.{c}\": (", ladder[0]))), "{ladder:?}");
     for e in effects {
         assert!(mw_base::GAME.text(&format!("records/fx/{e}.ron")).contains(&format!("id: \"{e}\"")));
     }
@@ -538,6 +540,9 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
     }
     #[derive(Resource, Default)]
     struct Keys(f32, bool);
+    /// How often the weapon was asked away.
+    #[derive(Resource, Default)]
+    struct Away(usize);
 
     let mut app = lab();
     let slots = ["loco.move", "air.fall"].into_iter().fold(SlotTable::new(), |t, s| t.with(s, SlotInfo::looping()));
@@ -548,6 +553,8 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
         .insert_resource(ActionRules { rules: rules.build().expect("base rules"), slots: Box::new(slots) })
         .insert_resource(Floor)
         .init_resource::<Keys>()
+        .init_resource::<Away>()
+        .add_systems(Last, |mut away: ResMut<Away>, mut asked: MessageReader<mw_player_bevy::combat::PutAway>| away.0 += asked.read().count())
         .add_systems(
             FixedUpdate,
             (|mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>| {
@@ -582,6 +589,7 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
         tap(app, false);
         frames(app, 30);
         assert!(app.world().get::<Carried>(me).is_some(), "on the ladder");
+        assert_eq!(std::mem::take(&mut app.world_mut().resource_mut::<Away>().0), 1, "the weapon goes away once");
     };
     foot(&mut app);
     hold(&mut app, 1.0, 200);
@@ -597,6 +605,7 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
     tap(&mut app, false);
     hold(&mut app, -1.0, 200);
     assert!(feet(&app).y.abs() < 0.02 && feet(&app).z > -3.3, "down again: {}", feet(&app));
+    assert_eq!(std::mem::take(&mut app.world_mut().resource_mut::<Away>().0), 1, "and away once from the top");
 
     *app.world_mut().get_mut::<ActionBody>(me).expect("a body") = ActionBody::new(at(Vec3::new(0.3, 0.0, -2.9)), MoverParams::default(), WorldPos::ORIGIN);
     foot(&mut app);

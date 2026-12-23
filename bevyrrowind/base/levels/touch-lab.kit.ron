@@ -23,9 +23,10 @@ Kit(
       "Is it quick enough not to be in the way?",
       "Do drinking at the basin, taking from the crate and cooking look like what they are?",
     ]),
-    ( id: "IN-LADDER", look_for: "the ladder behind the row, at its foot and from the platform: the interact key, then forward and back; jump off halfway", questions: [
+    ( id: "IN-LADDER", look_for: "draw your weapon, then the ladder behind the row, at its foot and from the platform: the interact key, then forward and back, stop halfway; jump off halfway", questions: [
       "Do you get on the ladder, up onto the platform and down again without a fight with the controls?",
       "Is the speed right, up and down?",
+      "Does the body climb: it moves with you, is still when you stop, and the weapon is away?",
       "Do you fall when you jump off halfway?",
     ]),
   ],
