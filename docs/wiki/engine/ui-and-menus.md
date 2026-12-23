@@ -58,11 +58,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `superfargoth/base/framework/records/option_pages.ron`; a mod patches or adds one. A page without a record comes last, in load order.
   `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them from the loaded records in `pause_menu.rs`, again after a saved
   record file; `OptionsModel::from_settings` sorts.
-- **Display page** (`sf.window_mode`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
+- **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is
   set in `cleanup`, before the OS window exists, on the release start only; every other run keeps the window its flags say until
-  a row changes. Mode first, size a frame later. No exclusive fullscreen. Log line `display:`. menus.md §7 "S3".
+  a row changes. Mode first, then the monitor, then the size, a frame each. No exclusive fullscreen. Log line `display:`. menus.md §7 "S3".
+  `sf.monitor` holds a name (`Monitors`: numbered from the left when shared); absent = `auto`, still chosen. The saved monitor gets the window in the first
+  frame (winit lists none before). One monitor: greyed out by `trait: "multi_monitor"`, which `SettingsStore::set_trait` feeds; any app may report others.
 - **Dialogue window** (`sf_ui_screens/src/dialogue.rs`): topic names the speaker has nothing on are plain text, as in
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its

@@ -175,6 +175,23 @@ fn phase_and_trait_conditions_hold_until_the_context_is_known() {
     assert!(model.row("t.e").unwrap().enabled);
 }
 
+/// A screen that is open when a monitor comes or goes: its rows follow what the store was told.
+#[test]
+fn a_trait_the_store_was_told_about_decides_the_row_also_later() {
+    let mut store = sf_ui::SettingsStore::new(&registry());
+    let enabled = |model: &OptionsModel| model.row("t.e").unwrap().enabled;
+    store.set_trait("rt", true);
+    let mut model = OptionsModel::from_settings(&registry(), Some(&store), None);
+    assert!(enabled(&model), "nobody spoke about dlss");
+    for present in [false, true] {
+        store.set_trait("dlss", present);
+        assert!(model.follow(&store));
+        assert!(!model.follow(&store), "nothing new");
+        model.refresh();
+        assert_eq!(enabled(&model), present);
+    }
+}
+
 #[test]
 fn order_sorts_rows_within_the_page_stable_on_ties() {
     // Load order a, b, c (hidden), d (order -1), e (order 1): d first, e last, the rest (0) in

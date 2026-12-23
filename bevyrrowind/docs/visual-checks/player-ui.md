@@ -292,6 +292,11 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Reach: `mw_exterior_bevy` `display_page_goes_from_esc_to_another_window_and_back`, `sf_ui_bevy` `tests_display`.
 - Questions: (1) Did the unanswered window go back to borderless by itself? (2) Did the kept one have the size you picked?
   (3) Did the second start open in that window at once? (4) Is Borderless again exactly the whole monitor?
+- Monitor (2026-12-23, awaiting owner; needs two monitors, best with different scaling): with one connected the row is grey and says why. With two,
+  pick the other, Apply, answer nothing for 15 s; again and Keep, once Borderless and once Windowed. Quit, start again. Then unplug it while playing, plug it in.
+  Reach: `sf_ui_bevy` `display_a_chosen_monitor_gets_the_window_and_an_absent_one_does_not`, `display_a_saved_monitor_gets_the_window_in_the_first_frame`.
+  Questions: (5) Did the unanswered game come back to the first monitor? (6) Is the window in the middle of the other one, at the size picked? (7) At the
+  second start, is the jump from the first monitor to the other bothersome? (8) Unplugged, is the game on the remaining monitor, and back after plugging in?
 
 ### LK-1: OpenMW frames on the stock screens (look pass L1a + L1b, 2026-11-11)
 - Release start on the real install (frames come from its `menu_*` pieces; log `ui.frames: ... skipped []`).
