@@ -185,7 +185,9 @@ fn what_two_chains_gain() {
         for i in 0..14 {
             times[i % 2].push(run(i % 2 == 1));
         }
-        times.iter_mut().for_each(|t| t.sort_by(f64::total_cmp));
+        for t in &mut times {
+            t.sort_by(f64::total_cmp);
+        }
         let [a, b] = times.map(|t| format!("{:.2} s ({:.2}-{:.2})", t[3], t[0], t[6]));
         println!("{name}: apart {a}, side by side {b}");
     }

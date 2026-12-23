@@ -257,6 +257,11 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
   product's slot is never waited on (the thread builds it itself; `StepStats::duplicates` counts these); inputs are
   fingerprinted sequentially; step memos block only on sequential initializers. Full rule:
   [history](archive/bake-history.md#concurrency-rule-full-text-moved-2026-11-11-bake-policy).
+- **Chains side by side** (2026-12-23; decided by the agents, owner to confirm). A `Baker` clone is a handle on the same
+  session: a host may run independent chains at once, each on its own thread outside the pool (`std::thread::scope`). All
+  share the pool, so it gains only while a chain works on its own thread or ends in one long product (`docs/ledger/build.md`
+  2026-12-23), not for two wide chains or products that wait on the disk. A chain starts after those it reads from have
+  ended. A retry after a disk fault forgets only what its own call met. The game's bake does not use it yet.
 - **Nothing changed** (2026-12-23, `sf_bake::finish`). A host that can name everything its bake reads in one cheap digest
   skips the traces: `profiles/<p>.finish` holds that stamp, the manifest's hash, the files beside the objects and what was
   refused, written last by a run without a failure and removed before the next one writes. The stamp holds the

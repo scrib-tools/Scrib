@@ -74,6 +74,9 @@ It prints a `BakeSummary` and saves the profile manifest.
 `FarBake::bake_worldspaces` (`sf_lod/src/bake.rs`) goes texture averages (`lod.texture`, one per texture and kind of mean),
 policies, nodes: a product that several threads want at once is made by each of them, so what is shared comes first.
 
+**Side by side.** A `Baker` clone is a handle on the same session, for independent chains on threads of their own (`sf_bake`
+`side_by_side_tests.rs`; bake.md "Execution"). `run` still goes one after another.
+
 **The game may start before the end.** After the catalog the bake saves a first manifest and prints `the game may start now`
 (`mw_bake/src/early.rs` `may_start`, `LATER`); far field, rocks, map and running water follow and the whole is saved again. Without the
 exterior's index or ground nothing is saved there and it says so. The first list also names the old products of the later steps
