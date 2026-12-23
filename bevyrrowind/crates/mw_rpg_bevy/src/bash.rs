@@ -243,7 +243,9 @@ fn wear_weapon(world: &mut World, wear: f32) -> i32 {
         value: Some(AttrValue::Int(i64::from(left))),
     };
     if pc.apply(set).is_ok() && left == 0 {
-        let _ = pc.loadout.unequip(slot);
+        let before = rpg.worn_stacks();
+        let _ = rpg.state.pc.loadout.unequip(slot);
+        rpg.items_hear_worn(&before, None);
     }
     points
 }

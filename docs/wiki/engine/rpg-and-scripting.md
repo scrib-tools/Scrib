@@ -157,6 +157,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   adds what the list rolls at the player's level, on the player, an NPC or a chest; two in one minute roll apart. A gold pile is one coin a
   piece in `AddItem`, `RemoveItem` and `GetItemCount` (`mw_rpg::gold_as_001`), also in a fresh chest. A dialogue `Item` filter counts the id as
   written. Not seen in the same run: the count of what a list gave.
+- **What a used thing's script hears** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/item_flags.rs`, OpenMW `5ce1fd46`; every use goes through
+  `item_use.rs` `apply_item_use`): the game writes two locals the script declares itself. `OnPCEquip` is 1 once the thing is put on, drunk or
+  used, 0 when it comes off or makes room; a book sets `PCSkipEquip` instead, so a note's script journals on that one. A script that
+  sets `PCSkipEquip` keeps the use: only `OnPCEquip` is set. The script runs at the next tick, so after a menu that stops the clock. Not heard:
+  a use in the world, the last drink of a potion (gone before its script runs, as OpenMW).
 - **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
   look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items
   (what was really taken) into the log. A journal entry through `apply(None, …)` (scripts, barks, console) waits in

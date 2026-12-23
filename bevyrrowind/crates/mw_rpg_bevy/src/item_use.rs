@@ -18,6 +18,8 @@
 //!   `CharacterState::worn` ([`wear_equipped`]), the list an NPC's outfit is built from: the body
 //!   shows exactly that, undressed when nothing is worn.
 //!
+//! - **Its script** hears the use, or keeps it for itself: `OnPCEquip`, `PCSkipEquip` ([`crate::dialogue::item_flags`]).
+//!
 //! - **Request, then host** (net.md "Net-ready rules"): the inventory screen's `Use` intent on
 //!   the player's own inventory becomes a [`UseItemRequest`] (player id, stack id: no entity, no
 //!   record lookup on the client side) in [`request_item_use`]; [`apply_item_use`] is the host
@@ -47,7 +49,7 @@
 //!
 //! Not yet (leftovers): the `Drink` sound ([`ItemUsed::sound`] names it; audio routing is
 //! TODO(audio) as for dialogue sounds), breaking Invisibility (with that effect, adapter A7),
-//! a potion's script `OnPCEquip` / `PCSkipEquip` locals (`useItem` 612-653), quick keys.
+//! quick keys.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -71,6 +73,7 @@ use sf_rpg::Loadout;
 use tes3::esp::{Alchemy, Book, Ingredient};
 
 use crate::dialogue::Rpg;
+use crate::dialogue::item_flags::Heard;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
 use crate::reading::{ReadFrom, ReadOpen};
@@ -232,6 +235,13 @@ pub fn apply_item_use(
             );
             continue;
         };
+        // Its script hears a use, or keeps it for itself (`dialogue/item_flags.rs`); taking a thing off is none.
+        let heard = if worn_at(&rpg.state.pc.loadout, request).is_some() { Heard::Nothing } else { rpg.item_hears_use(request.stack) };
+        if heard == Heard::Kept {
+            debug!("use {item}: its script keeps it (PCSkipEquip)");
+            answer(request, InventoryOutcome::Used);
+            continue;
+        }
         if let Some(ingredient) = records.0.get::<Ingredient>(&item) {
             let (Some(fx), Some(stats)) = (&effects, &stats) else {
                 warn!("use {item}: no effect table or stats, not eaten");
@@ -276,11 +286,14 @@ pub fn apply_item_use(
             continue;
         }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {
-            match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack, request.slot.as_ref())) {
+            let before = rpg.worn_stacks();
+            match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request)) {
                 Some(Ok(on)) => {
+                    rpg.items_hear_worn(&before, on.then_some(request.stack));
                     info!("use {item}: {}", if on { "equipped" } else { "taken off" });
                     answer(request, if on { InventoryOutcome::Equipped } else { InventoryOutcome::TakenOff });
                 }
+                Some(Err(_)) if heard == Heard::Used => answer(request, InventoryOutcome::Used),
                 Some(Err(e)) => {
                     debug!("use {item}: {e:?}");
                     answer(request, refused());
@@ -339,17 +352,26 @@ fn eat_roll(seed: RollSeed) -> u32 {
     ((sf_effects_bevy::sf_effects::roll(seed, 0, 0) * 100.0) as u32).min(99)
 }
 
-/// Equips `stack`, or takes it off when it is equipped. `Ok(true)`: now equipped.
-fn toggle_equip(rules: &MwEquipRules, loadout: &mut Loadout, stack: StackId, slot: Option<&RecordId>) -> Result<bool, sf_rpg::InventoryError> {
-    let picked = slot.and_then(|s| mw_rpg::slot_table().id(s.as_str()));
-    let worn = loadout.equipped().find(|(at, s)| *s == stack && picked.is_none_or(|p| p == *at)).map(|(slot, _)| slot);
-    if let Some(slot) = worn {
+/// The slot the player picked for the request.
+fn picked(request: &UseItemRequest) -> Option<sf_rpg::SlotId> {
+    request.slot.as_ref().and_then(|s| mw_rpg::slot_table().id(s.as_str()))
+}
+
+/// Where the request's stack is worn, so a use takes it off: the picked slot only when one was picked.
+fn worn_at(loadout: &Loadout, request: &UseItemRequest) -> Option<sf_rpg::SlotId> {
+    let picked = picked(request);
+    loadout.equipped().find(|(at, s)| *s == request.stack && picked.is_none_or(|p| p == *at)).map(|(slot, _)| slot)
+}
+
+/// Equips the request's stack, or takes it off when it is equipped. `Ok(true)`: now equipped.
+fn toggle_equip(rules: &MwEquipRules, loadout: &mut Loadout, request: &UseItemRequest) -> Result<bool, sf_rpg::InventoryError> {
+    if let Some(slot) = worn_at(loadout, request) {
         loadout.unequip(slot);
         return Ok(false);
     }
-    match picked {
-        Some(slot) => rules.equip_in(loadout, stack, slot),
-        None => rules.equip(loadout, stack),
+    match picked(request) {
+        Some(slot) => rules.equip_in(loadout, request.stack, slot),
+        None => rules.equip(loadout, request.stack),
     }
     .map(|_| true)
 }

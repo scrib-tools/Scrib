@@ -191,6 +191,11 @@ impl ScriptLocals {
         self.objects.get(&self.declared, key, name.as_str())
     }
 
+    /// See [`ObjectLocals::meet_stack`].
+    pub(super) fn meet_stack(&mut self, key: LocalKey, item: &RecordId) {
+        self.objects.meet_stack(key, item);
+    }
+
     /// Writes object `key`'s local `name`; `false`: its script declares none.
     pub(super) fn set_object_local(&mut self, key: LocalKey, name: &RecordId, value: f32) -> bool {
         self.objects.set(&self.declared, key, name.as_str(), value)
@@ -326,6 +331,7 @@ impl GlobalScripts {
             self.locals.snapshot(&self.set)
         } else {
             let mut locals = self.locals.clone();
+            locals.sync_stacks(&self.set, PLAYER_HOLDER, carried(rpg));
             for write in object_writes {
                 let seeds = match write.key {
                     LocalKey::Placement(p) if !locals.has(write.key) => seeds(rpg, p),
@@ -442,6 +448,8 @@ impl GlobalScripts {
     /// instances published at the end ([`ScriptLocals`]).
     pub fn tick(&mut self, rpg: &mut Rpg, sheets: &dyn mw_rpg::MwSheets) {
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker: NO_SPEAKER, speaker_base: id(""), choice: None };
+        // Before the writes: a stack new since the last tick may have been used already (`item_flags`).
+        self.locals.sync_stacks(&self.set, PLAYER_HOLDER, carried(rpg));
         self.take_writes(rpg);
         let cell_changed = self.centre != self.last_centre;
         self.last_centre.clone_from(&self.centre);
@@ -450,8 +458,6 @@ impl GlobalScripts {
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
         }
-        let carried = rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.id, &s.item));
-        self.locals.sync_stacks(&self.set, PLAYER_HOLDER, carried);
         for key in self.locals.take_fresh() {
             let LocalKey::Placement(placement) = key else { continue };
             for (name, value) in take_seeds(rpg, placement) {
@@ -541,6 +547,11 @@ impl GlobalScripts {
             }
         }
     }
+}
+
+/// The player's stacks and what they are.
+fn carried(rpg: &Rpg) -> impl Iterator<Item = (sf_rpg::StackId, &RecordId)> {
+    rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.id, &s.item))
 }
 
 /// What a fresh object instance of `placement` starts with (module docs): the skipped chargen's

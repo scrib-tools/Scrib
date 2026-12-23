@@ -94,6 +94,9 @@ pub mod crime_hooks;
 pub mod exchanges;
 mod fight_disposition;
 mod global_scripts;
+pub(crate) mod item_flags;
+#[cfg(test)]
+mod item_flags_tests;
 pub(crate) mod key_words;
 mod lab_voices;
 mod local_scripts;

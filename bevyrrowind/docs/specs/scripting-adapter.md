@@ -92,6 +92,8 @@ in-game observation; OpenMW used only as a black-box oracle.
    Correction 2026-11-25 (UESP, verify in DQ-6): `OnPCEquip`, `OnPCDrop`, `OnPCSoulGemUse`, `OnPCRepair` are mostly declared
    as `short` locals that the engine sets to 1 and the script resets (W1's `ShadowedName` hits),
    and a `PCSkipEquip` local blocks equipping; the host sets them as variables, not edge flags.
+   Built: `OnPCEquip` and `PCSkipEquip` for uses from the bag (`dialogue/item_flags.rs`; a book sets `PCSkipEquip`, not `OnPCEquip`,
+   OpenMW `5ce1fd46` inventorywindow.cpp `useItem`). `OnPCAdd`, `OnPCDrop`, `OnPCSoulGemUse`, `OnPCRepair` are not.
 5. **Message boxes.** `MessageBox "fmt" args... "button"...`: OpenMW `std::format` substitution (`ui-adapter.md` "As built (MessageBox formatting)"; lowering written 2026-11-08, UNTESTED);
    without buttons a timed notification, with buttons a modal; `GetButtonPressed` returns −1
    until chosen, then the index once.
