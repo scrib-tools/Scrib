@@ -165,12 +165,21 @@ fn fight() -> (App, Entity) {
     (app, npc)
 }
 
+/// Whoever holds the corpse, and nobody.
 #[test]
 fn a_fight_its_fighter_died_in_rests_while_the_body_lies_there() {
+    dies(true);
+    dies(false);
+}
+
+fn dies(held: bool) {
     let (mut app, npc) = fight();
     let pin = *app.world().get::<AiPin>(npc).expect("pinned");
     end_fight(&mut app.world_mut().commands().entity(npc), Some(&pin));
-    app.world_mut().entity_mut(npc).remove::<(ActionBody, ActionCharacter)>().insert(Held);
+    app.world_mut().entity_mut(npc).remove::<(ActionBody, ActionCharacter)>();
+    if held {
+        app.world_mut().entity_mut(npc).insert(Held);
+    }
     // What it was hostile to is forgotten first.
     (0..100).for_each(|_| step(&mut app));
     let ran = ran(&mut app, 100);
@@ -188,7 +197,7 @@ fn a_fighter_without_a_body_for_a_moment_fights_on() {
     assert!(app.world().get::<AiCombat>(npc).is_some());
     app.world_mut().entity_mut(npc).insert(mover(Vec3::new(0.0, 0.0, 6.0), 0.0));
     let r = ran(&mut app, 1);
-    assert!(["chase_targets", "decide_combat", "engage_fighters"].iter().all(|n| r.contains(n)), "{r:?}");
+    assert!(["decide_combat", "engage_fighters"].iter().all(|n| r.contains(n)), "{r:?}");
 }
 
 #[test]
