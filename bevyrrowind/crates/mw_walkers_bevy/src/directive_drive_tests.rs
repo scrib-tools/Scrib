@@ -6,8 +6,10 @@
 //! home, one duration count, a walker for an actor spawned without one, standing on an empty
 //! stack.
 
-use bevy_app::App;
-use bevy_ecs::entity::Entity;
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::change_detection::Tick;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemChangeTick;
 use bevy_math::Vec3;
 use mw_ai::MorrowindPolicy;
 use mw_ai::packages::PackageExtra;
@@ -20,15 +22,17 @@ use sf_controller_bevy::{MoveIntent, Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav::QueryFilter;
-use sf_nav_bevy::NavCorridor;
+use sf_nav_bevy::{NavCorridor, NavMeshes};
 use sf_sky_bevy::GameClock;
 use sf_world::Location;
 use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage};
 
 use super::drive_tests::{SPEED, app_with, home, nav_ws, spawn_wanderer};
 use super::{ActorSpace, Walker};
-use crate::directive_drive::{DirectiveDrive, TRAVEL_END_TOLERANCE_M, TravelSettings};
+use crate::directive_drive::{DirectiveDrive, TRAVEL_END_TOLERANCE_M, TravelSettings, drive_directives};
 use crate::directives::AiPackageExtras;
+use crate::greeting::GreetSystems;
+use crate::performer::HostSystems;
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, ScriptAiPush};
 
@@ -398,4 +402,56 @@ fn an_investigation_walks_to_its_place_and_stands_there() {
     assert_eq!((drive.stats.goto_started, drive.stats.goto_finished), (1, 0));
     assert!(app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the investigation owns the actor");
     assert_eq!(app.world().get::<Walker>(e).unwrap().driver.arrival_count(), 0, "the wander stayed paused");
+}
+
+/// The tick before the counted system runs, and how many bodies it wrote since the start ([`count_body_writes`]).
+#[derive(Resource)]
+struct BodyWrites {
+    before: Tick,
+    writes: usize,
+}
+
+/// Counts how many bodies `system` writes, which runs after `from` and before `to` ([`body_writes`]).
+pub(super) fn count_body_writes<A, B, C>(app: &mut App, from: impl IntoSystemSet<A>, system: impl IntoSystemSet<B> + Copy, to: impl IntoSystemSet<C>) {
+    app.insert_resource(BodyWrites { before: Tick::new(0), writes: 0 }).add_systems(
+        FixedUpdate,
+        (
+            (|now: SystemChangeTick, mut seen: ResMut<BodyWrites>| seen.before = now.this_run()).after(from).before(system),
+            (|now: SystemChangeTick, bodies: Query<Ref<crate::performer::WalkerBody>>, mut seen: ResMut<BodyWrites>| {
+                let written = bodies.iter().filter(|b| b.last_changed().is_newer_than(seen.before, now.this_run())).count();
+                seen.writes += written;
+            })
+                .after(system)
+                .before(to),
+        ),
+    );
+}
+
+pub(super) fn body_writes(app: &App) -> usize {
+    app.world().resource::<BodyWrites>().writes
+}
+
+/// Who stands where its investigation led asked the navmesh when it came to stand, not every tick; and no body is written
+/// while what its directive asks of it stays, neither the stander's nor a wanderer's.
+#[test]
+fn who_stands_at_an_investigation_asks_and_writes_nothing() {
+    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives, HostSystems::Activity));
+    let asked = |app: &App, e| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
+    let (wanderer, _) = spawn(&mut app, 2, vec![]);
+    let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
+    for _ in 0..(20 * HZ) {
+        app.update();
+    }
+    assert!(body_writes(&app) > 0 && asked(&app, e) > 60, "its walk is a write and asks as it goes: {} asked", asked(&app, e));
+    let (writes_0, asked_0, at) = (body_writes(&app), asked(&app, e), position(&app, e));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert!(planar(position(&app, e), at) < 0.01, "it stands");
+    assert_eq!((asked(&app, e) - asked_0, body_writes(&app) - writes_0), (0, 0), "asked and written while it stands");
+    assert_eq!(asked(&app, wanderer), 0, "who goes nowhere asks nothing here");
+
+    app.world_mut().resource_mut::<NavMeshes>().set_changed();
+    app.update();
+    assert_eq!(asked(&app, e) - asked_0, 1, "the tiles changed: asked again");
 }
