@@ -36,7 +36,7 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
     The shipped-records test reads `bake.rs` for `phase("..")` and `progress.begin("..")` and fails when a phase has no stage.
   - Weights in the record are guesses until the laptop times a run: `bevyrrowind bake` prints the seconds of each phase, take them from there.
   - The setup app takes no settings of the player's (text size, theme): the shipped values only.
-Then, in this order: row 6 (the modders' page), slice 4. Neither is begun.
+Then slice 4, not begun. Row 6 (the modders' page) is built.
 From the review of 08:06 UTC: what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
 
@@ -61,5 +61,8 @@ Row 4 is built; its notes that still hold:
    - **Slice 4 as designed, not started.** At 150/150 on 1920x1080: Carry's tab words 5 px and facts 101 px, Wear's money 312 px and weight 111 px; Modern main menu in long words from 100/150.
    - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`).
    - The size goes on every `TextFont`, so developer panels grow too.
-2. **Row 6**, the modders' page. Tests with made-up mods to copy: `mw_mods` `menu_background`, `mw_boot_bevy/src/ui_theme_mod_tests.rs`.
+2. **Row 6, the modders' page: built** (`docs/wiki/engine/modding-the-interface.md`; `mw_boot_bevy/src/modding_page_tests.rs` loads every example from the page's text; a block
+   without a file name or without a test fails). Found by it, not mended: a mod's `ui.setting` rows never reach Options. `mw_rpg_bevy/src/player_options.rs` `registry` reads the base's
+   `ui/options.ron` only, and its `Rows` drive only those tunables; a row's `label` that is plain text would show as the id made readable (`sf_ui_screens/src/options.rs` `from_settings`).
+   A mod's `ui.screen` records are not read either.
 3. Untested in row 3: the step from the loaded profile (`mods::load`) to `UiCssSheets.mods`. Two theme switches within one reload may still leave a value of the first (not seen, by reading `sf_ui_css/src/plugin.rs` `attribute_errors`).
