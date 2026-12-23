@@ -181,6 +181,14 @@ fn fight_orders_become_fight_ops() {
     );
 }
 
+/// `ForceGreeting` names who talks, the speaker or another; the player cannot greet themselves.
+#[test]
+fn a_forced_greeting_becomes_an_op_for_an_actor() {
+    let script = "ForceGreeting\n\"sela\"->ForceGreeting\nplayer->ForceGreeting";
+    let greet = |target: Target| GameOp::ForceGreeting { target };
+    assert_eq!(effects(&World { with_ai: false }, script), [greet(Target::Speaker), greet(Target::Actor(id("sela")))]);
+}
+
 #[test]
 #[allow(clippy::float_cmp, reason = "small integers, exact in f32")]
 fn reads_go_through_the_worlds_ai() {

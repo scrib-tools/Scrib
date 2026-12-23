@@ -439,6 +439,13 @@ impl Host for ScriptHost<'_> {
         Some(())
     }
 
+    fn force_greeting(&mut self, target: &AstTarget) -> Option<()> {
+        if let Some(t) = self.bind(target, "ForceGreeting") {
+            self.run.force_greeting(&t);
+        }
+        Some(())
+    }
+
     fn show_map(&mut self, prefix: &str) -> bool {
         if !self.run.show_map(prefix) {
             self.reports.push(ScriptReport::EmptyShowMap { script: self.script.clone() });

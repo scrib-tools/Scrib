@@ -162,6 +162,18 @@ fn a_bed_offers_the_rest_screen_once_per_use() {
     assert_eq!(bed.tick(), []);
 }
 
+/// An object's script greets as that object, or names someone else; asked again every tick, it says so every tick.
+#[test]
+fn an_objects_script_forces_a_greeting() {
+    let mut speaker = Lever::new("ForceGreeting\n\"sela\"->ForceGreeting");
+    assert_eq!(speaker.missing, None, "a script that greets runs as written");
+    let greet = |target| GameOp::ForceGreeting { target };
+    for _ in 0..2 {
+        assert_eq!(speaker.tick(), [greet(Target::Ref(LEVER)), greet(Target::Actor(RecordId::new("sela")))]);
+    }
+    assert_eq!(speaker.reports.drain(), []);
+}
+
 /// An item in an inventory is not used in the world, and another object's use is not this script's.
 #[test]
 fn a_carried_item_reads_no_use_and_a_named_object_is_unhandled() {

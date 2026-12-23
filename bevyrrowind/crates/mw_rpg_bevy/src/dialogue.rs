@@ -1296,6 +1296,8 @@ impl Rpg {
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
+            // Carried this far; nothing opens the talk yet.
+            ResultEffect::ForceGreeting { target } => debug!("result scripts: a forced greeting of {target:?} opens nothing yet"),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events

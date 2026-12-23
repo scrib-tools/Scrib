@@ -135,7 +135,7 @@ GetJournalIndex         id                  int    journal     live     -
 AddTopic                id                  void   journal     live     -
 Choice                  any*                void   dialogue    live     -
 Goodbye                 -                   void   dialogue    live     -
-ForceGreeting           -                   void   dialogue    later    r
+ForceGreeting           -                   void   dialogue    live     r
 ClearInfoActor          -                   void   dialogue    later    r
 Say                     text,text           void   audio       live     r
 SayDone                 -                   int    audio       stub=1   r

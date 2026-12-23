@@ -78,6 +78,7 @@ pub enum Builtin {
     OnActivate,
     Activate,
     ShowRestMenu,
+    ForceGreeting,
 }
 
 /// What a script reads of the moment and the place it runs in ([`Host::world`]).
@@ -96,7 +97,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 34] = [
+    pub const ALL: [Builtin; 35] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -131,6 +132,7 @@ impl Builtin {
         Builtin::OnActivate,
         Builtin::Activate,
         Builtin::ShowRestMenu,
+        Builtin::ForceGreeting,
     ];
 
     /// The function table's canonical name.
@@ -170,6 +172,7 @@ impl Builtin {
             Builtin::OnActivate => "OnActivate",
             Builtin::Activate => "Activate",
             Builtin::ShowRestMenu => "ShowRestMenu",
+            Builtin::ForceGreeting => "ForceGreeting",
         }
     }
 }
@@ -401,6 +404,13 @@ pub trait Host {
 
     /// `ShowRestMenu`: open the rest screen, on `target` as the bed. `None` and default as [`Host::dead_count`].
     fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
+        let _ = target;
+        None
+    }
+
+    /// `ForceGreeting`: `target` opens a talk with the player (`OpenMW` `mwscript/dialogueextensions.cpp`
+    /// `OpForceGreeting` @ 4e718b50). `None` and default as [`Host::dead_count`].
+    fn force_greeting(&mut self, target: &Target) -> Option<()> {
         let _ = target;
         None
     }
@@ -810,7 +820,7 @@ impl Run<'_, '_> {
                 let count = self.host.dead_count(&id(0)).map(f64::from);
                 return self.answer(count, call);
             }
-            Builtin::OnDeath | Builtin::OnActivate | Builtin::Activate | Builtin::ShowRestMenu => {
+            Builtin::OnDeath | Builtin::OnActivate | Builtin::Activate | Builtin::ShowRestMenu | Builtin::ForceGreeting => {
                 return self.object_call(builtin, call);
             }
             Builtin::ShowMap => self.show_map_call(call),
@@ -821,7 +831,7 @@ impl Run<'_, '_> {
         0.0
     }
 
-    /// `OnDeath` and `OnActivate` (1 or 0), `Activate` and `ShowRestMenu` through their [`Host`] methods, else
+    /// `OnDeath` and `OnActivate` (1 or 0), `Activate`, `ShowRestMenu` and `ForceGreeting` through their [`Host`] methods, else
     /// [`Host::unhandled`].
     fn object_call(&mut self, builtin: Builtin, call: &Call) -> f64 {
         let target = &call.target;
@@ -829,7 +839,9 @@ impl Run<'_, '_> {
             Builtin::OnDeath => self.host.on_death(target).map(|died| f64::from(u8::from(died))),
             Builtin::OnActivate => self.host.on_activate(target).map(|used| f64::from(u8::from(used))),
             Builtin::Activate => self.host.activate(target).map(|()| 0.0),
-            _ => self.host.show_rest_menu(target).map(|()| 0.0),
+            Builtin::ShowRestMenu => self.host.show_rest_menu(target).map(|()| 0.0),
+            Builtin::ForceGreeting => self.host.force_greeting(target).map(|()| 0.0),
+            _ => None,
         };
         self.answer(value, call)
     }

@@ -591,6 +591,9 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
         self.inner.show_rest_menu(target)
     }
+    fn force_greeting(&mut self, target: &Target) -> Option<()> {
+        self.inner.force_greeting(target)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
     }

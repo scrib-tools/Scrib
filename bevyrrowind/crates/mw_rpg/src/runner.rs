@@ -346,6 +346,11 @@ impl Host for RunHost<'_> {
         Some(self.run.world_read(&api::target(target), read))
     }
 
+    fn force_greeting(&mut self, target: &AstTarget) -> Option<()> {
+        self.run.force_greeting(&api::target(target));
+        Some(())
+    }
+
     fn show_map(&mut self, prefix: &str) -> bool {
         if !self.run.show_map(prefix) {
             self.reports.push(ResultReport::EmptyShowMap);

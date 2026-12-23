@@ -151,6 +151,9 @@ pub enum GameOp {
     Activate { placement: u128, verb: UseVerb },
     /// `ShowRestMenu`: the rest screen, on a bed or not.
     ShowRestMenu { bed: bool },
+    /// `ForceGreeting`: `target` opens a talk with the context player. Never the player or an inventory item; whether
+    /// `target` is there, alive and able to talk is the host's to check.
+    ForceGreeting { target: Target },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -627,6 +630,14 @@ impl<'a> GameRun<'a> {
     /// `ShowRestMenu`.
     pub fn show_rest_menu(&mut self, bed: bool) {
         self.ops.push(GameOp::ShowRestMenu { bed });
+    }
+
+    /// `ForceGreeting`; on the player or an inventory item it does nothing (`OpenMW` refuses a non-actor,
+    /// `mwscript/dialogueextensions.cpp` `OpForceGreeting` @ 4e718b50).
+    pub fn force_greeting(&mut self, target: &Target) {
+        if fights(target) {
+            self.ops.push(GameOp::ForceGreeting { target: target.clone() });
+        }
     }
 
     // AI packages (`script_ai`).
