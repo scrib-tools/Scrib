@@ -276,6 +276,7 @@ fn fit_surfaces(
     ui_scale: Option<Res<UiScale>>,
     mut images: ResMut<Assets<Image>>,
     mut pages: Query<(&Page, &mut PageSurface)>,
+    // cameras: all (the page's own, by entity)
     mut cameras: Query<(&mut Camera, &mut RenderTarget, &mut Projection)>,
 ) {
     let ui_scale = ui_scale.map_or(1.0, |s| s.0);
@@ -338,6 +339,7 @@ fn draw_on_change(
     time: Res<Time<Real>>,
     settings: Res<PageSettings>,
     mut pages: Query<(Ref<Page>, &PageSurface, &mut PageDraw)>,
+    // cameras: all (the page's own, by entity)
     mut cameras: Query<&mut Camera>,
     changed: Query<&ComputedUiTargetCamera, LooksChanged>,
     nodes: Query<&ComputedUiTargetCamera>,

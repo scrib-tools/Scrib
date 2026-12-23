@@ -306,6 +306,7 @@ fn aim(
     mode: Option<Res<InputMode>>,
     data: Res<ObjectUseData>,
     held: Query<(Entity, &PageInHands)>,
+    // cameras: all (the reader's, by entity)
     cameras: Query<(&Camera, &GlobalTransform)>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut pointer: ResMut<PagePointer>,
@@ -443,6 +444,7 @@ fn place(
 
 /// Each page's image as sharp as the screen shows it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
+// cameras: all (the reader's, by entity)
 fn sharpen(settings: Res<HeldPageSettings>, data: Res<ObjectUseData>, mut pages: Query<(&PageInHands, &mut Page)>, cameras: Query<&Camera>) {
     for (held, mut page) in &mut pages {
         let rows = data.page(&held.page).zip(cameras.get(held.camera).ok()).and_then(|(def, view)| rows(def, view, settings.image_px_max));
