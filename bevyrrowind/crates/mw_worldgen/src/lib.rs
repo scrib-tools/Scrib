@@ -26,6 +26,7 @@ mod output;
 pub mod site;
 pub mod stats;
 pub mod town;
+pub mod world_scatter;
 pub mod x10;
 
 #[cfg(test)]

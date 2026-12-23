@@ -43,6 +43,9 @@ impl MwWorld for TestWorld {
     fn item_count(&self, _: &ConversationCtx, _: &Target, _: &RecordId) -> u64 {
         0
     }
+    fn say_done(&self, _: &ConversationCtx, target: &Target, said: &[&Target]) -> bool {
+        !said.contains(&target)
+    }
 }
 
 /// Script-compile names: the test globals, every object exists.
@@ -265,6 +268,25 @@ fn global_say_and_stream_music() {
     let ops = tick(&set, &interp, &mut instances, &mut reports);
     assert_eq!(ops.len(), 2, "runs every tick");
     assert_eq!(reports.drain(), [ScriptReport::NoSelf { script: "dq_music".into(), function: "Say".into() }]);
+}
+
+/// A line another script of the same tick gave is not over; a bare `SayDone` in a plain global has no self: reported, done.
+#[test]
+fn say_done_counts_the_lines_of_the_tick() {
+    let set = set_of(&[
+        ("dq_a_says", "Begin dq_a_says\nfargoth->Say \"a.mp3\" \"\"\nEnd\n"),
+        ("dq_b_waits", "Begin dq_b_waits\nset g_count to fargoth->SayDone\nset g_seen to SayDone\nEnd\n"),
+    ]);
+    let interp = Interpreter::new(FunctionTable::vanilla());
+    let mut instances = GlobalInstances::default();
+    instances.start(&set, "dq_a_says", None);
+    instances.start(&set, "dq_b_waits", None);
+    let mut reports = ScriptReports::default();
+    let ops = tick(&set, &interp, &mut instances, &mut reports);
+    let count = |v: f32| GameOp::SetGlobal { name: id("g_count"), value: v };
+    let seen = |v: f32| GameOp::SetGlobal { name: id("g_seen"), value: v };
+    assert_eq!(ops[1..], [count(0.0), seen(1.0)], "{ops:?}");
+    assert_eq!(reports.drain(), [ScriptReport::NoSelf { script: "dq_b_waits".into(), function: "SayDone".into() }]);
 }
 
 /// DQ-15a: a global script's crime calls and `ShowMap` become ops; an empty prefix is reported

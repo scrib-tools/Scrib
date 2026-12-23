@@ -66,7 +66,7 @@ pub use corridor::{
     CorridorLink, CORNER_PRUNE_DIST_M, CorridorConfig, CorridorStep, PathCorridor, merge_shortcut,
     merge_start_moved,
 };
-pub use filter::{LinkCosts, QueryFilter};
+pub use filter::{LinkCosts, LinkLimits, QueryFilter};
 pub use link_fails::{LinkFailRules, LinkFails};
 pub use grid::{GridBackend, GridCell, GridConfig};
 pub use links::{BakedLink, LinkRefusal, LinkReport, LinkRules, TraverseEnvelope};

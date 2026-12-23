@@ -6,11 +6,14 @@
 //!   made in play are reused, never the content's (`OpenMW` `apps/openmw/mwmechanics/alchemy.cpp`
 //!   `Alchemy::getRecord`, 4e718b5), so making something can't mint a quest item.
 //! - **Who sees it:** everybody who reads [`ItemRecords`], [`Rpg::records`], the focus prompt's records
-//!   (`mw_player_bevy::set_focus_records`) or [`LiveRecords`]: [`publish`] replaces all four. The layer is built
+//!   (`mw_player_bevy::set_focus_records`), the physics' weights (`mw_walkers_bevy::physics::set_item_records`) or
+//!   [`LiveRecords`]: [`publish`] replaces them all. A spell is a source to learn and cast as well
+//!   (`effects::show_made_spells`). The layer is built
 //!   whole each time, so a load can't leave the last game's records behind. A host that keeps the content's own
 //!   `Arc` from the start does not see them.
 //! - **Change detection:** only [`Rpg`] counts as changed. The content did not change, so nothing that builds a
-//!   table from [`ItemRecords`] or [`LiveRecords`] builds it again.
+//!   table from [`ItemRecords`] or [`LiveRecords`] builds it again. The tables that must hold records made in play
+//!   are built by `show`: the enchantments (`crate::worn::follow_records`) and what can be worn where ([`PcEquip`]).
 //! - **Load and new game:** the save section calls [`replace`] with the save's list, empty when the save has none.
 //!   A new game is the baseline's load.
 //! - A record's own `id` field is stored empty: the id is not known before the record is stored, and it would make
@@ -22,12 +25,18 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_boot_bevy::hot_reload::LiveRecords;
+use mw_rpg::MwEquipRules;
 use serde::Serialize;
 use sf_records::{RecordDb, RecordId, SourceId, Value};
 use sf_save_bevy::sections::{RecordOverlay, SavedValue, Skipped};
+use tes3::esp::Spell;
 
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
+use crate::item_use::PcEquip;
+
+/// The kind of a spell ([`get_or_create`]).
+pub const SPELL: &str = "SPEL";
 
 /// The records made in this game, and the content they lie over.
 #[derive(Resource)]
@@ -36,13 +45,15 @@ pub struct CreatedRecords {
     base: Arc<RecordDb>,
     /// The content after a record file was saved (dev builds): [`LiveRecords`] without the layer.
     live: Option<Arc<RecordDb>>,
+    /// What this module last put in [`LiveRecords`]. Anything else in there is newly read content.
+    live_shown: Option<Arc<RecordDb>>,
     overlay: RecordOverlay,
 }
 
 impl CreatedRecords {
     #[must_use]
     pub fn new(base: Arc<RecordDb>) -> Self {
-        Self { base, live: None, overlay: RecordOverlay::default() }
+        Self { base, live: None, live_shown: None, overlay: RecordOverlay::default() }
     }
 
     /// What the save holds.
@@ -155,10 +166,29 @@ pub fn publish(world: &mut World) {
 
 /// Hands `db` (the content with the created records) to all who must see them (module docs).
 fn show(world: &mut World, db: Arc<RecordDb>) {
-    if let Some(live) = world.get_resource::<CreatedRecords>().and_then(|c| c.live.as_ref().map(|l| c.over(l).0))
-        && let Some(mut records) = world.get_resource_mut::<LiveRecords>()
-    {
-        records.bypass_change_detection().0 = live;
+    if let Some(created) = world.get_resource::<CreatedRecords>() {
+        let spells = created.overlay.created.iter().filter(|c| c.kind == SPELL);
+        let made: Vec<_> = spells.filter_map(|c| Some((c.id.clone(), db.get::<Spell>(&c.id)?.clone()))).collect();
+        crate::effects::show_made_spells(world, &made);
+    }
+    let in_live = world.get_resource::<LiveRecords>().map(|l| l.0.clone());
+    let mut shown = None;
+    if let (Some(found), Some(mut created)) = (in_live, world.get_resource_mut::<CreatedRecords>()) {
+        // A record file may have been read again since the last time: that content counts, not the one before it.
+        if created.live_shown.as_ref().is_none_or(|ours| !Arc::ptr_eq(ours, &found)) {
+            created.live = Some(found);
+        }
+        if let Some((live, _)) = created.live.as_ref().map(|l| created.over(l)) {
+            created.live_shown = Some(live.clone());
+            shown = Some(live);
+        }
+    }
+    crate::worn::follow_records(world, shown.as_ref().unwrap_or(&db));
+    if let Some(live) = shown {
+        world.resource_mut::<LiveRecords>().bypass_change_detection().0 = live;
+    }
+    if let Some(mut equip) = world.get_resource_mut::<PcEquip>() {
+        equip.bypass_change_detection().0 = MwEquipRules::from_records(&db);
     }
     if let Some(mut records) = world.get_resource_mut::<ItemRecords>() {
         records.bypass_change_detection().0 = db.clone();
@@ -166,13 +196,12 @@ fn show(world: &mut World, db: Arc<RecordDb>) {
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.set_records(db.clone());
     }
+    mw_walkers_bevy::physics::set_item_records(world, db.clone());
     mw_player_bevy::set_focus_records(world, db);
 }
 
-/// A saved record file put new content in [`LiveRecords`] (dev builds): the created records go over it too.
+/// A saved record file put new content in [`LiveRecords`] (dev builds): the created records go over it too ([`show`]
+/// finds it there).
 fn follow_reload(world: &mut World) {
-    let Some(live) = world.get_resource::<LiveRecords>().map(|l| l.0.clone()) else { return };
-    let Some(mut created) = world.get_resource_mut::<CreatedRecords>() else { return };
-    created.live = Some(live);
     publish(world);
 }

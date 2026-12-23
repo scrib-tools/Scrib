@@ -9,6 +9,7 @@ use sf_records::RecordId;
 use sf_rpg::ActorKey;
 use sf_world::PlacementId;
 
+use crate::inventory::TakenSource;
 use crate::inventory_ui::OpenContainer;
 
 fn app() -> App {
@@ -18,7 +19,7 @@ fn app() -> App {
 }
 
 fn window(key: u128, record: &str) -> OpenContainer {
-    OpenContainer { key: ActorKey(key), record: RecordId::new(record), organic: false }
+    OpenContainer { key: ActorKey(key), record: RecordId::new(record), source: TakenSource::Placement(PlacementId(key)) }
 }
 
 /// Every message written so far, as `(placement, open, user, tick)`.

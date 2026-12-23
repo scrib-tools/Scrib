@@ -365,7 +365,7 @@ fn collect(events: Res<PhysicsEvents>, settings: Res<CharacterPhysics>, mut prox
             continue;
         }
         let Some(&(entity, shape)) = by_body.get(&target) else { continue };
-        let impact = ImpactOnCharacter { entity, impulse, point, direction, shape: Some(shape) };
+        let impact = ImpactOnCharacter { entity, by: Some(by), impulse, point, direction, shape: Some(shape) };
         match keys.iter().position(|k| *k == (by, entity)) {
             Some(i) if pending[start + i].impulse < impulse => pending[start + i] = impact,
             Some(_) => {}

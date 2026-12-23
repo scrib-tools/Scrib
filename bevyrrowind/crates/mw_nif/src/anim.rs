@@ -46,6 +46,10 @@ impl Default for Timing {
 
 impl Timing {
     pub(crate) fn from_controller(controller: &NiTimeController) -> Self {
+        // A damaged file: a time that is no number has no place on the clock.
+        if ![controller.frequency, controller.phase, controller.start_time, controller.stop_time].iter().all(|v| v.is_finite()) {
+            return Self::default();
+        }
         Self {
             frequency: controller.frequency,
             phase: controller.phase,
@@ -106,7 +110,7 @@ impl<T> Default for Curve<T> {
 impl<T: Interpolate> Curve<T> {
     /// Linear interpolation through `(time, value)` keys.
     pub fn linear(keys: impl IntoIterator<Item = (f32, T)>) -> Self {
-        let points: Vec<(f32, T)> = keys.into_iter().collect();
+        let points: Vec<(f32, T)> = keys.into_iter().filter(|k| k.0.is_finite()).collect();
         let keys = (0..points.len())
             .map(|i| {
                 let value = points[i].1;
@@ -120,7 +124,7 @@ impl<T: Interpolate> Curve<T> {
 
     /// Keys with explicit Hermite tangents `(time, value, in, out)`.
     pub fn hermite(keys: impl IntoIterator<Item = (f32, T, T, T)>) -> Self {
-        Self { keys: keys.into_iter().map(|(time, value, in_tan, out_tan)| Key { time, value, in_tan, out_tan }).collect() }
+        Self { keys: keys.into_iter().filter(|k| k.0.is_finite()).map(|(time, value, in_tan, out_tan)| Key { time, value, in_tan, out_tan }).collect() }
     }
 
     /// Kochanek–Bartels keys `(time, value, tension, continuity, bias)`.
@@ -133,7 +137,7 @@ impl<T: Interpolate> Curve<T> {
     /// segment next to a long one gets the long one's tangent and swings
     /// far past its keys.
     pub fn tcb(keys: impl IntoIterator<Item = (f32, T, f32, f32, f32)>) -> Self {
-        let points: Vec<(f32, T, f32, f32, f32)> = keys.into_iter().collect();
+        let points: Vec<(f32, T, f32, f32, f32)> = keys.into_iter().filter(|k| k.0.is_finite()).collect();
         let keys = (0..points.len())
             .map(|i| {
                 let (time, value, t, c, b) = points[i];
@@ -178,13 +182,14 @@ impl<T: Interpolate> Curve<T> {
     /// Value at key time `t`.
     pub fn sample(&self, t: f32) -> Option<T> {
         let (first, last) = (self.keys.first()?, self.keys.last()?);
-        if t <= first.time {
+        if t.is_nan() || t <= first.time {
             return Some(first.value);
         }
         if t >= last.time {
             return Some(last.value);
         }
-        let i = self.keys.partition_point(|k| k.time <= t);
+        // Between two keys, also when they are out of order.
+        let i = self.keys.partition_point(|k| k.time <= t).clamp(1, self.keys.len() - 1);
         let (from, to) = (&self.keys[i - 1], &self.keys[i]);
         let span = to.time - from.time;
         if span <= 0.0 {
@@ -244,7 +249,7 @@ pub struct Steps<T> {
 
 impl<T: Copy> Steps<T> {
     pub fn new(keys: impl IntoIterator<Item = (f32, T)>) -> Self {
-        Self { keys: keys.into_iter().collect() }
+        Self { keys: keys.into_iter().filter(|k| k.0.is_finite()).collect() }
     }
 
     /// `(time, value)` in time order.
@@ -291,6 +296,7 @@ impl RotationTrack {
                 return Some(Self::Euler { order, axes });
             }
         };
+        let quats: Vec<_> = quats.into_iter().filter(|k| k.0.is_finite()).collect();
         if quats.is_empty() {
             return None;
         }
@@ -302,13 +308,13 @@ impl RotationTrack {
         match self {
             Self::Quats(keys) => {
                 let (first, last) = (keys.first()?, keys.last()?);
-                if t <= first.0 {
+                if t.is_nan() || t <= first.0 {
                     return Some(first.1);
                 }
                 if t >= last.0 {
                     return Some(last.1);
                 }
-                let i = keys.partition_point(|k| k.0 <= t);
+                let i = keys.partition_point(|k| k.0 <= t).clamp(1, keys.len() - 1);
                 let ((t0, from), (t1, to)) = (keys[i - 1], keys[i]);
                 let x = if t1 > t0 { (t - t0) / (t1 - t0) } else { 1.0 };
                 Some(from.slerp(to, x).normalize())
@@ -448,6 +454,34 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-5
+    }
+
+    #[test]
+    fn keys_and_times_that_are_no_numbers_do_no_harm() {
+        let curve = Curve::linear([(f32::NAN, 9.0), (0.0, 1.0), (f32::INFINITY, 9.0), (2.0, 3.0)]);
+        assert_eq!(curve.keys().len(), 2);
+        assert_eq!((curve.sample(1.0), curve.sample(f32::NAN)), (Some(2.0), Some(1.0)));
+        assert_eq!(Curve::linear([(0.0, 5.0)]).sample(f32::NAN), Some(5.0));
+        // Out of order: some value, no panic.
+        let mixed = Curve::linear([(0.0, 1.0), (9.0, 1.0), (1.0, 1.0), (0.5, 1.0), (4.0, 1.0)]);
+        for i in 0..100_u8 {
+            assert!(mixed.sample(f32::from(i) * 0.1).is_some());
+        }
+        let keys = |times: &[f32]| {
+            NiRotKey::LinKey(times.iter().map(|&time| tes3::nif::NiLinRotKey { time, value: Quat::IDENTITY }).collect())
+        };
+        assert_eq!(RotationTrack::from_keys(&keys(&[f32::NAN])), None);
+        let track = RotationTrack::from_keys(&keys(&[f32::NAN, 0.0, 1.0])).unwrap();
+        assert!(track.sample(0.5).is_some() && track.sample(f32::NAN).is_some());
+        assert_eq!(Steps::new([(f32::NAN, 1), (1.0, 2)]).sample(5.0), Some(2));
+    }
+
+    /// `f32::clamp` panics on a bound that is no number.
+    #[test]
+    fn a_controller_whose_times_are_no_numbers_plays_the_default_clock() {
+        let broken = NiTimeController { flags: 0b100, start_time: f32::NAN, stop_time: 1.0, frequency: 1.0, ..NiTimeController::default() };
+        assert_eq!(broken.cycle_type(), CycleType::Clamp);
+        assert!(Timing::from_controller(&broken).key_time(0.5).is_finite());
     }
 
     #[test]

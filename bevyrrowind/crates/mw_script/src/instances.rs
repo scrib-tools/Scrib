@@ -558,6 +558,9 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn say(&mut self, target: &Target, file: &str, text: &str) -> bool {
         self.inner.say(target, file, text)
     }
+    fn say_done(&mut self, target: &Target) -> bool {
+        self.inner.say_done(target)
+    }
     fn stream_music(&mut self, file: &str) -> bool {
         self.inner.stream_music(file)
     }

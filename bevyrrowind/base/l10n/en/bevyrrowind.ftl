@@ -167,6 +167,16 @@ set-combat-hud-enemy-bars-desc = Shows a health bar over the enemy you fight, an
 set-combat-hud-poise = Enemy Poise Meter
 set-combat-hud-poise-desc = Shows how close an enemy is to being staggered, under its health bar.
 
+## The player's view (base/ui/options.ron; tunables `camera.look.*`, `camera.fov_deg`).
+set-mouse-sensitivity = Mouse Sensitivity
+set-mouse-sensitivity-desc = How fast the mouse turns the view.
+set-stick-sensitivity = Controller Sensitivity
+set-stick-sensitivity-desc = How fast the controller's look stick turns the view.
+set-invert-y = Invert Up and Down
+set-invert-y-desc = Moving the mouse or the look stick up looks down.
+set-fov = Field of View
+set-fov-desc = How much you see at once, in degrees from the top to the bottom of the picture.
+
 ## Automatic saves (base/ui/options.ron; tunables `save.*`).
 set-autosave-interval = Autosave Every (Minutes)
 set-autosave-interval-desc = Minutes of play between automatic saves. 0 turns the timed saves off.
@@ -180,6 +190,9 @@ load-player-unread = This version cannot read your character's name and race. Th
 
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
 skill-raised = Your { $skill } skill increased to { $level }.
+
+## Gear worn out in a fight or by bashing comes off (mw_rpg_bevy wear.rs).
+item-broken = { $name } is broken.
 
 ## The graphics page (mw_exterior_bevy graphics_page.rs, tunables T5d): the overall preset and its
 ## groups (keys `sf.graphics_preset`, `sg.*`); options `-<level>`, `custom` shown when the values
@@ -328,14 +341,22 @@ hud-bar-fatigue = Fatigue
 hud-bar-breath = Breath
 hud-use-talk = Talk
 hud-use-open = Open
+hud-use-open-owned = Open owned
 hud-use-use = Use
 hud-use-read = Read
 hud-use-take = Take
+hud-use-take-owned = Steal
 hud-use-carry = Carry
 hud-use-throw = Throw
 hud-use-put-down = Put down
 hud-use-pick = Pick lock
 hud-use-probe = Disarm trap
+hud-use-ring = Ring
+hud-use-unpack = Unpack
+hud-use-drink = Drink
+hud-use-fill-a-bottle = Fill a bottle
+hud-use-cook = Cook
+hud-use-pray = Pray
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).
@@ -357,10 +378,44 @@ pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
 pause-confirm-quit = Quit the game? Unsaved progress will be lost.
 pause-confirm-quit-saves = Quit the game? Your game is saved first.
+## Why a use was refused (mw_rpg_bevy use_outcome.rs).
+use-refused-locked = It is locked.
+use-refused-trap = A trap went off.
+use-refused-unpaid = You do not have what this needs.
+use-refused-move-seated = Stand up first.
+use-refused-climb-carrying = You need both hands to climb. Put it down first.
+use-refused-climb-in-use = Someone is on it already.
+use-refused-climb-climbing = Not while you are climbing.
+use-refused-move-in-use = Someone is using it.
+use-refused-move-heavy = It is too heavy to move.
+use-refused-move-stuck = It does not move.
+## The touch lab's objects (records/touch.ron): a name is `object-` and the def's id.
+object-touch-bell = Bell
+object-touch-ladder = Ladder
+object-touch-supplies = Supply crate
+object-touch-basin = Basin
+object-touch-cookpot = Cookpot
+object-touch-shrine = Shrine
+object-touch-lever = Lever
+object-touch-gate = Gate
+object-touch-button = Button
+object-touch-stuck-lever = Rusty lever
+touch-bell-rung = The bell rings out.
+touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
+touch-basin-drunk = Cool water. You feel less tired.
+touch-basin-filled = You fill the bottle.
+touch-cookpot-cooked = The brew thickens into a potion.
+touch-shrine-prayed = You feel blessed.
+touch-shrine-blessed = You are still blessed. Come back later.
+touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
+
 ## Notices while leaving (mw_exterior_bevy leave.rs).
 leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
 leave-went-unsaved = Your game was not saved when you left.
+
+## After a crash (mw_exterior_bevy crash_report.rs)
+crash-report-found = The game stopped unexpectedly last time. A report is at { $path }
 
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
 death-title = You have died
@@ -380,6 +435,7 @@ inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
 inventory-verb-read = Read
+inventory-verb-mix = Mix
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all
@@ -419,10 +475,13 @@ inventory-stat-damage = Damage
 inventory-stat-armor = Armor
 inventory-stat-condition = Condition
 inventory-weight = Weight
+container-take-all-owned = Steal all
+container-owned = { $name } (owned)
 inventory-value = Value
 inventory-owner = Owner
 inventory-refuse-nothing = Nothing to do with it here
 inventory-refuse-cannot = You can't use this
+inventory-refuse-broken = It is broken and has to be repaired first
 inventory-refuse-drop = You can't drop this
 inventory-refuse-no-room = There is no ground here to put it on
 inventory-refuse-no-model = It would lie there unseen and could not be picked up again
@@ -503,6 +562,7 @@ travel-refused-unavailable = This trip is not available
 reading-prev = Previous
 reading-next = Next
 reading-take = Take
+reading-take-owned = Steal
 reading-close = Close
 
 rest-title = Rest or wait
@@ -610,6 +670,10 @@ character-detail-changed = { $value } now, { $base } without effects
 magic-title = Magic
 magic-powers = Powers
 magic-other = Other spells
+magic-items = Magic items
+magic-scrolls = Scrolls
+magic-charge = { $left } / { $full }
+magic-pieces = { $count }
 magic-cost = { $cost }
 magic-cost-chance = { $cost } · { $chance }%
 magic-not-yet = Spells that fly at a target cannot be cast yet.
@@ -627,6 +691,13 @@ magic-on-self = on yourself
 magic-on-touch = on touch
 magic-on-target = on a target
 
+# An item's magic in its description: how it is cast, then the effects (magic-effect-*)
+item-magic-once = Cast once, then used up
+item-magic-strike = Cast when it strikes
+item-magic-use = Cast when used
+item-magic-constant = Works while worn
+item-magic-charge = { $how }, charge { $charge }
+
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.
@@ -634,8 +705,77 @@ service-spells-empty = This person has nothing more to teach you.
 service-spells-done = You learned { $entry } for { $price }.
 
 # The map (mw_rpg_bevy::map_ui).
+map-pin = Pin
+map-unpin = Remove pin
+map-pins-full = No more pins fit on the map.
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+
+# Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
+alchemy-title = Brew a potion
+alchemy-ingredients = Your ingredients
+alchemy-no-ingredients = You carry no other ingredients.
+alchemy-slot-empty = Empty
+alchemy-count = × { $count }
+alchemy-potion = Potion
+alchemy-no-effects = Choose ingredients that have an effect in common.
+alchemy-too-weak = You are not skilled enough for these.
+alchemy-effect-hidden = ?
+alchemy-chance = Chance: { $chance }%
+alchemy-name = Name
+alchemy-name-unknown = Unknown potion
+alchemy-amount = Brew { $count } of { $most }
+alchemy-brew = Brew
+alchemy-close = Close
+alchemy-made = Made { $made } of { $tried }.
+alchemy-made-none = The brew failed. The ingredients are used up.
+alchemy-no-mortar = You need a mortar and pestle.
+alchemy-too-few = Choose at least two ingredients.
+alchemy-no-name = Give the potion a name.
+alchemy-nothing-in-common = These ingredients have no effect in common.
+alchemy-full = All four places are taken.
+alchemy-impossible = This cannot be brewed.
+alchemy-refuse-combat = You can't brew while enemies are fighting you
+
+# Spellmaking (dialogue/spellmaking.rs). The game's own words come first where its data has them.
+spellmaking-title = Spellmaking
+spellmaking-effects = Effects you know
+spellmaking-no-effects = You know no effect that can be put into a spell.
+spellmaking-spell = The spell
+spellmaking-empty = Choose an effect to begin.
+spellmaking-which-skill = Which skill?
+spellmaking-which-attribute = Which attribute?
+spellmaking-cancel = Cancel
+spellmaking-range = Range
+spellmaking-range-self = Self
+spellmaking-range-touch = Touch
+spellmaking-range-target = Target
+spellmaking-lowest = Lowest strength
+spellmaking-highest = Highest strength
+spellmaking-duration = Duration
+spellmaking-duration-value = { $seconds } s
+spellmaking-area = Area
+spellmaking-area-value = { $feet } ft
+spellmaking-remove = Remove
+spellmaking-done = Done
+spellmaking-cost = Magicka
+spellmaking-price = Price
+spellmaking-chance = Chance
+spellmaking-chance-value = { $chance }%
+spellmaking-gold = Your gold
+spellmaking-name = Name
+spellmaking-buy = Buy
+spellmaking-close = Close
+spellmaking-missing-effect = Choose an effect first.
+spellmaking-missing-name = Give the spell a name.
+spellmaking-no-cost = This spell would cost nothing to cast.
+spellmaking-no-gold = You do not have enough gold.
+spellmaking-full = A spell can have no more effects.
+spellmaking-twice = That effect is in the spell already.
+spellmaking-not-offered = That effect cannot be used.
+spellmaking-known = You know this spell already.
+spellmaking-impossible = This spell cannot be made.
+spellmaking-refuse-combat = Not while enemies are fighting you
 
 # Bows (mw.combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped

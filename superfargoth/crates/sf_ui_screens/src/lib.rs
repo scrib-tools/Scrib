@@ -62,7 +62,9 @@
 
 mod carry;
 pub mod chargen_screen;
+pub mod compose_screen;
 pub mod container;
+pub mod craft_screen;
 pub mod dialogue;
 pub mod hud;
 pub mod hud_edit;
@@ -120,10 +122,15 @@ pub use carry::CarryView;
 pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
 };
+pub use compose_screen::{
+    ComposeIntent, ComposeOption, ComposePart, ComposeQuestion, ComposeRow, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeScreenParts,
+    ComposeTotal, ComposeValue,
+};
 pub use container::{
     ContainerButton, ContainerEvent, ContainerIntent, ContainerPane, ContainerParts,
     ContainerScreen, ContainerSide,
 };
+pub use craft_screen::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use hud_edit::{HudEditBox, HudEditNodes, HudEditPart, HudEditScreen, HudEditStop};
@@ -145,7 +152,7 @@ pub use quest_line::{QuestLine, QuestLineParts, QuestLinePlugin, QuestLineSettin
 pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
-pub use map_screen::{MapLabel, MapScreen, MapScreenParts, MapTiles};
+pub use map_screen::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -213,7 +220,10 @@ impl Plugin for SfScreensPlugin {
             .add_message::<DeathScreenEvent>()
             .add_message::<RestScreenEvent>()
             .add_message::<LevelUpScreenEvent>()
+            .add_message::<MapScreenEvent>()
             .add_message::<ChargenScreenEvent>()
+            .add_message::<CraftScreenEvent>()
+            .add_message::<ComposeScreenEvent>()
             .add_message::<SweetSpotEvent>()
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
@@ -240,7 +250,13 @@ impl Plugin for SfScreensPlugin {
             .add_observer(hud_edit::on_hud_edit_drag_end)
             .add_observer(hud_edit::on_hud_edit_scroll)
             .add_observer(hud_edit::on_hud_edit_gone)
+            .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
+            .add_observer(craft_screen::on_craft_part)
+            .add_observer(craft_screen::on_craft_press)
+            .add_observer(compose_screen::on_compose_part)
+            .add_observer(compose_screen::on_compose_slider)
+            .add_observer(compose_screen::on_compose_press)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(main_menu::on_main_menu_point)
             .add_observer(options::on_options_part)
@@ -314,7 +330,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, hud_edit::spawn_hud_edit, chargen_screen::spawn_chargen_screen, sweet_spot_screen::spawn_sweet_spot),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sheet_screen::spawn_sheet_screen, map_screen::spawn_map_screen, hud_edit::spawn_hud_edit, chargen_screen::spawn_chargen_screen, craft_screen::spawn_craft_screen, compose_screen::spawn_compose_screen, sweet_spot_screen::spawn_sweet_spot),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -331,7 +347,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, chargen_screen::chargen_screen_input, sweet_spot_screen::sweet_spot_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sheet_screen::sheet_screen_input, map_screen::map_screen_input, hud_edit::hud_edit_input, chargen_screen::chargen_screen_input, craft_screen::craft_screen_input, compose_screen::compose_screen_input, sweet_spot_screen::sweet_spot_input),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -355,7 +371,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, map_screen::sync_map_screen, (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain(), chargen_screen::sync_chargen_screen, sweet_spot_screen::sync_sweet_spot),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, compose_screen::sync_compose_screen, sweet_spot_screen::sync_sweet_spot),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

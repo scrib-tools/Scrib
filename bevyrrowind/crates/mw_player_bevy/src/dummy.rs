@@ -140,7 +140,7 @@ pub const BOSS_NAME: &str = "Sparring Partner";
 pub struct KnockdownPrimed(pub Tier);
 
 /// The dummy systems. Called from [`crate::add`].
-pub(crate) fn add(app: &mut App) {
+pub fn add(app: &mut App) {
     systems::<Physics>(app);
 }
 

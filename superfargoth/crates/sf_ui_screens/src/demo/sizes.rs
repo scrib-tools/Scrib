@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
-use sf_map::{MapLayer, MapLayerId, MapParams, Rect2};
+use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
 use sf_rpg::rules::{DialogueTick, LineRef};
@@ -19,7 +19,9 @@ use sf_ui_inventory::{InventoryData, QuantityPicker};
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::{
-    ChargenBody, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, DeathScreen, DeathScreenModel, DialogueScreen,
+    ChargenBody, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ComposeOption, ComposeQuestion, ComposeRow,
+    ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
+    DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
@@ -153,6 +155,9 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "container", open: container },
     SizeCase { name: "trade", open: trade },
     SizeCase { name: "service list", open: service_list },
+    SizeCase { name: "craft", open: craft },
+    SizeCase { name: "compose", open: |w, long| compose(w, long, false) },
+    SizeCase { name: "compose question", open: |w, long| compose(w, long, true) },
 ];
 /// The bag over the whole screen, and the map.
 pub const VIEWS: &[SizeCase] = &[
@@ -206,7 +211,7 @@ fn wordy_labels(world: &mut World, long: bool) {
     }
     let mut labels = world.resource_mut::<ScreenLabels>();
     let l = &mut *labels;
-    for word in [&mut l.goodbye, &mut l.journal, &mut l.quests, &mut l.topics, &mut l.active, &mut l.finished, &mut l.track, &mut l.prev, &mut l.next, &mut l.reset_all] {
+    for word in [&mut l.goodbye, &mut l.journal, &mut l.quests, &mut l.topics, &mut l.active, &mut l.finished, &mut l.track, &mut l.prev, &mut l.next, &mut l.reset_all, &mut l.map_pin, &mut l.map_unpin] {
         *word = LONG_BUTTON.into();
     }
 }
@@ -341,11 +346,68 @@ fn service_list(w: &mut World, long: bool) -> Entity {
     open(w, "inventory", ServiceListScreen::new(view))
 }
 
+/// A making screen: things to add, four places, a result of some lines.
+fn craft(w: &mut World, long: bool) -> Entity {
+    let button = |plain| pick(long, plain, LONG_BUTTON);
+    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let model = CraftScreenModel {
+        heading: name(long, 0, "Cooking"),
+        items_title: button("Carried"),
+        items: (0..12).map(item).collect(),
+        slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
+        result_title: button("What comes of it"),
+        result: (0..6).map(|i| name(long, i, "Warm, 5 points for 10 s")).collect(),
+        name_label: button("Name"),
+        name: "Stew".into(),
+        amount: button("1 of 3"),
+        less: true,
+        more: true,
+        note: pick(long, "Two things at least.", LONG_NAME),
+        make_label: button("Make"),
+        close_label: button("Close"),
+        ready: true,
+        ..CraftScreenModel::default()
+    };
+    open(w, "lockpick", CraftScreen::new(model))
+}
+
+/// A composing screen: an entry open with a choice and two numbers, or a question in the options' place.
+fn compose(w: &mut World, long: bool, asking: bool) -> Entity {
+    let button = |plain| pick(long, plain, LONG_BUTTON);
+    let option = |i: usize| ComposeOption { key: i as u64, name: name(long, i, "Warmth"), marked: i == 1 };
+    let row = |key: usize, plain: &str, text: &str, value| ComposeRow { key: key as u64, label: name(long, key, plain), text: text.into(), value };
+    let number = |value, max| ComposeValue::Number { value, min: 1, max, step: 1 };
+    let question = ComposeQuestion { title: name(long, 0, "Which one?"), options: (0..8).map(option).collect(), cancel_label: button("Cancel") };
+    let model = ComposeScreenModel {
+        heading: name(long, 0, "Composing"),
+        options_title: button("What there is"),
+        options: (0..12).map(option).collect(),
+        question: asking.then_some(question),
+        entries_title: button("In it"),
+        entries: (0..3).map(|i| name(long, i, "Warmth, 5 points for 10 s")).collect(),
+        open: (!asking).then_some(0),
+        rows: vec![row(0, "Range", "On touch", ComposeValue::Choice { live: true }), row(1, "Strength", "100 points", number(100, 100)), row(2, "Time", "1440 s", number(1440, 1440))],
+        remove_label: button("Take out"),
+        done_label: button("Done"),
+        totals: vec![ComposeTotal { label: button("Price"), value: "12345".into() }, ComposeTotal { label: button("Chance"), value: "85 %".into() }],
+        name_label: button("Name"),
+        name: "Stew".into(),
+        note: pick(long, "It needs a name.", LONG_NAME),
+        make_label: button("Make"),
+        close_label: button("Close"),
+        ready: true,
+        ..ComposeScreenModel::default()
+    };
+    open(w, "lockpick", ComposeScreen::new(model))
+}
+
 fn map(w: &mut World, long: bool) -> Entity {
+    wordy_labels(w, long);
     let bounds_m = Rect2::new(Vec2::splat(-2048.0), Vec2::splat(2048.0));
     let layer = MapLayer { id: MapLayerId::new("land"), bounds_m, reveal_cell_m: None, m_per_px: 1.0, style: id("plain") };
     let mut screen = MapScreen::new(layer, MapParams::default());
     screen.here = Some((Vec2::new(300.0, -200.0), 90.0));
+    screen.pins = vec![(PinId(1), Vec2::new(500.0, -200.0))];
     screen.notice = pick(long, "No map of this place", LONG_NAME);
     let label = |i: usize, plain: &str, at| MapLabel { id: id(plain), priority: 1, text: name(long, i, plain), at };
     screen.labels = vec![label(0, "Harbour", Vec2::new(300.0, 0.0)), label(2, "Mill", Vec2::new(300.0, -400.0))];

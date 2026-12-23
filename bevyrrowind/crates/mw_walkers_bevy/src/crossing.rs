@@ -45,6 +45,7 @@ use bevy_math::IVec3;
 use bevy_time::prelude::*;
 use bevy_transform::components::Transform;
 use sf_action_bevy::ActionBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_character_bevy::{CharacterBody, CharacterPlacement, Characters};
 use sf_controller_bevy::{Held, Mover};
 use sf_coords::WorldPos;
@@ -109,6 +110,7 @@ type CrossingBody = (
     Entity,
     Option<&'static Mover>,
     Option<&'static ActionBody>,
+    Option<&'static LentBody>,
     Option<&'static CharacterBody>,
     Has<Held>,
     Has<Dead>,
@@ -121,11 +123,11 @@ impl Crossers<'_, '_> {
     /// Where body `entity` stands ([`standing_pose`]); `None` for a living body a layer holds
     /// (module docs) or one whose rig has no world frame.
     fn pose(&self, entity: Entity) -> Option<(Location, f32)> {
-        let (root, mover, action, body, held, dead, space, ..) = self.bodies.get(entity).ok()?;
+        let (root, mover, action, lent, body, held, dead, space, ..) = self.bodies.get(entity).ok()?;
         if held && !dead {
             return None;
         }
-        standing_pose(space, mover, action, dead, || world_frame(rig_of(root, body), &self.rigs, &self.roots).map(|(_, f, _)| f))
+        standing_pose(space, mover, action, lent, dead, || world_frame(rig_of(root, body), &self.rigs, &self.roots).map(|(_, f, _)| f))
     }
 }
 

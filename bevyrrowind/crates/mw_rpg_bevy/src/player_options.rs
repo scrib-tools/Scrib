@@ -39,6 +39,11 @@ pub fn registry() -> UiRegistry {
 #[derive(Resource, Default)]
 struct Rows(Vec<(String, Option<SettingValue>)>);
 
+/// Present: the values kept in the profile stay off at start, and only a change made in the menu applies. Benchmarks and
+/// screenshots insert it, as they skip the kept graphics levels, so no player's choice skews them.
+#[derive(Resource, Debug)]
+pub struct IgnoreKeptOptions;
+
 /// Adds the rows to the options screen and keeps their tunables at the player's values.
 pub struct PlayerOptionsPlugin;
 
@@ -58,10 +63,14 @@ impl Plugin for PlayerOptionsPlugin {
                 warn!("option rows: {issue:?}");
             }
         }
-        // A value at its default leaves the tunable to its other layers until the player changes it.
+        // A value as it was last leaves the tunable to its other layers until the player changes it: the default, or the
+        // kept value where those are ignored.
+        let ignore = world.contains_resource::<IgnoreKeptOptions>();
         let defaults = SettingsStore::new(&page);
+        let last = world.get_resource::<UiSettingsStore>().filter(|_| ignore).map_or(&defaults, |store| &store.0);
         let rows = page.settings().filter(|d| d.source.is_some()).map(|d| d.id.as_str().to_owned());
-        world.resource_mut::<Rows>().0 = rows.map(|key| (key.clone(), defaults.get(&key).cloned())).collect();
+        let rows = rows.map(|key| (key.clone(), last.get(&key).cloned())).collect();
+        world.resource_mut::<Rows>().0 = rows;
     }
 }
 
@@ -109,7 +118,12 @@ mod tests {
         crate::inventory_ui::bind_camera_settings(&mut app);
         crate::feel::add(&mut app);
         // The player crate registers these in the game.
-        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES).register_tunables(BACKDROP_TUNABLES).register_tunables(MAIN_MENU_TUNABLES).register_tunables(THEME_TUNABLES).register_tunables(SIZE_TUNABLES).register_tunables(sf_ui::HUD_TUNABLES);
+        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_camera::player::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES)
+            .register_tunables(BACKDROP_TUNABLES)
+            .register_tunables(MAIN_MENU_TUNABLES)
+            .register_tunables(THEME_TUNABLES)
+            .register_tunables(SIZE_TUNABLES)
+            .register_tunables(sf_ui::HUD_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);
@@ -146,6 +160,38 @@ mod tests {
             app.update();
             assert!((cell(&app) - want).abs() < 1e-6, "{} not {want}", cell(&app));
         }
+    }
+
+    /// A field of view kept in the profile applies at start, except in a benchmark or a screenshot run; there a change
+    /// in the menu still does.
+    #[test]
+    fn a_measured_run_ignores_the_kept_options() {
+        let fov = |measured: bool, picked: Option<f64>| {
+            let name = sf_camera::player::FOV_DEG.name();
+            let mut app = App::new();
+            app.add_plugins(sf_tunables_bevy::TunablesPlugin).register_tunables(sf_camera::player::TUNABLES);
+            let mut store = SettingsStore::new(&registry());
+            store.set(name, SettingValue::Float(100.0)).unwrap();
+            app.insert_resource(UiSettingsStore(store)).insert_resource(UiRegistryRes(UiRegistry::build(&RecordDb::new()).0));
+            app.add_plugins(PlayerOptionsPlugin);
+            if measured {
+                app.insert_resource(IgnoreKeptOptions);
+            }
+            app.finish();
+            app.cleanup();
+            app.update();
+            if let Some(v) = picked {
+                app.world_mut().resource_mut::<UiSettingsStore>().0.set(name, SettingValue::Float(v)).unwrap();
+                app.update();
+            }
+            app.update();
+            let t = app.world().resource::<Tunables>();
+            t.read(t.id_of(&sf_camera::player::FOV_DEG).unwrap())
+        };
+        let default = sf_camera::player::FOV_DEG.default_value();
+        assert!((fov(false, None) - 100.0).abs() < 1e-6);
+        assert!((fov(true, None) - default).abs() < 1e-6);
+        assert!((fov(true, Some(60.0)) - 60.0).abs() < 1e-6);
     }
 
     /// The automatic saves' rows show their tunables' defaults, and the player's choice reaches the save plugin.

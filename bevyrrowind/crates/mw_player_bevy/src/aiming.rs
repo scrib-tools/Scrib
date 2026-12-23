@@ -10,7 +10,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use mw_combat::sf_tunables::Def;
-use sf_action::ActionClass;
+use sf_action::{ActionClass, ClockTime};
 use sf_action_bevy::{ActionCharacter, LockAim, PlayerInput};
 use sf_camera::{AimParams, AimStage};
 use sf_camera_bevy::{AIM_TUNABLES, PlayerCamera};
@@ -26,8 +26,11 @@ use crate::combat::{ArmedClass, CombatTuning, PlayerCombat, Stance, Wielded, fac
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct PlayerAim {
     pub stage: AimStage,
-    /// The draw's share, 0 (not drawn) to 1 (full).
+    /// The draw's share, 0 (not drawn) to 1 (full). A launcher that is loaded again after each shot
+    /// (`sf_combat::DrawDef::reload`): how far that is, 1 ready.
     pub drawn: f32,
+    /// It is being loaded again.
+    pub reloading: bool,
     /// A lock has the shot, the body and the camera ([`AimStage::Draw`] only).
     pub locked: bool,
 }
@@ -39,10 +42,10 @@ impl PlayerAim {
         if self.locked { AimStage::Off } else { self.stage }
     }
 
-    /// The reticle's share, while there is one.
+    /// The reticle's share, while there is one: a shot is aimed or drawn, or the launcher is being loaded again.
     #[must_use]
     pub fn reticle(&self) -> Option<f32> {
-        (self.stage != AimStage::Off).then_some(self.drawn)
+        (self.stage != AimStage::Off || self.reloading).then_some(self.drawn)
     }
 }
 
@@ -103,7 +106,13 @@ fn decide(
                     own.locked = lock.is_some_and(|l| l.0.is_some());
                 }
                 let held = combatant.fight.draw.filter(|(m, _)| *m == character.state.mov);
-                own.drawn = draw.zip(held).map_or(0.0, |(d, (_, held))| d.share(held));
+                let loading = combatant.fight.reload(class.sheet.key);
+                own.reloading = loading.is_some();
+                own.drawn = match loading {
+                    Some(r) => r.share(),
+                    None if class.sheet.moves.moves.values().any(|m| m.draw.is_some_and(|d| d.reload > ClockTime::ZERO)) => 1.0,
+                    None => draw.zip(held).map_or(0.0, |(d, (_, held))| d.share(held)),
+                };
             }
             input.sampler.set_aim_view(own.by_view() != AimStage::Off);
             next = own;

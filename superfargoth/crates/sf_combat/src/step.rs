@@ -12,7 +12,7 @@ use sf_anim::{JointTracks, SocketTrack};
 use smallvec::SmallVec;
 
 use crate::difficulty::{DifficultyRow, damage_scale};
-use crate::fighter::{FightState, Fighter, Probe, SwingState};
+use crate::fighter::{FightState, Fighter, Probe, Reload, SwingState};
 use crate::hitstop::{HitStop, ticks};
 use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
@@ -339,6 +339,12 @@ pub enum CombatEvent {
         /// The rules' push on the defender's body, N·s (`Outcome::push`).
         #[serde(default)]
         push: f32,
+        /// `Outcome::raw`: the blow before the defender's guard, armour and resistances.
+        #[serde(default)]
+        raw: f32,
+        /// `Outcome::absorbed`: what the armour alone took off.
+        #[serde(default)]
+        absorbed: f32,
     },
     /// A sweep touched a defender inside its i-frames: no landing, the pair stays unspent.
     Evaded { attacker: CharacterId, defender: CharacterId, hit: u8 },
@@ -411,7 +417,8 @@ pub fn gate<R: CombatRules + ?Sized>(rules: &R, who: &Fighter, fight: &FightStat
     if fight.winded {
         s.insert(sf_action::ActionClass::Sprint);
     }
-    s
+    // A launcher being loaded again: nothing of its draw's classes until it is done.
+    fight.reloads.iter().filter(|r| r.moveset == who.moveset).fold(s, |s, r| s.union(r.classes))
 }
 
 struct Pending {
@@ -476,6 +483,17 @@ fn let_loose(ctx: &CombatCtx<'_>, u: &Unit<'_>, drawn: Option<(RuleKey, ClockTim
     least.min_by(f32::total_cmp)
 }
 
+/// A shot left `u`'s move: the draws that let it loose are refused for their `reload`.
+fn reload(ctx: &CombatCtx<'_>, u: &mut Unit<'_>) {
+    let moveset = u.fighter.moveset;
+    let Some(sheet) = ctx.movesets.sheets.get(&moveset) else { return };
+    for (m, d) in sheet.moves.moves.values().filter_map(|m| Some((m, m.draw?))) {
+        if d.loose == u.action.mov && d.reload > ClockTime::ZERO {
+            u.fight.start_reload(Reload { moveset, classes: m.classes, left: d.reload, len: d.reload });
+        }
+    }
+}
+
 /// Item 4: a combat move start begins its swing and charges its start cost; an opening hit window
 /// charges its row's stamina; a jump (a launch start) and sprinting cost the sheet's `costs` while
 /// a hostile is `near`; regen while open (not in a combat move, or past its first `Cancel(Move)`;
@@ -508,6 +526,7 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
             }
         }
     }
+    let mut shot = false;
     if let (Some(sw), Some(spec)) = (&mut u.fight.swing, spec)
         && sw.mov == u.action.mov
     {
@@ -522,12 +541,17 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
                 if row.source == HitSource::Shot && sw.plan.connects {
                     let hit = u8::try_from(i).unwrap_or(u8::MAX);
                     out.events.push(CombatEvent::ShotReleased { who: u.fighter.id, mov: sw.mov, hit, strength: sw.plan.strength });
+                    shot = true;
                 }
             }
         }
     } else {
         end_swing(ctx, u, out);
     }
+    if shot {
+        reload(ctx, u);
+    }
+    u.fight.advance_reloads();
     // Jump and sprint cost stamina only while a hostile is near (calm-world movement is free, ER);
     // a sprinting tick drains instead of regenerating.
     let mut costs = ctx.movesets.sheets.get(&u.fighter.moveset).map(|s| s.costs).unwrap_or_default();
@@ -879,7 +903,8 @@ fn region_of(ctx: &CombatCtx<'_>, moveset: MovesetKey, limb: Option<u16>) -> Opt
 }
 
 /// The difficulty's damage scale (C28) on a contact's health damage and its packet: after the
-/// rules, so every rules set (classic included) gets it; between a player and a non-player only.
+/// rules, so every rules set (classic included) gets it; between a player and a non-player only. `raw` and `absorbed`
+/// stay the rules' own: gear does not wear faster on a harder setting.
 fn scale_by_difficulty(outcome: &mut crate::rules::Outcome, row: Option<&DifficultyRow>, attacker_player: bool, defender_player: bool) {
     let Some(row) = row else { return };
     let scale = damage_scale(row, attacker_player, defender_player);
@@ -1101,7 +1126,7 @@ fn land<R: CombatRules + ?Sized>(
     }
     let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

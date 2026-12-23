@@ -117,6 +117,7 @@ pub fn base_record_db() -> RecordDb {
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
+    sf_ai::register_move_kinds(&mut db).expect("move kind registers once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     sf_crime::challenge::register_kinds(&mut db).expect("challenge kinds register once");
@@ -139,8 +140,10 @@ pub fn base_record_db() -> RecordDb {
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
+    mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
+    sf_audio::register_kinds(&mut db).expect("music kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -529,6 +532,7 @@ impl ContentAdapter for MwAdapter {
         mw_ai::schedules::register_schedule_kinds(db).expect("schedule kinds register once");
         // What world changes concern NPCs (`sf.ai.concern_kind`, `sf.ai.concern_feed`; any mod may patch them).
         sf_ai::register_concern_kinds(db).expect("concern kinds register once");
+        sf_ai::register_move_kinds(db).expect("move kind registers once");
         // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
         // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
@@ -563,6 +567,8 @@ impl ContentAdapter for MwAdapter {
         sf_effects::page::register_kinds(db).expect("book section kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
+        // How potions made in play look and sound (`mw.brewing`; any mod may patch it, crafting-adapter.md "Alchemy").
+        mw_crafting::brewing::register_kind(db).expect("brewing kind registers once");
         // What a landed hit feels and looks like (`sf.combat.hit_feel`; any mod may add or patch rows, combat-hit-feel.md).
         register_hit_feel_kind(db).expect("hit feel kind registers once");
         // What may lie behind the main menu (`ui.backdrop`; any mod may add or patch them, menus.md section 2).
@@ -573,6 +579,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
+        // Which music when (`sf.audio.music`; any mod may add or patch moods, audio.md "Moods").
+        sf_audio::register_kinds(db).expect("music kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

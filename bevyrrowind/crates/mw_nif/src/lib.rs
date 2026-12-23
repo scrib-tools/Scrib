@@ -17,6 +17,7 @@
 pub mod anim;
 pub mod census;
 pub mod coords;
+mod damage;
 pub mod kf;
 mod material;
 pub mod particles;
@@ -137,6 +138,8 @@ pub struct Mesh {
 pub enum ModelError {
     Parse(std::io::Error),
     NoRoots,
+    /// Parsed, but following it would hang or overflow; says why.
+    Damaged(&'static str),
 }
 
 impl std::fmt::Display for ModelError {
@@ -144,6 +147,7 @@ impl std::fmt::Display for ModelError {
         match self {
             Self::Parse(e) => write!(f, "invalid NIF: {e}"),
             Self::NoRoots => f.write_str("NIF has no root objects"),
+            Self::Damaged(why) => write!(f, "damaged NIF: {why}"),
         }
     }
 }
@@ -157,7 +161,10 @@ pub fn load(bytes: &[u8]) -> Result<Model, ModelError> {
 
 /// Parses NIF bytes without converting them.
 pub fn parse(bytes: &[u8]) -> Result<NiStream, ModelError> {
-    NiStream::from_bytes(bytes).map_err(ModelError::Parse)
+    damage::check_size(bytes)?;
+    let stream = NiStream::from_bytes(bytes).map_err(ModelError::Parse)?;
+    damage::check(&stream)?;
+    Ok(stream)
 }
 
 /// Converts a parsed NIF stream.
@@ -165,6 +172,7 @@ pub fn convert(mut stream: NiStream) -> Result<Model, ModelError> {
     if stream.roots.is_empty() {
         return Err(ModelError::NoRoots);
     }
+    damage::check(&stream)?;
     let had_skin = stream.objects_of_type::<NiGeometry>().any(|g| !g.skin_instance.is_null());
     let raw_skins = if had_skin { skin::raw_skins(&stream) } else { HashMap::new() };
     if had_skin {

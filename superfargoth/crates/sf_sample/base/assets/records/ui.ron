@@ -7,6 +7,10 @@
   define(kind: "ui.screen", id: "dialogue", value: (layer: Menu, pause: WhileOpen, implementation: Template("dialogue"))),
   // After a death; the game goes on behind it.
   define(kind: "ui.screen", id: "death", value: (layer: Menu, implementation: Template("death"))),
+  // The main menu, before a game; the pause menu; the list of saves over either.
+  define(kind: "ui.screen", id: "main_menu", value: (layer: Menu, pause: WhileOpen, implementation: Template("main_menu"))),
+  define(kind: "ui.screen", id: "pause", value: (layer: Menu, pause: WhileOpen, implementation: Template("pause"))),
+  define(kind: "ui.screen", id: "saveload", value: (layer: Menu, pause: WhileOpen, implementation: Template("saveload"))),
   // `modern` is the engine's default theme id.
   define(kind: "ui.theme", id: "modern", value: (name: "theme-modern", stylesheet: "ui/theme.css")),
 ]

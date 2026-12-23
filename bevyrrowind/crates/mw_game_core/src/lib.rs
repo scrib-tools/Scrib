@@ -12,3 +12,7 @@ pub mod player;
 pub mod scenes;
 
 pub use errors::shipped_errors;
+
+/// A dev build (the app's `dev` feature turns on this crate's): for what only a developer may do in a real run.
+// tunables: const (format: which build this is)
+pub const DEV: bool = cfg!(feature = "dev");

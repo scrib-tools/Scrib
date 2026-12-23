@@ -165,18 +165,23 @@ impl Life {
         let w = self.world();
         let traveler = w.query_filtered::<Entity, With<mw_doors_bevy::DoorUser>>().single(w).unwrap();
         let to = Location::new(to, WorldPos::new(IVec3::ZERO, Vec3::new(4.0, 2.0, 0.0)));
-        w.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+        w.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false, party: false });
         self.until("through the door", move |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0.as_ref() == Some(&to.worldspace) && quiet(w));
     }
 
     fn rest(&mut self) {
+        self.ask_rest();
+        self.until("rested", |w| waiting::<RestEnded>(w) > 0);
+        self.until("up again", |w| w.resource::<RestPending>().0.is_none() && quiet(w) && w.query::<&RestScreen>().iter(w).count() == 0);
+    }
+
+    /// The rest screen, and two hours chosen on it.
+    fn ask_rest(&mut self) {
         self.world().write_message(RestOpen { bed: true });
         self.until("asked how long", |w| w.query::<&RestScreen>().iter(w).count() == 1);
         let w = self.world();
         let screen = w.query_filtered::<Entity, With<RestScreen>>().single(w).unwrap();
         w.write_message(RestScreenEvent { screen, choice: RestChoice::Wait, hours: 2 });
-        self.until("rested", |w| waiting::<RestEnded>(w) > 0);
-        self.until("up again", |w| w.resource::<RestPending>().0.is_none() && quiet(w) && w.query::<&RestScreen>().iter(w).count() == 0);
     }
 
     /// Dies; the death screen's `choice`.
@@ -322,4 +327,23 @@ fn leaving_during_a_fade_leaves_no_black_screen() {
     assert_eq!(blacks(life.world()), 0, "the main menu is under the fade's black");
     life.begin(CONTINUE);
     assert_eq!(blacks(life.world()), 0, "the next world is under the fade's black");
+}
+
+/// Back to the main menu while the screen darkens for a rest, without the exit save: the rest goes with the world. The next
+/// load must not pass it.
+#[test]
+fn a_rest_cut_short_by_the_main_menu_is_not_given_later() {
+    let roots = Roots::new();
+    let mut life = Life::new(&roots.path("rest"));
+    life.begin(NEW_GAME);
+    life.save();
+    life.world().resource_mut::<sf_save_bevy::SaveOnExit>().on = false;
+    life.ask_rest();
+    life.until("darkening for the rest", |w| blacks(w) == 1);
+    assert!(life.world().resource::<RestPending>().0.is_some(), "the rest still waits for its cut");
+    life.leave();
+    assert!(life.world().resource::<RestPending>().0.is_none(), "the main menu keeps the rest");
+    let mut reader = life.world().resource::<Messages<RestEnded>>().get_cursor_current();
+    life.begin(CONTINUE);
+    assert_eq!(reader.read(life.world().resource::<Messages<RestEnded>>()).count(), 0, "Continue gives the old rest");
 }

@@ -56,6 +56,9 @@ serde.workspace = true
 # `ai_ambient.rs` (AI27d3): the free time's keys and rules (`AmbientInput`, `AiAmbient`).
 # `level/sparring_drinks` (C32): the host player's id for the inventory's use request.
 sf_action.workspace = true
+# The panel's weapon choice (`level/pack.rs`); already in the graph through `mw_rpg_bevy`.
+mw_rpg.workspace = true
+sf_rpg.workspace = true
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # `level/steps.rs` (MQ19): the step list's clips (root track, first-frame pose for the join log).
@@ -115,6 +118,7 @@ sf_render_order_bevy.workspace = true
 # The rock lab (`level:rock-lab`, rockgen RG-3).
 sf_rockgen.workspace = true
 sf_rockgen_bevy.workspace = true
+sf_scatter_bevy.workspace = true
 sf_save_bevy.workspace = true
 # The teardown ends a trip under way; already in the graph through `mw_rpg_bevy`.
 sf_travel_bevy.workspace = true
@@ -153,6 +157,8 @@ sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The lines a scene's console buttons run parse as scripts.
+mw_script.workspace = true
 # `main_menu.rs` tests: the report of the shipped sheet; already in the graph through `sf_ui_screens`.
 sf_ui_css.workspace = true
 # `level/effects_tests.rs`: the shipped effect files; already in the graph through `mw_fx_bevy`.
@@ -163,11 +169,8 @@ sf_death_bevy.workspace = true
 mw_effects.workspace = true
 # The shared real-install fixture, loaded once per test process (crate-splits.md section 3).
 mw_testkit.workspace = true
-# The inventory scene's proof (`level/inventory_lab_tests.rs`); already in the graph through `mw_rpg_bevy`.
-mw_rpg.workspace = true
 # The sparring lab's fall-ledge reach test (`mw_stats::fall_outcome`); already in the graph through `mw_rpg`.
 mw_stats.workspace = true
-sf_rpg.workspace = true
 sf_ui_inventory.workspace = true
 # `terrain_blend_reach_tests`: the bake's cell tables and chains (what stands around the scene's camera).
 sf_scene.workspace = true

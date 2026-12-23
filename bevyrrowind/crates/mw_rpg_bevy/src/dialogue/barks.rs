@@ -125,8 +125,8 @@ impl BarkSettings {
     }
 }
 
-/// Registers the host (called by `dialogue::add`).
-pub(crate) fn add(app: &mut App) {
+/// Registers the host (called by `dialogue::add`; needs the [`Rpg`] resource).
+pub fn add(app: &mut App) {
     bind_settings(app);
     let hz = app.world().get_resource::<Time<Fixed>>().map_or(DEFAULT_TICK_HZ, fixed_hz);
     let settings = *app.world().resource::<BarkSettings>();

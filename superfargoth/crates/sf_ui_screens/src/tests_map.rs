@@ -1,9 +1,13 @@
 //! The map (`map_screen.rs`): the arrow and the target sit where the world says, tiles fill the screen, drag and zoom move it.
 
-use sf_map::{MapLayer, MapLayerId, MapParams, Rect2, RevealGrid, TileId};
+use bevy::math::CompassOctant;
+use bevy::picking::events::PointerPress;
+use bevy::picking::pointer::PointerButton;
+use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2, RevealGrid, TileId};
+use sf_ui_bevy::{Device, InputMode, UiNavEvent};
 
 use super::*;
-use crate::{MapLabel, MapScreen, MapScreenParts, MapTiles};
+use crate::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
 
 /// 4 km square, 1 m a pixel: five levels.
 fn layer() -> MapLayer {
@@ -281,4 +285,137 @@ fn the_notice_stands_on_a_plate_and_an_empty_one_is_gone() {
     assert_eq!(plate(&mut ui), (Display::Flex, ScreenColors::default().panel));
     change(&mut ui, root, |s| s.notice.clear());
     assert_eq!(plate(&mut ui).0, Display::None);
+}
+
+/// What the screen asked for since the last call; the messages are gone after it.
+fn asked(ui: &mut Ui) -> Vec<MapIntent> {
+    ui.world_mut().resource_mut::<Messages<MapScreenEvent>>().drain().map(|e| e.intent).collect()
+}
+
+/// A right press on the map's surface, `at` UI pixels, as the picking backend sends it.
+fn right_press(ui: &mut Ui, root: Entity, at: Vec2) {
+    let (mut pointer, hit) = pointer_hit(ui);
+    pointer.position = at;
+    let entity = parts(ui, root).surface;
+    ui.world_mut().trigger(PointerPress { entity, pointer, hit, button: PointerButton::Secondary, count: 1 });
+}
+
+/// The app's part: what was asked is done.
+fn answer(ui: &mut Ui, root: Entity) -> Vec<MapIntent> {
+    let asked = asked(ui);
+    for intent in &asked {
+        change(ui, root, |s| match *intent {
+            MapIntent::Pin(at) => s.pins.push((PinId(7), at)),
+            MapIntent::Unpin(id) => s.pins.retain(|p| p.0 != id),
+        });
+    }
+    asked
+}
+
+/// As [`Ui::tap`], short enough that what was asked can still be read.
+fn confirm(ui: &mut Ui) {
+    for down in [true, false] {
+        ui.set_button(GamepadButton::South, down);
+        ui.frames(1);
+    }
+}
+
+fn on_screen(ui: &Ui, root: Entity, world: Vec2) -> Vec2 {
+    let s = ui.world().get::<MapScreen>(root).unwrap();
+    s.view().world_to_screen(world, s.viewport())
+}
+
+#[test]
+fn a_right_press_pins_the_spot_and_again_removes_it() {
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", screen());
+    let spot = Vec2::new(420.0, -260.0);
+    let at = on_screen(&ui, root, spot);
+    right_press(&mut ui, root, at);
+    let made = answer(&mut ui, root);
+    assert!(matches!(made[..], [MapIntent::Pin(p)] if p.distance(spot) < 0.5), "{made:?}");
+    let drawn: Vec<_> = parts(&ui, root).pins().collect();
+    let &[(id, node)] = &drawn[..] else { panic!("{drawn:?}") };
+    assert!(middle(&ui, node).distance(at) < 1.5, "{} at {at}", middle(&ui, node));
+    // It stays on its land when the map moves, and is taken away where it is now.
+    change(&mut ui, root, |s| s.pan(Vec2::new(-60.0, 30.0)));
+    let moved = on_screen(&ui, root, spot);
+    assert!(moved.distance(at) > 50.0 && middle(&ui, node).distance(moved) < 1.5);
+    right_press(&mut ui, root, moved + Vec2::new(3.0, 0.0));
+    assert_eq!(answer(&mut ui, root), [MapIntent::Unpin(id)]);
+    assert_eq!(parts(&ui, root).pins().count(), 0);
+    assert!(ui.world().get_entity(node).is_err(), "its node is gone");
+}
+
+#[test]
+fn confirm_pins_the_middle() {
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", screen());
+    confirm(&mut ui);
+    let made = answer(&mut ui, root);
+    assert!(matches!(made[..], [MapIntent::Pin(p)] if p.distance(Vec2::new(300.0, -200.0)) < 0.5), "{made:?}");
+    ui.frames(1);
+    let word = |ui: &Ui| ui.text_of(parts(ui, root).hint().1);
+    assert_eq!(word(&ui), "Remove pin", "what the next press does");
+    confirm(&mut ui);
+    assert_eq!(answer(&mut ui, root), [MapIntent::Unpin(PinId(7))]);
+    ui.frames(1);
+    assert_eq!(word(&ui), "Pin");
+}
+
+#[test]
+fn a_press_off_the_land_does_nothing() {
+    let mut ui = Ui::new();
+    // A strip: zoomed out it does not fill the screen, so there is something beside it.
+    let mut s = screen();
+    s.layer.bounds_m = Rect2::new(Vec2::new(-2048.0, -100.0), Vec2::new(2048.0, 100.0));
+    s.here = Some((Vec2::ZERO, 0.0));
+    let root = ui.open("lockpick", s);
+    change(&mut ui, root, |s| s.zoom(-20.0, None));
+    let off = Vec2::new(ui.world().get::<MapScreen>(root).unwrap().viewport().x * 0.5, 2.0);
+    let world = { let s = ui.world().get::<MapScreen>(root).unwrap(); s.view().screen_to_world(off, s.viewport()) };
+    assert!(world.y.abs() > 100.0, "beside the land: {world}");
+    right_press(&mut ui, root, off);
+    assert_eq!(asked(&mut ui), []);
+    // The left button drags: it pins nothing.
+    let (mut pointer, hit) = pointer_hit(&mut ui);
+    pointer.position = on_screen(&ui, root, Vec2::ZERO);
+    let entity = parts(&ui, root).surface;
+    ui.world_mut().trigger(PointerPress { entity, pointer, hit, button: PointerButton::Primary, count: 1 });
+    assert_eq!(asked(&mut ui), []);
+}
+
+#[test]
+fn the_ring_is_there_only_without_a_mouse() {
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", screen());
+    let ring = parts(&ui, root).ring;
+    let hint = |ui: &Ui| ui.text_of(parts(ui, root).hint().0);
+    let notch = |ui: &mut Ui| {
+        ui.world_mut().write_message(bevy::input::mouse::MouseWheel {
+            unit: bevy::input::mouse::MouseScrollUnit::Line,
+            x: 0.0,
+            y: 1.0,
+            window: Entity::PLACEHOLDER,
+            phase: bevy::input::touch::TouchPhase::Moved,
+        });
+        ui.frames(2);
+    };
+    let mouse = hint(&ui);
+    assert!(!shown(&ui, ring) && mouse.contains("Mouse"), "a mouse until told otherwise: {mouse}");
+    ui.tap(GamepadButton::DPadRight);
+    let pad = hint(&ui);
+    assert!(shown(&ui, ring) && !pad.is_empty() && pad != mouse, "{pad}");
+    let size = ui.world().get::<MapScreen>(root).unwrap().viewport();
+    assert!(middle(&ui, ring).distance(size * 0.5) < 1.5, "around the middle");
+    notch(&mut ui);
+    assert!(!shown(&ui, ring), "the mouse again");
+    assert_eq!(hint(&ui), mouse);
+    // The keyboard's own directions: the device stays the same, the ring comes.
+    ui.world_mut().write_message(UiNavEvent { screen: "lockpick".into(), direction: CompassOctant::East, repeated: false });
+    ui.frames(2);
+    assert_eq!(ui.world().resource::<InputMode>().0, Device::Kbm);
+    assert!(shown(&ui, ring));
+    let keys = hint(&ui);
+    assert!(!keys.is_empty() && keys != mouse && keys != pad, "{keys}");
 }

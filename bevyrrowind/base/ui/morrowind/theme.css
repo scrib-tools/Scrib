@@ -16,6 +16,8 @@
     --mw-frame-thin: rgb(96, 78, 48);
     /* A row that cannot be picked: the ini's `disabled` hardly differs from `normal`. */
     --mw-dead: rgb(110, 102, 84);
+    /* What taking would steal: the prompt, a container's heading and its Take all. */
+    --mw-owned: rgb(236, 96, 78);
     font-family: "Mystic Cards";
     font-size: 20px;
     color: var(--mw-normal);
@@ -424,6 +426,9 @@
 
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
+.sf-craft-item.matches,
+.sf-compose-option.marked,
+.sf-compose-entry.open,
 .sf-journal-tab.selected,
 .sf-journal-filter.selected,
 .sf-journal-row.selected {
@@ -496,6 +501,13 @@
 #sf-hud-compass-heading,
 #sf-hud-prompt-text {
     color: var(--mw-normal);
+}
+
+.sf-hud-prompt.owned #sf-hud-prompt-text,
+.sf-hud-prompt.owned #sf-hud-prompt-secondary,
+.sf-container-pane.owned #sf-container-pane-title,
+.sf-container-take-all.owned {
+    color: var(--mw-owned);
 }
 
 #sf-hud-crosshair {
@@ -636,10 +648,20 @@
 :root {
     --map-cover: rgb(226, 208, 168);
     --map-ink: rgb(20, 20, 26);
+    --map-pin: rgb(176, 44, 34);
 }
 
 .sf-map-cover {
     -bevy-image-color: var(--map-cover);
+}
+
+.sf-map-pin {
+    background-color: var(--map-pin);
+    border-color: var(--map-ink);
+}
+
+.sf-map-middle {
+    border-color: var(--map-ink);
 }
 
 .sf-map-name {

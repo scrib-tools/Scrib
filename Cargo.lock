@@ -5104,6 +5104,7 @@ dependencies = [
 name = "mw_audio_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_audio",
@@ -5117,26 +5118,38 @@ dependencies = [
  "mw_actors",
  "mw_anim",
  "mw_audio",
+ "mw_base",
+ "mw_boot_bevy",
  "mw_doors_bevy",
+ "mw_game_core",
  "mw_interaction",
+ "mw_records",
  "mw_rpg",
+ "mw_rpg_bevy",
  "mw_walkers_bevy",
  "mw_world",
  "sf_action_bevy",
+ "sf_ai",
+ "sf_ai_bevy",
  "sf_anim",
  "sf_anim_bevy",
  "sf_audio",
  "sf_audio_bevy",
  "sf_character",
  "sf_character_bevy",
+ "sf_combat_bevy",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_death_bevy",
+ "sf_ids",
  "sf_interaction_bevy",
  "sf_records",
  "sf_rpg",
+ "sf_save_bevy",
  "sf_script",
  "sf_script_bevy",
+ "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
@@ -5293,6 +5306,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_crafting"
+version = "0.1.0"
+dependencies = [
+ "mw_effects",
+ "mw_stats",
+ "serde",
+ "sf_records",
+ "tes3",
+]
+
+[[package]]
 name = "mw_crime"
 version = "0.1.0"
 dependencies = [
@@ -5320,6 +5344,7 @@ dependencies = [
  "bevy_log",
  "bevy_math",
  "bevy_time",
+ "bevy_transform",
  "glam 0.33.12",
  "mw_ai",
  "mw_base",
@@ -5358,6 +5383,7 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
+ "sf_ui_inventory",
  "sf_ui_screens",
  "sf_vfs",
  "sf_world",
@@ -5493,6 +5519,7 @@ dependencies = [
  "sf_anim",
  "sf_app_bevy",
  "sf_atmos_bevy",
+ "sf_audio",
  "sf_bigworld",
  "sf_calendar",
  "sf_camera_bevy",
@@ -5518,6 +5545,7 @@ dependencies = [
  "sf_rockgen",
  "sf_rockgen_bevy",
  "sf_save_bevy",
+ "sf_scatter_bevy",
  "sf_scenekit_bevy",
  "sf_shore",
  "sf_sky_bevy",
@@ -5689,6 +5717,7 @@ dependencies = [
  "mw_rpg",
  "mw_rpg_bevy",
  "mw_saves_bevy",
+ "mw_script",
  "mw_scripts_bevy",
  "mw_stats",
  "mw_testkit",
@@ -5751,6 +5780,7 @@ dependencies = [
  "sf_rockgen_bevy",
  "sf_rpg",
  "sf_save_bevy",
+ "sf_scatter_bevy",
  "sf_scene",
  "sf_scene_bevy",
  "sf_scenekit_bevy",
@@ -5940,6 +5970,7 @@ dependencies = [
  "dirs",
  "mw_ai",
  "mw_base",
+ "mw_crafting",
  "mw_install",
  "mw_records",
  "mw_rpg",
@@ -5948,6 +5979,7 @@ dependencies = [
  "mw_world",
  "semver",
  "sf_ai",
+ "sf_audio",
  "sf_base",
  "sf_calendar",
  "sf_combat",
@@ -6018,8 +6050,10 @@ dependencies = [
  "bevy_transform",
  "bevy_window",
  "mw_actors",
+ "mw_actors_bevy",
  "mw_ai",
  "mw_anim",
+ "mw_bake",
  "mw_base",
  "mw_boot_bevy",
  "mw_combat",
@@ -6059,6 +6093,7 @@ dependencies = [
  "sf_mods",
  "sf_nav",
  "sf_nav_bevy",
+ "sf_nav_recast",
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",
@@ -6162,6 +6197,7 @@ dependencies = [
  "mw_boot_bevy",
  "mw_combat",
  "mw_controls_bevy",
+ "mw_crafting",
  "mw_crime",
  "mw_effects",
  "mw_game_core",
@@ -6258,6 +6294,7 @@ dependencies = [
  "mw_game_core",
  "mw_install",
  "mw_interaction",
+ "mw_interaction_bevy",
  "mw_player_bevy",
  "mw_records",
  "mw_rpg",
@@ -6285,6 +6322,7 @@ dependencies = [
  "sf_crime_bevy",
  "sf_death_bevy",
  "sf_effects_bevy",
+ "sf_interaction_bevy",
  "sf_map",
  "sf_map_bevy",
  "sf_physics_bevy",
@@ -6518,6 +6556,7 @@ dependencies = [
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
+ "sf_worldgen",
  "tes3",
  "workspace-hack",
 ]
@@ -8567,7 +8606,9 @@ dependencies = [
 name = "sf_audio"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sf_records",
+ "sf_tunables",
 ]
 
 [[package]]
@@ -8589,6 +8630,7 @@ dependencies = [
  "sf_diag_bevy",
  "sf_physics_bevy",
  "sf_records",
+ "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_vfs",
@@ -9013,6 +9055,7 @@ dependencies = [
  "bevy_diagnostic",
  "bevy_ecs",
  "bevy_image",
+ "bevy_log",
  "bevy_mesh",
  "bevy_pbr",
  "bevy_platform",
@@ -9022,6 +9065,8 @@ dependencies = [
  "log",
  "serde_json",
  "sf_diag",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "tempfile",
  "workspace-hack",
 ]
@@ -9788,6 +9833,7 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_app_bevy",
  "sf_base",
  "sf_camera",
  "sf_camera_bevy",
@@ -9807,6 +9853,7 @@ dependencies = [
  "sf_rpg",
  "sf_rpg_ui",
  "sf_save",
+ "sf_save_bevy",
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_tunables",
@@ -9818,6 +9865,7 @@ dependencies = [
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
+ "tempfile",
  "toml",
  "workspace-hack",
 ]
@@ -9873,6 +9921,32 @@ dependencies = [
  "sf_world",
  "tempfile",
  "thiserror 2.0.21",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_scatter_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_time",
+ "sf_coords",
+ "sf_model",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "sf_worldgen",
  "workspace-hack",
 ]
 
