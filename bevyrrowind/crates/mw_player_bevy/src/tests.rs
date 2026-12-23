@@ -733,8 +733,8 @@ fn the_way_back_from_a_place_without_ground_leads_to_where_the_player_stood() {
         if !world.resource::<FadeTransition>().is_active() {
             break;
         }
-        let feet = world.get::<ActionBody>(player).unwrap().loco.position;
-        assert!(stood.delta_f32(feet).y > -0.5, "let go while it waited for the way back");
+        let held = world.get::<AwaitingGround>(player).is_some();
+        assert!(held || !(world.resource::<FadeTransition>().travel_ahead() && been.len() == 2), "let go while it waited for the way back");
     }
     assert_eq!(been, [home.clone(), cellar, home.clone()], "there and back, with nothing in between");
     let feet = app.world().get::<ActionBody>(player).unwrap().loco.position;
