@@ -28,9 +28,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
-- **A closed screen runs nothing**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!`; its systems go `.in_set(Open::<Row>)`, and one
-  condition answers for all while none is open. A message a screen's input reads goes into `Arrived`, or the opened screen answers to the press
+- **A closed screen runs nothing**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!`; its systems go `.in_set(Open::<Row>)`, one
+  condition per screen (22 a frame). A message a screen's input reads goes into `Arrived`, or the opened screen answers to the press
   that opened it. The HUD's parts run on a change of what they show.
+- **The UI at rest starts two systems** of `sf_ui_bevy`: `track_input_mode` and the fallback fonts (Bevy empties its font collection and tells nobody).
+  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
+  A new system there gets one too, or `tests_idle.rs` `at_rest_no_system_starts` names it.
 - **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
   Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
   the word as it is. No list in the game. One more word = field, row, line in the game's `.ftl`; without the row the crate does not compile, without the
@@ -198,7 +201,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
   (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.
 - **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
-  `read_key_names` (Windows layout, real window only) and `learn_key_names`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
+  `read_key_names` (Windows layout, real window only) and `learn_key_name`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
 - **Reserved inputs:** `Keymap::reserve("ui", "mouse:Left")` (`sf_ui_bevy/src/actions.rs`): no menu action takes the click; a
   saved binding that has it falls back to its default, a capture waits for another input.
 - **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and

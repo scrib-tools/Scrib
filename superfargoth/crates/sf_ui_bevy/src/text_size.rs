@@ -28,14 +28,24 @@ impl Plugin for TextSizePlugin {
                     .before(bevy_ui::UiSystems::Content)
                     .before(detect_text_needs_rerender),
             )
-            .add_systems(First, restore_text)
-            .add_systems(PostUpdate, enlarge_text.in_set(UiTextSizeSystems));
+            .add_systems(First, restore_text.run_if(is_lent))
+            .add_systems(PostUpdate, enlarge_text.run_if(lends).in_set(UiTextSizeSystems));
     }
 }
 
 /// The factor the texts were last drawn with.
 #[derive(Resource)]
 struct Lent(f32);
+
+/// Run condition of [`restore_text`].
+fn is_lent(lent: Res<Lent>) -> bool {
+    !is_own(lent.0)
+}
+
+/// Run condition of [`enlarge_text`]: the texts are drawn larger or smaller, or were until now.
+fn lends(settings: Res<UiSettings>, lent: Res<Lent>) -> bool {
+    !is_own(settings.text_scale) || !is_own(lent.0)
+}
 
 /// A text's own size and the one lent to it, while it is lent.
 #[derive(Component, Clone, Copy, Debug)]

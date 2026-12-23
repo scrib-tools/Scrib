@@ -39,7 +39,7 @@ fn any_script() -> Script {
 
 /// Keeps the collection's fallback lists equal to [`FallbackFonts`] (Bevy empties the collection when any font asset is
 /// dropped) and lays every text out again when they change.
-fn register_fallback_fonts(
+pub(crate) fn register_fallback_fonts(
     fallback: Res<FallbackFonts>,
     fonts: Res<Assets<Font>>,
     mut font_cx: ResMut<FontCx>,
