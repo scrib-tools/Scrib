@@ -143,7 +143,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `backstep` (`pose:backstep`) on a neutral Shift tap. **Roll by load** (C27, `combat-load.md`): a sheet move's
   `load: [..]` (`Entry::load`) starts only in those `LoadClass`es (else `Refused::Load`); the combat gate classifies the
   content's `EquipLoad` ratio by `CombatLoadTiers` (`combat.load.*` 0.30 / 0.70 / 1.0) into `ActionLoad` -> `Sense::load`
-  each tick (absent = Light). Sheets with no `load` roll as before. **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
+  each tick (absent = Light). Sheets with no `load` roll as before. **A fighter's weapon** shows from its first target to its demotion
+  (`bring_out`, `mw_player_bevy/src/npc_fighters.rs`). **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and

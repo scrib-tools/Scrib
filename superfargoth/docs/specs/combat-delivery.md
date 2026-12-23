@@ -338,6 +338,8 @@ Classic content may set melee `spare_allies: false`.
     melee weapon. The quiver outlives a demotion, is not in the corpse's loot and is not saved.
   - **Skill**: `bow.ron` and `crossbow.ron` leave it to `combat.npc.skill.default` (0.5): +-3 degrees on a standing target, about 0.8 m at 15 m.
   - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`. World NPCs are not armed yet (slice 5).
+  - **The weapon shows** (S8 slice 5, first part, 2026-12-23; decided by the agents, owner to confirm; never seen; no switch, melee and
+    creatures too): in the hand from a fighter's first target to its demotion, a corpse keeps it. No draw clip plays yet.
 - **Not yet**: line of sight, allies in the way, dodging out of a draw, out of ammunition, melee when crowded (plan slices 4-6).
 
 - **Band**: ranged picker rows (combat-npc.md "Move picker") use `band: (min_m, max_m)` from the projectile's reach
