@@ -66,18 +66,32 @@ pub(super) enum Dropped {
     Pool,
 }
 
-/// The ground on the fine lattice, read once per cell.
+/// The ground on the fine lattice, read once per cell, or on one of twice, four times... the cell ([`Self::set_step`]).
 pub(super) struct Ground<'a> {
     pub input: &'a NetworkInput<'a>,
+    /// The cell in use: the fine one, doubled `step` times.
     pub cell: f64,
+    fine: f64,
+    step: u8,
+    /// By fine node, whatever the step: all the ground there is to compare a kept water by.
     seen: Map<Node, f64>,
+    /// Beds of the coarse nodes in use, made of `seen`.
+    coarse: Map<Node, f64>,
     /// Inflows that bring no water, by their place in the list, and why ([`pour`]).
     pub dropped: Vec<(Dropped, NetworkError)>,
 }
 
 impl<'a> Ground<'a> {
     pub fn new(input: &'a NetworkInput<'a>, cell: f64) -> Self {
-        Self { input, cell, seen: Map::default(), dropped: Vec::new() }
+        Self { input, cell, fine: cell, step: 0, seen: Map::default(), coarse: Map::default(), dropped: Vec::new() }
+    }
+
+    /// From here on a cell is the fine one doubled `step` times, and so is every node asked for.
+    #[cfg_attr(not(test), allow(dead_code))] // the coarse start, next
+    pub fn set_step(&mut self, step: u8) {
+        self.cell = self.fine * f64::from(1 << step);
+        self.step = step;
+        self.coarse.clear();
     }
 
     /// Centre of a square of 2^`level` fine cells.
@@ -90,15 +104,28 @@ impl<'a> Ground<'a> {
         ((p.x / self.cell).floor() as i32, (p.y / self.cell).floor() as i32)
     }
 
-    /// `None` where the world ends.
+    /// `None` where the world ends. A coarse cell has the mean bed of its fine ones, as a big cell of a grid does, and lies
+    /// outside the world where most of them do. The ground itself is only ever asked at the fine middles: what stands in the
+    /// water was made for cells of that size, and a kept water is compared there.
     pub fn bed(&mut self, node: Node) -> Option<f64> {
-        let (ground, cell) = (self.input.ground, self.cell);
-        Some(*self.seen.entry(node).or_insert_with(|| height(ground, node, cell))).filter(|b| !b.is_nan())
+        let (ground, cell, step) = (self.input.ground, self.fine, self.step);
+        let mut fine = |node: Node| *self.seen.entry(node).or_insert_with(|| height(ground, node, cell));
+        let bed = if step == 0 {
+            fine(node)
+        } else {
+            *self.coarse.entry(node).or_insert_with(|| {
+                let size = 1_i32 << step;
+                let beds = (0..size * size).map(|k| fine((node.0 * size + k % size, node.1 * size + k / size))).filter(|b| !b.is_nan());
+                let (sum, count) = beds.fold((0.0, 0), |(sum, count), b| (sum + b, count + 1));
+                if 2 * count < size * size { f64::NAN } else { sum / f64::from(count) }
+            })
+        };
+        Some(bed).filter(|b| !b.is_nan())
     }
 
     /// Where the ground was looked at: what the water depends on.
     pub fn tiles(&self) -> Vec<GroundTile> {
-        GroundTile::of(self.cell, self.seen.keys())
+        GroundTile::of(self.fine, self.seen.keys())
     }
 
     /// The level water is held at in `node` by an outlet.
@@ -523,4 +550,40 @@ fn faces(cells: &[Cell], index: &Map<(u8, Node), u32>, levels: u8, cuts: &Map<Ed
         }
     }
     (faces, falls)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_coarse_bed_is_the_mean_of_its_fine_ones_and_reads_the_ground_nowhere_else() {
+        // The world ends at x = 3.
+        let asked = std::sync::Mutex::new(Vec::new());
+        let ground = |p: DVec2| {
+            asked.lock().unwrap().push(p);
+            (p.x < 3.0).then_some(p.x + 10.0 * p.y)
+        };
+        let input = NetworkInput { ground: &ground, inflows: &[], outlets: &[], pools: &[] };
+        let mut fine = Ground::new(&input, 0.5);
+        let mut coarse = Ground::new(&input, 0.5);
+        for step in [1_u8, 2] {
+            coarse.set_step(step);
+            let size = 1_i32 << step;
+            for n in [(0, 0), (1, -1), (-2, 3), (2, 0), (3, 0)] {
+                let beds: Vec<f64> = (0..size * size).filter_map(|k| fine.bed((n.0 * size + k % size, n.1 * size + k / size))).collect();
+                let count = i32::try_from(beds.len()).unwrap();
+                let want = (2 * count >= size * size).then(|| beds.iter().sum::<f64>() / f64::from(count));
+                let got = coarse.bed(n);
+                assert!(got.is_some() == want.is_some() && got.zip(want).is_none_or(|(a, b)| (a - b).abs() < 1e-12), "step {step} at {n:?}: {got:?} for {want:?}");
+            }
+            assert_eq!(coarse.centre((0, 0), 0), DVec2::splat(0.25 * f64::from(size)));
+        }
+        let tiles = |g: &Ground<'_>| g.tiles();
+        assert_eq!(tiles(&coarse), tiles(&fine), "the kept water is compared on the fine lattice");
+        coarse.set_step(0);
+        assert_eq!(coarse.bed((3, 1)), fine.bed((3, 1)));
+        let middles = asked.lock().unwrap().iter().all(|p| ((p.x - 0.25) * 2.0).fract() == 0.0 && ((p.y - 0.25) * 2.0).fract() == 0.0);
+        assert!(middles, "only at the middles of fine cells");
+    }
 }
