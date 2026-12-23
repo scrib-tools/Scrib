@@ -5527,6 +5527,7 @@ dependencies = [
  "sf_app_bevy",
  "sf_atmos_bevy",
  "sf_audio",
+ "sf_bake",
  "sf_bigworld",
  "sf_calendar",
  "sf_camera_bevy",
@@ -8691,6 +8692,7 @@ dependencies = [
  "postcard",
  "rayon",
  "serde",
+ "sf_tunables",
  "tempfile",
  "thiserror 2.0.21",
 ]

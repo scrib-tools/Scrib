@@ -94,7 +94,9 @@ fn one_bake_time() {
         assert!(failed.is_empty(), "{failed:?}");
         times[i % 2].push(seconds);
     }
-    times.iter_mut().for_each(|t| t.sort_by(f64::total_cmp));
+    for t in &mut times {
+        t.sort_by(f64::total_cmp);
+    }
     let [old, new] = times.map(|t| format!("{:.2} s ({:.2}-{:.2})", t[2], t[0], t[4]));
     println!("9 layers of 1024², {} threads, median of 5: stages {old}, one bake {new}", rayon::current_num_threads());
 }

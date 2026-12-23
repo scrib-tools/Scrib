@@ -18,6 +18,7 @@
 //! through [`Inputs`], and steps hold whatever handles they need to read
 //! domain data. Spec: `docs/specs/bake.md`.
 
+mod chains;
 mod decoded;
 mod digest;
 mod early;
@@ -26,6 +27,7 @@ mod handover;
 mod memo;
 mod store;
 
+pub use chains::{CHAINS_AT_ONCE, Chain, ChainTime, ChainTimes, TUNABLES, run_chains};
 pub use decoded::{DecodeStats, Decoded, ProductSource};
 pub use digest::Digest;
 pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
@@ -429,7 +431,7 @@ struct Graph {
 /// it remembers what it resolved, so each product is planned once.
 ///
 /// A clone is another handle on the same session (steps, results, counters, shared copies), so that chains of steps can
-/// run side by side, each on a thread of its own outside the rayon pool. A chain starts only after those whose products
+/// run side by side, each on a thread of its own outside the rayon pool ([`run_chains`]). A chain starts only after those whose products
 /// or steps it reads have ended: a product asked for before its step is registered fails for the whole session.
 #[derive(Clone)]
 pub struct Baker {
