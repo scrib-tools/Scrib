@@ -111,6 +111,12 @@ impl Readied {
         }
     }
 
+    /// The switch that waited for the last game's fixed tick went with it (a load drops the commands under way): the
+    /// loaded book's own selection counts.
+    pub(super) fn forget_switch(&mut self) {
+        self.pending = None;
+    }
+
     /// The pieces of `stack` are in `now` (merged back).
     pub(super) fn item_moved(&mut self, stack: StackId, now: StackId) {
         if stack == now {

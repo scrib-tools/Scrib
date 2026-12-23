@@ -340,6 +340,7 @@ pub fn register(app: &mut App) {
             pending.0.clear();
         }
     });
+    app.on_load_reset(forget_commands);
     app.add_save_section(sections::overlay(
         snapshot_overlay,
         set_overlay,
@@ -646,6 +647,19 @@ fn autosave_on_rest(
     }
 }
 
+/// What the last game asked of the sheets and spell books and no fixed tick carried out yet (the tick stands while a
+/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too.
+/// Bevy's `Messages::clear` moves the start of both buffers up to the message count, so no reader finds the old ones,
+/// and one written afterwards still reaches it: the resets run before the sections, whose commands stay.
+fn forget_commands(world: &mut World) {
+    if let Some(mut stats) = world.get_resource_mut::<Messages<sf_stats_bevy::StatCommand>>() {
+        stats.clear();
+    }
+    if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
+        effects.clear();
+    }
+}
+
 /// A rest still waiting for its cut, or just over, belongs to the world a load replaces.
 fn forget_rest(world: &mut World) {
     if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
@@ -786,6 +800,8 @@ fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
 #[cfg(test)]
 mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
+
+    mod commands;
 
     use bevy_ecs::message::Messages;
     use sf_save_bevy::sf_save::SaveMode;

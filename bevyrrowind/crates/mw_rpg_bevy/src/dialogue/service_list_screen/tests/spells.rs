@@ -140,6 +140,7 @@ fn a_second_click_does_not_pay_twice() {
 }
 
 /// A load between the payment and the tick: the book never gets the spell, which is for sale again.
+/// The real reset is `mw_saves_bevy`'s `forget_commands` (tested there through a load); this clears the queue by hand.
 #[test]
 fn a_spell_lost_on_its_way_is_for_sale_again() {
     let (mut app, dialogue) = seller(1000, &[HEAL_SPELL]);

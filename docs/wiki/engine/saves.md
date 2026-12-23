@@ -92,6 +92,12 @@ back unchanged until the player has an identity again; the player is told once. 
 ## Records made in play
 `sf/records` (`sf_save_bevy/src/sections/records.rs` `RecordOverlay`) holds them; it loads first (`order::RECORDS`), before bags, stores and dropped things that name a `save:` id. The game's set is `mw_rpg_bevy/src/created.rs` `replace`: the save's list replaces the running one whole. A save without the section, and a new game (the baseline), load none. `next_id` is saved, and an id somebody has is passed over. An entry the content can't take is logged and kept. A made record wins over content that brings the same id later. Inside, a value has the fields of the `tes3` crate's struct, none with a default: a field that crate adds would leave every older potion out, so `created_tests.rs` `the_saved_layout_of_a_potion_is_pinned` holds the layout and says what to do when it changes.
 
+## Commands under way
+`StatCommand` and `EffectCommand` wait for the fixed tick, which stands while a screen is open. A load drops the unread
+ones before the sections run (`forget_commands`, `bevyrrowind/crates/mw_saves_bevy/src/lib.rs`), so a brew's skill use or a
+paid spell does not outlive it; what a section writes stays. State that waits for such a command is reset too
+(`Readied::forget_switch`).
+
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
   (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
