@@ -158,6 +158,10 @@ fn live_looks(live: Option<Res<crate::hot_reload::LiveRecords>>, mut registry: R
 mod mod_tests;
 
 #[cfg(test)]
+#[path = "hud_part_mod_tests.rs"]
+mod hud_part_mod_tests;
+
+#[cfg(test)]
 #[path = "ui_theme_quiet_tests.rs"]
 mod quiet_tests;
 

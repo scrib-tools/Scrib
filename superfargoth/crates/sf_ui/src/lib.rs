@@ -99,7 +99,7 @@ mod tests_settings_trial;
 pub use conditions::{Condition, PHASE_FRONTEND, PHASE_IN_GAME, SettingValueMatch, evaluate};
 pub use main_menu::{MAIN_MENU_LOOK, MAIN_MENU_TUNABLES, MAIN_MENU_WAIT_S, MainMenuLook};
 pub use hud_file::{HudFileError, hud_layout_path, read_hud_layout, write_hud_layout};
-pub use hud_layout::{HUD_LAYOUT_ACTIVE, HUD_LAYOUTS, HUD_TUNABLES, HudLayoutDef, HudPartDef, HudPlace, HudShown, register_hud_kinds};
+pub use hud_layout::{HUD_LAYOUT_ACTIVE, HUD_LAYOUTS, HUD_TUNABLES, HudLayoutDef, HudPartDef, HudPlace, HudShown, HudShows, register_hud_kinds};
 pub use backdrop::{
     BACKDROP_TUNABLES, BackdropDef, BackdropFile, BackdropKind, BackdropMode, backdrops, contain_size,
     cover_size, fit_backdrop, pick_backdrop, picture_size, shown_aspect,

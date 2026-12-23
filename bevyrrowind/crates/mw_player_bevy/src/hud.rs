@@ -644,4 +644,27 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         // The record says the crosshair and the mark on a target stay where they are.
         assert!(!layout.parts()["hud.crosshair"].can_move && !layout.parts()["hud.target"].can_move);
     }
+
+    /// A saved record file adds a part to the game's HUD while it runs, and takes it away: a bar the game has, out of its column.
+    #[test]
+    fn a_saved_record_adds_a_part_and_takes_it_away() {
+        let mut app = app();
+        add_layout(&mut app, None);
+        for (row, own) in [
+            ("", false),
+            (r#"define(kind: "ui.hud_part", id: "hud.tide", value: (shows: Bar("fatigue"), place: (anchor: Top)))"#, true),
+            ("", false),
+        ] {
+            let mut db = RecordDb::new();
+            sf_ui::register_hud_kinds(&mut db).unwrap();
+            let harbour = db.add_source("quiet_harbour", &[]);
+            let outcome = sf_records::apply_record_file(&mut db, harbour, &format!("[{row}]"), sf_records::RecordFormat::Ron).unwrap();
+            assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+            app.insert_resource(LiveRecords(std::sync::Arc::new(db)));
+            frames(&mut app, 2);
+            let parts = app.world_mut().query::<&HudParts>().single(app.world()).unwrap();
+            assert_eq!((parts.shown_part("hud.tide").is_some(), parts.bar("fatigue").is_none()), (own, own), "{row}");
+            assert!(parts.bar("health").is_some());
+        }
+    }
 }

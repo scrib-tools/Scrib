@@ -38,12 +38,7 @@ fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
         QuestLinePlugin,
     ))
     .insert_resource(UiScale(ui_scale));
-    let mut db = RecordDb::new();
-    register_hud_kinds(&mut db).unwrap();
-    let source = db.add_source("test", &[]);
-    let rows = parts.iter().map(|id| format!("define(kind: \"ui.hud_part\", id: \"{id}\", value: ()),")).collect::<Vec<_>>().concat();
-    assert!(apply_record_file(&mut db, source, &format!("[{rows}]"), RecordFormat::Ron).unwrap().errors.is_empty());
-    app.world_mut().resource_mut::<HudLayout>().set_records(&db);
+    set_records(&mut app, parts, "");
     app.world_mut().spawn((
         Camera2d,
         Camera {
@@ -66,6 +61,17 @@ fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
     app.finish();
     frames(&mut app, 4);
     app
+}
+
+/// The records of `parts` and the rows `more`, as at the start and after a reload.
+fn set_records(app: &mut App, parts: &[&str], more: &str) {
+    let mut db = RecordDb::new();
+    register_hud_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let rows = parts.iter().map(|id| format!("define(kind: \"ui.hud_part\", id: \"{id}\", value: ()),")).collect::<Vec<_>>().concat();
+    let outcome = apply_record_file(&mut db, source, &format!("[{rows}{more}]"), RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    app.world_mut().resource_mut::<HudLayout>().set_records(&db);
 }
 
 fn frames(app: &mut App, n: usize) {
@@ -288,4 +294,127 @@ fn a_moved_toast_column_is_not_lifted() {
     frames(&mut app, 60);
     let column = node(&mut app, "sf-toasts");
     assert_eq!(app.world().get::<Node>(column).unwrap().bottom, percent(12));
+}
+
+/// The texts under `node`, in order.
+fn texts(app: &App, node: Entity) -> Vec<String> {
+    let mut found: Vec<_> = app.world().get::<Text>(node).map(|t| t.0.clone()).into_iter().collect();
+    for child in app.world().get::<Children>(node).into_iter().flatten() {
+        found.extend(texts(app, *child));
+    }
+    found
+}
+
+fn hud(app: &mut App) -> &hud::HudParts {
+    app.world_mut().query::<&hud::HudParts>().single(app.world()).unwrap()
+}
+
+/// The labels of the bars' column, the texts of the marks' column.
+fn columns(app: &mut App) -> [Vec<String>; 2] {
+    ["sf-hud-bars", "sf-hud-marks"].map(|name| {
+        let column = node(app, name);
+        texts(app, column)
+    })
+}
+
+const TIDE: &str = r#"
+    define(kind: "ui.hud_part", id: "hud.tide", value: (shows: Mark("tide"), place: (anchor: TopRight, offset: (0, 60)))),
+    define(kind: "ui.hud_part", id: "hud.lamp_oil", value: (shows: Bar("oil"), place: (anchor: Top))),
+    define(kind: "ui.hud_part", id: "hud.motto", value: (shows: Text("harbour-motto"))),
+    define(kind: "ui.hud_part", id: "hud.crest", value: (shows: Image("ui/harbour/crest.png"), place: (anchor: Bottom))),"#;
+
+/// A row of the record file is a part: made and taken away while the HUD is up, its mark and its bar never twice.
+#[test]
+fn a_records_part_comes_and_goes_with_its_record() {
+    let mut app = app(SCREENS[1], 1.0, &PARTS);
+    let bar = |id: &str, label: &str| HudBar { id: id.into(), label: label.into(), current: 2.0, max: 10.0 };
+    app.world_mut().resource_mut::<HudView>().bars.push(bar("oil", "Lamp oil"));
+    app.world_mut().resource_mut::<HudMarks>().0.insert("tide".into(), "High water".into());
+    frames(&mut app, 3);
+    let before = looks(&mut app);
+    let both = [vec!["Health".to_owned(), "Lamp oil".to_owned()], vec!["Ready".to_owned(), "High water".to_owned()]];
+    assert_eq!(columns(&mut app), both);
+
+    set_records(&mut app, &PARTS, TIDE);
+    frames(&mut app, 3);
+    assert_eq!(columns(&mut app), [vec!["Health".to_owned()], vec!["Ready".to_owned()]]);
+    let node_of = |app: &mut App, id: &str| hud(app).shown_part(id).unwrap_or_else(|| panic!("no {id}"));
+    let [tide, oil, motto, crest] = ["hud.tide", "hud.lamp_oil", "hud.motto", "hud.crest"].map(|id| node_of(&mut app, id));
+    assert_eq!([tide, oil, motto].map(|node| texts(&app, node)), [["High water"], ["Lamp oil"], ["Harbour motto"]]);
+    let picture = app.world().get::<Children>(crest).unwrap()[0];
+    let server = app.world().resource::<AssetServer>();
+    let path = server.get_path(app.world().get::<ImageNode>(picture).unwrap().image.id()).unwrap();
+    assert_eq!(path.to_string(), "sf_ui_content://ui/harbour/crest.png");
+    let bar_node = app.world().get::<Children>(app.world().get::<Children>(oil).unwrap()[0]).unwrap()[1];
+    let class = |node: Entity| app.world().get::<sf_ui_css::UiClass>(node).unwrap().0.clone();
+    assert!(class(bar_node).contains("sf-hud-bar oil"), "a theme's rule for the bar holds: {}", class(bar_node));
+    assert_eq!(class(oil), "sf-hud-part hud-lamp_oil");
+    assert_eq!(app.world().get::<StatBar>(bar_node).unwrap().current, 2.0);
+
+    // Placed by its record, and by a layout like any other.
+    let rect = drawn(&mut app, "hud.tide");
+    assert!((rect.max.x - 1893.0).abs() <= 1.5 && (rect.min.y - 87.0).abs() <= 1.5, "{rect:?}");
+    let rect = drawn(&mut app, "hud.motto");
+    assert!((rect.min - Vec2::splat(27.0)).abs().max_element() <= 1.5, "no anchor in the record: {rect:?}");
+    lay(&mut app, &[("hud.tide", HudPlace { opacity: Some(0.5), ..at(Anchor9::BottomLeft, (0.0, 0.0)) })]);
+    let rect = drawn(&mut app, "hud.tide");
+    assert!((rect.min.x - 27.0).abs() <= 1.5 && (rect.max.y - 1053.0).abs() <= 1.5, "{rect:?}");
+    lay(&mut app, &[]);
+
+    // The values go on, and a part without one is not laid out.
+    app.world_mut().resource_mut::<HudMarks>().0.insert("tide".into(), "Low water".into());
+    app.world_mut().resource_mut::<HudView>().bars.pop();
+    frames(&mut app, 3);
+    assert_eq!(texts(&app, tide), ["Low water"]);
+    assert_eq!([tide, oil].map(|n| app.world().get::<Node>(n).unwrap().display), [Display::Flex, Display::None]);
+    app.world_mut().resource_mut::<HudMarks>().0.remove("tide");
+    app.world_mut().resource_mut::<HudView>().bars.push(bar("oil", "Lamp oil"));
+    frames(&mut app, 3);
+    assert_eq!([tide, oil].map(|n| app.world().get::<Node>(n).unwrap().display), [Display::None, Display::Flex]);
+    assert_eq!(columns(&mut app), [vec!["Health".to_owned()], vec!["Ready".to_owned()]]);
+    app.world_mut().resource_mut::<HudMarks>().0.insert("tide".into(), "High water".into());
+
+    // A reload with other content for one, the others keep their nodes; then without them all.
+    set_records(&mut app, &PARTS, &TIDE.replace("Bar(\"oil\")", "Bar(\"health\")"));
+    frames(&mut app, 3);
+    assert_eq!([tide, crest], ["hud.tide", "hud.crest"].map(|id| node_of(&mut app, id)));
+    assert!(app.world().get_entity(oil).is_err());
+    assert_eq!(columns(&mut app)[0], ["Lamp oil"]);
+    set_records(&mut app, &PARTS, "");
+    frames(&mut app, 3);
+    assert_eq!(columns(&mut app), both);
+    assert!(hud(&mut app).shown_part("hud.tide").is_none() && app.world().get_entity(tide).is_err());
+    let sorted = |looks: &[Look]| {
+        let mut text: Vec<_> = looks.iter().map(|look| format!("{look:?}")).collect();
+        text.sort();
+        text
+    };
+    assert_eq!(sorted(&looks(&mut app)), sorted(&before), "nothing is left");
+}
+
+/// The words of a text are the language's, again when it changes; a HUD opened later has the parts too.
+#[test]
+fn a_records_text_follows_the_language() {
+    let mut app = app(SCREENS[1], 1.0, &[]);
+    set_records(&mut app, &PARTS, TIDE);
+    let say = |app: &mut App, text: &str| {
+        let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+        let source = sf_ui::L10nSource { mod_id: "harbour".into(), locale: en.clone(), path: "harbour.ftl".into(), text: format!("harbour-motto = {text}\n") };
+        let (localizer, issues) = sf_ui::Localizer::build(&[en], &[source], false);
+        assert!(issues.is_empty(), "{issues:?}");
+        app.insert_resource(sf_ui_bevy::UiLocalizer(localizer));
+        frames(app, 2);
+    };
+    say(&mut app, "Mind the tide");
+    let second = app.world_mut().spawn(HudScreen).id();
+    frames(&mut app, 2);
+    for expected in ["Mind the tide", "The bell at dusk"] {
+        say(&mut app, expected);
+        let parts: Vec<_> = app.world_mut().query::<&hud::HudParts>().iter(app.world()).map(|h| h.shown_part("hud.motto").unwrap()).collect();
+        assert_eq!(parts.len(), 2);
+        assert!(parts.iter().all(|part| texts(&app, *part) == [expected]));
+    }
+    app.world_mut().entity_mut(second).despawn();
+    set_records(&mut app, &PARTS, "");
+    frames(&mut app, 2);
 }

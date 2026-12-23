@@ -436,27 +436,51 @@ fn a_mods_file_adds_a_menu_background() {
     assert_eq!(rows.len(), sf_ui::backdrops(&base_record_db(), &BTreeMap::new()).len() + 1);
 }
 
+/// The records of the default profile with a mod `id` whose one record file is `rows`.
+fn with_a_record_file(dir: &Path, id: &str, rows: &str) -> RecordDb {
+    let install = install(dir);
+    let user = UserDirs::new(dir.join("user"));
+    let root = user.mods().join(id);
+    fs::create_dir_all(root.join("assets/records")).unwrap();
+    fs::write(root.join("assets/records/hud.ron"), rows).unwrap();
+    let manifest = format!("id = \"{id}\"\nname = \"Harbour\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/hud.ron\"]\n");
+    fs::write(root.join("mod.toml"), manifest).unwrap();
+    let mut profile = default_profile(&install);
+    profile.enabled.push(ModId::new(id).unwrap());
+    profile.save(&user.profiles()).unwrap();
+    Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap().load(&api()).records
+}
+
+/// A mod's record file adds a part to the HUD that shows what the game has, and places it in a layout of its own.
+#[test]
+fn a_mods_file_adds_a_hud_part() {
+    use sf_ui::hud_layout::{Anchor9, hud_layouts, hud_parts, place_of};
+    let dir = tempfile::tempdir().unwrap();
+    let rows = r#"[
+        define(kind: "ui.hud_part", id: "hud.tide", value: (label: "The tide", shows: Some(Mark("tide")), place: (anchor: TopRight, offset: (0, 60)), sample: (180, 24))),
+        define(kind: "ui.hud_layout", id: "quiet_harbour", value: (parts: { "hud.tide": (anchor: Bottom) })),
+    ]"#;
+    let records = with_a_record_file(dir.path(), "quiet_harbour", rows);
+    let (mut parts, base) = (hud_parts(&records), hud_parts(&base_record_db()));
+    let tide = parts.remove("hud.tide").unwrap();
+    assert_eq!(parts, base, "the others stay");
+    assert_eq!((tide.label.as_str(), &tide.shows, tide.sample), ("The tide", &Some(sf_ui::HudShows::Mark("tide".into())), (180.0, 24.0)));
+    assert_eq!(place_of("hud.tide", &tide, []).anchor, Some(Anchor9::TopRight));
+    assert_eq!(place_of("hud.tide", &tide, [&hud_layouts(&records)["quiet_harbour"]]).anchor, Some(Anchor9::Bottom));
+    // The game's own parts are drawn by code, and each has a name for the player.
+    assert!(base.values().all(|part| part.shows.is_none() && !part.label.is_empty()));
+}
+
 /// A mod's record file moves the default place of one of the HUD's parts and adds an arrangement; the others stay.
 #[test]
 fn a_mods_file_moves_a_hud_part_and_adds_a_layout() {
     use sf_ui::hud_layout::{Anchor9, hud_layouts, hud_parts, place_of};
     let dir = tempfile::tempdir().unwrap();
-    let install = install(dir.path());
-    let user = UserDirs::new(dir.path().join("user"));
-    let root = user.mods().join("quiet_harbour");
-    fs::create_dir_all(root.join("assets/records")).unwrap();
     let rows = r#"[
         patch(kind: "ui.hud_part", id: "hud.compass", set: { "place": (anchor: TopLeft, offset: (0, 12), opacity: 0.6) }),
         define(kind: "ui.hud_layout", id: "quiet_harbour", value: (parts: { "hud.compass": (scale: 1.2), "hud.bars": (shown: Never) })),
     ]"#;
-    fs::write(root.join("assets/records/hud.ron"), rows).unwrap();
-    let manifest = "id = \"quiet_harbour\"\nname = \"Harbour\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/hud.ron\"]\n";
-    fs::write(root.join("mod.toml"), manifest).unwrap();
-    let mut profile = default_profile(&install);
-    profile.enabled.push(ModId::new("quiet_harbour").unwrap());
-    profile.save(&user.profiles()).unwrap();
-    let mods = Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap();
-    let records = mods.load(&api()).records;
+    let records = with_a_record_file(dir.path(), "quiet_harbour", rows);
     let (parts, base) = (hud_parts(&records), hud_parts(&base_record_db()));
     let compass = place_of("hud.compass", &parts["hud.compass"], []);
     assert_eq!((compass.anchor, compass.offset, compass.opacity), (Some(Anchor9::TopLeft), Some((0.0, 12.0)), Some(0.6)));

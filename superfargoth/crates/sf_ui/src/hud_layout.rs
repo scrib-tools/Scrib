@@ -194,12 +194,32 @@ impl HudPlace {
     }
 }
 
+/// What a part made by its record alone draws: something the game already has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HudShows {
+    /// The quiet mark of this id, while it is up. It leaves the marks' common column.
+    Mark(String),
+    /// The value bar of this id, while there is one. It leaves the bars' common column.
+    Bar(String),
+    /// A Fluent key, or the text itself.
+    Text(String),
+    /// A picture, by its VFS path.
+    Image(String),
+}
+
 /// `ui.hud_part`: a part of the HUD the player may arrange. Its id is the one its nodes carry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct HudPartDef {
-    /// Its place without a layout. A field left out: where, how large and how clear its code and the theme draw it.
+    /// The part's name for the player: a Fluent key, or the text itself. None: the id made readable.
+    pub label: String,
+    /// What a new part shows. None: code draws the part, and the record only says how it is arranged.
+    pub shows: Option<HudShows>,
+    /// Its place without a layout. A field left out: where, how large and how clear its code and the theme draw it; a part
+    /// with [`Self::shows`] has no other place, so it stands at [`SHOWN_ANCHOR`].
     pub place: HudPlace,
+    /// Its width and height while it shows nothing, for whoever arranges it, in a sheet's `px`.
+    pub sample: (f32, f32),
     /// A layout may move it. Not a part that stands on something in the world or marks where a shot goes.
     #[serde(rename = "move")]
     pub can_move: bool,
@@ -211,12 +231,19 @@ pub struct HudPartDef {
 impl Default for HudPartDef {
     fn default() -> Self {
         Self {
+            label: String::new(),
+            shows: None,
             place: HudPlace::default(),
+            sample: (160.0, 24.0), // tunables: const (what a record means that leaves it out)
             can_move: true,   // tunables: const (what a record means that leaves it out)
             can_resize: true, // tunables: const (what a record means that leaves it out)
         }
     }
 }
+
+/// Where a part with [`HudPartDef::shows`] stands whose record names no anchor.
+// tunables: const (what a record means that leaves it out)
+pub const SHOWN_ANCHOR: Anchor9 = Anchor9::TopLeft;
 
 /// `ui.hud_layout`: an arrangement of the HUD. A part it does not name keeps its default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -242,16 +269,20 @@ pub fn hud_layouts(db: &RecordDb) -> BTreeMap<String, HudLayoutDef> {
 }
 
 /// The place of the part `id`: its default, under each of `layouts`, the last one on top. What the part does not allow is
-/// left out, in its default too.
+/// left out, in its default too unless nothing but the record says where it stands ([`HudPartDef::shows`]).
 #[must_use]
 pub fn place_of<'a>(id: &str, part: &HudPartDef, layouts: impl IntoIterator<Item = &'a HudLayoutDef>) -> HudPlace {
-    let mut place = layouts.into_iter().filter_map(|l| l.parts.get(id)).fold(part.place, HudPlace::under);
+    let allowed = |place: &HudPlace| HudPlace {
+        anchor: place.anchor.filter(|_| part.can_move),
+        offset: place.offset.filter(|_| part.can_move),
+        scale: place.scale.filter(|_| part.can_resize),
+        ..*place
+    };
+    let own = if part.shows.is_some() { part.place } else { allowed(&part.place) };
+    let mut place = layouts.into_iter().filter_map(|l| l.parts.get(id)).fold(own, |place, over| place.under(&allowed(over)));
     place.offset = place.offset.filter(|(x, y)| x.is_finite() && y.is_finite());
-    if !part.can_move {
-        (place.anchor, place.offset) = (None, None);
-    }
-    if !part.can_resize {
-        place.scale = None;
+    if part.shows.is_some() {
+        place.anchor.get_or_insert(SHOWN_ANCHOR);
     }
     place
 }

@@ -5,8 +5,8 @@ use sf_records::{RecordDb, RecordFormat, apply_record_file};
 
 use crate::hud_file::{hud_layout_path, read_hud_layout, write_hud_layout};
 use crate::hud_layout::{
-    Anchor9, HUD_SAFE_PCT, HUD_UNITS, HudLayoutDef, HudPartDef, HudPlace, HudScreenSize, HudShown, hud_layouts, hud_parts,
-    place_of, register_hud_kinds,
+    Anchor9, HUD_SAFE_PCT, HUD_UNITS, HudLayoutDef, HudPartDef, HudPlace, HudScreenSize, HudShown, HudShows,
+    SHOWN_ANCHOR, hud_layouts, hud_parts, place_of, register_hud_kinds,
 };
 
 const ROWS: &str = r#"[
@@ -80,6 +80,39 @@ fn a_part_that_must_stay_is_only_faded() {
     let db = db();
     let place = place_of("hud.aim", &hud_parts(&db)["hud.aim"], [&hud_layouts(&db)["quiet_harbour"]]);
     assert_eq!(place, HudPlace { opacity: Some(0.5), ..HudPlace::default() });
+}
+
+/// A part its record makes has no code that places it: the record's place stays also where a layout may not touch it, and a
+/// record without an anchor gets one.
+#[test]
+fn a_part_the_record_makes_always_has_a_place() {
+    let part = |rest: &str| {
+        let mut db = RecordDb::new();
+        register_hud_kinds(&mut db).unwrap();
+        let source = db.add_source("harbour", &[]);
+        let row = format!(r#"[define(kind: "ui.hud_part", id: "hud.tide", value: (label: "The tide", sample: (180, 24), {rest}))]"#);
+        let outcome = apply_record_file(&mut db, source, &row, RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{row}: {:?}", outcome.errors);
+        hud_parts(&db).remove("hud.tide").unwrap()
+    };
+    let over = layout("hud.tide", HudPlace { anchor: Some(Anchor9::Bottom), scale: Some(2.0), opacity: Some(0.5), ..HudPlace::default() });
+    let fixed = part(r#"shows: Some(Mark("tide")), place: (anchor: TopRight, offset: (0, 60), scale: 1.5), move: false, resize: false"#);
+    assert_eq!((fixed.shows.clone(), fixed.label.as_str(), fixed.sample), (Some(HudShows::Mark("tide".into())), "The tide", (180.0, 24.0)));
+    let place = place_of("hud.tide", &fixed, [&over]);
+    let own = HudPlace { anchor: Some(Anchor9::TopRight), offset: Some((0.0, 60.0)), scale: Some(1.5), opacity: Some(0.5), shown: None };
+    assert_eq!(place, own);
+
+    for (rest, shows) in [
+        (r#"shows: Bar("tide")"#, HudShows::Bar("tide".into())),
+        (r#"shows: Text("harbour-tide"), move: false"#, HudShows::Text("harbour-tide".into())),
+        (r#"shows: Image("ui/harbour/tide.png")"#, HudShows::Image("ui/harbour/tide.png".into())),
+    ] {
+        let part = part(rest);
+        assert_eq!(part.shows.as_ref(), Some(&shows));
+        assert_eq!(place_of("hud.tide", &part, []), HudPlace { anchor: Some(SHOWN_ANCHOR), ..HudPlace::default() }, "{rest}");
+        let anchor = if part.can_move { Anchor9::Bottom } else { SHOWN_ANCHOR };
+        assert_eq!(place_of("hud.tide", &part, [&over]).anchor, Some(anchor), "{rest}");
+    }
 }
 
 #[test]

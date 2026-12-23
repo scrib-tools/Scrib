@@ -100,6 +100,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   - *Setting* `ui.hud.layout` (row in `bevyrrowind/base/ui/options.ron`): the `ui.hud_layout` under the player's own. The record
     gone: the game's own (`sf.tunable`), else the parts' defaults (`HudLayout::chosen`). `sf_ui_screens/src/hud_layouts.rs`
     offers the records as `hud.layouts`, a missing one marked.
+  - *A part a record makes* (`sf_ui_screens/src/hud_shown.rs`): a `ui.hud_part` with `shows` (`Mark`, `Bar`, `Text`, `Image`) gets
+    a node `.sf-hud-part.<id, dots as dashes>` under each HUD root, made and taken away by `sync_shown_parts` as `HudLayout`
+    changes (`HudParts::shown_part(id)`). `sync_hud` and `sync_hud_marks` fill it and leave its bar or mark out of the common
+    column. `label` and `sample` are for the edit mode; nothing reads them yet. A mod's own `.ftl` is not read by the game.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
   the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
   counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).

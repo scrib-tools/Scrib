@@ -15,15 +15,28 @@ use super::*;
 
 const KEY: &str = "ui.theme.active";
 
-/// A default profile with the mod `dusk_pack`, loaded.
-pub(super) fn with_the_mod(dir: &std::path::Path) -> sf_mods::LoadedProfile {
+/// A default profile with a mod `id` of these files, by their paths in its folder, loaded.
+pub(super) fn with_a_mod(dir: &std::path::Path, id: &str, files: &[(&str, &[u8])]) -> sf_mods::LoadedProfile {
     fs::create_dir_all(dir.join("Data Files")).unwrap();
     fs::write(dir.join("Data Files/Morrowind.esm"), "").unwrap();
     fs::write(dir.join("Morrowind.ini"), "[Game Files]\n").unwrap();
     let install = MorrowindInstall::open(dir).unwrap();
     let user = UserDirs::new(dir.join("user"));
-    let root = user.mods().join("dusk_pack");
-    for (path, text) in [
+    let root = user.mods().join(id);
+    for (path, bytes) in files {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), bytes).unwrap();
+    }
+    let mut profile = default_profile(&install);
+    profile.enabled.push(sf_mods::ModId::new(id).unwrap());
+    profile.save(&user.profiles()).unwrap();
+    let adapter = MwAdapter::new(install, vec![Arc::new(source(None))]).without_records();
+    Mods::open(adapter, user, DEFAULT_PROFILE).unwrap().load(&sf_script::API_VERSION)
+}
+
+/// A default profile with the mod `dusk_pack`, loaded.
+pub(super) fn with_the_mod(dir: &std::path::Path) -> sf_mods::LoadedProfile {
+    let files = [
         ("assets/ui/dusk/theme.css", ":root { --mw-normal: rgb(1, 2, 3); }"),
         ("assets/ui/dusk/extra.css", ".sf-button { left: 1px; }"),
         (
@@ -35,23 +48,21 @@ pub(super) fn with_the_mod(dir: &std::path::Path) -> sf_mods::LoadedProfile {
             "mod.toml",
             "id = \"dusk_pack\"\nname = \"Dusk\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/look.ron\"]\n[ui]\nstyles = [\"ui/dusk/extra.css\"]\n",
         ),
-    ] {
-        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-        fs::write(root.join(path), text).unwrap();
-    }
-    let mut profile = default_profile(&install);
-    profile.enabled.push(sf_mods::ModId::new("dusk_pack").unwrap());
-    profile.save(&user.profiles()).unwrap();
-    let adapter = MwAdapter::new(install, vec![Arc::new(source(None))]).without_records();
-    Mods::open(adapter, user, DEFAULT_PROFILE).unwrap().load(&sf_script::API_VERSION)
+    ];
+    with_a_mod(dir, "dusk_pack", &files.map(|(path, text)| (path, text.as_bytes())))
 }
 
-pub(super) fn app(loaded: &sf_mods::LoadedProfile, stored: Option<&str>) -> App {
+/// The options pages of the game.
+pub(super) fn options() -> UiRegistry {
     let mut options = RecordDb::new();
     sf_ui::register_kinds(&mut options).unwrap();
     let base = options.add_source("base", &[]);
     sf_records::apply_record_file(&mut options, base, &mw_base::GAME.text("ui/options.ron"), sf_records::RecordFormat::Ron).unwrap();
-    let mut store = SettingsStore::new(&UiRegistry::build(&options).0);
+    UiRegistry::build(&options).0
+}
+
+pub(super) fn app(loaded: &sf_mods::LoadedProfile, stored: Option<&str>) -> App {
+    let mut store = SettingsStore::new(&options());
     let mut app = App::new();
     add_source(&mut app, loaded.vfs.clone());
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default()))
@@ -95,13 +106,10 @@ fn css(app: &App) -> String {
     app.world().resource::<UiCssState>().composed().unwrap().css.clone()
 }
 
-fn choices(app: &App) -> Vec<(String, String)> {
-    let mut options = RecordDb::new();
-    sf_ui::register_kinds(&mut options).unwrap();
-    let base = options.add_source("base", &[]);
-    sf_records::apply_record_file(&mut options, base, &mw_base::GAME.text("ui/options.ron"), sf_records::RecordFormat::Ron).unwrap();
-    let model = OptionsModel::from_settings(&UiRegistry::build(&options).0, Some(&app.world().resource::<UiSettingsStore>().0), None);
-    let row = model.pages.iter().flat_map(|p| &p.rows).find(|r| r.key == KEY).expect("the row");
+/// The choices of the row `key`: id and text.
+pub(super) fn choices(app: &App, key: &str) -> Vec<(String, String)> {
+    let model = OptionsModel::from_settings(&options(), Some(&app.world().resource::<UiSettingsStore>().0), None);
+    let row = model.pages.iter().flat_map(|p| &p.rows).find(|r| r.key == key).expect("the row");
     let OptionKind::Choice(options) = &row.kind else { panic!("{:?}", row.kind) };
     options.clone()
 }
@@ -111,7 +119,7 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
     let dir = tempfile::tempdir().unwrap();
     let loaded = with_the_mod(dir.path());
     let mut app = app(&loaded, None);
-    let ids: Vec<_> = choices(&app);
+    let ids: Vec<_> = choices(&app, KEY);
     let pair = |id: &str, label: &str| (id.to_owned(), label.to_owned());
     assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
 
@@ -146,5 +154,5 @@ fn a_theme_that_is_gone_shows_the_games_own_and_stays_chosen() {
     assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "morrowind");
     let store = &app.world().resource::<UiSettingsStore>().0;
     assert_eq!(store.get(KEY), Some(&SettingValue::Text("gone".into())));
-    assert_eq!(choices(&app).last().unwrap(), &("gone".to_owned(), "gone (not installed)".to_owned()));
+    assert_eq!(choices(&app, KEY).last().unwrap(), &("gone".to_owned(), "gone (not installed)".to_owned()));
 }

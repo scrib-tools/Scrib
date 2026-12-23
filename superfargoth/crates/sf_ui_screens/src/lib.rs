@@ -66,6 +66,7 @@ pub mod container;
 pub mod dialogue;
 pub mod hud;
 mod hud_layouts;
+mod hud_shown;
 pub mod inventory;
 pub mod journal;
 pub mod keybinds;
@@ -327,7 +328,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::sync_dialogue,
                     dialogue::scroll_dialogue,
-                    (hud::sync_hud, hud::sync_hud_marks, hud::sync_reticle),
+                    (hud_shown::sync_shown_parts, (hud::sync_hud, hud::sync_hud_marks, hud::sync_reticle)).chain(),
                     replies::tick_reply_panel,
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
