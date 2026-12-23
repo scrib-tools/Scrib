@@ -7,14 +7,20 @@ use bevy_app::{App, FixedUpdate};
 use bevy_math::{Vec2, Vec3};
 use sf_action::{RootPath, SlotInfo, SlotTable};
 use sf_action_bevy::ActionRules;
-use sf_action_bevy::ActionSystems;
-use sf_ai_bevy::link_cross::{LINK_LOAN_S, LINK_WALKERS, LinkQueue};
+use sf_action_bevy::{ActionSystems, Operated};
+use sf_ai_bevy::chase::chase_targets;
+use sf_ai_bevy::fighter::engage_fighters;
+use sf_ai_bevy::link_cross::{LINK_FIGHTERS, LINK_LOAN_S, LINK_WALKERS, LinkQueue};
+use sf_ai::{CombatMethod, CombatTarget, PerceptTarget};
+use sf_ai_bevy::{AiCombat, AiCombatConfig, AiFighterConfig, AiFighterSystems, AiPerceptClock, Perceivable};
 use sf_anim::RootPose;
-use sf_controller_bevy::{MoveIntent, MoverMode, MoverParams, SfControllerPlugin};
+use sf_combat::tokens::TokenKind;
+use sf_combat_bevy::npc::TokenLedger;
+use sf_controller_bevy::{ControllerSystems, MoveIntent, MoverMode, MoverParams, SfControllerPlugin};
 use sf_coords::WorldPos;
-use sf_stats_bevy::sf_stats::ActorKey;
+use sf_stats_bevy::sf_stats::{ActorKey, PlayerKey};
 use sf_nav::{AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, BuildConfig, LinkRules, MAX_CLASSES, NavBackend, QueryFilter, TileInput, TileKey, TraverseEnvelope};
-use sf_nav_bevy::{NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
+use sf_nav_bevy::{NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin, NavSystems};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 use sf_console_bevy::sf_tunables_bevy::{Tunables, sf_tunables::SetBy};
 use sf_world::{Location, WorldspaceId};
@@ -366,4 +372,74 @@ fn a_walker_whose_lent_body_never_stands_is_put_back_at_the_links_start_in_time(
         is_a_walker_again(&app, e, goal.as_ref());
         arrives(&mut app, e);
     }
+}
+
+/// The yard with the fight's steer and its chase as the game orders them, and a walker below that fights the player on the
+/// ledge: it is near enough at once to be given a fighter's body.
+fn hunted(fighters: bool) -> (App, Entity, Entity) {
+    let (mut app, player) = yard(true);
+    app.init_resource::<AiFighterConfig>().init_resource::<AiCombatConfig>().insert_resource(AiPerceptClock { tick: 0, tick_s: 1.0 / 60.0 });
+    let count = |mut clock: ResMut<AiPerceptClock>| clock.tick += 1;
+    app.configure_sets(FixedUpdate, (AiFighterSystems.after(ActionSystems::Move), ControllerSystems::Drive.after(ActionSystems::Move)))
+        .add_systems(FixedUpdate, (count, engage_fighters).chain().in_set(AiFighterSystems))
+        .add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(AiFighterSystems));
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.0.id_of(&LINK_FIGHTERS).unwrap();
+    t.0.write(id, fighters, SetBy::Console).unwrap();
+    let up = WorldPos::ORIGIN.offset(TOP);
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().teleport(up, 0.0);
+    let target = PerceptTarget::Player(PlayerKey(1));
+    app.world_mut().entity_mut(player).insert(Perceivable { target, chest_m: 1.2, head_m: 1.7 });
+    let e = climber(&mut app, player, 12.0, person());
+    app.world_mut().get_mut::<NavCorridor>(e).unwrap().clear_goal();
+    let fight = AiCombat { target: CombatTarget { target, since_tick: 0 }, method: CombatMethod::Engage, goal: up, ring_m: 9.0, barked: true };
+    app.world_mut().entity_mut(e).insert(fight);
+    (app, player, e)
+}
+
+#[test]
+fn a_fighter_climbs_to_the_player_and_holds_no_token_on_the_way() {
+    for on in [true, false] {
+        let (mut app, player, e) = hunted(on);
+        let who = app.world().get::<ActionCharacter>(player).unwrap().id;
+        let (mut crossed, mut there) = (false, false);
+        for _ in 0..60 * 15 {
+            app.update();
+            let w = app.world();
+            assert!(w.get::<LentBody>(e).is_none(), "its own body");
+            if w.get::<Crossing>(e).is_some() {
+                crossed = true;
+                let me = w.get::<ActionCharacter>(e).unwrap().id;
+                let book = &w.resource::<TokenLedger>().book;
+                assert!([TokenKind::Melee, TokenKind::Ranged, TokenKind::Charged].iter().all(|&k| !book.holds(me, who, k)));
+            }
+            let off = feet(&app, player) - feet(&app, e);
+            if off.y.abs() < 0.2 && off.with_y(0.0).length() < 2.0 && w.get::<Crossing>(e).is_none() {
+                there = true;
+                break;
+            }
+        }
+        let w = app.world();
+        assert!(w.get::<NpcFighter>(e).is_some(), "it was given a fighter's body");
+        assert_eq!((crossed, there), (on, on), "at {:?}", feet(&app, e));
+        assert!(w.resource::<LinkQueue>().0.is_empty());
+    }
+}
+
+#[test]
+fn a_fight_that_ends_at_the_ledge_gives_the_fighter_its_body_back() {
+    let (mut app, _, e) = hunted(true);
+    assert!((0..60 * 15).any(|_| {
+        app.update();
+        app.world().get::<Crossing>(e).is_some_and(|x| !x.under_way())
+    }));
+    frames(&mut app, 1);
+    assert!(app.world().get::<Operated>(e).is_some(), "it lines up as long as the fight lasts");
+    app.world_mut().entity_mut(e).remove::<AiCombat>();
+    // The chase goes in the first tick, the wait in the second, the crossing in the same one or the next.
+    frames(&mut app, 3);
+    let w = app.world();
+    assert!(w.get::<Operated>(e).is_none() && w.get::<Crossing>(e).is_none(), "{:?}", w.get::<Crossing>(e));
+    assert!(w.resource::<LinkQueue>().0.is_empty());
+    assert!(w.get::<NavCorridor>(e).unwrap().goal.is_none() && feet(&app, e).y < 0.1);
 }

@@ -306,7 +306,9 @@ Resources and console commands only; gizmos behind feature `debug`. No Bevy navm
 
 ## Switches and counters
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, failed, loaded, dropped, last ms),
-`nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
+`nav.draw tiles|paths|links|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`; `links` = variable `nav.draw.links`,
+the generated links and why there is none elsewhere, `sf_nav_bevy/src/link_view.rs`, levels only: the host gives `NavLinkReports`,
+`mw_exterior_bevy/src/level/nav.rs` `link_reports`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
 per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats`, `ai.gizmos` and `ai.near [metres]` (what each actor nearby has noticed, whom and how it fights) work in game on `AiActor` entities.
 `ai.labels` (off; dev builds draw it) puts two lines over every NPC near the camera: what it does -> where, and why
@@ -328,7 +330,11 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
   `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A body nobody takes over links (`CorridorBody::crosses_links` false:
   every `NavBody`, a fighter that follows or leads) gets paths on the ground only, whatever its filter says, and leaves a link it
-  waits at (nav.md "Links").
+  waits at (nav.md "Links"). A fighter in a fight follows its corridor in its own body when a mesh ray to its target is not clear
+  (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels). A way counts when it ends on the target's
+  level, or where one of its openers hits by the picker's own height rule (`Standing::hits`, `MoveReach::goes_to`). With none it
+  backs off `ai.combat.unreachable_back_m`, waits and asks again, or takes a target it can reach; one that shoots stays where it shoots from.
+  All of it on one floor: level `climb-lab` (scene `level-climb`), proven by `bevyrrowind/crates/mw_exterior_bevy/src/level/climb_lab_tests.rs`.
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight

@@ -58,6 +58,7 @@ pub mod alloc;
 pub mod barks;
 pub mod body;
 pub mod actor_concerns;
+pub mod chase;
 pub mod combat;
 pub mod concerns;
 pub mod ambient;
@@ -176,6 +177,8 @@ mod witness_tests;
 mod glance_tests;
 #[cfg(test)]
 mod damage_tests;
+#[cfg(test)]
+mod chase_tests;
 #[cfg(test)]
 mod combat_tests;
 #[cfg(test)]

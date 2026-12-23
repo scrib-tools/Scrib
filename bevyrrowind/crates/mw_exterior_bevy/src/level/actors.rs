@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use mw_graphs::names::params as gp;
+use mw_walkers_bevy::fight_sight::FightSetting;
 use mw_walkers_bevy::walkers::{Scripted, Walker};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::FidgetPicker;
@@ -250,11 +251,16 @@ pub struct ActorScript {
 /// reactions (`Reaction`, the navmesh corridor and the searcher) stay: a scripted actor still
 /// searches and walks back (`AI8i`). An `ai` actor keeps its walker and avoidance: the game's
 /// AI drives it like any placed NPC (the AI lab, AIL-2a).
-fn script(mut commands: Commands, actors: Res<LevelActors>, fresh: Query<(Entity, &LevelActor, &Mover), Added<Mover>>) {
-    for (entity, actor, mover) in &fresh {
+#[allow(clippy::type_complexity)]
+fn script(mut commands: Commands, actors: Res<LevelActors>, mut fresh: Query<(Entity, &LevelActor, &Mover, Option<&mut FightSetting>), Added<Mover>>) {
+    for (entity, actor, mover, fight) in &mut fresh {
         // A sentry on watch (`MA4g`): its sight of any target climbs the stealth ladder.
         if actors.0.get(actor.index).is_some_and(|s| s.def.watchful) {
             commands.entity(entity).try_insert(sf_ai_bevy::AiWatchful);
+        }
+        // `hostile`: the on-sight rule of every placed character, with the highest rating a record can hold.
+        if let Some(mut fight) = fight.filter(|_| actors.0.get(actor.index).is_some_and(|s| s.def.hostile)) {
+            fight.fight = i32::from(u8::MAX);
         }
         let Some(setup) = actors.0.get(actor.index).filter(|s| !s.def.ai) else { continue };
         // A step list (MQ19, `steps.rs`) is the actor's whole script.
@@ -484,7 +490,7 @@ mod tests {
     }
 
     fn setup(id: &str, ai: bool, i: usize) -> ActorSetup {
-        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false, steps: None, feet: false };
+        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false, hostile: false, steps: None, feet: false };
         ActorSetup { def, kind: "NPC_", placement: PlacementId(i as u128 + 1) }
     }
 
@@ -527,5 +533,27 @@ mod tests {
         assert_eq!(guards.len(), 6);
         assert!(guards.iter().all(|a| a.watchful), "every perception lab guard is on watch");
         assert!(read("ai-lab.ron").actors.iter().all(|a| !a.watchful), "the AI lab's NPCs are villagers");
+    }
+
+    /// A `hostile` level actor attacks the player on sight however mild its record and however well it likes the player;
+    /// one without the word keeps its record's rating.
+    #[test]
+    fn hostile_level_actors_attack_on_sight() {
+        use mw_walkers_bevy::fight_sight::hostile_on_sight_of;
+        let mut app = App::new();
+        let mut raider = setup("raider", true, 0);
+        raider.def.hostile = true;
+        add(&mut app, Arc::from(vec![raider, setup("villager", true, 1)]));
+        let mild = FightSetting { fight: 0, flee: 0, disposition: 100, npc: true, ignore_height: false };
+        let spawn = |app: &mut App, index: usize| {
+            let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+            app.world_mut().spawn((LevelActor { index }, mover, mild)).id()
+        };
+        let (raider, villager) = (spawn(&mut app, 0), spawn(&mut app, 1));
+        app.update();
+        let gmst = mw_ai::settings::FightGmst::default();
+        let attacks = |e| hostile_on_sight_of(app.world().get::<FightSetting>(e).unwrap(), 2000.0, true, &gmst);
+        assert!(attacks(raider), "the raider");
+        assert!(!attacks(villager), "the villager");
     }
 }
