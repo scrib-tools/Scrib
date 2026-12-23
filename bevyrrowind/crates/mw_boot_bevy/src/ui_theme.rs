@@ -166,6 +166,10 @@ mod hud_part_mod_tests;
 mod quiet_tests;
 
 #[cfg(test)]
+#[path = "ui_theme_book_tests.rs"]
+mod book_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

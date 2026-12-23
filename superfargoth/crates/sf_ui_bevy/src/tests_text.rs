@@ -623,7 +623,11 @@ fn scroll_is_one_page_and_scrolls() {
         (body_node.y - content).abs() <= 1.0,
         "the scroll body is as long as the text"
     );
-    let drawn = world.get::<Children>(body).unwrap().len();
+    let drawn = world
+        .query::<(&ReaderFragment, &ChildOf)>()
+        .iter(world)
+        .filter(|(_, parent)| parent.parent() == body)
+        .count();
     let items = pagination_items(&app, reader);
     assert_eq!(drawn, items);
     let viewport = |app: &mut App| {

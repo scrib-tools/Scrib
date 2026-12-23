@@ -90,7 +90,7 @@ pub(super) fn app(loaded: &sf_mods::LoadedProfile, stored: Option<&str>) -> App 
     app
 }
 
-fn set(app: &mut App, theme: &str, by: SetBy) {
+pub(super) fn set(app: &mut App, theme: &str, by: SetBy) {
     let mut tunables = app.world_mut().resource_mut::<Tunables>();
     let id = tunables.id(KEY).unwrap();
     tunables.set_noted(id, Value::Str(theme.into()), by, None).unwrap();

@@ -113,7 +113,8 @@ pub use router::{
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
-    RichTextMeasure, RichTextTheme, image_logical_size, justify,
+    RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,
+    spawn_sheet_probe,
 };
 
 /// The resolved UI registry of the current mod set.

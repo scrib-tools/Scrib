@@ -32,8 +32,8 @@ use sf_rpg_ui::{
 };
 use sf_ui::{Inline, Paragraph, RunStyle, TextMeasure};
 use sf_ui_bevy::{
-    DOC_LINE_BREAK, MeasureScale, ParleyMeasure, RichTextMeasure, RichTextTheme, UiAction,
-    UiActionEvent, UiDefaultFocus, UiScreenRoot, UiSettings,
+    DOC_LINE_BREAK, MeasureScale, ParleyMeasure, RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, UiAction,
+    UiActionEvent, UiDefaultFocus, UiScreenRoot, UiSettings, spawn_sheet_probe,
 };
 
 use crate::keyed::KeyedChildren;
@@ -165,6 +165,7 @@ struct MadeFor {
     size: (u32, u32),
     scale: MeasureScale,
     pages: usize,
+    sheet: SheetFont,
 }
 
 /// What the side panel was drawn for.
@@ -313,6 +314,7 @@ pub(crate) fn spawn_journal(
                     ChildOf(page),
                 ))
                 .id();
+            spawn_sheet_probe(&mut commands, *body);
         }
         let controls = commands
             .spawn((
@@ -529,9 +531,7 @@ impl BookMeasure for JournalMeasure<'_> {
     }
 
     fn line_height(&self, style: BlockStyle) -> f32 {
-        let size = block_run_style(style).size;
-        self.theme.font_size
-            * size
+        self.theme.size(&block_run_style(style))
             * self.scale.text_scale
             * self.theme.line_height
             * self.scale.scale_factor
@@ -551,7 +551,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
     mut journals: Query<(Entity, &mut JournalUi, &mut JournalParts)>,
     mut nodes: Query<&mut Node>,
     mut measure: RichTextMeasure,
-    theme: Res<RichTextTheme>,
+    (theme, sheets): (Res<RichTextTheme>, SheetFonts),
     labels: Res<ScreenLabels>,
     (mut seen_out, mut track_out): (MessageWriter<JournalSeenChanged>, MessageWriter<TrackAsked>),
 ) {
@@ -586,15 +586,17 @@ pub(crate) fn layout_journal<R: JournalSource>(
             size: (size.x.to_bits(), size.y.to_bits()),
             scale,
             pages,
+            sheet: sheets.of(parts.bodies[0]),
         };
-        let gap = theme.gap(text_scale) * scale.scale_factor;
         let fresh = parts.made_for.as_ref() != Some(&made_for);
+        let theme = theme.under(made_for.sheet.clone());
+        let gap = theme.gap(text_scale) * scale.scale_factor;
         // Pagination and intents need the game data and the measure; most frames need neither.
         let changed =
             !ui.opened || fresh || source.is_changed() || theme_changed || !ui.intents.is_empty();
         if changed {
             let measure = JournalMeasure {
-                inner: RefCell::new(measure.at(scale)),
+                inner: RefCell::new(measure.at(&theme, scale)),
                 width: size.x,
                 theme: theme.clone(),
                 scale,
