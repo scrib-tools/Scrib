@@ -149,7 +149,7 @@ pub struct AiLogical {
     /// window edge: their schedule edges), in step order; cleared by the next step, taken by concern
     /// discovery (`AI21`).
     edges: Vec<ActorKey>,
-    /// Counts every change of who is stored ([`HeldBodies`] looks again then).
+    /// Counts every change of who is stored ([`Self::revision`], [`HeldBodies`] looks again then).
     revision: u64,
 }
 
@@ -208,6 +208,11 @@ impl AiLogical {
             self.due.remove(&(d, key));
         }
         slot.state
+    }
+
+    /// The count of changes of who is stored: the same twice = nobody entered or left tier 0.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn contains(&self, key: ActorKey) -> bool {
