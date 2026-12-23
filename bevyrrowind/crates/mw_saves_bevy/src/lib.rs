@@ -118,6 +118,7 @@ pub mod death;
 pub mod menu;
 mod pictures;
 mod quests;
+mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 pub use pictures::PictureRead;
 
@@ -486,6 +487,8 @@ pub fn register(app: &mut App) {
     ))
     // Where the follow orders scripts gave end, by the directive ids of the stacks above.
     .add_save_section(follow_ends_section())
+    // What the players' sheets and effects were asked for and no fixed tick carried out.
+    .add_save_section(waiting::section())
     // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
     .add_save_section(deaths_section())
     .add_save_section(sections::characters(host_character, restore_characters))
@@ -730,7 +733,8 @@ fn autosave_on_rest(
 }
 
 /// What the last game asked of the sheets and spell books and no fixed tick carried out yet (the tick stands while a
-/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too.
+/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too; the save's
+/// own come back from it ([`waiting`]).
 /// Bevy's `Messages::clear` moves the start of both buffers up to the message count, so no reader finds the old ones,
 /// and one written afterwards still reaches it: the resets run before the sections, whose commands stay.
 fn forget_commands(world: &mut World) {

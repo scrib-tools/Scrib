@@ -7,7 +7,7 @@ use bevy_time::{Time, TimePlugin, TimeUpdateStrategy, Virtual};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg_bevy::cast::readied::{PickSpell, Readied};
 use mw_rpg_bevy::effects::test_records::{self, HEAL_SPELL, NPC_SPELL, TOUCH_SPELL};
-use sf_effects_bevy::sf_effects::EffectOp;
+use sf_effects_bevy::sf_effects::{ArgRef, EffectEntry, EffectKey, EffectOp, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
@@ -143,4 +143,47 @@ fn a_spell_switch_under_way_does_not_outlive_a_load() {
     ticks(&mut app);
     assert_eq!((book(&mut app).1.as_deref(), readied(&app).as_deref()), (Some(NPC_SPELL), Some(NPC_SPELL)));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Drunk in the bag, saved there, loaded: the bottle is out of the saved bag, so its effect has to be in the save. The same
+/// for the skill a brew gave and a paid spell.
+#[test]
+fn what_waits_for_the_tick_when_a_save_is_made_is_in_it() {
+    let (mut app, root) = game("waiting");
+    let skill = app.world().resource::<StatTableRes>().0.find("alchemy").unwrap();
+    let (before, active) = (alchemy(&mut app), active(&mut app));
+    stand_still(&mut app);
+    let might = EffectEntry { effect: EffectKey::new("FortifyAttribute"), arg: Some(ArgRef::Stat("strength".into())), range: Range::OnSelf, area: 0.0, duration: 60.0, magnitude: (10.0, 10.0) };
+    let drink = EffectOp::Inflict {
+        source: SourceRef { record: RecordId::new(test_records::FORTIFY_STRENGTH_POTION), item: None },
+        class: SourceClass::Consumable,
+        caster: None,
+        entries: std::iter::once(might).collect(),
+        flags: InstanceFlags::default(),
+        rolls: RollSeed(3),
+    };
+    ask(&mut app, vec![drink]);
+    ask(&mut app, vec![learn(HEAL_SPELL)]);
+    app.world_mut().write_message(StatCommand::new(PLAYER, CauseKind::Rules, vec![StatOp::UseSkill { skill, use_kind: 0, scale: 1000.0 }]));
+    app.update();
+    let file = save_file(&mut app);
+    // Another evening, in which the tick went on.
+    ticks(&mut app);
+    let played = (alchemy(&mut app), self::active(&mut app), book(&mut app));
+    stand_still(&mut app);
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!((alchemy(&mut app), self::active(&mut app), book(&mut app)), played, "once each, as if no load came between");
+    assert!(played.0 > before && played.1 == active + 1 && played.2.0.iter().any(|s| s == HEAL_SPELL), "{played:?}");
+    // Saved after the tick carried them out, nothing waits: a load does not do them twice.
+    let file = save_file(&mut app);
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!((alchemy(&mut app), self::active(&mut app), book(&mut app)), played);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// How many sources are at work on the player.
+fn active(app: &mut App) -> usize {
+    app.world_mut().query::<&Effects>().single(app.world()).unwrap().active.sources().len()
 }
