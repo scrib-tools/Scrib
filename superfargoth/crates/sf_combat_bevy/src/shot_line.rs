@@ -73,6 +73,9 @@ pub(crate) fn look<G: GroundProbe + Resource>(
     shooters: Query<Shooter>,
     bodies: Query<(Entity, &ActionCharacter, &ActionBody, Option<&Combatant>)>,
 ) {
+    if !shooters.iter().any(|(_, c, _, engage, _, line)| engage.target.is_some_and(|t| is_due(*settings, tick.0.0, c.id, t, line))) {
+        return;
+    }
     let mut living: Vec<(CharacterId, WorldPos, f32, HurtShape)> = bodies
         .iter()
         .filter(|(e, .., combatant)| !others.skip.contains(e) && combatant.is_none_or(|k| !k.fighter.dead()))

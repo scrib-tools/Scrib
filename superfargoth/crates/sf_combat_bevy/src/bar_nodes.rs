@@ -117,7 +117,7 @@ impl Default for EnemyBarStyle {
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<EnemyBarStyle>().add_systems(Startup, spawn_bars).add_systems(
         PostUpdate,
-        (style_bars.run_if(resource_changed::<EnemyBarStyle>), draw_bars)
+        (style_bars.run_if(resource_changed::<EnemyBarStyle>), draw_bars.run_if(crate::rest::bars_drawn))
             .chain()
             .after(update_enemy_bars)
             .after(TransformSystems::Propagate)
@@ -202,7 +202,7 @@ type RootQuery<'a> = (Entity, &'a EnemyBarNode, &'a mut Node, &'a mut Visibility
 
 /// Each frame: the bars from [`EnemyBars`] (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn draw_bars(
+pub(crate) fn draw_bars(
     mut commands: Commands,
     (bars, style, tuning): (Res<EnemyBars>, Res<EnemyBarStyle>, Res<EnemyBarsTuning>),
     cameras: Query<(Entity, &Camera, &GlobalTransform), With<PlayerCamera>>,

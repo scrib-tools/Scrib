@@ -54,6 +54,7 @@ pub mod marker;
 pub mod npc;
 pub mod npc_shot;
 pub mod projectile;
+mod rest;
 pub mod settings;
 pub mod shot_line;
 mod standard;
@@ -77,6 +78,8 @@ mod tests_npc;
 mod tests_npc_shot;
 #[cfg(test)]
 mod tests_projectile;
+#[cfg(test)]
+mod tests_rest;
 #[cfg(test)]
 mod tests_shot_line;
 #[cfg(test)]
@@ -145,7 +148,7 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, (flash, feel::hit_feel, feel::thuds).in_set(CombatSystems::Apply));
+            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles)).in_set(CombatSystems::Apply));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
         app.init_resource::<CombatGizmos>();
@@ -407,14 +410,15 @@ fn step<R: CombatRules + Resource>(
     mut uses: MessageWriter<ItemUse>,
     mut cancels: MessageWriter<ItemUseCancelled>,
     mut casts: MessageWriter<CastCue>,
-    (mut released, mut landing): (MessageWriter<ShotReleased>, MessageReader<LandShot>),
+    (mut released, mut landing, mut flashes): (MessageWriter<ShotReleased>, MessageReader<LandShot>, MessageWriter<StaminaFlash>),
 ) {
-    let data = &mut *data;
     let mut rows: Vec<_> = fighters.iter_mut().collect();
     // Deterministic order (co-op, replays): by character id, not by archetype iteration.
     rows.sort_by_key(|(_, _, c, _, _)| c.id);
     let Some(anchor) = rows.first().map(|(_, _, _, b, _)| b.loco.position) else { return };
     let entities: Vec<Entity> = rows.iter().map(|(e, ..)| *e).collect();
+    // A gate refusal this tick flashes the stamina bar.
+    flashes.write_batch(rows.iter().filter(|(_, _, c, ..)| c.output.refusals.iter().any(|r| r.reason == Refused::Gate)).map(|(who, ..)| StaminaFlash { who: *who }));
     let mut units: Vec<Unit<'_>> = rows
         .iter_mut()
         .map(|(_, combatant, character, body, player)| {
@@ -438,8 +442,17 @@ fn step<R: CombatRules + Resource>(
     let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
     // What each fighter was doing as the blow came (a hit's log line): the step forces its reaction over it.
-    let doing: HashMap<_, _> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();
+    let doing: Vec<_> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
+    let begins = units.iter().any(|u| u.fight.swing.as_ref().is_some_and(|s| s.start == tick.0));
+    if out.events.is_empty() && !begins && !data.trace && data.trails.is_empty() {
+        // Nothing to tell: the data is left alone, not marked as changed.
+        if !data.events.is_empty() {
+            data.events.clear();
+        }
+        return;
+    }
+    let data = &mut *data;
     let mut ids = shooters;
     ids.extend(units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)));
     let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
@@ -453,7 +466,7 @@ fn step<R: CombatRules + Resource>(
     for e in &out.events {
         match *e {
             CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note, .. } => {
-                let state = doing.get(&defender).map_or_else(String::new, |&(mov, at, lock)| {
+                let state = doing.iter().find(|d| d.0 == defender).map_or_else(String::new, |&(_, (mov, at, lock))| {
                     format!(", from the {side:?} during {} at {:.2} s{}", move_name(mov), at.secs(), if lock { ", locked on" } else { "" })
                 });
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
@@ -514,15 +527,6 @@ fn keep_trails(data: &mut CombatData, out: &mut CombatOutput, ids: &HashMap<Char
         let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
         data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
         data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
-    }
-}
-
-/// A gate refusal this tick flashes the stamina bar.
-fn flash(fighters: Query<(Entity, &ActionCharacter), With<Combatant>>, mut out: MessageWriter<StaminaFlash>) {
-    for (who, c) in &fighters {
-        if c.output.refusals.iter().any(|r| r.reason == Refused::Gate) {
-            out.write(StaminaFlash { who });
-        }
     }
 }
 

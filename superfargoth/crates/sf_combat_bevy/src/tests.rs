@@ -113,7 +113,7 @@ fn sockets() -> SocketTracks {
 }
 
 /// Flat ground at y = 0.
-struct Plane;
+pub(crate) struct Plane;
 
 impl HeightSurface for Plane {
     fn height(&self, _p: WorldPos) -> Option<f32> {
@@ -129,7 +129,7 @@ impl HeightSurface for Plane {
 }
 
 #[derive(Resource)]
-struct Flat(TerrainProbe<Plane>);
+pub(crate) struct Flat(TerrainProbe<Plane>);
 
 impl GroundProbe for Flat {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
