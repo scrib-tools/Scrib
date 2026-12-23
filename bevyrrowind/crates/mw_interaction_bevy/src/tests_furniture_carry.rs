@@ -27,10 +27,10 @@ use crate::FurnitureDefs;
 use crate::furniture_carry::{IN_USE, SEATED, TOO_HEAVY};
 use crate::tests::{aim, chair_def, placement, residency};
 
-const PIECE: PlacementId = PlacementId(80);
+pub(crate) const PIECE: PlacementId = PlacementId(80);
 const CHAIR: &str = "furn_com_r_chair_01";
 const TABLE: &str = "furn_com_rm_table_03";
-const COUNTER: &str = "furn_de_bar_01";
+pub(crate) const COUNTER: &str = "furn_de_bar_01";
 const TAP: ButtonEdges = ButtonEdges { down: false, pressed: true, released: true };
 
 #[derive(Resource, Default)]
@@ -41,7 +41,7 @@ fn gather(mut seen: ResMut<Refused>, mut refused: MessageReader<UseRefused>) {
 }
 
 /// A floor, the piece 1.2 m in front of the player, whose eye is 1.6 m up; sat on through `chair_def`'s seat.
-fn room(record: &str) -> (App, Entity, BodyId) {
+pub(crate) fn room(record: &str) -> (App, Entity, BodyId) {
     let mut db = RecordDb::new();
     crate::tests_object_use::apply(&mut db);
     let mut app = crate::tests_object_use::rebuilt(&db);
@@ -69,14 +69,14 @@ fn room(record: &str) -> (App, Entity, BodyId) {
     (app, body, id)
 }
 
-fn frames(app: &mut App, n: usize) {
+pub(crate) fn frames(app: &mut App, n: usize) {
     for _ in 0..n {
         app.update();
     }
 }
 
 /// Aims at the piece and taps the second interact button.
-fn tap_second(app: &mut App) {
+pub(crate) fn tap_second(app: &mut App) {
     aim(app, PIECE);
     frames(app, 3);
     *app.world_mut().resource_mut::<InteractButtons>() = InteractButtons { secondary: TAP, ..Default::default() };
@@ -98,7 +98,7 @@ fn stood(app: &App, id: BodyId) -> WorldPos {
     app.world().resource::<Physics>().world(&WorldspaceId::new("test")).unwrap().pose(id).unwrap().pos
 }
 
-fn refused(app: &App) -> Vec<TagId> {
+pub(crate) fn refused(app: &App) -> Vec<TagId> {
     app.world().resource::<Refused>().0.clone()
 }
 

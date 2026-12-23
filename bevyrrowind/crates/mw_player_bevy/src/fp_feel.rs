@@ -9,28 +9,28 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
-use mw_combat::sf_tunables::Def;
 use mw_game_core::player::PlayerBody;
 use mw_walkers_bevy::held_host::HeldHost;
 use sf_action::{EventKind, Owner, Tick};
 use sf_action_bevy::{ActionCharacter, ActionRules, ActionSystems};
 use sf_anim_bevy::{AnimSystems, Animator, world_paused};
 use sf_anim_graph::Op;
-use sf_camera::eye::RIG;
 use sf_camera::feel::TUNABLES;
-use sf_camera::{ArmsLag, FeelParams, Look, Stride, ViewChoice};
+use sf_camera::{ArmsLag, Look, Stride, ViewChoice};
 use sf_character_bevy::ArmsTrail;
 use sf_camera_bevy::{CameraSystems, PlayerCamera};
-use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
 use sf_interaction_bevy::ActiveUse;
 
 use crate::avatar::PlayerFeed;
+#[cfg(test)]
+use {crate::camera_tune::tune, mw_combat::sf_tunables::Def, sf_camera::FeelParams};
 use crate::grip::{HAND_IK_L, HAND_IK_R, HAND_L, HAND_R};
 
 pub(crate) fn add(app: &mut App) {
+    crate::camera_tune::add(app, crate::camera_tune::Part::Feel);
     app.register_tunables(TUNABLES)
         .add_systems(FixedUpdate, landings.after(ActionSystems::Step))
-        .add_systems(Update, tune)
         .add_systems(
             PostUpdate,
             (
@@ -38,18 +38,6 @@ pub(crate) fn add(app: &mut App) {
                 stride.after(AnimSystems::Apply).before(CameraSystems::Rig),
             ),
         );
-}
-
-/// The store's values onto every player camera (one spawned later too); none with the rig off.
-fn tune(tunables: Option<Res<Tunables>>, mut cameras: Query<&mut PlayerCamera>) {
-    let on = tunables.as_ref().and_then(|t| t.id_of(&RIG).ok().map(|id| t.read(id))).unwrap_or(RIG.default_value());
-    let read = |d: &Def<f32>| tunables.as_ref().and_then(|t| t.id_of(d).ok().map(|id| t.read(id))).unwrap_or(d.default_value());
-    let feel = on.then(|| FeelParams::from_values(read));
-    for mut cam in &mut cameras {
-        if cam.params.feel != feel {
-            cam.params.feel = feel;
-        }
-    }
 }
 
 /// Each tick's landing of a followed body, with the fall speed it ended. The step's output lasts
