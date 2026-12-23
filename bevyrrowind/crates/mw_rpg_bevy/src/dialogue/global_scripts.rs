@@ -97,7 +97,10 @@ pub(super) struct ScriptLocals {
     /// Writes not yet in the instances, in call order: script id, slot, stored value.
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
-    objects: ObjectLocals,
+    pub(super) objects: ObjectLocals,
+    /// Carried books whose `PCSkipEquip` the game set for a reading and whose script has not cleared it since
+    /// ([`super::item_flags`]): not the script's wish to keep the book shut. Not saved.
+    pub(super) read_flags: HashSet<LocalKey>,
     now: Moment,
 }
 
@@ -190,6 +193,11 @@ impl ScriptLocals {
     /// Object `key`'s local `name`: type and value; `None`: its script declares none.
     pub(super) fn object_local(&self, key: LocalKey, name: &RecordId) -> Option<(VarType, f32)> {
         self.objects.get(&self.declared, key, name.as_str())
+    }
+
+    /// See [`ObjectLocals::meet_stack`].
+    pub(super) fn meet_stack(&mut self, key: LocalKey, item: &RecordId) {
+        self.objects.meet_stack(key, item);
     }
 
     /// Writes object `key`'s local `name`; `false`: its script declares none.
@@ -327,6 +335,7 @@ impl GlobalScripts {
             self.locals.snapshot(&self.set)
         } else {
             let mut locals = self.locals.clone();
+            locals.sync_stacks(&self.set, PLAYER_HOLDER, carried(rpg));
             for write in object_writes {
                 let seeds = match write.key {
                     LocalKey::Placement(p) if !locals.has(write.key) => seeds(rpg, p),
@@ -443,6 +452,8 @@ impl GlobalScripts {
     /// instances published at the end ([`ScriptLocals`]).
     pub fn tick(&mut self, rpg: &mut Rpg, sheets: &dyn mw_rpg::MwSheets) {
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker: NO_SPEAKER, speaker_base: id(""), choice: None };
+        // Before the writes: a stack new since the last tick may have been used already (`item_flags`).
+        self.locals.sync_stacks(&self.set, PLAYER_HOLDER, carried(rpg));
         self.take_writes(rpg);
         let cell_changed = self.centre != self.last_centre;
         self.last_centre.clone_from(&self.centre);
@@ -451,8 +462,6 @@ impl GlobalScripts {
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
         }
-        let carried = rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.id, &s.item));
-        self.locals.sync_stacks(&self.set, PLAYER_HOLDER, carried);
         for key in self.locals.take_fresh() {
             let LocalKey::Placement(placement) = key else { continue };
             for (name, value) in take_seeds(rpg, placement) {
@@ -513,6 +522,7 @@ impl GlobalScripts {
     /// the object copy rebuilt, [`LocalScripts::publish`]).
     fn publish(&mut self, rpg: &mut Rpg, full: bool) {
         self.locals.publish(&self.set, &mut rpg.script_locals.objects, full, self.player);
+        rpg.script_locals.settle_read_flags(full);
         let values = &mut rpg.script_locals.values;
         values.retain(|id, _| self.instances.get(id).is_some());
         for instance in self.instances.iter() {
@@ -542,6 +552,11 @@ impl GlobalScripts {
             }
         }
     }
+}
+
+/// The player's stacks and what they are.
+fn carried(rpg: &Rpg) -> impl Iterator<Item = (sf_rpg::StackId, &RecordId)> {
+    rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.id, &s.item))
 }
 
 /// What a fresh object instance of `placement` starts with (module docs): the skipped chargen's
@@ -603,7 +618,10 @@ pub fn add(app: &mut App, rpg: &mut Rpg) {
         .insert_resource(StaysOutside(std::sync::Arc::new(stays_outside)))
         .init_resource::<ScriptRegion>()
         .init_resource::<super::ScriptLines>()
-        .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, super::script_lines::sync, tick_global_scripts).chain());
+        .add_systems(
+            FixedUpdate,
+            (track_script_region, super::sync_ai_runs, super::sync_overlay, super::script_lines::sync, tick_global_scripts).chain(),
+        );
 }
 
 /// The moment and the bodies the scripts read.

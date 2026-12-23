@@ -441,7 +441,7 @@ impl PlacementSpawner for PhysicsHook {
         if item && let Some(overlay) = world.get_resource::<WorldOverlay>() {
             // Visuals that stayed loaded carry the transform from before a move.
             let overlay = overlay.0.read().expect("overlay lock");
-            if overlay.is_removed(p.id) {
+            if overlay.is_removed(p.id) || overlay.is_disabled(p.id) {
                 return;
             }
             if let Some((ws, moved)) = overlay.placed(p.id)

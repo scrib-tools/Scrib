@@ -6,8 +6,10 @@
 //!   step of window changes ([`sf_ui::display::DisplayPlan`]): the mode first, the size a frame later. Changed together,
 //!   `bevy_winit` 0.20.1 `system.rs` asks for both in one go, while leaving fullscreen makes the system restore the old window
 //!   (winit 0.30.13 `SetWindowPlacement`; other platforms answer later).
-//! - The sizes of the monitor the window is on are offered once monitors exist (after the start), and again when the window is
-//!   on another one.
+//! - The monitors, and the sizes of the one the window is on, are offered once monitors exist (after the start), and again
+//!   when one comes or goes or the window is on another one.
+//! - A saved monitor gets the window in the first frame, not at its creation: `bevy_winit` 0.20.1 `state.rs` creates the
+//!   window in `resumed` and lists the monitors in `about_to_wait` after it, so no [`MonitorSelection`] finds one before.
 //!
 //! No exclusive fullscreen: winit 0.30.13 (`platform_impl/windows/window.rs`) asserts that the mode change worked, so a mode
 //! the driver refuses ends the program instead of going back.
@@ -18,11 +20,12 @@ use bevy_window::{
     Monitor, MonitorSelection, OnMonitor, PresentMode, PrimaryMonitor, PrimaryWindow, Window,
     WindowMode, WindowPosition,
 };
-use sf_ui::UiRegistry;
 use sf_ui::display::{
-    DisplayChoice, DisplayMode, DisplayPlan, PixelSize, PresentWindow, RESOLUTION_OPTIONS,
-    WindowChange, WindowSize, WindowSizes, size_options,
+    ConnectedMonitor, DisplayChoice, DisplayMode, DisplayPlan, MONITOR_OPTIONS, MULTI_MONITOR,
+    Monitors, PixelSize, PresentWindow, RESOLUTION_OPTIONS, WindowChange, WindowSize, WindowSizes,
+    size_options,
 };
+use sf_ui::{SettingOption, UiRegistry};
 
 use crate::{UiRegistryRes, UiSettingsStore, settings};
 
@@ -41,8 +44,11 @@ pub struct DisplaySettingsPlugin {
 struct Display {
     sizes: WindowSizes,
     plan: DisplayPlan,
-    monitor: Option<Entity>,
-    offered: Option<(PixelSize, WindowSize)>,
+    monitor: Option<u64>,
+    /// The monitor, its size and the size in force the sizes were offered for.
+    sizes_for: Option<(u64, PixelSize, WindowSize)>,
+    /// The monitors offered and the one in force then.
+    monitors_for: Option<(Monitors, Option<String>)>,
 }
 
 impl Plugin for DisplaySettingsPlugin {
@@ -55,7 +61,8 @@ impl Plugin for DisplaySettingsPlugin {
             sizes: self.sizes.clone(),
             plan: DisplayPlan::default(),
             monitor: None,
-            offered: None,
+            sizes_for: None,
+            monitors_for: None,
         });
         app.add_systems(PreUpdate, apply_display.after(settings::tick_setting_trial));
     }
@@ -115,7 +122,7 @@ fn present(window: &Window) -> PresentWindow {
     }
 }
 
-/// Offers the monitor's sizes and makes the plan's next change.
+/// Makes the plan's next change and offers the monitors and the sizes of the window's own.
 fn apply_display(
     mut display: ResMut<Display>,
     store: Option<ResMut<UiSettingsStore>>,
@@ -129,36 +136,60 @@ fn apply_display(
         return;
     };
     let display = &mut *display;
-    if display.monitor.is_some_and(|m| !monitors.contains(m)) {
+    let known = Monitors::new(
+        monitors
+            .iter()
+            .map(|(entity, m, primary)| ConnectedMonitor {
+                key: entity.to_bits(),
+                name: m.name.clone(),
+                position: m.physical_position.into(),
+                size: m.physical_size().into(),
+                primary,
+            }),
+    );
+    let there = |key: u64| {
+        let entity = Entity::try_from_bits(key)?;
+        monitors.get(entity).ok()
+    };
+    if display.monitor.is_some_and(|m| there(m).is_none()) {
         display.monitor = None;
         display.plan.monitor_lost();
     }
-    let monitor = on
-        .and_then(|on| monitors.get(on.0).ok())
-        .or_else(|| monitors.iter().max_by_key(|(_, _, primary)| *primary));
-    let mut size = None;
-    if let Some((entity, monitor, _)) = monitor {
-        let pixels = (monitor.physical_width, monitor.physical_height);
-        size = Some(pixels);
-        let offer = Some((pixels, choice.size));
-        if display.monitor != Some(entity) || display.offered != offer {
-            display.monitor = Some(entity);
-            display.offered = offer;
-            let modes = monitor.video_modes.iter().map(|m| m.physical_size.into());
-            let list = display.sizes.offered(pixels, modes, choice.size);
-            for issue in store
-                .0
-                .offer_options(RESOLUTION_OPTIONS, size_options(&list))
-            {
-                log::warn!("display settings: {issue}");
-            }
-        }
-    }
+    let on = on.map(|on| on.0.to_bits());
     let now = present(&window);
-    let change = display.plan.step(choice, now, size, &display.sizes);
+    let change = display.plan.step(&choice, now, &known, on, &display.sizes);
     if change != WindowChange::default() {
-        log::info!("display: {change:?} (window {now:?}, monitor {size:?})");
+        log::info!("display: {change:?} (window {now:?}, monitors {known:?}, on {on:?})");
         make(&mut window, change);
+    }
+    let Some(own) = display.plan.monitor(&known, on) else {
+        return;
+    };
+    let (key, pixels) = (own.monitor.key, own.monitor.size);
+    display.monitor = Some(key);
+    let sizes_for = Some((key, pixels, choice.size));
+    if display.sizes_for != sizes_for
+        && let Some((_, monitor, _)) = there(key)
+    {
+        display.sizes_for = sizes_for;
+        let modes = monitor.video_modes.iter().map(|m| m.physical_size.into());
+        let list = display.sizes.offered(pixels, modes, choice.size);
+        offer(&mut store, RESOLUTION_OPTIONS, size_options(&list));
+    }
+    let monitors_for = Some((known, choice.monitor));
+    if display.monitors_for != monitors_for
+        && let Some((known, chosen)) = &monitors_for
+    {
+        store.0.set_trait(MULTI_MONITOR, known.several());
+        let list = known.options(chosen.as_deref());
+        offer(&mut store, MONITOR_OPTIONS, list);
+        display.monitors_for = monitors_for;
+    }
+}
+
+fn offer(store: &mut UiSettingsStore, provider: &str, options: Vec<SettingOption>) {
+    for issue in store.0.offer_options(provider, options) {
+        log::warn!("display settings: {issue}");
     }
 }
 
@@ -166,15 +197,21 @@ fn make(window: &mut Window, change: WindowChange) {
     if let Some(vsync) = change.vsync {
         window.present_mode = present_mode(vsync);
     }
-    match change.mode {
-        Some(DisplayMode::Borderless) => {
-            window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
-        }
-        Some(DisplayMode::Windowed) => window.mode = WindowMode::Windowed,
-        None => {}
+    let to = change.monitor.and_then(Entity::try_from_bits);
+    let on = to.map_or(MonitorSelection::Current, MonitorSelection::Entity);
+    let windowed = match change.mode {
+        Some(mode) => mode == DisplayMode::Windowed,
+        None => window.mode == WindowMode::Windowed,
+    };
+    if windowed {
+        window.mode = WindowMode::Windowed;
+    } else if change.mode.is_some() || to.is_some() {
+        window.mode = WindowMode::BorderlessFullscreen(on);
     }
     if let Some((w, h)) = change.size {
         window.resolution.set_physical_resolution(w, h);
-        window.position = WindowPosition::Centered(MonitorSelection::Current);
+    }
+    if windowed && (change.size.is_some() || to.is_some()) {
+        window.position = WindowPosition::Centered(on);
     }
 }

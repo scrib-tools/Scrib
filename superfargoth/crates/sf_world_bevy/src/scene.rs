@@ -43,6 +43,9 @@ pub struct SceneCellCx<'a> {
     /// The cell's placement ids in index order, as [`CellScene::covered`] got them (empty when
     /// the load has no scene): how the hook maps its cell-local ids to [`PlacementId`]s later.
     pub indexed: &'a [PlacementId],
+    /// What [`CellScene::covered`] answered for this load: the hook draws none but these. One that changed since (shown
+    /// or put back) has its own entity, or gets one.
+    pub covered: &'a HashSet<PlacementId>,
 }
 
 /// A static scene's per-cell residency (implemented by the scene plugin).

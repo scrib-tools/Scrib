@@ -190,7 +190,7 @@ impl Host for Recorder {
         self.log.push(format!("on_death {target:?}"));
         Some(true)
     }
-    /// Answers `OnActivate` (1), `Activate` and `ShowRestMenu` when `stats` is on, like `crime`.
+    /// Answers `OnActivate` (1), `Activate`, `ShowRestMenu` and `ForceGreeting` when `stats` is on, like `crime`.
     fn on_activate(&mut self, target: &Target) -> Option<bool> {
         self.stats.then(|| self.log.push(format!("on_activate {target:?}")))?;
         Some(true)
@@ -200,6 +200,17 @@ impl Host for Recorder {
     }
     fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
         self.stats.then(|| self.log.push(format!("show_rest_menu {target:?}")))
+    }
+    fn force_greeting(&mut self, target: &Target) -> Option<()> {
+        self.stats.then(|| self.log.push(format!("force_greeting {target:?}")))
+    }
+    /// Answers `Enable`, `Disable` and `GetDisabled` (1) when `stats` is on, like `crime`.
+    fn set_enabled(&mut self, target: &Target, on: bool) -> Option<()> {
+        self.stats.then(|| self.log.push(format!("set_enabled {target:?} {on}")))
+    }
+    fn disabled(&mut self, target: &Target) -> Option<bool> {
+        self.stats.then(|| self.log.push(format!("disabled {target:?}")))?;
+        Some(true)
     }
     /// Answers 2 to every read of the moment and the place when `stats` is on, like `crime`.
     fn world(&mut self, _: &Target, read: crate::WorldRead<'_>) -> Option<f64> {
@@ -688,17 +699,34 @@ set state to player->GetDistance fargoth";
     assert!(result(text).log.iter().all(|l| l.starts_with("unhandled ")));
 }
 
-/// `OnActivate`, `Activate` and `ShowRestMenu` reach their host methods; a host without them reports each.
+/// `OnActivate`, `Activate`, `ShowRestMenu` and `ForceGreeting` reach their host methods; a host without them reports each.
 #[test]
 fn an_objects_use_reaches_the_host() {
     let text = "set state to OnActivate
 Activate
-ShowRestMenu";
+ShowRestMenu
+ForceGreeting";
     let mut host = Recorder { stats: true, ..recorder() };
     run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
-    assert_eq!(host.log, ["on_activate Implicit", "activate Implicit", "show_rest_menu Implicit"]);
+    assert_eq!(host.log, ["on_activate Implicit", "activate Implicit", "show_rest_menu Implicit", "force_greeting Implicit"]);
     assert!((host.speaker["state"].1 - 1.0).abs() < f64::EPSILON);
-    assert_eq!(result(text).log, ["unhandled OnActivate", "unhandled Activate", "unhandled ShowRestMenu"]);
+    assert_eq!(
+        result(text).log,
+        ["unhandled OnActivate", "unhandled Activate", "unhandled ShowRestMenu", "unhandled ForceGreeting"]
+    );
+}
+
+/// `Disable`, `Enable` and `GetDisabled` reach their host methods; a host without them reports each.
+#[test]
+fn hiding_and_showing_reach_the_host() {
+    let text = "Disable
+set state to GetDisabled
+Enable";
+    let mut host = Recorder { stats: true, ..recorder() };
+    run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
+    assert_eq!(host.log, ["set_enabled Implicit false", "disabled Implicit", "set_enabled Implicit true"]);
+    assert!((host.speaker["state"].1 - 1.0).abs() < f64::EPSILON);
+    assert_eq!(result(text).log, ["unhandled Disable", "unhandled GetDisabled", "unhandled Enable"]);
 }
 
 /// The first call that does not run as written, wherever it stands; another object's use counts as one.

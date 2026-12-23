@@ -132,6 +132,8 @@ pub struct PlayerFeed {
     sneaking: bool,
     /// The attack accents being driven (`AN34b`), if the move playing has them.
     accent: Option<AccentRun>,
+    /// A ladder's climb clip places the feet ([`crate::ladder_climb`]).
+    pub(crate) climbing: bool,
 }
 
 /// A move's attack accents being driven (`AN34b`, `mw_combat::accent`): the graph params and the
@@ -402,7 +404,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         a.set_bool(gp::JUMPING, launched && !on_ground);
         // A Warp or Clip move owns the body: its clip places the feet, not the ground.
         // A procedural pose part (no clip, `WarpOutput::blend`) keeps the feet on the ground by the foot IK.
-        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some();
+        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some() || feed.climbing;
         if owned || !settings.foot_probes || ground.is_none() {
             FootProbes::drop_samples(a);
         } else {

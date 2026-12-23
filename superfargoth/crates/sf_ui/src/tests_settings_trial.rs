@@ -194,3 +194,27 @@ fn a_new_list_leaves_a_value_on_trial_alone() {
     store.revert();
     assert_eq!(store.get("m.pet"), Some(&text("cat")));
 }
+
+/// A second provider offers: the first one's setting keeps a value its old list lacks (put back by a revert), until its
+/// own provider speaks again.
+#[test]
+fn a_list_only_judges_its_own_settings() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let src = db.add_source("m", &[]);
+    let file: String = [("m.pet", "zoo.pets"), ("m.town", "map.towns")]
+        .map(|(id, from)| format!("[[define]]\nkind = \"ui.setting\"\nid = \"{id}\"\nvalue = {{ label = \"x\", kind = {{ Choice = {{ default = \"none\", options = [\"none\"], options_from = \"{from}\" }} }}, apply = {{ Confirm = {{}} }} }}\n"))
+        .concat();
+    let outcome = apply_record_file(&mut db, src, &file, RecordFormat::Toml).unwrap();
+    assert_eq!(outcome.errors, []);
+    let mut store = SettingsStore::new(&UiRegistry::build(&db).0);
+    store.set("m.pet", text("cat")).unwrap();
+    store.offer_options("zoo.pets", pets(&["cat", "dog"]));
+    store.begin_trial([("m.pet".to_owned(), text("dog"))]).unwrap();
+    assert_eq!(store.offer_options("zoo.pets", pets(&["dog"])), []);
+    assert!(store.revert());
+    assert_eq!(store.offer_options("map.towns", pets(&["york"])), []);
+    assert_eq!(store.get("m.pet"), Some(&text("cat")));
+    assert_eq!(store.offer_options("zoo.pets", pets(&["dog"])).len(), 1);
+    assert_eq!(store.get("m.pet"), Some(&text("none")));
+}

@@ -35,7 +35,7 @@ use mw_actors::body::{body_inventory, held_ids};
 use mw_actors::held::equipped;
 use mw_actors_bevy::held::EquippedHeld;
 use mw_interaction::{DefaultAction, runs_default};
-use mw_rpg::{MwEquipRules, MwSlot, record_entry_stack, worn_items};
+use mw_rpg::{MwEquipRules, MwSlot, gold_as_001, record_entry_stack, worn_items};
 use mw_walkers_bevy::physics::Dead;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
@@ -47,7 +47,7 @@ use sf_world_bevy::WorldOverlay;
 
 use crate::cast::strikes::StrikeCharge;
 use crate::dialogue::{Rpg, RpgState};
-use crate::inventory::{ContainerOpened, ItemRecords, gold_as_001};
+use crate::inventory::{ContainerOpened, ItemRecords};
 
 /// A player asks to search a dead body (its placement id: a stable id, net rule 7).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
