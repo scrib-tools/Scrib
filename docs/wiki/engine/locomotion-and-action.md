@@ -85,8 +85,14 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   lets go for `npc.rs`; `sf_combat/src/lead.rs` solves the lead with the projectiles' own integrator. A move's clock stands at the last
   tick's start as commands are written: `npc_shot::played` is how far it got.
   In the game (`mw.combat.ranged.npc.enabled`, off): `mw_player_bevy/src/fighter_arms.rs` gives an NPC the sheet of the weapon it holds and keeps
-  its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`. Only the
-  sparring partner of `level-archer` has a quiver yet; one without arrows fights by the sword sheet.
+  its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
+  `thrown.ron`. People of the world: weapon and quiver come once from the record's own roll, the one its body is dressed from
+  (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`), and `AiCombatReach` brings them to the band's far edge, where a
+  walker is promoted.
+  `sf_combat_bevy/src/shot_line.rs` (part of the projectile plugin) says what is in the way (`ShotLine`: world, ally): no draw starts
+  without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
+  Out of arrows, or its target within 3 m for 1.5 s (`mw.combat.ranged.npc.melee_{m,s}`): `feel_crowd` and `arm_fighters` put the launcher
+  away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
@@ -145,7 +151,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `backstep` (`pose:backstep`) on a neutral Shift tap. **Roll by load** (C27, `combat-load.md`): a sheet move's
   `load: [..]` (`Entry::load`) starts only in those `LoadClass`es (else `Refused::Load`); the combat gate classifies the
   content's `EquipLoad` ratio by `CombatLoadTiers` (`combat.load.*` 0.30 / 0.70 / 1.0) into `ActionLoad` -> `Sense::load`
-  each tick (absent = Light). Sheets with no `load` roll as before. **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
+  each tick (absent = Light). Sheets with no `load` roll as before. **A fighter's weapon** shows from its first target to its demotion
+  (`bring_out`, `mw_player_bevy/src/npc_fighters.rs`). **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and

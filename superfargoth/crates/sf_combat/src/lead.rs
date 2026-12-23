@@ -33,6 +33,21 @@ pub const SETTLE_S: Def<f32> = def!(float "combat.delivery.ranged.settle_s" = 0.
     .unit(Unit::Seconds)
     .help("A fighter holds its full draw this long before it lets go (the last of what its target has to see it coming)")
     .net(Net::Gameplay);
+pub const LOST_HOLD_S: Def<f32> = def!(float "combat.delivery.ranged.lost_hold_s" = 1.0)
+    .range(0.0, 5.0)
+    .unit(Unit::Seconds)
+    .help("A fighter whose drawn shot is blocked waits this long: behind the world it then shoots where it last had a clear line, behind an ally it breaks the draw off")
+    .net(Net::Gameplay);
+pub const LOS_EVERY_TICKS: Def<u32> = def!(count "combat.delivery.ranged.los_every_ticks" = 6)
+    .range(1, 30)
+    .unit(Unit::Count)
+    .help("Ticks between two looks of a shooter along the line of its shot (one world probe each)")
+    .net(Net::Gameplay);
+pub const ALLY_CLEAR_M: Def<f32> = def!(float "combat.delivery.ranged.ally_clear_m" = 0.4)
+    .range(0.0, 2.0)
+    .unit(Unit::Meters)
+    .help("A shooter holds its shot while somebody else is nearer than this to its line")
+    .net(Net::Gameplay);
 
 /// How a fighter aims and times its shots (tunables above).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,6 +55,7 @@ pub struct LeadTuning {
     pub iters: u32,
     pub min_frac: f32,
     pub settle_s: f32,
+    pub lost_hold_s: f32,
     /// [`MIN_POINT`]: nearer than this a point is not aimed at.
     pub min_point_m: f32,
 }
@@ -54,7 +70,7 @@ impl LeadTuning {
     /// From tunable values (`read` for `f32`, `count` for `u32`).
     #[must_use]
     pub fn from_values(read: impl Fn(&Def<f32>) -> f32, count: impl Fn(&Def<u32>) -> u32) -> Self {
-        Self { iters: count(&LEAD_ITERS), min_frac: read(&LEAD_MIN_FRAC), settle_s: read(&SETTLE_S), min_point_m: read(&MIN_POINT) }
+        Self { iters: count(&LEAD_ITERS), min_frac: read(&LEAD_MIN_FRAC), settle_s: read(&SETTLE_S), lost_hold_s: read(&LOST_HOLD_S), min_point_m: read(&MIN_POINT) }
     }
 
     /// The unit direction from `muzzle` at a target last `seen` before `now`, and how far off it is by now, m; `None`: out of reach.

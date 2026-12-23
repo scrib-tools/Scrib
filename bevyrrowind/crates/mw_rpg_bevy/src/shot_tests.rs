@@ -1,6 +1,6 @@
 //! The player shoots, end to end and headless: held attack, release, flight, hit, one piece less, on made-up records: the
 //! bow `bent_stick` (2-10), the crossbow `cranked_stick` (3-8), the arrow `blunt_twig` (1-5) and the bolt `wrong_twig` (1-5). What is
-//! thrown: [`throw`]. The shipped bow sheet and weapon classes
+//! thrown: [`throw`]. The people of the world who shoot: [`people`]. The shipped bow sheet and weapon classes
 //! play, with made-up clip lengths; the projectile record is the shipped file's.
 
 #![allow(clippy::float_cmp)] // nothing lost is exactly 0
@@ -30,7 +30,7 @@ use sf_ai_bevy::{AiDamaged, AiPerceptionSystems};
 use sf_character::{Hand, HeldItem, OutfitKey};
 use sf_character_bevy::{Character, CharacterBody, OutfitCacheKey, SmoothBodies};
 use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
-use sf_combat_bevy::npc::{DuelistSteer, NpcEngage, TacticsBook};
+use sf_combat_bevy::npc::{DuelistSteer, NpcEngage};
 use sf_combat_bevy::projectile::{ClearProjectiles, Projectiles, SfProjectilePlugin};
 use sf_combat_bevy::{CombatData, Combatant, HitLanded};
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
@@ -41,7 +41,7 @@ use sf_rpg::{Attrs, Holder, PlayerId, RpgCommand};
 use sf_stats_bevy::Stats;
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_ui_bevy::Toasts;
-use tes3::esp::{Weapon, WeaponData, WeaponType};
+use tes3::esp::{Npc, Weapon, WeaponData, WeaponType};
 
 use crate::dialogue::Rpg;
 use crate::effects::test_records::NPC;
@@ -49,6 +49,8 @@ use crate::inventory::ItemRecords;
 use crate::item_use::UseItemRequest;
 use crate::shot::ShotsInFlight;
 
+#[path = "archer_people_tests.rs"]
+mod people;
 #[path = "throw_tests.rs"]
 mod throw;
 
@@ -78,9 +80,19 @@ fn records() -> Arc<RecordDb> {
         ("wrong_twig", WeaponType::Bolt, 1, 5),
         ("flung_stick", WeaponType::MarksmanThrown, 2, 4),
         ("other_flung_stick", WeaponType::MarksmanThrown, 9, 9),
+        ("flat_stick", WeaponType::LongBladeOneHand, 2, 9),
+        ("other_flat_stick", WeaponType::LongBladeOneHand, 2, 7),
     ] {
         let data = WeaponData { weapon_type, chop_min, chop_max, ..Default::default() };
-        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), mesh: people::melee::MODEL.into(), data, ..Default::default() }).unwrap();
+    }
+    for (id, carries) in people::PEOPLE {
+        let mut person = db.get::<Npc>(&RecordId::new(NPC)).unwrap().clone();
+        person.id = id.into();
+        // Whoever has something to shoot shoots it.
+        person.data.stats.as_mut().unwrap().skills[tes3::esp::SkillId::Marksman as usize] = 90;
+        person.inventory = carries.iter().map(|&(count, item)| (count, item.to_owned().into())).collect();
+        db.define(src, RecordId::new(id), person).unwrap();
     }
     let shipped = mw_base::GAME.text("records/projectiles.ron");
     let outcome = sf_records::apply_record_file(&mut db, src, &shipped, RecordFormat::Ron).unwrap();
@@ -196,11 +208,15 @@ impl Rig {
 
     /// A peaceful walker `z` m ahead.
     fn walker(&mut self, kind: &str, record: &str, z: f32) -> Entity {
+        self.walker_facing(kind, record, z, 0.0)
+    }
+
+    fn walker_facing(&mut self, kind: &str, record: &str, z: f32, yaw: f32) -> Entity {
         let world = self.app.world_mut();
         let body = world.spawn(Transform::IDENTITY).id();
         let key = OutfitCacheKey { skeleton: "made_up".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
         let dressed = CharacterBody { body, skeleton: "made_up".into(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
-        let mover = Mover::new(WorldPos::ORIGIN.offset(Vec3::Z * z), 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        let mover = Mover::new(WorldPos::ORIGIN.offset(Vec3::Z * z), yaw, MoverParams::default(), WorldPos::ORIGIN);
         let walker = world.spawn((Character::record(kind, RecordId::new(record)), dressed, mover, Transform::IDENTITY)).id();
         self.ticks(2);
         assert!(self.app.world().get::<Stats>(walker).is_some(), "{record} has a sheet");
@@ -818,13 +834,10 @@ fn an_enemys_shot_is_its_own() {
     assert_ne!(shot.shot.power.damage, worth(players), "the two differ, so the test can tell");
 }
 
-/// What throws itself comes out of the quiver as well, with a table for its sheet.
+/// What throws itself comes out of the quiver as well, by the shipped table of its sheet.
 #[test]
 fn an_enemy_throws_what_it_holds() {
     let mut rig = Rig::among_people();
-    let sheet = rig.app.world().resource::<PlayerCombat>().classes.iter().find(|c| c.row.own_ammo).unwrap().sheet.clone();
-    let table = r#"(sheet: "thrown", geometry: (arc_deg: 20.0), rows: [(move: "draw", token: Some(Ranged), band: Some((3.0, 14.0)))])"#;
-    rig.app.world_mut().resource_mut::<TacticsBook>().insert(&sheet, sf_combat::npc::Tactics::from_ron(table).unwrap());
     let who = rig.shooter("flung_stick", "flung_stick");
     let shot = rig.next_shot();
     assert_eq!((shot.by, shot.ammo.as_str(), rig.left()), (who, "flung_stick", 3));

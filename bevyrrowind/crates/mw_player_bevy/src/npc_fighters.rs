@@ -15,6 +15,8 @@
 //! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
+//! - **The weapon** ([`bring_out`]): in the hand from the first tick it is engaged with a target until its demotion; a corpse keeps
+//!   holding it. A bystander promoted by somebody else's drawn weapon leaves its own away. It appears there: no draw clip plays.
 //! - **Death** ([`bury`], the tick after its `CombatantDied`, after the takeover asked the physics hook): taken by the
 //!   layer (Delirium's dying window and fall, BG-168), the root is only marked `Dead`; else a `walkers::physics::Kill`
 //!   with the killing blow (the death move's push, else none), which the walkers answer with the `dead` clip and the
@@ -40,7 +42,7 @@ use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
-use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
+use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness};
 use sf_combat_bevy::lock::Lockable;
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
@@ -51,7 +53,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use crate::avatar::PlayerFeed;
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
 use crate::dummy::KnockdownPrimed;
-use crate::fighter_arms::Arms;
+use crate::fighter_arms::{self, FighterArms, PutAway};
 use crate::takeover::{Downed, take_over};
 use crate::vitals::{CombatSheet, VitalsSystems};
 
@@ -112,7 +114,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<crate::creature_fighters::CreatureRigs>()
         .init_resource::<crate::creature_fighters::RigRules>()
         .add_systems(Update, (crate::creature_fighters::start_rig_builds, crate::creature_fighters::finish_rig_builds).chain())
-        .add_systems(FixedUpdate, (promote, demote).chain().before(ActionSystems::Command))
+        .add_systems(FixedUpdate, (promote, bring_out, demote).chain().before(ActionSystems::Command))
         .add_systems(FixedUpdate, mark_dying.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
         .add_systems(FixedUpdate, bury.after(take_over).before(ActionSystems::Move));
 }
@@ -222,6 +224,18 @@ pub(crate) fn promote(
     }
 }
 
+/// Fighters [`bring_out`] reads.
+type Engaged = (Entity, &'static NpcEngage, Option<&'static CharacterReadiness>);
+
+/// A fighter with somebody to fight has its weapon out (module docs, "The weapon").
+fn bring_out(mut commands: Commands, fighters: Query<Engaged, (With<NpcFighter>, Without<Dying>)>) {
+    for (root, engage, readiness) in &fighters {
+        if engage.target.is_some() && readiness.is_none_or(|r| r.0 != Readiness::Drawn) {
+            commands.entity(root).insert(CharacterReadiness(Readiness::Drawn));
+        }
+    }
+}
+
 /// Fighters [`demote`] reads.
 type Fighters = (
     Entity,
@@ -231,11 +245,12 @@ type Fighters = (
     &'static Combatant,
     &'static CharacterBody,
     Option<&'static NpcEngage>,
+    Option<&'static PutAway>,
 );
 
 /// Demotes fighters left alone long enough (module docs, "Demotion").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn demote(
+pub(crate) fn demote(
     mut commands: Commands,
     time: Res<Time>,
     tuning: Option<Res<CombatTuning>>,
@@ -246,7 +261,7 @@ fn demote(
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     let weapons = weapons_out(&weapons);
     let idle = RuleKey::of(IDLE_MOVE);
-    for (root, mut npc, body, character, combatant, dressed, engage) in &mut fighters {
+    for (root, mut npc, body, character, combatant, dressed, engage, put_away) in &mut fighters {
         // Engaged with someone (the AI's fight, AI15c): kept whatever the weapons.
         if engage.is_some_and(|e| e.target.is_some()) || params.keeps(nearest(body.loco.position, &weapons)) {
             npc.away_s = 0.0;
@@ -256,7 +271,8 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, FighterArms)>().insert(CharacterReadiness(Readiness::Sheathed));
+        fighter_arms::lay_down(&mut commands, root, put_away);
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -274,7 +290,7 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, FighterArms);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").
