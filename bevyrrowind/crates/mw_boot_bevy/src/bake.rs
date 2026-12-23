@@ -32,7 +32,7 @@ pub fn run(
 ) -> Result {
     let started = Instant::now();
     let root = cache_root(cache)?;
-    let (vfs, content, fingerprint, textures) = crate::mods::load_content(install, false)?;
+    let crate::mods::ProfileContent { vfs, content, fingerprint, textures, unread } = crate::mods::load_content(install, false)?;
     let loaded = started.elapsed();
     let ground = ground(&content.db);
     let store = Store::open(&root)?;
@@ -44,6 +44,8 @@ pub fn run(
     anim_sources.check_folder(&store.load_manifest(&profile)?)?;
     let stamp = mw_bake::finish::executable().and_then(|exe| mw_bake::finish::stamp(install, sf_bake::Digest(fingerprint), exe, tunables, ground, &anim_sources));
     let mut finishing = mw_bake::finish::Finishing::new(&store, &profile, stamp);
+    // Content the bake goes without this time: the next one looks again.
+    finishing.left.passing.extend(unread);
     // The ragdoll table is printed by a full look only.
     let full = full || std::env::var_os("BEVYRROWIND_RAGDOLL_REPORT").is_some();
     if let Some(said) = finishing.nothing_to_do(full, || started.elapsed())? {
@@ -412,7 +414,7 @@ fn map_part(
 /// ends the last bake's finish, which names its manifest: [`sf_bake::Look::Manifest`]).
 pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Option<PathBuf>, map_png: Option<PathBuf>) -> Result {
     let root = cache_root(cache)?;
-    let (vfs, content, _, _) = crate::mods::load_content(install, false)?;
+    let crate::mods::ProfileContent { vfs, content, .. } = crate::mods::load_content(install, false)?;
     let db = Arc::new(content.db);
     let vfs = Arc::new(vfs);
     let read = Store::open(&root)?;

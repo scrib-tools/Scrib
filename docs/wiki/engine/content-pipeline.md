@@ -78,7 +78,7 @@ else the options menu's saved picks (`machine.toml`), else High, found by the ga
 `next_start`, `at_start`). The size is part of the stamp below, so a preset with larger ground textures makes the next bake look and add
 the larger product; presets that need the same size do not. [Terrain](terrain.md).
 
-**Nothing changed.** A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
+**Nothing changed.** (A content file or archive that could not be read, `sf_mods` `ModIssue::unread`, leaves no stamp: the next bake looks again.) A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
 profile fingerprint, executable, tunables, animation folders). The next bake ends right after `load_content` when the stamp,
 the manifest, every object and the solved waters are still the same (`sf_bake/src/finish.rs` `Store::last_finish`); else it
 says why it looks. A refusal that fails no bake (a rejected clip, a map) is told again by every skip; a disk error leaves no
