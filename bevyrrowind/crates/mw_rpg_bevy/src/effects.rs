@@ -308,7 +308,7 @@ mod tests;
 pub mod test_records {
     use std::sync::Arc;
 
-    use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
+    use sf_combat::projectile::{Impacts, PROJECTILE_KIND, ProjectileSpec};
     use sf_records::{RecordDb, RecordId, SourceId};
     use tes3::esp::{
         Alchemy, AttributeId2, Birthsign, Class, ClassData, Creature, Effect, EffectId, EffectId2, EffectRange, EffectSchool,
@@ -694,7 +694,7 @@ pub mod test_records {
         ] {
             db.define(src, RecordId::new(&s.id), s).expect("spel");
         }
-        let flight = ProjectileSpec { radius: 0.15, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.25 };
+        let flight = ProjectileSpec { radius: 0.15, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.25, impact: Impacts::default() };
         db.define(src, RecordId::new(crate::cast::bolts::DEFAULT_BOLT), flight).expect("projectile");
         let race = Race {
             id: RACE.into(),
