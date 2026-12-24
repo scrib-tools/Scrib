@@ -1,0 +1,21 @@
+// The controls of the spells made of words (scene `level-spell-words`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+Kit(
+  title: "Spells made of words",
+  sections: [
+    ( name: "Spells", rows: [
+      Toggle( id: "words", label: "Spells made of words", tunable: "magic.words.enabled" ),
+      Toggle( id: "bolts", label: "Target spells fly", tunable: "magic.bolt.enabled" ),
+      Button( id: "fill", label: "Fill magicka and health, target too", action: "fill_pools" ),
+    ]),
+    ( name: "Attacker", rows: [
+      Toggle( id: "attacker", label: "The attacker on your left fights", tunable: "mw.combat.sparring.enabled" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-WORDS", look_for: "X casts, the next-spell key or the magic window picks another; hold X for Mending Breath; the attacker on your left stands until you switch it on here: then it breaks casts and sets off Ember Ward", questions: [
+      "Is each way of casting clear: Ember Dart at once, Great Ember after a second and a half, Mending Breath while you hold X?",
+      "With Ember Ward on you, is it clear that the attacker is burnt when they strike you?",
+      "Do you understand when and why a cast was broken?",
+    ]),
+  ],
+)

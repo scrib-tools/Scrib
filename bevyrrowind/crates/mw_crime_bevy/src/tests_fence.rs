@@ -103,6 +103,9 @@ impl Shop {
         for v in rpg.take_vetoed_sales() {
             self.app.world_mut().write_message(v);
         }
+        for s in self.app.world_mut().resource_mut::<Rpg>().take_goods_sold() {
+            self.app.world_mut().write_message(s);
+        }
         self.app.world_mut().resource_mut::<Rpg>().take_service_events().remove(0).kind
     }
 
@@ -111,6 +114,23 @@ impl Shop {
         let stack = self.stacks()[n];
         let kind = self.send(&ServiceRequest::Stage { session: self.session, side: Side::Sell, source: ME, stack, count });
         prices(kind)
+    }
+
+    /// Puts `count` honest bells of the merchant's own in its store and on the table; the prices of the lines then.
+    fn buy(&mut self, count: u32) -> Vec<i64> {
+        let (item, with) = (RecordId::new("bell"), self.with);
+        let mut rpg = self.app.world_mut().resource_mut::<Rpg>();
+        let store = &mut rpg.state.inventories.get_mut(&with).expect("a store").loadout;
+        let stack = store.add(item, count, Attrs::new()).expect("bells of its own");
+        let source = Holder::Actor(with);
+        let kind = self.send(&ServiceRequest::Stage { session: self.session, side: Side::Buy, source, stack, count });
+        let ServiceEventKind::TradeQuoted { lines, .. } = kind else { panic!("{kind:?}") };
+        lines.iter().map(|l| l.price).collect()
+    }
+
+    fn give_gold(&mut self, count: u32) {
+        let mut rpg = self.app.world_mut().resource_mut::<Rpg>();
+        rpg.state.pc.loadout.add(RecordId::new("gold_001"), count, Attrs::new()).expect("gold");
     }
 
     fn unstage(&mut self, line: u32, count: u32) -> Vec<i64> {
@@ -189,6 +209,45 @@ fn honest_pieces_sell_first_and_at_the_full_price_also_over_two_lines() {
     assert_eq!(shop.have(), (39, 0, 0, Some(961)));
 }
 
+/// The stolen bell goes and an honest one comes, in one deal: what the player has then is honest.
+#[test]
+fn an_honest_piece_bought_in_the_same_deal_is_not_stolen() {
+    let mut shop = Shop::open(&fence("npc:mara", ""), true, MARA, VICTIM, &[1], 1);
+    shop.give_gold(20);
+    assert_eq!((shop.stage(0, 1), shop.buy(1)), (vec![5], vec![5, 11]));
+    assert_eq!(done(&shop.accept()), -6);
+    assert_eq!(shop.have(), (14, 1, 0, Some(1006)));
+}
+
+/// Three of five are stolen: selling three takes the two honest ones and one stolen, whatever is bought with them.
+#[test]
+fn what_was_paid_as_stolen_is_what_leaves_the_ledger() {
+    let mut shop = Shop::open(&fence("npc:mara", ""), true, MARA, VICTIM, &[4, 1], 3);
+    assert_eq!(shop.stage(0, 2), [22], "honest");
+    assert_eq!(shop.stage(1, 1), [22, 5], "stolen");
+    shop.buy(2);
+    assert_eq!(done(&shop.accept()), 5);
+    assert_eq!(shop.have(), (5, 4, 2, Some(995)));
+}
+
+#[test]
+fn a_refused_swap_leaves_the_marks_alone() {
+    // One who is no fence says no.
+    let mut shop = Shop::open(&fence("npc:mara", ""), true, OLEK, VICTIM, &[1], 1);
+    shop.give_gold(20);
+    shop.stage(0, 1);
+    shop.buy(1);
+    assert_eq!(refused(&shop.accept()), REFUSED);
+    assert_eq!(shop.have(), (20, 1, 1, Some(1000)));
+    // A fence says no to a greedy offer.
+    let mut shop = Shop::open(&fence("npc:mara", ""), true, MARA, VICTIM, &[1], 1);
+    shop.stage(0, 1);
+    shop.buy(1);
+    shop.send(&ServiceRequest::SetBalance { session: shop.session, balance: 3 });
+    let ServiceEventKind::TradeRefused { reason: TradeRefusal::HaggleFailed { .. }, .. } = shop.accept() else { panic!("sold") };
+    assert_eq!(shop.have(), (0, 1, 1, Some(1000)));
+}
+
 #[test]
 fn a_fence_who_was_robbed_takes_its_own_back() {
     let mut shop = Shop::open(&fence("npc:mara", ""), true, MARA, MARA, &[2], 2);
@@ -237,6 +296,12 @@ fn classic_sells_anywhere_at_the_plain_price_though_there_are_fences() {
     assert_eq!(shop.stage(0, 2), [22]);
     assert_eq!(done(&shop.accept()), 22);
     assert_eq!(shop.have(), (22, 0, 2, Some(978)), "stolen forever");
+    // Also with an honest one bought in the same deal.
+    let mut shop = Shop::under(&fence("npc:mara", ""), true, MARA, VICTIM, &[1], 1, classic);
+    shop.stage(0, 1);
+    shop.buy(1);
+    assert_eq!(done(&shop.accept()), 0);
+    assert_eq!(shop.have(), (0, 1, 1, Some(1000)));
 }
 
 /// The shipped rows are read, and the game starts with them switched off.

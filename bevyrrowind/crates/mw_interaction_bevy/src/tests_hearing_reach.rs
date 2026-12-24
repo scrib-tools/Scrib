@@ -86,7 +86,12 @@ fn install_db() -> Option<Arc<RecordDb>> {
         return None;
     };
     let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
-    Some(Arc::new(mw_records::load(&vfs, &install.game_files()).expect("the records load").db))
+    let mut db = mw_records::load(&vfs, &install.game_files()).expect("the records load").db;
+    mw_interaction::break_class::register_kinds(&mut db).expect("kinds");
+    let source = db.add_source("breakables", &[]);
+    let shipped = mw_base::GAME.text("records/breakables.ron");
+    sf_records::apply_record_file(&mut db, source, &shipped, sf_records::RecordFormat::Ron).expect("the breakables");
+    Some(Arc::new(db))
 }
 
 /// Every placement of `cell` with its reference's travel destination flag.

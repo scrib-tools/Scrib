@@ -269,6 +269,17 @@ fn mix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// The seed of what `who` does on `tick`; `salt` tells apart what it does there.
+#[allow(clippy::cast_possible_truncation, reason = "the two halves of a key")]
+pub(crate) fn seed(tick: u32, who: ActorRef, salt: u64) -> RollSeed {
+    let (kind, key) = match who {
+        ActorRef::Player(key) => (0, key.0),
+        ActorRef::Actor(key) => (1, key.0),
+    };
+    let parts = [key as u64, (key >> 64) as u64, salt];
+    RollSeed(parts.iter().fold(mix((u64::from(tick) << 1) | kind), |seed, part| mix(seed ^ part)))
+}
+
 /// Roll `salt` of entry `index` from a landing's seed: uniform in `[0, 1)`, the same for the
 /// same inputs on every machine.
 #[allow(clippy::cast_precision_loss, reason = "a 24-bit integer is exact in f32")]

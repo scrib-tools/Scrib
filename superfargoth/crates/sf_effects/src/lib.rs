@@ -17,8 +17,11 @@
 //! `Request` archetype ([`EffectRequest`]). Slice E4 (saves): [`EffectsSave`] with tick rebasing and
 //! drift reports, and [`reregister`] for loaded sheets; the Bevy shell is `sf_effects_bevy`.
 //! Magic as files (magic.md): tags ([`Tagged`]), `needs` ([`Conditions`]), and spells as sentences of words ([`MagicTables`],
-//! [`compile`]); the runs of [`Trigger`]s and of [`Casting`] are not built yet.
+//! [`compile`]); [`Trigger`]s ([`fire`], [`every`]) release one source from another, and
+//! [`run_cast`] keeps the time of a cast.
 //! Worn items: [`worn_ops`]; casting an item and its charge come later.
+
+pub use sf_records::RecordId;
 
 mod active;
 mod book;
@@ -49,7 +52,10 @@ pub use def::{
 };
 pub use book::{BookRejection, GameMinutes, SourceDef, SourceFlags, SourceTable, SourceTableError, SpellBook};
 pub use facts::{Body, Conditions, MagicFacts, MagicNamespaces, Party, nobody};
-pub use casting::{Breaks, Casting};
+pub use casting::{
+    BrokenBy, Breaks, CastClock, CastEnv, CastInput, CastPhase, CastStep, CastSteps, Casting, cast_failed, cast_input, cast_time,
+    release_op, run_cast,
+};
 pub use data::{
     Change, EFFECT_RECORD, EffectData, Learn, MagicIssue, MagicTables, Quantity, SPELL_RECORD, Shape, SpellData, WORD_RECORD, Word,
     WordData, register_kinds,
@@ -67,10 +73,13 @@ pub use standard::{
     entry_cost, item_charge_rule, magnitude_rule, protect_rule, resist_rule,
 };
 pub use save::{EffectsLoadReport, EffectsSave, reregister};
-pub use step::{EffectEnv, apply, apply_book, tick};
-pub use settings::{Limits, TUNABLES, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE, WORDS_REPEAT_SHARE, count};
+pub use step::{EffectEnv, apply, apply_book, refusal, tick};
+pub use settings::{
+    Limits, TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, TUNABLES, TriggerLimits, WORDS_ENABLED, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
+    WORDS_REPEAT_SHARE, count,
+};
 pub use tags::{Carried, SILENCED, Tagged};
-pub use trigger::{Toward, Trigger, When};
+pub use trigger::{Released, Toward, Trigger, TriggerClock, TriggerEnv, TriggerFact, When, every, fire, refuse_rings};
 pub use words::{Words, compile};
 pub use worn::{WornSource, worn_ops};
 
@@ -89,4 +98,10 @@ mod tests_lab;
 #[cfg(test)]
 mod tests_tags;
 #[cfg(test)]
+mod tests_casting;
+#[cfg(test)]
+mod tests_trigger;
+#[cfg(test)]
 mod tests_words;
+#[cfg(test)]
+mod tests_ops;

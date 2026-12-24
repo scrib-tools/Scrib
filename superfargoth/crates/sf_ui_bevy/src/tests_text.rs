@@ -13,7 +13,7 @@ use bevy::input::InputPlugin;
 use bevy::picking::{InteractionPlugin, PickingPlugin};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::text::{ComputedTextBlock, FontSource, TextLayoutInfo, TextPlugin};
+use bevy::text::{ComputedTextBlock, FontSize, FontSource, TextLayoutInfo, TextPlugin};
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiPlugin;
 use bevy_input_focus::InputFocus;
@@ -433,6 +433,22 @@ fn pagination_matches_bevy_layout() {
         let mut app = ui_app(scale_factor);
         app.world_mut().resource_mut::<UiSettings>().text_scale = text_scale;
         let doc = Arc::new(synthetic_doc(seed));
+        let reader = open_book(&mut app, &doc, PageView::Spread);
+        page_through(&mut app, reader, &doc);
+    }
+}
+
+/// A sheet that writes every font in `vh`, which Bevy's scale does not reach.
+#[test]
+fn pagination_matches_a_sheet_in_vh_at_every_interface_size() {
+    let sheet = |mut fonts: Query<&mut TextFont>| fonts.iter_mut().for_each(|mut f| f.bypass_change_detection().font_size = FontSize::Vh(1.8));
+    for (seed, (interface, text_scale)) in [(1.5, 1.0), (0.75, 1.0), (1.5, 1.4)].into_iter().enumerate() {
+        let mut app = ui_app_with(1.0, |app| {
+            app.add_systems(PostUpdate, sheet.before(UiTextSizeSystems));
+        });
+        let mut settings = app.world_mut().resource_mut::<UiSettings>();
+        (settings.interface_scale, settings.text_scale) = (interface, text_scale);
+        let doc = Arc::new(synthetic_doc(seed as u64 + 200));
         let reader = open_book(&mut app, &doc, PageView::Spread);
         page_through(&mut app, reader, &doc);
     }

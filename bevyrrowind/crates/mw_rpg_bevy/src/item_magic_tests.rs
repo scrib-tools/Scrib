@@ -267,3 +267,22 @@ fn a_container_says_what_its_ring_does() {
     frames(&mut app);
     assert!(tip(&app).contains("This does nothing yet.\nCast when used"), "{}", tip(&app));
 }
+
+/// A thing is drawn from the same side in a chest as in the bag: the picture rules see the same item.
+#[test]
+fn a_chest_and_the_bag_choose_the_same_picture() {
+    use sf_rpg::ItemStack;
+    use sf_ui_inventory::{ItemCatalog, PictureSubject};
+
+    use super::{carry_info, inventory_data};
+    let app = playing();
+    let db = &app.world().resource::<crate::inventory::ItemRecords>().0;
+    let data = inventory_data(db);
+    for item in [HELM, SWORD, RING].map(RecordId::new) {
+        let bag = carry_info(db, &data, &item);
+        let chest = crate::inventory::ItemRecords(db.clone()).describe(&ItemStack { id: StackId(1), item: item.clone(), count: 1, attrs: Attrs::new() });
+        assert_eq!(PictureSubject::of(&chest), PictureSubject::of(&bag));
+        assert!(!chest.keywords.is_empty(), "{item:?} says what it is");
+        assert!(chest.stats.is_empty(), "no numbers without a word for them");
+    }
+}

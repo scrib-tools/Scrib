@@ -1,0 +1,22 @@
+// The player against three, for the bench `playtests/bench-fight.ron` (docs/specs/test-levels.md; frame-budget rows FB-2). Nothing else is here,
+// so the frame is the fight's own share. Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z.
+(
+    name: "fight-three",
+    description: "40 m floor; the player with a sword, three fighters 8 m ahead who come at once",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    player_held: ["iron longsword"],
+    cameras: [(name: "behind", eye: (0.0, 2.2, 6.0), target: (0.0, 1.0, -2.0))],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 6.0)),
+        (name: "left", at: (-2.5, 0.0, -2.0), yaw: 180.0),
+        (name: "middle", at: (0.0, 0.0, -2.5), yaw: 180.0),
+        (name: "right", at: (2.5, 0.0, -2.0), yaw: 180.0),
+    ],
+    objects: [(name: "floor", shape: Ground(size: (40.0, 40.0)))],
+    actors: [
+        (id: "elone", spawn: "left", ai: true, hostile: true),
+        (id: "elone", spawn: "middle", ai: true, hostile: true),
+        (id: "elone", spawn: "right", ai: true, hostile: true),
+    ],
+)

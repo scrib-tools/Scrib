@@ -38,6 +38,7 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::open::{self, New, Open, Told};
 use crate::widgets::{
     ScreenColors, centred_window, classes, panel_as, part, part_with, relabel, role, set_disabled,
@@ -88,7 +89,7 @@ impl<R: JournalSource> Plugin for JournalUiPlugin<R> {
             .add_systems(Update, journal_input.in_set(ScreenSystems::Input).in_set(Told::Journal))
             .add_systems(
                 Update,
-                layout_journal::<R>.in_set(ScreenSystems::Sync).in_set(Open::Journal).run_if(
+                (wrap_tabs, layout_journal::<R>).chain().in_set(ScreenSystems::Sync).in_set(Open::Journal).run_if(
                     open::moved::<JournalUi, Or<(Changed<JournalUi>, Added<JournalParts>)>>.or_else(
                         any_with_component::<JournalUi>.and_then(
                             open::laid_out::<JournalUi>
@@ -389,6 +390,7 @@ pub(crate) fn spawn_journal(
         let tabs = commands
             .spawn((
                 part("sf-journal-tabs"),
+                TabRow,
                 Node {
                     column_gap: Val::Px(4.0),
                     ..Node::default()
@@ -419,6 +421,7 @@ pub(crate) fn spawn_journal(
         let filters = commands
             .spawn((
                 part("sf-journal-filters"),
+                TabRow,
                 Node {
                     column_gap: Val::Px(4.0),
                     ..Node::default()
@@ -548,6 +551,28 @@ impl BookMeasure for JournalMeasure<'_> {
             * self.scale.text_scale
             * self.theme.line_height
             * self.scale.scale_factor
+    }
+}
+
+/// A row of tabs beside the book. The book's art gives the panel its width, so larger text takes more lines; at 100 % and
+/// below the tabs stay in one.
+#[derive(Component)]
+pub(crate) struct TabRow;
+
+pub(crate) fn wrap_tabs(settings: Res<UiSettings>, rows: Query<(Entity, &Children), With<TabRow>>, new: Query<(), Added<TabRow>>, mut nodes: Query<&mut Node>) {
+    if !settings.is_changed() && new.is_empty() {
+        return;
+    }
+    let larger = settings.text_scale > 1.0;
+    for (row, tabs) in &rows {
+        if let Ok(mut node) = nodes.get_mut(row) {
+            node.flex_wrap = if larger { FlexWrap::Wrap } else { FlexWrap::NoWrap };
+        }
+        for tab in tabs {
+            if let Ok(mut node) = nodes.get_mut(*tab) {
+                node.max_width = if larger { Val::Percent(100.0) } else { Val::Auto };
+            }
+        }
     }
 }
 
@@ -832,9 +857,12 @@ fn spawn_slice(
         pieces.push((at..range.end, false));
     }
     for (piece, lit) in pieces {
+        let last = piece.end == range.end;
         let Some(text_piece) = block.text.get(piece) else {
             continue;
         };
+        // A space at the end of a full line would open an empty line below the page.
+        let text_piece = if last { text_piece.trim_end() } else { text_piece };
         let mut span = commands.spawn((
             TextSpan::new(text_piece.trim_end_matches('\n')),
             theme.text_font(&run, 1.0),
@@ -1025,6 +1053,25 @@ fn sync_rows(
             colors.text
         };
         relabel(commands, entity, name, color);
+    }
+}
+
+impl JournalUi {
+    /// What the buttons do now (`legend.rs`; checked against [`journal_input`]; the router closes it on Back). `focused`:
+    /// the focus is on one of its buttons that is live.
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, focused: bool) -> Words {
+        let spread = self.screen.spread_index();
+        let other = match self.panel {
+            JournalPanel::Quests => &labels.topics,
+            JournalPanel::Topics => &labels.quests,
+        };
+        words([
+            (focused, UiAction::Confirm, &own.select),
+            (spread > 0, UiAction::TabPrev, &own.previous),
+            (spread + 1 < self.screen.spread_count(), UiAction::TabNext, &own.next),
+            (true, UiAction::Context1, other),
+            (true, UiAction::Back, &labels.back),
+        ])
     }
 }
 

@@ -190,7 +190,8 @@ Greybox objects 2 m apart, each a level object whose `interact:` names a def of 
 stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate; behind the row a mat and a brewing table that each open a screen (IN-SCREEN) a drumble that is played until stopped (IN-HELD), a board to knock on and a wash stand. What each does is its `sf.interact.outcome`
 record, what acts on what its `sf.interact.link` record (lever and gate, button and bell); there is no lab module and the kit has
 only the questions. An object whose def has a door slot (the gate) swings: `level::spawn` gives it a kinematic body and a pivot. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
-object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
+object, its texts. South-east (z 5) things to break (IN-BREAK, C14): `placed` records, a crate, a barrel, a pot and a cup; greybox objects do not break. `stands: true`
+on a `placed` record puts its lowest point at `at` (`level::nav::stand`, from its baked collision), for a model whose origin nobody measured. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
 keys, the bag, pools, toasts and sounds after each).
 
 ## Furniture lab (built, IN6, 2026-12-22)

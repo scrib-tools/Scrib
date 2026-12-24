@@ -133,6 +133,10 @@ pub struct ImpactParams {
     pub override_ratio: f32,
     /// Hits played per tick at most, loudest first.
     pub max_per_tick: usize,
+    /// The impulse a weapon's blow on an object counts as, N·s ([`ImpactAudio::blow`]).
+    pub blow_ns: f32,
+    /// Volume of such a blow.
+    pub blow_volume: f32,
     /// Slide loop from this slide speed (m/s), full level at `slide_full`.
     pub slide_min: f32,
     pub slide_full: f32,
@@ -153,6 +157,8 @@ impl Default for ImpactParams {
             cooldown_s: settings::IMPACT_COOLDOWN_S.default_value(),
             override_ratio: settings::IMPACT_OVERRIDE_RATIO.default_value(),
             max_per_tick: usize::try_from(settings::IMPACT_MAX_PER_TICK.default_value()).unwrap_or(1),
+            blow_ns: settings::IMPACT_BLOW_NS.default_value(),
+            blow_volume: settings::IMPACT_BLOW_VOLUME.default_value(),
             slide_min: settings::IMPACT_SLIDE_MIN.default_value(),
             slide_full: settings::IMPACT_SLIDE_FULL.default_value(),
             slide_min_level: settings::IMPACT_SLIDE_MIN_LEVEL.default_value(),
@@ -223,6 +229,12 @@ impl ImpactAudio {
     /// Slide loops playing (or fading out).
     pub fn slide_count(&self) -> usize {
         self.slides.len()
+    }
+
+    /// What a weapon's blow on something of `surface` at `at` plays: no physics contact reports it, so no speed and no cooldown.
+    pub fn blow(&self, surface: u16, at: [f32; 3]) -> Option<ImpactPlay> {
+        let cue = self.map.impact(surface, surface, self.params.blow_ns)?.clone();
+        Some(ImpactPlay { cue, volume: self.params.blow_volume, at })
     }
 
     /// Lets `dt` seconds pass in which nothing touched and nothing slides: a tick without the work.

@@ -1055,6 +1055,33 @@ mod tests {
         assert_eq!(again.bound_all(&id).count(), 0, "reset unbinds it again");
     }
 
+    /// A profile from before the D-pad had play actions of its own: what the player put on D-pad down or up stays alone
+    /// there, drawing the weapon and the zoom wait unbound, and every other row is at its default.
+    #[test]
+    fn an_old_profile_keeps_its_d_pad_buttons_to_itself() {
+        use sf_ui::Device::{Gamepad, Kbm};
+        let text = "[bindings.gameplay]\njump = { gamepad = [\"pad:DPadDown\"] }\nsneak = { gamepad = [\"pad:DPadUp\"] }";
+        let profile = sf_mods::Profile::from_toml("old", text).expect("a profile");
+        let mut keymap = keymap();
+        let gave: Vec<_> = keymap.load_from(&profile).into_iter().map(|i| i.action).collect();
+        let view: Vec<_> = Control::ALL.map(Control::id).into_iter().filter(|id| keymap.defaults(id, Gamepad).contains(&"pad:DPadUp".to_owned())).collect();
+        for id in [Control::ReadyWeapon.id()].iter().chain(&view) {
+            assert!(gave.contains(id), "{id} said nothing: {gave:?}");
+            assert!(keymap.bound(id, Gamepad).is_empty(), "{id}");
+            assert_eq!(keymap.bound(id, Kbm), keymap.defaults(id, Kbm), "{id}");
+        }
+        assert_eq!(gave.len(), 1 + view.len(), "{gave:?}");
+        assert_eq!(keymap.bound(&ListControl::Next.id(), Gamepad), ["pad:DPadDown"], "the list has its own keys");
+        for id in [Control::Jump.id(), Control::Sneak.id()] {
+            let input = &keymap.bound(&id, Gamepad)[0];
+            assert!(keymap.conflicts_of(&id, input).is_empty(), "{id} still shares {input}");
+        }
+        assert_eq!(keymap.to_tables(), profile.bindings);
+        let mut fresh = super::keymap();
+        assert!(fresh.load_from(&sf_mods::Profile::from_toml("new", "").expect("empty")).is_empty());
+        assert!(fresh.rows(None).iter().all(|r| !r.modified), "an unedited profile is today's bindings");
+    }
+
     /// Every keybinds row (gameplay and UI actions) has a display name in the builtin strings.
     #[test]
     fn every_action_has_a_label() {

@@ -25,6 +25,7 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::options::OPTIONS_FRAME;
 use crate::widgets::{
     ScreenColors, button, classes, framed_button, framed_window, label, panel_as, part, part_as,
@@ -627,6 +628,34 @@ fn device_index(device: Device) -> usize {
     match device {
         Device::Kbm => 0,
         Device::Gamepad => 1,
+    }
+}
+
+impl KeybindsScreen {
+    /// What the buttons do now (`legend.rs`; checked against [`keybinds_input`] and [`on_keybind_cell`]).
+    pub(crate) fn legend(
+        &self,
+        labels: &ScreenLabels,
+        own: &LegendLabels,
+        parts: &KeybindsParts,
+        cells: &Query<&KeybindCell>,
+        keymap: &Keymap,
+        asking: bool,
+    ) -> Words {
+        let cell = match self.focus {
+            KeybindsFocus::Cell { row, col } => parts.cell_at(row, col).and_then(|e| cells.get(e).ok()),
+            _ => None,
+        };
+        // A slot with an input that may go (not the last one of an action that needs one).
+        let clears = matches!(cell, Some(KeybindCell(KeybindCellKind::Slot(slot))) if {
+            let bound = keymap.bound(&slot.action, slot.device).len();
+            slot.slot < bound && (bound > 1 || keymap.def(&slot.action).is_some_and(|d| !d.required))
+        });
+        words([
+            (asking || cell.is_some(), UiAction::Confirm, &own.select),
+            (clears && !asking, UiAction::Context1, &own.clear),
+            (true, UiAction::Back, if asking { &labels.cancel } else { &labels.back }),
+        ])
     }
 }
 

@@ -28,6 +28,7 @@ mod background;
 mod cascade_hold;
 mod caster_grid;
 mod cascades;
+mod caster_table;
 mod env_refresh;
 pub mod exposure;
 mod gpu_culled_casters;
@@ -112,7 +113,7 @@ pub use shadow_budget::{
     TUNABLES as SHADOW_BUDGET_TUNABLES, BATCHED_PASS, DAY_GATE, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
     LAMP_FADE_TIME, LAMP_HYSTERESIS, LAMP_MAP_SIZE,
 };
-pub use upscale::{ActiveUpscaling, TemporalHistory, UpscalingSetting, UpscalingSupport};
+pub use upscale::{ActiveUpscaling, DlssModel, TemporalHistory, UpscalingSetting, UpscalingSupport};
 pub use env_refresh::EnvMapRefresh;
 pub use background::ExposedBackground;
 pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};

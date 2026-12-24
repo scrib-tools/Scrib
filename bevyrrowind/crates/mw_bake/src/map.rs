@@ -34,7 +34,7 @@ use std::time::Instant;
 use glam::Vec2;
 use mw_world::ids;
 use mw_world::map::MapWorld;
-use sf_bake::{BakeError, Baker, Digest, Inputs, Manifest, ProductKey, RunCx, Store};
+use sf_bake::{BakeError, Baker, Digest, HashedFile, Inputs, Manifest, ProductKey, RunCx, Store};
 use sf_coords::WorldPos;
 use sf_map::{LAYER_KIND, MapLayer, MapLayerId, MapPlace, MapRegion, Rect2, TILE_PX, TileId};
 use sf_map_bake::{
@@ -72,6 +72,10 @@ pub struct MapInputs {
 impl Inputs for MapInputs {
     fn file_fingerprint(&self, path: &str) -> Result<Option<Digest>, BakeError> {
         self.base.file_fingerprint(path)
+    }
+
+    fn hash_file(&self, path: &str) -> Result<Option<HashedFile>, BakeError> {
+        self.base.hash_file(path)
     }
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>, BakeError> {

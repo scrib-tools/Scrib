@@ -13,7 +13,7 @@ use bevy_input::ButtonInput;
 use bevy_input::gamepad::Gamepad;
 use bevy_input::keyboard::KeyCode;
 use bevy_input::mouse::MouseButton;
-use bevy_time::Time;
+use bevy_time::{Real, Time};
 use sf_ui::{CaptureFrame, KeymapError, RebindEvent, Rebinder, Resolution, SlotRef};
 
 use crate::actions::UiKeymap;
@@ -61,7 +61,8 @@ pub fn ui_input_open(rebinder: Res<UiRebinder>) -> bool {
 /// Runs only for a capture ([`crate::rest::capture_live`]), so its first frame goes by what the devices say is new.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drive_rebind(
-    time: Res<Time>,
+    // Real time: a capture runs out in a paused game too, the only way out of a keyboard slot with a pad.
+    time: Res<Time<Real>>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mouse: Option<Res<ButtonInput<MouseButton>>>,
     gamepads: Query<&Gamepad>,

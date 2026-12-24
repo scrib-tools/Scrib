@@ -21,8 +21,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use sf_bake::{BakeError, Manifest, PlanCx, ProductKey, RunCx, Step, Store};
+use sf_bake::{BakeError, Digest, Manifest, PlanCx, ProductKey, RunCx, Step, Store};
 
 use crate::{AlphaMode, Cooked, CookedModel, Material};
 
@@ -149,8 +150,8 @@ impl Catalog {
     }
 }
 
-/// Reads a cooked material into its signature; `None` keeps it out of the catalog.
-pub type MaterialReader<'a> = dyn Fn(&Material) -> Option<MaterialSignature> + 'a;
+/// Reads a cooked material into its signature; `None` keeps it out of the catalog. Called from many threads.
+pub type MaterialReader<'a> = dyn Fn(&Material) -> Option<MaterialSignature> + Sync + 'a;
 
 /// The adapter's side of the step.
 pub trait CatalogSource: Send + Sync {
@@ -191,59 +192,89 @@ type Specimens = BTreeMap<(VertexLayout, MaterialSignature, EntityFlags), (Repre
 /// `pipeline.catalog` (module docs).
 pub struct CatalogStep(pub Arc<dyn CatalogSource>);
 
+/// What one model adds to the catalog.
+enum Seen {
+    /// Its product did not bake or cannot be read.
+    Unread,
+    /// Its bytes are no [`Cooked`].
+    Malformed,
+    Skipped,
+    Model { found: Specimens, submeshes: u32, excluded: u32 },
+}
+
+impl Seen {
+    fn of(entry: &CatalogModel, bytes: &[u8], read: &MaterialReader<'_>) -> Self {
+        let Ok(cooked) = Cooked::from_bytes(bytes) else { return Self::Malformed };
+        let (model, skin) = match &cooked {
+            Cooked::Static(model) => (model, None),
+            Cooked::Skinned(skinned) => (&skinned.model, Some(skinned)),
+            Cooked::Skipped { .. } => return Self::Skipped,
+        };
+        let (mut found, mut submeshes, mut excluded) = (Specimens::new(), 0, 0);
+        let signatures: Vec<Option<MaterialSignature>> = model.materials.iter().map(read).collect();
+        for (lod, level) in model.lods.iter().enumerate() {
+            for (index, sub) in level.submeshes.iter().enumerate() {
+                submeshes += 1;
+                let Some(Some(signature)) = signatures.get(sub.material as usize) else {
+                    excluded += 1;
+                    continue;
+                };
+                let morphs = skin
+                    .and_then(|s| s.streams.get(lod).and_then(|l| l.get(index)))
+                    .is_some_and(|streams| !streams.targets.is_empty());
+                let key = (layout(model, sub.has_tangents(), skin.is_some(), morphs), signature.clone(), entry.flags);
+                #[allow(clippy::cast_possible_truncation)] // cooked level and submesh counts are tiny
+                let representative = Representative {
+                    step: entry.step.clone(),
+                    model: entry.subject.clone(),
+                    lod: lod as u32,
+                    submesh: index as u32,
+                    material: sub.material,
+                };
+                found.entry(key).or_insert((representative, 0)).1 += 1;
+            }
+        }
+        Self::Model { found, submeshes, excluded }
+    }
+}
+
 impl CatalogStep {
     /// The catalog of `models` read with `read`, deterministic in the model order given (the step
-    /// sorts it first). `cook` yields each model's cooked bytes or the error.
-    fn enumerate(
-        models: &[CatalogModel],
+    /// sorts it first), and the models `cook` had no bytes for. `cook` yields the cooked bytes of the
+    /// model at an index. Models are read in parallel, one per thread in memory at a time (only what they
+    /// add is kept), and merged in order, so the first model with a specimen represents it.
+    fn enumerate<'m>(
+        models: &'m [CatalogModel],
         read: &MaterialReader<'_>,
-        mut cook: impl FnMut(&CatalogModel) -> Result<Vec<u8>, BakeError>,
-    ) -> (Specimens, CatalogStats) {
+        cook: impl Fn(usize) -> Option<Vec<u8>> + Sync,
+    ) -> (Specimens, CatalogStats, Vec<&'m CatalogModel>) {
+        let seen: Vec<Seen> = models
+            .par_iter()
+            .enumerate()
+            .map(|(i, entry)| cook(i).map_or(Seen::Unread, |bytes| Seen::of(entry, &bytes, read)))
+            .collect();
         let mut found = Specimens::new();
         let mut stats = CatalogStats::default();
-        for entry in models {
-            let Ok(bytes) = cook(entry) else {
-                stats.failed += 1;
-                continue;
-            };
-            let Ok(cooked) = Cooked::from_bytes(&bytes) else {
-                stats.failed += 1;
-                continue;
-            };
-            let (model, skin) = match &cooked {
-                Cooked::Static(model) => (model, None),
-                Cooked::Skinned(skinned) => (&skinned.model, Some(skinned)),
-                Cooked::Skipped { .. } => {
-                    stats.skipped += 1;
-                    continue;
+        let mut unread = Vec::new();
+        for (entry, seen) in models.iter().zip(seen) {
+            match seen {
+                Seen::Unread => {
+                    stats.failed += 1;
+                    unread.push(entry);
                 }
-            };
-            stats.models += 1;
-            let signatures: Vec<Option<MaterialSignature>> = model.materials.iter().map(read).collect();
-            for (lod, level) in model.lods.iter().enumerate() {
-                for (index, sub) in level.submeshes.iter().enumerate() {
-                    stats.submeshes += 1;
-                    let Some(Some(signature)) = signatures.get(sub.material as usize) else {
-                        stats.excluded += 1;
-                        continue;
-                    };
-                    let morphs = skin
-                        .and_then(|s| s.streams.get(lod).and_then(|l| l.get(index)))
-                        .is_some_and(|streams| !streams.targets.is_empty());
-                    let key = (layout(model, sub.has_tangents(), skin.is_some(), morphs), signature.clone(), entry.flags);
-                    #[allow(clippy::cast_possible_truncation)] // cooked level and submesh counts are tiny
-                    let representative = Representative {
-                        step: entry.step.clone(),
-                        model: entry.subject.clone(),
-                        lod: lod as u32,
-                        submesh: index as u32,
-                        material: sub.material,
-                    };
-                    found.entry(key).or_insert((representative, 0)).1 += 1;
+                Seen::Malformed => stats.failed += 1,
+                Seen::Skipped => stats.skipped += 1,
+                Seen::Model { found: own, submeshes, excluded } => {
+                    stats.models += 1;
+                    stats.submeshes += submeshes;
+                    stats.excluded += excluded;
+                    for (key, (representative, uses)) in own {
+                        found.entry(key).or_insert((representative, 0)).1 += uses;
+                    }
                 }
             }
         }
-        (found, stats)
+        (found, stats, unread)
     }
 }
 
@@ -272,14 +303,16 @@ impl Step for CatalogStep {
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let models = sorted_models(&*self.0);
         let read = self.0.reader(cx)?;
-        // Products are read (and baked if needed) as they come, not planned: one model that fails
-        // to cook leaves it out instead of failing the catalog. A failed read records nothing, so
-        // the source file is noted instead (a fixed file re-runs the catalog).
-        let (found, stats) = Self::enumerate(&models, &*read, |m| {
-            cx.product(&m.step, &m.subject).inspect_err(|_| {
-                let _ = cx.file_fingerprint(&m.subject);
-            })
-        });
+        // Products are baked (if needed) and recorded one after the other, not planned: one model that
+        // fails to cook leaves it out instead of failing the catalog. Then they are read in parallel. A
+        // failed bake records nothing, so the source file of an unread model is noted instead (a fixed
+        // file re-runs the catalog).
+        let digests: Vec<Option<Digest>> = models.iter().map(|m| cx.product_digest(&m.step, &m.subject).ok()).collect();
+        let products = cx.product_reader();
+        let (found, stats, unread) = Self::enumerate(&models, &*read, |i| products.get(digests[i].as_ref()?).ok());
+        for m in unread {
+            let _ = cx.file_fingerprint(&m.subject);
+        }
         let mut builtins = self.0.builtins();
         builtins.sort();
         builtins.dedup();

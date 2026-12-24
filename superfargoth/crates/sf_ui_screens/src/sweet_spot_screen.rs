@@ -19,6 +19,8 @@ use bevy_ui::prelude::*;
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiActionTag, UiHandlesBack, UiOwnsFocus, UiScreenRoot, UnderToasts};
 
 use crate::is_target;
+use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{ScreenColors, label, label_in, part};
 
 /// What the app shows.
@@ -229,6 +231,14 @@ pub(crate) fn sync_sweet_spot(
             }
         }
         parts.seen = Some(now.clone());
+    }
+}
+
+impl SweetSpotScreen {
+    /// What the buttons do (`legend.rs`; checked against [`sweet_spot_input`]): the same all the time.
+    #[allow(clippy::unused_self, reason = "asked like every other screen")]
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        words([(true, UiAction::Confirm, &own.turn), (true, UiAction::Context1, &own.auto), (true, UiAction::Back, &labels.back)])
     }
 }
 

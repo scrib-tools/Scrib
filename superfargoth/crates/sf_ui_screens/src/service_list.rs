@@ -35,10 +35,11 @@ use sf_ui_bevy::{
 };
 
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::trade::{ServiceIntent, ServiceLabels, ServiceScreenEvent};
 use crate::widgets::{
     Question, ScreenColors, StatBar, button, centred_window, classes, label, label_in, part, show,
-    spawn_bar, text_px,
+    spawn_bar, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::{is_target, screen_of};
 
@@ -179,8 +180,8 @@ pub(crate) fn spawn_service_list(
                 padding: UiRect::all(Val::Px(16.0)),
                 row_gap: Val::Px(8.0),
                 width: text_px(640.0),
-                max_width: Val::Percent(100.0),
-                max_height: Val::Percent(100.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             }),
             BackgroundColor(colors.panel),
@@ -533,6 +534,28 @@ fn intent_of(outcome: ListOutcome) -> ServiceIntent {
     match outcome {
         ListOutcome::Request(request) => ServiceIntent::Request(request),
         ListOutcome::Close => ServiceIntent::Close,
+    }
+}
+
+impl ServiceListScreen {
+    /// What the buttons do now (`legend.rs`; checked against `ServiceListView::nav` and [`on_service_part`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, service: &ServiceLabels) -> Words {
+        let view = &self.view;
+        if view.asking().is_some() {
+            return words([(true, UiAction::Confirm, &own.select), (true, UiAction::Back, &labels.no)]);
+        }
+        // An empty list has the focus on Close.
+        let selects = match view.focus() {
+            Some(entry) => !view.is_buying() && view.row(entry).is_some_and(ServiceRow::enabled),
+            None => true,
+        };
+        let pages = view.rows().len() > 1;
+        words([
+            (selects, UiAction::Confirm, &own.select),
+            (pages, UiAction::TabPrev, &own.previous),
+            (pages, UiAction::TabNext, &own.next),
+            (true, UiAction::Back, &service.close),
+        ])
     }
 }
 

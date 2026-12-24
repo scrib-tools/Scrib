@@ -30,7 +30,7 @@ pub use levels::{FadeRange, FarLevels};
 pub use near::{NearBucket, NearCombine, build_near, near_eligible};
 pub use node::{FIRST_LEVEL, LAST_LEVEL, NodeKey};
 pub use octa::OctaMode;
-pub use texture::{TextureDecoder, TextureImage};
+pub use texture::{MeanTexels, TextureDecoder, TextureImage, mean_stride};
 pub use policy::{DefaultFarSource, FarLight, FarPolicy, FarSource, ModelSummary, default_policy, far_eligible};
 
 /// Decoding or encoding failed.

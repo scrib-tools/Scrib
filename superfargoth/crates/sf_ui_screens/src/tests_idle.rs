@@ -123,6 +123,11 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("options", Open::Options, Told::Options, Moved::Options),
     ("loading", Open::Loading, Told::Loading, Moved::Loading),
     ("journal", Open::Journal, Told::Journal, Moved::Journal),
+    ("setup folder", Open::Setup, Told::Setup, Moved::Setup),
+    ("setup refused", Open::Setup, Told::Setup, Moved::Setup),
+    ("setup ready", Open::Setup, Told::Setup, Moved::Setup),
+    ("setup working", Open::Setup, Told::Setup, Moved::Setup),
+    ("setup failed", Open::Setup, Told::Setup, Moved::Setup),
 ];
 
 /// `case` open over the HUD, standing still.
@@ -247,4 +252,35 @@ fn a_resting_map_shows_a_new_pin() {
     let shown = |ui: &mut Ui| ui.world_mut().query::<&sf_ui_bevy::UiPart>().iter(ui.world()).filter(|p| p.0 == "sf-map-pin").count();
     ui.frames(1);
     assert_eq!(shown(&mut ui), pins + 1);
+}
+
+/// After a rest: a chest's list glides on after the wheel, and rests where it arrived.
+#[test]
+fn a_chest_glides_after_the_wheel_and_rests() {
+    let (mut ui, root) = open_container_full(1000);
+    // The full pane is the player's.
+    ui.tap(GamepadButton::RightTrigger);
+    ui.frames(60);
+    assert_eq!(started(&mut ui, &everything()), 0);
+    let wheel = bevy_input::mouse::MouseScrollUnit::Line;
+    let phase = bevy_input::touch::TouchPhase::Moved;
+    ui.world_mut().write_message(bevy_input::mouse::MouseWheel { unit: wheel, x: 0.0, y: -3.0, window: Entity::PLACEHOLDER, phase });
+    let place = |ui: &Ui| {
+        let screen = container(ui, root).0;
+        screen.grids[screen.active.index()].scroll()
+    };
+    ui.frames(2);
+    let early = place(&ui);
+    ui.frames(120);
+    assert!(early > 0.0 && place(&ui) > early, "it went on: {early} to {}", place(&ui));
+    assert_eq!(started(&mut ui, &everything()), 0);
+}
+
+/// Another language's words for the first start reach its resting page.
+#[test]
+fn a_resting_setup_page_hears_its_own_words() {
+    let mut ui = resting("setup ready");
+    ui.world_mut().resource_mut::<SetupLabels>().prepare = "Go".into();
+    ui.frames(2);
+    assert!(ui.world_mut().query::<&Text>().iter(ui.world()).any(|t| t.0 == "Go"));
 }

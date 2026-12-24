@@ -38,6 +38,8 @@ use super::*;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
 
+mod breaks;
+
 const BOTTLE: &str = "misc_com_bottle_01";
 const JELLY: &str = "ingred_scrib_jelly_01";
 const BONEMEAL: &str = "ingred_bonemeal_01";
@@ -96,6 +98,13 @@ fn lab() -> App {
 
 /// As [`lab`], over what a save kept of its objects.
 fn lab_with(saved: WorldOverlay) -> App {
+    let mut app = built(saved, items());
+    frames(&mut app, 6);
+    app
+}
+
+/// The lab over records `db` before its first frame.
+fn built(saved: WorldOverlay, db: Arc<RecordDb>) -> App {
     let mut app = App::new();
     app.add_plugins((TimePlugin, PhysicsPlugin::default(), TunablesPlugin, ScriptsPlugin))
         .insert_resource(ActiveWorldspace(Some(worldspace("touch-lab"))))
@@ -106,7 +115,6 @@ fn lab_with(saved: WorldOverlay) -> App {
         .init_resource::<Heard>()
         .init_resource::<Uses>()
         .add_systems(Last, (hear, uses));
-    let db = items();
     mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
     app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db));
     let en: sf_ui::LanguageIdentifier = "en".parse().expect("a locale");
@@ -130,7 +138,6 @@ fn lab_with(saved: WorldOverlay) -> App {
     mw_interaction_bevy::data::insert_records(&mut app, &records());
     stand(&mut app, level);
     app.world_mut().spawn(PlayerBody);
-    frames(&mut app, 6);
     app
 }
 
@@ -211,7 +218,7 @@ fn the_labs_records_and_texts_have_no_issue() {
     let data = app.world().resource::<InteractionData>();
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
-    assert_eq!(kit.checks.len(), 5);
+    assert_eq!(kit.checks.len(), 6);
     let words = &app.world().resource::<UiLocalizer>().0;
     for p in sf_level_bevy::points::points(&shipped()) {
         assert!(words.has(&mw_player_bevy::focus_bodies::name_key(p.def.as_str())), "{}: a name", p.def);

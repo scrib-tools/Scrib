@@ -46,9 +46,10 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
-    ScreenColors, StatBar, centred_window, classes, label, label_in, line, part, part_as, part_with, relabel, role,
-    set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px,
+    ScreenColors, StatBar, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, centred_window, classes, label, label_in, line, part,
+    part_as, part_with, relabel, role, set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -323,8 +324,8 @@ pub(crate) fn spawn_dialogue(
                 padding: UiRect::all(Val::Px(12.0)),
                 width: text_px(900.0),
                 height: text_px(560.0),
-                max_width: Val::Percent(100.0),
-                max_height: Val::Percent(100.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             }),
             BackgroundColor(colors.panel),
@@ -878,6 +879,19 @@ pub(crate) fn scroll_dialogue(
             pos.y = (pos.y + (top - log_top) * log.inverse_scale_factor()).max(0.0);
         }
         parts.scroll_to = None;
+    }
+}
+
+impl DialogueScreen {
+    /// What the buttons do now (`legend.rs`; checked against `DialogueView::nav`).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        let submenu = self.view.submenu().is_some();
+        words([
+            (self.view.focus().is_some(), UiAction::Confirm, &own.select),
+            (submenu, UiAction::Back, &labels.back),
+            // Not while an answer is due.
+            (!submenu && self.view.can_goodbye(), UiAction::Back, &labels.goodbye),
+        ])
     }
 }
 

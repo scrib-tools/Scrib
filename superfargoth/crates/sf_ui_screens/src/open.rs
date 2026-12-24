@@ -20,7 +20,7 @@ use bevy_input::keyboard::KeyboardInput;
 use bevy_input::mouse::MouseWheel;
 use bevy_input_focus::{InputFocus, InputFocusVisible};
 use bevy_ui::{ComputedNode, UiGlobalTransform};
-use sf_ui_bevy::{GamepadFamily, InputMode, ScreenStackRes, UiActionEvent, UiKeymap, UiLocalizer, UiNavEvent, UiPart, UiRebindEvent, UiSettings};
+use sf_ui_bevy::{FileDragAndDrop, GamepadFamily, InputMode, ScreenStackRes, UiActionEvent, UiKeymap, UiLocalizer, UiNavEvent, UiPart, UiRebindEvent, UiSettings};
 
 use crate::{ScreenColors, ScreenLabels, ServiceLabels};
 
@@ -74,7 +74,8 @@ screens! {
         told crate::inventory::input_live.or_else(crate::wear_drag::button_moved),
         moved laid_out::<crate::InventoryScreen>.or_else(key_pressed).or_else(resource_changed::<crate::InventoryGridStyle>);
     Container: crate::ContainerScreen [crate::container::ContainerParts],
-        moved laid_out::<crate::ContainerScreen>.or_else(resource_changed::<crate::InventoryGridStyle>);
+        told crate::container::glides,
+        moved laid_out::<crate::ContainerScreen>.or_else(resource_changed::<crate::InventoryGridStyle>).or_else(crate::container::screen_resized);
     Trade: crate::TradeScreen [crate::trade::TradeParts], told crate::trade::closes, moved laid_out::<crate::TradeScreen>;
     ServiceList: crate::ServiceListScreen [crate::service_list::ServiceListParts], told crate::service_list::closes;
     Keybinds: crate::KeybindsScreen [crate::keybinds::KeybindsParts], moved resource_changed::<sf_ui_bevy::UiRebinder>;
@@ -95,6 +96,7 @@ screens! {
     MainMenu: crate::MainMenuScreen [crate::main_menu::MainMenuParts];
     Options: crate::OptionsScreen [crate::options::OptionsParts], moved crate::options::store_moves;
     Loading: crate::LoadingScreen [crate::loading::LoadingParts], moved laid_out::<crate::LoadingScreen>.or_else(crate::loading::picture_or_sweep);
+    Setup: crate::SetupScreen [crate::SetupScreenParts], moved resource_changed::<crate::SetupLabels>;
 }
 
 /// The messages the screens' input systems read. A closed screen's readers must see them too, or it would answer, once
@@ -105,7 +107,8 @@ pub(crate) struct Arrived<'w, 's> {
     actions: Res<'w, Messages<UiActionEvent>>,
     rebinds: Res<'w, Messages<UiRebindEvent>>,
     wheel: Res<'w, Messages<MouseWheel>>,
-    seen: Local<'s, [usize; 4]>,
+    drops: Res<'w, Messages<FileDragAndDrop>>,
+    seen: Local<'s, [usize; 5]>,
 }
 
 /// How many messages were ever written.
@@ -115,7 +118,7 @@ fn written<M: Message>(messages: &Messages<M>) -> usize {
 
 impl Arrived<'_, '_> {
     fn any(&mut self) -> bool {
-        let now = [written(&self.navs), written(&self.actions), written(&self.rebinds), written(&self.wheel)];
+        let now = [written(&self.navs), written(&self.actions), written(&self.rebinds), written(&self.wheel), written(&self.drops)];
         std::mem::replace(&mut *self.seen, now) != now
     }
 }

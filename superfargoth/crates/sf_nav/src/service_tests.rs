@@ -475,12 +475,13 @@ fn the_ring_covers_resident_and_empty_tiles_only() {
         }],
     };
     let mut ring = NavRing::new(layout);
-    // Tiles within 4 m of (1.5, 1.5): x, z in -1..=1; four were read, the rest are pending.
+    // Tiles within 4 m of (1.5, 1.5): x, z in -1..=1; one is being built, four were read, the rest are pending.
     for (x, z, state) in [
         (0, 0, TileState::Resident),
         (1, 0, TileState::Empty),
         (0, 1, TileState::Unbaked),
         (1, 1, TileState::Failed),
+        (0, -1, TileState::Building),
     ] {
         ring.settle(
             TileKey {
@@ -495,6 +496,6 @@ fn the_ring_covers_resident_and_empty_tiles_only() {
     }
     let covered = |x: i32, z: i32| ring.covers(H, &at(x, z));
     assert!(covered(1, 1) && covered(5, 1));
-    assert!(!covered(1, 5) && !covered(5, 5) && !covered(-2, 1) && !covered(9, 1));
+    assert!(!covered(1, 5) && !covered(5, 5) && !covered(-2, 1) && !covered(1, -2) && !covered(9, 1));
     assert!(!ring.covers(AgentClassId(1), &at(1, 1)));
 }
