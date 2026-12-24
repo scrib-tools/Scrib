@@ -752,8 +752,13 @@ lock-impossible = This lock cannot be picked.
 lock-disarmed = The trap is disarmed.
 lock-trap-sprung = The trap goes off.
 lock-forced = The lock gives way.
-lock-uses = Uses left:
-lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. Esc leaves.
+lock-uses = { $uses ->
+    [one] { $uses } use left
+   *[other] { $uses } uses left
+}
+lock-strain = Strain
+lock-hint = Move the mouse to feel for the spot. Hold the left button to turn.
+lock-hint-pad = Move the left stick to feel for the spot.
 
 ## Crime (mw_crime_bevy witness.rs)
 crime-reported = Your crime has been reported. Bounty: +{ $amount } gold
@@ -934,6 +939,7 @@ self-repair-missed = { $item }: { $result }
 self-repair-success = Repair successful.
 self-repair-failed = Repair failed.
 self-repair-used-up = Your { $tool } is used up.
+self-repair-nothing = Nothing you carry needs repair.
 self-repair-nothing-left = You have nothing left that needs repair.
 self-repair-no-tool = You have no other tool of this kind.
 self-repair-impossible = This cannot be repaired.
