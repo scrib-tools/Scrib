@@ -1949,17 +1949,12 @@ fn keybinds_capture_conflict_and_grid_focus() {
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_some());
     let parts = ui.world().get::<KeybindsParts>(root).unwrap();
     let choices = parts.choice_buttons().to_vec();
-    assert_eq!(ui.focus(), Some(choices[0]), "swap focused");
+    assert_eq!(ui.focus(), Some(choices[3]), "the harmless answer has the focus");
     assert!(
         ui.text_of(parts.overlay())
-            .contains("is also bound to Back")
+            .contains("is already used for Back")
     );
-    // Right x3: cancel; confirm (on RT now) answers. The binding stays RT, focus returns to
-    // the cell.
-    for _ in 0..3 {
-        ui.tap(GamepadButton::DPadRight);
-    }
-    assert_eq!(ui.focus(), Some(choices[3]));
+    // Confirm (on RT now) cancels. The binding stays RT, focus returns to the cell.
     ui.tap(GamepadButton::RightTrigger2);
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_none());
     assert_eq!(ui.focus(), Some(cell));

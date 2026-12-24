@@ -65,6 +65,7 @@ stock_words!(ScreenLabels {
     reset_all: "keybinds-reset-all",
     hold: "keybinds-hold",
     toggle: "keybinds-toggle",
+    needed: "keybinds-needed",
     unbound: "keybinds-unbound",
     kbm: "keybinds-kbm",
     gamepad: "keybinds-gamepad",

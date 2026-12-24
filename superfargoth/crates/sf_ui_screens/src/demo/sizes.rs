@@ -253,6 +253,9 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
     SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
     SizeCase { name: "keybinds", open: keybinds },
+    SizeCase { name: "keybinds page", open: |w, long| keybinds_page(w, long, 0) },
+    SizeCase { name: "keybinds press", open: |w, long| keybinds_page(w, long, 1) },
+    SizeCase { name: "keybinds question", open: |w, long| keybinds_page(w, long, 2) },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
     SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
@@ -855,6 +858,30 @@ fn keybinds(w: &mut World, long: bool) -> Entity {
     let more = sf_ui::ActionDef::button("gameplay", "sneak", ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
     let _ = keymap.0.register(more.label(name(long, 0, "Sneak")));
     open(w, "keybinds", KeybindsScreen::new(Some("gameplay")))
+}
+
+/// Enough actions to scroll, in the play's and the menus' groups, one changed; `ask`: 1 waits for a key, 2 asks about one in use.
+fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    super::register_gameplay(&mut keymap.0);
+    for (i, word) in ["whistle", "wave", "sit", "sing"].into_iter().enumerate() {
+        let def = sf_ui::ActionDef::button("play", word, if i == 0 { vec!["key:KeyH", "pad:LeftThumb"] } else { Vec::new() });
+        let _ = keymap.0.register(def.label(name(long, i, "")).press(sf_ui::PressMode::Hold));
+    }
+    let whistle = sf_ui::ActionRef::new("play", "whistle");
+    let _ = keymap.0.set(&whistle, sf_ui::Device::Kbm, &["key:Ctrl+Shift+KeyH", "mouse:Middle"]);
+    let mut rebinder = sf_ui_bevy::UiRebinder::default();
+    if ask > 0 {
+        let slot = sf_ui::SlotRef { action: sf_ui::ActionRef::new("play", "wave"), device: sf_ui::Device::Kbm, slot: 0 };
+        let _ = rebinder.start(&keymap, slot);
+    }
+    if ask == 2 {
+        let key = ["mouse:Middle".to_owned()];
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame::default());
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame { pressed: &key, held: &key });
+    }
+    w.insert_resource(rebinder);
+    open(w, "keybinds", KeybindsScreen::new(None))
 }
 
 fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {

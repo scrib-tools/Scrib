@@ -87,17 +87,13 @@ use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::kit::{self, GAP};
 use crate::widgets::{
-    Question, ScreenColors, StatBar, WindowFrame, breaks_words, classes, part, relabel, role, set_disabled, show, spawn_button,
+    Question, ScreenColors, StatBar, breaks_words, classes, part, relabel, role, set_disabled, show, spawn_button,
     spawn_framed_button, spawn_slider, text_px, thumb_left,
 };
 use crate::{is_target, on_target, screen_of};
 
 /// Steps of a float slider whose record gives no step.
 pub const DEFAULT_FLOAT_STEPS: f64 = 20.0;
-
-/// The key bindings window's frame (menus.md §7 "Fixed window frame"): 60% x 70% of the viewport, clamped.
-pub const OPTIONS_FRAME: WindowFrame =
-    WindowFrame::share(60.0, 70.0, [720.0, 420.0], [1280.0, 900.0]);
 
 /// The shares of the body: the rows, the description.
 const SHARES: [f32; 2] = [3.0, 2.0]; // tunables: const (layout grid)

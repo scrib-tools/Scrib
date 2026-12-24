@@ -1122,7 +1122,7 @@ mod tests {
         for row in rows {
             assert!(strings.0.has(&row.label), "no string for {}", row.label);
         }
-        assert_eq!(strings.0.format("keybind-gameplay-move_forward", None), "Move Forward");
-        assert_eq!(strings.0.format("keybind-gameplay-use", None), "Activate");
+        assert_eq!(strings.0.format("keybind-gameplay-move_forward", None), "Forward");
+        assert_eq!(strings.0.format("keybind-gameplay-use", None), "Use");
     }
 }
