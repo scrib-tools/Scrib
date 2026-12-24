@@ -411,6 +411,7 @@ pub(crate) fn follow(
 }
 
 /// The view distance changed: the cloth reaches as far as its model.
+#[allow(clippy::type_complexity)] // system parameters
 pub(crate) fn rerange(mut commands: Commands, mut state: ResMut<WorldCloth>, parts: Query<(&LodPart, &OwnPart), (Changed<LodPart>, Allow<Disabled>)>) {
     for (part, OwnPart(key)) in &parts {
         let Some(placed) = state.placed.get_mut(key).filter(|p| !Arc::ptr_eq(&p.chain, &part.chain)) else { continue };

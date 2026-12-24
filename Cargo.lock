@@ -5849,6 +5849,7 @@ dependencies = [
  "mw_mods",
  "semver",
  "sf_cloth_bevy",
+ "sf_cloth_world_bevy",
  "sf_combat",
  "sf_coords",
  "sf_fx_bevy",

@@ -315,6 +315,25 @@ fn an_unload_and_a_removal_leave_nothing() {
     assert_eq!(left, 0, "the meshes went too");
 }
 
+#[test]
+fn it_reaches_as_far_as_its_model_after_a_live_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), &[]);
+    switch(&mut app, "cloth.enabled", "true");
+    let ends = |app: &mut App| -> Vec<f32> {
+        let chains: Vec<_> = app.world_mut().query_filtered::<&LodPart, With<OwnPart>>().iter(app.world()).map(|p| p.chain.whole_range().unwrap()).collect();
+        let ranges: Vec<_> = app.world_mut().query_filtered::<&VisibilityRange, With<Draped>>().iter(app.world()).cloned().collect();
+        assert!(ranges.iter().all(|r| chains.contains(r)));
+        ranges.iter().map(|r| r.end_margin.end).collect()
+    };
+    let before = ends(&mut app);
+    let screen = app.world().resource::<Streaming>().config().lod;
+    app.world_mut().resource_mut::<Streaming>().set_lod_screen(sf_model::LodScreen { bias: screen.bias * 0.25, ..screen });
+    run(&mut app);
+    let after = ends(&mut app);
+    assert!(before.len() == 2 && after.len() == 2 && after[0] < before[0], "{before:?} {after:?}");
+}
+
 /// While cloth is off no system of this crate runs: they leave their only trace, the observer, away.
 #[test]
 fn nothing_runs_while_cloth_is_off() {

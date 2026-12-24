@@ -74,7 +74,7 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
 `cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built). 6. The near half in
 `sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (built, awaits the owner, CLO-1). 7a. What pushes in a running game (built, off with the rest). 7b. A data file
-that names which model parts are cloth: 7b-1 the record and the geometry (built, `sf_cloth`); 7b-2 hanging them in the streamed world (open).
+that names which model parts are cloth: 7b-1 the record and the geometry (built, `sf_cloth`); 7b-2 hanging them in the streamed world (built, off with the rest).
 
 ## As built (slice 2: `sf_cloth`)
 
@@ -255,7 +255,7 @@ frame. The seam's look and the cost in the game: not measured, not seen.
 
 ## As built (slice 7b-1: which parts of a model are cloth, `sf_cloth`)
 
-Bevy-free only. **Nothing reads it yet**: no game file, no hanging in the world.
+Bevy-free; 7b-2 below reads it.
 
 - **Record `sf.cloth.parts`** (`parts.rs`, registered by `register_kinds`): `models: (words, starts)` by the model's file name, any case; `parts`, a list of `materials` (the
   material's name or its texture's file name; left out = every part), `cloth` (a kind), `top` (default up), `front`; `order`. The lowest `order` counts, then the first id; empty `parts` = no
@@ -265,6 +265,21 @@ Bevy-free only. **Nothing reads it yet**: no game file, no hanging in the world.
 - **Front left out:** cloth held at one side gets that side next to the rest of the model (`rest`, from `Geometry::middle`), because the model's winding says nothing about the pole. Other
   cloth looks where its largest triangle does.
 - **Known:** two sheets a little apart, not joined, are two cloths.
+
+## As built (slice 7b-2: cloth in the streamed world, `sf_cloth_world_bevy`)
+
+`ClothWorldPlugin`; the host fills `ClothRules` as it fills `ClothLibrary`. In the game `GameClothPlugin` does both; rules: `bevyrrowind/base/records/cloth/parts.ron`, all guesses.
+
+- **Geometry** (`model.rs`): the drawn mesh keeps no vertices in main memory, so an own loader reads the cooked model again (Bevy picks a loader by the type asked for). `sheets` runs in a task.
+- **Which placements** (`world.rs`): `LodChain::of` names placement, worldspace and model. An observer notes new parts, only while cloth is on. A stretched or mirrored placement keeps its part.
+- **Drawn by the static scene:** `Streaming::covered`; `PromoteToEntity` is sent only once the model's cloth is made. Promotion is one way: after a switch off the entity stays until its cell unloads.
+- **Hanging:** `Cloth` entities beside the model's parts, at the same transform, layers and reach. Once all cloths of a material hang, the parts of every level drawn with it are hidden in that frame
+  (also where the graphics card culls). One refused cloth takes the others of its material down.
+- **Taking down:** a marker on the own parts; when the last goes (unload, removal, change of the world), so do the cloths, and the model's meshes with its last placement. Another rule, kind,
+  `cloth.bend.*` or `cloth.parts.smallest_m` starts anew: the own parts are drawn until the new cloths hang.
+- **Sleeping worldspaces:** nothing is hung there until they wake. No test covers this.
+- **Not covered:** members of a precombined cell mesh (static scene off), models drawn uncooked (animated).
+- **Known:** the first cloth on screen may be missing until its pipeline is compiled, the own part is hidden by then. Emissive and normal maps of the own part are dropped.
 
 ## Tests
 

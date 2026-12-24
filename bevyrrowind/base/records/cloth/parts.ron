@@ -1,0 +1,27 @@
+// Which parts of the world's models are cloth (`sf.cloth.parts`, superfargoth/docs/specs/cloth.md "As built (slice 7b)"). With
+// `cloth.enabled` on, real cloth of the kind hangs there in place of the model's own part.
+//
+// Every rule is a Guess: nobody has checked it against the models of an install. A wrong one does little harm: a part that is no thin
+// sheet, or too small, stays as the model draws it, and the log says why ("cloth in ...").
+//
+// One more: another `define` here or in a file of your own beside this one. `models`: whole words of the model's file name, or what it
+// `starts` with. `materials`: the same for the part's material or texture; left out, every part. `cloth`: a kind of this folder. Also
+// `top` and `front`, about where they look in the model, and `order` (the lowest counts first; empty `parts`: no cloth in it).
+[
+  define(kind: "sf.cloth.parts", id: "banners", value: (
+    models: (words: ["banner", "tapestry", "curtain"]),
+    parts: [(materials: Some((words: ["banner", "tapestry", "curtain", "cloth"])), cloth: "banner")], // held along the top
+  )),
+  define(kind: "sf.cloth.parts", id: "flags", value: (
+    models: (words: ["flag"]),
+    parts: [(materials: Some((words: ["flag", "banner", "cloth"])), cloth: "flag")], // held at the side next to the pole
+  )),
+  define(kind: "sf.cloth.parts", id: "tents", value: (
+    models: (words: ["tent", "awning"]),
+    parts: [(materials: Some((words: ["tent", "awning", "canvas", "cloth"])), cloth: "tent_wall")],
+  )),
+  define(kind: "sf.cloth.parts", id: "sails", value: (
+    models: (words: ["sail"]),
+    parts: [(materials: Some((words: ["sail", "canvas", "cloth"])), cloth: "sail")],
+  )),
+]

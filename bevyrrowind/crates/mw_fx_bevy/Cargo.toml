@@ -21,6 +21,8 @@ mw_boot_bevy.workspace = true
 # The builtin mod's records, for apps without a profile.
 mw_mods.workspace = true
 sf_cloth_bevy.workspace = true
+# Cloth in place of parts of the streamed models.
+sf_cloth_world_bevy.workspace = true
 sf_fx_bevy.workspace = true
 sf_records.workspace = true
 # The marks that keep cloth's shadows moving.

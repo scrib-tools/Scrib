@@ -4,7 +4,8 @@
 //! - [`GameFxPlugin`]: particle effects (superfargoth `docs/specs/particles.md`; `sf.fx.effect`, by custom one file each in
 //!   `records/fx/`). Off until `fx.enabled` is on. The eye is the game's camera (`sf_view_bevy::GameView`).
 //! - [`GameClothPlugin`]: cloth in the wind (`docs/specs/cloth.md`; `sf.cloth.kind`, `records/cloth/`). Off until `cloth.enabled` is on.
-//!   What hangs where is said by whoever spawns a `sf_cloth_bevy::Cloth`.
+//!   What hangs where is said by whoever spawns a `sf_cloth_bevy::Cloth`, and in the world by the rules `sf.cloth.parts` in the same
+//!   folder: which parts of which models are cloth (`sf_cloth_world_bevy`).
 //!
 //! Both take the wind of the game's field.
 
@@ -16,6 +17,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::error;
 use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use sf_cloth_bevy::{Cloth, ClothLibrary, ClothPlugin};
+use sf_cloth_world_bevy::{ClothRules, ClothWorldPlugin};
 use sf_fx_bevy::{FxLibrary, FxPlugin};
 use sf_records::RecordDb;
 use sf_sky_bevy::MovesInPlace;
@@ -41,12 +43,13 @@ pub struct GameClothPlugin(pub Option<Arc<RecordDb>>);
 
 impl Plugin for GameClothPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ClothPlugin);
+        app.add_plugins((ClothPlugin, ClothWorldPlugin));
         // Its transform rests while its shape moves: without these the lamps' shadow cache would freeze its shadow, and the sun's held
         // cascades would step it.
         app.register_required_components_with::<Cloth, LampShadowMobility>(|| LampShadowMobility::Movable);
         app.register_required_components::<Cloth, MovesInPlace>();
         keep_filled::<ClothLibrary>(app, self.0.as_deref());
+        keep_filled::<ClothRules>(app, self.0.as_deref());
     }
 }
 
@@ -66,6 +69,13 @@ impl FromRecords for FxLibrary {
 
 impl FromRecords for ClothLibrary {
     const WHAT: &'static str = "kinds of cloth";
+    fn take(&mut self, db: &RecordDb) -> Vec<String> {
+        self.0.refill(db)
+    }
+}
+
+impl FromRecords for ClothRules {
+    const WHAT: &'static str = "cloth in models";
     fn take(&mut self, db: &RecordDb) -> Vec<String> {
         self.0.refill(db)
     }

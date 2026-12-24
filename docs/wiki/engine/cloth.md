@@ -3,7 +3,8 @@
 ## What it does
 
 A file in a `records/cloth/` folder is a kind of cloth; an entity with a `Cloth` hangs one. The vertex shader bends it with the one wind,
-shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`). Nothing in the real game hangs any yet, only the test level.
+shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`). With it on, the test level's cloths hang, and
+in the streamed world the parts of models that rules name (guessed names, not checked with real models).
 
 ## How it works
 
@@ -26,8 +27,10 @@ shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`).
 - **Who tells it** (`superfargoth/crates/sf_cloth_push_bevy/src/lib.rs`, `ClothPushPlugin`): people and creatures, flights, blows and loose physics bodies, from the engine's
   own components. What moves in the fixed step is told as it is drawn (`track.rs`). Nothing of it runs while no cloth swings near the camera.
 - **Slot in the shader:** `MeshTag` bits 16-23; points and weights of this and last frame are one storage buffer, written in place.
-- **Which parts of a model are cloth** (half built, nothing in the game reads it): record `sf.cloth.parts` (`superfargoth/crates/sf_cloth/src/parts.rs`), and `sheets`
-  (`superfargoth/crates/sf_cloth/src/piece.rs`), which makes meshes that bend from such a part, or refuses it.
+- **Which parts of a model are cloth:** record `sf.cloth.parts` (`superfargoth/crates/sf_cloth/src/parts.rs`) by words of the model's and the material's name; the game's in
+  `bevyrrowind/base/records/cloth/parts.ron`. `sheets` (`superfargoth/crates/sf_cloth/src/piece.rs`) makes meshes that bend from such a part, or refuses it.
+- **In the streamed world** (`superfargoth/crates/sf_cloth_world_bevy/src/world.rs`): a named model's cloths are made once, in a task, and hang on each placement; the own part is hidden in
+  the frame they all hang. What the static scene draws is promoted to an entity only when its cloth is made. The log says "cloth in ..." for each part that stays the model's own.
 
 ### In a level
 
@@ -44,13 +47,14 @@ rows `wind.speed`, `wind.gustiness`, `wind.toward` (sliders) and `wind.own` (a b
 ## Switches and counters
 
 `cloth.enabled` (false), `cloth.strength`, `cloth.roughness`, `cloth.thickness_m`, `cloth.bend.*`, `cloth.mesh.*`,
-`cloth.touch` (true, under `cloth.enabled`), `cloth.touch_distance_m`, `cloth.blend_m`, `cloth.blend_s`, `cloth.max_near`, `cloth.push.*`, `cloth.sim.*`
+`cloth.touch` (true, under `cloth.enabled`), `cloth.touch_distance_m`, `cloth.blend_m`, `cloth.blend_s`, `cloth.max_near`, `cloth.push.*`, `cloth.parts.smallest_m`, `cloth.sim.*`
 (`superfargoth/crates/sf_cloth/src/settings.rs`). `scene level-cloth-lab` (CLO-1), its panel row "Hanging" counts what hangs.
 
 ## Known limits
 
 - At 1.5 m/s a flag sways less near than far. A texture's holes are drawn filled. Look not seen by the owner, cost not measured.
 - With the sun's mover rule on (`shadow.sun.hold.movers`), cloth in reach of a held cascade has it redrawn each frame, as a walking person does.
+- No cloth from precombined cell meshes, animated (uncooked) models, stretched or mirrored placements.
 
 ## Specs
 
