@@ -7,8 +7,8 @@ use sf_rpg::service::{Currency, MerchantMoney, SessionId, TradeConfig};
 use sf_rpg_ui::{TradePane, TradeView};
 
 use super::super::{DemoContainer, DemoInventory, id, open_dialogue, topic_name, world};
-use super::{SizeCase, container, full_view, journal, open, saveload, trade};
-use crate::{DialogueScreen, InventoryLayout, InventoryScreen, SaveEntryView, SaveLoadMode, SaveLoadScreen, TradeScreen};
+use super::{SizeCase, container, full_view, journal, open, options, saveload, trade};
+use crate::{DialogueScreen, InventoryLayout, InventoryScreen, OptionsScreen, SaveEntryView, SaveLoadMode, SaveLoadScreen, TradeScreen};
 
 /// Named `<screen> <amount>`, so that a part of the name finds a screen with its amounts.
 pub const AMOUNTS: &[SizeCase] = &[
@@ -32,6 +32,8 @@ pub const AMOUNTS: &[SizeCase] = &[
     SizeCase { name: "load empty", open: |w, _| saves_of(w, SaveLoadMode::Load, 0) },
     SizeCase { name: "load one", open: |w, _| saves_of(w, SaveLoadMode::Load, 1) },
     SizeCase { name: "load fifty", open: |w, _| saves_of(w, SaveLoadMode::Load, 50) },
+    SizeCase { name: "options one", open: |w, _| options_of(w, 1) },
+    SizeCase { name: "options fifty", open: |w, _| options_of(w, 50) },
 ];
 
 /// A talk after the greeting, with `count` topics to ask about.
@@ -111,5 +113,18 @@ fn saves_of(w: &mut World, mode: SaveLoadMode, count: usize) -> Entity {
     let first = model.entries[0].clone();
     model.entries = (0..count).map(|i| SaveEntryView { id: format!("{i:06}-manual"), order: i as u64, ..first.clone() }).collect();
     w.entity_mut(root).insert(SaveLoadScreen::new(model));
+    root
+}
+
+/// The options with `count` rows on every page, the page's own over and over.
+fn options_of(w: &mut World, count: usize) -> Entity {
+    let root = options(w, false);
+    let mut model = w.get::<OptionsScreen>(root).expect("the options' screen").model.clone();
+    for page in &mut model.pages {
+        // A key each: rows of one key are one row to the screen.
+        let rows = page.rows.iter().cycle().take(count).cloned().enumerate();
+        page.rows = rows.map(|(i, row)| crate::OptionRow { key: format!("{}.{i}", row.key), ..row }).collect();
+    }
+    w.entity_mut(root).insert(OptionsScreen::new(model));
     root
 }

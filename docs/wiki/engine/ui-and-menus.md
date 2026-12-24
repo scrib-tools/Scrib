@@ -16,6 +16,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.
+- **More than is shown**: `sf_ui_screens/src/scroll_mark.rs` `spawn` gives any scrolling list a thin mark at its edge, there only while something is out
+  of sight; it takes no pointer. Used by the talk's list.
 - **Pages in the world** (`sf_ui_bevy/src/page.rs:60` `Page`): any screen on a flat rectangle of an entity. `Pages::open` (`:168`)
   gives a camera (for `UiTargetCamera` on the screen's root) and an image (for the host's material). The page keeps its size in UI
   pixels at any `UiScale` or image size. Drawn only for a while after opening and after a change on it (`draw_on_change` `:336`; the module docs
@@ -345,7 +347,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
-**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
+**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 

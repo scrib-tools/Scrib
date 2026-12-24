@@ -133,3 +133,34 @@ fn level_up_picks_apply_by_openmw_numbers_and_reset_the_tally() {
     assert_eq!(base(&mut app, i.levelup_attr[mw_stats::attr::ENDURANCE]), 0.0);
     assert!(!app.world().resource::<LevelUpState>().ready, "the tally reset");
 }
+
+/// Every row says what its attribute does in the shipped words, and the values stand apart from the name.
+#[test]
+fn level_up_rows_tell_what_each_attribute_does() {
+    let mut app = app();
+    fill_tally(&mut app);
+    let e = player(&mut app);
+    let world = app.world();
+    let words = mw_controls_bevy::strings().0;
+    let (model, stats) = crate::level_up::screen_model(Some(&words), world.resource::<MwStats>(), world.resource::<sf_stats_bevy::StatRules>(), world.get::<Stats>(e).unwrap());
+    assert_eq!((model.rows.len(), stats.len()), (8, 8));
+    for row in &model.rows {
+        assert!(row.value.contains(" → ") && !row.value.contains(&row.name), "{row:?}");
+        assert!(row.detail.notes.iter().any(|n| n.len() > 10 && !n.contains("stat-")), "{row:?}");
+    }
+}
+
+/// A class shows its own picture, never the stand-in the creation screen takes.
+#[test]
+fn a_class_without_a_picture_of_its_own_shows_none() {
+    let mut db = sf_records::RecordDb::new();
+    db.register_serde::<sf_rpg::chargen::ChargenFlow>(sf_rpg::chargen::FLOW_RECORD).unwrap();
+    let source = db.add_source("made up", &[]);
+    let outcome = sf_records::apply_record_file(&mut db, source, &mw_base::GAME.text("records/chargen.ron"), sf_records::RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let there = |file: &str| ["textures/levelup/weaver.dds", "textures/levelup/warrior.dds"].contains(&file);
+    let of = |class: &str| crate::level_up::class_picture(&db, &sf_records::RecordId::new(class), there);
+    assert_eq!(of("Weaver").as_deref(), Some("textures/levelup/weaver.dds"));
+    assert_eq!(of("Warrior").as_deref(), Some("textures/levelup/warrior.dds"));
+    assert_eq!(of("Potter"), None);
+}

@@ -38,3 +38,20 @@
 .sf-dialogue-notice {
     color: var(--mw-notify);
 }
+
+/* Quick replies: the chosen one on a plate, the others and one out of reach step back. */
+.sf-hud-replies-row.picked {
+    background-color: var(--quiet-hover);
+}
+
+.sf-hud-replies-row.passed,
+.sf-hud-replies-row.passed .sf-glyph,
+.sf-hud-replies-row.passed .sf-hud-replies-label {
+    color: var(--quiet-muted);
+}
+
+.sf-hud-replies-row.disabled,
+.sf-hud-replies-row.disabled .sf-glyph,
+.sf-hud-replies-row.disabled .sf-hud-replies-label {
+    color: var(--mw-dead);
+}

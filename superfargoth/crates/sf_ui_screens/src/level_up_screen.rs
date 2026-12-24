@@ -1,42 +1,51 @@
-//! The level-up screen (`superfargoth/docs/specs/stats.md` "Level-up offer"): a small window with a heading, a note
-//! (what is left to pick, app-worded from [`LevelUpScreen::picked`]), one row per stat the rule set lists, and
-//! Confirm. The screen knows no rules and no words: the app fills [`LevelUpScreenModel`] (each row's text, whether
-//! it can be picked, how many picks) and carries out the [`LevelUpScreenEvent`].
+//! The level-up screen (`superfargoth/docs/specs/stats.md` "Level-up offer"), full screen and quiet
+//! (`superfargoth/docs/specs/ui-style.md`): the title and beside it what is left to pick (app-worded from
+//! [`LevelUpScreen::picked`]); at the left a row per stat the rule set lists, with Confirm under them; at the right a picture and what
+//! the focused stat does. The screen knows no rules and no words: the app fills [`LevelUpScreenModel`] and carries out the
+//! [`LevelUpScreenEvent`].
 //!
 //! - **Pick**: confirm or a click on a pickable row toggles it; with every pick taken a new one replaces the last
-//!   (`OpenMW` `levelupdialog.cpp:271-281`). Picked rows get the class `picked` (fallback colour `better`), rows that
-//!   cannot be picked `disabled` (fallback `muted`).
+//!   (`OpenMW` `levelupdialog.cpp:271-281`). Picked rows get the class `selected` and a mark at their start, rows that cannot be picked
+//!   `disabled`.
 //! - **Confirm** sends the picked rows once exactly [`LevelUpScreenModel::picks`] are taken (the rule set refuses
-//!   any other count); before that it is disabled.
-//! - **Focus** starts on the first pickable row; up and down move it over the rows and Confirm (clamped).
+//!   any other count); before that it is disabled. It stays in sight while the rows scroll.
+//! - **Focus** starts on the first pickable row; up and down move it over the rows and Confirm (clamped), the mouse takes it along. On
+//!   Confirm the right side still tells of the last row.
 //! - Back closes the screen like any stack screen: nothing is applied, the level stays ready.
 
+use bevy_asset::{AssetServer, Assets, Handle, LoadState};
+use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
+use bevy_image::Image;
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::CompassOctant;
-use bevy_text::TextColor;
+use bevy_math::{CompassOctant, UVec2, Vec2};
+use bevy_picking::Pickable;
+use bevy_picking::events::PointerOver;
+use bevy_picking::pointer::{PointerId, PointerLocation};
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::{Activate, ScrollArea};
-use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
+use bevy_ui::widget::NodeImageMode;
+use bevy_ui_widgets::Activate;
+use sf_ui_bevy::{RichImages, ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
-use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, classes, label, part, part_as, relabel, role, set_disabled, text_px};
+use crate::kit::{self, GAP, Row};
+use crate::list_screen::{ListDetail, Painter, SHARES, write_detail};
+use crate::widgets::{ScreenColors, classes, part, role, set_disabled, set_label, spawn_framed_button, text_px};
 use crate::{is_target, on_target, screen_of};
 
-/// The level-up window's width (px); a layout constant.
-const LEVEL_UP_WIDTH: f32 = 380.0; // tunables: const (UI layout width, px)
-
 /// One stat row, worded by the app.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelUpRow {
-    /// The row's text (name, value, gain).
-    pub text: String,
+    pub name: String,
+    /// The value now and after.
+    pub value: String,
+    /// What stands at the right while the row has the focus.
+    pub detail: ListDetail,
     /// The rule set lets the player pick it.
     pub pickable: bool,
 }
 
 /// What the app shows (module docs); every string is the app's.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelUpScreenModel {
     pub heading: String,
     /// What is left to pick, reworded by the app as picks change.
@@ -44,6 +53,8 @@ pub struct LevelUpScreenModel {
     pub rows: Vec<LevelUpRow>,
     /// How many rows the player picks.
     pub picks: u8,
+    /// A picture's path in the VFS, drawn at its own size at most. `None`, or one that is not there: no room taken.
+    pub picture: Option<String>,
     pub confirm_label: String,
 }
 
@@ -68,6 +79,8 @@ pub struct LevelUpScreen {
     pub model: LevelUpScreenModel,
     picked: Vec<usize>,
     focus: Option<LevelUpPart>,
+    /// Where the mouse stood when a key or the pad last moved the focus: rows that scroll under it there don't take it.
+    still: Option<Vec2>,
 }
 
 impl LevelUpScreen {
@@ -75,7 +88,7 @@ impl LevelUpScreen {
     #[must_use]
     pub fn new(model: LevelUpScreenModel) -> Self {
         let focus = model.rows.iter().position(|r| r.pickable).map_or(Some(LevelUpPart::Confirm), |i| Some(LevelUpPart::Row(i)));
-        Self { model, picked: Vec::new(), focus }
+        Self { model, focus, ..Self::default() }
     }
 
     /// The picked rows, in pick order.
@@ -139,111 +152,193 @@ impl LevelUpScreen {
     }
 }
 
+struct RowParts {
+    row: Row,
+    mark: Entity,
+}
+
 /// The screen's parts.
-#[derive(Component, Debug)]
+#[derive(Component)]
 pub struct LevelUpScreenParts {
-    heading: Entity,
+    title: Entity,
     note: Entity,
-    entries: KeyedChildren<LevelUpPart>,
+    list: Entity,
+    rows: Vec<RowParts>,
+    confirm: Entity,
+    confirm_label: Entity,
+    side: Entity,
+    picture: Entity,
+    detail: Entity,
     seen: Option<(LevelUpScreenModel, Vec<usize>)>,
+    /// The row the right side tells of, and what it says.
+    about: usize,
+    seen_about: Option<(String, ListDetail)>,
+    seen_size: Option<(UVec2, f32)>,
 }
 
 impl LevelUpScreenParts {
     /// The entity of an entry.
     #[must_use]
     pub fn entry(&self, part: LevelUpPart) -> Option<Entity> {
-        self.entries.get(&part)
+        match part {
+            LevelUpPart::Row(i) => self.rows.get(i).map(|r| r.row.button),
+            LevelUpPart::Confirm => Some(self.confirm),
+        }
+    }
+
+    /// The mark at the start of a row, visible on a picked one.
+    #[must_use]
+    pub fn mark(&self, row: usize) -> Option<Entity> {
+        self.rows.get(row).map(|r| r.mark)
+    }
+
+    /// The node of the picture; `display: none` without one.
+    #[must_use]
+    pub fn picture(&self) -> Entity {
+        self.picture
+    }
+
+    /// What stands at the right about a row.
+    #[must_use]
+    pub fn detail(&self) -> Entity {
+        self.detail
     }
 }
 
-pub(crate) fn spawn_level_up_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<(Entity, &LevelUpScreen), Added<LevelUpScreen>>) {
-    for (root, screen) in &roots {
-        commands.entity(root).insert((
-            part("sf-level-up"),
-            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() },
-        ));
-        let window = commands
-            .spawn((
-                part_as("sf-level-up-window", role::WINDOW),
-                centred_window(Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Stretch,
-                    padding: UiRect::all(Val::Px(16.0)),
-                    row_gap: Val::Px(8.0),
-                    width: text_px(LEVEL_UP_WIDTH),
-                    max_width: Val::Percent(100.0),
-                    max_height: Val::Percent(100.0),
-                    ..Node::default()
-                }),
-                BackgroundColor(colors.panel),
-                ChildOf(root),
-            ))
-            .id();
-        let heading = commands.spawn((label("sf-level-up-heading", screen.model.heading.clone(), &colors), ChildOf(window))).id();
-        let note = commands.spawn((label("sf-level-up-note", screen.model.note.clone(), &colors), ChildOf(window))).id();
-        let list = commands
-            .spawn((part("sf-level-up-entries"), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), overflow: Overflow::scroll_y(), ..Node::default() }, ScrollArea, ChildOf(window)))
-            .id();
-        commands.entity(root).insert(LevelUpScreenParts { heading, note, entries: KeyedChildren::new(list), seen: None });
+/// The node of a picture of `pixels` where one px of the interface is `scale` of the window's: never larger than its own pixels, in its
+/// own shape. `None`: no room taken.
+fn picture_node(size: Option<(UVec2, f32)>) -> Node {
+    let whole = Node { flex_shrink: 0.0, margin: UiRect::bottom(text_px(GAP[2])), ..Node::default() };
+    let Some((pixels, scale)) = size.filter(|(p, _)| p.x > 0 && p.y > 0) else { return Node { display: Display::None, ..whole } };
+    let pixels = pixels.as_vec2();
+    Node { width: Val::Percent(100.0), max_width: Val::Px(pixels.x / scale), aspect_ratio: Some(pixels.x / pixels.y), ..whole }
+}
+
+pub(crate) fn spawn_level_up_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<LevelUpScreen>>) {
+    for root in &roots {
+        let c = &mut commands;
+        let frame = kit::full_screen(c, root, "sf-level-up", "", &colors);
+        let note = c.spawn((kit::small_text("sf-level-up-note", "", &colors), ChildOf(frame.head))).insert(kit::reading_width()).id();
+        let column = Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: SHARES[0],
+            flex_basis: Val::Px(0.0),
+            min_width: Val::Px(0.0),
+            min_height: Val::Px(0.0),
+            row_gap: text_px(GAP[2]),
+            ..Node::default()
+        };
+        let column = c.spawn((part("sf-level-up-entries"), column, ChildOf(frame.body))).id();
+        // As high as its rows while there is room, so Confirm stands under the last one; then it scrolls and Confirm stays.
+        let list = kit::list(c, column, "sf-level-up-rows", 0.0);
+        c.entity(list).entry::<Node>().and_modify(|mut node| node.flex_basis = Val::Auto);
+        let (confirm, confirm_label) = spawn_framed_button(c, Some(column), "sf-level-up-confirm", "", &colors);
+        c.entity(confirm).insert(LevelUpPart::Confirm).entry::<Node>().and_modify(|mut node| {
+            node.flex_shrink = 0.0;
+            node.align_self = AlignSelf::Start;
+            node.max_width = Val::Percent(100.0);
+        });
+        let side = kit::list(c, frame.body, "sf-level-up-side", SHARES[1]);
+        let image = ImageNode { image_mode: NodeImageMode::Stretch, ..ImageNode::default() };
+        let picture = c.spawn((part("sf-level-up-picture"), image, picture_node(None), Pickable::IGNORE, ChildOf(side))).id();
+        let detail = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
+        let detail = c.spawn((part("sf-level-up-detail"), detail, ChildOf(side))).id();
+        c.entity(root).insert(LevelUpScreenParts {
+            title: frame.title,
+            note,
+            list,
+            rows: Vec::new(),
+            confirm,
+            confirm_label,
+            side,
+            picture,
+            detail,
+            seen: None,
+            about: 0,
+            seen_about: None,
+            seen_size: None,
+        });
     }
 }
 
-/// Model and picks → texts, entries, classes and focus. Writes only what changed.
+fn build_rows(c: &mut Commands, list: Entity, count: usize, colors: &ScreenColors) -> Vec<RowParts> {
+    c.entity(list).despawn_children();
+    (0..count)
+        .map(|i| {
+            let row = kit::row(c, list, "sf-level-up-row", "", "", colors);
+            c.entity(row.button).insert(LevelUpPart::Row(i));
+            // In the row's padding, right of the bar the focus draws at the edge.
+            let (gap, side) = (text_px(GAP[0]), text_px(GAP[1]));
+            let mark = Node { position_type: PositionType::Absolute, left: side, top: Val::Percent(50.0), margin: UiRect::top(text_px(-GAP[0] / 2.0)), width: gap, height: gap, ..Node::default() };
+            let mark = c.spawn((part("sf-level-up-mark"), mark, BackgroundColor(colors.text), Visibility::Hidden, Pickable::IGNORE, ChildOf(row.button))).id();
+            RowParts { row, mark }
+        })
+        .collect()
+}
+
+/// Model, picks and focus → texts, rows, the right side and focus. Writes only what changed.
+#[allow(clippy::type_complexity, reason = "system parameters")]
 pub(crate) fn sync_level_up_screen(
     mut commands: Commands,
-    stack: Res<ScreenStackRes>,
-    colors: Res<ScreenColors>,
+    (stack, colors): (Res<ScreenStackRes>, Res<ScreenColors>),
+    (mut images, server, pixels): (Option<ResMut<RichImages>>, Option<Res<AssetServer>>, Option<Res<Assets<Image>>>),
     mut screens: Query<(&UiScreenRoot, &mut LevelUpScreen, &mut LevelUpScreenParts)>,
+    laid: Query<&ComputedNode>,
     mut focus: ResMut<InputFocus>,
 ) {
     for (root, mut screen, mut parts) in &mut screens {
-        let parts = &mut *parts;
-        let now = (screen.model.clone(), screen.picked.clone());
-        let first = parts.seen.is_none();
-        let (seen_model, seen_picked) = parts.seen.clone().unwrap_or_default();
-        let model = &now.0;
-        for (entity, text, then, muted) in [(parts.heading, &model.heading, &seen_model.heading, false), (parts.note, &model.note, &seen_model.note, true)] {
-            if first || text != then {
-                commands.entity(entity).insert((Text::new(text.clone()), TextColor(if muted { colors.muted } else { colors.text })));
+        let (parts, c) = (&mut *parts, &mut commands);
+        if parts.seen.as_ref().is_none_or(|(model, picked)| *model != screen.model || *picked != screen.picked) {
+            let model = screen.model.clone();
+            if parts.rows.len() != model.rows.len() {
+                parts.rows = build_rows(c, parts.list, model.rows.len(), &colors);
             }
-        }
-        let order = screen.order();
-        if first || seen_model.rows.len() != model.rows.len() {
-            parts.entries.sync(&mut commands, order.clone(), |commands, part| {
-                let (name, text) = match part {
-                    LevelUpPart::Row(i) => ("sf-level-up-row", model.rows[*i].text.clone()),
-                    LevelUpPart::Confirm => ("sf-level-up-confirm", model.confirm_label.clone()),
-                };
-                commands.spawn((button(name, text, &colors), *part)).id()
-            });
-        }
-        if first || seen_model != *model || seen_picked != now.1 {
-            for part in &order {
-                let Some(entity) = parts.entries.get(part) else { continue };
-                let (name, text, picked, live) = match *part {
-                    LevelUpPart::Row(i) => ("sf-level-up-row", model.rows[i].text.clone(), now.1.contains(&i), model.rows[i].pickable),
-                    LevelUpPart::Confirm => ("sf-level-up-confirm", model.confirm_label.clone(), false, screen.complete()),
-                };
-                let color = if picked {
-                    colors.better
-                } else if live {
-                    colors.text
-                } else {
-                    colors.muted
-                };
-                relabel(&mut commands, entity, text, color);
-                set_disabled(&mut commands, entity, !live);
-                commands.entity(entity).insert(classes(name, &[("picked", picked), ("disabled", !live)]));
+            set_label(c, parts.title, model.heading.clone(), colors.text);
+            set_label(c, parts.note, model.note.clone(), colors.muted);
+            for (i, (view, at)) in model.rows.iter().zip(&parts.rows).enumerate() {
+                let picked = screen.picked.contains(&i);
+                let color = if view.pickable { colors.text } else { colors.unavailable };
+                set_label(c, at.row.label, view.name.clone(), color);
+                set_label(c, at.row.value, view.value.clone(), colors.muted);
+                set_disabled(c, at.row.button, !view.pickable);
+                c.entity(at.row.button).insert(classes("sf-level-up-row", &[(role::ROW, true), ("selected", picked), ("disabled", !view.pickable)]));
+                c.entity(at.mark).insert(if picked { Visibility::Inherited } else { Visibility::Hidden });
             }
+            let live = screen.complete();
+            set_label(c, parts.confirm_label, model.confirm_label.clone(), if live { colors.text } else { colors.unavailable });
+            set_disabled(c, parts.confirm, !live);
+            c.entity(parts.confirm).insert(classes("sf-level-up-confirm", &[(role::FRAMED, true), ("disabled", !live)]));
+            parts.seen = Some((model, screen.picked.clone()));
         }
-        parts.seen = Some(now);
-        if !screen.focus.is_some_and(|c| order.contains(&c)) && screen.focus != order.first().copied() {
-            screen.focus = order.first().copied();
+        if screen.focus.and_then(|f| parts.entry(f)).is_none() {
+            screen.focus = screen.order().first().copied();
         }
-        if !is_target(&stack, root) {
-            continue;
+        if let Some(LevelUpPart::Row(i)) = screen.focus {
+            parts.about = i;
         }
-        if let Some(target) = screen.focus.and_then(|c| parts.entries.get(&c))
+        let about = screen.model.rows.get(parts.about).map(|r| (r.name.clone(), r.detail.clone()));
+        if about != parts.seen_about {
+            let mut painter = Painter { images: images.as_deref_mut(), server: server.as_deref() };
+            let (name, detail) = about.clone().unwrap_or_default();
+            write_detail(c, parts.detail, (&name, None), &detail, &mut painter, &colors);
+            parts.seen_about = about;
+        }
+        let image: Option<Handle<Image>> = screen.model.picture.as_ref().and_then(|path| images.as_deref_mut()?.resolve(path, server.as_deref()));
+        let scale = laid.get(parts.side).map_or(1.0, ComputedNode::inverse_scale_factor).recip();
+        let size = image.as_ref().and_then(|i| pixels.as_ref()?.get(i)).map(|i| (i.size(), scale));
+        if let Some(image) = &image
+            && size.is_none()
+            && server.as_ref().is_some_and(|s| matches!(s.load_state(image), LoadState::Loading))
+        {
+            // Nothing else wakes this system when the picture is there (`open.rs`). A failed one lets it sleep.
+            screen.set_changed();
+        }
+        if let Some(image) = image.filter(|_| size.is_some() && size != parts.seen_size) {
+            c.entity(parts.picture).insert((picture_node(size), ImageNode { image, image_mode: NodeImageMode::Stretch, ..ImageNode::default() }));
+            parts.seen_size = size;
+        }
+        if is_target(&stack, root)
+            && let Some(target) = screen.focus.and_then(|f| parts.entry(f))
             && focus.get() != Some(target)
         {
             focus.set(target, FocusCause::Navigated);
@@ -252,12 +347,36 @@ pub(crate) fn sync_level_up_screen(
 }
 
 /// Navigation on the target level-up screen ([`LevelUpScreen::navigate`]).
-pub(crate) fn level_up_screen_input(mut navs: MessageReader<UiNavEvent>, mut screens: Query<(&UiScreenRoot, &mut LevelUpScreen)>) {
-    let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
-    for (root, mut screen) in &mut screens {
-        for nav in navs.iter().filter(|n| n.screen == root.0) {
+pub(crate) fn level_up_screen_input(
+    mut navs: MessageReader<UiNavEvent>,
+    mut screens: Query<(&UiScreenRoot, &mut LevelUpScreen)>,
+    pointers: Query<(&PointerId, &PointerLocation)>,
+) {
+    for nav in navs.read() {
+        for (_, mut screen) in screens.iter_mut().filter(|(root, _)| nav.screen == root.0) {
             screen.navigate(nav.direction);
+            screen.still = pointers.iter().find(|(id, _)| id.is_mouse()).and_then(|(_, at)| at.location()).map(|l| l.position);
         }
+    }
+}
+
+/// The mouse focuses the entry it comes over (not a row that scrolls under a mouse at rest).
+pub(crate) fn on_level_up_row_over(
+    over: On<PointerOver>,
+    kinds: Query<&LevelUpPart>,
+    parents: Query<&ChildOf>,
+    roots: Query<&UiScreenRoot>,
+    mut screens: Query<&mut LevelUpScreen>,
+    stack: Res<ScreenStackRes>,
+) {
+    let Ok(at) = kinds.get(over.entity).copied() else { return };
+    if on_target(over.entity, &parents, &roots, &stack)
+        && let Some(mut screen) = screen_of(over.entity, &parents, |e| screens.contains(e)).and_then(|e| screens.get_mut(e).ok())
+        && screen.focus != Some(at)
+        && screen.still != Some(over.pointer.position)
+    {
+        screen.focus = Some(at);
+        screen.still = None;
     }
 }
 
@@ -293,7 +412,7 @@ mod tests {
     use super::*;
 
     fn model(rows: &[bool], picks: u8) -> LevelUpScreenModel {
-        let rows = rows.iter().map(|&pickable| LevelUpRow { text: String::new(), pickable }).collect();
+        let rows = rows.iter().map(|&pickable| LevelUpRow { pickable, ..LevelUpRow::default() }).collect();
         LevelUpScreenModel { rows, picks, ..LevelUpScreenModel::default() }
     }
 
