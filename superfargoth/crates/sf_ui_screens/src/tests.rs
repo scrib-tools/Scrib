@@ -1609,7 +1609,8 @@ fn a_container_with_a_limit_shows_what_it_holds_of_it() {
         screen.container.encumbrance().carried
     };
     ui.frames(2);
-    assert_eq!(said(&ui), format!("Weight {held:.0}/300"));
+    let tenths = format!("{held:.1}");
+    assert_eq!(said(&ui), format!("Weight {}/300", tenths.trim_end_matches(".0")));
 }
 
 #[test]
