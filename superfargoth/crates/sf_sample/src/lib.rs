@@ -83,10 +83,11 @@ impl SamplePlugin {
         let keymap = controls::keymap(&std::mem::take(&mut content.controls))?;
         player::start(&content.level)?;
         let people = people::people(&content.records);
-        let fights = Fights::read(&content.moves, &content.records)?;
+        let (fights, mut warnings) = Fights::read(&content.moves, &content.records)?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
-        let (loot, warnings) = Loot::read(&content.records, &known)?;
+        let (loot, odd) = Loot::read(&content.records, &known)?;
+        warnings.extend(odd);
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
         Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0, warnings })
