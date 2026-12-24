@@ -316,7 +316,7 @@ pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, alone: bool,
     for (name, files) in plays {
         let since = Instant::now();
         let (mut ticks, mut before) = (0, Vec::new());
-        let play_it = |(play, skill): (Playthrough, Skill)| {
+        let mut play_it = |(play, skill): (Playthrough, Skill)| {
             let todo = Play { name, play: &play, skill: &skill, reports, after };
             todo.forget();
             let again = kept.take().filter(|(_, _, start, _)| !alone && *start == play.start && !play.steps.iter().any(fights)).and_then(|(mut host, app, _, played)| match host.back(app) {
