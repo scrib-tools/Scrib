@@ -53,6 +53,8 @@ mw_weather.workspace = true
 mw_world.workspace = true
 # `rock_materials.rs` (RG-P4): the rock texture table.
 serde.workspace = true
+# `level/burning.rs`: the made-up emitters beside a level; already in the graph.
+ron.workspace = true
 # `ai_ambient.rs` (AI27d3): the free time's keys and rules (`AmbientInput`, `AiAmbient`).
 # `level/sparring_drinks` (C32): the host player's id for the inventory's use request.
 sf_action.workspace = true

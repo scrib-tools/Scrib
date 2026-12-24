@@ -36,7 +36,7 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
-pub use effects::EffectStands;
+pub use effects::{EffectStands, StandingEffect};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -90,6 +90,9 @@ pub struct Level {
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
     #[serde(default)]
     pub effects: Option<EffectStands>,
+    /// Effects that burn on in their places (see [`StandingEffect`]).
+    #[serde(default)]
+    pub standing: Vec<StandingEffect>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -690,6 +693,7 @@ impl Level {
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
         out.extend(self.effects.as_ref().and_then(EffectStands::problem));
+        out.extend(self.standing.iter().filter_map(StandingEffect::problem));
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }

@@ -461,3 +461,16 @@ fn effect_stands_are_apart_and_every_row_shows_over_the_one_before() {
         assert!(a.y >= 0.0 && ((b - a).length() / 0.001 - stands.speed).abs() < 0.05, "{a} {b}");
     }
 }
+
+#[test]
+fn standing_effects_have_their_places() {
+    let with = |of: &str| Level::parse(&format!("(name: \"l\", cameras: [(name: \"c\", eye: (0, 2, 5), target: (0, 0, 0))], standing: [(effect: \"fire\", at: (1, 2, 3){of})])"));
+    let one = &with("").unwrap().standing[0];
+    assert_eq!((one.places().collect::<Vec<_>>(), one.size, one.as_model, one.lamp_m), (vec![Vec3::new(1.0, 2.0, 3.0)], 1.0, false, 0.0));
+    let field = &with(", copies: (2, 2), apart: 3").unwrap().standing[0];
+    let at = |x: f32, z: f32| Vec3::new(1.0 + x, 2.0, 3.0 - z);
+    assert_eq!(field.places().collect::<Vec<_>>(), [at(0.0, 0.0), at(3.0, 0.0), at(0.0, 3.0), at(3.0, 3.0)]);
+    for bad in ["size: 0", "apart: 0", "copies: (0, 1)", "copies: (1, 65)", "lamp_m: -1"] {
+        assert!(with(&format!(", {bad}")).is_err(), "{bad}");
+    }
+}

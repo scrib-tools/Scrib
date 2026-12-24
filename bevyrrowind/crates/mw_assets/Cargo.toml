@@ -30,6 +30,7 @@ sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+ron.workspace = true
 # tests/emitters_install.rs: the emitter scene's reachability over the real install (EM-1).
 mw_testkit.workspace = true
 tes3 = { workspace = true, features = ["esp"] }

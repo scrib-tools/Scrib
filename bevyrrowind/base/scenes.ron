@@ -1199,6 +1199,15 @@
             checks: ["FX-1"],
         ),
         (
+            name: "level-fire",
+            level: "fire-lab",
+            hour: 19.0,
+            description: "Greybox for fire and smoke that burn on, at dusk: two torches, one at a wall, a fire, a chimney, a hundred torches behind (cameras: front, torches, chimney, hundred; Insert kit panel: on the graphics card or the old way, limits)",
+            look_for: "the switch on the panel starts every fire anew, and both ways look the same; the hundred torches all burn",
+            flags: ["--weather", "clear", "--set", "mw.particles.gpu=true"],
+            checks: ["FX-2"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,

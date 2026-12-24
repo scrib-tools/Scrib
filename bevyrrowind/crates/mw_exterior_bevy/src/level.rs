@@ -39,6 +39,7 @@ use sf_world_bevy::{Streaming, StreamingSystems, TravelArrived, WorldIndexSource
 pub mod actors;
 pub mod ai_lab;
 pub mod ai_lab_data;
+pub mod burning;
 pub mod cloud_lab;
 pub mod day;
 pub mod effects;
@@ -250,12 +251,12 @@ fn file_text(file: &str) -> Option<(PathBuf, String)> {
     file_text_in(&mw_base::GAME, file)
 }
 
-/// The names of the levels in `levels/` of a base folder (every `<name>.ron` that is not a kit), sorted.
+/// The names of the levels in `levels/` of a base folder (every `<name>.ron`; a kit or emitters have a second ending), sorted.
 pub fn names_in(base: &mw_base::BaseFolder) -> Vec<String> {
     base.files("levels", "ron")
         .iter()
         .filter_map(|f| f.strip_prefix("levels/")?.strip_suffix(".ron"))
-        .filter(|n| !Path::new(n).extension().is_some_and(|e| e.eq_ignore_ascii_case("kit")))
+        .filter(|n| Path::new(n).extension().is_none())
         .map(str::to_owned)
         .collect()
 }
@@ -369,6 +370,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
+    burning::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {

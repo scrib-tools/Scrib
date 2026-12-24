@@ -1,6 +1,6 @@
 //! A model's emitters as standing effects: the same as the CPU path in count, life, extent and colour; what stays there; the switch.
 
-use mw_nif::anim::{Controller, Curve, Target, Timing};
+use mw_nif::anim::{Controller, Target};
 use mw_nif::glam::{Affine3A as NifAffine, Quat as NifQuat, Vec3 as NifVec3, Vec4 as NifVec4};
 use mw_nif::particles::{EmitFrom, Simulation};
 use sf_tunables_bevy::{SetBy, Tunables};
@@ -284,5 +284,25 @@ fn what_somebody_steers_stays() {
         let (mut app, nodes) = scene(vec![flame()], controllers, runs);
         set(&mut app, GPU.name(), true.into());
         assert_eq!(burning(&mut app, &nodes), [(1, 0)], "runs {runs}");
+    }
+}
+
+/// A test level's made-up model comes back as the effect it was written as.
+#[test]
+fn a_made_up_model_is_the_effect_it_was_written_as() {
+    let text = "(emitters: [(spawn: Rate(20.0), shape: Aimed(half: (0.1, 0.0, 0.2), tilt_deg: (-10.0, 30.0), turn_deg: (0.0, 360.0)), speed: (0.5, 1.5), \
+        life_s: (0.4, 1.2), pull: (0.0, 1.0, 0.5), size_m: [(0.0, 0.2)], grow_s: 0.1, fade_s: 0.3, \
+        color: [(0.0, (1.0, 0.5, 0.2, 0.0)), (0.5, (1.0, 1.0, 1.0, 1.0)), (1.0, (0.2, 0.1, 0.0, 0.0))], blend: Add, capacity: 40, inherit_tint: false)])";
+    let written: EffectDef = ron::from_str(text).unwrap();
+    let was = &written.emitters[0];
+    let is = emitter(&made(&as_model(was).unwrap(), &adds()).unwrap());
+    let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3;
+    let Shape::Aimed { half, tilt_deg, turn_deg } = is.shape else { panic!() };
+    assert!((Vec3::from_array(half) - Vec3::new(0.1, 0.0, 0.2)).length() < 1e-5 && near(tilt_deg, (-10.0, 30.0)) && near(turn_deg, (0.0, 360.0)));
+    assert!(near(is.speed, was.speed) && near(is.life_s, was.life_s) && near(is.size_m[0], was.size_m[0]) && near((is.grow_s, is.fade_s), (0.1, 0.3)));
+    assert_eq!((is.spawn, is.pull, &is.color, is.blend, is.capacity), (was.spawn, was.pull, &was.color, was.blend, was.capacity));
+    for no in ["spawn: Burst(3)", "drag: 1.0, spawn: Rate(20.0)"] {
+        let other: EffectDef = ron::from_str(&text.replace("spawn: Rate(20.0)", no)).unwrap();
+        assert!(as_model(&other.emitters[0]).is_err(), "{no}");
     }
 }

@@ -1,0 +1,30 @@
+// Synthetic test level (docs/specs/test-levels.md): fire and smoke that burn on (superfargoth particles.md; visual check FX-2).
+// Meters, y up, x east, z south. The emitters are made up (`fire-lab.emitters.ron`), played as those inside the game's models are:
+// one switch moves them all between the processor and the graphics card. Open with `bevyrrowind scene level-fire`.
+(
+    name: "fire-lab",
+    description: "60 m floor at dusk: two torches, one close to a wall, a chimney, a fire, and a hundred torches behind",
+    weather: Some("clear"),
+    cameras: [
+        (name: "front", eye: (0.0, 2.0, 7.0), target: (0.0, 1.8, -3.0)),
+        (name: "torches", eye: (-4.0, 1.8, 1.0), target: (-4.0, 1.7, -3.0)),
+        (name: "chimney", eye: (4.5, 2.0, 5.0), target: (4.5, 4.5, -3.0)),
+        (name: "hundred", eye: (0.0, 7.0, 4.0), target: (0.0, 1.0, -24.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 6.0))],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 60.0))),
+        (name: "wall", shape: Box(size: (3.0, 3.0, 0.3)), at: (-4.0, 0.0, -3.4)),
+        (name: "post", shape: Box(size: (0.1, 1.5, 0.1)), at: (-5.0, 0.0, -2.0)),
+        (name: "chimney", shape: Box(size: (0.8, 3.0, 0.8)), at: (4.5, 0.0, -3.0)),
+        (name: "hearth", shape: Box(size: (1.0, 0.2, 1.0)), at: (0.0, 0.0, -2.5)),
+    ],
+    standing: [
+        (effect: "old_torch", as_model: true, at: (-5.0, 1.55, -2.0), lamp_m: 4.0),
+        // Its cards reach into the wall.
+        (effect: "old_torch", as_model: true, at: (-3.4, 1.7, -3.15), lamp_m: 4.0),
+        (effect: "old_fire", as_model: true, at: (0.0, 0.3, -2.5), lamp_m: 6.0),
+        (effect: "old_smoke", as_model: true, at: (4.5, 3.05, -3.0)),
+        (effect: "old_torch", as_model: true, at: (-9.0, 1.0, -8.0), copies: (10, 10), apart: 2.0),
+    ],
+)

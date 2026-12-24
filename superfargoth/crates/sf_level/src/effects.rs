@@ -111,3 +111,60 @@ impl EffectStands {
         }
     }
 }
+
+/// An effect that burns on in the level: a torch, a chimney's smoke; or a field of the same ([`Self::copies`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandingEffect {
+    /// The host's name of it; with [`Self::as_model`] one of the emitters the host keeps beside the level.
+    pub effect: String,
+    pub at: Vec3,
+    /// Its size against its file's.
+    #[serde(default = "one")]
+    pub size: f32,
+    /// Played the way the emitters inside the host's own models are, to compare the two.
+    #[serde(default)]
+    pub as_model: bool,
+    /// How many along x and along -z, `apart` metres from each other; `at` is the first.
+    #[serde(default = "single")]
+    pub copies: (u32, u32),
+    #[serde(default = "apart")]
+    pub apart: f32,
+    /// A lamp in it that reaches so many metres (each copy its own); 0: none.
+    #[serde(default)]
+    pub lamp_m: f32,
+}
+
+impl StandingEffect {
+    /// Where each copy is.
+    pub fn places(&self) -> impl Iterator<Item = Vec3> + '_ {
+        let step = |i: u32| f32::from(u16::try_from(i).unwrap_or(u16::MAX)) * self.apart;
+        (0..self.copies.1).flat_map(move |z| (0..self.copies.0).map(move |x| self.at + Vec3::new(step(x), 0.0, -step(z))))
+    }
+
+    pub(crate) fn problem(&self) -> Option<String> {
+        let positive = |v: f32| v.is_finite() && v > 0.0;
+        let named = |what: &str| Some(format!("standing {:?}: {what}", self.effect));
+        if self.effect.trim().is_empty() {
+            named("no effect")
+        } else if !self.at.is_finite() || !positive(self.size) || !positive(self.apart) || !(self.lamp_m.is_finite() && self.lamp_m >= 0.0) {
+            named("at must be finite, size and apart > 0, lamp_m 0 or more")
+        } else if !(1..=64).contains(&self.copies.0) || !(1..=64).contains(&self.copies.1) {
+            named("copies outside 1..=64")
+        } else {
+            None
+        }
+    }
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn single() -> (u32, u32) {
+    (1, 1)
+}
+
+fn apart() -> f32 {
+    2.0
+}

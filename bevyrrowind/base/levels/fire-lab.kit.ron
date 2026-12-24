@@ -1,0 +1,24 @@
+// The fire level's controls (scene `level-fire`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Fire and smoke",
+  sections: [
+    ( name: "Fire and smoke", rows: [
+      Toggle( id: "gpu", label: "On the graphics card (off: the old way)", tunable: "mw.particles.gpu" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Readout( id: "load", label: "On the graphics card", action: "burning-load" ),
+    ]),
+    ( name: "Limits", rows: [
+      Slider( id: "far", label: "How far they are seen", tunable: "mw.particles.gpu_distance_m", min: 10, max: 400, step: 10, unit: "m" ),
+      Slider( id: "share", label: "How near like ones share", tunable: "fx.share_m", min: 0, max: 40, step: 1, unit: "m" ),
+      Slider( id: "instances", label: "Most emitters at once", tunable: "fx.max_instances", min: 0, max: 128, step: 1 ),
+    ]),
+  ],
+  checks: [
+    ( id: "FX-2", look_for: "cameras front, torches, chimney, hundred; at each, switch 'On the graphics card' off and on: the fires begin anew and should look the same", questions: [
+      "Do torches, fire and smoke look the same both ways: size, height, colour, how thick?",
+      "Is the smoke as bright both ways? (the new one takes no light from the lamps yet)",
+      "Do the hundred torches all burn, near and far, also after turning away and back?",
+      "Is there any popping or flicker while you walk or turn?",
+    ]),
+  ],
+)

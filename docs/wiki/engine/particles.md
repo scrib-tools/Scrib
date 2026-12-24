@@ -86,6 +86,10 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 (`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
 `scene level-particles` (FX-1): a stand for every loaded effect, a new file's too (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).
 
+`scene level-fire` (FX-2, level `fire-lab`): made-up model emitters (`base/levels/fire-lab.emitters.ron`) played as a model's own, the switch
+`mw.particles.gpu` on the panel. Any level can say `standing: [(effect, at, size, copies, lamp_m, as_model)]`
+(`superfargoth/crates/sf_level/src/effects.rs` `StandingEffect`, `bevyrrowind/crates/mw_exterior_bevy/src/level/burning.rs`).
+
 ## Known limits
 
 - Asked for while off, too far away or with no eye: dropped, it never starts by itself later; `StandingFx` does.

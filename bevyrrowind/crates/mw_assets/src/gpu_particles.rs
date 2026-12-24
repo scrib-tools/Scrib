@@ -8,6 +8,7 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
+use mw_nif::anim::{Curve, Timing};
 use mw_nif::particles::{EmitFrom, Modifier, ParticleSystem};
 use sf_emitters::Terms;
 use sf_fx::{Blend, EffectDef, EmitterDef, Facing, FxSource, Light, Shape, Spawn, StandingFx, StandingFxRuns};
@@ -173,6 +174,55 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
     let effect = EffectDef { max_distance_m, emitters: vec![emitter] };
     effect.check().map_err(Refusal::Effect)?;
     Ok(StandingFx { effect: FxSource::Made(Arc::new(effect)), offset, turn })
+}
+
+/// The way back: `emitter` as a system of a model, for a test level's made-up models. Drawn with material 0.
+///
+/// # Errors
+/// What a model's emitter cannot do.
+pub fn as_model(emitter: &EmitterDef) -> Result<ParticleSystem, &'static str> {
+    let Spawn::Rate(birth_rate) = emitter.spawn else { return Err("a model's emitter is a stream: spawn Rate") };
+    let Shape::Aimed { half, tilt_deg, turn_deg } = emitter.shape else { return Err("a model's emitter is Aimed") };
+    if emitter.gravity != 0.0 || emitter.drag != 0.0 || emitter.wind != 0.0 {
+        return Err("a model's emitter knows pull, not gravity, drag or wind");
+    }
+    let [(_, wide)] = emitter.size_m[..] else { return Err("a model's cards grow by grow_s and fade_s: one size") };
+    let middle = |(from, to): (f32, f32)| (f32::midpoint(from, to), 0.5 * (to - from));
+    let radians = |range: (f32, f32)| middle((range.0.to_radians(), range.1.to_radians()));
+    let (speed, speed_variation) = middle(emitter.speed);
+    let ((declination, declination_variation), (planar_angle, planar_angle_variation)) = (radians(tilt_deg), radians(turn_deg));
+    let hue = |c: [f32; 4]| mw_nif::glam::Vec4::from_array(c);
+    let mut modifiers = vec![
+        Modifier::PlanarGravity { acceleration: mw_nif::glam::Vec3::from_array(emitter.pull) },
+        Modifier::Color(Curve::linear(emitter.color.iter().map(|&(t, c)| (t, hue(c))))),
+    ];
+    if emitter.grow_s > 0.0 || emitter.fade_s > 0.0 {
+        modifiers.push(Modifier::GrowFade { grow: emitter.grow_s, fade: emitter.fade_s });
+    }
+    if emitter.spin_deg_s != 0.0 {
+        modifiers.push(Modifier::Rotation { speed: emitter.spin_deg_s.to_radians() });
+    }
+    Ok(ParticleSystem {
+        timing: Timing { stop: 1.0, ..Timing::default() },
+        auto_play: true,
+        random_start: true,
+        local_space: emitter.clings,
+        max_particles: emitter.capacity as usize,
+        birth_rate,
+        lifespan: emitter.life_s.0,
+        lifespan_variation: emitter.life_s.1 - emitter.life_s.0,
+        speed,
+        speed_variation,
+        declination,
+        declination_variation,
+        planar_angle,
+        planar_angle_variation,
+        emitter_box: mw_nif::glam::Vec3::from_array(half) * 2.0,
+        initial_color: emitter.color.first().map_or(mw_nif::glam::Vec4::ONE, |k| hue(k.1)),
+        initial_size: 0.5 * wide,
+        modifiers,
+        ..ParticleSystem::default()
+    })
 }
 
 /// A child of a particle node that burns one of its systems on the GPU, beside the CPU path's [`ParticleInstance`].

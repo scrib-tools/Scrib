@@ -732,3 +732,10 @@ adds one at once (the level file itself is not reloaded). Every round each effec
 wait for a shader never pile up over `fx.max_instances`; what is born by the metre goes round a circle for half the round. Panel: on / off,
 camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; more or longer effects than the budget holds fail
 `the_shipped_effects_fit_the_games_budget`.
+
+## Fire level (2026-12-24; awaiting owner, FX-2)
+
+Scene `level-fire` (`levels/fire-lab.ron` + `.kit.ron` + `.emitters.ron`): 60 m floor at dusk. `level/burning.rs`, for any level with the word
+`standing`: a loaded effect by its name (needs `fx.enabled`), or with `as_model` an emitter of `levels/<name>.emitters.ron` made into a
+model's own (`mw_assets::gpu_particles::as_model`), so `mw.particles.gpu` compares the two paths without the game's data. Panel: the switch,
+camera, limits, what stands (`burning-load`). Proof: `level/burning_tests.rs`.
