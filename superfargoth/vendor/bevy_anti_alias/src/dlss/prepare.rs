@@ -29,6 +29,8 @@ pub struct DlssRenderContext<F: DlssFeature> {
     pub context: Mutex<F::Context>,
     pub perf_quality_mode: DlssPerfQualityMode,
     pub feature_flags: DlssFeatureFlags,
+    // superfargoth patch (own: DLSS model)
+    pub model: u32,
 }
 
 pub fn prepare_dlss<F: DlssFeature>(
@@ -89,6 +91,7 @@ pub fn prepare_dlss<F: DlssFeature>(
                 if upscaled_resolution
                     == F::upscaled_resolution(&dlss_context.context.lock().unwrap())
                     && dlss.perf_quality_mode == dlss_context.perf_quality_mode
+                    && dlss.model == dlss_context.model
                     && dlss_feature_flags == dlss_context.feature_flags =>
             {
                 let dlss_context = dlss_context.context.lock().unwrap();
@@ -101,6 +104,7 @@ pub fn prepare_dlss<F: DlssFeature>(
                     upscaled_resolution,
                     dlss.perf_quality_mode,
                     dlss_feature_flags,
+                    dlss.model,
                     Arc::clone(&dlss_sdk.0),
                     &render_device,
                     &render_queue,
@@ -117,6 +121,7 @@ pub fn prepare_dlss<F: DlssFeature>(
                         context: Mutex::new(dlss_context),
                         perf_quality_mode: dlss.perf_quality_mode,
                         feature_flags: dlss_feature_flags,
+                        model: dlss.model,
                     },
                     MainPassResolutionOverride(render_resolution),
                 ));

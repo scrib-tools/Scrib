@@ -129,6 +129,7 @@ pub fn base_record_db() -> RecordDb {
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
+    mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
@@ -143,6 +144,7 @@ pub fn base_record_db() -> RecordDb {
     sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
+    sf_effects::register_kinds(&mut db).expect("magic kinds register once");
     mw_rpg::register_soul_kinds(&mut db).expect("soul gem kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
@@ -576,6 +578,8 @@ impl ContentAdapter for MwAdapter {
         mw_world::changes::register_kinds(db).expect("placement change kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
+        // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
+        mw_interaction::break_class::register_kinds(db).expect("breakable kinds register once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");
@@ -588,6 +592,8 @@ impl ContentAdapter for MwAdapter {
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
         // The magic window's groups (`sf.effects.book_section`; any mod may add or patch them, ui-adapter.md U-P6).
         sf_effects::page::register_kinds(db).expect("book section kind registers once");
+        // Effects, words and spells made of them (`sf.effects.*`; any mod may add or patch them, magic.md).
+        sf_effects::register_kinds(db).expect("magic kinds register once");
         mw_rpg::register_soul_kinds(db).expect("soul gem kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");

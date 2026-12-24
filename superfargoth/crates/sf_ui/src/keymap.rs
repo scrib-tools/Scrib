@@ -15,7 +15,7 @@
 //! binding overrides (defaults stay, the player's changes are layered on top
 //! and saved alone).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use indexmap::IndexMap;
@@ -282,7 +282,7 @@ pub enum KeymapError {
     NoPressMode(ActionRef),
 }
 
-/// A profile entry that couldn't be applied as written.
+/// A profile entry that couldn't be applied as written, or a default that gave way to one ([`Keymap::load_tables`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeymapIssue {
     pub action: ActionRef,
@@ -322,8 +322,22 @@ struct Entry {
     def: ActionDef,
     defaults: [Vec<String>; 2],
     bound: [Vec<String>; 2],
+    /// Defaults that made room for an input the player saved on another action ([`Keymap::load_tables`]).
+    gave_way: [Vec<String>; 2],
     press: Option<PressMode>,
 }
+
+impl Entry {
+    /// The bindings on `device` are what loading gave, so there is no choice of the player's to save.
+    fn untouched(&self, device: Device) -> bool {
+        let d = device.index();
+        let (bound, defaults, gone) = (&self.bound[d], &self.defaults[d], &self.gave_way[d]);
+        bound == defaults || bound.iter().eq(defaults.iter().filter(|i| !gone.contains(i)))
+    }
+}
+
+/// The actions whose inputs on a device are the player's own.
+type Saved = BTreeSet<(ActionRef, Device)>;
 
 /// Every rebindable action and its current bindings.
 #[derive(Clone, Debug, Default)]
@@ -358,7 +372,8 @@ impl Keymap {
     }
 
     /// Registers an action. Defaults must be valid for its shape and fit its
-    /// slots. A stored profile entry for it applies now (its issues returned).
+    /// slots. A stored profile entry for it applies now (its issues returned); as in [`Keymap::load_tables`], a default
+    /// gives way to an input the player saved.
     pub fn register(&mut self, def: ActionDef) -> Result<Vec<KeymapIssue>, KeymapError> {
         if self.entries.contains_key(&def.id) {
             return Err(KeymapError::Duplicate(def.id));
@@ -381,6 +396,7 @@ impl Keymap {
                 });
             }
         }
+        let mut saved = self.saved();
         let id = def.id.clone();
         self.entries.insert(
             id.clone(),
@@ -388,6 +404,7 @@ impl Keymap {
                 press: def.press,
                 def,
                 bound: defaults.clone(),
+                gave_way: Default::default(),
                 defaults,
             },
         );
@@ -403,7 +420,9 @@ impl Keymap {
         {
             self.stored.remove(&id.context);
         }
-        Ok(stored.map_or_else(Vec::new, |value| self.load_entry(&id, &value)))
+        let mut issues = stored.map_or_else(Vec::new, |value| self.load_entry(&id, &value, &mut saved));
+        issues.extend(self.give_way(&saved));
+        Ok(issues)
     }
 
     /// Lets two actions share inputs without a conflict (Esc both closes a
@@ -511,10 +530,7 @@ impl Keymap {
         };
         let mut out = Vec::new();
         for other in self.entries.values() {
-            if other.def.id == *action
-                || self.is_shared(action, &other.def.id)
-                || !self.scopes_meet(&entry.def, &other.def)
-            {
+            if !self.can_clash(&entry.def, &other.def) {
                 continue;
             }
             for other_input in other.bound.iter().flatten() {
@@ -754,19 +770,26 @@ impl Keymap {
     /// with an issue and the rest kept; a required action left unbound on a
     /// device gets that device's defaults back. Entries of unregistered
     /// actions are kept for saving and for a later [`Keymap::register`].
+    ///
+    /// A default the profile says nothing about gives way to the same input saved on an action it conflicts with (a game
+    /// update put a new action on a button the player already used): the action starts without that input, with an issue.
+    /// Such an action is not saved, so its default is back at the first load after the player frees the input. A required
+    /// action keeps its last input, and the conflict shows.
     pub fn load_tables(&mut self, tables: &BTreeMap<String, toml::Table>) -> Vec<KeymapIssue> {
         for entry in self.entries.values_mut() {
             entry.bound = entry.defaults.clone();
+            entry.gave_way = Default::default();
             entry.press = entry.def.press;
         }
         self.stored.clear();
         self.version += 1;
         let mut issues = Vec::new();
+        let mut saved = Saved::new();
         for (context, table) in tables {
             for (action, value) in table {
                 let id = ActionRef::new(context.as_str(), action.as_str());
                 if self.entries.contains_key(&id) {
-                    issues.extend(self.load_entry(&id, value));
+                    issues.extend(self.load_entry(&id, value, &mut saved));
                 } else {
                     self.stored
                         .entry(context.clone())
@@ -775,18 +798,84 @@ impl Keymap {
                 }
             }
         }
+        issues.extend(self.give_way(&saved));
         issues
     }
 
-    /// Profile tables: per context, the actions that differ from their
-    /// defaults (only the differing devices), plus stored entries.
+    /// Takes from every action not in `saved` the inputs an action in `saved` holds and conflicts on.
+    fn give_way(&mut self, saved: &Saved) -> Vec<KeymapIssue> {
+        let mut found = Vec::new();
+        for entry in self.entries.values() {
+            for device in Device::ALL {
+                if saved.contains(&(entry.def.id.clone(), device)) {
+                    continue;
+                }
+                let bound = &entry.bound[device.index()];
+                let mut left = bound.len();
+                for input in bound {
+                    let Some(other) = self.holder(&entry.def, input, device, saved) else { continue };
+                    let keeps = entry.def.required && left == 1;
+                    left -= usize::from(!keeps);
+                    found.push((entry.def.id.clone(), device, input.clone(), other.clone(), keeps));
+                }
+            }
+        }
+        let mut issues = Vec::with_capacity(found.len());
+        for (action, device, input, other, keeps) in found {
+            let message = if keeps {
+                format!("shares `{input}` with `{other}`, where the profile has it: its last {device} input")
+            } else {
+                let entry = &mut self.entries[&action];
+                entry.bound[device.index()].retain(|i| *i != input);
+                entry.gave_way[device.index()].push(input.clone());
+                self.version += 1;
+                format!("starts without its default `{input}`: the profile has it on `{other}`")
+            };
+            issues.push(KeymapIssue { action, message });
+        }
+        issues
+    }
+
+    /// The action in `saved` that holds exactly `input` and conflicts with `def`.
+    fn holder(&self, def: &ActionDef, input: &String, device: Device, saved: &Saved) -> Option<&ActionRef> {
+        saved.iter().filter(|(_, d)| *d == device).find_map(|(id, _)| {
+            let other = &self.entries[id];
+            (other.bound[device.index()].contains(input) && self.can_clash(def, &other.def)).then_some(&other.def.id)
+        })
+    }
+
+    /// The actions whose inputs a profile must name: the ones changed, and the ones left as loaded that share an input
+    /// with one of them (the player kept both; unnamed they would give way at the next load).
+    fn saved(&self) -> Saved {
+        let mut saved = Saved::new();
+        loop {
+            let before = saved.len();
+            for entry in self.entries.values() {
+                for device in Device::ALL {
+                    let shares = |i| self.holder(&entry.def, i, device, &saved).is_some();
+                    if !entry.untouched(device) || entry.bound[device.index()].iter().any(shares) {
+                        saved.insert((entry.def.id.clone(), device));
+                    }
+                }
+            }
+            if saved.len() == before {
+                return saved;
+            }
+        }
+    }
+
+    /// Profile tables: per context, the actions the player changed (only the
+    /// devices changed), plus stored entries. An action that shares an input
+    /// with a changed one is named too, one that gave way is not
+    /// ([`Keymap::load_tables`]).
     pub fn to_tables(&self) -> BTreeMap<String, toml::Table> {
+        let saved = self.saved();
         let mut out = self.stored.clone();
         for entry in self.entries.values() {
             let mut devices = toml::Table::new();
             for device in Device::ALL {
                 let d = device.index();
-                if entry.bound[d] != entry.defaults[d] {
+                if saved.contains(&(entry.def.id.clone(), device)) {
                     let names = entry.bound[d].iter().cloned().map(toml::Value::String);
                     devices.insert(
                         device.name().to_owned(),
@@ -807,7 +896,7 @@ impl Keymap {
         out
     }
 
-    fn load_entry(&mut self, id: &ActionRef, value: &toml::Value) -> Vec<KeymapIssue> {
+    fn load_entry(&mut self, id: &ActionRef, value: &toml::Value, saved: &mut Saved) -> Vec<KeymapIssue> {
         let mut issues = Vec::new();
         let mut issue = |message: String| {
             issues.push(KeymapIssue {
@@ -891,6 +980,7 @@ impl Keymap {
                 list.clone_from(&entry.defaults[device.index()]);
             }
             entry.bound[device.index()] = list;
+            saved.insert((id.clone(), device));
         }
         self.version += 1;
         issues
@@ -953,6 +1043,11 @@ impl Keymap {
             });
         }
         Ok(())
+    }
+
+    /// Whether the same input on both actions is a conflict.
+    fn can_clash(&self, a: &ActionDef, b: &ActionDef) -> bool {
+        a.id != b.id && !self.is_shared(&a.id, &b.id) && self.scopes_meet(a, b)
     }
 
     fn is_shared(&self, a: &ActionRef, b: &ActionRef) -> bool {

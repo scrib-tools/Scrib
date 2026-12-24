@@ -70,7 +70,8 @@ impl EffectsSave {
         } = self;
         let mut report = EffectsLoadReport::default();
         for src in &mut active.sources {
-            src.started = now.saturating_sub(tick.saturating_sub(src.started));
+            // Its age is what counts; it may be longer than this run (`ActiveSource::age`).
+            src.started = now.wrapping_sub(src.age(tick));
             src.effects.retain(|e| {
                 let known = defs.get(&e.effect).is_some();
                 if !known && e.phase.is_live() {

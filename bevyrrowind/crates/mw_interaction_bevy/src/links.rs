@@ -25,7 +25,7 @@ use sf_world_bevy::{OverlayReset, WorldOverlay};
 use tes3::esp::Cell;
 
 pub(crate) fn add(app: &mut App) {
-    app.init_resource::<MissingRefs>().add_systems(FixedUpdate, restore.before(InteractionSystems::Apply))
+    app.init_resource::<MissingRefs>().add_systems(FixedUpdate, restore.before(InteractionSystems::Apply).run_if(on_message::<IndexChange>))
         .add_systems(Update, (name_refs.before(LinkSystems), (save, report).after(LinkSystems)));
 }
 
@@ -103,7 +103,7 @@ fn name_refs(
 
 /// What waits for each object that entered the index.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn restore(mut index: MessageReader<IndexChange>, overlay: Option<Res<WorldOverlay>>, mut out: MessageWriter<LinkPendingRest>) {
+pub(crate) fn restore(mut index: MessageReader<IndexChange>, overlay: Option<Res<WorldOverlay>>, mut out: MessageWriter<LinkPendingRest>) {
     let Some(overlay) = overlay else {
         index.clear();
         return;

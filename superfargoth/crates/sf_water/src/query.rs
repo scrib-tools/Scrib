@@ -3,7 +3,8 @@
 //! wetness, sound and AI.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use glam::{DVec2, Vec3};
 use sf_coords::WorldPos;
@@ -247,6 +248,54 @@ impl Bvh {
     }
 }
 
+/// A wave twin worked out when it is first asked after a step, not in the step.
+struct DueWaves {
+    twin: RwLock<WaveTwin>,
+    /// The time of the last step; `None` before the first (the twin answers as it was given).
+    due: Option<f64>,
+    /// The twin is not at `due` yet.
+    stale: AtomicBool,
+    worked: AtomicU64,
+}
+
+impl DueWaves {
+    fn new(twin: WaveTwin) -> Self {
+        Self { twin: RwLock::new(twin), due: None, stale: AtomicBool::new(false), worked: AtomicU64::new(0) }
+    }
+
+    fn step(&mut self, t: f64) {
+        self.due = Some(t);
+        *self.stale.get_mut() = true;
+    }
+
+    fn twin_mut(&mut self) -> &mut WaveTwin {
+        self.twin.get_mut().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn time(&self) -> f64 {
+        self.due.unwrap_or_else(|| self.read().time())
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, WaveTwin> {
+        self.twin.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn sample(&self, at: WorldPos) -> crate::WaveSample {
+        if self.stale.load(Ordering::Acquire) {
+            let mut twin = self.twin.write().unwrap_or_else(PoisonError::into_inner);
+            // Another thread may have been first.
+            if self.stale.load(Ordering::Relaxed)
+                && let Some(t) = self.due
+            {
+                twin.evaluate(t);
+                self.worked.fetch_add(1, Ordering::Relaxed);
+                self.stale.store(false, Ordering::Release);
+            }
+        }
+        self.read().sample(at)
+    }
+}
+
 /// Water of one worldspace.
 #[derive(Default)]
 pub struct WorldspaceWater {
@@ -256,7 +305,7 @@ pub struct WorldspaceWater {
     bvh: Arc<Bvh>,
     bed: Option<Arc<dyn BedHeights>>,
     solids: Option<Arc<crate::solids::SolidTiles>>,
-    waves: Option<WaveTwin>,
+    waves: Option<DueWaves>,
     shore: Option<Arc<crate::ShoreField>>,
     shore_waves: Option<crate::ShoreWaves>,
     /// Closed dry spaces (`water-volumes.md` V1): inside one the query has no water, before anything else.
@@ -438,12 +487,12 @@ impl WorldspaceWater {
 
     /// The ocean wave twin (sampled by bodies whose `waves.first_cascade` is 0).
     pub fn set_waves(&mut self, waves: Option<WaveTwin>) {
-        self.waves = waves;
+        self.waves = waves.map(DueWaves::new);
     }
 
     /// The wave twin, e.g. to set a transition's weight (`WaveTwin::set_mix`, W-WIND).
     pub fn waves_mut(&mut self) -> Option<&mut WaveTwin> {
-        self.waves.as_mut()
+        self.waves.as_mut().map(DueWaves::twin_mut)
     }
 
     /// The ocean's shore product (`water.shore`): attenuates the twin's swell as the GPU does.
@@ -490,14 +539,25 @@ impl WorldspaceWater {
         let mut g = crate::ShoreWave::default();
         for _ in 0..3 {
             let (d, o) = f.sample(x0.x, x0.y);
+            if !w.reaches(d) {
+                g = crate::ShoreWave::default();
+                if x0 == p {
+                    // Nothing moves the point: every further step would ask the same place again.
+                    break;
+                }
+                x0 = p;
+                continue;
+            }
             g = w.eval_on(d, o, f.sample_slope(x0.x, x0.y), f.sample_direction(x0.x, x0.y), crate::ShoreWaves::noise_coords(x0), t);
             x0 = p - DVec2::new(f64::from(g.offset.x), f64::from(g.offset.z));
         }
         Some(g)
     }
 
-    pub fn waves(&self) -> Option<&WaveTwin> {
-        self.waves.as_ref()
+    /// How many steps had their waves worked out: only those in which somebody asked about water that has waves.
+    #[must_use]
+    pub fn wave_steps(&self) -> u64 {
+        self.waves.as_ref().map_or(0, |w| w.worked.load(Ordering::Relaxed))
     }
 
     /// The body that owns `p` (highest priority containing it), with its rest height and flow there.
@@ -592,16 +652,19 @@ impl WorldspaceWater {
             if body.waves.amplitude > 0.0
                 && let Some(w) = &self.waves
             {
-                let s = w.sample(at);
                 // The twin is cascade 0 (swell): the shore's swell scale, as on the GPU.
                 let shore = self.shore.as_ref().map_or(1.0, |f| {
                     let (d, o) = f.sample(p.x, p.z);
                     f.swell_scale(d, o)
                 });
-                let scale = body.waves.amplitude * shore * keep;
-                height += f64::from(s.height * scale);
-                normal = Vec3::Y.lerp(s.normal, shore * keep).normalize_or(Vec3::Y);
-                velocity += s.velocity * scale;
+                // On land and in still corners the swell has faded to nothing: the twin is not asked (nor worked out).
+                if shore * keep != 0.0 {
+                    let s = w.sample(at);
+                    let scale = body.waves.amplitude * shore * keep;
+                    height += f64::from(s.height * scale);
+                    normal = Vec3::Y.lerp(s.normal, shore * keep).normalize_or(Vec3::Y);
+                    velocity += s.velocity * scale;
+                }
                 // The shore waves where the swell fades (W-GERSTNER), as `water_common.wesl` draws them.
                 if let Some(g) = self.shore_wave_at(xz, w.time())
                     && let Some(before) = self.shore_wave_at(xz, w.time() - 1.0 / 60.0)
@@ -737,11 +800,12 @@ impl WaterWorld {
         self.worldspaces.get_mut(ws)
     }
 
-    /// Advances every wave twin to time `t` seconds (the physics fixed step).
+    /// Moves every wave twin to time `t` seconds (the physics fixed step). The waves are worked out by the first
+    /// [`WaterQuery::sample`] that needs them, so a step in which nobody is near open water costs nothing.
     pub fn step(&mut self, t: f64) {
         for w in self.worldspaces.values_mut() {
             if let Some(waves) = &mut w.waves {
-                waves.evaluate(t);
+                waves.step(t);
             }
         }
     }

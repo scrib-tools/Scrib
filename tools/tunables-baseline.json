@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4502,
+    "rows": 4525,
     "T": 1175,
-    "C": 2613,
-    "?": 714
+    "C": 2635,
+    "?": 715
   },
   "crates": {
     "bevyrrowind": {
@@ -258,7 +258,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 71,
+      "C": 73,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -329,7 +329,7 @@
     "mw_player_bevy": {
       "T": 29,
       "?": 14,
-      "C": 11,
+      "C": 14,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -381,13 +381,13 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 12,
-      "C": 34,
+      "C": 37,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 8,
+      "C": 9,
       "tunables": []
     },
     "mw_script": {
@@ -429,7 +429,7 @@
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 36,
+      "C": 37,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -766,7 +766,7 @@
     "sf_bake": {
       "T": 0,
       "?": 2,
-      "C": 6,
+      "C": 9,
       "tunables": []
     },
     "sf_bigworld": {
@@ -1035,7 +1035,7 @@
     "sf_effects": {
       "T": 6,
       "?": 1,
-      "C": 1,
+      "C": 4,
       "tunables": [
         "src/active.rs MAX_EFFECTS_PER_SOURCE",
         "src/standard.rs CostConsts.area_unit",
@@ -1125,13 +1125,13 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 133,
+      "C": 134,
       "tunables": []
     },
     "sf_interaction_bevy": {
       "T": 0,
       "?": 3,
-      "C": 7,
+      "C": 10,
       "tunables": []
     },
     "sf_level": {
@@ -1143,7 +1143,7 @@
     "sf_lod": {
       "T": 12,
       "?": 3,
-      "C": 3,
+      "C": 4,
       "tunables": [
         "src/build.rs FarBakeSettings.light_merge",
         "src/cluster.rs SimplifySettings.color_weight",
@@ -1242,7 +1242,7 @@
     "sf_nav_bevy": {
       "T": 0,
       "?": 8,
-      "C": 5,
+      "C": 4,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1347,13 +1347,13 @@
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 11,
+      "C": 13,
       "tunables": []
     },
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 7,
+      "C": 8,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1756,7 +1756,7 @@
     "sf_terrain": {
       "T": 18,
       "?": 10,
-      "C": 23,
+      "C": 24,
       "tunables": [
         "src/bake.rs TerrainBakeConfig.fill_height",
         "src/bake.rs TerrainBakeConfig.min_top_level",
@@ -1890,8 +1890,8 @@
     },
     "sf_ui_bevy": {
       "T": 16,
-      "?": 7,
-      "C": 4,
+      "?": 8,
+      "C": 5,
       "tunables": [
         "src/lib.rs UiSettings.classic_windows",
         "src/lib.rs UiSettings.high_contrast",
@@ -1920,7 +1920,7 @@
     "sf_ui_screens": {
       "T": 6,
       "?": 13,
-      "C": 55,
+      "C": 60,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
@@ -2012,7 +2012,7 @@
     "sf_water_bevy": {
       "T": 15,
       "?": 25,
-      "C": 107,
+      "C": 108,
       "tunables": [
         "src/lib.rs ClipmapSettings.displacement_range",
         "src/lib.rs ClipmapSettings.quads",

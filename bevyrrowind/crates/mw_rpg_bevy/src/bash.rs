@@ -28,7 +28,7 @@ use bevy_ecs::system::SystemState;
 use bevy_log::debug;
 use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerCharacter};
 use mw_interaction::breakable::draw;
-use mw_interaction::{BashParams, BlowFacts, HeldWeapon, RecordClass, bash_rules, blow, fragile, kept_count, spill_draw, wear_points};
+use mw_interaction::{BashParams, BreakClasses, BlowFacts, HeldWeapon, RecordClass, bash_rules, blow, fragile, kept_count, spill_draw, wear_points};
 use mw_rpg::{MwSlot, item_health};
 use mw_scripts_bevy::ActivePlacements;
 use mw_stats::{MwGmst, attr};
@@ -240,7 +240,7 @@ fn wear_weapon(world: &mut World, wear: f32) -> i32 {
 }
 
 /// Whether a stack of `item` can break inside a bashed container (`mw_interaction::fragile`).
-fn is_fragile(db: &RecordDb, item: &RecordId) -> bool {
+fn is_fragile(db: &RecordDb, classes: &BreakClasses, item: &RecordId) -> bool {
     let class = if db.get::<Alchemy>(item).is_some() {
         RecordClass::Alchemy
     } else if db.get::<MiscItem>(item).is_some() {
@@ -248,7 +248,7 @@ fn is_fragile(db: &RecordDb, item: &RecordId) -> bool {
     } else {
         return false;
     };
-    fragile(class, item.as_str())
+    fragile(classes, class, item.as_str())
 }
 
 /// The fragile pieces blow `b` breaks in its container's store (seeded first when a live `CONT`
@@ -287,9 +287,10 @@ fn break_contents(world: &mut World, b: &sf_interaction::Bashed) -> Vec<(RecordI
 /// lose none are left out): `count - kept_count(count, risk, spill_draw(seed, index, 0))`.
 #[must_use]
 pub fn fragile_losses(db: &RecordDb, stacks: &[sf_rpg::ItemStack], risk: f32, seed: u64) -> Vec<(RecordId, u32)> {
+    let (classes, _) = BreakClasses::from_db(db);
     (0u64..)
         .zip(stacks)
-        .filter(|(_, s)| is_fragile(db, &s.item))
+        .filter(|(_, s)| is_fragile(db, &classes, &s.item))
         .filter_map(|(index, s)| {
             let lost = s.count - kept_count(s.count, risk, spill_draw(seed, index, draw::COUNT), false);
             (lost > 0).then(|| (s.item.clone(), lost))

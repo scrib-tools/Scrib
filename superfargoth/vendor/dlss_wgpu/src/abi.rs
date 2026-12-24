@@ -24,6 +24,9 @@ pub const ABI_VERSION: u32 = 1;
 pub const SYMBOL_ABI_VERSION: &[u8] = b"sf_dlss_abi_version\0";
 /// Symbol: `unsafe extern "C" fn() -> *const ApiV1`.
 pub const SYMBOL_API_V1: &[u8] = b"sf_dlss_api_v1\0";
+/// Symbol: `unsafe extern "C" fn(u32)`, OPTIONAL (plugins built before 2026-12-23 lack it): the network ("render
+/// preset") every Super Resolution feature created from now on uses, by NGX's own number; 0 = NVIDIA's choice.
+pub const SYMBOL_SET_MODEL: &[u8] = b"sf_dlss_set_model\0";
 
 /// Plugin file name inside the plugin folder.
 #[cfg(target_os = "windows")]

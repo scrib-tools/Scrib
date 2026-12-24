@@ -2,10 +2,12 @@
 //! words, and in long ones. Always compiled, so a game can lay the same screens out under its own sheets.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
+use bevy_ui::UiScale;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
@@ -13,7 +15,9 @@ use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
 use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{Alphabet, DialogueAction, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
-use sf_ui_bevy::{MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
+use sf_ui::setup_folders::{FolderPage, FolderSpot};
+use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
@@ -25,7 +29,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -39,6 +43,7 @@ pub const LONG_BUTTON: &str = "Something rather longer";
 /// Screens the demo's registry does not have.
 const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
+  define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -65,20 +70,51 @@ pub struct SizeCase {
     pub open: fn(&mut World, bool) -> Entity,
 }
 
-/// The sizes a player can set, in percent. The interface scale joins here once there is one.
+/// The sizes a player can set, in percent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Sizes {
     pub text: u16,
+    pub interface: u16,
 }
 
-/// The table's columns.
-pub const SIZES: &[Sizes] = &[Sizes { text: 100 }, Sizes { text: 75 }, Sizes { text: 125 }, Sizes { text: 150 }];
+/// The table's columns: every text size at the interface's own, then the interface's ends, the largest with the largest text.
+pub const SIZES: &[Sizes] = &[
+    Sizes { text: 100, interface: 100 },
+    Sizes { text: 75, interface: 100 },
+    Sizes { text: 125, interface: 100 },
+    Sizes { text: 150, interface: 100 },
+    Sizes { text: 100, interface: 75 },
+    Sizes { text: 100, interface: 150 },
+    Sizes { text: 150, interface: 150 },
+];
+
+impl Sizes {
+    /// Sets both as the player's row does; [`InterfaceLimits`] and the app's window have the last word.
+    pub fn choose(self, app: &mut App) {
+        let mut settings = app.world_mut().resource_mut::<UiSettings>();
+        settings.text_scale = f32::from(self.text) / 100.0;
+        settings.interface_scale = f32::from(self.interface) / 100.0;
+        (0..SETTLE_FRAMES).for_each(|_| app.update());
+    }
+}
 
 /// Frames until a screen stands still after it opens or its size changes.
 const SETTLE_FRAMES: usize = 8; // tunables: const (fixture)
 
-/// A fault still to mend: the case, the node ([`ClipFault::node`]) and the smallest text size it shows at.
-pub type Known = (&'static str, &'static str, u16);
+/// Which words a screen is filled with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Words {
+    Everyday,
+    Long,
+}
+
+/// A fault still to mend: the case, the node ([`ClipFault::node`]), the smallest text size it shows at with the interface at 100 %, and the words it
+/// shows in. A text size it excuses there is excused at every interface size.
+pub type Known = (&'static str, &'static str, u16, Words);
+
+/// A fault that needs another interface size than 100 % to show: the case, the node, that interface size, the smallest text size it shows at with it, and
+/// the words.
+pub type KnownResized = (&'static str, &'static str, u16, u16, Words);
 
 impl SizeCase {
     /// Opens this screen in `app` and gives it time to stand still.
@@ -88,47 +124,69 @@ impl SizeCase {
     }
 }
 
-/// `SIZES_LIST=1` prints the list `known` should be. Opens every screen of `cases` at every size, each in an `app` of its own on a screen of `screen` pixels, and gives what is wrong: a text one
-/// cannot read whole that `known` does not name, and a line of `known` that is no longer true.
-pub fn check(cases: &[SizeCase], screen: Vec2, known: &[Known], app: impl Fn() -> App) -> Vec<String> {
+/// `SIZES_LIST=1` prints the lists `known` and `resized` should be. Opens every screen of `cases` at every size, each in an `app` of its own whose primary window has `screen` pixels, and
+/// gives what is wrong: a text one cannot read whole that no list names, and a line of a list that is no longer true.
+pub fn check(cases: &[SizeCase], screen: Vec2, known: &[Known], resized: &[KnownResized], app: impl Fn() -> App) -> Vec<String> {
     let mut wrong = Vec::new();
     let mut seen = Vec::new();
+    let mut seen_resized = Vec::new();
     for case in cases {
-        let mut faults: BTreeMap<(String, Sizes), (bool, ClipFault, usize)> = BTreeMap::new();
-        for long in [false, true] {
+        let mut faults: BTreeMap<(String, Words, Sizes), (ClipFault, usize)> = BTreeMap::new();
+        for words in [Words::Everyday, Words::Long] {
             let mut app = app();
-            case.show(&mut app, long);
+            case.show(&mut app, words == Words::Long);
             if shown_texts(app.world_mut()).is_empty() {
                 wrong.push(format!("{}: no text to check", case.name));
             }
             for size in SIZES {
-                app.world_mut().resource_mut::<UiSettings>().text_scale = f32::from(size.text) / 100.0;
-                (0..SETTLE_FRAMES).for_each(|_| app.update());
+                size.choose(&mut app);
+                let (limits, drawn) = (*app.world().resource::<InterfaceLimits>(), app.world().resource::<UiScale>().0);
+                let want = sf_ui::interface_scale(f32::from(size.interface) / 100.0, screen.into(), (limits.min_width, limits.min_height));
+                if drawn.to_bits() != want.to_bits() {
+                    wrong.push(format!("{}: the interface is drawn at {drawn}, not {want}: has the app a window?", case.name));
+                }
                 for fault in clip_faults(app.world_mut(), screen) {
-                    faults.entry((fault.node.clone(), *size)).and_modify(|f| f.2 += 1).or_insert((long, fault, 1));
+                    faults.entry((fault.node.clone(), words, *size)).and_modify(|f| f.1 += 1).or_insert((fault, 1));
                 }
             }
         }
-        let known = |node: &str| known.iter().find(|k| k.0 == case.name && k.1 == node).map(|k| k.2);
-        for ((node, size), (long, f, times)) in &faults {
-            seen.push((case.name, node.clone(), size.text));
-            if known(node).is_none_or(|from| size.text < from) {
-                let words = if *long { "long words" } else { "everyday words" };
-                wrong.push(format!("{} at {} %, {words}: {node} {:?} by {} in {}, {times} times: {:?}", case.name, size.text, f.kind, f.over, f.inside, f.words));
+        let known = |node: &str, words| known.iter().find(|k| k.0 == case.name && k.1 == node && k.3 == words).map(|k| k.2);
+        let known_resized = |node: &str, words, interface| resized.iter().find(|k| k.0 == case.name && k.1 == node && k.2 == interface && k.4 == words).map(|k| k.3);
+        for ((node, words, size), (f, times)) in &faults {
+            let plain = faults.keys().filter(|(n, w, s)| n == node && w == words && s.interface == 100).map(|k| k.2.text).min();
+            if size.interface == 100 {
+                seen.push((case.name, node.clone(), *words, size.text));
+            } else if plain.is_none_or(|from| size.text < from) {
+                seen_resized.push((case.name, node.clone(), *words, size.interface, size.text));
+            }
+            let excused = known(node, *words).is_some_and(|from| size.text >= from) || known_resized(node, *words, size.interface).is_some_and(|from| size.text >= from);
+            if !excused {
+                let words = if *words == Words::Long { "long words" } else { "everyday words" };
+                wrong.push(format!("{} at text {} %, interface {} %, {words}: {node} {:?} by {} in {}, {times} times: {:?}", case.name, size.text, size.interface, f.kind, f.over, f.inside, f.words));
             }
         }
     }
     if std::env::var_os("SIZES_LIST").is_some() {
         // The list as it would have to stand now.
         seen.sort_unstable();
-        seen.dedup_by(|a, b| (&a.0, &a.1) == (&b.0, &b.1));
-        for (case, node, from) in &seen {
-            eprintln!("    (\"{case}\", \"{node}\", {from}),");
+        seen.dedup_by(|a, b| (&a.0, &a.1, &a.2) == (&b.0, &b.1, &b.2));
+        for (case, node, words, from) in &seen {
+            eprintln!("    (\"{case}\", \"{node}\", {from}, {words:?}),");
+        }
+        seen_resized.sort_unstable();
+        seen_resized.dedup_by(|a, b| (&a.0, &a.1, &a.2, &a.3) == (&b.0, &b.1, &b.2, &b.3));
+        for (case, node, words, interface, from) in &seen_resized {
+            eprintln!("    (\"{case}\", \"{node}\", {interface}, {from}, {words:?}),");
         }
     }
-    for (case, node, from) in known.iter().filter(|k| cases.iter().any(|c| c.name == k.0)) {
-        if !seen.contains(&(*case, (*node).to_owned(), *from)) {
-            wrong.push(format!("{case}: {node} is whole at {from} %, take it off the list"));
+    for (case, node, from, words) in known.iter().filter(|k| cases.iter().any(|c| c.name == k.0)) {
+        if !seen.contains(&(*case, (*node).to_owned(), *words, *from)) {
+            wrong.push(format!("{case}: {node} is whole at {from} % in {words:?} words, take it off the list"));
+        }
+    }
+    for (case, node, interface, from, words) in resized.iter().filter(|k| cases.iter().any(|c| c.name == k.0)) {
+        if !seen_resized.contains(&(*case, (*node).to_owned(), *words, *interface, *from)) {
+            wrong.push(format!("{case}: {node} is whole at text {from} %, interface {interface} %, in {words:?} words, or excused at 100 % already, take it off the list"));
         }
     }
     wrong
@@ -176,6 +234,11 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "keybinds", open: keybinds },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
+    SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
+    SizeCase { name: "setup refused", open: |w, long| setup_folder(w, long, true) },
+    SizeCase { name: "setup ready", open: setup_ready },
+    SizeCase { name: "setup working", open: setup_working },
+    SizeCase { name: "setup failed", open: setup_failed },
 ];
 /// The small windows, and what stands over the play.
 pub const SMALL: &[SizeCase] = &[
@@ -461,6 +524,66 @@ fn options(w: &mut World, long: bool) -> Entity {
         }
     }
     open(w, "options", OptionsScreen::new(model))
+}
+
+/// The setup screen with `page`, its buttons in longer words.
+fn setup(w: &mut World, long: bool, page: SetupPage) -> Entity {
+    if long {
+        let mut labels = w.resource_mut::<SetupLabels>();
+        let l = &mut *labels;
+        for word in [&mut l.prepare, &mut l.start_without, &mut l.start_anyway, &mut l.other_folder, &mut l.take, &mut l.keep, &mut l.skip, &mut l.try_again] {
+            *word = LONG_BUTTON.into();
+        }
+        for word in [&mut l.stop, &mut l.quit, &mut l.up, &mut l.left_most_many] {
+            *word = LONG_WORD.into();
+        }
+    }
+    let mut screen = SetupScreen::default();
+    screen.model.page = page;
+    open(w, "setup", screen)
+}
+
+/// A folder's path, deep and of long words when `long`.
+fn folder(long: bool) -> PathBuf {
+    if long { ["/games", LONG_NAME, LONG_WORD, LONG_WORD, LONG_NAME].iter().collect() } else { "/games/Harbour".into() }
+}
+
+fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
+    let place = |i: usize| SetupPlace { step: String::new(), path: folder(long), origin: name(long, i, "Fish shop") };
+    let list = FolderPage {
+        at: Some(folder(long)),
+        up: Some(FolderSpot::Drives),
+        folders: (0..12).map(|i| folder(long).join(name(long, i, "Quay"))).collect(),
+        failed: None,
+    };
+    let page = SetupFolderPage {
+        step: "harbour".into(),
+        label: name(long, 0, "Where is the harbour?"),
+        note: pick(long, "The folder the game was put in.", &description()),
+        places: (0..3).map(place).collect(),
+        refused: refused.then(|| (folder(long), SetupReason::Lacks(name(long, 1, "the bell")))),
+        path: folder(long).display().to_string(),
+        list: Some(list),
+        reading: false,
+        skip: true,
+        keep: true,
+    };
+    setup(w, long, SetupPage::Folder(Box::new(SetupFolderPage { keep: refused, ..page })))
+}
+
+fn setup_ready(w: &mut World, long: bool) -> Entity {
+    let folders = (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long) }).collect();
+    setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders })
+}
+
+fn setup_working(w: &mut World, long: bool) -> Entity {
+    let now = SetupNow { stage: name(long, 0, "The nets"), fraction: 0.4, minutes: Some(12), at_most: true, ..SetupNow::default() };
+    setup(w, long, SetupPage::Working { now, stopping: false })
+}
+
+fn setup_failed(w: &mut World, long: bool) -> Entity {
+    let reason = SetupReason::Panicked(pick(long, "the rope broke", &format!("{LONG_WORD}{LONG_WORD}{LONG_WORD} {}", description().repeat(6))));
+    setup(w, long, SetupPage::Failed { step: name(long, 1, "Mend the nets"), reason, usable: true, skip: true })
 }
 
 fn keybinds(w: &mut World, long: bool) -> Entity {

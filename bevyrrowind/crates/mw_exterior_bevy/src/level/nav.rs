@@ -58,6 +58,27 @@ pub fn solids(placed: &[Placement], store: &Store, manifest: &Manifest) -> Vec<S
         .collect()
 }
 
+/// Lifts each placed record that `stands` (`sf_level::Placed`): the lowest point of its baked collision is at the file's `at`
+/// then. One without baked collision keeps its origin there.
+pub fn stand(level: &Level, placed: &mut [Placement], store: &Store, manifest: &Manifest) {
+    stand_by(level, placed, |model| {
+        let mesh = CollisionMesh::from_bytes(&store.get(&manifest.get(COLLISION_COOK, model)?).ok()?).ok()?;
+        mesh.positions.iter().map(|p| p[1]).reduce(f32::min)
+    });
+}
+
+/// [`stand`], with the lowest point of a model under its origin (metres, its scale is 1).
+pub(crate) fn stand_by(level: &Level, placed: &mut [Placement], lowest: impl Fn(&str) -> Option<f32>) {
+    for (i, _) in level.placed.iter().enumerate().filter(|(_, def)| def.stands) {
+        let Some(p) = placed.iter_mut().find(|p| p.id == super::actors::placed_id(&level.name, i)) else { continue };
+        if let Some(y) = p.model.as_ref().and_then(|m| lowest(m.as_str())) {
+            p.transform.pos = p.transform.pos.offset(Vec3::Y * -y);
+        } else {
+            warn!("level {}: {} has no baked collision, its origin is where it should stand", level.name, p.base.id);
+        }
+    }
+}
+
 /// A level's static collision, region-local meters (+Y up).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelGeometry {

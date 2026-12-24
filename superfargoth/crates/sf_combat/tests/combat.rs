@@ -793,6 +793,8 @@ fn whiffs_say_who_was_missed_and_why() {
     assert_eq!((attacker, defender, hit, move_key), (w.actors[0].fighter.id, w.actors[1].fighter.id, 0, w.key("light1")));
     // The blade's far end reaches BLADE_Z + 1 (the blade is 1 m long) + its radius; the body is 3 m away.
     let WhiffReason::Gap { gap, shape: None } = r[0] else { panic!("{r:?}") };
+    let CombatEvent::Whiff { blade, .. } = w.whiffs[0].1 else { unreachable!() };
+    assert!(blade.z < -0.5 && blade.y > 0.0, "the blade ends short of the body: {blade}");
     let expected = 3.0 - 0.32 - (BLADE_Z + 1.0) - w.sheet.weapon.radius;
     assert!(gap > 0.5 && gap < expected + 0.05, "gap {gap}, at most {expected}");
 

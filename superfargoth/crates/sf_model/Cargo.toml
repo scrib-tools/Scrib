@@ -21,6 +21,7 @@ glam.workspace = true
 gltf = { workspace = true, optional = true, features = ["extras"] }
 meshopt.workspace = true
 postcard.workspace = true
+rayon.workspace = true
 serde.workspace = true
 sf_bake.workspace = true
 thiserror.workspace = true

@@ -17,7 +17,29 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
-At work since 2026-12-23 05:55 UTC: slice 2 (a), (b), (c) of row 5, then slice 3.
+State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 is next; no session at work.
+**First: the first start** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok). Design: `bevyrrowind/docs/specs/setup.md`; sketch `docs/reviews/first-start-2026-12-23.html`.
+- **Slice 1 is built** (83f9a8866, aece8ccd4): `sf_ui` `progress.rs`, `setup.rs`, `setup_folders.rs`; `sf_ui_screens` `setup_screen.rs`, `setup_run.rs`, `setup_labels.rs`. No host opens it yet.
+  - A host: `sf_ui::setup::setup_steps(&db)`; `SetupRun::start(SetupPlan { steps, places, verbs, choices, rules })`, verbs by `SetupVerbs::default().with(name, check, action)`; `Finished` at once = no screen.
+    Else `SfScreensPlugin` + `SetupPlugin` + `SetupDriver::new(run)`, push `setup` with the root `(UiScreenRoot("setup".into()), SetupScreen::default())`, wait for `SetupEvent::Finished { complete }` or `Quit`.
+  - The game must bring: a `ui.screen` record `setup`, the `ui.setup_step` records, the words (ids in `stock_words.rs`, English in `setup_labels.rs`) in its `.ftl`, `SetupLabels` in `mw_rpg_bevy`'s `stock_words_tests`,
+    `sf_ui::progress::PROGRESS_TUNABLES` in the `CATALOG`, perhaps `.sf-setup*` rules in the sheets.
+  - Never run: drive letters on Windows, pasting, a real drop from the system, a real mouse hit.
+- **Slice 2, the real steps**, read from the code, not started:
+  - `apps/bevyrrowind/src/main.rs` `run`, the arm without a command: `detect_install`, then `play`. Before `play`: `mods::load_content` gives the fingerprint; compare it with
+    `Store::profile_fingerprint(profile_name(install))` (as `bake_status` in the app's `mods.rs`); no manifest products = Missing, another fingerprint = Changed and usable. Hand the loaded content on to `play`, or the start loads it twice.
+  - The remembered folder goes into `detect_install`, after `--morrowind` and `BEVYRROWIND_MORROWIND`, before registry and Steam, so every command uses it. Look at `mw_install::candidates` for the places looked at.
+  - The setup app is a small Bevy `App` of its own. winit allows one event loop per process, so at the end the exe starts itself again (`current_exe`, same arguments) and ends. No automatic start of the preparation, so it cannot loop.
+  - Look: `ui_theme::source(None)` works without an install (vanilla colours); the theme `quiet` needs no picture of the game. Records from the two base folders only (`mw_mods::base_folders`), there is no profile yet.
+  - `mw_boot_bevy::bake::run`: a commit of its own with only begin / count / end per phase and `stopped()` between phases. **`claude/lane-climb` changes the same function** (a parameter `full`, `Finishing`, an early return
+    "nothing to do" ; it writes a stamp of all it read, `mw_bake::finish`): look at its latest state first and keep the edit small. A bake with failed products returns `Err` after it saved manifest and fingerprint: that is a failure with usable data.
+  - Stop inside a phase without touching sf_bake: wrap `VfsInputs` in an `Inputs` that answers `BakeError::Io(Interrupted)` once stopped. `BakeError::is_failure` is false for I/O, so nothing keeps it as a result. Save the file hash memo on a stop too.
+    Counts inside the first phase: `Baker::bake` takes `&self`, so a scoped thread can read `step_stats()`. The other phases take `&mut Baker`: only begin and end.
+  - Options "Prepare again": `SettingKind::Action` rows are skipped by the options screen today (`options.rs:471`), so that needs a way to show one.
+  - Stage words in `base/l10n/en/bevyrrowind.ftl`; weights in the record file are guesses until the laptop times a run.
+Then the everyday faults of slice 3, slice 4, row 6.
+From the review of 08:06 UTC: what other lanes meet
+at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
 
 Row 4 is built; its notes that still hold:
    - A mod cannot patch one part inside a `ui.hud_layout` (dots in the ids split the path): it defines a layout of its own. A mod's own `.ftl` is not read
@@ -25,22 +47,18 @@ Row 4 is built; its notes that still hold:
    - The quest line stays right-aligned at a left anchor; a reply panel set to Never still lifts the toasts.
    - A part in the middle of the panel's own edge is under the panel: keys or the arrows pick it. Each wheel notch is one undo.
    - Mouse tests need real picking: `Mouse` in `tests_hud_edit.rs` (a window, a pointer, visibility set by hand).
-   - From the review of 04:04 UTC (2026-12-23), open: Back with a part held undoes one step only, so after a turn of the wheel the size goes back and the place stays
-     (`sf_ui_screens/src/hud_edit.rs`, the wheel marks the draft again); a layout file that does not read is told to the log only, not to the player.
    - A push cancels the CI run before it, and the Windows tests take about 35 minutes: hold pushes until a run you need has ended.
 1. **Row 5, `DESIGN-SIZES.md`.** Slice 1 (text pass, row `ui.size.text`, books cut for the sheet's font) is built. Left, in order:
-   - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, table `scr/demo/sizes.rs`, check `scr/demo/clip.rs`; made-up 20 px sheet, 1920x1080 only). `SIZES_LIST=1 ... tests_sizes --nocapture` prints
-     the list `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored` writes every node's place at 100 %, for a diff before and after. Still faulty, at the size named and every larger one:
-     - `journal`: `sf-journal-tab` and `sf-journal-filter` from 75 % in long words (`flex_wrap` moves them at 100 % in everyday words, so wrap only when the text is larger, or widen the side by `text_px`); `sf-journal-block`
-       from 125 % in everyday words, 13 px below `sf-reader-page-body` (perhaps only the unseen start of the next page, see `mw_boot_bevy` `ui_theme_book_tests.rs`: check before mending).
-     - `sheet`: `sf-sheet-detail` from 100 %, a 400 letter description. `creation text`: `sf-chargen-input` from 75 %, a 60 letter name wraps in a one-line field.
-     - `inventory`, `inventory count`, `container`: `sf-inventory-name` from 75 %, a name wider than its cell; the tooltip has it whole. Mending it changes the picture at 100 %: the owner's call.
-   - **Slice 2, not started:** (a) the same table under the shipped sheets (`morrowind`, `quiet`) in `mw_boot_bevy`: `sizes::check(cases, screen, known, app)` takes any app; give it `sizes::registry()`, `JournalUiPlugin::<DemoWorld>`,
-     `QuestLinePlugin` and wait for the sheet's font. No fault of the game's sheets is known or excluded, their px boxes (`.sf-journal-index`, main menu entry and version) are untouched. (b) 1280x720. (c) A maximum of 96 / 94 % for windows that
-     have none (`trade`, `container`, `inventory`, `service list`): at 150 % trade is 1650x900, too large for 1280x720. (d) `max_width` for the HUD's prompt, list and marks: whole at 1920 in the table, so not changed.
-   - A second factor (interface scale) goes into `Sizes` and `SIZES` of `scr/demo/sizes.rs`; `Known` holds the text size only.
-   - Slices 3 and 4 as designed. In slice 3 `vh` fonts need text x interface in `sf_ui_bevy/src/text_size.rs` `enlarged` and in the measurer. The marker and enemy bar fix for `UiScale` is done already.
-   - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`); no `ui.size.interface` yet.
+   - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, `mw_boot_bevy/src/ui_theme_sizes_tests.rs` for the game's sheets, both at 1920x1080 and 1280x720; table
+     `scr/demo/sizes.rs`, check `scr/demo/clip.rs`). `SIZES_LIST=1 ... sizes_tests --nocapture` prints what `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored`
+     writes every node's place at 100 %, for a diff before and after. The faults left stand in the `KNOWN` lists, each with its reason. In everyday words under the game's sheets: Cancel in the count window
+     (39 px at 100 %, the owner's call) and the composing screen's steps at 75 %.
+   - Not checked: words broken inside, except in the Classic menu; whether the rest window follows the focus when it scrolls; pictures of an install.
+   - **Slice 3, the interface size: built** (`uib/interface_size.rs`, `ui.size.interface`). Its faults stand in the lists `RESIZED` and `RESIZED_SMALLEST` beside `KNOWN`, their reasons read
+     from the check's output, not diagnosed. Everyday words, to mend first: the options row's arrow (`sf-options-more`, 39 to 53 px) and the HUD editor's buttons (36 to 49 px) on 1280x720, a journal block (2 px) at 150/150.
+     Not tried: a real slider drag in the options screen (the wait is tested with a made-up drag).
+   - **Slice 4 as designed, not started.** At 150/150 on 1920x1080: Carry's tab words 5 px and facts 101 px, Wear's money 312 px and weight 111 px; Modern main menu in long words from 100/150.
+   - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`).
    - The size goes on every `TextFont`, so developer panels grow too.
 2. **Row 6**, the modders' page. Tests with made-up mods to copy: `mw_mods` `menu_background`, `mw_boot_bevy/src/ui_theme_mod_tests.rs`.
 3. Untested in row 3: the step from the loaded profile (`mods::load`) to `UiCssSheets.mods`. Two theme switches within one reload may still leave a value of the first (not seen, by reading `sf_ui_css/src/plugin.rs` `attribute_errors`).

@@ -18,6 +18,8 @@ pub const PLUGIN_DIR_NAME: &str = "dlss";
 
 pub(crate) struct Plugin {
     pub api: &'static ApiV1,
+    /// [`abi::SYMBOL_SET_MODEL`], when the plugin has it.
+    pub set_model: Option<unsafe extern "C" fn(u32)>,
     dir: CString,
     // Never unloaded: NGX keeps global state and threads inside the plugin.
     _library: libloading::Library,
@@ -86,8 +88,10 @@ fn open(path: &Path, dir: &Path) -> Result<Plugin, String> {
         // SAFETY: the plugin returns a pointer to a `static` table (lives as long as the library,
         // which we never unload).
         let api = api.as_ref().ok_or("null API table")?;
+        // Not part of the ABI version: an older plugin stays usable with NVIDIA's own choice of network.
+        let set_model = library.get::<unsafe extern "C" fn(u32)>(abi::SYMBOL_SET_MODEL).ok().map(|f| *f);
         let dir = CString::new(dir.to_string_lossy().into_owned()).map_err(|e| e.to_string())?;
-        Ok(Plugin { api, dir, _library: library })
+        Ok(Plugin { api, set_model, dir, _library: library })
     }
 }
 

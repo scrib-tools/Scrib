@@ -20,7 +20,7 @@
 //! product bytes stop propagation).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -662,6 +662,10 @@ pub fn srgb_to_linear(c: u8) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
+/// [`srgb_to_linear`] of every byte: per-texel loops read this instead of calling `powf`.
+static SRGB_TO_LINEAR: LazyLock<[f32; 256]> =
+    LazyLock::new(|| std::array::from_fn(|c| srgb_to_linear(u8::try_from(c).expect("byte"))));
+
 /// Linear -> sRGB u8.
 pub fn linear_to_srgb(v: f32) -> u8 {
     let v = v.clamp(0.0, 1.0);
@@ -704,7 +708,7 @@ const NO_LAYER_ALBEDO: [f32; 3] = [0.18, 0.18, 0.18];
 /// The macro albedo of a tile.
 pub fn macro_albedo(tile: &TileProduct, table: &LayerTable) -> MacroProduct {
     // Lookup tables: sRGB bytes to linear, and linear (12 bits) back to sRGB.
-    let to_linear: [f32; 256] = std::array::from_fn(|c| srgb_to_linear(u8::try_from(c).expect("byte")));
+    let to_linear: &[f32; 256] = &SRGB_TO_LINEAR;
     let to_srgb: Vec<u8> = (0..4096u16).map(|v| linear_to_srgb(f32::from(v) / 4095.0)).collect();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let encode = |v: f32| to_srgb[(v.clamp(0.0, 1.0) * 4095.0 + 0.5) as usize];
@@ -782,8 +786,62 @@ fn read_layer(
     layers.layer(id).ok_or_else(|| err(step, subject, format!("terrain layer {id:?} is missing")))
 }
 
+/// Most layers `terrain.layer_table` holds at once, whatever the thread count.
+// tunables: const (memory bound of a bake step; the product does not depend on it)
+const LAYERS_IN_FLIGHT: usize = 16;
+
 /// `terrain.layer_table`: ids, parameters, and mean colors of every layer.
+///
+/// Files are read one after the other (`cx` records them), then decoded and averaged in parallel, in
+/// chunks of one layer per thread and at most [`LAYERS_IN_FLIGHT`]. Peak memory is one chunk's file bytes
+/// plus one decoded layer per thread: at 2048² 16 MiB, 32 MiB with a height companion, so at most
+/// 512 MiB of texels (four times that at 4096²).
 pub struct LayerTableStep(pub Arc<TerrainBake>);
+
+/// A layer's files, read and waiting to be decoded.
+struct LayerJob {
+    id: RecordId,
+    layer: TerrainLayer,
+    albedo: Vec<u8>,
+    /// The height companion. Its read error waits here: the albedo's decode error comes before it.
+    height: Option<Result<NamedFile, BakeError>>,
+}
+
+impl LayerJob {
+    fn read(subject: &str, cx: &mut RunCx<'_>, src: &dyn LayerSource, id: RecordId) -> Result<Self, BakeError> {
+        let layer = read_layer(LAYER_TABLE_STEP, subject, cx, src, &id)?;
+        let albedo = cx.read_file(&layer.albedo_height)?;
+        let height = layer.height.as_ref().map(|path| Ok((path.clone(), cx.read_file(path)?)));
+        Ok(Self { id, layer, albedo, height })
+    }
+
+    /// Decodes and averages the layer.
+    fn info(self, subject: &str, src: &dyn LayerSource) -> Result<LayerInfo, BakeError> {
+        let Self { id, layer, albedo, height } = self;
+        let mut img = src
+            .decode(&layer.albedo_height, &albedo, LayerFile::AlbedoHeight)
+            .map_err(|e| err(LAYER_TABLE_STEP, subject, e))?;
+        if let Some(file) = height {
+            let (path, bytes) = file?;
+            let height = src
+                .decode(&path, &bytes, LayerFile::Height)
+                .map_err(|e| err(LAYER_TABLE_STEP, subject, format!("{path}: {e}")))?;
+            img = img.with_height(&height);
+        }
+        let (mean_albedo, mean_height) = mean_color(&img);
+        Ok(LayerInfo {
+            id: layer_id(id.as_str()),
+            record: id.as_str().to_owned(),
+            tiling_m: quantize_tiling(layer.tiling_m),
+            triplanar: layer.triplanar,
+            displacement_m: layer.displacement_m,
+            mean_albedo,
+            mean_height,
+            p90_height: height_percentile(&img, 0.9),
+            source_edge: img.width.max(img.height),
+        })
+    }
+}
 
 impl Step for LayerTableStep {
     fn id(&self) -> &'static str {
@@ -806,36 +864,36 @@ impl Step for LayerTableStep {
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let src = &*self.0.layers;
         let mut table = LayerTable { fill_height: self.0.config.fill_height, ..LayerTable::default() };
-        for id in src.layers() {
-            let layer = read_layer(LAYER_TABLE_STEP, subject, cx, src, &id)?;
-            let bytes = cx.read_file(&layer.albedo_height)?;
-            let mut img = src.decode(&layer.albedo_height, &bytes, LayerFile::AlbedoHeight).map_err(|e| err(LAYER_TABLE_STEP, subject, e))?;
-            if let Some(path) = &layer.height {
-                let bytes = cx.read_file(path)?;
-                let height = src.decode(path, &bytes, LayerFile::Height).map_err(|e| err(LAYER_TABLE_STEP, subject, format!("{path}: {e}")))?;
-                img = img.with_height(&height);
+        let ids = src.layers();
+        for chunk in ids.chunks(rayon::current_num_threads().clamp(1, LAYERS_IN_FLIGHT)) {
+            let mut jobs = Vec::with_capacity(chunk.len());
+            let mut unread = None;
+            for id in chunk {
+                match LayerJob::read(subject, cx, src, id.clone()) {
+                    Ok(job) => jobs.push(job),
+                    Err(e) => {
+                        unread = Some(e);
+                        break;
+                    }
+                }
             }
-            let (mean_albedo, mean_height) = mean_color(&img);
-            let p90_height = height_percentile(&img, 0.9);
-            let lid = layer_id(id.as_str());
-            if let Some(other) = table.layers.iter().find(|l| l.id == lid) {
-                return Err(err(
-                    LAYER_TABLE_STEP,
-                    subject,
-                    format!("layers {} and {id:?} hash to the same id", other.record),
-                ));
+            // Merged in layer order, so the first layer at fault names the error, whatever its fault.
+            let infos: Vec<Result<LayerInfo, BakeError>> =
+                jobs.into_par_iter().map(|job| job.info(subject, src)).collect();
+            for info in infos {
+                let info = info?;
+                if let Some(other) = table.layers.iter().find(|l| l.id == info.id) {
+                    return Err(err(
+                        LAYER_TABLE_STEP,
+                        subject,
+                        format!("layers {} and {:?} hash to the same id", other.record, RecordId::new(&info.record)),
+                    ));
+                }
+                table.layers.push(info);
             }
-            table.layers.push(LayerInfo {
-                record: id.as_str().to_owned(),
-                id: lid,
-                tiling_m: quantize_tiling(layer.tiling_m),
-                triplanar: layer.triplanar,
-                displacement_m: layer.displacement_m,
-                mean_albedo,
-                mean_height,
-                p90_height,
-                source_edge: img.width.max(img.height),
-            });
+            if let Some(e) = unread {
+                return Err(e);
+            }
         }
         let fill = layer_id(&self.0.config.default_layer);
         table.fill_layer = table.layers.iter().any(|l| l.id == fill).then_some(fill);
@@ -845,10 +903,11 @@ impl Step for LayerTableStep {
 
 /// Mean linear albedo and mean height (alpha) of an image.
 fn mean_color(img: &LayerImage) -> ([f32; 3], f32) {
+    let to_linear: &[f32; 256] = &SRGB_TO_LINEAR;
     let mut sum = [0.0f64; 4];
     for px in img.rgba.as_chunks::<4>().0 {
         for a in 0..3 {
-            sum[a] += f64::from(srgb_to_linear(px[a]));
+            sum[a] += f64::from(to_linear[usize::from(px[a])]);
         }
         sum[3] += f64::from(px[3]) / 255.0;
     }
@@ -1085,10 +1144,11 @@ pub fn normal_to_array_frame(rgba: &mut [u8]) {
 pub fn mip_chain(img: &LayerImage, size: u32, kind: MapKind) -> Vec<u8> {
     let (w, h) = (img.width.max(1) as usize, img.height.max(1) as usize);
     let n = size as usize;
+    let to_linear: &[f32; 256] = &SRGB_TO_LINEAR;
     let texel = |x: usize, y: usize| -> [f32; 4] {
         let k = ((y % h) * w + (x % w)) * 4;
         let p = &img.rgba[k..k + 4];
-        let rgb = |c: u8| if kind == MapKind::Albedo { srgb_to_linear(c) } else { f32::from(c) / 255.0 };
+        let rgb = |c: u8| if kind == MapKind::Albedo { to_linear[usize::from(c)] } else { f32::from(c) / 255.0 };
         [rgb(p[0]), rgb(p[1]), rgb(p[2]), f32::from(p[3]) / 255.0]
     };
     // Level 0 in linear float. Downscaling uses an area average, upscaling bilinear.

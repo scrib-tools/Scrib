@@ -2482,3 +2482,11 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-23 (decided by the agents, owner to confirm) A merchant's stock agrees with their look: a list the look dressed from gives the same piece, the others roll by merchant and player level. Repairing by hand is refused in a fight.
 - 2026-12-23 (decided by the agents, owner to confirm) A playthrough's one seed sets both the foes' dice and the test player's.
 - 2026-12-23 Optimisation before new features until V1 (owner, 15:45): the frame targets of 2026-12-21, walking and standing.
+- 2026-12-23 (decided by the agents, owner to confirm) In repairing by hand, tools of the same record follow by themselves; a damaged stack mends as one, as at the smith.
+- 2026-12-23 (decided by the agents, owner to confirm) A finished bake is known by a digest of everything it reads and the executable's hash, not by step versions.
+- 2026-12-23 (decided by the agents, owner to confirm) A swing meets breakable objects in the upright fan under its blade, with a clear line from the hilt; hits on people stay the blade's own path. `interaction-destruction.md`
+- 2026-12-23 (decided by the agents, owner to confirm) What breaks is records (`mw.break.class`, `.object`, `.whole`): an object's own row wins, then what stays whole, then classes by order; script and organic refusals stay in code.
+- 2026-12-23 (decided by the agents, owner to confirm) A break spares what the player put in (noted by item) and what the content names; spilled loot carries its container's owner; what breaks while somebody fights the player is no vandalism.
+- 2026-12-23 (decided by the agents, owner to confirm) A default button the profile does not name gives way to the same input saved on a conflicting action, and is not saved.
+- 2026-12-23 (decided by the agents, owner to confirm) An item's impact sound is the drop sound of its kind; limbs and whatever touches them make no impact sound; an item's own surface record counts before its class.
+- 2026-12-23 (decided by the agents, owner to confirm) After the first start the game starts itself again instead of opening the menu in the same run (`specs/setup.md`).

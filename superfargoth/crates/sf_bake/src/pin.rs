@@ -3,13 +3,18 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, PoisonError};
 
-use crate::{BakeError, Baker, Digest, Inputs, Manifest, Outcome, ProductKey, Store};
+use crate::handover::Handover;
+use crate::{BakeError, Baker, Digest, Inputs, Manifest, ObjectTail, Outcome, ProductKey, Store};
 
 /// The products of `steps`, as a finished bake left them.
 pub(crate) struct Pin {
     steps: BTreeSet<String>,
     products: Arc<Manifest>,
     store: Store,
+}
+
+fn lost(step: &str, subject: &str, e: &std::io::Error) -> BakeError {
+    std::io::Error::new(e.kind(), format!("{step}({subject}) of the finished bake: {e}")).into()
 }
 
 impl Baker {
@@ -51,10 +56,13 @@ impl Baker {
     /// The bytes of a resolved product, from the store that holds it.
     pub(crate) fn read(&self, step: &str, subject: &str, digest: &Digest) -> Result<Vec<u8>, BakeError> {
         let Some(pin) = self.pin_of(step) else { return Ok(self.store.get(digest)?) };
-        pin.store.get(digest).map_err(|e| {
-            let why = format!("{step}({subject}) of the finished bake: {e}");
-            std::io::Error::new(e.kind(), why).into()
-        })
+        pin.store.get(digest).map_err(|e| lost(step, subject, &e))
+    }
+
+    /// The end of a resolved product, from the store that holds it.
+    pub(crate) fn tail(&self, step: &str, subject: &str, digest: &Digest) -> Result<ObjectTail, BakeError> {
+        let Some(pin) = self.pin_of(step) else { return Ok(self.store.tail(digest)?) };
+        pin.store.tail(digest).map_err(|e| lost(step, subject, &e))
     }
 
     /// [`Baker::product`] on the calling thread alone, whatever it needs with
@@ -87,8 +95,9 @@ impl Baker {
         let step = self.step(key).ok()?;
         let prep = self.prepare(&*step, key).ok()?;
         let chain = std::slice::from_ref(key);
-        let static_key = self.static_key(&*step, key, chain, &prep).ok()?;
-        self.hit(key, static_key, chain)
+        let mut handover = Handover::new(&self.handed);
+        let static_key = self.static_key(&*step, key, chain, &prep, &mut handover).ok()?;
+        self.hit(key, static_key, chain, &mut handover)
     }
 
     /// Drops what this session remembers of `key`, so the next request

@@ -18,6 +18,11 @@
 //!   (`mw_crime::is_lifted`), the evidence chests (`stolen_goods`, never free) and the game day.
 //! - **Takes** ([`forward_takes`]): `mw_rpg_bevy`'s `ItemsTaken` becomes the host's `ItemTaken`,
 //!   valued per piece from its record (`mw_rpg::trade_item`), Morrowind's gold as currency.
+//! - **Breaks** ([`forward_breaks`]): `mw_rpg_bevy`'s [`Broke`] becomes the host's `ObjectBroken`, worth the object and the
+//!   pieces lost in it (valued as a take): vandalism when it was someone's. A record without a value (a crate) counts nothing.
+//!   Nothing a player breaks while somebody fights them counts: a swing in defence meets the cups on the table too.
+//! - **Spilled things** ([`pass_on`]): what came out of a broken container ([`CameOut`]) gets its owner as its own object law, saved
+//!   in the host's overlay, so taking it is a theft as from the container.
 //! - **Barter** ([`publish_vet`]): [`MwStolenVet`], a snapshot of the stolen ledgers and rules, goes
 //!   into `Rpg::stolen_vet` whenever a ledger, a rule or a fence changes; the trade path asks it at Accept, and at every
 //!   quote what a fence pays. Fences are `sf.crime.fence` records (reloaded in dev builds) while `crime.fence.enabled` is on.
@@ -66,6 +71,7 @@ use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use mw_rpg::{StolenSale, StolenVet};
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
+use mw_rpg_bevy::breakable::{Broke, CameOut};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use mw_rpg_bevy::inventory_ui::OpenContainer;
 use sf_action_bevy::ActionBody;
@@ -73,10 +79,12 @@ use sf_coords::WorldPos;
 use sf_crime::{CONFISCATE_LABEL, Confiscated, FenceRules, Lot, MerchantView, Owner, OwnerKey, PlaceView, SaleLine, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
     CrimeFences, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
-    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom, fence_rules, take_verdict,
+    ItemTaken, LockSkillUsed, ObjectBroken, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom, fence_rules, take_verdict,
 };
 use sf_ids::PlayerId;
-use sf_interaction::{TagId, VERB_OPEN};
+use sf_ai::PerceptTarget;
+use sf_ai_bevy::AiHostilities;
+use sf_interaction::{TagId, UserKey, VERB_OPEN};
 use sf_interaction_bevy::ActivationSystems;
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_rpg::service::{DealVeto, QuoteLine, TradeLine};
@@ -247,12 +255,14 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .init_resource::<LastExterior>()
         .init_resource::<MwStolenMode>()
         .add_message::<ItemsTaken>()
+        .add_message::<Broke>()
+        .add_message::<CameOut>()
         .add_message::<SaleVetoed>()
         .add_message::<GoodsSold>()
         .add_systems(Update, sync_view.before(ActivationSystems::Gates))
         .add_systems(
             FixedUpdate,
-            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, confiscate_vetoed, forget_sold, reconcile_held).chain().before(CrimeHostSystems::Apply),
+            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on, forward_takes, forward_breaks, confiscate_vetoed, forget_sold, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
         .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses, locks::apply_tool_wear).after(CrimeHostSystems::Apply))
         .add_systems(
@@ -285,7 +295,7 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
         FixedUpdate,
         (
             (witness::mark_people, witness::silence_dead),
-            witness::file_violence.run_if(resource_exists::<sf_ai_bevy::AiHostilities>),
+            witness::file_violence.run_if(resource_exists::<AiHostilities>),
         )
             .chain()
             .before(CrimeHostSystems::Assess)
@@ -296,7 +306,7 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
         witness::assess_offences::<G>
             .in_set(CrimeHostSystems::Assess)
             .run_if(sf_crime_bevy::witnesses_on)
-            .run_if(resource_exists::<sf_ai_bevy::AiHostilities>)
+            .run_if(resource_exists::<AiHostilities>)
             .run_if(resource_exists::<sf_ai_bevy::AiPerceptClock>),
     )
     .add_systems(
@@ -420,9 +430,39 @@ pub fn say_owned(
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn forward_takes(mut taken: MessageReader<ItemsTaken>, records: Res<MwCrimeRecords>, mut out: MessageWriter<ItemTaken>) {
     for t in taken.read() {
-        let currency = is_gold(t.item.as_str());
-        let value = if currency { 1 } else { mw_rpg::trade_item(&records.0, &t.item).map_or(0, |i| i.value) };
+        let (value, currency) = piece_value(&records.0, &t.item);
         out.write(ItemTaken { player: t.player, from: taken_from(t.from), item: t.item.clone(), count: t.count, value, currency });
+    }
+}
+
+/// What one piece of `item` is worth, and whether it is money.
+fn piece_value(db: &RecordDb, item: &RecordId) -> (i32, bool) {
+    if is_gold(item.as_str()) { (1, true) } else { (mw_rpg::trade_item(db, item).map_or(0, |i| i.value), false) }
+}
+
+/// [`Broke`] into the host's `ObjectBroken` (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn forward_breaks(
+    mut broken: MessageReader<Broke>,
+    records: Res<MwCrimeRecords>,
+    hostilities: Option<Res<AiHostilities>>,
+    mut out: MessageWriter<ObjectBroken>,
+) {
+    let fought = |by: UserKey| {
+        let UserKey::Player(key) = by else { return false };
+        hostilities.as_ref().is_some_and(|h| h.iter().any(|(_, foes)| foes.get(PerceptTarget::Player(key)).is_some()))
+    };
+    for b in broken.read().filter(|b| !fought(b.culprit)) {
+        let worth = |(item, n): &(RecordId, u32)| piece_value(&records.0, item).0.saturating_mul(i32::try_from(*n).unwrap_or(i32::MAX));
+        let value = b.lost.iter().map(worth).fold(0, i32::saturating_add);
+        out.write(ObjectBroken { object: b.placement, culprit: b.culprit, value });
+    }
+}
+
+/// [`CameOut`] into the pieces' object laws (module docs).
+pub fn pass_on(mut out: MessageReader<CameOut>, mut laws: ResMut<ObjectLaws>) {
+    for c in out.read() {
+        laws.pass_on(c.from, c.piece);
     }
 }
 

@@ -251,6 +251,10 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
   product's slot is never waited on (the thread builds it itself; `StepStats::duplicates` counts these); inputs are
   fingerprinted sequentially; step memos block only on sequential initializers. Full rule:
   [history](archive/bake-history.md#concurrency-rule-full-text-moved-2026-11-11-bake-policy).
+- **Nothing changed** (2026-12-23, `sf_bake::finish`). A host that can name everything its bake reads in one cheap digest
+  skips the traces: `profiles/<p>.finish` holds that stamp, the manifest's hash, the files beside the objects and what was
+  refused, written last by a run without a failure and removed before the next one writes. The stamp holds the
+  executable's hash, not the step versions: keys and plan parameters are code and bump none. Objects are listed, not read.
 - **Running a step over a finished bake** (`Baker::pin(steps, manifest, store)`, `sf_bake/src/pin.rs`): every product of
   those steps comes from that manifest and store, read by object name (its trace log is never opened), and is never
   produced; one the bake lacks is `BakeError::NotInBake`. The baker's own products and traces go to its own store, with

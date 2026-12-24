@@ -656,21 +656,18 @@ impl Default for SpillParams {
     }
 }
 
-impl BreakParams {
-    /// The health of `class`.
-    #[must_use]
-    pub const fn health(&self, class: crate::breakable::BreakClass) -> f32 {
-        use crate::breakable::BreakClass as C;
-        match class {
-            C::Crate => self.crate_hp,
-            C::Barrel => self.barrel_hp,
-            C::Urn => self.urn_hp,
-            C::Sack => self.sack_hp,
-            C::Pottery => self.pottery_hp,
-            C::Glass => self.glass_hp,
-        }
-    }
-}
+/// Reads one health.
+pub type HealthOf = fn(&BreakParams) -> f32;
+
+/// The health tunables a `mw.break.class` may name, and the value each one sets.
+pub const BREAK_HEALTHS: [(&Def<f32>, HealthOf); 6] = [
+    (&BREAK_CRATE_HP, |p| p.crate_hp),
+    (&BREAK_BARREL_HP, |p| p.barrel_hp),
+    (&BREAK_URN_HP, |p| p.urn_hp),
+    (&BREAK_SACK_HP, |p| p.sack_hp),
+    (&BREAK_POTTERY_HP, |p| p.pottery_hp),
+    (&BREAK_GLASS_HP, |p| p.glass_hp),
+];
 
 impl Default for BreakParams {
     fn default() -> Self {
@@ -766,15 +763,15 @@ pub struct DebrisParams {
 }
 
 impl DebrisParams {
-    /// The values of `class`'s material.
+    /// The values of pieces of `of`.
     #[must_use]
-    pub const fn material(&self, class: crate::breakable::BreakClass) -> ShellMaterial {
-        use crate::breakable::BreakClass as C;
-        match class {
-            C::Crate | C::Barrel => self.wood,
-            C::Urn | C::Pottery => self.clay,
-            C::Glass => self.glass,
-            C::Sack => self.cloth,
+    pub const fn material(&self, of: crate::break_class::PieceOf) -> ShellMaterial {
+        use crate::break_class::PieceOf as P;
+        match of {
+            P::Wood => self.wood,
+            P::Clay => self.clay,
+            P::Glass => self.glass,
+            P::Cloth => self.cloth,
         }
     }
 }

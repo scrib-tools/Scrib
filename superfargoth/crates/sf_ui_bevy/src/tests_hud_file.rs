@@ -97,6 +97,8 @@ fn a_broken_file_stays_until_a_new_layout_is_kept() {
     std::fs::write(&file, broken).unwrap();
     let mut app = app(Some(dir.path()), "anna");
     assert_eq!(tide(&app).anchor, Some(Anchor9::TopRight), "the default");
+    let mut layout = app.world_mut().resource_mut::<HudLayout>();
+    assert!(layout.take_unread() && !layout.take_unread(), "to be told once");
     // A changed setting and the end of the run save the profile, not this.
     set(&mut app, "quiet_harbour", SetBy::User);
     app.world_mut().resource_mut::<UiProfile>().dirty = true;

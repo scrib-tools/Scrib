@@ -48,13 +48,19 @@ impl FileHashMemo {
 
     /// The content hash for `key`, calling `read` only when the stat is new.
     pub fn fingerprint(&self, key: StatKey, read: impl FnOnce() -> io::Result<Vec<u8>>) -> io::Result<Digest> {
+        Ok(self.hash(key, read)?.0)
+    }
+
+    /// [`Self::fingerprint`], and the bytes `read` gave when it was called (for [`crate::Inputs::hash_file`]).
+    pub fn hash(&self, key: StatKey, read: impl FnOnce() -> io::Result<Vec<u8>>) -> io::Result<(Digest, Option<Vec<u8>>)> {
         if let Some(d) = self.entries.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-            return Ok(*d);
+            return Ok((*d, None));
         }
-        let digest = Digest::of(&read()?);
+        let bytes = read()?;
+        let digest = Digest::of(&bytes);
         self.entries.lock().unwrap_or_else(PoisonError::into_inner).insert(key, digest);
         *self.dirty.lock().unwrap_or_else(PoisonError::into_inner) = true;
-        Ok(digest)
+        Ok((digest, Some(bytes)))
     }
 
     /// Writes the memo back if anything changed.

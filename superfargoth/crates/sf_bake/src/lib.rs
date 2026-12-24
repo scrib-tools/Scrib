@@ -23,22 +23,26 @@
 //! domain data. Spec: `docs/specs/bake.md`.
 
 mod digest;
+mod finish;
+mod handover;
 mod memo;
 mod pin;
 mod store;
 
 pub use digest::Digest;
+pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
 pub use memo::{FileHashMemo, StatKey};
 pub use pin::NoInputs;
-pub use store::{GcReport, Manifest, Store};
+pub use store::{GcReport, Manifest, ObjectTail, Store};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use digest::KeyHasher;
+use handover::Handover;
 use pin::Pin;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -83,6 +87,9 @@ pub enum Input {
     Product(ProductKey),
 }
 
+/// A file's fingerprint, and its bytes when they were read for it ([`Inputs::hash_file`]).
+pub type HashedFile = (Digest, Option<Vec<u8>>);
+
 /// Host-provided access to source data and its fingerprints.
 ///
 /// Fingerprints must change whenever the content changes. Hosts usually
@@ -90,6 +97,12 @@ pub enum Input {
 pub trait Inputs: Send + Sync {
     /// The file's fingerprint, or `None` if it doesn't exist.
     fn file_fingerprint(&self, path: &str) -> Result<Option<Digest>, BakeError>;
+    /// [`Inputs::file_fingerprint`], and the file's bytes when the host had to read them all to hash them: the build
+    /// that asked uses those instead of reading the file a second time. The bytes must be the ones the fingerprint is
+    /// of. Never blocks on another caller. The default hands nothing on.
+    fn hash_file(&self, path: &str) -> Result<Option<HashedFile>, BakeError> {
+        Ok(self.file_fingerprint(path)?.map(|fp| (fp, None)))
+    }
     fn read_file(&self, path: &str) -> Result<Vec<u8>, BakeError>;
     /// The record's fingerprint, or `None` if it doesn't exist.
     fn record_fingerprint(&self, kind: &str, id: &str) -> Result<Option<Digest>, BakeError>;
@@ -157,16 +170,43 @@ pub struct RunCx<'a> {
     chain: &'a [ProductKey],
     planned: &'a BTreeSet<Input>,
     dynamic: BTreeMap<Input, Digest>,
+    handover: Handover<'a>,
 }
 
-impl RunCx<'_> {
+/// Reads products by digest, from any thread ([`RunCx::product_reader`]). It records nothing: ask only for
+/// digests this run got from [`RunCx::product_digest`], or the product has a dependency no trace knows.
+#[derive(Clone, Copy, Debug)]
+pub struct ProductReader<'a>(&'a Store);
+
+impl ProductReader<'_> {
+    pub fn get(&self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
+        Ok(self.0.get(digest)?)
+    }
+}
+
+impl<'a> RunCx<'a> {
+    /// For a step over many products: record each with [`RunCx::product_digest`], then read them in parallel
+    /// here. Both together record what [`RunCx::product`] does.
+    pub fn product_reader(&self) -> ProductReader<'a> {
+        ProductReader(&self.baker.store)
+    }
+
+    /// A file's bytes. When this build had to read the file to hash it (a cold bake), these are the bytes it hashed,
+    /// so the file is read once, and one that changes between hash and use still gives a product recorded under the
+    /// hash of what it was made from. When the hash was known already the file is read here and not hashed again.
     pub fn read_file(&mut self, path: &str) -> Result<Vec<u8>, BakeError> {
         let input = Input::File(path.to_owned());
-        let fp = self.baker.fingerprint(&input, self.chain)?;
-        if fp == Digest::MISSING {
-            return Err(BakeError::MissingInput(input));
-        }
-        let bytes = self.baker.inputs.read_file(path)?;
+        let (fp, bytes) = match self.handover.take(path) {
+            Some(held) => held,
+            None => match self.fingerprint(&input)? {
+                Digest::MISSING => return Err(BakeError::MissingInput(input)),
+                // Hashed just now, or its hash was known.
+                fp => match self.handover.take(path) {
+                    Some(held) => held,
+                    None => (fp, self.baker.inputs.read_file(path)?),
+                },
+            },
+        };
         self.note(input, fp);
         Ok(bytes)
     }
@@ -175,7 +215,7 @@ impl RunCx<'_> {
     /// later invalidates this product).
     pub fn file_exists(&mut self, path: &str) -> Result<bool, BakeError> {
         let input = Input::File(path.to_owned());
-        let fp = self.baker.fingerprint(&input, self.chain)?;
+        let fp = self.fingerprint(&input)?;
         self.note(input, fp);
         Ok(fp != Digest::MISSING)
     }
@@ -184,7 +224,7 @@ impl RunCx<'_> {
     /// its own handle. Returns the fingerprint.
     pub fn record(&mut self, kind: &str, id: &str) -> Result<Digest, BakeError> {
         let input = Input::Record { kind: kind.to_owned(), id: id.to_owned() };
-        let fp = self.baker.fingerprint(&input, self.chain)?;
+        let fp = self.fingerprint(&input)?;
         self.note(input, fp);
         Ok(fp)
     }
@@ -194,7 +234,7 @@ impl RunCx<'_> {
     /// the exact source version their entries came from.
     pub fn file_fingerprint(&mut self, path: &str) -> Result<Digest, BakeError> {
         let input = Input::File(path.to_owned());
-        let fp = self.baker.fingerprint(&input, self.chain)?;
+        let fp = self.fingerprint(&input)?;
         self.note(input, fp);
         Ok(fp)
     }
@@ -204,7 +244,7 @@ impl RunCx<'_> {
     /// large products.
     pub fn product_digest(&mut self, step: &str, subject: &str) -> Result<Digest, BakeError> {
         let input = Input::Product(ProductKey::new(step, subject));
-        let digest = self.baker.fingerprint(&input, self.chain)?;
+        let digest = self.fingerprint(&input)?;
         self.note(input, digest);
         Ok(digest)
     }
@@ -217,7 +257,7 @@ impl RunCx<'_> {
     /// errors and cycles are returned.
     pub fn product_builds(&mut self, step: &str, subject: &str) -> Result<bool, BakeError> {
         let input = Input::Product(ProductKey::new(step, subject));
-        match self.baker.fingerprint(&input, self.chain) {
+        match self.fingerprint(&input) {
             Ok(digest) => {
                 self.note(input, digest);
                 Ok(true)
@@ -233,9 +273,20 @@ impl RunCx<'_> {
     /// Another product's bytes, baking it first if needed.
     pub fn product(&mut self, step: &str, subject: &str) -> Result<Vec<u8>, BakeError> {
         let input = Input::Product(ProductKey::new(step, subject));
-        let digest = self.baker.fingerprint(&input, self.chain)?;
+        let digest = self.fingerprint(&input)?;
         self.note(input, digest);
         self.baker.read(step, subject, &digest)
+    }
+
+    /// The end of another product (baking it first if needed), read in place: for a few bytes behind a large
+    /// product. An object the store compressed is read whole.
+    pub fn product_tail(&mut self, step: &str, subject: &str) -> Result<ObjectTail, BakeError> {
+        let digest = self.product_digest(step, subject)?;
+        self.baker.tail(step, subject, &digest)
+    }
+
+    fn fingerprint(&mut self, input: &Input) -> Result<Digest, BakeError> {
+        self.baker.fingerprint(input, self.chain, &mut self.handover)
     }
 
     fn note(&mut self, input: Input, fp: Digest) {
@@ -395,6 +446,8 @@ pub struct Baker {
     pins: Vec<Pin>,
     resolved: Mutex<HashMap<ProductKey, Arc<Slot>>>,
     stats: Mutex<BTreeMap<&'static str, StepStats>>,
+    /// Bytes all [`Handover`]s hold now.
+    handed: AtomicU64,
 }
 
 impl Baker {
@@ -406,6 +459,7 @@ impl Baker {
             pins: Vec::new(),
             resolved: Mutex::new(HashMap::new()),
             stats: Mutex::new(BTreeMap::new()),
+            handed: AtomicU64::new(0),
         }
     }
 
@@ -467,6 +521,15 @@ impl Baker {
         Manifest { products }
     }
 
+    /// Every product that could not be made this session, sorted by key.
+    pub fn failures(&self) -> Vec<(ProductKey, Arc<BakeError>)> {
+        let resolved = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut failed: Vec<_> =
+            resolved.iter().filter_map(|(k, slot)| Some((k.clone(), slot.done.get()?.as_ref().err()?.clone()))).collect();
+        failed.sort_by(|a, b| a.0.cmp(&b.0));
+        failed
+    }
+
     pub fn step_stats(&self) -> BTreeMap<&'static str, StepStats> {
         self.stats.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -483,7 +546,8 @@ impl Baker {
                     let mut plan = PlanCx::default();
                     step.plan(&key.subject, &mut plan)?;
                     let chain = [key.clone()];
-                    let mut cx = RunCx { baker: self, chain: &chain, planned: &plan.inputs, dynamic: BTreeMap::new() };
+                    let handover = Handover::new(&self.handed);
+                    let mut cx = RunCx { baker: self, chain: &chain, planned: &plan.inputs, dynamic: BTreeMap::new(), handover };
                     let bytes = step.run(&key.subject, &mut cx)?;
                     Ok(Digest::of(&bytes) == cached)
                 };
@@ -637,9 +701,18 @@ impl Baker {
         slot.done.get_or_init(|| result).clone()
     }
 
-    fn fingerprint(&self, input: &Input, chain: &[ProductKey]) -> Result<Digest, BakeError> {
+    /// `input`'s fingerprint now; a file that had to be read for it goes to the build's `handover`.
+    fn fingerprint(&self, input: &Input, chain: &[ProductKey], handover: &mut Handover<'_>) -> Result<Digest, BakeError> {
         Ok(match input {
-            Input::File(path) => self.inputs.file_fingerprint(path)?.unwrap_or(Digest::MISSING),
+            Input::File(path) => match self.inputs.hash_file(path)? {
+                Some((fp, bytes)) => {
+                    if let Some(bytes) = bytes {
+                        handover.keep(path, fp, bytes);
+                    }
+                    fp
+                }
+                None => Digest::MISSING,
+            },
             Input::Record { kind, id } => self.inputs.record_fingerprint(kind, id)?.unwrap_or(Digest::MISSING),
             Input::Product(key) => self.resolve(key, chain)?.0,
         })
@@ -693,10 +766,11 @@ impl Baker {
         chain: &[ProductKey],
         prep: Prep,
     ) -> Result<(Digest, Outcome, Duration, u64), BakeError> {
-        let static_key = self.static_key(step, key, chain, &prep)?;
+        let mut handover = Handover::new(&self.handed);
+        let static_key = self.static_key(step, key, chain, &prep, &mut handover)?;
         let plan = match prep {
             Prep::Override(path, _) => {
-                if let Some(output) = self.hit(key, static_key, chain) {
+                if let Some(output) = self.hit(key, static_key, chain, &mut handover) {
                     return Ok((output, Outcome::Override, Duration::ZERO, 0));
                 }
                 let bytes = self.inputs.read_file(&path)?;
@@ -707,13 +781,15 @@ impl Baker {
             Prep::Plan(plan) => plan,
         };
 
-        if let Some(output) = self.hit(key, static_key, chain) {
+        if let Some(output) = self.hit(key, static_key, chain, &mut handover) {
             return Ok((output, Outcome::Hit, Duration::ZERO, 0));
         }
 
         let started = Instant::now();
-        let mut cx = RunCx { baker: self, chain, planned: &plan.inputs, dynamic: BTreeMap::new() };
+        let mut cx = RunCx { baker: self, chain, planned: &plan.inputs, dynamic: BTreeMap::new(), handover };
         let bytes = contained(key, || step.run(&key.subject, &mut cx))?;
+        // Files hashed but never used wait for no store write.
+        drop(cx.handover);
         let dynamic: Vec<(Input, Digest)> = cx.dynamic.into_iter().collect();
         let run_time = started.elapsed();
         let digest = self.store.put(&bytes, step.compress())?;
@@ -729,6 +805,7 @@ impl Baker {
         key: &ProductKey,
         chain: &[ProductKey],
         prep: &Prep,
+        handover: &mut Handover<'_>,
     ) -> Result<Digest, BakeError> {
         let plan = match prep {
             Prep::Override(path, fp) => {
@@ -742,7 +819,7 @@ impl Baker {
         let fingerprints: Vec<(&Input, Digest)> = plan
             .inputs
             .iter()
-            .map(|input| Ok((input, self.fingerprint(input, chain)?)))
+            .map(|input| Ok((input, self.fingerprint(input, chain, handover)?)))
             .collect::<Result<_, BakeError>>()?;
 
         let mut h = KeyHasher::new("sf_bake/key/1");
@@ -757,13 +834,13 @@ impl Baker {
     }
 
     /// The cached output, if the trace for `key` is still valid.
-    fn hit(&self, key: &ProductKey, static_key: Digest, chain: &[ProductKey]) -> Option<Digest> {
+    fn hit(&self, key: &ProductKey, static_key: Digest, chain: &[ProductKey], handover: &mut Handover<'_>) -> Option<Digest> {
         let trace = self.store.load_trace(key)?;
         if trace.static_key != static_key || !self.store.contains(&trace.output) {
             return None;
         }
         // A product input recorded as failing ([`RunCx::product_builds`]) is unchanged while it still fails.
-        let unchanged = trace.dynamic.iter().all(|(input, fp)| match self.fingerprint(input, chain) {
+        let unchanged = trace.dynamic.iter().all(|(input, fp)| match self.fingerprint(input, chain, handover) {
             Ok(digest) => digest == *fp,
             Err(e) => *fp == Digest::FAILED && e.is_failure(),
         });
@@ -784,3 +861,5 @@ fn contained<T>(key: &ProductKey, f: impl FnOnce() -> Result<T, BakeError>) -> R
 mod pin_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod handover_tests;

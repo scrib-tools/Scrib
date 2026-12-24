@@ -88,6 +88,14 @@ fn texel_centre(map_u: LevelMapUniform, level: u32, texel: vec2<u32>) -> vec2<f3
     return o.xy + (vec2<f32>(texel) + 0.5) * o.z;
 }
 
+// The texture address of local texel `cell` (`0..n` on both axes) of the level with uniform row `origin`: its world
+// texel coordinates modulo `n` (`LevelMapLayout::address`).
+fn map_address(cell: vec2<i32>, origin: vec4<f32>, n: i32) -> vec2<i32> {
+    let packed = i32(origin.w);
+    let c = cell + vec2<i32>(packed & 4095, packed >> 12u);
+    return select(c, c - n, c >= vec2<i32>(n));
+}
+
 // The map default's ground relative to the map's sea level (`water_level_map.wesl` `level_map_ground`): the
 // sea's shore field. Guide shapes have no solved bed of their own, so their ground is this one.
 fn level_map_ground(xz: vec2<f32>) -> f32 {
@@ -273,7 +281,7 @@ fn rest_write(level: u32, texel: vec2<u32>, render_xz: vec2<f32>, bi: u32, s: Re
     if (b.grid.w >= 0.5) {
         ground = level_map_ground(render_xz) + sea;
     }
-    let cell = vec2<i32>(i32(texel.x), i32(texel.y));
+    let cell = map_address(vec2<i32>(texel), map.origins[level], i32(map.shape.y));
     textureStore(map_a, cell, i32(level), vec4<f32>(s.level - sea, ground - sea, 1.0, share));
     textureStore(map_b, cell, i32(level), vec4<f32>(s.flow.x, s.flow.y, 0.0, 0.0));
 }

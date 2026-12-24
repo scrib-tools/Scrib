@@ -46,7 +46,7 @@ use bevy_shape::ViewFrustum;
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::DiagCounters;
 use sf_sky::local_shadows::{
-    self as policy, mix, AtlasSizes, Fit, Casters as CasterSet, Draw, FaceInput, FrameStats, LightId, LightInput, LightPlan,
+    self as policy, mix, AtlasSizes, Fit, Draw, FrameStats, LightId, LightInput, LightPlan,
     LocalShadows, FACES,
 };
 use sf_sky::shadow_atlas::{guard_band_fov_y, pick_tile_size, sphere_faces, AtlasRect};
@@ -58,6 +58,7 @@ use sf_world_bevy::{
 };
 
 use crate::caster_grid::CasterGrid;
+use crate::caster_table::{batch_caster, Caster, CasterTable, Kind};
 use crate::gpu_culled_casters::{caster_faces, list_gpu_culled_casters};
 use crate::lamp_cache::{
     cube_frusta_fov, shadowed_reach, tier_input, CarriedLight, LampCaptureWarmup, LampAdmission, LampFixture,
@@ -77,8 +78,6 @@ const MIN_TILE_PX: u16 = 128; // tunables: const (layout: lowest atlas tile tier
 const MARK_DEPTH: usize = 16; // tunables: const (capacity: hierarchy depth searched)
 /// Frames between `debug` lines of the frame's counters.
 pub const LOG_EVERY_FRAMES: u64 = 120; // tunables: const (fixture: diagnostic log rate)
-/// Folded into a GPU instance batch's caster key.
-const BATCH_TAG: u64 = 0xBA7C; // tunables: const (format: hash tag)
 
 /// `shadow.lamp.v2`, the two per-frame limits and the fit tunables, bound live.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -136,35 +135,6 @@ pub(crate) fn add(app: &mut App) {
         );
 }
 
-/// What a caster is to the layers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// A GPU instance batch (static).
-    Batch,
-    /// World geometry.
-    Static,
-    Dynamic,
-    /// Skinned or morphed and dynamic: its key changes every frame.
-    Animated,
-}
-
-/// One caster of one light.
-#[derive(Clone, Copy, Debug)]
-struct Caster {
-    faces: u8,
-    /// Entity, mesh, bounds and light-relative transform (1 mm).
-    key: u64,
-    kind: Kind,
-    /// A CPU-culled mesh: marked view-visible when listed, so it is extracted.
-    extract: bool,
-}
-
-impl Caster {
-    fn is_static(&self) -> bool {
-        matches!(self.kind, Kind::Batch | Kind::Static)
-    }
-}
-
 /// What a light's lists are built from: a change rescans.
 #[derive(Clone, Debug, PartialEq)]
 struct ViewKey {
@@ -195,7 +165,7 @@ struct Light {
     reach: f32,
     frusta: CubemapFrusta,
     face_tan: f32,
-    casters: EntityHashMap<Caster>,
+    casters: CasterTable,
     /// Per face: bumped by every `StaticCastersChanged` box that meets it.
     batch_gen: [u64; FACES],
     tile_px: Option<u16>,
@@ -215,7 +185,7 @@ impl Light {
             reach,
             frusta: CubemapFrusta::default(),
             face_tan: 1.0,
-            casters: EntityHashMap::default(),
+            casters: CasterTable::default(),
             batch_gen: [0; FACES],
             tile_px: None,
             rescan: true,
@@ -387,10 +357,6 @@ impl Scene<'_, '_> {
     }
 }
 
-fn batch_caster(entity: Entity, faces: u8) -> Caster {
-    Caster { faces, key: mix(entity.to_bits(), BATCH_TAG), kind: Kind::Batch, extract: false }
-}
-
 /// A value at 1 mm (positions) or 1e-3 (basis vectors), as hash input.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn quantise(v: f32) -> u64 {
@@ -440,7 +406,7 @@ struct Changes<'w, 's> {
     shadowless: Query<'w, 's, Entity, TurnedShadowless>,
     boxes: MessageReader<'w, 's, StaticCastersChanged>,
     /// A mark changed after spawn (an item woke or slept): its meshes are re-classed.
-    marks: Query<'w, 's, (Entity, Ref<'static, LampShadowMobility>)>,
+    marks: Query<'w, 's, (Entity, Ref<'static, LampShadowMobility>), Changed<LampShadowMobility>>,
     children: Query<'w, 's, &'static Children>,
 }
 
@@ -552,7 +518,7 @@ fn local_shadows(
             moving,
             importance,
             tile_px: h.tile_px.unwrap_or(MIN_TILE_PX),
-            faces: face_inputs(h, frame, seen),
+            faces: h.casters.faces(frame, seen, &h.batch_gen),
         });
     }
     let budget = if inputs.warmup.is_some_and(|w| w.0) {
@@ -621,7 +587,7 @@ fn write_plans(
 fn update_casters(lights: &mut EntityHashMap<Light>, grid: &mut CasterGrid, scene: &Scene, changes: &mut Changes) -> u64 {
     let removed: EntityHashSet = changes.removed.read().chain(changes.removed_batches.read()).chain(changes.shadowless.iter()).collect();
     let boxes: Vec<Aabb> = changes.boxes.read().map(|c| Aabb::from_min_max(c.min, c.max)).collect();
-    let remarked = changes.marks.iter().filter(|(_, m)| m.is_changed() && !m.is_added()).map(|(e, _)| e);
+    let remarked = changes.marks.iter().filter(|(_, m)| !m.is_added()).map(|(e, _)| e);
     let remarked: Vec<Entity> = remarked.flat_map(|e| std::iter::once(e).chain(changes.children.iter_descendants(e))).collect();
     let touched: Vec<(Entity, Option<(Vec3A, f32)>)> = changes
         .changed
@@ -680,14 +646,14 @@ fn update_casters(lights: &mut EntityHashMap<Light>, grid: &mut CasterGrid, scen
             continue;
         }
         for e in &removed {
-            h.casters.remove(e);
+            h.casters.remove(*e);
         }
         for &(e, b) in &touched {
             let near = b.is_some_and(|b| !out_of_reach(h, b));
             match if near { scene.caster(e, h) } else { None } {
                 Some(c) => h.casters.insert(e, c),
-                None => h.casters.remove(&e),
-            };
+                None => h.casters.remove(e),
+            }
         }
         let sphere = Sphere { center: h.pos, radius: h.reach };
         let met = boxes.iter().fold(0u8, |m, b| m | caster_faces(&sphere, &h.frusta, Some(b), &GlobalTransform::IDENTITY));
@@ -702,36 +668,12 @@ fn update_casters(lights: &mut EntityHashMap<Light>, grid: &mut CasterGrid, scen
                     let faces = if listed { *indexed.get_or_insert_with(|| scene.indexed_faces(h)) } else { ALL_FACES };
                     h.casters.insert(entity, batch_caster(entity, faces));
                 } else {
-                    h.casters.remove(&entity);
+                    h.casters.remove(entity);
                 }
             }
         }
     }
     scanned
-}
-
-/// The core's view of a light's faces this frame.
-fn face_inputs(h: &Light, frame: u64, seen: u8) -> [FaceInput; FACES] {
-    let mut faces = [FaceInput::default(); FACES];
-    let mut batched = 0u8;
-    for c in h.casters.values() {
-        let key = if c.kind == Kind::Animated { mix(c.key, frame) } else { c.key };
-        for (f, face) in faces.iter_mut().enumerate().filter(|(f, _)| c.faces & (1 << *f) != 0) {
-            let set: &mut CasterSet = if c.is_static() { &mut face.statics } else { &mut face.dynamics };
-            set.hash = set.hash.wrapping_add(key);
-            set.count += 1;
-            if c.kind == Kind::Batch {
-                batched |= 1 << f;
-            }
-        }
-    }
-    for (f, face) in faces.iter_mut().enumerate() {
-        if batched & (1 << f) != 0 {
-            face.statics.hash = mix(face.statics.hash, h.batch_gen[f]);
-        }
-        face.seen = seen & (1 << f) != 0;
-    }
-    faces
 }
 
 /// The drawn faces' caster lists: statics for a static draw, dynamics over a copy, all for a
@@ -750,7 +692,7 @@ fn write_lists(h: &Light, plan: &LightPlan, lists: &mut Mut<CubemapVisibleEntiti
         let mut list: Vec<Entity> = h.casters.iter().filter(|(_, c)| c.faces & (1 << f) != 0 && wanted(c)).map(|(e, _)| *e).collect();
         list.sort_unstable();
         for e in &list {
-            if h.casters[e].extract
+            if h.casters.get(*e).is_some_and(|c| c.extract)
                 && let Ok(mut v) = visibility.get_mut(*e)
             {
                 v.set_visible();
