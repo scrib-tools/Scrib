@@ -17,7 +17,7 @@
 // `surface_fx.ron`), one of `Vanish`, `Break`, `Drop`, `Stick(depth_m: how deep its tip goes in)`,
 // `Bounce(off, along, spin)`: turned away, it falls to the ground as a thing to take; `off` and `along` the shares (0 to 1) it keeps of its speed into the
 // surface and along it, `spin` how fast it tumbles, rad/s for every m/s the hit changed. `keep` the share that does not break, left out:
-// all. What sticks falls instead where the thing it hit can move (a door). Needs `mw.combat.ranged.stick.enabled`.
+// all. What sticks falls instead where the thing it hit can move (a door), or goes along with it with `mw.combat.ranged.stick.movers.enabled`. Needs `mw.combat.ranged.stick.enabled`.
 // So far only test levels name their surfaces: every wall of the game itself is `default`.
 // `body`: `(depth_m: how deep its tip goes into somebody who takes it)`, left out: nothing stays in bodies. Needs `mw.combat.ranged.stick.bodies.enabled`.
 // Every value here is a Guess until the owner has looked.

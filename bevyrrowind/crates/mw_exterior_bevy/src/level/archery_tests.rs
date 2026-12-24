@@ -140,6 +140,7 @@ pub(super) fn game_with(level: &Level, db: Arc<sf_records::RecordDb>, more: impl
         .init_asset::<WorldAsset>()
         .init_resource::<WorldspaceRegistry>()
         .init_resource::<Physics>()
+        .init_resource::<sf_physics_bevy::PhysicsStreaming>()
         .init_resource::<sf_controller_bevy::Surfaces>()
         .init_resource::<Ends>()
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
@@ -364,12 +365,53 @@ impl sf_physics_bevy::ItemContent for Things {
     }
 }
 
+/// What is shot has a body, 0.6 m long, its tip 0.5 m ahead of its origin, and lies in an overlay.
+fn arrows_have_bodies(range: &mut Range) {
+    use sf_physics_bevy::PhysicsBodySource;
+    use sf_physics_bevy::sf_physics::cook::{FitSettings, fit_render};
+    let points: Vec<Vec3> = (0..8).map(|i| Vec3::new([-0.02, 0.02][i & 1], [-0.02, 0.02][i >> 1 & 1], [-0.5, 0.1][i >> 2])).collect();
+    let triangles =
+        [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+    let shape = Arc::new(fit_render(&points, &triangles, &FitSettings::default()).unwrap());
+    let loader = Arc::new(move |_: &str| Some(shape.clone()));
+    range.app.init_resource::<sf_world_bevy::WorldOverlay>().insert_resource(PhysicsBodySource { loader, items: Arc::new(Things), supports: None });
+}
+
+/// The gate and the loose box left of the line of fire keep the arrow, which rides them; with the scene's switch off it falls.
+#[test]
+fn an_arrow_in_the_gate_or_the_box_goes_along() {
+    use sf_physics_bevy::{ItemMotion, RIDES_STATE_OWNER, Ride, STATE_OWNER};
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-archery\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    assert!(scene.contains("\"mw.combat.ranged.stick.movers.enabled=true\""));
+    let level = level();
+    let index = |name: &str| level.objects.iter().position(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("a {name}"));
+    let gate = sf_level_bevy::points::points(&level).into_iter().find(|p| p.index == index("gate")).expect("the gate can be used").placement;
+    let hosts = [("gate", 1.2, gate), ("box", 0.4, crate::level::prop_id(LEVEL, index("box")))];
+    let mut range = range();
+    arrows_have_bodies(&mut range);
+    for on in [true, false] {
+        range.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.stick.movers.enabled", on.to_string(), SetBy::Console));
+        for (name, up, host) in hosts {
+            range.look(level.objects[index(name)].at + Vec3::Y * up - level.cameras[0].eye);
+            let (hit, end) = range.shoot();
+            assert!(hit.is_none(), "{name}: {hit:?} at {end}");
+            let overlay = range.app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap();
+            let (id, _) = overlay.states_of("mw.shot").max_by_key(|(_, n)| u64::from_le_bytes((*n).try_into().unwrap())).expect("one lies");
+            let rides = overlay.state(id, RIDES_STATE_OWNER).and_then(Ride::decode).map(|r| r.host);
+            assert_eq!(rides, on.then_some(host), "{name}, {on}: ended at {end}");
+            if name == "box" {
+                assert_eq!(overlay.state(id, STATE_OWNER).and_then(ItemMotion::decode).is_none(), on, "it falls off what moves");
+            }
+        }
+    }
+}
+
 /// The shipped arrow at the two walls the start sees side by side: in the wood it stays, off the stone it comes back towards the player and
 /// falls. How it comes to rest: `mw_rpg_bevy` `shot_bounce_tests.rs`.
 #[test]
 fn the_wooden_wall_keeps_the_arrow_and_the_stone_one_turns_it_away() {
-    use sf_physics_bevy::sf_physics::cook::{FitSettings, fit_render};
-    use sf_physics_bevy::{ItemMotion, PhysicsBodySource, STATE_OWNER};
+    use sf_physics_bevy::{ItemMotion, STATE_OWNER};
     use sf_world_bevy::WorldOverlay;
     let level = level();
     let wall = |surface: &str| {
@@ -378,12 +420,7 @@ fn the_wooden_wall_keeps_the_arrow_and_the_stone_one_turns_it_away() {
     };
     assert_eq!((wall("wood").z, wall("wood").y), (wall("stone").z, wall("stone").y), "side by side");
     let mut range = range();
-    let points: Vec<Vec3> = (0..8).map(|i| Vec3::new([-0.02, 0.02][i & 1], [-0.02, 0.02][i >> 1 & 1], [-0.5, 0.1][i >> 2])).collect();
-    let triangles =
-        [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
-    let shape = Arc::new(fit_render(&points, &triangles, &FitSettings::default()).unwrap());
-    let loader = Arc::new(move |_: &str| Some(shape.clone()));
-    range.app.init_resource::<WorldOverlay>().insert_resource(PhysicsBodySource { loader, items: Arc::new(Things), supports: None });
+    arrows_have_bodies(&mut range);
     let mut left = |surface: &str| {
         let at = wall(surface);
         range.look(at + Vec3::Y * 1.5 - level.cameras[0].eye);

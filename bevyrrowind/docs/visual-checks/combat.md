@@ -319,6 +319,10 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   and in a limb; watch it walk; shoot until it dies, search the body. Insert: "What hits somebody stays in the body", "Got back .." (4 = all).
   Ask: (a) Does it sit in the limb you hit, deep enough, without floating? (b) Does it follow every movement and the fall? (c) Is a quarter got back right?
   Log: `shot: <arrow> stays in <id>`, `, to be got back`. Reach: `shot_body_tests.rs` (made-up records).
+- New since 2026-12-24, what hits the gate or the box goes along (awaiting owner; on in the scene, off in the game). Do: shoot the yellow gate left of the near
+  one, open and close it; shoot the orange loose box, walk into it; take one off each. Insert: "What hits the gate or the box stays in it".
+  Ask: (a) Does it keep its place while the gate swings and the box slides? (b) Does the prompt still find it after that?
+  Log: `shot: <arrow> sticks as <id>`; switched off `falls`. Reach: `archery_tests.rs` `an_arrow_in_the_gate_or_the_box_goes_along`.
 - Not there yet: arrow on the string, the sound of the flight and of what it hits; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.

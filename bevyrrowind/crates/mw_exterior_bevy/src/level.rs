@@ -29,7 +29,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Mover, Movers, Resolved};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
-use sf_physics_bevy::{Physics, PhysicsBody};
+use sf_physics_bevy::{Physics, PhysicsBody, PhysicsStreaming};
 use sf_world::{IndexParams, IndexReader, MemoryIndex, Placement, WorldIndex, WorldspaceId, build_directory, build_pages};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_app_bevy::WorldAlive;
@@ -456,6 +456,18 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+/// Which placement the loose object `i` of a level is, when no hook says so: what sticks in it rides that.
+pub(crate) fn prop_id(level: &str, i: usize) -> sf_world::PlacementId {
+    sf_world::PlacementId::from_key("level", format!("{level}/prop/{i}").as_bytes())
+}
+
+/// Tells physics that `body` is `placement`'s.
+fn place(streamed: &mut Option<ResMut<PhysicsStreaming>>, ws: &WorldspaceId, placement: Option<sf_world::PlacementId>, body: BodyId) {
+    if let (Some(placement), Some(streamed)) = (placement, streamed) {
+        streamed.insert_placed(ws, placement, body);
+    }
+}
+
 /// What an object's own fields ask of its entity.
 fn mark(spawned: &mut EntityCommands, object: &sf_level::Object) {
     // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
@@ -488,6 +500,7 @@ fn spawn(
     mut interaction: Option<ResMut<InteractionData>>,
     mut doors: Option<ResMut<DoorBodies>>,
     mut movers: Option<ResMut<Movers>>,
+    mut streamed: Option<ResMut<PhysicsStreaming>>,
 ) {
     let started = Instant::now();
     let ActiveLevel(LevelSetup { level, worldspace: ws, .. }) = &*level;
@@ -517,7 +530,9 @@ fn spawn(
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));
-            list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
+            let point = points.iter().find(|p| p.index == i);
+            list_aim(aims, ws, id, point, &name);
+            place(&mut streamed, ws, Some(point.map_or_else(|| prop_id(&level.name, i), |p| p.placement)), id);
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
             commands.spawn((
@@ -550,7 +565,9 @@ fn spawn(
                 if let Some(leaf) = &mut leaf {
                     *leaf = DoorBody::owned(ws.clone(), pose, id);
                 }
-                list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
+                let point = points.iter().find(|p| p.index == i);
+                list_aim(aims, ws, id, point, &name);
+                place(&mut streamed, ws, point.map(|p| p.placement), id);
                 hit = Some(id);
                 fixed.push(id);
                 bodies += 1;
