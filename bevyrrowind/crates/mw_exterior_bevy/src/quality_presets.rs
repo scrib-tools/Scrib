@@ -458,6 +458,7 @@ fn bind_terrain_blend(app: &mut App) {
         .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_ENABLED)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.enabled = v);
     app.add_feature_switch(&sf_terrain_bevy::blend::TERRAIN_BLEND);
+    app.add_feature_switch(&sf_terrain_bevy::TERRAIN_RELIEF);
     let _blend_m = app
         .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_BAND_M)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.band_m = v);
@@ -1202,6 +1203,10 @@ mod tests {
         assert!(get(&app).enabled, "on by default");
         let (switches, tunables) = (app.world().resource::<sf_tunables_bevy::FeatureSwitches>(), app.world().resource::<Tunables>());
         assert!(crate::advanced_page::is_player_switch(switches, tunables, "terrain.blend.enabled"), "a row in Options > Advanced");
+        // The ground's own relief has one too, right beside it.
+        let rows: Vec<&str> = crate::advanced_page::row_switches(switches, tunables).iter().map(|s| s.name()).collect();
+        let at = |name: &str| rows.iter().position(|r| *r == name).unwrap_or_else(|| panic!("{name}: {rows:?}"));
+        assert_eq!(at("terrain.detail.enabled"), at("terrain.blend.enabled") + 1, "{rows:?}");
         for (name, value) in [
             ("enabled", "false"),
             ("band_m", "1.5"),

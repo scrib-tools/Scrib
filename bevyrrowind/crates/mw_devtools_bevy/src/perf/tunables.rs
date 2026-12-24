@@ -155,6 +155,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_nav_bevy::queries", mw_walkers_bevy::nav::QUERY_TUNABLES),
     ("sf_nav_bevy::corridor", mw_walkers_bevy::nav::CORRIDOR_TUNABLES),
     ("sf_nav_bevy::link_view", mw_walkers_bevy::nav::LINK_VIEW_TUNABLES),
+    ("sf_nav_bevy::free_place", mw_walkers_bevy::nav::FREE_PLACE_TUNABLES),
     ("sf_nav_bake::links", mw_walkers_bevy::nav::LINK_BAKE_TUNABLES),
     ("mw_ai::nav", mw_walkers_bevy::nav::DOOR_APPROACH_TUNABLES),
     ("sf_nav_bake::routes", mw_walkers_bevy::nav::ROUTE_BAKE_TUNABLES),

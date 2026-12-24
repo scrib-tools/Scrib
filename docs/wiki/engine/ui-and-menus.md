@@ -146,6 +146,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **The journal in the hands** (`journal.hand.enabled`, live, off; `mw_rpg_bevy/src/dialogue/journal_open.rs` `toggle`): J and the pause menu's Journal put
   `JournalUi::book` on the page record `journal` (`object_use.ron`, use `book.hold_open`), screen `journal_page`: time runs on. Free camera, no body, or hands that can't
   hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest asked for then is dismissed (`mw_crime_bevy/src/arrest.rs` `arrest_talks`). Nobody has seen it yet (2026-12-24).
+- **I am stuck** (`PauseChoice::Stuck`, asks first; grey while dead or fought): message `FreePlayer`, `mw_player_bevy/src/unstuck.rs`.
+  The place comes from `sf_nav_bevy/src/free_place.rs` (`nearest_free_place`: rings around the body, the navmesh's nearest point, room for
+  the capsule, `sf_controller/src/standing.rs` `open_way` back to the body: no wall between, no gap in the ground). Without a mesh the ground
+  alone decides. None: `last_ground` if elsewhere, else the arrival spot, else a message. Tunables `nav.free_place.*`.
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and

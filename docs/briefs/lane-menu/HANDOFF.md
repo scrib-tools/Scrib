@@ -1,5 +1,8 @@
 # Handoff of the menu lane (2026-12-23)
 
+**2026-12-24, 18:00 Bangkok: the three small rows of `claude/orders` are built, do not build them again.** "I am stuck" (`mw_player_bevy/src/unstuck.rs`, `sf_nav_bevy/src/free_place.rs`,
+`sf_controller/src/standing.rs`), the row "Ground relief" (`TERRAIN_RELIEF`) beside "Blend objects into the ground". What is left is a green CI run, then READY in the pull request.
+
 Built, all behind options with today's look as the default, none seen running:
 - Row 1, main menu: `ui.main_menu.look`.
 - Row 3, theme list: `ui.theme.active`, `ui.theme` records (`base/records/ui_themes.ron`, `based_on`, `shows_focus`, `styles_loading`), mods' own sheets.

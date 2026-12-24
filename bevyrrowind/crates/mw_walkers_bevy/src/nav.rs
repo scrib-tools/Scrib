@@ -40,6 +40,9 @@ pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
 pub use sf_nav_bevy::rebuild::TUNABLES as REBUILD_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;
+pub use sf_nav_bevy::free_place::TUNABLES as FREE_PLACE_TUNABLES;
+/// The people's walking class, for whoever asks the mesh for one of them.
+pub use mw_bake::nav::{HUMANOID, areas};
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
 pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
 pub use sf_nav_bake::routes::TUNABLES as ROUTE_BAKE_TUNABLES;

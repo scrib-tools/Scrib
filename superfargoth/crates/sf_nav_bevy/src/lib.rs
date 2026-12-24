@@ -43,6 +43,7 @@ mod console;
 pub mod corridor;
 #[cfg(feature = "debug")]
 mod gizmos;
+pub mod free_place;
 pub mod link_view;
 pub mod queries;
 pub mod rebuild;
@@ -75,6 +76,7 @@ pub use corridor::{
     LINK_FAIL_DECAY_S, LINK_MAX_FAILS, LINK_REACH_M, LinkAnswer, LinkFailure, NavBody, NavCorridor,
     NavCorridorPlugin, NavCorridorSettings, step_corridor,
 };
+pub use free_place::{FreePlaceSettings, StuckBody, WalkMesh, nearest_free_place};
 pub use link_view::{NavLinkReports, NavLinkView};
 pub use queries::{NavQueries, NavQueryPlugin, NavQuerySettings};
 pub use rebuild::{LiveTiles, MadeTile, NavBuildSettings, NoTile, make_tile};
