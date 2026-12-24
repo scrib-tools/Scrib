@@ -14,7 +14,7 @@ One more needs: nothing new is content here.
 
 ## Tried
 Green here: clippy on `bevyrrowind`, `sf_people_bevy`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_devtools_bevy`, `mw_exterior_bevy`; 187 named tests
-of the walkers (hands, seats, activities, errands, greetings, follow, doors), 12 of the player, 14 of the devtools, 5 of the new crate.
+of the walkers (hands, seats, activities, errands, greetings, follow, doors), 12 of the player, 14 of the devtools, 5 of the new crate, 28 of the exterior's levels.
 The tests that need the install did not run. Nobody has seen it in the running game, and `cargo deny` and `cargo hakari` were not run (not installed;
 a new crate and new manifest lines, so run `cargo hakari generate --diff`).
 
