@@ -53,6 +53,7 @@ use crate::dialogue::{DialogueSheets, Rpg, menu_open};
 use crate::inventory::{ItemRecords, TakeKind, TakeRequest};
 use crate::player_hands::PlayerHands;
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 
 /// The reading screen's id.
 pub const READING: &str = "reading";
@@ -141,16 +142,37 @@ pub fn add(app: &mut App) {
     }
     app.init_resource::<BooksUsed>().add_message::<BookOpened>().init_resource::<InHand>().add_observer(lay_back);
     let _ = app.add_tunable(&READING_IN_HAND).bind_resource(|s: &mut InHand, v| s.0 = v);
-    app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).run_if(resource_exists::<MwStats>));
+    app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).in_set(WindowWork::Teaching).run_if(to_teach));
     app.add_message::<ReadOpen>().add_message::<ReaderEvent>().add_message::<UseApproved>().add_systems(
         Update,
         (
-            request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
-            open_text.before(ScreenSystems::Spawn),
-            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync),
-        )
-            .run_if(resource_exists::<UiRegistryRes>),
+            (
+                request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
+                open_text.before(ScreenSystems::Spawn),
+            )
+                .in_set(WindowWork::ReadAsk)
+                .run_if(asked),
+            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync).in_set(WindowWork::Reading).run_if(answered),
+        ),
     );
+}
+
+/// Whether something was used or a text asked for ([`crate::window_work`]). Without the screens' registry both wait unread.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn asked(registry: Option<Res<UiRegistryRes>>, mut approved: MessageReader<UseApproved>, mut asks: MessageReader<ReadOpen>) -> bool {
+    registry.is_some() && (came(&mut approved) | came(&mut asks))
+}
+
+/// Whether the page answered; an open one that says nothing needs nothing.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn answered(registry: Option<Res<UiRegistryRes>>, mut events: MessageReader<ReaderEvent>) -> bool {
+    registry.is_some() && came(&mut events)
+}
+
+/// Whether an opened text is still told of. The buffer, not a reader: what was opened waits there while no player stands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn to_teach(stats: Option<Res<MwStats>>, opened: Res<Messages<BookOpened>>) -> bool {
+    stats.is_some() && !opened.is_empty()
 }
 
 /// The asset path of a book image: a path with a source is as written, else the first candidate `exists` knows (the

@@ -38,10 +38,11 @@ use sf_stats_bevy::{StatCommand, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::Localizer;
-use sf_ui_bevy::UiLocalizer;
-use sf_ui_screens::{InventoryOutcome, ScreenSystems};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
+use sf_ui_screens::{CraftScreenEvent, InventoryOutcome, ScreenSystems};
 use tes3::esp::{Apparatus, Ingredient};
 
+use crate::alchemy_screen;
 use crate::character_sheet::{stat_name, text};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
@@ -50,6 +51,7 @@ use crate::inventory_ui::CarryRecords;
 use crate::magic_window::{say, unmarked};
 use crate::stats::MwStats;
 use crate::use_outcome::{Texts, UseScreenAsked, add_screen, toast};
+use crate::window_work::{WindowWork, came};
 
 /// Salt bit of a brew's rolls, apart from a drink's and a meal's (`item_use`).
 const BREW_SEED_SALT: u64 = 1 << 61; // tunables: const (seed layout)
@@ -171,8 +173,33 @@ pub fn add(app: &mut App) {
         .add_message::<AlchemyEvent>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>()
-        .add_systems(Update, (use_station, open_session, apply_requests).chain().after(crate::item_use::apply_item_use).after(ScreenSystems::Input).before(crate::inventory_ui::sync_open));
+        .add_message::<CraftScreenEvent>()
+        .configure_sets(Update, WindowWork::Alchemy.run_if(at_work))
+        .add_systems(
+            Update,
+            (use_station, open_session, apply_requests)
+                .chain()
+                .after(crate::item_use::apply_item_use)
+                .after(ScreenSystems::Input)
+                .before(crate::inventory_ui::sync_open)
+                .in_set(WindowWork::Alchemy),
+        );
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut AlchemySettings, v| s.enabled = v);
+}
+
+/// Whether the window's systems, the screen's too, have something to do: a session or its screen is there, or something came
+/// for them ([`crate::window_work`]).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn at_work(
+    session: Res<AlchemySession>,
+    stack: Option<Res<ScreenStackRes>>,
+    mut stations: MessageReader<UseScreenAsked>,
+    mut asks: MessageReader<AlchemyOpen>,
+    mut events: MessageReader<CraftScreenEvent>,
+    mut requests: MessageReader<AlchemyRequest>,
+) -> bool {
+    let asked = came(&mut stations) | came(&mut asks) | came(&mut events) | came(&mut requests);
+    asked || session.open.is_some() || stack.is_some_and(|s| s.0.is_open(alchemy_screen::ALCHEMY))
 }
 
 /// Who may start brewing: `item_use` asks it when the player uses a tool.
@@ -331,7 +358,7 @@ impl Brewer<'_, '_> {
 
 /// The player used an object that opens [`STATION`] (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn use_station(mut asked: MessageReader<UseScreenAsked>, mut door: AlchemyDoor, mut texts: Texts) {
+pub(crate) fn use_station(mut asked: MessageReader<UseScreenAsked>, mut door: AlchemyDoor, mut texts: Texts) {
     let Some(ask) = asked.read().filter(|a| a.screen == STATION).last() else { return };
     let outcome = if door.enabled() { door.open(ask.player) } else { InventoryOutcome::Refused("inventory-refuse-cannot".to_owned()) };
     if let InventoryOutcome::Refused(why) = outcome {

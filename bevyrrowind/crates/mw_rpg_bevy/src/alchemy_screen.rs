@@ -21,6 +21,7 @@ use sf_ui_screens::{CraftIntent, CraftItemView, CraftScreen, CraftScreenEvent, C
 use crate::alchemy::{AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession, Brew, Brewer, Plan, Refusal};
 use crate::dialogue::{Rpg, gmst_text};
 use crate::magic_window::{magnitude_text, number, say};
+use crate::window_work::WindowWork;
 
 /// The screen's id.
 pub const ALCHEMY: &str = "alchemy";
@@ -33,9 +34,11 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            forward.after(ScreenSystems::Input).before(crate::alchemy::apply_requests),
+            // Not before the first of the group: its condition is asked there, after everything that opens the window.
+            forward.after(crate::alchemy::use_station).before(crate::alchemy::apply_requests),
             (follow, refresh).chain().after(crate::alchemy::apply_requests).before(ScreenSystems::Sync),
         )
+            .in_set(WindowWork::Alchemy)
             .run_if(ready),
     );
 }

@@ -217,6 +217,16 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Who fights the player does not chat** (BG-377, 2026-12-23): `dialogue/in_combat.rs`, a gate in `ActivationSystems::Gates`,
   refuses the player's talk use of a hostile person (`AiHostilities`; a script's `Activate` too) and shows
   `sActorInCombat`. A fight with somebody else, a pursuing guard and `ForceGreeting` pass.
+- **Questions with buttons** (`MessageBox "Pull it?" "Yes" "No"`, `GetButtonPressed`; 2026-12-24): rules and state in
+  `bevyrrowind/crates/mw_rpg/src/questions.rs` (`ScriptQuestions`, owned by `GlobalScripts`), the screen's side in
+  `mw_rpg_bevy/src/dialogue/questions.rs`. Each asker (global, placed object, carried stack) reads the button of its own box, once;
+  every other read is -1. One box per asker: the same question keeps it, another replaces it. A script that only reads hears
+  the answers to dialogue results' and the console's boxes. A script with another call that does not run yet always reads -1:
+  its answer is thrown away, its question kept (`ScriptQuestions::kept`) and saved, and the first tick after a load asks it again
+  if the script runs whole by then (`ask_kept`). While such a script asks in every tick, its box does not come back.
+  The answer moves the scripts' version, so a sleeping asker hears it in the next tick. A stopped asker's box stays, unheard.
+  A load and leaving the world drop questions and boxes (`MessageBoxes::clear`); a save keeps the unanswered questions, the
+  unread answers and the kept questions (`mw/questions`, saves.md), and `GlobalScripts::restore_questions` asks again after the load.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
@@ -230,7 +240,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **A script sleeps** when its last run asked for nothing, left its variables alone and read only what the version covers
   (`mw_rpg/src/script_host.rs`, "Rest"; `mw_script::InstanceHost::version`), until that version moves. `tick_global_scripts` moves it when
   somebody else changed `Rpg`; whatever writes what sleeping scripts read must mark `Rpg` (the clock's `gamehour` does not: its readers never
-  sleep). A new `Host` method calls `restless`. Switch: `mw.script.rest` (on). Proof: `dialogue/script_rest_tests.rs` plays both ways.
+  sleep). A new `Host` method calls `restless`. Switch: `mw.script.rest` (on). Gauges of the
+  frame's last tick: `mwscript/ran`, `mwscript/slept`. Proof: `dialogue/script_rest_tests.rs` plays both ways.
+  Nobody may mark `Rpg` without a real change (`&self` where nothing is written: a `&mut self` call through `ResMut` marks it):
+  `closed_windows_tests.rs`, and the whole game over a made-up install, `bevyrrowind/apps/bevyrrowind/src/quiet_scripts_tests.rs` (`--ignored`).
 - **Prices in an open trade window**, the staged deal's too, follow both sheets, which do not mark `Rpg`: `host_trade` compares
   `BarterTerms` each frame and quotes again (`Rpg::requote_trade`: `TradeQuoted`, a haggled margin stays).
 - **Dispositions for the Fight check** (`dialogue/fight_disposition.rs`) rest until `Rpg` or the player's standing changed; whoever was
@@ -282,6 +295,14 @@ roll must not be seeded by the tick alone. Skill gain lands when the tick runs a
 **Spellmaking** (`mw_rpg_bevy/src/dialogue/spellmaking.rs`; off, `spellmaking.enabled`, on in scene `level-spellmaking`; screen `dialogue/spellmaking_screen.rs`, ui-and-menus.md): the service's button (`Rpg::service_offers` hides it while off, enchanting's always) opens a session in `Rpg` (`Rpg::making`), dropped wherever the service lists are and in a fight. `SpellmakingRequest` in, `SpellmakingEvent` out; `model` and `asks` are the two ends for a screen (`sf_ui_screens::compose_screen`). Buying: refusals, record, known already, gold, then `PaidSpell` as a bought spell. Rules: `mw_crafting/src/spellmaking.rs`.
 
 **Records made in play** (`mw_rpg_bevy/src/created.rs`): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), a fighter's weapon and armour (`set_item_records`; whoever wears an id that is another armour after a load is dressed anew), what is held and worn on the body (`mw_actors_bevy/src/held.rs` `set_items`: `MwActors::items` is replaced, its tables stay the content's and a made item's look is built from its record when asked; whoever wears or holds an id that is another item after a load is rebuilt), `LiveRecords`. A record's own `id` field is empty in the save and filled in the layer. the physics' weights (`mw_walkers_bevy` `physics::set_item_records`) too. The footsteps do not see them yet. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`. A made spell (kind `created::SPELL`) is an effect source too, under its `save:` id: `effects.rs` `show_made_spells` builds `SourceTableRes` anew from the content's sources and every made spell, in the call that hands out the records, so it can be learned at once and a load has it before the characters, whose book drops a spell without a source (`sf_effects/src/save.rs`).
+
+**Closed windows** (2026-12-24, `mw_rpg_bevy/src/window_work.rs`): the systems of recharge, brewing, self-repair, trade, the service list,
+spellmaking, level up, rest and reading stand in the sets of `WindowWork`, each behind one run condition (`at_work`, `asked` or `answered` in the
+window's file): session or screen there, or a message came that any of them reads (for rest also a script's `ShowRestMenu`). The module doc has the
+rules for the next window. `dialogue/closed_windows_tests.rs` runs the whole crate and counts, by Bevy's last run of each system: 104 systems of the
+crate run in an idle frame of `Update` (140 before), none of these 36. `reading::teach` (`FixedUpdate`) runs only while a `BookOpened` is in its
+buffer. The level-up's ready check and HUD mark, `apply_pending_rest`, the dialogue chain and the shared answers still run each frame:
+`docs/briefs/lane-answers/D-closed-windows.md`.
 
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.

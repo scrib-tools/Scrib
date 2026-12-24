@@ -48,6 +48,23 @@ fn message_box_withdraw() {
     assert!(!q.withdraw(a));
 }
 
+#[test]
+fn clearing_drops_every_box_and_changes_the_version() {
+    let mut q = MessageBoxQueue::new();
+    let before = q.version();
+    q.clear();
+    assert_eq!(q.version(), before, "nothing was up");
+    let a = q.show("a", labels(&["x"]), "OK");
+    let b = q.show("b", labels(&["x"]), "OK");
+    let before = q.version();
+    q.clear();
+    assert!(q.is_empty());
+    assert_ne!(q.version(), before);
+    assert_eq!(q.choose(0), None, "nobody answers a dropped box");
+    let later = q.show("c", labels(&["x"]), "OK");
+    assert!(later != a && later != b, "ids are not used again");
+}
+
 fn config() -> ToastConfig {
     ToastConfig {
         base: 1.0,

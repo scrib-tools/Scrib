@@ -115,7 +115,8 @@ pub struct TradeSession {
 
 - `stage(side, source, stack, count)`: adds or grows a line (same `(side, source, stack)` merges); `count` is
   capped by what the holder has now minus what other lines already stage from it. `unstage(line, count)`.
-  Each change re-quotes the touched line and the later lines of its item (`QuoteLine::before`: their pieces come after) through `ServiceRules::quote` and recomputes `merchant_offer`; when not
+  Each change re-quotes the touched line and the later lines of its item (`QuoteLine::before`: their pieces come after), and a
+  change of the terms (skill, disposition) every staged line (`requote_all`), through `ServiceRules::quote` and recomputes `merchant_offer`; when not
   `haggled`, `balance = merchant_offer`, else `balance` moves by the same delta (OpenMW `updateOffer` keeps the
   player's haggle margin as lines change).
 - `set_balance(v)`: haggling. Sign is fixed by the deal direction (the player cannot turn "I pay" into "you pay";
@@ -294,7 +295,8 @@ followers only. Owner question 1.
 
 - Quoting is arithmetic: one rule call per stack (~100 ns with input gathering). Opening a trade with a
   1,000-stack player inventory and a 200-stack merchant: ≤ 0.2 ms host, once on open; each stage/unstage
-  re-quotes only the touched line. Budget: **≤ 1 ms host per request**, measured in the SV1 bench.
+  re-quotes the touched line and the later lines of its item. When the terms move while the window is open (a skill, the
+  disposition), every staged line is quoted again, once per change. Budget: **≤ 1 ms host per request**, measured in the SV1 bench.
 - No per-tick cost: purses restock lazily; sessions only react to requests.
 - UI: the trade screen is two inventory grids (U5 budget: 1,000 stacks re-sort in 0.30 ms) plus a deal bar of at
   most a few dozen rows; list screens are virtualized lists.
