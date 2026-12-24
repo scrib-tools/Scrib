@@ -12,16 +12,16 @@ use crate::ChargenWindowsPart::{Back, Done, Field, Item, Suggest};
 use crate::{ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen};
 
 fn window(id: &str, parts: Vec<ChargenWindowPart>, back: bool) -> ChargenWindowsModel {
-    ChargenWindowsModel { window: id.into(), parts, back: back.then(|| "Back".into()), done: "Next".into(), ..ChargenWindowsModel::default() }
+    ChargenWindowsModel { window: id.into(), parts, back: back.then(|| "Back".into()), done: Some("Next".into()), ..ChargenWindowsModel::default() }
 }
 
 fn moniker(value: &str) -> ChargenWindowsModel {
-    window("moniker", vec![ChargenWindowPart::Text { title: "Moniker".into(), value: value.into(), suggest: None }], false)
+    window("moniker", vec![ChargenWindowPart::Text { title: "Moniker".into(), value: value.into(), suggest: None, long: false }], false)
 }
 
 /// The same with a button for a text of the app's.
 fn moniker_or(value: &str) -> ChargenWindowsModel {
-    window("moniker", vec![ChargenWindowPart::Text { title: "Moniker".into(), value: value.into(), suggest: Some("Another".into()) }], false)
+    window("moniker", vec![ChargenWindowPart::Text { title: "Moniker".into(), value: value.into(), suggest: Some("Another".into()), long: false }], false)
 }
 
 fn list(count: usize, picked: usize) -> ChargenWindowPart {
@@ -233,4 +233,132 @@ fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     let color = |ui: &Ui, e| ui.world().get::<TextColor>(e).unwrap().0;
     assert_eq!(color(&ui, still), theme);
     assert_ne!(color(&ui, old), theme);
+}
+
+fn buttons(title: &str, count: usize, under: bool) -> ChargenWindowPart {
+    ChargenWindowPart::Buttons { title: title.into(), labels: (0..count).map(|i| format!("{title} {i}")).collect(), marked: None, under }
+}
+
+/// A band's papers: its name, a trade with two moods and a note under it, the lead's tunes, the back's.
+fn papers(name: &str) -> ChargenWindowsModel {
+    let field = ChargenWindowPart::Text { title: "Called".into(), value: name.into(), suggest: None, long: false };
+    window("papers", vec![field, buttons("Trade", 1, false), buttons("Mood", 2, true), buttons("Lead", 5, false), buttons("Back", 5, false)], true)
+}
+
+/// A question: its text and three answers, no Done.
+fn question() -> ChargenWindowsModel {
+    ChargenWindowsModel { detail: "It rains. What now?".into(), done: None, ..window("question", vec![buttons("Answer", 3, false)], true) }
+}
+
+#[test]
+fn the_focus_of_a_form_goes_the_way_it_looks() {
+    let mut s = ChargenWindowsScreen::new(papers("Reeds"));
+    assert_eq!(s.focus(), Some(Field(0)), "one types at once");
+    let mut go = |direction| {
+        assert_eq!(s.navigate(direction), None, "a move is never a pick");
+        s.focus().unwrap()
+    };
+    assert_eq!([go(South), go(South), go(South), go(South)], [Item(1, 0), Item(2, 0), Item(2, 1), Done], "over what stands under it");
+    assert_eq!([go(North), go(East), go(East), go(East)], [Item(2, 1), Item(3, 2), Item(4, 2), Item(4, 2)], "in the same row");
+    assert_eq!([go(South), go(South), go(West), go(West)], [Item(4, 3), Item(4, 4), Item(3, 4), Item(2, 1)], "a shorter column: its last");
+    assert_eq!([go(North), go(North), go(North), go(North)], [Item(2, 0), Item(1, 0), Field(0), Field(0)]);
+    assert_eq!([go(East), go(South), go(East), go(North)], [Field(0), Item(1, 0), Item(3, 0), Field(0)], "left and right are the field's");
+    // A window without Done: its end is Back; Enter in a field is nothing.
+    let mut s = ChargenWindowsScreen::new(question());
+    assert_eq!(s.focus(), Some(Item(0, 0)));
+    assert_eq!(s.activate(Item(0, 2), true), Some(Intent::Open { part: 0, link: 2 }), "one click is the answer");
+    s.navigate(South);
+    assert_eq!((s.focus(), s.navigate(East), s.focus()), (Some(Back), None, Some(Back)));
+    let mut s = ChargenWindowsScreen::new(ChargenWindowsModel { done: None, ..papers("Reeds") });
+    assert_eq!((s.activate(Field(0), false), s.activate(Done, false)), (None, None));
+}
+
+#[test]
+fn a_window_begins_where_it_is_told_or_on_what_holds_now() {
+    let marked = |i| ChargenWindowPart::Buttons { title: "Brass".into(), labels: vec!["Horn".into(), "Bell".into()], marked: Some(i), under: false };
+    let chooser = ChargenWindowsModel { done: None, ..window("papers/lead.1", vec![buttons("Wood", 3, false), marked(1)], true) };
+    assert_eq!(ChargenWindowsScreen::new(chooser).focus(), Some(Item(1, 1)));
+    let back_from = |start| ChargenWindowsScreen::new(ChargenWindowsModel { start: Some(start), ..papers("Reeds") }).focus();
+    assert_eq!(back_from(Item(3, 1)), Some(Item(3, 1)));
+    assert_eq!(back_from(Item(9, 1)), Some(Field(0)), "nothing there: as always");
+}
+
+#[test]
+fn the_keys_and_the_mouse_fill_a_form() {
+    let mut ui = windows_ui();
+    let root = ui.open("lockpick", ChargenWindowsScreen::new(papers("Reed")));
+    ui.frames(3);
+    let place = |ui: &Ui, e: ChargenWindowsPart| ui.world().get::<UiGlobalTransform>(entry(ui, root, e)).unwrap().translation;
+    let [field, trade, mood, lead, back, done] = [Field(0), Item(1, 0), Item(2, 0), Item(3, 0), Item(4, 0), Done].map(|e| place(&ui, e));
+    assert!(field.y < trade.y && trade.y < mood.y && mood.y < done.y, "over each other");
+    assert!(trade.x < lead.x && lead.x < back.x && (lead.y - back.y).abs() < 1.0 && done.y < TARGET.as_vec2().y, "beside each other");
+    events(&mut ui);
+    key(&mut ui, KeyCode::KeyS, Key::Character("s".into()));
+    assert_eq!(intents(&mut ui).last(), Some(&Intent::Text { part: 0, value: "Reeds".into() }));
+    show(&mut ui, root, papers("Reeds"));
+    for code in [(KeyCode::ArrowDown, Key::ArrowDown), (KeyCode::ArrowRight, Key::ArrowRight), (KeyCode::ArrowDown, Key::ArrowDown), (KeyCode::Enter, Key::Enter)] {
+        key(&mut ui, code.0, code.1);
+    }
+    assert_eq!(events(&mut ui), [("papers".to_owned(), Intent::Open { part: 3, link: 1 })]);
+    // A click on a button, with the focus elsewhere.
+    let click = entry(&ui, root, Item(4, 3));
+    ui.world_mut().trigger(Activate { entity: click });
+    ui.frames(2);
+    assert_eq!(intents(&mut ui), [Intent::Open { part: 4, link: 3 }]);
+    // Other words on the buttons: the same buttons, the focus stays.
+    let before = entry(&ui, root, Item(4, 3));
+    let mut other = papers("Reeds");
+    let ChargenWindowPart::Buttons { labels, .. } = &mut other.parts[4] else { panic!("buttons") };
+    labels[3] = "Kettledrum".into();
+    show(&mut ui, root, other);
+    assert_eq!((entry(&ui, root, Item(4, 3)), focus(&ui, root)), (before, Some(Item(4, 3))));
+    assert!(ui.text_of(root).contains("Kettledrum"));
+    // A press on the field again, and one types on.
+    let ((pointer, hit), entity) = (pointer_hit(&mut ui), entry(&ui, root, Field(0)));
+    ui.world_mut().trigger(PointerPress { entity, pointer, hit, button: PointerButton::Primary, count: 1 });
+    ui.frames(3);
+    key(&mut ui, KeyCode::KeyX, Key::Character("x".into()));
+    assert!(matches!(intents(&mut ui).last(), Some(Intent::Text { part: 0, value }) if value.contains('x')));
+}
+
+#[test]
+fn a_pad_goes_through_a_question_and_a_form() {
+    let mut ui = windows_ui();
+    let root = ui.open("lockpick", ChargenWindowsScreen::new(question()));
+    ui.frames(3);
+    assert!(ui.text_of(root).contains("It rains.") && !ui.text_of(root).contains("Next"));
+    events(&mut ui);
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    assert_eq!(intents(&mut ui), [Intent::Open { part: 0, link: 1 }]);
+    ui.tap(GamepadButton::East);
+    assert_eq!(intents(&mut ui), [Intent::Back]);
+    show(&mut ui, root, ChargenWindowsModel { start: Some(Item(3, 4)), ..papers("Reeds") });
+    assert_eq!(focus(&ui, root), Some(Item(3, 4)));
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    assert_eq!(intents(&mut ui), [Intent::Done]);
+}
+
+/// A description: longer than a name may be, over several lines, Enter still Done.
+#[test]
+fn a_long_text_has_room_for_more_than_a_line() {
+    let story = "They came over the hill with a drum and no money. ".repeat(4);
+    let about = |value: &str, long| window("about", vec![ChargenWindowPart::Text { title: "About".into(), value: value.into(), suggest: None, long }], true);
+    let height = |long| {
+        let mut ui = windows_ui();
+        let root = ui.open("lockpick", ChargenWindowsScreen::new(about(&story, long)));
+        ui.frames(4);
+        let field = entry(&ui, root, Field(0));
+        events(&mut ui);
+        key(&mut ui, KeyCode::KeyA, Key::Character("a".into()));
+        let typed = intents(&mut ui).last().cloned();
+        key(&mut ui, KeyCode::Enter, Key::Enter);
+        assert_eq!(intents(&mut ui).last(), Some(&Intent::Done));
+        (ui.world().get::<ComputedNode>(field).unwrap().size().y, typed)
+    };
+    let ((line, short), (lines, typed)) = (height(false), height(true));
+    assert!(lines > line * 3.0, "{lines} px, {line} px");
+    let grown = |typed: Option<Intent>| matches!(typed, Some(Intent::Text { value, .. }) if value.len() > story.len());
+    assert!(grown(typed) && !grown(short), "a name takes no more letters");
 }

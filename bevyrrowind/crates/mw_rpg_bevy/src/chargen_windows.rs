@@ -148,6 +148,7 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
             title: called(i),
             value: host.choices.get(&host.flow.steps[i].id).unwrap_or_default().to_owned(),
             suggest: offers(i).then(|| tr(l, "chargen-suggest")),
+            long: false,
         },
         StepKind::PickOne => ChargenWindowPart::List { title: called(i), options: host.options[i].iter().map(|o| o.1.name.clone()).collect(), picked: host.picked(i) },
         StepKind::Review => ChargenWindowPart::Links(links(db, l, host, window)),
@@ -163,10 +164,11 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
         window: shown.id.clone(),
         size: shown.size.map(|(w, h)| [w, h]),
         parts,
+        start: None,
         detail,
         notice: notice(db, l, host, window),
         back: (window > 0).then(|| word(db, l, flow, "back", "chargen-back")),
-        done: if next { word(db, l, flow, "next", "chargen-next") } else { word(db, l, flow, "ok", "chargen-ok") },
+        done: Some(if next { word(db, l, flow, "next", "chargen-next") } else { word(db, l, flow, "ok", "chargen-ok") }),
     }
 }
 

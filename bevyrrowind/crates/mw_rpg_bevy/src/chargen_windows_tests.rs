@@ -87,6 +87,7 @@ fn picks(app: &App, screen: Entity) -> Vec<String> {
     let of = |part| match part {
         ChargenWindowPart::List { options, picked, .. } => picked.map_or_else(|| "-".to_owned(), |p: usize| options[p].clone()),
         ChargenWindowPart::Text { value, .. } => value,
+        ChargenWindowPart::Buttons { labels, .. } => labels.join(", "),
         ChargenWindowPart::Links(links) => links.into_iter().map(|l| l.value).collect::<Vec<_>>().join(", "),
     };
     shown(app, screen).parts.into_iter().map(of).collect()
@@ -146,9 +147,9 @@ fn the_shipped_file_opens_the_tabs_and_one_word_in_it_the_windows() {
 fn the_windows_make_the_same_character_as_the_tabs() {
     let (mut app, screen) = windows();
     let first = shown(&app, screen);
-    assert_eq!((first.window.as_str(), first.back, first.done.as_str()), ("name", None, "Onward"));
+    assert_eq!((first.window.as_str(), first.back, first.done.as_deref()), ("name", None, Some("Onward")));
     let suggest = Some("chargen-suggest".to_owned());
-    assert_eq!(first.parts, [ChargenWindowPart::Text { title: "Called".into(), value: String::new(), suggest }], "nothing typed yet, whatever the quick start is called");
+    assert_eq!(first.parts, [ChargenWindowPart::Text { title: "Called".into(), value: String::new(), suggest, long: false }], "nothing typed yet, whatever the quick start is called");
     assert_eq!(done(&mut app, screen), "name", "an empty name stays");
     assert_eq!(shown(&app, screen).notice, "Say a name.");
     type_name(&mut app, screen, "Ash");
@@ -177,7 +178,7 @@ fn the_windows_make_the_same_character_as_the_tabs() {
     assert_eq!(done(&mut app, screen), "review");
 
     let review = shown(&app, screen);
-    assert_eq!(review.done, "So be it");
+    assert_eq!(review.done.as_deref(), Some("So be it"));
     let ChargenWindowPart::Links(links) = &review.parts[0] else { panic!("the review's lines") };
     assert_eq!(links[0], ChargenLink { label: "Called".into(), value: "Ash".into() });
     assert_eq!(links[1..].iter().map(|l| l.value.as_str()).collect::<Vec<_>>(), ["Hill Folk", "Weaver", "The Kettle"]);
@@ -300,7 +301,7 @@ fn a_word_of_the_buttons_is_a_line_in_the_file() {
     type_name(&mut app, screen, "Ash");
     assert_eq!(done(&mut app, screen), "race");
     let race = shown(&app, screen);
-    assert_eq!((race.done.as_str(), race.back.as_deref()), ("made-up-go", Some("chargen-back")), "left out: ours");
+    assert_eq!((race.done.as_deref(), race.back.as_deref()), (Some("made-up-go"), Some("chargen-back")), "left out: ours");
 }
 
 /// What a pick gives stands under the original's headings, its description nowhere.

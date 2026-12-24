@@ -250,6 +250,10 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "creation window text", open: creation_window_text },
     SizeCase { name: "creation window lists", open: creation_window_lists },
     SizeCase { name: "creation window review", open: creation_window_review },
+    SizeCase { name: "creation window menu", open: creation_window_menu },
+    SizeCase { name: "creation window form", open: creation_window_form },
+    SizeCase { name: "creation window chooser", open: creation_window_chooser },
+    SizeCase { name: "creation window long text", open: creation_window_long_text },
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
     SizeCase { name: "hud", open: hud },
@@ -666,17 +670,46 @@ fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, det
         window: "open".into(),
         size: None,
         parts,
+        start: None,
         detail,
         notice: name(long, 0, "Say who you are."),
         back: Some(pick(long, "Back", LONG_BUTTON)),
-        done: pick(long, "Next", LONG_BUTTON),
+        done: Some(pick(long, "Next", LONG_BUTTON)),
     };
     open(w, "lockpick", ChargenWindowsScreen::new(model))
 }
 
 fn creation_window_text(w: &mut World, long: bool) -> Entity {
-    let field = ChargenWindowPart::Text { title: pick(long, "Moniker", LONG_BUTTON), value: name(long, 0, "Ash"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
-    creation_window(w, long, vec![field], String::new())
+    creation_window(w, long, vec![creation_field(long, false)], String::new())
+}
+
+fn creation_window_long_text(w: &mut World, long: bool) -> Entity {
+    creation_window(w, long, vec![creation_field(long, true)], String::new())
+}
+
+fn creation_field(long: bool, lines: bool) -> ChargenWindowPart {
+    let suggest = (!lines).then(|| pick(long, "Another", LONG_BUTTON));
+    ChargenWindowPart::Text { title: pick(long, "Moniker", LONG_BUTTON), value: name(long, 0, "Ash"), suggest, long: lines }
+}
+
+fn creation_buttons(long: bool, title: &str, count: usize, under: bool) -> ChargenWindowPart {
+    let labels = (0..count).map(|i| name(long, i, "Sort")).collect();
+    ChargenWindowPart::Buttons { title: pick(long, title, LONG_BUTTON), labels, marked: Some(1), under }
+}
+
+/// A text and its answers, as a menu or a question has them.
+fn creation_window_menu(w: &mut World, long: bool) -> Entity {
+    creation_window(w, long, vec![creation_buttons(long, "Which way?", 3, false)], pick(long, "It rains. What now?", &description()))
+}
+
+fn creation_window_form(w: &mut World, long: bool) -> Entity {
+    let column = |title, count| creation_buttons(long, title, count, false);
+    let under = creation_buttons(long, "Moods", 2, true);
+    creation_window(w, long, vec![creation_field(long, false), column("Trade", 1), under, column("Lead", 5), column("Back", 5)], String::new())
+}
+
+fn creation_window_chooser(w: &mut World, long: bool) -> Entity {
+    creation_window(w, long, ["Wood", "Brass", "Strings"].map(|title| creation_buttons(long, title, 9, false)).to_vec(), String::new())
 }
 
 fn creation_window_lists(w: &mut World, long: bool) -> Entity {
