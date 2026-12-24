@@ -28,7 +28,7 @@ use crate::{
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
-    PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
+    PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
     SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
@@ -514,7 +514,10 @@ fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
 }
 
 fn pause(w: &mut World, _: bool) -> Entity {
-    open(w, "pause", PauseMenuScreen::new(PauseMenuModel::default()))
+    let mut model = PauseMenuModel::default();
+    let windows = [PauseChoice::LevelUp, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest];
+    model.aside = windows.map(PauseEntry::new).to_vec();
+    open(w, "pause", PauseMenuScreen::new(model))
 }
 
 fn options(w: &mut World, long: bool) -> Entity {

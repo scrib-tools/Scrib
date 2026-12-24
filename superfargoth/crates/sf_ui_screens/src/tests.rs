@@ -2671,7 +2671,7 @@ fn pause_menu_main_menu_asks_first() {
     let main_menu = parts.entry(PauseChoice::MainMenu).unwrap();
     let [yes, no] = parts.confirm_buttons();
     let overlay = parts.overlay();
-    for _ in 0..5 {
+    for _ in 0..4 {
         ui.tap(GamepadButton::DPadDown);
     }
     assert_eq!(ui.focus(), Some(main_menu));
