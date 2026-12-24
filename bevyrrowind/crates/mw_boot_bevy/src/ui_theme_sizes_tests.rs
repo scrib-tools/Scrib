@@ -53,18 +53,10 @@ const KNOWN_SMALLEST: &[Known] = &[
 
 /// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
 const RESIZED: &[KnownResized] = &[
-    ("carry", "sf-carry-facts", 150, 150, Everyday), // vh screen: its box is a share of the screen, the words are not
-    ("carry", "sf-carry-facts", 150, 150, Long), // vh screen: its box is a share of the screen, the words are not
-    ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
-    ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
     ("main menu classic", "sf-main-menu-title", 150, 150, Long), // pushed out by the entries below it
     ("main menu modern", "sf-main-menu-detail", 150, 100, Long), // vh screen: six long entries are higher than the screen
     ("main menu modern", "sf-main-menu-entry", 150, 100, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 150, 100, Long), // pushed out by the entries below it
-    ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money
-    ("wear", "sf-carry-weight", 150, 150, Long), // as the money
 ];
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
