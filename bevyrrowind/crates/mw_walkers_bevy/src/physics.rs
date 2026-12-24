@@ -737,7 +737,7 @@ pub(crate) fn carry_commands(
         if command.pressed(ActionClass::Light) {
             input.write(CarryInput::Throw(e));
         } else if command.pressed(ActionClass::Guard) {
-            input.write(CarryInput::Drop(e));
+            input.write(CarryInput::PutDown(e));
         }
         let gated_out = gates.into_iter().flat_map(|g| {
             [(!g.can_sprint).then_some(ActionClass::Sprint), (!g.can_roll).then_some(ActionClass::Dodge)].into_iter().flatten()

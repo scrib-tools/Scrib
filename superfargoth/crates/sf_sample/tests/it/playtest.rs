@@ -765,3 +765,27 @@ fn how_often_each_skill_wins() {
         println!("{skill}: {won} of {SEEDS} won ({:.0} %, 95 % interval {:.0} to {:.0} %); a death at tick {} to {}, blows taken {} to {}", p * 100.0, (mid - half) * 100.0, (mid + half) * 100.0, ends[0], ends[ends.len() - 1], taken[0], taken[taken.len() - 1]);
     }
 }
+
+/// A climb is no wall: it walks up the ramp and the stairs to a goal that is only reached over them.
+#[test]
+fn it_walks_up_a_ramp_and_stairs() {
+    // The upper end of each, and the ground before its lower end (levels/start.ron).
+    for (what, before) in [("ramp", "(-6.0, -4.5)"), ("stairs", "(8.0, -7.0)")] {
+        let up = files(&format!(
+            r#"(description: "d", start: Level("start"), seed: 1, skill: "careful", travel: Walk, steps: [
+                (do: "go_to", with: (to: Thing("top of {what}"), near: 0.5, by: [{before}]), limit: 1200)])"#
+        ));
+        let run = as_played("up", &up, Path::new("")).once(host(&up.0, |app| {
+            app.insert_resource(Guide {
+                place: |_, name| match name {
+                    "top of ramp" => Some(bevy::math::DVec3::new(-6.0, 1.3, -9.5)),
+                    "top of stairs" => Some(bevy::math::DVec3::new(8.0, 1.5, -11.2)),
+                    _ => None,
+                },
+                way: |_, _, to| Some(vec![to]),
+            });
+        }));
+        let run = run.expect("every step has its verb");
+        assert_eq!(run.state, State::Passed, "{what}: {}\n{}", run.report.unwrap_or_default(), lines(&run.log));
+    }
+}

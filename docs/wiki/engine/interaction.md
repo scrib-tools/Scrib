@@ -181,7 +181,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
   Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::GrabAt` the prompt's target (`Grab`, the holder's own ray, only when that has no body). While the body's
   `Holder` holds something, `hide_focus` clears the focus (`Focus::carrying`; HUD `<attack> Throw  <interact> Put down`),
-  `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
+  `put_down` turns an interact press into `CarryInput::PutDown` (lowered at 1.5 m/s at most, so pottery stays whole; `Drop` lets it fall), and `mw_walkers_bevy` `carry_commands` turns the tick
   command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
   The free camera keeps the dev keys (hold left mouse, `V`). The developer's plain letters rest in the game: they work in a
   test scene or with `mw.dev.letter_keys` on (`mw_game_core/src/dev_keys.rs`).

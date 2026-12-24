@@ -117,6 +117,34 @@ fn carry_still(w: &mut PhysicsWorld, base: WorldPos, body: BodyId, limits: Holde
     (c, level)
 }
 
+/// Put down it lands slower than a step off a kerb; let go from the same height it falls.
+#[test]
+fn what_is_put_down_is_lowered_not_let_fall() {
+    // The hardest stop of its fall, m/s, until it lies still, and the ticks that took.
+    let lands = |put: bool| {
+        let (mut w, base) = world(PhysicsParams::default());
+        let pot = item(&mut w, base, Vec3::new(0.0, 0.0, -0.8), 0.1, 1.0);
+        let (mut c, _) = carry_still(&mut w, base, pot, HolderLimits::default());
+        assert_eq!(if put { c.put_down(&mut w) } else { c.drop(&mut w) }, Some(pot));
+        let (mut hardest, mut before) = (0.0f32, 0.0);
+        for t in 0..240 {
+            let time = 1.5 + f64::from(t + 1) * DT;
+            c.before_step(&mut w, time);
+            w.step();
+            c.after_step(&mut w);
+            let v = w.velocity(pot).unwrap().0.y;
+            hardest = hardest.max(v - before);
+            before = v;
+        }
+        let height = base.delta(w.pose(pot).unwrap().pos).y as f32;
+        assert!((height - 0.1).abs() < 0.02 && before.abs() < 0.05, "it lies on the ground: {height}, {before}");
+        hardest
+    };
+    let (put, let_go) = (lands(true), lands(false));
+    println!("put down {put:.2} m/s, let go {let_go:.2} m/s");
+    assert!(put < 2.5 && let_go > 4.0, "put down {put}, let go {let_go}");
+}
+
 /// Throws leave at the capped speed and land where a ballistic arc says.
 #[test]
 fn throws_are_capped_and_land_on_the_arc() {
