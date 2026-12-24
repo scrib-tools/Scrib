@@ -17,7 +17,7 @@ use crate::scatter::{Candidate, CandidateKey, CandidateRules, CanopyTargets, Lay
 use crate::scatter_calib::{self, Calibration};
 use crate::scatter_fields::{Fields, GridFields, Suitability};
 use crate::scatter_product::{self, InputsHash};
-use crate::scatter_rocks::{RockCandidate, RockGround, RockKey, RockRules, RockValues, normal_of, norm3, pick, tilted};
+use crate::scatter_rocks::{RockCandidate, RockGround, RockKey, RockRules, RockValues, normal_of, norm3, pick, tier_at, tilted};
 use crate::scatter_species::{Layer, RockContext, RockEntry, SpeciesFile};
 use crate::scatter_stand::StandRules;
 use crate::sites::clearings::{ClearingValues, Clearings};
@@ -194,6 +194,13 @@ impl RockGround for Folder {
     fn unit(&self, x: f64, y: f64) -> Option<&str> {
         self.geology.unit_at(x, y)
     }
+    fn altitude_m(&self, x: f64, y: f64) -> f64 {
+        self.height_m(x, y) - self.tiles.guide().sea_level_m
+    }
+    fn water_distance_m(&self, x: f64, y: f64, cap: f64) -> f64 {
+        let sea = self.fields.sample(x, y).water_distance_m;
+        self.water.distance_within_m(x, y, sea.min(cap)).unwrap_or(sea)
+    }
 }
 
 /// One climate class's trees.
@@ -220,6 +227,9 @@ pub struct RockStats {
     pub per_ha: f64,
     /// Longest axis: p10, p50, p90, p99, max, m.
     pub size_m: [f64; 5],
+    /// Rocks per size tier, largest first; empty without tiers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tiers: Vec<usize>,
 }
 
 /// Measured counts of a product (a function of the folder alone).
@@ -231,7 +241,7 @@ pub struct ScatterStats {
     /// Rocks per ha of each rock unit's land.
     pub rock_units_per_ha: BTreeMap<String, f64>,
     pub species: BTreeMap<String, usize>,
-    /// The calibration's own notes (targets the crowns or the climate do not allow).
+    /// The species file's and the calibration's own notes (targets the crowns or the climate do not allow).
     pub warnings: Vec<String>,
 }
 
@@ -261,7 +271,9 @@ fn measure(f: &Folder, won: &LayerWinners, cal: &Calibration, exclude: Option<&E
     }
     let mut stems = vec![[0usize; 3]; names.len()];
     let mut mix_n: Vec<BTreeMap<&str, usize>> = vec![BTreeMap::new(); names.len()];
-    let mut out = ScatterStats { land_ha: r3(land.iter().sum()), warnings: cal.warnings.clone(), ..Default::default() };
+    let mut out = ScatterStats { land_ha: r3(land.iter().sum()), ..Default::default() };
+    out.warnings = f.file.warnings();
+    out.warnings.extend(cal.warnings.iter().cloned());
     for s in &f.file.species {
         out.species.insert(s.name.clone(), 0);
     }
@@ -308,7 +320,14 @@ fn measure(f: &Folder, won: &LayerWinners, cal: &Calibration, exclude: Option<&E
     for (context, name) in [(RockContext::Talus, "talus"), (RockContext::Outcrop, "outcrop"), (RockContext::Field, "field")] {
         let mut s: Vec<f64> = won.rocks.iter().filter(|r| r.key.context == context).map(|r| r.size_m).collect();
         let size_m = [0.1, 0.5, 0.9, 0.99, 1.0].map(|q| r3(super::quantile(&mut s, q)));
-        out.rocks.insert(name.into(), RockStats { count: s.len(), per_ha: r3(s.len() as f64 / out.land_ha.max(1e-9)), size_m });
+        let mut tiers = Vec::new();
+        if let Some(row) = f.file.rocks.get(&context) {
+            tiers = vec![0; row.tiers.len()];
+            for t in won.rocks.iter().filter(|r| r.key.context == context).filter_map(|r| tier_at(&f.file, f, r)) {
+                tiers[t] += 1;
+            }
+        }
+        out.rocks.insert(name.into(), RockStats { count: s.len(), per_ha: r3(s.len() as f64 / out.land_ha.max(1e-9)), size_m, tiers });
     }
     for (u, ha) in unit_land {
         let n = won.rocks.iter().filter(|r| f.geology.unit_at(r.pos[0], r.pos[1]) == Some(u)).count();
@@ -439,6 +458,17 @@ pub struct Rock {
     pub sink: f64,
 }
 
+/// Instances per budget group (rocks, canopy, understorey, ground plants): what the load cut takes from a bake.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CutCounts {
+    /// In the product.
+    pub baked: [usize; 4],
+    /// Left by the stand cap and `scatter.budget`; the rocks of a `keep` tier always.
+    pub kept: [usize; 4],
+    /// Of those kept, the ones within the full radius of the focus, kept whatever the budget says.
+    pub inside: [usize; 4],
+}
+
 /// A world folder's `scatter/` product, ready to pose.
 pub struct WorldScatter {
     pub won: LayerWinners,
@@ -545,26 +575,33 @@ impl WorldScatter {
         })
     }
 
-    /// Everything `prm`'s load values keep (stand cap, full radius, `scatter.budget`), posed.
+    /// Everything `prm`'s load values keep (stand cap, full radius, `scatter.budget`), posed, and the counts of that cut.
     #[must_use]
-    pub fn place(&self, prm: &Params) -> (Vec<Plant>, Vec<Rock>) {
-        let cut = budget_cut_load(&self.won, prm);
+    pub fn place(&self, prm: &Params) -> (Vec<Plant>, Vec<Rock>, CutCounts) {
+        let cut = budget_cut_load(&self.won, prm, Some((&self.folder.file, &self.folder)));
+        let rocks = cut.rocks.iter().filter(|k| **k).count();
+        let mut n = CutCounts { baked: [self.won.rocks.len(), 0, 0, 0], kept: [rocks, 0, 0, 0], inside: cut.inside };
+        for (c, k) in self.won.plants.iter().zip(&cut.plants) {
+            let group = 1 + c.key.layer as usize;
+            n.baked[group] += 1;
+            n.kept[group] += usize::from(*k);
+        }
         let plants = self.won.plants.iter().zip(cut.plants).filter(|(_, k)| *k).map(|(c, _)| self.plant(c)).collect();
         let rocks = self.won.rocks.iter().zip(cut.rocks).filter(|(_, k)| *k).filter_map(|(c, _)| self.rock(prm, c)).collect();
-        (plants, rocks)
+        (plants, rocks, n)
     }
 
     /// [`WorldScatter::place`] with `prm.start_clear_m` of free ground round `start` (x, y): a crown or a block that
-    /// reaches into it is left out, whatever the bake put there.
+    /// reaches into it is left out, whatever the bake put there (the counts are the cut's, before that).
     #[must_use]
-    pub fn place_from(&self, prm: &Params, start: Option<[f64; 2]>) -> (Vec<Plant>, Vec<Rock>) {
-        let (mut plants, mut rocks) = self.place(prm);
+    pub fn place_from(&self, prm: &Params, start: Option<[f64; 2]>) -> (Vec<Plant>, Vec<Rock>, CutCounts) {
+        let (mut plants, mut rocks, n) = self.place(prm);
         if let Some(s) = start {
             let free = |p: [f64; 3], r: f64| (p[0] - s[0]).hypot(p[1] - s[1]) >= r + prm.start_clear_m;
             plants.retain(|p| free(p.pos, p.crown_m));
             rocks.retain(|r| free(r.pos, r.size_m / 2.0));
         }
-        (plants, rocks)
+        (plants, rocks, n)
     }
 }
 
@@ -601,11 +638,12 @@ pub fn summary(s: &ScatterStats) -> String {
         let _ = writeln!(o, "{n:<22}{:>8.0}{:>8.0}{:>8.1}{:>8.1}{:>8.1}{:>6.0}%  {}{}", c.land_ha, c.target_per_ha, c.canopy_per_ha, c.understorey_per_ha, c.ground_per_ha, c.open_share * 100.0, m.join(", "), if c.ceiling { " [crown ceiling]" } else { "" });
     }
     for (n, r) in &s.rocks {
-        let _ = writeln!(o, "rocks {n:<8}{:>9} {:>7.2}/ha  size p10 {:.2} p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} m", r.count, r.per_ha, r.size_m[0], r.size_m[1], r.size_m[2], r.size_m[3], r.size_m[4]);
+        let tiers = if r.tiers.is_empty() { String::new() } else { format!("  per size tier {:?}", r.tiers) };
+        let _ = writeln!(o, "rocks {n:<8}{:>9} {:>7.2}/ha  size p10 {:.2} p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} m{tiers}", r.count, r.per_ha, r.size_m[0], r.size_m[1], r.size_m[2], r.size_m[3], r.size_m[4]);
     }
     let _ = writeln!(o, "rocks/ha by unit {:?}\nplants {:?}", s.rock_units_per_ha, s.species);
     for w in &s.warnings {
-        let _ = writeln!(o, "calibration: {w}");
+        let _ = writeln!(o, "note: {w}");
     }
     o
 }

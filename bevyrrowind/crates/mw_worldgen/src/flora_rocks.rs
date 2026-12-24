@@ -47,9 +47,10 @@ use sf_rockgen::placed::model_id;
 use sf_vfs::VfsPath;
 use sf_world::{ModelInfo, Placement, PlacementFlags, PlacementId, RecordRef};
 use sf_worldgen::geology::{GeologyGrid, GeologyTable};
-use sf_worldgen::scatter::Params;
+use sf_worldgen::scatter::{Params, WaterMask};
+use sf_worldgen::scatter_fields::Fields;
 use sf_worldgen::scatter_rocks::{RockCandidate, RockGround, RockKey, RockValues, pick};
-use sf_worldgen::scatter_species::{RockEntry, SpeciesFile};
+use sf_worldgen::scatter_species::{EntryPlace, RockEntry, SpeciesFile};
 
 use super::{FloraRun, Grid, Learned, World};
 use crate::{DumpError, RegionMap};
@@ -112,6 +113,7 @@ pub fn rock_entries(learned: &mut Learned, regions: &RegionMap, geology: &Geolog
                 scale_min: f64::from(s.scale[0]),
                 scale_max: f64::from(s.scale[1]),
                 weight,
+                place: EntryPlace::default(),
             };
             // The unit's lists, then each regime's own (RG-9k): a regime list replaces the unit's, so it takes the
             // pack's rocks too.
@@ -160,6 +162,8 @@ pub struct Ground<'a> {
     geology: Option<&'a GeologyGrid>,
     /// Per region legend index, its default unit (used without a geology product).
     defaults: Vec<Option<String>>,
+    /// The guide's fields (sea distance) and inland water; without them the ground has no water near.
+    water: Option<(&'a dyn Fields, &'a WaterMask)>,
 }
 
 impl<'a> Ground<'a> {
@@ -195,7 +199,13 @@ impl<'a> Ground<'a> {
                 best.map(|(u, _)| u.clone())
             })
             .collect();
-        Ok(Self { world, geology, defaults })
+        Ok(Self { world, geology, defaults, water: None })
+    }
+
+    /// The same ground beside the water of the guide.
+    #[must_use]
+    pub fn with_water(self, fields: &'a dyn Fields, water: &'a WaterMask) -> Self {
+        Self { water: Some((fields, water)), ..self }
     }
 
     fn guide(&self) -> &Grid<'a> {
@@ -226,6 +236,16 @@ impl RockGround for Ground<'_> {
             Some(g) => g.unit_at(x, y),
             None => self.defaults.get(usize::from(self.world.region(x, y)?))?.as_deref(),
         }
+    }
+
+    fn altitude_m(&self, x: f64, y: f64) -> f64 {
+        self.height_m(x, y) - self.world.tiles.guide().sea_level_m
+    }
+
+    fn water_distance_m(&self, x: f64, y: f64, cap: f64) -> f64 {
+        let Some((fields, water)) = self.water else { return f64::INFINITY };
+        let sea = fields.sample(x, y).water_distance_m;
+        water.distance_within_m(x, y, sea.min(cap)).unwrap_or(sea)
     }
 }
 

@@ -37,6 +37,11 @@ fn facts(dir: &Path) {
     let t0 = std::time::Instant::now();
     let out = placements(&ws, &prm, Some([x, y]), Some(&libs()), &HashMap::new());
     println!("load {load_s:.2} s, place {:.2} s, dropped {}", t0.elapsed().as_secs_f64(), out.dropped);
+    println!("the budget keeps {}", out.cut_line());
+    for ((_, list), (&baked, &kept)) in out.lists.iter().zip(out.cut.baked.iter().zip(&out.cut.kept)) {
+        assert!(list.len() <= kept && kept <= baked && baked > 0);
+    }
+    assert!(out.cut_line().starts_with(&format!("rocks {} of {} ({} near), canopy ", out.cut.kept[0], ws.won.rocks.len(), out.cut.inside[0])));
 
     let slope = (g(x + 2.0, y) - g(x - 2.0, y)).hypot(g(x, y + 2.0) - g(x, y - 2.0)).atan2(4.0).to_degrees();
     println!("start {x:.0} {y:.0}: guide {guide_z:.1} m, shown {:.1} m, slope over 4 m {slope:.1} deg", g(x, y));
