@@ -35,6 +35,11 @@ pub const GRAVITY: f32 = 9.81;
 /// frequency by ≤ 5 % and is far longer than any period anyone watches for.
 pub const REPEAT_PERIOD: f64 = 256.0;
 
+/// The dimensionless fetch `g F / U²` at which the spectrum's height is that of a fully developed sea, `Hs = 0.21 U²/g` (Stewart,
+/// Introduction to Physical Oceanography 16.4; `docs/reviews/storm-sea-diagnosis-2026-12-21.md` section 2). JONSWAP alone grows
+/// with the fetch for ever. Solved from this file's own integral (`a_developed_sea_stops_growing` in `long_swell_tests.rs`).
+pub const DEVELOPED_FETCH: f64 = 9827.0; // tunables: const (physics: where the wind has no more to give)
+
 /// Wind input for the spectrum: the 10 m wind speed and the direction the wind blows toward. A host
 /// feeds the weather's mean wind through [`crate::SeaWind`] (W-WIND), which low-passes it and blends
 /// sea states of one seed.
@@ -52,6 +57,10 @@ pub struct SpectrumParams {
     pub wind: WindInput,
     /// Fetch: open water upwind, metres (JONSWAP).
     pub fetch: f32,
+    /// The sea stops growing once it is fully developed for its wind ([`DEVELOPED_FETCH`]): a longer fetch then changes nothing.
+    /// Off: the bare JONSWAP, too high for a light wind over a long fetch.
+    #[serde(default)]
+    pub developed: bool,
     /// Water depth for TMA and finite-depth dispersion, metres. `None` = deep water.
     pub depth: Option<f32>,
     /// Amplitude scale; 1 is the physical spectrum.
@@ -68,6 +77,7 @@ impl Default for SpectrumParams {
                 toward: Vec2::X,
             },
             fetch: 100_000.0,
+            developed: false,
             depth: None,
             amplitude: 1.0,
             choppiness: 0.8,
@@ -76,11 +86,24 @@ impl Default for SpectrumParams {
 }
 
 impl SpectrumParams {
+    /// The fetch the spectrum is worked out with, metres: [`Self::fetch`], cut where the sea is fully developed.
+    pub fn effective_fetch(&self) -> f64 {
+        let (u, f) = (f64::from(self.wind.speed.max(0.1)), f64::from(self.fetch.max(1.0)));
+        if self.developed { f.min(DEVELOPED_FETCH * u * u / f64::from(GRAVITY)) } else { f }
+    }
+
+    /// Expected significant wave height, `4 √m0`, of the waves the cascades hold (from the longest tile down), metres.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn expected_height(&self, cascades: &Cascades) -> f32 {
+        let k_lo = TAU64 / f64::from(cascades.size(0));
+        (4.0 * self.band_variance(k_lo, 50.0).max(0.0).sqrt()) as f32 * self.amplitude
+    }
+
     /// JONSWAP peak angular frequency (rad/s).
     pub fn omega_peak(&self) -> f64 {
         let (u, f, g) = (
             f64::from(self.wind.speed.max(0.1)),
-            f64::from(self.fetch.max(1.0)),
+            self.effective_fetch(),
             f64::from(GRAVITY),
         );
         22.0 * (g * g / (u * f)).powf(1.0 / 3.0)
@@ -125,7 +148,7 @@ impl SpectrumParams {
         }
         let (u, f, g) = (
             f64::from(self.wind.speed.max(0.1)),
-            f64::from(self.fetch.max(1.0)),
+            self.effective_fetch(),
             f64::from(GRAVITY),
         );
         let alpha = 0.076 * (u * u / (f * g)).powf(0.22);
@@ -229,6 +252,10 @@ pub struct Cascades {
 /// Default tile sizes (water.md "Ocean surface"): 256, 64, 16, 4 m.
 pub const DEFAULT_CASCADES: [u32; 4] = [256, 64, 16, 4];
 
+/// Tile sizes with room for a storm's long waves: only the first differs, so every shorter wave keeps its tile and its noise.
+/// 512 m holds 99.7 % of the height of a 30 m/s sea over 300 km (peak 262 m); 256 m cuts it.
+pub const LONG_CASCADES: [u32; 4] = [512, 64, 16, 4];
+
 /// Default band boundary divisor.
 pub const DEFAULT_SPLIT: u32 = 2;
 
@@ -255,6 +282,19 @@ impl Cascades {
             sizes: sizes.to_vec(),
             split: DEFAULT_SPLIT,
         })
+    }
+
+    /// [`LONG_CASCADES`].
+    #[must_use]
+    pub fn long() -> Self {
+        Self { sizes: LONG_CASCADES.to_vec(), split: DEFAULT_SPLIT }
+    }
+
+    /// Grid of the CPU twin for these tiles: the first cascade's texel stays as wide as on the default tiles, so that its shortest
+    /// waves are as high on the CPU as the GPU draws them.
+    pub fn twin_resolution(&self) -> usize {
+        let wider = self.sizes.first().map_or(1, |s| (s / DEFAULT_CASCADES[0]).max(1));
+        crate::TWIN_RESOLUTION * wider as usize
     }
 
     /// Same tiles, band boundary at `size(i + 1) / split` (a power of two).

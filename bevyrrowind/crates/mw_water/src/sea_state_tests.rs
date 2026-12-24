@@ -75,7 +75,7 @@ fn curve_is_monotone_even_when_edited_out_of_order() {
 fn fetch_tunable_and_classic_arm() {
     assert!((SEA_FETCH_M.default_value() - 50_000.0).abs() < 1e-3);
     let (lo, hi) = SEA_FETCH_M.bounds().expect("a ranged number");
-    assert!((lo - 5_000.0).abs() < 1e-3 && (hi - 200_000.0).abs() < 1e-3);
+    assert!((lo - 5_000.0).abs() < 1e-3 && (hi - 1_000_000.0).abs() < 1e-3);
     assert!((CLASSIC_FETCH_M - 20_000.0).abs() < 1e-3);
     // Every tunable of the module is in the catalog list, the points in curve order.
     assert_eq!(TUNABLES.len(), 1 + CURVE_POINTS);

@@ -88,6 +88,7 @@ mod shafts_tests;
 pub mod far_waves;
 #[cfg(test)]
 mod far_waves_gpu_tests;
+pub mod long_swell;
 pub mod whitecaps;
 #[cfg(test)]
 mod whitecaps_gpu_tests;
@@ -235,6 +236,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam_field::WATER_FOAM_CONTACT_RATE,
     &foam_field::WATER_FOAM_CONTACT_COVER,
     &foam_field::WATER_FOAM_CONTACT_SLOPE,
+    &long_swell::WATER_SEA_LONG_SWELL,
     &whitecaps::WATER_WHITECAPS,
     &whitecaps::WATER_WHITECAPS_THRESHOLD,
     &whitecaps::WATER_WHITECAPS_GAIN,
@@ -918,6 +920,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<H0Cache>()
             .init_resource::<WaterWaveHeight>()
             .init_resource::<WaterLook>()
+            .init_resource::<long_swell::LongSwellSettings>()
             .init_resource::<whitecaps::WhitecapSettings>()
             .init_resource::<far_waves::FarWaveSettings>()
             .init_resource::<WaterShoreInput>()
@@ -957,7 +960,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, (follow_wind, whitecaps::follow_choppiness, upload_spectrum).chain(), upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow, level_map::size_images, level_map::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, (follow_wind, long_swell::follow, whitecaps::follow_choppiness, upload_spectrum).chain(), upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow, level_map::size_images, level_map::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);

@@ -73,11 +73,10 @@ fn water(cascades: &Cascades, levels: u32) -> WaterParams {
 }
 
 /// The drawn offsets at (x, z, distance) for each of `levels` (the displacement's levels made and read).
-fn drawn(points: &[[f32; 4]], levels: &[u32]) -> Option<Vec<Vec<[f32; 4]>>> {
+fn drawn((sea, cascades): &(SpectrumParams, Cascades), points: &[[f32; 4]], levels: &[u32]) -> Option<Vec<Vec<[f32; 4]>>> {
     use wgpu::{BindingResource as R, BufferUsages as B, TextureFormat as F, TextureUsages as U};
     let adapter = crate::foam_gpu_tests::adapter()?;
     let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
-    let (sea, cascades) = sea();
     let count = cascades.len() as u32;
     let mips = crate::wave_mips(N as usize);
     let texture = |layers, mip_level_count, format, usage| {
@@ -89,7 +88,7 @@ fn drawn(points: &[[f32; 4]], levels: &[u32]) -> Option<Vec<Vec<[f32; 4]>>> {
     };
     let h0 = texture(8, 1, F::Rgba32Float, U::TEXTURE_BINDING | U::COPY_DST);
     for c in 0..cascades.len() {
-        let data: Vec<u8> = H0::generate(&sea, &cascades, c, N as usize, 7).gpu_texels(&sea).iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        let data: Vec<u8> = H0::generate(sea, cascades, c, N as usize, 7).gpu_texels(sea).iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: 0, y: 0, z: c as u32 }, ..h0.as_image_copy() };
         queue.write_texture(to, &data, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(N * 16), rows_per_image: Some(N) }, wgpu::Extent3d { width: N, height: N, depth_or_array_layers: 1 });
     }
@@ -98,7 +97,7 @@ fn drawn(points: &[[f32; 4]], levels: &[u32]) -> Option<Vec<Vec<[f32; 4]>>> {
     let buffer = |contents: &[u8], usage| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
     let storage = |size, usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
     let spec = storage(u64::from(N * N) * 4 * 32, B::STORAGE);
-    let sizes = water(&cascades, 1).sizes;
+    let sizes = water(cascades, 1).sizes;
     let fft = FftUniform { sizes, n: N, log_n: N.trailing_zeros(), skip: u32::MAX, count, cycles_t: (T / REPEAT_PERIOD) as f32, choppiness: sea.choppiness, blend: 1.0 };
     let fft = buffer(&bytes(&fft), B::UNIFORM);
     let pipeline = |path: &str, entry| {
@@ -138,7 +137,7 @@ fn drawn(points: &[[f32; 4]], levels: &[u32]) -> Option<Vec<Vec<[f32; 4]>>> {
     let (all, sample) = (view(&disp, None), pipeline("far_waves_test", "main"));
     let mut outs = Vec::new();
     for l in levels {
-        let (uniform, out) = (buffer(&bytes(&water(&cascades, *l)), B::UNIFORM), storage(size, B::STORAGE | B::COPY_SRC));
+        let (uniform, out) = (buffer(&bytes(&water(cascades, *l)), B::UNIFORM), storage(size, B::STORAGE | B::COPY_SRC));
         run(&sample, vec![(0, uniform.as_entire_binding()), (1, R::TextureView(&all)), (2, R::Sampler(&linear)), (3, input.as_entire_binding()), (4, out.as_entire_binding())], [(points.len() as u32).div_ceil(64), 1, 1]);
         outs.push(out);
     }
@@ -179,7 +178,7 @@ fn the_far_sea_stands_as_high_as_its_vertices_carry() {
         }
     }
     let on = FarWaveSettings { on: true }.levels(N as usize);
-    let Some(maps) = drawn(&points, &[on, FarWaveSettings { on: false }.levels(N as usize)]) else {
+    let Some(maps) = drawn(&sea(), &points, &[on, FarWaveSettings { on: false }.levels(N as usize)]) else {
         eprintln!("no wgpu adapter; skipping the far waves test");
         return;
     };
@@ -204,6 +203,28 @@ fn the_far_sea_stands_as_high_as_its_vertices_carry() {
             assert!(off < 0.1 * hs, "{d} m: off is not the flat sea it was: {off} m");
         }
     }
+}
+
+/// Storm sea slice 4: the 512 m tile on the GPU. A 26 m/s sea over 300 km is drawn as high as its spectrum says (9 m), near and at 500 m.
+#[test]
+fn a_storm_stands_at_its_spectrums_height() {
+    const SIDE: u32 = 64;
+    let sea = SpectrumParams { wind: WindInput { speed: 26.0, ..SpectrumParams::default().wind }, fetch: 300_000.0, developed: true, ..SpectrumParams::default() };
+    let tiles = Cascades::long();
+    let grid = |d: f32| (0..SIDE * SIDE).map(move |i| [(i % SIDE) as f32 / SIDE as f32 * 512.0 + 0.3, (i / SIDE) as f32 / SIDE as f32 * 512.0 + 0.7, d, 0.0]);
+    let points: Vec<[f32; 4]> = grid(1.0).chain(grid(500.0)).collect();
+    let Some(maps) = drawn(&(sea, tiles.clone()), &points, &[FarWaveSettings { on: true }.levels(N as usize)]) else {
+        eprintln!("no wgpu adapter; skipping the storm test");
+        return;
+    };
+    // This seed's own height over the whole tile and time: its few long waves make it stray from the expected one.
+    let seed = 4.0 * (0..4).map(|c| H0::generate(&sea, &tiles, c, N as usize, 7).realized_variance()).sum::<f64>().sqrt() as f32;
+    let expected = sea.expected_height(&tiles);
+    let [near, far] = [0, 1].map(|k| 4.0 * rms(maps[0][k * (SIDE * SIDE) as usize..(k + 1) * (SIDE * SIDE) as usize].iter().map(|p| p[1])));
+    println!("26 m/s over 300 km: expected Hs {expected:.2} m, this seed {seed:.2} m, drawn near {near:.2} m, at 500 m {far:.2} m");
+    assert!(expected > 8.5, "{expected}");
+    assert!((near / seed - 1.0).abs() < 0.1, "{near} m drawn, {seed} m in the spectrum");
+    assert!(far > 0.9 * near, "{far} m at 500 m, {near} m near");
 }
 
 /// Off makes and reads level 0 alone, as before; on, the levels the images have.

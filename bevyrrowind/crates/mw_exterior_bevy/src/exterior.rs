@@ -2097,6 +2097,7 @@ fn sea_wind(
     weather: Option<Res<sf_weather_bevy::CurrentWeather>>,
     sea: Option<ResMut<mw_environment_bevy::water::WaterWind>>,
     state: Option<Res<mw_environment_bevy::water::SeaState>>,
+    spectrum: Option<Res<sf_water_bevy::OceanSpectrum>>,
     mut committed: Local<Option<[u32; 3]>>,
 ) {
     let Some(mut sea) = sea else { return };
@@ -2125,7 +2126,7 @@ fn sea_wind(
         return;
     }
     let (mid, wander) = weather.as_deref().map_or((f32::NAN, f32::NAN), |w| (w.frame.wind_mid_speed, w.frame.wind().velocity.length()));
-    let (fetch, hs) = state.map_or((f32::NAN, f32::NAN), |s| (s.fetch(), s.expected_hs(now.0)));
+    let (fetch, hs) = state.zip(spectrum.as_deref()).map_or((f32::NAN, f32::NAN), |(s, sea)| (s.fetch(), s.expected_hs(now.0, sea)));
     info!(
         "water: sea state weather {mid:.1} m/s (wandering {wander:.1}) -> sea {:.1} m/s toward ({:.2}, {:.2}), fetch {:.0} km, expected Hs {hs:.2} m",
         now.0,

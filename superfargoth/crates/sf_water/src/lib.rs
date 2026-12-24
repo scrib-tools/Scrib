@@ -51,6 +51,8 @@ mod rayengine_foam_tests;
 pub mod records;
 pub mod sea_wind;
 #[cfg(test)]
+mod long_swell_tests;
+#[cfg(test)]
 mod sea_wind_tests;
 pub mod shafts;
 #[cfg(test)]
@@ -102,7 +104,7 @@ pub use records::{
 pub use sea_wind::{SeaTransition, SeaWind, SeaWindSettings, wind_input};
 pub use shore::{OpticsMap, ShoreField, ShoreSettings, ShoreStats, SurfFoam, SurfShape, WetMask};
 pub use shore_waves::{ShoreWave, ShoreWaves, SurfFoamInput, SurfFoamTerms, SurfLife, shore_foam_weight, surf_birth, surf_envelope, surf_foam, surf_life, swash_edge};
-pub use spectrum::{Cascades, DEFAULT_CASCADES, GRAVITY, H0, REPEAT_PERIOD, SpectrumParams, WindInput};
+pub use spectrum::{Cascades, DEFAULT_CASCADES, DEVELOPED_FETCH, GRAVITY, H0, LONG_CASCADES, REPEAT_PERIOD, SpectrumParams, WindInput};
 pub use mirror::{LevelPoint, MirrorPlane, WaterLevels, mirror_plane, mirror_share};
 pub use sspr::{PlaneCandidate, nearest_plane, reflection_plane};
 // Renamed at the root: `Medium` would clash with the `medium` module (camera medium).

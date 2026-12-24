@@ -20,7 +20,7 @@ const SOURCE: Source = Source::Industry("per-weather authored sea state (storm-s
 /// `water.sea_fetch_m`: open water upwind of the sea state (JONSWAP fetch). 50 km lets the storm's
 /// 16 m/s reach Hs 2.2 m, λp 52 m; the clear sea stays ~0.4 m.
 pub const SEA_FETCH_M: Def<f32> = def!(float "water.sea_fetch_m" = 50_000.0)
-    .range(5_000.0, 200_000.0)
+    .range(5_000.0, 1_000_000.0)
     .unit(Unit::Meters)
     .help("Open-sea fetch of the wave spectrum (JONSWAP), m: longer = higher, longer waves for the same wind")
     .source(SOURCE)
@@ -157,8 +157,5 @@ pub fn expected_hs(wind: f32, fetch: f32) -> f32 {
         fetch,
         ..sf_water::SpectrumParams::default()
     };
-    let k_lo = std::f64::consts::TAU / f64::from(sf_water::DEFAULT_CASCADES[0]);
-    #[allow(clippy::cast_possible_truncation)]
-    let hs = (4.0 * p.band_variance(k_lo, 50.0).max(0.0).sqrt()) as f32;
-    hs
+    p.expected_height(&sf_water::Cascades::default())
 }

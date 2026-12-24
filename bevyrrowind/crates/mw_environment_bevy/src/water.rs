@@ -27,7 +27,7 @@ use mw_water::{optics, optics_records, MwWaterSource, WaterIni};
 use mw_world::ids;
 use sf_records::RecordDb;
 use sf_terrain_bevy::{TerrainHeightsMap, TerrainOrigin, TerrainSystems};
-use sf_water::{BedHeights, Cascades, WaterQuery, OpticsMap, SeaWind, SeaWindSettings, ShoreField, ShoreSettings, ShoreWaves, WaterSource, WaterWorld, WaveTwin, WetMask, WindInput, WorldspaceWater, TWIN_RESOLUTION};
+use sf_water::{BedHeights, Cascades, WaterQuery, OpticsMap, SeaWind, SeaWindSettings, ShoreField, ShoreSettings, ShoreWaves, WaterSource, WaterWorld, WaveTwin, WetMask, WindInput, WorldspaceWater};
 use sf_water_bevy::{
     OceanSpectrum, OceanSurface, WaterCamera, WaterFrame, WaterLook, WaterPlugin, WaterQuality, WaterReflections, WaterRegionsInput, WaterShoreInput,
     WaterLightTransmittance, WaterMediums, WaterSurface, WaterSystems,
@@ -656,7 +656,7 @@ pub(crate) fn bind_foam(app: &mut App) {
 }
 
 /// The sea's whitecaps, the sharpness of its crests (`water.whitecaps*`, `water.choppiness`) and its waves far out
-/// (`water.sea_far_waves`), live into `WhitecapSettings` and `FarWaveSettings`.
+/// (`water.sea_far_waves`) and its long swell (`water.sea_long_swell`), live into their settings.
 fn bind_whitecaps(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::whitecaps::{self as w, WhitecapSettings as S};
@@ -666,6 +666,7 @@ fn bind_whitecaps(app: &mut App) {
     let _decay = app.add_tunable(&w::WATER_WHITECAPS_DECAY_S).bind_resource(|s: &mut S, v| s.decay_s = v);
     let _chop = app.add_tunable(&w::WATER_CHOPPINESS).bind_resource(|s: &mut S, v| s.choppiness = v);
     let _far = app.add_tunable(&sf_water_bevy::far_waves::WATER_SEA_FAR_WAVES).bind_resource(|s: &mut sf_water_bevy::far_waves::FarWaveSettings, v| s.on = v);
+    let _long = app.add_tunable(&sf_water_bevy::long_swell::WATER_SEA_LONG_SWELL).bind_resource(|s: &mut sf_water_bevy::long_swell::LongSwellSettings, v| s.on = v);
 }
 
 /// Binds the reacting water's tunables (`water.reactive*`, RF-5).
@@ -805,7 +806,7 @@ pub fn add(
         resolved
     });
     let mut water = WorldspaceWater::new(bodies);
-    water.set_waves(Some(WaveTwin::new(&params, &cascades, SEED, 1, TWIN_RESOLUTION)));
+    water.set_waves(Some(WaveTwin::new(&params, &cascades, SEED, 1, cascades.twin_resolution())));
     let mut world = WaterWorld::new();
     world.insert(place.worldspace.clone(), water);
     // Optics table in `mw_water::optics_index` order (sea, coastal, swamp, ash, north, interior).
@@ -1091,7 +1092,7 @@ pub(crate) fn step(place: Res<SeaPlace>, time: Res<Time<Fixed>>, spectrum: Res<O
         sync.spectrum = s.clone();
         sync.settings = settings;
         if let Some(ws) = water.world.get_mut(exterior) {
-            ws.set_waves(Some(WaveTwin::blended(&from, &s.params, &s.cascades, s.seed, 1, TWIN_RESOLUTION)));
+            ws.set_waves(Some(WaveTwin::blended(&from, &s.params, &s.cascades, s.seed, 1, s.cascades.twin_resolution())));
         }
     }
     let w = spectrum.weight(t);
@@ -1229,9 +1230,10 @@ impl SeaState {
         mw_water::sea_state::weather_sea_wind(valid, direction, mid_speed).map(|v| self.sea_velocity(v))
     }
 
-    /// Expected Hs of a sea wind `sea_speed` (m/s) on [`Self::fetch`], m (the sea state log line).
-    pub fn expected_hs(&self, sea_speed: f32) -> f32 {
-        mw_water::sea_state::expected_hs(sea_speed, self.fetch())
+    /// Expected Hs of a sea wind `sea_speed` (m/s) on [`Self::fetch`] with the tiles and the growth of `sea`, m (the sea state log line).
+    pub fn expected_hs(&self, sea_speed: f32, sea: &OceanSpectrum) -> f32 {
+        let wind = WindInput { speed: sea_speed, ..sea.params.wind };
+        sf_water::SpectrumParams { wind, fetch: self.fetch(), ..sea.params }.expected_height(&sea.cascades)
     }
 }
 
@@ -1424,18 +1426,20 @@ mod tests {
     #[test]
     fn whitecap_tunables_bind_live() {
         use sf_water_bevy::far_waves::FarWaveSettings;
+        use sf_water_bevy::long_swell::LongSwellSettings;
         use sf_water_bevy::whitecaps::WhitecapSettings;
         let mut app = App::new();
-        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>().init_resource::<FarWaveSettings>();
+        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>().init_resource::<FarWaveSettings>().init_resource::<LongSwellSettings>();
         super::bind_whitecaps(&mut app);
         app.update();
         assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings::default(), "defaults bound");
-        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1"), ("water.sea_far_waves", "off")] {
+        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1"), ("water.sea_far_waves", "off"), ("water.sea_long_swell", "off")] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
         app.update();
         assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings { on: false, threshold: 0.5, gain: 8.0, decay_s: 4.0, choppiness: 1.0 });
         assert_eq!(*app.world().resource::<FarWaveSettings>(), FarWaveSettings { on: false });
+        assert_eq!(*app.world().resource::<LongSwellSettings>(), LongSwellSettings { on: false });
     }
 
     /// RF-5: `water.reactive.*` reach `WaterReactiveSettings`, live; the reacting water is on by default.

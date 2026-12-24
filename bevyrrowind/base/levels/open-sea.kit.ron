@@ -13,6 +13,8 @@ Kit(
     ]),
     ( name: "Sea", rows: [
       Toggle( id: "far-waves", label: "Waves far out (off: flat after a few hundred metres, as in the game)", tunable: "water.sea_far_waves" ),
+      Toggle( id: "long-swell", label: "Room for a storm (off: long waves are cut short, as in the game)", tunable: "water.sea_long_swell" ),
+      Slider( id: "sea-fetch", label: "How far the wind has blown over open sea", tunable: "water.sea_fetch_m", min: 5000, max: 600000, step: 5000, unit: "m" ),
       Slider( id: "sea-wind", label: "The sea's wind", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
     ]),
   ],
@@ -22,6 +24,7 @@ Kit(
       "With the wind raised, do more of the crests break; with it at 0, do they stop?",
       "Does the toggle take them away and bring them back at once?",
       "With 'Waves far out' on, does the swell go on toward the horizon, without flicker or crawling far off?",
+      "With 'Room for a storm' on and the wind at 25, is it a storm sea: long, high hills of water, and not only a scaled-up breeze?",
     ]),
   ],
 )
