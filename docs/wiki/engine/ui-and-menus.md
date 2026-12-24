@@ -46,7 +46,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
 - **Books, notes and the journal** cover the screen as open paper on a dark ground, in shares of its height; letters 2.2vh (the sheet's `font-size` on
   the paper). Journal: `sf_ui_screens/src/journal/book.rs` (`JournalLayout::Screen`: tabs and Back above; `Book`: on a page in the world, ribbons); a list lies on the left page. Books:
-  `mw_rpg_bevy/src/reading.rs` around `RichReader::filling` (page number, no turning buttons on one view, the wheel turns).
+  `sf_ui_screens/src/reading.rs` `spawn_reading`, which the game calls, around `RichReader::filling` and `turning_only` (page number, no turning buttons on one view, the wheel turns; Take and Close stand in the line of keys).
 - **Fallback fonts**: a sign the theme's font lacks comes from the fonts in `framework/ui/fonts/fallback/` (VFS; one more = one more font file, licences go one folder up), for any
   text: `sf_ui_css/src/plugin.rs` `load_fallback_fonts` -> `FallbackFonts` -> `sf_ui_bevy/src/font_fallback.rs` (ui.md "Fallback fonts").
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
@@ -59,7 +59,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   A loading bar without a known progress runs each frame. `tests_idle.rs` `ROWS` opens every screen: a new one gets a line. The HUD's parts run on a change.
 - **The UI at rest starts one system** of `sf_ui_bevy`, `track_input_mode`, and none of `sf_ui_css` (`sf_ui_css/src/rest.rs`). There `styles_moved` also holds
   back the nine sets of `bevy_flair` that work on marked nodes; its first three, which look for what changed, run every frame.
-  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
+  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `lines_live`, `parts_moved`, `display_moved`, `profile_due`).
   A new system there gets one too, or `tests_idle.rs` `at_rest_no_system_starts` names it.
 - **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
   Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
@@ -176,7 +176,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **A book or note of the world in the hands** (`reading.hand.enabled`, live, off; `mw_rpg_bevy/src/reading.rs` `open_text`): `RichReader::filling`
   (`sf_ui_bevy/src/reader.rs`: as large as its node, own part names `sf-reader-leaf`, `-foot`) on the page record `book` or `note`, screen `reading_page`: time
   runs on. The copy is not drawn meanwhile (`Lifted`, given back when the screen goes). From the bag or without free hands: the window. Nobody has seen it yet (2026-12-24).
-- **Notices** (`sf_ui_bevy/src/notify.rs`; subtitles too): a column of its own under no screen, a `UiStyleRoot`, or no sheet's font reaches it. Its colours are `NotifyColors`, written each frame.
+- **Notices and subtitles** (`sf_ui_bevy/src/notify.rs`): `Toasts` (part `hud.toasts`, upper left in play) and `Subtitles` (`hud.subtitles`, lower middle, at most two), each a column under no screen, a `UiStyleRoot`, or no sheet's font reaches it. Colours are `NotifyColors`, written each frame.
+  The game writes `ScreenOverPlay` (`mw_player_bevy/src/hud.rs` `show_hud`): over a full screen notices move to the lower middle and no subtitle shows; a script's `Say` is a notice there (`dialogue/notices.rs` `spoken`).
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and

@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::camera::visibility::VisibilityPlugin;
 use bevy::camera::{CameraProjectionPlugin, CameraUpdateSystems};
 use bevy::ecs::system::RunSystemOnce;
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::input_focus::InputFocus;
 use bevy::picking::input::PointerInputPlugin;
@@ -23,7 +23,7 @@ use sf_rpg::tracked::{PlayerQuests, TrackCommand, can_track};
 use sf_rpg::{EntryDraft, GameTime, RecordId, RpgCommand, StageFlags, WorldRpg};
 use sf_rpg_ui::{Alphabet, BookContent, JournalLabels, JournalScreen, JournalSeen};
 use sf_ui_bevy::page::{Page, PageAim, PagePointer, PageSurface, Pages};
-use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin};
+use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin, WHEEL_LINE};
 
 use crate::demo::clip::{clip_faults, shown_texts};
 use crate::demo::sizes::{LONG_BUTTON, LONG_NAME};
@@ -212,6 +212,17 @@ impl Held {
             self.app.world_mut().write_message(WindowEvent::MouseButtonInput(input));
             self.frames(1);
         }
+        self.frames(3);
+    }
+
+    /// The wheel, over the middle of `entity`.
+    fn wheel(&mut self, entity: Entity, unit: MouseScrollUnit, y: f32) {
+        assert!(self.is_shown(entity), "nothing under the wheel");
+        let to = self.page.point(self.rect(entity).center() / LOGICAL);
+        self.app.world_mut().resource_mut::<PagePointer>().aim = PageAim::Ray(Ray3d::new(to + Vec3::Z, Dir3::NEG_Z));
+        self.frames(2);
+        let input = MouseWheel { unit, x: 0.0, y, window: self.window, phase: bevy::input::touch::TouchPhase::Moved };
+        self.app.world_mut().write_message(WindowEvent::MouseWheel(input));
         self.frames(3);
     }
 
@@ -515,27 +526,47 @@ fn new_words_an_entry_a_topic_or_a_followed_quest_show_at_once() {
     }
 }
 
-/// Over the whole screen: a dark ground, the tabs above the book, the way out for the mouse, room below for the line of buttons. The
+/// Over the whole screen: a dark ground, the tabs above the book, room below for the line of keys, which has the way out. The
 /// followed quest is open when the quests are.
 #[test]
-fn the_screen_is_covered_and_its_tabs_and_way_out_stand_above_the_book() {
+fn the_screen_is_covered_and_its_tabs_stand_above_the_book() {
     let mut held = Held::open(14, 1.0, JournalUi::new);
     assert!(held.rect(held.root).size().distance(LOGICAL) < 1.5);
     let [book] = held.named("sf-journal-spread")[..] else { panic!("one book") };
     let book = held.rect(book);
     assert!(book.min.x >= 0.0 && book.max.x <= LOGICAL.x && book.max.y < LOGICAL.y * 0.95, "{book:?}");
-    let mut above = held.named("sf-journal-tab");
-    above.extend(held.named("sf-journal-close"));
-    assert_eq!(above.len(), 4);
+    let above = held.named("sf-journal-tab");
+    assert_eq!(above.len(), 3);
     for button in above {
         assert!(held.rect(button).max.y <= book.min.y, "{:?}", held.rect(button));
     }
     follow(&mut held.game(), TrackCommand::Track(RecordId::new(QUEST)));
     held.ask(QUESTS);
     assert_eq!(held.ui().screen.content(), &quest());
-    let close = held.named("sf-journal-close")[0];
-    held.click(close);
-    assert!(!held.app.world().resource::<ScreenStackRes>().0.is_open("journal"));
+}
+
+/// A line of the wheel turns one spread, small steps of a trackpad add up, and over a list that scrolls no page turns.
+#[test]
+fn the_wheel_turns_the_pages_and_leaves_a_list_to_scroll() {
+    let mut held = Held::open(14, 1.0, JournalUi::new);
+    let page = held.named("sf-journal-leaf-body")[1];
+    let at = |held: &Held| held.ui().screen.first_visible_page();
+    // It opens at its end.
+    let last = at(&held);
+    assert!(last >= 2);
+    held.wheel(page, MouseScrollUnit::Line, 1.0);
+    assert_eq!(at(&held), last - 2);
+    held.wheel(page, MouseScrollUnit::Line, -1.0);
+    assert_eq!(at(&held), last);
+    held.wheel(page, MouseScrollUnit::Pixel, 0.6 * WHEEL_LINE);
+    assert_eq!(at(&held), last);
+    held.wheel(page, MouseScrollUnit::Pixel, 0.6 * WHEEL_LINE);
+    assert_eq!(at(&held), last - 2);
+    held.ask(TOPICS);
+    let before = at(&held);
+    let topics = held.named("sf-journal-list")[0];
+    held.wheel(topics, MouseScrollUnit::Line, 1.0);
+    assert_eq!(at(&held), before);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! - **`PlaySound "id"`** (`OpPlaySound`: 2D, no environment) -> `sf_audio_bevy::PlaySound` of the
 //!   sound record's cue (`mw_audio` makes every SOUN record a cue of the same id) at the listener.
 //! - **`[ref->]Say "file" "text"`** (`OpSay`) -> [`ScriptSay`]: the speaker (`None`: the player),
-//!   the voice path under `sound/` and the subtitle, which also shows as a toast (`OpSay` shows
+//!   the voice path under `sound/` and the subtitle, which also shows as one (`OpSay` shows
 //!   it as a message box when subtitles are on). The voice plays only where an audio consumer
 //!   reads [`ScriptSay`] (none yet: `docs/bugs.md`).
 //! - **`StreamMusic "file"`** (`OpStreamMusic`) -> [`ScriptMusic`]: the track under `music/`
@@ -17,7 +17,6 @@ use bevy_ecs::system::SystemParam;
 use mw_rpg::{ResultEffect, Target};
 use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_rpg::ActorKey;
-use sf_ui_bevy::Toasts;
 
 /// `Say`: `speaker` speaks the voice file `path` (a normalized VFS path under `sound/`) with
 /// `subtitle`. `speaker`: the actor's key (its placement id), `None` for the player.
@@ -43,9 +42,9 @@ pub(crate) struct ScriptAudio<'w> {
 }
 
 impl ScriptAudio<'_> {
-    /// Sends a sound effect as its message (a `Say`'s subtitle also to `toasts`); hands any
+    /// Sends a sound effect as its message (a `Say`'s subtitle also to `show`); hands any
     /// other effect back. A `Say`'s target is already resolved by `Rpg::apply` (`Ref` or `Player`).
-    pub(crate) fn send(&mut self, effect: ResultEffect, toasts: &mut Toasts) -> Option<ResultEffect> {
+    pub(crate) fn send(&mut self, effect: ResultEffect, show: &mut dyn FnMut(String)) -> Option<ResultEffect> {
         match effect {
             ResultEffect::PlaySound(cue) => {
                 self.sounds.write(PlaySound { cue, at: SoundAt::Listener });
@@ -56,7 +55,7 @@ impl ScriptAudio<'_> {
                     _ => None,
                 };
                 if !subtitle.is_empty() {
-                    toasts.push(subtitle.clone());
+                    show(subtitle.clone());
                 }
                 self.says.write(ScriptSay { speaker, path, subtitle });
             }
