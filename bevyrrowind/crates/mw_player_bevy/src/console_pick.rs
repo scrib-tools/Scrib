@@ -17,12 +17,11 @@ use mw_walkers_bevy::hidden::HiddenClasses;
 use sf_console_bevy::sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_console_bevy::{ConsoleAppExt, PickHit};
+use sf_interaction_bevy::aim::{self, AIM_LAYERS, Met};
 use sf_physics::{BodyId, Layer};
 use sf_physics_bevy::PhysicsBody;
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::WorldPosOf;
-
-use sf_interaction_bevy::aim::{self, AIM_LAYERS, Met};
 
 use crate::{Aimable, LastOwner};
 

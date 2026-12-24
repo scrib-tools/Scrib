@@ -211,7 +211,6 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_travel", sf_travel::TUNABLES),
     ("sf_map", sf_map::TUNABLES),
     ("mw_rpg::travel", mw_rpg::travel::TUNABLES),
-    ("mw_ai::nav", mw_walkers_bevy::nav::DOOR_TUNABLES),
     ("mw_bake::nav::routes", mw_walkers_bevy::nav::ROUTE_JOIN_TUNABLES),
     ("sf_nav::world_graph", mw_walkers_bevy::nav::TRAVERSE_TUNABLES),
     ("sf_anim_graph::style", mw_walkers_bevy::walkers::STYLE_TUNABLES),
@@ -220,7 +219,6 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_controller::mover", sf_controller::MOVER_TUNABLES),
     ("sf_sky::night", sf_sky_bevy::sf_sky::MOON_GLOW_TUNABLES),
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
-    ("mw_script", mw_script::SCRIPT_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

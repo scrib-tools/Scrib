@@ -248,6 +248,7 @@ next fixed tick turns it before that tick's `StatCommand`s (`sf_stats_bevy/src/k
   leave its share), down to `depleted_below`, never under it. Health only: magicka and stamina fall as ever.
 - `FightState::keeps_health` in `sf_combat`'s `land`: combat works on a copy and declares its own deaths. The game copies the
   flag where it copies the vitals. The hit still lands: stagger, sound, damage number and the AI's reading of it stay.
+A new game starts with it off (`mw_exterior_bevy/src/main_menu.rs` `lift_console_switches`, AI off too); a load keeps both.
 A game whose fighters have no sheet sets the second flag itself. Morrowind's names: `tgm`, `togglegodmode`.
 
 **AI off (2026-12-24, ROADMAP 1.13).** `ai.run [on|off]` (without a word it flips) answers `AI: on` or `AI: off (nobody thinks, walks or
@@ -259,5 +260,5 @@ against that set.
   and the AI's clocks stand still, so no timer runs out.
 - On, once: blows, noises, notices and world changes from meanwhile are dropped.
 - Goes on while off: animation, physics, death, falling, a link crossing in its move, a slot use (who sits down sits), scripts' orders
-  (written down, served later), the game clock (schedules catch up). Never `Held` / `Dormant`: death and knockdown own them.
+  (written down, served later), a blow already begun (it is finished), the game clock (schedules catch up). Never `Held` / `Dormant`: death and knockdown own them.
 Morrowind's names: `tai`, `toggleai`.

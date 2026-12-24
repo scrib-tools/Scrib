@@ -50,3 +50,20 @@ fn a_line_is_the_sum_of_its_passes() {
     assert!(!blind.passed && blind.value.is_none(), "no timer at all is not a pass: {blind:?}");
     assert!(!Report::build("empty", &Recorder::new(), &[gate], 1.5, BTreeMap::new()).passed);
 }
+
+#[test]
+fn a_pass_no_line_names_is_in_the_rest() {
+    let gates = [
+        Gate::MaxSum { line: "Clouds".into(), counters: vec!["cloud/a/gpu".into()], stat: CounterStat::Median, max: 1.0 },
+        Gate::MaxRest { line: "Small passes".into(), suffix: "/gpu".into(), stat: CounterStat::Median, max: 0.5 },
+    ];
+    let rest = |of: &[(&str, f64)]| {
+        let counters: BTreeMap<String, CounterSummary> = of.iter().map(|(n, ms)| ((*n).to_owned(), counter(*ms))).collect();
+        gates[1].evaluate_among(&gates, &Recorder::new(), None, &counters)
+    };
+    let small = rest(&[("cloud/a/gpu", 0.9), ("mist/gpu", 0.2), ("mist/cpu", 9.0)]);
+    assert!(small.passed && small.value == Some(0.2), "what a line names is that line's, and only timers of the kind count: {small:?}");
+    let new = rest(&[("cloud/a/gpu", 0.1), ("mist/gpu", 0.2), ("foam/gpu", 0.7)]);
+    assert!(!new.passed && new.detail.contains("largest: foam/gpu 0.700, mist/gpu 0.200"), "{}", new.detail);
+    assert!(rest(&[]).passed);
+}
