@@ -31,6 +31,9 @@ use crate::scatter_stand::{StandClass, StandMap, StandRules};
 use crate::water::GuideWater;
 
 #[cfg(test)]
+#[path = "tests_scatter_dominance.rs"]
+mod tests_dominance;
+#[cfg(test)]
 #[path = "tests_scatter_candidates.rs"]
 mod tests_candidates;
 
