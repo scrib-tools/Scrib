@@ -117,3 +117,10 @@ box can hang a script: do 2 and 3 back to back.
 - **Content changed:** an asker that no longer runs is dropped at the load, no box. A thing with another script than the saved one: its box
   may come up once, the new script does not hear it.
 - Tests with real saves: `mw_saves_bevy/src/job_tests/questions.rs`.
+
+## After the review of slices 1 to 3 (2026-12-24)
+- Repaired: a box waits for the end of a fade (its first button answered to Enter behind the black of a load); a script that cannot finish and asks
+  again while it reads -1 is not shown again as long as it asks in every tick (`ScriptQuestions::discard`, `end_tick`), or the player could never leave its box.
+- Open, for `docs/bugs.md`: a placed item whose script asks and lets itself be taken in the same run hands its variables to the carried stack but not its
+  question, so the stack waits for ever (`item_memory.rs`; whether a real script does so is not known). An older build keeps `mw/questions` unread and hands it
+  on, so an old question can return after going back to it. A tick after the world was left could still pose a question over the main menu (suspected).

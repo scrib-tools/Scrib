@@ -62,6 +62,9 @@ pub struct ScriptQuestions {
     open: Vec<OpenQuestion>,
     /// At most one per asker.
     answers: Vec<(Option<Asker>, i32)>,
+    /// Askers whose answer was thrown away ([`AnswerRule::barred`]) and that go on asking, and whether they did in this
+    /// tick: their boxes would come back at every choice, and the player could never leave. Not saved.
+    hushed: Vec<(Asker, bool)>,
 }
 
 impl ScriptQuestions {
@@ -72,6 +75,10 @@ impl ScriptQuestions {
 
     /// `asker`'s question, to be shown.
     pub fn pose(&mut self, asker: Option<Asker>, question: Question) {
+        if let Some((_, again)) = self.hushed.iter_mut().find(|(of, _)| asker.as_ref() == Some(of)) {
+            *again = true;
+            return;
+        }
         self.asks(asker.as_ref());
         let waiting = self.open.iter_mut().find(|o| o.shown.is_none() && asker.is_some() && o.asker == asker);
         if let Some(waiting) = waiting {
@@ -141,6 +148,18 @@ impl ScriptQuestions {
         Some(self.answers.remove(at).1)
     }
 
+    /// Throws `asker`'s answer away. While it asks in every tick from here on, it is not shown again.
+    pub(crate) fn discard(&mut self, asker: &Asker) {
+        if self.take(Some(asker)).is_some() && !self.hushed.iter().any(|(of, _)| of == asker) {
+            self.hushed.push((asker.clone(), false));
+        }
+    }
+
+    /// The end of a tick, after its questions: who did not ask again may be shown the next time.
+    pub fn end_tick(&mut self) {
+        self.hushed.retain_mut(|(_, again)| std::mem::take(again));
+    }
+
     /// Forgets what the askers `runs` does not hold for wait for; their boxes stay up.
     pub fn retain(&mut self, mut runs: impl FnMut(&Asker) -> bool) {
         self.answers.retain(|(of, _)| of.as_ref().is_none_or(&mut runs));
@@ -153,6 +172,7 @@ impl ScriptQuestions {
     pub fn clear(&mut self) {
         self.open.clear();
         self.answers.clear();
+        self.hushed.clear();
     }
 
     /// Every question without an answer, in the order they were asked.

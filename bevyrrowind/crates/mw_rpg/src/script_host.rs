@@ -483,7 +483,7 @@ impl Host for ScriptHost<'_> {
         let Some((questions, rule)) = &mut self.questions else { return Some(-1) };
         let rule = rule(&self.script);
         if let Some(missing) = rule.barred {
-            questions.take(Some(&asker));
+            questions.discard(&asker);
             self.reports.push(ScriptReport::AnswerKept { script: self.script.clone(), missing: missing.to_owned() });
             return Some(-1);
         }

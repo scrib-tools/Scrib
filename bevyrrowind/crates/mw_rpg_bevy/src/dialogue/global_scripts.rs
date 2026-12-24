@@ -667,6 +667,7 @@ impl GlobalScripts {
         }
         let (globals, locals) = (&self.instances, &self.locals);
         self.questions.retain(|asker| hears(globals, locals, asker));
+        self.questions.end_tick();
         self.take_writes(rpg);
         self.publish(rpg, false);
         self.log_reports();

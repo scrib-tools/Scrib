@@ -8,6 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::TimeUpdateStrategy;
 use sf_ui_bevy::{MessageBoxAnswer, MessageBoxes};
+use sf_world_bevy::FadeTransition;
 use tes3::esp::{MiscItem, Script};
 
 use super::questions::choose;
@@ -160,4 +161,33 @@ fn nothing_is_asked_after_a_load() {
         frames(&mut app, 5);
         assert_eq!((global(&app, "tally"), up(&app)), (0.0, None), "answered {answered}");
     }
+}
+
+/// Nobody answers a box behind the black of a load: it comes up when the picture is back.
+#[test]
+fn a_box_waits_for_the_end_of_a_fade() {
+    let mut app = app(records(&[("q_thing", &asks("Pull?", "tally"))], &[]), true);
+    app.insert_resource(FadeTransition::begun());
+    assert!(app.world().resource::<FadeTransition>().is_active());
+    frames(&mut app, 6);
+    assert_eq!(up(&app), None);
+    assert!(app.world().resource::<GlobalScripts>().questions.is_due(), "asked, and waiting");
+    app.insert_resource(FadeTransition::default());
+    frames(&mut app, 2);
+    assert!(up(&app).is_some());
+}
+
+/// A script that cannot finish (a call of it does not run yet) hears no answer. One that asks again as long as it reads -1 must
+/// not bring its box back at every choice: the player could never leave it.
+#[test]
+fn a_box_nobody_hears_does_not_come_back_for_ever() {
+    let text = "short b\nset b to GetButtonPressed\nif ( b == -1 )\nMessageBox \"Pay?\" \"Yes\" \"No\"\nelseif ( GetWeaponDrawn == 1 )\nset b to 0\nendif";
+    let mut app = app(records(&[("q_thing", text)], &[]), true);
+    frames(&mut app, 4);
+    assert_eq!(up(&app).expect("a box").2, 0);
+    assert!(choose(&mut app, 1));
+    for _ in 0..20 {
+        app.update();
+    }
+    assert_eq!(up(&app), None);
 }
