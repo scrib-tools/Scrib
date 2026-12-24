@@ -419,7 +419,7 @@ impl OpRunner {
 /// Registers [`react`] before [`NavSystems::Corridor`] and ahead of the wander drive, and
 /// [`apply_reaction_intent`] in [`ReactionSystems::Apply`] after it.
 pub(crate) fn add(app: &mut App) {
-    app.configure_sets(
+    app.init_resource::<ReactionsStepped>().configure_sets(
         FixedUpdate,
         ReactionSystems::Apply.in_set(ControllerSystems::Drive).after(NavSystems::Corridor),
     )
@@ -438,6 +438,20 @@ pub(crate) fn add(app: &mut App) {
     );
 }
 
+/// Actors [`react`] stepped since the start: those with something to react to, or something to end.
+#[derive(Resource, Default)]
+pub(crate) struct ReactionsStepped(pub(crate) u64);
+
+/// Whether [`react`] would leave everything of an actor without a fight or a flight as it is: nobody is noticed, nothing
+/// of a reaction runs or waits to be given back. `perceives`: [`SearchWorld::perceives`].
+fn rests(reaction: &Reaction, body: &WalkerBody, searcher: &Searcher, awareness: Option<&AiAwareness>, perceives: bool) -> bool {
+    let settled = match awareness.filter(|_| perceives) {
+        Some(aw) => reaction.react.is_idle() && aw.0.strongest().is_none_or(|s| s.band == sf_ai::AwarenessBand::Unaware),
+        None => reaction.react == ReactState::new(),
+    };
+    settled && !reaction.owns() && !reaction.lent_avoider && body.asked(Part::Reaction).is_none() && searcher.is_idle()
+}
+
 /// Steps every awake reacting actor (module docs): arbitrates the search from its awareness,
 /// pre-empts the routine, runs the search or the return through the corridor, and hands back.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)]
@@ -448,7 +462,7 @@ fn react(
     (combat_cfg, flight_cfg): (Option<Res<AiCombatConfig>>, Option<Res<AiFlightConfig>>),
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
-    search_world: SearchWorld,
+    (search_world, mut stepped): (SearchWorld, ResMut<ReactionsStepped>),
     mut commands: Commands,
     mut actors: Query<
         (
@@ -470,6 +484,10 @@ fn react(
         (mut awareness, eff, mut walker, avoider, fight, flight),
     ) in &mut actors
     {
+        if fight.is_none() && flight.is_none() && rests(&reaction, &body, &searcher, awareness.as_deref(), search_world.perceives()) {
+            continue;
+        }
+        stepped.0 += 1;
         let key = actor.map_or(ActorKey(u128::from(entity.to_bits())), |a| a.0);
         let setup = search_world.setup(key, eff);
         let wants = awareness.as_deref().is_some_and(|aw| {
