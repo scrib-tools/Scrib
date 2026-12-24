@@ -20,7 +20,8 @@
         (do: "go_in", with: (to: "seyda neen, arrille's tradehouse", near: 1.8, says: ["Open"]), expect: [In("seyda neen, arrille's tradehouse")], limit: 14400),
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
         (do: "choose", with: (row: "Save game"), expect: [Screen("saveload")], limit: 600),
-        (do: "choose", with: (row: "Save"), expect: [Says("Saved")], limit: 1200),
+        // A save of its own: "Save" would ask to write over the one the door made, and that one's line says "Saved" too.
+        (do: "choose", with: (row: "New save"), expect: [Gained("saves:written", 1)], limit: 1200),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("saveload"))], limit: 600),
         (do: "choose", with: (row: "Quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "Yes"), limit: 600),

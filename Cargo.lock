@@ -6150,6 +6150,7 @@ dependencies = [
  "sf_combat_bevy",
  "sf_controller",
  "sf_coords",
+ "sf_ids",
  "sf_nav",
  "sf_nav_bevy",
  "sf_physics_bevy",
