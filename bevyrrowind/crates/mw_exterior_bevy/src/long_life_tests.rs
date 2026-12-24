@@ -54,10 +54,15 @@ fn cellar() -> WorldspaceId {
 
 /// A few things without a model, outside and in the cellar.
 fn index() -> MemoryIndex {
+    index_of(&[(valley(), 12), (cellar(), 3)])
+}
+
+/// These places, each with so many things.
+fn index_of(places: &[(WorldspaceId, u16)]) -> MemoryIndex {
     let params = IndexParams::default();
     let mut index = MemoryIndex::new();
-    for (space, n) in [(valley(), 12), (cellar(), 3)] {
-        let things = (0..n).map(|i: u16| Placement {
+    for (space, n) in places {
+        let things = (0..*n).map(|i| Placement {
             id: PlacementId::from_key("mill", format!("{space:?}/{i}").as_bytes()),
             base: RecordRef::new("thing", "mill sack"),
             model: None,
@@ -66,7 +71,7 @@ fn index() -> MemoryIndex {
             flags: PlacementFlags::empty(),
         });
         let (pages, _) = sf_world::build_pages(&params, things.collect::<Vec<_>>(), &|_: &sf_vfs::VfsPath| None);
-        let directory = sf_world::build_directory(space, &params, &pages);
+        let directory = sf_world::build_directory(space.clone(), &params, &pages);
         index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
     }
     index
@@ -346,4 +351,31 @@ fn a_rest_cut_short_by_the_main_menu_is_not_given_later() {
     let mut reader = life.world().resource::<Messages<RestEnded>>().get_cursor_current();
     life.begin(CONTINUE);
     assert_eq!(reader.read(life.world().resource::<Messages<RestEnded>>()).count(), 0, "Continue gives the old rest");
+}
+
+/// Continue with a save from a place the content no longer has (its mod was taken out): the main menu again, not a loading
+/// screen for ever. With the place back the same save goes on.
+#[test]
+fn a_save_from_a_place_that_is_gone_ends_at_the_main_menu() {
+    let roots = Roots::new();
+    let mut life = Life::new(&roots.path("gone"));
+    {
+        let mut fade = life.world().resource_mut::<FadeTransition>();
+        (fade.fade_secs, fade.max_hold_secs) = (0.0, 5.0);
+    }
+    life.begin(NEW_GAME);
+    life.door(cellar());
+    life.leave();
+    life.world().insert_resource(WorldIndexSource(Arc::new(index_of(&[(valley(), 12)]))));
+    choose(&mut life.0, CONTINUE);
+    life.until("loading", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Loading);
+    life.until("back at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend && quiet(w));
+    crate::pause_menu::tests::frames(&mut life.0, 3);
+    assert_eq!(blacks(life.world()), 0, "the main menu is under the fade's black");
+    life.begin(NEW_GAME);
+    life.world().resource_mut::<sf_save_bevy::SaveOnExit>().on = false;
+    life.leave();
+    life.world().insert_resource(WorldIndexSource(Arc::new(index())));
+    life.begin(CONTINUE);
+    assert_eq!(life.world().resource::<sf_world_bevy::ActiveWorldspace>().0, Some(cellar()));
 }
