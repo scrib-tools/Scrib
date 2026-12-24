@@ -191,7 +191,7 @@ fn town(hour: f64, lumens: f32, by_sight: bool) -> Vec<(bool, f32)> {
     for e in &lights {
         let mut light = app.world_mut().get_mut::<bevy_light::PointLight>(*e).expect("light");
         light.intensity = lumens;
-        light.color = bevy_color::Color::linear_rgb(1.0, 0.45, 0.1);
+        light.color = Color::linear_rgb(1.0, 0.45, 0.1);
     }
     for _ in 0..4 {
         app.update();
@@ -217,9 +217,8 @@ fn by_sight_a_strong_warm_lamp_holds_no_map_at_noon() {
 #[test]
 fn by_sight_is_a_live_switch() {
     use sf_tunables::Type;
-    let budget = PointShadowBudget { max: 2, fade_time: 0.0, ..PointShadowBudget::default() };
-    let (mut app, _) = gate_app(12.0, budget, true);
-    app.add_plugins(ShadowQualityPlugin);
+    let mut app = App::new();
+    app.add_plugins((sf_tunables_bevy::TunablesPlugin, ShadowQualityPlugin)).init_resource::<PointShadowBudget>();
     app.update();
     assert!(!app.world().resource::<PointShadowBudget>().contrast_gate.by_sight, "off until the owner has looked");
     let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
