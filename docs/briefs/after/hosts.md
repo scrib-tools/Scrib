@@ -14,6 +14,14 @@ Row `hosts` of `NEXT.md`, lane `items`. Branch `claude/after-hosts`, from `main`
 
 ## Next (`superfargoth/docs/specs/sample.md`, "What the engine lacks")
 - 10: stopping the game and freeing the cursor under a screen. Sample `src/list.rs` `wait`, `src/view.rs` `hold_cursor`; game `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`, `wants_grab`, `menu_cursor.rs`.
+  Read for it 2026-12-24, nothing built:
+  - Three decisions, each held twice: time stands still while `ScreenStack::pauses_game()` or something of the host's says so (sample: not `InGame`; game: a loading
+    screen, `mw_exterior_bevy/src/pause_menu.rs`:435); the body hears no keys (sample: the same condition; game: `PlayerMode::paused`, which `mw_rpg_bevy/src/dialogue.rs`
+    `pause_player` sets while a menu is open, so an open menu that does not stop time also takes the keys: keep the two apart); the cursor is held.
+  - The game's `grab_cursor` is the better one: held again every frame, freed once on the edge, `Confined` on Windows. The sample's is `Locked` everywhere: on Windows
+    the cursor can stay outside the window. The sample gains by the move.
+  - `controls_active` skips the dead (`sf_death_bevy::Dead`). `tests.rs`:739, `tests_menu_cursor.rs`, `tests_idle.rs`:51 of `mw_player_bevy` call these by name: keep
+    `wants_grab(&PlayerMode, ..)`, `grab_cursor`, `controls_active` as the game's thin systems over the engine's functions.
 - 7: what the player faces. Sample `src/usable.rs` `aim` (by facing), game `update_focus` (camera ray).
 - 1: spawning the body. Then the sample's `src/player.rs` and `src/controls.rs` go, as far as nothing of the sample's own is left in them.
 - After that 3, 9, 11, 12.
