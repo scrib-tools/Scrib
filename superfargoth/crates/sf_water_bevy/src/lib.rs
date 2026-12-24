@@ -1821,7 +1821,7 @@ impl Sloping {
 }
 
 /// Material parameters, and the render world's per-frame state (FFT tier and amortisation).
-#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines, clippy::cast_precision_loss)]
 fn drive(
     (frame, spectrum, look, clip, quality, asked_cascades): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>, Res<WaterCascades>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),

@@ -12,7 +12,7 @@ Row `shore` of `NEXT.md`, branch `claude/after-shore`, from `main` 01880ee3e. No
 
 ## Tested here
 - BG-334, 559, 560: their named tests, the GPU ones on a software card (for the shore's the gate `gpu_tests::real_gpu` was lifted for the run, not committed); clippy clean. BG-349: 19 tests of `sf_water_bevy`, 3 of `mw_environment_bevy`, the coast scene.
-- BG-350: `sf_water_bevy` `mesh_body_tests shader_tests flow_tests` (57 passed), no picture rendered. The bind test, the panel row's test and clippy: STILL RUNNING.
+- BG-350: `sf_water_bevy` `mesh_body_tests shader_tests flow_tests` (57 passed), no picture rendered. The switch's bind test (`mw_environment_bevy`) and the coast scene with its panel row (7) pass; clippy clean on `sf_water_bevy`, `mw_environment_bevy`.
 - `walk_tests` and `the_moving_window_moves_the_gpu_grid_...` print SKIPPED without a graphics card and count as passed. First on the laptop: `test -p sf_shore_bevy --lib -- walk_tests the_moving_window spray_tests --nocapture`.
 - Not measured: whether a hitch is left (`apply_strip_fill` still copies the grids in the render world).
 
