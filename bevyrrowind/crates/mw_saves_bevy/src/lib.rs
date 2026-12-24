@@ -105,7 +105,7 @@ use sf_weather_bevy::{WeatherRecords, WorldSurface, WorldWeather};
 use sf_world::{Location, WorldspaceId};
 use sf_travel_bevy::{ActiveTrips, TravelSystems};
 use sf_world_bevy::big_space::prelude::CellCoord;
-use sf_world_bevy::{ActiveWorldspace, FadeCutHooks, FadeTransition, StartBlackout, StartTravel, WorldOverlay, from_grid};
+use sf_world_bevy::{ActiveWorldspace, FadeCutHooks, FadeTransition, StartBlackout, StartTravel, Streaming, StreamingSystems, WorldOverlay, from_grid};
 
 use mw_controls_bevy::{QuickLoadAction, QuickSaveAction};
 use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
@@ -771,9 +771,8 @@ pub fn add(app: &mut App) {
         warn!("saves: no resolved mod profile; saves carry no content identity");
     }
     register(app);
-    load_behind_fade(app);
-    // Before the trips advance: the frame a trip ends in is still blocked.
-    app.add_systems(Update, (gate_fade.before(TravelSystems), keys, notices).chain());
+    behind_fades(app);
+    app.add_systems(Update, (keys, notices).chain().after(gate_fade));
     menu::add(app);
     capture::add(app);
     travel_autosave(app);
@@ -857,6 +856,43 @@ fn load_behind_fade(app: &mut App) {
 /// `<user data>` (the mods user folder), else `./userdata`.
 fn save_root() -> PathBuf {
     mw_boot_bevy::mods::user_data().unwrap_or_else(|| PathBuf::from("userdata"))
+}
+
+/// Loads apply at a fade's cut, and no save is taken while the player is between places or in one that is not there.
+pub fn behind_fades(app: &mut App) {
+    load_behind_fade(app);
+    // Before the trips advance: the frame a trip ends in is still blocked. The place is judged on what streaming found
+    // this frame, before the frame's end takes a save.
+    app.add_systems(Update, (gate_fade.before(TravelSystems), gate_place.after(StreamingSystems::Drive)));
+}
+
+/// The [`SaveGate`] refusal while the active place cannot be had.
+const NO_PLACE: &str = "the place is not in the loaded content";
+/// The [`SaveGate`] blocker until streaming knows whether the active place is there (the fade can give up before a slow disk answers).
+const PLACE_UNKNOWN: &str = "the place is being looked up";
+
+/// No save of any kind in a place the content does not have (BG-561): the player falls there, and quick, timed and exit
+/// saves of the fall would push the good ones out.
+fn gate_place(streaming: Option<Res<Streaming>>, active: Option<Res<ActiveWorldspace>>, mut gate: ResMut<SaveGate>, mut held: Local<Option<&'static str>>) {
+    let now = streaming.zip(active).and_then(|(s, a)| {
+        let ws = a.0.as_ref()?;
+        if s.is_unavailable(ws) {
+            Some(NO_PLACE)
+        } else {
+            (!s.has_directory(ws)).then_some(PLACE_UNKNOWN)
+        }
+    });
+    if now == *held {
+        return;
+    }
+    *held = now;
+    gate.allow(NO_PLACE);
+    gate.unblock(PLACE_UNKNOWN);
+    match now {
+        Some(NO_PLACE) => gate.refuse(NO_PLACE),
+        Some(unknown) => gate.block(unknown),
+        None => {}
+    }
 }
 
 /// No saving while a fade runs or a trip is bought (a save in between would hold a fare without its journey).

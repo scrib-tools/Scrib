@@ -447,6 +447,8 @@ touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
 leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
 leave-went-unsaved = Your game was not saved when you left.
+# A save or a door leads to a place no loaded mod has: back at the main menu (mw_exterior_bevy phase.rs).
+place-gone = The place to load is not in the loaded content (is a mod missing?); your saves are unchanged.
 
 ## After a crash (mw_exterior_bevy crash_report.rs)
 crash-report-found = The game stopped unexpectedly last time. A report is at { $path }

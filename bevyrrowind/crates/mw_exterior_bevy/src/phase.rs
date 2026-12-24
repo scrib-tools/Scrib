@@ -20,13 +20,20 @@
 //!   above runs for that worldspace; the fade's hold shows the arrival as for a door. A load that
 //!   fails (corrupt or missing file), or whose place the content no longer has, returns to `Frontend` (`warn!`), whose entry tears the
 //!   half-built world down (`teardown.rs`) and opens the main menu again.
+//! - **A place that is gone, in play** (a load or a door into a place the content no longer has): the main menu too, at
+//!   once and without an exit save ([`place_gone`]; `mw_saves_bevy::behind_fades` refuses every save there).
+//!   Both ways the player is told ([`TellGone`]).
 
 use std::path::{Path, PathBuf};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
 use sf_app_bevy::{AppPhase, AppPhasePlugin, WorldAlive};
+use sf_ui::Layer;
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_save_bevy::{LoadDone, LoadRequest};
+use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, RevealAsk, RevealCheck, Streaming, StreamingSystems, TravelArrived};
 
 /// The front end's UI camera (despawned when the front end exits).
@@ -80,6 +87,10 @@ pub fn add(app: &mut App, release: bool) {
         );
     if release {
         app.insert_resource(LoadingBurst)
+            .add_systems(
+                Update,
+                place_gone.after(StreamingSystems::Drive).after(StreamingSystems::Transition).run_if(in_state(AppPhase::InGame)),
+            )
             .add_systems(OnEnter(AppPhase::Frontend), spawn_frontend_camera)
             .add_systems(OnExit(AppPhase::Frontend), despawn_frontend_camera);
     }
@@ -150,6 +161,42 @@ fn track_save_load(
     }
 }
 
+/// Says that the place the player was going to is not in the loaded content.
+#[derive(SystemParam)]
+struct TellGone<'w> {
+    toasts: Option<ResMut<'w, Toasts>>,
+    localizer: Option<Res<'w, UiLocalizer>>,
+}
+
+impl TellGone<'_> {
+    fn tell(&mut self, ws: &WorldspaceId) {
+        warn!("app phase: the place {ws} is not in the loaded content (a mod that is gone?); back to the main menu");
+        if let (Some(toasts), Some(l)) = (self.toasts.as_mut(), self.localizer.as_ref()) {
+            toasts.push(l.0.format("place-gone", None).into_owned());
+        }
+    }
+}
+
+/// In play, in a place the content does not have (BG-561): there is no ground, so the game goes back to the main menu
+/// now, under the arrival's black. No [`sf_save_bevy::LeaveRequest`]: there is nothing worth an exit save.
+fn place_gone(
+    streaming: Res<Streaming>,
+    active: Res<ActiveWorldspace>,
+    stack: Option<ResMut<ScreenStackRes>>,
+    mut told: TellGone,
+    mut next: ResMut<NextState<AppPhase>>,
+) {
+    let Some(ws) = active.0.as_ref().filter(|ws| streaming.is_unavailable(ws)) else { return };
+    if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    told.tell(ws);
+    if let Some(mut stack) = stack {
+        stack.0.clear(Layer::Menu);
+    }
+    next.set(AppPhase::Frontend);
+}
+
 /// `Loading` → `InGame`: the active worldspace's directory is in and (release) the burst armed
 /// after it has ended, then the reveal gate opens (pipeline-warmup.md §5.4, W1: the start area's
 /// textures, prepared assets and pipelines, shadow views included; capped at 10 s with a `warn!`),
@@ -165,6 +212,7 @@ fn loading_done(
     loading_save: Option<Res<LoadingSave>>,
     fade: Option<Res<FadeTransition>>,
     mut reveal: RevealCheck,
+    mut told: TellGone,
     mut next: ResMut<NextState<AppPhase>>,
     mut armed: Local<bool>,
 ) {
@@ -174,7 +222,7 @@ fn loading_done(
     if let Some(ws) = active.0.as_ref().filter(|ws| streaming.is_unavailable(ws)) {
         // The fade has its own cap; the world goes once it is over.
         if !fade.as_deref().is_some_and(FadeTransition::is_active) {
-            warn!("app phase: the start place {ws} is not in the loaded content (a mod that is gone?); back to the main menu");
+            told.tell(ws);
             *armed = false;
             next.set(AppPhase::Frontend);
         }
