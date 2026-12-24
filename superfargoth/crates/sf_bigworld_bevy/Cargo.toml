@@ -64,6 +64,11 @@ wesl = { workspace = true, features = ["naga-ext"] }
 wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
 # WorldspaceId: the made-up ground of the canopy's GPU test.
 sf_world.workspace = true
+# The wet layer over near trees and their pictures: the GPU test of both, and WorldSurface that wets them.
+sf_surface_bevy.workspace = true
+sf_weather_bevy.workspace = true
+sf_surface.workspace = true
+sf_weather.workspace = true
 
 [lints]
 workspace = true

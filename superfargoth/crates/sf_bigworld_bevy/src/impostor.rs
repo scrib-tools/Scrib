@@ -66,6 +66,7 @@ pub struct TreeImpostorsSettings {
     pub depth_equal: bool,
     pub mesh_light: bool,
     pub crown_shade: bool,
+    pub wet: bool,
     pub fade_band: f32,
     pub max_clusters: u32,
     pub clusters_per_frame: u32,
@@ -82,6 +83,7 @@ impl Default for TreeImpostorsSettings {
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
             mesh_light: tunables::IMPOSTOR_MESH_LIGHT.default_value(),
             crown_shade: tunables::IMPOSTOR_CROWN_SHADE.default_value(),
+            wet: tunables::IMPOSTOR_WET.default_value(),
             fade_band: tunables::FADE_BAND.default_value(),
             max_clusters: tunables::IMPOSTOR_MAX_CLUSTERS.default_value(),
             clusters_per_frame: tunables::IMPOSTOR_CLUSTERS_PER_FRAME.default_value(),
@@ -149,6 +151,8 @@ pub struct TreeImpostorMaterial {
     pub shaded: bool,
     /// The wind moves the cards. Not a binding either.
     pub windy: bool,
+    /// The rain wets the cards, in views with surface weather. Not a binding either.
+    pub wet: bool,
 }
 
 /// The pipeline key of [`TreeImpostorMaterial`].
@@ -160,11 +164,12 @@ pub struct TreeImpostorKey {
     transmits: bool,
     shaded: bool,
     windy: bool,
+    wet: bool,
 }
 
 impl From<&TreeImpostorMaterial> for TreeImpostorKey {
     fn from(m: &TreeImpostorMaterial) -> Self {
-        Self { depth_equal: m.depth_equal, transmits: m.transmits, shaded: m.shaded, windy: m.windy }
+        Self { depth_equal: m.depth_equal, transmits: m.transmits, shaded: m.shaded, windy: m.windy, wet: m.wet }
     }
 }
 
@@ -206,6 +211,9 @@ impl Material for TreeImpostorMaterial {
         }
         if key.bind_group_data.shaded && let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("CROWN_SHADE".into());
+        }
+        if key.bind_group_data.wet && let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("TREE_WET".into());
         }
         if key.bind_group_data.windy {
             // tunables: const (binding of `TreeImpostorMaterial::wind`)
@@ -415,6 +423,7 @@ impl TreeCards {
             shaded: false,
             wind: calm.clone(),
             windy: false,
+            wet: false,
         };
         Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, surfaces: Vec::new(), shade: false, params, calm }
     }
@@ -436,13 +445,13 @@ impl TreeCards {
     }
 
     /// `params` and the switches into the material, if they are not there.
-    fn show(&mut self, params: TreeImpostorParams, (depth_equal, crown_shade): (bool, bool), wind: Option<&WindBuffer>, materials: &mut Assets<TreeImpostorMaterial>) {
+    fn show(&mut self, params: TreeImpostorParams, (depth_equal, crown_shade, wet): (bool, bool, bool), wind: Option<&WindBuffer>, materials: &mut Assets<TreeImpostorMaterial>) {
         let shaded = crown_shade && self.shade;
-        let now = (depth_equal, shaded, wind.is_some());
-        let same = materials.get(&self.material).is_some_and(|m| m.params == params && (m.depth_equal, m.shaded, m.windy) == now);
+        let now = (depth_equal, shaded, wind.is_some(), wet);
+        let same = materials.get(&self.material).is_some_and(|m| m.params == params && (m.depth_equal, m.shaded, m.windy, m.wet) == now);
         if !same && let Some(mut m) = materials.get_mut(&self.material) {
             m.params = params;
-            (m.depth_equal, m.shaded, m.windy) = now;
+            (m.depth_equal, m.shaded, m.windy, m.wet) = now;
             m.wind = wind.map_or_else(|| self.calm.clone(), |w| w.0.clone());
         }
         self.params = params;
@@ -503,6 +512,7 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::IMPOSTOR_DEPTH_EQUAL).bind_resource(|s: &mut S, v| s.depth_equal = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_MESH_LIGHT).bind_resource(|s: &mut S, v| s.mesh_light = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_CROWN_SHADE).bind_resource(|s: &mut S, v| s.crown_shade = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_WET).bind_resource(|s: &mut S, v| s.wet = v);
     let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_MAX_CLUSTERS).bind_resource(|s: &mut S, v| s.max_clusters = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_CLUSTERS_PER_FRAME).bind_resource(|s: &mut S, v| s.clusters_per_frame = v);
@@ -596,5 +606,5 @@ pub(crate) fn update(
         wind: if field.is_some() { TreeWindLook::of(&blowing, view) } else { TreeWindLook::default() },
         ..cards.params
     };
-    cards.show(params, (set.depth_equal, set.crown_shade), field.as_deref(), &mut assets.3);
+    cards.show(params, (set.depth_equal, set.crown_shade, set.wet), field.as_deref(), &mut assets.3);
 }

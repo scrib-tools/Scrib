@@ -551,6 +551,10 @@ slices append their detail there and keep a few lines here.
   puts it into Bevy's `directional_shadow_factor`, which the vendored patch now applies to light through leaves too. Mean light card to mesh, six suns:
   0.94-1.21 at 60 trees/ha, 0.84-1.08 at 6. Pictured on worker threads when first switched on, 0.35 MB a species (16x16 frames). One factor for all directional lights,
   weighted by their strength. Not in it: the shade of neighbouring cards (they cast none), lamps, the sky's light.
+- **Rain (2026-12-24; `bigworld.impostor.wet`, off, on in `level-forest`):** near trees (the standard material) and the far forest (the ground's)
+  took the wet layer already; the cards between them stayed dry. Under the def `TREE_WET` a card calls the same `apply_surface_weather`, class
+  FAR (wetness only), with the roughness of its leaf and bark (`mesh_light`) and its one normal. Not in it: snow and ash on cards (class FAR has
+  none, the near trees have both), shelter (trees are no casters of the shelter maps: the ground under them gets as wet as the open), drips.
 - **A soft change (2026-12-24; `near.rs` `Fade`; `bigworld.mesh.fade_out`, off, on in `level-forest`):** over `bigworld.fade_band` a near tree
   loses exactly the pixels its card gains (Bevy's 4x4 ordered dither: mesh level L, card L - 16). Trees in the band sit in batches of their own
   (`GpuBatchInstanceFade`, vendored patch), so only they pay for the discard; each carries its two distances in its slot's tag, because a

@@ -73,6 +73,8 @@ impl wesl::Resolver for Files {
             "sf_bigworld_bevy" => root.join("src"),
             "sf_wind_bevy" => root.join("../sf_wind_bevy/src"),
             "sf_lod_bevy" => root.join("../sf_lod_bevy/src"),
+            "sf_surface_bevy" => root.join("../sf_surface_bevy/src"),
+            "sf_render_order_bevy" => root.join("../sf_render_order_bevy/src"),
             _ => return Err(missing("unknown package")),
         };
         for c in &path.components {
@@ -181,6 +183,12 @@ fn the_shaders_validate_and_cut_out_once() {
     sets.extend(PASSES.iter().map(|p| (PREPASS, set(&[&["PREPASS_PIPELINE", "MAY_DISCARD"], p]), true)));
     let windy: Vec<_> = sets.iter().map(|(module, defs, cuts)| (*module, set(&[defs, &["TREE_WIND"]]), *cuts)).collect();
     sets.extend(windy);
+    // Rain, in views with surface weather and without.
+    for light in [&[][..], HIGH] {
+        for weather in [&["TREE_WET"][..], &["SURFACE_WEATHER"], &["TREE_WET", "SURFACE_WEATHER"]] {
+            sets.push((MAIN, set(&[BASE, light, weather]), true));
+        }
+    }
     let mut failures = Vec::new();
     for (module, defs, cuts) in &sets {
         match compile(module, defs) {
@@ -401,6 +409,9 @@ fn every_setting_reaches_the_cards() {
         assert_eq!(new.albedo != old.albedo, pictures, "{name}: new pictures");
         old = new;
     }
+    assert!(!old.wet, "dry by default");
+    change(&mut app, "bigworld.impostor.wet", "true");
+    assert!(shown(&mut app).wet, "the switch reaches the pipeline's key");
     change(&mut app, "bigworld.impostor.enabled", "false");
     app.update();
     app.update();

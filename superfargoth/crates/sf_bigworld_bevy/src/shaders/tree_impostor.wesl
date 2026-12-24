@@ -8,6 +8,11 @@ import super::tree_impostor_common::{Card, Vertex, card_hole, card_sample, card_
 import super::packed_instance::turned_back;
 @if(TREE_WIND)
 import bevy_pbr::render::mesh_view_bindings::globals;
+// Surface weather (surface-weather.md), as `sf_lod_bevy`'s far pictures: class FAR, wetness only.
+@if(SURFACE_WEATHER && TREE_WET)
+import sf_surface_bevy::view::{apply_surface_weather, surface_input_of};
+@if(SURFACE_WEATHER && TREE_WET)
+import sf_surface_bevy::layer::CLASS_FAR;
 import bevy_pbr::render::{
     pbr_types::{PbrInput, pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
@@ -100,6 +105,8 @@ fn fragment(in: Card) -> @location(0) vec4<f32> {
     pbr.is_orthographic = view.clip_from_view[3].w == 1.0;
     pbr.V = calculate_view(in.world_position, pbr.is_orthographic);
     pbr.flags = mesh[in.layer_instance.y].flags;
+@if(SURFACE_WEATHER && TREE_WET)
+    apply_surface_weather(&pbr, surface_input_of(pbr, CLASS_FAR));
 @if(CROWN_SHADE) {
     pbr.directional_shadow_factor = crown_opening(in);
     // Light through a leaf is shaded as the light on it.

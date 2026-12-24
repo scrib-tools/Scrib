@@ -728,6 +728,66 @@ fn cards_answer_the_sun_as_the_meshes_do() {
     assert!(off.is_empty(), "{off:#?}");
 }
 
+/// Rain wets the near trees and, with `bigworld.impostor.wet`, their pictures: what is left of the dry light is the same share in both.
+/// Without the switch the pictures stay as they were.
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn rain_darkens_a_mesh_and_its_card_alike() {
+    use sf_surface_bevy::{SurfaceWeatherCamera, SurfaceWeatherPlugin};
+    use sf_weather_bevy::{WeatherSite, WorldSurface};
+    let climate = sf_weather::ClimateIx(0);
+    let (eye, at) = (Vec3::new(128.0, 40.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
+    let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
+    let mut app = app(land(), 60.0, eye, at);
+    app.add_plugins(SurfaceWeatherPlugin).init_resource::<WorldSurface>();
+    app.insert_resource(WeatherSite { climates: [(climate, 1.0)].into_iter().collect(), altitude: 0.0 });
+    let camera = app.world_mut().query_filtered::<Entity, With<TerrainCamera>>().single(app.world()).expect("one");
+    app.world_mut().entity_mut(camera).insert(SurfaceWeatherCamera);
+    for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+        if let Projection::Perspective(p) = &mut *lens {
+            p.fov = 0.4;
+        }
+    }
+    for mut sun in app.world_mut().query::<&mut DirectionalLight>().iter_mut(app.world_mut()) {
+        sun.shadow_maps_enabled = false;
+    }
+    let (measured, model) = bushy_model(&mut app, true);
+    let kinds = Woods::species().len();
+    let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));
+    app.insert_resource(CanopyForest { source, species: vec![measured; kinds], models: vec![Some(Arc::new(model)); kinds] });
+    set(&mut app, "bigworld.mesh.switch_px", "20");
+    set(&mut app, "bigworld.impostor.mesh_light", "true");
+    let rain = |app: &mut App, wet: f32| {
+        let mut surface = app.world_mut().resource_mut::<WorldSurface>();
+        surface.state.set_climate(climate, sf_surface::Channel::Wet, wet);
+        surface.touch();
+        picture(app, false)
+    };
+    let bare = [0.0, 0.5, 1.0].map(|w| rain(&mut app, w));
+    // Mean luminance of the trees' pixels: dry, damp, soaked.
+    let mut arm = |mesh: bool, wet: bool| -> [f32; 3] {
+        set(&mut app, "bigworld.mesh.enabled", if mesh { "true" } else { "false" });
+        set(&mut app, "bigworld.impostor.enabled", if mesh { "false" } else { "true" });
+        set(&mut app, "bigworld.impostor.wet", if wet { "true" } else { "false" });
+        let lit = [0.0, 0.5, 1.0].map(|w| rain(&mut app, w));
+        // What differs from the bare ground in every state is a tree.
+        let tree = |i: usize| (0..3).all(|w| (0..3).any(|c| (lit[w][i][c] - bare[w][i][c]).abs() > 0.02 * bare[w][i][c]));
+        let trees: Vec<usize> = (0..bare[0].len()).filter(|i| tree(*i)).collect();
+        assert!(trees.len() > 60, "{} pixels", trees.len());
+        lit.map(|p| trees.iter().map(|i| Vec3::new(0.2126, 0.7152, 0.0722).dot(Vec3::from_slice(&p[*i][..3]))).sum::<f32>() / trees.len() as f32)
+    };
+    let (mesh, dry, wet) = (arm(true, false), arm(false, false), arm(false, true));
+    println!("RAIN dry, damp, soaked: meshes {mesh:?}, cards {wet:?}, cards without the switch {dry:?}");
+    for i in 1..3 {
+        let [m, w, d] = [mesh, wet, dry].map(|a| a[i] / a[0]);
+        println!("RAIN left of the dry light: meshes {m:.3}, cards {w:.3}, without the switch {d:.3}");
+        assert!(m < 0.97, "rain wets the meshes: {m}");
+        assert!((d - 1.0).abs() < 0.01, "off, the pictures stay dry: {d}");
+        assert!((w - m).abs() < 0.1, "cards {w} against meshes {m}");
+    }
+}
+
 /// A wood on level ground from a hill, through all three tiers: neither change-over shows more ground than the tiers beside it.
 #[test]
 #[ignore = "needs a GPU adapter"]

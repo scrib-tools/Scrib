@@ -28,6 +28,12 @@ Kit(
       Slider( id: "wind-leaf", label: "Leaves flutter", tunable: "bigworld.wind.leaf", min: 0, max: 0.1, step: 0.005, unit: "x" ),
       Slider( id: "wind-rest", label: "Still when smaller than this", tunable: "bigworld.wind.min_px", min: 0, max: 400, step: 10, unit: "px" ),
     ]),
+    ( name: "Rain on the trees (wets them without a rain cloud)", rows: [
+      Toggle( id: "tree-wet", label: "The tree pictures get wet too", tunable: "bigworld.impostor.wet" ),
+      Button( id: "soak", label: "Everything soaked", action: "console surface set wet 1 all" ),
+      Button( id: "damp", label: "Everything damp", action: "console surface set wet 0.5 all" ),
+      Button( id: "dry", label: "Everything dry", action: "console surface set wet 0 all" ),
+    ]),
     ( name: "Far forest", rows: [
       Toggle( id: "canopy-on", label: "Far forest", tunable: "bigworld.canopy.enabled" ),
       Slider( id: "density", label: "Trees (fills in again after a change)", tunable: "bigworld.density_scale", min: 0, max: 2, step: 0.1, unit: "x" ),

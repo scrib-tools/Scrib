@@ -114,6 +114,12 @@ pub const IMPOSTOR_CROWN_SHADE: Def<bool> = def!(bool "bigworld.impostor.crown_s
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const IMPOSTOR_WET: Def<bool> = def!(bool "bigworld.impostor.wet" = false)
+    .help("Tree pictures get wet in the rain as the near trees do: darker, richer in colour and shinier, and dry again after it; off, they stay dry between wet near trees and a wet far forest")
+    .source(Source::Owner("2026-12-24"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const IMPOSTOR_MAX_CLUSTERS: Def<u32> = def!(count "bigworld.impostor.max_clusters" = 20_480)
     .range(32, 131_072)
     .unit(Unit::Count)
@@ -381,6 +387,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPOSTOR_DEPTH_EQUAL,
     &IMPOSTOR_MESH_LIGHT,
     &IMPOSTOR_CROWN_SHADE,
+    &IMPOSTOR_WET,
     &IMPOSTOR_MAX_CLUSTERS,
     &IMPOSTOR_CLUSTERS_PER_FRAME,
     &IMPOSTOR_UPDATE_M,
