@@ -5,6 +5,12 @@ Only the coordination writes here and keeps at least five rows free. From the to
 
 ### arrows
 For lane `combat` first, others from the 25th 08:00. Arrows and thrown weapons stick in what they hit (ground, wood, bodies), move with it, can be taken back, and vanish by a budget; stone turns them away. `docs/roadmaps/combat.md` C8a, C8b; `sf_combat*`, `sf_physics*`.
+### hosts
+From the general reviewer (`docs/reviews/direction.md` on `claude/direction`, finding 1). The player's host in the engine: spawn, body, input, camera, what the player faces, stopping the game under a screen (`superfargoth/docs/specs/sample.md` "What the engine lacks" 1, 2, 7, 10). One crate in `superfargoth/`; the sample deletes its `src/player.rs` and `src/controls.rs` for it, the game's `mw_player_bevy` keeps only what is Morrowind's. One host per slice, both users in the same commit. Then 3, 9, 11, 12 of that list. The files still change for version 1: merge `origin/main` before every slice, move code without rewriting it, existing tests stay as they are.
+### people-host
+Same finding. What makes an AI order a body that walks, does an activity and uses a seat moves from `mw_walkers_bevy` (`activity.rs`, `slot_use.rs`, `directive_drive.rs`) into the engine. Proof: two made-up people with a routine in the sample, no line of theirs in Rust. The game keeps its records and adapters; its tests stay as they are. Merge `origin/main` before every slice.
+### dev-panel
+Same finding. The perf panel, the panel of the feature switches and the live A/B (`mw_devtools_bevy`: `perf_panel*.rs`, `features_panel*.rs`, `live_ab.rs`) into the engine beside the console, so that the sample can measure itself: its benchmark scene needs them. The game's catalog becomes a list the game hands in.
 ### sample
 The engine without Morrowind, the measure of whether it is one (`superfargoth/docs/specs/sample.md`): options and keys, then the benchmark scene, then the list of what a new game still cannot do without code from `bevyrrowind/`, each with the place where it sits today. Crate `sf_sample`.
 ### sea

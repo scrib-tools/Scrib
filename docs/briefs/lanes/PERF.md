@@ -3,6 +3,8 @@
 It comes before new features until version 1. It wins over the rows of your lane's own order; the dates of `COMMON.md` stay. Not in it: `touch`, `menu`, `climb`, `people` (they go on with
 their own rows), `review`, `together`.
 
+**When it ends** (2026-12-24, 18:25, the general reviewer's finding 2): your pass is done when every system of your crates with 0.04 ms or more in `fixed.txt` or `update.txt` is done or has one line why it can not get cheaper. Nothing below that is worth a commit now. Then your own rows, then `NEXT.md`; a sentence like "this is not done" in your lane's file no longer holds.
+
 ## Where the time goes (measured on the laptop, Balmora walk, 1440p, Medium, 2026-12-23)
 Frame 14.4 ms, target 11.1. Main thread: fixed step 3.3 ms (budget 1.0), `Update` 3.15 (1.5), `PostUpdate` 5.4 (3.5). A fixed step starts 572 systems, a frame's `Update` 731 (about 420 on
 2026-12-06). 460 of the 634 in the fixed step do under 5 microseconds of work, and each one costs about half a microsecond of hand-off on top (`docs/ledger/perf.md`, 2026-12-06).
