@@ -15,8 +15,8 @@
 //! T clock speed (x1, x4, x20, x40), Shift+F12 copy camera (`--camera` string), Shift+C clouds on/off (also console
 //! `flip clouds`; F10 is the keybinds screen, `controls.rs`),
 //! C next weather (forced everywhere with its transition), F12 screenshot,
-//! B smooth ↔ vanilla character bodies (handled in `actors.rs`). Every scene run starts with this help
-//! hidden and one overlay line ([`scene_line`]; BG-125); a scene with an `ab` (a look comparison) also
+//! B smooth ↔ vanilla character bodies (handled in `actors.rs`). Every run starts with this help hidden: play shows
+//! nothing but a key's confirmation for a few seconds, a scene run one overlay line ([`scene_line`]; BG-125); a scene with an `ab` (a look comparison) also
 //! gets Tab and its arm line ([`crate::scene_ab`]).
 //! Agents reach the same switches over BRP ([`crate::remote`], `remote` feature), the
 //! dev console (backquote) as `on`/`off`/`flip <name>` ([`crate::console`]).
@@ -84,9 +84,8 @@ impl Plugin for LiveAbPlugin {
         if !app.is_plugin_added::<FrameTimeDiagnosticsPlugin>() {
             app.add_plugins(FrameTimeDiagnosticsPlugin::default());
         }
-        // A scene run starts quiet (BG-125, test-scene-kit.md TK-1): the key sheet waits behind F1 and
-        // the overlay is the scene's one line ([`scene_line`]).
-        app.insert_resource(LiveAb::for_run(mw_game_core::scenes::active().is_some()));
+        // Every run starts quiet (owner 2026-12-25; BG-125): the key sheet waits behind F1.
+        app.init_resource::<LiveAb>();
         // A look comparison (the scene's `ab`): its key and arm line.
         if let Some(ab) = mw_game_core::scenes::active().and_then(|s| s.ab.clone()) {
             app.add_plugins(crate::scene_ab::SceneAbPlugin(ab));
@@ -111,22 +110,21 @@ pub struct LiveAb {
 
 impl Default for LiveAb {
     fn default() -> Self {
-        Self { help: true, sun_shadows: true, mesh_wire: false, note: None }
+        Self { help: false, sun_shadows: true, mesh_wire: false, note: None }
     }
 }
 
 impl LiveAb {
-    /// The start state: a scene run hides the key sheet (F1 shows it); a `view` run shows it.
-    pub fn for_run(scene: bool) -> Self {
-        Self { help: !scene, ..Self::default() }
-    }
-
     /// Logs an action and shows it in the overlay for a few seconds.
     pub fn note(&mut self, text: String, now: f32) {
         println!("[A/B] {text}");
         self.note = Some((text, now));
     }
 }
+
+/// How long a key's confirmation shows, in seconds.
+// tunables: const (developers' overlay)
+const NOTE_S: f32 = 4.0;
 
 #[derive(Component)]
 struct OverlayText;
@@ -801,8 +799,13 @@ fn overlay(
     let Ok((mut text, mut node)) = text.single_mut() else { return };
     // A scene with a kit: the kit's line is the scene line (test-scene-kit.md); this overlay shows only
     // the F1 sheet, and a switch's confirmation goes to the kit's toast.
-    let quiet = kit.is_some() && mw_game_core::scenes::active().is_some() && !state.help;
-    let display = if quiet { Display::None } else { Display::Flex };
+    let scene = mw_game_core::scenes::active();
+    let now = real.elapsed_secs();
+    let recent = state.note.as_ref().filter(|(_, at)| now - at < NOTE_S).map(|(n, _)| n.as_str());
+    let quiet = kit.is_some() && scene.is_some() && !state.help;
+    // In play there is no line at all, only what a key just did.
+    let nothing = scene.is_none() && !state.help && recent.is_none();
+    let display = if quiet || nothing { Display::None } else { Display::Flex };
     if node.display != display {
         node.display = display;
     }
@@ -815,9 +818,19 @@ fn overlay(
         }
         return;
     }
+    if nothing {
+        return;
+    }
+    if !state.help {
+        let out = scene.map_or_else(|| recent.unwrap_or_default().to_owned(), |scene| scene_line(&scene.name, recent));
+        if *last != out {
+            text.0.clone_from(&out);
+            *last = out;
+        }
+        return;
+    }
     // Smoothed fps and frame ms, and the camera's exposure (the console's `exposure`), refreshed twice a second so
     // the digits stay readable.
-    let now = real.elapsed_secs();
     if now - fps.0 >= 0.5 || fps.1.is_empty() {
         let smoothed = |path: &bevy_diagnostic::DiagnosticPath| diagnostics.as_ref().and_then(|d| d.get(path)).and_then(bevy_diagnostic::Diagnostic::smoothed);
         fps.1 = match (smoothed(&FrameTimeDiagnosticsPlugin::FPS), smoothed(&FrameTimeDiagnosticsPlugin::FRAME_TIME)) {
@@ -828,72 +841,60 @@ fn overlay(
         *exposure = cameras.iter().fold(String::new(), |lines, c| lines + "
 " + &c.describe());
     }
-    let scene = mw_game_core::scenes::active();
-    let recent = state.note.as_ref().filter(|(_, at)| now - at < 4.0).map(|(n, _)| n.as_str());
-    if let Some(scene) = scene.filter(|_| !state.help) {
-        let out = scene_line(&scene.name, recent);
-        if *last != out {
-            text.0.clone_from(&out);
-            *last = out;
-        }
-        return;
-    }
     let title = scene.map_or_else(|| "view".to_owned(), |s| format!("scene {}", s.name));
-    let mut out = format!("{title}  |  {}  |  F1 {}", fps.1, if state.help { "hide" } else { "help" });
+    let mut out = format!("{title}  |  {}  |  F1 hide", fps.1);
     if let (Some(t), Some(c)) = (s.time.as_ref(), s.config.as_ref()) {
         let _ = write!(out, "  |  {:.2} h ({})", c.sky_clock(t).hour(&c.0.calendar), clock_label(t));
     }
-    if state.help {
-        let opt = |sw: Switch| sw.get(&state, &s).map_or("n/a", on_off);
-        let dlss = match (s.upscaling.as_ref(), active.as_ref()) {
-            (Some(u), Some(a)) if u.0 == a.0 => u.0.label().to_owned(),
-            (Some(u), Some(a)) => format!("{} (running {})", u.0.label(), a.0.label()),
-            _ => "n/a".to_owned(),
-        };
-        let colliders = colliders.map_or("n/a", |d| on_off(d.enabled));
-        let flags_off = off.map_or_else(|| "none".to_owned(), |o| o.label());
-        let bodies = s.bodies.as_ref().map_or_else(|| "n/a".to_owned(), |b| format!("{:?}", b.bodies).to_lowercase());
-        let panel = s.panel.as_ref().map_or("n/a", |p| p.mode.label());
-        let preset = tunables
-            .as_ref()
-            .and_then(|t| t.id(sf_tunables_bevy::sf_tunables::presets::GRAPHICS_PRESET.name()).map(|id| t.text(id).to_owned()))
-            .unwrap_or_else(|| "n/a".to_owned());
-        let _ = write!(
-            out,
-            "\nF2 sun shadows {}  F3 perf panel {panel} (off/compact/full)  Ctrl+F3 features panel  Shift+F3 terrain far shadows {}  F4 DLSS {dlss}  graphics preset {preset} (Esc > Options > Graphics, console `preset`)\n\
-             Shift+F6 far tint {}  F6 terrain LOD colors {}  F7 wireframe (terrain, skinned meshes) {}  F8 rings {}\n\
-             G physics colliders (ragdoll capsules, joints) {colliders}  O combat gizmos (hurt capsules, blade)\n\
-             F11 player / free camera (player: WASD, Space jump, E use, Shift tap roll / hold sprint, Ctrl sneak, F ready weapon, LMB attack, Tab 1st/3rd person, wheel zoom)\n\
-             Shift+C clouds {}  C next weather  [ ] hour -/+0.5 (Shift 0.1)  P pause  T clock x1/x4/x20/x40  Shift+F12 copy camera  F12 screenshot  F5/F9 quicksave/load  B bodies {bodies}  |  --off {flags_off}\n\
-             RO-16 veil (console `flip <name>`): terrain_specular {}  terrain_env_specular {}  terrain_indirect {}  terrain_tint {}  surface {}  fog {}  fog_night_light {}  weather_ambient {}  ambient, render.bloom\n\
-             Textures (console `flip <name>`, texture lab N / M / P): normalmaps {}  orm {}  parallax {}\n\
-             Snow and ash (console `flip <name>`): cover {}  trails {}  raise {}",
-            opt(Switch::SunShadows),
-            opt(Switch::TerrainFarShadows),
-            opt(Switch::FarTint),
-            opt(Switch::TerrainLodColors),
-            opt(Switch::Wireframe),
-            opt(Switch::Rings),
-            opt(Switch::Clouds),
-            opt(Switch::TerrainSpecular),
-            opt(Switch::TerrainEnvSpecular),
-            opt(Switch::TerrainIndirect),
-            opt(Switch::TerrainTint),
-            opt(Switch::Surface),
-            opt(Switch::Fog),
-            opt(Switch::FogNightLight),
-            opt(Switch::WeatherAmbient),
-            opt(Switch::NormalMaps),
-            opt(Switch::Orm),
-            opt(Switch::Parallax),
-            opt(Switch::Cover),
-            opt(Switch::Trails),
-            opt(Switch::Raise),
-        );
-        out.push_str(&exposure);
-        if let Some(look) = scene.map(|s| s.look_for.as_str()).filter(|l| !l.is_empty()) {
-            let _ = write!(out, "\nlook for: {look}");
-        }
+    let opt = |sw: Switch| sw.get(&state, &s).map_or("n/a", on_off);
+    let dlss = match (s.upscaling.as_ref(), active.as_ref()) {
+        (Some(u), Some(a)) if u.0 == a.0 => u.0.label().to_owned(),
+        (Some(u), Some(a)) => format!("{} (running {})", u.0.label(), a.0.label()),
+        _ => "n/a".to_owned(),
+    };
+    let colliders = colliders.map_or("n/a", |d| on_off(d.enabled));
+    let flags_off = off.map_or_else(|| "none".to_owned(), |o| o.label());
+    let bodies = s.bodies.as_ref().map_or_else(|| "n/a".to_owned(), |b| format!("{:?}", b.bodies).to_lowercase());
+    let panel = s.panel.as_ref().map_or("n/a", |p| p.mode.label());
+    let preset = tunables
+        .as_ref()
+        .and_then(|t| t.id(sf_tunables_bevy::sf_tunables::presets::GRAPHICS_PRESET.name()).map(|id| t.text(id).to_owned()))
+        .unwrap_or_else(|| "n/a".to_owned());
+    let _ = write!(
+        out,
+        "\nF2 sun shadows {}  F3 perf panel {panel} (off/compact/full)  Ctrl+F3 features panel  Shift+F3 terrain far shadows {}  F4 DLSS {dlss}  graphics preset {preset} (Esc > Options > Graphics, console `preset`)\n\
+         Shift+F6 far tint {}  F6 terrain LOD colors {}  F7 wireframe (terrain, skinned meshes) {}  F8 rings {}\n\
+         G physics colliders (ragdoll capsules, joints) {colliders}  O combat gizmos (hurt capsules, blade)\n\
+         F11 player / free camera (player: WASD, Space jump, E use, Shift tap roll / hold sprint, Ctrl sneak, F ready weapon, LMB attack, Tab 1st/3rd person, wheel zoom)\n\
+         Shift+C clouds {}  C next weather  [ ] hour -/+0.5 (Shift 0.1)  P pause  T clock x1/x4/x20/x40  Shift+F12 copy camera  F12 screenshot  F5/F9 quicksave/load  B bodies {bodies}  |  --off {flags_off}\n\
+         RO-16 veil (console `flip <name>`): terrain_specular {}  terrain_env_specular {}  terrain_indirect {}  terrain_tint {}  surface {}  fog {}  fog_night_light {}  weather_ambient {}  ambient, render.bloom\n\
+         Textures (console `flip <name>`, texture lab N / M / P): normalmaps {}  orm {}  parallax {}\n\
+         Snow and ash (console `flip <name>`): cover {}  trails {}  raise {}",
+        opt(Switch::SunShadows),
+        opt(Switch::TerrainFarShadows),
+        opt(Switch::FarTint),
+        opt(Switch::TerrainLodColors),
+        opt(Switch::Wireframe),
+        opt(Switch::Rings),
+        opt(Switch::Clouds),
+        opt(Switch::TerrainSpecular),
+        opt(Switch::TerrainEnvSpecular),
+        opt(Switch::TerrainIndirect),
+        opt(Switch::TerrainTint),
+        opt(Switch::Surface),
+        opt(Switch::Fog),
+        opt(Switch::FogNightLight),
+        opt(Switch::WeatherAmbient),
+        opt(Switch::NormalMaps),
+        opt(Switch::Orm),
+        opt(Switch::Parallax),
+        opt(Switch::Cover),
+        opt(Switch::Trails),
+        opt(Switch::Raise),
+    );
+    out.push_str(&exposure);
+    if let Some(look) = scene.map(|s| s.look_for.as_str()).filter(|l| !l.is_empty()) {
+        let _ = write!(out, "\nlook for: {look}");
     }
     if let Some(note) = recent {
         let _ = write!(out, "\n> {note}");
@@ -923,7 +924,12 @@ fn preset_notes(mut applied: MessageReader<sf_tunables_bevy::PresetApplied>, rea
             Ok(s) => format!("{} {}: {s}", a.driver, a.level),
             Err(e) => format!("{} {}: {e}", a.driver, a.level),
         };
-        state.note(text, real.elapsed_secs());
+        // In play the player changed it in Options and sees it there: only the log says it, unless the key sheet is up.
+        if state.help || mw_game_core::scenes::active().is_some() {
+            state.note(text, real.elapsed_secs());
+        } else {
+            println!("[A/B] {text}");
+        }
     }
 }
 
@@ -946,11 +952,11 @@ mod tests {
     use super::*;
     use sf_tunables_bevy::{SetBy, TunablesAppExt};
 
-    /// TK-1 (BG-125): a scene run starts with the key sheet hidden and its overlay is one line with
-    /// no global switch state; a `view` run keeps the sheet.
+    /// TK-1 (BG-125): a run starts with the key sheet hidden, and a scene's overlay is one line with
+    /// no global switch state.
     #[test]
     fn scene_overlay_is_one_line_without_global_info() {
-        assert!(!LiveAb::for_run(true).help && LiveAb::for_run(false).help);
+        assert!(!LiveAb::default().help);
         for note in [None, Some("sun shadows OFF")] {
             let line = scene_line("level-sparring", note);
             assert!(!line.contains('\n'), "{line}");
@@ -959,6 +965,35 @@ mod tests {
             }
         }
         assert_eq!(scene_line("level-sparring", Some("x")), "scene level-sparring  |  F1 keys  |  x");
+    }
+
+    /// Play (no scene) shows no developers' text until F1 is pressed; F1 again takes it away; a key's confirmation goes by itself.
+    #[test]
+    fn play_shows_no_developer_text_until_f1() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>().init_resource::<Time<Real>>().init_resource::<LiveAb>();
+        app.add_systems(Startup, spawn_overlay).add_systems(Update, (keys, overlay).chain());
+        app.update();
+        let shown = |app: &mut App| app.world_mut().query_filtered::<&Node, With<OverlayText>>().single(app.world()).expect("one overlay").display != Display::None;
+        let press = |app: &mut App| {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.release(KeyCode::F1);
+            input.clear();
+            input.press(KeyCode::F1);
+            app.update();
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        };
+        assert!(!shown(&mut app), "at the start");
+        press(&mut app);
+        assert!(shown(&mut app), "F1 brings it");
+        press(&mut app);
+        assert!(!shown(&mut app), "F1 takes it away");
+        app.world_mut().resource_mut::<LiveAb>().note("a switch".into(), 0.0);
+        app.update();
+        assert!(shown(&mut app), "a key's confirmation");
+        app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_secs_f32(NOTE_S + 0.1));
+        app.update();
+        assert!(!shown(&mut app), "and it goes");
     }
 
     /// The F1 sheet shows the camera's exposure, the same line as the console's `exposure`; hidden, it doesn't.

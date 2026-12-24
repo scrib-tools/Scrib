@@ -30,7 +30,7 @@ use sf_ui::{
 use crate::hud_layout::{HudPart, HudShaped};
 use crate::nav::{UiDefaultFocus, UiFocusable};
 use crate::reader::UiPart;
-use crate::router::{UiActionEvent, UiHandlesBack, UiScreenRoot};
+use crate::router::{UiActionEvent, UiHandlesBack, UiScreenRoot, UiStyleRoot};
 use crate::text_measure::RichTextTheme;
 use crate::{ScreenStackRes, UiAction, UiRegistryRes, UiSettings};
 
@@ -451,6 +451,8 @@ pub(crate) fn sync_toasts(
                 .spawn((
                     part("sf-toasts"),
                     ToastStack,
+                    // Under no screen's root: without this no sheet reaches it, and its text keeps the engine's own font.
+                    UiStyleRoot,
                     HudPart::new("hud.toasts"),
                     Node {
                         position_type: PositionType::Absolute,

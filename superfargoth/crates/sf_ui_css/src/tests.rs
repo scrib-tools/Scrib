@@ -256,6 +256,29 @@ fn a_themes_font_borrows_missing_signs_from_the_fallback_folder() {
     assert_eq!(app.world().resource::<sf_ui_bevy::FallbackFonts>().0.len(), 1);
 }
 
+/// Notices and subtitles stand under no screen: the sheet's font and size reach them all the same.
+#[test]
+fn a_notice_is_in_the_sheets_font() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(
+        Path::new("ui/a/style.css"),
+        "@font-face { font-family: \"Plain\"; src: url(\"sf_ui_content://ui/a/plain.ttf\"); }\n\
+         :root { font-family: \"Plain\"; font-size: 23px; }",
+    );
+    content.insert_asset(Path::new("ui/a/plain.ttf"), bevy::text::DEFAULT_FONT_DATA.to_vec());
+    let mut app = app(&content);
+    if !app.is_plugin_added::<sf_ui_bevy::UiTextPlugin>() {
+        app.add_plugins(sf_ui_bevy::UiTextPlugin);
+    }
+    app.insert_resource(mods(&[("a", "ui/a/style.css")]));
+    app.world_mut().resource_mut::<sf_ui_bevy::Toasts>().push("The bell rings");
+    let styled = |app: &mut App| {
+        let mut texts = app.world_mut().query::<(&Text, &TextFont)>();
+        texts.iter(app.world()).any(|(t, f)| t.0 == "The bell rings" && f.font != FontSource::default() && f.font_size == bevy::text::FontSize::Px(23.0))
+    };
+    assert!(run_until(&mut app, styled), "the notice keeps the engine's own font");
+}
+
 /// A theme on top of another changes what it says, is on the root by its class, and leaves nothing behind when it goes.
 #[test]
 fn a_theme_over_its_base_restyles_live_and_leaves_nothing() {
