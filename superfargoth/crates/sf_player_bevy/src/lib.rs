@@ -10,6 +10,8 @@
 //!
 //! The keys that use things, with the list of verbs: [`add_interact_controls`], [`InteractLatch`].
 //!
+//! Where it puts things down, out of its bag: [`drop`].
+//!
 //! And what a screen does to the game under it: [`Standstill`], [`Hearing`], [`CursorHold`], [`MenuCursor`].
 
 use bevy_ecs::prelude::*;
@@ -21,12 +23,14 @@ use sf_ui::{ActionRef, Keymap};
 use sf_ui_bevy::{UiKeymap, bind_action, is_vertical_axis};
 
 mod body;
+pub mod drop;
 mod interact;
 mod pause;
 #[cfg(test)]
 mod tests;
 
 pub use body::{PlayerSpawn, view_of};
+pub use drop::{DropSettings, DropSpots, add_drop_places, drop_place, drop_place_beside, put_down};
 pub use interact::{
     ButtonEdges, InteractButtons, InteractKeys, InteractLatch, InteractListControls, InteractListOpen, LIST_CONTEXT, ListControl, RebindInteract, UseAction, UseControls, UseSecondaryAction,
     add_interact_controls, spawn_interact_controls,

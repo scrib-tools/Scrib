@@ -69,6 +69,8 @@ mw_world.workspace = true
 mw_walkers_bevy.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
+# Where what the player drops lands, and the step out of the bag (`item_drop`); already in the graph through `mw_player_bevy`.
+sf_player_bevy.workspace = true
 serde.workspace = true
 # `ExchangeHost::players_near` returns a `SmallVec` (`dialogue::exchanges`, DQ-45c); already in the graph.
 smallvec.workspace = true

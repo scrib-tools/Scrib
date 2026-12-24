@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_controller::{CollisionMesh, GroundProbe, ProbeQuery, SurfaceId};
+use sf_controller::{CollisionMesh, GroundProbe, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::data::{DefData, ObjectFacts};
 use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
@@ -18,6 +18,7 @@ use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, Inter
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::Physics;
+use sf_player_bevy::{DropSettings, drop_place};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
@@ -36,6 +37,8 @@ const TAKE: &str = "take"; // content: code (the verb this module runs)
 const HAND: SlotId = SlotId(0);
 /// Where an item goes when the way ahead is blocked: ahead first, then further round to either side, in eighths of a turn.
 const ROUND: [f32; 8] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0];
+/// What rounding may take off a way that was free, meters.
+const CLEAR: f32 = 1e-3; // tunables: const (a rounding margin)
 
 /// A kind of item (`sample.item`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -211,13 +214,14 @@ fn put_down(
         let (at, yaw) = (body.loco.position, body.loco.motion.yaw);
         // No room anywhere round the character: it stays in the hand.
         let Some(pos) = room(&world.probe(Layer::STATIC), at, yaw, &item.shape, &feel) else { continue };
-        if let Err(e) = has.0.loadout.take(stack, 1) {
-            warn!("put down {id}: {e}");
-            continue;
+        let there = placement(&id, WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE });
+        let down = sf_player_bevy::put_down(&mut overlay.0.write().unwrap_or_else(PoisonError::into_inner), &mut has.0.loadout, stack, 1, |overlay| {
+            let id = overlay.spawn(ws.clone(), there.clone());
+            Some(Placement { id, ..there })
+        });
+        if down.is_some() {
+            overlay.set_changed();
         }
-        let at = WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE };
-        overlay.0.write().unwrap_or_else(PoisonError::into_inner).spawn(ws.clone(), placement(&id, at));
-        overlay.set_changed();
     }
 }
 
@@ -225,16 +229,14 @@ fn put_down(
 /// is below. `None`: nowhere.
 fn room(probe: &impl GroundProbe, from: WorldPos, yaw: f32, shape: &Shape, feel: &Feel) -> Option<WorldPos> {
     let round = shape.mesh().positions.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
-    let hand = from.offset(Vec3::Y * feel.put_height);
-    let reach = feel.radius + round + feel.put_gap;
+    let ahead = feel.radius + round + feel.put_gap;
+    // It stands on the floor, where the engine's place is that of a ball let go above it.
+    let settings = DropSettings { ahead, hand: feel.put_height, room: round, lift: -round, reach: feel.put_depth, spacing: 0.0 };
     ROUND.into_iter().find_map(|turn| {
-        let way = sf_controller::forward(yaw + turn * FRAC_PI_4);
-        if probe.probe_one(ProbeQuery::sphere(hand, way, reach, round)).is_some() {
-            return None;
-        }
-        let over = hand.offset(way * reach);
-        let floor = probe.probe_one(ProbeQuery::sphere(over, Vec3::NEG_Y, feel.put_height + feel.put_depth, round))?;
-        Some(over.offset(Vec3::NEG_Y * (floor.distance + round)))
+        let at = drop_place(probe, from, yaw + turn * FRAC_PI_4, &settings)?;
+        let way = from.delta(at).as_vec3();
+        // Short of the whole way it stopped at a wall or a pit, and what stands there would stand in the character.
+        (way.x.hypot(way.z) > ahead - CLEAR).then_some(at)
     })
 }
 

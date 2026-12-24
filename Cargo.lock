@@ -6310,6 +6310,7 @@ dependencies = [
  "sf_model_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
+ "sf_player_bevy",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
@@ -9813,8 +9814,11 @@ dependencies = [
  "sf_controller",
  "sf_coords",
  "sf_interaction",
+ "sf_rpg",
+ "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
+ "sf_world",
  "workspace-hack",
 ]
 

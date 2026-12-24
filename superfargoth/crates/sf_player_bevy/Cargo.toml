@@ -14,6 +14,7 @@ doctest = false
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_window = { workspace = true, features = ["std"] }
 sf_action.workspace = true
@@ -24,13 +25,16 @@ sf_controller.workspace = true
 sf_coords.workspace = true
 # `GestureInput`, what the interact keys become.
 sf_interaction.workspace = true
+# What a character puts down: from its bag (`drop`) into the world's changes.
+sf_rpg.workspace = true
+sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
+sf_world.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
-bevy_math = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 
 [lints]
