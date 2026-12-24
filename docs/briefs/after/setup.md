@@ -17,7 +17,7 @@
 **Next, in this order**:
 3. **Leave for later: built, tested over made-up games, nobody has seen it.** `SetupRun::leave` / `take_back` (`sf_ui/src/setup/parts.rs`); the wiki says how. Try: the example's Details, or `--setup page`. Tests: `-p sf_ui setup_parts`, `-p mw_boot_bevy --lib bake::tests`.
 4. **Prepare again for one part: built, tested over made-up games, nobody has seen it.** `Store::look_over` (`sf_bake/src/look_over.rs`), `SetupRun::prepare_again` (`sf_ui/src/setup/parts.rs`), `bake.rs` `look_over`.
-   Try: the example's Details, or `--setup page`. Tests: `-p sf_bake --lib look_over`, `-p sf_ui --lib setup_parts`, `-p mw_boot_bevy --lib bake::tests` (whole bakes of a made-up island: stamped, left, taken back, one file damaged and made anew).
+   Try: the example's Details, or `--setup page`. Tests: `-p sf_bake --lib look_over`, `-p sf_ui --lib setup_parts`, `-p mw_boot_bevy --lib bake::tests` (whole bakes of a made-up island).
    Open: how long the look takes over a real store; it looks only at the part's own products, not at those it was made from; the solved waters check themselves. A part that is left shows "Take back" alone.
    **Next: one review of 3 and 4 together** (both can lose data), then 5.
 5. The texts `setup-*` by row 3 of the order.

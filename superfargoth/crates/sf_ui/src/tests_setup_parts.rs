@@ -123,7 +123,7 @@ fn failure(step: &str, line: &str) -> WorkFailure {
     WorkFailure { step: step.into(), line: line.into() }
 }
 
-use PartState::{Failed, Missing, Ready, Running, ToCheck};
+use PartState::{Failed, Left, Missing, Ready, Running, ToCheck, Waiting};
 
 #[test]
 fn the_parts_of_the_records_are_listed_with_what_they_own() {
@@ -262,8 +262,6 @@ fn left_yard(dir: &TempDir, wood: &Arc<AtomicU32>, hold: &Arc<AtomicBool>) -> Se
     SetupRun::start(SetupPlan { steps: setup_steps(&db), verbs, choices: Some(dir.path().join("setup.ron")), ..SetupPlan::default() })
 }
 
-use PartState::{Left, Waiting};
-
 #[test]
 fn a_part_left_before_the_work_stays_left_over_a_restart_and_is_made_once_taken_back() {
     let (dir, wood, hold) = (TempDir::new().unwrap(), Arc::<AtomicU32>::default(), Arc::<AtomicBool>::default());
@@ -348,7 +346,7 @@ fn a_part_prepared_again_is_looked_over_and_a_stop_there_keeps_it_asked_for() {
     assert!(!run.prepare_again("fleet", "masts") && !run.prepare_again("navy", "sails"), "no such part");
     assert!(run.prepare_again("fleet", "sails"));
     until(&mut run, |run| run.parts()[1].state == Running);
-    assert_eq!(states(&run)[2], PartState::Waiting);
+    assert_eq!(states(&run)[2], Waiting);
     // Not for a part, not for another one, while it runs or stops; nor can the one asked for be left then.
     assert!(!run.prepare_again("fleet", "nets") && !run.parts()[1].can_leave && !run.leave("fleet", "sails"));
     run.stop();
@@ -386,7 +384,7 @@ fn prepare_again_takes_back_a_part_that_is_left() {
     let yard = Yard::default();
     let mut run = yard.start(&dir, PARTS);
     assert!(run.leave("fleet", "nets"));
-    assert_eq!(states(&run)[2], PartState::Left);
+    assert_eq!(states(&run)[2], Left);
     assert!(run.prepare_again("fleet", "nets"));
     until(&mut run, |run| matches!(run.state(), SetupState::Finished { complete: true }));
     assert_eq!((states(&run), yard.looked.lock().unwrap().len()), (vec![Ready; 3], 1));

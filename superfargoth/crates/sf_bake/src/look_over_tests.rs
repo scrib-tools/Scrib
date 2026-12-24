@@ -120,6 +120,6 @@ fn a_file_that_cannot_be_replaced_is_an_error_and_then_nothing_is_deleted() {
     assert!(quay.store.save_profile_fingerprint("q", &Digest::of(b"mods")).is_err());
     assert!(quay.store.look_over("p", &["boat".into()], |_| {}, || false, || {}).is_err());
     assert!(raft.exists(), "it could not be said that the bake is not finished");
-    let left: Vec<_> = fs::read_dir(quay.dir.path().join("profiles")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".tmp")).collect();
+    let left: Vec<_> = fs::read_dir(quay.dir.path().join("profiles")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains(".tmp")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
