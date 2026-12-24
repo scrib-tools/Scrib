@@ -47,7 +47,6 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
 
 **Asked of `menu`:**
 - A size for the one headline number of an item (72 px in `loot.css`, twice the title): `ui-style.md` knows three sizes only.
-- Is the bag's and this screen's own footer all right? The rule says the line of keys is `legend.rs`; that one is for the pad only, off by default, and is not clicked.
 
 ## Next
 1. **Slice 2, amount box and tooltip: done, seen in pictures by an agent, not by the owner.** Code: `inventory/amount.rs` (`SplitDialog`), `Tooltip` in `inventory.rs`, rules in
@@ -60,7 +59,8 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
    the head stands still over two sliding pages. The names stay in the middle, clear of the body; load and money at the right of the head. All verbs stand in `legend.rs`.
    - For `menu`, changed in `legend.rs`: the localizer for the bag's words, and `LineStart` on a root: where the line begins (the worn view: beside the body).
    - The line has no colour for "Steal all": the crate's heading says "(owned)" in its colour.
-   - Left: in `morrowind` the open view is not marked (both names gold). Not looked at: hover, long, pad, 2560x1440; `carry` and `container` in `morrowind`. The small window (`InventoryLayout::Window`) is untouched.
+   - Left: in `morrowind` the open view is not marked (both names gold). Seen since: hover, long, 2560x1440, 1280x720, pad, empty chest, and `morrowind`: nothing cut or overlapping. At 1280x720 the gold stands under the weight.
+     The small window (`InventoryLayout::Window`) is untouched.
 3. **Sources** (opened 2026-12-25). SkyUI's own code (github.com/schlangster/skyui 8354287): the amount slider stands in the item's own card, so one always sees of what
    (`src/ItemMenus/ItemCard.as`): taken, the box names its item. Page keys and shoulder buttons jump a quarter of the stack (`src/Common/QuantitySlider.as`): not built, worth it for
    arrows and gold. A plain take asks "how many" only from 6 pieces up, a setting (`build/skyui/config.txt`:32): ours asks on its own key. "Take all" stands in the line of keys: the same.
@@ -71,8 +71,15 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
 - In the game: `bash bevyrrowind/tools/owner_launch.sh view "Seyda Neen, Census and Excise Office"`, go outside to the barrel near the office (cell -2,-9) and press E: one
   ring in it, titled "Barrel". The office's own chests and crates show the owned colour. Not tried in this run: no game data in the cloud.
 
-## Handoff (2026-12-25, 04:45 Bangkok)
-The loot screen is in `claude/ui` (1512d9f9a). The next run starts at "Next" 1. Read by ranges: `container.rs`, `inventory.rs` and `tests.rs` fill a context.
-**Red in `claude/ui`, for lane `climb`:** `ui_theme` of `mw_boot_bevy`, `{morrowind,quiet}_windows_on_the_smallest`: the row `craft` / `sf-craft-text` in `RESIZED_SMALLEST`
-(`ui_theme_sizes_tests.rs`:81) is cured, probably by ba84335da, and must go. Still there at your start and nobody at it: delete the line, run `ui_theme`.
-Not rerun after the last two merges: the tests of `mw_rpg_bevy`, `mw_crime_bevy`, `sf_ui_inventory` (green on 81629012b).
+## Handoff (2026-12-25, 06:50 Bangkok)
+Crate, body, amount box, tooltip, bag and worn view are built on the rules of `ui-style.md` and stand in `claude/ui`. Nobody has seen them in the real game yet.
+Closed, as the order names them:
+- Items that change on hover and are hard to read in a crate or on a body: nothing moves or grows; one item is named, large, in the middle.
+- Worn view, "Take off" twice: once now. Empty chest: "Nothing here", no "Steal all", no tooltip over other icons.
+- Key caps: the shared line of keys (`legend.rs`) is the only one, Esc beside the others, every hint can be clicked.
+Open, smallest first:
+1. `morrowind` (the old look): the open one of Character and Bag is not marked.
+2. A panel with very long words scrolls by the wheel only, not by keys or pad.
+3. Jumps of a quarter of the stack in the amount box (see "Sources"): an idea, not asked for.
+4. The old small window (`InventoryLayout::Window`): the game opens only Carry and Wear (`inventory_ui.rs`:413); whether anything else still needs it is not looked into.
+Read by ranges: `container.rs`, `inventory.rs` and `tests.rs` fill a context.

@@ -1,0 +1,14 @@
+// How a patient player fights here (fields: sf_playtest `Skill`; compare careful.ron): the guard stays up until the foe's whole string of
+// blows is over, and only then come the swings, never between two blows of one string. All numbers are guesses.
+(
+    reaction_ticks: 15,
+    reaction_spread_ticks: 4,
+    sees_m: 40.0,
+    sees_deg: 50.0,
+    turns_deg_s: 360.0,
+    looks_ahead_m: 1.5,
+    locks_on: true,
+    stands_m: 1.6,
+    defends: (how: Guard, chance: 0.95),
+    swings: (at_m: 0.9, into: [Nothing, Hurt], most: 2, every_ticks: 30, spread_ticks: 3, aim_error_deg: 10.0),
+)

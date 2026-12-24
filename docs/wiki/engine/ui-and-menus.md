@@ -112,7 +112,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   layout); closed roots despawn there (`UiSeenOpen`, also one that opened and closed within the frame; opt-out `UiKeepWhenClosed`); handlers act only on the input target
   (`sf_ui_screens::on_target`). The options are a full screen of the kit (`options.rs` `spawn_options`): title, tabs and the
   mouse's Back in the head; the rows at the left with Reset page (asks first), Apply and Revert (while a row is staged) below them; the description
-  at the right. Apply is also `UiAction::Context1` (F, pad West) from any row; its key stands on the button. Key bindings is still a framed window (`OPTIONS_FRAME`, 60% x 70%). Rows honour
+  at the right. Apply is also `UiAction::Context1` (F, pad West) from any row; its key stands on the button. Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches
   (`mw_exterior_bevy/src/advanced_page.rs`, [feature-switches](feature-switches.md)).
 - **Apply, keep or revert** (`sf_ui_screens/src/options/apply.rs`): a record with `apply = { Confirm = { keep_seconds = 15 } }` (15 without the
@@ -126,7 +126,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `superfargoth/base/framework/records/option_pages.ron`. Headings: `set-group-<id>`, shown where a page has several groups.
   `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them in `pause_menu.rs`, again after a saved record file.
 - **A setting without a row** (`SettingDef::replaced_by`): an old file's value goes to the setting that has one. The mutes: a volume of 0.
-- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`), its only way in.
+- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`), its only way in. A full screen of the kit (`sf_ui_screens/src/keybinds.rs`):
+  one row per action; every row and the heads take the same shares of the width (`SHARES`), so nothing has a fixed width. The groups are the
+  `ui.option_page` record `keybinds` (`KEYBINDS_PAGE`; rows `<context>.<action>`, headings `set-group-<id>`); an action it does not name follows
+  under its context. A new action: a line there (test `every_action_stands_in_a_group`, `mw_controls_bevy/src/lib.rs`). Reset all asks first and is
+  dead while nothing is changed. No key cancels a capture (Escape can be bound); it runs out after `CAPTURE_TIMEOUT`.
 - **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is
@@ -291,6 +295,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
   item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). The
   container window has no tabs; the trade window has its own rows and the same tabs without Equipped.
+  Both describe their panes with `CarryCatalog` and compare the focused item, of either side, with the worn one
+  (`compare_loot`, `dialogue/trade_screen.rs` `compare`: `InventoryView::compare_with`).
 - **Feel** (C2): a screen writes `UiFeelEvent { action, variant, on, from }` (`sf_ui_bevy/src/motion.rs`); the `ui.feel` row of the
   action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
   `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put
@@ -355,7 +361,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 - **A save whose place is gone** (its mod was taken out): `Streaming::is_unavailable` ends `Loading` at the main menu (`mw_exterior_bevy/src/phase.rs` `loading_done`), as a failed load does.
 
-**Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic (columns of sections of rows, a progress line, one detail line); the host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`). Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).
+**Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic, on `kit::full_screen`: columns of sections of `kit::row` (name, value, a thin progress line), at the right `list_screen::write_detail` for the focused row (`SheetRow::over`, the lines of `detail`, `blocks`); a changed value has the class `better` or `worse` (`person.css`). The host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`), two columns. A stat's words: Fluent `stat-<key>-about`; a skill's words and governing attribute: its `Skill` record. The Level row lists what each attribute would gain (`LevelingModel::offer`); while `LevelUpState::menu_entry` holds it has the key `level_up`, and choosing it writes `LevelUpAsk(OfferTrigger::Menu)`: the level-up opens over the sheet. Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).
 
 **Magic window** (U-P6): the same `sheet_screen`, with rows that can be chosen: a `SheetRow` with a `key` sends `SheetRowChosen { screen, key }` on click or confirm; `chosen` draws the mark at its start (`sf-sheet-mark`, class `chosen`), `muted` makes it quiet (class `muted`, colour in the theme sheet). The mouse focuses the row it comes over, not one that scrolls under it at rest. Host `mw_rpg_bevy::magic_window`, opened by the pause menu's Magic entry, no key; the world pauses. Groups are `sf.effects.book_section` records (`sf_effects::page::arrange`, `bevyrrowind/base/records/magic_window.ron`), the screen's record is `bevyrrowind/base/records/screens.ron`. A pick is `PickSpell` (`mw_rpg_bevy::cast::readied`): `Readied` shows it at once, the book's selection follows on the next fixed tick (after closing). A quiet row's first line says why: it only flies (`magic-not-yet`, cannot be picked), no effect of it is built (`magic-no-effect`), or the caster is refused now (`spell-*`); the last two can be picked. Items cast by hand (`CastItems::iter`, none while `magic.items.enabled` is off) are listed by the sections that name what a cast costs (`items: [Charge]` or `[Piece]`), a row per stack with the charge left of the full one or the count; the pick is `PickItem`, which wears the item in the paused world too. Their row key is `ITEM <stack>`: ids are lower case, so no spell has it. Several `SheetScreen`s can exist: each host filters on its `UiScreenRoot` id.
 

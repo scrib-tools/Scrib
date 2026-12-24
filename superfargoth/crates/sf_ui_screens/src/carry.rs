@@ -16,7 +16,7 @@ use bevy_picking::Pickable;
 use bevy_text::{FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::ScrollArea;
-use sf_rpg::{Holder, StackId};
+use sf_rpg::{Holder, RecordId, StackId};
 use sf_ui_bevy::{GamepadFamily, InputMode, RichImages, UiAction, UiKeymap, UiLocalizer};
 use sf_ui_inventory::{Comparison, InventoryData, InventoryView, ItemRow, SideVerb, Verb, Verdict};
 
@@ -400,14 +400,33 @@ pub(crate) fn words(localizer: Option<&UiLocalizer>, key: &str) -> String {
 }
 
 /// A number without a useless fraction.
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     if (value - value.round()).abs() < 0.05 { format!("{value:.0}") } else { format!("{value:.1}") }
 }
 
+/// The stat whose value is `stack`'s one number, by its category.
+pub(crate) fn headline_stat<'a>(shown: &Shown<'a>, stack: StackId) -> Option<&'a RecordId> {
+    shown.data.category(&shown.view.row(stack)?.info.category)?.headline.as_ref()
+}
+
+/// A difference in words, with its sign, and the class and colour that say whether it is a gain.
+pub(crate) fn change_words(change: Option<(f64, Verdict)>, colors: &ScreenColors) -> (String, &'static str, Color) {
+    let word = match change {
+        None => String::new(),
+        Some((_, Verdict::Same)) => "=".to_owned(),
+        Some((d, _)) => format!("{}{}", if d > 0.0 { "+" } else { "-" }, number(d.abs())),
+    };
+    match change {
+        Some((_, Verdict::Better)) => (word, "better", colors.better),
+        Some((_, Verdict::Worse)) => (word, "worse", colors.worse),
+        _ => (word, "", colors.text),
+    }
+}
+
 /// The focused item's one number, and its difference to what it would displace (`None`: nothing to compare, or worn).
-fn headline(shown: &Shown, stack: StackId) -> Option<(f64, Option<(f64, Verdict)>)> {
+pub(crate) fn headline(shown: &Shown, stack: StackId) -> Option<(f64, Option<(f64, Verdict)>)> {
     let row = shown.view.row(stack)?;
-    let stat = shown.data.category(&row.info.category)?.headline.as_ref()?;
+    let stat = headline_stat(shown, stack)?;
     let value = row.info.stat(stat.as_str())?;
     let delta = shown
         .compare
@@ -417,23 +436,29 @@ fn headline(shown: &Shown, stack: StackId) -> Option<(f64, Option<(f64, Verdict)
     Some((value, delta))
 }
 
-/// The facts line of `stack` (inventory.md "Carry"): the `inv.stat` rows whose `facts` show at the item's value (record
-/// order), then its weight, value and owner, in small type under its text; no key opens it.
+/// The facts line of `stack` (inventory.md "Carry"): its [`facts`] in small type under its text; no key opens it.
 pub(crate) fn facts_line(shown: &Shown, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> String {
-    let Some(row) = shown.view.row(stack) else { return String::new() };
+    let words: Vec<String> = facts(shown, stack, labels, words_for).into_iter().map(|(_, name, value)| format!("{name} {value}")).collect();
+    words.join("   ")
+}
+
+/// The facts of `stack`, a name and a value each: the `inv.stat` rows whose `facts` show at the item's value (record order,
+/// with their stat), then its weight, value and owner.
+pub(crate) fn facts<'a>(shown: &Shown<'a>, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> Vec<(Option<&'a RecordId>, String, String)> {
+    let Some(row) = shown.view.row(stack) else { return Vec::new() };
     let info = &row.info;
-    let mut out: Vec<String> = shown
+    let mut out: Vec<_> = shown
         .data
         .stats
         .iter()
-        .filter_map(|def| info.stat(def.id.as_str()).filter(|v| def.facts.shows(*v)).map(|v| format!("{} {}", words_for(&def.label), number(v))))
+        .filter_map(|def| info.stat(def.id.as_str()).filter(|v| def.facts.shows(*v)).map(|v| (Some(&def.id), words_for(&def.label), number(v))))
         .collect();
-    out.push(format!("{} {}", labels.weight, number(f64::from(info.weight))));
-    out.push(format!("{} {}", labels.value, info.value));
+    out.push((None, labels.weight.clone(), number(f64::from(info.weight))));
+    out.push((None, labels.value.clone(), info.value.to_string()));
     if let Some(owner) = &info.owner {
-        out.push(format!("{} {owner}", labels.owner));
+        out.push((None, labels.owner.clone(), owner.clone()));
     }
-    out.join("   ")
+    out
 }
 
 /// What the keys do now in both views (checked against [`crate::inventory::inventory_input`]): the focused item's verbs, then sort and
@@ -628,16 +653,7 @@ impl Detail {
         let big = focus.and_then(|s| headline(shown, s));
         commands.entity(self.number).insert(Text::new(big.map(|(v, _)| number(v)).unwrap_or_default()));
         let change = big.and_then(|(_, delta)| delta);
-        let (class, color) = match change {
-            Some((_, Verdict::Better)) => ("better", colors.better),
-            Some((_, Verdict::Worse)) => ("worse", colors.worse),
-            _ => ("", colors.text),
-        };
-        let word = match change {
-            None => String::new(),
-            Some((_, Verdict::Same)) => "=".to_owned(),
-            Some((d, _)) => format!("{}{}", if d > 0.0 { "+" } else { "-" }, number(d.abs())),
-        };
+        let (word, class, color) = change_words(change, colors);
         let up = change.filter(|(_, v)| *v != Verdict::Same).map(|(d, _)| d > 0.0);
         let state = [("down", up == Some(false)), (class, !class.is_empty())];
         commands.entity(self.delta).insert((Text::new(word), TextColor(color), classes("sf-carry-delta", &state)));

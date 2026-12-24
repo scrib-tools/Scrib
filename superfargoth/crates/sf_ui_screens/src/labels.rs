@@ -34,7 +34,7 @@ pub struct ScreenLabels {
     pub next: String,
     /// `keybinds-press`: shown while capturing.
     pub press_input: String,
-    /// `keybinds-conflict`: "{input} is also bound to {action}." (`{input}`, `{action}` replaced)
+    /// `keybinds-conflict`: "{input} is already used for {action}." (`{input}`, `{action}` replaced)
     pub conflict: String,
     pub swap: String,
     pub unbind: String,
@@ -42,10 +42,14 @@ pub struct ScreenLabels {
     pub cancel: String,
     pub reset: String,
     pub reset_all: String,
+    /// `keybinds-confirm-reset-all`: asked before it.
+    pub confirm_reset_all: String,
     /// The hold / toggle cell of an action that offers the choice.
     pub hold: String,
     pub toggle: String,
-    /// `keybinds-unbound`: an empty slot.
+    /// `keybinds-needed`: an input that may not go (`{action}` replaced).
+    pub needed: String,
+    /// `keybinds-unbound`: an empty slot; not a sign a key may have.
     pub unbound: String,
     /// `keybinds-kbm`, `keybinds-gamepad`: column headings.
     pub kbm: String,
@@ -194,19 +198,21 @@ impl Default for ScreenLabels {
             tracked: s("{quest} (tracked)"),
             prev: s("<"),
             next: s(">"),
-            press_input: s("Press an input..."),
-            conflict: s("{input} is also bound to {action}."),
+            press_input: s("Press a key or button for {action}, or wait to keep the old one."),
+            conflict: s("{input} is already used for {action}."),
             swap: s("Swap"),
             unbind: s("Unbind the other"),
             keep_both: s("Keep both"),
             cancel: s("Cancel"),
             reset: s("Reset"),
             reset_all: s("Reset all"),
+            confirm_reset_all: s("Set every key and button back to its default?"),
             hold: s("Hold"),
             toggle: s("Toggle"),
-            unbound: s("-"),
-            kbm: s("Keyboard / mouse"),
-            gamepad: s("Gamepad"),
+            needed: s("{action} needs at least one key or button."),
+            unbound: s("·"),
+            kbm: s("Keyboard and mouse"),
+            gamepad: s("Pad"),
             split: s("Split stack"),
             ok: s("OK"),
             weight: s("Weight"),

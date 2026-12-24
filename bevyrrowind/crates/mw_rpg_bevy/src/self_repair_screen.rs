@@ -7,7 +7,7 @@
 //! - **Right** the focused piece: its picture, what came of the last try, in the game's own words where its data has them,
 //!   what stops the next, its condition with a bar, and the tool in use with its uses and quality.
 //! - **The focus** stays on the piece that was tried. One that is whole leaves the list: the next takes its place, the one
-//!   before it at the end of the list ([`settle`]). With none left the screen says so and shows the tool.
+//!   before it at the end of the list ([`settle`]). With none the screen says so and shows the tool.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -143,6 +143,8 @@ impl Words<'_> {
     fn model(&self, at: &Repairing, bench: &Bench) -> ListScreenModel {
         let l = self.l.map(|l| &l.0);
         let (notes, tool) = (self.lines(at, bench), self.tool(bench));
+        // "Left" only after something was repaired here.
+        let mended = matches!(at.note, Some(RepairEvent::Tried { .. }));
         let piece = |d: &Damaged| {
             let value = say(l, "self-repair-condition", &[("condition", d.condition.into()), ("best", d.max.into())]);
             let condition = DetailLine {
@@ -158,7 +160,7 @@ impl Words<'_> {
                 name: self.name(d.item),
                 value,
                 muted: bench.tool.is_none(),
-                detail: ListDetail { over: String::new(), notes: notes.clone(), blocks },
+                detail: ListDetail { notes: notes.clone(), blocks, ..ListDetail::default() },
                 ..ListRow::default()
             }
         };
@@ -170,8 +172,8 @@ impl Words<'_> {
                 value_title: self.own("self-repair-fact-condition"),
                 rows: bench.rows.iter().map(piece).collect(),
             }],
-            empty: self.own("self-repair-nothing-left"),
-            rest: ListDetail { over: String::new(), notes: notes.clone(), blocks: vec![tool.clone()] },
+            empty: self.own(if mended { "self-repair-nothing-left" } else { "self-repair-nothing" }),
+            rest: ListDetail { notes: notes.clone(), blocks: vec![tool.clone()], ..ListDetail::default() },
             act: self.games("sRepair", "self-repair-title"),
         }
     }

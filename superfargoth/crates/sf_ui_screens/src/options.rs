@@ -70,7 +70,7 @@ use bevy_picking::Pickable;
 use bevy_picking::events::{PointerEnter, PointerLeave};
 use bevy_text::{TextColor, TextLayout};
 use bevy_ui::prelude::*;
-use bevy_ui::Checked;
+use bevy_ui::{Checked, ScrollPosition};
 use bevy_ui_widgets::{
     Activate, Checkbox, SliderRange, SliderStep, SliderValue, ValueChange,
 };
@@ -87,17 +87,13 @@ use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::kit::{self, GAP};
 use crate::widgets::{
-    Question, ScreenColors, StatBar, WindowFrame, breaks_words, classes, part, relabel, role, set_disabled, show, spawn_button,
+    Question, ScreenColors, StatBar, breaks_words, classes, part, relabel, role, set_disabled, show, spawn_button,
     spawn_framed_button, spawn_slider, text_px, thumb_left,
 };
 use crate::{is_target, on_target, screen_of};
 
 /// Steps of a float slider whose record gives no step.
 pub const DEFAULT_FLOAT_STEPS: f64 = 20.0;
-
-/// The key bindings window's frame (menus.md §7 "Fixed window frame"): 60% x 70% of the viewport, clamped.
-pub const OPTIONS_FRAME: WindowFrame =
-    WindowFrame::share(60.0, 70.0, [720.0, 420.0], [1280.0, 900.0]);
 
 /// The shares of the body: the rows, the description.
 const SHARES: [f32; 2] = [3.0, 2.0]; // tunables: const (layout grid)
@@ -1670,6 +1666,11 @@ pub(crate) fn sync_options(
             && focus.get() != Some(target)
         {
             focus.set(target, FocusCause::Navigated);
+            // The heading over the first row takes no focus: it comes back with that row.
+            let first = screen.rows().iter().find(|r| r.enabled);
+            if first.is_some_and(|r| parts.row(&r.key) == Some(target)) {
+                commands.entity(parts.rows.parent()).insert(ScrollPosition::default());
+            }
         }
     }
 }
