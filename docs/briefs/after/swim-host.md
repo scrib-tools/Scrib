@@ -1,7 +1,7 @@
 # After version 1: swimming and breath in the engine (row `swim-host`, lane screens; branch `claude/after-swim-host`)
 
 State 2026-12-24: **all three slices are built.** Swimming and breath are the engine's (`sf_swim_bevy`), and the engine's sample has a pool
-on them. CI never ran on this branch, nobody has seen or played it, and it was never drawn: built without a GPU.
+on them. CI never ran on this branch, nobody has seen or played it. The row is done: the lane takes the next free one of `NEXT.md`.
 
 ## What works
 - `sf_swim_bevy`: `SwimPlugin<W>`, `BreathPlugin<W>`, `SwimWater`, `SwimEffects`, `SheetElsewhere`, `Drowns`, `Drowning`; new: `Sinks` (never
@@ -21,7 +21,8 @@ on them. CI never ran on this branch, nobody has seen or played it, and it was n
 ## Tests (Linux, no game data)
 `sf_sample` 98 passed, 2 ignored, then one more pool test (`pool::` 9 passed); `sf_swim_bevy` 13; `sf_water --lib swim` 13;
 `mw_environment_bevy --lib` (swim, breath) 26 passed, 2 ignored. Clippy `-D warnings` clean on `sf_swim_bevy`, `sf_sample`,
-`mw_environment_bevy`; censuses, wiki refs, hakari ok. Not tested: `pool::draw` (needs a window), a change of `sample.water.opacity`.
+`mw_environment_bevy`; censuses, wiki refs, hakari ok. The pool ran 60 s in a window on a
+software renderer without a shader error or a crash (nobody judged the picture, nobody swam there). Not tested: a change of `sample.water.opacity`.
 
 ## Left
 - The owner's look. No pulling oneself out over an edge (the sample has no climbing rules), no splash, no sound, no sight under water.
