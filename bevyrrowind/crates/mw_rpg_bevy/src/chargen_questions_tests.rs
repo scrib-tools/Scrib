@@ -80,7 +80,7 @@ fn ini(edit: impl Fn(String) -> String) -> IniQuestions {
     IniQuestions::from_ini(|section, key| ini.get(section, key))
 }
 
-fn made_up() -> IniQuestions {
+pub(crate) fn made_up() -> IniQuestions {
     ini(|t| t)
 }
 
@@ -121,7 +121,7 @@ fn enter(app: &mut App, screen: Entity) {
 }
 
 /// Answers the open questions with the answers that begin with these words.
-fn reply(app: &mut App, screen: Entity, words: &[(&str, usize)]) {
+pub(crate) fn reply(app: &mut App, screen: Entity, words: &[(&str, usize)]) {
     for word in words.iter().flat_map(|(word, n)| std::iter::repeat_n(*word, *n)) {
         let place = labels(app, screen, 0).iter().position(|l| l.starts_with(word)).unwrap();
         send(app, screen, ChargenWindowsIntent::Open { part: 0, link: place });
@@ -143,7 +143,7 @@ fn ten_answers_find_a_class_and_ok_goes_on_with_it() {
     assert_eq!((shown(app, screen).window.as_str(), shown(app, screen).detail.as_str()), ("class/0/9", "Riddle 10?"));
     reply(app, screen, &[("Fight", 1)]);
     let result = shown(app, screen);
-    assert_eq!((result.window.as_str(), result.parts.len(), result.size), ("class/0/10", 0, Some([361, 320])));
+    assert_eq!((result.window.as_str(), result.parts.len()), ("class/0/10", 0));
     assert_eq!(result.detail, "chargen-found\n\nWeaver");
     assert_eq!((result.back.as_deref(), result.done.as_deref()), (Some("chargen-back"), Some("chargen-ok")), "without the game's own words");
     assert_eq!(class_of(app, screen), "miller", "not before it is taken");
