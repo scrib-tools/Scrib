@@ -61,3 +61,7 @@ For whoever builds them:
   write our own words as Fluent keys `stat-<key>-about`. Skills have `Skill::description` in the content.
 - `S/tests_legend.rs` `STOCK` opens "level up" and "sheet" with one thing to focus; `tests_pad.rs` names them as "moves nothing here".
 - The clip lists to empty: `level up` and `sheet` in `S/tests_sizes.rs` and `mw_boot_bevy/src/ui_theme_sizes_tests.rs`.
+- A `kit::row` in a column **inside** a `kit::list` gives its words the width of one letter ("R / es / t"); directly in the list it does not. `rest_screen.rs` lets the label
+  grow (`flex_grow: 1`, `flex_basis: 0`). `findings.tsv` and the clip tests do not see this fault: look at the picture, or test the line count (`an_entry_is_a_whole_row`). For `menu`:
+  belongs in `S/kit.rs` `row`.
+- Pictures of rest drawn after the change: words whole, nothing over another, `findings.tsv` empty. Not seen in the running game.

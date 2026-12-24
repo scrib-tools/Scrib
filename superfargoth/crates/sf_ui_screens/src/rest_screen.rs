@@ -222,7 +222,7 @@ pub(crate) fn spawn_rest_screen(mut commands: Commands, colors: Res<ScreenColors
             node.flex_basis = Val::Px(0.0);
         });
         let more = step(c, "+", RestScreenPart::More);
-        let entries = c.spawn((part("sf-rest-entries"), Node { flex_direction: FlexDirection::Column, ..fixed }, ChildOf(list))).id();
+        let entries = c.spawn((part("sf-rest-entries"), Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..fixed }, ChildOf(list))).id();
         let entries = KeyedChildren::new(entries);
         c.entity(root).insert(RestScreenParts { title: frame.title, heading, note, amount, hours, less, more, slider, thumb, entries, seen: None });
     }
@@ -254,6 +254,8 @@ pub(crate) fn sync_rest_screen(
             parts.entries.sync(c, order.clone(), |c, choice| {
                 let row = kit::row(c, list, "sf-rest-entry", "", "", &colors);
                 c.entity(row.button).insert(RestScreenPart::Entry(*choice));
+                // The words take the row: in a column within the list the layout gives them the width of a letter.
+                c.entity(row.label).insert(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() });
                 row.button
             });
             for (choice, entity) in parts.entries.iter() {
