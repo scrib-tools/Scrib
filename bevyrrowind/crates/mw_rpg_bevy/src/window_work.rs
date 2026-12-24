@@ -25,6 +25,9 @@ pub(crate) enum WindowWork {
     /// What asks for a rest, and its screen's opening; the open screen follows after the input.
     RestAsk,
     Rest,
+    /// The use of a book and its page's opening; what the page answers comes after the input.
+    ReadAsk,
+    Reading,
 }
 
 /// Whether messages came since the last look. They are read then.

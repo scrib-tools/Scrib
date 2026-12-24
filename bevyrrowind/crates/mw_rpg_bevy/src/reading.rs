@@ -44,6 +44,7 @@ use crate::dialogue::key_words::KeyWords;
 use crate::dialogue::{DialogueSheets, Rpg};
 use crate::inventory::{ItemRecords, TakeKind, TakeRequest};
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 
 /// The reading screen's id.
 pub const READING: &str = "reading";
@@ -98,12 +99,27 @@ pub fn add(app: &mut App) {
     app.add_message::<ReadOpen>().add_message::<ReaderEvent>().add_message::<UseApproved>().add_systems(
         Update,
         (
-            request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
-            open_text.before(ScreenSystems::Spawn),
-            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync),
-        )
-            .run_if(resource_exists::<UiRegistryRes>),
+            (
+                request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
+                open_text.before(ScreenSystems::Spawn),
+            )
+                .in_set(WindowWork::ReadAsk)
+                .run_if(asked),
+            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync).in_set(WindowWork::Reading).run_if(answered),
+        ),
     );
+}
+
+/// Whether something was used or a text asked for ([`crate::window_work`]). Without the screens' registry both wait unread.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn asked(registry: Option<Res<UiRegistryRes>>, mut approved: MessageReader<UseApproved>, mut asks: MessageReader<ReadOpen>) -> bool {
+    registry.is_some() && (came(&mut approved) | came(&mut asks))
+}
+
+/// Whether the page answered; an open one that says nothing needs nothing.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn answered(registry: Option<Res<UiRegistryRes>>, mut events: MessageReader<ReaderEvent>) -> bool {
+    registry.is_some() && came(&mut events)
 }
 
 /// The asset path of a book image: a path with a source is as written, else the first candidate `exists` knows (the
