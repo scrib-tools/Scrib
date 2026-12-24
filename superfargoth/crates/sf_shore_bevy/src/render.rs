@@ -57,6 +57,7 @@ use crate::sand::{
     SandGpu, SandPipelines, sand_bake_layout, sand_evolve_layout, sand_fill_layout, sand_init_layout, sand_list_layout, sand_scan_layout, sand_seep_layout,
     sand_soak_layout,
 };
+use crate::window_work::{Built, Grid, Order, WindowWork};
 use crate::spray::{
     SprayCamera, SprayComputePipelines, SprayDrawPipelines, SprayGpu, SprayInputs, SprayLandingPipelines, SprayLight, SprayTargets, SprayVeilPipelines,
     copy_layout, drop_layout, landing_layout, shade_layout, shadow_layout, sheet_layout, sim_args_layout, sim_layout, veil_make_layout, veil_shrink_layout,
@@ -91,7 +92,7 @@ pub struct ShoreHeldWater {
 }
 
 /// A moving window's rim targets on its grid at `frame`: the bed's sea or dry land, and the host's held water.
-fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
+pub(crate) fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
     let rim = RimTargets::from_grid_bed(bed, cells, size, settings.rim, settings.join.river_rim);
     match held {
         // J5-look: the sea's share S over the square from the held rim, for the water level map.
@@ -341,7 +342,9 @@ pub(crate) struct ShoreRuntime {
     /// D3: the grid's origin in anchored local metres (the swell's anchored frame).
     grid_origin: [f32; 2],
     /// D3: CPU twin of the bed at the current grid (the audio `ShoreMap` rebuilds from it).
-    pub(crate) grid_bed: Vec<f32>,
+    pub(crate) grid_bed: Arc<Vec<f32>>,
+    /// The sound's shore map of `grid_bed`, built with it off the frame; `None` for a pinned square (built when first heard).
+    pub(crate) heard: Option<sf_audio::surf::ShoreMap>,
     /// D3: bumping counter for moves and engagements.
     pub(crate) grid_gen: u64,
     /// Whether this runtime belongs to a pinned square (a level's `shore` line); a moving window never reuses it.
@@ -361,7 +364,7 @@ impl ShoreRuntime {
         let mut store = sf_tunables::Tunables::default();
         let settings = ShoreSettings::read(&mut store).expect("registers");
         let drive = RimDrive::Fixed(swell_for(&settings, &square.frame, square.toward));
-        let grid_bed = square.bed.clone();
+        let grid_bed = Arc::new(square.bed.clone());
         let grid_frame = square.frame;
         Self {
             planner: drive.planner(&settings, &square),
@@ -377,6 +380,7 @@ impl ShoreRuntime {
             grid_frame,
             grid_origin: [0.0, 0.0],
             grid_bed,
+            heard: None,
             grid_gen: 1,
             pinned: true,
             rim: None,
@@ -399,8 +403,10 @@ pub(crate) fn origin_offset(frame: Option<&sf_water_bevy::WaterFrame>) -> Vec3 {
 #[derive(Resource, Default)]
 pub(crate) struct ShoreWindowState {
     window: Option<ShoreWindow>,
-    /// Main-world grid moves since start, and the slowest one's CPU time (host strip fill, bed shift, rim rebuild),
-    /// ms: logged when a move beats it.
+    /// The window's CPU work under way, off the frame.
+    pub(crate) work: WindowWork,
+    /// Main-world grid moves since start, and the slowest one's CPU time (host strip fill, bed shift, rim rebuild,
+    /// shore map), ms, off the frame unless `shore.window.background` is off: logged when a move beats it.
     pub(crate) moves: u32,
     pub(crate) slowest_move_ms: f32,
 }
@@ -820,33 +826,6 @@ fn despawn_runtime(commands: &mut Commands, old: &ShoreRuntime) {
     commands.remove_resource::<ShoreRuntime>();
 }
 
-/// The CPU twin of the bed after a grid move (`D2`/`D3`): carried cells shift by `shift`, then the entering strips take
-/// the strip fill's bed.
-fn shift_bed(old: &[f32], cells: u32, shift: Shift, strip: &StripFill) -> Vec<f32> {
-    let n = cells as i32;
-    let mut out = vec![0.0f32; (cells * cells) as usize];
-    for j in 0..n {
-        for i in 0..n {
-            let (si, sj) = (i + shift.x, j + shift.y);
-            if si >= 0 && sj >= 0 && si < n && sj < n {
-                out[(j * n + i) as usize] = old[(sj * n + si) as usize];
-            }
-        }
-    }
-    for (rect, vals) in &strip.bed {
-        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
-        if vals.len() as u32 != w * h {
-            continue;
-        }
-        for rj in 0..h {
-            for ri in 0..w {
-                out[((rect[1] + rj) * cells + rect[0] + ri) as usize] = vals[(rj * w + ri) as usize];
-            }
-        }
-    }
-    out
-}
-
 /// `drive_shore`'s foam look images and the solver's progress (one tuple: Bevy's system parameter limit).
 type LookParams<'w> = (Option<ResMut<'w, sf_water_bevy::WaterImages>>, Option<ResMut<'w, Assets<Image>>>, Option<Res<'w, ShoreProgress>>);
 
@@ -897,6 +876,7 @@ pub(crate) fn drive_shore(
     }
     if square.is_some() {
         window_state.window = None;
+        window_state.work.drop_it();
     }
     let Ok(settings) = ShoreSettings::read(&mut tunables.0) else {
         set_ground_window(&mut ground_window, None, 0.0, 0.0, time.elapsed_secs());
@@ -928,7 +908,7 @@ pub(crate) fn drive_shore(
                 let sense_readback = commands.spawn(Readback::buffer(sense.clone())).id();
                 let level_core = make_level_readback(&mut commands, &mut assets, &setup, settings.readback_texels);
                 level.surface = None;
-                let grid_bed = setup.bed.clone();
+                let grid_bed = Arc::new(setup.bed.clone());
                 let grid_frame = setup.frame;
                 owned = Some(ShoreRuntime {
                     square: setup,
@@ -944,6 +924,7 @@ pub(crate) fn drive_shore(
                     grid_frame,
                     grid_origin: [0.0, 0.0],
                     grid_bed,
+                    heard: None,
                     grid_gen: 1,
                     pinned: true,
                     rim: None,
@@ -1097,17 +1078,20 @@ pub(crate) fn drive_shore(
         }
         if stale || window_state.window.is_none() {
             window_state.window = Some(want);
+            window_state.work.drop_it();
         }
         let ws = &mut *window_state;
-        let (win, move_log) = (ws.window.as_mut().expect("set above"), (&mut ws.moves, &mut ws.slowest_move_ms));
+        let (win, work, move_log) = (ws.window.as_mut().expect("set above"), &mut ws.work, (&mut ws.moves, &mut ws.slowest_move_ms));
         let before_warm = win.warmup_done();
         // S3: no warm-up seconds before the solver steps (its pipelines compile), so none pile up for one frame.
-        win.hold_warmup(progress.is_some() && runtime.as_ref().is_some_and(|rt| !stepped(&rt.square)));
+        // Nor while the engaged grid's setup is still being built.
+        win.hold_warmup((runtime.is_none() && work.busy()) || (progress.is_some() && runtime.as_ref().is_some_and(|rt| !stepped(&rt.square))));
         if let Some(eye) = eye {
             let dt = time.delta_secs().max(0.0);
             win.update(eye, dt, host.coast());
         }
         let Some(wframe) = win.frame() else {
+            work.drop_it();
             if let Some(old) = runtime {
                 despawn_runtime(&mut commands, &old);
             }
@@ -1120,15 +1104,19 @@ pub(crate) fn drive_shore(
         };
         let (size, dx, cells) = (win.size(), win.dx(), win.cells());
         let mut grid_frame = wframe.shore_frame(size, dx);
+        let order = |frame, from| Order { host: Arc::clone(&coast.0), frame, cells, settings, held: held.as_deref().cloned(), from };
+        let mut done = work.take(&coast.0);
         if runtime.is_none() {
-            let Some(setup) = host.setup(&grid_frame, cells) else {
+            if done.is_none() && !work.busy() {
+                done = work.start(order(grid_frame, None));
+            }
+            let Some(Grid { bed, rim, heard, what: Built::Engaged(setup), .. }) = done.take() else {
                 clear_frame_out(&mut out);
                 set_ground_window(&mut ground_window, None, 0.0, 0.0, time.elapsed_secs());
                 commands.remove_resource::<WaterLocalSwell>();
                 commands.remove_resource::<WaterFoamLook>();
                 return;
             };
-            let setup = Arc::new(setup);
             let drive = RimDrive::of(&settings, &setup, ocean.as_deref(), water_time);
             let planner = drive.planner(&settings, &setup);
             let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
@@ -1139,8 +1127,6 @@ pub(crate) fn drive_shore(
             let sense_readback = commands.spawn(Readback::buffer(sense.clone())).id();
             let level_core = make_level_readback(&mut commands, &mut assets, &setup, settings.readback_texels);
             level.surface = None;
-            let grid_bed = setup.bed.clone();
-            let setup_bed = grid_bed.clone();
             owned = Some(ShoreRuntime {
                 square: setup,
                 planner,
@@ -1154,11 +1140,11 @@ pub(crate) fn drive_shore(
                 level: level_core,
                 grid_frame,
                 grid_origin: [0.0, 0.0],
-                grid_bed,
+                grid_bed: bed,
+                heard: Some(heard),
                 grid_gen: 1,
                 pinned: false,
-                // With held water the engaged grid's rim takes it in at once; else the setup's bed rim.
-                rim: held.as_deref().map(|h| Arc::new(grid_rim(&setup_bed, &grid_frame, cells, size, &settings, Some(h)))),
+                rim,
                 warm_left: 0.0,
             });
             out.warmup = None;
@@ -1178,32 +1164,29 @@ pub(crate) fn drive_shore(
         rt.planner.measured = f64::from(measured.measured);
         rt.planner.fastest = f64::from(measured.fastest);
         let setup = rt.square.clone();
-        // A grid move: the eye passed `shore.window.recentre_m` from the grid centre.
-        let mut moved: Option<(Shift, Arc<StripFill>)> = None;
-        if let Some(eye) = eye
+        // A grid move: the eye passed `shore.window.recentre_m` from the grid centre. Its work runs off the frame; the grid moves
+        // when it is done, by what the eye asked for when it began.
+        if done.is_none()
+            && !work.busy()
             && measured.reads > 0
-            && let Some(mv) = win.plan_move(eye)
+            && let Some(mv) = eye.and_then(|eye| win.plan_move(eye))
         {
-            let shift = Shift::new(mv.x, mv.y);
-            let candidate = sf_shore::WindowFrame { grid_origin: wframe.grid_origin + mv, ..wframe };
-            let candidate_frame = candidate.shore_frame(size, dx);
-            let move_began = std::time::Instant::now();
-            if let Some(strip) = host.strips(&candidate_frame, cells, shift) {
-                win.shift(mv);
-                grid_frame = candidate_frame;
-                rt.grid_frame = candidate_frame;
-                rt.grid_gen += 1;
-                rt.planner.sand_wake = true;
-                rt.grid_bed = shift_bed(&rt.grid_bed, cells, shift, &strip);
-                // The rim follows the grid: rebuilt from the shifted bed (sea where it lies under the still sea).
-                rt.rim = Some(Arc::new(grid_rim(&rt.grid_bed, &candidate_frame, cells, size, &settings, held.as_deref())));
-                moved = Some((shift, Arc::new(strip)));
-                let ms = move_began.elapsed().as_secs_f32() * 1000.0;
-                *move_log.0 += 1;
-                if ms > *move_log.1 {
-                    *move_log.1 = ms;
-                    info!("shore: window move {} ({}, {} cells) took {ms:.1} ms on the CPU (strip fill, bed, rim), the slowest so far", move_log.0, shift.x, shift.y);
-                }
+            let to = sf_shore::WindowFrame { grid_origin: wframe.grid_origin + mv, ..wframe };
+            done = work.start(order(to.shore_frame(size, dx), Some((Arc::clone(&rt.grid_bed), mv))));
+        }
+        let mut moved: Option<(Shift, Arc<StripFill>)> = None;
+        if let Some(Grid { frame, bed, rim, heard, what: Built::Moved(mv, strip), ms }) = done {
+            win.shift(mv);
+            grid_frame = frame;
+            rt.grid_gen += 1;
+            rt.planner.sand_wake = true;
+            (rt.grid_bed, rt.rim, rt.heard) = (bed, rim, Some(heard));
+            moved = Some((Shift::new(mv.x, mv.y), strip));
+            *move_log.0 += 1;
+            if ms > *move_log.1 {
+                *move_log.1 = ms;
+                let at = if settings.window.background { "off the frame" } else { "in the frame" };
+                info!("shore: window move {} ({}, {} cells) took {ms:.1} ms on the CPU {at} (strip fill, bed, rim, shore map), the slowest so far", move_log.0, mv.x, mv.y);
             }
         }
         let frame_now = win.frame().expect("engaged");

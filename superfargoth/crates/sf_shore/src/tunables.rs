@@ -117,6 +117,11 @@ pub const WINDOW_FOLLOW: Def<bool> = def!(bool "shore.window.follow" = false)
     .help("The level's shore square follows the camera along its coast (off: pinned where the level puts it)")
     .source(Source::Guess)
     .group(Group::Water);
+/// `shore.window.background`: the moving window's CPU work (setup, strips, bed, rim) runs beside the frame (BG-334).
+pub const WINDOW_BACKGROUND: Def<bool> = def!(bool "shore.window.background" = true)
+    .help("The shore square's setup and moves are prepared beside the frame (off: inside it, a stall per move; for comparing)")
+    .source(Source::Guess)
+    .group(Group::Water);
 /// `shore.window.warmup_per_frame`: simulated seconds the warm-up advances each frame (Swash's 2 s chunks, `App.ts:211,224`).
 pub const WINDOW_WARMUP_PER_FRAME: Def<f32> = def!(float "shore.window.warmup_per_frame" = 2.0)
     .range(0.25, 6.0)
@@ -167,7 +172,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &ENABLED, &AUDIO, &CELLS, &READBACK_TEXELS, &SWELL_HEIGHT, &SWELL_PERIOD, &SWELL_ANGLE, &SWELL_SPREADING, &SWELL_PEAKEDNESS, &SWELL_REGULAR, &SWELL_CROSSING,
     &SWELL_YOUNG_PEAK, &SWELL_FROM_SEA, &SWELL_BREAKING, &SWELL_RAMP, &RIM, &MANNING, &CALM, &FOAM_GAIN, &FOAM_LIFE, &FRAME_DT_MAX, &WARMUP, &DRIFT_PERIOD,
     &WIND, &WIND_ANGLE, &SAND, &SAND_TRANSPORT, &SAND_LEVELLING, &SAND_SCOUR, &SAND_RECOVERY, &SAND_FILM_TIME, &MAX_STEPS,
-    &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME, &WINDOW_FOLLOW,
+    &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME, &WINDOW_BACKGROUND, &WINDOW_FOLLOW,
     &JOIN_RIVER_RIM, &JOIN_MIN_DEPTH, &JOIN_REACH_WIDTHS,
     &AUDIO_OUTPUT_GAIN, &AUDIO_WIND_SCALE, &AUDIO_CONTRAST, &AUDIO_CONTRAST_SECONDS, &AUDIO_SETTLE_SECONDS, &AUDIO_GRAIN_REACH, &AUDIO_FOAM_MARGIN,
     &STONE_WET_DEPTH, &STONE_FILM, &STONE_SPREAD, &STONE_FILM_TIME, &STONE_DRY_TIME, &FRONT_REACH, &SPRAY_MIN_PX, &SPRAY_PHASE_RAYS,
@@ -191,6 +196,8 @@ pub struct WindowSettings {
     pub fade_s: f32,
     /// Simulated seconds the warm-up advances per frame, s.
     pub warmup_per_frame: f32,
+    /// The setup and the moves are prepared beside the frame (`shore.window.background`).
+    pub background: bool,
 }
 
 /// The square's join settings (`shore.join.*`, `water-seams.md` "Design 3").
@@ -319,6 +326,7 @@ impl ShoreSettings {
                 recentre_m: f(store, &WINDOW_RECENTRE_M)?,
                 fade_s: f(store, &WINDOW_FADE_S)?,
                 warmup_per_frame: f(store, &WINDOW_WARMUP_PER_FRAME)?,
+                background: b(store, &WINDOW_BACKGROUND)?,
             },
             join: JoinSettings {
                 river_rim: f(store, &JOIN_RIVER_RIM)?,

@@ -33,6 +33,7 @@ mod render;
 pub mod sand;
 pub mod spray;
 mod window;
+mod window_work;
 
 pub use render::{ShoreCoast, ShoreHeldWater, ShoreLevel, ShoreMeasured, ShorePlugin, ShoreRim, ShoreSectors, ShoreSpray, ShoreSprayLight, ShoreSquare};
 
@@ -60,3 +61,5 @@ mod shader_tests;
 mod spray_tests;
 #[cfg(test)]
 mod walk_tests;
+#[cfg(test)]
+mod window_work_tests;
