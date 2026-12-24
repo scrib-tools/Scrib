@@ -32,8 +32,7 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 - The pictures are still off in the game (`save.thumbnail.on`) and 256 px wide (`save.thumbnail.width`): too small to show large. More width is a bigger save; not decided here.
 
 ## Next, in this order
-1. **BG-563**: a box of the game one has left stands over the main menu. Not started. `tear_down` clears the boxes (`mw_exterior_bevy/src/teardown.rs`), so one is opened after it;
-   candidates that show boxes: `mw_rpg_bevy/src/dialogue/questions.rs`, and whoever hands it its questions. Test: a box asked for in the frame of the leaving and in the one after.
+1. Not run on this slice (the three crates an hour were used up): `mw_boot_bevy` `ui_theme`, `sf_sample` `menu` and `death`, `mw_exterior_bevy` `menu`. By name, before anything new.
 2. The new shared question and line of keys, when `menu` has them; then the Back button goes.
 
 ## Handoff, 2026-12-25
@@ -43,5 +42,10 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 - Tested on Linux, headless, on the merge with `claude/ui`: `sf_ui_screens` pause, roles, sizes, idle (41); `mw_boot_bevy` themes and the modding page (35);
   `mw_exterior_bevy` pause menu, HUD layout, prepare again (27); `sf_sample` menu (9); clippy on the four crates. Not run in the game, no picture seen.
 - A mod's sheet that moved `.sf-pause` as a window now styles `.sf-pause-column` (`modding-the-interface.md`).
-- **Not started:** save and load, death, the question's look. Go on with "Next" 1.
+
+**Done: save and load, death, BG-563.** Try: Esc, Save or Load; main menu, Load; die once.
+- BG-563, from the code: a script's question that waits for the black to end outlived the leaving and came up over the main menu. `mw_rpg_bevy/src/dialogue/questions.rs` `show` drops it there.
+  Tested with the phase set by hand, a question in the leaving frame and one in the frame after; not with a whole game left, and not seen in the game.
+- Pictures of the three screens in ten states each (`ui_pictures`): no cut and no overlapping text. After the last change of the row (the kind on the title's line) none was drawn.
+- Nobody has judged the look: for the owner.
 - Cloud build: `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`, `CARGO_INCREMENTAL=0`, debug info off; the first build takes about 20 minutes.
