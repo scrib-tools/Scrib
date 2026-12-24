@@ -1,4 +1,4 @@
-//! The HUD's edit mode as a player reaches it: Esc or Start, HUD layout, a part moved and kept, over the shipped records, and a
+//! The HUD's edit mode as a player reaches it: Esc or Start, Options, Arrange the HUD, a part moved and kept, over the shipped records, and a
 //! new game reading it.
 
 use bevy::ecs::system::SystemState;
@@ -7,13 +7,13 @@ use sf_mods::Profile;
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_ui::HudLayoutDef;
 use sf_ui_bevy::{HudBoxes, HudLayout, UiProfile};
-use sf_ui_screens::{HudEditNodes, HudEditScreen, HudEditStop, HudMarks, HudScreen, PauseChoice, ScreenLabels};
+use sf_ui_screens::{HudEditNodes, HudEditScreen, HudEditStop, HudMarks, HudScreen, PauseChoice};
 
 use mw_player_bevy::hud::HUD_EDIT_SCREEN;
 use mw_player_bevy::{Focus, PlayerMode};
 
-use crate::pause_menu::PAUSE;
-use crate::pause_menu::tests::{app_with, frames, open, paused, pick_entry, roots, tap};
+use crate::pause_menu::{HUD_LAYOUT, OPTIONS, PAUSE};
+use crate::pause_menu::tests::{activate_row, activate_row_by, app_with, frames, open, paused, pick_entry, roots, tap};
 
 const MARKS: &str = "hud.marks";
 
@@ -67,13 +67,13 @@ fn moved_and_kept(press: impl Fn(&mut App, &str)) {
     let before = corner(&mut app);
     press(&mut app, "menu");
     assert!(open(&app, PAUSE) && !hud_in_view(&mut app));
-    assert_eq!(app.world().resource::<ScreenLabels>().pause_hud_layout, "HUD layout");
     let choices = app.world_mut().query::<&sf_ui_screens::PauseMenuScreen>().single(app.world()).unwrap().model.choices();
-    for _ in 0..choices.iter().position(|c| *c == PauseChoice::HudLayout).expect("the menu lists it") {
+    for _ in 0..choices.iter().position(|c| *c == PauseChoice::Options).expect("the menu lists it") {
         press(&mut app, "down");
     }
     press(&mut app, "confirm");
-    assert!(open(&app, HUD_EDIT_SCREEN) && open(&app, PAUSE), "on top of the menu");
+    activate_row_by(&mut app, HUD_LAYOUT, &press);
+    assert!(open(&app, HUD_EDIT_SCREEN) && open(&app, OPTIONS), "on top of the options");
     assert!(hud_in_view(&mut app) && paused(&app));
     assert_eq!(app.world_mut().query::<&HudEditNodes>().iter(app.world()).count(), 1);
 
@@ -100,8 +100,9 @@ fn moved_and_kept(press: impl Fn(&mut App, &str)) {
     }
     assert_eq!(screen(&mut app).focus(), HudEditStop::Keep);
     press(&mut app, "confirm");
-    assert!(!open(&app, HUD_EDIT_SCREEN) && open(&app, PAUSE), "back in the menu");
+    assert!(!open(&app, HUD_EDIT_SCREEN) && open(&app, OPTIONS), "back in the options");
     assert_eq!(roots(&mut app, HUD_EDIT_SCREEN), 0);
+    press(&mut app, "back");
     press(&mut app, "back");
     assert!(!open(&app, PAUSE) && !paused(&app) && hud_in_view(&mut app));
     let (kept, moved) = (player(&app), corner(&mut app) - before);
@@ -121,7 +122,7 @@ fn the_hud_layout_entry_moves_a_part_by_keys_and_a_new_game_has_it() {
             match action {
                 "menu" | "back" => KeyCode::Escape,
                 "confirm" => KeyCode::Enter,
-                "next part" => KeyCode::KeyE,
+                "next part" | "next page" => KeyCode::KeyE,
                 _ => KeyCode::ArrowDown,
             },
         );
@@ -135,7 +136,7 @@ fn the_hud_layout_entry_moves_a_part_by_pad_and_a_new_game_has_it() {
             "menu" => GamepadButton::Start,
             "back" => GamepadButton::East,
             "confirm" => GamepadButton::South,
-            "next part" => GamepadButton::RightTrigger,
+            "next part" | "next page" => GamepadButton::RightTrigger,
             _ => GamepadButton::DPadDown,
         };
         let pad = app.world_mut().query_filtered::<Entity, With<Gamepad>>().iter(app.world()).next();
@@ -160,10 +161,11 @@ fn the_hud_layout_entry_opens_again_after_back() {
     let mut app = game(dir.path());
     let start = player(&app);
     tap(&mut app, KeyCode::Escape);
-    pick_entry(&mut app, PauseChoice::HudLayout);
+    pick_entry(&mut app, PauseChoice::Options);
+    activate_row(&mut app, HUD_LAYOUT);
     assert!(open(&app, HUD_EDIT_SCREEN));
     tap(&mut app, KeyCode::Escape);
-    assert!(!open(&app, HUD_EDIT_SCREEN) && open(&app, PAUSE));
+    assert!(!open(&app, HUD_EDIT_SCREEN) && open(&app, OPTIONS));
     // The entry has the focus still.
     tap(&mut app, KeyCode::Enter);
     assert!(open(&app, HUD_EDIT_SCREEN));
