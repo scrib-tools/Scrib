@@ -240,7 +240,7 @@ struct SubmenuParts {
 
 /// Spawns `action`'s options as a page of the right column, where the topics stood: a row each, its value at the right.
 fn spawn_submenu(commands: &mut Commands, parent: Entity, action: &DialogueAction, colors: &ScreenColors) -> SubmenuParts {
-    let page = commands.spawn((part("sf-dialogue-submenu"), Node { flex_shrink: 0.0, ..stacked(0.0) }, ChildOf(parent))).id();
+    let page = commands.spawn((part("sf-dialogue-submenu"), whole(0.0), ChildOf(parent))).id();
     let mut options = Vec::with_capacity(action.submenu.len());
     for option in &action.submenu {
         let line = row(commands, page, "sf-dialogue-submenu-option", option.label.clone(), option.value.clone(), colors);
@@ -265,6 +265,12 @@ fn scrolled() -> Node {
 /// A column with `gap` between its parts.
 fn stacked(gap: f32) -> Node {
     Node { flex_direction: FlexDirection::Column, row_gap: text_px(gap), ..Node::default() }
+}
+
+/// A part of a [`scrolled`] column. It counts as high as it is: a text in it that may break inside a word reports more height than it has, and
+/// the column would scroll past its last line.
+fn whole(gap: f32) -> Node {
+    Node { flex_shrink: 0.0, overflow: Overflow::clip(), ..stacked(gap) }
 }
 
 /// The width of the words and of what one can say, percent of the body; between them the person one talks to stays in sight.
@@ -312,9 +318,14 @@ pub(crate) fn spawn_dialogue(
         crate::scroll_mark::spawn(&mut commands, said, &colors);
         // The buttons: a line of words over what one can say, as the pages of a screen.
         let actions = tabs(&mut commands, said, "sf-dialogue-actions");
-        commands.entity(actions).entry::<Node>().and_modify(|mut node| node.flex_shrink = 0.0);
+        commands.entity(actions).entry::<Node>().and_modify(|mut node| {
+            node.flex_shrink = 0.0;
+            // Its words begin where the rows' do: a tab has one gap before them, a row two.
+            node.margin = UiRect::left(text_px(GAP[1]));
+            node.overflow = Overflow::clip();
+        });
         let group = |commands: &mut Commands, name: &'static str| {
-            commands.spawn((part(name), Node { flex_shrink: 0.0, ..stacked(0.0) }, ChildOf(said))).id()
+            commands.spawn((part(name), whole(0.0), ChildOf(said))).id()
         };
         let choices = group(&mut commands, "sf-dialogue-choices");
         let options = group(&mut commands, "sf-dialogue-options");
@@ -536,10 +547,7 @@ pub(crate) fn sync_dialogue(
                     commands
                         .spawn((
                             part("sf-dialogue-entry"),
-                            Node {
-                                flex_shrink: 0.0,
-                                ..stacked(GAP[0])
-                            },
+                            whole(GAP[0]),
                             DialogueEntry(*id),
                         ))
                         .id()
