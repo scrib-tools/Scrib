@@ -1003,6 +1003,7 @@ keybinds-keep-both = Keep both
 keybinds-cancel = Cancel
 keybinds-reset = Reset
 keybinds-reset-all = Reset all
+keybinds-confirm-reset-all = Set every key and button back to its default?
 keybinds-hold = Hold
 keybinds-toggle = Toggle
 keybinds-unbound = ·

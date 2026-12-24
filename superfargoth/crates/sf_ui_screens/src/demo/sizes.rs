@@ -256,6 +256,7 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "keybinds page", open: |w, long| keybinds_page(w, long, 0) },
     SizeCase { name: "keybinds press", open: |w, long| keybinds_page(w, long, 1) },
     SizeCase { name: "keybinds question", open: |w, long| keybinds_page(w, long, 2) },
+    SizeCase { name: "keybinds reset all", open: |w, long| keybinds_page(w, long, 3) },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
     SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
@@ -860,7 +861,7 @@ fn keybinds(w: &mut World, long: bool) -> Entity {
     open(w, "keybinds", KeybindsScreen::new(Some("gameplay")))
 }
 
-/// Enough actions to scroll, in the play's and the menus' groups, one changed; `ask`: 1 waits for a key, 2 asks about one in use.
+/// Enough actions to scroll, in the play's and the menus' groups, one changed; `ask`: 1 waits for a key, 2 asks about one in use, 3 about "reset all".
 fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
     let mut keymap = w.resource_mut::<UiKeymap>();
     super::register_gameplay(&mut keymap.0);
@@ -871,7 +872,7 @@ fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
     let whistle = sf_ui::ActionRef::new("play", "whistle");
     let _ = keymap.0.set(&whistle, sf_ui::Device::Kbm, &["key:Ctrl+Shift+KeyH", "mouse:Middle"]);
     let mut rebinder = sf_ui_bevy::UiRebinder::default();
-    if ask > 0 {
+    if ask == 1 || ask == 2 {
         let slot = sf_ui::SlotRef { action: sf_ui::ActionRef::new("play", "wave"), device: sf_ui::Device::Kbm, slot: 0 };
         let _ = rebinder.start(&keymap, slot);
     }
@@ -881,7 +882,8 @@ fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
         rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame { pressed: &key, held: &key });
     }
     w.insert_resource(rebinder);
-    open(w, "keybinds", KeybindsScreen::new(None))
+    let screen = KeybindsScreen::new(None);
+    open(w, "keybinds", if ask == 3 { screen.asking_reset() } else { screen })
 }
 
 fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {

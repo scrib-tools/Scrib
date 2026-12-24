@@ -42,6 +42,8 @@ pub struct ScreenLabels {
     pub cancel: String,
     pub reset: String,
     pub reset_all: String,
+    /// `keybinds-confirm-reset-all`: asked before it.
+    pub confirm_reset_all: String,
     /// The hold / toggle cell of an action that offers the choice.
     pub hold: String,
     pub toggle: String,
@@ -197,6 +199,7 @@ impl Default for ScreenLabels {
             cancel: s("Cancel"),
             reset: s("Reset"),
             reset_all: s("Reset all"),
+            confirm_reset_all: s("Set every key and button back to its default?"),
             hold: s("Hold"),
             toggle: s("Toggle"),
             needed: s("{action} needs at least one key or button."),

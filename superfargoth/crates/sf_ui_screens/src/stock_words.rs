@@ -63,6 +63,7 @@ stock_words!(ScreenLabels {
     cancel: "keybinds-cancel",
     reset: "keybinds-reset",
     reset_all: "keybinds-reset-all",
+    confirm_reset_all: "keybinds-confirm-reset-all",
     hold: "keybinds-hold",
     toggle: "keybinds-toggle",
     needed: "keybinds-needed",

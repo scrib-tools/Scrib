@@ -4856,3 +4856,5 @@ mod tests_stick;
 mod tests_pad;
 #[path = "tests_ways_out.rs"]
 mod tests_ways_out;
+#[path = "tests_keybinds.rs"]
+mod tests_keybinds;
