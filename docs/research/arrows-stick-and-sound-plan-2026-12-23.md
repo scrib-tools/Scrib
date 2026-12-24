@@ -165,3 +165,16 @@ Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stay
 3. *Only if slice 1's count on an install shows them:* an untextured collision triangle takes the name of the nearest textured one it is drawn with.
 
 **Needs an install:** the share of untextured triangles (first; it decides slice 3), the keywords that fit the real names, bake time and size. Short keywords misfire ("ash" in "wash").
+
+**Slice 1 as built (2026-12-24)**
+- `sf_controller/src/surface_sheet.rs` (`SurfaceSheet`: origin, names, a place per triangle, 0 = none), step `collision.surface` in `steps.rs`, `CollisionRules::sheet`, `mw_bake/src/collision.rs`
+  `named_collision_of`. The builder takes the palette's ids as surfaces, so weld and dedupe cannot shift them. `collision.cook` and nav untouched.
+- One parse for both steps in a bake that cooks the mesh (`Sheets`, by file digest); the first bake after this change parses each model once more, as its meshes are cached.
+- `CollisionReport` was only printed by an example and parsed every model again. It reads products only now and `bevyrrowind bake` prints it, with the unnamed triangles by origin.
+
+**Slice 2, how (not built).** No `name_surfaces` on the mesh: `MeshShape` keeps a copy of the surfaces (`sf_physics/src/shape.rs` `from_static`), so a reload would rebuild it. Instead:
+- `StaticShape` and `MeshShape` share `TriangleSurfaces { palette: Arc<[AtomicU16]>, triangles: Arc<[u16]> }`; a hit reads one more number.
+- A table behind one lock, `Arc<Mutex<{ words, live: model -> (names, palette) }>>`: the loader looks its few names up and enters its palette under the lock, a reload swaps the words and writes the
+  palettes again. No shape is rebuilt, none is missed while loading. Cost: names of loaded models x keywords, once per save.
+- Record in `sf_controller` (needs `sf_records`: a manifest change). Reload: beside `item_surfaces` in `mw_exterior_bevy/src/item_surfaces.rs` `reload`.
+- `support.cook` meshes (shelves that items stand in) have no sheet: they stay default, where arrows stick.

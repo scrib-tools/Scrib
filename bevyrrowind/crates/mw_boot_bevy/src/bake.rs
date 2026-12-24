@@ -278,6 +278,7 @@ pub fn run(
     let summary = BakeSummary::analyze(&report, &store, inputs.vfs(), &models);
     print!("\n{summary}");
     println!("(summary analysis {:.2?})", analyze.elapsed());
+    print!("{}", mw_bake::collision::report(&store, &manifest, &models));
     println!(
         "\nexterior: {} placements ({} grounded); model bounds {:.2?}, source {:.2?}, index {:.2?}, terrain {:.2?} ({} products)",
         exterior.placements,

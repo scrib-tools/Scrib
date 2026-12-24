@@ -43,7 +43,9 @@ layer meets no static). Proxies: `proxies.rs`. Carry: `carry.rs`.
 **Collision from NIF** (`mw_bake/src/collision.rs:1-30`, `collision.cook`): OpenMW `bulletnifloader.cpp` rules (commit
 4e718b50): skinned models none; `NC` markers; non-empty `RootCollisionNode` subtree; models `mesh.cook` skips and
 markers use the rest-pose geometry; everything else all NIF triangles (not the render LOD). `.glb` derives from LOD0.
-`StaticProbe` reads the products. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
+`StaticProbe` reads the products. Beside each mesh lies `collision.surface` (`sf_controller/src/surface_sheet.rs` `SurfaceSheet`): its textures'
+file stems and one place in them per triangle, after weld and dedupe; a mod's `.sfcol` takes a `.sfsheet`, else it is unnamed where the counts differ. The bake
+prints the unnamed triangles by origin (`mw_bake/src/collision.rs` `report`). Nothing reads the names in play yet. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
 source answers them with the variant's convex hull (`mw_walkers_bevy/src/physics_rocks.rs`, RG-P5b). A scaled static
 uses a scaled copy of its model's mesh (`MeshShape`, `sf_physics/src/shape.rs`), built off-thread and cached while a
 body holds it: `PhysicsWorld::remove` releases it (`release_scale`), so the cache is bounded by the live bodies.
