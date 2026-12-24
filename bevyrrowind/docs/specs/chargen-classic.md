@@ -1,8 +1,8 @@
 # Character creation as in the original: build plan
 
 Status: **piece 1 (the walk and the plain windows) built 2026-12-23**, headless only, off: `show: tabs` in `base/records/chargen.ron` is the default; nobody has
-seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). **Piece 2 is half built:** the form and its swapping, the word
-`ways`, and all about saves (gaps 1-3); no window shows a way yet and the shipped file has none, so a player sees nothing new. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
+seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). **Piece 2 (make a class) is built (2026-12-24)**, headless only
+and off like the rest: the class window is a menu of two ways, the third (ten questions) is piece 3. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
 `superfargoth/docs/specs/character-creation.md`. READY and green by 2026-12-24 13:00 UTC, else version 1 ships today's tabs.
 
 Source: OpenMW @ `00c983a732bc910914db6693f82f9d4a0664ba89` (master, 2026-12-23), GPL-3.0. `cc` = `apps/openmw/mwgui/charactercreation.cpp`;
@@ -180,8 +180,14 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
    *As built so far (2026-12-24):* `sf_rpg/src/chargen/build.rs` (form, values, swap); `ChargenWindow.ways` with `Way::{Pick, Build}` and `Way::problem`;
    `mw_rpg_bevy/src/chargen_made.rs`: the class is the pick `draft:class` until the character is taken, `with_class` is the stats with it for the preview (gap 3),
    `become_new` makes the record and then the character, for New Game (after the baseline) and the running game alike (gap 2; `ChargenConfirmed.made`, today always
-   none); `created::show` hands the records to `MwStats` (gap 1). Save, load, New Game and an old save are tested. *Left:* the menu, form and chooser windows, the host's
-   `ways`, the shipped `ways` and form record, the walk by keys and pad.
+   none); `created::show` hands the records to `MwStats` (gap 1). Save, load, New Game and an old save are tested. 
+   *Windows as built (2026-12-24):* screen: `ChargenWindowPart::Buttons` makes a window "stacked" (text and fields over columns, one scrolling body), `Done` is optional, a
+   `long` text has several lines. Host: `mw_rpg_bevy/src/chargen_ways.rs` (menu, form, chooser, description; a way that cannot be gone is left out with a warning).
+   Files: the class window's `ways` in `chargen.ron`, the form in `chargen_class.ron`. Made classes are in no list; tabs and review read their name. *Tests:*
+   `chargen_ways_tests.rs` (menu to character by directions and confirm, all 8 attributes, 27 skills and health by hand; Back, Cancel, no name; a field more by the
+   file), `tests_chargen_windows.rs` (the same screen by keys, mouse and pad). *Other than the original:* OK without a name says what is missing, Back without one takes no class;
+   skills in the chooser stand by name; Escape closes the description and keeps it; no tooltips (piece 5). *Not checked:* the texts of `sCancel`, `sCreateClassMenu1`,
+   `sInputMenu1`, `sAttributesMenu1`, `sSkillsMenu1`, `sSpecializationMenu1` in real data (one that is missing shows its own name or our word), and any look.
 3. **Ten questions.** `chargen/questions.rs`, table rows, ini provider, buttons body, result window. *Tests:* made-up two-question
    record; all 66 tallies against a test-only port of cc:554-648; a fixed seed's order; no ini: way missing. *Player:* all three ways.
 4. **Race window as it was.** Portrait body, arrows, skills and powers panels, turning. `chargen_figure.rs` has no turning today: a yaw on the figure, by slider and
