@@ -9,6 +9,8 @@
     dismiss: ["Ok"],
     steps: [
         (do: "choose", with: (row: "main-menu-new"), expect: [Screen("chargen")], limit: 1200),
+        // The first Begin leads to the name, which nobody was asked for yet.
+        (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("chargen")], limit: 600),
         (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 7200),
         (do: "go_in", with: (to: "addamasartus", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 14400),
         // She comes on sight; nobody fights back.

@@ -199,6 +199,13 @@ pub struct SetupPlace {
     pub given: bool,
 }
 
+impl SetupPlace {
+    /// The host came upon it: neither told nor chosen.
+    fn found(&self) -> bool {
+        !self.given && !self.origin.is_empty()
+    }
+}
+
 /// What the player chose and how far it came, a file of its own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -393,8 +400,11 @@ fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<Setup
 
 fn look_at(plan: &SetupPlan, folders: &Folders) -> Looked {
     let checks = plan.steps.iter().filter_map(|s| Some((s.id.clone(), check(plan, &s.id, folders)?))).collect();
-    let lacking = plan.steps.iter().filter_map(|s| Some((s.id.clone(), lacking(&s.def.kind, folders.get(&s.id)?)))).collect();
-    Looked { checks, lacking }
+    Looked { checks, lacking: lacks(plan, folders) }
+}
+
+fn lacks(plan: &SetupPlan, folders: &Folders) -> BTreeMap<String, Vec<String>> {
+    plan.steps.iter().filter_map(|s| Some((s.id.clone(), lacking(&s.def.kind, folders.get(&s.id)?)))).collect()
 }
 
 impl SetupRun {
@@ -438,13 +448,23 @@ impl SetupRun {
             if !matches!(step.def.kind, SetupKind::Folder { .. }) {
                 continue;
             }
+            // Serves, but not whole: only when no other found place is.
+            let mut partial = None;
             for place in run.places(&step.id) {
                 match judge(&step.def.kind, &place.path) {
+                    Ok(()) if place.found() && !lacking(&step.def.kind, &place.path).is_empty() => {
+                        partial.get_or_insert(place.path);
+                        continue;
+                    }
                     Ok(()) => run.folders.set(&step.id, place.path),
                     Err(reason) if place.given => _ = refused.insert(step.id.clone(), (place.path, reason)),
                     Err(_) => continue,
                 }
+                partial = None;
                 break;
+            }
+            if let Some(path) = partial {
+                run.folders.set(&step.id, path);
             }
         }
         run.saw(look_at(&run.plan, &run.folders));
@@ -868,6 +888,10 @@ impl SetupRun {
             (Err(Err(panic)), _) => Some(SetupReason::Panicked(panic)),
         };
         self.checks.insert(step.into(), check);
+        if reason.is_some() {
+            // What was missing may have come meanwhile.
+            self.lacking = lacks(&self.plan, &self.folders);
+        }
         match reason {
             Some(reason) => self.state = self.failed(step, reason),
             None if stopping => {
