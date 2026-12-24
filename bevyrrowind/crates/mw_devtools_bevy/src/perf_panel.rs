@@ -541,6 +541,7 @@ fn look(mode: PanelMode, tunables: &Tunables, ids: &Ids, window: Option<&Window>
         window.map_or(1080, Window::physical_height),
         window.map_or(1.0, Window::scale_factor),
         ui_scale,
+        window.map_or(1.0, |w| sf_ui_bevy::window_growth((w.width(), w.height()))),
     );
     let [main, render, gpu, wait, target, target_p99, clip] = ids.colours.map(|id| rgba(tunables.read(id), 1.0));
     Look {
