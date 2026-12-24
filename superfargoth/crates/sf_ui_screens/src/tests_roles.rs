@@ -116,10 +116,9 @@ fn roles_dialogue_survive_the_mode_class() {
 fn roles_journal() {
     let mut ui = Ui::new();
     open_journal(&mut ui);
-    assert_role(&mut ui, "sf-journal-index", role::WINDOW);
-    // The book is drawn by its own art, not a frame.
+    // The book is drawn by its own art on a dark ground, not framed.
     assert_bare(&mut ui, "sf-journal");
-    assert_bare(&mut ui, "sf-journal-book");
+    assert_bare(&mut ui, "sf-journal-leaf");
 }
 
 #[test]

@@ -50,6 +50,8 @@ stock_words!(ScreenLabels {
     all: "journal-quests-all",
     track: "journal-track",
     untrack: "journal-untrack",
+    journal_empty: "journal-empty",
+    journal_none: "journal-none",
     tracked: "journal-tracked",
     prev: "book-prev",
     next: "book-next",

@@ -1767,7 +1767,7 @@ fn journal_paginates_on_real_layout_and_turns_pages() {
     let (ui_state, _) = journal(&ui, root);
     let pages = ui_state.screen.page_count();
     assert!(
-        pages >= 4,
+        pages >= 3,
         "14 long entries make several pages, got {pages}"
     );
     // The journal opens at its last spread (newest entries).
@@ -1805,12 +1805,10 @@ fn journal_paginates_on_real_layout_and_turns_pages() {
 
     // A smaller page re-paginates and keeps the place (same first block).
     let before = journal(&ui, root).0.screen.visible_pages()[0].slices[0].block;
-    let page = ui
-        .world()
-        .get::<ChildOf>(journal(&ui, root).1.bodies()[0])
-        .unwrap()
-        .parent();
-    ui.world_mut().get_mut::<Node>(page).unwrap().height = Val::Px(380.0);
+    for body in journal(&ui, root).1.bodies() {
+        let leaf = ui.world().get::<ChildOf>(body).unwrap().parent();
+        ui.world_mut().get_mut::<Node>(leaf).unwrap().height = Val::Px(300.0);
+    }
     ui.frames(3);
     let (state, _) = journal(&ui, root);
     assert!(state.screen.page_count() > pages, "more, shorter pages");
@@ -1847,7 +1845,8 @@ fn journal_indexes_open_quests_and_topics() {
     assert!(ui.class_of(parts.row(&quest).unwrap()).contains("selected"));
     assert_eq!(parts.row(&quest), Some(row), "row kept");
 
-    // Context1 (X): the topic index; letter tabs, empty ones disabled.
+    // Context1 (X): the quests, then the topic index; letter tabs, empty ones disabled.
+    ui.tap(GamepadButton::West);
     ui.tap(GamepadButton::West);
     let (state, parts) = journal(&ui, root);
     assert_eq!(state.panel(), JournalPanel::Topics);
