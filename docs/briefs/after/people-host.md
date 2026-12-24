@@ -1,6 +1,6 @@
 # people-host: state (row of `NEXT.md`, taken by lane tools)
 
-Branch `claude/after-people-host`, from `main` 01880ee3e. After version 1: no pull request, CI never ran.
+Branch `claude/after-people-host`, from `main` 01880ee3e. After version 1: no pull request, CI never ran. Merges clean with main 01880ee3e.
 
 ## What works
 Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy`, behaviour meant to be the same:
@@ -14,9 +14,10 @@ Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy
 One more needs: nothing new is content here.
 
 ## Tried
-Slice 2: 148 named tests of the walkers and 5 of the new crate are green. Clippy on the crates that depend on it is running.
-The tests that need the install did not run. Nobody has seen it in the running game. `cargo deny` and `cargo hakari` were not run (not
-installed; a new crate and new manifest lines, so run `cargo hakari generate --diff`).
+Slice 2, green here: clippy on `bevyrrowind`, `sf_people_bevy`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_interaction_bevy`,
+`mw_devtools_bevy`, `mw_exterior_bevy`; 258 named tests of the walkers, 37 of the player, 25 of the exterior's levels, 5 of the new crate;
+`cargo hakari generate --diff` and `manage-deps --dry-run` (nothing to change).
+The tests that need the install did not run. Nobody has seen it in the running game. `cargo deny` was not run (not installed).
 
 ## Next, in this order (cuts: `superfargoth/docs/specs/crate-splits.md` section 1, the table "What crosses a group boundary")
 3. `slot_use`. Read, not begun; the edges and a cut for each:
