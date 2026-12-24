@@ -10,12 +10,13 @@ Row `shore` of `NEXT.md`, branch `claude/after-shore`, from `main` 01880ee3e. No
 - **BG-560, spray barely visible.** Under an upscaler the drops were drawn too large and in the wrong place, and their light ignored exposure, atmosphere and sky (`render.rs` `spray_draw`, `spray_light`).
   Look at hours 10 and 20, DLSS on and off. New `shore.spray.amount` (1; 0 to 4), panel row "How much spray waves and rocks throw up".
 - **BG-349, the river in the square reacts too strongly to who walks in it.** Ripples may lift only the sea; rivers show them by light. Inside the square the sea's mesh draws the river, so it was lifted
-  too, by up to 0.35 m. Now it is not, and its ripples go by the river's own level. Look: `scene level-coast`, wade up the river mouth across the square's edge; panel "Ripples raise the river in the
+  too, by about 0.23 m round a wader (measured, 1.5 and 4 m/s). Now it is not, and its ripples go by the river's own level. Look: `scene level-coast`, wade up the river mouth across the square's edge; panel "Ripples raise the river in the
   square" (1 = as before; `water.reactive.held_lift`). `water.reactive` is still off in the game.
 
 ## Tested here
 - BG-334, BG-559, BG-560 have their named tests, all passed, the GPU ones on a software card (`mesa-vulkan-drivers`; for the shore's the gate `gpu_tests::real_gpu` was lifted for the run, not committed).
-  Clippy clean on `sf_shore`, `sf_shore_bevy`. BG-349: its tests and clippy had not finished when this was written.
+  Clippy clean on `sf_shore`, `sf_shore_bevy`. BG-349: 19 tests of `sf_water_bevy`, 3 of `mw_environment_bevy`, the coast scene with its panel row;
+  clippy clean on both crates.
 - `walk_tests` and `the_moving_window_moves_the_gpu_grid_...` print SKIPPED without a graphics card and count as passed. First on the laptop: `test -p sf_shore_bevy --lib -- walk_tests the_moving_window spray_tests --nocapture`.
 - Not measured: whether a hitch is left (a move still copies the grids in the render world, `apply_strip_fill`).
 
