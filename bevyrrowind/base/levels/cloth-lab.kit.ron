@@ -8,6 +8,11 @@ Kit(
       Slider( id: "strength", label: "How strongly it answers (1 = as in life)", tunable: "cloth.strength", min: 0, max: 3, step: 0.1, unit: "x" ),
       Readout( id: "load", label: "Hanging", action: "cloth-load" ),
     ]),
+    ( name: "Near the camera", rows: [
+      Toggle( id: "touch", label: "Swings by itself when near", tunable: "cloth.touch" ),
+      Slider( id: "touch-distance", label: "How near", tunable: "cloth.touch_distance_m", min: 0, max: 30, step: 1, unit: "m" ),
+      Slider( id: "flutter-near", label: "Flutter when near", tunable: "cloth.sim.flutter", min: 0, max: 2, step: 0.1, unit: "x" ),
+    ]),
     // Any scene's kit may have these four: they pin the wind against the weather.
     ( name: "Wind", rows: [
       Slider( id: "speed", label: "Wind", action: "wind.speed", min: 0, max: 25, step: 0.5, unit: "m/s" ),
@@ -18,10 +23,10 @@ Kit(
   ],
   checks: [
     ( id: "CLO-1", look_for: "cameras overview, flag, banner, tent wall, sail, lamp, corner; slide the wind from 0 to 25 m/s and turn it", questions: [
-      "Does each look like cloth of its kind: the flag flies and flutters, the banner swings, the tent wall and the sail bulge and shiver?",
-      "In no wind, do flag and banner hang as real cloth would, and does more wind lift them smoothly?",
+      "Does each look like cloth of its kind (the flag flutters, the banner swings, tent wall and sail bulge), and do flag and banner hang well in no wind and lift smoothly with more?",
       "Does the low sun, and the lamp in the booth, shine through the cloth, and do the shadows move with it?",
       "Does the flag in the corner hang calm while the other flies?",
+      "Walk up to the flag and the banner and away again: can you not tell where one passes into the near cloth?",
     ]),
   ],
 )

@@ -246,17 +246,33 @@ fn cloth_bend(p: ClothParams, uv: vec2<f32>, frame: ClothFrame, air: ClothAir) -
     return cloth_tight(p, uv, frame, air);
 }
 
-// The bend at a vertex' cloth coordinates (u, v, metres off the sheet towards its front), and the sheet's normal there.
-fn cloth_surface(p: ClothParams, at: vec3<f32>, frame: ClothFrame, air: ClothAir) -> ClothPoint {
-    let here = cloth_bend(p, at.xy, frame, air);
-    let across = cloth_bend(p, at.xy + vec2<f32>(CLOTH_NORMAL_STEP, 0.0), frame, air) - here;
-    let down = cloth_bend(p, at.xy + vec2<f32>(0.0, CLOTH_NORMAL_STEP), frame, air) - here;
-    let up = cross(down, across);
+// A place of the sheet, and how it goes on from there along u and v (over `CLOTH_NORMAL_STEP`).
+struct ClothPatch {
+    here: vec3<f32>,
+    across: vec3<f32>,
+    down: vec3<f32>,
+}
+
+fn cloth_patch(p: ClothParams, uv: vec2<f32>, frame: ClothFrame, air: ClothAir) -> ClothPatch {
+    let here = cloth_bend(p, uv, frame, air);
+    let across = cloth_bend(p, uv + vec2<f32>(CLOTH_NORMAL_STEP, 0.0), frame, air) - here;
+    let down = cloth_bend(p, uv + vec2<f32>(0.0, CLOTH_NORMAL_STEP), frame, air) - here;
+    return ClothPatch(here, across, down);
+}
+
+// `off` metres off the sheet towards its front, and the sheet's normal there.
+fn cloth_off_sheet(sheet: ClothPatch, off: f32, frame: ClothFrame) -> ClothPoint {
+    let up = cross(sheet.down, sheet.across);
     let size = length(up);
     // Two threads on one line have no normal: the flat sheet's.
     var normal = frame.normal;
     if size > 1e-12 {
         normal = up / size;
     }
-    return ClothPoint(here + normal * at.z, normal);
+    return ClothPoint(sheet.here + normal * off, normal);
+}
+
+// The bend at a vertex' cloth coordinates (u, v, metres off the sheet towards its front), and the sheet's normal there.
+fn cloth_surface(p: ClothParams, at: vec3<f32>, frame: ClothFrame, air: ClothAir) -> ClothPoint {
+    return cloth_off_sheet(cloth_patch(p, at.xy, frame, air), at.z, frame);
 }

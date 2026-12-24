@@ -66,14 +66,14 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 
 ## Tunables (`cloth.`)
 
-`enabled` (off in the game until the owner passed look and cost), `strength` (1 = as in life), `touch` (the near half), `touch_distance_m`, `blend_m`,
-`blend_s`, `max_near`, all wired live.
+`enabled` (off in the game until the owner passed look and cost), `strength` (1 = as in life), `touch` (the near half), `touch_distance_m`, `touch_keep_m`,
+`blend_m`, `blend_s`, `max_near`, `push_fastest_mps`, `sim.*`, all wired live.
 
 ## Slices
 
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
-`cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built, nothing runs it yet). 6. The near half in
-`sf_cloth_bevy`, thrown things and an arrow in the level. 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
+`cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built). 6. The near half in
+`sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (open). 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
 which model parts are cloth.
 
 ## As built (slice 2: `sf_cloth`)
@@ -152,7 +152,7 @@ twin on a software driver, still and carried: at most 0.06 pixels off at 1.0-1.3
 `update(dt, &frame, &air, &[Pusher])`; `positions()` (metres from the corner (0, 0), world axes, row by row from the top), `points()` across and down,
 `at(uv)` between them. `Pusher { was, now, radius_m, firmness }`: the two ends of a middle line (alike for a ball) at the last update and now, from the
 same corner. At most `MAX_PARTICLES` (256) points. A changed kind or tunable: a new `ClothSim`, seeded again. `cloth.sim.*` = `SIM_TUNABLES`, read by
-`SimSettings::read`: **the host of slice 6 registers them**.
+`SimSettings::read`, bound by `sf_cloth_bevy`. `remake(..)`: other settings or another kind, going on from where it is.
 
 **Method.**
 
@@ -161,7 +161,8 @@ same corner. At most `MAX_PARTICLES` (256) points. A changed kind or tunable: a 
   the hold, three times, and takes speed away but never gives any.
 - Air per face, across it and along it, by the wind relative to its own motion; never more than takes the face along. NvCloth's drag goes to nothing
   edge-on (`SwSolverKernel.cpp:457` at 6e86b18), so the share along the sheet is ours: for a flag the kind's `air_grip`, for a banner
-  `along_grip` of it. Both then rest where the bend hangs. Eddies press from side to side in step with the bend's waves (`cloth.sim.flutter`).
+  `along_grip` of it. Both then rest where the bend hangs. Eddies press from side to side in step with the bend's waves (`cloth.sim.flutter`), by
+  their own speed times a fixed one (`cloth.sim.eddy_mps`, slice 6), not squared: squared, a light wind's pressed with next to nothing.
 - Stiffness 0-1 runs from soft to stiff evenly in the exponent, for shear and for bending. Shear is soft, as the bend has it free.
 - Thick bodies: their way in a step is cut into pieces of half a radius; no point ends a step inside. Thin ones (radius + gap under 0.71 of the
   spacing): a face they come to stick in, or pass, takes a share of the difference in speed, once.
@@ -172,20 +173,30 @@ same corner. At most `MAX_PARTICLES` (256) points. A changed kind or tunable: a 
 |---|---|---|---|
 | 0 | 0.183, 1° / 11° | 0.009, 0° / 0° | 0.009, 0° / 0° |
 | 1.5 | 0.076, 17° / 19° | 0.011, 21° / 21° | 0.011, 4° / 4° |
-| 3 | 0.021, 45° / 44° | 0.012, 48° / 48° | 0.016, 16° / 16° |
-| 5 | 0.017, 69° / 69° | 0.012, 64° / 64° | 0.014, 38° / 39° |
-| 8 | 0.027, 81° / 82° | 0.082, 80° / 74° | 0.015, 64° / 64° |
-| 12 | 0.018, 86° / 86° | 0.102, 84° / 79° | 0.011, 77° / 78° |
-| 18 | 0.027, 88° / 88° | 0.036, 85° / 83° | 0.011, 84° / 85° |
-| 25 | 0.016, 88° / 89° | 0.114, 88° / 85° | 0.010, 87° / 87° |
+| 3 | 0.020, 45° / 44° | 0.014, 48° / 48° | 0.011, 16° / 16° |
+| 5 | 0.013, 69° / 69° | 0.013, 64° / 64° | 0.010, 38° / 39° |
+| 8 | 0.026, 81° / 82° | 0.033, 76° / 74° | 0.016, 63° / 64° |
+| 12 | 0.017, 86° / 86° | 0.095, 84° / 79° | 0.012, 77° / 78° |
+| 18 | 0.030, 88° / 88° | 0.020, 83° / 83° | 0.011, 84° / 85° |
+| 25 | 0.029, 89° / 89° | 0.021, 85° / 85° | 0.010, 87° / 87° |
+
+How far the free end sways, near / far (m); in brackets near before `eddy_mps`:
+
+| m/s | flag | banner, wind across | banner, wind along it |
+|---|---|---|---|
+| 1.5 | 0.008 (0.003) / 0.051 | 0.019 (0.018) / 0.064 | 0.060 (0.001) / 0.064 |
+| 3 | 0.084 (0.010) / 0.150 | 0.090 (0.119) / 0.131 | 0.203 (0.015) / 0.126 |
+| 5 | 0.139 (0.028) / 0.123 | 0.060 (0.086) / 0.093 | 0.196 (0.022) / 0.073 |
+| 8 | 0.048 (0.021) / 0.099 | 0.114 (0.343) / 0.071 | 0.025 (0.006) / 0.031 |
+| 12 | 0.027 (0.026) / 0.068 | 0.525 (0.588) / 0.050 | 0.011 (0.003) / 0.011 |
+| 25 | 0.013 (0.248) / 0.061 | 0.014 (0.646) / 0.055 | 0.001 (0.001) / 0.003 |
 
 The banner edge-on was 1.3 m off at 25 m/s before the bend got its grip along the sheet.
 
 **Known.**
 
 - *Calm flag:* the bend hangs in folds, the simulation in a narrow bundle at the pole: 0.18 m off on average, 0.34 at most.
-- *How far the end sways* does not agree: a flag near sways less than far (3 m/s: 0.01 against 0.15 m), a banner across a strong wind flaps by itself
-  (0.3-0.6 against 0.05-0.07 m) at some speeds and hardly at others.
+- *How far the end sways* agrees only roughly (table): a flag at 1.5 m/s hardly sways near, and a banner across 12 m/s still flaps by itself.
 - *Tight cloth* stretches too much between its holds (single links +12 % at 8 m/s, +27 % at 25) and hangs 0.05-0.11 m from the bend. Not for touch as is.
 - *Length:* whole threads within 1.5 % up to 8 m/s, 4.3 % at 25 (a banner); single links up to 7 %.
 - A holder that moves takes the cloth along without a swing (as the bend does); one that turns swings it, over `snap_deg` in a frame it goes along.
@@ -195,6 +206,26 @@ The banner edge-on was 1.3 m off at 25 m/s before the bend got its grip along th
 
 **Cost** (`what_it_costs`, one cloth of 176 or 189 points, 1/60 s, test profile (opt-level 1, debug assertions), a cloud machine): 93 µs, with four
 pushers at it 97-118. Not measured in a release build.
+
+## As built (slice 6: the near half, `sf_cloth_bevy/src/near.rs`)
+
+**Use.** A host puts `ClothPusher { ends, radius, firmness }` (`ball`, `capsule`) on an entity. `NearCloths::count()` and `of(entity) -> (&ClothSim, weight)`.
+
+- **Slots:** cloths whose kind has `touch` and is not tight, on a layer the game's camera (`GameView`) sees, by the distance of the flat sheet's middle.
+  One with a slot counts as `touch_keep_m` nearer than it is. The weight goes to `(touch_distance_m - away) / blend_m`, at most `1 / blend_s` a second; it
+  begins at 0 and a slot is given back when this and last frame's weight are 0. A cloth that is gone or hung anew loses it at once.
+- **Out of view** nothing changes: its shadow may be in view, and it must not have stood still when the camera turns back. `max_near` bounds the cost.
+- **Pushers:** place now and at the last update, each less the cloth's corner of the same frame, so an origin shift cancels out. No way in the first frame, nor
+  above `push_fastest_mps`. What is despawned pushes no more: its last piece of way, into what stopped it, is not seen. One with its own `RenderLayers` pushes only cloth on one of them.
+- **Buffer:** binding 102, room for 16 slots (131 kB) of a header and 2 × 256 points, this and last frame's; only slots up to the last used are
+  written, and its size never changes, so Bevy writes in place (`bevy_render/src/storage.rs` `prepare_asset`) and no bind group is rebuilt.
+- **Shader:** Catmull-Rom through the points, straight on beyond the edges; its slopes and the bend's differences are mixed by the weight, then the normal is
+  taken. At weight 1 the bend is not asked. Motion vectors: last frame's points, weight, wind and transform.
+- **Bounds:** the ball of `reach`, larger when a push takes a point out of it.
+- **None near:** one distance a frame per cloth that can be touched, no simulation, no upload.
+
+**Measured on a software driver** (llvmpipe): motion vectors of a carried near flag at weight 0.2, 0.8 and 1 are at most 0.06 pixels off the CPU's, at 0.7-1.2 pixels a
+frame. The seam's look and the cost in the game: not measured, not seen.
 
 ## Tests
 

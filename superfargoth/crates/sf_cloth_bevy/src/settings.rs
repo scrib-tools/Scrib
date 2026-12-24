@@ -2,7 +2,7 @@
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use sf_cloth::BendSettings;
+use sf_cloth::{BendSettings, SimSettings};
 use sf_tunables_bevy::TunablesAppExt;
 
 /// What the player and the content set (bound from the tunables by the plugin).
@@ -13,6 +13,14 @@ pub struct ClothSettings {
     pub roughness: f32,
     pub thickness_m: f32,
     pub bend: BendSettings,
+    pub touch: bool,
+    pub touch_distance_m: f32,
+    pub touch_keep_m: f32,
+    pub blend_m: f32,
+    pub blend_s: f32,
+    pub max_near: i64,
+    pub push_fastest_mps: f32,
+    pub sim: SimSettings,
 }
 
 impl Default for ClothSettings {
@@ -23,6 +31,14 @@ impl Default for ClothSettings {
             roughness: sf_cloth::ROUGHNESS.default_value(),
             thickness_m: sf_cloth::THICKNESS_M.default_value(),
             bend: BendSettings::default(),
+            touch: sf_cloth::TOUCH.default_value(),
+            touch_distance_m: sf_cloth::TOUCH_DISTANCE_M.default_value(),
+            touch_keep_m: sf_cloth::TOUCH_KEEP_M.default_value(),
+            blend_m: sf_cloth::BLEND_M.default_value(),
+            blend_s: sf_cloth::BLEND_S.default_value(),
+            max_near: sf_cloth::MAX_NEAR.default_value(),
+            push_fastest_mps: sf_cloth::PUSH_FASTEST_MPS.default_value(),
+            sim: SimSettings::default(),
         }
     }
 }
@@ -34,7 +50,31 @@ pub(crate) fn bind(app: &mut App) {
     app.init_resource::<S>();
     let _bound = app.add_tunable(&sf_cloth::ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_CELLS).bind_resource(|s: &mut S, v| s.bend.max_cells = v);
-    let floats: [(_, Field); 17] = [
+    let _bound = app.add_tunable(&sf_cloth::TOUCH).bind_resource(|s: &mut S, v| s.touch = v);
+    let _bound = app.add_tunable(&sf_cloth::MAX_NEAR).bind_resource(|s: &mut S, v| s.max_near = v);
+    let _bound = app.add_tunable(&sf_cloth::MAX_STEPS).bind_resource(|s: &mut S, v| s.sim.max_steps = v);
+    let _bound = app.add_tunable(&sf_cloth::SIM_PARTICLES).bind_resource(|s: &mut S, v| s.sim.max_particles = v);
+    let floats: [(_, Field); 37] = [
+        (&sf_cloth::TOUCH_DISTANCE_M, |s| &mut s.touch_distance_m),
+        (&sf_cloth::TOUCH_KEEP_M, |s| &mut s.touch_keep_m),
+        (&sf_cloth::BLEND_M, |s| &mut s.blend_m),
+        (&sf_cloth::BLEND_S, |s| &mut s.blend_s),
+        (&sf_cloth::PUSH_FASTEST_MPS, |s| &mut s.push_fastest_mps),
+        (&sf_cloth::STEP_HZ, |s| &mut s.sim.step_hz),
+        (&sf_cloth::SPACING_M, |s| &mut s.sim.spacing_m),
+        (&sf_cloth::STRETCH, |s| &mut s.sim.stretch),
+        (&sf_cloth::SHEAR_SOFT, |s| &mut s.sim.shear_soft),
+        (&sf_cloth::SHEAR_STIFF, |s| &mut s.sim.shear_stiff),
+        (&sf_cloth::BEND_SOFT, |s| &mut s.sim.bend_soft),
+        (&sf_cloth::BEND_STIFF, |s| &mut s.sim.bend_stiff),
+        (&sf_cloth::BROADSIDE_GRIP, |s| &mut s.sim.broadside_grip),
+        (&sf_cloth::FLUTTER, |s| &mut s.sim.flutter),
+        (&sf_cloth::EDDY_MPS, |s| &mut s.sim.eddy_mps),
+        (&sf_cloth::DAMPING, |s| &mut s.sim.damping),
+        (&sf_cloth::INNER_FRICTION, |s| &mut s.sim.inner_friction),
+        (&sf_cloth::GAP_M, |s| &mut s.sim.gap_m),
+        (&sf_cloth::THIN_PUSH, |s| &mut s.sim.thin_push),
+        (&sf_cloth::SNAP_DEG, |s| &mut s.sim.snap_deg),
         (&sf_cloth::STRENGTH, |s| &mut s.strength),
         (&sf_cloth::ROUGHNESS, |s| &mut s.roughness),
         (&sf_cloth::THICKNESS_M, |s| &mut s.thickness_m),

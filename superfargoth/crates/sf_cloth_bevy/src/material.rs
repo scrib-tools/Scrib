@@ -65,6 +65,9 @@ pub struct ClothWind {
     /// `sf_wind_bevy::WindBuffer`, or still air without a wind plugin.
     #[storage(101, read_only)]
     pub wind: Handle<ShaderBuffer>,
+    /// The points of the near cloths, one buffer for all.
+    #[storage(102, read_only)]
+    pub slots: Handle<ShaderBuffer>,
 }
 
 /// What cloth is drawn with.

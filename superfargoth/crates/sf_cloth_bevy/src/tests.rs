@@ -41,7 +41,7 @@ pub(crate) fn tune(app: &mut App, name: &str, value: &str) {
     app.update();
 }
 
-fn app() -> App {
+pub(crate) fn app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin, TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
@@ -54,13 +54,13 @@ fn app() -> App {
     app
 }
 
-fn cloth(kind: &str) -> Cloth {
+pub(crate) fn cloth(kind: &str) -> Cloth {
     Cloth::new(RecordId::new(kind))
 }
 
 type Drawn<'a> = (&'a Mesh3d, &'a MeshMaterial3d<ClothMaterial>, &'a MeshTag, &'a Aabb);
 
-fn drawn(app: &App, entity: Entity) -> Option<(Handle<Mesh>, Handle<ClothMaterial>, u32, Aabb)> {
+pub(crate) fn drawn(app: &App, entity: Entity) -> Option<(Handle<Mesh>, Handle<ClothMaterial>, u32, Aabb)> {
     app.world().entity(entity).get_components::<Drawn>().ok().map(|(mesh, material, tag, aabb)| (mesh.0.clone(), material.0.clone(), tag.value, *aabb))
 }
 

@@ -19,8 +19,10 @@ shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`).
 - **Shadows.** Its transform rests while its shape moves, so the game plugin gives every `Cloth` `LampShadowMobility::Movable` (else the lamps'
   shadow cache freezes it) and `MovesInPlace` (`superfargoth/crates/sf_sky_bevy/src/cascade_hold.rs`: a mover to the sun's held cascades).
 
-- **Simulation, built, not run by anything yet:** `ClothSim` (`superfargoth/crates/sf_cloth/src/sim.rs`), one cloth as up to 256 points that starts
-  from the bend, swings and is pushed by `Pusher`s. Its tunables `cloth.sim.*` (`superfargoth/crates/sf_cloth/src/sim/settings.rs`) are not registered yet.
+- **Near the camera** (`superfargoth/crates/sf_cloth_bevy/src/near.rs`): the nearest cloths whose kind has `touch` (loose ones only) get a slot. There
+  `ClothSim` (`superfargoth/crates/sf_cloth/src/sim.rs`, up to 256 points) swings them, starting from the bend, and the shader mixes the two by a weight.
+- **What pushes:** a `ClothPusher` (ball or capsule) on any entity; its way since the last frame counts. Nothing in the game or the level has one yet.
+- **Slot in the shader:** `MeshTag` bits 16-23; points and weights of this and last frame are one storage buffer, written in place.
 
 ### In a level
 
@@ -35,12 +37,13 @@ rows `wind.speed`, `wind.gustiness`, `wind.toward` (sliders) and `wind.own` (a b
 
 ## Switches and counters
 
-`cloth.enabled` (false), `cloth.strength`, `cloth.roughness`, `cloth.thickness_m`, `cloth.bend.*`, `cloth.mesh.*`
+`cloth.enabled` (false), `cloth.strength`, `cloth.roughness`, `cloth.thickness_m`, `cloth.bend.*`, `cloth.mesh.*`,
+`cloth.touch` (true, under `cloth.enabled`), `cloth.touch_distance_m`, `cloth.blend_m`, `cloth.blend_s`, `cloth.max_near`, `cloth.sim.*`
 (`superfargoth/crates/sf_cloth/src/settings.rs`). `scene level-cloth-lab` (CLO-1), its panel row "Hanging" counts what hangs.
 
 ## Known limits
 
-- Nobody can touch it yet (`touch` in a kind is not read). A texture's holes are drawn filled. Look not seen by the owner, cost not measured.
+- Nobody touches it yet: no `ClothPusher` in the game. At 1.5 m/s a flag sways less near than far. A texture's holes are drawn filled. Look not seen by the owner, cost not measured.
 - With the sun's mover rule on (`shadow.sun.hold.movers`), cloth in reach of a held cascade has it redrawn each frame, as a walking person does.
 
 ## Specs

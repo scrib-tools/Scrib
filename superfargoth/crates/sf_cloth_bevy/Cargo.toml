@@ -28,12 +28,15 @@ bevy_pbr.workspace = true
 bevy_reflect = { workspace = true, features = ["std"] }
 bevy_render.workspace = true
 bevy_shader.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_cloth.workspace = true
 # WorldPos: a cloth's seed comes from its absolute place.
 sf_coords.workspace = true
 sf_records.workspace = true
 sf_tunables_bevy.workspace = true
+# GameView: which camera is near.
+sf_view_bevy.workspace = true
 # The wind's buffer and shader module; WindOrigin.
 sf_wind_bevy.workspace = true
 workspace-hack.workspace = true

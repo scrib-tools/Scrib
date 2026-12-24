@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_light::TransmittedShadowReceiver;
 use bevy_log::warn;
-use bevy_math::{Affine3A, Mat3A, Vec3A};
+use bevy_math::{Affine3A, Mat3A, Vec3, Vec3A};
 use bevy_mesh::{Indices, Mesh, Mesh3d, MeshTag, PrimitiveTopology};
 use bevy_pbr::MeshMaterial3d;
 use bevy_render::storage::ShaderBuffer;
@@ -22,6 +22,7 @@ use sf_records::RecordId;
 use sf_wind_bevy::{WindBuffer, WindOrigin};
 
 use crate::material::{self, ClothUniform};
+use crate::near::{self, NearCloths};
 use crate::{ATTRIBUTE_CLOTH, ClothLibrary, ClothMaterial, ClothSettings, ClothWind, tag};
 
 /// Hangs a cloth here. The transform is its upper left corner seen from the front; +X runs along its width, -Y down its drop, +Z out
@@ -71,7 +72,9 @@ pub struct Hung {
     /// None: refused, and the log says why.
     shared: Option<Arc<Shared>>,
     /// The transform's scale it was hung at, none for one that stretches.
-    scale: Option<f32>,
+    pub(crate) scale: Option<f32>,
+    /// The flat sheet's middle in the mesh's space; none for one that nothing touches.
+    pub(crate) touched_at: Option<Vec3>,
 }
 
 impl Hung {
@@ -108,6 +111,8 @@ pub(crate) struct Drawn {
     /// The made mesh of each kind.
     made: HashMap<RecordId, Made>,
     still_air: Option<Handle<ShaderBuffer>>,
+    /// The points of the near ones ([`crate::near`]).
+    pub(crate) slots: Option<Handle<ShaderBuffer>>,
 }
 
 /// A made mesh and what it was made with.
@@ -149,7 +154,7 @@ pub(crate) fn seed(at: WorldPos) -> u16 {
 }
 
 /// A ball no part of it leaves, as a box in the mesh's own space.
-fn bounds(kind: &ClothKind, fit: &ClothFit, scale: f32, settings: &ClothSettings) -> Aabb {
+pub(crate) fn bounds(kind: &ClothKind, fit: &ClothFit, scale: f32, settings: &ClothSettings) -> Aabb {
     let reach = sf_cloth::reach(kind, (fit.size.0 * scale, fit.size.1 * scale), &settings.bend);
     let center = fit.corner + (fit.across * reach.center_m.0 + fit.down * reach.center_m.1) / scale;
     Aabb { center: center.into(), half_extents: Vec3A::splat(reach.radius_m / scale + fit.off) }
@@ -165,14 +170,14 @@ fn render_mesh(made: ClothMesh) -> Mesh {
 }
 
 /// The sheet of `cloth`: its piece's, or the made mesh's.
-fn sheet(cloth: &Cloth, kind: &ClothKind) -> Option<ClothFit> {
+pub(crate) fn sheet(cloth: &Cloth, kind: &ClothKind) -> Option<ClothFit> {
     cloth.piece.as_ref().map(|p| p.fit).or_else(|| kind.size_m.map(ClothFit::made))
 }
 
-fn material(cloth: &Cloth, kind: &ClothKind, fit: &ClothFit, scale: f32, settings: &ClothSettings, wind: Handle<ShaderBuffer>) -> ClothMaterial {
+fn material(cloth: &Cloth, kind: &ClothKind, fit: &ClothFit, scale: f32, settings: &ClothSettings, [wind, slots]: [Handle<ShaderBuffer>; 2]) -> ClothMaterial {
     ClothMaterial {
         base: material::base(cloth.look.color, cloth.look.texture.clone(), kind.light_through, settings),
-        extension: ClothWind { hung: ClothUniform::new(kind, fit, scale, settings), wind },
+        extension: ClothWind { hung: ClothUniform::new(kind, fit, scale, settings), wind, slots },
     }
 }
 
@@ -186,7 +191,7 @@ impl Drawn {
         fit: &ClothFit,
         scale: f32,
         settings: &ClothSettings,
-        wind: &Handle<ShaderBuffer>,
+        buffers: &[Handle<ShaderBuffer>; 2],
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<ClothMaterial>,
     ) -> Option<Arc<Shared>> {
@@ -211,7 +216,7 @@ impl Drawn {
             self.made.insert(cloth.kind.clone(), Made { mesh: mesh.id(), size: fit.size, cells });
             mesh
         };
-        let material = materials.add(material(cloth, kind, fit, scale, settings, wind.clone()));
+        let material = materials.add(material(cloth, kind, fit, scale, settings, buffers.clone()));
         let shared = Arc::new(Shared { cloth: cloth.clone(), scale, mesh, material });
         self.shared.retain(|_, s| s.strong_count() > 0);
         self.shared.insert(key, Arc::downgrade(&shared));
@@ -253,6 +258,11 @@ pub(crate) fn hang(
                 .clone(),
             (None, None) => Handle::default(),
         };
+        let slots = match &mut buffers {
+            Some(buffers) => drawn.slots.get_or_insert_with(|| buffers.add(near::buffer())).clone(),
+            None => Handle::default(),
+        };
+        let bound = [wind, slots];
         let mut hang = || {
             let kind = library.0.get(&cloth.kind).ok_or("no such kind of cloth")?;
             let fit = sheet(&cloth, kind).ok_or("its kind has no size_m, so it needs a piece of a model")?;
@@ -260,12 +270,12 @@ pub(crate) fn hang(
             if cloth.piece.as_ref().and_then(|p| meshes.get(&p.mesh)).is_some_and(|m| !m.contains_attribute(ATTRIBUTE_CLOTH)) {
                 return Err("its piece of a model did not go through fit_mesh");
             }
-            let shared = drawn.share(&cloth, kind, &fit, scale, &settings, &wind, &mut meshes, &mut materials);
-            Ok((shared.ok_or("no mesh")?, bounds(kind, &fit, scale, &settings)))
+            let shared = drawn.share(&cloth, kind, &fit, scale, &settings, &bound, &mut meshes, &mut materials);
+            Ok((shared.ok_or("no mesh")?, bounds(kind, &fit, scale, &settings), near::touched_at(kind, &fit)))
         };
         let mut entity = commands.entity(entity);
         match hang() {
-            Ok((shared, bounds)) => {
+            Ok((shared, bounds, touched_at)) => {
                 let seed = seed(origin.as_ref().map(|o| o.0).unwrap_or_default().offset(at.translation()));
                 entity.try_insert((
                     Mesh3d(shared.mesh.clone()),
@@ -274,12 +284,12 @@ pub(crate) fn hang(
                     bounds,
                     NoAutoAabb,
                     TransmittedShadowReceiver,
-                    Hung { shared: Some(shared), scale },
+                    Hung { shared: Some(shared), scale, touched_at },
                 ));
             }
             Err(why) => {
                 warn!("cloth {} at {:.1} does not hang: {why}", cloth.kind.as_str(), at.translation());
-                entity.try_remove::<Parts>().try_insert(Hung { shared: None, scale });
+                entity.try_remove::<Parts>().try_insert(Hung { shared: None, scale, touched_at: None });
             }
         }
     }
@@ -294,7 +304,7 @@ pub(crate) fn refresh(
     mut drawn: ResMut<Drawn>,
     meshes: Option<ResMut<Assets<Mesh>>>,
     mut materials: ResMut<Assets<ClothMaterial>>,
-    mut hung: Query<(Entity, &Hung, Option<&mut Aabb>)>,
+    mut hung: Query<(Entity, &mut Hung, Option<&mut Aabb>)>,
 ) {
     let Some(mut meshes) = meshes else { return };
     drawn.made.retain(|_, old| meshes.contains(old.mesh));
@@ -310,18 +320,20 @@ pub(crate) fn refresh(
     for shared in drawn.shared.values().filter_map(Weak::upgrade) {
         let Some((kind, fit)) = library.0.get(&shared.cloth.kind).and_then(|kind| Some((kind, sheet(&shared.cloth, kind)?))) else { continue };
         if let Some(mut old) = materials.get_mut(&shared.material) {
-            let wind = old.extension.wind.clone();
-            *old = material(&shared.cloth, kind, &fit, shared.scale, &settings, wind);
+            let bound = [old.extension.wind.clone(), old.extension.slots.clone()];
+            *old = material(&shared.cloth, kind, &fit, shared.scale, &settings, bound);
         }
     }
-    for (entity, hung, aabb) in &mut hung {
+    for (entity, mut hung, aabb) in &mut hung {
         let now = hung.shared.as_ref().and_then(|shared| {
             let kind = library.0.get(&shared.cloth.kind)?;
-            Some(bounds(kind, &sheet(&shared.cloth, kind)?, shared.scale, &settings))
+            let fit = sheet(&shared.cloth, kind)?;
+            Some((bounds(kind, &fit, shared.scale, &settings), near::touched_at(kind, &fit)))
         });
         match (now, aabb) {
-            (Some(now), Some(mut aabb)) => {
+            (Some((now, touched_at)), Some(mut aabb)) => {
                 aabb.set_if_neq(now);
+                hung.touched_at = touched_at;
             }
             _ => {
                 commands.entity(entity).try_remove::<Hung>();
@@ -331,11 +343,12 @@ pub(crate) fn refresh(
 }
 
 /// `cloth.enabled` went off: nothing is left of any cloth but the wish to hang.
-pub(crate) fn take_down(mut commands: Commands, mut drawn: ResMut<Drawn>, hung: Query<Entity, With<Hung>>) {
+pub(crate) fn take_down(mut commands: Commands, mut drawn: ResMut<Drawn>, mut near: ResMut<NearCloths>, hung: Query<Entity, With<Hung>>) {
     for entity in &hung {
         commands.entity(entity).try_remove::<Parts>();
     }
     *drawn = Drawn::default();
+    *near = NearCloths::default();
 }
 
 /// The component was taken away.

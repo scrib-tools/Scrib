@@ -11,7 +11,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::globals,
     view_transformations::position_world_to_clip,
 };
-import super::cloth_common::{cloth_air_now, cloth_place, cloth_side, cloth_vertex};
+import super::cloth_common::{cloth_air_now, cloth_near_now, cloth_place, cloth_side, cloth_vertex};
 
 @vertex
 fn vertex(vertex_in: Vertex, @location(10) cloth: vec3<f32>) -> VertexOutput {
@@ -19,8 +19,9 @@ fn vertex(vertex_in: Vertex, @location(10) cloth: vec3<f32>) -> VertexOutput {
     let vertex = decompress_vertex(vertex_in, vertex_in.instance_index);
     let world_from_local = mesh_functions::get_world_from_local(vertex_in.instance_index);
     let place = cloth_place(world_from_local);
-    let air = cloth_air_now(place, mesh_functions::get_tag(vertex_in.instance_index), globals.time);
-    let at = cloth_vertex(cloth, place, air);
+    let tag = mesh_functions::get_tag(vertex_in.instance_index);
+    let air = cloth_air_now(place, tag, globals.time);
+    let at = cloth_vertex(cloth, place, air, cloth_near_now(tag));
     out.world_position = vec4<f32>(at.position, 1.0);
     out.position = position_world_to_clip(out.world_position.xyz);
 

@@ -226,6 +226,7 @@ fn buffers_match_rust() {
     let offsets: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset)).collect();
     let expected = [("cloth", 0), ("corner", 192), ("across", 208), ("down", 224), ("normal", 240), ("hold", 256)];
     assert_eq!(offsets, expected.map(|(name, at)| (name.to_owned(), at)));
+    assert_eq!(bound(102).size(module.to_ctx()), 16, "a list of vec4");
     assert_eq!(bound(WIND_BINDING).size(module.to_ctx()) as usize, sf_wind_bevy::DATA_BYTES);
 }
 
@@ -233,5 +234,10 @@ fn buffers_match_rust() {
 #[test]
 fn tag_layout_matches() {
     assert_eq!(crate::tag(0xabcd, 0x12), 0x0012_abcd);
-    assert!(read(PathBuf::from(CRATE).join("src/shaders/cloth_common.wesl")).contains("f32(tag & 0xffffu) / 65536.0"));
+    let shader = read(PathBuf::from(CRATE).join("src/shaders/cloth_common.wesl"));
+    let points = format!("const CLOTH_SLOT_POINTS: u32 = {}u;", sf_cloth::MAX_PARTICLES);
+    for has in ["f32(tag & 0xffffu) / 65536.0", "(tag >> 16u) & 0xffu", "(1u + 2u * CLOTH_SLOT_POINTS)", points.as_str()] {
+        assert!(shader.contains(has), "{has}");
+    }
+    assert_eq!(crate::near::SLOT_VEC4S, 1 + 2 * sf_cloth::MAX_PARTICLES);
 }

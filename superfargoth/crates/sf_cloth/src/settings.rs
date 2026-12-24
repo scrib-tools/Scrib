@@ -152,6 +152,67 @@ pub const THICKNESS_M: Def<f32> = def!(float "cloth.thickness_m" = 0.03)
 /// The tunables of the drawing, bound by `sf_cloth_bevy`.
 pub const DRAWING_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &ROUGHNESS, &THICKNESS_M];
 
+/// `cloth.touch`.
+pub const TOUCH: Def<bool> = def!(bool "cloth.touch" = true)
+    .help("Cloth near the camera swings by itself and can be pushed; off = it only follows the wind, as it does far away")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.touch_distance_m`.
+pub const TOUCH_DISTANCE_M: Def<f32> = def!(float "cloth.touch_distance_m" = 10.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Meters)
+    .help("Near cloth: how near the camera its middle must be to swing by itself")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.touch_keep_m`.
+pub const TOUCH_KEEP_M: Def<f32> = def!(float "cloth.touch_keep_m" = 1.0)
+    .range(0.0, 10.0)
+    .unit(Unit::Meters)
+    .help("Near cloth: how much farther away one goes on, so that none starts and stops at the edge, nor two take turns")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.blend_m`.
+pub const BLEND_M: Def<f32> = def!(float "cloth.blend_m" = 3.0)
+    .range(0.0, 20.0)
+    .unit(Unit::Meters)
+    .help("Near cloth: over how many metres inside the distance the far shape passes into the near one")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.blend_s`.
+pub const BLEND_S: Def<f32> = def!(float "cloth.blend_s" = 0.5)
+    .range(0.0, 5.0)
+    .unit(Unit::Seconds)
+    .help("Near cloth: the shortest time in which the far shape passes into the near one, or back")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// The most cloths [`MAX_NEAR`] allows.
+pub const MAX_SLOTS: usize = 16; // tunables: const (capacity: what a renderer keeps room for)
+
+/// `cloth.max_near`.
+pub const MAX_NEAR: Def<i64> = def!(int "cloth.max_near" = 6)
+    .range(0, 16)
+    .unit(Unit::Count)
+    .help("Near cloth: the most that swing by themselves at once, the nearest first")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.push_fastest_mps`.
+pub const PUSH_FASTEST_MPS: Def<f32> = def!(float "cloth.push_fastest_mps" = 200.0)
+    .range(10.0, 3000.0)
+    .help("Near cloth: a thing that gets on faster than this (m/s) was put there, and pushes nothing on its way")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// Which cloths are simulated and how that begins and ends, bound by `sf_cloth_bevy`. The simulation's own are
+/// [`crate::SIM_TUNABLES`].
+pub const NEAR_TUNABLES: &[&dyn AnyDef] =
+    &[&TOUCH, &TOUCH_DISTANCE_M, &TOUCH_KEEP_M, &BLEND_M, &BLEND_S, &MAX_NEAR, &PUSH_FASTEST_MPS];
+
 /// The tunables of the shape and the made mesh.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LIGHT_WIND_MPS,

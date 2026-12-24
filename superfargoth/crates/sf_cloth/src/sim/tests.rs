@@ -365,6 +365,19 @@ fn a_holder_may_turn() {
     assert!((turned_end.distance(turned_corner) - end.distance(corner)).abs() < 1e-3 && turned_end.distance(end) > 0.3);
 }
 
+/// Other settings leave the cloth where it is; another grid or size starts it from the far shape.
+#[test]
+fn it_goes_on_with_other_settings() {
+    let kind = kind("pennon");
+    let mut sim = blown(&kind, 5.0, 0.0, 1.0);
+    let (was, air) = (sim.at.clone(), air(5.0, 0.0, 1.0));
+    let settings = SimSettings { flutter: 2.0, ..SimSettings::default() };
+    sim.remake(&kind, (1.5, 1.0), &BendSettings::default(), &settings, &air);
+    assert_eq!((&sim.at, sim.settings.flutter), (&was, 2.0));
+    sim.remake(&kind, (3.0, 1.0), &BendSettings::default(), &settings, &air);
+    assert!(sim.at.iter().zip(&sim.sheet.uv).all(|(at, uv)| at.distance(bend(&sim.params, *uv, &front(), &air)) < 1e-5));
+}
+
 /// Every tunable of the simulation reaches it.
 #[test]
 fn an_override_changes_the_behaviour() {

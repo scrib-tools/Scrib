@@ -98,6 +98,18 @@ impl ClothSim {
         self.left_s = 0.0;
     }
 
+    /// The same cloth of another kind or with other settings: it goes on from where it is, or from the far shape in this air if its points
+    /// are others now.
+    pub fn remake(&mut self, kind: &ClothKind, size_m: (f32, f32), far: &BendSettings, settings: &SimSettings, air: &ClothAir) {
+        let mut next = Self::new(kind, size_m, far, settings);
+        if next.points() == self.points() && next.params.size == self.params.size {
+            (self.sheet, self.params, self.settings) = (next.sheet, next.params, next.settings);
+        } else {
+            next.seed(&self.frame, air);
+            *self = next;
+        }
+    }
+
     /// Moves the cloth on by `dt` seconds. `air`: as the far shape is asked, at the end of them; `pushers`: each with its way during
     /// them. A frame longer than [`SimSettings::max_steps`] drops the rest of its time. In no time nothing moves and nothing pushes.
     pub fn update(&mut self, dt: f32, frame: &ClothFrame, air: &ClothAir, pushers: &[Pusher]) {
@@ -259,11 +271,15 @@ impl ClothSim {
     fn blow(&mut self, step_s: f32, air: &ClothAir) {
         self.blown.fill(Vec3::ZERO);
         // Eddies run along the cloth with the far shape's waves and press it from one side, then from the other. A sheet in line with the
-        // wind and eddy is where the far shape has it: turned by the wave's angle.
+        // wind and eddy is where the far shape has it: turned by the wave's angle. What an eddy presses with goes with its own speed, not
+        // squared as the wind's does: squared, a light wind's eddies would press with next to nothing and a storm's whip the cloth about.
         let turns = wave_turns(&self.params, air) * (self.settings.flutter * self.sheet.wave_way * air.wind.length());
         let phase = phases(&self.params, air) * std::f32::consts::TAU;
         let (sin, cos) = (phase.map(f32::sin), phase.map(f32::cos));
         let grip = self.sheet.grip * step_s;
+        // The force goes with the speed squared; it can at most take the cloth along, however strong and however long the step.
+        let share = |force: f32| force / (1.0 + force);
+        let eddies = share(grip.x * self.settings.eddy_mps);
         for face in &self.sheet.faces {
             let [a, b, c] = face.at.map(usize::from);
             let up = (self.at[b] - self.at[a]).cross(self.at[c] - self.at[a]);
@@ -275,10 +291,7 @@ impl ClothSim {
             let eddy = turns.dot(face.wave_sin * cos + face.wave_cos * sin);
             let across = past.dot(normal);
             let along = past - normal * (across * open);
-            let across = across + eddy;
-            // The force goes with the speed squared; it can at most take the cloth along, however strong and however long the step.
-            let share = |force: f32| force / (1.0 + force);
-            let gained = normal * (across * open * share(grip.x * across.abs())) + along * share(grip.y * past.length());
+            let gained = normal * ((across * share(grip.x * across.abs()) + eddy * eddies) * open) + along * share(grip.y * past.length());
             for i in [a, b, c] {
                 self.blown[i] += gained * face.area_m2;
             }

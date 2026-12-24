@@ -13,7 +13,7 @@ import bevy_pbr::{
     },
 };
 import bevy_render::globals::Globals;
-import super::cloth_common::{cloth_air_now, cloth_air_then, cloth_place, cloth_position, cloth_side, cloth_vertex};
+import super::cloth_common::{cloth_air_now, cloth_air_then, cloth_near_now, cloth_near_then, cloth_place, cloth_position, cloth_side, cloth_vertex};
 
 // Every prepass view, shadow views included, has Bevy's globals here (`superfargoth/vendor/bevy_pbr/src/prepass/mod.rs`
 // `PrepassPipeline` layouts); no WESL module of Bevy declares it for the prepass.
@@ -29,12 +29,12 @@ fn vertex(vertex_in: Vertex, @location(10) cloth: vec3<f32>) -> VertexOutput {
     let air = cloth_air_now(place, tag, globals.time);
 
 @if(NORMAL_PREPASS_OR_DEFERRED_PREPASS && VERTEX_NORMALS) {
-    let at = cloth_vertex(cloth, place, air);
+    let at = cloth_vertex(cloth, place, air, cloth_near_now(tag));
     out.world_position = vec4<f32>(at.position, 1.0);
     out.world_normal = cloth_side(vertex.normal, at.normal);
 }
 @if(!(NORMAL_PREPASS_OR_DEFERRED_PREPASS && VERTEX_NORMALS)) {
-    out.world_position = vec4<f32>(cloth_position(cloth, place, air), 1.0);
+    out.world_position = vec4<f32>(cloth_position(cloth, place, air, cloth_near_now(tag)), 1.0);
 }
     out.position = position_world_to_clip(out.world_position.xyz);
 @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {
@@ -53,7 +53,7 @@ fn vertex(vertex_in: Vertex, @location(10) cloth: vec3<f32>) -> VertexOutput {
 @if(MOTION_VECTOR_PREPASS) {
     let place_then = cloth_place(mesh_functions::get_previous_world_from_local(vertex_in.instance_index));
     let air_then = cloth_air_then(place_then, tag, globals.time - globals.delta_time);
-    out.previous_world_position = vec4<f32>(cloth_position(cloth, place_then, air_then), 1.0);
+    out.previous_world_position = vec4<f32>(cloth_position(cloth, place_then, air_then, cloth_near_then(tag)), 1.0);
 }
 
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)

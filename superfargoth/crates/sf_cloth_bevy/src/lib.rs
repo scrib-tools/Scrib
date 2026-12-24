@@ -5,6 +5,7 @@
 //!   the new numbers. Tunables likewise ([`ClothSettings`]).
 //! - **Where** too: nothing hangs that the host did not put there, in whatever world and on whatever render layer its entity is.
 //! - **Shared**: cloths of one kind, scale and look have one mesh and one material; per cloth there is a transform and a [`tag`].
+//! - **Near the camera** a cloth swings by itself and [`ClothPusher`]s push it (`near`; `cloth.touch`).
 //! - **Cost**: the vertex shader does the work. Per frame the main world only looks which cloths' transforms changed, and with
 //!   `cloth.enabled` off nothing runs and nothing is drawn.
 //! - **Scale**: a uniform one gives a larger cloth, with the waves and the weight of one that size. One that stretches or mirrors is refused.
@@ -14,9 +15,12 @@
 
 mod hang;
 mod material;
+mod near;
 mod piece;
 mod settings;
 
+#[cfg(test)]
+mod near_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
@@ -33,9 +37,11 @@ use bevy_render::RenderApp;
 use bevy_shader::Shader;
 use bevy_transform::TransformSystems;
 use sf_cloth::Library;
+use sf_wind_bevy::WindSystems;
 
 pub use hang::{Cloth, ClothLook, ClothPiece, Hung};
 pub use material::{ATTRIBUTE_CLOTH, ClothMaterial, ClothUniform, ClothWind, tag};
+pub use near::{ClothPusher, NearCloths};
 pub use piece::fit_mesh;
 pub use settings::ClothSettings;
 pub use sf_cloth;
@@ -52,6 +58,8 @@ pub struct ClothLibrary(pub Library);
 pub enum ClothSystems {
     /// Hangs what is new, updates what changed; after the transforms, before the bounds are used.
     Hang,
+    /// Moves the near ones with this frame's wind.
+    Near,
 }
 
 /// Hangs cloth (see the crate). After the renderer's plugins and, for wind, `sf_wind_bevy::WindPlugin` in any order.
@@ -79,7 +87,10 @@ impl Plugin for ClothPlugin {
         let on = |s: Res<ClothSettings>| s.enabled;
         app.init_resource::<ClothLibrary>()
             .init_resource::<hang::Drawn>()
+            .init_resource::<NearCloths>()
             .configure_sets(PostUpdate, ClothSystems::Hang.after(TransformSystems::Propagate).before(VisibilitySystems::CalculateBounds))
+            .configure_sets(PostUpdate, ClothSystems::Near.after(ClothSystems::Hang).after(WindSystems::Advance).before(VisibilitySystems::CalculateBounds))
+            .add_systems(PostUpdate, near::swing.in_set(ClothSystems::Near).run_if(|s: Res<ClothSettings>, near: Res<NearCloths>| s.enabled && (s.touch || near.count() > 0)))
             .add_systems(
                 PostUpdate,
                 (

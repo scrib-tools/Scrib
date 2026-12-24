@@ -9,7 +9,7 @@
     air_grip: 0.2,         // drag coefficient: a flag flies along the wind, so little
     flutter_deg: 35,
     light_through: 0.35,   // share of the light that comes through
-    touch: true,           // read once cloth can be touched
+    touch: true,           // near the camera it swings by itself and can be pushed
     wind_height_m: 4,      // how high over the ground its wind is read
   )),
 ]

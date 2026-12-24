@@ -88,6 +88,13 @@ pub const FLUTTER: Def<f32> = def!(float "cloth.sim.flutter" = 0.4)
     .source(Source::Guess)
     .group(Group::Effects);
 
+/// `cloth.sim.eddy_mps`.
+pub const EDDY_MPS: Def<f32> = def!(float "cloth.sim.eddy_mps" = 3.0)
+    .range(0.0, 30.0)
+    .help("Near cloth: an eddy presses as hard as if it blew with this much speed (m/s); set so that the free end sways as far as the far shape's")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// `cloth.sim.damping`.
 pub const DAMPING: Def<f32> = def!(float "cloth.sim.damping" = 0.5)
     .range(0.0, 10.0)
@@ -139,6 +146,7 @@ pub const SIM_TUNABLES: &[&dyn AnyDef] = &[
     &BEND_STIFF,
     &BROADSIDE_GRIP,
     &FLUTTER,
+    &EDDY_MPS,
     &DAMPING,
     &INNER_FRICTION,
     &GAP_M,
@@ -160,6 +168,7 @@ pub struct SimSettings {
     pub bend_stiff: f32,
     pub broadside_grip: f32,
     pub flutter: f32,
+    pub eddy_mps: f32,
     pub damping: f32,
     pub inner_friction: f32,
     pub gap_m: f32,
@@ -185,6 +194,7 @@ impl SimSettings {
             bend_stiff: float(&BEND_STIFF),
             broadside_grip: float(&BROADSIDE_GRIP),
             flutter: float(&FLUTTER),
+            eddy_mps: float(&EDDY_MPS),
             damping: float(&DAMPING),
             inner_friction: float(&INNER_FRICTION),
             gap_m: float(&GAP_M),

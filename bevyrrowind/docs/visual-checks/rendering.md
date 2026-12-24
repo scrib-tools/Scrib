@@ -460,10 +460,10 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 ### CLO-1: Cloth in the wind (2026-12-24)
 
 - **Open:** `bevyrrowind scene level-cloth-lab` (18:30, clear). Cameras: overview, flag, banner, tent wall, sail, lamp, corner. Panel (Insert): on / off,
-  camera, strength; wind speed 0-25 m/s, gustiness, direction, back to the level's own wind.
+  camera, strength; near cloth on / off, its distance and flutter; wind speed 0-25 m/s, gustiness, direction, back to the level's own wind.
 - **Built:** kinds of cloth from `records/cloth/`, bent by the wind in the vertex shader; all their numbers are guesses.
 - **Look:** does each look like cloth of its kind? Hangs it well in no wind, and lifts smoothly with more? Do sun and lamp shine through, and the shadows
-  move with it? Is the flag in the corner calm?
+  move with it? Is the flag in the corner calm? Does walking up to a flag or banner show no seam? (Nothing in the level pushes yet.)
 - **Reachable:** `level/cloth_tests.rs` (every cloth hangs, the shelter calms its flag, the panel binds). Log: "level: 6 cloths", no "does not hang".
 
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)

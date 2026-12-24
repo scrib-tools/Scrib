@@ -201,6 +201,32 @@ impl Material for ShowMotion {
 #[test]
 #[ignore = "needs a graphics adapter (a software one will do)"]
 fn motion_vectors_are_the_cpu_twins() {
+    motion_vectors(false);
+}
+
+/// The same for one that swings by itself: half simulation, half bend, on a rising weight, and as the simulation alone.
+#[test]
+#[ignore = "needs a graphics adapter (a software one will do)"]
+fn motion_vectors_of_a_near_cloth() {
+    motion_vectors(true);
+}
+
+/// The points as `cloth_common.wesl` draws them: Catmull-Rom, straight on beyond the edges.
+fn swung(points: &[Vec3], [across, down]: [usize; 2], uv: Vec2) -> Vec3 {
+    let along = |n: usize, share: f32, at: &dyn Fn(usize) -> Vec3| {
+        let place = share * (n - 1) as f32;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // inside the grid
+        let i = (place as usize).min(n - 2);
+        let (from, to, t) = (at(i), at(i + 1), place - i as f32);
+        let before = if i == 0 { 2.0 * from - to } else { at(i - 1) };
+        let after = if i + 2 == n { 2.0 * to - from } else { at(i + 2) };
+        let (curve, twist) = (2.0 * before - 5.0 * from + 4.0 * to - after, 3.0 * (from - to) + after - before);
+        0.5 * (2.0 * from + (to - before) * t + curve * t * t + twist * t * t * t)
+    };
+    along(down, uv.y, &|j| along(across, uv.x, &|i| points[j * across + i]))
+}
+
+fn motion_vectors(near: bool) {
     let (mut app, target, _) = stage();
     app.add_plugins(MaterialPlugin::<ShowMotion>::default());
     let world = app.world_mut();
@@ -223,24 +249,41 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {{
     app.cleanup();
     tune(&mut app, "cloth.enabled", "true");
     settle(&mut app);
+    if near {
+        tune(&mut app, "cloth.blend_s", "0.6");
+        fill(&mut app, &kinds(1.0, 0.12).replace("wind_height_m: 5", "touch: true, wind_height_m: 5"));
+        tune(&mut app, "cloth.touch_distance_m", "20");
+    }
 
     let kind = app.world().resource::<ClothLibrary>().0.get(&RecordId::new("pennon")).unwrap().clone();
     let params = ClothParams::new(&kind, kind.size_m.unwrap(), &BendSettings::default());
     let frame = ClothFrame::upright(0.4);
-    // Still, then carried along.
-    for carried in [Vec3::ZERO, Vec3::new(0.02, -0.01, 0.0)] {
+    // The same moment each time, however long the pipelines took: how fast the flag moves depends on it.
+    while app.world().resource::<Time>().elapsed_secs() < 11.45 {
+        app.update();
+    }
+    // What is drawn of the simulation: its points and weight.
+    let sim = |app: &App| {
+        let found = app.world().resource::<NearCloths>().of(flag);
+        found.map_or((vec![Vec3::ZERO; 25], [5, 5], 0.0), |(sim, w)| (sim.positions().to_vec(), sim.points(), w))
+    };
+    // Still, then carried along. A near one is slower by itself.
+    let ways = if near { [Vec3::new(0.01, 0.01, 0.0), Vec3::new(0.02, -0.01, 0.0), Vec3::new(-0.02, 0.0, 0.0)] } else { [Vec3::ZERO, Vec3::new(0.02, -0.01, 0.0), Vec3::new(-0.02, 0.0, 0.0)] };
+    for carried in ways {
         for _ in 0..7 {
             app.update();
         }
         let got: Arc<Mutex<Vec<u8>>> = Arc::default();
         let sink = got.clone();
         let before = *app.world().get::<Transform>(flag).unwrap();
+        let sim_then = sim(&app);
         app.world_mut().get_mut::<Transform>(flag).unwrap().translation += carried;
         let reader =
             app.world_mut().spawn(Readback::texture(target.clone())).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
         app.update();
         // This frame's picture and no other.
         app.world_mut().entity_mut(reader).remove::<Readback>();
+        let sim_now = sim(&app);
         let world = app.world();
         let (time, field) = (world.resource::<Time>(), world.resource::<WindField>());
         let (now, delta) = (time.elapsed_secs_wrapped(), time.delta_secs());
@@ -261,8 +304,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {{
         for i in 1..20u8 {
             for j in 1..20u8 {
                 let uv = Vec2::new(f32::from(i), f32::from(j)) / 20.0;
-                let at = pole + bend(&params, uv, &frame, &air_now);
-                let moved = at - (pole_then + bend(&params, uv, &frame, &air_then));
+                let drawn = |air: &ClothAir, (points, grid, w): &(Vec<Vec3>, [usize; 2], f32)| bend(&params, uv, &frame, air).lerp(swung(points, *grid, uv), *w);
+                let at = pole + drawn(&air_now, &sim_now);
+                let moved = at - (pole_then + drawn(&air_then, &sim_then));
                 let expected = Vec2::new(moved.x, -moved.y) * PX_PER_M / SIZE.as_vec2();
                 let pixel = Vec2::new(160.0 + at.x * PX_PER_M, 128.0 - at.y * PX_PER_M).as_uvec2();
                 let texel = &bytes[pixel.y as usize * stride + pixel.x as usize * 4..][..2];
@@ -272,8 +316,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {{
                 fastest = fastest.max((expected * SIZE.as_vec2()).length());
             }
         }
+        assert_eq!(near, sim_now.2 > 0.0);
+        println!("weight {:.2} to {:.2}", sim_then.2, sim_now.2);
         println!("carried {carried}: the fastest point moves {fastest:.3} px a frame, the worst motion vector is {worst:.3} px off");
         assert!(fastest > 0.5, "it moves");
-        assert!(worst < 0.25 * fastest, "{worst} px off");
+        assert!(worst < 0.25 * fastest && (!near || worst < 0.1), "{worst} px off");
     }
 }
