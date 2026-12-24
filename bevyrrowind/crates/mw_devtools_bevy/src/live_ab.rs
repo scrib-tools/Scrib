@@ -64,7 +64,7 @@ pub fn add(app: &mut App, interactive: bool) {
             commands.entity(console.entity).insert(mw_player_bevy::held_page::CoversPages);
         });
         app.add_observer(|panel: On<Add<sf_scenekit_bevy::KitPanelRoot>>, mut commands: Commands| {
-            commands.entity(panel.entity).insert(mw_player_bevy::held_page::CoversPages);
+            commands.entity(panel.entity).insert((mw_player_bevy::held_page::CoversPages, sf_console_bevy::overlay::BlocksPick));
         });
         app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, crate::perf::console_ab::ConsoleAbPlugin, crate::live_switches::LiveSwitchesPlugin));
         #[cfg(feature = "remote")]

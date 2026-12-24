@@ -655,13 +655,17 @@ function analyse(read, dirs) {
   }
 
   // The catalog.
-  const catalogued = new Set();
+  const catalogued = new Set(), heldAt = new Map();
   const place = (root) => {
     const mod = roots.get(root.crate);
     return mod ? find(mod, [{ t: "id", v: "crate" }, ...root.path.map((v) => ({ t: "id", v }))]).find((x) => x.kind === "value") : null;
   };
   const collect = (v, where) => {
-    if (v?.k === "def") { if (v.name !== null) catalogued.add(v.name); } else error(where, `the catalog cannot be followed here: ${v?.why ?? "not a tunable"}`);
+    if (v?.k === "def") {
+      if (v.name === null) return;
+      catalogued.add(v.name);
+      heldAt.set(v.name, (heldAt.get(v.name) ?? new Set()).add(where.startsWith(`${above?.mod.file}: `)));
+    } else error(where, `the catalog cannot be followed here: ${v?.why ?? "not a tunable"}`);
   };
   const catalog = place(CATALOG), live = place(LIVE), above = place(ABOVE);
   if (roots.has(ABOVE.crate) && !above) error(ABOVE.crate, `${ABOVE.path.join("::")} is not there: this script's roots must match \`quality_presets::start_store\``);
@@ -676,6 +680,18 @@ function analyse(read, dirs) {
   }
   function item(c, n) { let g = c.expr.find((t) => group(t, "[")); return g ? brief(split(g.kids, ",")[n] ?? []) : `entry ${n}`; }
   if (live) for (const row of entries(live)) collect(row.k === "struct" ? row.fields.def?.() : row, `${live.mod.file}: LIVE`);
+  // Held twice: git merges a list that two branches added in two places without a conflict. The same list twice in one
+  // catalog is such a leftover (two lists that share a def are not: a game's copy carries the framework's name); a name
+  // in both catalogs makes `every_tunable` fail in the game.
+  for (const held of [catalog, above].filter(Boolean)) {
+    const g = held.expr.find((t) => group(t, "[")), seen = new Set();
+    for (const row of g ? split(g.kids, ",").filter((r) => r.length) : []) {
+      if (seen.has(show(row))) error(held.mod.file, `${brief(row)} stands in the catalog twice: remove one`);
+      seen.add(show(row));
+    }
+  }
+  const both = [...heldAt].filter(([, at]) => at.has(true) && at.has(false)).map(([name]) => name);
+  if (both.length) error(above.mod.file, `in this catalog and in ${catalog.mod.file} too, keep one: ${both.sort().join(", ")}`);
 
   // What to add for a missing one: the widest list that holds it, else its module's own list.
   const lists = modules.flatMap((m) => [...m.items.values()].flat()).filter((x) => x.kind === "value" && show(x.type).includes("AnyDef") && !show(x.type).includes("(") && x !== catalog)
@@ -762,7 +778,7 @@ function selfTest() {
   /** The app links `mw_exterior_bevy` too, with two tunables, one of them in the list `rows` may name. */
   const above = (rows) => run(A + LIST, undefined, {
     [`${APP}/Cargo.toml`]: '[package]\nname = "bevyrrowind"\n[dependencies]\nmw_devtools_bevy.workspace = true\nmw_exterior_bevy.workspace = true\n',
-    "e/Cargo.toml": '[package]\nname = "mw_exterior_bevy"\n[dependencies]\nmw_devtools_bevy.workspace = true\nsf_tunables.workspace = true\n',
+    "e/Cargo.toml": '[package]\nname = "mw_exterior_bevy"\n[dependencies]\nkite.workspace = true\nmw_devtools_bevy.workspace = true\nsf_tunables.workspace = true\n',
     "e/src/lib.rs": `pub mod worldgen { use sf_tunables::*; pub const A: Def<f32> = def!(float "exterior.a" = 1.0);
       pub const TUNABLES: &[&dyn AnyDef] = &[&A];
       pub const B: Def<f32> = def!(float "exterior.b" = 1.0); }
@@ -797,6 +813,9 @@ function selfTest() {
     ["a stale opt-out, and one at nothing", run(`// tunables: not in the catalog (made up)\n${A}${LIST}\n// tunables: not in the catalog (made up)\nfn f() {}`), [/opt-out of kite\.a is stale/, /no declaration at it/]],
     ["the crate above the catalog's: its own list, one not in it", above('("e::worldgen", worldgen::TUNABLES)'), [/^e\/src\/lib\.rs:3: exterior\.b .*add it to TUNABLES/]],
     ["its list is gone", above(null), [/exterior\.a is not/, /exterior\.b is not/, /quality_presets::CATALOG is not there/]],
+    ["a list twice in one catalog", run(A + LIST, '("kite", kite::TUNABLES), ("kite", kite::TUNABLES)'), [/TUNABLES\) stands in the catalog twice/]],
+    ["two lists of one catalog that share a def", run(`${A}${LIST}pub const SOME: &[&dyn AnyDef] = &[&A];`, '("kite", kite::TUNABLES), ("kite::some", kite::SOME)'), []],
+    ["a list in both catalogs", above('("e::worldgen", &[&worldgen::A, &worldgen::B]), ("kite", kite::TUNABLES)'), [/^e\/src\/lib\.rs: in this catalog and in d\/src\/perf\/tunables\.rs too, keep one: kite\.a$/]],
     ["the roots are gone", run(A + LIST, undefined, { "d/src/live_switches.rs": "" }), [/kite\.tail is not/, /live_switches::LIVE is not there/]],
     ["a module file that is not there, `include!` of Rust", run(`${A}${LIST}pub mod lost;\nfn f() { include!("more.rs"); }`), [/include! of Rust/, /module lost: no file/]],
   ];

@@ -46,7 +46,7 @@ a console and BRP for agents.
 - **Names from files**: `sf.console.alias` records give commands other names (`bevyrrowind/base/records/console_aliases.ron`:
   `coe`, `twf`, `tfow`, `tgm`, `tai` (`ai.run`: nobody thinks); any mod adds one line; an on/off tunable needs only `runs: "toggle <name>"`), live on save in dev builds (`mw_exterior_bevy/src/console_names.rs`). `set x to y` works;
   a name that is no variable goes to MWScript whole.
-- **Click-select** (console open, left click below the panel): asks the pickers registered with `add_console_picker`
+- **Click-select** (console open, left click below the panel and off any panel with `overlay::BlocksPick`: the F3, features and scene panels): asks the pickers registered with `add_console_picker`
   (`sf_console_bevy/src/pick.rs`) and the readable meshes, selects the nearest and logs `selected ...`, `nothing to select: <record>`
   or `nothing there` (`sf_console_bevy/src/overlay/select.rs` `apply_pick`). The game's picker: `mw_player_bevy/src/console_pick.rs`
   (actors by capsule, things by collision body, reach `console.pick.reach_m`); `ai.use` / `ai.sendto` take the selected actor
@@ -155,7 +155,7 @@ and what a save records (`mw_boot_bevy/src/mods.rs` `MyTunables`, `sf_mods/src/p
 registration. Console: `vars` (value, unit, kind/range, layer), `help <name>` (source, lifetime, env alias, layers),
 `tunables diff`. Perf: `--set` in `perf suite` and `--arm`, `perf sweep --var set:<name>`; every run report gets a
 "Tunables" section (report meta `tunables`). A crate's `TUNABLES` list goes in `perf/tunables.rs` `CATALOG` (a run
-warns about a declared tunable missing from it; CI fails: `tools/tunables-catalog.mjs --check` names it and the line to add). `mw_exterior_bevy` lies above that crate: its tunables go in its own `quality_presets::CATALOG`
+warns about a declared tunable missing from it; CI fails: `tools/tunables-catalog.mjs --check` names it and the line to add; also a list written twice, or a name in both catalogs). `mw_exterior_bevy` lies above that crate: its tunables go in its own `quality_presets::CATALOG`
 (in the folder, not in the index). Layers, weak to strong: default, content (a game setting, a class record), mod, preset, config,
 command line, code, console. A mod's value for a tunable that a later plugin registers waits in the store and is there in the
 next line (`sf_tunables/src/presets.rs` `apply_mod_values`); one still not in effect after start-up is a warning.
