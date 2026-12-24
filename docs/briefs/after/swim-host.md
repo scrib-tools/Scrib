@@ -1,33 +1,42 @@
 # After version 1: swimming and breath in the engine (row `swim-host`, lane screens; branch `claude/after-swim-host`)
 
-State 2026-12-24: **slice 1 (swimming) is built**, slice 2 (breath) not begun: see the end. Before that: The run that claimed it had no room left; it only read. The lane's crafting is done (`claude/after-crafting`, `docs/briefs/after/crafting.md` there).
-From `main` 01880ee3e. No other branch has open work in `swim.rs` or `breath.rs`; `after-sea` and `after-weather` touch `water.rs` and `weather.rs` beside them.
+State 2026-12-24: **slices 1 (swimming) and 2 (breath) are built; slice 3, the pool in the sample, is designed below, not begun** (the run's
+context was full). Nothing new to see in the game: a move. CI never ran on this branch and nobody has played it.
 
-## What is there (by reading)
-- Rules are in the engine already, Bevy-free: `sf_water::{swim, breath}`, `swim_medium`, `WaterQuery`; stroke and dive in `sf_action`, vertical motion in `sf_controller`. Only the systems that run them sit in the game:
-  `bevyrrowind/crates/mw_environment_bevy/src/swim.rs` (435 lines) and `breath.rs` (250), with four test files (885).
-- What ties them to the game, all of it:
-  1. `crate::water::Water`, the game's water. The engine needs a resource or a trait of its own for "ask this world for its water" (`sf_buoyancy_bevy` has the same need: look first how it asks).
-  2. `mw_effects`: the effect keys `SwiftSwim`, `WaterWalking` (`SwimSpeedSettings`, `WaterWalkEffect`), `WaterBreathing` (`BreathSettings`): become keys the game hands in, none by default.
-  3. `mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter}`: whose sheet belongs to which body.
-  4. `mw_actors::NPC_KIND`: who drowns. A question the game answers.
-  5. `mw_game_core::breath::Breath`, read by `mw_player_bevy/src/hud.rs:42`: moves along, the game re-exports it.
-  6. `mw_world::ids`: the default worldspace in `swim::worldspace`, also used by `water_fx.rs:190` and `reactive_bodies.rs:109`.
-  7. `BreathGmsts` and `swim_height_scale`: values on the `Mod` tunable layer; stay in the game.
-- Called from `water.rs:876`, `:877`; tunable lists named in `water.rs:78-89` and `mw_devtools_bevy/src/perf/tunables.rs:95-102`; `WaterWalkEffect` in `mw_exterior_bevy/src/level/water_lab.rs:10`.
+## What works
+`sf_swim_bevy`: `SwimPlugin<W>`, `BreathPlugin<W>`, `SwimWater`, `SwimEffects`, `SheetElsewhere`, `Drowns` (who needs air), `Drowning { body, damage }`
+(the harm; `harm` puts it on an `sf_stats` sheet). The game's side: `mw_environment_bevy/src/{swim,breath}.rs`. `Breath` left `mw_game_core`.
+Changed in the game: a marked body without a sheet or a health role holds a `Breath` too.
 
-## Proposed slices
-1. `swim.rs` into a new crate `sf_swim_bevy` with the seams 1, 2, 3, 6; the game keeps an adapter; its tests stay as they are.
-2. `breath.rs` the same way (4, 5, 7). Drowning is a `StatCommand`, but `sf_sample` keeps health in `Combatant` and has no stats: how harm is dealt is a seam too.
-3. The sample: a pool where a made-up person dives and drowns, with the breath on the HUD. `sf_sample` depends on no water crate today, and other branches change it (`after-sample`, `after-hosts`, `after-level-host`, `after-crafting`, `lane-items`): keep its changes in a file of its own.
-Adding a crate: CONTRIBUTING "Adding a crate". Read `superfargoth/docs/specs/swimming.md` (Model, Breath and drowning, Tunables) and `docs/wiki/engine/swimming-and-floating.md` first; neither was read for this note.
+Tested (Linux, no game data): `sf_swim_bevy` 12 passed; `mw_environment_bevy --lib` (swim, wading, water_walk, breath, tunables) 47 passed, 2 ignored;
+`mw_player_bevy --lib hud` 14 passed; clippy `-D warnings` clean on both, `mw_game_core`, `mw_exterior_bevy`, `mw_devtools_bevy`; censuses, wiki refs, hakari ok.
 
-## Handoff after slice 1 (2026-12-24)
-Built: `sf_swim_bevy` (`SwimPlugin<W: SwimWater>`, `SwimEffects`, `SheetElsewhere`, `SwimSystems::Swim`, `swim::InWater`); the game's side is `mw_environment_bevy/src/swim.rs`.
-Slice 2, designed against the code, not built:
-- `breath.rs` moves beside `swim.rs` as `BreathPlugin<W>` (its own plugin: the breath tests run it without the swim rule), in a set `SwimSystems::Breathe`, ordered as `add` has it now. `SwimEffects` gets `breathes_water`; the sheet is found by `Bodies::sheet`. `swim::capsule` can be `pub(crate)` again.
-- Who drowns: a marker on the body or a child. Game: `On<Insert<Character>>` (sets it for `NPC_KIND`, takes it off any other), `On<Remove<Character>>`, and on `PlayerBody` in an observer like `link_body`. Nothing changes a `Character`'s kind in place.
-- Harm: a message (body, damage); a system `.run_if(on_message::<..>)`, `.after_ignore_deferred(breathe)`, before `StatSystems::Apply`, writes today's `StatCommand`. The plugin calls `add_message::<StatCommand>()` itself, so that a game without `SfStatsPlugin` runs.
-- What changes by that in the game: a marked body without a sheet, or a stat table without a health role, holds a `Breath` too (today neither does).
-- `Breath` moves to the engine crate; `mw_player_bevy` depends on that directly (`mw_game_core` would get the action, controller and effects crates by a re-export); delete `mw_game_core/src/breath.rs`.
-- `breath_crowd_tests` moves with it (needs `counts::runs`, and `sf_swim_bevy`'s `testing.rs` lake); the other breath tests stay.
+## Slice 3, designed against the code
+- **Level:** `base/assets/levels/pool.ron`; `water: Some((level: -0.2))` fits. `Ground` slabs are 1 m thick, so dig with `Box`es (top at y 0) round a
+  floor ~4 m down, `Stairs` or a `Ramp` (they climb toward -z) to get out. Give the body a `WaterShape::Polygon` of `Level::bounds()`, not `Bounds`:
+  who falls off the level must fall, not swim for ever.
+- **`src/pool.rs`**, called once from `lib.rs`: without `level.water` only `register_tunables` of `swim.*` and `swim.breath.*` (else an `sf.tunable`
+  record for one is refused on dry levels); with it a `Water(WaterWorld)` that is `SwimWater`, both plugins, and
+  `configure_sets(FixedUpdate, ControllerSystems::Drive.after(ActionSystems::Move))` (nothing in the sample orders them).
+- **Who drowns:** a new record kind in a new file, so that `fight.rs` stays: `sample.swimmer`, its id the creature's or `sample/player`, fields
+  `drowns`, `sinks`. An observer on `Player` and `fight::Placed` marks the body. An id nobody has is an error at load.
+- **One who stands under water:** every `ActionBody` swims and rises, so a creature would float up. Missing engine word: a component `Sinks`
+  in `sf_swim_bevy` (never swims: `next_mode` stays `Ground`, `drag = 1 - wade_factor`, still in `InWater`), with an engine test.
+- **Harm:** health is `Combatant.fighter.vitals.health`, there is no harm call without a hit; do as `fight.rs` `fall`: lower `cur`, at 0 write
+  `CombatantDied { who, killer: None }` once, `run_if(on_message::<Drowning>)`, before `fall`. On any `CombatantDied` in a wet level take off `Drowns`
+  and `Breath` and put on `Sinks`: `fall` holds a dead body only once it is grounded, a swimmer never is.
+- **HUD:** `fight.rs` `show_health` rewrites `HudView::bars` whole; let its query read `Option<&Breath>` and add a bar `breath` while `is_short()`
+  (whole percent, as `mw_player_bevy/src/hud.rs` `breath_value`), or two systems fight over it. `hud-breath` in `sample.ftl`, `.sf-hud-bar.breath` in `theme.css`.
+- **Keys:** Jump is Space; dive is missing: add `dive` to `controls.rs` `BUTTONS` and `bind` as `ActionClass::Sneak`, `key:ControlLeft` is free. On
+  land it then sneaks.
+- **Surface:** one translucent plane over the same rectangle, two-sided, one line in `view.rs`.
+- **Saves:** `VERSION` stays; a breath is full after loading.
+- Tests in `tests/it/pool.rs`; count a dry level's systems as `sf_swim_bevy/src/counts.rs` does.
+
+## Decided by the agents, owner to confirm
+Harm is a message, so a game needs no `sf_stats`; who drowns is a mark the game sets; `BreathPlugin` works without `SwimPlugin`.
+
+## Lines for the coordinator
+- CHANGELOG: `2026-12-24: swimming, breath and drowning are the engine's (sf_swim_bevy); the game only hands in its water, effects, sheets, who drowns and its settings.`
+- ROADMAP `swim-host`: `[~]` slices 1 and 2 built, the sample's pool left.
+- `git merge-tree` against `origin/main`, `after-crafting`, `after-hosts`, `after-level-host` (2026-12-24, after a fetch): clean.
