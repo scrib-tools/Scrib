@@ -207,7 +207,6 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
 pub const CATALOG: &[(&str, &[&dyn sf_tunables_bevy::AnyDef])] = &[
     ("mw_exterior_bevy::worldgen", crate::worldgen::TUNABLES),
     ("mw_exterior_bevy::worldgen_roads", crate::worldgen_roads::TUNABLES),
-    ("mw_exterior_bevy::groundcover_statics", crate::groundcover_statics::TUNABLES),
 ];
 
 /// Both catalogs and the tunables of `db`'s emitter classes, at their defaults.
@@ -800,6 +799,7 @@ mod tests {
     #[test]
     #[allow(clippy::float_cmp)] // exact: values set by hand
     fn the_folder_shows_the_game_settings_and_the_emitter_classes() {
+        use crate::groundcover_statics::{MARGIN_M, REACH_M};
         use tes3::esp::{GameSetting, GameSettingValue};
         let mut db = mw_mods::base_record_db();
         db.register::<GameSetting>("GMST").unwrap();
@@ -815,7 +815,8 @@ mod tests {
         assert_eq!([shown("swim.enter_fraction"), shown("swim.breath.hold_s")], [0.875, 12.0]);
         assert!(shown("render.emitter.flame.nits") > 0.0);
         assert_eq!(shown("worldgen.road_opacity"), 1.0);
-        assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 8);
+        assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 6);
+        assert_eq!([shown("groundcover.statics.reach_m"), shown("groundcover.statics.margin_m")], [REACH_M, MARGIN_M].map(|d| f64::from(d.default_value())));
     }
 
     /// The builtin mod's records with those of a mod after it: its lines `name = value`, its preset record.
