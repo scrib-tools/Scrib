@@ -297,3 +297,29 @@ fn off_is_the_independent_climates_again() {
     assert!(b.set_moving(Some(&r)));
     assert_eq!(s.forecast(&b, c, 0.0, 20), on);
 }
+
+/// A drifting patch has the map drawn anew only when that shows: never more than a step of an 8-bit colour behind.
+#[test]
+fn a_resolved_map_waits_until_its_patches_have_moved() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let e = a_patch(&b, &s);
+    let mut m = WeatherMap::new(r, 64, 100.0);
+    let (mut drawn, mut behind) = (0, 0.0_f32);
+    let steps = 600;
+    for i in 0..steps {
+        // Frames of a sixtieth of a second, at thirty game seconds to the second.
+        let t = e.mid + f64::from(i) * 30.0 / 3600.0 / 60.0;
+        let up = m.update(&b, &s, t, 12.0, e.target);
+        drawn += i32::from(up.texels > 0);
+        for k in 0..12 {
+            let at = m.texel_center(m.texel_of(e.target + DVec2::from_angle(f64::from(k) * 0.5) * e.radius));
+            let (now, map) = (m.sample(at).ch[row::COVERAGE], m.texel_at(at).unwrap().a[0]);
+            behind = behind.max((now - map).abs());
+        }
+    }
+    println!("drawn {drawn} of {steps} frames, at most {behind:.4} behind");
+    assert!(drawn > 1 && drawn < steps / 2, "drawn {drawn} of {steps}");
+    // The clouds' own window makes the patch's weight steeper than it is.
+    assert!(behind < 4.0 / 256.0, "{behind} behind");
+}

@@ -108,6 +108,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
 - **Weather that travels (off in the game).** `WeatherBook::set_moving` (`superfargoth/crates/sf_weather/src/regime.rs`): one main weather for
   a world, and rain, storms and fog as patches that drift over it, from records (`bevyrrowind/base/weather/moving.ron`). The map of it:
   `sf_weather/src/chart.rs`, `bevyrrowind weather map`. Spec: `superfargoth/docs/specs/weather/patches.md`.
+  The resolve pass blends the patches too (`sf_weather/src/map.wgsl`, `WeatherMap::gpu_patches`); redrawn when they have moved enough to show.
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
   `CurrentWeather` (`:223`), then `apply_sky` (`:318`), `apply_clouds` (`:354`), `apply_fog` (`:379`), `apply_wind` (`:427`),
   precipitation, lightning flash and sound cues (`fx.rs`). Distant weather: a world weather map mirrored to

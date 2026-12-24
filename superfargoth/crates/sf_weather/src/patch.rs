@@ -113,6 +113,22 @@ impl LivePatch {
     }
 }
 
+/// Two sets of patches whose weights differ by less than this anywhere look the same: under a step of an 8-bit colour.
+const SAME_WEIGHT: f32 = 1.0 / 256.0; // tunables: const (below what a screen shows)
+
+/// Whether the patches `b` lie as `a` do, to the eye: a resolved map stays good until they have moved on.
+pub(crate) fn same_picture(a: &[LivePatch], b: &[LivePatch]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            // A smoothstep and the noise's blend rise by at most 1.5 per unit; the noise lies within +-1 of `ragged`,
+            // over lumps of `LUMP` radii in space and one unit of `phase` in time.
+            #[allow(clippy::cast_possible_truncation)]
+            let (moved, lump) = (a.centre.distance(b.centre) as f32, a.radius * LUMP as f32);
+            let lumps = 2.0 * a.ragged * 1.5 * (moved * std::f32::consts::SQRT_2 / lump + (a.phase - b.phase).abs());
+            (a.row, a.seed) == (b.row, b.seed) && (a.weight - b.weight).abs() + 1.5 * (moved + lumps) / a.edge <= SAME_WEIGHT
+        })
+}
+
 /// `pcg3d` (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 2020), as `sf_sky_bevy`'s `night.wesl` has it.
 fn pcg3d(v: [u32; 3]) -> u32 {
     let [mut x, mut y, mut z] = v.map(|v| v.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));

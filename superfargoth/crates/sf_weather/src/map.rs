@@ -35,7 +35,7 @@ use smallvec::SmallVec;
 use crate::book::{ClimateIx, WeatherBook};
 use crate::frame::{MAX_VISIBILITY_M, WeatherFrame, WeatherInput, border_blend, evaluate_into};
 use crate::records::PrecipLook;
-use crate::patch::{LivePatch, Windows, add_patches, over};
+use crate::patch::{LivePatch, Windows, add_patches, over, same_picture};
 use crate::state::{CLOUDS, FOG, PRECIP, SKY, WIND, WeatherState};
 
 /// Climate weights at a point ([`border_blend`]'s output).
@@ -450,9 +450,9 @@ pub struct WeatherMap {
     raster: ClimateRaster,
     size: i32,
     texel_m: f64,
-    /// Current rows, parallel to `raster.climates`; then one per patch kind while weather travels.
+    /// Current rows, parallel to `raster.climates`; then one per patch kind that has a patch out.
     rows: Vec<ClimateRow>,
-    /// The patch kinds' rows (`WeatherBook::patch_rows`), each with when its weight counts.
+    /// Those kinds (of `WeatherBook::patch_rows`), each with when its weight counts.
     kinds: Vec<(ClimateIx, Windows)>,
     /// The patches over the world now, and at the last resolve.
     patches: Vec<LivePatch>,
@@ -477,7 +477,8 @@ pub struct WeatherMap {
 /// the row blend. Bindings (group 0): 0 [`MapGpuGeometry::params`]
 /// (uniform), 1 [`ClimateRaster::gpu_cells`] (`array<u32>`), 2
 /// [`WeatherMap::gpu_rows`] (`array<vec4<f32>>`), 3 the map
-/// (`texture_storage_2d_array<rgba16float, write>`, layers A, B, C, D).
+/// (`texture_storage_2d_array<rgba16float, write>`, layers A, B, C, D, E), 4 the patches
+/// ([`WeatherMap::gpu_patches`], `array<vec4<u32>>`).
 /// Entry point `resolve`, workgroup 8 × 8; dispatch `(size / 8, size / 8, rects)`.
 pub const MAP_WGSL: &str = include_str!("map.wgsl");
 
@@ -497,6 +498,7 @@ pub struct MapGpuGeometry {
     cells_per_texel: f32,
     cell_m: f32,
     band_m: f32,
+    climates: u32,
 }
 
 impl MapGpuGeometry {
@@ -507,12 +509,13 @@ impl MapGpuGeometry {
     }
 
     /// The resolve uniform (24 words, `MapParams` in `map.wgsl`): `window`
-    /// plus up to two texel rects `(min x, min z, width, height)` to write.
+    /// plus up to two texel rects `(min x, min z, width, height)` to write, and `kinds`,
+    /// how many patch kinds the table has rows for ([`WeatherMap::gpu_kinds`]).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub fn params(&self, window: IVec2, rects: &[[i32; 4]]) -> [u32; 24] {
+    pub fn params(&self, window: IVec2, rects: &[[i32; 4]], kinds: u32) -> [u32; 24] {
         let i = |v: i32| v as u32;
         let mut w = [0u32; 24];
-        w[..14].copy_from_slice(&[
+        w[..16].copy_from_slice(&[
             i(window.x),
             i(window.y),
             i(self.size),
@@ -527,6 +530,8 @@ impl MapGpuGeometry {
             self.cell_m.to_bits(),
             self.band_m.to_bits(),
             rects.len().min(2) as u32,
+            self.climates,
+            kinds,
         ]);
         for (k, r) in rects.iter().take(2).enumerate() {
             for (j, v) in r.iter().enumerate() {
@@ -607,15 +612,16 @@ impl WeatherMap {
 
     /// Evaluates every climate once at weight 1 (no lightning window: strikes stay the camera frame's).
     pub fn update_table(&mut self, book: &WeatherBook, state: &WeatherState, hours: f64, hour_of_day: f32) {
+        self.patches = state.patches(book, hours);
         self.kinds.clear();
-        self.kinds.extend(book.patch_rows().filter_map(|c| Some((c, *book.patch_windows(c)?))));
+        let out = book.patch_rows().filter(|c| self.patches.iter().any(|p| p.row == *c));
+        self.kinds.extend(out.filter_map(|c| Some((c, *book.patch_windows(c)?))));
         self.rows.resize(self.raster.climates.len() + self.kinds.len(), ClimateRow::default());
         for (i, &c) in self.raster.climates.iter().chain(self.kinds.iter().map(|k| &k.0)).enumerate() {
             let input = WeatherInput { hours, prev_hours: hours, hour_of_day, altitude: 0.0, climates: &[(c, 1.0)] };
             evaluate_into(book, state, &input, &mut self.scratch);
             self.rows[i] = ClimateRow::from_frame(book, &self.scratch);
         }
-        self.patches = state.patches(book, hours);
         for (f, &c) in self.forced.iter_mut().zip(&self.raster.climates) {
             *f = if self.patches.is_empty() { 0.0 } else { state.forced_share(book, c, hours) };
         }
@@ -662,7 +668,42 @@ impl WeatherMap {
             cells_per_texel: (self.texel_m / r.cell_m) as f32,
             cell_m: r.cell_m as f32,
             band_m: r.band_m,
+            climates: r.climates.len() as u32,
         }
+    }
+
+    /// Patch kinds with a row in the table, after the climates'.
+    pub fn gpu_kinds(&self) -> u32 {
+        u32::try_from(self.kinds.len()).unwrap_or(0)
+    }
+
+    /// The patches of the last resolve as the resolve pass reads them (binding 4; floats as bits), so that the strips of a
+    /// recenter fit the texels that stay. Never empty (a buffer can't be). In order:
+    /// - how far a script holds each climate, four per entry;
+    /// - per patch kind: (its first patch's entry, its patches), then where each blend channel's window starts and where it
+    ///   ends, as (clouds, precipitation, fog, sky): a channel it does not bring starts past every weight;
+    /// - per patch: (centre in world texels, whole and fraction), (radius, edge, ragged, weight), (phase, seed).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn gpu_patches(&self) -> Vec<[u32; 4]> {
+        let mut out: Vec<[u32; 4]> =
+            self.resolved_forced.chunks(4).map(|c| std::array::from_fn(|i| c.get(i).copied().unwrap_or(0.0).to_bits())).collect();
+        let kinds = out.len();
+        out.resize(kinds + 3 * self.kinds.len(), [0; 4]);
+        for (k, (row, windows)) in self.kinds.iter().enumerate() {
+            let first = out.len() as u32;
+            for p in self.resolved_patches.iter().filter(|p| p.row == *row) {
+                let at = p.centre / self.texel_m;
+                let (whole, part) = (at.floor().as_ivec2(), (at - at.floor()).as_vec2());
+                out.push([whole.x as u32, whole.y as u32, part.x.to_bits(), part.y.to_bits()]);
+                out.push([p.radius, p.edge, p.ragged, p.weight].map(f32::to_bits));
+                out.push([p.phase.to_bits(), p.seed, 0, 0]);
+            }
+            out[kinds + 3 * k] = [first, (out.len() as u32 - first) / 3, 0, 0];
+            let window = [CLOUDS, PRECIP, FOG, SKY].map(|ch| windows[ch].map_or((2.0, 3.0), |w| (w.start.clamp(0.0, 1.0), w.end.clamp(0.0, 1.0))));
+            out[kinds + 3 * k + 1] = window.map(|w| w.0.to_bits());
+            out[kinds + 3 * k + 2] = window.map(|w| w.1.to_bits());
+        }
+        out
     }
 
     /// The table as the resolve reads it: A, B, C, D, E per row ([`MapTexel`] packing).
@@ -687,7 +728,7 @@ impl WeatherMap {
     /// [`WeatherMap::update`] after the table was set (`update_table` or `set_rows`).
     pub fn update_window(&mut self, camera: DVec2) -> MapUpdate {
         let table_changed = self.rows.len() != self.resolved.len()
-            || self.patches != self.resolved_patches
+            || !same_picture(&self.patches, &self.resolved_patches)
             || (!self.patches.is_empty() && self.forced != self.resolved_forced)
             || self.rows.iter().zip(&self.resolved).any(|(r, o)| MapTexel::from_row(r).max_diff(&MapTexel::from_row(o)) > MAP_EPSILON);
         let window = self.window_for(camera);

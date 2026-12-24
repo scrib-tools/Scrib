@@ -54,8 +54,11 @@ calls it, not the game. Where it differs from the design above (decided by the a
 - **Speed is in meters per game hour**, so that a patch's way stays a function of the game clock at any time scale.
 - **Wind:** patches ride on the one main wind (`WeatherState::drift`), and the weathers' own ground wind blows the same way while it is on.
 - **Edges** use the preset's own lead and lag: clouds reach farther than rain. `parts: [Fog]` brings fog without a cloud deck.
-- **Patches are rows** of the table after the climates, one per kind. The CPU map blends them; **`map.wgsl` does not yet** (WP2), nor do
-  `world_strikes`, the surface wetness grid and the camera's `WorldWeatherMap::site_at`.
+- **Patches are rows** of the table after the climates, one per kind that has a patch out (so a kind far from its time costs nothing and does not
+  widen the clouds' envelope). The CPU map and `map.wgsl` (binding 4, `WeatherMap::gpu_patches`) blend them alike: twin test
+  `gpu_patches_match_the_cpu_twin`, 1e-3 on a software driver. **Not yet:** `world_strikes`, surface wetness, the camera's weather.
+- **The map is drawn anew only when patches have moved enough to show** (`patch::same_picture`, 1/256 of a weight): one frame in three at 60 fps
+  and thirty game seconds to the second. What else is made from the map (fog map) follows its redraws. No milliseconds measured.
 - **The rate makes up for the sea:** each climate asks for `-ln(1 - chance)` patches over it, and patches that drift off the land are replaced by
   more of them. Over 400 days the made-up island is under 0.157 of rain and storms where its records ask 0.169. Single regions still differ: a
   wet region gives some of its rain to its neighbours (wet west 17 % rain for 25 % asked, high ground 6 % for none).
