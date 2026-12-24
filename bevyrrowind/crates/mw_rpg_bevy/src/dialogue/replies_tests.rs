@@ -375,3 +375,12 @@ fn every_talk_lab_npc_greets_with_quick_replies() {
         assert_eq!(panel_rows(&app).len(), labels.len(), "{npc}: one panel row per reply");
     }
 }
+
+/// The reply keys stand in a group of the key bindings screen (the other actions: `mw_controls_bevy`, `every_action_stands_in_a_group`).
+#[test]
+fn every_reply_key_stands_in_a_group_of_the_key_bindings() {
+    let pages = mw_base::GAME.text("records/option_pages.ron");
+    for def in super::defs() {
+        assert!(pages.contains(&format!("\"{}\"", def.id)), "{} stands in no group", def.id);
+    }
+}

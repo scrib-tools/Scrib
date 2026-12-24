@@ -1125,4 +1125,27 @@ mod tests {
         assert_eq!(strings.0.format("keybind-gameplay-move_forward", None), "Forward");
         assert_eq!(strings.0.format("keybind-gameplay-use", None), "Use");
     }
+
+    /// The key bindings screen's groups (`option_pages.ron`, id `keybinds`): every action stands in one, once, and each has a heading.
+    /// The quick replies' actions are `mw_rpg_bevy`'s, tested there.
+    #[test]
+    fn every_action_stands_in_a_group() {
+        let mut db = sf_records::RecordDb::new();
+        sf_ui::register_kinds(&mut db).expect("the ui kinds");
+        let source = db.add_source("bevyrrowind", &[]);
+        let text = mw_base::GAME.text("records/option_pages.ron");
+        // Its patches of the framework's own pages find nothing here; the page of the key bindings is its own.
+        sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).expect("the file parses");
+        let registry = sf_ui::UiRegistry::build(&db).0;
+        let groups = &registry.option_page(sf_ui_screens::KEYBINDS_PAGE).expect("the page").def.groups;
+        let mut named: Vec<&str> = groups.iter().flat_map(|g| &g.rows).map(String::as_str).filter(|r| !r.starts_with("quick_replies.")).collect();
+        named.sort_unstable();
+        let mut shipped: Vec<String> = keymap().rows(None).iter().map(|r| r.action.to_string()).collect();
+        shipped.sort_unstable();
+        assert_eq!(named, shipped);
+        let strings = strings();
+        for group in groups {
+            assert!(strings.0.has(&format!("set-group-{}", group.id)), "no heading for {}", group.id);
+        }
+    }
 }

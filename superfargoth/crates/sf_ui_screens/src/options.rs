@@ -70,7 +70,7 @@ use bevy_picking::Pickable;
 use bevy_picking::events::{PointerEnter, PointerLeave};
 use bevy_text::{TextColor, TextLayout};
 use bevy_ui::prelude::*;
-use bevy_ui::Checked;
+use bevy_ui::{Checked, ScrollPosition};
 use bevy_ui_widgets::{
     Activate, Checkbox, SliderRange, SliderStep, SliderValue, ValueChange,
 };
@@ -1666,6 +1666,11 @@ pub(crate) fn sync_options(
             && focus.get() != Some(target)
         {
             focus.set(target, FocusCause::Navigated);
+            // The heading over the first row takes no focus: it comes back with that row.
+            let first = screen.rows().iter().find(|r| r.enabled);
+            if first.is_some_and(|r| parts.row(&r.key) == Some(target)) {
+                commands.entity(parts.rows.parent()).insert(ScrollPosition::default());
+            }
         }
     }
 }

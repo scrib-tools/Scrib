@@ -16,6 +16,7 @@ use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_text::TextColor;
+use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::Activate;
 use sf_ui::{ActionRef, Device, KeybindRow, KeymapError, Localizer, records::OptionGroupDef, Keymap, PadFamily, PressMode, RebindEvent, Resolution, SlotRef};
@@ -628,6 +629,10 @@ pub(crate) fn sync_keybinds(
             && focus.get() != Some(target)
         {
             focus.set(target, FocusCause::Navigated);
+            // The heading over the first row takes no focus: it comes back with that row.
+            if matches!(screen.focus, KeybindsFocus::Cell { row: 0, .. }) {
+                commands.entity(parts.rows.parent()).insert(ScrollPosition::default());
+            }
         }
     }
 }
