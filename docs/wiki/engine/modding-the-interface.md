@@ -68,13 +68,15 @@ Put the font file (`.ttf` or `.otf`) beside the sheet. An address in a sheet sta
 ## Change how one screen is laid out
 
 Each part of a screen has a class, and the screen's name is the first part of it: `.sf-pause`, `.sf-journal-tab`,
-`.sf-options-row`. The game's own sheet, named above, shows most of them. This puts the pause menu at the left edge.
+`.sf-options-row`. The game's own sheet, named above, shows most of them. This puts the pause menu at the right edge.
 
 `mods/lantern/assets/ui/lantern/pause.css`:
 ```css
 .sf-pause {
-    left: 40px;
-    transform: translate(0%, -50%);
+    align-items: flex-end;
+}
+
+.sf-pause-column {
     width: 360px;
 }
 ```

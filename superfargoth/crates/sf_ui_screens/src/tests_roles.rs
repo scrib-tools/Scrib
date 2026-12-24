@@ -65,7 +65,7 @@ fn roles_keybinds() {
 #[test]
 fn roles_pause_menu_and_its_question() {
     let (mut ui, _) = open_pause(PauseMenuModel::default());
-    assert_role(&mut ui, "sf-pause", role::WINDOW);
+    assert_bare(&mut ui, "sf-pause"); // the whole view, no window
     assert_role(&mut ui, "sf-pause-confirm", role::WINDOW);
     assert_role(&mut ui, "sf-pause-yes", role::FRAMED);
     assert_role(&mut ui, "sf-pause-no", role::FRAMED);
@@ -117,10 +117,9 @@ fn roles_dialogue_survive_the_mode_class() {
 fn roles_journal() {
     let mut ui = Ui::new();
     open_journal(&mut ui);
-    assert_role(&mut ui, "sf-journal-index", role::WINDOW);
-    // The book is drawn by its own art, not a frame.
+    // The book is drawn by its own art on a dark ground, not framed.
     assert_bare(&mut ui, "sf-journal");
-    assert_bare(&mut ui, "sf-journal-book");
+    assert_bare(&mut ui, "sf-journal-leaf");
 }
 
 #[test]
