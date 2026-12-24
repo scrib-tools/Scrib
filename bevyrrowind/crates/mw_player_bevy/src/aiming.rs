@@ -9,15 +9,14 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use mw_combat::sf_tunables::Def;
 use sf_action::{ActionClass, ClockTime};
 use sf_action_bevy::{ActionCharacter, LockAim, PlayerInput};
-use sf_camera::{AimParams, AimStage};
+use sf_camera::AimStage;
 use sf_camera_bevy::{AIM_TUNABLES, PlayerCamera};
 use sf_character::Readiness;
 use sf_combat::HitSource;
 use sf_combat_bevy::Combatant;
-use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
 
 use crate::PlayerBody;
 use crate::combat::{ArmedClass, CombatTuning, PlayerCombat, Stance, Wielded, face_view};
@@ -50,22 +49,10 @@ impl PlayerAim {
 }
 
 pub(crate) fn add(app: &mut App) {
+    crate::camera_tune::add(app, crate::camera_tune::Part::Aim);
     app.init_resource::<PlayerAim>()
         .register_tunables(AIM_TUNABLES)
-        .add_systems(Update, tune)
         .add_systems(RunFixedMainLoop, decide.in_set(sf_action_bevy::ActionSystems::Gather).before(face_view));
-}
-
-/// The store's `camera.aim.*` onto every player camera (one spawned later too).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn tune(tunables: Option<Res<Tunables>>, mut cameras: Query<&mut PlayerCamera>) {
-    let read = |d: &Def<f32>| tunables.as_ref().and_then(|t| t.id_of(d).ok().map(|id| t.read(id))).unwrap_or(d.default_value());
-    let aim = AimParams::from_values(read);
-    for mut cam in &mut cameras {
-        if cam.params.aim != aim {
-            cam.params.aim = aim;
-        }
-    }
 }
 
 /// A weapon that shoots is out or coming out.

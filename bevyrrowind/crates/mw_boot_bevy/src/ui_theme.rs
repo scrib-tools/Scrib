@@ -170,6 +170,10 @@ mod quiet_tests;
 mod book_tests;
 
 #[cfg(test)]
+#[path = "ui_theme_sizes_tests.rs"]
+mod sizes_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

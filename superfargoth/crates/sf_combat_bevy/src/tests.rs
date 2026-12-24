@@ -583,17 +583,17 @@ fn traced_sweeps_keep_the_attackers_last_swing() {
 fn a_whiff_reads_as_one_line() {
     use sf_combat::WhiffReason;
     assert_eq!(
-        whiff_line("player", "sword_1h.light1", 0, "partner", WhiffReason::Gap { gap: 0.034, shape: None }),
-        "combat whiff: player sword_1h.light1 hit 0 missed partner: 34 mm beside the body"
+        whiff_line("player", "sword_1h.light1", 0, "partner", WhiffReason::Gap { gap: 0.034, shape: None }, Vec3::new(-0.2, 1.5, -0.1)),
+        "combat whiff: player sword_1h.light1 hit 0 missed partner: 34 mm beside the body; the blade 1.50 m over its feet, 0.10 m short, 0.20 m to the right"
     );
     assert_eq!(
-        whiff_line("player", "sword_1h.heavy1", 0, "partner", WhiffReason::OutOfReach { dist: 2.31, reach: 1.85 }),
+        whiff_line("player", "sword_1h.heavy1", 0, "partner", WhiffReason::OutOfReach { dist: 2.31, reach: 1.85 }, Vec3::ZERO),
         "combat whiff: player sword_1h.heavy1 hit 0 missed partner: out of reach (2.31 m away, the blade reaches 1.85 m)"
     );
 }
 
 #[test]
 fn a_swing_reads_as_one_line() {
-    let b = Begun { who: CharacterId(1), mov: RuleKey(7), foe: CharacterId(2), dist_m: 1.237, off_deg: 12.4, locked: true };
-    assert_eq!(b.line("player", "sword_1h.light1", "partner"), "combat swing: player sword_1h.light1 at partner, 1.24 m away, 12 degrees off, locked on");
+    let b = Begun { who: CharacterId(1), mov: RuleKey(7), foe: CharacterId(2), dist_m: 1.237, up_m: -0.1, off_deg: 12.4, locked: true };
+    assert_eq!(b.line("player", "sword_1h.light1", "partner"), "combat swing: player sword_1h.light1 at partner, 1.24 m away, -0.10 m up, 12 degrees off, locked on");
 }

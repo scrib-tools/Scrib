@@ -121,6 +121,8 @@ mw_bake.workspace = true
 # A ledge in the navmesh (`link_bodies_tests.rs`).
 sf_nav_recast.workspace = true
 sf_mods.workspace = true
+# A layout file of the player's that does not read (`hud.rs`).
+tempfile.workspace = true
 # The avatar feed test: a tiny graph from the fixture skeleton.
 sf_anim.workspace = true
 sf_bake.workspace = true

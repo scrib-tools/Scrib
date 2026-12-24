@@ -1,15 +1,15 @@
 //! The milestones' files against what the game has: verbs, arguments, keys and words. Nothing of the real game runs here.
 
 use bevy_app::App;
-use sf_playtest::{Playthrough, Skill, State};
+use sf_playtest::{Playthrough, Skill, Start, State};
 use sf_playtest_bevy::{Playtest, begin};
 use sf_ui_bevy::UiKeymap;
-use sf_vfs::{DirSource, Vfs};
+use sf_vfs::{DirSource, Vfs, VfsPath};
 
 use crate::PlaytestGamePlugin;
 
 const BASE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../base");
-const FILES: [&str; 3] = ["m1", "m2", "m3"];
+const FILES: [&str; 5] = ["m1", "m2", "m3", "bench-fight", "bench-village"];
 
 fn base() -> Vfs {
     Vfs::builder().mount(DirSource::scan("base", BASE).expect("the base folder")).build()
@@ -28,6 +28,9 @@ fn every_step_of_the_milestones_has_its_verb_arguments_and_keys() {
     for name in FILES {
         let play = Playthrough::read(&vfs, name).unwrap_or_else(|e| panic!("{e}"));
         let skill = Skill::read(&vfs, &play.skill).unwrap_or_else(|e| panic!("{e}"));
+        if let Start::Level(level) = &play.start {
+            assert!(vfs.contains(&VfsPath::new(&format!("levels/{level}.ron")).expect("a path")), "{name}: no level {level}");
+        }
         let mut app = app();
         begin(app.world_mut(), &play, &skill).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(*app.world().resource::<Playtest>().state(), State::Running);
@@ -44,7 +47,8 @@ fn every_step_of_the_milestones_has_its_verb_arguments_and_keys() {
 #[test]
 fn every_key_of_a_text_is_in_the_games_language_file() {
     let l10n = std::fs::read_to_string(format!("{BASE}/l10n/en/bevyrrowind.ftl")).expect("the language file");
-    for name in FILES {
+    // The benches name no text.
+    for name in &FILES[..3] {
         let text = std::fs::read_to_string(format!("{BASE}/playtests/{name}.ron")).expect("the file");
         let quoted = text.lines().filter(|l| !l.trim_start().starts_with("//")).flat_map(|l| l.split('"').skip(1).step_by(2));
         let keys: Vec<_> = quoted.filter(|w| w.contains('-') && w.chars().all(|c| c.is_ascii_lowercase() || c == '-')).filter(|w| *w != "eydis fire-eye").collect();

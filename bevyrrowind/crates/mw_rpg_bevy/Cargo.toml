@@ -170,10 +170,10 @@ sf_texture_bevy.workspace = true
 # The dialogue pin's headless test: actors the allocator sees (a `Mover` at a `WorldPos`).
 # A swing under way when the inventory opens (`stage_idle_tests`); already in the graph through `sf_anim_bevy`.
 sf_anim_graph.workspace = true
-# The real spawner hooks of doors and lights (`hidden_tests`).
-mw_interaction_bevy.workspace = true
 # The type of a cooked model in the creation figure's made-up content (`chargen_looks_tests`); already in the graph.
 sf_model.workspace = true
+# The real spawner hooks of doors and lights (`hidden_tests`).
+mw_interaction_bevy.workspace = true
 
 [lints]
 workspace = true

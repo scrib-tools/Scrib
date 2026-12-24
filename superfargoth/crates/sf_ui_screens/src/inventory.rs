@@ -51,9 +51,10 @@ use crate::carry::{self, CarryParts, CarryView};
 use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role, show,
-    spawn_bar, spawn_button, spawn_framed_button, text_px,
+    spawn_bar, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::wear::{self, WearParts, WearStage, WearState};
 use crate::{is_target, screen_of};
@@ -1233,6 +1234,16 @@ pub(crate) fn spawn_ghost(commands: &mut Commands, colors: &ScreenColors) -> Ent
         .id()
 }
 
+/// The ghost beside the pointer at `at`, in the window's pixels: `UiScale` multiplies a node's, so it is divided out.
+fn place_ghost(commands: &mut Commands, ghost: Entity, at: Vec2) {
+    commands.queue(move |world: &mut World| {
+        let at = at / world.get_resource::<UiScale>().map_or(1.0, |s| s.0);
+        if let Some(mut node) = world.get_mut::<Node>(ghost) {
+            (node.left, node.top) = (Val::Px(at.x + 8.0), Val::Px(at.y + 8.0));
+        }
+    });
+}
+
 /// Shows the ghost by the pointer at `at`, with `name` (`None`: keeps its text).
 pub(crate) fn move_ghost(
     commands: &mut Commands,
@@ -1244,9 +1255,8 @@ pub(crate) fn move_ghost(
 ) {
     if let Ok(mut node) = nodes.get_mut(ghost) {
         show(&mut node, true);
-        node.left = Val::Px(at.x + 8.0);
-        node.top = Val::Px(at.y + 8.0);
     }
+    place_ghost(commands, ghost, at);
     if let Some(name) = name
         && let Some(text) = children.get(ghost).ok().and_then(|c| c.first().copied())
     {
@@ -1407,6 +1417,8 @@ pub(crate) fn spawn_inventory(
                 row_gap: Val::Px(8.0),
                 width: text_px(560.0),
                 height: text_px(520.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             },
             &colors,
@@ -1894,6 +1906,30 @@ pub(crate) fn weight_text(labels: &ScreenLabels, enc: Encumbrance) -> String {
     }
 }
 
+impl InventoryScreen {
+    /// What the buttons do now in the window (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
+    /// The Carry and Wear views name theirs in their own footer.
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        if self.layout != InventoryLayout::Window {
+            return Words::new();
+        }
+        if self.count.is_some() {
+            return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        let focused = self.view.focus().and_then(|s| self.view.row(s));
+        let (tabs, held) = (self.view.tabs().len() > 1, self.held.is_some());
+        words([
+            (focused.is_some(), UiAction::Confirm, &own.select),
+            (tabs, UiAction::TabPrev, &own.previous),
+            (tabs, UiAction::TabNext, &own.next),
+            (focused.is_some_and(|r| r.stack.count > 1), UiAction::Context1, &labels.split),
+            (focused.is_some() && !held, UiAction::Context2, &own.move_item),
+            // It puts a held stack back first.
+            (true, UiAction::Back, if held { &labels.cancel } else { &labels.back }),
+        ])
+    }
+}
+
 /// Directions, tabs, split, pick up / put down, back, the wheel.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn inventory_input(
@@ -2087,7 +2123,31 @@ fn along(track: (&ComputedNode, &UiGlobalTransform), pointer: Vec2, ui_scale: Op
     (pointer.y / ui_scale.map_or(1.0, |s| s.0) - top) / height
 }
 
-type Tracks<'w, 's> = Query<'w, 's, (&'static mut GridScrollbar, &'static ComputedNode, &'static UiGlobalTransform)>;
+/// The scrollbar is pressed at `pointer` while its bar covers `thumb` (start and length, fractions of the strip): it is
+/// held there. Pressed beside the bar: where the bar goes, its middle under the pointer.
+pub(crate) fn press_bar(
+    (bar, node, at): (&mut GridScrollbar, &ComputedNode, &UiGlobalTransform),
+    pointer: Vec2,
+    ui_scale: Option<&UiScale>,
+    (start, length): (f32, f32),
+) -> Option<f32> {
+    let y = along((node, at), pointer, ui_scale);
+    let on_bar = (start..=start + length).contains(&y);
+    let grab = if on_bar { y - start } else { length / 2.0 };
+    bar.grab = Some(grab);
+    (!on_bar).then_some(y - grab)
+}
+
+/// Where the held scrollbar goes with the pointer at `pointer` (`None`: it is not held).
+pub(crate) fn drag_bar(
+    (bar, node, at): (&GridScrollbar, &ComputedNode, &UiGlobalTransform),
+    pointer: Vec2,
+    ui_scale: Option<&UiScale>,
+) -> Option<f32> {
+    Some(along((node, at), pointer, ui_scale) - bar.grab?)
+}
+
+pub(crate) type Tracks<'w, 's> = Query<'w, 's, (&'static mut GridScrollbar, &'static ComputedNode, &'static UiGlobalTransform)>;
 
 pub(crate) fn on_scrollbar_press(
     press: On<PointerPress>,
@@ -2105,15 +2165,11 @@ pub(crate) fn on_scrollbar_press(
     let Ok(mut screen) = screens.get_mut(root) else {
         return;
     };
-    let Some((start, length)) = screen.list_thumb() else {
+    let Some(thumb) = screen.list_thumb() else {
         return;
     };
-    let y = along((node, at), press.pointer.position, ui_scale.as_deref());
-    let on_bar = (start..=start + length).contains(&y);
-    let grab = if on_bar { y - start } else { length / 2.0 };
-    bar.grab = Some(grab);
-    if !on_bar {
-        screen.list_thumb_to(y - grab);
+    if let Some(to) = press_bar((&mut bar, node, at), press.pointer.position, ui_scale.as_deref(), thumb) {
+        screen.list_thumb_to(to);
     }
 }
 
@@ -2124,15 +2180,14 @@ pub(crate) fn on_scrollbar_drag(
     ui_scale: Option<Res<UiScale>>,
     mut screens: Query<&mut InventoryScreen>,
 ) {
-    let Ok((GridScrollbar { grab: Some(grab), .. }, node, at)) = tracks.get(drag.entity) else {
+    let Some(to) = tracks.get(drag.entity).ok().and_then(|bar| drag_bar(bar, drag.pointer.position, ui_scale.as_deref())) else {
         return;
     };
     let Some(root) = screen_of(drag.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
     if let Ok(mut screen) = screens.get_mut(root) {
-        let y = along((node, at), drag.pointer.position, ui_scale.as_deref());
-        screen.list_thumb_to(y - grab);
+        screen.list_thumb_to(to);
     }
 }
 
@@ -2359,7 +2414,7 @@ pub(crate) fn on_cell_drag(
     cells: Query<&InventoryCell>,
     parents: Query<&ChildOf>,
     screens: Query<&InventoryParts>,
-    mut nodes: Query<&mut Node>,
+    mut commands: Commands,
 ) {
     if !cells.contains(drag.entity) {
         return;
@@ -2367,11 +2422,8 @@ pub(crate) fn on_cell_drag(
     let Some(root) = screen_of(drag.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    if let Ok(parts) = screens.get(root)
-        && let Ok(mut node) = nodes.get_mut(parts.ghost)
-    {
-        node.left = Val::Px(drag.pointer.position.x + 8.0);
-        node.top = Val::Px(drag.pointer.position.y + 8.0);
+    if let Ok(parts) = screens.get(root) {
+        place_ghost(&mut commands, parts.ghost, drag.pointer.position);
     }
 }
 
@@ -2442,5 +2494,32 @@ pub(crate) fn on_screen_closed(removed: On<Remove<InventoryScreen>>, screens: Qu
     if screens.get(removed.entity).is_ok_and(|s| s.layout != InventoryLayout::Window) {
         // content: code (an action the screen reports; what it plays is its `ui.feel` row)
         feel.write(UiFeelEvent::new("inventory.close", None));
+    }
+}
+
+#[cfg(test)]
+mod ghost_tests {
+    use bevy_ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// The dragged name stands beside the mouse at every interface size.
+    #[test]
+    fn the_dragged_name_is_at_the_pointer_at_every_interface_size() {
+        for scale in [0.75, 1.0, 1.5] {
+            let mut world = World::new();
+            world.insert_resource(UiScale(scale));
+            let ghost = world.spawn(Node { display: Display::None, ..Node::default() }).id();
+            let at = Vec2::new(1200.0, 600.0);
+            let drag = move |mut commands: Commands, mut nodes: Query<&mut Node>, children: Query<&Children>| {
+                move_ghost(&mut commands, &mut nodes, &children, ghost, at, None);
+            };
+            world.run_system_once(drag).unwrap();
+            let node = world.get::<Node>(ghost).unwrap();
+            assert_ne!(node.display, Display::None);
+            let (Val::Px(x), Val::Px(y)) = (node.left, node.top) else { panic!("{node:?}") };
+            // As drawn: 8 px of the interface to the right and below.
+            assert!((Vec2::new(x, y) * scale - at - 8.0 * scale).length() < 0.01, "{scale}: {x} {y}");
+        }
     }
 }

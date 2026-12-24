@@ -1,20 +1,21 @@
 //! Wall time of every system, summed in the process: which systems fill a schedule, without a trace file.
 //!
-//! Needs an exe built with `bevy/trace` (Bevy's `system` spans); without it the table stays empty. The layer
+//! Needs an exe built with `bevy/trace` (Bevy's `system` spans; without it the table stays empty) and
+//! `bevy/debug` (without it every system has the same placeholder name). The layer
 //! only adds up durations, so a run of any length writes a few megabytes, where a Chrome trace of one walk
 //! takes 14 GB. With a schedule on the single-threaded executor its systems run one after another on the
 //! main thread: the rows of that schedule then sum to its wall time and rank what to cut.
 //!
 //! [`install`] names the output, [`layer`] goes in `LogPlugin::custom_layer`, [`SystemTimesPlugin`] writes one
 //! block of rows every [`WINDOW_FRAMES`] frames and starts again. Tab-separated: window, frames, schedule
-//! (`-` = not on the schedule's own thread), kind (`system` or `commands`), name, runs and ms per frame.
+//! (`-` = not on the schedule's own thread; a render system under a main schedule = the main thread lent
+//! itself to the render world while it waited), kind (`system` or `commands`), name, runs and ms per frame.
 
 use std::cell::RefCell;
 use std::fmt::{Debug, Write as _};
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::*;
@@ -31,15 +32,31 @@ use bevy_platform::time::Instant;
 /// Frames in one block of the table: about 10 s of a walk, long enough for a mean.
 const WINDOW_FRAMES: u32 = 600; // tunables: const (a measuring tool's window)
 
-/// One named span's sum since the last block.
+/// One named span's sums since the last block.
 #[derive(Default)]
 struct Slot {
     kind: &'static str,
     name: String,
-    schedule: OnceLock<String>,
-    entered: AtomicU64,
-    nanos: AtomicU64,
-    runs: AtomicU64,
+    runs: Mutex<Runs>,
+}
+
+/// A system runs in several schedules, and on a thread that is inside another one: one sum for each.
+#[derive(Default)]
+struct Runs {
+    entered: u64,
+    /// The row of `sums` the running one counts in.
+    current: usize,
+    sums: Vec<Sum>,
+}
+
+struct Sum {
+    schedule: Option<Arc<str>>,
+    nanos: u64,
+    runs: u64,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 struct Table {
@@ -52,7 +69,7 @@ struct Table {
 static TABLE: OnceLock<Table> = OnceLock::new();
 
 thread_local! {
-    static SCHEDULES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static SCHEDULES: RefCell<Vec<Arc<str>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Measures into `path` from now on. Call it before the log plugin is added; once per process.
@@ -110,11 +127,11 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Times {
         // A schedule's span is made anew for every run, a system's once.
         let new = |name: String| Arc::new(Slot { kind, name, ..Slot::default() });
         let slot = if kind == "schedule" {
-            let mut schedules = self.0.schedules.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut schedules = lock(&self.0.schedules);
             schedules.entry(name.0).or_insert_with_key(|name| new(name.clone())).clone()
         } else {
             let slot = new(name.0);
-            self.0.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(slot.clone());
+            lock(&self.0.slots).push(slot.clone());
             slot
         };
         if let Some(span) = ctx.span(id) {
@@ -126,14 +143,18 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Times {
         let Some(span) = ctx.span(id) else { return };
         let extensions = span.extensions();
         let Some(slot) = extensions.get::<Arc<Slot>>() else { return };
-        if slot.kind == "schedule" {
-            SCHEDULES.with_borrow_mut(|s| s.push(slot.name.clone()));
-        } else if slot.schedule.get().is_none()
-            && let Some(schedule) = SCHEDULES.with_borrow(|s| s.last().cloned())
-        {
-            let _ = slot.schedule.set(schedule);
-        }
-        slot.entered.store(self.now(), Ordering::Relaxed);
+        let schedule = if slot.kind == "schedule" {
+            SCHEDULES.with_borrow_mut(|s| s.push(slot.name.as_str().into()));
+            None
+        } else {
+            SCHEDULES.with_borrow(|s| s.last().cloned())
+        };
+        let mut runs = lock(&slot.runs);
+        runs.current = runs.sums.iter().position(|sum| sum.schedule == schedule).unwrap_or_else(|| {
+            runs.sums.push(Sum { schedule, nanos: 0, runs: 0 });
+            runs.sums.len() - 1
+        });
+        runs.entered = self.now();
     }
 
     fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
@@ -144,8 +165,12 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Times {
         if slot.kind == "schedule" {
             SCHEDULES.with_borrow_mut(Vec::pop);
         }
-        slot.nanos.fetch_add(now.saturating_sub(slot.entered.load(Ordering::Relaxed)), Ordering::Relaxed);
-        slot.runs.fetch_add(1, Ordering::Relaxed);
+        let mut runs = lock(&slot.runs);
+        let (nanos, current) = (now.saturating_sub(runs.entered), runs.current);
+        if let Some(sum) = runs.sums.get_mut(current) {
+            sum.nanos += nanos;
+            sum.runs += 1;
+        }
     }
 }
 
@@ -181,17 +206,20 @@ fn write_window(mut frames: Local<u32>, mut window: Local<u32>) {
 
 /// The rows of every span that ran since the last call, which starts the sums again.
 fn take_rows(table: &Table, window: u32, frames: u32) -> String {
-    let mut slots = table.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    slots.extend(table.schedules.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().cloned());
+    let mut slots = lock(&table.slots).clone();
+    slots.extend(lock(&table.schedules).values().cloned());
     let mut rows = String::new();
     for slot in slots {
-        let (runs, nanos) = (slot.runs.swap(0, Ordering::Relaxed), slot.nanos.swap(0, Ordering::Relaxed));
-        if runs == 0 {
-            continue;
+        for sum in &mut lock(&slot.runs).sums {
+            let (runs, nanos) = (std::mem::take(&mut sum.runs), std::mem::take(&mut sum.nanos));
+            if runs == 0 {
+                continue;
+            }
+            let per_frame = std::time::Duration::from_nanos(nanos).as_secs_f64() * 1000.0 / f64::from(frames);
+            let schedule = sum.schedule.as_deref().unwrap_or("-");
+            let _ =
+                writeln!(rows, "{window}\t{frames}\t{schedule}\t{}\t{}\t{runs}\t{per_frame:.5}", slot.kind, slot.name);
         }
-        let per_frame = std::time::Duration::from_nanos(nanos).as_secs_f64() * 1000.0 / f64::from(frames);
-        let schedule = slot.schedule.get().map_or("-", String::as_str);
-        let _ = writeln!(rows, "{window}\t{frames}\t{schedule}\t{}\t{}\t{runs}\t{per_frame:.5}", slot.kind, slot.name);
     }
     rows
 }
@@ -216,13 +244,14 @@ mod tests {
         }));
         with_default(registry().with(Times(table)), || {
             let system = info_span!(parent: None, "system", name = "walk".to_owned());
-            for _ in 0..2 {
-                let _schedule = info_span!("schedule", name = ?"Update").entered();
+            for schedule in ["Update", "Update", "Render"] {
+                let _schedule = info_span!("schedule", name = ?schedule).entered();
                 let _system = system.enter();
                 std::thread::sleep(Duration::from_millis(3));
             }
         });
         let rows = take_rows(table, 0, 2);
+        assert!(rows.contains("\"Render\"\tsystem\twalk\t1\t"), "each run counts where it ran: {rows}");
         let row = rows.lines().find(|l| l.contains("walk")).expect("a row for the system");
         let cells: Vec<&str> = row.split('\t').collect();
         assert_eq!(cells[2..6], ["\"Update\"", "system", "walk", "2"]);

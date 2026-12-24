@@ -40,6 +40,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<SettingDef>(SETTING_KIND)?;
     db.register_serde::<SettingPresetDef>(SETTING_PRESET_KIND)?;
     crate::hud_layout::register_hud_kinds(db)?;
+    crate::setup::register_setup_kind(db)?;
     crate::backdrop::register_backdrop_kind(db)
 }
 

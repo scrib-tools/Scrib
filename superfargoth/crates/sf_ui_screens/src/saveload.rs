@@ -483,6 +483,8 @@ fn draw_row(
     commands.spawn((
         label_in("sf-saveload-reason", reason, colors.muted, colors),
         breaks_words(),
+        // One short word: the title gives way, not it.
+        Node { flex_shrink: if entry.damaged { 0.0 } else { 1.0 }, max_width: Val::Percent(50.0), ..Node::default() },
         ChildOf(row),
     ));
 }

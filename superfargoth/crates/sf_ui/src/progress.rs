@@ -1,0 +1,330 @@
+//! How far a long piece of work is, told by its thread and read by whoever shows it: [`Progress`] is what the worker counts
+//! into, [`Estimator`] makes one bar and the time left of it. Nobody has to read it: [`Progress::default`] works alone, and
+//! [`Progress::telling`] calls back at each stage (a line for a command's output).
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
+/// No time is told before this much work was really done (not found ready).
+pub const KNOWN_AFTER_S: Def<f32> = def!(float "ui.setup.known_after_s" = 8.0)
+    .range(0.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("Preparing: how long real work must have run before the time left is told")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// See [`KNOWN_AFTER_S`]: the share of everything that work must be too.
+pub const KNOWN_AFTER_SHARE: Def<f32> = def!(float "ui.setup.known_after_share" = 0.02)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Preparing: the share of all work that must really be done before the time left is told")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// How far the bar goes, by time alone, in a stage that cannot say how much it has to do.
+pub const UNKNOWN_MOST: Def<f32> = def!(float "ui.setup.unknown_most" = 0.95)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Preparing: the share of a stage of unknown length the bar may fill before the stage ends")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The seconds a weight of 1 is taken for while nothing is measured: for the bar's creep only, never for the time told.
+pub const WEIGHT_S: Def<f32> = def!(float "ui.setup.weight_s" = 1.0)
+    .range(0.01, 600.0)
+    .unit(Unit::Seconds)
+    .help("Preparing: the seconds a stage's weight of 1 stands for until real work was measured (moves the bar only)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// Every tunable of the estimate.
+pub const PROGRESS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&KNOWN_AFTER_S, &KNOWN_AFTER_SHARE, &UNKNOWN_MOST, &WEIGHT_S];
+
+/// A stage that ended.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StageDone {
+    pub id: String,
+    pub done: u64,
+    /// How many of `done` were ready before.
+    pub reused: u64,
+    pub seconds: f64,
+}
+
+/// The stage under way.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StageNow {
+    pub id: String,
+    pub done: u64,
+    pub reused: u64,
+    /// 0: not known.
+    pub total: u64,
+    pub seconds: f64,
+}
+
+/// What [`Progress`] holds at one moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProgressSnapshot {
+    pub stage: Option<StageNow>,
+    pub finished: Vec<StageDone>,
+    /// Since the [`Progress`] was made.
+    pub seconds: f64,
+}
+
+/// A word to the listener of [`Progress::telling`].
+#[derive(Clone, Copy, Debug)]
+pub enum StageNews<'a> {
+    Began { id: &'a str, total: u64 },
+    Ended(&'a StageDone),
+}
+
+type Clock = Box<dyn Fn() -> Duration + Send + Sync>;
+type Listener = Box<dyn Fn(StageNews<'_>) + Send + Sync>;
+
+#[derive(Default)]
+struct Stages {
+    open: Option<(String, u64, Duration)>,
+    finished: Vec<StageDone>,
+}
+
+struct Shared {
+    stages: Mutex<Stages>,
+    done: AtomicU64,
+    reused: AtomicU64,
+    stop: AtomicBool,
+    clock: Clock,
+    listener: Option<Listener>,
+}
+
+/// How far the work is: a cheap clone goes to its thread (module docs). `add` may be called from many threads at once.
+#[derive(Clone)]
+pub struct Progress(Arc<Shared>);
+
+impl Default for Progress {
+    fn default() -> Self {
+        let start = Instant::now();
+        Self::new(Box::new(move || start.elapsed()), None)
+    }
+}
+
+impl Progress {
+    fn new(clock: Clock, listener: Option<Listener>) -> Self {
+        let (done, reused, stop) = Default::default();
+        Self(Arc::new(Shared { stages: Mutex::default(), done, reused, stop, clock, listener }))
+    }
+
+    /// One that calls `listener` when a stage begins and ends, on the worker's thread.
+    pub fn telling(listener: impl Fn(StageNews<'_>) + Send + Sync + 'static) -> Self {
+        let start = Instant::now();
+        Self::new(Box::new(move || start.elapsed()), Some(Box::new(listener)))
+    }
+
+    /// One that asks `clock` for the time since it was made.
+    pub fn with_clock(clock: impl Fn() -> Duration + Send + Sync + 'static) -> Self {
+        Self::new(Box::new(clock), None)
+    }
+
+    fn stages(&self) -> MutexGuard<'_, Stages> {
+        self.0.stages.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Stage `id` begins (one still open ends), with `total` things to do; 0: not known.
+    pub fn begin(&self, id: &str, total: u64) {
+        self.end();
+        self.0.done.store(0, Ordering::Relaxed);
+        self.0.reused.store(0, Ordering::Relaxed);
+        self.stages().open = Some((id.to_owned(), total, (self.0.clock)()));
+        if let Some(tell) = &self.0.listener {
+            tell(StageNews::Began { id, total });
+        }
+    }
+
+    /// `n` more are done.
+    pub fn add(&self, n: u64) {
+        self.0.done.fetch_add(n, Ordering::Relaxed);
+    }
+
+    /// `n` of those told to [`Self::add`] were ready before, no work.
+    pub fn reused(&self, n: u64) {
+        self.0.reused.fetch_add(n, Ordering::Relaxed);
+    }
+
+    /// The open stage ends.
+    pub fn end(&self) {
+        let mut stages = self.stages();
+        let Some((id, _, since)) = stages.open.take() else { return };
+        let (done, reused) = self.counts();
+        let ended = StageDone { id, done, reused, seconds: (self.0.clock)().saturating_sub(since).as_secs_f64() };
+        stages.finished.push(ended.clone());
+        drop(stages);
+        if let Some(tell) = &self.0.listener {
+            tell(StageNews::Ended(&ended));
+        }
+    }
+
+    fn counts(&self) -> (u64, u64) {
+        let done = self.0.done.load(Ordering::Relaxed);
+        (done, self.0.reused.load(Ordering::Relaxed).min(done))
+    }
+
+    /// Whether the worker is asked to stop; it asks between two things and leaves with what it has kept.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.0.stop.load(Ordering::Relaxed)
+    }
+
+    /// Asks the worker to stop.
+    pub fn stop(&self) {
+        self.0.stop.store(true, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> ProgressSnapshot {
+        let now = (self.0.clock)();
+        let stages = self.stages();
+        let (done, reused) = self.counts();
+        let stage = stages.open.as_ref().map(|(id, total, since)| {
+            StageNow { id: id.clone(), done, reused, total: *total, seconds: now.saturating_sub(*since).as_secs_f64() }
+        });
+        ProgressSnapshot { stage, finished: stages.finished.clone(), seconds: now.as_secs_f64() }
+    }
+}
+
+/// [`PROGRESS_TUNABLES`]' values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EstimateRules {
+    pub known_after_s: f32,
+    pub known_after_share: f32,
+    pub unknown_most: f32,
+    pub weight_s: f32,
+}
+
+impl Default for EstimateRules {
+    fn default() -> Self {
+        Self {
+            known_after_s: KNOWN_AFTER_S.default_value(),
+            known_after_share: KNOWN_AFTER_SHARE.default_value(),
+            unknown_most: UNKNOWN_MOST.default_value(),
+            weight_s: WEIGHT_S.default_value(),
+        }
+    }
+}
+
+/// The bar and the time left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Estimate {
+    /// 0 to 1, never less than before.
+    pub fraction: f32,
+    /// None: too little was really done to say.
+    pub left: Option<Duration>,
+    /// Part was ready before, so the rest may be too: `left` is the most it takes.
+    pub at_most: bool,
+}
+
+/// [`Estimate`]s of one run of work, from its stages in the order they come with what each costs beside the others.
+#[derive(Clone, Debug)]
+pub struct Estimator {
+    stages: Vec<(String, f64)>,
+    pub rules: EstimateRules,
+    shown: f32,
+}
+
+impl Estimator {
+    #[must_use]
+    pub fn new(stages: impl IntoIterator<Item = (String, f32)>, rules: EstimateRules) -> Self {
+        let sane = |w: f32| if w.is_finite() { f64::from(w.max(0.0)) } else { 0.0 };
+        Self { stages: stages.into_iter().map(|(id, w)| (id, sane(w))).collect(), rules, shown: 0.0 }
+    }
+
+    pub fn update(&mut self, now: &ProgressSnapshot) -> Estimate {
+        let estimate = estimate(&self.stages, &self.rules, now);
+        self.shown = estimate.fraction.clamp(self.shown, 1.0);
+        Estimate { fraction: self.shown, ..estimate }
+    }
+}
+
+/// The arithmetic of [`Estimator::update`]. Pace: the seconds of real work by its weight; what was ready before is left out of
+/// both. A listed stage passed over counts as passed; one no list has weighs as much as the listed ones do on average.
+fn estimate(stages: &[(String, f64)], rules: &EstimateRules, now: &ProgressSnapshot) -> Estimate {
+    #[allow(clippy::cast_precision_loss, reason = "counts of things")]
+    let share = |n: u64, of: u64| if of == 0 { 0.0 } else { (n as f64 / of as f64).min(1.0) };
+    #[allow(clippy::cast_precision_loss, reason = "a handful of stages")]
+    let usual = if stages.is_empty() { 1.0 } else { stages.iter().map(|s| s.1).sum::<f64>() / stages.len() as f64 };
+    let weight = |id: &str| stages.iter().find(|s| s.0 == id).map_or(usual, |s| s.1);
+    let mut told: BTreeSet<&str> = BTreeSet::new();
+    let (mut total, mut passed, mut to_do, mut work, mut seconds) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for stage in &now.finished {
+        let w = if told.insert(&stage.id) { weight(&stage.id) } else { 0.0 };
+        total += w;
+        passed += w;
+        let ready = share(stage.reused, stage.done);
+        if ready < 1.0 {
+            work += w * (1.0 - ready);
+            seconds += stage.seconds;
+        }
+    }
+    if let Some(stage) = &now.stage
+        && told.insert(&stage.id)
+    {
+        let w = weight(&stage.id);
+        let part = if stage.total > 0 {
+            let (part, ready) = (share(stage.done, stage.total), share(stage.reused, stage.total));
+            if ready == 0.0 || part > ready {
+                work += w * (part - ready);
+                seconds += stage.seconds;
+            }
+            part
+        } else {
+            let measured = (work > 0.0).then(|| seconds / work);
+            let expected = w * measured.unwrap_or(f64::from(rules.weight_s));
+            let part = if expected > 0.0 { (stage.seconds / expected).min(f64::from(rules.unknown_most)) } else { 0.0 };
+            // Longer than expected slows the pace; without a measure it says nothing.
+            if measured.is_some() {
+                work += w * part;
+                seconds += stage.seconds;
+            }
+            part
+        };
+        total += w;
+        passed += w * part;
+        to_do += w * (1.0 - part);
+    }
+    let reached = stages.iter().rposition(|s| told.contains(s.0.as_str())).unwrap_or(0);
+    for (i, (id, w)) in stages.iter().enumerate() {
+        if !told.contains(id.as_str()) {
+            total += w;
+            *(if i < reached { &mut passed } else { &mut to_do }) += w;
+        }
+    }
+    let known = work > 0.0 && work >= total * f64::from(rules.known_after_share) && seconds >= f64::from(rules.known_after_s);
+    #[allow(clippy::cast_possible_truncation, reason = "a fraction")]
+    Estimate {
+        fraction: if total > 0.0 { (passed / total) as f32 } else { 0.0 },
+        left: known.then(|| Duration::try_from_secs_f64(to_do * seconds / work).unwrap_or(Duration::MAX)),
+        at_most: now.finished.iter().any(|s| s.reused > 0) || now.stage.as_ref().is_some_and(|s| s.reused > 0),
+    }
+}
+
+/// The whole minutes to tell for `left`, 0 for less than one. `shown`, the number told before, stays until it is a whole
+/// minute off, so it does not flicker; with `at_most` it is never less than `left`.
+#[must_use]
+pub fn minutes_shown(left: Duration, at_most: bool, shown: Option<u32>) -> u32 {
+    let minutes = left.as_secs_f64() / 60.0;
+    let keep = shown.filter(|&n| {
+        let over = f64::from(n) - minutes;
+        if at_most { n > 0 && (0.0..2.0).contains(&over) } else if n == 0 { minutes < 1.5 } else { minutes >= 1.0 && over.abs() < 1.0 }
+    });
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "minutes, not negative; `as` saturates")]
+    keep.unwrap_or(if at_most { minutes.ceil().max(1.0) } else if minutes < 1.0 { 0.0 } else { minutes.round() } as u32)
+}

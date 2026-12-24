@@ -302,8 +302,8 @@ fn the_shore_input_picks_the_mip_by_texel_size_and_leaves_outside_alone() {
         drop(pass);
         queue.submit([encoder.finish()]);
     }
-    let a = read_map(&device, &queue, &map_a, TEXELS, LEVELS, 16);
-    let b = read_map(&device, &queue, &map_b, TEXELS, LEVELS, 8);
+    let a = map_uniform.local_order(&read_map(&device, &queue, &map_a, TEXELS, LEVELS, 16), 16);
+    let b = map_uniform.local_order(&read_map(&device, &queue, &map_b, TEXELS, LEVELS, 8), 8);
 
     // Nearest texel to the window centre (render space) at each level.
     let nearest = |level: u32| -> ([u32; 2], [f32; 2]) {
@@ -441,8 +441,8 @@ fn a_pinned_still_window_at_plus_0_3_reads_back_in_every_overlapping_level() {
         drop(pass);
         sim.queue.submit([encoder.finish()]);
     }
-    let a = read_map(&sim.device, &sim.queue, &map_a, TEXELS, LEVELS, 16);
-    let b = read_map(&sim.device, &sim.queue, &map_b, TEXELS, LEVELS, 8);
+    let a = map_uniform.local_order(&read_map(&sim.device, &sim.queue, &map_a, TEXELS, LEVELS, 16), 16);
+    let b = map_uniform.local_order(&read_map(&sim.device, &sim.queue, &map_b, TEXELS, LEVELS, 8), 8);
     for level in 0..LEVELS {
         let o = map_uniform.origins[level as usize];
         let t = o.z;

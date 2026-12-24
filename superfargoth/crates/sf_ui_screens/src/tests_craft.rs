@@ -14,7 +14,7 @@ use crate::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent
 struct Got(Vec<CraftIntent>);
 
 /// `items` carried, `used` of four places filled.
-fn model(items: &[u64], used: usize) -> CraftScreenModel {
+pub(super) fn model(items: &[u64], used: usize) -> CraftScreenModel {
     CraftScreenModel {
         items: items.iter().map(|k| CraftItemView { key: *k, name: format!("Thing {k}"), text: "Warm, ?".into(), matches: *k == 2 }).collect(),
         no_items: "Nothing left".into(),

@@ -313,7 +313,7 @@ pub(crate) fn add(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
-            (attach, decide).chain().in_set(GreetSystems::Decide),
+            (attach.run_if(any_match_filter::<(With<AiActor>, With<Mover>, Without<Greeting>)>), decide).chain().in_set(GreetSystems::Decide),
             apply.in_set(GreetSystems::Apply),
             hold.in_set(GreetSystems::Hold),
         ),
@@ -322,7 +322,7 @@ pub(crate) fn add(app: &mut App) {
 
 /// Every AI actor with a mover greets.
 #[allow(clippy::type_complexity)]
-fn attach(mut commands: Commands, fresh: Query<Entity, (With<AiActor>, With<Mover>, Without<Greeting>)>) {
+pub(crate) fn attach(mut commands: Commands, fresh: Query<Entity, (With<AiActor>, With<Mover>, Without<Greeting>)>) {
     for e in &fresh {
         commands.entity(e).try_insert(Greeting::default());
     }

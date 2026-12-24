@@ -19,6 +19,7 @@ use crate::def::{EffectKey, EffectTable, Tag};
 use crate::facts::Conditions;
 use crate::op::{EffectEntry, Range};
 use crate::settings::Limits;
+use crate::step::ticks_for;
 use crate::trigger::Trigger;
 
 /// The words content defines.
@@ -69,10 +70,17 @@ pub fn compile(id: &RecordId, spell: &SpellData, words: &Words, effects: &Effect
 
 fn sources(id: &RecordId, spell: &SpellData, words: &Words, effects: &EffectTable, limits: &Limits) -> Result<Vec<SourceDef>, String> {
     let mut placed = Vec::new();
+    // How often each word stood already in its sentence, which starts at the word that travels.
+    let mut used: BTreeMap<RecordId, i32> = BTreeMap::new();
     for (i, word) in spell.words.iter().enumerate() {
         let at = i + 1;
         let data = words.get(&RecordId::new(word)).ok_or_else(|| format!("word {at} `{word}` is not defined"))?;
-        placed.push(Placed { at, id: word, data, share: 1.0 });
+        if matches!(data.word, Word::Travels { .. }) {
+            used.clear();
+        }
+        let before = used.entry(RecordId::new(word)).or_default();
+        placed.push(Placed { at, id: word, data, share: limits.repeat_share.powi(*before) });
+        *before += 1;
     }
     if placed.len() > limits.max {
         return Err(format!("has {} words, at most {}", placed.len(), limits.max));
@@ -83,7 +91,7 @@ fn sources(id: &RecordId, spell: &SpellData, words: &Words, effects: &EffectTabl
     main.cost = Some(spell.cost.unwrap_or(cost));
     main.cost_of.clone_from(&spell.cost_of);
     main.skill.clone_from(&spell.skill);
-    main.cooldown = ticks(spell.cooldown_s, limits.dt);
+    main.cooldown = ticks_for(spell.cooldown_s, limits.dt);
     if let Some(casting) = spell.casting {
         main.casting = Some(casting);
     }
@@ -103,7 +111,7 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
         then + 1 + words[then + 1..].iter().take_while(|w| matches!(w.data.word, Word::Changes { .. })).count()
     });
     let (words, released) = words.split_at(own);
-    let (all, parts) = parts(words, limits)?;
+    let (all, parts) = parts(words)?;
     if parts.is_empty() {
         return Err(format!("nothing behind word {} `{}` does anything", first.at, first.id));
     }
@@ -124,10 +132,10 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
         let changes: Vec<Placed<'_>> = all.iter().chain(&part.changes).copied().collect();
         let (word, data) = (part.word, part.word.data);
         let of = |quantity, base| changed(quantity, base, &changes);
-        let (effect, magnitude, duration, area) = match &data.word {
-            Word::Does { effect, magnitude: (low, high), duration_s, area_m } => {
+        let (effect, arg, magnitude, duration, area) = match &data.word {
+            Word::Does { effect, arg, magnitude: (low, high), duration_s, area_m } => {
                 let strong = |m| of(Quantity::Magnitude, m) * word.share;
-                (effect, (strong(*low), strong(*high)), *duration_s, *area_m)
+                (effect, arg.clone(), (strong(*low), strong(*high)), *duration_s, *area_m)
             }
             Word::Then { effect, duration_s, on, to, when, chance, cooldown_s } => {
                 if depth >= limits.max_then {
@@ -143,22 +151,29 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
                     while_running: Some(EffectKey::new(effect)),
                     when: Conditions::parse(when, None).map_err(|e| format!("word {} `{}`: when{e}", word.at, word.id))?,
                     chance: *chance,
-                    cooldown: ticks(*cooldown_s, limits.dt),
+                    cooldown: ticks_for(*cooldown_s, limits.dt),
                     to: *to,
                     then,
                 });
-                (effect, (0.0, 0.0), *duration_s, 0.0)
+                (effect, None, (0.0, 0.0), *duration_s, 0.0)
             }
             Word::Travels { .. } | Word::Changes { .. } => continue,
         };
         let effect = EffectKey::new(effect);
         let def = effects.get(&effect).ok_or_else(|| format!("word {} `{}`: effect `{effect}` is not defined", word.at, word.id))?;
         fits(word, &changes, &def.tags)?;
-        let entry = EffectEntry { effect, arg: None, range, area: of(Quantity::Area, area), duration: of(Quantity::Duration, duration), magnitude };
+        let entry = EffectEntry { effect, arg, range, area: of(Quantity::Area, area), duration: of(Quantity::Duration, duration), magnitude };
+        if matches!(data.word, Word::Then { .. }) && entry.duration <= 0.0 {
+            return Err(format!("word {} `{}` waits for 0 seconds after its changes; it needs more", word.at, word.id));
+        }
         out[slot].effects.push(entry);
         let plain = data.cost * data.cost_times;
         let price = (data.cost + changes.iter().map(|c| c.data.cost).sum::<f32>()) * data.cost_times * changes.iter().map(|c| c.data.cost_times).product::<f32>();
         sum += price.max(plain * limits.min_cost_share);
+        let entry = &out[slot].effects[out[slot].effects.len() - 1];
+        if ![entry.magnitude.0, entry.magnitude.1, entry.duration, entry.area, sum].iter().all(|v| v.is_finite()) {
+            return Err(format!("word {} `{}` and its changes come to numbers without end; make them smaller", word.at, word.id));
+        }
     }
     // The released sentence is priced by its own way of travel.
     let cost = first.data.cost_times * sum + behind;
@@ -166,19 +181,15 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
     Ok(cost)
 }
 
-/// The words of one sentence behind the first: the changes for every part, and the parts. Repeats get weaker.
+/// The words of one sentence behind the first: the changes for every part, and the parts.
 #[allow(clippy::type_complexity, reason = "one caller")]
-fn parts<'a>(words: &[Placed<'a>], limits: &Limits) -> Result<(Vec<Placed<'a>>, Vec<Part<'a>>), String> {
+fn parts<'a>(words: &[Placed<'a>]) -> Result<(Vec<Placed<'a>>, Vec<Part<'a>>), String> {
     let (mut all, mut parts) = (Vec::new(), Vec::<Part<'a>>::new());
-    let mut used: BTreeMap<RecordId, i32> = BTreeMap::new();
-    for word in words {
+    for &word in words {
         let total = words.iter().filter(|w| w.id.eq_ignore_ascii_case(word.id)).count();
         if total > usize::from(word.data.max) {
             return Err(format!("`{}` is used {total} times, at most {}", word.id, word.data.max));
         }
-        let before = used.entry(RecordId::new(word.id)).or_default();
-        let word = Placed { share: limits.repeat_share.powi(*before), ..*word };
-        *before += 1;
         match &word.data.word {
             Word::Travels { .. } if word.at == words[0].at => {}
             Word::Travels { .. } => return Err(format!("word {} `{}` travels, but only the first word of a sentence does", word.at, word.id)),
@@ -189,7 +200,7 @@ fn parts<'a>(words: &[Placed<'a>], limits: &Limits) -> Result<(Vec<Placed<'a>>, 
     Ok((all, parts))
 }
 
-/// `(base + sum of plus) x product of times`, each change as strong as its share.
+/// `(base + sum of plus) x product of times`, each change as strong as its share; never below 0.
 fn changed(quantity: Quantity, base: f32, changes: &[Placed<'_>]) -> f32 {
     let (mut plus, mut times) = (0.0, 1.0);
     for word in changes {
@@ -199,12 +210,12 @@ fn changed(quantity: Quantity, base: f32, changes: &[Placed<'_>]) -> f32 {
             times *= 1.0 + (change.times - 1.0) * word.share;
         }
     }
-    (base + plus) * times
+    ((base + plus) * times).max(0.0)
 }
 
 /// The casting with what the spell's words do to its wind-up; an instant one becomes a wind-up when they give it one.
 fn wound_up(casting: Casting, words: &[Placed<'_>]) -> Casting {
-    let of = |base| changed(Quantity::WindUp, base, words).max(0.0);
+    let of = |base| changed(Quantity::WindUp, base, words);
     match casting {
         Casting::Instant if of(0.0) > 0.0 => Casting::WindUp { seconds: of(0.0), breaks: stagger() },
         Casting::Instant => casting,
@@ -233,9 +244,4 @@ fn add_tags(source: &mut SourceDef, tags: &[Tag]) {
             source.tags.push(tag.clone());
         }
     }
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "saturating float-to-int cast")]
-fn ticks(seconds: f32, dt: f32) -> u32 {
-    if dt > 0.0 { (seconds / dt).round() as u32 } else { 0 }
 }

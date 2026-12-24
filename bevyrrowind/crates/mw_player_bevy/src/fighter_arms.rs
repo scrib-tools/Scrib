@@ -86,11 +86,19 @@ type Arms = (Wielded, ReadiedShot, Launcher);
 /// All this module puts on a fighter; it goes with the fighter. The [`Quiver`] and the [`RecordWeapon`] stay.
 pub(crate) type FighterArms = (Arms, PutAway, Crowd);
 
+/// Anybody the four systems of this module look at: in a fight, a fighter, or one the AI's reach is still written on.
+type Concerned = Or<(With<AiCombat>, With<AiCombatReach>, With<NpcFighter>, With<Sparring>)>;
+
 /// Registers the arming ([`crate::combat::add`] calls it).
 pub(crate) fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
-        (roll_packs, feel_crowd, arm_fighters, write_reach).chain().after(crate::link_bodies::settle).before(ActionSystems::Command).before(AiCombatSystems),
+        (roll_packs, feel_crowd, arm_fighters, write_reach)
+            .chain()
+            .run_if(any_match_filter::<Concerned>)
+            .after(crate::link_bodies::settle)
+            .before(ActionSystems::Command)
+            .before(AiCombatSystems),
     );
 }
 
@@ -201,7 +209,7 @@ type Unrolled = (Without<RecordWeapon>, Or<(With<AiCombat>, With<NpcFighter>)>);
 
 /// Rolls what a person of the world fights with, once (module docs, "People of the world").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn roll_packs(mut commands: Commands, classes: Classes, people: Query<(Entity, &Character, Has<Quiver>), Unrolled>) {
+pub(crate) fn roll_packs(mut commands: Commands, classes: Classes, people: Query<(Entity, &Character, Has<Quiver>), Unrolled>) {
     let (true, Some(combat), Some(records)) = (classes.npcs_shoot(), &classes.combat, &classes.records) else { return };
     let db = records.db();
     for (body, character, has_quiver) in &people {
@@ -232,7 +240,7 @@ type Shooters = (Entity, &'static ActionBody, Option<&'static NpcEngage>, Kit, O
 /// yes, until it has been farther off than the nearest its launcher shoots from (`combat.delivery.ranged.band_margin_m` inside the band;
 /// never less than that margin beyond `melee_m`) for as long. Without a target it has all the room.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn feel_crowd(
+pub(crate) fn feel_crowd(
     mut commands: Commands,
     time: Res<Time>,
     classes: Classes,
@@ -361,7 +369,7 @@ type Reaching = (Entity, &'static Character, Kit, Option<&'static Wielded>, Has<
 
 /// Keeps how far off the AI brings a fight's shooters (module docs, "How far off it stops").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn write_reach(
+pub(crate) fn write_reach(
     mut commands: Commands,
     classes: Classes,
     (npc, ai): (Option<Res<NpcTuning>>, Option<Res<AiCombatConfig>>),

@@ -2,34 +2,22 @@
 //! body already moving sprints from the press), live on every local player's sampler, in both views.
 
 use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use sf_action::{INPUT_TUNABLES, SPRINT_ON_PRESS, TAP_HOLD_S, TapHold};
-use sf_action_bevy::{ActionSystems, PlayerInput};
-use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_action::INPUT_TUNABLES;
+use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
 
 pub(crate) fn add(app: &mut App) {
-    app.register_tunables(INPUT_TUNABLES).add_systems(FixedUpdate, tune.before(ActionSystems::Step));
+    crate::camera_tune::add(app, crate::camera_tune::Part::TapHold);
+    app.register_tunables(INPUT_TUNABLES);
 }
 
-/// The store's values into the samplers when they change, and into every sampler spawned later.
-fn tune(tunables: Option<Res<Tunables>>, mut players: Query<&mut PlayerInput>, mut last: Local<Option<TapHold>>) {
-    let store = tunables.as_deref();
-    let secs = store.and_then(|t| Some(t.read(t.id_of(&TAP_HOLD_S).ok()?))).unwrap_or(TAP_HOLD_S.default_value());
-    let on_press = store.and_then(|t| Some(t.read(t.id_of(&SPRINT_ON_PRESS).ok()?))).unwrap_or(SPRINT_ON_PRESS.default_value());
-    let wanted = TapHold::tuned(secs, on_press);
-    let changed = last.replace(wanted) != Some(wanted);
-    for mut player in &mut players {
-        if changed || player.is_added() {
-            let button = player.dodge_sprint;
-            player.sampler.set_tap_hold(button, wanted);
-        }
-    }
-}
+#[cfg(test)]
+use crate::camera_tune::tune_bodies as tune;
 
 #[cfg(test)]
 mod tests {
     use bevy_math::Vec2;
     use sf_action::{ActionClass, PlayerId, Tick};
+    use sf_action_bevy::PlayerInput;
     use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
     use super::*;

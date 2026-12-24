@@ -460,6 +460,26 @@ fn a_dropped_stack_is_in_the_bag_or_in_the_world_and_comes_back_whole() {
     assert_eq!((&marked.0, marked.1.as_slice()), (&bottle, [3, 0, 0, 0, 5, 0, 0, 0].as_slice()), "the mark lay with the pieces");
 }
 
+/// A lockpick keeps its uses in the attribute that is the condition of armour: a used one stays used when its crate
+/// breaks, however hard, and one never used stays full.
+#[test]
+fn a_used_lockpick_spills_with_the_uses_it_has_left() {
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source("test", &[]);
+    let pick = RecordId::new("test_pick");
+    db.define(src, pick.clone(), tes3::esp::Lockpick { id: "test_pick".into(), ..Default::default() }).unwrap();
+    let used = sf_rpg::Attrs::new().with(mw_rpg::ATTR_HEALTH, AttrValue::Int(3));
+    for (attrs, left) in [(used, Some(3)), (sf_rpg::Attrs::new(), None)] {
+        let mut bag = sf_rpg::Loadout::default();
+        bag.add(pick.clone(), 1, attrs.clone()).unwrap();
+        let params = mw_interaction::SpillParams { loss_max: 0.0, ..Default::default() };
+        let spilled = crate::breakable::spill_stacks(&db, bag.inventory().stacks(), 1, 100.0, false, |_| false, &params);
+        assert_eq!((spilled.len(), spilled[0].loose.health), (1, left));
+        assert_eq!(crate::breakable::loose_attrs(&spilled[0].loose), attrs);
+    }
+}
+
 /// A filled gem lies in the world with its soul: put down by the player or spilled from a crate that breaks, through a save
 /// and back into the bag; two of three gems stay filled when one of them breaks. A shop's endless stock lands once, unmarked.
 /// The use prompt says whose soul it is.

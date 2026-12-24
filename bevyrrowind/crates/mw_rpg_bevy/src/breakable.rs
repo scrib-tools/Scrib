@@ -74,7 +74,7 @@ use sf_world_bevy::{OverlayReset, PlacementSpawners, SpawnWhenReady, Streaming, 
 use tes3::esp::Container;
 
 use crate::created::CreatedRecords;
-use crate::dialogue::{Rpg, WorldSheets, base_script};
+use crate::dialogue::{Rpg, WorldSheets, base_script, item_memory};
 use crate::inventory::{ItemRecords, RefOwners, container_store, is_gold, player_level};
 
 /// What a removing break did to its placement.
@@ -192,6 +192,8 @@ struct Rest {
     loose: LooseItem,
     at: WorldTransform,
     mark: Option<(&'static str, Vec<u8>)>,
+    /// What their script remembers (`dialogue/item_memory.rs`).
+    memory: Option<Vec<u8>>,
 }
 
 /// The player's dropped (or spilled) stack of several pieces `id`: one piece breaks, the rest stays ([`leave_rest`]).
@@ -206,7 +208,8 @@ fn lying_stack(world: &World, id: PlacementId) -> Option<Rest> {
         let blob = overlay.state(id, m.blob)?;
         Some((m.blob, (m.shrink)(blob, loose.count)))
     });
-    Some(Rest { loose: LooseItem { count: loose.count - 1, ..loose }, at, mark })
+    let memory = overlay.state(id, item_memory::STATE_OWNER).map(<[u8]>::to_vec);
+    Some(Rest { loose: LooseItem { count: loose.count - 1, ..loose }, at, mark, memory })
 }
 
 /// Lays the pieces that did not break where the stack lay, whole (its condition, its stolen mark), as a new placement:
@@ -220,6 +223,9 @@ fn leave_rest(world: &mut World, how: Removal, spot: &Spot, rest: Rest) {
         let Some(placement) = place_loose(&mut overlay, &db, &spot.worldspace, &item, &rest.loose, rest.at) else { return };
         if let Some((owner, blob)) = rest.mark.filter(|(_, b)| !b.is_empty()) {
             overlay.set_state(placement.id, owner, blob);
+        }
+        if let Some(memory) = rest.memory {
+            overlay.set_state(placement.id, item_memory::STATE_OWNER, memory);
         }
         placement
     };
@@ -477,11 +483,16 @@ pub fn spill_stacks(
             let max = trade_item(db, &s.item)
                 .filter(|t| matches!(t.class, MwItemClass::Weapon | MwItemClass::Armor))
                 .and_then(|t| t.max_health);
-            let health = max.and_then(|max| {
-                let wear = health_loss(overkill, max, p);
-                let recorded = s.attrs.get(&health_key).is_some();
-                (recorded || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
-            });
+            let recorded = s.attrs.get(&health_key);
+            let health = match (max, recorded) {
+                (Some(max), _) => {
+                    let wear = health_loss(overkill, max, p);
+                    (recorded.is_some() || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
+                }
+                // What a lockpick or probe has left: its uses, which a break does not touch.
+                (None, Some(AttrValue::Int(left))) => i32::try_from(*left).ok(),
+                (None, _) => None,
+            };
             Some(Spilled { item: s.item.clone(), loose: LooseItem { count, owned, health, charge: charge_left(&s.attrs), extra: loose_extra(&s.attrs) }, kept })
         })
         .collect()

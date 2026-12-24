@@ -1,5 +1,5 @@
 //! The player's text size ([`UiSettings::text_scale`]) on every text there is, whoever wrote its font: code, a theme, a mod's
-//! sheet. No widget multiplies by itself.
+//! sheet. No widget multiplies by itself. A font in `vh` and the like gets the interface size here too: Bevy's [`UiScale`] misses it.
 //!
 //! The bigger size is only lent: written after the style sheets and before Bevy measures the text (`PostUpdate`), taken back in
 //! `First`. So code and sheets always read and write a text's own size, and nothing is ever enlarged twice. Boxes that hold
@@ -8,6 +8,7 @@
 use bevy_app::{App, First, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_text::{DEFAULT_REM_SIZE_PX, FontSize, RemSize, TextFont, detect_text_needs_rerender};
+use bevy_ui::UiScale;
 
 use crate::UiSettings;
 
@@ -21,7 +22,8 @@ pub struct TextSizePlugin;
 impl Plugin for TextSizePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiSettings>()
-            .insert_resource(Lent(1.0))
+            .init_resource::<UiScale>()
+            .insert_resource(Lent(Factors { text: 1.0, interface: 1.0 }))
             .configure_sets(
                 PostUpdate,
                 UiTextSizeSystems
@@ -33,32 +35,56 @@ impl Plugin for TextSizePlugin {
     }
 }
 
-/// The factor the texts were last drawn with.
+/// The text size and the interface size.
+#[derive(Clone, Copy)]
+struct Factors {
+    text: f32,
+    interface: f32,
+}
+
+impl Factors {
+    fn bits(self) -> [u32; 2] {
+        [self.text.to_bits(), self.interface.to_bits()]
+    }
+
+    /// Whether every text keeps its own size.
+    fn are_one(self) -> bool {
+        self.bits() == [1.0_f32.to_bits(); 2]
+    }
+}
+
+/// The factors the texts were last drawn with.
 #[derive(Resource)]
-struct Lent(f32);
+struct Lent(Factors);
 
 /// A text's own size and the one lent to it, while it is lent.
 #[derive(Component, Clone, Copy, Debug)]
 struct OwnFontSize(Option<(FontSize, FontSize)>);
 
-/// `rem` sizes follow [`RemSize`], which has the factor already.
-fn enlarged(own: FontSize, factor: f32) -> FontSize {
-    if matches!(own, FontSize::Rem(_)) { own } else { own * factor }
+/// What the interface size still has to be put on: a font measured by the window, which [`UiScale`] does not reach.
+pub(crate) fn missed_by_ui_scale(size: FontSize, interface: f32) -> f32 {
+    if matches!(size, FontSize::Vh(_) | FontSize::Vw(_) | FontSize::VMin(_) | FontSize::VMax(_)) { interface } else { 1.0 }
+}
+
+/// `rem` sizes follow [`RemSize`], which has the text size already.
+fn enlarged(own: FontSize, factors: Factors) -> FontSize {
+    if matches!(own, FontSize::Rem(_)) { own } else { own * (factors.text * missed_by_ui_scale(own, factors.interface)) }
 }
 
 fn enlarge_text(
     mut commands: Commands,
     settings: Res<UiSettings>,
+    scale: Res<UiScale>,
     mut lent: ResMut<Lent>,
     mut rem: ResMut<RemSize>,
     mut texts: Query<(Entity, &mut TextFont, Option<&mut OwnFontSize>)>,
 ) {
-    let factor = settings.text_scale;
-    let new = lent.0.to_bits() != factor.to_bits();
+    let factors = Factors { text: settings.text_scale, interface: scale.0 };
+    let new = lent.0.bits() != factors.bits();
     if new {
-        lent.0 = factor;
-        rem.0 = DEFAULT_REM_SIZE_PX * factor;
-    } else if is_own(factor) {
+        lent.0 = factors;
+        rem.set_if_neq(RemSize(DEFAULT_REM_SIZE_PX * factors.text));
+    } else if factors.are_one() {
         return;
     }
     for (entity, mut font, own) in &mut texts {
@@ -66,11 +92,11 @@ fn enlarge_text(
             // Bevy measures a text again only when its font changed.
             font.set_changed();
         }
-        if is_own(factor) {
+        let size = font.font_size;
+        let bigger = enlarged(size, factors);
+        if bigger == size {
             continue;
         }
-        let size = font.font_size;
-        let bigger = enlarged(size, factor);
         font.bypass_change_detection().font_size = bigger;
         let note = OwnFontSize(Some((size, bigger)));
         match own {
@@ -84,7 +110,7 @@ fn enlarge_text(
 
 /// The texts' own sizes again, before anything of the new frame reads them.
 fn restore_text(lent: Res<Lent>, mut texts: Query<(&mut TextFont, &mut OwnFontSize)>) {
-    if is_own(lent.0) {
+    if lent.0.are_one() {
         return;
     }
     for (mut font, mut note) in &mut texts {
@@ -95,9 +121,4 @@ fn restore_text(lent: Res<Lent>, mut texts: Query<(&mut TextFont, &mut OwnFontSi
             font.bypass_change_detection().font_size = own;
         }
     }
-}
-
-/// Whether texts keep their own size at `factor`.
-fn is_own(factor: f32) -> bool {
-    factor.to_bits() == 1.0_f32.to_bits()
 }

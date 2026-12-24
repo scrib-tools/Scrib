@@ -22,11 +22,15 @@ pub use sf_ui::motion::MOTION_TUNABLES;
 pub use sf_ui::page::PAGE_TUNABLES;
 /// How menus scroll by stick, for the game catalog.
 pub use sf_ui::scroll::SCROLL_TUNABLES;
+/// The button legend of the menus, for the game catalog.
+pub use sf_ui::legend::LEGEND_TUNABLES;
 
 pub(crate) fn add(app: &mut App) {
     app.register_tunables(MOTION_TUNABLES);
     app.register_tunables(SCROLL_TUNABLES).init_resource::<UiScrollSpeed>();
     let _ = app.add_tunable(&sf_ui::scroll::STICK_SPEED).bind_resource(|s: &mut UiScrollSpeed, v| s.0 = v);
+    app.register_tunables(LEGEND_TUNABLES).init_resource::<sf_ui_screens::LegendShown>();
+    let _ = app.add_tunable(&sf_ui::legend::ENABLED).bind_resource(|s: &mut sf_ui_screens::LegendShown, v| s.0 = v);
     app.init_resource::<UiFeel>().init_resource::<UiSettings>().add_message::<UiCue>().add_message::<PlaySoundScaled>();
     let _ = app.add_tunable(&motion::OVERSHOOT).bind_resource(|f: &mut UiFeel, v| f.style.overshoot = v);
     let _ = app.add_tunable(&motion::POP).bind_resource(|f: &mut UiFeel, v| f.style.pop = v);
@@ -136,5 +140,20 @@ mod tests {
         tunables.set_noted(id, Value::Float(3.0), SetBy::Console, None).unwrap();
         app.update();
         assert!((app.world().resource::<UiScrollSpeed>().0 - 3.0).abs() < 1e-6);
+    }
+
+    /// `ui.legend.enabled` switches the menus' button legend; off by default.
+    #[test]
+    fn an_override_turns_the_legend_on() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        add(&mut app);
+        app.update();
+        assert!(!app.world().resource::<sf_ui_screens::LegendShown>().0);
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id("ui.legend.enabled").unwrap();
+        tunables.set_noted(id, Value::Bool(true), SetBy::Console, None).unwrap();
+        app.update();
+        assert!(app.world().resource::<sf_ui_screens::LegendShown>().0);
     }
 }

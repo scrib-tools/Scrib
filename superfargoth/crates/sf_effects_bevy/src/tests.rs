@@ -26,8 +26,8 @@ use crate::*;
 const STR: StatIdx = StatIdx(0);
 const HEALTH: StatIdx = StatIdx(1);
 
-const HERO: StatOwner = StatOwner::Player(PlayerKey(1));
-const RAT: StatOwner = StatOwner::Actor(ActorKey(7));
+pub(crate) const HERO: StatOwner = StatOwner::Player(PlayerKey(1));
+pub(crate) const RAT: StatOwner = StatOwner::Actor(ActorKey(7));
 
 fn def(key: &str, group: &str, kind: StatKind) -> StatDef {
     StatDef {
@@ -40,7 +40,7 @@ fn def(key: &str, group: &str, kind: StatKind) -> StatDef {
 }
 
 /// Str (an attribute) and health.
-fn table() -> StatTable {
+pub(crate) fn table() -> StatTable {
     let defs = vec![
         def(
             "str",
@@ -62,7 +62,7 @@ fn table() -> StatTable {
     StatTable::new(defs, &[(Role::Health, "health".into())]).expect("table builds")
 }
 
-fn rules() -> Rules {
+pub(crate) fn rules() -> Rules {
     TestModel::default().rules()
 }
 
@@ -140,7 +140,7 @@ fn sheet(owner: StatOwner) -> Sheet {
     sheet
 }
 
-fn spawn(app: &mut App, owner: StatOwner) -> Entity {
+pub(crate) fn spawn(app: &mut App, owner: StatOwner) -> Entity {
     app.world_mut()
         .spawn((
             Stats::new(owner, sheet(owner), Inputs::default()),
@@ -436,7 +436,7 @@ fn an_override_changes_what_words_may_do() {
         words.insert(id.into(), data);
     };
     word("me", Word::Travels { shape: Shape::OnSelf, casting: None }, 1.0);
-    word("hum", Word::Does { effect: "hum".into(), magnitude: (8.0, 8.0), duration_s: 0.0, area_m: 0.0 }, 1.0);
+    word("hum", Word::Does { effect: "hum".into(), arg: None, magnitude: (8.0, 8.0), duration_s: 0.0, area_m: 0.0 }, 1.0);
     word("free", Word::Changes { fits: vec![], what: vec![] }, 0.0);
     word("then", Word::Then { effect: "hum".into(), duration_s: 1.0, on: When::Struck, to: Toward::Me, when: vec![], chance: 1.0, cooldown_s: 1.0 }, 1.0);
     let table = EffectTable::new(vec![EffectDef::new("hum", Archetype::Mark)]).unwrap();

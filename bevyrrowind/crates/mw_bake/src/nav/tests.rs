@@ -15,7 +15,7 @@ use sf_world::{Location, Placement, PlacementId, RecordRef};
 
 use super::*;
 
-struct NoInputs;
+pub(super) struct NoInputs;
 
 impl Inputs for NoInputs {
     fn file_fingerprint(&self, _: &str) -> Result<Option<Digest>, BakeError> {
@@ -29,9 +29,9 @@ impl Inputs for NoInputs {
     }
 }
 
-const FLOOR: &str = "meshes/floor.nif";
-const WALL: &str = "meshes/wall.nif";
-const DOOR_MODEL: &str = "meshes/door.nif";
+pub(super) const FLOOR: &str = "meshes/floor.nif";
+pub(super) const WALL: &str = "meshes/wall.nif";
+pub(super) const DOOR_MODEL: &str = "meshes/door.nif";
 /// The door leaf's top: no nav geometry may reach it.
 const LEAF_TOP: f32 = 2.2;
 
@@ -66,7 +66,7 @@ fn meshes() -> BTreeMap<&'static str, CollisionMesh> {
     BTreeMap::from([(FLOOR, floor), (WALL, wall), (DOOR_MODEL, door)])
 }
 
-fn bounds_of(m: &str) -> Option<(Vec3, Vec3)> {
+pub(super) fn bounds_of(m: &str) -> Option<(Vec3, Vec3)> {
     let mesh = meshes().remove(m)?;
     let lo = mesh.positions.iter().fold(Vec3::MAX, |a, p| a.min(Vec3::from(*p)));
     let hi = mesh.positions.iter().fold(Vec3::MIN, |a, p| a.max(Vec3::from(*p)));
@@ -74,7 +74,7 @@ fn bounds_of(m: &str) -> Option<(Vec3, Vec3)> {
 }
 
 /// A fake `collision.cook`: the shapes above.
-struct FakeCollision;
+pub(super) struct FakeCollision;
 
 impl Step for FakeCollision {
     fn id(&self) -> &'static str {
@@ -88,7 +88,7 @@ impl Step for FakeCollision {
     }
 }
 
-fn placed(id: u128, model: &str, class: PlacementClass, at: Vec3) -> Placement {
+pub(super) fn placed(id: u128, model: &str, class: PlacementClass, at: Vec3) -> Placement {
     Placement {
         id: PlacementId(id),
         base: RecordRef::new("STAT", "x"),
@@ -111,11 +111,11 @@ fn room() -> Vec<Placement> {
     ]
 }
 
-fn ws() -> WorldspaceId {
+pub(super) fn ws() -> WorldspaceId {
     WorldspaceId::new("Test Room")
 }
 
-fn world() -> NavWorld {
+pub(super) fn world() -> NavWorld {
     let placements = room();
     let terrain = BTreeSet::new();
     let input = SpaceInput {
@@ -224,7 +224,7 @@ impl Step for Probe {
         1
     }
     fn run(&self, _: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
-        let class = classes()[0].class.clone();
+        let class = base_classes()[0].class.clone();
         // Tile (0, 0) with a 1 m border: the floor, both wall parts and the doorway.
         let b = NavTileBounds { region: 0, tile_x: 0, tile_z: 0, min: Vec2::splat(-1.0), max: Vec2::splat(20.2) };
         let src = self.0.tile_input(cx, &ws(), &class, &b)?;
@@ -247,8 +247,8 @@ fn session_with(dir: &std::path::Path, world: &Arc<NavWorld>, collision: impl St
     let source = Arc::new(MwNavSource::new(world.clone()));
     source.register(&mut baker);
     baker.register(Probe(source.clone()));
-    let backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())).unwrap();
-    let cfg = NavBakeConfig { classes: classes(), areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
+    let backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(base_classes())).unwrap();
+    let cfg = NavBakeConfig { classes: base_classes(), areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
     let bake = NavBake::new(source.clone(), Arc::new(backend), cfg).unwrap();
     bake.register(&mut baker);
     (baker, bake, source)
@@ -410,7 +410,7 @@ fn has_content(space: &NavSpace, b: &NavTileBounds) -> bool {
 }
 
 /// Measured costs: sample label, class name, cost.
-type Results = Arc<Mutex<Vec<(String, &'static str, Cost)>>>;
+type Results = Arc<Mutex<Vec<(String, String, Cost)>>>;
 
 /// A sample: a label and its areas (worldspace + XZ rectangle, region-local meters).
 type Sample = (String, Vec<(WorldspaceId, Vec2, Vec2)>);
@@ -503,9 +503,9 @@ impl Step for CostProbe {
     }
     fn run(&self, _: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         for (label, areas) in &self.samples {
-            for (cfg, name) in classes().iter().zip(["humanoid", "large"]) {
-                let c = self.measure(cx, cfg, areas)?;
-                self.out.lock().unwrap().push((label.clone(), name, c));
+            for agent in agents(None).list {
+                let c = self.measure(cx, &agent.build, areas)?;
+                self.out.lock().unwrap().push((label.clone(), agent.name, c));
             }
         }
         Ok(Vec::new())
@@ -558,8 +558,8 @@ fn nav_bake_cost_over_real_cells() {
 
     let source = Arc::new(MwNavSource::new(world.clone()));
     source.register(&mut baker);
-    let backend = Arc::new(sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())).unwrap());
-    let cfg = NavBakeConfig { classes: classes(), areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
+    let backend = Arc::new(sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(base_classes())).unwrap());
+    let cfg = NavBakeConfig { classes: base_classes(), areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
     let bake = NavBake::new(source.clone(), backend.clone(), cfg).unwrap();
 
     // 3 x 3 exterior cells around a grid cell (world z = -Morrowind y).
@@ -659,8 +659,7 @@ fn nav_bake_cost_over_real_cells() {
 
     // Whole world: tiles per class, split exterior / interior and content / empty cells.
     let mut total_cpu = 0.0;
-    for (i, cfg) in classes().iter().enumerate() {
-        let name = ["humanoid", "large"][i];
+    for Agent { name, build: cfg, .. } in agents(None).list {
         let (size, border) = (cfg.tile_size(), cfg.border());
         let (mut ec, mut ee, mut ic, mut ie) = (0usize, 0usize, 0usize, 0usize);
         for (ws, space) in &world.spaces {
@@ -784,7 +783,7 @@ fn an_activator_blocks_the_floor_but_one_without_collision_does_not() {
     let (baker, bake, _) = session_with(dir.path(), &world, PropCollision);
     let report = baker.bake(&bake.class_products(&[ws()], HUMANOID));
     assert_eq!(report.failures().count(), 0, "{:?}", report.failures().collect::<Vec<_>>());
-    let backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())).unwrap();
+    let backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(base_classes())).unwrap();
     // Every polygon over each footprint centre: the mean height of its vertices.
     let (mut counter, mut trigger) = (Vec::new(), Vec::new());
     for k in bake.tile_keys(&ws(), HUMANOID) {
@@ -848,7 +847,7 @@ fn stairs_the_body_can_walk_are_on_the_navmesh() {
     let (baker, bake, _) = session_with(dir.path(), &world, RampCollision);
     let report = baker.bake(&bake.class_products(&[ws()], HUMANOID));
     assert_eq!(report.failures().count(), 0, "{:?}", report.failures().collect::<Vec<_>>());
-    let mut backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())).unwrap();
+    let mut backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(base_classes())).unwrap();
     for k in bake.tile_keys(&ws(), HUMANOID) {
         let b = bytes(&baker, &ProductKey::new(sf_nav_bake::TILES, sf_nav_bake::tile_subject(&k)));
         let Some(t) = BakedTile::decode(&b).unwrap() else { continue };
@@ -865,7 +864,7 @@ fn stairs_the_body_can_walk_are_on_the_navmesh() {
 }
 
 /// The shipped move rules, `traversal` in the mantle and vault file's place.
-fn rule_files(traversal: &str) -> Vfs {
+pub(super) fn rule_files(traversal: &str) -> Vfs {
     let files = sf_vfs::MemSource::new("rules").with(sf_action::BASE_RULES_PATH, sf_action::BASE_RULES.as_str());
     Vfs::builder().mount(files.with(sf_action::TRAVERSAL_RULES_PATH, traversal)).build()
 }
@@ -876,18 +875,23 @@ fn links_come_from_the_rule_files_and_only_when_switched_on() {
     let vfs = rule_files(&sf_action::TRAVERSAL_RULES);
     let mut t = Tunables::default();
     t.register_all(sf_nav_bake::links::TUNABLES).unwrap();
-    assert_eq!(NavSetup::new(&vfs, &t).unwrap().classes, classes());
+    assert!(NavSetup::new(&vfs, &t).unwrap().moves.is_none());
     t.set_text_by(t.id("ai.nav.link.enabled").unwrap(), "true", sf_tunables::SetBy::CommandLine).unwrap();
-    let on = NavSetup::new(&vfs, &t).unwrap().classes;
-    let of = |c: &[BuildConfig], id| c.iter().find(|c| c.class.id == id).unwrap().class.links;
-    assert!(of(&on, LARGE).is_none() && !of(&on, HUMANOID).is_none());
-    let height = classes()[0].class.height;
-    assert_eq!(of(&on, HUMANOID).envelope.mantle, (0.3 * height, 1.25 * height));
+    let on = NavSetup::new(&vfs, &t).unwrap().moves.expect("switched on");
+    let mut walkers = agents(None).list;
+    let height = walkers[0].build.class.height;
+    // The same body without the moves.
+    let mut heavy = walkers[0].clone();
+    heavy.links = false;
+    walkers.push(heavy);
+    let mantles = |moves: &LinkMoves| build_configs(&walkers, Some(moves)).iter().map(|c| c.class.links.envelope.mantle).collect::<Vec<_>>();
+    assert_eq!(mantles(&on)[0], (0.3 * height, 1.25 * height));
+    assert!(build_configs(&walkers, Some(&on))[1].class.links.is_none());
     // A mod that lowers the high mantle's band lowers the links with it.
     let low = rule_files(&sf_action::TRAVERSAL_RULES.replace("(0.85, 1.25)", "(0.85, 1.1)"));
-    assert_eq!(of(&linked_classes(&low, &t).unwrap(), HUMANOID).envelope.mantle, (0.3 * height, 1.1 * height));
-    assert!(linked_classes(&Vfs::builder().build(), &t).is_err());
+    assert_eq!(mantles(&LinkMoves::new(&low, &t).unwrap())[0], (0.3 * height, 1.1 * height));
+    assert!(LinkMoves::new(&Vfs::builder().build(), &t).is_err());
     // One whose file is broken leaves the links of the file below it.
     let broken = low.with_top_layer(std::sync::Arc::new(sf_vfs::MemSource::new("zz mod").with(sf_action::BASE_RULES_PATH, "(")));
-    assert_eq!(of(&linked_classes(&broken, &t).unwrap(), HUMANOID).envelope.mantle, (0.3 * height, 1.1 * height));
+    assert_eq!(mantles(&LinkMoves::new(&broken, &t).unwrap())[0], (0.3 * height, 1.1 * height));
 }

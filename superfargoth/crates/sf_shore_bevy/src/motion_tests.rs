@@ -115,7 +115,7 @@ fn the_composed_map_moves_with_the_solver_and_runs_up_the_beach() {
         if frame % 4 != 0 {
             continue;
         }
-        let a = read_map(&sim.device, &sim.queue, &map_a, 16);
+        let a = map_uniform.local_order(&read_map(&sim.device, &sim.queue, &map_a, 16), 16);
         let solver = sim.read_query_surface(&setup, 128);
         let texel = |j: u32| texel_at(&a, 0, column, j, true);
         offshore_levels.push(f64::from(texel(offshore)[0]));
