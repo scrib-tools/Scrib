@@ -42,7 +42,6 @@ pub(crate) struct Inputs<'w> {
     taken: Res<'w, Messages<ItemTaken>>,
     held: Res<'w, Messages<HeldChanged>>,
     confiscated: Res<'w, Messages<StolenConfiscated>>,
-    broken: Res<'w, Messages<ObjectBroken>>,
 }
 
 /// Lock work, takes, something broken, an open session, a new day (cooling), or a saved law whose player is not here yet.
