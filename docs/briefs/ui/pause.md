@@ -46,6 +46,6 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 **Done: save and load, death, BG-563.** Try: Esc, Save or Load; main menu, Load; die once.
 - BG-563, from the code: a script's question that waits for the black to end outlived the leaving and came up over the main menu. `mw_rpg_bevy/src/dialogue/questions.rs` `show` drops it there.
   Tested with the phase set by hand, a question in the leaving frame and one in the frame after; not with a whole game left, and not seen in the game.
-- Pictures of the three screens in ten states each (`ui_pictures`): no cut and no overlapping text. After the last change of the row (the kind on the title's line) none was drawn.
+- Pictures of the three screens in ten states each (`ui_pictures`): no cut and no overlapping text.
 - Nobody has judged the look: for the owner.
 - Cloud build: `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`, `CARGO_INCREMENTAL=0`, debug info off; the first build takes about 20 minutes.
