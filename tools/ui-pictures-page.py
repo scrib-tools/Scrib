@@ -6,6 +6,7 @@ python3 tools/ui-pictures-page.py <page.html> --now <folder>/quiet [--before <fo
 Without --before the page's own "before" pictures are kept, so later runs need only the new ones. Needs Pillow. Stays under 8 MB.
 """
 import argparse, base64, html, io, pathlib, re, sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
@@ -63,7 +64,10 @@ def page(quality):
     rows, total = [], 0
     for screen in screens:
         file = args.now / screen / "findings.tsv"
-        found = file.read_text(encoding="utf-8").splitlines() if file.exists() else []
+        lines = file.read_text(encoding="utf-8").splitlines() if file.exists() else []
+        # A row fifty times on the screen is one fault, and what a program found nothing to press on is none.
+        counted = Counter(line for line in lines if not line.endswith("nothing to press"))
+        found = [line + (f"\t{n} times" if n > 1 else "") for line, n in counted.items()]
         total += len(found)
         faults = "".join(f"<li>{html.escape(line.replace(chr(9), ' · '))}</li>" for line in found)
         faults = f"<details><summary>{len(found)} faults a program can see</summary><ul>{faults}</ul></details>" if found else ""

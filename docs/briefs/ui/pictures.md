@@ -16,12 +16,28 @@ terminal), `--list` all names. Without `--theme` both looks, without `--screen` 
 The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25.html --now /tmp/ui/quiet --note "<hash>"`. It keeps its "before" pictures (batch 18, the old look).
 
 ## Handoff (lane playtest)
-Built: the command (46 screens, two looks, ten states: about 4 minutes on four cores, one screen in 5 s) and the page, first version ("before" and "now" are both batch 18).
+Built: the command (73 screens in the quiet look: 2 min 16 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is `claude/ui` at 04:25 Bangkok.
 Next, in this order:
 1. After each merge into `claude/ui`: merge it, run the command with `--theme quiet`, make the page again without `--before`, push. Last one by 13:30 Bangkok, 25 December.
 2. The amounts nothing, one and fifty are in `demo/sizes/amounts.rs` (talk, journal, bag, worn, chest, trade, saves), outside the clip tests; a picture at rest, at
    1280x720 and at 150 % text each. Still missing there: alchemy, options. A screen's own row may have them instead, as `list` and `service list` do.
 3. The demo opens `inventory`, `inventory count` and `trade` at the upper left, because the game's host gives them their place. The pictures show no fault of the screens there.
 4. `text over text` no longer counts words under a solid ground of their own (a tooltip, a dialog). "nothing to press" is a remark, no fault.
-5. Seen in the pictures: `compose` (for `magic`): the names of the rows ("Range", "Strength", "Time") stand letter under letter, in everyday words. `container` (for `loot`): the tooltip lies on the next items.
+5. `click` on `wear` finds texts off the screen: the view slides away to the bag, that is meant.
+
+### Faults to point at, in `claude/ui` with kit, pause, magic, books and talk (04:25 Bangkok). Fixed on your branch already: ignore it.
+| Lane | Screen | Fault |
+|---|---|---|
+| menu | `shared parts` | A row's words stand letter under letter ("A / ro / w"), in every state. `kit::row`'s label at its own width; `magic` repaired its list with `flex_grow: 1`, `flex_basis: 0` (`list_screen.rs` `picture_row`) and asks for the same here |
+| climb | `compose` | "Range", "Strength", "Time" letter under letter; at 75 % text the "+" and ">" hang out of the row |
+| climb | `list` | The head of the right side changes its place when the mouse goes to another row |
+| gaps | `creation window review` | "Sort" letter under letter beside every button |
+| items | `wear` | "Take off", "See all", "Weight 50/200" break into two lines in the line of keys, at 1920x1080 already; two keys both say "Take off" |
+| items | `container` | The tooltip lies on the next items; an empty chest says nothing, and both sides show a scroll bar with nothing to scroll |
+| items | `inventory`, `inventory count` | The name runs into the count ("bread (10%)" and "5"); "Cancel" hangs 39 px out of the amount box; a long name is cut |
+| answers | `trade` | With nothing on either side no word says so |
+| solid | `load`, `save` | Drawn before their new screen came |
+| tools | `hud`, 1280x720 | The list under the prompt ("Bread") lies on the notices ("The bell rings"); the notices stand on plates of their own in another font |
+| tools | `hud edit` | "Toasts" is higher than its box |
+
 Not tested: the pictures against the running game, on a graphics card, or on Windows.
