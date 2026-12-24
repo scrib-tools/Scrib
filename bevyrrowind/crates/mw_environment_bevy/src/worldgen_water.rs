@@ -30,6 +30,7 @@ use std::time::Instant;
 use bevy_app::{App, Update};
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_camera::visibility::RenderLayers;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info};
 use bevy_mesh::{Indices, Mesh, PrimitiveTopology};
@@ -588,7 +589,8 @@ fn spawn(
     mut meshes: ResMut<Assets<Mesh>>,
     look: Res<GuideWaterLook>,
     registry: Res<WorldspaceRegistry>,
-    spawned: Query<Entity, With<GuideWaterBody>>,
+    // A parked worldspace's bodies are there too: without them each parking put one more lake in the same place (BG-543).
+    spawned: Query<Entity, (With<GuideWaterBody>, Allow<Disabled>)>,
     water: Option<ResMut<crate::water::Water>>,
 ) {
     let mut standing = !spawned.is_empty();
