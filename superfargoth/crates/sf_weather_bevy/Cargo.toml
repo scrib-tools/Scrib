@@ -40,6 +40,9 @@ bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_precip_bevy.workspace = true
+# What falls plays effects where it lands: asked by message, no renderer behind it (never sf_fx_bevy).
+sf_fx = { workspace = true, features = ["bevy"] }
+sf_view_bevy.workspace = true
 # The bolts' place among the translucents (`DrawBand`).
 sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
 sf_records.workspace = true
