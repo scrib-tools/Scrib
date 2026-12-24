@@ -18,6 +18,9 @@ pub(crate) enum WindowWork {
     SelfRepair,
     Trade,
     ServiceList,
+    /// What the player asks of the spell being made; the window itself follows after the services have spoken.
+    SpellRequests,
+    Spellmaking,
 }
 
 /// Whether messages came since the last look. They are read then.

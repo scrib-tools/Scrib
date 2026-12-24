@@ -15,11 +15,13 @@ use sf_rpg::service::{ServiceEvent, ServiceEventKind, ServiceShape};
 use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
 use sf_tunables_bevy::Tunables;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
+use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
 use sf_world::PlacementId;
 use tes3::esp::{Creature, MiscItem, Npc, ServiceFlags};
 
 use super::services::tests::{MERCHANT, barter};
+use super::spellmaking::SpellmakingRequest;
+use super::spellmaking_screen::SPELLMAKING;
 use super::{ActiveTalk, Rpg, ServiceEventMessage, id};
 use crate::alchemy::{AlchemyOpen, AlchemyRequest, AlchemySession, STATION};
 use crate::alchemy_screen::ALCHEMY;
@@ -110,6 +112,8 @@ fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
         (WindowWork::SelfRepair, 5),
         (WindowWork::Trade, 3),
         (WindowWork::ServiceList, 2),
+        (WindowWork::SpellRequests, 3),
+        (WindowWork::Spellmaking, 3),
     ];
     let members = windows.map(|(window, count)| {
         let systems: Vec<_> = schedule.graph().systems_in_set(window.intern()).expect("registered").iter().copied().collect();
@@ -257,4 +261,32 @@ fn a_service_list_opens_and_closes_in_the_frame_it_is_asked() {
     assert!(!is_open(&app, "service"));
     app.update();
     assert!(!there::<ServiceListScreen>(&mut app));
+}
+
+#[test]
+fn spellmaking_opens_filled_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    talk(&mut app);
+    let kind = ServiceEventKind::ServiceOpened { kind: MwService::Spellmaking.kind(), shape: MwService::Spellmaking.shape(), session: None };
+    let opened = ServiceEventMessage(ServiceEvent { tick: 0, player: PlayerId::HOST, provider: MERCHANT, kind });
+    let making = |app: &App| app.world().resource::<Rpg>().making().is_some();
+    send(&mut app, SpellmakingRequest::Close);
+    send(&mut app, opened.clone());
+    assert!(is_open(&app, SPELLMAKING) && making(&app));
+    assert!(!screen::<ComposeScreen>(&mut app).expect("spawned").model.heading.is_empty(), "filled in the same frame");
+    send(&mut app, SpellmakingRequest::Close);
+    assert!(!is_open(&app, SPELLMAKING) && !making(&app));
+    // Session and screen gone together, in the frame after they came: the next session is not taken for the old one.
+    send(&mut app, opened.clone());
+    app.world_mut().resource_mut::<Rpg>().making = None;
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(SPELLMAKING);
+    (0..3).for_each(|_| app.update());
+    send(&mut app, opened);
+    assert!(is_open(&app, SPELLMAKING) && making(&app));
+    app.update();
+    assert!(is_open(&app, SPELLMAKING) && making(&app), "it stays");
+    // Left by the stack alone: the session ends with it.
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(SPELLMAKING);
+    app.update();
+    assert!(!making(&app));
 }
