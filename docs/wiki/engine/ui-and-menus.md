@@ -35,6 +35,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   A test sets `UiSettings.interface_scale`, never `UiScale`: it is overwritten. The clip test's `RESIZED` lists name the faults of other interface sizes.
 - **Clip test**: `sf_ui_screens/src/tests_sizes.rs` opens every screen of the table `demo::sizes` (a new screen gets a row there) at 75 to 150 % in everyday
   and long words; `demo::clip` `clip_faults` finds text cut, spilled or off the screen. `KNOWN` names the faults left and the words they show in. It does not see text over text, nor a word broken inside.
+  A line that wraps and is only as wide as its children spaces them by margins, not `column_gap`: taffy sums the two in different orders and breaks it by a rounding error (`hud_edit.rs`).
   The same table runs under the game's sheets, 1920x1080 and 1280x720: `mw_boot_bevy/src/ui_theme_sizes_tests.rs`. A window's maximum is
   `widgets::WINDOW_MAX_WIDTH/HEIGHT` (vw/vh): a percentage does nothing on a root that is not absolute.
 - **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
@@ -301,6 +302,13 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 
 Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.
 
+**Character creation** has two screens over one flow record (`sf.chargen.flow`, `base/records/chargen.ron`): tabs (`sf_ui_screens/src/chargen_screen.rs`, the default) or,
+with `show: windows`, one window after another with Back (`sf_ui_screens/src/chargen_windows.rs`; order: `sf_rpg/src/chargen/walk.rs`). Host: `mw_rpg_bevy/src/chargen_screen.rs`, `chargen_windows.rs`. Console: `chargen screen [tabs|windows]`.
+The windows' events name their window, and typing goes out before the press that came with it (`chargen_windows_input`), so a late event never lands in the next window; the review's OK leads to the window that lacks a pick.
+The race window (`layout: portrait`, `chargen_figure.rs` in both crates): a slider turns the figure, `stepper: true` shows a list as a line with arrows. The screen keeps the angle (`ChargenWindowsScreen::turned`), the host yaws the body, not the root: the stage's camera and lights go with the root.
+A window may have `ways` to its pick: then it opens as a menu (`pick`: its list; `build`: a form record `sf.chargen.form`, `base/records/chargen_class.ron`, values and swapping in `sf_rpg/src/chargen/build.rs`; `questionnaire`: questions that find the pick, a record `sf.chargen.questionnaire`, `base/records/chargen_questions.ron`, asked by `sf_rpg/src/chargen/questions.rs`; the player's own come from `Morrowind.ini`, `mw_rpg_bevy/src/chargen_questions.rs`; without them the way is not in the menu). Host: `mw_rpg_bevy/src/chargen_ways.rs`; the made class is the pick `draft:class` until the character is taken (`chargen_made.rs`). On the screen, `ChargenWindowPart::Buttons` (menu, form, chooser, a question's answers) stacks the window: text and fields over columns of buttons, and `done: None` is a window without Done.
+In the tabs, Confirm leads first to a tab the player never opened when it must be seen (`ChargenTab::must_see`; the host: every required text step, so the name).
+
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
@@ -317,8 +325,15 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 
 **Making screen** (alchemy, off with `alchemy.enabled`): `sf_ui_screens::craft_screen` is generic (a list of items, places, result lines, a name field, an amount, Make, Close; the app fills `CraftScreenModel`, the screen sends `CraftIntent`); the host is `mw_rpg_bevy::alchemy_screen` over `crate::alchemy`'s session. The screen and the session end together: a session without its screen on the stack is closed (`follow`), so Back needs no handling. A name field reads its typing only once the model has reached it (`CraftScreenParts::seen`), or the empty new field would count as an emptied name. A press focuses its part (`on_craft_press`): a text field sends no `Activate` on a click.
 
-**The first start** (nothing in the game opens it yet; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records
-(`sf_ui/src/setup.rs` `SetupStepDef`: a `Folder` with what it holds, or `Work` over a verb the host registers, with its stages and weights), so one more is a file.
+**An action in the options** (`ui.setting` with `kind: Action`): a row with its label and description and no value; pad, keys or a click send
+`OptionsChange::Activate(<key>)` (`sf_ui_screens/src/options.rs`), and the app does what the key stands for. The options opened from the main menu and
+from the pause menu tell their phase (`mw_exterior_bevy/src/pause_menu.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
+game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), with the trait `setup` that only a run without a command sets.
+
+**The first start** (opened by a start without a command, `bevyrrowind/apps/bevyrrowind/src/setup_window.rs`; Morrowind's half: `mw_boot_bevy` `first_start.rs`, `setup_app.rs`, `base/records/setup_steps.ron`; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records
+(`sf_ui/src/setup.rs` `SetupStepDef`: a `Folder` that holds any of `holds`, else it is refused; what it lacks of `expects` is only told, `SetupRun::lacking`; or `Work` over a verb the host registers, with its stages and weights), so one more is a file.
 `SetupRun` checks and runs them (work and looks on threads, choices in a file of the player's, `own_file.rs`); `progress.rs` `Progress` is what a worker counts into,
 `Estimator` the bar and the time left (`ui.setup.*`). `sf_ui_screens`: `setup_screen.rs` is a view (page, events), its words `SetupLabels`; `setup_run.rs` `SetupPlugin`
 with the resource `SetupDriver` answers it and sends `SetupEvent::{Finished, Quit}`. The page scrolls as one, its buttons stay; a dropped folder comes by `FileDragAndDrop`.
+A folder the host was given comes before the player's own, that before the usual places; work that failed or was stopped stays open whatever its check says, unless the player started with the failure and the content is the same (`SetupVerbs::made_from`); `SetupPlan::again` does
+finished work over; no step records is a failure (`SetupPlan::faults`).

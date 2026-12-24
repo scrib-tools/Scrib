@@ -84,7 +84,7 @@ fn empty(user: &Path) -> std::io::Result<()> {
 /// The game where a playthrough starts: its main menu, or a test level (`base/levels/`) with the player in it.
 fn options(install: &MorrowindInstall, start: &Start) -> crate::Result<(Arc<sf_vfs::Vfs>, mw_exterior_bevy::exterior::ExteriorOptions)> {
     match start {
-        Start::MainMenu => crate::play_options(install),
+        Start::MainMenu => crate::play_options(install, None),
         Start::Level(level) => crate::level::options(install, level, crate::default_flags()),
     }
 }

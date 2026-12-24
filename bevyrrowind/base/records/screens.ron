@@ -15,6 +15,9 @@
   define(kind: "ui.screen", id: "saveload", value: (layer: Menu, pause: WhileOpen, implementation: Template("saveload"))),
   define(kind: "ui.screen", id: "death", value: (layer: Menu, implementation: Template("death"))),
 
+  // The first start's, in an app of its own (`mw_boot_bevy` `setup_app.rs`): there is no world yet.
+  define(kind: "ui.screen", id: "setup", value: (layer: Menu, implementation: Template("setup"))),
+
   // The character.
   define(kind: "ui.screen", id: "chargen", value: (layer: Menu, pause: WhileOpen, implementation: Template("chargen"))),
   define(kind: "ui.screen", id: "character", value: (layer: Menu, pause: WhileOpen, implementation: Template("character"))),

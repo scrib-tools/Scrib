@@ -644,6 +644,12 @@ impl BookMeasure for JournalMeasure<'_> {
             * self.theme.line_height
             * self.scale.scale_factor
     }
+
+    /// Bevy rounds the height of a text up to a whole pixel.
+    #[allow(clippy::cast_precision_loss)] // line counts are small
+    fn height(&self, lines: usize, style: BlockStyle) -> f32 {
+        (lines as f32 * self.line_height(style) - 1e-3).ceil()
+    }
 }
 
 /// A row of tabs beside the book. The book's art gives the panel its width, so larger text takes more lines; at 100 % and

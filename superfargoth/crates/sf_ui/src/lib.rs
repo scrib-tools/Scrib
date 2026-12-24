@@ -71,6 +71,7 @@ mod registry;
 mod rich_text;
 pub mod legend;
 pub mod scroll;
+pub mod turn;
 mod settings;
 pub mod setup;
 pub mod setup_folders;

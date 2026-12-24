@@ -44,6 +44,7 @@ screens! {
     Map: crate::MapScreen,
     HudEdit: crate::HudEditScreen,
     Chargen: crate::ChargenScreen,
+    ChargenWindows: crate::ChargenWindowsScreen,
     Craft: crate::CraftScreen,
     Compose: crate::ComposeScreen,
     SweetSpot: crate::SweetSpotScreen,
