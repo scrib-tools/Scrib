@@ -184,6 +184,16 @@ fn a_corrupt_machine_file_gives_defaults_and_an_error() {
             Some(true),
             "Profile keys untouched"
         );
+
+        // The next save keeps the file that did not read, beside the new one.
+        store.set("m.res", text("1440p")).unwrap();
+        assert!(store.save_machine(&path).unwrap());
+        let broken = path.with_extension("broken.toml");
+        assert_eq!(std::fs::read_to_string(&broken).unwrap(), bad);
+        std::fs::remove_file(broken).unwrap();
+        assert!(store.save_machine(&path).unwrap());
+        assert!(!path.with_extension("broken.toml").exists(), "a good file is replaced");
+        assert_eq!(SettingsStore::new(&reg).load_machine(&path).unwrap(), []);
     }
 
     std::fs::write(&path, "[m]\nres = \"8k\"\nvsync = 1\n").unwrap();

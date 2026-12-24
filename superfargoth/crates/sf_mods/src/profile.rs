@@ -131,12 +131,12 @@ impl Profile {
         Self::from_toml(name, &text).map_err(|source| ProfileError::Parse { path: path.into(), source })
     }
 
-    /// Writes `<profiles_dir>/<name>.toml`, creating the folder. Returns the path.
+    /// Writes `<profiles_dir>/<name>.toml` whole or not at all ([`write_whole`](crate::write_whole)), creating the folder. Returns the path.
     pub fn save(&self, profiles_dir: &Path) -> Result<PathBuf, ProfileError> {
         let path = Self::path_in(profiles_dir, &self.name);
         let io = |source| ProfileError::Io { path: path.clone(), source };
         std::fs::create_dir_all(profiles_dir).map_err(io)?;
-        std::fs::write(&path, self.to_toml()?).map_err(io)?;
+        crate::write_whole(&path, &self.to_toml()?).map_err(io)?;
         Ok(path)
     }
 

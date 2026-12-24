@@ -267,6 +267,8 @@ pub struct SettingsStore {
     unknown: BTreeMap<String, toml::Table>,
     /// Machine file entries with no registered setting, kept for saving.
     machine_unknown: BTreeMap<String, toml::Table>,
+    /// The machine file did not read: the next save moves it aside, for its values are not in here.
+    machine_unread: bool,
     /// Keys written since the last [`Self::take_changes`], with their value
     /// before the first of those writes.
     changed: IndexMap<SettingKey, SettingValue>,
@@ -289,6 +291,7 @@ impl SettingsStore {
             slots,
             unknown: BTreeMap::new(),
             machine_unknown: BTreeMap::new(),
+            machine_unread: false,
             changed: IndexMap::new(),
             trial: None,
             offered: BTreeMap::new(),
@@ -598,10 +601,11 @@ impl SettingsStore {
 
     /// Reads the machine settings file at `path` (`Machine` settings only).
     /// A missing file is a first run: nothing changes, no error. A file that
-    /// can't be read or parsed resets every `Machine` setting to its default
+    /// can't be read or parsed is kept ([`Self::save_machine`]), resets every `Machine` setting to its default
     /// and returns the error; invalid values inside a good file keep the
     /// default and come back as [`SettingError`]s, like the profile's.
     pub fn load_machine(&mut self, path: &Path) -> Result<Vec<SettingError>, MachineFileError> {
+        self.machine_unread = false;
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -633,6 +637,7 @@ impl SettingsStore {
 
     /// Every `Machine` setting back to its default, unknown machine entries dropped.
     fn reset_machine(&mut self) {
+        self.machine_unread = true;
         self.machine_unknown.clear();
         for (key, slot) in self.slots.iter_mut().filter(|(_, s)| s.machine()) {
             let value = default_of(&slot.kind);
@@ -657,8 +662,8 @@ impl SettingsStore {
     /// Writes [`Self::to_machine`] to `path` (parent folders created, written
     /// to a temporary file then renamed over the old one, so a crash mid-save
     /// keeps the previous file). With nothing to store and no file yet, writes
-    /// nothing. Returns whether it wrote.
-    pub fn save_machine(&self, path: &Path) -> Result<bool, MachineFileError> {
+    /// nothing. A file that did not read is moved aside first (`machine.broken.toml`). Returns whether it wrote.
+    pub fn save_machine(&mut self, path: &Path) -> Result<bool, MachineFileError> {
         let io = |source| MachineFileError::Io {
             path: path.to_owned(),
             source,
@@ -670,11 +675,14 @@ impl SettingsStore {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(io)?;
         }
-        let mut temp = path.as_os_str().to_owned();
-        temp.push(".new");
-        let temp = PathBuf::from(temp);
-        std::fs::write(&temp, table.to_string()).map_err(io)?;
-        std::fs::rename(&temp, path).map_err(io)?;
+        if self.machine_unread && path.exists() {
+            let names = std::iter::once(String::new()).chain((2_u32..).map(|n| n.to_string()));
+            let mut files = names.map(|n| path.with_extension(format!("broken{n}.toml")));
+            let aside = files.find(|file| !file.exists()).expect("a free number");
+            std::fs::rename(path, aside).map_err(io)?;
+        }
+        self.machine_unread = false;
+        sf_mods::write_whole(path, &table.to_string()).map_err(io)?;
         Ok(true)
     }
 
