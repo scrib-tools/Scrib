@@ -1,6 +1,6 @@
 # Level host: a level's objects are placed by the engine
 
-Row `level-host`, branch `claude/after-level-host` (on `claude/after-sample`). **Slice a of four is done; b, c, d are not started.** The first agent stopped on its context
+Row `level-host`, branch `claude/after-level-host` (on `claude/after-sample`). **Slice a of four is done; b, c, d are not started.** Stopped on the context
 limit. CI never ran. Nobody has seen the game or the sample run with it.
 
 ## Built
@@ -11,7 +11,7 @@ worldspace's root: mesh and metre grid, collider, door leaf, mover, dynamic prop
 The game's `spawn` calls it and adds its own from the list: aim list, `LampShadowMobility`, `NoSurfaceShelter`, `LevelHeld`, dummies, log line. The two marks stay with the game:
 `sf_surface_bevy` and `sf_sky_bevy` are heavy, and `sf_level_bevy` needs neither. Nothing should differ in the game.
 
-**To try it:** any level of the game, e.g. `touch-lab` (doors, movers, props, aiming); leave to the main menu, start again, aim at an object.
+**To try it:** `touch-lab` (doors, movers, props, aiming); leave to the main menu, start again, aim at an object.
 
 **Tests passed (Linux):** `sf_level_bevy` 5 (4 new, made-up yard), `sf_level` 40, `sf_sample` 106 (2 ignored), `mw_exterior_bevy` `level::` 269 (15 ignored, assertions unchanged);
 clippy on `sf_level_bevy` and `mw_exterior_bevy`; both censuses, wiki refs. Not run: the rest of `mw_exterior_bevy`, `cargo deny`, hakari (`sf_level_bevy` gained
@@ -33,7 +33,7 @@ workspace dependencies only, no new crate).
   - `draw_lights` writes into the lamp's material; the host shares one per colour, so a lamp needs its own copy.
   - `Usables` take each body from `PlacedObject::body`; one with kind `Prop` must be aimed at where its body is now.
 - **d, the game's levels in the sample:** a level by path in `Content` and in a benchmark file; `items::check` refuses a level's unknown `placed`.
-- **Drawn water:** not looked into; what hosting `sf_water_bevy` without `mw_environment_bevy/src/water.rs` takes is still to be found out.
+- **Drawn water:** not looked into.
 
 ## Merging
 Into `origin/main` (01880ee3e): clean. Into `origin/claude/after-hosts` (5056ebc1e): conflicts in `sf_sample/src/{lib,list,view}.rs` and `sample.md`; the same four conflict
