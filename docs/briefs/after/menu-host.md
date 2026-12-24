@@ -16,13 +16,15 @@ CI never ran on it. Nobody has seen either game run with it.
 every entry as before. A mod: `patch(kind: "ui.menu_entry", id: "pause.quit", set: { "order": 5 })`.
 
 **Tests passed (Linux):** `sf_menu_bevy` 4, `sf_ui` 151, `sf_sample` 120 (2 ignored), `mw_exterior_bevy` by name 68, `mw_boot_bevy` `ui_screens`; clippy on
-these and `mw_controls_bevy`, `sf_ui_screens`; both censuses. Not run: `cargo hakari`, `cargo deny`, `mw_mods`, the rest of `mw_exterior_bevy`, `made_up_install`.
+these and `mw_controls_bevy`, `sf_ui_screens`; both censuses. After the last commit also
+`sf_ui_screens`, `mw_mods`, `mw_controls_bevy`, `sf_sample` again, and `cargo hakari` (nothing to change). Not run: `cargo deny`, the rest of `mw_exterior_bevy`, `made_up_install`.
 No test greys an entry through `Offer` yet.
 
 **Merging:** clean with `origin/main`; 14 conflicts with `origin/ci/batch18` (among them `pause_menu.rs`, where its `Stuck` entry becomes a record, a line in
 `PauseChoice::EVERY`, greying in `offer` and an arm in `host_pause_menu`).
 
 ## Next
+- `claude/after-water-host` comes before the rest of this row (general reviewer, 25th 01:50); its handoff has the plan.
 - `main_menu.rs` (its entries can be `ui.menu_entry` with another `menu`), then `quality_presets.rs` with `graphics_page.rs` (29), `host_options` (25).
 
 ## Lines to add
