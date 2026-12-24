@@ -156,7 +156,7 @@ fn the_forest_shows_the_models_the_bake_has() {
     let forest = forest.expect("planted");
     assert_eq!(forest.models.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, false]);
     let height = |i: usize| forest.species[i].dims.height_m;
-    assert!((height(0) - 8.0).abs() < 0.2 && height(1) == 17.0 && height(2) == 24.0, "{:?}", forest.species);
+    assert!((height(0) - 8.0).abs() < 0.2 && (height(1) - 17.0).abs() < 1e-3 && (height(2) - 24.0).abs() < 1e-3, "{:?}", forest.species);
     let half_open = std::f32::consts::PI * (0.5 * forest.species[0].dims.crown_m).powi(2);
     assert!((half_open - 8.0).abs() < 1.0, "the texture's hole is seen through: {half_open} m2");
 

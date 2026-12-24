@@ -149,6 +149,7 @@ fn batches(w: &mut World) -> Vec<(usize, bool, Vec<[i64; 4]>)> {
 }
 
 #[test]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "centimetres and thousandths of a few hundred metres")]
 fn every_part_stands_at_every_tree_at_the_level_its_size_asks_for() {
     let mut w = world();
     let eye = DVec3::new(300.0, 40.0, -200.0);

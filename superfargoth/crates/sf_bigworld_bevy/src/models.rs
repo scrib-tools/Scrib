@@ -113,12 +113,14 @@ impl TreeShape {
     }
 }
 
+/// Error, triangles, and per part its mesh and material.
+type PartsLod = (f32, u32, Vec<(Mesh, Material)>);
+
 /// A [`TreeModel`] off the main thread, before its meshes and materials are assets.
 pub struct TreeParts {
     pub name: String,
     pub stand: TreeStand,
-    /// Error, triangles, and per part its mesh and material.
-    lods: Vec<(f32, u32, Vec<(Mesh, Material)>)>,
+    lods: Vec<PartsLod>,
     pub shape: TreeShape,
     pub measured: CanopySpecies,
 }

@@ -27,7 +27,7 @@ impl Variants {
             out.kinds.extend((0..weights.len()).map(|m| (s, Some(m))));
             out.species.push((first, weights));
         }
-        (out.kinds.len() <= usize::from(u16::MAX)).then_some(out)
+        u16::try_from(out.kinds.len()).is_ok().then_some(out)
     }
 
     /// By kind: its species and which of its models.
