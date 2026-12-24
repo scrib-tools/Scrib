@@ -577,7 +577,7 @@ pub(crate) fn add(app: &mut bevy_app::App) {
         apply_ambient
             .in_set(AiAmbientSystems::Edges)
             .before(crate::script_ai::apply_script_pushes)
-            .before(crate::directive_drive::drive_directives)
+            .before(sf_people_bevy::directive_drive::DirectiveSystems)
             .run_if(resource_exists::<sf_sky_bevy::GameClock>),
     );
 }

@@ -26,7 +26,7 @@ use tes3::esp::Creature;
 use super::directive_drive_tests::{HZ, spawn, stack};
 use super::drive_tests::{SPEED, home, nav_ws};
 use crate::directive_drive::DirectiveDrive;
-use crate::in_view::{AiViewer, View};
+use sf_people_bevy::in_view::{AiViewer, View};
 use crate::link_cross::LinkCrossStats;
 use crate::walkers::WalkerContent;
 

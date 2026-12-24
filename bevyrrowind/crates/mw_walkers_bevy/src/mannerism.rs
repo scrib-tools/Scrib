@@ -47,7 +47,7 @@ use sf_world_bevy::coords::WorldPosOf;
 
 use crate::ambient::{AmbientShelters, roof_query};
 use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, host_hidden_magnitudes, notices, seen_player, sight_window};
-use crate::in_view::AiViewer;
+use sf_people_bevy::in_view::AiViewer;
 use sf_people_bevy::body_lost::BodyLost;
 use sf_people_bevy::performer::{HostSystems, Part, WalkerBody};
 use sf_people_bevy::standing::{self, How};

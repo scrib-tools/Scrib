@@ -9695,6 +9695,7 @@ name = "sf_people_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_camera",
  "bevy_ecs",
  "bevy_log",
  "bevy_math",
@@ -9709,6 +9710,8 @@ dependencies = [
  "sf_anim_graph",
  "sf_bake",
  "sf_calendar",
+ "sf_camera_bevy",
+ "sf_combat_bevy",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",

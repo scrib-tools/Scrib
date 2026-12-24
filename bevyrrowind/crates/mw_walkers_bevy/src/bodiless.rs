@@ -68,7 +68,7 @@ use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, Placemen
 use sf_world_bevy::{ActiveWorldspace, PlacementSpawners, Streaming, WorldOverlay};
 
 use crate::actor_index::ActorIndex;
-use crate::in_view::{AiViewer, InViewSettings, ViewRules};
+use sf_people_bevy::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{PromoteDoorSettings, Tier0World, ViewsEnv, WorldGraphEnv, default_radius_m, view_snapshot};
 use crate::poses::ResidentActors;
 

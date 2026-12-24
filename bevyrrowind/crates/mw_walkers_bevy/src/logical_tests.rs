@@ -9,7 +9,7 @@ use sf_nav::{DoorState, GridBackend, GridCell, GridConfig, LinkFlags, NavBackend
 use sf_world::{DoorLink, LinkEnd, LinkId, Location, PlacementId, WorldspaceId};
 
 use super::{ViewsEnv, WorldGraphEnv, WorldView};
-use crate::in_view::{View, ViewRules};
+use sf_people_bevy::in_view::{View, ViewRules};
 
 /// Walk speed, m/s.
 const SPEED: f32 = 2.0;
@@ -274,7 +274,7 @@ mod game {
 
     use crate::directive_drive::DirectiveDrive;
     use crate::directives::AiPackageExtras;
-    use crate::in_view::{AiViewer, View};
+    use sf_people_bevy::in_view::{AiViewer, View};
     use crate::logical::{Tier0Counts, Tier0Tick, proof_line};
     use crate::walkers::Walker;
     use crate::walkers::test_harness::{app_with, spawn_wanderer};

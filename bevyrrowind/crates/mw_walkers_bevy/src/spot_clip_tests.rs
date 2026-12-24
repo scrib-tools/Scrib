@@ -134,7 +134,7 @@ fn a_greeting_a_light_and_a_death_end_the_clip() {
             }
         }
     };
-    app.add_systems(FixedUpdate, asks.after(crate::performer::ask_hands).after(crate::directive_drive::drive_directives).before(sf_people_bevy::performer::HostSystems::Activity));
+    app.add_systems(FixedUpdate, asks.after(crate::performer::ask_hands).after(sf_people_bevy::directive_drive::DirectiveSystems).before(sf_people_bevy::performer::HostSystems::Activity));
     run_activity(&mut app, NPC, "t.peer");
     assert!(until(&mut app, 15, |app| clip(app, npc).is_some_and(|c| c.1)), "{:?}", results(&app));
     let greet = BodyAsk { strength: Strength::Borrow, needs: Channels::POSE, keeps: Channels::NONE };

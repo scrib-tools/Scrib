@@ -362,7 +362,7 @@ fn who_greets_nobody_is_read_on_full_updates_only() {
                 w.2 += bodies;
             })
             .after(GreetSystems::Apply)
-            .before(crate::directive_drive::drive_directives),
+            .before(sf_people_bevy::directive_drive::DirectiveSystems),
         ),
     );
     let all = [1, 2, 3].map(|key| npc(&mut app, key, 30.0, vec![]));

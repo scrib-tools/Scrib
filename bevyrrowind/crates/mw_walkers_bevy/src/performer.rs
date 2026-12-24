@@ -83,7 +83,7 @@ impl Plugin for PerformerPlugin {
             (HostSystems::Activity, HostSystems::Slot, HostSystems::Lamp, HostSystems::Errand, HostSystems::Gesture)
                 .chain()
                 .in_set(ControllerSystems::Drive)
-                .after(crate::directive_drive::drive_directives)
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
                 .before(NavSystems::Corridor),
         )
         .add_systems(
@@ -92,7 +92,7 @@ impl Plugin for PerformerPlugin {
                 .in_set(ControllerSystems::Drive)
                 .after(crate::reaction::ReactionSystems::React)
                 .before(crate::greeting::GreetSystems::Decide)
-                .before(crate::directive_drive::drive_directives),
+                .before(sf_people_bevy::directive_drive::DirectiveSystems),
         )
         .add_systems(
             PostUpdate,

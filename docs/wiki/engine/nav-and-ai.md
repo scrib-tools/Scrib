@@ -86,7 +86,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   wanderers over the resident navmesh via `NavCorridor` (`walkers.rs:703`), recording decisions into `AiTraces`
   (`AiActor` from `CharacterPlacement`), and falling back to PGRD polyline `PathFollower` walks only for fliers/swimmers
   or unbaked cells (`PathWalkScaffold` removed in MA3).
-  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`mw_walkers_bevy/src/follow.rs`; pace and
+  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`sf_people_bevy/src/follow.rs`; pace and
   speed `sf_ai/src/follow.rs`, tunables `ai.follow.*` in `sf_ai_bevy/src/follow.rs`): stands within 3.66 m and turns to them, runs past
   6.43 m and as long as the leader is faster than its walk, at most 7.5 m/s; the second follower on 2.74 m farther out. Beside a leader who stands it
   stops early by its glide and keeps its place (`Following::holds`), so the next one behind does not push it on. The corridor
@@ -108,7 +108,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   not `over`; no fare either), and one a script hid (`hidden.rs`); hidden on the way, they are left at the landing without a body.
   A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
   for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
-  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is
+  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`sf_people_bevy/src/directive_drive.rs`) without its range: it stands once the one it leads is
   over `ai.escort.wait_m` (6.43 m plus half its size) behind, goes on within `ai.escort.resume_m` (3.57 m), waits when the place is in
   another worldspace (no doors), and finishes at the place with them near. At tier 0 it holds while it leads a player.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
@@ -241,7 +241,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   queue on `ViewsEnv` (the `AiViewer` frusta in the active worldspace, `NavMeshes` nearest) and moves each placed
   body (position, zero velocity, `Mover::snap`, corridor goal cleared, wander re-chosen, `GoTo` restarted); a
   placement in another worldspace puts the state back (AI10c3 moves bodies). A marked body stays rendered where it
-  stood: `drive` stands it first (`walkers.rs:809`), `drive_directives` skips it (`directive_drive.rs:318`); script
+  stood: `drive` stands it first (`walkers.rs:809`), `drive_directives` skips it (`sf_people_bevy/src/directive_drive.rs`); script
   pushes and late packages `wake` it; a script push to a bodiless tier-0 actor lands on its stored stack (MA2c3a,
   `script_ai.rs` `apply_script_pushes`), and a dead actor reads `GetCurrentAIPackage` -1 (`clear_dead_runs`); the reads' `AiRuns` ride saves as `mw/ai_runs`
   (MA2c3b, `mw_saves_bevy` `AiRunsSave`).

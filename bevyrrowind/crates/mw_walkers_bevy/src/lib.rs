@@ -8,7 +8,7 @@
 //! actor's routine and walks it back to its post (`AI8i`). `noise_emitters`: the player's footsteps and landings
 //! as noise NPCs hear (`AI8c2`). `visibility`: the player's sneak stance and stealth stats as NPC
 //! sight reads them (`MA18`). `directives`: record AI packages onto each new actor's directive stack (`MA2d1`);
-//! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
+//! `directive_drive`: what Morrowind fills in for the engine's drive of the serving directive (`sf_people_bevy::directive_drive`, `MA2d2`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
 //! `script_fights`: `StartCombat` and `StopCombat` as hostilities.
 //! `sf_people_bevy::activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
@@ -16,7 +16,7 @@
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
 //! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
-//! `in_view`: the tier allocator's `AiInView` from each player's `AiViewer` frustum (`MA20a`).
+//! `sf_people_bevy::in_view`: the tier allocator's `AiInView` from each player's `AiViewer` frustum (`MA20a`).
 //! `greeting`: NPCs greet the player, `OpenMW`'s greeting machine from `mw_ai` acted on (`MA4c2`).
 //! `logical`: the tier-0 envs (`AI10c2`): routes over the worldspace graph, views and navmesh snap for promotion.
 //! `poses`: an actor's moved body keeps its pose across its cell's unload, through the placement overlay (`AI10c3a`);
@@ -41,14 +41,12 @@ pub mod door_openers;
 pub mod door_pass;
 pub mod fight_sight;
 pub mod flee_rating;
-mod follow;
 pub mod follow_doors;
 pub mod follow_ends;
 pub mod greeting;
 pub mod hidden;
 pub mod head_track;
 pub mod hurt;
-pub mod in_view;
 pub mod item_surfaces;
 pub mod labels;
 pub mod lamp_round;
@@ -56,7 +54,6 @@ pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
 pub mod mannerism;
-mod mesh_memo;
 pub mod moves;
 pub mod nav;
 pub mod nav_tiles;

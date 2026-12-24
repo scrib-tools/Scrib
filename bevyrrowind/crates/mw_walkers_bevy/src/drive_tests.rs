@@ -273,7 +273,7 @@ fn a_standing_walker_asks_the_navmesh_once() {
             still += 1;
         } else if let Some(last) = spot.replace(stood) {
             assert_eq!(asked(&app), before + 1);
-            assert!(last.delta_f32(stood).length() > crate::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
+            assert!(last.delta_f32(stood).length() > sf_people_bevy::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
         }
     }
     assert!(still > 1000 && asked(&app) > 100, "{still} ticks asked nothing, {} asked", asked(&app));

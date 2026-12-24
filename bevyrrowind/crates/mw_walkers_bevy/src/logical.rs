@@ -89,7 +89,7 @@ use crate::directive_drive::DirectiveDrive;
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::door_openers::{DoorOpeners, Opener};
 use crate::greeting::PARALYZE;
-use crate::in_view::{AiViewer, InViewSettings, View, ViewRules, actor_sphere, sees};
+use sf_people_bevy::in_view::{AiViewer, InViewSettings, ViewRules, WorldView, body_radius_m, seen_at, views_in};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::physics::Dead;
@@ -304,25 +304,12 @@ impl<'a, 'w> TierZeroOpeners<'a, 'w> {
 
 // --- Views and placing ------------------------------------------------------------------------
 
-/// One player's view this tick, in the worldspace its viewer stands in.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WorldView {
-    pub worldspace: WorldspaceId,
-    pub view: View,
-}
-
 /// The tick's views of the host's own viewers (every `AiViewer`: the local player's body), all in
 /// the active worldspace (`ActiveWorldspace`'s; `None` = the exterior, as `processing_range` reads
 /// it). A remote player's view will carry its own body's worldspace.
 pub fn view_snapshot<'v>(viewers: impl IntoIterator<Item = &'v AiViewer>, active: Option<&WorldspaceId>) -> Vec<WorldView> {
     let worldspace = active.cloned().unwrap_or_else(mw_world::ids::exterior);
-    viewers.into_iter().map(|v| WorldView { worldspace: worldspace.clone(), view: v.0 }).collect()
-}
-
-/// The radius the view test gives a mover's body: [`actor_sphere`]'s (half its height, or its
-/// capsule radius when wider). Feed it to [`ViewsEnv::body_radius`].
-pub fn body_radius_m(mover: &Mover) -> f32 {
-    actor_sphere(mover).1
+    views_in(viewers, &worldspace)
 }
 
 /// `sf_ai::PlayerViews` + `sf_ai::PromoteEnv` for promotion.
@@ -359,13 +346,6 @@ impl PlayerViews for ViewsEnv<'_> {
     }
 }
 
-/// Whether any of `views` in `at`'s worldspace [`sees`] a body of `radius_m` standing at `at`
-/// (the sphere centred `radius_m` above the feet point): [`ViewsEnv`]'s `seen_by_any`, also the
-/// door crossing's view test (`crate::link_cross`, `AI12e2`).
-pub(crate) fn seen_at(views: &[WorldView], rules: ViewRules, at: &Location, radius_m: f32) -> bool {
-    let centre = at.pos.offset(Vec3::Y * radius_m);
-    views.iter().filter(|v| v.worldspace == at.worldspace).any(|v| sees(&v.view, centre, radius_m, rules))
-}
 
 impl PromoteEnv for ViewsEnv<'_> {
     fn snap(&self, at: &Location) -> Option<Location> {
@@ -532,7 +512,7 @@ pub fn add(app: &mut App) {
                 crate::schedule_edges::apply_edges
                     .in_set(sf_ai_bevy::AiScheduleSystems::Edges)
                     .before(crate::script_ai::apply_script_pushes)
-                    .before(crate::directive_drive::drive_directives),
+                    .before(sf_people_bevy::directive_drive::DirectiveSystems),
             )
                 .run_if(resource_exists::<GameClock>),
         );

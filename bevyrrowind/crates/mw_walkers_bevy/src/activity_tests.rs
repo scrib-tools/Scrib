@@ -1331,7 +1331,7 @@ fn who_is_asked_for_nothing_costs_no_body() {
         FixedUpdate,
         (
             (|now: SystemChangeTick, mut before: ResMut<BeforeActivities>| before.0 = now.this_run())
-                .after(crate::directive_drive::drive_directives)
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
                 .before(sf_people_bevy::performer::HostSystems::Activity),
             (|now: SystemChangeTick, before: Res<BeforeActivities>, bodies: Query<Ref<WalkerBody>>, mut writes: ResMut<BodyWrites>| {
                 writes.0 += bodies.iter().filter(|b| b.last_changed().is_newer_than(before.0, now.this_run())).count();

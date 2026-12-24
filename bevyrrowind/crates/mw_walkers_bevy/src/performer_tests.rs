@@ -87,8 +87,8 @@ fn the_hosts_run_in_the_documented_order() {
     use crate::walkers::Walker;
     assert!(before(ReactionSystems::React, ask_hands));
     assert!(before(ask_hands, GreetSystems::Decide));
-    assert!(before(GreetSystems::Apply, directive_drive::drive_directives));
-    assert!(before(directive_drive::drive_directives, activity::drive_activities::<Walker, directive_drive::PackageEnds>));
+    assert!(before(GreetSystems::Apply, sf_people_bevy::directive_drive::drive_directives::<directive_drive::MwRoutines>));
+    assert!(before(sf_people_bevy::directive_drive::drive_directives::<directive_drive::MwRoutines>, activity::drive_activities::<Walker, directive_drive::PackageEnds>));
     assert!(before(activity::drive_activities::<Walker, directive_drive::PackageEnds>, slot_use::drive_slot_uses::<Walker, WalkerActivity>));
     assert!(before(slot_use::drive_slot_uses::<Walker, WalkerActivity>, ask_slots));
     assert!(before(ask_slots, lamp_round::drive_lamp_uses));

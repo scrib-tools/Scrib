@@ -168,7 +168,7 @@ only when no stack exists yet (`directives.rs` 378-436), so the seed call happen
   topmost `Record` or `Schedule` entry, below everything else** (scripts, quests, fights keep OpenMW's rules). A
   script push still cancels the pair (`cancelOther`), and the next edge brings the routine back.
 - **No vanilla travel-range rule on schedule walks.** A tier-2 `GoTo` whose target (goal, or its leg's door) is past
-  `mw.ai.travel.max_range_m` (102.4 m, OpenMW `isWithinMaxRange`) stands still (`directive_drive.rs` 699-706). A
+  `ai.travel.max_range_m` (102.4 m, OpenMW `isWithinMaxRange`) stands still (`directive_drive.rs` 699-706). A
   shopkeeper's home door across Balmora can be past that, so `Schedule`-source `GoTo`s skip the check; script
   `AiTravel` keeps it (vanilla).
 - **Patterns that tile the day.** In a gap the record directives serve again, and a tier-2 `StayNear` keeps the home it

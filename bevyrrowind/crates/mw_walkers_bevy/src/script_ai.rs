@@ -112,7 +112,7 @@ pub fn package_kind(kind: &DirectiveKind) -> Option<AiPackageKind> {
 
 /// What a stack served at the start of an AI tick (before it advanced).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Served {
+pub enum Served {
     Empty,
     /// Not empty, but nothing is served (another layer drives).
     Suspended,

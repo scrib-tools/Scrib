@@ -52,8 +52,8 @@ use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai_bevy::{AiActor, AiDirectives, AiEngaged, AiLogicalBody, AiSlotSettings, AiWalking, AiWary};
 use sf_character_bevy::Character;
 use sf_combat_bevy::npc::{NpcEngage, NpcSteer};
-use sf_controller::{Locomotion, LocomotionIntent};
-use sf_controller_bevy::{Dormant, MoveIntent, Mover, MoverParams};
+use sf_controller::LocomotionIntent;
+use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_ids::ActorKey;
 use sf_interaction_bevy::sf_interaction::{
     Granted, Hold, KindTag, Op, Request, SlotRef, SlotTerms, SlotUser, TagFilter, TagId, UserKey, VERB_OPEN, swing_sign,
@@ -66,6 +66,7 @@ use sf_world::PlacementId;
 
 use sf_people_bevy::performer::WalkerBody;
 use sf_people_bevy::slot_use::{npc_tags, point_in, priority_of};
+use sf_people_bevy::follow::brake_m;
 use crate::walkers::{WalkerContent, record_opens_doors};
 
 /// The swing doors NPCs never open (the adapter fills it: locked, trapped, or a door script that
@@ -215,14 +216,6 @@ fn path_crosses(door: &Doorway, feet: Vec3, corners: impl Iterator<Item = Vec3>,
         from = corner;
     }
     false
-}
-
-/// How far the mover glides once its intent stands: the speed over its braking velocity spring
-/// (exponential decay, `v * halflife / ln 2`, the upper bound of the critically damped spring).
-pub(crate) fn brake_m(params: &MoverParams, loco: &Locomotion) -> f32 {
-    let springs = &params.springs;
-    let halflife = springs.halflife_brake.unwrap_or(springs.halflife_velocity);
-    loco.motion.velocity.with_y(0.0).length() * halflife / std::f32::consts::LN_2
 }
 
 /// Stands the mover where it is, facing `at`.

@@ -325,7 +325,7 @@ pub(crate) fn add(app: &mut App) {
             GreetSystems::Apply
                 .in_set(ControllerSystems::Drive)
                 .after(GreetSystems::Decide)
-                .before(crate::directive_drive::drive_directives),
+                .before(sf_people_bevy::directive_drive::DirectiveSystems),
             GreetSystems::Hold.in_set(ControllerSystems::Drive).after(ReactionSystems::Apply),
         ),
     )

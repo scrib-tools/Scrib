@@ -31,7 +31,8 @@ use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage};
 
 use super::drive_tests::{SPEED, app_with, home, nav_ws, spawn_wanderer};
 use super::{ActorSpace, Walker};
-use crate::directive_drive::{DirectiveDrive, TRAVEL_END_TOLERANCE_M, TravelSettings, drive_directives};
+use crate::directive_drive::{DirectiveDrive, TravelSettings};
+use sf_people_bevy::directive_drive::{TRAVEL_END_TOLERANCE_M, drive_directives};
 use crate::directives::AiPackageExtras;
 use crate::greeting::GreetSystems;
 use sf_people_bevy::performer::HostSystems;
@@ -507,7 +508,7 @@ pub(super) fn body_writes(app: &App) -> usize {
 /// while what its directive asks of it stays, neither the stander's nor a wanderer's.
 #[test]
 fn who_stands_at_an_investigation_asks_and_writes_nothing() {
-    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives, HostSystems::Activity));
+    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives::<crate::directive_drive::MwRoutines>, HostSystems::Activity));
     let asked = |app: &App, e| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
     let (wanderer, _) = spawn(&mut app, 2, vec![]);
     let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);

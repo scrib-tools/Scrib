@@ -34,7 +34,7 @@ use sf_world_bevy::{
 };
 
 use super::{BodilessSpawns, follow_bodiless, spawn_bodiless};
-use crate::in_view::{AiViewer, View};
+use sf_people_bevy::in_view::{AiViewer, View};
 use crate::logical::{Tier0Transitions, enter_tier0};
 use crate::poses::{ActorPoseHook, ResidentActors};
 use crate::walkers::ActorSpace;

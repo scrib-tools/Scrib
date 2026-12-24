@@ -10,6 +10,7 @@ doctest = false
 
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
+bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
@@ -22,6 +23,9 @@ sf_ai_bevy.workspace = true
 sf_anim.workspace = true
 sf_anim_bevy.workspace = true
 sf_anim_graph.workspace = true
+sf_camera_bevy.workspace = true
+# Who has a fight does not walk with its company.
+sf_combat_bevy.workspace = true
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true

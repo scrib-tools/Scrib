@@ -27,6 +27,12 @@ Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy
   pot at a made-up workshop, a smith does not; a taken body ends the activity.
   Repaired with it: somebody without a walk speed of its own got slower every tick while carrying (errand, activity); not Morrowind's people.
 
+- Slice 5: `directive_drive`, `follow`, `in_view` (whom a player sees), `run_ops`, `mesh_memo`. A person walks to a place, investigates, leads,
+  follows, waits at a door while seen. `directive_drive::add::<R>`: `R: Routines` is all a game hands in (stack rules, wander, extras, locks,
+  its player, what scripts read); `()` is a game with none of it. Morrowind's is `MwRoutines` in `mw_walkers_bevy/src/directive_drive.rs`.
+  Order against it with the set `DirectiveSystems`. Tunables renamed, values the same: `mw.ai.travel.*` to `ai.travel.*`, `mw.ai.view.*` to
+  `ai.view.*` (an override under an old name no longer applies). Two tests of the engine crate over a made-up navmesh: two places in a row; a follower.
+
 One more needs: nothing new is content here.
 
 ## Tried
@@ -45,10 +51,10 @@ Slice 2 was green on clippy, 325 named tests and hakari. The tests that need the
 running game. `cargo deny` was not run (not installed).
 
 ## Next, in this order (cuts: `superfargoth/docs/specs/crate-splits.md` section 1)
-5. `directive_drive`: the wander (`mw_ai`) becomes a hook the game fills (`Routine` is its beginning).
-6. Proof: two made-up people with a routine in `sf_sample`, files only.
+6. Proof: two made-up people with a routine in `sf_sample`, files only. A person without a wander stands where a `StayNear` finds it and does not walk back to its
+   post: `impl Routines for ()` has nothing for that yet, the routine needs it (or a `GoTo` before each window).
 Merge `origin/main` before every slice: these files still change for version 1.
 
 ## Lines to add
 - CHANGELOG: "Engine crate `sf_people_bevy`: who has a person's body, hands that pick up, hold, use, put down and give things, errands with a thing, chairs drawn
-  out before sitting, stand-ins, using a seat or a bed, activities and the schedule windows that pick them (out of `mw_walkers_bevy`)."
+  out before sitting, stand-ins, using a seat or a bed, activities and the schedule windows that pick them, walking to places, following and leading (out of `mw_walkers_bevy`)."

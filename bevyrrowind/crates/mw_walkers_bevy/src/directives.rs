@@ -30,7 +30,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::discriminant;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_ecs::prelude::*;
@@ -56,7 +56,8 @@ use tes3::esp::{AiPackage, Creature, Npc};
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::poses::content_turn;
-use crate::post::{Placed, Spot};
+use crate::post::Placed;
+use sf_people_bevy::directive_drive::Spot;
 use crate::schedule_edges::seed_schedule;
 use crate::walkers::{ActorSpace, WalkerContent};
 
@@ -84,32 +85,8 @@ impl AiPackageExtras {
     }
 }
 
-/// [`MorrowindPolicy`] that also notes each repeat's new id (module docs): pass it to the
-/// stack's edits, then move what rides by id with [`Renewing::take`]'s pairs.
-#[derive(Debug, Default)]
-pub struct Renewing(Mutex<Vec<(DirectiveId, DirectiveId)>>);
-
-impl Renewing {
-    /// The (old, new) id of every repeat since the last call, in the order they repeated.
-    pub fn take(&self) -> Vec<(DirectiveId, DirectiveId)> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-}
-
-impl StackPolicy for Renewing {
-    fn push(&self, stack: &mut StackEdit<'_>, d: Directive) {
-        MorrowindPolicy.push(stack, d);
-    }
-
-    fn on_end(&self, stack: &mut StackEdit<'_>, ended: &Directive, end: DirectiveEnd) {
-        let newest = stack.iter().map(|d| d.id).max();
-        MorrowindPolicy.on_end(stack, ended, end);
-        // A renewal's id is fresh: above every id already on the stack.
-        if let Some(id) = stack.iter().map(|d| d.id).max().filter(|id| newest.is_none_or(|n| *id > n)) {
-            self.0.lock().unwrap_or_else(PoisonError::into_inner).push((ended.id, id));
-        }
-    }
-}
+/// Morrowind's stack rules, with the note of each repeat's new id (module docs).
+pub type Renewing = sf_people_bevy::directive_drive::Renewing<MorrowindPolicy>;
 
 /// Spawned character placements by base record (lowest placement id per record), the player,
 /// and the `AI_A` objects of [`PlacedObjects`] when given ([`Self::with_objects`]).

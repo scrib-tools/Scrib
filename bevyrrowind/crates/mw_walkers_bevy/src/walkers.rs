@@ -82,7 +82,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::coords::WorldPosOf;
 
-use crate::mesh_memo::{MeshMemo, MeshRevision};
+use sf_people_bevy::mesh_memo::{MeshMemo, MeshRevision};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::world::DeferredWorld;
 use sf_people_bevy::{HandLimits, Person};
@@ -493,7 +493,7 @@ fn add_activities(app: &mut App) {
     sf_people_bevy::activity::add::<Walker, crate::directive_drive::PackageEnds>(app);
     // LF-3: what a `Do` window's actors are at, before the directives serve it.
     sf_people_bevy::doing::add::<crate::doing::RecordFacts>(app);
-    app.configure_sets(FixedUpdate, sf_people_bevy::doing::DecideSystems.before(crate::directive_drive::drive_directives));
+    app.configure_sets(FixedUpdate, sf_people_bevy::doing::DecideSystems.before(sf_people_bevy::directive_drive::DirectiveSystems));
 }
 
 /// Mover and walker setup for a dressed character's base record.
@@ -888,7 +888,7 @@ fn terrain_missing(heights: &TerrainHeightsMap, ws: &WorldspaceId, pos: WorldPos
     clippy::too_many_lines,
     clippy::type_complexity
 )]
-fn drive(
+pub(crate) fn drive(
     time: Res<Time>,
     mut tick: ResMut<AiExecTick>,
     exec_settings: Option<Res<AiExecSettings>>,
@@ -943,7 +943,7 @@ fn drive(
         let walker = &mut *walker;
         // Somebody on post is not pushed off it: the others go round, as round a follower beside its leader. A reaction's
         // stands step aside, as before one had a post.
-        let beside_leader = directive.and_then(|d| d.following()).is_some_and(crate::follow::Following::holds);
+        let beside_leader = directive.and_then(|d| d.following()).is_some_and(sf_people_bevy::follow::Following::holds);
         let holds = (walker.driver.planner.keeps_post() || beside_leader) && body.driver(Channel::Pose) != Some(Part::Reaction);
         if avoider.holds != holds {
             avoider.holds = holds;
@@ -1113,7 +1113,7 @@ fn drive(
 /// [`NavCorridor`] had no active goal: pathgrid fallback walks, and navmesh stands holding the
 /// executor's facing.
 #[allow(clippy::type_complexity)]
-fn apply_held_intent(
+pub(crate) fn apply_held_intent(
     mut walkers: Query<
         (&Walker, &mut MoveIntent, Option<&sf_people_bevy::slot_use::WalkerSlotUse>, Option<&sf_people_bevy::activity::WalkerActivity>, &WalkerBody),
         (Without<Dormant>, Without<Held>),
@@ -1317,7 +1317,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     // NPCs turn their heads to the player (AN8b): the look target of their `AnimDrive`.
     crate::head_track::add(app, &db);
     // The tier allocator's `AiInView` from every player's view frustum (`MA20a`).
-    crate::in_view::add(app);
+    sf_people_bevy::in_view::add(app);
     let refused = sf_ai_bevy::load_perception_states(app.world_mut(), &db);
     if refused > 0 {
         warn!("walkers: {refused} perception records refused (out of range)");
@@ -1458,24 +1458,17 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         (
             // MA2c2: script AI pushes onto the stacks, before the drive serves them.
             crate::script_ai::apply_script_pushes
-                .before(crate::directive_drive::drive_directives)
+                .before(sf_people_bevy::directive_drive::DirectiveSystems)
                 .run_if(on_message::<crate::script_ai::ScriptAiPush>),
             // AI12e2: a body that crossed a door leaves for its arrival, bodiless (exclusive).
             crate::link_cross::cross_bodies
-                .after(crate::directive_drive::drive_directives)
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
                 .run_if(on_message::<sf_ai_bevy::AiLinkCrossed>),
             // MA2c3a: the dead run no package (`GetCurrentAIPackage` -1).
             crate::script_ai::clear_dead_runs
-                .after(crate::directive_drive::drive_directives)
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
                 .run_if(any_match_filter::<Added<crate::physics::Dead>>),
-            crate::follow_ends::settle_ends.after(crate::directive_drive::drive_directives),
-            // MA2d2: the directive stack's serving directive, between the reactions and the wander.
-            crate::directive_drive::drive_directives
-                .in_set(ControllerSystems::Drive)
-                .after(NavSystems::Publish)
-                .after(crate::reaction::ReactionSystems::React)
-                .before(drive)
-                .before(NavSystems::Corridor),
+            crate::follow_ends::settle_ends.after(sf_people_bevy::directive_drive::DirectiveSystems),
             // AI27e: a free-time `Use` (the lamp round): walk to the lamp, relight, finish; after
             // the directives serve and before the wander, which it pauses while it walks.
             crate::lamp_round::drive_lamp_uses
@@ -1492,10 +1485,6 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             apply_held_intent
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
-                .before(crate::reaction::ReactionSystems::Apply),
-            crate::follow::face_leaders
-                .in_set(ControllerSystems::Drive)
-                .after(apply_held_intent)
                 .before(crate::reaction::ReactionSystems::Apply),
             // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
             // corridor and the held intents, whose walk it overrides while it waits).
@@ -1532,7 +1521,7 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         add_exec_tunables(app);
     }
     add_wander_tunables(app);
-    crate::directive_drive::add_travel_tunables(app);
+    crate::directive_drive::add(app);
     crate::follow_doors::add(app);
     crate::hidden::add(app);
     sf_ai_bevy::add_follow_tunables(app);
@@ -1618,7 +1607,7 @@ pub const WANDER_POST_WAIT_MAX_S: Def<f32> = def!(float "mw.ai.wander.post_wait_
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The wander drive's live tunables (`mw.ai.wander.*`) and its `GoTo` executor's (`mw.ai.travel.*`).
+/// The wander drive's live tunables (`mw.ai.wander.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &WANDER_WALK_BACKSTOP_MULT,
     &WANDER_WALK_SLACK_S,
@@ -1627,11 +1616,6 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WANDER_GIVE_UP_PAUSE_JITTER_S,
     &WANDER_POST_M,
     &WANDER_POST_WAIT_MAX_S,
-    // MA2d2: the `GoTo` executor (`crate::directive_drive`).
-    &crate::directive_drive::TRAVEL_END_TOLERANCE_M,
-    &crate::directive_drive::TRAVEL_FINISH_S,
-    &crate::directive_drive::TRAVEL_MAX_RANGE_M,
-    &crate::directive_drive::TRAVEL_RETRY_S,
     // AI12f: promotion's door approaches (`crate::logical`).
     &crate::logical::PROMOTE_DOOR_RADIUS_M,
     // AI14h: the `ai.use` verb's default radius (`crate::use_verb`).
@@ -2020,7 +2004,7 @@ fn graph_state(character: Option<&Character>, a: &Animator, lod: Option<&AnimLod
 /// that turned the motion aside), or nothing the mover hit (crowding, ORCA).
 /// `BEVYRROWIND_STRIDE_TRACE=1` logs each with the ground along the edge.
 #[derive(Resource, Default)]
-struct GiveUps {
+pub(crate) struct GiveUps {
     steep: u64,
     wall: u64,
     other: u64,

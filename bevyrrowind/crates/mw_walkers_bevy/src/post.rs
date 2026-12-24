@@ -9,21 +9,19 @@
 //!   its back to it ([`attend`]).
 
 use bevy_ecs::prelude::*;
-use mw_ai::packages::PackageExtra;
 use mw_ai::placed::PlacedActors;
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_ai::alloc::Pin;
-use sf_ai::{Directive, DirectiveKind, DirectiveSource};
 use sf_ai_bevy::{AiAwareness, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_controller::CharacterFrame;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_ids::ActorKey;
 use sf_stats_bevy::{StatTableRes, Stats};
-use sf_world::{Location, WorldspaceId};
+use sf_world::Location;
 
-use crate::directives::AiPackageExtras;
 use crate::head_track::{HeadCandidate, HeadTrackSettings, Tracker, host_hidden_magnitudes, seen_player, sight_window, tracks};
+use sf_people_bevy::directive_drive::Spot;
 use crate::light_inputs::LightRecords;
 use crate::physics::Dead;
 use crate::walkers::{ActorSpace, Walker};
@@ -32,43 +30,12 @@ use crate::walkers::{ActorSpace, Walker};
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Placed(pub PlacedActors);
 
-/// A place and the engine yaw somebody faces there.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Spot {
-    pub at: Location,
-    pub yaw: f32,
-}
-
 impl Placed {
     /// The placement of `actor`; `turn` is the content's ([`crate::poses::content_turn`]).
     pub(crate) fn spot(&self, actor: ActorKey, turn: bevy_math::Quat) -> Option<Spot> {
         let (space, pose) = self.0.get(actor)?;
         Some(Spot { at: Location::new(space.clone(), pose.pos), yaw: crate::poses::placement_yaw(pose.rotation, turn) })
     }
-}
-
-/// How far apart two notes of the same place may be, m.
-// tunables: const (numeric noise: the same point through f32 offsets from different origins)
-const SAME_SPOT_M: f32 = 0.01;
-
-impl Spot {
-    /// The yaw, if `at` is this place.
-    pub(crate) fn yaw_at(&self, at: &Location) -> Option<f32> {
-        let here = self.at.worldspace == at.worldspace && self.at.pos.delta_f32(at.pos).with_y(0.0).length() <= SAME_SPOT_M;
-        here.then_some(self.yaw)
-    }
-}
-
-/// The fixed place the served `d` keeps an actor in `space` at (module docs); `None`: where it first serves.
-pub(crate) fn kept<'a>(d: &'a Directive, extras: Option<&AiPackageExtras>, space: &WorldspaceId) -> Option<&'a Location> {
-    let (DirectiveKind::StayNear { .. } | DirectiveKind::Do(_)) = &d.spec.kind else { return None };
-    let (home, radius) = d.spec.kind.stay_near()?;
-    let fixed = match d.spec.source {
-        DirectiveSource::Schedule => true,
-        DirectiveSource::Record => matches!(extras.and_then(|e| e.get(d.id)), Some(PackageExtra::Post(_))),
-        _ => false,
-    };
-    (fixed && radius <= 0.0 && home.worldspace == *space).then_some(home)
 }
 
 /// Before the wander: who on post does not turn back to its yaw yet (module docs). The look is the head tracking's own rule
