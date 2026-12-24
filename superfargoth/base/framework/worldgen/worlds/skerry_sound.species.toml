@@ -5,8 +5,10 @@
 
 [params]
 # A smaller calibration sample than the declared one: a map this size has about a thousand tiles in all.
-"scatter.calib_area_ha" = { v = 100, unit = "ha", min = 10, max = 2000, source = "Guess" }
-"scatter.calib_tiles_max" = { v = 80, unit = "count", min = 50, max = 4000, source = "Guess" }
+"scatter.calib_tiles_max" = { v = 120, unit = "count", min = 50, max = 4000, source = "Guess" }
+# Each habitat has one leading tree; `rank` says which one yields where two would grow (here: to the
+# shore tree).
+"scatter.dominance" = { v = 4, unit = "ratio", min = 1, max = 16, source = "Guess" }
 # Few rock groups, each of many stones: see the tiers under [rocks].
 "scatter.rock.outcrop_parent_per_ha" = { v = 0.6, unit = "1/ha", min = 0, max = 50, source = "Guess" }
 "scatter.rock.talus_parent_per_ha" = { v = 6, unit = "1/ha", min = 0, max = 500, source = "Guess" }
@@ -17,6 +19,7 @@ parent_per_ha = { unit = "1/ha", min = 0, max = 100, source = "Guess" }
 cluster_sigma_m = { unit = "m", min = 2, max = 40, source = "Guess" }
 offspring_mean = { unit = "count", min = 1, max = 60, source = "Guess" }
 background_fraction = { unit = "ratio", min = 0, max = 0.5, source = "Guess" }
+rank = { unit = "ratio", min = 0, max = 1, source = "Guess" }
 size_shape = { unit = "ratio", min = 0.5, max = 6, source = "Guess" }
 size_min_m = { unit = "m", min = 0.2, max = 40, source = "Guess" }
 size_max_m = { unit = "m", min = 0.2, max = 40, source = "Guess" }
@@ -55,13 +58,14 @@ stems_per_ha = { v = 150, unit = "1/ha", min = 100, max = 600, source = "Guess" 
 [classes."temperate rainforest"]
 stems_per_ha = { v = 250, unit = "1/ha", min = 230, max = 540, source = "Reference(Andrews Forest, spruce-hemlock stand 230-540 stems/ha, U)" }
 
+# The canopy: one leading tree per habitat, apart by class and shore, with few strays (background_fraction).
 # The big tree of the wet slopes.
 [[species]]
 name = "tall_conifer"
 layer = "canopy"
 look = { shape = "cone", color = [0.13, 0.25, 0.16], trunk = 0.13, crown_from = 0.12 }
 size_law = "weibull"
-classes = ["temperate rainforest", "taiga", "temperate forest"]
+classes = ["temperate rainforest"]
 size_min_m = 5
 size_max_m = 38
 size_shape = 1.6
@@ -70,20 +74,21 @@ crown_b = 0.07
 parent_per_ha = 4
 cluster_sigma_m = 14
 offspring_mean = 12
-background_fraction = 0.2
+background_fraction = 0.05
+rank = 0.7
 shade_tolerance = 0.5
 tilt_jitter_deg = 3
 hat_slope_deg = [0, 0, 38, 50]
-hat_temperature_c = [0.5, 3, 7, 9.5]
-hat_moisture = [0.65, 0.85, 1, 1.2]
+hat_temperature_c = [0.5, 3, 8, 9.5]
+hat_moisture = [0.65, 0.8, 1, 1.2]
 
-# Small, in tight groups, up to the tree line.
+# High and cold: small, in tight groups, up to the tree line.
 [[species]]
 name = "narrow_conifer"
 layer = "canopy"
 look = { shape = "cone", color = [0.19, 0.31, 0.22], trunk = 0.11, crown_from = 0.05 }
 size_law = "reverse_j"
-classes = ["taiga", "temperate rainforest", "tundra"]
+classes = ["taiga", "tundra"]
 size_min_m = 3
 size_max_m = 18
 size_shape = 1.2
@@ -92,19 +97,19 @@ crown_b = 0.08
 parent_per_ha = 6
 cluster_sigma_m = 9
 offspring_mean = 14
-background_fraction = 0.15
+background_fraction = 0.05
 shade_tolerance = 0.4
 tilt_jitter_deg = 3
 hat_slope_deg = [0, 0, 40, 52]
-hat_temperature_c = [-3, -0.5, 3, 5.5]
+hat_temperature_c = [-3, -1, 3, 4]
 
-# First on open and thin ground, like a birch.
+# Dry, open ground by the coast, like a birch.
 [[species]]
 name = "pale_broadleaf"
 layer = "canopy"
 look = { shape = "ellipsoid", color = [0.45, 0.55, 0.25], trunk = 0.07, trunk_color = [0.78, 0.76, 0.70], crown_from = 0.35 }
 size_law = "weibull"
-classes = ["grassland", "woodland", "temperate forest", "temperate rainforest", "taiga"]
+classes = ["grassland", "woodland"]
 size_min_m = 4
 size_max_m = 18
 size_shape = 2
@@ -113,37 +118,39 @@ crown_b = 0.12
 parent_per_ha = 5
 cluster_sigma_m = 10
 offspring_mean = 14
-background_fraction = 0.2
+background_fraction = 0.05
+rank = 0.7
 shade_tolerance = 0.2
 tilt_jitter_deg = 3
 hat_slope_deg = [0, 0, 38, 50]
 hat_temperature_c = [1, 3.5, 9, 12]
-hat_moisture = [0.3, 0.42, 0.75, 1]
+hat_moisture = [0.3, 0.4, 0.7, 0.8]
 
-# Wide crowns on the low, gentle, not too wet ground.
+# Round crowns on the mild ground between the coast and the wet slopes. Wider crowns leave its class short of trees.
 [[species]]
 name = "round_broadleaf"
 layer = "canopy"
 look = { shape = "ellipsoid", color = [0.28, 0.42, 0.16], trunk = 0.08, crown_from = 0.28 }
 size_law = "weibull"
-classes = ["woodland", "temperate forest", "temperate rainforest"]
+classes = ["temperate forest"]
 size_min_m = 5
-size_max_m = 24
+size_max_m = 20
 size_shape = 2
-crown_a_m = 0.9
-crown_b = 0.17
+crown_a_m = 0.8
+crown_b = 0.12
 parent_per_ha = 3
-cluster_sigma_m = 16
+cluster_sigma_m = 9
 offspring_mean = 9
-background_fraction = 0.3
+background_fraction = 0.05
+rank = 0.7
 shade_tolerance = 0.4
 tilt_jitter_deg = 3
-hat_slope_deg = [0, 0, 22, 38]
-hat_temperature_c = [5.5, 7.2, 13, 17]
-hat_moisture = [0.48, 0.6, 0.82, 0.93]
-hat_altitude_m = [-10, 0, 220, 450]
+hat_slope_deg = [0, 0, 38, 50]
+hat_temperature_c = [4.5, 6.2, 13, 17]
+hat_moisture = [0.48, 0.6, 0.84, 0.93]
+hat_altitude_m = [-10, 0, 300, 450]
 
-# Along water only.
+# Along water only, where it leads.
 [[species]]
 name = "shore_broadleaf"
 layer = "canopy"
@@ -158,16 +165,17 @@ crown_b = 0.15
 parent_per_ha = 8
 cluster_sigma_m = 8
 offspring_mean = 16
-background_fraction = 0.1
+background_fraction = 0.05
 shade_tolerance = 0.3
 tilt_jitter_deg = 3
-hat_slope_deg = [0, 0, 20, 35]
-hat_water_distance_m = [0, 0, 40, 140]
+hat_slope_deg = [0, 0, 32, 44]
+hat_water_distance_m = [0, 0, 35, 60]
 
 # Under and between the trees.
 [[species]]
 name = "berry_shrub"
 layer = "understorey"
+look = { shape = "ellipsoid", color = [0.38, 0.20, 0.15] }
 size_law = "reverse_j"
 classes = ["woodland", "temperate forest", "temperate rainforest", "taiga"]
 size_min_m = 0.4
@@ -208,6 +216,7 @@ hat_slope_deg = [0, 0, 42, 55]
 [[species]]
 name = "tall_shrub"
 layer = "understorey"
+look = { shape = "ellipsoid", color = [0.55, 0.58, 0.16] }
 size_law = "weibull"
 classes = ["woodland", "temperate forest", "temperate rainforest"]
 size_min_m = 1.2
@@ -273,6 +282,7 @@ hat_slope_deg = [0, 0, 45, 60]
 [[species]]
 name = "tussock_grass"
 layer = "ground"
+look = { shape = "tuft", color = [0.72, 0.62, 0.34] }
 size_law = "weibull"
 classes = ["tundra", "taiga", "grassland", "woodland"]
 size_min_m = 0.3
@@ -294,6 +304,7 @@ hat_slope_deg = [0, 0, 40, 55]
 [[species]]
 name = "shore_reed"
 layer = "ground"
+look = { shape = "tuft", color = [0.66, 0.70, 0.50] }
 size_law = "weibull"
 size_min_m = 0.8
 size_max_m = 2.2
