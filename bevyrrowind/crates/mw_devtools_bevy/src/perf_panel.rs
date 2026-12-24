@@ -375,6 +375,13 @@ impl Plugin for PerfPanelPlugin {
     }
 }
 
+/// The frame rate the game is held against, `[median, p99]` ms ([`TARGET_MS`]).
+#[must_use]
+pub fn target_ms(world: &World) -> Option<[f32; 2]> {
+    let tunables = world.get_resource::<Tunables>()?;
+    Some(tunables.read(tunables.id_of(&TARGET_MS).ok()?))
+}
+
 fn shown(panel: Res<PerfPanel>) -> bool {
     panel.mode != PanelMode::Off
 }

@@ -76,6 +76,7 @@ use tes3::esp::{
     MiscItem, Probe, Reference, RepairItem, Weapon,
 };
 
+use crate::dialogue::item_memory::{self, ItemMemory};
 use crate::dialogue::{Rpg, RpgState, WorldSheets};
 use mw_rpg::{ATTR_RESTOCK, LevelledRoll, MwSheets, gold_as_001, initial_items};
 use mw_scripts_bevy::ActivePlacements;
@@ -307,10 +308,13 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
         match request.kind {
             TakeKind::Item => {
                 let mark = world.get_resource::<crate::item_drop::LooseMark>().copied();
-                let (removed, loose, marked) = world.get_resource::<WorldOverlay>().map_or((false, None, None), |o| {
+                let (removed, loose, marked, lay, unreadable) = world.get_resource::<WorldOverlay>().map_or((false, None, None, None, false), |o| {
                     let o = o.0.read().unwrap_or_else(PoisonError::into_inner);
                     let marked = mark.and_then(|m| Some((m, o.state(request.target, m.blob)?.to_vec())));
-                    (o.is_removed(request.target), o.state(request.target, LOOSE_STATE_OWNER).and_then(LooseItem::decode), marked)
+                    let blob = o.state(request.target, item_memory::STATE_OWNER);
+                    let lay = blob.and_then(ItemMemory::decode);
+                    let unreadable = blob.is_some() && lay.is_none();
+                    (o.is_removed(request.target), o.state(request.target, LOOSE_STATE_OWNER).and_then(LooseItem::decode), marked, lay, unreadable)
                 });
                 // The blob goes with the spawned placement (`PlacementOverlay::remove`): read it first.
                 if removed || take_placement(world, request.target).is_none() {
@@ -323,7 +327,11 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
                 };
                 let count = take_count(&world.resource::<ItemRecords>().0, &request.record, count);
                 let mut rpg = world.resource_mut::<Rpg>();
-                let item = give(&mut rpg.state, request.player, &request.record, count, attrs);
+                if unreadable {
+                    warn!("take {}: what its script remembered cannot be read, it starts afresh", request.record);
+                }
+                let memory = lay.or_else(|| rpg.placed_memory(request.target));
+                let item = give_remembering(&mut rpg, request.player, &request.record, count, attrs, memory.as_ref());
                 info!("take: {count} {item} from {} (now {})", request.record, rpg.state.pc.loadout.count(&item));
                 if let Some((mark, blob)) = marked {
                     (mark.back)(world, request.player, &item, &blob);
@@ -369,6 +377,23 @@ pub(crate) fn give(state: &mut RpgState, player: PlayerId, item: &RecordId, coun
     let command = RpgCommand::AddItem { holder: Holder::Player(player), item: item.clone(), count, attrs };
     if let Err(e) = state.pc.apply(command) {
         warn!("take {item}: {e:?}");
+    }
+    item
+}
+
+/// [`give`] for pieces whose script has a `memory` (`dialogue/item_memory.rs`): they become a stack of their own.
+fn give_remembering(rpg: &mut Rpg, player: PlayerId, item: &RecordId, count: u32, attrs: Attrs, memory: Option<&ItemMemory>) -> RecordId {
+    let counts = |rpg: &Rpg| rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.id, s.count)).collect::<HashMap<_, _>>();
+    let before = memory.map(|_| counts(rpg));
+    let item = give(&mut rpg.state, player, item, count, attrs);
+    let (Some(memory), Some(before)) = (memory, before) else { return item };
+    let grown = counts(rpg).into_iter().find(|(id, n)| before.get(id) != Some(n)).map(|(id, _)| id);
+    let own = match grown {
+        Some(id) if before.contains_key(&id) => rpg.state.pc.loadout.split(id, count).ok(),
+        id => id,
+    };
+    if let Some(stack) = own {
+        rpg.remember_stack(stack, memory);
     }
     item
 }
@@ -504,7 +529,8 @@ pub fn can_store(state: &RpgState, db: &RecordDb, key: ActorKey, record: &Record
 /// leave the stack (`Loadout::take`, attributes kept) and join an identical stack of `to` or
 /// start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
 /// add (count overflow) gives the pieces back to `from`. A shop's restock mark stays behind: a dead merchant's
-/// things are ordinary ones (sold on, they would be endless there). Returns the item and count that moved.
+/// things are ordinary ones (sold on, they would be endless there). What a player puts into a store is noted
+/// ([`crate::dialogue::PutIn`]) until the store holds none of it. Returns the item and count that moved.
 pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId, count: u32) -> Option<(RecordId, u32)> {
     if from == to || holder_mut(state, to).is_none() {
         return None;
@@ -521,6 +547,14 @@ pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId
         let source = holder_mut(state, from).expect("taken from above");
         let _ = source.loadout.add(taken.item, taken.count, taken.attrs);
         return None;
+    }
+    if let (Holder::Player(_), Holder::Actor(store)) = (from, to) {
+        state.put_in.note(store, gold_as_001(&taken.item));
+    }
+    if let Holder::Actor(store) = from
+        && state.inventories.get(&store).is_none_or(|s| s.loadout.count(&taken.item) == 0)
+    {
+        state.put_in.forget(store, &taken.item);
     }
     Some((taken.item, taken.count))
 }

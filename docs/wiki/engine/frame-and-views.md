@@ -88,7 +88,9 @@ and `BEVYRROWIND_NO_GPU_TIMERS=1` (bench without `RenderDiagnosticsPlugin`: ever
 switches (diagnostics and process wiring, read once at startup), not tunables (tunables T4).
 
 Tunables (T5a): `render.upscaling` (`off|taa|auto|native|dlaa|quality|balanced|performance|ultra-performance`; `--dlss` at
-`CommandLine`, alias `BEVYRROWIND_DLSS`; F4 sets it at the console layer) into `UpscalingSetting`; `render.bloom` and
+`CommandLine`, alias `BEVYRROWIND_DLSS`; F4 sets it at the console layer) into `UpscalingSetting`; `render.dlss.model`
+(`default|e|f|j|k|l|m`: which DLSS network runs, NVIDIA's own pick per mode by default; rebuilds the context live) into
+`DlssModel`; `render.bloom` and
 `render.bloom.intensity` (`--off bloom`) on `ViewQualityCamera` views. Prepasses and MSAA follow their consumers live
 (`sf_sky_bevy/src/quality.rs` `prepasses_follow_consumers`): depth + motion vectors for contact shadows, GTAO or a temporal
 resolve, normals for GTAO, MSAA off under GTAO or TAA/DLSS, else the view's `ViewPrepassBase` (`--prepass`); skipped on the

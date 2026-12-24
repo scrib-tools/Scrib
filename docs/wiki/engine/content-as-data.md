@@ -25,6 +25,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Who is where at what hour | `sf.ai.schedule`, `mw.ai.schedule_rule` | `schedules.ron` |
 | What there is to do in a kind of place, and which places are of that kind | `sf.ai.place`, `.offer_group`; `mw.ai.place_rule` | `places.ron` |
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
+| The bodies that walk, a navmesh each (size, step, slope, water, grain); bake after a change | `sf.nav.agent` | `nav_agents.ron` |
 | Who may mantle, vault, drop or jump at a navmesh link, and how far | `sf.ai.moves_of` | `moves.ron` |
 | Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |
 | The clip behind a slot | none (a table) | `bevyrrowind/base/animation/sources.ron` |
@@ -59,6 +60,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which music plays when (a mood: its folders and tracks, when, priority) | `sf.audio.music` | `music.ron` |
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
+| Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).

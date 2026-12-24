@@ -43,6 +43,8 @@ mod tests;
 #[cfg(test)]
 mod residency_tests;
 #[cfg(test)]
+mod range_table_tests;
+#[cfg(test)]
 mod shadows_tests;
 
 pub use assets::{SceneLoadError, SceneTableAsset, SceneTableLoader};

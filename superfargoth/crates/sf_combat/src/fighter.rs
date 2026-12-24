@@ -120,6 +120,9 @@ pub struct Probe {
     /// (the reach prefilter's bound, m), when the defender came nearest.
     pub dist: f32,
     pub reach: f32,
+    /// Where the blade was then, from the defender's feet, m: x to the attacker's left, y up, z beyond the defender as the
+    /// attacker sees it (negative: short of it).
+    pub blade: glam::Vec3,
 }
 
 impl Probe {

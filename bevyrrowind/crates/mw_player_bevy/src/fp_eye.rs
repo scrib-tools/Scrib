@@ -10,19 +10,20 @@ use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
 use bevy_math::{Affine3A, Vec3, Vec4};
 use bevy_transform::prelude::*;
-use mw_combat::sf_tunables::Def;
 use mw_game_core::player::PlayerBody;
 use mw_graphs::first_person::{FirstPersonBody, Part, builtin_first_person};
-use sf_action::{VIEW_FACING_TUNABLES, VIEW_SPRINT_CONE_DEG, VIEW_TURN_LIMIT_DEG};
-use sf_action_bevy::{ActionCharacter, ActionSystems};
+use sf_action::VIEW_FACING_TUNABLES;
 use sf_anim_bevy::{AnimSystems, Animator};
-use sf_camera::{BodyPart, EyeParams, ViewChoice};
-use sf_camera::eye::{RIG, TUNABLES};
+use sf_camera::{BodyPart, ViewChoice};
+use sf_camera::eye::TUNABLES;
 use sf_camera_bevy::{CameraSystems, EyeAnchor, EyeBody, PlayerCamera};
 use sf_character_bevy::{ArmsClips, ArmsReady};
-use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
 
 use crate::avatar::PlayerFeed;
+use crate::camera_tune::tune;
+#[cfg(test)]
+use {crate::camera_tune::tune_bodies as tune_facing, mw_combat::sf_tunables::Def, sf_action_bevy::ActionCharacter, sf_camera::EyeParams};
 
 /// The joints the eye goes by (`base/animation/first-person.ron`, a mod's layer over it).
 #[derive(Resource, Clone, Debug)]
@@ -39,37 +40,12 @@ impl BodyJoints {
 }
 
 pub(crate) fn add(app: &mut App, joints: &str) {
+    crate::camera_tune::add(app, crate::camera_tune::Part::Eye);
     app.insert_resource(BodyJoints::read(joints))
         .register_tunables(TUNABLES)
         .register_tunables(VIEW_FACING_TUNABLES)
-        .add_systems(FixedUpdate, tune_facing.before(ActionSystems::Step))
-        .add_systems(Update, (tune, near_plane).chain())
+        .add_systems(Update, near_plane.after(tune))
         .add_systems(PostUpdate, anchor.after(AnimSystems::Apply).before(CameraSystems::Rig));
-}
-
-/// The store's values onto every player camera (one spawned later too).
-fn tune(tunables: Option<Res<Tunables>>, mut cameras: Query<&mut PlayerCamera>) {
-    let on = tunables.as_ref().and_then(|t| t.id_of(&RIG).ok().map(|id| t.read(id))).unwrap_or(RIG.default_value());
-    let read = |d: &Def<f32>| tunables.as_ref().and_then(|t| t.id_of(d).ok().map(|id| t.read(id))).unwrap_or(d.default_value());
-    let eye = on.then(|| EyeParams::from_values(read));
-    for mut cam in &mut cameras {
-        if cam.params.eye != eye {
-            cam.params.eye = eye;
-        }
-    }
-}
-
-/// The store's `move.view.*` into every character's params, only where they differ. Read by the
-/// chooser alone, for commands that turn the body with the view.
-fn tune_facing(tunables: Option<Res<Tunables>>, mut characters: Query<&mut ActionCharacter>) {
-    let read = |d: &Def<f32>| tunables.as_ref().and_then(|t| t.id_of(d).ok().map(|id| t.read(id))).unwrap_or(d.default_value());
-    let (cone, limit) = (read(&VIEW_SPRINT_CONE_DEG).to_radians(), read(&VIEW_TURN_LIMIT_DEG).to_radians());
-    for mut c in &mut characters {
-        if (c.params.view_sprint_cone.to_bits(), c.params.view_turn_limit.to_bits()) != (cone.to_bits(), limit.to_bits()) {
-            c.params.view_sprint_cone = cone;
-            c.params.view_turn_limit = limit;
-        }
-    }
 }
 
 /// The rig's near plane on the player's camera in first person, closer looking down

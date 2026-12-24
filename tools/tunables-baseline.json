@@ -1,16 +1,16 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4440,
-    "T": 1187,
-    "C": 2542,
-    "?": 711
+    "rows": 4525,
+    "T": 1175,
+    "C": 2635,
+    "?": 715
   },
   "crates": {
     "bevyrrowind": {
       "T": 2,
       "?": 1,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/perf/cli.rs GPU_BUSY_PCT",
         "src/perf/cli.rs OTHER_CPU_LIMIT"
@@ -102,9 +102,9 @@
       ]
     },
     "mw_bake": {
-      "T": 21,
-      "?": 11,
-      "C": 27,
+      "T": 20,
+      "?": 9,
+      "C": 29,
       "tunables": [
         "src/census.rs MAX_BANDS",
         "src/census.rs MAX_SPAN",
@@ -122,7 +122,6 @@
         "src/nav.rs DEFAULT_SWIM_HEIGHT_SCALE",
         "src/nav.rs DOOR_FLOOR_SLACK",
         "src/nav.rs DOOR_HALF_DEPTH",
-        "src/nav.rs GeometryCache.heights",
         "src/nav.rs HEIGHT_BUDGET",
         "src/nav.rs MESH_BUDGET",
         "src/nav.rs TERRAIN_SPACING",
@@ -236,7 +235,7 @@
     "mw_effects": {
       "T": 5,
       "?": 0,
-      "C": 47,
+      "C": 48,
       "tunables": [
         "src/mgef.rs EFFECT_COUNT",
         "src/mgef.rs FIRE_DAMAGE",
@@ -259,7 +258,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 71,
+      "C": 73,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -292,7 +291,7 @@
     },
     "mw_interaction": {
       "T": 0,
-      "?": 1,
+      "?": 2,
       "C": 18,
       "tunables": []
     },
@@ -330,7 +329,7 @@
     "mw_player_bevy": {
       "T": 29,
       "?": 14,
-      "C": 9,
+      "C": 14,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -366,7 +365,7 @@
     "mw_records": {
       "T": 0,
       "?": 0,
-      "C": 1,
+      "C": 2,
       "tunables": []
     },
     "mw_rpg": {
@@ -381,14 +380,14 @@
     },
     "mw_rpg_bevy": {
       "T": 0,
-      "?": 11,
-      "C": 27,
+      "?": 12,
+      "C": 37,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 7,
+      "C": 9,
       "tunables": []
     },
     "mw_script": {
@@ -430,7 +429,7 @@
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 32,
+      "C": 37,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -553,7 +552,7 @@
     "sf_ai": {
       "T": 3,
       "?": 1,
-      "C": 128,
+      "C": 134,
       "tunables": [
         "src/directive.rs MAX_REACTIONS",
         "src/htn.rs SEARCH_DEPTH",
@@ -563,7 +562,7 @@
     "sf_ai_bevy": {
       "T": 3,
       "?": 4,
-      "C": 47,
+      "C": 50,
       "tunables": [
         "src/gizmos.rs LINE_STEP",
         "src/gizmos.rs RING_RADIUS",
@@ -767,7 +766,7 @@
     "sf_bake": {
       "T": 0,
       "?": 2,
-      "C": 6,
+      "C": 9,
       "tunables": []
     },
     "sf_bigworld": {
@@ -864,7 +863,7 @@
     "sf_character_bevy": {
       "T": 5,
       "?": 0,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/cloth.rs ClothSettings.simulate",
         "src/lib.rs AnimVarietySettings.enabled",
@@ -992,7 +991,7 @@
     "sf_crime_bevy": {
       "T": 0,
       "?": 0,
-      "C": 8,
+      "C": 7,
       "tunables": []
     },
     "sf_diag": {
@@ -1019,7 +1018,7 @@
     "sf_diag_bevy": {
       "T": 10,
       "?": 2,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/lib.rs DiagSettings.apply_transform",
         "src/lib.rs DiagSettings.exit_on_finish",
@@ -1036,7 +1035,7 @@
     "sf_effects": {
       "T": 6,
       "?": 1,
-      "C": 1,
+      "C": 4,
       "tunables": [
         "src/active.rs MAX_EFFECTS_PER_SOURCE",
         "src/standard.rs CostConsts.area_unit",
@@ -1126,13 +1125,13 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 129,
+      "C": 134,
       "tunables": []
     },
     "sf_interaction_bevy": {
       "T": 0,
       "?": 3,
-      "C": 7,
+      "C": 10,
       "tunables": []
     },
     "sf_level": {
@@ -1144,7 +1143,7 @@
     "sf_lod": {
       "T": 12,
       "?": 3,
-      "C": 3,
+      "C": 4,
       "tunables": [
         "src/build.rs FarBakeSettings.light_merge",
         "src/cluster.rs SimplifySettings.color_weight",
@@ -1233,23 +1232,17 @@
     "sf_nav": {
       "T": 3,
       "?": 1,
-      "C": 21,
+      "C": 22,
       "tunables": [
         "src/grid.rs MAX_TILE_CELLS",
         "src/types.rs MAX_AREAS",
         "src/types.rs MAX_CLASSES"
       ]
     },
-    "sf_nav_bake": {
-      "T": 0,
-      "?": 0,
-      "C": 1,
-      "tunables": []
-    },
     "sf_nav_bevy": {
       "T": 0,
-      "?": 5,
-      "C": 0,
+      "?": 8,
+      "C": 4,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1349,6 +1342,18 @@
       "T": 0,
       "?": 0,
       "C": 6,
+      "tunables": []
+    },
+    "sf_playtest": {
+      "T": 0,
+      "?": 0,
+      "C": 13,
+      "tunables": []
+    },
+    "sf_playtest_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 8,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1751,7 +1756,7 @@
     "sf_terrain": {
       "T": 18,
       "?": 10,
-      "C": 23,
+      "C": 24,
       "tunables": [
         "src/bake.rs TerrainBakeConfig.fill_height",
         "src/bake.rs TerrainBakeConfig.min_top_level",
@@ -1885,8 +1890,8 @@
     },
     "sf_ui_bevy": {
       "T": 16,
-      "?": 7,
-      "C": 4,
+      "?": 8,
+      "C": 5,
       "tunables": [
         "src/lib.rs UiSettings.classic_windows",
         "src/lib.rs UiSettings.high_contrast",
@@ -1915,7 +1920,7 @@
     "sf_ui_screens": {
       "T": 6,
       "?": 13,
-      "C": 54,
+      "C": 60,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
@@ -2007,7 +2012,7 @@
     "sf_water_bevy": {
       "T": 15,
       "?": 25,
-      "C": 107,
+      "C": 108,
       "tunables": [
         "src/lib.rs ClipmapSettings.displacement_range",
         "src/lib.rs ClipmapSettings.quads",

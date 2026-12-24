@@ -13,8 +13,8 @@
 //! - All active shadow draws run inside ONE [`RenderContext`] command encoder
 //!   ([`record_point_shadow_atlas`]):
 //!   1. Batched GPU preprocess (`allocate_uniforms`, `unpack_bins`, `early_gpu_preprocess`).
-//!   2. Static captures (0–4/frame) & moving-light faces (indirect drawing): `run_build_indirect_parameters`
-//!      + per-tile `RenderPass` (`LoadOp::Load`) with viewport/scissor clear quad + `shadow_phase.render`.
+//!   2. Static captures (0–4/frame) & moving-light faces (indirect drawing): `run_build_indirect_parameters_for_views`
+//!      + one `RenderPass` per atlas (`merge_passes`; off: per tile) (`LoadOp::Load`) with viewport/scissor clear quad + `shadow_phase.render`.
 //!   3. All active mover-only faces (`NoIndirectDrawing`, no GPU instance batches): **ONE single
 //!      `RenderPass`** over the Live Atlas (`LoadOp::Load`), emitting per-tile `set_viewport` +
 //!      `set_scissor_rect` + `textureLoad` depth-blit quad (`Static -> Live`) or clear quad +
@@ -70,7 +70,7 @@ use bevy_transform::components::{GlobalTransform, Transform};
 
 use crate::{
     record_allocate_uniforms_for_views, record_early_gpu_preprocess_for_views,
-    record_unpack_bins_for_views, run_build_indirect_parameters, BinUnpackingBindGroups,
+    record_unpack_bins_for_views, run_build_indirect_parameters_for_views, BinUnpackingBindGroups,
     BuildIndirectParametersBindGroups, ExtractedPointLight, LightEntity, MeshInputUniform,
     MeshUniform, PendingShadowQueues, PreprocessBindGroups, PreprocessPipelines, Shadow,
     ShadowView, SkipGpuPreprocess, UniformAllocationBindGroups, ALL_POINT_SHADOW_FACES,
@@ -107,6 +107,10 @@ pub struct PointShadowAtlasConfig {
     pub slope_bias: f32,
     /// Cap of the slope term in tile texels.
     pub slope_bias_max_texels: f32,
+    // superfargoth patch (own, O6: one pass for all atlas faces)
+    /// All faces drawn from clear share one compute pass and one render pass per atlas, instead of
+    /// one of each per face. Same draws in the same order; only the passes around them go.
+    pub merge_passes: bool,
 }
 
 impl Default for PointShadowAtlasConfig {
@@ -122,6 +126,7 @@ impl Default for PointShadowAtlasConfig {
             depth_bias_texels: 0.0,
             slope_bias: 0.0,
             slope_bias_max_texels: 0.0,
+            merge_passes: true,
         }
     }
 }
@@ -521,6 +526,7 @@ pub struct PointShadowAtlasGpu {
     active: bool,
     atlas_reallocated: bool,
     guard_texels: f32,
+    merge_passes: bool,
     soft_pcf_radius: f32,
     pcf_ref_tile_px: u32,
     /// superfargoth patch (own, shadow fix F8): `(depth texels, slope, slope cap texels)`.
@@ -720,6 +726,7 @@ impl PointShadowAtlasPrepare<'_, '_> {
         let static_size = cfg.static_size.clamp(512, max_dim);
         let live_size = cfg.live_size.clamp(512, max_dim);
         gpu.guard_texels = cfg.guard_texels.max(0.0);
+        gpu.merge_passes = cfg.merge_passes;
         gpu.soft_pcf_radius = cfg.soft_pcf_radius.clamp(0.0, ATLAS_MAX_PCF_RADIUS);
         gpu.pcf_ref_tile_px = cfg.pcf_ref_tile_px;
         gpu.tile_bias = (cfg.depth_bias_texels.max(0.0), cfg.slope_bias.max(0.0), cfg.slope_bias_max_texels.max(0.0));
@@ -1455,21 +1462,38 @@ pub fn record_point_shadow_atlas(params: PointShadowAtlasRenderParams, mut ctx: 
         );
     }
 
-    // 2. Static captures (0-4/frame) & indirect moving-lamp draws (need per-view indirect params
-    //    because `IndirectParametersBuffers` is global per phase).
-    for job in gpu.jobs.iter().filter(|j| !j.to_live || !j.mover_only) {
-        if let Ok((has_bg, skip_gpu, no_indirect)) = view_flags.get(job.view_entity)
-            && has_bg
-            && !skip_gpu
-            && !no_indirect
-            && let (Some(preprocess_pipelines), Some(build_indirect_parameters_metadata)) = (
-                preprocess_pipelines.as_deref(),
-                build_indirect_parameters_metadata.as_deref(),
-            )
-        {
-            run_build_indirect_parameters(
+    // 2. Static captures & indirect moving-lamp draws. Their indirect parameters are built first
+    //    (`IndirectParametersBuffers` is global per phase, each view owns a range of it).
+    // superfargoth patch (own, O6: one pass for all atlas faces): static captures share one compute
+    // and one render pass, live ones the next pair; unmerged, every face opens its own two. A
+    // frame that resizes many lamps draws 20 to 30 faces, and each pass costs its trackers' merge.
+    let indirect: Vec<&AtlasDrawJob> =
+        gpu.jobs.iter().filter(|j| !j.to_live || !j.mover_only).collect();
+    let (live, captures): (Vec<&AtlasDrawJob>, Vec<&AtlasDrawJob>) =
+        indirect.iter().copied().partition(|j| j.to_live);
+    let groups: Vec<&[&AtlasDrawJob]> = if gpu.merge_passes {
+        [captures.as_slice(), live.as_slice()].into_iter().filter(|g| !g.is_empty()).collect()
+    } else {
+        indirect.chunks(1).collect()
+    };
+    for jobs in groups {
+        let to_live = jobs[0].to_live;
+        if let (Some(preprocess_pipelines), Some(build_indirect_parameters_metadata)) = (
+            preprocess_pipelines.as_deref(),
+            build_indirect_parameters_metadata.as_deref(),
+        ) {
+            let views: Vec<RetainedViewEntity> = jobs
+                .iter()
+                .filter(|job| {
+                    view_flags
+                        .get(job.view_entity)
+                        .is_ok_and(|(has_bg, skip_gpu, no_indirect)| has_bg && !skip_gpu && !no_indirect)
+                })
+                .map(|job| job.retained)
+                .collect();
+            run_build_indirect_parameters_for_views(
                 &mut ctx,
-                job.retained,
+                &views,
                 build_indirect_params_bind_groups.as_deref(),
                 &pipeline_cache,
                 indirect_parameters_buffers.as_deref(),
@@ -1479,8 +1503,7 @@ pub fn record_point_shadow_atlas(params: PointShadowAtlasRenderParams, mut ctx: 
             );
         }
 
-        let target_view = if job.to_live { live_view } else { static_view };
-        let label = if job.to_live {
+        let label = if to_live {
             "point_shadow_atlas_live_indirect"
         } else {
             "point_shadow_atlas_static_capture"
@@ -1489,7 +1512,7 @@ pub fn record_point_shadow_atlas(params: PointShadowAtlasRenderParams, mut ctx: 
             label: Some(label),
             color_attachments: &[],
             depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                view: target_view,
+                view: if to_live { live_view } else { static_view },
                 depth_ops: Some(Operations {
                     load: LoadOp::Load,
                     store: StoreOp::Store,
@@ -1500,15 +1523,17 @@ pub fn record_point_shadow_atlas(params: PointShadowAtlasRenderParams, mut ctx: 
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        render_atlas_tile(
-            &mut render_pass,
-            job,
-            clear_pipeline,
-            blit_pipeline,
-            blit_bg,
-            &shadow_render_phases,
-            world,
-        );
+        for job in jobs {
+            render_atlas_tile(
+                &mut render_pass,
+                job,
+                clear_pipeline,
+                blit_pipeline,
+                blit_bg,
+                &shadow_render_phases,
+                world,
+            );
+        }
     }
 
     // 3. All active mover-only faces share ONE SINGLE `RenderPass` on the Live Atlas!

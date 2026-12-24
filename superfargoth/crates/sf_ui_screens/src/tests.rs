@@ -921,10 +921,21 @@ fn carry_hover_and_use_never_move_the_list() {
 /// The scrollbar: wide under the pointer; a drag and a press on its strip go anywhere in the list at once.
 #[test]
 fn carry_scrollbar_widens_drags_and_jumps() {
+    carry_scrollbar(1.0);
+}
+
+#[test]
+fn carry_scrollbar_drags_and_jumps_at_another_interface_size() {
+    carry_scrollbar(1.5);
+}
+
+fn carry_scrollbar(interface: f32) {
     use bevy::picking::events::PointerPress;
     use bevy::picking::pointer::PointerButton;
     let mut ui = Ui::new();
+    ui.world_mut().resource_mut::<UiSettings>().interface_scale = interface;
     let root = open_carry(&mut ui, 1000);
+    assert_eq!(ui.world().resource::<UiScale>().0.to_bits(), interface.to_bits());
     let track = with_class(&ui, root, "sf-carry-scroll")[0];
     let thumb = with_class(&ui, root, "sf-carry-scroll-thumb")[0];
     let width = |ui: &Ui| rect_of(ui, thumb).1.x - rect_of(ui, thumb).0.x;
@@ -2877,6 +2888,10 @@ fn collect_options(mut events: MessageReader<OptionsEvent>, mut out: ResMut<Opti
     out.0.extend(events.read().map(|e| e.change.clone()));
 }
 
+/// What closed screens cost.
+#[path = "tests_idle.rs"]
+mod idle;
+
 /// The options screen's description pane.
 #[path = "tests_options_pane.rs"]
 mod options_pane;
@@ -4709,6 +4724,8 @@ mod all_tests {
 #[path = "tests_wear_drag.rs"]
 mod wear_drag;
 
+#[path = "tests_legend.rs"]
+mod tests_legend;
 #[path = "tests_chargen.rs"]
 mod tests_chargen;
 #[path = "tests_craft.rs"]
@@ -4723,5 +4740,9 @@ mod tests_sheet;
 mod tests_standing;
 #[path = "tests_map.rs"]
 mod tests_map;
+#[path = "tests_setup.rs"]
+mod tests_setup;
 #[path = "tests_stick.rs"]
 mod tests_stick;
+#[path = "tests_pad.rs"]
+mod tests_pad;

@@ -520,7 +520,7 @@ pub fn add(app: &mut App) {
                     step_tier0,
                     after_step,
                     crate::bodiless::follow_bodiless,
-                    crate::bodiless::spawn_bodiless,
+                    crate::bodiless::spawn_bodiless.run_if(crate::bodiless::has_picks),
                     crate::bodiless::report_bodiless,
                 )
                     .chain()

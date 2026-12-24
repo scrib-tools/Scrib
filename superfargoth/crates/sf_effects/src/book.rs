@@ -15,7 +15,7 @@ use crate::active::{SourceClass, SourceRef};
 use crate::casting::Casting;
 use crate::def::Tag;
 use crate::op::EffectList;
-use crate::trigger::Trigger;
+use crate::trigger::{Trigger, When};
 
 /// The world clock in game minutes since the game started: what power recharges count. A
 /// view of the host's one clock (`sf_ids::GameInstant`, clock.md), rounded down; the same
@@ -142,6 +142,7 @@ pub enum SourceTableError {
 pub struct SourceTable {
     defs: Vec<SourceDef>,
     index: BTreeMap<RecordId, usize>,
+    timed: bool,
 }
 
 impl SourceTable {
@@ -153,7 +154,13 @@ impl SourceTable {
                 return Err(SourceTableError::Duplicate(def.id.clone()));
             }
         }
-        Ok(Self { defs, index })
+        let timed = defs.iter().flat_map(|d| &d.triggers).any(|t| matches!(t.on, When::Every(_)));
+        Ok(Self { defs, index, timed })
+    }
+
+    /// Some source has an `Every` trigger: a host without any asks nobody ([`crate::every`]).
+    pub fn has_every(&self) -> bool {
+        self.timed
     }
 
     /// The source of `id`.

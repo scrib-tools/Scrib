@@ -29,7 +29,7 @@ use super::Rpg;
 use super::global_scripts::ScriptLocals;
 use super::local_scripts::PLAYER_HOLDER;
 
-const ON_PC_EQUIP: &str = "onpcequip";
+pub(super) const ON_PC_EQUIP: &str = "onpcequip";
 const PC_SKIP_EQUIP: &str = "pcskipequip";
 
 /// What the script of a used item did with the use.

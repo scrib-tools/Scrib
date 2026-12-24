@@ -18,7 +18,8 @@
 //!   unload = detach ([`Stage::Deactivate`] budget). The budgets are shared with the cells' stages
 //!   of the same frame (cells first; a product still gets one item a frame) and multiplied in
 //!   burst mode. A fetch that found nothing to attach (`attach = false`) holds the
-//!   tile with no main-thread work at either end.
+//!   tile with no main-thread work at either end. A held tile whose content turns up later (it was
+//!   being made: [`crate::Scheduler::product_late`]) joins the attach queue from there.
 //! - **Planning** runs per worldspace, when an anchor in it entered another tile of any of its grids
 //!   (now or lookahead), its anchors changed (a door prefetch, a ghost), or the config changed: a
 //!   step in the street never plans the houses behind the doors near it again (BG-497). Between
@@ -226,11 +227,13 @@ pub(crate) struct GridProduct {
     seq: u64,
     /// Tiles looked at by plans since the start (diagnostics, tests).
     visited: u64,
+    /// Ticks that planned any worldspace again ([`crate::Scheduler::product_plans`]).
+    plans: u64,
 }
 
 impl GridProduct {
     pub fn new(config: ProductConfig, grids: ProductGrids) -> Self {
-        Self { config, grids, worlds: BTreeMap::new(), counts: ProductCounts::default(), queue: Vec::new(), events: ProductEvents::default(), seq: 0, visited: 0 }
+        Self { config, grids, worlds: BTreeMap::new(), counts: ProductCounts::default(), queue: Vec::new(), events: ProductEvents::default(), seq: 0, visited: 0, plans: 0 }
     }
 
     pub fn set_config(&mut self, config: ProductConfig) {
@@ -250,6 +253,16 @@ impl GridProduct {
 
     pub fn phase(&self, tile: &ProductTile) -> Option<TilePhase> {
         self.worlds.get(&tile.ws)?.tiles.get(&(tile.grid, tile.x, tile.z)).map(|s| s.phase)
+    }
+
+    /// How urgent the tile was in its worldspace's last plan: (anchor class, meters), the smaller the
+    /// sooner.
+    pub fn rank(&self, tile: &ProductTile) -> Option<(u8, f32)> {
+        self.worlds.get(&tile.ws)?.tiles.get(&(tile.grid, tile.x, tile.z)).map(|s| (s.class, s.priority))
+    }
+
+    pub fn plans(&self) -> u64 {
+        self.plans
     }
 
     pub fn tiles(&self) -> impl Iterator<Item = (ProductTile, TilePhase)> {
@@ -287,6 +300,7 @@ impl GridProduct {
             plan.world(ws, &mut w.tiles, self.grids.of(ws), anchors);
         }
         if planned {
+            self.plans += 1;
             self.rebuild_queue();
         }
         // Left for good: no anchor, and its last tile is gone.
@@ -311,6 +325,11 @@ impl GridProduct {
             }
             _ => false,
         }
+    }
+
+    /// A held tile has something to attach after all. False for one that isn't held (dropped meanwhile).
+    pub fn late(&mut self, tile: &ProductTile) -> bool {
+        self.enter(tile, TilePhase::Held, TilePhase::Attaching)
     }
 
     /// Runs `work` on the attach ([`Stage::Activate`]) or detach ([`Stage::Deactivate`]) queue while
@@ -487,10 +506,11 @@ impl Plan<'_> {
     /// A tile some anchor keeps.
     fn wanted(&mut self, slot: &mut Slot, want: Want) {
         match slot.phase {
-            TilePhase::Queued | TilePhase::Fetching | TilePhase::Attaching => {}
+            // A held one too: what makes its content goes by the rank.
+            TilePhase::Queued | TilePhase::Fetching | TilePhase::Attaching | TilePhase::Held => {}
             // Not detached yet: back in the band, it simply stays.
             TilePhase::Detaching => slot.enter(TilePhase::Attached, self.counts),
-            TilePhase::Attached | TilePhase::Held => return,
+            TilePhase::Attached => return,
         }
         slot.class = want.class;
         slot.priority = want.priority;

@@ -1,17 +1,18 @@
 //! The builtin strings have a line for every fixed word of the stock screens (`sf_ui_screens` `stock_words.rs`).
 
-use sf_ui_screens::{ScreenLabels, ServiceLabels};
+use sf_ui_screens::{LegendLabels, ScreenLabels, ServiceLabels};
 
 /// Checked: the line is there and has what the screen fills in. What it says is the file's.
 #[test]
 fn every_stock_word_has_its_line() {
     let strings = mw_controls_bevy::strings();
-    let (screens, services) = (ScreenLabels::default(), ServiceLabels::default());
-    let (mut said_screens, mut said_services) = (screens.clone(), services.clone());
+    let (screens, services, legend) = (ScreenLabels::default(), ServiceLabels::default(), LegendLabels::default());
+    let (mut said_screens, mut said_services, mut said_legend) = (screens.clone(), services.clone(), legend.clone());
     said_screens.localize(&strings.0);
     said_services.localize(&strings.0);
-    let said = said_screens.words().into_iter().chain(said_services.words());
-    for ((id, english), (_, said)) in screens.words().into_iter().chain(services.words()).zip(said) {
+    said_legend.localize(&strings.0);
+    let said = said_screens.words().into_iter().chain(said_services.words()).chain(said_legend.words());
+    for ((id, english), (_, said)) in screens.words().into_iter().chain(services.words()).chain(legend.words()).zip(said) {
         assert!(strings.0.has(id), "bevyrrowind.ftl has no line `{id} = ...` (in English: {english})");
         for rest in english.split('{').skip(1) {
             let filled = rest.split_once('}').unwrap().0;

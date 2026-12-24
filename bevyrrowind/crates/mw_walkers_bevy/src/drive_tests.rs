@@ -144,6 +144,7 @@ pub(super) fn spawn_wanderer(app: &mut App, ws: &WorldspaceId, home: WorldPos, k
                 key: CellKey::interior(ws.as_str()),
                 held_intent: None,
                 on_navmesh: None,
+                mesh: super::MeshMemo::default(),
             },
             Avoider { max_speed: SPEED * 1.5, ..Avoider::default() },
             NavCorridor::new(ActorKey(key), mw_bake::nav::HUMANOID, ws.clone(), SPEED).with_filter(filter),
@@ -254,6 +255,74 @@ fn a_face_step_turns_the_navmesh_walker_and_succeeds() {
     }
     let tick = done_at.expect("the Face operator never succeeded");
     assert!(tick > 0, "a 2 rad turn took no time");
+}
+
+/// Somebody who stands still asks the navmesh once where it stands, not every tick; a tile that came or went asks again.
+#[test]
+fn a_standing_walker_asks_the_navmesh_once() {
+    let mut app = app();
+    let e = spawn_wanderer(&mut app, &nav_ws(), home(), 1, 11);
+    let asked = |app: &App| app.world().resource::<WanderModes>().navmesh_asked;
+    let at = |app: &App| app.world().get::<Mover>(e).unwrap().loco.position;
+    // 60 s of fixed ticks, walks and stands: each question comes from another spot than the last one.
+    let (mut spot, mut still) = (None::<WorldPos>, 0);
+    for tick in 0..(60 * 60) {
+        let (before, stood) = (asked(&app), at(&app));
+        app.update();
+        if asked(&app) == before {
+            still += 1;
+        } else if let Some(last) = spot.replace(stood) {
+            assert_eq!(asked(&app), before + 1);
+            assert!(last.delta_f32(stood).length() > crate::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
+        }
+    }
+    assert!(still > 1000 && asked(&app) > 100, "{still} ticks asked nothing, {} asked", asked(&app));
+    let before = asked(&app);
+    app.world_mut().resource_mut::<NavMeshes>().set_changed();
+    app.update();
+    assert_eq!(asked(&app), before + 1, "the tiles changed");
+    assert_eq!(app.world().get::<Walker>(e).unwrap().on_navmesh, Some(true));
+}
+
+/// What waits for a cause runs for one, not every tick: a hundred ticks with two people about and nothing asked of them.
+#[test]
+fn what_waits_for_a_cause_does_not_run() {
+    use std::any::TypeId;
+    use std::collections::HashMap;
+
+    fn id<M>(system: impl IntoSystem<(), (), M>) -> TypeId {
+        IntoSystem::into_system(system).system_type()
+    }
+    let waits = [
+        ("errand::start_errands", id(crate::errand::start_errands)),
+        ("errand::drive_errands", id(crate::errand::drive_errands)),
+        ("script_ai::apply_script_pushes", id(crate::script_ai::apply_script_pushes)),
+        ("script_ai::clear_dead_runs", id(crate::script_ai::clear_dead_runs)),
+        ("link_cross::cross_bodies", id(crate::link_cross::cross_bodies)),
+        ("mannerism::hold", id(crate::mannerism::hold)),
+        ("greeting::attach", id(crate::greeting::attach)),
+    ];
+    let mut app = app_with(super::add_errands);
+    spawn_wanderer(&mut app, &nav_ws(), home(), 1, 11);
+    spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(5.0, 0.0, 5.0)), 2, 12);
+    for _ in 0..10 {
+        app.update();
+    }
+    let last_runs = |app: &App| -> HashMap<TypeId, u32> {
+        let fixed = app.world().resource::<Schedules>().get(bevy_app::FixedUpdate).unwrap();
+        fixed.systems().unwrap().map(|(_, s)| (s.system_type(), s.get_last_run().get())).collect()
+    };
+    let before = last_runs(&app);
+    for _ in 0..100 {
+        app.update();
+    }
+    let after = last_runs(&app);
+    for (name, id) in waits {
+        assert!(after.contains_key(&id), "{name} is not in the fixed step");
+        assert_eq!(before[&id], after[&id], "{name} ran with nothing to do");
+    }
+    let drive = id(super::drive);
+    assert_ne!(before[&drive], after[&drive], "the wander runs");
 }
 
 /// `a` wrapped to (-PI, PI].

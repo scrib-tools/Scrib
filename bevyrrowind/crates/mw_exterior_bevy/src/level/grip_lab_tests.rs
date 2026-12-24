@@ -127,7 +127,7 @@ fn the_grip_lab_npc_reaches_the_bucket_and_the_player() {
     let ws = crate::level::worldspace(&level.name);
     let dir = tempfile::tempdir().unwrap();
     let nav = crate::level::nav::build(&level, &[], &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
-    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
+    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::base_classes())).unwrap();
     assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
     let at = |v: Vec3| Location::new(ws.clone(), sf_coords::WorldPos::from_f64(v.as_dvec3()));
     let spawn = |n: &str| level.spawns.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("spawn {n}")).at;

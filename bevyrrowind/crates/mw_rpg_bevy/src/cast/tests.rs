@@ -27,7 +27,7 @@ pub(super) fn app() -> App {
     app_over(crate::effects::test_records::spell_db(&[("rat", 20)]))
 }
 
-fn app_over(db: std::sync::Arc<sf_records::RecordDb>) -> App {
+pub(super) fn app_over(db: std::sync::Arc<sf_records::RecordDb>) -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(

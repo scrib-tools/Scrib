@@ -24,7 +24,7 @@
 
 struct LevelMapUniform {
     // Mirror of `sf_water_bevy::level_map::LevelMapUniform` (`water_level_map.wesl`): per level, render-space XZ
-    // of the low corner of local texel (0, 0), its texel size in metres, its side in metres; then
+    // of the low corner of local texel (0, 0), its texel size in metres, the texture address of that texel; then
     // (levels, texels, finest m, sea level render-space Y).
     origins: array<vec4<f32>, 14>,
     shape: vec4<f32>,
@@ -117,6 +117,14 @@ fn texel_centre(map: LevelMapUniform, level: u32, texel: vec2<u32>) -> vec2<f32>
     return o.xy + (vec2<f32>(texel) + 0.5) * o.z;
 }
 
+// The texture address of local texel `cell` (`0..n` on both axes) of the level with uniform row `origin`: its world
+// texel coordinates modulo `n` (`LevelMapLayout::address`).
+fn map_address(cell: vec2<i32>, origin: vec4<f32>, n: i32) -> vec2<i32> {
+    let packed = i32(origin.w);
+    let c = cell + vec2<i32>(packed & 4095, packed >> 12u);
+    return select(c, c - n, c >= vec2<i32>(n));
+}
+
 // One texel of one map level: where it lies in the window's local frame, the simulated surface there (mip by
 // the level's texel size), and its weight (Swash's domain mask x fade). Texels outside the window are skipped.
 @compute @workgroup_size(8, 8, 1)
@@ -148,7 +156,7 @@ fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
     let foam = select(textureSampleLevel(foam_tex, samp, uv, 0.0).x, textureSampleLevel(foam_tex_1, samp, uv, 0.0).x, foam_side.x == 1u);
     let level_y = s.x + window.window.w;
     let ground_y = level_y - s.y;
-    let cell = vec2<i32>(i32(texel.x), i32(texel.y));
+    let cell = map_address(vec2<i32>(texel), map.origins[level], i32(map.shape.y));
     if (held) {
         // The river at the rim, the sim inside: the clipmap's `mix(ocean, map, weight)` never reaches the sea here.
         let held_flow = vec2<f32>(

@@ -21,9 +21,9 @@ def hits_by(name):
     return [(float(h[2]), h[3]) for h in HIT.findall(log()) if h[0].lower().startswith(name)]
 
 
-def face_foe(close=True):
+def face_foe(close=True, who=FOE):
     """Locked on her as a player would be; `close`: also walks up to her."""
-    foe = nearest(FOE)
+    foe = nearest(who)
     if close and foe and foe[0] > 2:
         walk(foe[1], 1.6, 6)
     if foe and not locked():
@@ -53,12 +53,12 @@ def stand(done, seconds, guard):
     return hits_by(FOE)[before:]
 
 
-def duel(seconds=90):
+def duel(seconds=90, who=FOE):
     """Wins the fight as a careful player does: guards her blows until her chain of them is over, then answers with two swings."""
-    before, end = dead(FOE), time.time() + seconds
-    swings = lambda: log().count(f'combat hit: {FOE}') + log().count(f'combat whiff: {FOE}')
-    while time.time() < end and dead(FOE) == before and not find('You have died'):
-        face_foe(close=not locked())
+    before, end = dead(who), time.time() + seconds
+    swings = lambda: log().count(f'combat hit: {who}') + log().count(f'combat whiff: {who}')
+    while time.time() < end and dead(who) == before and not find('You have died'):
+        face_foe(not locked(), who)
         ex('send_mouse_button', button='Right', duration_ms=4000)
         seen, last, hold = swings(), None, time.time() + 4
         while time.time() < hold and not (last and time.time() - last > .7):
@@ -67,13 +67,13 @@ def duel(seconds=90):
             time.sleep(.05)
         ex('send_mouse_button', button='Right', duration_ms=20)
         time.sleep(.1)
-        foe = nearest(FOE)
+        foe = nearest(who)
         far = max(0, foe[0] - 1.6) if foe else 0
         ex('send_keys', keys=['KeyW'], duration_ms=int(min(600, 100 + far * 300)))
         for _ in range(2):
             ex('click_mouse', button='Left')
             time.sleep(.5)
-    return dead(FOE) > before
+    return dead(who) > before
 
 
 if __name__ == '__main__':

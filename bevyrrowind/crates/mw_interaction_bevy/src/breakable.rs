@@ -2,7 +2,7 @@
 //! `docs/specs/interaction-destruction.md` "Game wiring" and "Dev source", slice `IN38b1`).
 //!
 //! - **Records** ([`BreakablesTable`]): every breakable `CONT`, `MISC` and `STAT` record by id, classified
-//!   once from the host's record db ([`insert_records`], `mw_interaction::breakable::classify`): a
+//!   once from the host's record db ([`insert_records`], `mw_interaction::BreakClasses`): a
 //!   record is refused when its own script handles activation or death ([`ACTIVATION_BLOCKS`]) or
 //!   when any `SCPT` or dialogue result names it other than to `Disable` it ([`named_tokens`],
 //!   `mw_interaction::without_disable_calls`).
@@ -28,11 +28,11 @@ use std::sync::{Arc, PoisonError};
 use bevy_ecs::prelude::*;
 use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
-use bevy_log::info;
+use bevy_log::{info, warn};
 use bevy_math::Vec3;
 use mw_interaction::breakable::{Source, kind};
 use mw_interaction::{
-    BreakClass, BreakFacts, BreakParams, Breakable, Eligibility, Refusal, damage_rules, destructible_def, without_disable_calls,
+    BreakClasses, BreakFacts, BreakParams, Breakable, Eligibility, Refusal, damage_rules, destructible_def, without_disable_calls,
 };
 use sf_interaction::{DESTRUCT_STATE_OWNER, DestructState, InteractableDef};
 use sf_interaction_bevy::{DestructChanged, DestructRest, Destructibles, DestructionRules, PlayerFocus, PropDamage};
@@ -40,7 +40,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_world::{PlacementId, ResetClass};
 use sf_world_bevy::{OverlayReset, WorldOverlay};
 use smallvec::SmallVec;
-use tes3::esp::{Container, ContainerFlags, DialogueInfo, MiscItem, Script, Static};
+use tes3::esp::{Cell, Container, ContainerFlags, DialogueInfo, FilterType, MiscItem, Script, Static};
 
 use crate::input::PLAYER_USER;
 
@@ -58,7 +58,7 @@ pub struct BreakablesTable(pub Arc<BTreeMap<RecordId, Breakable>>);
 impl BreakablesTable {
     #[must_use]
     pub fn get(&self, id: &RecordId) -> Option<Breakable> {
-        self.0.get(id).copied()
+        self.0.get(id).cloned()
     }
 }
 
@@ -66,7 +66,7 @@ impl BreakablesTable {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BreakCounts {
     /// Listed `CONT` / `MISC` records per class.
-    pub breakable: BTreeMap<BreakClass, u32>,
+    pub breakable: BTreeMap<RecordId, u32>,
     /// Refused records per reason.
     pub refused: BTreeMap<Refusal, u32>,
     /// Listed decorative `STAT`s (`IN38c2`).
@@ -99,11 +99,36 @@ pub fn named_tokens(db: &RecordDb) -> BTreeSet<String> {
     tokens
 }
 
+/// The ids the content's scripts and dialogue know by name: [`named_tokens`], what a dialogue line asks the player to
+/// carry, and the keys of its locks. A broken container never destroys such an item (`mw_rpg_bevy` `breakable.rs` "Kept").
+#[derive(Resource, Clone, Debug, Default)]
+pub struct NamedByContent(pub Arc<BTreeSet<String>>);
+
+impl NamedByContent {
+    pub(crate) fn of(db: &RecordDb, mut named: BTreeSet<String>) -> Self {
+        for (_, info) in db.iter::<DialogueInfo>() {
+            named.extend(info.filters.iter().filter(|f| f.filter_type == FilterType::Item).map(|f| f.id.trim().to_ascii_lowercase()));
+        }
+        let refs = db.iter::<Cell>().flat_map(|(_, cell)| cell.references.values());
+        named.extend(refs.filter_map(|r| r.key.as_deref()).map(|k| k.trim().to_ascii_lowercase()));
+        Self(Arc::new(named))
+    }
+}
+
+/// Whether the content knows `item` by name (the spill's hook; without records nothing is).
+#[must_use]
+pub fn is_named(world: &World, item: &RecordId) -> bool {
+    world.get_resource::<NamedByContent>().is_some_and(|n| n.0.contains(item.as_str()))
+}
+
 impl BreakablesTable {
-    /// The breakable records of `db` and the counts (module docs, "Records").
+    /// The breakable records of `db` and the counts (module docs, "Records"); `named`: its [`named_tokens`].
     #[must_use]
-    pub fn build(db: &RecordDb) -> (Self, BreakCounts) {
-        let named = named_tokens(db);
+    pub fn build(db: &RecordDb, named: &BTreeSet<String>) -> (Self, BreakCounts) {
+        let (classes, issues) = BreakClasses::from_db(db);
+        for issue in issues {
+            warn!("interact: breakables: {issue} (skipped)");
+        }
         let mut table = BTreeMap::new();
         let mut counts = BreakCounts::default();
         let mut judge = |id: &RecordId, source: Source, model: &str, organic: bool, script: &str| {
@@ -115,14 +140,14 @@ impl BreakablesTable {
                 activate_script: handles_activation(db, script),
                 named_by_script: named.contains(id.as_str()),
             };
-            match mw_interaction::breakable::classify(&facts) {
+            match classes.classify(&facts) {
                 Eligibility::Not => {}
                 Eligibility::Refused(_, r) => *counts.refused.entry(r).or_default() += 1,
                 Eligibility::Breakable(b) => {
                     if source == Source::Static {
                         counts.statics += 1;
                     } else {
-                        *counts.breakable.entry(b.class).or_default() += 1;
+                        *counts.breakable.entry(b.class.id.clone()).or_default() += 1;
                     }
                     table.insert(id.clone(), b);
                 }
@@ -147,23 +172,42 @@ impl BreakablesTable {
     }
 }
 
-/// Inserts the content's [`BreakablesTable`] (the host's record db), logs its counts and returns
-/// its decorative statics' ids ([`BreakablesTable::static_ids`]).
-pub fn insert_records(app: &mut bevy_app::App, db: &RecordDb) -> HashSet<String> {
-    fn list<K: std::fmt::Debug>(m: &BTreeMap<K, u32>) -> String {
-        m.iter().map(|(k, n)| format!("{k:?} {n}")).collect::<Vec<_>>().join(", ")
-    }
-    let (table, counts) = BreakablesTable::build(db);
+/// The table of `db`, its counts logged, and the names.
+fn built(db: &RecordDb) -> (BreakablesTable, NamedByContent) {
+    let list = |rows: &mut dyn Iterator<Item = String>| rows.collect::<Vec<_>>().join(", ");
+    let named = named_tokens(db);
+    let (table, counts) = BreakablesTable::build(db, &named);
     info!(
         "interact: breakables: {} records ({}), {} refused ({}), {} of them decorative statics",
         table.0.len(),
-        list(&counts.breakable),
+        list(&mut counts.breakable.iter().map(|(k, n)| format!("{} {n}", k.as_str()))),
         counts.refused.values().sum::<u32>(),
-        list(&counts.refused),
+        list(&mut counts.refused.iter().map(|(k, n)| format!("{k:?} {n}"))),
         counts.statics,
     );
+    (table, NamedByContent::of(db, named))
+}
+
+/// A dev record reload: the table again from `db`; when it changed, what stands is indexed again. Returns the decorative statics' ids
+/// then ([`insert_records`]): one that is new breaks once its cell is loaded again.
+pub fn rebuild(world: &mut World, db: &RecordDb) -> Option<HashSet<String>> {
+    let (table, named) = built(db);
+    world.insert_resource(named);
+    if world.get_resource::<BreakablesTable>().is_some_and(|old| old.0 == table.0) {
+        return None;
+    }
     let statics = table.static_ids(db);
-    app.insert_resource(table);
+    world.insert_resource(table);
+    crate::data::reinsert_changed(world);
+    Some(statics)
+}
+
+/// Inserts the content's [`BreakablesTable`] (the host's record db), logs its counts and returns
+/// its decorative statics' ids ([`BreakablesTable::static_ids`]).
+pub fn insert_records(app: &mut bevy_app::App, db: &RecordDb) -> HashSet<String> {
+    let (table, named) = built(db);
+    let statics = table.static_ids(db);
+    app.insert_resource(table).insert_resource(named);
     app.insert_resource(crate::input::ContainerRecords(Arc::new(db.iter::<Container>().map(|(id, _)| id.clone()).collect())));
     // The bash hooks' organic containers (`crate::bash`), from the same records.
     let organic = db.iter::<Container>().filter(|(_, c)| c.container_flags.contains(ContainerFlags::ORGANIC));
@@ -224,9 +268,9 @@ pub fn spill_params(world: &World) -> mw_interaction::SpillParams {
 pub fn attach(world: &World, base: &RecordId, furniture: Option<&Arc<InteractableDef>>) -> Option<Arc<InteractableDef>> {
     let b = world.get_resource::<BreakablesTable>()?.get(base)?;
     let params = world.get_resource::<BreakSettings>().map_or_else(BreakParams::default, |s| s.0);
-    let destructible = destructible_def(base, b, &params)?;
+    let destructible = destructible_def(base, &b, &params)?;
     let mut def = furniture.map_or_else(|| bare(base), |d| InteractableDef::clone(d));
-    def.material = Some(b.class.material());
+    def.material = Some(b.class.material);
     def.destructible = Some(destructible);
     Some(Arc::new(def))
 }

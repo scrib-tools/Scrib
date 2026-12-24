@@ -41,8 +41,9 @@ use crate::inventory::{
     press_bar, spawn_ghost, weight_text,
 };
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
-    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button, text_px,
+    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::{is_target, screen_of};
 
@@ -330,10 +331,12 @@ pub(crate) fn spawn_container(
             flex_direction: FlexDirection::Column,
             padding: UiRect::all(Val::Px(12.0)),
             row_gap: Val::Px(8.0),
-            width: Val::Vh(85.0),
-            min_width: text_px(920.0),
-            height: Val::Vh(50.0),
-            min_height: text_px(540.0),
+            min_width: Val::Vh(85.0),
+            width: text_px(920.0),
+            max_width: WINDOW_MAX_WIDTH,
+            min_height: Val::Vh(50.0),
+            height: text_px(540.0),
+            max_height: WINDOW_MAX_HEIGHT,
             ..Node::default()
         });
         commands.entity(root).insert((panel_as("sf-container", role::WINDOW, node, &colors), centred));
@@ -342,6 +345,8 @@ pub(crate) fn spawn_container(
                 part("sf-container-panes"),
                 Node {
                     flex_grow: 1.0,
+                    // The grids scroll inside it.
+                    min_height: Val::Px(0.0),
                     column_gap: Val::Px(12.0),
                     ..Node::default()
                 },
@@ -355,6 +360,7 @@ pub(crate) fn spawn_container(
                     Node {
                         flex_grow: 1.0,
                         flex_basis: Val::Px(0.0),
+                        min_height: Val::Px(0.0),
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(4.0),
                         ..Node::default()
@@ -371,6 +377,7 @@ pub(crate) fn spawn_container(
                     part_as("sf-inventory-body", role::BOX),
                     Node {
                         flex_grow: 1.0,
+                        min_height: Val::Px(0.0),
                         column_gap: Val::Px(4.0),
                         ..Node::default()
                     },
@@ -628,6 +635,28 @@ pub(crate) fn sync_container(
                 focus.set(wanted, FocusCause::Navigated);
             }
         }
+    }
+}
+
+impl ContainerScreen {
+    /// What the buttons do now (`legend.rs`; checked against [`container_input`] and [`on_container_button`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
+        if self.count.is_some() {
+            return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        let view = self.view(self.active);
+        // A single piece moves whole, as with Confirm.
+        let counts = view.focus().and_then(|s| view.row(s)).is_some_and(|r| r.stack.count > 1);
+        let theirs = if self.title.is_empty() { &own.previous } else { &self.title };
+        words([
+            // With both panes empty the focus is on Close.
+            (true, UiAction::Confirm, &own.select),
+            (self.active == ContainerSide::Player, UiAction::TabPrev, theirs),
+            (self.active == ContainerSide::Container, UiAction::TabNext, &labels.inventory),
+            (counts, UiAction::Context1, &labels.take_count),
+            (!self.container.rows().is_empty(), UiAction::Context2, if self.owned { &labels.take_all_owned } else { &labels.take_all }),
+            (true, UiAction::Back, if self.held.is_some() { &labels.cancel } else { &labels.back }),
+        ])
     }
 }
 

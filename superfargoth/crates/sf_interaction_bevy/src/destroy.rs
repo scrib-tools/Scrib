@@ -195,6 +195,8 @@ pub(crate) fn build(app: &mut bevy_app::App) {
     // Physics contacts as damage in (IN4b).
     #[cfg(feature = "physics")]
     crate::impact::build(app);
+    #[cfg(feature = "physics")]
+    crate::blow::build(app);
 }
 
 /// `state` clamped to `def`, and whether a reached stage removes the object.
