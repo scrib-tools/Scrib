@@ -112,7 +112,14 @@ fn pause(app: &mut App) -> Entity {
     app.world_mut().query_filtered::<Entity, With<PauseMenuScreen>>().single(app.world()).unwrap()
 }
 
-/// The colour behind the pause menu, a window like every other.
+/// The pause menu's column, which holds its title and its entries.
+fn column(app: &mut App) -> Entity {
+    let pause = pause(app);
+    let world = app.world();
+    world.get::<Children>(pause).unwrap().iter().find(|e| world.get::<Name>(*e).is_some_and(|n| n.as_str() == "sf-pause-column")).unwrap()
+}
+
+/// The colour behind the pause menu, the windows' own.
 fn panel(app: &mut App) -> Color {
     let pause = pause(app);
     app.world().get::<BackgroundColor>(pause).unwrap().0
@@ -120,9 +127,9 @@ fn panel(app: &mut App) -> Color {
 
 /// The title of the pause menu: its font and its colour.
 fn title(app: &mut App) -> (FontSource, Color) {
-    let pause = pause(app);
+    let column = column(app);
     let world = app.world();
-    let title = world.get::<Children>(pause).unwrap().iter().find(|e| world.get::<Text>(*e).is_some()).unwrap();
+    let title = world.get::<Children>(column).unwrap().iter().find(|e| world.get::<Text>(*e).is_some()).unwrap();
     (world.get::<TextFont>(title).unwrap().font.clone(), world.get::<TextColor>(title).unwrap().0)
 }
 
@@ -136,10 +143,9 @@ fn hud_part(app: &mut App, id: &str) -> Node {
 fn the_sheets(app: &mut App) {
     until(app, "the colour", |app| title(app).1 == Color::srgb_u8(240, 196, 120));
     until(app, "the font", |app| format!("{:?}", title(app).0).contains("LanternHand.ttf"));
-    let pause = pause(app);
-    let node = app.world().get::<Node>(pause).unwrap();
-    assert_eq!((node.left, node.top, node.width), (px(40), percent(50), px(360)));
-    assert_eq!(app.world().get::<UiTransform>(pause).unwrap().translation, Val2::percent(0.0, -50.0));
+    let (pause, column) = (pause(app), column(app));
+    let node = |e: Entity| app.world().get::<Node>(e).unwrap();
+    assert_eq!((node(pause).align_items, node(column).width), (AlignItems::FlexEnd, px(360)));
     let css = app.world().resource::<UiCssState>().composed().unwrap().css.clone();
     for sheet in ["colours", "font", "pause"] {
         assert!(css.contains(&format!("@import url(\"{SOURCE}ui/lantern/{sheet}.css\") layer(mods-1-lantern);\n")), "{css}");
