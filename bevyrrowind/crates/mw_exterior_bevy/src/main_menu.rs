@@ -1039,7 +1039,8 @@ pub(crate) mod tests {
     /// 1600x1000.
     fn release_with_sheet(look: &str) -> App {
         let framework = sf_vfs::DirSource::scan("framework", concat!(env!("CARGO_MANIFEST_DIR"), "/../../../superfargoth/base")).expect("the framework's files");
-        let vfs = std::sync::Arc::new(Vfs::builder().mount(framework).mount(mw_boot_bevy::ui_theme::source(None)).build());
+        let game = sf_vfs::DirSource::scan("game", concat!(env!("CARGO_MANIFEST_DIR"), "/../../base")).expect("the game's files");
+        let vfs = std::sync::Arc::new(Vfs::builder().mount(framework).mount(game).mount(mw_boot_bevy::ui_theme::source(None)).build());
         app_with_first(
             |app| mw_boot_bevy::ui_theme::add_source(app, vfs),
             |app| {
@@ -1052,9 +1053,7 @@ pub(crate) mod tests {
                 let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut tunables, &db);
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
-                if look != "classic" {
-                    set_look(app, look);
-                }
+                set_look(app, look);
             },
         )
     }

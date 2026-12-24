@@ -10,10 +10,6 @@
     value: "quiet",
     source: "decision: the look of every screen (ui-style.md; owner 2026-12-15 and 2026-12-25), also shown when the player's theme is gone; the old look is a choice in Options",
   )),
-  define(kind: "sf.tunable", id: "ui.main_menu.look", value: (
-    value: "modern",
-    source: "decision: the main menu in the look of every other screen, without the small video enlarged (owner 2026-12-25; framework default classic)",
-  )),
   define(kind: "sf.tunable", id: "terrain.detail.displacement_m", value: (
     value: "0.25",
     source: "decision: ground relief from the packs' `_nh` heights reads right at 20-30 cm on the West Gash ground (owner 2026-12-15, TR-REL1 run 3; framework default 0.05 m). Feet follow the base ground, so they can sink or float by up to this",
