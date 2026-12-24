@@ -267,12 +267,21 @@ fn centre_of(ui: &Ui, root: Entity) -> (Vec2, Vec2) {
 }
 
 #[test]
-fn dialogue_and_journal_open_centred_on_screen() {
+fn the_talk_fills_the_screen_and_the_journal_opens_centred() {
     let mut ui = Ui::new();
     let root = open_dialogue(&mut ui);
     ui.frames(2);
     let (centre, size) = centre_of(&ui, root);
-    assert_eq!(size, Vec2::new(900.0, 560.0));
+    assert_eq!(size, TARGET.as_vec2());
+    // Nothing stands before the person in the middle.
+    let parts = dialogue(&ui, root).1;
+    let edge = |e: Entity, side: f32| {
+        let (at, size) = centre_of(&ui, e);
+        at.x + side * size.x / 2.0
+    };
+    let row = parts.topics().next().unwrap().1;
+    assert!(edge(parts.log(), 1.0) < TARGET.x as f32 * 0.42, "the words end before the middle");
+    assert!(edge(row, -1.0) > TARGET.x as f32 * 0.58, "the answers begin after it");
     assert!(
         (centre - TARGET.as_vec2() / 2.0).length() < 1.0,
         "dialogue centre {centre}"
@@ -3651,35 +3660,38 @@ fn dialogue_action_buttons_and_submenu() {
     ui.world_mut().trigger(Activate { entity: persuade });
     ui.frames(2);
     let parts = dialogue(&ui, root).1;
-    let backdrop = parts.submenu().expect("submenu drawn");
+    let page = parts.submenu().expect("submenu drawn");
     let admire = parts.submenu_option(&id("admire")).unwrap();
     let bribe = parts.submenu_option(&id("bribe")).unwrap();
     assert_eq!(ui.focus(), Some(admire));
     assert!(ui.class_of(bribe).contains("disabled"));
     assert_eq!(parts.action(&id("persuade")), Some(persuade), "buttons kept");
 
-    // Modal: a topic row behind it does nothing.
+    // It stands where the topics were: they are not there, and a press on one does nothing.
     let before = parts.entries().count();
     let row = parts.topics().next().unwrap().1;
     ui.world_mut().trigger(Activate { entity: row });
     ui.frames(2);
     assert_eq!(dialogue(&ui, root).1.entries().count(), before);
-    assert_eq!(dialogue(&ui, root).1.submenu(), Some(backdrop));
+    assert_eq!(dialogue(&ui, root).1.submenu(), Some(page));
 
     // Back closes it: the panel goes, focus back on its button.
     ui.tap(GamepadButton::East);
     assert!(dialogue(&ui, root).1.submenu().is_none());
-    assert!(ui.world().get_entity(backdrop).is_err());
+    assert!(ui.world().get_entity(page).is_err());
     assert_eq!(ui.focus(), Some(persuade));
 
-    // Reopen and confirm the option with the gamepad: one request, the submenu closes.
+    // Reopen and confirm the option with the gamepad: one request, the page stays for another try.
     ui.world_mut().trigger(Activate { entity: persuade });
     ui.frames(2);
     ui.tap(GamepadButton::South);
-    assert!(dialogue(&ui, root).1.submenu().is_none());
-    // A button without a submenu sends its request at once.
+    assert!(dialogue(&ui, root).1.submenu().is_some());
+    assert!(ui.class_of(persuade).contains("selected"));
+    // A button without a submenu sends its request at once, and leaves the page.
     ui.world_mut().trigger(Activate { entity: barter });
     ui.frames(2);
+    assert!(dialogue(&ui, root).1.submenu().is_none());
+    assert!(!ui.class_of(persuade).contains("selected"));
     let requests = &ui.world().resource::<DialogueRequests>().0;
     assert!(requests.contains(&DialogueRequest::Action {
         action: id("persuade"),

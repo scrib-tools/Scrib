@@ -1,4 +1,4 @@
-//! The dialogue window (ui.md "Dialogue window view-model", "Dialogue hyperlinks") over
+//! The talk screen (ui.md "Dialogue window view-model", "Dialogue hyperlinks") over
 //! `sf_rpg_ui::DialogueView`.
 //!
 //! The game spawns a screen root with a [`DialogueScreen`] holding the view, feeds the view
@@ -9,16 +9,18 @@
 //! - the scrollback: one entry per `Entry` (topic heading, then one `Text` with a `TextSpan`
 //!   per run; link spans are clickable and hoverable through span picking), the player's
 //!   echoed choices and journal notices;
-//! - the host's action buttons above the topic list (`disabled` and `submenu` classes) and,
-//!   while one's submenu is open, a modal panel with its options over a dimmed window (the
-//!   backdrop blocks the pointer; the view takes only the options' focus);
-//! - under the speaker's name, how much they like the player ([`DialogueView::standing`]): a bar and
-//!   its number, only to look at; nothing, and no gap, without one;
-//! - the topic list (sorted rows, `new` and `disabled` classes) with Goodbye under it;
-//! - the choices, numbered (keys 1-9 pick them).
+//! - at the right what one can say: the host's action buttons as a line of words (`disabled`, `submenu` and
+//!   `selected` classes), under it the choices and rule options, numbered (keys 1-9 pick them), the topic list
+//!   (sorted rows, `new` and `disabled` classes) and Goodbye. An open submenu takes the place of the lists. What
+//!   cannot be said now is not there;
+//! - beside the speaker's name, how much they like the player ([`DialogueView::standing`]): a bar and its number,
+//!   only to look at; nothing, and no gap, without one.
 //!
-//! Focus is the view's: up/down move in a region, left enters the text's link cursor, right
-//! returns to the topic list. The focused link gets a background (spans have no focus of
+//! The screen fills the window; its ground is dark behind the words (left) and the answers (right) and clear in the
+//! middle, where the person stands (`superfargoth/docs/specs/ui-style.md`).
+//!
+//! Focus is the view's: up/down move in a region, left and right along the buttons, left from there or from the list
+//! enters the text's link cursor, right returns to the list. The focused link gets a background (spans have no focus of
 //! their own); everything else mirrors into `InputFocus`, so CSS `:focus` and confirm work.
 
 use std::collections::HashMap;
@@ -31,7 +33,7 @@ use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_picking::Pickable;
 use bevy_picking::events::{PointerClick, PointerOut, PointerOver};
-use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
+use bevy_text::{TextBackgroundColor, TextColor, TextSpan};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 use bevy_ui_widgets::{Activate, ScrollArea};
@@ -47,9 +49,10 @@ use sf_ui_bevy::{
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::kit::{GAP, SMALL, full_screen, row, tab, tabs};
 use crate::widgets::{
-    ScreenColors, StatBar, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, centred_window, classes, label, label_in, line, part,
-    part_as, part_with, relabel, role, set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px,
+    ScreenColors, StatBar, breaks_words, classes, label, label_in, line, part, part_as, part_with, relabel, role,
+    set_disabled, show, spawn_bar_in, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -87,9 +90,11 @@ pub struct DialogueParts {
     entries: KeyedChildren<EntryId>,
     shown: HashMap<EntryId, EntryKind>,
     links: HashMap<(EntryId, usize), Entity>,
+    /// What scrolls at the right: the buttons, and under them the answers and topics or the open submenu.
+    said: Entity,
     actions: KeyedChildren<ActionId>,
-    /// Per button: label, live, has a submenu (what it was last drawn with).
-    action_shown: HashMap<ActionId, (String, bool, bool)>,
+    /// Per button: label, live, has a submenu, that is open (what it was last drawn with).
+    action_shown: HashMap<ActionId, (String, [bool; 3])>,
     submenu: Option<SubmenuParts>,
     topics: KeyedChildren<RecordId>,
     topic_shown: HashMap<RecordId, (u64, Entity)>,
@@ -128,9 +133,9 @@ impl DialogueParts {
         self.actions.iter()
     }
 
-    /// The open submenu's backdrop (the modal's root), if one is open.
+    /// The page of the open submenu, if one is open.
     pub fn submenu(&self) -> Option<Entity> {
-        self.submenu.as_ref().map(|s| s.backdrop)
+        self.submenu.as_ref().map(|s| s.page)
     }
 
     /// The row of an option of the open submenu.
@@ -229,86 +234,52 @@ fn spawn_standing(commands: &mut Commands, parent: Entity, colors: &ScreenColors
 #[derive(Debug)]
 struct SubmenuParts {
     shown: DialogueAction,
-    backdrop: Entity,
+    page: Entity,
     options: Vec<(ActionId, Entity)>,
 }
 
-/// Spawns `action`'s submenu under `root`: a backdrop over the whole window (dims it and
-/// takes the pointer) centring a panel with the action's label and one row per option.
-fn spawn_submenu(
-    commands: &mut Commands,
-    root: Entity,
-    action: &DialogueAction,
-    colors: &ScreenColors,
-) -> SubmenuParts {
-    let backdrop = commands
-        .spawn((
-            part("sf-dialogue-submenu"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                top: Val::Px(0.0),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..Node::default()
-            },
-            BackgroundColor(Color::BLACK.with_alpha(0.5)),
-            ZIndex(10),
-            ChildOf(root),
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            part_as("sf-dialogue-submenu-panel", role::WINDOW),
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(4.0),
-                padding: UiRect::all(Val::Px(12.0)),
-                min_width: text_px(240.0),
-                max_height: Val::Percent(90.0),
-                ..Node::default()
-            },
-            // Opaque: it lies over the window.
-            BackgroundColor(colors.panel.with_alpha(1.0)),
-            ChildOf(backdrop),
-        ))
-        .id();
-    commands.spawn((
-        label("sf-dialogue-submenu-title", action.label.clone(), colors),
-        ChildOf(panel),
-    ));
+/// Spawns `action`'s options as a page of the right column, where the topics stood: a row each, its value at the right.
+fn spawn_submenu(commands: &mut Commands, parent: Entity, action: &DialogueAction, colors: &ScreenColors) -> SubmenuParts {
+    let page = commands.spawn((part("sf-dialogue-submenu"), Node { flex_shrink: 0.0, ..stacked(0.0) }, ChildOf(parent))).id();
     let mut options = Vec::with_capacity(action.submenu.len());
     for option in &action.submenu {
-        let (row, _) = spawn_button(
-            commands,
-            Some(panel),
-            "sf-dialogue-submenu-option",
-            option.label.clone(),
-            colors,
-        );
-        commands.entity(row).insert((
+        let line = row(commands, page, "sf-dialogue-submenu-option", option.label.clone(), option.value.clone(), colors);
+        commands.entity(line.button).insert((
             DialogueTarget(DialogueFocus::SubAction(option.id.clone())),
-            classes(
-                "sf-dialogue-submenu-option",
-                &[("disabled", !option.enabled)],
-            ),
+            classes("sf-dialogue-submenu-option", &[(role::ROW, true), ("disabled", !option.enabled)]),
         ));
-        set_disabled(commands, row, !option.enabled);
+        set_disabled(commands, line.button, !option.enabled);
         if !option.enabled {
-            relabel(commands, row, option.label.clone(), colors.muted);
+            relabel(commands, line.button, option.label.clone(), colors.muted);
         }
-        options.push((option.id.clone(), row));
+        options.push((option.id.clone(), line.button));
     }
-    SubmenuParts {
-        shown: action.clone(),
-        backdrop,
-        options,
-    }
+    SubmenuParts { shown: action.clone(), page, options }
 }
 
-#[allow(clippy::too_many_lines)]
+/// A column as high as its rows, less where there is no room: then it scrolls.
+fn scrolled() -> Node {
+    Node { min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), ..stacked(0.0) }
+}
+
+/// A column with `gap` between its parts.
+fn stacked(gap: f32) -> Node {
+    Node { flex_direction: FlexDirection::Column, row_gap: text_px(gap), ..Node::default() }
+}
+
+/// The width of the words and of what one can say, percent of the body; between them the person one talks to stays in sight.
+const SHARES: [f32; 2] = [38.0, 36.0]; // tunables: const (layout)
+/// Where the ground ends at the left, is gone, begins again and is whole at the right, percent of the window. A theme draws its own.
+const CLEAR: [f32; 4] = [41.0, 47.0, 53.0, 59.0]; // tunables: const (layout, fits `SHARES`)
+
+/// The ground: dark behind both columns, nothing in the middle.
+fn ground(color: Color) -> BackgroundGradient {
+    let none = color.with_alpha(0.0);
+    let stops = [(color, CLEAR[0]), (none, CLEAR[1]), (none, CLEAR[2]), (color, CLEAR[3])];
+    let stops = stops.into_iter().map(|(color, at)| ColorStop::new(color, Val::Percent(at))).collect();
+    LinearGradient::new(LinearGradient::TO_RIGHT, stops).into()
+}
+
 pub(crate) fn spawn_dialogue(
     mut commands: Commands,
     colors: Res<ScreenColors>,
@@ -316,131 +287,47 @@ pub(crate) fn spawn_dialogue(
     roots: Query<(Entity, &DialogueScreen), Added<DialogueScreen>>,
 ) {
     for (root, screen) in &roots {
-        commands.entity(root).insert((
-            part_as("sf-dialogue", role::WINDOW),
-            centred_window(Node {
-                flex_direction: FlexDirection::Row,
-                column_gap: Val::Px(12.0),
-                padding: UiRect::all(Val::Px(12.0)),
-                width: text_px(900.0),
-                height: text_px(560.0),
-                max_width: WINDOW_MAX_WIDTH,
-                max_height: WINDOW_MAX_HEIGHT,
-                ..Node::default()
-            }),
-            BackgroundColor(colors.panel),
-        ));
-        let main = commands
-            .spawn((
-                part("sf-dialogue-main"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    row_gap: Val::Px(8.0),
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let speaker = commands
-            .spawn((
-                label("sf-dialogue-speaker", screen.view.speaker(), &colors),
-                ChildOf(main),
-            ))
-            .id();
-        let standing = spawn_standing(&mut commands, main, &colors);
-        let log = commands
-            .spawn((
-                part_as("sf-dialogue-log", role::BOX),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    row_gap: Val::Px(10.0),
-                    overflow: Overflow::scroll_y(),
-                    ..Node::default()
-                },
-                ScrollArea,
-                ChildOf(main),
-            ))
-            .id();
-        let choices = commands
-            .spawn((
-                part("sf-dialogue-choices"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    ..Node::default()
-                },
-                ChildOf(main),
-            ))
-            .id();
-        let options = commands
-            .spawn((
-                part("sf-dialogue-options"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    ..Node::default()
-                },
-                ChildOf(main),
-            ))
-            .id();
-        let side = commands
-            .spawn((
-                part_as("sf-dialogue-side", role::BOX),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    width: text_px(220.0),
-                    row_gap: Val::Px(8.0),
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        // Above the topic list (spawned first: children keep their spawn order).
-        let actions = commands
-            .spawn((
-                part("sf-dialogue-actions"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    flex_shrink: 0.0,
-                    ..Node::default()
-                },
-                ChildOf(side),
-            ))
-            .id();
-        let topics = commands
-            .spawn((
-                part("sf-dialogue-topics"),
-                ScrollArea,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    overflow: Overflow::scroll_y(),
-                    ..Node::default()
-                },
-                ScrollPosition::default(),
-                ChildOf(side),
-            ))
-            .id();
-        let (goodbye, _) = spawn_framed_button(
-            &mut commands,
-            Some(side),
-            "sf-dialogue-goodbye",
-            labels.goodbye.clone(),
-            &colors,
-        );
-        commands
-            .entity(goodbye)
-            .insert(DialogueTarget(DialogueFocus::Goodbye));
+        let frame = full_screen(&mut commands, root, "sf-dialogue", screen.view.speaker(), &colors);
+        commands.entity(root).remove::<BackgroundColor>().insert(ground(colors.scrim));
+        // The name stands over the words, not over the person, and takes no height from the answers.
+        let main = Node { width: Val::Percent(SHARES[0]), min_height: Val::Px(0.0), ..stacked(GAP[2]) };
+        let main = commands.spawn((part("sf-dialogue-main"), main, ChildOf(frame.body))).id();
+        let head = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
+        commands.entity(frame.head).insert((head, ChildOf(main)));
+        let standing = spawn_standing(&mut commands, frame.head, &colors);
+        commands.entity(frame.body).insert(Node {
+            flex_grow: 1.0,
+            flex_basis: Val::Px(0.0),
+            min_height: Val::Px(0.0),
+            justify_content: JustifyContent::SpaceBetween,
+            ..Node::default()
+        });
+        let log = Node { row_gap: text_px(GAP[2]), ..scrolled() };
+        let log = commands.spawn((part("sf-dialogue-log"), log, ScrollArea, ChildOf(main))).id();
+        let side = Node { width: Val::Percent(SHARES[1]), min_height: Val::Px(0.0), ..stacked(GAP[2]) };
+        let side = commands.spawn((part("sf-dialogue-side"), side, ChildOf(frame.body))).id();
+        // All but Goodbye scrolls together, so large words leave the topics their room.
+        let list = Node { row_gap: text_px(GAP[2]), ..scrolled() };
+        let said = commands.spawn((part("sf-dialogue-list"), list, ScrollArea, ScrollPosition::default(), ChildOf(side))).id();
+        // The buttons: a line of words over what one can say, as the pages of a screen.
+        let actions = tabs(&mut commands, said, "sf-dialogue-actions");
+        commands.entity(actions).entry::<Node>().and_modify(|mut node| node.flex_shrink = 0.0);
+        let group = |commands: &mut Commands, name: &'static str| {
+            commands.spawn((part(name), Node { flex_shrink: 0.0, ..stacked(0.0) }, ChildOf(said))).id()
+        };
+        let choices = group(&mut commands, "sf-dialogue-choices");
+        let options = group(&mut commands, "sf-dialogue-options");
+        let topics = group(&mut commands, "sf-dialogue-topics");
+        let goodbye = row(&mut commands, side, "sf-dialogue-goodbye", labels.goodbye.clone(), "", &colors).button;
+        commands.entity(goodbye).insert(DialogueTarget(DialogueFocus::Goodbye));
         commands.entity(root).insert(DialogueParts {
-            speaker,
+            speaker: frame.title,
             standing,
             log,
             entries: KeyedChildren::new(log),
             shown: HashMap::new(),
             links: HashMap::new(),
+            said,
             actions: KeyedChildren::new(actions),
             action_shown: HashMap::new(),
             submenu: None,
@@ -464,6 +351,11 @@ fn link_color(state: LinkState, colors: &ScreenColors) -> Color {
     }
 }
 
+/// A side note of the log: the smallest size, in `color`.
+fn small(name: &'static str, text: impl Into<String>, color: Color, colors: &ScreenColors) -> impl Bundle {
+    (part_as(name, role::SMALL), Text::new(text), colors.font(SMALL), TextColor(color), breaks_words())
+}
+
 /// Spawns an entry's content under `parent` (an entry node), recording link spans.
 fn spawn_entry_content(
     commands: &mut Commands,
@@ -477,7 +369,7 @@ fn spawn_entry_content(
         EntryKind::Line(line) => {
             if let Some(heading) = &line.heading {
                 commands.spawn((
-                    label_in("sf-dialogue-heading", heading.clone(), colors.new, colors),
+                    small("sf-dialogue-heading", heading.clone(), colors.muted, colors),
                     ChildOf(parent),
                 ));
             }
@@ -485,7 +377,7 @@ fn spawn_entry_content(
                 .spawn((
                     part("sf-dialogue-text"),
                     Text::new(""),
-                    TextLayout::default(),
+                    breaks_words(),
                     colors.font(1.0),
                     TextColor(colors.text),
                     ChildOf(parent),
@@ -528,23 +420,19 @@ fn spawn_entry_content(
         EntryKind::Chosen { label: chosen } => {
             commands.spawn((
                 label_in("sf-dialogue-chosen", chosen.clone(), colors.muted, colors),
+                breaks_words(),
                 ChildOf(parent),
             ));
         }
         EntryKind::JournalUpdated { .. } => {
             commands.spawn((
-                label_in(
-                    "sf-dialogue-notice",
-                    labels.journal_updated.clone(),
-                    colors.new,
-                    colors,
-                ),
+                small("sf-dialogue-notice", labels.journal_updated.clone(), colors.new, colors),
                 ChildOf(parent),
             ));
         }
         EntryKind::Notice { text } => {
             commands.spawn((
-                label_in("sf-dialogue-notice", text.clone(), colors.new, colors),
+                small("sf-dialogue-notice", text.clone(), colors.new, colors),
                 ChildOf(parent),
             ));
         }
@@ -556,6 +444,7 @@ fn spawn_entry_content(
                     colors.link,
                     colors,
                 ),
+                breaks_words(),
                 ChildOf(parent),
             ));
         }
@@ -585,7 +474,7 @@ pub(crate) fn sync_dialogue(
         &mut DialogueScreen,
         &mut DialogueParts,
     )>,
-    mut standings: Query<(&mut Node, Option<&mut StatBar>)>,
+    mut nodes: Query<(&mut Node, Option<&mut StatBar>)>,
     mut focus: ResMut<InputFocus>,
 ) {
     for (root_entity, root, mut screen, mut parts) in &mut screens {
@@ -608,10 +497,10 @@ pub(crate) fn sync_dialogue(
                 .entity(parts.speaker)
                 .insert(Text::new(view.speaker()));
             let standing = view.standing();
-            if let Ok((mut node, _)) = standings.get_mut(parts.standing.row) {
+            if let Ok((mut node, _)) = nodes.get_mut(parts.standing.row) {
                 show(&mut node, standing.is_some());
             }
-            if let Ok((_, Some(mut bar))) = standings.get_mut(parts.standing.bar) {
+            if let Ok((_, Some(mut bar))) = nodes.get_mut(parts.standing.bar) {
                 bar.set_if_neq(standing_bar(standing));
             }
             if let Some(s) = standing {
@@ -621,7 +510,22 @@ pub(crate) fn sync_dialogue(
             }
             commands
                 .entity(root_entity)
-                .insert(classes("sf-dialogue sf-window", &[(view.mode().as_str(), true)]));
+                .insert(classes("sf-dialogue", &[(role::SCREEN, true), (view.mode().as_str(), true)]));
+            // Only what can be said now stands there.
+            let talking = view.mode() == DialogueMode::Talking;
+            let submenu = view.submenu().is_some();
+            let shown = [
+                (parts.actions.parent(), talking && !view.actions().is_empty()),
+                (parts.choices.parent(), !view.choices().is_empty()),
+                (parts.options.parent(), talking && !submenu && !view.options().is_empty()),
+                (parts.topics.parent(), talking && !submenu),
+                (parts.goodbye, view.can_goodbye() && !submenu),
+            ];
+            for (part, on) in shown {
+                if let Ok((mut node, _)) = nodes.get_mut(part) {
+                    show(&mut node, on);
+                }
+            }
 
             // Scrollback: new entries spawn, trimmed ones go, changed ones redraw inside.
             let ids: Vec<EntryId> = view.entries().map(|e| e.id).collect();
@@ -632,8 +536,8 @@ pub(crate) fn sync_dialogue(
                         .spawn((
                             part("sf-dialogue-entry"),
                             Node {
-                                flex_direction: FlexDirection::Column,
-                                ..Node::default()
+                                flex_shrink: 0.0,
+                                ..stacked(GAP[0])
                             },
                             DialogueEntry(*id),
                         ))
@@ -670,11 +574,23 @@ pub(crate) fn sync_dialogue(
             // Action buttons, in the host's order; a button redraws when its label or state
             // changes.
             let action_ids: Vec<ActionId> = view.actions().iter().map(|a| a.id.clone()).collect();
+            let actions_line = parts.actions.parent();
             parts
                 .actions
                 .sync(&mut commands, action_ids.iter().cloned(), |commands, id| {
-                    let (button, _) =
-                        spawn_button(commands, None, "sf-dialogue-action", "", colors);
+                    let button = tab(commands, actions_line, "sf-dialogue-action", "", false, colors);
+                    // A long word breaks inside the column.
+                    commands.entity(button).queue(|mut tab: EntityWorldMut| {
+                        if let Some(mut node) = tab.get_mut::<Node>() {
+                            (node.flex_shrink, node.min_width) = (1.0, Val::Px(0.0));
+                            node.max_width = Val::Percent(100.0);
+                        }
+                        if let Some(words) = tab.get::<Children>().and_then(|c| c.first().copied()) {
+                            tab.world_scope(|world| {
+                                world.entity_mut(words).insert(breaks_words());
+                            });
+                        }
+                    });
                     commands
                         .entity(button)
                         .insert(DialogueTarget(DialogueFocus::Action(id.clone())));
@@ -687,13 +603,14 @@ pub(crate) fn sync_dialogue(
                 };
                 let live = action.is_live();
                 let has_submenu = !action.submenu.is_empty();
-                let shown = (action.label.clone(), live, has_submenu);
+                let open = view.submenu().is_some_and(|s| s.id == action.id);
+                let shown = (action.label.clone(), [live, has_submenu, open]);
                 if parts.action_shown.get(&action.id) == Some(&shown) {
                     continue;
                 }
                 commands.entity(button).insert(classes(
                     "sf-dialogue-action",
-                    &[("disabled", !live), ("submenu", has_submenu)],
+                    &[(role::TAB, true), ("disabled", !live), ("submenu", has_submenu), ("selected", open)],
                 ));
                 set_disabled(&mut commands, button, !live);
                 let color = if live { colors.text } else { colors.muted };
@@ -701,22 +618,23 @@ pub(crate) fn sync_dialogue(
                 parts.action_shown.insert(action.id.clone(), shown);
             }
 
-            // The open submenu (modal), redrawn whole when its action or options change.
+            // The open submenu, redrawn whole when its action or options change.
             let open = view.submenu();
             if parts.submenu.as_ref().map(|s| &s.shown) != open {
                 if let Some(old) = parts.submenu.take() {
-                    commands.entity(old.backdrop).despawn();
+                    commands.entity(old.page).despawn();
                 }
                 parts.submenu =
-                    open.map(|action| spawn_submenu(&mut commands, root_entity, action, colors));
+                    open.map(|action| spawn_submenu(&mut commands, parts.said, action, colors));
             }
 
             // Topic list, sorted by the view; rows redraw on their row version.
             let order = view.topic_order().to_vec();
+            let list = parts.topics.parent();
             parts
                 .topics
                 .sync(&mut commands, order.iter().cloned(), |commands, topic| {
-                    let (row, _) = spawn_button(commands, None, "sf-dialogue-topic", "", colors);
+                    let row = row(commands, list, "sf-dialogue-topic", "", "", colors).button;
                     commands
                         .entity(row)
                         .insert(DialogueTarget(DialogueFocus::Topic(topic.clone())));
@@ -741,20 +659,16 @@ pub(crate) fn sync_dialogue(
                 parts.topic_shown.insert(topic.clone(), (row_version, row));
                 commands.entity(row).insert(classes(
                     "sf-dialogue-topic",
-                    &[("new", data.new), ("disabled", !data.enabled)],
+                    &[(role::ROW, true), ("new", data.new), ("disabled", !data.enabled)],
                 ));
                 set_disabled(&mut commands, row, !data.enabled);
-                let color = if !data.enabled {
-                    colors.muted
-                } else if data.new {
-                    colors.new
-                } else {
-                    colors.text
-                };
+                // What was heard steps back, what is new stands out.
+                let color = if data.enabled && data.new { colors.text } else { colors.muted };
                 relabel(&mut commands, row, data.name.clone(), color);
             }
 
             // Choices, numbered.
+            let list = parts.choices.parent();
             let choices: Vec<(usize, String)> = view
                 .choices()
                 .iter()
@@ -764,19 +678,14 @@ pub(crate) fn sync_dialogue(
             parts
                 .choices
                 .sync(&mut commands, choices, |commands, (i, text)| {
-                    let (row, _) = spawn_button(
-                        commands,
-                        None,
-                        "sf-dialogue-choice",
-                        format!("{}. {text}", i + 1),
-                        colors,
-                    );
+                    let row = row(commands, list, "sf-dialogue-choice", format!("{}. {text}", i + 1), "", colors).button;
                     commands
                         .entity(row)
                         .insert(DialogueTarget(DialogueFocus::Choice(*i)));
                     row
                 });
             // Rule options (DQ-42), numbered after any choices; locked ones greyed.
+            let list = parts.options.parent();
             let options: Vec<(usize, String, bool)> = if view.mode() == DialogueMode::Talking {
                 view.options()
                     .iter()
@@ -790,16 +699,10 @@ pub(crate) fn sync_dialogue(
                 .options
                 .sync(&mut commands, options, |commands, (i, text, enabled)| {
                     let color = if *enabled { colors.text } else { colors.muted };
-                    let (row, _) = spawn_button(
-                        commands,
-                        None,
-                        "sf-dialogue-option",
-                        format!("{}. {text}", i + 1),
-                        colors,
-                    );
+                    let row = row(commands, list, "sf-dialogue-option", format!("{}. {text}", i + 1), "", colors).button;
                     commands.entity(row).insert(classes(
                         "sf-dialogue-option",
-                        &[("disabled", !*enabled)],
+                        &[(role::ROW, true), ("disabled", !*enabled)],
                     ));
                     set_disabled(commands, row, !*enabled);
                     relabel(commands, row, format!("{}. {text}", i + 1), color);
@@ -810,8 +713,8 @@ pub(crate) fn sync_dialogue(
                 });
             set_disabled(&mut commands, parts.goodbye, !view.can_goodbye());
             commands.entity(parts.goodbye).insert(classes(
-                "sf-dialogue-goodbye sf-framed",
-                &[("disabled", !view.can_goodbye())],
+                "sf-dialogue-goodbye",
+                &[(role::ROW, true), ("disabled", !view.can_goodbye())],
             ));
         }
 

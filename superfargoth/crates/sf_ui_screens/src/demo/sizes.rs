@@ -15,7 +15,7 @@ use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
 use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
 use sf_rpg::{Attrs, Deadline, RecordId};
-use sf_rpg_ui::{Alphabet, DialogueAction, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
+use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
@@ -209,6 +209,8 @@ pub fn registry() -> sf_ui::UiRegistry {
 /// The windows a conversation, a bag or a book opens.
 pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "dialogue", open: dialogue },
+    SizeCase { name: "dialogue persuade", open: dialogue_persuade },
+    SizeCase { name: "dialogue choice", open: dialogue_choice },
     SizeCase { name: "journal", open: journal },
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
@@ -300,6 +302,36 @@ fn open(world: &mut World, id: &str, bundle: impl Bundle) -> Entity {
     root
 }
 
+/// An action with a page of its own, each try with its odds, the last one not to be had.
+fn persuade(long: bool) -> DialogueAction {
+    let tries = [("praise", "Praise", "62 %"), ("threaten", "Threaten", "35 %"), ("mock", "Mock", "50 %"), ("gift", "Give 1000 coins", "95 %")];
+    let options = tries.map(|(id, word, odds)| ActionOption::new(id, pick(long, word, LONG_NAME)).with_value(odds).enabled(id != "gift"));
+    DialogueAction::new("persuade", pick(long, "Persuade", LONG_BUTTON)).with_submenu(options.into())
+}
+
+/// The talk with the page of its last action open.
+fn dialogue_persuade(w: &mut World, long: bool) -> Entity {
+    let root = dialogue(w, long);
+    let mut screen = w.get_mut::<DialogueScreen>(root).expect("the talk just opened");
+    let _ = screen.view.activate(DialogueFocus::Action(ActionId::new("persuade")));
+    screen.view.set_standing(Some(Standing::new(43, 100)));
+    root
+}
+
+/// The talk while an answer is due.
+fn dialogue_choice(w: &mut World, long: bool) -> Entity {
+    let root = dialogue(w, long);
+    let mut talk = w.remove_resource::<super::DemoTalk>().expect("the talk just opened");
+    let mut demo = w.remove_resource::<super::DemoWorld>().expect("its world");
+    let mut screen = w.get_mut::<DialogueScreen>(root).expect("the talk just opened");
+    if let Some(request) = screen.view.activate(DialogueFocus::Topic(id("ferries"))) {
+        talk.apply(&mut demo.world, &mut screen.view, &request);
+    }
+    w.insert_resource(talk);
+    w.insert_resource(demo);
+    root
+}
+
 fn dialogue(w: &mut World, long: bool) -> Entity {
     wordy_labels(w, long);
     let mut demo = world(6, 12);
@@ -313,7 +345,7 @@ fn dialogue(w: &mut World, long: bool) -> Entity {
         let learned: Vec<_> = topics.iter().cloned().map(sf_rpg::DialogueOutput::Learned).collect();
         view.apply_outputs(&db, &learned);
     }
-    view.set_actions(vec![DialogueAction::new("barter", pick(long, "Barter", LONG_BUTTON)), DialogueAction::new("travel", pick(long, "Travel", LONG_WORD))]);
+    view.set_actions(vec![DialogueAction::new("barter", pick(long, "Barter", LONG_BUTTON)), DialogueAction::new("travel", pick(long, "Travel", LONG_WORD)), persuade(long)]);
     w.insert_resource(demo);
     w.insert_resource(talk);
     open(w, "dialogue", DialogueScreen::new(view))
