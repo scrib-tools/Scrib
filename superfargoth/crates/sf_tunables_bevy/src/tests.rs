@@ -1,5 +1,5 @@
 use bevy::MinimalPlugins;
-use bevy_app::{App, PreUpdate, Update};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use sf_tunables::{AnyDef, Def, Unit, def};
