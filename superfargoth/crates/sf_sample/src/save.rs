@@ -28,13 +28,22 @@ use sf_world_bevy::WorldOverlay;
 use crate::fight::{self, Placed, Returned};
 use crate::items::Belongings;
 use crate::player::{self, Entrance};
+use crate::search::Searched;
 use crate::talk::{Story, StorySave};
 use crate::{Player, controls, jobs};
 
 /// Whose saved job is the player's.
 const PLAYER: PlayerKey = PlayerKey(1);
 /// The layout of [`State`]: a changed one needs the next number and a step (`SaveSection::typed_step`).
-const VERSION: u32 = 1; // tunables: const (format version)
+const VERSION: u32 = 2; // tunables: const (format version)
+
+/// [`State`] before anything could be searched.
+#[derive(Serialize, Deserialize)]
+struct State1 {
+    player: Option<(WorldPos, f32, f32)>,
+    has: CharacterRpg,
+    dead: BTreeMap<PlacementId, (WorldPos, f32)>,
+}
 
 /// What no section of the engine holds.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -44,6 +53,7 @@ struct State {
     has: CharacterRpg,
     /// The dead creatures, where they lie and how they are turned.
     dead: BTreeMap<PlacementId, (WorldPos, f32)>,
+    searched: Searched,
 }
 
 /// The keys that work whether a screen is open or not.
@@ -95,6 +105,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
                     let player = s.player.as_ref().is_some_and(|(at, yaw, health)| sound(at, *yaw) && health.is_finite() && *health > 0.0);
                     if player && s.dead.values().all(|(at, yaw)| sound(at, *yaw)) { Ok(()) } else { Err("no living player, or nowhere".into()) }
                 })
+                .typed_step(1, |State1 { player, has, dead }| State { player, has, dead, searched: Searched::default() })
                 .order(sections::order::ADAPTER),
         )
         .on_load_reset(reset)
@@ -114,12 +125,13 @@ fn state(world: &World) -> State {
     let stood = |b: &ActionBody| (b.loco.position, b.loco.motion.yaw);
     let player = bodies().find(|(e, ..)| e.contains::<Player>()).map(|(_, b, health)| (stood(b).0, stood(b).1, health));
     let dead = bodies().filter(|(.., health)| *health <= 0.0).filter_map(|(e, b, _)| Some((e.get::<Placed>()?.0, stood(b)))).collect();
-    State { player, has: world.resource::<Belongings>().0.clone(), dead }
+    State { player, has: world.resource::<Belongings>().0.clone(), dead, searched: world.resource::<Searched>().clone() }
 }
 
 fn set_state(world: &mut World, saved: State) {
     world.resource_mut::<Belongings>().0 = saved.has;
     world.resource_mut::<Returned>().0 = Some(saved.dead);
+    *world.resource_mut::<Searched>() = saved.searched;
     let placed = world.run_system_cached(fight::place);
     let entered = match saved.player {
         Some(player) => world.run_system_cached_with(enter, player).is_ok(),

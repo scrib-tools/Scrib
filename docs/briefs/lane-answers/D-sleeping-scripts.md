@@ -1,6 +1,7 @@
 # A script whose inputs did not change sleeps (optimization pass, `tick_global_scripts`)
 
-Design from reading the code at d3821e61d, nothing built or run. How often real scripts would sleep is not known: count it.
+**Built** (2026-12-24, `script_rest_tests.rs`), the first of the smaller costs too; the other two smaller costs at the end are open.
+Design from reading the code at d3821e61d. How often real scripts would sleep is not known: count it.
 Wiki: `docs/wiki/engine/rpg-and-scripting.md` ("Global MWScripts", local scripts). Order: `PERF.md` on `claude/orders`.
 
 ## Idea

@@ -294,12 +294,14 @@ pub fn add_exec_tunables(app: &mut App) {
         .bind_resource(|s: &mut AiExecSettings, v| s.config.arrive_dist_m = v);
 }
 
-fn nav_move_state(nav: &NavCorridor) -> NavMoveState {
+/// What an executor is told of its walk ([`ExecContext::nav`]): one place, for every host that steps runners of its own.
+#[must_use]
+pub fn nav_move_state(nav: &NavCorridor) -> NavMoveState {
     if nav.failed.is_some() {
         NavMoveState::Failed
     } else if nav.is_arrived() {
         NavMoveState::Arrived
-    } else if nav.awaits_tiles() {
+    } else if nav.stands_for_tiles() {
         NavMoveState::Waiting
     } else if nav.corridor().is_some() {
         NavMoveState::Following
@@ -310,7 +312,8 @@ fn nav_move_state(nav: &NavCorridor) -> NavMoveState {
     }
 }
 
-fn clear_corridor_goal(nav: &mut NavCorridor, queries: Option<&mut NavQueries>) {
+/// Ends the walk: its goal, its corridor and the path asked for.
+pub fn clear_corridor_goal(nav: &mut NavCorridor, queries: Option<&mut NavQueries>) {
     if let Some(id) = nav.pending.take()
         && let Some(q) = queries
     {

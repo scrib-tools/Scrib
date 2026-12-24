@@ -245,7 +245,7 @@ The terminal says which file or record is wrong, often with the line and the col
 A name in the level that no record has. Compare it with the `id` in your record files, letter by letter:
 
 ```text
-level start: no item, person or creature `tea/teepot`
+level start: no item, container, person or creature `tea/teepot`
 ```
 
 A comma or a bracket is missing, just before this place (line 8, column 9):
@@ -285,6 +285,7 @@ The sample is made of the same kind of files, with notes in them. Look there, an
 | a topic to ask about | `records/people.ron`, the rule `ann/door` |
 | a choice that takes something and gives something | `records/people.ron`, from `ann/stone` to `ann/fine` |
 | a creature to fight | `records/creatures.ron`, and `sample/brute` under `placed` in `levels/start.ron` |
+| a chest to search, and what is in it | `records/containers.ron` and `records/loot.ron`, and `sample/chest` under `placed` in `levels/start.ron` |
 | a job with a reward | `records/jobs.ron` |
 | a lamp, a door, stairs, a ramp | `levels/start.ron` |
 | faster running, higher jumps | `records/tunables.ron` |

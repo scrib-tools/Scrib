@@ -156,6 +156,16 @@
     background-image: linear-gradient(to right, var(--page-focus) 0px, var(--page-focus) 3px, transparent 3px, transparent 100%);
 }
 
+/* The journal as an open book on a page of the world: the same marks as on a dark ground, in the inks of the page. */
+.sf-journal-open .sf-journal-ribbon.selected {
+    background-image: linear-gradient(to top, var(--mw-journal-topic) 0px, var(--mw-journal-topic) 2px, transparent 2px, transparent 100%);
+}
+
+.sf-journal-open .sf-button:focus-visible {
+    color: var(--page-focus);
+    background-image: linear-gradient(to right, var(--page-focus) 0px, var(--page-focus) 3px, transparent 3px, transparent 100%);
+}
+
 /* ---------------------------------------------------------------- loading screen (`styles_loading` in the record)
    The splash is left out: a drawn background in the modern main menu's colours. */
 

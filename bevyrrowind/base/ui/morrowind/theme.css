@@ -457,6 +457,28 @@
     color: var(--mw-disabled);
 }
 
+/* The journal as an open book on a page of the world: the page's paper is the ground and the framework gives the sizes, so only
+   the inks are here. After the panel's colours above, which are for a dark ground. */
+.sf-journal-open {
+    background-color: transparent;
+    color: var(--mw-journal-topic);
+}
+
+.sf-journal-open .sf-button {
+    color: var(--mw-journal-link);
+}
+
+.sf-journal-open .sf-button:hover,
+.sf-journal-open .sf-button:focus-visible {
+    color: var(--mw-journal-link-over);
+}
+
+.sf-journal-open .sf-button:active,
+.sf-journal-open .sf-journal-row.selected,
+.sf-journal-open .sf-journal-ribbon.selected {
+    color: var(--mw-journal-link-pressed);
+}
+
 /* A row nothing would come of now (a spell that cannot be cast): quiet, and still lit by the mouse and the focus. */
 .sf-sheet-row.muted {
     color: var(--mw-disabled);

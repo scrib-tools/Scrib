@@ -31,6 +31,8 @@
   define(kind: "ui.screen", id: "container", value: (layer: Menu, pause: WhileOpen, implementation: Template("container"))),
   define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
   define(kind: "ui.screen", id: "journal", value: (layer: Menu, pause: WhileOpen, implementation: Template("journal"))),
+  // The journal on a page in the hands: time runs on.
+  define(kind: "ui.screen", id: "journal_page", value: (layer: Menu, implementation: Template("journal"))),
   define(kind: "ui.screen", id: "map", value: (layer: Menu, implementation: Template("map"))),
   define(kind: "ui.screen", id: "alchemy", value: (layer: Menu, pause: WhileOpen, implementation: Template("alchemy"))),
   define(kind: "ui.screen", id: "self_repair", value: (layer: Menu, pause: WhileOpen, implementation: Template("self_repair"))),

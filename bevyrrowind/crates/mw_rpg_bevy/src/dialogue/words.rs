@@ -117,6 +117,7 @@ fn localize(localizer: Option<Res<UiLocalizer>>, rpg: Option<ResMut<Rpg>>) {
     let words = DialogueWords::localized(&localizer.0);
     if rpg.words != words {
         rpg.words = words;
+        rpg.labels_version += 1;
     }
 }
 

@@ -1560,6 +1560,10 @@ fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
         assert_eq!(container(&ui, root).0.player.focus(), Some(first), "{rows} rows: the focus stays");
         let cell = container(&ui, root).1.cell_of(ContainerSide::Player, first);
         assert_eq!(ui.focus().is_some() && ui.focus() == cell, seen, "{rows} rows: what Confirm acts on");
+        // A cell cut short is still named, one that is gone is not.
+        let tooltip = container(&ui, root).1.tooltip();
+        let named = ui.world().get::<Node>(tooltip).unwrap().display != Display::None;
+        assert_eq!(named, rows < 1.0, "{rows} rows: the name box");
         ui.tap(GamepadButton::West);
         let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
         assert_eq!(acted, seen, "{rows} rows: how many");

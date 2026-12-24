@@ -162,6 +162,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
     ("sf_rpg_ui", mw_rpg_bevy::dialogue::RPG_UI_TUNABLES),
     ("mw_rpg_bevy::dialogue", mw_rpg_bevy::dialogue::TUNABLES),
+    ("mw_script", mw_script::SCRIPT_TUNABLES),
     ("mw_rpg_bevy::dialogue::spellmaking", mw_rpg_bevy::dialogue::spellmaking::TUNABLES),
     ("mw_rpg_bevy::item_drop", mw_rpg_bevy::item_drop::TUNABLES),
     ("mw_rpg_bevy::alchemy", mw_rpg_bevy::alchemy::TUNABLES),
@@ -484,6 +485,7 @@ mod tests {
         assert!(store.len() >= CATALOG.len());
         assert!(uncatalogued(&store).is_empty());
         assert_eq!(non_default_label(&store), "none");
+        assert!(["map.hand.enabled", "journal.hand.enabled"].iter().all(|name| store.id(name).is_some()));
     }
 
     /// AI48: the AI perception, light and noise tunables the game registers are catalogued.
