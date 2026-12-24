@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn a_pick_none_without_splash_images() {
         assert_eq!(pick_picture([], "splash/", 7), None);
-        assert_eq!(pick_splash(["textures/menu.dds", "splash/notes.txt"], "splash/", 7), None);
+        assert_eq!(pick_picture(["textures/menu.dds", "splash/notes.txt"], "splash/", 7), None);
     }
 
     #[test]

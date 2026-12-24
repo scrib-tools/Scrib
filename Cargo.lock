@@ -5777,6 +5777,7 @@ dependencies = [
  "sf_lod_bevy",
  "sf_map",
  "sf_map_bevy",
+ "sf_menu_bevy",
  "sf_model",
  "sf_model_bevy",
  "sf_mods",
@@ -9574,6 +9575,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_menu_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_ecs",
+ "bevy_log",
+ "sf_app_bevy",
+ "sf_audio_bevy",
+ "sf_ui_bevy",
+ "sf_ui_screens",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_model"
 version = "0.1.0"
 dependencies = [
@@ -10057,6 +10076,7 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_level",
  "sf_level_bevy",
+ "sf_menu_bevy",
  "sf_mods",
  "sf_physics",
  "sf_physics_bevy",
