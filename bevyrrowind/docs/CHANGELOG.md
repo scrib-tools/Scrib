@@ -2,6 +2,9 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Batch 16, answers (#18): a quest script that asks with buttons hears the player's answer, each asker its own; an open question is kept in the save (new optional section `mw/questions`); closed windows and an open talk wake no systems. Shrines still do nothing: they need `Cast`. Headless.
+- 2026-12-24 Batch 16, solid (#17): loading, in play, a save from a place that is gone leads back to the main menu, says so, and costs no other save (BG-561). Headless.
+- 2026-12-24 Batch 16, tools (#31): a click on a developer panel with the console open selects nothing behind it; the catalog check fails for a list written twice. Headless.
 - 2026-12-24 Batch 15, menu (#22): "I am stuck" in the pause menu asks, then puts the player on the nearest free ground (BG-421); ground relief is a row in Options. Creation as windows, off: an own class is kept. Headless.
 - 2026-12-24 Batch 15, test player (#30): what breaks by its name (cups, bowls, jugs, plates) can be taken and carried again; before, the prompt was missing and the press refused. Headless.
 - 2026-12-24 Batch 15, solid (#17): a save made in jail is served after a load; a save from a place that is gone ends at the main menu instead of an endless loading screen (from the menu only, BG-561). Headless.
