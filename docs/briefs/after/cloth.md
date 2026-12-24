@@ -14,7 +14,8 @@
 cloth"; walk up to the flag and away.
 
 **Nobody has seen it.** Named tests and clippy passed; shaders and motion vectors ran on a software driver. All numbers of the kinds are guesses. No cost in the
-game measured. Not run: `cargo deny`, clippy with the `dev` feature, a real install, the real player's body in the level.
+game measured. Not run: `cargo deny`, clippy with the `dev` feature, a real install.
+Merges clean with main 01880ee3e.
 
 **Next: slice 7b, which model parts are cloth.** Nothing of it is begun: a record file (words of the id, as `bevyrrowind/base/records/breakables.ron` has them), `fit_mesh`, hiding the
 model's own piece and showing it when cloth is off. Not looked up: how statics are drawn in the game now, and so where a piece can be taken out.

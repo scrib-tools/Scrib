@@ -127,17 +127,17 @@ fn an_arrow_pushes_at_any_frame_rate_and_in_its_last_piece_of_way() {
 
 /// A sweep across the flag from left to right, over six ticks.
 #[derive(Resource)]
-struct Sweep(u32);
+struct Sweep(u8);
 
 fn strike(mut sweep: ResMut<Sweep>, mut out: MessageWriter<BladeSwept>) {
     let n = sweep.0;
-    sweep.0 += 1;
     if n >= 6 {
         return;
     }
+    sweep.0 += 1;
     // Stands before the flag, a little to the left, and reaches through it.
-    let ray = |k: u32| {
-        let turn = Quat::from_rotation_y(0.7 - 0.14 * (6 * n + k) as f32 / 6.0);
+    let ray = |k: u8| {
+        let turn = Quat::from_rotation_y(0.7 - 0.14 * f32::from(6 * n + k) / 6.0);
         (at(0.0, 0.1, 1.0 - AWAY_M), turn * (Vec3::NEG_Z * 1.6))
     };
     out.write(BladeSwept {
