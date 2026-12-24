@@ -292,7 +292,7 @@ fn pages_follow_their_records_and_a_mods_page_comes_last() {
 #[test]
 fn a_page_record_lays_out_the_rows_it_names() {
     let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).unwrap();
+    register_kinds(&mut db).unwrap();
     let source = db.add_source("m", &[]);
     let row = |id: &str, more: &str| format!(r#"define(kind: "ui.setting", id: "{id}", value: (label: "{id}", page: "far", kind: Bool(default: true){more})),"#);
     let text = format!(

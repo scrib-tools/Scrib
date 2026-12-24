@@ -41,6 +41,8 @@ fn ui_app(apply_saved: bool, extra: impl FnOnce(&mut App)) -> App {
         extra(app);
     });
     app.cleanup();
+    // Without the game's own layout, which keeps a switch no line names from players.
+    app.world_mut().resource_mut::<UiRegistryRes>().0.set_option_pages(&RecordDb::new());
     frames(&mut app, 2);
     app
 }

@@ -32,6 +32,8 @@ Interface (reading, HUD, edges of the picture, menus).
 - The line of keys for the mouse (your point 2). Until then "Back" goes to the right of the tabs, as in the books (step 1 below, not built).
 
 ## Next, in this order
+0. **By keys, Apply is now up to 25 steps below the window's rows**, since those stand on the long Graphics page. After a staged change the way to Apply must
+   be one press (an own action in the line of keys, or the foot reached from the staged row).
 1. `spawn_options` on `kit::full_screen`: tabs (`kit::tabs`) into the head, "Back" at their right end, `body` = list left and the pane right, the foot
    only Reset page, Apply, Revert. Take `OptionsPart::Keybinds`, `OptionsFocus::Keybinds` and `OptionsParts::keybinds` out (users: `tests.rs`,
    `tests_options_{pane,footer}.rs`, `tests_legend.rs`, `tests_roles.rs`). Theme tests name `sf-options-back sf-framed` (`mw_boot_bevy/src/ui_theme_quiet_tests.rs`).

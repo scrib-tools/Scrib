@@ -33,7 +33,7 @@ fn monitor(name: &str, x: i32) -> Monitor {
 }
 
 fn focus(app: &mut App, on: &OptionsFocus) {
-    for _ in 0..12 {
+    for _ in 0..40 {
         if screen(app).focus() == on {
             return;
         }
@@ -61,17 +61,19 @@ fn display_page_goes_from_esc_to_another_window_and_back() {
     tap(&mut app, KeyCode::Escape);
     pick_entry(&mut app, PauseChoice::Options);
     assert!(open(&app, OPTIONS));
-    let at = screen(&mut app).model.pages.iter().position(|p| p.id == "display").expect("the Display page");
+    let at = screen(&mut app).model.pages.iter().position(|p| p.id == "graphics").expect("the Graphics page");
     for _ in 0..at {
         tap(&mut app, KeyCode::KeyE);
     }
     assert_eq!(screen(&mut app).page(), at);
     let shown = screen(&mut app);
-    assert_eq!(shown.model.pages[at].label, "Display");
+    assert_eq!(shown.model.pages[at].label, "Graphics");
+    assert_eq!(shown.model.heading(WINDOW_MODE_KEY), Some("Screen"));
     let words = mw_base::GAME.text("l10n/en/bevyrrowind.ftl");
-    let keys: Vec<_> = shown.model.pages[at].rows.iter().map(|r| r.key.as_str()).collect();
+    let rows: Vec<_> = shown.model.pages[at].rows.iter().filter(|r| sf_ui::display::is_display_key(&r.key)).collect();
+    let keys: Vec<_> = rows.iter().map(|r| r.key.as_str()).collect();
     assert_eq!(keys, [WINDOW_MODE_KEY, MONITOR_KEY, RESOLUTION_KEY, VSYNC_KEY]);
-    for row in &shown.model.pages[at].rows {
+    for row in rows {
         assert!(words.contains(&format!(" = {}\n", row.label)), "{}", row.label);
         assert!(row.description.is_some(), "{}", row.label);
     }

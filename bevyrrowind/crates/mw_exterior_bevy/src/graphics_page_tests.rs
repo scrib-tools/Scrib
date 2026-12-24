@@ -123,10 +123,12 @@ fn picks_apply_live_and_rows_follow_the_drivers() {
         let page = model.pages.iter().find(|p| p.id == PAGE).expect("graphics page");
         assert_eq!(page.label, "Graphics");
         let keys: Vec<&str> = page.rows.iter().map(|r| r.key.as_str()).collect();
-        assert_eq!(keys, tp::DRIVERS.iter().map(|d| d.name()).collect::<Vec<_>>());
+        // The preset first, then every group once, in the order of `base/records/option_pages.ron`.
+        assert_eq!((keys[0], keys.len()), (tp::GRAPHICS_PRESET.name(), tp::DRIVERS.len()));
+        assert!(tp::DRIVERS.iter().all(|d| keys.contains(&d.name())), "{keys:?}");
         let overall = &page.rows[0];
-        assert_eq!(overall.label, "Graphics Preset");
-        assert_eq!(overall.description.as_deref().map(|d| d.starts_with("Sets every group")), Some(true));
+        assert_eq!(overall.label, "Quality");
+        assert_eq!(overall.description.as_deref().map(|d| d.starts_with("Sets everything")), Some(true));
         let sf_ui_screens::OptionKind::Choice(options) = &overall.kind else { panic!("choice") };
         let labels: Vec<&str> = options.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(labels, ["Extremely Low", "Low", "Medium", "High", "Ultra", "Custom"]);

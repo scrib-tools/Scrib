@@ -1131,9 +1131,9 @@ pub(crate) mod tests {
         let mut q = app.world_mut().query::<(Entity, &OptionsScreen)>();
         let (screen, options) = q.single(app.world()).expect("options screen");
         let labels: Vec<&str> = options.model.pages.iter().map(|p| p.label.as_str()).collect();
-        assert_eq!(labels, ["Graphics", "Audio", "Interface"], "in the records' order, labels from the builtin strings");
+        assert_eq!(labels, ["Graphics", "Sound", "Controls", "Interface"], "in the records' order, labels from the builtin strings");
         let master = sf_ui::audio_volume_key("master");
-        assert_eq!(options.model.row(&master).expect("master row").label, "Master Volume");
+        assert_eq!(options.model.row(&master).expect("master row").label, "All sound");
 
         // The next page's first row is the master volume: left steps it down.
         tap(&mut app, KeyCode::KeyE);

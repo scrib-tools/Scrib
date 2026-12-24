@@ -84,7 +84,7 @@ impl Game {
         tap(&mut self.app, KeyCode::Escape);
         pick_entry(&mut self.app, PauseChoice::Options);
         let (screen, mut options) = self.app.world_mut().query::<(Entity, &mut OptionsScreen)>().single_mut(self.app.world_mut()).expect("the options");
-        let page = options.model.pages.iter().position(|p| p.id == "gameplay").expect("the page");
+        let page = options.model.pages.iter().position(|p| p.rows.iter().any(|r| r.key == key)).expect("a page with the row");
         let row = options.model.pages[page].rows.iter().find(|r| r.key == key).unwrap_or_else(|| panic!("{key} is on the page"));
         assert!(!row.label.is_empty() && !row.label.contains("set-") && row.description.is_some(), "{key} has its words");
         options.set_page(page);
