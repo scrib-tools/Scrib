@@ -46,6 +46,14 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 **Done: save and load, death, BG-563.** Try: Esc, Save or Load; main menu, Load; die once.
 - BG-563, from the code: a script's question that waits for the black to end outlived the leaving and came up over the main menu. `mw_rpg_bevy/src/dialogue/questions.rs` `show` drops it there.
   Tested with the phase set by hand, a question in the leaving frame and one in the frame after; not with a whole game left, and not seen in the game.
-- Pictures of the three screens in ten states each (`ui_pictures`): no cut and no overlapping text.
+- Pictures of the three screens in ten states each (`ui_pictures`): no cut and no overlapping text. After the last change of the save rows (the kind takes a share
+  of the row) none was drawn; the clip tests of that change are green.
+
+**Second slice, 05:00 to 05:50 (Bangkok):** Back button gone, empty list, row height, Escape menu and death on the grid and the text sizes.
+- Closed from the list of the real game: rows readable behind the quit question; the save's place far from "Load the most recent save".
+- Green on merges with `claude/ui`: `sf_ui_screens` whole (393); `sf_sample` menu and death; `mw_saves_bevy` menu; `mw_exterior_bevy` menu but one;
+  clippy on `sf_ui_screens` and `mw_exterior_bevy`. Not run: CI, the game.
+- Red there and not of this lane: `menu`: `the_shipped_sheet_sizes_the_entries_and_draws_the_scrim` (`mw_exterior_bevy` `main_menu.rs`) wants the old 3.7vh, the entry is 36 px now.
+  `gaps`: four `ui_theme::sizes_tests::*_small*` in `mw_boot_bevy`: "creation window lists: sf-chargen-option is whole at 100 %, take it off the list" (`KNOWN`).
 - Nobody has judged the look: for the owner.
 - Cloud build: `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`, `CARGO_INCREMENTAL=0`, debug info off; the first build takes about 20 minutes.

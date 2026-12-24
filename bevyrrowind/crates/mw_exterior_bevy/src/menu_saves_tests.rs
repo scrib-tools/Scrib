@@ -116,14 +116,13 @@ fn continue_names_and_pictures_the_newest_save() {
     until(&mut app, "the picture", |app| pictured(app).is_some());
     assert_eq!(pictured(&mut app), Some(200));
 
-    // The same words as the list's row for it.
+    // The same date as the list's row for it, the same time played as among its facts.
     choose(&mut app, LOAD);
     frames(&mut app, 3);
     let list = app.world_mut().query::<&SaveLoadScreen>().single(app.world()).expect("the list").model.clone();
     let row = list.entries.iter().find(|e| e.title == "Grey Harbour").expect("listed");
-    assert_eq!(row.subtitle, parts[1], "{line}");
-    let played = parts[2].trim_start_matches("Played ");
-    assert!(row.facts.iter().any(|(_, value)| value == played), "{:?} / {line}", row.facts);
+    assert!(row.subtitle.contains(parts[1]), "{} / {line}", row.subtitle);
+    assert!(row.facts.iter().any(|(_, value)| parts[2].ends_with(value.as_str())), "{:?} / {line}", row.facts);
     tap(&mut app, KeyCode::Escape);
 
     tap(&mut app, KeyCode::ArrowDown);

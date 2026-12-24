@@ -20,7 +20,7 @@ use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
-use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Subtitles, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
@@ -896,9 +896,29 @@ fn rest(w: &mut World, long: bool) -> Entity {
 }
 
 fn level_up(w: &mut World, long: bool) -> Entity {
-    let rows = (0..8).map(|i| LevelUpRow { text: name(long, i, "Strength 40 (x3)"), pickable: i != 3 }).collect();
-    let model = LevelUpScreenModel { heading: name(long, 0, "Level 2"), note: pick(long, "Pick three.", &description()), rows, picks: 3, confirm_label: pick(long, "Done", LONG_BUTTON) };
-    open(w, "lockpick", LevelUpScreen::new(model))
+    let path = "demo/trade.png".to_owned();
+    if let Some(picture) = creation_picture(w)
+        && let Some(mut images) = w.get_resource_mut::<RichImages>()
+    {
+        images.insert(path.clone(), picture);
+    }
+    let rows = (0..8).map(|i| LevelUpRow {
+        name: name(long, i, "Strength"),
+        value: format!("{} → {}", 40 + i, 43 + i),
+        detail: ListDetail { notes: vec![pick(long, "How much one can carry, and how hard one hits.", &description())], ..ListDetail::default() },
+        pickable: i != 3,
+    });
+    let model = LevelUpScreenModel {
+        heading: name(long, 0, "Level 2"),
+        note: pick(long, "3 left to choose", LONG_NAME),
+        rows: rows.collect(),
+        picks: 3,
+        picture: Some(path),
+        confirm_label: pick(long, "Done", LONG_BUTTON),
+    };
+    let mut screen = LevelUpScreen::new(model);
+    screen.toggle(1);
+    open(w, "lockpick", screen)
 }
 
 /// A picture of the shape and size of a sign's or a trade's: no art, only its place.
@@ -1114,6 +1134,7 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.target = Some(name(long, 0, "Door"));
         prompt.rows = (0..4).map(|i| name(long, i, "Bread")).collect();
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
+        prompt.highlight = Some(1);
     }
     w.insert_resource(view);
     reply_panel(w, long);
@@ -1121,6 +1142,10 @@ fn hud(w: &mut World, long: bool) -> Entity {
     toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
     toasts.push(pick(long, "The bell rings", &description()));
     toasts.push(name(long, 2, "Taken"));
+    let mut subtitles = w.resource_mut::<Subtitles>();
+    let config = sf_ui::ToastConfig { fade_in: 0.0, ..*subtitles.config() };
+    subtitles.set_config(config);
+    subtitles.push(pick(long, "Mind the step, it is wet.", &description()));
     open(w, "hud", HudScreen)
 }
 
