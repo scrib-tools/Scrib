@@ -23,11 +23,12 @@ Not in them (spec "One light near and far", "Shade of a crown on itself", "A sof
 - Rain: snow and ash lie on near trees, not on the pictures; the ground under near trees gets as wet as the open.
 - Seen, not touched: the statics' far pictures (`capture`) mix the empty texels' normal into their mips; `capture_lit` weights by coverage.
 
-**Row 4 checked:** clippy and the tests of `sf_bigworld`, `sf_bigworld_bevy` (clippy also `sf_wind_bevy`); GPU test `the_wind_leans_a_mesh_and_its_card_alike` (`-- --ignored`).
-Also green: `forest_lab` in `mw_exterior_bevy`, and all seven ignored GPU tests of `tests_gpu.rs` (5 minutes on the processor).
-`cargo hakari` and `cargo deny` are not on this machine; the new edge `sf_bigworld_bevy` to `sf_wind_bevy` brings no new crate. Merges clean with main 01880ee3e.
+**Checked (no CI):** tests of `sf_bigworld_bevy`, `surface_steps` in `sf_weather_bevy`, `forest_lab` in `mw_exterior_bevy`, clippy of both `sf_` crates; GPU test
+`rain_darkens_a_mesh_and_its_card_alike`: soaked, a mesh keeps 0.793 of its light, its picture 0.796. The other seven ignored GPU tests ran before row 5 only.
+`cargo hakari` and `cargo deny` never ran; no new outside crate. Merges clean with main 01880ee3e; 0 conflicts with `ci/batch18` 250c1871c.
+Never pressed in a game: the panel's console buttons.
 
-**Row 5 (rain):** tests of `sf_bigworld_bevy` and GPU test `rain_darkens_a_mesh_and_its_card_alike` green. Not finished when this was written: clippy, `surface_steps` in `sf_weather_bevy`, `forest_lab` in `mw_exterior_bevy`.
+**Next:** all five rows are built. The owner's look at `level-forest`; until then a free row of `NEXT.md`.
 
 **Machine:** `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev mesa-vulkan-drivers`; with the last one the ignored GPU tests run on the processor.
 `CARGO_INCREMENTAL=0`, debug info off. The first build takes long.
