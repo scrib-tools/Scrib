@@ -749,7 +749,7 @@ impl LocalScripts {
     /// The instances into `objects` ([`ObjectLocals`]): every live one's values; the ones parked
     /// since the last call marked parked (their values are the last published ones, the queued
     /// writes having been taken before the park); with `full` (new game, restart, load)
-    /// everything rebuilt, parked ones from their saved locals.
+    /// everything rebuilt, parked ones from their saved locals. Otherwise only those whose locals changed.
     pub(super) fn publish(&mut self, set: &ScriptSet, objects: &mut ObjectLocals, full: bool, player: Option<[f64; 3]>) {
         objects.player = player;
         if objects.region != self.synced {
@@ -774,7 +774,7 @@ impl LocalScripts {
                 v.live = false;
             }
         }
-        for (key, instance) in self.instances.iter() {
+        for (key, instance) in self.instances.publish(full) {
             let v = values
                 .entry(key)
                 .or_insert_with(|| ObjectValues { script: instance.script.clone(), live: true, locals: Vec::new() });
