@@ -97,6 +97,8 @@ fn options(store: Store) -> ExteriorOptions {
         quality: Quality::Medium,
         quality_set: true,
         menu_graphics: false,
+        prepare_again: false,
+        questions: crate::exterior::IniQuestions::default(),
         texture_cap: None,
         perf: Perf::new(&PerfFlags::default(), None, false, BTreeMap::new(), |_| {}).expect("no flags"),
         lights: HashMap::new(),
