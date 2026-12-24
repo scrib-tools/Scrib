@@ -7,7 +7,6 @@ use bevy_camera::Camera3d;
 use bevy_camera::visibility::{InheritedVisibility, ViewVisibility};
 use bevy_ecs::prelude::*;
 use bevy_light::PointLight;
-use bevy_math::IVec3;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::{GlobalTransform, Transform};
 use glam::Vec3;
@@ -22,7 +21,7 @@ use sf_sky_bevy::{
 use sf_tunables::{Def, Type};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 use sf_world::WorldspaceId;
-use sf_world_bevy::{WorldspaceRoot, cell_coord};
+use sf_world_bevy::{WorldspaceRoot, to_grid};
 
 use crate::{LampPlacePlugin, LampPlaceSettings, PLACE_PER_FRAME, PLACE_REACH, PLACE_REFRESH, PLACE_SPREAD, TUNABLES, place_of};
 
@@ -94,9 +93,12 @@ fn only_places_the_lamp_reaches_count() {
     assert!(!shade.expect("place").day.beam);
 }
 
+/// A strong lamp, lumens: a radius of 5 m at 8000 lm per m2 of it.
+const STRONG: f32 = 200_000.0;
+
 /// The game's own way: the budget, its gate at noon, and this plugin. Two equal warm lamps, one in the open, one under a
 /// roof; `by_sight` through its tunable, as the panel sets it.
-fn noon_app(by_sight: bool) -> (App, [Entity; 2]) {
+fn noon_app(by_sight: bool, lumens: f32) -> (App, [Entity; 2]) {
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin, ShadowQualityPlugin, PointShadowPlugin, LampPlacePlugin::<Boxes>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
@@ -113,9 +115,9 @@ fn noon_app(by_sight: bool) -> (App, [Entity; 2]) {
     let root = app.world_mut().spawn((WorldspaceRoot { id: WorldspaceId::new("made_up"), layer: 0 }, Transform::IDENTITY)).id();
     let lamps = [0.0, 20.0].map(|x| {
         let place = Transform::from_xyz(x, 3.0, 0.0);
-        let light = PointLight { intensity: 30_000.0, range: 15.0, ..Default::default() };
+        let light = PointLight { intensity: lumens, range: 15.0, ..Default::default() };
         let shown = (InheritedVisibility::VISIBLE, ViewVisibility::VISIBLE);
-        app.world_mut().spawn((light, BudgetedShadow::default(), NoLightProxy, cell_coord(IVec3::ZERO), place, GlobalTransform::from(place), shown, ChildOf(root))).id()
+        app.world_mut().spawn((light, BudgetedShadow::default(), NoLightProxy, to_grid(at(x, 3.0)).0, place, GlobalTransform::from(place), shown, ChildOf(root))).id()
     });
     (app, lamps)
 }
@@ -133,7 +135,7 @@ fn shadowed(app: &App, lamp: Entity) -> bool {
 /// At noon the lamp under the roof keeps its shadow and the one in the sun does not, with the same light in both.
 #[test]
 fn at_noon_a_lamp_under_a_roof_keeps_its_shadow() {
-    let (mut app, [open, covered]) = noon_app(true);
+    let (mut app, [open, covered]) = noon_app(true, STRONG);
     for _ in 0..12 {
         app.update();
     }
@@ -149,10 +151,21 @@ fn at_noon_a_lamp_under_a_roof_keeps_its_shadow() {
     assert!(!shadowed(&app, covered));
 }
 
+/// A roof is no reason by itself: enough of the sky comes in under one without walls to drown a weak lamp's shadow.
+#[test]
+fn a_weak_lamp_under_an_open_roof_is_drowned_by_the_sky() {
+    let (mut app, [_, covered]) = noon_app(true, 0.15 * STRONG);
+    for _ in 0..12 {
+        app.update();
+    }
+    assert!(!app.world().get::<ShadowPlace>(covered).expect("looked at").0.day.beam);
+    assert!(!shadowed(&app, covered));
+}
+
 /// Off (the default) nobody asks and no ray is cast.
 #[test]
 fn off_it_looks_at_nothing() {
-    let (mut app, lamps) = noon_app(false);
+    let (mut app, lamps) = noon_app(false, STRONG);
     for _ in 0..6 {
         app.update();
     }
@@ -164,7 +177,7 @@ fn off_it_looks_at_nothing() {
 /// Every tunable reaches the settings, live.
 #[test]
 fn tunables_change_the_settings() {
-    let (mut app, _) = noon_app(true);
+    let (mut app, _) = noon_app(true, STRONG);
     app.update();
     set(&mut app, &PLACE_REFRESH, 5.0);
     set(&mut app, &PLACE_PER_FRAME, 7);

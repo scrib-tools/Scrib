@@ -14,15 +14,16 @@ test level is strong enough at noon for the two arms to differ (its record needs
 
 **For the laptop:** `balmora_walk` at noon, both arms: `local_shadows/lights` and `gated` (was 7 lamps). Are those 7 such lamps? List their radius and colour: not checked, needs the install.
 
-**Next slices, smallest first**
-1. The place a shadow falls: the gate looks 2 m from the lamp (`shadow.lamp.day_gate.receiver_m`). A street lamp 5 m up lights the ground four to six times weaker. A component with the
-   metres to the ground below, filled by the game or the level host from its ground heights, used where it is larger than 2 m.
-2. A lamp under a roof by day: compared with the open sun today, so it can lose a shadow one would see. Needs to know that the sun does not reach it.
-3. Slice (c) of the row, still casters kept per lamp: **already built** by local shadows v2 (static atlas; a clean face draws nothing). Do not build it again.
-4. BG-11, lamps of equal weight swap: `pick_shadowed` breaks ties by query order and a holder counts 1.25 times. Look at whether it still happens at the budget's edge before changing it.
+**Slice 2 built, off with the same switch** (`sf_lamp_place_bevy`, spec 3.8 "Where the lamp hangs"): rays tell how much sun and sky reach what a lamp lights, and how
+near the next surface is. A lamp under a roof keeps its shadow at noon. **Try it:** `bevyrrowind scene level-lamp-porch`, Tab (check SH-55). The cost of the rays (up to 40 per
+lamp every 2 s, two lamps a frame at most) is not measured. A lantern whose own collision shell surrounds the lamp gives a nearest surface under 2 m: the old 2 m rule holds there.
+
+**Left of the row**
+1. Slice (c) of the row, still casters kept per lamp: **already built** by local shadows v2 (static atlas; a clean face draws nothing). Do not build it again.
+2. BG-11, lamps of equal weight swap: `pick_shadowed` breaks ties by query order and a holder counts 1.25 times. Look at whether it still happens at the budget's edge before changing it.
    BG-74 (no short reach without a shadow) stays as the owner decided. BG-4 waits for its look (SH-38).
 
-**Lines to add when merged.** BG-120: "fix built, off (`shadow.lamp.day_gate.by_sight`): the gate ignored a lamp's colour and the sky's light; look SH-54, count on `balmora_walk` open".
+**Lines to add when merged.** BG-120: "fix built, off (`shadow.lamp.day_gate.by_sight`): the gate ignored a lamp's colour and the sky's light; a lamp under a roof was compared with the open sun; looks SH-54, SH-55, count on `balmora_walk` open".
 CHANGELOG: "Lamps by day: a switch leaves out the lamp shadows the sun drowns (`shadow.lamp.day_gate.by_sight`, off; scene `level-shadow-lab-lamp-day`)."
 ROADMAP 1.23 (b): "[~] built, off, look SH-54 and measurement open".
 
