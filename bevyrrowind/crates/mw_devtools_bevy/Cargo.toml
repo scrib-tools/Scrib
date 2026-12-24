@@ -104,6 +104,7 @@ sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.
 sf_audio.workspace = true
 sf_effects.workspace = true
+sf_cloth.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
 sf_lod_bevy.workspace = true

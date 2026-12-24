@@ -101,6 +101,18 @@ impl Held {
             _ => Ok(Hold::Tight),
         }
     }
+
+    /// Where on the cloth the wind that moves all of it is read, in cloth space: in the middle of what holds it at one side, in the
+    /// middle of the cloth when it is held all round.
+    #[must_use]
+    pub fn middle(&self) -> (f32, f32) {
+        match self.hold().unwrap_or(Hold::Top) {
+            Hold::Left => (0.0, 0.5),
+            Hold::Right => (1.0, 0.5),
+            Hold::Top => (0.5, 0.0),
+            Hold::Tight => (0.5, 0.5),
+        }
+    }
 }
 
 impl Edge {

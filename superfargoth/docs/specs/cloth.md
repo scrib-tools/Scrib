@@ -80,7 +80,7 @@ which model parts are cloth.
 
 **API.** `ClothKind` with `check()`, `Held::hold() -> Hold` (`Left`, `Right`, `Top`, `Tight`), `register_kinds`, `Library::refill`.
 `ClothParams::new(kind, size_m, &BendSettings)` packs one kind in one size (twelve `vec4`, `to_array()` to upload); `BendSettings::read(&Tunables)` is
-`cloth.bend.*` and `cloth.mesh.*` (`TUNABLES`; not registered yet, that is `sf_cloth_bevy`'s part). `bend(params, uv, frame, air)` and
+`cloth.bend.*` and `cloth.mesh.*` (`TUNABLES`); `DRAWING_TUNABLES` are `cloth.enabled`, `strength`, `roughness`, `thickness_m`. `bend(params, uv, frame, air)` and
 `surface(params, (u, v, offset), ..) -> (position, normal)`, in the shader (`WESL`) `cloth_bend` and `cloth_surface`: metres from the corner
 (0, 0), world axes, +Y up. `ClothFrame` = the flat sheet's axes; `ClothAir` = wind, strength, time, seed 0-1. `ClothMesh::new(kind, ..)`, `reach(..)`.
 
@@ -121,6 +121,23 @@ distance from the pole, with `sin(sway_speed · wind speed)`; ours turns with th
 
 **Known.** Strong wind makes a banner that hangs edge-on swing from one side to the other within about ten degrees of turn (the balance says so; no
 jump). The free end's sway is widest near 3 m/s and gets quicker, not wider, above it. A surface costs three bends (48 samples along the thread).
+
+## As built (slice 3: `sf_cloth_bevy`)
+
+**Use.** `ClothPlugin`; the host fills `ClothLibrary` and puts a `Cloth { kind, look: (color, texture), piece }` on an entity whose transform is the
+upper left corner (+X width, -Y drop, +Z front). `Hung::drawn()` says whether it hangs; a refused one says why in the log. Records and tunables
+reach what hangs in place. Off: no system runs, no mesh or material is left.
+
+- **Shared:** one mesh a kind, one material a kind, scale and look. Per cloth a transform and a `MeshTag` (`tag(seed, slot)`: bits 0-15 seed from the absolute
+  place, 16-23 simulation slot, 0 = none, not read yet, 24-31 free).
+- **Vertex:** the mesh's positions are not read. A vertex is `ATTRIBUTE_CLOTH` (`u, v, off`), at location 10 in every stage. The uniform (`ClothUniform`)
+  holds the sheet's corner and axes in the mesh's space, so a made mesh and a model's piece go the same way.
+- **Wind:** once per cloth, at the middle of what holds it (tight cloth: its own middle), at `wind_height_m`. Motion vectors: last frame's wind, time and transform.
+- **Scale:** a uniform one is a cloth of that size (new `ClothParams`); one that stretches, shears or mirrors is refused.
+- **A piece of a model:** `fit_mesh(mesh, top, front)` (`sf_cloth::fit`: the thinnest direction, then the smallest rectangle, turned so that its top is
+  nearest to `top`). For what is modelled flat and roughly rectangular. The host hides the model's own piece, and shows it when cloth is off (slice 7).
+- **Lamp shadow cache** (`sf_sky_bevy`): it would freeze cloth as still scenery. The game adapter must put `LampShadowMobility::Movable` on every `Cloth`.
+- **Known:** a texture's holes are drawn filled (no alpha mask). Colour and texture belong to the cloth, not to the kind.
 
 ## Tests
 

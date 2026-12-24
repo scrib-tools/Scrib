@@ -538,3 +538,35 @@ fn the_shader_is_valid() {
     assert_eq!(size_of_val(&packed), size_of::<ClothParams>());
     assert_eq!(packed[8..], [[0.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0; 4], [0.0; 4]]);
 }
+
+/// A piece of a model, turned, moved and a little thick, finds its own corner and axes; what is no sheet is refused.
+#[test]
+fn a_piece_of_a_model_finds_its_sheet() {
+    let made = ClothMesh::grid((3.0, 0.4), [6, 3]);
+    let turn = glam::Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.3, 0.2);
+    let moved = Vec3::new(4.0, -2.0, 9.0);
+    let off = |i: usize| if i.is_multiple_of(2) { 0.01 } else { -0.01 };
+    let points: Vec<[f32; 3]> =
+        made.positions.iter().enumerate().map(|(i, p)| (turn * (Vec3::from(*p) + Vec3::Z * off(i)) + moved).to_array()).collect();
+    let (sheet, cloth) = fit(&points, Vec3::Y, turn * Vec3::new(0.3, 0.2, 1.0)).unwrap();
+    assert!((sheet.size.0 - 3.0).abs() < 0.02 && (sheet.size.1 - 0.4).abs() < 0.02 && sheet.off < 0.02, "{sheet:?}");
+    assert!((sheet.corner - moved).length() < 0.03, "{sheet:?}");
+    for (axis, expected) in [(sheet.across, Vec3::X), (sheet.normal, Vec3::Z)] {
+        assert!(axis.dot(turn * expected) > 0.999, "{sheet:?}");
+    }
+    assert!((sheet.down.cross(sheet.across) - sheet.normal).length() < 1e-5);
+    for (at, p) in cloth.iter().zip(&points) {
+        let back = sheet.corner + sheet.across * (at[0] * sheet.size.0) + sheet.down * (at[1] * sheet.size.1) + sheet.normal * at[2];
+        assert!((back - Vec3::from(*p)).length() < 1e-4 && (-1e-5..=1.00001).contains(&at[0]) && (-1e-5..=1.00001).contains(&at[1]));
+    }
+    // Upright and seen from the front, a made mesh is its own fit.
+    let (same, _) = fit(&made.positions, Vec3::Y, Vec3::Z).unwrap();
+    let expected = ClothFit::made((3.0, 0.4));
+    assert!((same.corner - expected.corner).length() + (same.across - expected.across).length() + (same.down - expected.down).length() < 1e-4);
+    // Seen from behind, left and right change places.
+    assert!(fit(&made.positions, Vec3::Y, Vec3::NEG_Z).unwrap().0.across.dot(Vec3::NEG_X) > 0.999);
+    assert!(fit(&made.positions, Vec3::Z, Vec3::Z).is_err(), "a top that points out of it");
+    assert!(fit(&made.positions, Vec3::Y, Vec3::X).is_err(), "a front along it");
+    let ball: Vec<[f32; 3]> = [Vec3::X, Vec3::Y, Vec3::Z].iter().flat_map(|a| [a.to_array(), (-*a).to_array()]).collect();
+    assert!(fit(&ball, Vec3::Y, Vec3::Z).is_err() && fit(&[], Vec3::Y, Vec3::Z).is_err());
+}

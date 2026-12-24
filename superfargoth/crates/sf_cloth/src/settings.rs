@@ -1,4 +1,5 @@
-//! What the host binds: the tunables of the far shape, and their read-out [`BendSettings`].
+//! What the host binds: the tunables of the far shape with their read-out [`BendSettings`], and those of the drawing
+//! ([`DRAWING_TUNABLES`]).
 
 use sf_tunables::{AnyDef, Def, Group, Source, Tunables, Unit, def};
 
@@ -111,7 +112,39 @@ pub const MAX_CELLS: Def<i64> = def!(int "cloth.mesh.max_cells" = 64)
     .source(Source::Guess)
     .group(Group::Effects);
 
-/// This crate's tunables.
+/// `cloth.enabled`.
+pub const ENABLED: Def<bool> = def!(bool "cloth.enabled" = false)
+    .help("Cloth that moves in the wind (flags, banners, tents, sails); off = none is drawn")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.strength`.
+pub const STRENGTH: Def<f32> = def!(float "cloth.strength" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Ratio)
+    .help("Cloth: how strongly it answers the wind (1 = as in life, 0 = it hangs still)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.roughness`.
+pub const ROUGHNESS: Def<f32> = def!(float "cloth.roughness" = 0.9)
+    .range(0.1, 1.0)
+    .unit(Unit::Ratio)
+    .help("Cloth: how dull it is (1 = no shine at all)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.thickness_m`.
+pub const THICKNESS_M: Def<f32> = def!(float "cloth.thickness_m" = 0.03)
+    .range(0.0, 0.3)
+    .help("Cloth: how far (m) behind it the light through it is looked up (too little: it shades itself; too much: light leaks past its holder)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// The tunables of the drawing, bound by `sf_cloth_bevy`.
+pub const DRAWING_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &ROUGHNESS, &THICKNESS_M];
+
+/// The tunables of the shape and the made mesh.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LIGHT_WIND_MPS,
     &STRONG_WIND_MPS,

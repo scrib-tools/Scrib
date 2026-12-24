@@ -6,6 +6,7 @@
 //! world ([`ClothFrame`]) and its air ([`ClothAir`]).
 
 mod bend;
+mod fit;
 mod kind;
 mod library;
 mod mesh;
@@ -13,6 +14,7 @@ mod params;
 mod settings;
 
 pub use bend::{ClothAir, ClothFrame, bend, surface};
+pub use fit::{ClothFit, fit};
 pub use kind::{ClothKind, Edge, Held, Hold, KIND, MAX_POINTS, register_kinds};
 pub use library::Library;
 pub use mesh::{ClothMesh, Reach, reach};
