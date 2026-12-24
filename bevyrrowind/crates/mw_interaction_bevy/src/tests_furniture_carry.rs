@@ -13,7 +13,7 @@ use mw_game_core::player::{ButtonEdges, HOST_KEY, InteractButtons, PlayerBody, P
 use mw_interaction::tunables::MOVE_FURNITURE;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::{SlotRef, SlotTerms, TagId, Tick, UserKey};
-use sf_interaction_bevy::{Furniture, FurniturePivot, HeldProp, InteractionClaims, InteractionIndex, PieceState, UseRefused};
+use sf_interaction_bevy::{Furniture, FurniturePivot, HeldProp, InteractionClaims, InteractionIndex, LoosenFurniture, PieceState, UseRefused};
 use sf_ids::ActorKey;
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, GrabMode, HolderLimits, Layer, ShapeRef};
 use sf_physics_bevy::{Holder, Physics, PhysicsPlugin, PhysicsStreaming};
@@ -137,6 +137,31 @@ fn a_chair_is_carried_and_stays_where_it_is_put() {
     let saved = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(PIECE).map(|(_, p)| p.transform.pos);
     assert!(saved.expect("in the overlay").delta_f32(now).length() < 1e-3);
     assert!((seat(&app) - seat_before).x > 1.5, "the seat came along: {:?}", seat(&app));
+}
+
+/// An NPC takes a piece up with `LoosenFurniture` alone (`mw_walkers_bevy` `npc_hold`): its seat is not offered at the old
+/// place while it is away, and is again where it rests (BG-460).
+#[test]
+fn a_piece_someone_else_takes_up_offers_no_seat_until_it_rests() {
+    let (mut app, _, id) = room(CHAIR);
+    let seat_before = seat(&app);
+    let slot = SlotRef { placement: PIECE, slot: 0 };
+    let offered = |app: &App| app.world().resource::<InteractionIndex>().0.get(slot).is_some();
+    app.world_mut().write_message(LoosenFurniture { placement: PIECE });
+    frames(&mut app, 3);
+    assert!(!offered(&app), "loose");
+    let ws = WorldspaceId::new("test");
+    let there = WorldTransform { pos: WorldPos::from_f64(DVec3::new(2.0, 0.5, -1.2)), ..WorldTransform::IDENTITY };
+    assert!(app.world_mut().resource_mut::<Physics>().world_mut(&ws).unwrap().set_pose(id, there));
+    for _ in 0..900 {
+        app.update();
+        if matches!(app.world().resource::<Furniture>().get(PIECE).unwrap().state, PieceState::Rested { .. }) {
+            break;
+        }
+    }
+    frames(&mut app, 3);
+    assert!(offered(&app), "at rest");
+    assert!((seat(&app) - seat_before).x > 1.5, "{:?}", seat(&app));
 }
 
 /// Saved, or left with its cell, while the player holds it up: it stands on the floor below, and is still in the hands

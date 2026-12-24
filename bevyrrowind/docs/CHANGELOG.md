@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Batch 14: a chair somebody carries is no longer offered as a seat at its old place, also when an NPC carries it (BG-460); a map of a land wider than 65 km gets larger cells instead of failing (BG-412); deleting a save says so when only its older copy stays (BG-478); a broken voice file is logged once (BG-446). Headless.
 - 2026-12-24 Batch 13, people (#24): walking tiles on hills, shores and seabed are prepared faster (made-up ground), all once more; a loading screen waits for the tiles near you, 5 s at most; a damaged tile is made again; where a new game begins is a record. Off: the tiles around the start first (`ai.nav.bake.start_first`). Headless.
 - 2026-12-24 Batch 13, tools (#31): the console's `tfow`, `tgm`, `tai`, `set x to y`, names for commands from a file; a click with the console open selects (BG-107); a nightly check benches the built game against the last good night, not scheduled. Headless.
 - 2026-12-24 Batch 13, off with the bows (`mw.combat.ranged.enabled`, #10): the pull and release sounds of a shot are played. Generated land (#35): `world-walk` draws the game's own trees and rocks where `scatter_models.toml` names them; rocks lie in size groups, by shore and slope, and each habitat has one leading tree. Headless.

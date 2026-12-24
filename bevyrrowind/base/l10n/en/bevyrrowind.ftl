@@ -339,6 +339,7 @@ saves-duration-second = { $n } s
 saves-cant-save = Can't save now
 saves-cant-load = Can't load during a transition
 saves-delete-failed = Delete failed: { $error }
+saves-delete-older-left = Deleted, but its older copy is still there: { $error }
 mw-month-0 = Morning Star
 mw-month-1 = Sun's Dawn
 mw-month-2 = First Seed
