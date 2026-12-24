@@ -333,7 +333,7 @@ fn aim(
     let Some((sheet, page)) = held.iter().next() else { return };
     let physical = windows.iter().next().and_then(Window::physical_cursor_position);
     // A button down since an earlier frame: what it drags (a slider, the map) keeps the mouse past the panel's edge.
-    if !buttons.is_some_and(|b| b.get_pressed().next().is_some()) {
+    if buttons.is_none_or(|b| b.get_pressed().next().is_none()) {
         *covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
     }
     pointer.aim = if *covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
