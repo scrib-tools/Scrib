@@ -642,6 +642,7 @@ fn a_blind_gap_between_lobes_does_not_pile_up_near_or_far() {
 /// `wet` = the sand state (moisture, film, ripple strength, packing) (`rgba16float`) over the square, equal to the sim after a step; the terrain
 /// then adds it as layer 3 (its weight and edge mask are the terrain's, `sf_terrain_bevy` `ground_window_at`).
 #[test]
+#[allow(clippy::too_many_lines)]
 fn the_ground_window_publishes_the_sand_delta_and_wetness() {
     let setup = crate::gpu_tests::beach_setup();
     let mut st = settings();
