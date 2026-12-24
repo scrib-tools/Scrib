@@ -46,11 +46,20 @@ fn thinks(on: Res<AiThinking>) -> bool {
 
 /// Adds the switch and its command (called by [`crate::AiPlugin`]; alone, a console knows the word and nobody is there to stop).
 pub fn add(app: &mut App) {
+    add_switch(app);
+    add_command(app);
+}
+
+/// The switch without its command: [`RunAi`] turns it (an app without a console).
+pub fn add_switch(app: &mut App) {
     app.init_resource::<AiThinking>()
         .add_message::<RunAi>()
         .configure_sets(FixedUpdate, AiThinkSystems.run_if(thinks))
         .configure_sets(FixedUpdate, (NavSystems::Corridor, NpcFightSystems).in_set(AiThinkSystems))
         .add_systems(FixedPreUpdate, (turn, (stand, crate::link_cross::let_go_of_links).run_if(turned_to(false)), forget.run_if(turned_to(true))).chain().run_if(on_message::<RunAi>));
+}
+
+fn add_command(app: &mut App) {
     app.add_console_command(
         CommandSpec::new("ai.run")
             .help("Whether anybody thinks: off, everyone stands and no one attacks; on, they go on (not saved); without a word it flips")

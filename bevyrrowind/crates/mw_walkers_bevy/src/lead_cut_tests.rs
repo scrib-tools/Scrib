@@ -9,7 +9,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::components::Transform;
-use sf_ai_bevy::{AiSightPlugin, AiThinking};
+use sf_ai_bevy::AiSightPlugin;
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{ClipRules, CookSettings, Event, cook_clip};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
@@ -24,7 +24,7 @@ use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 
 use super::activity_tests::{demote, mortal, promote};
-use super::drive_tests::{Floor, Thinks};
+use super::drive_tests::{Floor, run_ai};
 use super::lead_in_tests::{OPEN_MIN, PULL, PUSH, UNTIL_MIN, chair_at, holds_claim, setup, spawn_user_with};
 use super::slot_use_tests::{HZ, LOOP, using};
 use crate::physics::KNOCKDOWN_IMPULSE;
@@ -177,7 +177,7 @@ fn a_body_taken_while_it_moves_its_chair_keeps_nothing_of_it() {
 fn a_body_stands_once_its_chair_is_out_though_nobody_thinks() {
     let (mut app, _, npc, _) = stage();
     until_moving(&mut app, npc, MOVES[0].0, 12);
-    app.world_mut().resource_mut::<Thinks>().0 = false;
+    run_ai(&mut app, false);
     assert!((0..10 * HZ).any(|_| {
         app.update();
         !runs(&app, npc, MOVES[0].0)
@@ -199,13 +199,9 @@ fn a_body_stands_once_its_chair_is_out_though_nobody_thinks() {
 #[test]
 fn a_body_waits_behind_its_chair_while_nobody_thinks_and_then_walks_round_it() {
     let (mut app, _, npc, _) = stage();
-    let think = |app: &mut App, on: bool| {
-        app.world_mut().resource_mut::<Thinks>().0 = on;
-        app.insert_resource(AiThinking(on));
-    };
     let at = |app: &App| app.world().get::<Mover>(npc).unwrap().loco.position;
     until_moving(&mut app, npc, MOVES[0].0, 12);
-    think(&mut app, false);
+    run_ai(&mut app, false);
     assert!((0..10 * HZ).any(|_| {
         app.update();
         !runs(&app, npc, MOVES[0].0)
@@ -222,7 +218,7 @@ fn a_body_waits_behind_its_chair_while_nobody_thinks_and_then_walks_round_it() {
     assert!(slid < 0.01, "it went {slid} m");
     assert!(app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| u.round_intent().is_some()), "its way round is kept");
 
-    think(&mut app, true);
+    run_ai(&mut app, true);
     let mut walked = 0.0_f32;
     let mut was = stood;
     assert!((0..20 * HZ).any(|_| {

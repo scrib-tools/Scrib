@@ -295,7 +295,8 @@ per system asserts `def.max <= CAPACITY`. Raising a capacity is a code change, b
   hygiene rule without a big-bang migration.
 - `tools/tunables-catalog.mjs --check` (HOUSE-5, CI's no-compile job, ~3 s) fails for a tunable declared in a crate the
   game links that no list in `CATALOG` or `live_switches::LIVE` holds, and names the line to add. It reads the Rust (modules,
-  `macro_rules!`, `use` and `pub use`, slices of slices) and compares names; an entry it cannot follow is an error. Its
+  `macro_rules!`, `use` and `pub use`, slices of slices) and compares names; an entry it cannot follow is an error.
+  It fails too for a list written twice in one catalog and for a name in both catalogs (what a merge leaves behind). Its
   result equals `bevyrrowind tunables --json` name for name (2026-12-23: 1953 before, 1993 with what it found). Opt-out at
   the declaration: `// tunables: not in the catalog (reason)`. Opted out today: `mw_exterior_bevy`'s own (that crate depends on
   the catalog's), the `part.*` reports, console variables and per-class emitter values made at run time,

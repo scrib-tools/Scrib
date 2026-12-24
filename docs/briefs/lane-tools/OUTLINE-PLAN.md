@@ -1,5 +1,7 @@
 # Plan: the outline of the selected object (row 3, rest). Read only so far, nothing built (2026-12-24)
 
+**State, 2026-12-24:** not begun, on purpose: a new crate could not be READY by the evening. It waits for whoever goes on after version 1; the box stays.
+
 **Technique: the pattern of our own `sf_stage_bevy`, no vendored crate.** While something is selected, a second `Offscreen` camera at the
 console camera's pose draws only the selected meshes into a transparent image; a full-screen `UiMaterial` node under the console draws a ring
 round that image's alpha. To be proven by a GPU test: skins, morphs, `RENDER_WORLD` meshes, cut-outs, wind and the right LOD come for free.

@@ -176,7 +176,7 @@ is true, `ButtonInput<KeyCode/MouseButton>` and mouse motion/scroll are cleared 
 **Pick and inspect.** A left click outside the panels writes `ConsolePick { ray }` from the
 `ConsoleCamera` (else the highest-order active 3D camera); bevy_picking's `MeshRayCast` runs once
 (no backend raycasting every frame), visible meshes only; the hit selects its nearest `PickRoot`
-ancestor (the app marks placed objects) or itself; a miss deselects. The app's pickers are asked too (below). Commands: `prid <name>`
+ancestor (the app marks placed objects) or itself; a miss deselects. The app's pickers are asked too (below). A click on a panel with `overlay::BlocksPick` on its root node selects nothing: the console's own have it, the app adds it to its others. Commands: `prid <name>`
 (exact `Name`, `PickRoot` first), `find <text>`, `getpos`, `setpos <x> <y> <z>` (world, parent
 kept; computed from `Transform`s so `setpos …; getpos` agrees on one line), `moveto` (camera
 2.5 radii from the bounds, also `ConsoleMoveTo` for rigs), `disable`/`enable` (`Visibility`),
