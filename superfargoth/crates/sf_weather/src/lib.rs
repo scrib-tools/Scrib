@@ -14,6 +14,8 @@
 //!   kinds, sounds, lightning, tags, surface rates) crossfade per preset,
 //!   never morph. Climates blend spatially across a border band
 //!   ([`border_blend`]).
+//! - **Travelling weather** ([`MainWeather`], [`Regime`], [`PatchKind`]): one main weather for the
+//!   world and patches that drift over it, off until [`WeatherBook::set_moving`] (weather/patches.md).
 //! - **Output**: [`evaluate`] → [`WeatherFrame`] (sky medium + wind target,
 //!   clouds, fog, precipitation, surface rates, lightning strikes from a
 //!   Poisson schedule, cues, tags, storm wind sources, `visibility_m`).
@@ -26,9 +28,12 @@ mod book;
 mod frame;
 mod hash;
 mod map;
+mod moving;
+mod patch;
 mod precip_wind;
 pub mod bolt;
 mod records;
+mod regime;
 mod state;
 pub mod strike;
 
@@ -44,6 +49,9 @@ pub use frame::{
 };
 pub use precip_wind::{CALM_MPS, DIRECTION_TAU_S, DROP_HEIGHT_M, PrecipWindFilter, SPEED_TAU_S, TURN_MIN_MPS, UNCAPPED_DEG, calm_onset, drop_drift, tilt_deg};
 pub use map::{ClimateRaster, ClimateRow, MAP_EPSILON, MAP_LAYERS, MAP_SIZE, MAP_WGSL, MapGpuGeometry, MapTexel, MapUpdate, Site, WeatherMap, resolve_rects, row};
+pub use moving::{MAIN_KIND, MainWeather, PATCH_KIND, PatchKind, PatchPart, REGIME_KIND, Regime};
+pub use patch::{LivePatch, PatchEvent};
+pub use regime::MovingRecords;
 pub use bolt::{BoltShape, FlashBudget, StrokeShape, Strokes};
 pub use strike::{StrikeLand, StrikePoint, StrikeSeek};
 pub use records::{
@@ -61,6 +69,9 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<Climate>(CLIMATE_KIND)?;
     db.register_serde::<PrecipKind>(PRECIP_KIND)?;
     db.register_serde::<CloudGenus>(GENUS_KIND)?;
+    db.register_serde::<MainWeather>(MAIN_KIND)?;
+    db.register_serde::<Regime>(REGIME_KIND)?;
+    db.register_serde::<PatchKind>(PATCH_KIND)?;
     db.register_serde::<CloudForm>(FORM_KIND)
 }
 

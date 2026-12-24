@@ -232,14 +232,16 @@ fn by_hour(curve: &KeyCurve, hour: f32) -> f32 {
 /// Mean wind of `preset` in `climate` at `t`: speed and direction wander
 /// inside the preset's ranges (smooth in time).
 #[allow(clippy::many_single_char_names)]
-fn preset_wind(state: &WeatherState, climate_key: u64, p: &BookPreset, t: f64) -> Vec2 {
+fn preset_wind(book: &WeatherBook, state: &WeatherState, climate_key: u64, p: &BookPreset, t: f64) -> Vec2 {
     let w = &p.record.wind;
     let key = climate_key ^ p.key.rotate_left(17);
     let period = crate::records::WindTerms::WANDER_HOURS;
     let s = hash::value_noise(state.seed, key, salt::WIND_SPEED, t, period);
     let d = hash::value_noise(state.seed, key, salt::WIND_DIR, t, period);
     let speed = w.speed[0] + (w.speed[1] - w.speed[0]) * s;
-    let angle = (w.direction_deg + w.direction_jitter_deg * (2.0 * d - 1.0)).to_radians();
+    let own = (w.direction_deg + w.direction_jitter_deg * (2.0 * d - 1.0)).to_radians();
+    // Under a main weather the wind blows the way its patches go; a weather with a fixed direction keeps it.
+    let angle = state.drift(book, t).filter(|_| w.direction_jitter_deg > 0.0).unwrap_or(own);
     Vec2::new(angle.cos(), angle.sin()) * speed
 }
 
@@ -308,18 +310,18 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     frame.tags.clear();
     frame.storms.clear();
 
-    // Per-climate blends, spatially weighted.
-    let mut blends: SmallVec<[(ClimateIx, f32, Blend); 4]> = SmallVec::new();
+    // Per-climate blends, spatially weighted; patches lie over the climates (`patch::over`, patches first).
+    let mut drawn: SmallVec<[(ClimateIx, f32, Blend); 4]> = SmallVec::new();
     for &(c, w) in input.climates {
         if w <= 0.0 {
             continue;
         }
         let blend = state.blend(book, c, input.hours);
         if !blend.is_empty() {
-            blends.push((c, w, blend));
+            drawn.push((c, w, blend));
         }
     }
-    let total: f32 = blends.iter().map(|b| b.1).sum();
+    let total: f32 = drawn.iter().map(|b| b.1).sum();
     if total <= 0.0 {
         let d = WeatherFrame::default();
         frame.sky = d.sky;
@@ -337,16 +339,28 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     acc.gust_length = (0.0, Wind::default().gust_length);
     let mut surface = SurfaceRates::default();
     let mut lightning_rate = 0.0;
-    for (c, wc, blend) in &mut blends {
-        *wc /= total;
+    let site: SmallVec<[(ClimateIx, f32); 4]> = drawn.iter().map(|d| (d.0, d.1)).collect();
+    let is_patch = |c: ClimateIx| book.patch_windows(c).is_some();
+    let ground: f32 = site.iter().filter(|e| !is_patch(e.0)).map(|e| e.1).sum();
+    let shares = crate::patch::over(&site, |c| book.patch_windows(c));
+    // What the patches do to the climates' ambience and storm wind.
+    let (mut patch_hush, mut patch_storm) = (0.0, 0.0);
+    for (c, wc) in &shares {
+        let Some((_, weight, blend)) = drawn.iter().find(|d| d.0 == *c) else { continue };
         let climate = book.c(*c);
+        let lies_over = ground > 0.0 && is_patch(*c);
+        // The climate's part of the place, patches or not.
+        let part = if ground > 0.0 { weight / ground } else { weight / total };
         let mut storm = 0.0;
         // How much of the climate's ambience the weather hushes (cue channel).
         let mut hush = 0.0;
-        for (p, w) in blend.iter() {
+        for (p, w) in blend {
             let bp = book.p(*p);
             let rec = &bp.record;
-            let w = w.map(|x| x * *wc);
+            let mut w = *w;
+            for (x, share) in w.iter_mut().zip(wc) {
+                *x *= share;
+            }
             // Continuous channels.
             add_scaled!(acc.clouds, rec.clouds, w[CLOUDS]; coverage, cloud_type, density, wetness, storm, erosion, base, thickness, speed, cirrus, cirrus_height);
             // Valley fog (weather/fog.md "Valley fog"): while it is on, a weather that lies in the low ground
@@ -402,7 +416,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             acc.fog.precip_share += f.precip_share.clamp(0.0, 1.0) * f.height_density * hf * w[FOG];
             add_scaled!(acc.fog, f, w[FOG]; height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
             acc.w_fog += w[FOG];
-            acc.wind += preset_wind(state, climate.key, bp, input.hours) * w[WIND];
+            acc.wind += preset_wind(book, state, climate.key, bp, input.hours) * w[WIND];
             acc.wind_mid += f32::midpoint(rec.wind.speed[0], rec.wind.speed[1]) * w[WIND];
             acc.gustiness += rec.wind.gustiness * w[WIND];
             acc.w_wind += w[WIND];
@@ -431,7 +445,13 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
                 add_cue(&mut frame.cues, &cue.sound, cue.volume * w[CUES], false);
             }
         }
-        let ambience = (*wc - hush).max(0.0);
+        if lies_over {
+            patch_hush += hush;
+            patch_storm += storm;
+            continue;
+        }
+        storm += patch_storm * part;
+        let ambience = (part * (1.0 - patch_hush) - hush).max(0.0);
         for cue in &climate.record.cues {
             add_cue(&mut frame.cues, &cue.sound, cue.volume * ambience, true);
         }
@@ -495,8 +515,8 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     }
     frame.visibility_m = if extinction > 0.0 { (KOSCHMIEDER / extinction).min(MAX_VISIBILITY_M) } else { MAX_VISIBILITY_M };
 
-    for (c, wc, _) in &blends {
-        strikes(book, state, *c, *wc, input.prev_hours, input.hours, &mut frame.lightning);
+    for (c, wc) in &shares {
+        strikes(book, state, *c, wc[PRECIP], input.prev_hours, input.hours, &mut frame.lightning);
     }
     frame.lightning.sort_by(|a, b| a.time.total_cmp(&b.time));
 }

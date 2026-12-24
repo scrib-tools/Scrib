@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15, nothing built. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; the core of WP1 is built (2026-12-24, "As built"), the page, WP2 and WP3 are not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -39,6 +39,25 @@ Invariants (tests): same seed and clock give the same map; evaluation order and 
 local weather; no visible step when a patch is born, dies or crosses a border; a forced region is never overridden.
 
 Cost target: at most a dozen live patches; resolve pass within its 0.01 ms, CPU table within 0.05 ms. To be measured.
+
+## As built (WP1 core, 2026-12-24)
+
+`sf_weather`: records in `moving.rs` (`weather.main`, `weather.regime`, `weather.patch`), regimes, rates and events in `regime.rs`, shape and
+blend in `patch.rs`, tests on a made-up island in `tests/moving.rs`. **Off** until `WeatherBook::set_moving(Some(&raster))`; nothing in the game
+calls it, and Morrowind has no such records yet. Where it differs from the design above (decided by the agents, owner to confirm):
+
+- **Regime odds** are `weight x sum(mean chance x factor)`, the mean over the land. If the weighted factors of a preset add up to one over the
+  regimes, a climate with the mean chances keeps them exactly.
+- **One draw for all climates** per slot, presets ordered by cloud cover; `own_draw` is the share a climate draws alone.
+- **No count per day in the record.** The rate follows from the preset's mean chance, the patch's size and life, and the regime's factor for that
+  preset; `amount` scales it. `under` is what a climate has instead of a weather that travels.
+- **Speed is in meters per game hour**, so that a patch's way stays a function of the game clock at any time scale.
+- **Wind:** patches ride on the one main wind (`WeatherState::drift`), and the weathers' own ground wind blows the same way while it is on.
+- **Edges** use the preset's own lead and lag: clouds reach farther than rain. `parts: [Fog]` brings fog without a cloud deck.
+- **Patches are rows** of the table after the climates, one per kind. The CPU map blends them; **`map.wgsl` does not yet** (WP2), nor do
+  `world_strikes`, the surface wetness grid and the camera's `WorldWeatherMap::site_at`.
+- **Measured on the made-up island:** the wet west (chance 0.40) is under a patch 26 % of the time, the dry east (0.05) 4 %: patches drift out to
+  sea and off their target. Raise `amount`, or correct the rate for it, on the page.
 
 ## The weather map
 

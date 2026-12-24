@@ -17,7 +17,7 @@ use smallvec::SmallVec;
 
 use sf_records::RecordId;
 
-use crate::book::{BookClimate, ClimateIx, PresetIx, WeatherBook};
+use crate::book::{BookClimate, Clock, ClimateIx, PresetIx, WeatherBook};
 use crate::hash::{self, salt};
 
 /// Blend channels: each has its own lead/lag window.
@@ -35,6 +35,9 @@ pub const CUES: usize = 5;
 
 /// Presets with a weight per channel.
 pub type Blend = SmallVec<[(PresetIx, [f32; CHANNELS]); 4]>;
+
+/// Presets with a chance each.
+pub(crate) type Weights = SmallVec<[(PresetIx, f32); 12]>;
 
 /// "Just before" a segment start, game hours.
 const EPS: f64 = 1e-6;
@@ -120,24 +123,24 @@ impl WeatherState {
         self.overrides.push(Override::Weights { climate: climate.clone(), from, weights });
     }
 
-    fn phase(&self, c: &BookClimate) -> f64 {
+    fn phase(&self, c: &Clock) -> f64 {
         hash::unit(hash::hash(self.seed, c.key, salt::PHASE, 0)) * c.mean
     }
 
     /// Start of slot `k`, game hours.
     pub fn slot_start(&self, book: &WeatherBook, climate: ClimateIx, k: i64) -> f64 {
-        self.start_in(book.c(climate), k)
+        self.start_in(&book.c(climate).clock, k)
     }
 
     #[allow(clippy::cast_sign_loss, clippy::cast_precision_loss)]
-    fn start_in(&self, c: &BookClimate, k: i64) -> f64 {
+    pub(crate) fn start_in(&self, c: &Clock, k: i64) -> f64 {
         let u = hash::unit(hash::hash(self.seed, c.key, salt::JITTER, k as u64));
         self.phase(c) + k as f64 * c.mean + c.jitter * (2.0 * u - 1.0)
     }
 
     /// The slot containing `t`.
     pub fn slot_at(&self, book: &WeatherBook, climate: ClimateIx, t: f64) -> i64 {
-        self.slot_in(book.c(climate), t)
+        self.slot_in(&book.c(climate).clock, t)
     }
 
     /// The preset slot `k` draws: a pure function of (seed, climate, k) and
@@ -145,9 +148,17 @@ impl WeatherState {
     #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
     pub fn slot_preset(&self, book: &WeatherBook, climate: ClimateIx, k: i64) -> Option<PresetIx> {
         let c = book.c(climate);
-        let t = self.start_in(c, k);
+        let t = self.start_in(&c.clock, k);
+        if let Some(moving) = book.moving.as_deref() {
+            return moving.climate_draw(book, self, climate, k, t);
+        }
         let u = hash::unit(hash::hash(self.seed, c.key, salt::PICK, k as u64)) as f32;
-        // The latest weight override for this climate in effect at `t`.
+        pick(self.weights_at(book, climate, t).into_iter(), u)
+    }
+
+    /// The climate's preset weights for draws at `t`: the latest weight override in effect, else the record's.
+    pub(crate) fn weights_at(&self, book: &WeatherBook, climate: ClimateIx, t: f64) -> Weights {
+        let c = book.c(climate);
         let mut edit: Option<(f64, &[(RecordId, f32)])> = None;
         for o in &self.overrides {
             if let Override::Weights { climate: id, from, weights } = o
@@ -159,12 +170,27 @@ impl WeatherState {
             }
         }
         match edit {
-            Some((_, weights)) => {
-                let resolved = weights.iter().filter_map(|(id, w)| Some((book.preset(id)?, *w))).filter(|(_, w)| *w > 0.0);
-                pick(resolved, u)
-            }
-            None => pick(c.weights.iter().copied(), u),
+            Some((_, weights)) => weights.iter().filter_map(|(id, w)| Some((book.preset(id)?, *w))).filter(|(_, w)| *w > 0.0).collect(),
+            None => c.weights.iter().copied().collect(),
         }
+    }
+
+    /// How far a forced change holds the climate at `t`, 0..1: it rises over the force's transition
+    /// and falls over the climate's own after it. Patches make room for it.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn forced_share(&self, book: &WeatherBook, climate: ClimateIx, t: f64) -> f32 {
+        let c = book.c(climate);
+        let forces: SmallVec<[Force; 4]> = self.forces(book, c).collect();
+        let ramp = |from: f64, hours: f64, t: f64| if hours > 0.0 { ((t - from) / hours).clamp(0.0, 1.0) } else { f64::from(u8::from(t >= from)) };
+        let mut share = 0.0;
+        for (i, f) in forces.iter().enumerate().filter(|(_, f)| f.start <= t) {
+            // A later force takes over (of two at one time, the one given last).
+            let next = forces.iter().enumerate().filter(|(j, o)| o.start > f.start || (o.start >= f.start && *j > i)).map(|(_, o)| o.start);
+            let end = next.fold(self.force_end(c, f), f64::min);
+            let hours = f.transition.unwrap_or(c.transition);
+            share += if t < end { ramp(f.start, hours, t) } else { ramp(f.start, hours, end) * (1.0 - ramp(end, c.transition, t)) };
+        }
+        share.min(1.0) as f32
     }
 
     fn forces(&self, book: &WeatherBook, c: &BookClimate) -> impl Iterator<Item = Force> {
@@ -183,16 +209,16 @@ impl WeatherState {
         if let Some(u) = f.until {
             return u.max(f.start);
         }
-        let earliest = f.start + f.transition.unwrap_or(c.transition).max(c.min_interval);
-        let mut k = self.slot_in(c, earliest);
-        if self.start_in(c, k) < earliest {
+        let earliest = f.start + f.transition.unwrap_or(c.transition).max(c.clock.min_interval);
+        let mut k = self.slot_in(&c.clock, earliest);
+        if self.start_in(&c.clock, k) < earliest {
             k += 1;
         }
-        self.start_in(c, k)
+        self.start_in(&c.clock, k)
     }
 
     #[allow(clippy::cast_possible_truncation)]
-    fn slot_in(&self, c: &BookClimate, t: f64) -> i64 {
+    pub(crate) fn slot_in(&self, c: &Clock, t: f64) -> i64 {
         let mut k = ((t - self.phase(c)) / c.mean).floor() as i64;
         while self.start_in(c, k) > t {
             k -= 1;
@@ -205,8 +231,8 @@ impl WeatherState {
 
     fn segment(&self, book: &WeatherBook, climate: ClimateIx, t: f64, bound: f64) -> Option<Segment> {
         let c = book.c(climate);
-        let k = self.slot_in(c, t);
-        let natural_start = self.start_in(c, k);
+        let k = self.slot_in(&c.clock, t);
+        let natural_start = self.start_in(&c.clock, k);
         // The latest force started at or before `t` (and before `bound`).
         let mut latest: Option<Force> = None;
         for f in self.forces(book, c) {
@@ -243,6 +269,9 @@ impl WeatherState {
 
     #[allow(clippy::cast_possible_truncation)]
     fn blend_in(&self, book: &WeatherBook, climate: ClimateIx, t: f64, bound: f64, depth: u32) -> Blend {
+        if let Some(preset) = book.patch_preset(climate) {
+            return Blend::from_slice(&[(preset, [1.0; CHANNELS])]);
+        }
         let Some(seg) = self.segment(book, climate, t, bound) else {
             return Blend::new();
         };
@@ -286,8 +315,11 @@ impl WeatherState {
         from
     }
 
-    /// The preset the climate is in, or turning into, at `t`.
+    /// The preset the climate is in, or turning into, at `t` (patches over it not counted).
     pub fn current(&self, book: &WeatherBook, climate: ClimateIx, t: f64) -> Option<PresetIx> {
+        if let Some(preset) = book.patch_preset(climate) {
+            return Some(preset);
+        }
         self.segment(book, climate, t, f64::INFINITY).map(|s| s.to)
     }
 
@@ -306,7 +338,7 @@ impl WeatherState {
             if out.last().is_none_or(|l| (l.start - seg.start).abs() > EPS) {
                 out.push(ForecastEntry { start: seg.start, preset: seg.to, transition_hours: seg.duration, forced: seg.forced });
             }
-            let mut next = self.start_in(c, self.slot_in(c, t) + 1);
+            let mut next = self.start_in(&c.clock, self.slot_in(&c.clock, t) + 1);
             for f in self.forces(book, c) {
                 if f.start > t {
                     next = next.min(f.start);
@@ -323,7 +355,7 @@ impl WeatherState {
 }
 
 /// Weighted draw with `u` in `[0, 1)`.
-fn pick(weights: impl Iterator<Item = (PresetIx, f32)> + Clone, u: f32) -> Option<PresetIx> {
+pub(crate) fn pick(weights: impl Iterator<Item = (PresetIx, f32)> + Clone, u: f32) -> Option<PresetIx> {
     let total: f32 = weights.clone().map(|(_, w)| w).sum();
     if total <= 0.0 {
         return None;

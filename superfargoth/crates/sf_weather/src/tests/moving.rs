@@ -1,0 +1,222 @@
+//! Weather that travels (weather/patches.md), on a made-up island: a wet west, a dry east and a
+//! cold north, with sea around.
+
+use glam::DVec2;
+
+use super::*;
+use crate::patch::add_patches;
+
+const CELL_M: f64 = 250.0;
+const DAY: f64 = 24.0;
+
+fn island_climates() -> Vec<(RecordId, Climate)> {
+    vec![
+        (id("west"), climate(&[("clear", 30.0), ("cloudy", 30.0), ("rain", 30.0), ("thunder", 10.0)])),
+        (id("east"), climate(&[("clear", 70.0), ("cloudy", 25.0), ("rain", 5.0)])),
+        (id("north"), climate(&[("snow", 60.0), ("clear", 40.0)])),
+    ]
+}
+
+/// The regimes' factors, weighted, add up to one for every preset: 0.5 x fair + 0.5 x damp.
+fn records() -> MovingRecords {
+    let main = MainWeather { change_interval_hours: (10.0, 20.0), ..MainWeather::default() };
+    let fair = Regime { weight: 0.5, presets: vec![(id("clear"), 1.5), (id("rain"), 0.4), (id("thunder"), 0.0)] };
+    let damp = Regime { weight: 0.5, presets: vec![(id("clear"), 0.5), (id("rain"), 1.6), (id("thunder"), 2.0)] };
+    let shower = PatchKind { preset: id("rain"), under: Some(id("cloudy")), ..PatchKind::default() };
+    let storm = PatchKind { preset: id("thunder"), under: Some(id("cloudy")), radius_m: [1200.0, 1800.0], ..PatchKind::default() };
+    MovingRecords::new([(id("sky"), main)], [(id("fair"), fair), (id("damp"), damp)], [(id("shower"), shower), (id("storm"), storm)])
+}
+
+fn raster(b: &WeatherBook) -> ClimateRaster {
+    let at = |n: &str| b.climate(&id(n)).unwrap();
+    let (w, h) = (40_u32, 32_u32);
+    let cells: Vec<_> = (0..w * h)
+        .map(|i| match (i % w, i / w) {
+            (4..36, 4..10) => Some(at("north")),
+            (4..20, 10..28) => Some(at("west")),
+            (20..36, 10..28) => Some(at("east")),
+            _ => None,
+        })
+        .collect();
+    ClimateRaster::new(DVec2::new(-5000.0, -4000.0), CELL_M, w, h, &cells, 256.0).unwrap()
+}
+
+fn island_with(records: MovingRecords) -> (WeatherBook, ClimateRaster) {
+    let mut b = WeatherBook::new(presets(), island_climates(), precip());
+    let r = raster(&b);
+    b.set_moving_records(records);
+    assert!(b.set_moving(Some(&r)), "the island has main weather");
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    (b, r)
+}
+
+fn island() -> (WeatherBook, ClimateRaster) {
+    island_with(records())
+}
+
+fn map(b: &WeatherBook, r: &ClimateRaster, s: &WeatherState, hours: f64) -> WeatherMap {
+    let mut m = WeatherMap::new(r.clone(), 32, 100.0);
+    m.update_table(b, s, hours, 12.0);
+    m
+}
+
+/// A time with a patch near its height, and the patch.
+fn a_patch(b: &WeatherBook, s: &WeatherState) -> PatchEvent {
+    s.patches_between(b, 0.0, 60.0 * DAY)[3]
+}
+
+#[test]
+fn the_same_seed_and_clock_give_the_same_patches() {
+    let (b, _) = island();
+    let mut turned = records();
+    turned.patches.reverse();
+    let (b2, _) = island_with(MovingRecords::new(turned.main, turned.regimes, turned.patches));
+    let s = WeatherState::new(5);
+    let all = s.patches_between(&b, 0.0, 30.0 * DAY);
+    assert!(all.len() > 10, "{} patches in 30 days", all.len());
+    // Asked at any single moment, in any order, the same patches live.
+    for i in (0..300).rev() {
+        let t = f64::from(i) * 2.4;
+        let live: Vec<_> = all.iter().map(|e| e.at(t)).filter(|p| p.weight > 0.0).collect();
+        assert_eq!(s.patches(&b, t), live, "at {t} h");
+        assert_eq!(s.patches(&b2, t), live, "record order");
+    }
+    assert_ne!(WeatherState::new(6).patches_between(&b, 0.0, 30.0 * DAY), all, "the seed changes them");
+}
+
+/// The local weather and the map are one sample, under patches too.
+#[test]
+fn the_map_at_the_camera_is_the_current_weather_under_patches() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let mut under = 0;
+    for i in 0..60 {
+        let t = 7.3 * f64::from(i);
+        let m = map(&b, &r, &s, t);
+        for (x, z) in [(-3000.0, 0.0), (-40.0, 1000.0), (2500.0, 500.0), (900.0, -2000.0), (0.0, 0.0)] {
+            let p = DVec2::new(x, z);
+            let site = m.site_at(p);
+            under += usize::from(site.iter().any(|e| b.patch_preset(e.0).is_some()));
+            let frame = evaluate(&b, &s, &input(&site, t));
+            let (want, got) = (ClimateRow::from_frame(&b, &frame), m.sample(p));
+            for (k, (g, w)) in got.ch.iter().zip(&want.ch).enumerate() {
+                assert!((g - w).abs() <= 1e-4 * w.abs().max(1.0), "channel {k} at {p}, {t} h: map {g}, evaluate {w}");
+            }
+            assert_eq!(got.look, want.look);
+        }
+    }
+    assert!(under > 10, "only {under} places under a patch");
+}
+
+/// A patch is born, passes, dies and crosses borders without a step.
+#[test]
+fn patches_come_and_go_without_a_step() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let e = a_patch(&b, &s);
+    let (mut last, mut most) = (None::<ClimateRow>, 0.0_f32);
+    // Its rain takes about 0.1 h to arrive: steps of 0.001 h show a jump as a jump.
+    let steps = 8000;
+    for i in 0..=steps {
+        let t = e.birth() - 0.5 + (e.life + 1.0) * f64::from(i) / f64::from(steps);
+        let row = map(&b, &r, &s, t).sample(e.target);
+        most = most.max(row.ch[row::COVERAGE]);
+        if let Some(l) = last {
+            let step = (row.ch[row::COVERAGE] - l.ch[row::COVERAGE]).abs().max((row.ch[row::PRECIP] - l.ch[row::PRECIP]).abs());
+            assert!(step < 0.03, "a step of {step} at {t} h");
+        }
+        last = Some(row);
+    }
+    assert!(most > 0.9, "the patch brought its clouds: {most}");
+    let m = map(&b, &r, &s, e.mid);
+    let mut last = m.sample(e.target - DVec2::new(3000.0, 0.0)).ch[row::PRECIP];
+    for i in 1..=1500 {
+        let now = m.sample(e.target + DVec2::new(-3000.0 + 4.0 * f64::from(i), 0.0)).ch[row::PRECIP];
+        assert!((now - last).abs() < 0.05, "a step of {} in space", now - last);
+        last = now;
+    }
+}
+
+/// A script's weather is never covered: patches fade out where its climate begins.
+#[test]
+fn a_forced_climate_keeps_its_weather() {
+    let (b, r) = island();
+    let mut s = WeatherState::new(5);
+    let e = a_patch(&b, &s);
+    let own = b.climate_id(e.target_climate).clone();
+    let centre = |s: &WeatherState, t: f64| map(&b, &r, s, t).site_at(e.target).iter().filter(|x| b.patch_preset(x.0).is_some()).map(|x| x.1).sum::<f32>();
+    assert!(centre(&s, e.mid) > 0.5, "the patch is there");
+    s.force(&own, &id("clear"), e.mid - 0.6, Some(0.4), Some(1.0e4));
+    assert!(centre(&s, e.mid) < 1e-6, "forced weather is not covered");
+    // It goes over the force's own transition, not at once.
+    let (start, half) = (centre(&s, e.mid - 0.599), centre(&s, e.mid - 0.4));
+    assert!(start > 0.3 && half > 0.0 && half < start, "{start} {half}");
+    assert!((s.forced_share(&b, e.target_climate, e.mid - 0.4) - 0.5).abs() < 1e-3);
+}
+
+/// Changed chances count for patches born after the change; those under way stay as they are.
+#[test]
+fn scripted_chances_move_later_patches_only() {
+    let (b, _) = island();
+    let before = WeatherState::new(5);
+    let from = 20.0 * DAY;
+    let mut after = before.clone();
+    for c in ["west", "east"] {
+        after.set_weights(&id(c), from, vec![(id("clear"), 1.0)]);
+    }
+    let old: Vec<_> = before.patches_between(&b, 0.0, 60.0 * DAY).into_iter().filter(|e| e.birth() < from).collect();
+    assert!(!old.is_empty());
+    assert_eq!(after.patches_between(&b, 0.0, 60.0 * DAY), old, "no rain anywhere: nothing is born");
+}
+
+/// Over a long time a climate still gets about what its records say.
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn the_chances_hold_over_a_long_time() {
+    let mut even = records();
+    even.patches.clear();
+    // One climate with the mean chances: the regimes' factors cancel out.
+    let mut b = WeatherBook::new(presets(), [(id("west"), climate(&[("clear", 60.0), ("rain", 40.0)]))], precip());
+    let west = b.climate(&id("west")).unwrap();
+    let r = ClimateRaster::new(DVec2::ZERO, CELL_M, 1, 1, &[Some(west)], 256.0).unwrap();
+    b.set_moving_records(even);
+    assert!(b.set_moving(Some(&r)));
+    let s = WeatherState::new(11);
+    let n = 8000;
+    let clear = (0..n).filter(|&k| s.slot_preset(&b, west, k) == b.preset(&id("clear"))).count() as f64 / n as f64;
+    assert!((clear - 0.6).abs() < 0.03, "clear {clear}");
+
+    // Patches: more over the wet west than over the dry east, none for the cold north, near the chances.
+    let (b, r) = island();
+    let mut hours = [0.0_f64; 3];
+    let samples = 6000;
+    for i in 0..samples {
+        let t = 3.1 * f64::from(i);
+        let live = s.patches(&b, t);
+        for (h, p) in hours.iter_mut().zip([DVec2::new(-3000.0, 1000.0), DVec2::new(3000.0, 1000.0), DVec2::new(0.0, -2800.0)]) {
+            let mut site = r.site_at(p);
+            add_patches(&mut site, &live, p, |_| 0.0);
+            *h += f64::from(u8::from(site.iter().any(|e| b.patch_preset(e.0).is_some() && e.1 > 0.5))) / f64::from(samples);
+        }
+    }
+    println!("under a patch: west {:.3} (chance 0.40), east {:.3} (0.05), north {:.3} (0)", hours[0], hours[1], hours[2]);
+    assert!(hours[0] > hours[1] && hours[1] > hours[2], "{hours:?}");
+    assert!((0.15..0.6).contains(&hours[0]), "{hours:?}");
+}
+
+/// Off, the climates are what they are without any of these records.
+#[test]
+fn off_is_the_independent_climates_again() {
+    let (mut b, r) = island();
+    let plain = WeatherBook::new(presets(), island_climates(), precip());
+    let s = WeatherState::new(5);
+    let c = b.climate(&id("west")).unwrap();
+    let (on, own) = (s.forecast(&b, c, 0.0, 20), s.forecast(&plain, c, 0.0, 20));
+    assert_ne!(on, own);
+    assert!(!b.set_moving(None));
+    assert_eq!(s.forecast(&b, c, 0.0, 20), own);
+    assert!(s.patches(&b, 100.0).is_empty() && b.patch_rows().len() == 0 && b.climate_count() == 3);
+    // On again: the same weather as before.
+    assert!(b.set_moving(Some(&r)));
+    assert_eq!(s.forecast(&b, c, 0.0, 20), on);
+}

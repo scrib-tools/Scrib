@@ -8,6 +8,7 @@ use std::sync::Arc;
 use sf_records::{RecordDb, RecordId};
 
 use crate::hash;
+use crate::regime::{Moving, MovingRecords};
 use crate::records::{Climate, CloudForm, CloudGenus, CloudTerms, PrecipKind, SkyTerms, WeatherPreset};
 
 /// Index of a preset in a [`WeatherBook`].
@@ -40,12 +41,42 @@ pub(crate) struct BookClimate {
     pub record: Climate,
     /// Resolved positive weights.
     pub weights: Vec<(PresetIx, f32)>,
-    /// Interval mean and the jitter half-amplitude (a quarter of the range),
-    /// game hours; and the transition clamped to the minimum interval.
+    /// Its own, or the world's while main weather is on ([`WeatherBook::set_moving`]).
+    pub clock: Clock,
+    /// Game hours, clamped to the clock's minimum interval.
+    pub transition: f64,
+}
+
+/// When a timeline changes: its key, the mean interval, the jitter half-amplitude (a quarter of
+/// the range) and the shortest interval, game hours.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Clock {
+    pub key: u64,
     pub mean: f64,
     pub jitter: f64,
     pub min_interval: f64,
-    pub transition: f64,
+}
+
+impl Clock {
+    pub fn new(key: u64, interval: (f32, f32)) -> Self {
+        let a = f64::from(interval.0.max(0.01));
+        let b = f64::from(interval.1).max(a);
+        Self { key, mean: f64::midpoint(a, b), jitter: 0.25 * (b - a), min_interval: a }
+    }
+}
+
+impl BookClimate {
+    pub fn new(id: RecordId, record: Climate, weights: Vec<(PresetIx, f32)>) -> Self {
+        let clock = Clock::new(hash::key(id.as_str()), record.change_interval_hours);
+        let transition = f64::from(record.transition_hours.max(0.0)).min(clock.min_interval);
+        Self { key: clock.key, id, weights, clock, transition, record }
+    }
+
+    /// Puts it on `clock`.
+    pub fn follow(&mut self, clock: Clock) {
+        self.clock = clock;
+        self.transition = f64::from(self.record.transition_hours.max(0.0)).min(clock.min_interval);
+    }
 }
 
 /// The cloud forms in the order the atlas holds them.
@@ -106,6 +137,9 @@ pub struct WeatherBook {
     /// Weathers with [`crate::ValleyFogTerms`] lie in the low ground instead of filling the whole sky
     /// (weather/fog.md "Valley fog"); the renderer's switch sets it.
     pub valley_fog: bool,
+    /// The records of weather that travels, and what they became for one world ([`WeatherBook::set_moving`]).
+    pub(crate) moving_records: MovingRecords,
+    pub(crate) moving: Option<Arc<Moving>>,
 }
 
 fn ix(i: usize) -> u32 {
@@ -121,6 +155,7 @@ impl WeatherBook {
             db.iter::<Climate>().map(|(id, c)| (id.clone(), c.clone())),
             db.iter::<PrecipKind>().map(|(id, k)| (id.clone(), k.clone())),
         );
+        book.set_moving_records(MovingRecords::from_db(db));
         book.forms = db.iter::<CloudForm>().map(|(id, f)| (id.clone(), f.recipe())).collect();
         book.set_genera(db.iter::<CloudGenus>().map(|(id, g)| (id.clone(), g.clone())));
         book
@@ -262,23 +297,11 @@ impl WeatherBook {
         }
         for (id, record) in climates {
             let weights = book.resolve_weights(&id, &record.weights);
-            let (a, b) = record.change_interval_hours;
-            let (a, b) = (f64::from(a.max(0.01)), f64::from(b));
-            let b = b.max(a);
             if weights.is_empty() {
                 book.warnings.push(format!("climate {id}: no preset with a positive weight"));
             }
             book.climate_index.insert(id.clone(), ClimateIx(ix(book.climates.len())));
-            book.climates.push(BookClimate {
-                key: hash::key(id.as_str()),
-                id,
-                weights,
-                mean: f64::midpoint(a, b),
-                jitter: 0.25 * (b - a),
-                min_interval: a,
-                transition: f64::from(record.transition_hours.max(0.0)).min(a),
-                record,
-            });
+            book.climates.push(BookClimate::new(id, record, weights));
         }
         book
     }
@@ -295,9 +318,10 @@ impl WeatherBook {
         out
     }
 
-    /// Number of climates ([`ClimateIx`] runs `0..climate_count`).
+    /// Number of climates ([`ClimateIx`] runs `0..climate_count`); the rows of the patch kinds
+    /// ([`WeatherBook::patch_rows`]) come after them.
     pub fn climate_count(&self) -> usize {
-        self.climates.len()
+        self.climates.len() - self.patch_rows().len()
     }
 
     pub fn preset(&self, id: &RecordId) -> Option<PresetIx> {
