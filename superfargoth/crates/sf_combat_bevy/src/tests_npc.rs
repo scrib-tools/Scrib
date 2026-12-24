@@ -373,3 +373,35 @@ fn a_fighter_on_a_crate_strikes_who_stands_as_low_as_its_blade_goes() {
         assert_eq!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), lands, "blade tip {tip_up} m");
     }
 }
+
+/// The options "slower enemy attacks" and a difficulty's own rate, on a fighter driven by its AI: the clock rates its moves ran at.
+/// Set in the middle of the fight, they hold from the next tick on.
+#[test]
+fn a_fighter_winds_up_slower_against_a_player_who_asked_for_it() {
+    use crate::settings::CombatAssists;
+    use sf_combat::difficulty::{Assists, DifficultyTable};
+    let mut app = fight_app(TABLE);
+    let player = spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    app.world_mut().entity_mut(player).insert(sf_action_bevy::PlayerControls);
+    let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 2.0), 0.0);
+    app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+    // The slowest its clock ran in 4 s, but in the stop of a hit.
+    let mut slowest = |app: &mut App, row: &str, slow_windups: bool| {
+        app.world_mut().resource_mut::<CombatData>().difficulty = Some(DifficultyTable::builtin().row(row).clone());
+        app.world_mut().entity_mut(player).insert(CombatAssists(Assists { slow_windups, ..Assists::default() }));
+        app.update();
+        let mut slowest = u16::MAX;
+        for _ in 0..240 {
+            app.update();
+            let w = app.world();
+            if w.get::<Combatant>(npc).unwrap().fight.hit_stop.is_none() {
+                slowest = slowest.min(w.get::<sf_action_bevy::ActionCharacter>(npc).unwrap().state.clock.rate);
+            }
+        }
+        slowest
+    };
+    assert_eq!(slowest(&mut app, "normal", false), 1000);
+    assert_eq!(slowest(&mut app, "normal", true), 700);
+    assert_eq!(slowest(&mut app, "story", false), 850);
+    assert!(app.world().resource::<Log>().0.iter().any(|h| h.attacker == npc), "it still lands");
+}
