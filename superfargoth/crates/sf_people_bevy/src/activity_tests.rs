@@ -31,7 +31,7 @@ const WORK: &str = r#"[
     )),
 ]"#;
 const PLACE: &str = r#"[define(kind: "sf.ai.place", id: "workshop", value: (offers: {
-    "wheel": (activity: "shape_pot", for: ["work"], when: ["self.trade == @potter"]),
+    "wheel": (activity: "shape_pot", for: ["work"], when: ["self.trade is potter"]),
 }))]"#;
 
 /// What this game knows of a person.
@@ -162,7 +162,7 @@ fn a_named_activity_ends_its_directive_and_a_lost_body_ends_the_activity() {
     assert!(on_stack(&app, id), "it starts afresh when the body is back");
 
     // Back again: it does it to its end, which takes the directive off.
-    app.world_mut().entity_mut(who).remove::<sf_controller_bevy::Held>();
+    app.world_mut().entity_mut(who).remove::<(sf_controller_bevy::Held, Dormant)>();
     assert!(until(&mut app, 60, |app| app.world().resource::<Over>().0.len() == 2), "it goes on");
     assert_eq!(app.world().resource::<Over>().0[1].result, Ok(Outcome::Done));
     assert!(!on_stack(&app, id), "done");

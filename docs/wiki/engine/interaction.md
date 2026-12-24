@@ -467,6 +467,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `step_timeout_s` first), the runner's asks go through the slot use (`sf_people_bevy::slot_use::ActivitySlot`), the held link (`HoldProp`,
   `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
   errands wait (it has the pose and keeps the hands: next section).
+- **In another game:** `activity::add::<W, D>`, `doing::add::<F>`, `body_lost::add::<W>` (`sf_people_bevy`): `W` the person's `Routine`, `D` what the game
+  keeps beside a stack (`DirectiveEnds`), `F` its facts for an offer's `when` (`PersonFacts`); `()` where it has none.
 - **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in); on its way to a chair or a cup it just stops. A
   directive above it, a reaction, tier 0 or a despawn: let go and leave at once, chair left out; its directive stays and starts afresh
   later. Nothing held or claimed after any (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.

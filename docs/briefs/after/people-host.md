@@ -20,9 +20,17 @@ Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy
   carrier is judged by its `HandLimits`. Two tests of the engine crate, nothing of the game in them: a made-up person takes a box to its
   place; a box is handed to somebody strong enough and not to somebody too weak (no navmesh: all is in reach).
 
+- Slice 4b: `activity`, `doing`, `standing`, `body_lost` (perform an activity record; a `Do` window picks one by what a place offers; clips
+  at a spot; what ends when a fight or physics takes the body). Hooks a game fills: `DirectiveEnds` (what it keeps beside a stack; the game's
+  `PackageEnds` in `directive_drive.rs`; `()`: nothing), `PersonFacts` (what an offer's `when` may read; the game's `RecordFacts` in `doing.rs`),
+  event `BodyLost` (the game ends its gesture). The saved name "props" is the same. Tests of the engine crate: only a made-up potter works a
+  pot at a made-up workshop, a smith does not; a taken body ends the activity.
+  Repaired with it: somebody without a walk speed of its own got slower every tick while carrying (errand, activity); not Morrowind's people.
+
 One more needs: nothing new is content here.
 
 ## Tried
+Slice 4b: written, NOT COMPILED yet; no test of it has run.
 Slice 4: green here: clippy on `sf_people_bevy`, `mw_walkers_bevy`, `mw_exterior_bevy`, `mw_player_bevy`; 163 named tests of the walkers, 8 of
 the engine crate; hakari. Not run: the exterior's and the player's tests, `cargo deny`, the 4 ignored ones. The program was not built.
 Slice 3: green here: clippy on `sf_people_bevy`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_exterior_bevy`; 198 named tests of the
@@ -31,22 +39,11 @@ itself was not built in this slice.
 Slice 2 was green on clippy, 325 named tests and hakari. The tests that need the install did not run. Nobody has seen any of it in the
 running game. `cargo deny` was not run (not installed).
 
-## Next, in this order (cuts: `superfargoth/docs/specs/crate-splits.md` section 1, the table "What crosses a group boundary")
-4b. `standing`, `body_lost`, `doing`, `activity` in one slice: they name each other. Read for it, nothing written. Cuts:
-   - The directive's end (`cancel_where` / `finish`, `Renewing`, `record_runs`, `follow_renewals`: 3 places in `drive_activities`) becomes a trait
-     over a `SystemParam` with a static function, taken as `StaticSystemParam`; the game's holds `AiRuns`, `DirectiveDrive`, `AiPackageExtras`; `()` for
-     a game without them uses `ModernPolicy`. `With<DirectiveDrive>` then leaves the two body queries.
-   - `Walker` is only `Routine` (`release`, `face`, `walk_speed`).
-   - `standing`: the pace is a pure function of the actor's key (`mannerism::Person::new(key, 0).pace(&habits)`), so `Mannerisms` is not needed;
-     the slot name is `names::slots::FULL`.
-   - `body_lost` removes the game's `MannerismRun`: trigger an entity event, the game observes it. Its IK names are in `names::params`.
-   - `doing`: `ActorFacts` (class, faction, rank; `tes3`, `WalkerContent`) stays the game's, behind the same kind of trait: facts of one actor, and its name
-     for the log. `world.hour` is the engine's.
-   - `LifeProps` is saved in the world overlay under "props": `sf_people_bevy` then needs `sf_world_bevy`. The name must not change.
+## Next, in this order (cuts: `superfargoth/docs/specs/crate-splits.md` section 1)
 5. `directive_drive`: the wander (`mw_ai`) becomes a hook the game fills (`Routine` is its beginning).
 6. Proof: two made-up people with a routine in `sf_sample`, files only.
 Merge `origin/main` before every slice: these files still change for version 1.
 
 ## Lines to add
 - CHANGELOG: "Engine crate `sf_people_bevy`: who has a person's body, hands that pick up, hold, use, put down and give things, errands with a thing, chairs drawn
-  out before sitting, stand-ins, using a seat or a bed (out of `mw_walkers_bevy`)."
+  out before sitting, stand-ins, using a seat or a bed, activities and the schedule windows that pick them (out of `mw_walkers_bevy`)."
