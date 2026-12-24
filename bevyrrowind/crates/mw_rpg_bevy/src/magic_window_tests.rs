@@ -157,7 +157,7 @@ fn cost_and_chance_show_and_chance_only_below_certain() {
 fn an_empty_book_says_so() {
     let mut app = playing();
     let mut books = app.world_mut().query::<&mut sf_effects_bevy::Effects>();
-    books.iter_mut(app.world_mut()).for_each(|mut e| e.book = Default::default());
+    books.iter_mut(app.world_mut()).for_each(|mut e| e.book = sf_effects_bevy::sf_effects::SpellBook::default());
     open(&mut app);
     let model = app.world_mut().query::<&ListScreen>().single(app.world()).unwrap().model.clone();
     assert_eq!((model.rows().count(), model.empty.as_str()), (0, "You know no spell you can cast."));

@@ -526,7 +526,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
     };
     let row = |i: usize| ListRow {
         key: i.to_string(),
-        picture: (i % 4 != 3).then(|| picture(i % 2 == 0)),
+        picture: (i % 4 != 3).then(|| picture(i.is_multiple_of(2))),
         name: name(long, i, "Lantern"),
         value: (i * 7).to_string(),
         chosen: i == 1,

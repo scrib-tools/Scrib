@@ -359,17 +359,14 @@ impl Page<'_> {
     /// The row of an item cast by hand, refused for `refused`.
     fn item_row(&self, item: &CastItem, name: String, refused: Option<CastFailReason>, chosen: bool) -> ListRow {
         let effects = &item.magic.source.effects;
-        let (value, fact) = match item.charge() {
-            Some(left) => {
-                let full = item.magic.max_charge;
-                let value = self.charge(left, full);
-                let fraction = (full > 0.0).then(|| (left / full).clamp(0.0, 1.0));
-                (value.clone(), DetailLine { fraction, ..self.fact("magic-fact-charge", value) })
-            }
-            None => {
-                let value = say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]);
-                (value.clone(), self.fact("magic-fact-pieces", value))
-            }
+        let (value, fact) = if let Some(left) = item.charge() {
+            let full = item.magic.max_charge;
+            let value = self.charge(left, full);
+            let fraction = (full > 0.0).then(|| (left / full).clamp(0.0, 1.0));
+            (value.clone(), DetailLine { fraction, ..self.fact("magic-fact-charge", value) })
+        } else {
+            let value = say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]);
+            (value.clone(), self.fact("magic-fact-pieces", value))
         };
         let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
         let picture = Some(ListPicture::of(&carry_info(self.db, &InventoryData::default(), &item.stack.item)));
