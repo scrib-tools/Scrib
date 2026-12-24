@@ -62,7 +62,7 @@ dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
 # How much the speaker likes you, beside its bar under the name (the words of sf_ui_screens ScreenLabels).
 dialogue-standing = { $value }/{ $highest }
-dialogue-persuasion-odds = [{ $percent }%] { $label }
+dialogue-persuasion-odds = { $percent } %
 dialogue-subtitle = { $name }: { $text }
 dialogue-item-added = { $item } has been added to your inventory.
 dialogue-item-added-many = { $count } { $item } have been added to your inventory.
@@ -935,6 +935,8 @@ legend-auto = Try your luck
 # screen above).
 dialogue-goodbye = Goodbye
 dialogue-journal-updated = Your journal has been updated.
+journal-empty = Nothing written yet.
+journal-none = Nothing here yet.
 journal-tab-journal = Journal
 journal-tab-quests = Quests
 journal-tab-topics = Topics

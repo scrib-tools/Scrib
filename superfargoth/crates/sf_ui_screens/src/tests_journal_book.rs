@@ -323,7 +323,9 @@ fn a_list_takes_the_left_page_and_the_quest_the_right() {
     let body = held.rect(held.parts().bodies()[1]);
     held.ask(QUESTS);
     assert!(held.ui().list_open());
-    assert_eq!(held.read(), [String::new(), right], "the list lies on the left page, the right one keeps what it showed");
+    assert_ne!(held.read()[1], right);
+    assert_eq!(held.read()[0], "", "the list lies on the left page");
+    assert!(matches!(held.ui().screen.content(), BookContent::Quest(_)), "a quest is open on the right one");
     let row = held.parts().row(&RecordId::new(QUEST)).unwrap();
     let list = held.rect(row);
     assert!(held.is_shown(row) && list.max.x < body.min.x, "{list:?}");
@@ -431,9 +433,6 @@ fn the_book_works_with_keys_and_with_a_pad() {
     }
 }
 
-/// What a page of 920 x 640 has no room for: the node, the smallest text size (percent) it shows at, whether only in long words.
-const KNOWN: &[(&str, u16, bool)] = &[("sf-journal-track", 125, true)]; // the foot is one line; beside the number and Next a wordy Follow takes two
-
 #[test]
 fn no_text_is_clipped_in_the_book() {
     let mut wrong = Vec::new();
@@ -445,7 +444,7 @@ fn no_text_is_clipped_in_the_book() {
             let mut labels = held.app.world_mut().resource_mut::<ScreenLabels>();
             (labels.track, labels.active, labels.finished) = (LONG_BUTTON.into(), LONG_BUTTON.into(), LONG_BUTTON.into());
         }
-        for text in [75, 100, 125, 150] {
+        for text in [75_u16, 100, 125, 150] {
             held.app.world_mut().resource_mut::<UiSettings>().text_scale = f32::from(text) / 100.0;
             held.frames(8);
             let topic = BookContent::Topic(RecordId::new("amber"));
@@ -456,9 +455,7 @@ fn no_text_is_clipped_in_the_book() {
                 let screen = held.px();
                 assert!(shown_texts(held.app.world_mut()).len() > 5);
                 for f in clip_faults(held.app.world_mut(), screen) {
-                    if !KNOWN.iter().any(|k| k.0 == f.node && text >= k.1 && (long || !k.2)) {
-                        wrong.push(format!("text {text} %, interface {ui_scale}, long {long}: {} {:?} by {} in {}: {:?}", f.node, f.kind, f.over, f.inside, f.words));
-                    }
+                    wrong.push(format!("text {text} %, interface {ui_scale}, long {long}: {} {:?} by {} in {}: {:?}", f.node, f.kind, f.over, f.inside, f.words));
                 }
             }
         }
@@ -515,5 +512,41 @@ fn new_words_an_entry_a_topic_or_a_followed_quest_show_at_once() {
         held.game().labels.demo.world.apply(RpgCommand::AddTopic(topic.clone())).unwrap();
         held.frames(3);
         assert!(held.parts().row(&topic).is_some());
+    }
+}
+
+/// Over the whole screen: a dark ground, the tabs above the book, the way out for the mouse, room below for the line of buttons. The
+/// followed quest is open when the quests are.
+#[test]
+fn the_screen_is_covered_and_its_tabs_and_way_out_stand_above_the_book() {
+    let mut held = Held::open(14, 1.0, JournalUi::new);
+    assert!(held.rect(held.root).size().distance(LOGICAL) < 1.5);
+    let [book] = held.named("sf-journal-spread")[..] else { panic!("one book") };
+    let book = held.rect(book);
+    assert!(book.min.x >= 0.0 && book.max.x <= LOGICAL.x && book.max.y < LOGICAL.y * 0.95, "{book:?}");
+    let mut above = held.named("sf-journal-tab");
+    above.extend(held.named("sf-journal-close"));
+    assert_eq!(above.len(), 4);
+    for button in above {
+        assert!(held.rect(button).max.y <= book.min.y, "{:?}", held.rect(button));
+    }
+    follow(&mut held.game(), TrackCommand::Track(RecordId::new(QUEST)));
+    held.ask(QUESTS);
+    assert_eq!(held.ui().screen.content(), &quest());
+    let close = held.named("sf-journal-close")[0];
+    held.click(close);
+    assert!(!held.app.world().resource::<ScreenStackRes>().0.is_open("journal"));
+}
+
+#[test]
+fn an_empty_journal_and_an_empty_list_say_so() {
+    for made in [JournalUi::book, JournalUi::new] {
+        let mut held = Held::open(0, 1.0, made);
+        assert_eq!(held.read()[0], ScreenLabels::default().journal_empty);
+        held.game().labels.demo.world = WorldRpg::default();
+        held.ask(QUESTS);
+        let words: Vec<String> = held.named("sf-journal-none").into_iter().filter(|e| held.is_shown(*e)).map(|e| held.words(e)).collect();
+        assert!(words.contains(&ScreenLabels::default().journal_none), "{words:?}");
+        assert_eq!(held.parts().rows().count(), 0);
     }
 }
