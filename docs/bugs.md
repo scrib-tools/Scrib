@@ -535,6 +535,8 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-470 | open, read in code 2026-12-23 (batch 4), not tried | No build script sets `SCRIB_COMMIT`, so a crash report cannot name its commit; `docs/tunables-index.md` is stale (`bevyrrowind tunables --md`). | `sf_diag::crash` | -
 - BG-471 | open, read in code 2026-12-23 (batch 4), not tried | A damaged list length inside a model or plugin can still ask for many GB: `tes3` reserves before it reads. | `tes3` `load_vec`, `load_bytes` | -
 - BG-472 | open, read in code 2026-12-23 (batch 4), not tried | `mw_player_bevy/src/grip.rs` `feed` never prunes `logged` and keys `palms` by a skeleton address that can be reused: wrong palm axes are possible. | same | -
+- BG-540 | open, read in code 2026-12-24 (audit 11:16) | The repair of the full graphics card (BG-537) lives in the game: `render.wgpu.memory_block_mib` and `render.wgpu.staging_in_host_memory` are declared in `mw_environment_bevy` and applied by `mw_exterior_bevy`. Any game on the engine has the fault; `sf_sample` starts with wgpu's 256 MiB blocks. Move both to the engine's render setup, after V1. | `mw_environment_bevy/src/quality_tunables.rs:145`, `mw_exterior_bevy/src/quality_presets.rs:275`, `exterior.rs:447` | -
+- BG-541 | open, read in data 2026-12-24 (audit 11:16) | Medium misses its frame (12.68 ms standing against 11.1) and its preset holds none of the rows the frame budget planned for it: `terrain.hex_tiling`, `gi.sky.resolution_divisor`, `sky.clouds.march.steps`, `sky.sun_vis.samples` (0 matches in `graphics_presets.ron`). Each changes the picture: one flip on Medium, a line in the sitting list, the owner's look. | `superfargoth/docs/specs/frame-budget.md:87-93`, ledger perf 2026-12-24 | -
 
 ## Bake
 

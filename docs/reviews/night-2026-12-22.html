@@ -8,11 +8,11 @@
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
 <tr><td>Balmora, walking, High</td><td>14.2 ms, 70 fps (16.7: met)</td><td>18.5 to 19.2 ms (20: met)</td></tr>
 <tr><td>Balmora, walking, Medium</td><td>11.6 ms, 86 fps (11.1: missed)</td><td>15.8 to 15.9 ms (13.3: missed)</td></tr>
-<tr><td>Balmora, standing, High</td><td>16.6 ms, 60 fps (16.7: just met)</td><td>17.9 ms (20: met)</td></tr>
+<tr><td>Balmora, standing, High</td><td>16.6 ms, 60 fps (16.7: at the limit, one run of 15 s)</td><td>17.9 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.3 ms (13.3: missed)</td></tr>
 </table>
 <p>Walking: the version now on <code>main</code> (the ninth), two runs each on 24 December, after 09:20. The seventh version, measured the same morning: 13.4 ms on Medium, slowest frames 18.3. Standing: the ninth version, one run each on 24 December, 10:28; before the seventh version it was 17.1 ms on High and 13.9 on Medium.</p>
-<p>Part of the gain is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by half a millisecond walking and 1.6 standing; its slowest frames will likely not meet theirs by the 25th.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by half a millisecond walking and 1.6 standing; its slowest frames will likely not meet theirs by the 25th.</p>
 <p>What got faster: rivers and lakes are no longer recomputed on every frame (High at 1920x1080: 26.7 to 13.3 ms), and finding what the sun and the cameras see takes 0.3 ms less. Two further changes to lamp shadows gained nothing. High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. NVIDIA's lighter upscaling network is Medium's default since 21:50 (you saw no difference; 0.7 ms less standing, in the table above). Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -104,6 +104,6 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>The main version has all nine batches since 24 December. The eighth and ninth hold your faults, the memory repair and ten lanes of small speed changes. All their tests passed, every main window opened and closed in the game, and the walk through Balmora is faster than before on both presets. A script played the ninth version for eight minutes without the console and without a fault: cave, ride to Balmora, guild, ride back, twice. One walk took three minutes instead of about one while the machine was also compiling; not looked into. The hour of play is still owed.</p>
+<p>The main version has all nine batches since 24 December. The eighth and ninth hold your faults, the memory repair and ten lanes of small speed changes (none with a measured gain). All their tests passed, every main window opened and closed in the game, and the walk through Balmora is faster than before on both presets. A script played the ninth version for twelve minutes with keys and mouse only, without a crash or a dead end: cave, ride to Balmora, guild, ride back, twice. It lost the cave fight both times. From 10:17 its frames took three times as long (a walk of three minutes instead of one): a test build started on the machine in that minute, so this run says nothing about an hour of play. The hour of play is still owed.</p>
 <p>The third milestone is not passed on it: the cave fight is lost, as on the versions before.</p>
 </body></html>
