@@ -294,6 +294,9 @@ pub(crate) struct Pad<'w> {
     rebinder: Option<Res<'w, UiRebinder>>,
 }
 
+/// An open screen: which, how high it is drawn, its classes.
+type ScreenRoot = (Entity, &'static UiScreenRoot, Option<&'static GlobalZIndex>, Option<&'static UiClass>);
+
 /// The line of the screen that has the input, over it.
 #[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn sync_legend(
@@ -304,7 +307,7 @@ pub(crate) fn sync_legend(
     stack: Res<ScreenStackRes>,
     pad: Pad,
     screens: Screens,
-    roots: Query<(Entity, &UiScreenRoot, Option<&GlobalZIndex>, Option<&UiClass>), Without<Legend>>,
+    roots: Query<ScreenRoot, Without<Legend>>,
     mut bars: Query<(Entity, &mut Legend, &mut GlobalZIndex)>,
     mut nodes: Query<&mut Node>,
 ) {
@@ -344,9 +347,9 @@ pub(crate) fn sync_legend(
     if let Some(target) = target {
         let mut top = screen_z(target.layer, stack.0.layer(target.layer).len());
         let mut list = Words::new();
-        let mut bare = false;
+        let mut fills = false;
         for (root, _, z, class) in roots.iter().filter(|(_, r, ..)| r.0 == target.id) {
-            bare |= class.is_some_and(|c| c.0.split(' ').any(|c| c == role::SCREEN));
+            fills |= class.is_some_and(|c| c.0.split(' ').any(|c| c == role::SCREEN));
             // A message box draws above its layer.
             top = z.map_or(top, |z| top.max(z.0 + 1));
             list.extend(legend_of(root, &screens, &labels, &own));
@@ -360,11 +363,11 @@ pub(crate) fn sync_legend(
                 acts.push(action);
             }
         }
-        if legend.bare != Some(bare) {
-            legend.bare = Some(bare);
+        if legend.bare != Some(fills) {
+            legend.bare = Some(fills);
             commands.entity(bar).insert((
-                classes("sf-legend", &[("bare", bare)]),
-                BackgroundColor(if bare { Color::NONE } else { colors.scrim }),
+                classes("sf-legend", &[("bare", fills)]),
+                BackgroundColor(if fills { Color::NONE } else { colors.scrim }),
             ));
         }
         z.set_if_neq(GlobalZIndex(top));

@@ -103,10 +103,10 @@ fn by_mouse_and_keys_the_line_leaves_select_out_and_a_click_is_the_key() {
     let mut ui = legend_ui(Device::Kbm);
     ui.open("lockpick", sheet("ember"));
     assert_eq!(line(&mut ui), ["EscBack"]);
-    let hint = ui.world_mut().query_filtered::<Entity, With<LegendKey>>().iter(ui.world()).next().unwrap();
+    let back = ui.world_mut().query_filtered::<Entity, With<LegendKey>>().iter(ui.world()).next().unwrap();
     let (pointer, hit) = pointer_hit(&mut ui);
     let button = PointerButton::Primary;
-    ui.world_mut().trigger(PointerClick { entity: hint, pointer, hit, button, duration: Duration::ZERO, count: 1 });
+    ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button, duration: Duration::ZERO, count: 1 });
     assert!(line(&mut ui).is_empty(), "closed as by Esc");
     assert!(!ui.world().resource::<ScreenStackRes>().0.is_open("lockpick"));
 }

@@ -45,7 +45,7 @@ struct Factors {
 }
 
 impl Factors {
-    fn new(settings: &UiSettings, scale: &UiScale, growth: &WindowGrowth) -> Self {
+    fn new(settings: &UiSettings, scale: &UiScale, growth: WindowGrowth) -> Self {
         Self { text: settings.text_scale, interface: scale.0 / growth.0 }
     }
 
@@ -70,7 +70,7 @@ fn is_lent(lent: Res<Lent>) -> bool {
 
 /// Run condition of [`enlarge_text`]: the texts are drawn larger or smaller, or were until now.
 fn lends(settings: Res<UiSettings>, scale: Res<UiScale>, growth: Res<WindowGrowth>, lent: Res<Lent>) -> bool {
-    !lent.0.are_one() || !Factors::new(&settings, &scale, &growth).are_one()
+    !lent.0.are_one() || !Factors::new(&settings, &scale, *growth).are_one()
 }
 
 /// A text's own size and the one lent to it, while it is lent.
@@ -96,7 +96,7 @@ fn enlarge_text(
     mut rem: ResMut<RemSize>,
     mut texts: Query<(Entity, &mut TextFont, Option<&mut OwnFontSize>)>,
 ) {
-    let factors = Factors::new(&settings, &scale, &growth);
+    let factors = Factors::new(&settings, &scale, *growth);
     let new = lent.0.bits() != factors.bits();
     if new {
         lent.0 = factors;
