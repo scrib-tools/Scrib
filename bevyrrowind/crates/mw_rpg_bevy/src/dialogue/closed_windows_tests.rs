@@ -15,16 +15,18 @@ use sf_rpg::service::{ServiceEvent, ServiceEventKind, ServiceShape};
 use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
 use sf_tunables_bevy::Tunables;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{CraftScreen, DialogueRequestEvent, DialogueScreen, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
+use sf_ui_screens::{CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
+use sf_world::PlacementId;
 use tes3::esp::{Creature, MiscItem, Npc, ServiceFlags};
 
 use super::services::tests::{MERCHANT, barter};
 use super::{ActiveTalk, Rpg, ServiceEventMessage, id};
-use crate::alchemy::{AlchemyOpen, AlchemyRequest, AlchemySession};
+use crate::alchemy::{AlchemyOpen, AlchemyRequest, AlchemySession, STATION};
 use crate::alchemy_screen::ALCHEMY;
 use crate::recharge::{RECHARGE, RechargeOpen};
 use crate::self_repair::{RepairOpen, RepairRequest, RepairSession};
 use crate::self_repair_screen::SELF_REPAIR;
+use crate::use_outcome::UseScreenAsked;
 use crate::window_work::WindowWork;
 
 const GEM: &str = "test_gem";
@@ -74,8 +76,10 @@ fn game() -> App {
     app.finish();
     app.cleanup();
     let mut tunables = app.world_mut().resource_mut::<Tunables>();
-    let souls = tunables.id("magic.souls.enabled").expect("registered");
-    tunables.set_text(souls, "true").expect("a switch value");
+    for switch in ["magic.souls.enabled", "alchemy.enabled"] {
+        let id = tunables.id(switch).expect("registered");
+        tunables.set_text(id, "true").expect("a switch value");
+    }
     let mut rpg = app.world_mut().resource_mut::<Rpg>();
     assert!(rpg.add_actor(MERCHANT, &id("arrille"), "Balmora"));
     let mut soul = Attrs::new();
@@ -100,7 +104,7 @@ fn ran(app: &mut App) -> Vec<SystemKey> {
 /// The systems of each window that sleeps while it is closed.
 fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
     let schedule = app.world().resource::<Schedules>().get(Update).expect("the schedule");
-    let windows = [(WindowWork::Recharge, 5)];
+    let windows = [(WindowWork::Recharge, 5), (WindowWork::Alchemy, 6)];
     let members = windows.map(|(window, count)| {
         let systems: Vec<_> = schedule.graph().systems_in_set(window.intern()).expect("registered").iter().copied().collect();
         assert_eq!(systems.len(), count, "{window:?}: every system of the window is behind its condition");
@@ -165,6 +169,12 @@ fn alchemy_opens_filled_and_closes_in_the_frame_it_is_asked() {
     app.world_mut().resource_mut::<ScreenStackRes>().0.close(ALCHEMY);
     app.update();
     assert!(app.world().resource::<AlchemySession>().open.is_none());
+    // From a workbench of the world, and closed by the screen's own button.
+    send(&mut app, UseScreenAsked { player: PlayerId::HOST, screen: STATION.into(), target: PlacementId(1) });
+    assert!(is_open(&app, ALCHEMY));
+    let screen = app.world_mut().query_filtered::<Entity, With<CraftScreen>>().single(app.world()).unwrap();
+    send(&mut app, CraftScreenEvent { screen, intent: CraftIntent::Close });
+    assert!(!is_open(&app, ALCHEMY));
 }
 
 #[test]

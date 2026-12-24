@@ -14,6 +14,7 @@ use bevy_ecs::prelude::*;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum WindowWork {
     Recharge,
+    Alchemy,
 }
 
 /// Whether messages came since the last look. They are read then.
