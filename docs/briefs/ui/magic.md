@@ -9,6 +9,10 @@
   and charge have their words; a line per effect with the game's large effect picture (`b_` files, as OpenMW reads them; a mod that lacks one shows none there); "Ready to cast.".
 - An item's large picture is drawn from its model and its small icon is never enlarged; until it is drawn, the plate is empty.
 
+Ran green on the merge with `claude/ui`: `sf_ui_screens` (list, sheet, legend, sizes, both idle tests), `mw_rpg_bevy` (magic, recharging, services, closed windows),
+`mw_boot_bevy` (`quiet_views`, `morrowind_views`, both sizes), clippy. **Not run:** the changed Magic test in `mw_exterior_bevy` (compiles only; three crates an hour).
+Not done for Magic: the comparison with other games (no page was opened), the pictures (`--screen list`).
+
 **Next, in this order.** Nothing below is started.
 1. Repair by hand (`R/self_repair_screen.rs`) and recharging (`R/recharge.rs`) onto `ListScreen`: a row per piece with `ListPicture::of`; condition as a
    `DetailLine` with `fraction`; what came of the try as `notes`; the tool as a block; the Close row goes (`act`: "Repair"). With no piece left: `empty` and `rest`.
