@@ -24,7 +24,7 @@ const REPORTS: &str = "benchmarks"; // content: code (a folder this module write
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    /// `levels/<level>.ron`.
+    /// `levels/<level>.ron`; with `.ron` at its end a file anywhere (`Content::load_benchmark`).
     level: String,
     /// The window, in pixels; without it, the one the game opens.
     #[serde(default)]

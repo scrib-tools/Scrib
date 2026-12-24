@@ -18,6 +18,7 @@ use sf_ui_css::UiCssSourcePlugin;
 use sf_vfs::{Vfs, VfsPath};
 
 use crate::bench::Benchmark;
+use crate::foreign::leave_out;
 use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
 use crate::people::{PERSON_KIND, Person};
@@ -40,6 +41,8 @@ pub struct Content {
     pub game: Option<ModId>,
     /// What is odd in the files, but stops nothing; each line names the file or the record.
     pub warnings: Vec<String>,
+    /// What the level asks for and the sample does not have, a line each; the game says it in its log at the start.
+    pub left_out: Vec<String>,
     pub level: Level,
     /// The game measures itself in this level and ends ([`Self::load_benchmark`]).
     pub benchmark: Option<Benchmark>,
@@ -59,6 +62,9 @@ pub struct Content {
     pub screens: UiRegistry,
     vfs: Arc<Vfs>,
 }
+
+/// The end of a level's file: a level called by a word with it is that file, not one of the mods' levels.
+const FILE: &str = ".ron"; // content: code (the level format's file ending)
 
 /// Which level is asked for.
 #[derive(Clone, Copy)]
@@ -105,6 +111,9 @@ fn issues(loaded: &LoadedProfile, least: Severity) -> Vec<String> {
 impl Content {
     /// Loads the level `levels/<level>.ron` and the files beside it.
     ///
+    /// A `level` that ends in `.ron` is a file anywhere, such as another game's: absolute, or from the folder the program runs
+    /// in. What it asks for and the sample lacks is left out ([`Self::left_out`]).
+    ///
     /// # Errors
     /// A file is missing or wrong; the message names it.
     pub fn load(level: &str) -> Result<Self, Box<dyn Error>> {
@@ -112,7 +121,7 @@ impl Content {
     }
 
     /// Loads the mod in `folder` (its `mod.toml`) over the sample: a file of the same path replaces the sample's, records and
-    /// words come on top.
+    /// words come on top. A `level` that ends in `.ron` is a file, as in [`Self::load`], but from `folder`.
     ///
     /// # Errors
     /// As [`Self::load`]; also when `folder` holds no mod.
@@ -121,6 +130,7 @@ impl Content {
     }
 
     /// Loads the benchmark `benchmarks/<name>.ron` and its level, with the mod in `folder` over the sample if there is one.
+    /// Its level can be a file too, absolute or from `folder`, without a mod from the sample's own folder.
     ///
     /// # Errors
     /// As [`Self::load_mod`]; also when there is no such benchmark: the message says which there are.
@@ -155,8 +165,23 @@ impl Content {
             (_, Some(benchmark)) => &benchmark.level,
             (Asked::Level(name) | Asked::Benchmark(name), None) => name,
         };
-        let path = format!("levels/{level}.ron");
-        let level = Level::parse(&text(&loaded.vfs, &path)?).map_err(|e| format!("{path}: {e}"))?;
+        let named = !level.ends_with(FILE);
+        let (path, words) = if named {
+            let path = format!("levels/{level}.ron");
+            let words = text(&loaded.vfs, &path)?;
+            (path, words)
+        } else {
+            let from = match (folder, asked) {
+                (Some(folder), _) => folder,
+                (None, Asked::Benchmark(_)) => BASE.dir()?,
+                (None, Asked::Level(_)) => Path::new(""),
+            };
+            let path = from.join(level);
+            let words = std::fs::read_to_string(&path).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("{}: no such file", path.display()) } else { format!("{}: {e}", path.display()) })?;
+            (path.display().to_string(), words)
+        };
+        let mut level = Level::parse(&words).map_err(|e| format!("{path}: {e}"))?;
+        let left_out = leave_out(&mut level, &loaded.records, named);
         let folder = |folder: &str| -> Result<BTreeMap<String, String>, Box<dyn Error>> {
             loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(folder)).map(|p| Ok((p.to_owned(), text(&loaded.vfs, p)?))).collect()
         };
@@ -180,6 +205,7 @@ impl Content {
         Ok(Self {
             game,
             warnings: issues(&loaded, Severity::Warning),
+            left_out,
             level,
             benchmark,
             strings,

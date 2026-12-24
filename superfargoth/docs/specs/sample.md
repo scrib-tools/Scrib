@@ -6,6 +6,7 @@ a new game copies. ROADMAP: SAMPLE-1.
 
 `cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
 `cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
+`cargo run -p sf_sample -- [--mod <folder>] <path>.ron` goes into a level's file, another game's too ("Another game's level").
 `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` ("Benchmark").
 
 ## What starter templates ship (read 2026-12-22)
@@ -190,6 +191,16 @@ Starter guide (decided by the agents, owner to confirm):
 - A start that fails prints plain lines, without the table of loaded mods; what is only odd is printed too and stops nothing. New: an
   `interact` that names no kind stops the start (before: a thing one could not use, and a line in the log).
 - Tests, `tests/it/guide.rs`: read the files and the messages out of the guide. A block's file is the path on the line above it.
+
+Another game's level (decided by the agents, owner to confirm):
+
+- A level called by a word that ends in `.ron` is that file, unchanged, on the command line or as a benchmark's `level`. A relative path starts at
+  the mod's folder; without a mod at the folder the program runs in, for a benchmark at the sample's own `base/`.
+- What the level asks for and the sample lacks is left out and named once in the log (`src/foreign.rs`, `Content::left_out`): water, sea, shore, trees, ground
+  layers, actors, weather and so on by the format's word, a `placed` or `interact` without a record by its id. A `Terrain` land stands as one plain mesh, however big it is.
+- A level called by its name is as strict as before: an unknown `placed` or `interact` stops the start. Every level needs a spawn `start`.
+- Where the other game has water one walks on its bed: **no water is drawn or felt here.**
+- Tests: `tests/it/foreign.rs`, on the other game's `river-lab`.
 
 Benchmark (decided by the agents, owner to confirm):
 

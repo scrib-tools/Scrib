@@ -1,4 +1,5 @@
-//! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`.
+//! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`;
+//! with a file named (`<path>.ron`, another game's level say), into that one. The log says what of it the sample does not have.
 //! `cargo run -p sf_sample -- --mod <folder> [level]` plays the mod in that folder over the sample (`docs/starter-guide.md`).
 //! `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` and prints where its report is.
 
@@ -22,7 +23,7 @@ fn seed() -> u64 {
     sf_rpg::loot::seed(&[since.as_secs(), since.subsec_nanos().into()])
 }
 
-const USAGE: &str = "usage: sf_sample [--mod <folder>] [<level> | --bench <name>]";
+const USAGE: &str = "usage: sf_sample [--mod <folder>] [<level> | <file>.ron | --bench <name>]";
 
 /// What the command line asks for.
 #[derive(Default)]

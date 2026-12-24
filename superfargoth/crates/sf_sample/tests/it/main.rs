@@ -8,6 +8,7 @@ mod controls;
 mod death;
 mod door;
 mod fight;
+mod foreign;
 mod guide;
 mod host;
 mod items;

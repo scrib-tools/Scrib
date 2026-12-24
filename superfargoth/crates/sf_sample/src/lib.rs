@@ -11,6 +11,7 @@ mod death;
 mod doors;
 mod fight;
 mod foes;
+mod foreign;
 mod hud;
 mod items;
 mod jobs;
@@ -119,6 +120,9 @@ impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         let (mut content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        for line in &content.left_out {
+            warn!("{line}");
+        }
         // Measured, it is the same game for everyone: no saves, so no options kept beside them and no main menu, and the same chances.
         let benchmark = content.benchmark.take();
         let (saves, seed) = if benchmark.is_some() { (None, 0) } else { (self.saves.as_ref(), self.seed) };

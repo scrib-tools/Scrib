@@ -170,6 +170,8 @@ under the worldspace's root, with a door's leaf and a prop's dynamic body,
 undrawn where the mesh, material and image assets are missing, and returns
 what each object became; marks only the host knows it adds from that list.
 `place::take_down` removes the fixed bodies when the world is left.
+The sample opens such a level by its file and names in its log what it
+leaves out ([sample](sample.md), "Another game's level").
 
 ## Land (RF-6b, 2026-12-16; on terrain C1, 2026-12-19)
 
