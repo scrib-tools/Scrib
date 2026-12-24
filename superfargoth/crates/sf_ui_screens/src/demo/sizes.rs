@@ -675,7 +675,7 @@ fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, det
 }
 
 fn creation_window_text(w: &mut World, long: bool) -> Entity {
-    let field = ChargenWindowPart::Text { title: pick(long, "Moniker", LONG_BUTTON), value: name(long, 0, "Ash") };
+    let field = ChargenWindowPart::Text { title: pick(long, "Moniker", LONG_BUTTON), value: name(long, 0, "Ash"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
     creation_window(w, long, vec![field], String::new())
 }
 

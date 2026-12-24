@@ -1,7 +1,7 @@
 # Character creation as in the original: build plan
 
 Status: **piece 1 (the walk and the plain windows) built 2026-12-23**, headless only, off: `show: tabs` in `base/records/chargen.ron` is the default; nobody has
-seen it. Next: piece 2. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
+seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). Next: piece 2, not begun. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
 `superfargoth/docs/specs/character-creation.md`. READY and green by 2026-12-24 13:00 UTC, else version 1 ships today's tabs.
 
 Source: OpenMW @ `00c983a732bc910914db6693f82f9d4a0664ba89` (master, 2026-12-23), GPL-3.0. `cc` = `apps/openmw/mwgui/charactercreation.cpp`;
@@ -167,6 +167,12 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
    *Tests:* made-up flow of four windows: every row of the table in section 1, both starts; order changed by the file; `tabs` when `show` is
    missing; `chargen.ron` parses. Host: name, race, class, sign, going back, reopening from the review give the same `PlayerIdentity` as the tabs.
    *Player:* the original's order with Back, Next and review; race with sex, face and hair as plain lists; class from the list.
+   *Repairs (2026-12-24):* every event names its window (`ChargenWindowsEvent::window`) and one for a window that is closed is dropped; typing goes out before what
+   was pressed, which waits a frame for a letter of its own frame. A press on the field takes the focus. `suggest: true` on a window's step: a button under the
+   field puts in a name of that people. **The original has none**; without it a pad alone cannot pass the first window (decided by the agents, the owner to
+   confirm; off is the word taken out of the file). Before the race is asked it is a name of the quick start's race and sex. Done in the review with something
+   missing opens the window that asks for it, which says what; its Done returns to the review. The buttons' words and the headings over what a pick gives are
+   the file's `words`.
 2. **Make a class.** `chargen/build.rs`, form body, gaps 1-3. *Tests:* made-up form: swap inside a set, across major and minor, first values,
    empty name refused; adapter: a made class gives the numbers of section 1 by hand calculation for one race and sign, and **survives save and
    load** (`mw_saves_bevy` tests); a second New Game has none left. Save data: tested and reviewed before the look. *Player:* two of three ways.
@@ -217,6 +223,6 @@ menu locks, saved. (c) The five menus, one window each. (d) Button answers, fade
 4. Another agent builds in this checkout: `main_menu.rs` and `sf_ui_screens/src/lib.rs` are the likely collisions.
 5. Texts and pictures exist only with the player's data: CI sees made-up ones, the laptop the real ones.
 6. Open for the owner: do the windows replace the tabs as default, once seen? Do New Game's start weapon and suggested names stay with them (the original has
-   neither)? Until answered: weapon stays, no suggestion button in the windows.
+   neither)? Until answered: weapon stays, and the windows offer a name too (`suggest`, one word in the file).
 7. Not read: `widgets.cpp` in detail, `autocalcspell.cpp`, tooltips, what Escape does in these windows, `controlswitch.cpp`, our figure's camera, whether `Class`
    survives `get_or_create`'s store-and-read-back (piece 2's first test).

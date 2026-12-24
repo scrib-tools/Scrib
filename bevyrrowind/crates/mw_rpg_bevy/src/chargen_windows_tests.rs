@@ -50,7 +50,8 @@ fn windows() -> (App, Entity) {
 }
 
 fn send(app: &mut App, screen: Entity, intent: ChargenWindowsIntent) {
-    app.world_mut().write_message(ChargenWindowsEvent { screen, intent });
+    let window = shown(app, screen).window;
+    app.world_mut().write_message(ChargenWindowsEvent { screen, window, intent });
     app.update();
 }
 
@@ -146,7 +147,8 @@ fn the_windows_make_the_same_character_as_the_tabs() {
     let (mut app, screen) = windows();
     let first = shown(&app, screen);
     assert_eq!((first.window.as_str(), first.back, first.done.as_str()), ("name", None, "Onward"));
-    assert_eq!(first.parts, [ChargenWindowPart::Text { title: "Called".into(), value: String::new() }], "nothing typed yet, whatever the quick start is called");
+    let suggest = Some("chargen-suggest".to_owned());
+    assert_eq!(first.parts, [ChargenWindowPart::Text { title: "Called".into(), value: String::new(), suggest }], "nothing typed yet, whatever the quick start is called");
     assert_eq!(done(&mut app, screen), "name", "an empty name stays");
     assert_eq!(shown(&app, screen).notice, "Say a name.");
     type_name(&mut app, screen, "Ash");
@@ -211,6 +213,94 @@ fn a_running_character_starts_from_who_they_are() {
     assert_eq!(picks(&app, screen), ["Varen"]);
     assert_eq!(done(&mut app, screen), "race");
     assert_eq!(picks(&app, screen)[0], "Hill Folk");
+}
+
+/// Enter right after the last letter: both events come in one frame, and what comes after the window changed is nobody's.
+#[test]
+fn what_was_asked_in_one_window_is_never_applied_to_another() {
+    let (mut app, screen) = windows();
+    let event = |intent| ChargenWindowsEvent { screen, window: "name".into(), intent };
+    let typed = |value: &str| event(ChargenWindowsIntent::Text { part: 0, value: value.into() });
+    app.world_mut().write_message_batch([typed("As"), typed("Ash"), event(ChargenWindowsIntent::Done), typed("Asher"), event(ChargenWindowsIntent::Done)]);
+    app.update();
+    assert_eq!(shown(&app, screen).window, "race", "one Done, one window");
+    assert_eq!(picks(&app, screen)[0], "Hill Folk", "the name is not the race");
+    assert_eq!(back(&mut app, screen), "name");
+    assert_eq!(picks(&app, screen), ["Ash"], "the last letter before Done counts");
+}
+
+#[test]
+fn a_suggested_name_gets_one_past_the_first_window_and_the_file_can_turn_it_off() {
+    let (mut app, screen) = windows();
+    let ask = ChargenWindowsIntent::Suggest { part: 0 };
+    send(&mut app, screen, ask.clone());
+    assert_eq!(picks(&app, screen), [""], "no people of that kind in these records");
+    let person = |id: &str, name: &str| tes3::esp::Npc { id: id.into(), name: name.into(), race: "Hill Folk".into(), ..Default::default() };
+    let mut shared = records(|t| t);
+    let db = Arc::get_mut(&mut shared).unwrap();
+    let src = db.add_source("people", &[]);
+    for (id, name) in [("a", "Reed Miller"), ("b", "Ash Potter")] {
+        db.define(src, RecordId::new(id), person(id, name)).unwrap();
+    }
+    let (mut app, _) = app_over(shared);
+    app.world_mut().write_message(OpenChargen { new_game: true, show: Some(ChargenShow::Windows) });
+    app.update();
+    let screen = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
+    send(&mut app, screen, ask);
+    let name = picks(&app, screen).remove(0);
+    assert!(["Reed", "Ash"].contains(&name.split(' ').next().unwrap()), "{name}");
+    assert_eq!(done(&mut app, screen), "race");
+
+    let (app, screen) = open(|t| t.replace("blank: true, suggest: true", "blank: true"), Some(ChargenShow::Windows));
+    assert!(matches!(&shown(&app, screen).parts[0], ChargenWindowPart::Text { suggest: None, .. }));
+}
+
+/// Done in the review with something missing: the window that asks for it, saying so, and from there back to the review.
+#[test]
+fn the_review_leads_to_what_is_missing() {
+    // The class starts without a pick, its window moved behind the review's place: nobody passed it.
+    let (mut app, screen) = open(|t| t.replace("steps: [(id: \"birthsign\")]", "steps: [(id: \"birthsign\", blank: true)]"), Some(ChargenShow::Windows));
+    type_name(&mut app, screen, "Ash");
+    for window in ["race", "class", "birthsign"] {
+        assert_eq!(done(&mut app, screen), window);
+    }
+    assert_eq!(done(&mut app, screen), "birthsign", "its own Done asks for it");
+    assert_eq!(shown(&app, screen).notice, "chargen-note-missing chargen-step-birthsign", "a window without words of its own for it");
+    pick(&mut app, screen, 0, "The Kettle");
+    assert_eq!(done(&mut app, screen), "review");
+    // A name emptied on the way round: back out of the window, straight on to the review.
+    send(&mut app, screen, ChargenWindowsIntent::Open { part: 0, link: 1 });
+    assert_eq!(back(&mut app, screen), "name");
+    type_name(&mut app, screen, "");
+    let mut host = app.world().get::<ChargenHost>(screen).unwrap().clone();
+    host.walk.as_mut().unwrap().open(4);
+    let stats = app.world().resource::<MwStats>().clone();
+    show(app.world_mut(), &stats, screen, host);
+    assert_eq!(shown(&app, screen).window, "review");
+    assert_eq!(done(&mut app, screen), "name");
+    assert_eq!(shown(&app, screen).notice, "Say a name.");
+    assert!(app.world().resource::<ScreenStackRes>().0.is_open(CHARGEN) && confirmed(&mut app).is_empty());
+    type_name(&mut app, screen, "Ash");
+    assert_eq!(done(&mut app, screen), "review");
+    // A pick whose record is gone (a mod): its window, the same way.
+    app.world_mut().get_mut::<ChargenHost>(screen).unwrap().choices.set("class", "tinker");
+    assert_eq!(done(&mut app, screen), "class");
+    assert_eq!(shown(&app, screen).notice, "chargen-note-missing chargen-step-class");
+    pick(&mut app, screen, 0, "Weaver");
+    assert_eq!(done(&mut app, screen), "review");
+    send(&mut app, screen, ChargenWindowsIntent::Done);
+    assert_eq!(confirmed(&mut app).len(), 1);
+}
+
+/// The buttons' words and the headings are the file's.
+#[test]
+fn a_word_of_the_buttons_is_a_line_in_the_file() {
+    let edit = |t: String| t.replace("\"next\": Host(\"sNext\")", "\"next\": Text(\"made-up-go\")").replace("\"back\": Host(\"sBack\")", "\"unused\": Host(\"sBack\")");
+    let (mut app, screen) = open(edit, Some(ChargenShow::Windows));
+    type_name(&mut app, screen, "Ash");
+    assert_eq!(done(&mut app, screen), "race");
+    let race = shown(&app, screen);
+    assert_eq!((race.done.as_str(), race.back.as_deref()), ("made-up-go", Some("chargen-back")), "left out: ours");
 }
 
 /// What a pick gives stands under the original's headings, its description nowhere.

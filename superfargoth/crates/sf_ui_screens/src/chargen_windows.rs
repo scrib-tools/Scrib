@@ -6,16 +6,20 @@
 //!   window), a text about the picks beside them, a notice, Back and Done.
 //! - **Up and down** move in the part and on to Done; in a list that is the pick at once. **Left and right** move between
 //!   the parts, and between Back and Done.
+//! - **A field** may have a button under it that asks the app for a text ([`ChargenWindowsIntent::Suggest`]), the way of a pad.
 //! - **Done**: its button, Enter in a field, Enter on the pick of the first list, or a second click on it.
+//! - **What goes out** names its window ([`ChargenWindowsEvent::window`]), and what was typed goes before what was pressed
+//!   ([`chargen_windows_input`]): the last letter before Enter belongs to the window it was typed in.
 //! - **Back**: its button, or the Back action. The screen never closes itself; the app may close it on a Back.
 //!
-//! Parts: `sf-chargen-windows` (the root), `-window`, `-body`, `-part`, `-title`, `-entries`, `-option`, `-row`, `-input`, `-links`,
-//! `-link-row`, `-link`, `-link-value`, `-detail`, `-text`, `-note`, `-footer`, `-back`, `-done` (each `sf-chargen-..`).
+//! Parts: `sf-chargen-windows` (the root), `-window`, `-body`, `-part`, `-title`, `-entries`, `-option`, `-row`, `-input`, `-suggest`,
+//! `-links`, `-link-row`, `-link`, `-link-value`, `-detail`, `-text`, `-note`, `-footer`, `-back`, `-done` (each `sf-chargen-..`).
 
 use bevy_color::Alpha;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy_math::CompassOctant;
+use bevy_picking::events::PointerPress;
 use bevy_text::{EditableText, TextLayout};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
@@ -44,7 +48,8 @@ pub struct ChargenLink {
 /// What a window has side by side. An empty title is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChargenWindowPart {
-    Text { title: String, value: String },
+    /// `suggest`: the button that asks for a text; `None`: there is none.
+    Text { title: String, value: String, suggest: Option<String> },
     List { title: String, options: Vec<String>, picked: Option<usize> },
     Links(Vec<ChargenLink>),
 }
@@ -80,6 +85,8 @@ pub struct ChargenWindowsModel {
 pub enum ChargenWindowsIntent {
     Pick { part: usize, option: usize },
     Text { part: usize, value: String },
+    /// A text from the app for this field.
+    Suggest { part: usize },
     /// The button of a review's line.
     Open { part: usize, link: usize },
     Back,
@@ -89,6 +96,8 @@ pub enum ChargenWindowsIntent {
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct ChargenWindowsEvent {
     pub screen: Entity,
+    /// The [`ChargenWindowsModel::window`] it was asked in: the answer to an earlier event may have opened another since.
+    pub window: String,
     pub intent: ChargenWindowsIntent,
 }
 
@@ -96,6 +105,8 @@ pub struct ChargenWindowsEvent {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChargenWindowsPart {
     Field(usize),
+    /// The button under a field.
+    Suggest(usize),
     /// Part and place: an option, or a review's button.
     Item(usize, usize),
     Back,
@@ -112,6 +123,10 @@ pub struct ChargenWindowsScreen {
     clicked: Option<ChargenWindowsPart>,
     /// The window `focus` belongs to.
     window: String,
+    /// Asked for and not sent yet ([`chargen_windows_input`]).
+    asked: Vec<ChargenWindowsIntent>,
+    /// `asked` waited a frame for what was typed.
+    waited: bool,
 }
 
 impl ChargenWindowsScreen {
@@ -149,9 +164,22 @@ impl ChargenWindowsScreen {
     fn exists(&self, entry: ChargenWindowsPart) -> bool {
         match entry {
             ChargenWindowsPart::Field(p) => matches!(self.model.parts.get(p), Some(ChargenWindowPart::Text { .. })),
+            ChargenWindowsPart::Suggest(p) => self.suggests(p),
             ChargenWindowsPart::Item(p, i) => i < self.items(p),
             ChargenWindowsPart::Back => self.model.back.is_some(),
             ChargenWindowsPart::Done => true,
+        }
+    }
+
+    fn suggests(&self, part: usize) -> bool {
+        matches!(self.model.parts.get(part), Some(ChargenWindowPart::Text { suggest: Some(_), .. }))
+    }
+
+    /// A press on a field takes the focus there; a click on it is no [`Activate`].
+    fn press(&mut self, entry: ChargenWindowsPart) {
+        if matches!(entry, ChargenWindowsPart::Field(_)) && self.exists(entry) {
+            self.focus = Some(entry);
+            self.clicked = None;
         }
     }
 
@@ -175,16 +203,18 @@ impl ChargenWindowsScreen {
 
     /// One navigation step (module docs); a move onto an option asks for it as the pick.
     pub fn navigate(&mut self, direction: CompassOctant) -> Option<ChargenWindowsIntent> {
-        use ChargenWindowsPart::{Back, Done, Field, Item};
+        use ChargenWindowsPart::{Back, Done, Field, Item, Suggest};
         let focus = self.focus?;
         let parts = self.model.parts.len();
         let to = match (focus, direction) {
             (Item(p, i), CompassOctant::South) if i + 1 < self.items(p) => Some(Item(p, i + 1)),
             (Item(p, i), CompassOctant::North) => i.checked_sub(1).map(|i| Item(p, i)),
-            (Field(_) | Item(..), CompassOctant::South) | (Back, CompassOctant::East) => Some(Done),
-            (Field(p) | Item(p, _), CompassOctant::East) => (p + 1..parts).find_map(|p| self.entry_of(p)),
-            (Field(p) | Item(p, _), CompassOctant::West) => (0..p).rev().find_map(|p| self.entry_of(p)),
-            (Back | Done, CompassOctant::North) => (0..parts).find_map(|p| self.entry_of(p)),
+            (Field(p), CompassOctant::South) if self.suggests(p) => Some(Suggest(p)),
+            (Suggest(p), CompassOctant::North) => Some(Field(p)),
+            (Field(_) | Suggest(_) | Item(..), CompassOctant::South) | (Back, CompassOctant::East) => Some(Done),
+            (Field(p) | Suggest(p) | Item(p, _), CompassOctant::East) => (p + 1..parts).find_map(|p| self.entry_of(p)),
+            (Field(p) | Suggest(p) | Item(p, _), CompassOctant::West) => (0..p).rev().find_map(|p| self.entry_of(p)),
+            (Back | Done, CompassOctant::North) => (0..parts).find_map(|p| if self.suggests(p) { Some(Suggest(p)) } else { self.entry_of(p) }),
             (Done, CompassOctant::West) => self.model.back.is_some().then_some(Back),
             _ => None,
         }?;
@@ -215,6 +245,7 @@ impl ChargenWindowsScreen {
         let first = self.model.parts.iter().position(|p| matches!(p, ChargenWindowPart::List { .. }));
         match entry {
             ChargenWindowsPart::Back => Some(ChargenWindowsIntent::Back),
+            ChargenWindowsPart::Suggest(part) => Some(ChargenWindowsIntent::Suggest { part }),
             ChargenWindowsPart::Field(_) if click => None,
             ChargenWindowsPart::Field(_) | ChargenWindowsPart::Done => Some(ChargenWindowsIntent::Done),
             ChargenWindowsPart::Item(part, option) => match self.picked(part) {
@@ -229,7 +260,8 @@ impl ChargenWindowsScreen {
 /// The entities of one part.
 #[derive(Debug)]
 enum Shown {
-    Field(Entity),
+    /// Field and suggestion button.
+    Field(Entity, Option<Entity>),
     List(KeyedChildren<usize>),
     /// Button and value.
     Links(Vec<(Entity, Entity)>),
@@ -256,13 +288,17 @@ impl ChargenWindowsParts {
             ChargenWindowsPart::Back => Some(self.back),
             ChargenWindowsPart::Done => Some(self.done),
             ChargenWindowsPart::Field(p) => match self.shown.get(p)? {
-                Shown::Field(e) => Some(*e),
+                Shown::Field(e, _) => Some(*e),
+                _ => None,
+            },
+            ChargenWindowsPart::Suggest(p) => match self.shown.get(p)? {
+                Shown::Field(_, e) => *e,
                 _ => None,
             },
             ChargenWindowsPart::Item(p, i) => match self.shown.get(p)? {
                 Shown::List(items) => items.get(&i),
                 Shown::Links(links) => links.get(i).map(|l| l.0),
-                Shown::Field(_) => None,
+                Shown::Field(..) => None,
             },
         }
     }
@@ -336,11 +372,15 @@ fn build(commands: &mut Commands, model: &ChargenWindowsModel, parts: &mut Charg
         let node = Node { display: display(!content.title().is_empty()), flex_shrink: 0.0, ..Node::default() };
         commands.entity(title).insert((node, breaks_words()));
         parts.shown.push(match content {
-            ChargenWindowPart::Text { .. } => {
+            ChargenWindowPart::Text { suggest, .. } => {
                 let row = commands.spawn((part("sf-chargen-row"), line(), ChildOf(holder))).id();
                 let field = text_field(commands, row, "sf-chargen-input", TEXT_MAX, colors);
                 commands.entity(field).insert((ChargenWindowsPart::Field(p), TextLayout::no_wrap()));
-                Shown::Field(field)
+                let suggest = suggest.as_ref().map(|_| {
+                    let row = commands.spawn((part("sf-chargen-row"), line(), ChildOf(holder))).id();
+                    commands.spawn((framed_button("sf-chargen-suggest", "", colors), ChargenWindowsPart::Suggest(p), ChildOf(row))).id()
+                });
+                Shown::Field(field, suggest)
             }
             ChargenWindowPart::List { .. } => {
                 Shown::List(KeyedChildren::new(commands.spawn((part_as("sf-chargen-entries", role::BOX), scroll_box(), ScrollArea, ChildOf(holder))).id()))
@@ -366,6 +406,7 @@ fn build(commands: &mut Commands, model: &ChargenWindowsModel, parts: &mut Charg
 fn same_shape(a: &ChargenWindowsModel, b: &ChargenWindowsModel) -> bool {
     let alike = |(a, b): (&ChargenWindowPart, &ChargenWindowPart)| match (a, b) {
         (ChargenWindowPart::Links(a), ChargenWindowPart::Links(b)) => a.len() == b.len(),
+        (ChargenWindowPart::Text { title: a, suggest: x, .. }, ChargenWindowPart::Text { title: b, suggest: y, .. }) => a == b && x.is_some() == y.is_some(),
         _ => std::mem::discriminant(a) == std::mem::discriminant(b) && a.title() == b.title(),
     };
     a.window == b.window && a.size == b.size && a.detail.is_empty() == b.detail.is_empty() && a.parts.len() == b.parts.len() && a.parts.iter().zip(&b.parts).all(alike)
@@ -391,15 +432,20 @@ pub(crate) fn sync_chargen_windows(
             for (p, (content, shown)) in model.parts.iter().zip(&mut parts.shown).enumerate() {
                 match (content, shown) {
                     // A field just made holds nothing yet: its text goes in with it.
-                    (ChargenWindowPart::Text { value, .. }, Shown::Field(field)) => match fields.get_mut(*field) {
-                        Ok(mut text) if text.value().to_string() != *value => text.editor_mut().set_text(value),
-                        Ok(_) => {}
-                        Err(_) => {
-                            let mut text = EditableText::new(value);
-                            text.max_characters = Some(TEXT_MAX);
-                            commands.entity(*field).insert(text);
+                    (ChargenWindowPart::Text { value, suggest, .. }, Shown::Field(field, button)) => {
+                        match fields.get_mut(*field) {
+                            Ok(mut text) if text.value().to_string() != *value => text.editor_mut().set_text(value),
+                            Ok(_) => {}
+                            Err(_) => {
+                                let mut text = EditableText::new(value);
+                                text.max_characters = Some(TEXT_MAX);
+                                commands.entity(*field).insert(text);
+                            }
                         }
-                    },
+                        if let (Some(button), Some(words)) = (button, suggest) {
+                            relabel(&mut commands, *button, words.clone(), colors.text);
+                        }
+                    }
                     (ChargenWindowPart::List { options, picked, .. }, Shown::List(items)) => {
                         items.sync(&mut commands, 0..options.len(), |commands, i| {
                             let row = commands.spawn((button("sf-chargen-option", "", &colors), ChargenWindowsPart::Item(p, *i))).id();
@@ -445,33 +491,71 @@ pub(crate) fn sync_chargen_windows(
     }
 }
 
-/// Navigation, Back and the field's typing on the target screen.
+/// Navigation, Back and the fields' typing on the target screen, and what was pressed ([`on_chargen_windows_part`]).
+/// Typing goes out first. A letter of this very frame is in its field only at the frame's end (`bevy_text`
+/// `apply_text_edits`), so what was pressed with it waits for the next.
 pub(crate) fn chargen_windows_input(
     mut navs: MessageReader<UiNavEvent>,
     mut actions: MessageReader<UiActionEvent>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut ChargenWindowsScreen, &ChargenWindowsParts)>,
-    fields: Query<&EditableText, Changed<EditableText>>,
+    fields: Query<Ref<EditableText>>,
     mut out: MessageWriter<ChargenWindowsEvent>,
 ) {
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
     let backs: Vec<UiActionEvent> = actions.read().filter(|a| a.action == UiAction::Back).cloned().collect();
     for (entity, root, mut screen, parts) in &mut screens {
-        for (part, shown) in parts.shown.iter().enumerate() {
-            let (Shown::Field(field), Some(ChargenWindowPart::Text { value, .. })) = (shown, screen.model.parts.get(part)) else { continue };
+        // The entities are the window's that was built last: the model may be another one's already.
+        let Some(window) = parts.seen.as_ref().map(|seen| seen.window.clone()) else { continue };
+        let mut typing = false;
+        for (part, shown) in parts.shown.iter().enumerate().filter(|_| window == screen.model.window) {
+            let (Shown::Field(field, _), Some(ChargenWindowPart::Text { value, .. })) = (shown, screen.model.parts.get(part)) else { continue };
             let Ok(text) = fields.get(*field) else { continue };
+            typing |= !text.pending_edits.is_empty();
+            if !text.is_changed() {
+                continue;
+            }
             let typed = text.value().to_string();
             if typed != *value {
-                out.write(ChargenWindowsEvent { screen: entity, intent: ChargenWindowsIntent::Text { part, value: typed } });
+                out.write(ChargenWindowsEvent { screen: entity, window: window.clone(), intent: ChargenWindowsIntent::Text { part, value: typed } });
             }
         }
-        let mut intents: Vec<ChargenWindowsIntent> = navs.iter().filter(|n| n.screen == root.0).filter_map(|n| screen.navigate(n.direction)).collect();
-        intents.extend(backs.iter().any(|b| b.screen == root.0).then_some(ChargenWindowsIntent::Back));
-        out.write_batch(intents.into_iter().map(|intent| ChargenWindowsEvent { screen: entity, intent }));
+        for nav in navs.iter().filter(|n| n.screen == root.0) {
+            let intent = screen.navigate(nav.direction);
+            screen.asked.extend(intent);
+        }
+        if backs.iter().any(|b| b.screen == root.0) {
+            screen.asked.push(ChargenWindowsIntent::Back);
+        }
+        if screen.asked.is_empty() {
+            continue;
+        }
+        if typing && !screen.waited {
+            screen.waited = true;
+            continue;
+        }
+        screen.waited = false;
+        out.write_batch(std::mem::take(&mut screen.asked).into_iter().map(|intent| ChargenWindowsEvent { screen: entity, window: window.clone(), intent }));
     }
 }
 
-/// An entry activated (confirm, click) → [`ChargenWindowsScreen::activate`].
-#[allow(clippy::too_many_arguments, reason = "system parameters")]
+/// A press on a field → the focus, or the next frame would put it back where it was.
+pub(crate) fn on_chargen_windows_press(
+    press: On<PointerPress>,
+    kinds: Query<&ChargenWindowsPart>,
+    parents: Query<&ChildOf>,
+    roots: Query<&UiScreenRoot>,
+    mut screens: Query<&mut ChargenWindowsScreen>,
+    stack: Res<ScreenStackRes>,
+) {
+    let Ok(part) = kinds.get(press.entity).copied() else { return };
+    if on_target(press.entity, &parents, &roots, &stack)
+        && let Some(mut screen) = screen_of(press.entity, &parents, |e| screens.contains(e)).and_then(|e| screens.get_mut(e).ok())
+    {
+        screen.press(part);
+    }
+}
+
+/// An entry activated (confirm, click) → [`ChargenWindowsScreen::activate`]; [`chargen_windows_input`] sends it.
 pub(crate) fn on_chargen_windows_part(
     activate: On<Activate>,
     kinds: Query<&ChargenWindowsPart>,
@@ -480,7 +564,6 @@ pub(crate) fn on_chargen_windows_part(
     mut screens: Query<&mut ChargenWindowsScreen>,
     stack: Res<ScreenStackRes>,
     keys: Option<Res<InputFocusVisible>>,
-    mut out: MessageWriter<ChargenWindowsEvent>,
 ) {
     let Ok(part) = kinds.get(activate.entity).copied() else { return };
     if !on_target(activate.entity, &parents, &roots, &stack) {
@@ -490,7 +573,6 @@ pub(crate) fn on_chargen_windows_part(
     let Ok(mut screen) = screens.get_mut(entity) else { return };
     // The focus shows while keys or a pad are in use, and not after a click.
     let click = keys.is_some_and(|k| !k.0);
-    if let Some(intent) = screen.activate(part, click) {
-        out.write(ChargenWindowsEvent { screen: entity, intent });
-    }
+    let intent = screen.activate(part, click);
+    screen.asked.extend(intent);
 }

@@ -283,6 +283,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(chargen_windows::on_chargen_windows_part)
+            .add_observer(chargen_windows::on_chargen_windows_press)
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
             .add_observer(compose_screen::on_compose_part)

@@ -1,6 +1,6 @@
 //! The creation screen's host, as windows one after another (`sf_ui_screens::chargen_windows`): the flow's `show: windows`
 //! over the same picks as the tabs ([`crate::chargen_screen`]). The flow's file says the order, what each window asks and
-//! which of the player's game settings are its texts (`base/records/chargen.ron`).
+//! which of the player's game settings are its texts, those of the buttons and headings too ([`word`]; `base/records/chargen.ron`).
 //!
 //! Ported from `OpenMW` @ `00c983a732bc910914db6693f82f9d4a0664ba89` (GPL-3.0), `apps/openmw/mwgui/`: the order and what
 //! Back and OK do (`charactercreation.cpp`, in [`sf_rpg::chargen::walk`]), an empty name (`textinput.cpp` `onOkClicked`),
@@ -8,18 +8,21 @@
 //! `birth.cpp` `updateSpells`), the buttons `sNext`, `sOK`, `sBack`.
 //!
 //! Ours, not the original's: the Back action (Escape, a pad's B) is the Back button, and on the first window it leaves the
-//! creation; a name of blanks only is an empty one.
+//! creation; a name of blanks only is an empty one; the button that suggests a name (the original has none, and a pad alone
+//! would not get past its first window); Done in the review with something missing leads to the window that asks for it.
 
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::chargen::{StepKind, StepSource, WalkStep, WindowText};
+use sf_rpg::chargen::{ChargenFlow, ChargenWalk, StepKind, StepSource, WalkStep, WindowText};
 use sf_ui::Localizer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
 use sf_ui_screens::{ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel};
 use tes3::esp::{Birthsign, Class, Race, Spell, SpellType};
 
-use crate::chargen_screen::{CHARGEN, ChargenHost, attributes_of, bonuses_of, confirm, numbers_text, preview_of, show, skills_of, specialization_of, spell_names, tr};
+use crate::chargen_screen::{
+    CHARGEN, ChargenHost, Lacking, attributes_of, bonuses_of, confirm, numbers_text, preview_of, show, skills_of, specialization_of, spell_names, suggests, tr,
+};
 use crate::dialogue::gmst_text;
 use crate::stats::MwStats;
 
@@ -30,8 +33,11 @@ pub(crate) fn host(world: &mut World) {
     for event in events {
         let Some(mut host) = world.get::<ChargenHost>(event.screen).cloned() else { continue };
         let Some(window) = host.window() else { continue };
-        host.refused = false;
-        let step = match event.intent {
+        if host.flow.windows[window].id != event.window {
+            continue;
+        }
+        host.refused = None;
+        let mut step = match event.intent {
             ChargenWindowsIntent::Pick { part, option } => {
                 let Some(step) = host.asked(window, part) else { continue };
                 host.pick(step, option);
@@ -40,6 +46,11 @@ pub(crate) fn host(world: &mut World) {
             ChargenWindowsIntent::Text { part, value } => {
                 let Some(step) = host.asked(window, part) else { continue };
                 host.choices.set(host.flow.steps[step].id.clone(), value);
+                None
+            }
+            ChargenWindowsIntent::Suggest { part } => {
+                let Some(step) = host.asked(window, part) else { continue };
+                host.suggest(&stats.db, step);
                 None
             }
             ChargenWindowsIntent::Open { link, .. } => host.walk.as_mut().filter(|_| link < window).map(|w| w.reopen(link)),
@@ -52,24 +63,58 @@ pub(crate) fn host(world: &mut World) {
                 }
                 walk.back()
             }
-            ChargenWindowsIntent::Done if missing(&host, window) => {
-                host.refused = true;
-                None
-            }
-            ChargenWindowsIntent::Done => host.walk.as_mut().map(sf_rpg::chargen::ChargenWalk::done),
+            ChargenWindowsIntent::Done => match missing(&host, window) {
+                Some(lacking) => refuse(&mut host, window, lacking),
+                None => host.walk.as_mut().map(ChargenWalk::done),
+            },
         };
         // `Closed` is a walk a script leads; this one is chained.
-        if step == Some(WalkStep::Finished) && confirm(world, &stats, &host) {
-            continue;
+        if step == Some(WalkStep::Finished) {
+            if confirm(world, &stats, &host) {
+                continue;
+            }
+            let lacking = unlisted(&host);
+            step = refuse(&mut host, window, lacking);
         }
         show(world, &stats, event.screen, host);
     }
 }
 
-/// A required step of `window` has no pick.
-fn missing(host: &ChargenHost, window: usize) -> bool {
-    let missing = host.choices.missing(&host.flow);
-    host.flow.windows[window].steps.iter().any(|s| missing.contains(&s.id.as_str()))
+/// The first required step of `window` without a pick; in the last window, whose Done ends the creation, of the whole flow.
+fn missing(host: &ChargenHost, window: usize) -> Option<Lacking> {
+    let last = window + 1 == host.flow.windows.len();
+    let own = |id: &str| host.flow.windows[window].steps.iter().any(|s| s.id == id);
+    let missing = host.choices.missing(&host.flow).into_iter().find(|id| last || own(id))?;
+    host.flow.step(missing).map(Lacking::Step)
+}
+
+/// Why picks that are all there are no character: a required one that is no longer in its list (a mod that went away).
+fn unlisted(host: &ChargenHost) -> Lacking {
+    let gone = |i: &usize| host.flow.steps[*i].required && host.flow.steps[*i].kind == StepKind::PickOne && host.picked(*i).is_none();
+    (0..host.flow.steps.len()).find(gone).map_or(Lacking::Unknown, Lacking::Step)
+}
+
+/// Done in `window` is refused: the window that asks for what is missing says so, the open one if none does.
+fn refuse(host: &mut ChargenHost, window: usize, lacking: Lacking) -> Option<WalkStep> {
+    host.refused = Some(lacking);
+    let Lacking::Step(step) = lacking else { return None };
+    let asks = host.flow.window_of(&host.flow.steps[step].id).filter(|w| *w != window)?;
+    host.walk.as_mut().map(|walk| walk.reopen(asks))
+}
+
+/// What the open window says about a refused Done.
+fn notice(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, window: usize) -> String {
+    match host.refused {
+        None => String::new(),
+        Some(Lacking::Unknown) => tr(l, "chargen-window-missing"),
+        Some(Lacking::Step(step)) => {
+            let step = &host.flow.steps[step];
+            let shown = &host.flow.windows[window];
+            let own = shown.missing.as_ref().filter(|_| shown.steps.iter().any(|s| s.id == step.id));
+            let ours = || format!("{} {}", tr(l, "chargen-note-missing"), tr(l, &step.title));
+            own.map_or_else(ours, |t| text(db, l, t, &ours()))
+        }
+    }
 }
 
 /// A window's text: a game setting, else `fallback`; or a Fluent message.
@@ -78,6 +123,11 @@ fn text(db: &RecordDb, l: Option<&Localizer>, text: &WindowText, fallback: &str)
         WindowText::Text(key) => tr(l, key),
         WindowText::Host(setting) => gmst_text(db, setting, fallback),
     }
+}
+
+/// The host's own word `name`: as the flow's file says, else the Fluent message `key`.
+fn word(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, name: &str, key: &str) -> String {
+    flow.words.get(name).map_or_else(|| tr(l, key), |t| text(db, l, t, &tr(l, key)))
 }
 
 /// The open window for the picks so far.
@@ -92,8 +142,13 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
         let title = shown.steps.iter().find(|s| s.id == host.flow.steps[i].id).and_then(|s| s.title.as_ref());
         title.map(|t| text(db, l, t, &tr(l, &host.flow.steps[i].title))).unwrap_or_default()
     };
+    let offers = |i: usize| suggests(&host.flow.steps[i]) && shown.steps.iter().any(|s| s.suggest && s.id == host.flow.steps[i].id);
     let parts = steps.iter().map(|&i| match host.flow.steps[i].kind {
-        StepKind::Text => ChargenWindowPart::Text { title: called(i), value: host.choices.get(&host.flow.steps[i].id).unwrap_or_default().to_owned() },
+        StepKind::Text => ChargenWindowPart::Text {
+            title: called(i),
+            value: host.choices.get(&host.flow.steps[i].id).unwrap_or_default().to_owned(),
+            suggest: offers(i).then(|| tr(l, "chargen-suggest")),
+        },
         StepKind::PickOne => ChargenWindowPart::List { title: called(i), options: host.options[i].iter().map(|o| o.1.name.clone()).collect(), picked: host.picked(i) },
         StepKind::Review => ChargenWindowPart::Links(links(db, l, host, window)),
     });
@@ -102,15 +157,16 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
         Some((_, sheet, spells)) => numbers_text(l, stats, &sheet, &spells),
         None => steps.iter().map(|&i| about(db, l, host, i)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n"),
     };
-    let next = host.walk.as_ref().is_some_and(sf_rpg::chargen::ChargenWalk::next);
+    let next = host.walk.as_ref().is_some_and(ChargenWalk::next);
+    let flow = &host.flow;
     ChargenWindowsModel {
         window: shown.id.clone(),
         size: shown.size.map(|(w, h)| [w, h]),
         parts,
         detail,
-        notice: shown.missing.as_ref().filter(|_| host.refused).map(|t| text(db, l, t, &tr(l, "chargen-window-missing"))).unwrap_or_default(),
-        back: (window > 0).then(|| gmst_text(db, "sBack", &tr(l, "chargen-back"))),
-        done: if next { gmst_text(db, "sNext", &tr(l, "chargen-next")) } else { gmst_text(db, "sOK", &tr(l, "chargen-ok")) },
+        notice: notice(db, l, host, window),
+        back: (window > 0).then(|| word(db, l, flow, "back", "chargen-back")),
+        done: if next { word(db, l, flow, "next", "chargen-next") } else { word(db, l, flow, "ok", "chargen-ok") },
     }
 }
 
@@ -129,30 +185,28 @@ fn about(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> 
     let step = &host.flow.steps[i];
     let (Some(StepSource::Host(provider)), Some(pick)) = (&step.source, host.choices.get(&step.id)) else { return String::new() };
     let pick = RecordId::new(pick);
-    let block = |setting: &str, key: &str, lines: Vec<String>| {
-        (!lines.is_empty()).then(|| format!("{}\n{}", gmst_text(db, setting, &tr(l, key)), lines.join("\n")))
-    };
+    let block = |name: &str, key: &str, lines: Vec<String>| (!lines.is_empty()).then(|| format!("{}\n{}", word(db, l, &host.flow, name, key), lines.join("\n")));
     let ids = |spells: &[String]| spells.iter().map(|s| RecordId::new(s)).collect::<Vec<_>>();
     let blocks = match provider.as_str() {
         "race" => db.get::<Race>(&pick).map(|r| {
-            vec![block("sBonusSkillTitle", "chargen-skills", bonuses_of(db, r)), block("sRaceMenu7", "chargen-gives", spell_names(db, ids(&r.spells).iter()))]
+            vec![block("race_skills", "chargen-skills", bonuses_of(db, r)), block("race_powers", "chargen-gives", spell_names(db, ids(&r.spells).iter()))]
         }),
         "class" => db.get::<Class>(&pick).map(|c| {
             let d = &c.data;
             vec![
-                block("sChooseClassMenu1", "chargen-specialization", specialization_of(db, c)),
-                block("sChooseClassMenu2", "chargen-attributes", attributes_of(db, c)),
-                block("sChooseClassMenu3", "chargen-major", skills_of(db, [d.major1, d.major2, d.major3, d.major4, d.major5])),
-                block("sChooseClassMenu4", "chargen-minor", skills_of(db, [d.minor1, d.minor2, d.minor3, d.minor4, d.minor5])),
+                block("specialization", "chargen-specialization", specialization_of(db, c)),
+                block("attributes", "chargen-attributes", attributes_of(db, c)),
+                block("major", "chargen-major", skills_of(db, [d.major1, d.major2, d.major3, d.major4, d.major5])),
+                block("minor", "chargen-minor", skills_of(db, [d.minor1, d.minor2, d.minor3, d.minor4, d.minor5])),
             ]
         }),
         "birthsign" => db.get::<Birthsign>(&pick).map(|b| {
-            let kinds = [(SpellType::Ability, "sBirthsignmenu1"), (SpellType::Power, "sPowers"), (SpellType::Spell, "sBirthsignmenu2")];
+            let kinds = [(SpellType::Ability, "sign_abilities"), (SpellType::Power, "sign_powers"), (SpellType::Spell, "sign_spells")];
             let of = |kind| {
                 let ids: Vec<RecordId> = ids(&b.spells).into_iter().filter(|id| db.get::<Spell>(id).is_some_and(|s| s.data.spell_type == kind)).collect();
                 spell_names(db, ids.iter())
             };
-            kinds.map(|(kind, setting)| block(setting, "chargen-gives", of(kind))).to_vec()
+            kinds.map(|(kind, name)| block(name, "chargen-gives", of(kind))).to_vec()
         }),
         _ => None,
     };
@@ -160,7 +214,7 @@ fn about(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> 
 }
 
 /// Why the flow's windows cannot be shown, said once per opening; the tabs open instead.
-pub(crate) fn unshowable(flow: &sf_rpg::chargen::ChargenFlow) -> bool {
+pub(crate) fn unshowable(flow: &ChargenFlow) -> bool {
     let problem = flow.windows_problem();
     if let Some(problem) = &problem {
         warn!("chargen: the windows are not shown, the tabs are: {problem}");

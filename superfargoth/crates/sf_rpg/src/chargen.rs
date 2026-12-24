@@ -33,6 +33,10 @@ pub struct ChargenFlow {
     /// The windows of [`ChargenShow::Windows`], in order; the tabs never look at them.
     #[serde(default)]
     pub windows: Vec<ChargenWindow>,
+    /// The host's own words in the windows (its buttons, the headings over what a pick gives) by the host's names for them;
+    /// one that is not here is the host's.
+    #[serde(default)]
+    pub words: BTreeMap<String, WindowText>,
 }
 
 /// How a flow is asked.
@@ -58,7 +62,7 @@ pub struct ChargenWindow {
     /// Width and height (px at the text size 100 %); absent: the screen's own for what is in it.
     #[serde(default)]
     pub size: Option<(u16, u16)>,
-    /// Said when Done finds a required step without a pick; absent: nothing is said.
+    /// Said when Done finds a required step of it without a pick; absent: the host's own words.
     #[serde(default)]
     pub missing: Option<WindowText>,
 }
@@ -75,6 +79,9 @@ pub struct WindowStep {
     /// A new character starts without the step's default.
     #[serde(default)]
     pub blank: bool,
+    /// A text step: beside its field a button puts a text of the host's in, if the host has any (a pad alone types nothing).
+    #[serde(default)]
+    pub suggest: bool,
 }
 
 /// A text of a window.
@@ -91,6 +98,12 @@ impl ChargenFlow {
     #[must_use]
     pub fn step(&self, id: &str) -> Option<usize> {
         self.steps.iter().position(|s| s.id == id)
+    }
+
+    /// The place in `windows` of the first one that asks the step `id`.
+    #[must_use]
+    pub fn window_of(&self, id: &str) -> Option<usize> {
+        self.windows.iter().position(|w| w.steps.iter().any(|s| s.id == id))
     }
 
     /// Why the windows cannot make a character: none, a step that is not there, or a required one nobody asks for.
@@ -309,16 +322,19 @@ mod tests {
         assert_eq!(flow().show, ChargenShow::Tabs);
         assert!(flow().windows_problem().is_some(), "no windows to show");
         let rows = [
-            r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true)], missing: Some(Host("NoName"))),"#,
+            r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true, suggest: true)], missing: Some(Host("NoName"))),"#,
             r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")], size: Some((640, 400))),"#,
             r#"(id: "end", title: Text("t-sum"), steps: [(id: "summary")]),"#,
         ];
-        let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
+        let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, words: {{\"onward\": Host(\"Go\")}}, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
         let flow = with([0, 1, 2]);
         assert_eq!((flow.show, flow.windows_problem()), (ChargenShow::Windows, None));
         let ids = |f: &ChargenFlow| f.windows.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&flow), ["who", "keep", "end"]);
         assert_eq!(ids(&with([1, 0, 2])), ["keep", "who", "end"], "one line moved");
+        assert_eq!((flow.window_of("hat"), flow.window_of("shoe")), (Some(1), None));
+        assert!(flow.windows[0].steps[0].suggest && !flow.windows[1].steps[0].suggest, "only where the file says so");
+        assert_eq!(flow.words.get("onward"), Some(&WindowText::Host("Go".into())));
         assert_eq!(ChargenChoices::defaults(&flow).get("keepsake"), Some("locket"));
         assert_eq!(ChargenChoices::for_windows(&flow).get("keepsake"), None, "it starts blank");
 

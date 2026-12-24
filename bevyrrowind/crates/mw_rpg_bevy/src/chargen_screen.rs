@@ -18,7 +18,7 @@ use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg::checks::stat_name;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenWalk, StepKind, StepSource};
+use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource};
 use sf_stats_bevy::Stats;
 use sf_ui::{FluentArgs, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -70,8 +70,17 @@ pub struct ChargenHost {
     character: Option<PlayerIdentity>,
     /// Shown as windows: where in them the player is. `None`: tabs.
     pub(crate) walk: Option<ChargenWalk>,
-    /// The open window's Done found something missing.
-    pub(crate) refused: bool,
+    /// What the last Done of a window found missing.
+    pub(crate) refused: Option<Lacking>,
+}
+
+/// Why the windows' picks are no character yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lacking {
+    /// This step of the flow.
+    Step(usize),
+    /// Something no step says.
+    Unknown,
 }
 
 impl ChargenHost {
@@ -112,6 +121,17 @@ impl ChargenHost {
     pub(crate) fn pick(&mut self, step: usize, option: usize) {
         if let Some((pick, _)) = self.options.get(step).and_then(|o| o.get(option)) {
             self.choices.set(self.flow.steps[step].id.clone(), pick.clone());
+        }
+    }
+
+    /// Another name for the text step `step`, from the people of the race and sex picked.
+    pub(crate) fn suggest(&mut self, db: &RecordDb, step: usize) {
+        let Some(id) = self.flow.steps.get(step).map(|s| s.id.clone()) else { return };
+        let who = |provider| self.choices.of_host(&self.flow, provider).unwrap_or_default().to_owned();
+        let names = names_of(db, &RecordId::new(&who("race")), who("sex") == "female"); // content: code (the sex provider's two answers)
+        if let Some(name) = suggest(&names, self.suggested) {
+            self.suggested += 1;
+            self.choices.set(id, name);
         }
     }
 
@@ -207,6 +227,11 @@ pub fn available(stats: Option<&MwStats>) -> bool {
     stats.is_some_and(|s| s.db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)).is_some_and(|f| !f.skip))
 }
 
+/// The host has texts to offer for this step.
+pub(crate) fn suggests(step: &ChargenStep) -> bool {
+    matches!(&step.source, Some(StepSource::Host(h)) if h == "name")
+}
+
 /// A Fluent text; the key itself without one.
 pub(crate) fn tr(l: Option<&Localizer>, key: &str) -> String {
     l.filter(|l| l.has(key)).map_or_else(|| key.to_owned(), |l| l.format(key, None).into_owned())
@@ -256,7 +281,7 @@ fn open(world: &mut World) {
     let choices = picks_of(&flow, show_as, identity.as_ref());
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     let options = flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect();
-    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: false };
+    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: None };
     let root = world.spawn(UiScreenRoot(CHARGEN.into())).id();
     show(world, &stats, root, host);
     let pushed = world.resource_scope(|world, mut stack: Mut<ScreenStackRes>| stack.0.push(&world.resource::<UiRegistryRes>().0, CHARGEN).map(|_| ()));
@@ -319,14 +344,7 @@ fn host(world: &mut World) {
                 let Some(id) = step(tab) else { continue };
                 host.choices.set(id, value);
             }
-            ChargenIntent::Suggest { tab } => {
-                let Some(id) = step(tab) else { continue };
-                let who = |provider| host.choices.of_host(&host.flow, provider).unwrap_or_default().to_owned();
-                let names = names_of(&stats.db, &RecordId::new(&who("race")), who("sex") == "female"); // content: code (the sex provider's two answers)
-                let Some(name) = suggest(&names, host.suggested) else { continue };
-                host.suggested += 1;
-                host.choices.set(id, name);
-            }
+            ChargenIntent::Suggest { tab } => host.suggest(&stats.db, tab),
             ChargenIntent::Confirm => {
                 confirm(world, &stats, &host);
                 continue;
@@ -375,7 +393,7 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
                 StepKind::Text => ChargenBody::Text {
                     value: host.choices.get(&s.id).unwrap_or_default().to_owned(),
                     hint: tr(l, "chargen-text-hint"),
-                    suggest: matches!(&s.source, Some(StepSource::Host(h)) if h == "name").then(|| tr(l, "chargen-suggest")),
+                    suggest: suggests(s).then(|| tr(l, "chargen-suggest")),
                 },
                 StepKind::PickOne => ChargenBody::Options { options: host.options[i].iter().map(|o| o.1.clone()).collect(), picked: host.picked(i) },
                 StepKind::Review => ChargenBody::Review(review.clone()),
