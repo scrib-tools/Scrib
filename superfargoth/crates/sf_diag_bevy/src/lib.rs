@@ -66,6 +66,8 @@ mod pipeline_watch;
 #[cfg(feature = "pipelines")]
 pub use pipeline_watch::{PendingDrawsPlugin, PendingMaterialPlugin, PipelineWatchPlugin};
 
+#[cfg(any(test, feature = "textures"))]
+mod gpu_memory;
 #[cfg(feature = "textures")]
 pub mod textures;
 #[cfg(feature = "textures")]

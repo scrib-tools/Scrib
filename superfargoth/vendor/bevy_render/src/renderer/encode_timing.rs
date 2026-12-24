@@ -167,6 +167,15 @@ pub fn set_bind_group_walk_once(on: bool) {
     let _ = on;
 }
 
+// superfargoth patch (gfx-rs/wgpu#11416): forwards to the vendored wgpu-hal.
+/// Process-wide: Vulkan staging buffers live in host memory; default `false` = stock wgpu-hal 30.
+pub fn set_staging_in_host_memory(on: bool) {
+    #[cfg(not(target_arch = "wasm32"))]
+    wgpu::hal::set_staging_in_host_memory(on);
+    #[cfg(target_arch = "wasm32")]
+    let _ = on;
+}
+
 /// The walk counts since the last call, reset to zero.
 pub fn take_bind_group_walk_counts() -> BindGroupWalkCounts {
     #[cfg(not(target_arch = "wasm32"))]

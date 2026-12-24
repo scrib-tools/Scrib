@@ -6,13 +6,13 @@
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>15.8 ms, 63 fps (16.7: met)</td><td>20.6 to 21.0 ms (20: missed)</td></tr>
-<tr><td>Balmora, walking, Medium</td><td>13.4 ms, 75 fps (11.1: missed)</td><td>19.2 to 19.7 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, High</td><td>14.2 ms, 70 fps (16.7: met)</td><td>18.5 to 19.2 ms (20: met)</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>11.6 ms, 86 fps (11.1: missed)</td><td>15.8 to 15.9 ms (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High</td><td>17.1 ms, 58 fps (16.7: missed)</td><td>18.9 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.7 ms (13.3: missed)</td></tr>
 </table>
-<p>Walking: the seventh version, now on main, two runs each on 24 December, 00:54 to 01:07. The version before its ten lanes, measured beside it, took 13.7 ms on Medium and 15.7 to 16.0 on High: nothing lost, and no gain that counts. Standing: one run each on 23 December, before the seventh version. The walk on High read 14.9 ms that day; both versions were slower tonight, the reason is not known.</p>
-<p>Medium's walk stutters less: 1 to 7 frames over 25 ms in 65 seconds (seven runs), against 9 to 15 before; the cause is not proven. Its typical frame is only 0.1 ms better than last night. The main thread (11.9 ms), the drawing thread (11.2) and the graphics card (10.2) each take about the whole target, so Medium's target will likely not be met by the 25th; High's can be.</p>
+<p>Walking: the version that goes to <code>main</code> next (batch 9 with the memory repair), two runs each on 24 December, after 09:20. Version 7 on <code>main</code>, measured the same morning: 13.4 ms on Medium, slowest frames 18.3. Standing: one run each on 23 December, before the seventh version.</p>
+<p>Part of the gain is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium is half a millisecond from its target for the typical frame; its slowest frames will likely not meet theirs by the 25th.</p>
 <p>What got faster: rivers and lakes are no longer recomputed on every frame (High at 1920x1080: 26.7 to 13.3 ms), and finding what the sun and the cameras see takes 0.3 ms less. Two further changes to lamp shadows gained nothing. High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. NVIDIA's lighter upscaling network is Medium's default since 21:50 (you saw no difference; 0.7 ms less standing, not in the table above). Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -86,12 +86,12 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
-<li><b>The next version can close by itself.</b> On a walk through Balmora at 1440p the graphics card ran out of memory in 4 of 12 starts on 24 December. The version on <code>main</code> did not do it in 6 starts, but it fills the card nearly as far. The cause is not known yet; the next version is held back until it is (BG-537).</li>
+<li><b>The version on <code>main</code> can run out of graphics memory.</b> It was seen on the version after it: the game closed by itself in 4 of 12 starts on a walk through Balmora at 1440p. The cause: up to 2 GB of the card was held without being used. Repaired in the next version: none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
 <li><b>Bows shoot with the real game data since 23 December, 12:10</b> (one arrow, in the archery test level; it hit). Crossbows and throwing knives have their animations too but were not tried. All three are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (last on 23 December, 17:27) and lost it eight times in the logs that are kept, six on earlier versions and the last two of them (23:25 and 00:42) on the seventh version. In those two it cast its spell within her reach and took three blows, 32 of its 45 health, before its first swing. Her blows are worth the same as in the fights that were won. Tonight the script guarded first and cast in the pause, as a careful player would, and still lost seven of seven: three on the seventh version, three on the main version before it, one on the eighth. So the seventh is no worse, but <b>a new character does not get through this fight</b>. It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456).</li>
-<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). On Medium they are rare now (above); High has not been measured since.</li>
+<li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>
