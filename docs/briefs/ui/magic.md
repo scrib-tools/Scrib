@@ -1,0 +1,107 @@
+# `magic` (lane `climb`): magic, map, alchemy, repair by hand, lockpicking
+
+## Where it stands (25 December)
+
+**Built: the shared screen and Magic.** Nobody has seen either: no picture was drawn, only layout, sheet and host tests ran.
+- `S/list_screen.rs` (`ListScreen`): groups of rows at the left; at the right the focused row's picture, name, notes, numbers (with a bar) and parts.
+  Up and down: rows; left and right: groups; the mouse over a row shows it, a click or confirm chooses it. Demo pages `list`, `list one`, `list fifty`, `list empty`.
+- **Magic** (`R/magic_window.rs`) stands on it. Try: Escape menu, Magic. Closed: what a spell does is beside its row; one list instead of three columns; magicka, chance
+  and charge have their words; a line per effect with the game's large effect picture (`b_` files, as OpenMW reads them; a mod that lacks one shows none there); "Ready to cast.".
+- An item's large picture is drawn from its model and its small icon is never enlarged; until it is drawn, the plate is empty.
+
+Ran green on the merge with `claude/ui`: `sf_ui_screens` (list, sheet, legend, sizes, both idle tests), `mw_rpg_bevy` (magic, recharging, services, closed windows),
+`mw_boot_bevy` (`quiet_views`, `morrowind_views`, both sizes), clippy. **Not run:** the changed Magic test in `mw_exterior_bevy` (compiles only; three crates an hour).
+Not done for Magic: the comparison with other games (no page was opened), the pictures (`--screen list`).
+
+**Next, in this order.** Nothing below is started.
+1. Repair by hand (`R/self_repair_screen.rs`) and recharging (`R/recharge.rs`) onto `ListScreen`: a row per piece with `ListPicture::of`; condition as a
+   `DetailLine` with `fraction`; what came of the try as `notes`; the tool as a block; the Close row goes (`act`: "Repair"). With no piece left: `empty` and `rest`.
+2. Alchemy; 3. lockpicking; 4. map; 5. spellmaking: the plan below holds. `list_screen.rs` has `picture_row` and `write_detail` to reuse for alchemy.
+
+Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
+`tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.
+With mouse and keys nothing on the screen says how to choose or leave until `menu` shows the line of keys there too.
+
+Steps 1 and 2 of `UI-PASS.md`, **read in the code** of `origin/ci/batch18` (250c1871c) and `origin/claude/ui-kit` (cd658bd9f).
+No picture was drawn and nothing was compiled: what is said about looks is what the code lays out, to be checked in the pictures.
+
+Paths: `S` = `superfargoth/crates/sf_ui_screens/src`, `R` = `bevyrrowind/crates/mw_rpg_bevy/src`,
+`C` = `bevyrrowind/crates/mw_crime_bevy/src`, `B` = `bevyrrowind/base`.
+
+## What there is
+
+| Screen | Drawn by | Filled by | Reached in the game | Demo row, tests |
+|---|---|---|---|---|
+| Magic (`magic`) | `S/sheet_screen.rs`, shared with the character window (lane `people`), repair, recharging | `R/magic_window.rs`; groups `B/records/magic_window.ron` | Yes: Escape menu, Magic. No key | only the shared "sheet"; `R/magic_window_tests.rs` |
+| Map (`map`) | `S/map_screen.rs` | `R/map_ui.rs` | Yes: M, pad Select. Needs a bake. In the hands: `map.hand.enabled`, off | "map"; `S/tests_map.rs`, `R/map_ui_tests.rs` |
+| Alchemy (`alchemy`) | `S/craft_screen.rs` | `R/alchemy_screen.rs` over `alchemy.rs` | **No**: `alchemy.enabled` is off (`R/alchemy.rs:69`); scene `level-alchemy` | "craft"; `S/tests_craft.rs`, `R/alchemy_screen_tests.rs` |
+| Repair by hand (`self_repair`) | `S/sheet_screen.rs` | `R/self_repair_screen.rs` over `self_repair.rs` | **No**: `self_repair.enabled` is off (`R/self_repair.rs:62`); scene `level-self-repair` | only "sheet"; `R/self_repair_screen_tests.rs` |
+| Lockpicking (`lockpick`) | `S/sweet_spot_screen.rs` | `C/lock_view.rs` | **No**: `lock.by_hand` is off (`superfargoth/crates/sf_crime_bevy/src/challenge.rs:94`), so a lock is a roll and a toast | "sweet spot"; `C/tests_locks.rs` |
+
+Also with my files: spellmaking (`S/compose_screen.rs`, `R/dialogue/spellmaking_screen.rs`), off (`spellmaking.enabled`).
+Recharging (`R/recharge.rs`) draws on `sheet_screen.rs` too, off with `magic.items.enabled`.
+All five exist; three cannot be reached in the game. All screen records: `B/records/screens.ron:25-47`. All demo pages: `S/demo/sizes.rs:423-499`.
+All are in `tests_idle.rs` `ROWS` (112-120), magic and repair only as "sheet". Quiet rules of their own: one, for the muted sheet row.
+
+## What is wrong
+
+**Map**
+- With the mouse nothing says how to zoom or close: the line of keys names both, but only for a pad: `S/legend.rs:201`.
+- The hint for pins (`S/map_screen.rs:364`) is a second line of keys at the lower right, apart from the shared one.
+- No title, and no way back to the player after dragging away (no such intent in `S/map_screen.rs`).
+- The target mark has little contrast on the pale paper (BG-441): `S/map_screen.rs:340`.
+- A player without a bake reads a command line: `map-not-baked` in `B/l10n/en` (`R/map_ui.rs:280`).
+
+**Alchemy**
+- A window of 1080x680 floating over the game: `S/craft_screen.rs:30`.
+- No item pictures: ingredients and places are words only: `S/craft_screen.rs:392`, `:400`.
+- An ingredient's effects are one run of words with "?" for the unknown ones: `R/alchemy_screen.rs:128`.
+- What goes with the chosen ones is only another colour and stays in the alphabet, so in fifty one has to search: `R/alchemy_screen.rs:129`, `:132`.
+- A Close button (`S/craft_screen.rs:324`); the rules say going back is a key.
+- The right column is cut at large text: six `KNOWN` entries in `S/tests_sizes.rs:48-50`, `:71-73`, `:89-90`.
+
+**Repair by hand**
+- Condition is "30 / 100" and a line 2 px high: `R/self_repair_screen.rs:159`, `S/sheet_screen.rs`.
+- What came of a try stands at the bottom, away from the piece: `R/self_repair_screen.rs:153`.
+- "Close" is a row of the list: `R/self_repair_screen.rs:172`.
+- No picture of the piece or of the tool.
+
+**Lockpicking**
+- **The pad's line of keys offers "Try your luck", and nothing happens**: `S/sweet_spot_screen.rs:241` offers it, `C/lock_view.rs:184` drops it.
+- Keys are written in words for the mouse ("Hold the left button"), also with a pad, beside the shared line: `lock-keys` in `B/l10n/en`, `C/lock_view.rs:145`.
+- The lock is 220 px, plain discs at the lower edge: `S/sweet_spot_screen.rs:105`, `:137`. It is fixed px and does not follow the text size.
+- Strain is shown by colour alone: `S/sweet_spot_screen.rs`, `pick_bar` in `sync_sweet_spot`.
+- "Uses left: 12" does not name the pick: `C/lock_view.rs:144`.
+
+**The demo table** shows none of: empty, one, fifty; magic and repair have no page of their own.
+
+## How others do it
+
+**Nothing here yet.** Every page tried was refused by this session's network (en.uesp.net, strategywiki.org, www.powerpyx.com,
+www.accelerated-ideas.com); search summaries are not sources (`COMMON.md` point 3), so no claim is made from them.
+Our own specs compare the same games (`crafting.md` 327, `crime-locks.md` 369, `map.md` 63), but `map.md` says itself that its table is
+from memory. To fill this in, those hosts have to be allowed.
+
+## The plan
+
+1. **One new shared screen, list and detail** (`S/`, a file of mine): groups and rows at the left, the chosen one at the right with its picture, title and lines.
+   Magic, repair by hand and recharging move onto it. `sheet_screen.rs` stays with `people` for the character window.
+2. **Magic**: schools as groups in one list; at the right the effects, one line each, cost and chance with their words, why it cannot be cast.
+3. **Alchemy** as a full screen: ingredients with pictures, those that go with the chosen ones first; places, potion, chance, Brew at the right.
+4. **Repair by hand**: the damaged pieces; at the right the piece, its condition as a bar, the tool, the result of the last try.
+5. **Lockpicking**: larger and following the text size, keys from the shared line; "Try your luck" is left out until it does something.
+   It stays over the running world: the lock is an object there.
+6. **Map**: all keys in the shared line, a way back to the player, a stronger target mark, a sentence for players instead of the command.
+7. Spellmaking last, onto the same grid.
+
+No new spells, effects or ways to cast (`COMMON.md` point 4). No new key: whether Magic gets one is the owner's.
+
+## Asked of `menu`
+- The line of keys for mouse and keys too (its handoff, point 2); map, lockpicking and every missing Close button wait for it.
+- A place for a large picture beside a title, for the right side of a list, in `kit.rs`.
+- A row with a small picture at its start (`kit::row` has words and a value only).
+
+## Asked of others
+- `people`: `sheet_screen.rs` stays theirs; magic, repair and recharging leave it.
+- `playtest`: pages for magic and repair, and empty / one / fifty for magic, alchemy and repair.
+- Coordination: alchemy, repair by hand and lockpicking are off in the game. On or off for version 1 is not mine to decide.

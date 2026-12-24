@@ -758,8 +758,8 @@ pub(crate) mod tests {
         assert!(!open(&app, PAUSE) && open(&app, MAGIC));
         assert_eq!(roots(&mut app, MAGIC), 1);
         assert!(paused(&app));
-        let model = app.world_mut().query::<&sf_ui_screens::SheetScreen>().single(app.world()).unwrap().model.clone();
-        let rows: Vec<_> = model.columns.iter().flatten().flat_map(|s| &s.rows).collect();
+        let model = app.world_mut().query::<&sf_ui_screens::ListScreen>().single(app.world()).unwrap().model.clone();
+        let rows: Vec<_> = model.rows().collect();
         assert_eq!(rows.iter().map(|r| (r.key.as_str(), r.chosen)).collect::<Vec<_>>(), [(mw_rpg_bevy::effects::test_records::RACE_POWER, true)]);
         tap(&mut app, KeyCode::Escape);
         assert!(!open(&app, MAGIC) && !paused(&app));
