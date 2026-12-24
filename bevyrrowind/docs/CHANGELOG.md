@@ -2,6 +2,11 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Batch 15, menu (#22): "I am stuck" in the pause menu asks, then puts the player on the nearest free ground (BG-421); ground relief is a row in Options. Creation as windows, off: an own class is kept. Headless.
+- 2026-12-24 Batch 15, test player (#30): what breaks by its name (cups, bowls, jugs, plates) can be taken and carried again; before, the prompt was missing and the press refused. Headless.
+- 2026-12-24 Batch 15, solid (#17): a save made in jail is served after a load; a save from a place that is gone ends at the main menu instead of an endless loading screen (from the menu only, BG-561). Headless.
+- 2026-12-24 Batch 15, people (#24): the bake builds a shape that many things share once; walking tiles are built at the loading pace while a loading screen is up; a mod's start place that is not there is passed over. Headless.
+- 2026-12-24 Batch 15, engine sample (#25): items have meters from text files: a blade dulls, a lamp burns its fuel. Nothing changes in Morrowind. Screens (#8): a map in the hand gives the mouse back (off).
 - 2026-12-24 Batch 14, combat (#10), all off in the game: swings at a lower or higher target land when it moves too, and go to a foe before a nearer bystander (`combat.lean.enabled`); first person blows go up and down with the look (`combat.lean.view_pitch.enabled`); a light hit shows on whoever is struck (`combat.flinch.enabled`, needs a bake). On: the hit-feel numbers `combat.feel.*` reach the fight (BG-415). Headless.
 - 2026-12-24 Batch 14: how much sun passes through leaves is a live setting, with a slider in `level-forest` (`render.foliage.light_through`, BG-555). Not run yet.
 - 2026-12-24 Batch 14: the developer's plain letter keys (weather, clock, test ball, drawings) no longer act in the game, only in a test scene or with `mw.dev.letter_keys` on; Shift+U gives no ring any more (BG-394).
