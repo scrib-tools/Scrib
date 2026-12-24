@@ -1,15 +1,15 @@
 # Hits one can feel (lane combat, `claude/ui-hits`, `UI-PASS.md` on `claude/orders`)
 The owner, after the cave fight: "it also lacks feedback: we don't have a lot of info to know when we actually hit (FX, sound?)", and "felt very hard without changing my stats".
 
-## State (2026-12-24, 22:20 UTC) and next step
-- Points 1 and 2 are built and in `claude/ui` since 9dcbe184e. Tested on 7d6c310de; 9dcbe184e adds the options pass, merged without a conflict but not compiled here: the next merge of `claude/ui` into this branch does that first.
-- **Point 3 (a new character's first fights) is open**: `first-fights.md`, "Next", from step 1. No number of the game has changed. It is the one thing left of this order.
+## State (2026-12-25) and next step
+- Points 1, 2 and 3 are built; the hits are in `claude/ui` since 9dcbe184e. Point 3 is `first-fights.md`: Normal is milder. Its aim is only
+  half met (two foes at once still win, and care does not pay more than swinging): that needs a rule, so a word from the owner.
 - **Try it:** `bevyrrowind scene level-sparring` with sound, Insert, or any fight. Strike, strike past, strike into a guard, strike a wall: can you tell the four apart with your eyes shut, and with the sound off?
 - Look first at: whether the swish and the fist sounds exist in the real install (a missing one is one warning in the log), whether the bursts are too much, whether a light hit's view kick is now too strong.
 - Decided by the agents, owner to confirm: a held guard lights nothing on the bar although a third of the damage gets through; with a lock the bar stays with the locked foe.
 - Not solved: a wall's sound comes from whoever swung; a crate that can break is silent while `audio.impact.enabled` is off; no cries of pain or death; the sparring dummy refills as it dies, so its last blow may light nothing.
 - CI never ran on this branch; `cargo deny` was not run. `sf_fx_bevy`'s drawing tests pass here on a software renderer (4 passed, 5 ignored).
-- CHANGELOG lines: A hit, a guard, a miss and a struck wall each have their own sound. Blows show blood, sparks, splinters or dust (`fx.hits.enabled`, on). Light hits show on the struck body, and swings lean to a lower or higher foe (both on now). The foe's bar lights up what a blow took.
+- CHANGELOG lines: A hit, a guard, a miss and a struck wall each have their own sound. Blows show blood, sparks, splinters or dust (`fx.hits.enabled`, on). Light hits show on the struck body, and swings lean to a lower or higher foe (both on now). The foe's bar lights up what a blow took. On Normal foes strike one at a time and do 0.6 of the damage; Story 0.4.
 
 ## What plays when a blow lands, before this branch (read from the code of batch 18, 2026-12-25)
 | What | Before | On in the game | Seen or heard by the owner |

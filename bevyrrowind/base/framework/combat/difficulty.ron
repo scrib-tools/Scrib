@@ -1,11 +1,12 @@
 // The game's difficulty steps (the options screen's "Difficulty"; combat-difficulty.md "Profile"), over the framework's file at the same
 // path. A new step needs: a row here and its name `set-combat-difficulty-<id>` in the words. `tokens` are offsets on how many may attack
-// one target at once (melee, ranged, charged; combat.npc.tokens.*).
+// one target at once (melee, ranged, charged; combat.npc.tokens.*). Story and normal are milder than the framework's: a new character
+// (40 health) lost nearly every first fight (measured, docs/briefs/ui/first-fights.md).
 DifficultyTable(
     default: "normal",
     rows: [
-        (id: "story", tokens: (-1, -1, 0), skill_scale: 0.5, startup_rate: 0.85, damage_to_player: 0.5, damage_by_player: 1.5),
-        (id: "normal", tokens: (0, 0, 0), skill_scale: 1.0, startup_rate: 1.0, damage_to_player: 1.0, damage_by_player: 1.0),
+        (id: "story", tokens: (-1, -1, 0), skill_scale: 0.5, startup_rate: 0.85, damage_to_player: 0.4, damage_by_player: 1.5),
+        (id: "normal", tokens: (-1, 0, 0), skill_scale: 1.0, startup_rate: 1.0, damage_to_player: 0.6, damage_by_player: 1.0),
         (id: "hard", tokens: (1, 1, 1), skill_scale: 1.25, startup_rate: 1.0, damage_to_player: 1.5, damage_by_player: 1.0),
     ],
 )
