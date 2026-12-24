@@ -11,7 +11,11 @@ CI never ran on it. Nobody has seen either game run with it.
 **To try it:** `cargo run -p sf_sample`, and `-- town`: a bar first, then the whole picture, no parts popping in. Put a png into a mod's `assets/loading/` and start with `--mod`.
 In the game: start, New game, Continue: picture, bar, "Preparing shaders", silence behind it, as before.
 
-**Not compiled and not tested yet** (the build was still running at this commit).
+**Tests passed (Linux):** `sf_menu_bevy` 4, `sf_sample` 117 (2 ignored; new: `tests/it/loading.rs` 3), `sf_world_bevy` lib 152 (3 ignored), `mw_exterior_bevy` by name (`loading_screen`, `phase`,
+`main_menu`, `pause_menu`, `teardown`) 48; clippy on the four, both censuses, wiki refs, `cargo hakari generate` and `manage-deps` (no changes). Not run: the rest of `mw_exterior_bevy`, `cargo deny`.
+In a window on Mesa's software renderer `start` and `town` ran 60 s each: loading ended by itself after about 7 s and 3 s, without reaching its cap. Nobody looked at the picture.
+
+**Limits:** the sample's New game and Load show no loading screen, since its level is whole by then. Merges clean with main 01880ee3e.
 
 ## Next
 - `pause_menu.rs`, then `main_menu.rs`, `quality_presets.rs` with `graphics_page.rs` (`sample.md` "What the engine lacks" 19 and 29; the sample's `src/menu.rs`). Which rows, entries and presets are files the game hands in.
