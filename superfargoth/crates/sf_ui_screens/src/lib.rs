@@ -95,6 +95,7 @@ pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod map_screen;
+pub mod scroll_mark;
 mod setup_labels;
 mod setup_run;
 pub mod setup_screen;
@@ -492,6 +493,7 @@ impl Plugin for SfScreensPlugin {
                     options::sync_options.in_set(Moved::Options),
                     loading::sync_loading.in_set(Moved::Loading),
                     widgets::sync_bars.run_if(any_match_filter::<Changed<StatBar>>),
+                    scroll_mark::sync.run_if(scroll_mark::moved),
                     (widgets::focus_ring, widgets::scroll_to_focus).chain().run_if(open::focus_moved),
                 )
                     .chain()
