@@ -221,7 +221,8 @@ A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supp
 `arm` goes back to the default class. Seen in scene `level-archery`.
 What the world stops (`mw.combat.ranged.stick.enabled`, on, but nothing flies while `mw.combat.ranged.enabled` is off): `shot_stick.rs` `stop` asks the record's `impact` what is left (`sf_combat/src/stuck.rs`), `stick` (runs
 only with a queue) waits for the model's front bound, then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
-asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning.
+asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning. A piece the
+player would miss (`breakable.rs` `missed`, as for a broken container's spill) gets neither that number nor the reset stamp: nothing clears it.
 The arrow drawn in the air is handed over: `HeldLooks` (`flight_look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
 the item's pose, and drops it on the first tick with the item's `ItemPivot`, at the latest after `mw.combat.ranged.stick.handoff_s` (2 s).
 
