@@ -20,7 +20,7 @@ use crate::keybinds::{KeybindCell, KeybindsParts};
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, part, show};
 use crate::{
-    ChargenBody, ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
+    ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
     KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
     SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, SweetSpotScreen, TradeScreen, screen_of,
 };
@@ -208,13 +208,13 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
         say(true, UiAction::TabNext, &l.zoom_in);
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.chargen.get(root) {
-        let live = match s.focus() {
-            Some(ChargenPart::Confirm) => s.model.ready,
-            // Confirm in the text goes to the next step.
-            Some(ChargenPart::Text) => matches!(s.model.tabs.get(s.tab()).map(|t| &t.body), Some(ChargenBody::Text { .. })) && s.tab() + 1 < s.model.tabs.len(),
-            other => other.is_some(),
+        let (live, does) = match s.focus() {
+            Some(ChargenPart::Confirm) => (s.model.ready, &l.select),
+            // On the pick, in the field and on its button Confirm goes on; from the last field it only leaves the field.
+            Some(ChargenPart::Option(_) | ChargenPart::Text | ChargenPart::Next) => (s.has_next(), &s.model.next_label),
+            other => (other.is_some(), &l.select),
         };
-        say(live, UiAction::Confirm, &l.select);
+        say(live, UiAction::Confirm, does);
         say(s.tab() > 0, UiAction::TabPrev, &l.previous);
         say(s.tab() + 1 < s.model.tabs.len(), UiAction::TabNext, &l.next);
         say(true, UiAction::Back, &labels.back);
