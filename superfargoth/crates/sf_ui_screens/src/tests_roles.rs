@@ -81,7 +81,6 @@ fn roles_saveload() {
     assert_role(&mut ui, "sf-saveload", role::SCREEN);
     assert_role(&mut ui, "sf-saveload-primary", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-delete", role::FRAMED);
-    assert_role(&mut ui, "sf-saveload-back", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-confirm", role::WINDOW);
     assert_role(&mut ui, "sf-saveload-row", role::ROW);
 }

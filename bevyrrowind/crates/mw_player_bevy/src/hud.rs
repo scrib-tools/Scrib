@@ -48,7 +48,7 @@ use sf_records::RecordDb;
 use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
-use sf_ui_bevy::{HudLayout, ScreenStackRes, Toasts, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{HudLayout, ScreenOverPlay, ScreenStackRes, Toasts, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
@@ -309,15 +309,21 @@ fn drive_hud(
     }
 }
 
-/// The HUD shows in player mode with a body, while no menu but its own edit mode, no modal and no console is open.
+/// The HUD shows in player mode with a body, while no menu but its own edit mode, no modal and no console is open. Such a menu
+/// also moves the notices and hides the subtitles ([`ScreenOverPlay`]).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show_hud(
     mode: Res<PlayerMode>,
     stack: Option<Res<ScreenStackRes>>,
     console: Option<Res<ConsoleOpen>>,
+    mut over: Option<ResMut<ScreenOverPlay>>,
     mut roots: Query<(&UiScreenRoot, &mut Visibility), With<HudScreen>>,
 ) {
-    let menu = stack.is_some_and(|s| s.0.top(Layer::Menu).is_some_and(|m| m.id.as_str() != HUD_EDIT_SCREEN) || s.0.top(Layer::Modal).is_some());
+    let screen = stack.as_ref().is_some_and(|s| s.0.top(Layer::Menu).is_some_and(|m| m.id.as_str() != HUD_EDIT_SCREEN));
+    if let Some(over) = &mut over {
+        over.set_if_neq(ScreenOverPlay(screen));
+    }
+    let menu = screen || stack.is_some_and(|s| s.0.top(Layer::Modal).is_some());
     let console = console.is_some_and(|c| c.0);
     let shown = mode.on && mode.body.is_some() && !menu && !console;
     let want = if shown { Visibility::Inherited } else { Visibility::Hidden };
