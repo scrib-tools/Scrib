@@ -165,18 +165,18 @@ mod tests {
         assert_eq!(*app.world().resource::<ChargenTurnPace>(), ChargenTurnPace { page: 20.0, stick: 1.0 });
     }
 
-    /// `ui.legend.enabled` switches the menus' button legend; off by default.
+    /// `ui.legend.enabled` switches the menus' line of keys; on by default.
     #[test]
-    fn an_override_turns_the_legend_on() {
+    fn an_override_turns_the_legend_off() {
         let mut app = App::new();
         app.add_plugins(TunablesPlugin);
         add(&mut app);
         app.update();
-        assert!(!app.world().resource::<sf_ui_screens::LegendShown>().0);
+        assert!(app.world().resource::<sf_ui_screens::LegendShown>().0);
         let mut tunables = app.world_mut().resource_mut::<Tunables>();
         let id = tunables.id("ui.legend.enabled").unwrap();
-        tunables.set_noted(id, Value::Bool(true), SetBy::Console, None).unwrap();
+        tunables.set_noted(id, Value::Bool(false), SetBy::Console, None).unwrap();
         app.update();
-        assert!(app.world().resource::<sf_ui_screens::LegendShown>().0);
+        assert!(!app.world().resource::<sf_ui_screens::LegendShown>().0);
     }
 }
