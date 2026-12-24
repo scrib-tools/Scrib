@@ -96,6 +96,17 @@ Dying and coming back (decided by the agents, owner to confirm):
 - Who falls out of the level dies, creatures too: at the engine's kill height (`PhysicsWorld::kill_height`, 10 m below its lowest
   part). Before, one fell on without end.
 
+Searching (decided by the agents, owner to confirm):
+
+- A container is a `sample.container` record and a `placed` line; a creature with `search` can be searched once it lies dead. Both name an
+  engine loot list (`loot.ron`; [rpg.md](rpg.md) "Loot lists") and the kind of usable object they are (`src/search.rs`).
+- Everything in it goes to the player with one press, and one line says what it was: there is no window to leave things in. Searched, it
+  offers nothing more; a chest stays where it stands.
+- Drawn at the first search, from this game's number and the thing's stable id. Saved: that number and what was searched. So a load before
+  the search finds the same again, another new game something else. Saves from before this load; everything can still be searched there.
+- A list may ask what a line may ask of the game (a job, the dead, what one has), not what is remembered of a talk. Anything else, and any
+  name that is not there, stops the start. Nobody here has a level, so an entry's `level` is not reached.
+
 Saving (decided by the agents, owner to confirm):
 
 - F5 saves, F9 loads, on no pad button, as in the other game here (`mw_controls_bevy/src/lib.rs:231`); `controls.toml` has them. They work
@@ -103,7 +114,7 @@ Saving (decided by the agents, owner to confirm):
 - The engine's files, two quicksaves kept, in the user's data folder (`src/main.rs`). No autosave: nobody asked for one yet.
 - F9 takes the newest quicksave of this playthrough; in a run that has not saved or loaded yet, of any. The death screen offers this
   playthrough's newest, so not in such a run (the engine's rule); F9 works there.
-- Saved: where the player is and faces, their health, what they have and hold, what lies where, who is dead and where, what people
+- Saved: where the player is and faces, their health, what they have and hold, what was searched, what lies where, who is dead and where, what people
   remember and said. The rest is as after coming back. Not saved: the lamp, the door and stamina.
 - The dead lie where they fell, so that a loaded place looks as it was left.
 - A save belongs to its level. `placed` things are keyed by their record and how-manieth they are of it: other lines may come, go and
@@ -166,13 +177,15 @@ Starter guide (decided by the agents, owner to confirm):
 | File | What |
 |---|---|
 | `mod.toml` | name, version, where the files are; a mod of one's own has one too ([starter guide](../starter-guide.md)) |
-| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
+| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, containers, people and creatures (`placed`) ([format](test-levels.md)) |
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
+| `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
+| `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
-| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks); the same for how the player fights |
+| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it has on it (`search`); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
@@ -181,7 +194,7 @@ Starter guide (decided by the agents, owner to confirm):
 | `assets/controls.toml` | keys and pad buttons, saving and loading too |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 

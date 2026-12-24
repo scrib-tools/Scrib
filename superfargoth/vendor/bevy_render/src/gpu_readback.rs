@@ -5,13 +5,14 @@ use crate::{
         Buffer, BufferUsages, CommandEncoder, Extent3d, TexelCopyBufferLayout, Texture,
         TextureFormat,
     },
-    renderer::RenderDevice,
+    renderer::{PendingCommandBuffers, RenderDevice, RenderGraph, RenderGraphSystems},
     storage::{GpuShaderBuffer, ShaderBuffer},
     sync_world::MainEntity,
     texture::GpuImage,
     ExtractSchedule, MainWorld, Render, RenderApp, RenderSystems,
 };
 use async_channel::{Receiver, Sender};
+use core::sync::atomic::{AtomicBool, Ordering};
 use bevy_app::{App, First, Plugin};
 use bevy_asset::Handle;
 use bevy_derive::{Deref, DerefMut};
@@ -62,6 +63,14 @@ impl Plugin for GpuReadbackPlugin {
             render_app
                 .init_resource::<GpuReadbackBufferPool>()
                 .init_resource::<GpuReadbacks>()
+                .init_resource::<ReadbacksRecorded>()
+                // superfargoth patch (own, O12: one submit)
+                .add_systems(
+                    RenderGraph,
+                    record_readbacks_before_submit
+                        .after(RenderGraphSystems::Render)
+                        .before(RenderGraphSystems::Submit),
+                )
                 .insert_resource(GpuReadbackMaxUnusedFrames(self.max_unused_frames))
                 .add_systems(ExtractSchedule, sync_readbacks.ambiguous_with_all())
                 .add_systems(
@@ -364,8 +373,50 @@ fn prepare_buffers(
     }
 }
 
+// superfargoth patch (own, O12: one submit): with `set_single_submit` on, the frame's readbacks are recorded into the
+// last encoder of the frame's one submit, and `render_system` leaves its second submit out when no screenshot asks for it.
+
+static SINGLE_SUBMIT: AtomicBool = AtomicBool::new(false);
+
+/// Process-wide, live: readbacks go into the frame's one submit. Default `false` = stock (a second submit every
+/// frame, also an empty one).
+pub fn set_single_submit(on: bool) {
+    SINGLE_SUBMIT.store(on, Ordering::Relaxed);
+}
+
+/// Whether this frame's readbacks are in the main submit already.
+#[derive(Resource, Default)]
+pub(crate) struct ReadbacksRecorded(bool);
+
+fn record_readbacks_before_submit(
+    readbacks: Res<GpuReadbacks>,
+    render_device: Res<RenderDevice>,
+    mut pending: ResMut<PendingCommandBuffers>,
+    mut recorded: ResMut<ReadbacksRecorded>,
+) {
+    recorded.0 = SINGLE_SUBMIT.load(Ordering::Relaxed);
+    if !recorded.0 || readbacks.requested.is_empty() {
+        return;
+    }
+    let mut encoder = render_device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("gpu_readbacks"),
+    });
+    record_readbacks(&readbacks, &mut encoder);
+    pending.push_encoder(encoder, "gpu_readbacks");
+}
+
+/// Whether the main submit holds this frame's readbacks; the answer is used up.
+pub(crate) fn take_readbacks_recorded(world: &mut World) -> bool {
+    world
+        .get_resource_mut::<ReadbacksRecorded>()
+        .is_some_and(|mut recorded| core::mem::take(&mut recorded.0))
+}
+
 pub(crate) fn submit_readback_commands(world: &World, command_encoder: &mut CommandEncoder) {
-    let readbacks = world.resource::<GpuReadbacks>();
+    record_readbacks(world.resource::<GpuReadbacks>(), command_encoder);
+}
+
+fn record_readbacks(readbacks: &GpuReadbacks, command_encoder: &mut CommandEncoder) {
     for readback in &readbacks.requested {
         match &readback.src {
             ReadbackSource::Texture {

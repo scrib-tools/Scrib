@@ -449,6 +449,8 @@ pub struct Rpg {
     clock_calendar: bool,
     /// The game's calendar ([`services::sync_clock`]), for the journal's day headings.
     calendar: Option<sf_calendar::CalendarView>,
+    /// Counts what replaces the words or the calendar: an open journal writes its headings again ([`JournalSource::labels_version`]).
+    labels_version: u64,
     /// Global scripts' locals as dialogue results, the console and the globals' own tick read
     /// and write them (`scriptid.var`, DQ-4b2c), published by [`GlobalScripts`].
     script_locals: ScriptLocals,
@@ -758,6 +760,10 @@ impl JournalSource for Rpg {
         self
     }
 
+    fn labels_version(&self) -> u64 {
+        self.labels_version
+    }
+
     fn tracked(&self) -> Option<&RecordId> {
         self.quests.tracked()
     }
@@ -893,6 +899,7 @@ impl Rpg {
             clock: None,
             clock_calendar: false,
             calendar: None,
+            labels_version: 0,
             journal_added: Vec::new(),
             lists_rolled: 0,
             show_quest_notices: notices::NOTICES.default_value(),
@@ -1894,6 +1901,11 @@ fn track_actors(
 /// no menu under it, left the cursor grabbed and hidden).
 fn menu_open(stack: &ScreenStackRes) -> bool {
     stack.0.top(Layer::Menu).is_some() || stack.0.top(Layer::Modal).is_some()
+}
+
+/// [`menu_open`] of a world that may have no screens.
+pub fn menu_is_open(world: &World) -> bool {
+    world.get_resource::<ScreenStackRes>().is_some_and(menu_open)
 }
 
 /// Run condition: a menu or a modal has the keyboard (development letter keys stay quiet then: a menu uses the same

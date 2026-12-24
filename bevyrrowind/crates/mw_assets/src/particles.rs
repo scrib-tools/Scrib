@@ -67,10 +67,46 @@ fn gap(particles: i64) -> u32 {
     u32::try_from(particles.max(0)).unwrap_or(u32::MAX)
 }
 
+/// `mw.particles.far_every`: emitters farther from the camera than [`FAR_FROM`] are worked out once in this many
+/// frames, in equal parts per frame, each time with the time they missed. 1: every frame (off).
+pub const FAR_EVERY: Def<i64> = def!(int "mw.particles.far_every" = 1)
+    .range(1, 8)
+    .unit(Unit::Count)
+    .help("Particles: far emitters move once in this many frames (1 = every frame)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `mw.particles.far_from_m`: from which distance [`FAR_EVERY`] holds.
+pub const FAR_FROM: Def<f32> = def!(float "mw.particles.far_from_m" = 40.0)
+    .range(0.0, 1000.0)
+    .unit(Unit::Meters)
+    .help("Particles: emitters farther than this from the camera count as far")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// [`FAR_EVERY`] and [`FAR_FROM`], live.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct FarRate {
+    pub(crate) every: u32,
+    pub(crate) from_m: f32,
+}
+
+impl Default for FarRate {
+    fn default() -> Self {
+        Self { every: every(FAR_EVERY.default_value()), from_m: FAR_FROM.default_value() }
+    }
+}
+
+fn every(frames: i64) -> u32 {
+    u32::try_from(frames).unwrap_or(1).max(1)
+}
+
 /// The module's live tunables.
 pub(crate) fn add_tunables(app: &mut App) {
-    app.init_resource::<UploadGap>();
+    app.init_resource::<UploadGap>().init_resource::<FarRate>();
     let _ = app.add_tunable(&UPLOAD_GAP).bind_resource(|g: &mut UploadGap, v| g.0 = gap(v));
+    let _ = app.add_tunable(&FAR_EVERY).bind_resource(|r: &mut FarRate, v| r.every = every(v));
+    let _ = app.add_tunable(&FAR_FROM).bind_resource(|r: &mut FarRate, v| r.from_m = v);
 }
 
 const SHADER: &str = "embedded://mw_assets/shaders/particles.wesl";
@@ -574,6 +610,10 @@ pub struct ParticleInstance {
     /// Node-to-world transform at the last step, for world-space systems
     /// (`None`: paused, or not stepped yet).
     last: Option<bevy::math::Affine3A>,
+    /// Which frames are its turn while it is far ([`FarRate`]): handed out one after another, so they spread evenly.
+    turn: u32,
+    /// Seconds since its last step (`None`: hidden, paused or new, so its next step is due at once).
+    missed: Option<f32>,
     /// The emitter's [`ParticleRange`].
     range: Option<f32>,
     /// Its system's entry in the emitter's [`LiveEmitter`].
@@ -679,6 +719,7 @@ pub(crate) fn start_particles(
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut turns: Local<u32>,
 ) {
     for (entity, emitter, range, live, gate) in &emitters {
         let actor = gate.is_some();
@@ -731,6 +772,7 @@ pub(crate) fn start_particles(
             let aabb = particle_aabb(&simulation.particles);
             let slot = buffers.allocate(system.max_particles);
             let mesh = buffers.mesh(slot.size, &mut meshes);
+            *turns = turns.wrapping_add(1);
             commands.spawn((
                 ParticleInstance {
                     animation: emitter.animation.clone(),
@@ -741,6 +783,8 @@ pub(crate) fn start_particles(
                     phase,
                     sort,
                     last: None,
+                    turn: *turns,
+                    missed: None,
                     range: range.map(|r| r.0),
                     live,
                     actor,
@@ -797,8 +841,14 @@ pub(crate) fn live_nodes(model: &mw_nif::Model) -> Vec<usize> {
 /// step.
 const PARTICLE_REACH_M: f32 = 12.0;
 
+/// The longest step of an emitter, seconds: a slow frame loses the rest, and a far emitter never waits longer.
+// tunables: const (numerical limit of the integration)
+const MAX_STEP_S: f32 = 0.1;
+
 /// Steps every emitter within reach of the camera frustum and writes its
 /// particles into its buffer slot, updating its [`Aabb`] for translucent sorting.
+/// Far ones only when it is their turn ([`FarRate`]).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(crate) fn simulate_particles(
     time: Res<Time>,
     animations: Res<Assets<NifAnimation>>,
@@ -807,26 +857,43 @@ pub(crate) fn simulate_particles(
     actor_gates: Query<&ActorEmitter>,
     nodes: Query<&GlobalTransform>,
     mut buffers: ResMut<ParticleBuffers>,
+    far: Res<FarRate>,
+    mut frame: Local<u32>,
 ) {
     let Ok((camera, frustum)) = camera.single() else {
         return;
     };
-    let dt = time.delta_secs().min(0.1);
+    *frame = frame.wrapping_add(1);
+    let dt = time.delta_secs().min(MAX_STEP_S);
     let now = time.elapsed_secs();
     for (mut instance, mut aabb, parent, global, visible, mut visibility) in &mut instances {
         if let Some(range) = instance.range {
             let far = global.translation().distance_squared(camera.translation()) > range * range;
             visibility.set_if_neq(if far { Visibility::Hidden } else { Visibility::Inherited });
             if far {
-                instance.last = None;
+                (instance.last, instance.missed) = (None, None);
                 continue;
             }
         }
         let reach = Sphere { center: Vec3A::from(global.translation()), radius: PARTICLE_REACH_M };
         if !visible.get() || frustum.is_some_and(|f| !f.intersects_sphere(&reach, true)) {
-            instance.last = None;
+            (instance.last, instance.missed) = (None, None);
             continue;
         }
+        let dt = if far.every > 1 {
+            let owed = instance.missed.unwrap_or(0.0) + dt;
+            let near = global.translation().distance_squared(camera.translation()) <= far.from_m * far.from_m;
+            // Particles left behind by a moving node must be carried every frame, or they would jump with it.
+            let moved = instance.last.is_some_and(|last| last != global.affine());
+            let due = near || moved || instance.missed.is_none() || owed + dt > MAX_STEP_S || frame.wrapping_add(instance.turn).is_multiple_of(far.every);
+            instance.missed = Some(if due { 0.0 } else { owed });
+            if !due {
+                continue;
+            }
+            owed
+        } else {
+            dt
+        };
         let Some(system) = animations.get(&instance.animation).and_then(|a| a.particles.get(instance.system)) else {
             continue;
         };
@@ -1106,7 +1173,7 @@ mod tests {
             meshes: HashMap::new(),
             materials: HashMap::new(),
         });
-        app.add_systems(Update, simulate_particles);
+        app.init_resource::<FarRate>().add_systems(Update, simulate_particles);
         let (near, far) = (GlobalTransform::from_xyz(0.0, 0.0, 1.0), GlobalTransform::from_xyz(0.0, 0.0, 100.0));
         let world = app.world_mut();
         let game = world.spawn((Camera3d::default(), near)).id();
@@ -1121,6 +1188,8 @@ mod tests {
             phase: 0.0,
             sort: false,
             last: None,
+            turn: 0,
+            missed: None,
             range: Some(5.0),
             live: None,
             actor: false,
@@ -1142,3 +1211,7 @@ mod tests {
 #[cfg(test)]
 #[path = "particles_upload_tests.rs"]
 mod upload_tests;
+
+#[cfg(test)]
+#[path = "particles_far_tests.rs"]
+mod far_tests;
