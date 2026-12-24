@@ -323,7 +323,33 @@ fn the_scene_opens_the_range_with_the_bow_on() {
     }
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = scenes.split("name: \"level-archery\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
-    assert!(scene.contains("level: \"archery\"") && scene.contains("\"mw.combat.ranged.enabled=true\"") && !scene.contains("camera:"));
+    assert!(scene.contains("level: \"archery\"") && scene.contains("\"mw.combat.ranged.enabled=true\"") && scene.contains("\"mw.combat.ranged.stick.bodies.enabled=true\"") && !scene.contains("camera:"));
+}
+
+/// Somebody of the level who is shot has the piece in them, to be found once they are dead. How it hangs: `mw_rpg_bevy` `shot_body_tests.rs`.
+#[test]
+fn a_body_of_the_range_keeps_the_arrow_until_it_is_dead() {
+    use mw_rpg_bevy::shot_body::LODGED_BLOB;
+    use sf_tunables_bevy::{SetBy, SetTunable};
+    let mut range = range();
+    range.app.init_resource::<sf_world_bevy::WorldOverlay>();
+    for (id, value) in [("mw.combat.ranged.stick.bodies.enabled", "true"), ("mw.combat.ranged.recover.body_mult", "4")] {
+        range.app.world_mut().write_message(SetTunable::new(id, value, SetBy::Console));
+    }
+    range.ticks(2);
+    // As `level::actors` spawns them.
+    let place = sf_world::PlacementId(41);
+    let id = RecordId::new(&level().actors.iter().find(|a| a.spawn == "near").expect("somebody").id);
+    let who = (sf_character_bevy::CharacterPlacement(place), sf_character_bevy::Character::record(mw_actors::NPC_KIND, id));
+    range.app.world_mut().entity_mut(range.near).insert(who);
+    let waits = |r: &Range| r.app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap().state(place, LODGED_BLOB).is_some();
+    assert_eq!(range.shoot().0, Some(range.near));
+    assert!(waits(&range), "the hit was taken");
+    range.app.world_mut().entity_mut(range.near).insert(mw_walkers_bevy::physics::Dead);
+    range.ticks(1);
+    let rpg = range.app.world().resource::<mw_rpg_bevy::dialogue::Rpg>();
+    let store = rpg.state.inventories.get(&sf_rpg::ActorKey(place.0)).expect("its things");
+    assert_eq!((store.loadout.count(&RecordId::new(&level().player_equipped[1].0)), waits(&range)), (1, false));
 }
 
 /// Over the real install: weapons, ammunition, potion and targets are records of their kind.

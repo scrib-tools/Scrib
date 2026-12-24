@@ -290,7 +290,7 @@ impl Drawn<'_, '_> {
         let skinned = |name: &str| parts.outfit.joints.iter().any(|j| j.eq_ignore_ascii_case(name));
         let joints = binding.joints.iter().zip(skeleton.names()).enumerate();
         let joints = joints.map(|(i, (&entity, name))| LodgeJoint { entity, parent: skeleton.parent(i), flesh: skinned(name) }).collect();
-        Some((joints, self.movers.get(who).map_or(0.0, |m| m.drawn_turn()), layers.cloned().unwrap_or_default()))
+        Some((joints, self.movers.get(who).map_or(0.0, Mover::drawn_turn), layers.cloned().unwrap_or_default()))
     }
 }
 
