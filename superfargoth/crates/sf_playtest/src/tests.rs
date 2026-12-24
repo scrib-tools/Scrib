@@ -360,7 +360,7 @@ fn it_walks_by_the_corners_the_map_gives() {
 /// With `for_ticks` a death is not the end: the next of that name, and done when the time is up.
 #[test]
 fn a_fight_for_a_time_goes_on_with_the_next_foe() {
-    let mut f = Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: Some(100) }, skill("into: [Recovering]", "into: [Hurt]"), Dice::new(1, 0));
+    let mut f = Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: Some(100), of: None }, skill("into: [Recovering]", "into: [Hurt]"), Dice::new(1, 0));
     let mut swings = 0;
     for t in 0..100 {
         let mut now = sight(t, 0.5, if t < 20 { Doing::Hurt } else { Doing::Dead }, 0);
@@ -377,18 +377,23 @@ fn a_fight_for_a_time_goes_on_with_the_next_foe() {
 /// A fight nobody came to is no fight, and one whose foes are all dead does not go on over the empty floor.
 #[test]
 fn a_fight_for_a_time_needs_somebody_and_ends_with_the_last_one() {
-    let end = |doing: fn(u32) -> Option<Doing>| {
-        let mut f = Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: Some(1000) }, skill("into: [Recovering]", "into: [Hurt]"), Dice::new(1, 0));
+    let end_of = |of: Option<usize>, doing: fn(u32) -> Option<Doing>| {
+        let mut f = Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: Some(1000), of }, skill("into: [Recovering]", "into: [Hurt]"), Dice::new(1, 0));
         (0..=1000).find_map(|t| {
             let mut now = sight(t, 0.5, doing(t).unwrap_or(Doing::Nothing), 0);
             if doing(t).is_none() { now.seen.clear(); }
             Some((t, f.tick(&now).1)).filter(|(_, p)| *p != Progress::Going)
         }).expect("it ends")
     };
+    let end = |doing| end_of(None, doing);
     let (at, nobody) = end(|_| None);
     assert!(at == 1000 && matches!(&nobody, Progress::Failed(why) if why.contains("no \"keg\" came into view")), "{at}: {nobody:?}");
     let (at, all_dead) = end(|t| Some(if t < 100 { Doing::Hurt } else { Doing::Dead }));
     assert!(all_dead == Progress::Done && (100..500).contains(&at), "{at}: {all_dead:?}");
+    // Told how many there are, it does not look for more; one short, it does.
+    let falls = |t| Some(if t < 100 { Doing::Hurt } else { Doing::Dead });
+    assert_eq!(end_of(Some(1), falls), (100, Progress::Done));
+    assert_eq!(end_of(Some(2), falls), (at, Progress::Done));
 }
 
 /// Counts are held against the step's beginning or as they are; what nobody counted is never so.
@@ -474,4 +479,55 @@ fn a_jump_goes_to_a_place_that_is_not_loaded_then_beside_its_goal() {
     assert_eq!(asks(&mut door, &at(0.0, 0.0), &land).1.and_then(|s| s.yaw), Some(1.0));
     land.here = "barn";
     assert_eq!(asks(&mut door, &at(100.0, 0.0), &land), (Progress::Done, None));
+}
+
+/// A hill: the floor rises with x, and nothing is felt but from a step above it to a storey below.
+struct Hill;
+
+impl Land for Hill {
+    fn find(&self, _: &str) -> Option<Spot> {
+        None
+    }
+    fn here(&self) -> String {
+        "hill".to_owned()
+    }
+    fn waits(&self) -> Option<String> {
+        None
+    }
+    fn loaded(&self, at: DVec3) -> bool {
+        at.x < 100.0
+    }
+    fn floor(&self, at: DVec3) -> Option<DVec3> {
+        let ground = at.x / 2.0;
+        (-2.0..=0.4).contains(&(ground - at.y)).then_some(at.with_y(ground))
+    }
+    fn clear(&self, _: DVec3, _: DVec3) -> bool {
+        true
+    }
+}
+
+/// A place on the map has no height: the floor there is found up and down the hill. Where the ground is not in yet the game may put the body aside,
+/// and the jump goes on from there.
+#[test]
+fn a_jump_to_a_place_on_the_map_finds_its_floor_and_goes_on_from_aside() {
+    let at = |x: f64, y: f64| {
+        let mut s = sight(1, 2.0, Doing::Nothing, 0);
+        s.me.at = DVec3::new(x, y, 0.0);
+        s
+    };
+    let asks = |jump: &mut JumpTo, sight: &Sight| {
+        let mut hands = Hands::default();
+        let progress = jump.tick(sight, &Hill, &mut hands);
+        (progress, hands.jump)
+    };
+    for (from, to) in [(0.0, 60.0), (60.0, 0.0)] {
+        let mut jump = JumpTo::new(GoToArgs { to: Place::At(to, 0.0), near: 1.0, by: Vec::new() });
+        let spot = asks(&mut jump, &at(from, from / 2.0)).1.expect("a jump");
+        assert!((spot.at.x - to).abs() <= 1.0 && (spot.at.y - spot.at.x / 2.0).abs() < 1e-6, "{spot:?}");
+        assert_eq!(asks(&mut jump, &at(spot.at.x, spot.at.y)), (Progress::Done, None));
+    }
+    let mut far = JumpTo::new(GoToArgs { to: Place::At(120.0, 0.0), near: 1.0, by: Vec::new() });
+    assert_eq!(asks(&mut far, &at(0.0, 0.0)).1.expect("a rough one").yaw, None);
+    assert_eq!(asks(&mut far, &at(0.0, 0.0)), (Progress::Going, None), "it has not left yet");
+    assert!(asks(&mut far, &at(97.0, 48.5)).1.is_some(), "put aside, it asks again from there");
 }

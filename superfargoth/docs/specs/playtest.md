@@ -107,7 +107,9 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
   (`deeds`, `sf_playtest_bevy`) hands it to the game's `Jumps`: where a name is, whether its ground is loaded, what an arrival waits for, and the travel. A game without
   `Jumps` refuses such a file before the first tick.
 - `go_to` (`sf_playtest::JumpTo`): a goal whose ground is not loaded is travelled to first; then a free floor is looked for around it by the ground probe (within `near`,
-  on its level first, nothing solid between) and taken, facing it. None: the step fails and says so. A goal that walked off meanwhile is followed.
+  on its level first, nothing solid between) and taken, facing it. None: the step fails and says so. A goal that walked off meanwhile is followed. `At(x, z)` has no
+  height: its floor is looked for up and down from the player's own, storey by storey, the nearest first (under a roof that may be the wrong one). A body the game put aside, because the
+  goal had no floor yet, goes on from there.
 - The game (`mw_playtest_bevy/src/jump.rs`) writes a door's `StartTravel { party: true }` and is there when the fade is over. Names: a record, `ref:<content file>#<index>`,
   `door:<worldspace>`. The body in the player's worldspace first, then the overlay, then the whole world index. `go_in` lands behind the nearest door to a place, or
   from elsewhere the first of the content; the door is not opened, so its lock and script are not tried.
@@ -118,7 +120,8 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
 ## Quests: deaths by rule, and what is counted
 
 - `kill` (`who`, `near`, `by`): `Rule`, the default, or `Fight`. By rule the player goes there and the nearest living one dies by the path a death takes in that game (`Rule`, the second thing that
-  writes the world), so whatever hears of deaths hears of it; done once the game counts one more dead. Asked again each second: who is still being dressed can't die yet. A game without a `Rule` refuses the file.
+  writes the world), so whatever hears of deaths hears of it; done once the game counts one more dead. Asked again each second: who is still being dressed can't die yet.
+  The log has the death once, also of one who does not fight and so dies without a word of the fighting (`Died` holds for both). A game without a `Rule` refuses the file.
 - `Is("<name>", n)` and `Gained("<name>", n)` (since the step began) hold a number of the game's `Tally` against the file: what a person could count. In the
   game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
   from there would not). A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
@@ -197,7 +200,7 @@ Continue in a second app on the same folder. Two runs in about 20 s alone (4-cor
 
 **Benches are playthroughs too** (FB-2), as data: `bench-fight` (level `fight-three`: the player against three for 20 s) and `bench-village` (level `village`:
 a walk among 18 people). The numbers are the rows of their `fight` and `go_to` steps. `fight` with `for_ticks` goes on with the next of that name after a
-death and is done when the time is up or nobody of them is left (red if none was ever seen); a player who falls first makes the run red, and its page ends there. `start: Level(..)` opens a file of `base/levels/`
+death and is done when the time is up or nobody of them is left (red if none was ever seen); `of: Some(3)` ends it with the third body in view, without a look round over an empty floor; a player who falls first makes the run red, and its page ends there. `start: Level(..)` opens a file of `base/levels/`
 as `view level:<name>` does, with the player in it. Neither has run with an install: whether the player lives for 20 s is a guess.
 
 ## As built (the game's side)

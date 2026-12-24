@@ -221,6 +221,8 @@ pub struct Playtest {
     seed: u64,
     /// The first step that failed, as it was in that tick.
     failed: Option<(Sight, usize)>,
+    /// Who was to die by rule: how many of them were dead before, and the events until then.
+    doomed: Option<(String, i64, usize)>,
     /// The game has ended itself.
     ended: bool,
     /// It was built anew since.
@@ -344,6 +346,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         owed: Duration::ZERO,
         seed: play.seed,
         failed: None,
+        doomed: None,
         ended: false,
         again: false,
         waits: false,
@@ -421,7 +424,7 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
             .add_systems(PlayerTick, (look::<G>, act, press, deeds).chain())
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
-            .add_systems(FixedLast, blows.run_if(begun))
+            .add_systems(FixedLast, (blows, by_rule).chain().run_if(begun))
             .add_systems(Last, (screen::read, ends).run_if(begun));
     }
 }
@@ -571,6 +574,12 @@ fn deeds(world: &mut World) {
     let doomed = world.resource_mut::<Playtest>().hands.kill.take();
     if let Some((name, rule)) = doomed.zip(world.get_resource::<Rule>().copied()) {
         info!("playtest: {name:?} dies by rule");
+        // Asked for again, it is the same death.
+        if world.resource::<Playtest>().doomed.as_ref().is_none_or(|d| d.0 != name) {
+            let dead = (rule.dead)(world, &name);
+            let mut test = world.resource_mut::<Playtest>();
+            test.doomed = Some((name.clone(), dead, test.log.0.len()));
+        }
         (rule.kill)(world, &name);
     }
     let Some(spot) = world.resource_mut::<Playtest>().hands.jump.take() else { return };
@@ -620,6 +629,22 @@ fn press(
         for mut camera in cameras.iter_mut().filter(|c| c.follow == me) {
             camera.set_look(Look { yaw: view.yaw, pitch: view.pitch });
         }
+    }
+}
+
+/// A death by rule that no fight tells of (whoever does not fight dies another way in the game): in the log once the game counts it.
+fn by_rule(world: &mut World) {
+    let Some(rule) = world.get_resource::<Rule>().copied() else { return };
+    let Some((name, before, events)) = world.resource::<Playtest>().doomed.clone() else { return };
+    let counted = (rule.dead)(world, &name) > before;
+    let mut test = world.resource_mut::<Playtest>();
+    let told = test.log.died(&name, events);
+    if counted && !told {
+        let tick = test.sight.tick;
+        test.log.push(tick, What::Died { who: Who { id: CharacterId(0), name }, by: None });
+    }
+    if counted || told {
+        test.doomed = None;
     }
 }
 
