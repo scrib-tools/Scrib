@@ -9,10 +9,11 @@
 
 use std::sync::Arc;
 
-use bevy_app::{App, Last, Plugin, PostUpdate};
+use bevy_app::{App, Last, Plugin, PostUpdate, Update};
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
+use bevy_light::TransmittedShadowReceiver;
 use bevy_math::{DVec3, Mat3, Quat, Vec3};
 use bevy_mesh::{Indices, Mesh, PrimitiveTopology};
 use bevy_pbr::gpu_instance_batch::{GpuBatchedMesh3d, GpuInstanceBatchPlugin};
@@ -44,6 +45,8 @@ pub struct NearTreesSettings {
     pub roughness: f32,
     pub trunk_width: f32,
     pub trunk_albedo: [f32; 3],
+    pub leaf_light_enabled: bool,
+    pub leaf_light: f32,
 }
 
 impl Default for NearTreesSettings {
@@ -59,6 +62,8 @@ impl Default for NearTreesSettings {
             roughness: tunables::CANOPY_ROUGHNESS.default_value(),
             trunk_width: tunables::STAND_IN_TRUNK_WIDTH.default_value(),
             trunk_albedo: tunables::STAND_IN_TRUNK_ALBEDO.default_value(),
+            leaf_light_enabled: tunables::LEAF_LIGHT_ENABLED.default_value(),
+            leaf_light: tunables::LEAF_LIGHT.default_value(),
         }
     }
 }
@@ -67,6 +72,11 @@ impl NearTreesSettings {
     /// What a tree without a model looks like, near as in its impostor's pictures.
     pub(crate) const fn shape(&self) -> StandInShape {
         StandInShape { trunk_width: self.trunk_width, trunk_albedo: self.trunk_albedo }
+    }
+
+    /// Share of a leaf's light that goes through it.
+    const fn through_leaves(&self) -> f32 {
+        if self.leaf_light_enabled { self.leaf_light } else { 0.0 }
     }
 }
 
@@ -119,6 +129,7 @@ impl Plugin for NearTreesPlugin {
             .init_resource::<TreeLodScreen>()
             .init_resource::<SlotUploads>()
             .init_resource::<TerrainOrigin>()
+            .add_systems(Update, leaf_light.run_if(resource_exists::<CanopyForest>))
             .add_systems(PostUpdate, update.after(TransformSystems::Propagate).after(TerrainSystems::Origin))
             .add_systems(Last, publish_counters.run_if(resource_exists::<DiagCounters>));
     }
@@ -141,6 +152,21 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::CANOPY_ROUGHNESS).bind_resource(|s: &mut S, v| s.roughness = v);
     let _ = app.add_tunable(&tunables::STAND_IN_TRUNK_WIDTH).bind_resource(|s: &mut S, v| s.trunk_width = v);
     let _ = app.add_tunable(&tunables::STAND_IN_TRUNK_ALBEDO).bind_resource(|s: &mut S, v| s.trunk_albedo = v);
+    let _ = app.add_tunable(&tunables::LEAF_LIGHT_ENABLED).bind_resource(|s: &mut S, v| s.leaf_light_enabled = v);
+    let _ = app.add_tunable(&tunables::LEAF_LIGHT).bind_resource(|s: &mut S, v| s.leaf_light = v);
+}
+
+/// How much light goes through the leaves of the forest's models, after a change of that or of the forest.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn leaf_light(set: Res<NearTreesSettings>, forest: Res<CanopyForest>, materials: Option<ResMut<Assets<StandardMaterial>>>) {
+    let Some(mut materials) = materials.filter(|_| set.enabled && (set.is_changed() || forest.is_changed())) else { return };
+    let through = set.through_leaves();
+    for leaf in forest.models.iter().flatten().flat_map(|m| &m.leaves) {
+        let differs = materials.get(leaf).is_some_and(|m| m.diffuse_transmission.to_bits() != through.to_bits());
+        if differs && let Some(mut m) = materials.get_mut(leaf) {
+            m.diffuse_transmission = through;
+        }
+    }
 }
 
 #[allow(clippy::cast_precision_loss, clippy::needless_pass_by_value)] // counts; system parameters
@@ -209,9 +235,16 @@ struct Look {
     errors: Vec<f32>,
 }
 
+struct Part {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    /// Its material lets light through.
+    leaf: bool,
+}
+
 /// One LOD level of a species.
 struct Level {
-    parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    parts: Vec<Part>,
     triangles: u32,
     batch: Option<Batch>,
 }
@@ -226,11 +259,12 @@ fn looks(forest: &CanopyForest, shape: &StandInShape, material: &Handle<Standard
             #[allow(clippy::cast_possible_truncation, reason = "a few triangles")]
             let triangles = mesh.indices().map_or(0, |i| i.len() / 3) as u32;
             looks.push(Look { stand: TreeStand { lift_m: 0.0, scale: 1.0 }, first, errors: vec![0.0] });
-            levels.push(Level { parts: vec![(meshes.add(mesh), material.clone())], triangles, batch: None });
+            levels.push(Level { parts: vec![Part { mesh: meshes.add(mesh), material: material.clone(), leaf: false }], triangles, batch: None });
             continue;
         };
         looks.push(Look { stand: model.stand, first, errors: model.lods.iter().map(|l| l.error_m * model.stand.scale).collect() });
-        levels.extend(model.lods.iter().map(|l| Level { parts: l.parts.clone(), triangles: l.triangles, batch: None }));
+        let part = |(mesh, material): &(Handle<Mesh>, Handle<StandardMaterial>)| Part { mesh: mesh.clone(), material: material.clone(), leaf: model.leaves.contains(material) };
+        levels.extend(model.lods.iter().map(|l| Level { parts: l.parts.iter().map(part).collect(), triangles: l.triangles, batch: None }));
     }
     (looks, levels)
 }
@@ -337,12 +371,17 @@ fn write_batches(near: &mut Near, slots: Vec<Vec<u8>>, commands: &mut Commands, 
         if count > have {
             let capacity = count.next_power_of_two().max(FIRST_CAPACITY);
             let level = &near.levels[i];
-            let part = |(k, (mesh, material)): (usize, &(Handle<Mesh>, Handle<StandardMaterial>))| {
-                let mesh = GpuBatchedMesh3d { mesh: mesh.clone(), max_capacity: capacity, ranges: Vec::new() };
-                match &level.batch {
-                    Some(b) => commands.entity(b.parts[k]).insert(mesh).id(),
-                    None => commands.spawn((mesh, MeshMaterial3d(material.clone()), NearTreeBatch)).id(),
+            let part = |(k, part): (usize, &Part)| {
+                let mesh = GpuBatchedMesh3d { mesh: part.mesh.clone(), max_capacity: capacity, ranges: Vec::new() };
+                if let Some(b) = &level.batch {
+                    return commands.entity(b.parts[k]).insert(mesh).id();
                 }
+                let mut batch = commands.spawn((mesh, MeshMaterial3d(part.material.clone()), NearTreeBatch));
+                if part.leaf {
+                    // Else a leaf in another's shadow glows as if the sun were behind it.
+                    batch.insert(TransmittedShadowReceiver);
+                }
+                batch.id()
             };
             let parts = level.parts.iter().enumerate().map(part).collect();
             // Its new slots are cleared with this write.

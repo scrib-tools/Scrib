@@ -99,7 +99,7 @@ fn model(parts: TreeParts, app: &mut bevy_app::App) -> Arc<TreeModel> {
     app.world_mut().resource_scope(|world, mut meshes: bevy_ecs::prelude::Mut<Assets<Mesh>>| {
         let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
         let name = |m: &Material| if m.name == "bark" { 0.9 } else { 0.4 };
-        Arc::new(parts.into_model(&mut meshes, |m| materials.add(StandardMaterial { perceptual_roughness: name(m), ..StandardMaterial::default() })))
+        Arc::new(parts.into_model(&mut meshes, |m| (materials.add(StandardMaterial { perceptual_roughness: name(m), ..StandardMaterial::default() }), m.name != "bark")))
     })
 }
 
@@ -207,6 +207,47 @@ fn every_part_stands_at_every_tree_at_the_level_its_size_asks_for() {
     w.app.insert_resource(CanopyForest { models: Vec::new(), ..of });
     w.settle();
     assert_eq!(w.batches(), 2);
+}
+
+/// How much light goes through leaves is the setting's, live; bark lets none through. Leaves take shadows on their far side too.
+#[test]
+fn the_light_through_leaves_follows_its_switch_and_slider() {
+    let mut w = world();
+    w.place(DVec3::new(300.0, 40.0, -200.0), WorldPos::from_f64(DVec3::ZERO));
+    let made = parts(Some(14.0), [0, 255, 0]);
+    let mut of = forest(100.0);
+    of.species[0] = made.measured;
+    of.models = vec![Some(model(made, &mut w.app))];
+    w.app.insert_resource(of);
+    let through = |w: &mut World| {
+        w.settle();
+        let world = w.app.world_mut();
+        let all: Vec<_> = world.query::<(&MeshMaterial3d<StandardMaterial>, bevy_ecs::prelude::Has<bevy_light::TransmittedShadowReceiver>)>().iter(world).map(|(m, s)| (m.0.clone(), s)).collect();
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        let mut leaves = Vec::new();
+        for (material, shaded) in all {
+            let m = materials.get(&material).expect("kept");
+            // Bark is 0.9 and the stand-ins are 0.95 rough.
+            let leaf = m.perceptual_roughness < 0.8;
+            assert_eq!(leaf, shaded);
+            if leaf {
+                leaves.push(m.diffuse_transmission);
+            } else {
+                assert!(m.diffuse_transmission.abs() < f32::EPSILON, "bark");
+            }
+        }
+        assert!(leaves.len() == 2 && leaves[0].to_bits() == leaves[1].to_bits(), "both levels: {leaves:?}");
+        leaves[0]
+    };
+    w.set("bigworld.leaf.light_enabled", "false");
+    w.set("bigworld.mesh.enabled", "true");
+    assert!(through(&mut w).abs() < f32::EPSILON, "off from the start");
+    w.set("bigworld.leaf.light_enabled", "true");
+    assert!((through(&mut w) - sf_bigworld::tunables::LEAF_LIGHT.default_value()).abs() < f32::EPSILON);
+    w.set("bigworld.leaf.light", "0.2");
+    assert!((through(&mut w) - 0.2).abs() < f32::EPSILON);
+    w.set("bigworld.leaf.light_enabled", "false");
+    assert!(through(&mut w).abs() < f32::EPSILON);
 }
 
 /// The impostors' pictures are of the model and follow it; a species without one keeps its stand-in's.

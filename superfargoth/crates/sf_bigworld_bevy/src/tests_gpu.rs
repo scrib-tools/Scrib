@@ -507,7 +507,7 @@ fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
             parts.into_model(&mut meshes, |m| {
                 let [r, g, b, a] = m.base_color;
                 let leaves = m.base_color_texture.is_some();
-                materials.add(StandardMaterial {
+                let made = materials.add(StandardMaterial {
                     base_color: Color::linear_rgba(r, g, b, a),
                     base_color_texture: leaves.then(|| image.clone()),
                     alpha_mode: if leaves { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
@@ -515,7 +515,8 @@ fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
                     double_sided: true,
                     unlit: true,
                     ..default()
-                })
+                });
+                (made, leaves)
             })
         });
         let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));

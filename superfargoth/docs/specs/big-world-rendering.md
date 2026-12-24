@@ -366,6 +366,8 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.aggregate.switch_px` | 3 | 1-16 | px | Industry: Chlorophyll tile proxies past ~1 km, SmartImposter ~3 km | Live |
 | `bigworld.aggregate.end_px` | 1.5 | 0.25-16 | px | Guess | Live |
 | `bigworld.fade_band` | 0.1 | 0-0.5 | ratio | Guess | Live |
+| `bigworld.leaf.light_enabled` | true | - | - | Owner | Live |
+| `bigworld.leaf.light` | 0.5 | 0-1 | ratio | Owner | Live |
 | `bigworld.density_scale` | 1.0 | 0-2 | ratio | Guess | Live |
 | `bigworld.mesh.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
 | `bigworld.mesh.max_instances` | 16 384 | 256-65 536 | count | Guess (all species together; 220/ha at 1440 lines is ~7 k, so 4 096 was too few) | Live |
@@ -520,6 +522,8 @@ slices append their detail there and keep a few lines here.
   file asks for a height (`fit_height`). A missing, skipped or deforming model is named once in the log and stands in.
   `bigworld/triangles/t0` counts. Missing: baked pictures, a size limit for the textures the pictures are taken from (kept in
   main memory), wind, shadow LOD, any look, any ms.
+- **Light through leaves (2026-12-24; `near.rs` `leaf_light`):** `TreeModel::leaves` names the materials the host says let light through; near trees
+  set how much, live (`bigworld.leaf.light_enabled`, `bigworld.leaf.light`). Cards have none yet.
 
 ## Risks and open questions
 

@@ -228,6 +228,11 @@ fn the_scene_turns_the_forest_on_and_the_panel_binds() {
     for switch in ["bigworld.mesh.enabled", "bigworld.impostor.enabled", "bigworld.canopy.enabled"] {
         assert!(kit.tunables().any(|name| name == switch), "{switch} has no switch on the panel");
     }
+    for name in ["bigworld.leaf.light_enabled", "bigworld.leaf.light"] {
+        assert!(kit.tunables().any(|row| row == name), "{name} has no row on the panel");
+    }
+    // The forest's leaves start as those of every other plant of the game.
+    assert!((tunables::LEAF_LIGHT.default_value() - mw_assets::LEAF_DIFFUSE_TRANSMISSION).abs() < f32::EPSILON);
     for name in kit.tunables() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }

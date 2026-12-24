@@ -42,6 +42,8 @@ pub struct TreeModel {
     pub stand: TreeStand,
     /// Finest first, at least one.
     pub lods: Vec<TreeLod>,
+    /// Those of its materials that let light through. The near trees set how much (`bigworld.leaf.light`).
+    pub leaves: Vec<Handle<StandardMaterial>>,
     pub shape: Arc<TreeShape>,
 }
 
@@ -161,12 +163,22 @@ impl TreeParts {
         Ok(Self { name: name.to_owned(), stand: TreeStand { lift_m, scale }, lods, shape, measured })
     }
 
-    /// Its meshes and materials as assets; `material` maps a material as the host's other models do.
-    pub fn into_model(self, meshes: &mut Assets<Mesh>, mut material: impl FnMut(&Material) -> Handle<StandardMaterial>) -> TreeModel {
+    /// Its meshes and materials as assets; `material` maps a material as the host's other models do and says whether it lets
+    /// light through.
+    pub fn into_model(self, meshes: &mut Assets<Mesh>, mut material: impl FnMut(&Material) -> (Handle<StandardMaterial>, bool)) -> TreeModel {
+        let mut leaves = Vec::new();
+        let mut material = |m: &Material| {
+            let (made, leaf) = material(m);
+            if leaf && !leaves.contains(&made) {
+                leaves.push(made.clone());
+            }
+            made
+        };
         let lods = self.lods.into_iter().map(|(error_m, triangles, parts)| {
             let parts = parts.into_iter().map(|(mesh, m)| (meshes.add(mesh), material(&m))).collect();
             TreeLod { error_m, triangles, parts }
         });
-        TreeModel { name: self.name, stand: self.stand, lods: lods.collect(), shape: Arc::new(self.shape) }
+        let lods = lods.collect();
+        TreeModel { name: self.name, stand: self.stand, lods, leaves, shape: Arc::new(self.shape) }
     }
 }

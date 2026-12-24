@@ -26,6 +26,20 @@ pub const MESH_ENABLED: Def<bool> = def!(bool "bigworld.mesh.enabled" = false)
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const LEAF_LIGHT_ENABLED: Def<bool> = def!(bool "bigworld.leaf.light_enabled" = true)
+    .help("Light shines through the leaves of near trees with a model, bigworld.leaf.light of it; off, their leaves are solid cards, dark against the light")
+    .source(Source::Owner("2026-12-24"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const LEAF_LIGHT: Def<f32> = def!(float "bigworld.leaf.light" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Share of the light on a near tree's leaf that comes out on its other side, taken from the lit side: more is brighter against the light and darker with it. Only materials that let light through at all")
+    .source(Source::Owner("2026-11-02"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const MESH_MAX_INSTANCES: Def<u32> = def!(count "bigworld.mesh.max_instances" = 16_384)
     .range(256, 65_536)
     .unit(Unit::Count)
@@ -272,6 +286,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TILE_M,
     &MESH_SWITCH_PX,
     &MESH_ENABLED,
+    &LEAF_LIGHT_ENABLED,
+    &LEAF_LIGHT,
     &MESH_MAX_INSTANCES,
     &MESH_UPDATE_M,
     &TREES_IN_FLIGHT,
