@@ -111,9 +111,33 @@ pub fn register_hit_feel_kind(db: &mut RecordDb) -> Result<(), sf_records::Recor
     db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)
 }
 
+/// [`base_record_db`] with what could not be read, a line each, for a host that must say so instead of ending (the first start). The base
+/// folders must be there ([`base_folders`]).
+pub fn read_base_records() -> (RecordDb, Vec<String>) {
+    let mut db = base_kinds();
+    let mut faults = Vec::new();
+    let source = db.add_source(BUILTIN, &[]);
+    for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
+        for path in base.files(folder, "ron") {
+            let read = base.read(&path).map_err(|e| e.to_string());
+            match read.and_then(|text| sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).map_err(|e| e.to_string())) {
+                Ok(outcome) => faults.extend(outcome.errors.iter().map(|e| format!("{path}: {e:?}"))),
+                Err(e) => faults.push(format!("{path}: {e}")),
+            }
+        }
+    }
+    (db, faults)
+}
+
 /// A record store holding only the builtin mod's records ([`RECORD_FOLDERS`], source `mw`): the presets for
 /// apps loaded without a profile (viewers, tests), and the shipped levels' reference.
 pub fn base_record_db() -> RecordDb {
+    let (db, faults) = read_base_records();
+    assert!(faults.is_empty(), "{faults:?}");
+    db
+}
+
+fn base_kinds() -> RecordDb {
     let mut db = RecordDb::new();
     register_tunable_kinds(&mut db).expect("tunables kinds register once");
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
@@ -134,6 +158,7 @@ pub fn base_record_db() -> RecordDb {
     mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
+    sf_ui::setup::register_setup_kind(&mut db).expect("setup step kind registers once");
     sf_ui::register_screen_kind(&mut db).expect("screen kind registers once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
@@ -154,14 +179,6 @@ pub fn base_record_db() -> RecordDb {
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
-    let source = db.add_source(BUILTIN, &[]);
-    for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
-        for path in base.files(folder, "ron") {
-            let outcome = sf_records::apply_record_file(&mut db, source, &base.text(&path), sf_records::RecordFormat::Ron)
-                .unwrap_or_else(|e| panic!("{path}: {e:?}"));
-            assert!(outcome.errors.is_empty(), "{path}: {:?}", outcome.errors);
-        }
-    }
     db
 }
 
@@ -623,6 +640,7 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
         // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
+        sf_ui::setup::register_setup_kind(db).expect("setup step kind registers once");
         // The screens: their layer, and whether the world waits (`ui.screen`; any mod may add or patch them, ui.md).
         sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).

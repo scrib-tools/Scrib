@@ -188,12 +188,14 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ui::hud_layout", mw_player_bevy::hud::HUD_TUNABLES),
     ("sf_ui_screens::stealth_eye", mw_player_bevy::hud::STEALTH_EYE_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
+    ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
     ("sf_ui::sizes", mw_rpg_bevy::player_options::SIZE_TUNABLES),
     ("sf_ui::theme", mw_rpg_bevy::player_options::THEME_TUNABLES),
     ("mw_player_bevy::use_gesture", mw_player_bevy::use_gesture::TUNABLES),
     ("sf_ui::motion", mw_rpg_bevy::feel::MOTION_TUNABLES),
     ("sf_ui::page", mw_rpg_bevy::feel::PAGE_TUNABLES),
     ("sf_ui::scroll", mw_rpg_bevy::feel::SCROLL_TUNABLES),
+    ("sf_ui::turn", mw_rpg_bevy::feel::TURN_TUNABLES),
     ("sf_ui_inventory", mw_rpg_bevy::inventory_ui::INVENTORY_TUNABLES),
     ("sf_combat", sf_combat::ALL_TUNABLES),
     ("mw_combat", mw_combat::ALL_TUNABLES),
@@ -215,7 +217,6 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_controller::mover", sf_controller::MOVER_TUNABLES),
     ("sf_sky::night", sf_sky_bevy::sf_sky::MOON_GLOW_TUNABLES),
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
-    ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

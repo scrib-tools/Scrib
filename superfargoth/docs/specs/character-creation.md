@@ -11,10 +11,14 @@ step by its id: that is Morrowind's census office, with no second system.
 
 Why tabs and not a locked wizard: the choices do not depend on each other, and in Baldur's Gate 3, Cyberpunk and Morrowind the player can go back to earlier choices.
 
+**The name is asked last** (owner 2026-12-23), after the review: the order of the steps is the record file's. Enter in the field goes on to
+Confirm. **It is always asked** (2026-12-23): while a required `text` step was never opened, Confirm leads to its tab, the field in focus, instead of finishing; once it was open,
+Confirm finishes from any tab. A default there is a proposal, not an answer. Other steps open on their default without this, and the quick start (`skip: true`) asks nothing. The look of the screen is being asked again (sheet in `docs/reviews/`).
+
 ## Data (framework records)
 
 - `sf.chargen.flow`: `{ steps: [{ id, title, kind, source, default, required }] }`.
-- Step kinds are the Rust verbs: `text`, `pick_one`, `review`. Later `build` (custom class) and `questionnaire`.
+- Step kinds are the Rust verbs: `text`, `pick_one`, `review`. A form (`build`) and a `questionnaire` are ways to a window's pick (`Way`, `sf_rpg/src/chargen.rs`).
 - `source`: `Options("<group>")` reads `sf.chargen.option` `{ group, name, text, icon, requires, grants }`; `Host("<name>")` asks the
   game's provider for the same option view, so race, class and birthsign records are projected, never copied.
 - `grants` (generic): set or add a stat, raise or tag a skill, learn a source (spell, power, ability), add an item.
@@ -59,6 +63,13 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
    questionnaire, appearance: order in the research.
 
 Slice 3 comes before the feature is called done: a creator whose choice nobody notices is broken.
+
+## Windows instead of tabs (built 2026-12-23, headless only, off)
+
+`show: windows` on the flow asks the same steps in one window after another, in the order of its `windows` (`ChargenWindow`: id, title, steps, size,
+what it says when a pick is missing). `ChargenWalk` (`sf_rpg/src/chargen/walk.rs`) is the stage machine: Done, Back, reopened from the review; `chained` for a
+new game, `scripted` where a script opens each window. The screen is `sf_ui_screens/src/chargen_windows.rs`. Windows that cannot make a character
+(`windows_problem`) are not shown: the tabs are, with a warning. Morrowind's use and what is still to come: `bevyrrowind/docs/specs/chargen-classic.md`.
 
 ## Head and hair (built 2026-12-22, headless only)
 

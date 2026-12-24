@@ -47,11 +47,14 @@ pub struct SetupStepDef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum SetupKind {
-    /// A folder that holds any of these paths, whatever the case of their letters (none given: any folder).
+    /// A folder that holds any of `holds` (none given: any folder), whatever the case of their letters; another one is refused. What it
+    /// lacks of `expects` is only told ([`SetupRun::lacking`]): whether the folder serves without it the work knows, not the step.
     Folder {
         #[serde(default)]
         holds: Vec<String>,
-        /// What a folder without them is told to lack.
+        #[serde(default)]
+        expects: Vec<SetupFile>,
+        /// What a folder without any of `holds` is told to lack.
         #[serde(default)]
         missing: String,
     },
@@ -64,6 +67,19 @@ pub enum SetupKind {
         #[serde(default)]
         stages: Vec<SetupStage>,
     },
+}
+
+/// A path a whole folder has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupFile {
+    pub path: String,
+    /// Only expected beside this path; empty: always.
+    #[serde(default)]
+    pub beside: String,
+    /// What a folder without it is told to lack; empty: the path itself.
+    #[serde(default)]
+    pub missing: String,
 }
 
 /// A stage of a verb's work, as it tells [`Progress::begin`].
@@ -134,9 +150,18 @@ impl From<String> for SetupError {
 type Check = Arc<dyn Fn(&Folders) -> SetupCheck + Send + Sync>;
 type Action = Arc<dyn Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync>;
 
+type Content = Arc<dyn Fn(&Folders) -> Option<String> + Send + Sync>;
+
+#[derive(Clone)]
+struct Verb {
+    check: Check,
+    action: Action,
+    content: Option<Content>,
+}
+
 /// What the host can do, by the names the records use.
 #[derive(Clone, Default)]
-pub struct SetupVerbs(BTreeMap<String, (Check, Action)>);
+pub struct SetupVerbs(BTreeMap<String, Verb>);
 
 impl SetupVerbs {
     /// Verb `name`. The action keeps what it finished, so a second run goes on from there.
@@ -147,7 +172,18 @@ impl SetupVerbs {
         check: impl Fn(&Folders) -> SetupCheck + Send + Sync + 'static,
         action: impl Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync + 'static,
     ) -> Self {
-        self.0.insert(name.to_owned(), (Arc::new(check), Arc::new(action)));
+        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None });
+        self
+    }
+
+    /// What verb `name` works from, in a word that is another one as soon as that changes (a hash); none: not known. Asked after a check, on
+    /// the frame, so it gives what the check found. With it a failure the player starts the game with all the same is not asked for again
+    /// ([`SetupChoices::accepted`]).
+    #[must_use]
+    pub fn made_from(mut self, name: &str, content: impl Fn(&Folders) -> Option<String> + Send + Sync + 'static) -> Self {
+        if let Some(verb) = self.0.get_mut(name) {
+            verb.content = Some(Arc::new(content));
+        }
         self
     }
 }
@@ -159,6 +195,15 @@ pub struct SetupPlace {
     pub path: PathBuf,
     /// Where the host has it from (a store's name); empty: the player's own choice of another day.
     pub origin: String,
+    /// The host was told this very folder (a command line): it comes before the player's choice, and no other is taken in its place.
+    pub given: bool,
+}
+
+impl SetupPlace {
+    /// The host came upon it: neither told nor chosen.
+    fn found(&self) -> bool {
+        !self.given && !self.origin.is_empty()
+    }
 }
 
 /// What the player chose and how far it came, a file of its own.
@@ -170,6 +215,9 @@ pub struct SetupChoices {
     pub skipped: BTreeSet<String>,
     /// Work that began and did not end.
     pub begun: BTreeSet<String>,
+    /// Work that failed and whose failure the player read and started with, and what it was made from ([`SetupVerbs::made_from`]): done, for
+    /// exactly that.
+    pub accepted: BTreeMap<String, String>,
 }
 
 impl SetupChoices {
@@ -193,6 +241,10 @@ pub struct SetupPlan {
     /// The file of [`SetupChoices`]; none: nothing is remembered.
     pub choices: Option<PathBuf>,
     pub rules: EstimateRules,
+    /// What could not be read of the steps, in the reader's words: then nothing is ready, and the player reads why.
+    pub faults: Vec<String>,
+    /// Work that is done is done over: its action looks at everything again.
+    pub again: bool,
 }
 
 /// Why something was refused or failed. Its own text is for logs; a screen words it.
@@ -221,6 +273,9 @@ pub enum SetupReason {
     Lacks(String),
     #[error("the choices' file: {0}")]
     File(String),
+    /// The records of the steps: none, or not all could be read.
+    #[error("the steps' records: {0}")]
+    Records(String),
 }
 
 /// What the player has to know or do now.
@@ -248,6 +303,8 @@ pub enum SetupWhy {
     /// It was stopped, or broke off, on the way.
     Stopped,
     Changed,
+    /// It is done; the player wants it looked over ([`SetupPlan::again`]).
+    Again,
 }
 
 /// The one bar over all the work of a run.
@@ -263,11 +320,19 @@ pub struct SetupNow {
 }
 
 type Checks = BTreeMap<String, Result<SetupCheck, SetupReason>>;
+
+/// What a look at the folders found.
+struct Looked {
+    checks: Checks,
+    /// By the folders' steps ([`lacking`]).
+    lacking: BTreeMap<String, Vec<String>>,
+}
+
 type Outcome = (Result<(), Result<SetupError, String>>, Result<SetupCheck, SetupReason>);
 
 enum Job {
     /// Checks after a choice; the folder with its step, or why not.
-    Look(JoinHandle<Result<Checks, SetupReason>>, Option<(String, PathBuf)>),
+    Look(JoinHandle<Result<Looked, SetupReason>>, Option<(String, PathBuf)>),
     Work(JoinHandle<Outcome>, String),
 }
 
@@ -277,6 +342,7 @@ pub struct SetupRun {
     choices: SetupChoices,
     folders: Folders,
     checks: Checks,
+    lacking: BTreeMap<String, Vec<String>>,
     /// Steps that cannot work as their records are.
     broken: BTreeMap<String, SetupReason>,
     /// The required steps and what they need.
@@ -303,14 +369,22 @@ fn panic_words(panic: &(dyn Any + Send)) -> String {
     words.unwrap_or("?").to_owned()
 }
 
-/// Whether `folder` is what a step looks for.
+/// Whether `folder` can be what a step looks for.
 fn judge(kind: &SetupKind, folder: &Path) -> Result<(), SetupReason> {
-    let SetupKind::Folder { holds, missing } = kind else { return Ok(()) };
+    let SetupKind::Folder { holds, missing, .. } = kind else { return Ok(()) };
     if !folder.is_dir() {
         return Err(SetupReason::NoFolder);
     }
     let right = holds.is_empty() || holds.iter().any(|path| find_in(folder, path).is_some());
     if right { Ok(()) } else { Err(SetupReason::Lacks(missing.clone())) }
+}
+
+/// What `folder` lacks of what a step expects in it, in the record's words.
+fn lacking(kind: &SetupKind, folder: &Path) -> Vec<String> {
+    let SetupKind::Folder { expects, .. } = kind else { return Vec::new() };
+    let there = |path: &str| find_in(folder, path).is_some();
+    let lacks = expects.iter().filter(|file| (file.beside.is_empty() || there(&file.beside)) && !there(&file.path));
+    lacks.map(|file| if file.missing.is_empty() { &file.path } else { &file.missing }.clone()).collect()
 }
 
 fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<SetupCheck, SetupReason>> {
@@ -320,12 +394,17 @@ fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<Setup
     if needs.iter().any(|need| folder(need) && folders.get(need).is_none()) {
         return None;
     }
-    let (check, _) = plan.verbs.0.get(run)?;
-    Some(catch_unwind(AssertUnwindSafe(|| check(folders))).map_err(|panic| SetupReason::Panicked(panic_words(&*panic))))
+    let verb = plan.verbs.0.get(run)?;
+    Some(catch_unwind(AssertUnwindSafe(|| (verb.check)(folders))).map_err(|panic| SetupReason::Panicked(panic_words(&*panic))))
 }
 
-fn check_all(plan: &SetupPlan, folders: &Folders) -> Checks {
-    plan.steps.iter().filter_map(|s| Some((s.id.clone(), check(plan, &s.id, folders)?))).collect()
+fn look_at(plan: &SetupPlan, folders: &Folders) -> Looked {
+    let checks = plan.steps.iter().filter_map(|s| Some((s.id.clone(), check(plan, &s.id, folders)?))).collect();
+    Looked { checks, lacking: lacks(plan, folders) }
+}
+
+fn lacks(plan: &SetupPlan, folders: &Folders) -> BTreeMap<String, Vec<String>> {
+    plan.steps.iter().filter_map(|s| Some((s.id.clone(), lacking(&s.def.kind, folders.get(&s.id)?)))).collect()
 }
 
 impl SetupRun {
@@ -342,6 +421,7 @@ impl SetupRun {
             choices: choices.flatten().unwrap_or_default(),
             folders: Folders::default(),
             checks: Checks::new(),
+            lacking: BTreeMap::new(),
             broken: BTreeMap::new(),
             wanted: BTreeSet::new(),
             state: SetupState::Checking,
@@ -356,6 +436,7 @@ impl SetupRun {
             plan,
         };
         let steps = run.plan.steps.clone();
+        let mut refused = BTreeMap::new();
         for step in &steps {
             if step.def.required {
                 run.want(&step.id);
@@ -364,15 +445,63 @@ impl SetupRun {
                 run.issues.push((step.id.clone(), reason.clone()));
                 run.broken.insert(step.id.clone(), reason);
             }
-            if matches!(step.def.kind, SetupKind::Folder { .. })
-                && let Some(place) = run.places(&step.id).into_iter().find(|p| judge(&step.def.kind, &p.path).is_ok())
-            {
-                run.folders.set(&step.id, place.path);
+            if !matches!(step.def.kind, SetupKind::Folder { .. }) {
+                continue;
+            }
+            // Serves, but not whole: only when no other found place is.
+            let mut partial = None;
+            for place in run.places(&step.id) {
+                match judge(&step.def.kind, &place.path) {
+                    Ok(()) if place.found() && !lacking(&step.def.kind, &place.path).is_empty() => {
+                        partial.get_or_insert(place.path);
+                        continue;
+                    }
+                    Ok(()) => run.folders.set(&step.id, place.path),
+                    Err(reason) if place.given => _ = refused.insert(step.id.clone(), (place.path, reason)),
+                    Err(_) => continue,
+                }
+                partial = None;
+                break;
+            }
+            if let Some(path) = partial {
+                run.folders.set(&step.id, path);
             }
         }
-        run.checks = check_all(&run.plan, &run.folders);
+        run.saw(look_at(&run.plan, &run.folders));
         run.settle();
+        if let SetupState::Folder { step, refused: why } = &mut run.state {
+            *why = refused.remove(step);
+        }
         run
+    }
+
+    fn saw(&mut self, looked: Looked) {
+        self.checks = self.not_left_open(looked.checks);
+        self.lacking = looked.lacking;
+    }
+
+    /// A check knows what is there, not whether the work came to its end: done, but failed or broken off before
+    /// ([`SetupChoices::begun`]), or to be done over, is work to do that the game can run without. A failure the player knows is none.
+    fn not_left_open(&self, mut checks: Checks) -> Checks {
+        for (step, check) in &mut checks {
+            let left_open = self.plan.again || self.choices.begun.contains(step);
+            match check {
+                Ok(SetupCheck::Done) if left_open => *check = Ok(SetupCheck::Changed { usable: true }),
+                Ok(SetupCheck::Changed { usable: true }) if !left_open => {
+                    let accepted = self.choices.accepted.get(step);
+                    if accepted.is_some() && accepted == self.made_from(step).as_ref() {
+                        *check = Ok(SetupCheck::Done);
+                    }
+                }
+                _ => {}
+            }
+        }
+        checks
+    }
+
+    fn made_from(&self, step: &str) -> Option<String> {
+        let Some(SetupKind::Work { run, .. }) = self.step(step).map(|s| &s.def.kind) else { return None };
+        self.plan.verbs.0.get(run)?.content.as_ref()?(&self.folders)
     }
 
     fn want(&mut self, step: &str) {
@@ -420,6 +549,12 @@ impl SetupRun {
         &self.folders
     }
 
+    /// What the folder of `step` lacks of what a whole one has, as of the last look at it. It is taken all the same.
+    #[must_use]
+    pub fn lacking(&self, step: &str) -> &[String] {
+        self.lacking.get(step).map_or(&[], Vec::as_slice)
+    }
+
     /// The bar, as of the last [`Self::poll`].
     #[must_use]
     pub fn now(&self) -> &SetupNow {
@@ -431,11 +566,12 @@ impl SetupRun {
         (self.plan.rules, self.estimator.rules) = (rules, rules);
     }
 
-    /// Where the folder of `step` was looked for: the player's own choice first.
+    /// Where the folder of `step` was looked for: what the host was given, the player's own choice, the rest.
     #[must_use]
     pub fn places(&self, step: &str) -> Vec<SetupPlace> {
-        let own = self.choices.folders.get(step).map(|path| SetupPlace { step: step.into(), path: path.clone(), origin: String::new() });
-        own.into_iter().chain(self.plan.places.iter().filter(|p| p.step == step).cloned()).collect()
+        let own = self.choices.folders.get(step).map(|path| SetupPlace { step: step.into(), path: path.clone(), origin: String::new(), given: false });
+        let of = |given: bool| self.plan.places.iter().filter(move |p| p.step == step && p.given == given).cloned();
+        of(true).chain(own).chain(of(false)).collect()
     }
 
     /// What is wrong with the records or the choices' file since the last call, by step.
@@ -469,20 +605,31 @@ impl SetupRun {
 
     /// Everything the game cannot do without is there.
     fn usable(&self) -> bool {
+        if self.no_steps().is_some() {
+            return false;
+        }
         let usable = |id: &String| self.done(id) || self.checks.get(id) == Some(&Ok(SetupCheck::Changed { usable: true }));
         self.wanted.iter().all(usable)
     }
 
     fn failed(&self, step: &str, reason: SetupReason) -> SetupState {
         let usable = self.usable();
-        SetupState::Failed { step: step.into(), reason, usable, skip: !usable && !self.wanted.contains(step) }
+        SetupState::Failed { step: step.into(), reason, usable, skip: !usable && !step.is_empty() && !self.wanted.contains(step) }
     }
 
     fn settle(&mut self) {
         self.state = self.next();
     }
 
+    fn no_steps(&self) -> Option<SetupReason> {
+        let fault = self.plan.faults.first().cloned();
+        fault.or_else(|| self.plan.steps.is_empty().then(|| "none".to_owned())).map(SetupReason::Records)
+    }
+
     fn next(&self) -> SetupState {
+        if let Some(reason) = self.no_steps() {
+            return self.failed("", reason);
+        }
         if let Some((step, reason)) = self.broken.iter().find(|(step, _)| self.wanted.contains(*step)) {
             return self.failed(step, reason.clone());
         }
@@ -505,7 +652,7 @@ impl SetupRun {
         let why = if self.stopped || work.iter().any(|id| self.choices.begun.contains(id)) {
             SetupWhy::Stopped
         } else if work.iter().any(changed) {
-            SetupWhy::Changed
+            if self.plan.again { SetupWhy::Again } else { SetupWhy::Changed }
         } else {
             SetupWhy::Never
         };
@@ -518,9 +665,17 @@ impl SetupRun {
         }
     }
 
+    /// The folders the failed step works with, by their steps: another one may be what it lacks.
+    #[must_use]
+    pub fn failed_folders(&self) -> Vec<String> {
+        let SetupState::Failed { step, .. } = &self.state else { return Vec::new() };
+        let Some(SetupKind::Work { needs, .. }) = self.step(step).map(|s| &s.def.kind) else { return Vec::new() };
+        needs.iter().filter(|need| self.folders.get(need).is_some()).cloned().collect()
+    }
+
     /// Another folder for `step` is wanted, though it has one.
     pub fn change_folder(&mut self, step: &str) {
-        if matches!(self.state, SetupState::Ready { .. }) && self.step(step).is_some_and(|s| matches!(s.def.kind, SetupKind::Folder { .. })) {
+        if matches!(self.state, SetupState::Ready { .. } | SetupState::Failed { .. }) && self.step(step).is_some_and(|s| matches!(s.def.kind, SetupKind::Folder { .. })) {
             self.state = SetupState::Folder { step: step.into(), refused: None };
         }
     }
@@ -537,6 +692,8 @@ impl SetupRun {
     pub fn take_folder(&mut self, folder: impl Into<PathBuf>) {
         let SetupState::Folder { step, .. } = &self.state else { return };
         let (step, mut folder) = (step.clone(), folder.into());
+        // Kept for later starts, which may begin somewhere else.
+        folder = std::path::absolute(&folder).unwrap_or(folder);
         let Some(kind) = self.step(&step).map(|s| s.def.kind.clone()) else { return };
         let (plan, mut folders, chosen) = (self.plan.clone(), self.folders.clone(), folder.clone());
         self.look(Some((step.clone(), chosen)), move || {
@@ -545,11 +702,11 @@ impl SetupRun {
             }
             judge(&kind, &folder)?;
             folders.set(step, folder);
-            Ok(check_all(&plan, &folders))
+            Ok(look_at(&plan, &folders))
         });
     }
 
-    fn look(&mut self, folder: Option<(String, PathBuf)>, look: impl FnOnce() -> Result<Checks, SetupReason> + Send + 'static) {
+    fn look(&mut self, folder: Option<(String, PathBuf)>, look: impl FnOnce() -> Result<Looked, SetupReason> + Send + 'static) {
         self.state = SetupState::Checking;
         match Builder::new().name("setup check".into()).spawn(look) {
             Ok(handle) => self.job = Some(Job::Look(handle, folder)),
@@ -573,18 +730,25 @@ impl SetupRun {
             return self.begin(work);
         }
         let (plan, folders) = (self.plan.clone(), self.folders.clone());
-        self.look(None, move || Ok(check_all(&plan, &folders)));
+        self.look(None, move || Ok(look_at(&plan, &folders)));
     }
 
-    /// Starts the game as it is, where [`SetupState`] allows it. Optional work never done is not asked for again.
+    /// Starts the game as it is, where [`SetupState`] allows it. Optional work never done is not asked for again, nor is a failure, as long
+    /// as the work would be made from the same ([`SetupChoices::accepted`]).
     pub fn start_without(&mut self) {
-        match self.state {
+        match &self.state {
             SetupState::Ready { without: true, .. } => {
                 let never: Vec<_> = self.to_do(None).into_iter().filter(|id| self.checks.get(id) == Some(&Ok(SetupCheck::Missing))).collect();
                 self.choices.skipped.extend(never);
                 self.remember();
             }
-            SetupState::Failed { usable: true, .. } => {}
+            SetupState::Failed { step, usable: true, .. } => {
+                if let Some(content) = self.made_from(step) {
+                    self.choices.begun.remove(step);
+                    self.choices.accepted.insert(step.clone(), content);
+                    self.remember();
+                }
+            }
             _ => return,
         }
         self.state = SetupState::Finished { complete: false };
@@ -630,7 +794,7 @@ impl SetupRun {
             }
         }
         self.estimator = Estimator::new(stages, self.plan.rules);
-        self.choices.folders.extend(self.folders.0.clone());
+        self.plan.again = false;
         (self.queue, self.past, self.now, self.stopped) = (work, Vec::new(), SetupNow::default(), false);
         self.work_on();
     }
@@ -638,8 +802,9 @@ impl SetupRun {
     fn work_on(&mut self) {
         let Some(id) = self.queue.pop_front() else { return self.settle() };
         let Some(SetupKind::Work { run, .. }) = self.step(&id).map(|s| &s.def.kind) else { return self.settle() };
-        let Some((_, action)) = self.plan.verbs.0.get(run).cloned() else { return self.settle() };
+        let Some(Verb { action, .. }) = self.plan.verbs.0.get(run).cloned() else { return self.settle() };
         self.choices.begun.insert(id.clone());
+        self.choices.accepted.remove(&id);
         self.remember();
         self.progress = Progress::default();
         self.now.step.clone_from(&id);
@@ -679,10 +844,9 @@ impl SetupRun {
         }
     }
 
-    fn looked(&mut self, looked: Result<Checks, SetupReason>, folder: Option<(String, PathBuf)>) {
+    fn looked(&mut self, looked: Result<Looked, SetupReason>, folder: Option<(String, PathBuf)>) {
         match (looked, folder) {
-            (Ok(checks), folder) => {
-                self.checks = checks;
+            (Ok(looked), folder) => {
                 if let Some((step, mut folder)) = folder {
                     if folder.is_file() {
                         folder.pop();
@@ -692,6 +856,7 @@ impl SetupRun {
                     self.folders.set(step, folder);
                     self.remember();
                 }
+                self.saw(looked);
                 self.settle();
             }
             (Err(reason), Some((step, folder))) => self.state = SetupState::Folder { step, refused: Some((folder, reason)) },
@@ -704,7 +869,9 @@ impl SetupRun {
         let ended = self.progress.snapshot().finished;
         self.past.extend(ended.into_iter().map(|stage| StageDone { id: format!("{step}/{}", stage.id), ..stage }));
         let done = check == Ok(SetupCheck::Done);
-        if done {
+        // What failed or was stopped stays begun, whatever its check says: it may keep what it has before it tells.
+        let check = if done && result.is_err() { Ok(SetupCheck::Changed { usable: true }) } else { check };
+        if done && result.is_ok() {
             self.choices.begun.remove(step);
             self.remember();
         }
@@ -721,6 +888,10 @@ impl SetupRun {
             (Err(Err(panic)), _) => Some(SetupReason::Panicked(panic)),
         };
         self.checks.insert(step.into(), check);
+        if reason.is_some() {
+            // What was missing may have come meanwhile.
+            self.lacking = lacks(&self.plan, &self.folders);
+        }
         match reason {
             Some(reason) => self.state = self.failed(step, reason),
             None if stopping => {

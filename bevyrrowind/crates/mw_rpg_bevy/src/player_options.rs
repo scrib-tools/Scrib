@@ -15,6 +15,8 @@ pub use sf_ui::BACKDROP_TUNABLES;
 pub use sf_ui::progress::PROGRESS_TUNABLES;
 /// The tunables of the main menu, for the game catalog.
 pub use sf_ui::MAIN_MENU_TUNABLES;
+/// The tunables of the first start's bar and time left, for the game catalog.
+pub use sf_ui::progress::PROGRESS_TUNABLES;
 /// The tunables of the theme, for the game catalog.
 pub use sf_ui::{SIZE_TUNABLES, THEME_TUNABLES};
 
@@ -112,7 +114,7 @@ mod tests {
 
     use super::*;
 
-    /// Every row names a tunable within its range, has its words, and the player's choice reaches the inventory's cells.
+    /// Every row but an action names a tunable within its range, has its words, and the player's choice reaches the inventory's cells.
     #[test]
     fn the_item_size_option_reaches_the_grid() {
         let mut app = App::new();
@@ -134,7 +136,8 @@ mod tests {
         app.update();
         let words = mw_base::GAME.text("l10n/en/bevyrrowind.ftl");
         for d in registry().settings().filter(|d| d.source.is_some()) {
-            assert!(app.world().resource::<Tunables>().id(d.id.as_str()).is_some(), "{}", d.id.as_str());
+            let tunable = app.world().resource::<Tunables>().id(d.id.as_str()).is_some();
+            assert_eq!(tunable, d.def.kind != sf_ui::records::SettingKind::Action, "{}", d.id.as_str());
             for key in [Some(&d.def.label), d.def.description.as_ref()].into_iter().flatten() {
                 assert!(words.contains(&format!("\n{key} = ")), "{key}");
             }

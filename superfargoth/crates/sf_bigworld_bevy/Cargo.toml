@@ -38,6 +38,9 @@ sf_bigworld.workspace = true
 # main pass.
 sf_lod.workspace = true
 sf_lod_bevy.workspace = true
+# A tree's model: its cooked levels, the LOD distance rule, its meshes.
+sf_model.workspace = true
+sf_model_bevy.workspace = true
 # WorldPos: the origin the near trees' slots are placed from.
 sf_coords.workspace = true
 # DiagCounters: `bigworld/*`.

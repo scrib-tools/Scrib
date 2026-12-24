@@ -20,7 +20,8 @@
 //!   ([`mw_combat::ranged`]).
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
 //!   ([`StruckByShot`]), a tick later, a creature as soon as its rig's sheet is built. One that is none after
-//!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot.
+//!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot;
+//!   what the world stopped may stay there ([`crate::shot_stick`]).
 //! - **Look**: [`crate::shot_look`].
 //! - **Clear**: another place or a load ends every flight ([`crate::cast::bolts`] sends it), and with them what waits to land.
 
@@ -36,6 +37,7 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_combat::ranged;
 use mw_combat::weapon_classes::WeaponClass;
 use mw_game_core::player::PlayerBody;
+use mw_interaction::LooseItem;
 use mw_player_bevy::combat::{ArmedClass, CombatTuning, ModernRules, PlayerCombat, ReadiedShot, Stance, Wielded, withhold_shot};
 use mw_player_bevy::defense::{DefenseRecords, attack_stats, type_word, weapon_stats};
 use mw_player_bevy::fighter_arms::{self, Quiver};
@@ -56,16 +58,18 @@ use sf_combat_bevy::projectile::{ClearProjectiles, LaunchProjectile, ProjectileE
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, LandShot, ShotReleased};
 use sf_controller::forward;
 use sf_records::RecordId;
-use sf_rpg::ActorKey;
+use sf_rpg::{ActorKey, Attrs, InventoryError, Loadout, StackId};
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::Toasts;
 use tes3::esp::Weapon;
 
 use crate::body_loot::body_store;
+use crate::breakable::loose_of;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::shot_look::LeftHand;
+use crate::shot_stick::{Spent, Stopping};
 
 /// The live values of `mw.combat.ranged.promote_wait_s`, `mw.combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -91,6 +95,8 @@ pub struct Flying {
     pub shot: Shot,
     pub by: Entity,
     pub ammo: RecordId,
+    /// What of it stays where the world stops it.
+    pub spent: Spent,
 }
 
 /// A hit on its way to the combat step, and the ticks it has waited for its body to become a fighter.
@@ -129,6 +135,7 @@ impl ShotsInFlight {
 /// Registers the arrows ([`crate::item_use::add`] calls it). They fly where `SfProjectilePlugin` runs.
 pub(crate) fn add(app: &mut App) {
     crate::shot_look::add(app);
+    crate::shot_stick::add(app);
     app.init_resource::<ShotSettings>()
         .init_resource::<ShotAimSettings>()
         .init_resource::<ShotsInFlight>()
@@ -300,7 +307,7 @@ impl Making<'_, '_> {
         self.shooters.get(who).is_ok_and(|s| s.6)
     }
 
-    /// The flight and what it lands, its token still 0, and the class that shot it; the reason when there is none.
+    /// The flight and what it lands, its token still 0 and its piece not taken yet, and the class that shot it; the reason when there is none.
     fn shot(&self, r: &ShotReleased) -> Result<(Launch, Flying, &WeaponClass), &'static str> {
         let (character, body, combatant, wielded, readied, link, player) = self.shooters.get(r.who).map_err(|_| "its shooter holds nothing")?;
         let ammo = readied.ammo.as_ref().ok_or("no ammunition left")?;
@@ -319,13 +326,22 @@ impl Making<'_, '_> {
         let (sin, cos) = command.view.pitch.sin_cos();
         let from = self.aim.muzzle(body);
         let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.flights.settings.min_point_m);
+        let spent = Spent { impact: spec.impact.clone(), radius: spec.radius, piece: None };
         let launch = Launch { token: 0, owner: character.id, spec, from, vel: dir * speed, burst_m: 0.0 };
-        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }, class))
+        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone(), spent }, class))
     }
 }
 
 /// An NPC's ammunition, and whose store it comes from if it has a place in the world.
 type Supplied = (&'static mut Quiver, Option<(&'static CharacterPlacement, &'static Character)>);
+
+/// Takes one `ammo` out of `loadout`: the piece as it lies in the world later, `None` when it cannot ([`loose_of`]).
+pub(crate) fn take_piece(loadout: &mut Loadout, ammo: &RecordId) -> Result<Option<LooseItem>, InventoryError> {
+    let said: Vec<(StackId, Attrs)> = loadout.inventory().stacks().iter().filter(|s| s.item == *ammo).map(|s| (s.id, s.attrs.clone())).collect();
+    let taken = loadout.remove(ammo, 1)?;
+    let from = said.iter().find(|(id, _)| taken.iter().any(|(t, _)| t == id));
+    Ok(from.and_then(|(_, attrs)| loose_of(attrs, 1)))
+}
 
 /// Launches what a shooter let go and spends the piece (module docs, "Launch").
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -345,17 +361,22 @@ fn loose(
         return;
     }
     for r in released.read() {
-        let made = making.shot(r).and_then(|(launch, flying, class)| {
+        let made = making.shot(r).and_then(|(launch, mut flying, class)| {
             if making.is_player(r.who) {
-                let loadout = &mut rpg.as_mut().ok_or("the player carries nothing in this run")?.state.pc.loadout;
-                let stack = loadout.slot(supply(class).id()).ok_or("nothing in its ammunition's slot")?;
-                loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
+                let rpg = rpg.as_mut().ok_or("the player carries nothing in this run")?;
+                let stack = rpg.state.pc.loadout.slot(supply(class).id()).ok_or("nothing in its ammunition's slot")?;
+                // What its script remembers has no place in a thing that was shot.
+                let remembers = rpg.stack_memory(stack).is_some();
+                let taken = rpg.state.pc.loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
+                flying.spent.piece = loose_of(&taken.attrs, 1).filter(|_| !remembers);
             } else {
                 let (mut quiver, placed) = quivers.get_mut(r.who).map_err(|_| "it carries no ammunition")?;
-                if let (Some(rpg), Some((placement, Character::Record { kind, id, .. }))) = (rpg.as_mut(), placed) {
+                flying.spent.piece = if let (Some(rpg), Some((placement, Character::Record { kind, id, .. }))) = (rpg.as_mut(), placed) {
                     let store = body_store(&mut rpg.state, &making.flights.records.0, ActorKey(placement.0.0), kind, id);
-                    store.loadout.remove(&quiver.ammo, 1).map_err(|_| "its store has no such ammunition")?;
-                }
+                    take_piece(&mut store.loadout, &quiver.ammo).map_err(|_| "its store has no such ammunition")?
+                } else {
+                    loose_of(&Attrs::new(), 1)
+                };
                 quiver.left = quiver.left.saturating_sub(1);
             }
             if class.own_ammo {
@@ -383,16 +404,22 @@ pub(crate) fn land(
     mut clears: MessageReader<ClearProjectiles>,
     mut shots: ResMut<ShotsInFlight>,
     fighters: Query<(), With<Combatant>>,
+    mut stopping: Stopping,
 ) {
-    if clears.read().count() > 0 {
+    let cleared = clears.read().count() > 0;
+    if cleared {
+        stopping.clear();
         for l in shots.landing.drain(..) {
             commands.entity(l.hit.defender).try_remove::<StruckByShot>();
         }
     }
     for end in ended.read() {
         // Not an arrow's: whoever launched it answers for it.
-        let Some(Flying { shot, by, ammo }) = shots.by_token.remove(&end.ended.token) else { continue };
+        let Some(Flying { shot, by, ammo, spent }) = shots.by_token.remove(&end.ended.token) else { continue };
         info!("shot: {ammo} ends: {:?}", end.ended.end);
+        if !cleared {
+            stopping.stop(&ammo, spent, &end.ended);
+        }
         let Some(defender) = end.hit.filter(|_| matches!(end.ended.end, End::Character(_))) else { continue };
         if !fighters.contains(defender) {
             commands.entity(defender).try_insert(StruckByShot);

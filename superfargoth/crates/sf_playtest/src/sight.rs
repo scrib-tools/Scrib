@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use glam::{DVec3, Vec2, Vec3};
 use sf_action::{CharacterId, ClassSet, LockRequest, Tick, ViewDir};
 
-use crate::{Screen, Spot};
+use crate::{Progress, Screen, Spot};
 
 /// What the test player knows this tick. Whoever fills it puts in only what a person could see.
 #[derive(Clone, Debug, Default)]
@@ -50,6 +50,8 @@ pub trait Eyes {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Me {
     pub alive: bool,
+    /// Their body lies dead. Neither this nor `alive`: there is no body yet, as after a load.
+    pub dead: bool,
     /// Their feet in the world, m.
     pub at: DVec3,
     /// Where the view points.
@@ -57,6 +59,16 @@ pub struct Me {
     /// The game has a lock-on.
     pub can_lock: bool,
     pub locked: Option<CharacterId>,
+}
+
+impl Me {
+    /// What a verb of the body answers while there is none to move: dead, or not there yet.
+    pub(crate) fn unable(&self) -> Option<Progress> {
+        if self.dead {
+            return Some(Progress::Failed("the player died".to_owned()));
+        }
+        (!self.alive).then_some(Progress::Going)
+    }
 }
 
 /// Someone in view.

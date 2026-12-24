@@ -318,7 +318,7 @@ pub(crate) fn scan_resident<M: Material>(
     if specimens.is_empty() {
         return;
     }
-    if let Some(precache) = precache {
+    if let Some(precache) = precache.filter(|p| p.is_rendered()) {
         precache.request(specimens, RESIDENT_TAG);
     }
 }

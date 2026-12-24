@@ -1042,6 +1042,12 @@ impl Streaming {
         self.pending.len()
     }
 
+    /// Whether [`Self::spawn_when_ready`] queued `id` and it still waits: its entity is yet to come, and would come even if the
+    /// overlay forgot the placement now.
+    pub fn is_pending_spawn(&self, id: PlacementId) -> bool {
+        self.pending.iter().any(|p| p.placement.placement.id == id)
+    }
+
     /// How `ws` is cut into streaming cells (the default grid until it is registered): the cell a
     /// new placement's position falls in, for [`Self::spawn_when_ready`].
     pub fn partition(&self, ws: &WorldspaceId) -> Partition {

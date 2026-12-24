@@ -45,7 +45,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   (one presentation path).
 - **Spec** (content record kind `Projectile`): `ProjectileSpec { radius, speed: (min, max) /* by strength */,
   gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m), surfaces: {name: Impact}, keep),
-  on_block: Break | Drop, visual: TagId }`. `impact` is built as data (`Impacts`), the game does not act on it yet; bounce is later.
+  on_block: Break | Drop, visual: TagId }`. `impact` is built (`Impacts`; what is left: `sf_combat::stuck`); bounce is later.
 - **Integrate** per fixed tick (dt = 1/60), semi-implicit Euler in this order: `vel += (g × gravity_scale − drag × |vel| ×
   vel) × dt; p1 = p0 + vel × dt`. One segment per tick is exact enough: a parabola's sagitta over one tick is `g dt² / 8`
   = 0.34 mm, and the segment covers the full displacement, so nothing tunnels at any speed (100 m/s = 1.67 m per tick).
@@ -56,12 +56,12 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **World**: `PhysicsWorld::probe(STATIC | TERRAIN | PROP | RAGDOLL).cast(&ProbeQuery::sphere(p0, dir, len, radius))`,
   composed with `TerrainProbe` through `Nearest` (physics.md "Queries: `PhysicsProbe`"); `GroundHit.surface` picks the
   impact, `GroundHit.body` names a prop or a corpse. No new query API.
-- **Fate** (read in step 8 from the contact's `Outcome`): landed → `on_impact` (Stick to the hit shape's joint at
+- **Fate** (read in step 8 from the contact's `Outcome`): landed → `impact` (Stick to the hit shape's joint at
   `(joint, local offset)`, Break, Burst); `guarded` → `on_block`; i-framed → the defender joins `passed`, the projectile flies
   on and may still take a world hit behind it this tick; world hit → the surface's impact (stone breaks, wood sticks, the
   content's table), a prop also gets a C14 contact and an impulse through `sf_physics` (host). Out of `life_s`, beyond the
   active physics world or its cell unloaded → `Expired`.
-- **Stuck**: a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
+- **Stuck** (in the world: built otherwise, without a `StuckSet`, see "Stick" under C8a below; this is the plan for bodies): a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
   | Body { body, local }, spec, since)`). Joint anchors follow the hurt shape, and a ragdoll follows the same shapes
   (character-shapes "one source"), so an arrow stays in the corpse. Caps: `max_stuck` per world and `max_stuck_per_body`,
   oldest removed first; `stuck_life_s`; despawned with its cell; not saved. The adapter may turn a stuck or dropped
@@ -83,7 +83,15 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   is what is left of it (left out: nothing, so spells stay as they are; in what moves a stick falls; `keep` = share not lost).
 - **Stick, the physics half** (same day): no `StuckSet`. What sticks will be an ordinary item placement without a `physics` blob: 8 cm deep in a wall it stays to the millimetre,
   asleep and through an engine wake; touched, it falls and is saved where it fell. The overlay word `physics.small` puts it on `DEBRIS`, so
-  feet and later shots pass it. Next: the game places it (`docs/research/arrows-stick-and-sound-plan-2026-12-23.md` section D).
+  feet and later shots pass it.
+- **Stick, the thing that is left** (2026-12-24, decided by the agents, owner to confirm): `sf_combat::stuck`. `Rest::of` gives the tip: the point the sphere touched
+  (`at - normal * radius`) plus `depth_m` along the flight, so no angle makes it float; what falls starts at the sphere's centre. `Rest::origin(front)` places a model by the
+  measured distance from its origin to its tip. `over_cap` picks the first ones over a cap, never one whose entity is still to come (`Streaming::is_pending_spawn`, `in_flight`).
+  The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `mw.combat.ranged.stick.{enabled,max}` (on under
+  `mw.combat.ranged.enabled`, which is off; 64). Not yet: arrows in bodies (plan A5), a breakable or door that goes from under one.
+- **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`mw_rpg_bevy/src/flight_look.rs` `HeldLooks`). It
+  stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
+  goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
@@ -218,7 +226,9 @@ game sheet draws yet and nothing launches a shot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).
-Gravity and floor come from a secondary source, a Skyrim reimplementation (github.com/Ggargur/skyforge/pull/128); no statement by the developers was found.
+Gravity and floor come from a secondary source, a Skyrim reimplementation (github.com/Ggargur/skyforge/pull/128, opened 2026-12-24: 3600 units/s, gravity 0.35 read from the game's
+data, 35 % damage at the least draw); no statement by the developers was found. A second one (github.com/jjgroenendijk/opensky/pull/2374, same day)
+has a weak shot also fall faster: speed 0.2 + 0.8 x power, gravity from 1.75 down to the arrow's own. Ours falls alike at every draw.
 
 - **Draw / charge**: as built above; released before `min`: no shot, ammo kept. `Dodge` or sheathing cancels the draw. `Guard` does not: it will aim (S4).
 - **Muzzle**: the release socket's baked track at the release tick (deterministic, like blades), never the evaluated pose.
@@ -286,7 +296,7 @@ Not built: `AreaSpec` as a record, `AtPoint`, `OnSelf`, `Contact`s of an area (c
 - **Small vs big** (owner Q3): `MoveSpec.move_scale` (small `cast.small_walk_scale`, big 0); which spells are big is the
   adapter's (combat-adapter.md, C0d).
 - **Interruption**: the cast move's windup carries `Armor(scale)` (cast armour, combat.md "Poise"); a poise break inside it
-  cancels the cast before release: no `Cast` op, no cost (DD2: stagger interrupts the chant); after release it is spent.
+  cancels the cast before release: no `Cast` op, no cost (DD2: stagger interrupts the chant; not sourced); after release it is spent.
 
 ## The effects contract (`EffectRequest::Launch`)
 
@@ -394,7 +404,7 @@ Designed in C14, not here.
 - Hit row: `source` as above; `MoveSpec { …, draw: Option<Draw>, move_scale: f32 /* 1 */ }`; window kind `Release`.
 - `Contact.defender_state.allied: bool`; `Outcome.deliver: bool`; `Command.aim: Option<WorldPos>`; `ActionClass::Cast`.
 - Content records: `ProjectileSpec`, `AreaSpec`, `BeamSpec` (RON, patchable), keyed `ProjectileKey`, `AreaKey`, `BeamKey`.
-- Host state: `ProjectileSet`, `StuckSet`, `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
+- Host state: `ProjectileSet`, `StuckSet` (bodies only, not built), `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
   muzzle, aim, tick }`.
 - Functions: `delivery::step(&DeliveryCtx, &mut ProjectileSet, &mut StuckSet, probe: &dyn GroundProbe, shapes:
   &PosedShapes, out: &mut DeliveryOut)`, `delivery::area(&AreaSpec, centre, …) -> SmallVec<[Contact; 8]>`,
@@ -466,14 +476,14 @@ already share. So: our own Bevy-free module in `sf_combat`, on existing query an
 
 | Technique | Industry | Ours |
 |---|---|---|
-| Delivery × effect | Skyrim CK: delivery Self / Contact / Aimed / Target Actor / Target Location; projectile types Missile, Lobber, Beam, Flame, Cone, Arrow [CK]; ER, DD2 the same split [M] | match (`Sweep/Cone` touch, `Projectile`, `Beam`, `Area` at impact, point or self; effects separate) |
+| Delivery × effect | Skyrim CK: delivery Self / Contact / Aimed / Target Actor / Target Location; projectile types Missile, Lobber, Beam, Flame, Cone, Arrow [CK] (not sourced); ER, DD2 the same split (not sourced) | match (`Sweep/Cone` touch, `Projectile`, `Beam`, `Area` at impact, point or self; effects separate) |
 | Projectile movement | UE `UProjectileMovementComponent`: speed, gravity scale, bounce, homing, sub-stepped sweeps of its collider [Epic] | match (one exact segment per fixed tick); homing behind (open) |
 | Ability carries the effect | UE GAS: ability spawns a projectile holding a `GameplayEffectSpec`, applied on hit [Epic] | match (`Delivery` payload, `Inflict` on landing) |
-| Camera-to-focus aim | UE Lyra ranged weapons trace along the camera ray from the weapon's depth, not from muzzle to hit point (readyplayerme/Lyra-Sample, secondary) | match (over-shoulder, 1P) |
-| Stuck arrows | Skyrim: arrows stick in actors and world, recoverable [M] | match (bone anchors, caps; recovery adapter's) |
-| Cast over locomotion, interrupt | ER, Skyrim: upper-body casts, slowed; DD2: stagger breaks the chant [M] | match (owner Q3; cast armour) |
-| Morrowind reference | OpenMW `apps/openmw/mwworld/projectilemanager.cpp`: magic bolts and fired/thrown projectiles, speeds from GMSTs (`fProjectileMinSpeed`/`MaxSpeed`, `fThrownWeapon*`, `fTargetSpellMaxSpeed`) [M] | match for the classic mapping (adapter, cite file + commit at C8a; effects.md pins `ca5e2576`) |
-| AI lead | Doom/Halo-style lead with accuracy by skill and target speed [M] | match (delayed trace, C6c error) |
+| Camera-to-focus aim | UE Lyra ranged weapons trace along the camera ray from the weapon's depth, not from muzzle to hit point (readyplayerme/Lyra-Sample, secondary, opened 2026-12-24) | match (over-shoulder, 1P) |
+| Stuck arrows | Skyrim: arrows stick in actors and world, recoverable (not sourced) | match (bone anchors, caps; recovery adapter's) |
+| Cast over locomotion, interrupt | ER, Skyrim: upper-body casts, slowed; DD2: stagger breaks the chant (not sourced) | match (owner Q3; cast armour) |
+| Morrowind reference | OpenMW `apps/openmw/mwworld/projectilemanager.cpp`: magic bolts (speed from `fTargetSpellMaxSpeed`) and fired/thrown projectiles, whose speeds come from `apps/openmw/mwrender/weaponanimation.cpp` `releaseArrow` (`fProjectileMinSpeed`/`MaxSpeed`, `fThrownWeapon*`); read at ca5e2576, 2026-12-24 | match for the classic mapping (adapter, cite file + commit at C8a; effects.md pins `ca5e2576`) |
+| AI lead | Doom/Halo-style lead with accuracy by skill and target speed (not sourced) | match (delayed trace, C6c error) |
 
 ## Build plan
 
@@ -487,9 +497,9 @@ Rows, depends and verification: combat roadmap Stage 5 and C14 in Stage 6.
 
 ## Open questions
 
-1. Homing and piercing projectiles (Skyrim-style seekers, ER piercing bolts): fields on `ProjectileSpec` when content asks.
-2. Deflecting projectiles with a parry (Sekiro): projectile rows default `NoParry`; a deflect fate later.
-3. Saving stuck and flying projectiles: not saved (dropped on load, Skyrim resets cells); revisit if players complain.
+1. Homing and piercing projectiles (Skyrim-style seekers, ER piercing bolts; not sourced): fields on `ProjectileSpec` when content asks.
+2. Deflecting projectiles with a parry (Sekiro; not sourced): projectile rows default `NoParry`; a deflect fate later.
+3. Saving stuck and flying projectiles: not saved (dropped on load, Skyrim resets cells; not sourced); revisit if players complain.
 4. Magnitude falloff for area effects: needs an `Inflict` scale in `sf_effects` (E5), not taken by default (OpenMW).
 5. Which Morrowind spells are "big" (rooted), ammo recovery chance, bolt speeds per school: C0d (combat-adapter.md).
 6. Host fast-forward of client-fired projectiles and its cap: C0e (net.md "Hit authority").

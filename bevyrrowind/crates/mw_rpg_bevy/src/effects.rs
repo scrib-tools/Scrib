@@ -593,6 +593,18 @@ pub mod test_records {
         shared
     }
 
+    /// [`spell_db`] with what a player can be: [`CASTER_RACE`], good at hand-to-hand (+7), and [`CASTER_CLASS`], good at nothing.
+    pub fn people_db() -> Arc<RecordDb> {
+        let mut shared = spell_db(&[]);
+        let db = Arc::get_mut(&mut shared).expect("not shared yet");
+        let src = db.add_source("people", &[]);
+        let mut race = Race { id: CASTER_RACE.into(), name: "Reed Folk".into(), ..Default::default() };
+        (race.data.skill_bonuses.skill_0, race.data.skill_bonuses.bonus_0) = (SkillId::HandToHand, 7);
+        db.define(src, RecordId::new(CASTER_RACE), race).expect("race");
+        db.define(src, RecordId::new(CASTER_CLASS), Class { id: CASTER_CLASS.into(), name: "Weaver".into(), ..Default::default() }).expect("class");
+        shared
+    }
+
     /// [`spell_db`] plus the shipped groups of the magic window and `more`.
     pub fn magic_db(more: impl IntoIterator<Item = Spell>) -> Arc<RecordDb> {
         let mut shared = build(&[], true);

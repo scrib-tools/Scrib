@@ -214,7 +214,8 @@ impl OptionsScreen {
     /// The questions follow what they ask about: "keep?" is up exactly while the store has
     /// values on trial (`left`: the seconds), "leave?" goes with the last staged row, "reset?"
     /// with the last thing to reset.
-    pub(super) fn follow_trial(&mut self, left: Option<f64>) {
+    pub(super) fn follow_trial(&mut self, left: Option<f64>) -> bool {
+        let (asking, focus) = (self.asking, self.focus.clone());
         match (self.asking, left) {
             (Some(Ask::Keep), None) => {
                 self.asking = None;
@@ -231,6 +232,7 @@ impl OptionsScreen {
             (Some(Ask::Reset), None) if !self.can_reset() => self.close_reset(),
             _ => {}
         }
+        self.asking != asking || self.focus != focus
     }
 
     /// The text of the two-answer question (reset, leave), then of the keep question; empty:
