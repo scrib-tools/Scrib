@@ -162,9 +162,14 @@ def rows():
     for name, row, sign in (
         ('character', 'Character', ['Attributes', 'Strength']), ('magic', 'Magic', ['Powers', 'Other spells', 'Spells']),
         ('rest', 'Rest / Wait', ['Rest or wait', 'Wait']), ('save', 'Save game', ['Save']), ('load', 'Load game', ['Load']),
-        ('hud-layout', 'HUD layout', ['Part']), ('quit', 'Quit', ['Yes', 'No']), ('leave', 'Main menu', ['Yes', 'No']),
-        ('stuck', 'I am stuck', ['Yes', 'No'])):
+        ('quit', 'Quit', ['Yes', 'No']), ('leave', 'Main menu', ['Yes', 'No'])):
         screen(name, pause(row), sign)
+        back()
+    for name, tab, row in (('hud-layout', 'Interface', 'Arrange the HUD'), ('stuck', 'Gameplay', 'I am stuck')):  # two rows of Options
+        pause('Options')()
+        click(tab, True, wait=2)
+        if not find(row):
+            fault(name, f'no such row under {tab}: {words()[:20]}')
         back()
 
 
@@ -211,7 +216,7 @@ def things():
     back()
     screen('alchemy', use("Apprentice's Mortar and Pestle", 'apparatus_a_mortar_01 1', 'ingred_saltrice_01 3', 'ingred_marshmerrow_01 3'), ['Brew a potion', 'Brew'])
     back()
-    screen('repair-by-hand', use('Repair Prongs', 'repair_prongs 2'), ['Damaged gear'])
+    screen('repair-by-hand', use('Repair Prongs', 'repair_prongs 2'), ['Damaged gear', 'You have nothing left that needs repair.'])
     back()
     m45.go('Balmora, Guild of Fighters', 'wayn')
     boxes_ = [p for s, i, p, _, _ in places.refs() if s == 'balmora, guild of fighters' and i.startswith(('crate_01_', 'com_chest_01', 'de_p_chest'))]
@@ -222,7 +227,7 @@ def things():
             look(box)
             if until(lambda: find('Open'), .6, .1):
                 return press('KeyE')
-    screen('crate', open_one, ['Take all', 'Steal all'])
+    screen('crate', open_one, ['Take all', 'Steal all', 'Nothing here'])
     back()
 
 
