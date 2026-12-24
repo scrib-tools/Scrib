@@ -33,6 +33,7 @@ use sf_records::{RecordDb, RecordId, SourceId, Value};
 use sf_save_bevy::sections::{CreatedRecord, RecordOverlay, SavedValue, Skipped};
 use tes3::esp::Spell;
 
+use crate::chargen::PlayerIdentity;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::item_use::PcEquip;
@@ -208,8 +209,11 @@ fn show(world: &mut World, db: Arc<RecordDb>) {
     if let Some(mut records) = world.get_resource_mut::<ItemRecords>() {
         records.bypass_change_detection().0 = db.clone();
     }
+    let identity = world.get_resource::<PlayerIdentity>().cloned();
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.set_records(db.clone());
+        // Ids of created records start again with each game: the same identity may name another class now.
+        rpg.set_player_identity(identity.as_ref());
     }
     if let Some(mut stats) = world.get_resource_mut::<MwStats>() {
         stats.bypass_change_detection().db = db.clone();

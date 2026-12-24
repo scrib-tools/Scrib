@@ -449,3 +449,35 @@ fn the_player_becomes_a_character_with_a_class_of_their_own() {
     let saved = crate::stats::player_sheet_save(app.world(), HOST_KEY).unwrap();
     assert_eq!(saved, sheet.sheet.to_save(&stats.table.table), "the numbers shown are the numbers had");
 }
+
+/// Two games, each with a class of the player's own under the same id: the people know the class of the game that is played.
+#[test]
+fn the_talk_knows_the_class_of_this_game() {
+    use crate::chargen::{PlayerIdentity, show_identity};
+    use crate::chargen_made::{DRAFT, become_new};
+    use tes3::esp::Class;
+
+    let db = test_records::people_db();
+    let mut app = App::new();
+    app.insert_resource(Rpg::new(db.clone()).unwrap());
+    crate::inventory::add(&mut app, Some(db.clone()));
+    crate::stats::add(&mut app, Some(db));
+    app.add_systems(bevy_app::Update, show_identity);
+    let who = PlayerIdentity { name: "Made Up".into(), race: RecordId::new(test_records::CASTER_RACE), class: RecordId::new(DRAFT), ..PlayerIdentity::default() };
+    let mut play = |class: &str| {
+        crate::created::replace(app.world_mut(), sf_save_bevy::sections::RecordOverlay::default());
+        become_new(app.world_mut(), HOST_KEY, who.clone(), Some(&Class { name: class.into(), ..Class::default() })).unwrap();
+        app.update();
+        let world = app.world();
+        let overlay = world.resource::<CreatedRecords>().overlay().clone();
+        (world.resource::<PlayerIdentity>().clone(), world.resource::<Rpg>().player().class_name.clone(), overlay)
+    };
+    let (first, alpha, saved) = play("Alpha");
+    let (second, beta, _) = play("Beta");
+    assert_eq!(first, second, "the same id again");
+    assert_eq!([alpha, beta], ["Alpha", "Beta"]);
+    // A load of the first game.
+    crate::created::replace(app.world_mut(), saved);
+    app.update();
+    assert_eq!(app.world().resource::<Rpg>().player().class_name, "Alpha");
+}
