@@ -71,7 +71,7 @@ function numbers(report) {
     main_busy: fixed(stat("main/busy/ms")),
     render_busy: fixed(stat("render/busy/ms")),
     gpu_timed: fixed(stat("gpu/timed/ms")),
-    lines: (report.gates ?? []).filter((g) => g.gate?.gate === "max_sum" && Number.isFinite(g.value)).map((g) => `${clean(g.gate.line)}=${g.value.toFixed(3)}`).join("; "),
+    lines: (report.gates ?? []).filter((g) => ["max_sum", "max_rest"].includes(g.gate?.gate) && Number.isFinite(g.value)).map((g) => `${clean(g.gate.line)}=${g.value.toFixed(3)}`).join("; "),
   };
 }
 
@@ -329,7 +329,7 @@ function selfTest() {
           const run = arms.length ? `${s}@${RESOLUTION}_arm=${p}-1` : `${s}@${RESOLUTION}_--quality_${p}-1`;
           mkdirSync(join(dir, run), { recursive: true });
           const ms = w.ms(measured, s, p, w.launches.length), g = (v) => ({ per_frame: { median: v } });
-          writeFileSync(join(dir, run, "exterior.json"), JSON.stringify({ meta: { gpu: w.gpu ?? "Card, 1.0", render: "raster" }, frames: { stats: { median: ms, p99: ms * 1.2 } }, counters: { "main/busy/ms": g(5), "render/busy/ms": g(6), "gpu/timed/ms": g(ms - 1) }, gates: [{ gate: { gate: "max_sum", line: "Water", max: 1 }, value: w.water?.(measured) ?? 0.4 }, { gate: { gate: "max_frame_ms" }, value: 20 }] }));
+          writeFileSync(join(dir, run, "exterior.json"), JSON.stringify({ meta: { gpu: w.gpu ?? "Card, 1.0", render: "raster" }, frames: { stats: { median: ms, p99: ms * 1.2 } }, counters: { "main/busy/ms": g(5), "render/busy/ms": g(6), "gpu/timed/ms": g(ms - 1) }, gates: [{ gate: { gate: "max_sum", line: "Water", max: 1 }, value: w.water?.(measured) ?? 0.4 }, { gate: { gate: "max_rest", line: "Rest", max: 1 }, value: 0.1 }, { gate: { gate: "max_frame_ms" }, value: 20 }] }));
           if (w.drop?.(s, p)) lost.push(`- **dropped**: ${s} @ ${RESOLUTION} #1${arms.length ? ` [${p}]` : ""}: other processes were busy (after 2 retries)`);
         }
         writeFileSync(join(dir, "summary.md"), `# Perf suite\n\n${lost.join("\n")}\n- machine: quiet, every kept run checked\n\n## Runs\n\n${names.map((n) => `| ${n} |`).join("\n")}\n`);
@@ -349,7 +349,7 @@ function selfTest() {
     w.build("one");
     is("the first night", w.next(), "ok");
     is("one row per case", w.history().filter((r) => r.status === "first").length, 6);
-    is("a budget line and a comma survive the file", [w.history().at(-1).lines, w.history().at(-1).setup], ["Water=0.400", "Card; 1.0 / raster"]);
+    is("a budget line and a comma survive the file", [w.history().at(-1).lines, w.history().at(-1).setup], ["Water=0.400; Rest=0.100", "Card; 1.0 / raster"]);
     is("the same program", [w.next(), w.launches.length], ["same", 1]);
     is("all well says nothing", brief(w.root), "");
     // Really slower: confirmed, one bug line, a new baseline.

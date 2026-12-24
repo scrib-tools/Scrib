@@ -377,15 +377,15 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
 }
 
 /// The console's `ai.run off` and `god on` belong to the last game (host state, in no save section): a new one starts
-/// with people who think and a player who can be hurt.
+/// with people who think and a player who can be hurt. Said whatever is so now: a word no tick has heard yet (the console
+/// over the main menu) comes before this one, and the last counts.
 fn lift_console_switches(world: &mut World) {
-    use sf_stats_bevy::{HealthKeepers, KeepHealth, sf_stats::StatOwner};
-    let player = StatOwner::Player(HOST_KEY);
-    if world.get_resource::<sf_ai_bevy::AiThinking>().is_some_and(|t| !t.0) {
+    use sf_stats_bevy::{KeepHealth, sf_stats::StatOwner};
+    if world.contains_resource::<bevy::ecs::message::Messages<sf_ai_bevy::RunAi>>() {
         world.write_message(sf_ai_bevy::RunAi(true));
     }
-    if world.get_resource::<HealthKeepers>().is_some_and(|k| k.contains(player)) {
-        world.write_message(KeepHealth { owner: player, on: false });
+    if world.contains_resource::<bevy::ecs::message::Messages<KeepHealth>>() {
+        world.write_message(KeepHealth { owner: StatOwner::Player(HOST_KEY), on: false });
     }
 }
 
@@ -528,6 +528,9 @@ pub(crate) mod tests {
         app.world_mut().write_message(KeepHealth { owner: player, on: true });
         tick(&mut app);
         assert_eq!(switches(&app), (false, true), "as `tai` and `tgm` leave them");
+        // Said again over the menu, heard by no tick yet.
+        app.world_mut().write_message(sf_ai_bevy::RunAi(false));
+        app.world_mut().write_message(KeepHealth { owner: player, on: true });
         choose(&mut app, NEW_GAME);
         frames(&mut app, 2);
         tick(&mut app);
