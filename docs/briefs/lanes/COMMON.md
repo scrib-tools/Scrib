@@ -1,5 +1,7 @@
 # Rules for every cloud lane of Scrib
 
+**FIRST, since 2026-12-25, 02:55: `docs/briefs/lanes/UI-PASS.md` on `claude/orders`.** The owner's order: every screen of the interface, one lane each, for version 1. It comes before your row and wins over every other file. Commit your running slice, then change over.
+
 Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md where they differ. It changes: read it again at the start of every slice
 (`git fetch origin`, `git show origin/claude/orders:docs/briefs/lanes/COMMON.md`). Only the coordination writes on `claude/orders`.
 

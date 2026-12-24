@@ -1,0 +1,56 @@
+# The interface pass: every screen, one by one (owner, 2026-12-25, 02:40). Before every other row, for all lanes
+The owner, after playing: "Windows that frankly look like they've been put together hastily. A lot of the UI doesn't match Morrowind (and that's okay) but doesn't have a specific design either (and that's not). [...] Nothing homogeneous. [...] we should send a lot of agents to check all these UI items one by one and fix that."
+This file wins over `COMMON.md`, `AFTER-V1.md` and your lane's file. It counts for **version 1**. Your unfinished row waits: push it, write its handoff, go on with it when your screen is in.
+
+## What was found (pictures of the 23rd, code of batch 18)
+- The game starts in the old look: theme `morrowind` and main menu `classic` are the defaults (`bevyrrowind/base/ui/options.ron`, `base/records/tunables.ron`). `classic` plays the original's small video at any size (`base/records/backdrops.ron`, `first_found`). The theme `quiet` and the main menu `modern` are built, off, and nobody has seen them.
+- Windows float at chance sizes and places (the trade window at the lower right, the loot window lower middle), with their lists in three different layouts; long item names run over the next column; subtitles are in a second, white monospaced font.
+- The white text at the upper left is the developers' line and key sheet: `bevyrrowind/crates/mw_devtools_bevy/src/live_ab.rs` `spawn_overlay`, `overlay`, shown in every dev build unless a test scene has a panel.
+
+## The design is decided: "quiet" (owner, 2026-12-15, after Red Dead Redemption 2; `superfargoth/docs/specs/inventory.md`, `menus.md`)
+Full screen, or an object in the world (books, maps); never small windows floating over the game. Near-black ground, thin lines, one accent for what is chosen, much empty room, few words; strength in motion and sound. Morrowind's own art (item icons, class and birth sign pictures, book pages, title) stays and is shown large and sharp, never enlarged small frames. It need not match the original.
+**The old look stays as a choice in Options; quiet is the default from now on.**
+
+## Branches
+`claude/ui` = the pass, from `origin/ci/batch18` (250c1871c), kept by lane `menu`. You: `claude/ui-<your part>` from `claude/ui` (not there yet: from `origin/ci/batch18`, merge it in when it comes). A finished screen: merge `origin/claude/ui`, run its tests, push your head to `claude/ui` yourself (refused: fetch, merge, again; never force). `[skip ci]` always; only `menu` starts CI, by one pull request from `claude/ui` into `main`. Same signs as ever: `At work:`, `Free:`.
+**Dates (Bangkok): the rules and shared parts by 05:30, your first screen in `claude/ui` by 09:00, everything by 13:30, only repairs until 16:00.** What is not finished stays out.
+
+## Who has what (a file has one owner; ask nobody, change only yours)
+| Lane | Part (branch `claude/ui-...`) | Files |
+|---|---|---|
+| menu | `kit`: the rules, the shared parts, the defaults, the main menu | `sf_ui_screens/src/widgets.rs`, `main_menu.rs`, both `theme.css`, `options.ron` defaults |
+| solid | `pause`: Escape menu, leaving, death, save and load | `pause_menu.rs`, `saveload.rs` and their hosts |
+| life | `options`: Options and key bindings | `options.rs`, `keybinds.rs`, the pages in `options.ron` |
+| items | `loot`: crate and body, amount box, tooltip, bag and worn view in one style | `container.rs`, `inventory.rs`, `carry.rs`, `wear.rs` |
+| screens | `talk`: the talk screen, persuasion apart from the topics, quick replies | `sf_ui_screens/src/dialogue.rs`, `mw_rpg_bevy/src/dialogue/persuasion.rs` |
+| answers | `services`: barter, training, repair, spells, travel, each its own screen, apart from the topics | `trade.rs`, `service_list.rs` and their hosts |
+| touch | `books`: books, notes, letters, the journal; its side panel goes | `reader.rs`, `journal.rs` |
+| gaps | `creation`: character creation with the game's own pictures (race, class, birth sign) | `chargen_screen.rs`, `chargen_windows.rs` |
+| people | `person`: character sheet, level up, rest and wait | their screens in `sf_ui_screens` and hosts |
+| climb | `magic`: magic, map, alchemy, repair by hand, lockpicking | `compose_screen.rs`, `map_screen.rs`, `craft_screen.rs` and hosts |
+| tools | `hud`: HUD, prompts, notices, message boxes, subtitles, loading screen; **the developers' text at the upper left off in play, F1 brings it, in dev builds too** | `hud.rs`, `notify.rs`, `loading.rs`, `live_ab.rs` |
+| playtest | `pictures`: see below | `sf_ui_screens/src/demo*` |
+| combat | not a screen: "Hits one can feel", below | `sf_combat*` |
+
+## Each screen, in this order
+1. **Look at it as a player.** Every state: empty, one thing, fifty, long names, hover, chosen, disabled, by mouse, by keys, by pad, 1280x720 and 2560x1440, text at 75 and 150 %. Write what is wrong into `docs/briefs/ui/<part>.md` on your branch, one line each.
+2. **Look how two or three good games do this very screen** (sources opened in this run; Red Dead Redemption 2, The Witcher 3, Skyrim with SkyUI, Baldur's Gate 3, Kingdom Come 2). One line each: what you take.
+3. **Ask of every item: does it belong here?** What has a key or a screen of its own does not stand in another menu. Fewer things, clear groups.
+4. **Fix it with the shared parts only.** No colour, size, gap or font of your own: a missing part is asked of `menu` by a line in your file, and built in your screen until it comes. Look values are theme tokens, words are Fluent, lists of entries are records, screens stay in the engine.
+5. Nothing changes its size or place on hover. No text over text, none cut without its full words nearby. Mouse, keys and pad do the same things. The clip test (`tests_sizes.rs`) passes with nothing new in `KNOWN`; `tests_idle.rs` too.
+6. The words: short, plain, as a person writes; no sentence that repeats the button.
+
+What the owner named, each to be closed by its lane with one line in the handoff: too many items in the Escape menu (`solid`: only what one does with a paused game, the rest has keys or its screen; "I am stuck" and the HUD layout go into Options); the books' side panel (`touch`); the blurred video behind the main menu (`menu`); items that change on hover and are hard to read in a crate or on a body (`items`); no art in character creation (`gaps`); Options as a whole (`life`: what a player looks for first, developer's rows out of sight, no "Mute" row under every slider); the white text (`tools`); barter, training and persuasion mixed with the topics (`screens`, `answers`). These are examples: find the others like them.
+
+## `menu`: the rules first, by 05:30
+`superfargoth/docs/specs/ui-style.md`, two pages at most: the grid of a full screen (title, body, line of keys), three text sizes, gaps, the row of a list, the cell of an item, the tooltip and its place, buttons, tabs, bars, focus, disabled, motion in and out, sound. Each rule = a token or a shared part in `widgets.rs`, with a page of the demo that shows them all. Then flip the defaults: theme `quiet`, main menu `modern`, no enlarged small video. Give each part its own sheet file if the theme can load several, so that thirteen lanes do not edit one; if not, one marked section each.
+
+## `playtest`: pictures of everything
+The cloud can draw the interface without a graphics card (Mesa llvmpipe). One command that opens every screen of the demo table with made-up content and writes a picture of each state named in 1; a page `docs/reviews/ui-pictures-2026-12-25.html` with before and after, one row per screen, self-contained, under 8 MB. First version (all "before") by 06:00, new after each merge into `claude/ui`, last by 13:30. The other lanes use the command. Morrowind's own art is not in the cloud and is never committed: made-up pictures stand in for it.
+From a picture an agent may state faults one can point at (cut, overlapping, another font, off the grid, missing). Whether it is beautiful, only the owner says.
+
+## `combat`: hits one can feel
+The owner: "the cave fight felt very hard without changing my stats. It also lacks feedback: we don't have a lot of info to know when we actually hit (FX, sound?)". Branch `claude/ui-hits` from `origin/ci/batch18`, into `claude/ui` like the others, READY 13:30. Your shot host waits.
+1. Find out what plays today when a blow lands, is guarded, or misses: sound, stop, shake, particles, the struck body, the foe's bar; in both views, and whether each really reaches the game (`HitMaterial`, `sf.combat.hit_feel`; ledger `combat-feel.md`). A table: built, on, heard or seen by whom.
+2. Then all of it for every hit: a clear sound by what is struck and with what, apart from guarded and missed; a burst by material (blood, sparks, wood, dust) at the point struck, through `sf_fx`, a record per material; the struck one flinches (`combat.flinch.enabled` on by default now); the foe's health bar moves and shows what was taken. One live switch for each, on in this branch, because the owner asked for it.
+3. The first fights of a new character (40 health): why six deaths in two and a half minutes? `combat.lean.enabled` on by default in this branch. Then by data only (what the foes of the first cave do per hit, how often, how many at once; the difficulty steps in Options): the aim is that a careful player wins most first tries and a careless one dies. Say which numbers changed, from what to what; the test player's wins before and after.

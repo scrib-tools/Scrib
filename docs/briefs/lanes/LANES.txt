@@ -1,15 +1,15 @@
 # <lane> <cloud task> <branches>; read by tools/lanes.mjs. A row of NEXT.md taken by a lane counts for it (its commit "Claim: <lane>").
 until 2026-12-25T20:00:00+07:00
-answers trig_01U7hBsiTj9EtohS3iD8Q9a1 claude/lane-answers
-climb trig_01DoDoJgXVGewmVsxNcVFiQp claude/lane-climb claude/after-weather
-combat trig_01EEcMR12yYarh3DPNK5zfSW claude/lane-combat
-gaps trig_01XPSq9hmJjQxrybw2pdh5Hf claude/lane-gaps
-items trig_01D2QY7w3VwRQ2vpFtkHnhFv claude/lane-items
-life trig_01UDSgVrgLUJsqShyZngiGTz claude/lane-life claude/after-setup
-menu trig_013obuPj7bFHszjhhBxsGb9z claude/lane-menu
-people trig_018cqLoNQvsEABbUHwQ1JG5w claude/lane-people claude/after-trees
-playtest trig_01VJa6AtXi6m4agwZHi4SMAj claude/lane-playtest
-screens trig_01QTnXDh6CXNH4w5RkweN172 claude/lane-screens claude/after-crafting
-solid trig_01GJDxVPAqoY4CaHPiTBX6sY claude/lane-solid
-tools trig_01RgZC1fCGChn5Y4mptVj64U claude/lane-tools
-touch trig_01WFtSxksFkBhDqpr7vcQaKa claude/lane-touch claude/after-particles
+answers trig_01U7hBsiTj9EtohS3iD8Q9a1 claude/lane-answers claude/ui-services
+climb trig_01DoDoJgXVGewmVsxNcVFiQp claude/lane-climb claude/after-weather claude/ui-magic
+combat trig_01EEcMR12yYarh3DPNK5zfSW claude/lane-combat claude/ui-hits
+gaps trig_01XPSq9hmJjQxrybw2pdh5Hf claude/lane-gaps claude/ui-creation
+items trig_01D2QY7w3VwRQ2vpFtkHnhFv claude/lane-items claude/ui-loot
+life trig_01UDSgVrgLUJsqShyZngiGTz claude/lane-life claude/after-setup claude/ui-options
+menu trig_013obuPj7bFHszjhhBxsGb9z claude/lane-menu claude/ui-kit
+people trig_018cqLoNQvsEABbUHwQ1JG5w claude/lane-people claude/after-trees claude/ui-person
+playtest trig_01VJa6AtXi6m4agwZHi4SMAj claude/lane-playtest claude/ui-pictures
+screens trig_01QTnXDh6CXNH4w5RkweN172 claude/lane-screens claude/after-crafting claude/ui-talk
+solid trig_01GJDxVPAqoY4CaHPiTBX6sY claude/lane-solid claude/ui-pause
+tools trig_01RgZC1fCGChn5Y4mptVj64U claude/lane-tools claude/ui-hud
+touch trig_01WFtSxksFkBhDqpr7vcQaKa claude/lane-touch claude/after-particles claude/ui-books
