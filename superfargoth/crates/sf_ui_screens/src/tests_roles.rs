@@ -77,13 +77,12 @@ fn roles_pause_menu_and_its_question() {
 fn roles_saveload() {
     let mut ui = Ui::new();
     open_saveload(&mut ui, saves(SaveLoadMode::Load));
-    assert_role(&mut ui, "sf-saveload", role::WINDOW);
-    assert_role(&mut ui, "sf-saveload-list", role::BOX);
+    assert_role(&mut ui, "sf-saveload", role::SCREEN);
     assert_role(&mut ui, "sf-saveload-primary", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-delete", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-back", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-confirm", role::WINDOW);
-    assert_bare(&mut ui, "sf-saveload-row");
+    assert_role(&mut ui, "sf-saveload-row", role::ROW);
 }
 
 #[test]

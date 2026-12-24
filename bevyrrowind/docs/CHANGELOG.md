@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Interface pass, save and load, death (`claude/ui-pause`): save and load fill the screen, the saves at the left, the chosen one's facts at the right; new saves carry the character's name; death has no window any more; a question of the game one has left no longer stands over the main menu (BG-563). Headless; not seen by the owner.
 - 2026-12-24 Interface pass, loot: crate and body fill the screen in the quiet style: their things, the chosen item compared with the worn one, yours; checked in pictures at all sizes. Amount box and tooltip are next. Not seen by the owner yet.
 - 2026-12-25 Interface pass, pause (`claude/ui-pause`): the Escape menu covers the screen and lists what one does with a paused game; character, magic, rest and the journal stand aside only while the device in hand has no key for them; "I am stuck" and "Arrange the HUD" are in Options. Headless.
 - 2026-12-25 Interface pass, menu: the quiet look is the default, with the modern main menu; rules and shared parts for every full screen (`ui-style.md`, `kit.rs`). The old look stays a choice in Options. Not seen by the owner yet.
