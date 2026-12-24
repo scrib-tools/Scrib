@@ -1,0 +1,286 @@
+//! [`ModList`]: the installed mods as a player sees them, switched on and off and put in order, over one [`Profile`]
+//! (mods.md "The mods page"). Nothing is written: [`ModList::apply`] puts the page's state into the profile, the host saves it.
+//!
+//! The rules are those of Hookshot's builder (`builder/HookshotBuilder/ModList.cs` at 38b90dfe7, GPL-3.0): the lower of two mods wins a
+//! file both have; a mod put into the folder is new and switched on; reading the folder again keeps what was changed on the page.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+
+use sf_vfs::VfsPath;
+
+use crate::repo::is_folder_mod;
+use crate::{MANIFEST_FILE, ModId, ModRepository, Profile, Severity, resolve_load_order};
+
+/// One mod of a [`ModList`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModRow {
+    pub id: ModId,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    /// Its folder; none for one an adapter made of the game's own files.
+    pub folder: Option<PathBuf>,
+    pub on: bool,
+    /// Nobody has decided about it yet.
+    pub new: bool,
+    /// The profile names it and it is not there.
+    pub missing: bool,
+    pub files: usize,
+    /// Mods it needs that are off or not there.
+    pub needs: Vec<ModId>,
+    /// Mods that are on and it refuses to run with.
+    pub refuses: Vec<ModId>,
+    /// Mods that load after it and win a file it has too.
+    pub loses_to: Vec<ModId>,
+    /// Why it cannot load, in the report's words.
+    pub errors: Vec<String>,
+    /// The host's own: always on, not for a page.
+    fixed: bool,
+    /// Made by an adapter.
+    adapter: Option<String>,
+}
+
+/// What [`ModList::refresh`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModChanges {
+    pub added: Vec<ModId>,
+    pub gone: Vec<ModId>,
+}
+
+/// Module docs.
+#[derive(Clone, Debug, Default)]
+pub struct ModList {
+    /// First to last as they load, the fixed ones in their places.
+    rows: Vec<ModRow>,
+    files: BTreeMap<ModId, HashSet<VfsPath>>,
+    fixed: BTreeSet<ModId>,
+    saved: Vec<(ModId, bool)>,
+}
+
+impl ModList {
+    /// The mods of `repo` as `profile` has them. `fixed`: the host's own, which stay in the profile where they are and which
+    /// [`Self::rows`] leaves out.
+    #[must_use]
+    pub fn new(repo: &ModRepository, profile: &Profile, fixed: impl IntoIterator<Item = ModId>) -> Self {
+        let mut list = Self { fixed: fixed.into_iter().collect(), ..Self::default() };
+        let mut order = profile.enabled.clone();
+        let known: BTreeSet<&ModId> = profile.known.iter().chain(&profile.enabled).collect();
+        merge(&mut order, &profile.known);
+        list.fill(repo, &order, |id, folder| {
+            let on = profile.enabled.contains(id);
+            // The game's own files that no profile names are off on purpose; a folder in the mods folder was put there.
+            let new = folder && !known.contains(id);
+            (on || new, new)
+        });
+        list.saved = list.state();
+        // A new one is on, and nobody has kept that yet.
+        for (id, on) in &mut list.saved {
+            *on &= profile.enabled.contains(id);
+        }
+        list
+    }
+
+    /// Rows for `order`, then those of `repo` it does not name.
+    fn fill(&mut self, repo: &ModRepository, order: &[ModId], state: impl Fn(&ModId, bool) -> (bool, bool)) {
+        self.rows.clear();
+        self.files.clear();
+        for id in order {
+            let folder = repo.get(id).is_some_and(is_folder_mod);
+            let (on, new) = state(id, folder);
+            if repo.get(id).is_some() || on {
+                let row = self.row(repo, id, on, new);
+                self.rows.push(row);
+            }
+        }
+        for manifest in repo.manifests() {
+            if self.rows.iter().any(|r| r.id == manifest.id) {
+                continue;
+            }
+            let (on, new) = state(&manifest.id, is_folder_mod(manifest));
+            let row = self.row(repo, &manifest.id, on, new);
+            // One more of an adapter's comes behind its others, or before the first folder; a folder last.
+            let beside = |r: &ModRow| !r.fixed && r.adapter.is_some() && r.adapter == row.adapter;
+            let folder = |r: &ModRow| row.adapter.is_some() && r.adapter.is_none();
+            let behind = self.rows.iter().rposition(beside).map(|i| i + 1);
+            let at = behind.or_else(|| self.rows.iter().position(folder)).unwrap_or(self.rows.len());
+            self.rows.insert(at, row);
+        }
+        self.look(repo);
+    }
+
+    fn row(&mut self, repo: &ModRepository, id: &ModId, on: bool, new: bool) -> ModRow {
+        let manifest = repo.get(id);
+        let mut files = HashSet::new();
+        for root in repo.roots(id) {
+            root.visit_files(&mut |path| _ = files.insert(path));
+        }
+        let errors = repo.issues.iter().filter(|i| i.mod_id.as_ref() == Some(id) && i.severity() == Severity::Error);
+        let row = ModRow {
+            id: id.clone(),
+            name: manifest.map_or_else(|| id.to_string(), |m| m.name.clone()),
+            version: manifest.map(|m| m.version.to_string()).unwrap_or_default(),
+            description: manifest.map(|m| m.description.trim().to_owned()).unwrap_or_default(),
+            folder: manifest.and_then(|m| m.root.clone()),
+            on,
+            new,
+            missing: manifest.is_none(),
+            files: files.len(),
+            needs: Vec::new(),
+            refuses: Vec::new(),
+            loses_to: Vec::new(),
+            errors: errors.map(|i| i.kind.to_string()).collect(),
+            fixed: self.fixed.contains(id),
+            adapter: manifest.and_then(|m| m.adapter.clone()),
+        };
+        self.files.insert(id.clone(), files);
+        row
+    }
+
+    /// What the switches and the order mean for each other. Call it after a change ([`Self::set`], [`Self::shift`]).
+    pub fn look(&mut self, repo: &ModRepository) {
+        let on: Vec<ModId> = self.rows.iter().filter(|r| r.on && !r.missing).map(|r| r.id.clone()).collect();
+        // What a mod declares about its place comes before the player's order; without a valid order theirs is all there is.
+        let order = resolve_load_order(repo.manifests(), &on).map_or_else(|_| on.clone(), |o| o.iter().map(|m| m.id.clone()).collect());
+        for row in &mut self.rows {
+            let Some(manifest) = repo.get(&row.id) else { continue };
+            let fits = |id: &ModId, wants: &semver::VersionReq| on.contains(id) && repo.get(id).is_some_and(|m| wants.matches(&m.version));
+            row.needs = manifest.dependencies.iter().filter(|(id, wants)| !fits(id, wants)).map(|(id, _)| id.clone()).collect();
+            row.refuses = manifest.conflicts.iter().filter(|(id, wants)| fits(id, wants)).map(|(id, _)| id.clone()).collect();
+            let later = order.iter().skip_while(|id| **id != row.id).skip(1);
+            let own = &self.files[&row.id];
+            row.loses_to = later.filter(|id| !own.is_disjoint(&self.files[*id])).cloned().collect();
+        }
+    }
+
+    fn state(&self) -> Vec<(ModId, bool)> {
+        self.rows.iter().map(|r| (r.id.clone(), r.on)).collect()
+    }
+
+    /// The player's mods, first to load first: the lower one wins.
+    pub fn rows(&self) -> impl Iterator<Item = &ModRow> {
+        self.rows.iter().filter(|r| !r.fixed)
+    }
+
+    /// Whether [`Self::apply`] would change the profile.
+    #[must_use]
+    pub fn changed(&self) -> bool {
+        self.state() != self.saved
+    }
+
+    /// Switches a mod on or off. Returns whether that changed it.
+    pub fn set(&mut self, id: &ModId, on: bool, repo: &ModRepository) -> bool {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == *id && !r.fixed && r.on != on) else { return false };
+        row.on = on;
+        self.look(repo);
+        true
+    }
+
+    /// Changes places with the next mod a page shows, `down` or up; the host's own between them stay. Returns whether it moved.
+    pub fn shift(&mut self, id: &ModId, down: bool, repo: &ModRepository) -> bool {
+        let shown: Vec<usize> = (0..self.rows.len()).filter(|&i| !self.rows[i].fixed).collect();
+        let Some(at) = shown.iter().position(|&i| self.rows[i].id == *id) else { return false };
+        let other = if down { at + 1 } else { at.wrapping_sub(1) };
+        let Some(&other) = shown.get(other) else { return false };
+        self.rows.swap(shown[at], other);
+        self.look(repo);
+        true
+    }
+
+    /// The mods folder read again: what was changed here stays, a new mod comes in switched on, one that is gone leaves.
+    pub fn refresh(&mut self, repo: &ModRepository) -> ModChanges {
+        let before = std::mem::take(&mut self.rows);
+        let order: Vec<ModId> = before.iter().filter(|r| r.missing || repo.get(&r.id).is_some()).map(|r| r.id.clone()).collect();
+        self.fill(repo, &order, |id, folder| before.iter().find(|r| r.id == *id).map_or((folder, folder), |r| (r.on, r.new)));
+        let ids = |rows: &[ModRow], other: &[ModRow]| {
+            rows.iter().filter(|r| !other.iter().any(|o| o.id == r.id)).map(|r| r.id.clone()).collect::<Vec<_>>()
+        };
+        ModChanges { added: ids(&self.rows, &before), gone: ids(&before, &self.rows) }
+    }
+
+    /// Puts the switches and the order into `profile`; the rest of it stays. Every mod shown is known from now on.
+    pub fn apply(&mut self, profile: &mut Profile) {
+        self.rows.retain(|r| r.on || !r.missing);
+        self.rows.iter_mut().for_each(|r| r.new = false);
+        profile.enabled = self.rows.iter().filter(|r| r.on).map(|r| r.id.clone()).collect();
+        profile.known = self.rows.iter().map(|r| r.id.clone()).collect();
+        self.saved = self.state();
+    }
+}
+
+/// Puts what `order` lacks of `known` behind the one it follows there.
+fn merge(order: &mut Vec<ModId>, known: &[ModId]) {
+    let mut at = 0;
+    for id in known {
+        match order.iter().position(|o| o == id) {
+            Some(i) => at = i + 1,
+            None => {
+                order.insert(at, id.clone());
+                at += 1;
+            }
+        }
+    }
+}
+
+/// What [`add_mods`] did, by folder name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AddedMods {
+    pub added: Vec<String>,
+    /// A folder of that name was there already and stays as it is.
+    pub there: Vec<String>,
+}
+
+/// Copies `folder` into `mods`: itself when it is a mod, else each mod directly in it. A mod arrives whole or not at all.
+///
+/// # Errors
+/// Something could not be read or written; the mods copied before it stay.
+pub fn add_mods(folder: &Path, mods: &Path) -> std::io::Result<AddedMods> {
+    let folder = folder.canonicalize()?;
+    std::fs::create_dir_all(mods)?;
+    let mods = mods.canonicalize()?;
+    let is_mod = |dir: &Path| dir.join(MANIFEST_FILE).is_file();
+    let mut sources = if is_mod(&folder) {
+        vec![folder]
+    } else {
+        std::fs::read_dir(&folder)?.filter_map(Result::ok).map(|e| e.path()).filter(|p| is_mod(p)).collect()
+    };
+    sources.sort();
+    // Beside the mods folder, where no scan looks; what a copy that broke off left there goes first.
+    let part = mods.with_extension("part");
+    let mut done = AddedMods::default();
+    for source in sources {
+        let Some(name) = source.file_name() else { continue };
+        let target = mods.join(name);
+        let shown = name.to_string_lossy().into_owned();
+        if target.exists() {
+            done.there.push(shown);
+            continue;
+        }
+        if mods.starts_with(&source) {
+            return Err(std::io::Error::other(format!("{shown} holds the mods folder itself")));
+        }
+        if part.exists() {
+            std::fs::remove_dir_all(&part)?;
+        }
+        copy_tree(&source, &part)?;
+        std::fs::rename(&part, &target)?;
+        done.added.push(shown);
+    }
+    Ok(done)
+}
+
+/// Links are left out: they could lead back into the tree.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}

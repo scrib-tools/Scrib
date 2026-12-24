@@ -14,6 +14,7 @@
 
 mod adapter;
 mod hot;
+mod list;
 mod load;
 mod manifest;
 mod native;
@@ -24,6 +25,7 @@ mod report;
 
 pub use adapter::{ContentAdapter, ModFiles, RecordCx, RecordFileError};
 pub use hot::HotReloadPlan;
+pub use list::{AddedMods, ModChanges, ModList, ModRow, add_mods};
 pub use load::{LoadTimings, LoadedMod, LoadedProfile, ScriptPlan, load_profile};
 pub use manifest::{Content, MANIFEST_FILE, ManifestError, ModId, ModManifest, NormalY, TextureSection, UiContent};
 pub use native::NativeRecords;
@@ -34,6 +36,8 @@ pub use report::{Area, IssueKind, ModIssue, ModReport, ModSummary, Severity, cou
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_list;
 #[cfg(test)]
 mod tests_pipeline;
 #[cfg(test)]

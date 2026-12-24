@@ -35,6 +35,10 @@ pub struct Profile {
     /// wherever dependencies and hints allow).
     #[serde(default)]
     pub enabled: Vec<ModId>,
+    /// Every mod the player has decided about, the ones switched off too, in their order: what is off keeps its place, and what is
+    /// neither here nor enabled is new ([`ModList`](crate::ModList)). Empty: nobody has decided yet. Loading does not read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<ModId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: SettingValues,
     /// Rebound inputs (`[bindings.<context>]`); empty means all defaults.
@@ -108,12 +112,15 @@ impl Profile {
         Self::from_toml(name, &text).map_err(|source| ProfileError::Parse { path: path.into(), source })
     }
 
-    /// Writes `<profiles_dir>/<name>.toml`, creating the folder. Returns the path.
+    /// Writes `<profiles_dir>/<name>.toml`, whole or not at all, creating the folder. Returns the path.
     pub fn save(&self, profiles_dir: &Path) -> Result<PathBuf, ProfileError> {
         let path = Self::path_in(profiles_dir, &self.name);
         let io = |source| ProfileError::Io { path: path.clone(), source };
         std::fs::create_dir_all(profiles_dir).map_err(io)?;
-        std::fs::write(&path, self.to_toml()?).map_err(io)?;
+        let text = self.to_toml()?;
+        // Not `.toml`, so a listing never takes it for a profile.
+        let new = path.with_extension("new");
+        std::fs::write(&new, text).and_then(|()| std::fs::rename(&new, &path)).map_err(io)?;
         Ok(path)
     }
 
