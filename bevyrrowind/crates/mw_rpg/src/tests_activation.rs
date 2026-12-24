@@ -351,6 +351,46 @@ fn a_question_asked_again_keeps_the_answer_of_its_box() {
     }
 }
 
+/// Of one asker the box that is up and its replacement can both be open; nobody's boxes all stand for themselves. A save has
+/// the last of the one, all of the others, none whose asker stopped.
+#[test]
+fn a_save_keeps_the_last_question_of_each_asker_and_all_of_nobodys() {
+    let who = |id: &str| Some(Asker::Global(id.into()));
+    let of = |text: &str| Question { text: text.into(), buttons: vec!["Yes".into(), "No".into()] };
+    let mut questions = ScriptQuestions::default();
+    let mut next = 0;
+    for (asker, text) in [(who("a"), "Old?"), (None, "One?"), (None, "Two?"), (who("gone"), "Gone?"), (None, "Three?")] {
+        questions.pose(asker, of(text));
+        questions.show_due(|_, _| {
+            next += 1;
+            next
+        });
+    }
+    questions.pose(who("a"), of("New?"));
+    questions.retain(|asker| *asker != Asker::Global("gone".into()));
+    // One of nobody's is answered, the others are not.
+    assert!(questions.answer(2, 1));
+    let open: Vec<_> = questions.unanswered().map(|o| (o.asker.clone(), o.question.clone())).collect();
+    assert_eq!(open, [(None, of("Two?")), (None, of("Three?")), (who("a"), of("New?"))]);
+
+    let mut answers = questions.answers().to_vec();
+    answers.push((who("gone"), 0));
+    let mut loaded = ScriptQuestions::default();
+    loaded.pose(who("b"), of("The other game's?"));
+    let mut with_gone = open.clone();
+    with_gone.push((who("gone"), of("Gone?")));
+    loaded.restore(with_gone, answers, |asker| *asker != Asker::Global("gone".into()));
+    assert_eq!(loaded.unanswered().map(|o| (o.asker.clone(), o.question.clone())).collect::<Vec<_>>(), open);
+    assert_eq!(loaded.answers(), [(None, 1)]);
+    let mut shown = Vec::new();
+    loaded.show_due(|old, question| {
+        assert_eq!(old, None);
+        shown.push(question.text.clone());
+        shown.len() as u64
+    });
+    assert_eq!(shown, ["Two?", "Three?", "New?"]);
+}
+
 /// A "yes" could cost something and give nothing (a shrine's offering).
 #[test]
 fn a_script_that_does_not_run_whole_never_hears_a_yes() {

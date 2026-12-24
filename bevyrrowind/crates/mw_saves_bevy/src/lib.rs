@@ -46,6 +46,8 @@
 //!     them wholesale against the live script set (a script gone from the content is dropped,
 //!     locals remapped by name; each case logged once); a save from before the section restarts
 //!     the new game's start list.
+//!   - `mw/questions` ([`questions`]): the boxes with buttons nobody answered yet and the answers no script read yet. An older
+//!     save has none: a script that had asked waits for ever, as it did.
 //! - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave` (save.md "Slots and
 //!   files"; `<user data>` is the mods user folder, `mw_mods::UserDirs`, also holding
 //!   `profiles/`). Two quicksaves rotate.
@@ -125,6 +127,7 @@ mod job_tests;
 pub mod menu;
 mod pictures;
 mod quests;
+mod questions;
 #[cfg(test)]
 mod rest_tests;
 mod waiting;
@@ -561,7 +564,9 @@ pub fn register(app: &mut App) {
     ))
     .add_save_section(scripts_section())
     // After the scripts: their load forgets who waited.
-    .add_save_section(greetings::section());
+    .add_save_section(greetings::section())
+    // After the scripts too: what they asked is forgotten with them, and only who runs again is asked for.
+    .add_save_section(questions::section());
 }
 
 fn scripts_section() -> SaveSection {

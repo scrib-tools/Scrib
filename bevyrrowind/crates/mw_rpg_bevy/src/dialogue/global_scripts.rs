@@ -270,7 +270,8 @@ pub struct GlobalScripts {
     moved: HashMap<u128, (RegionCell, [f64; 3])>,
     /// The uses the placements' scripts answer ([`super::script_uses`]); not saved.
     uses: ActivationFlags,
-    /// What the scripts asked the player and the answers they have not read ([`super::questions`]); not saved.
+    /// What the scripts asked the player and the answers they have not read ([`super::questions`]). A save section of its own
+    /// ([`Self::unanswered_questions`]), not [`ScriptsSave`]'s.
     pub(super) questions: ScriptQuestions,
     /// Scripts that read answers but never ask with buttons ([`mw_rpg::questions::listens`]).
     listeners: HashSet<String>,
@@ -505,6 +506,26 @@ impl GlobalScripts {
         self.version += u64::from(heard);
     }
 
+    /// The questions a save keeps, in the order they were asked: those somebody still waits to hear the answer to.
+    #[must_use]
+    pub fn unanswered_questions(&self) -> Vec<(Option<Asker>, Question)> {
+        self.questions.unanswered().map(|o| (o.asker.clone(), o.question.clone())).collect()
+    }
+
+    /// The answers a save keeps: those nobody read yet.
+    #[must_use]
+    pub fn unread_answers(&self) -> Vec<(Option<Asker>, i32)> {
+        self.questions.answers().to_vec()
+    }
+
+    /// A save's [`Self::unanswered_questions`] and [`Self::unread_answers`], after [`Self::load`]: their boxes come up in the
+    /// next frame, the answers are read in the next tick. What a script asked that did not come back is dropped.
+    pub fn restore_questions(&mut self, open: Vec<(Option<Asker>, Question)>, answers: Vec<(Option<Asker>, i32)>) {
+        let (globals, locals) = (&self.instances, &self.locals);
+        self.questions.restore(open, answers, |asker| hears(globals, locals, asker));
+        self.version += u64::from(!self.questions.answers().is_empty());
+    }
+
     /// Nobody but [`Self::tick`] changed the [`Rpg`] since the last one: for the next tick only, scripts may rest over it.
     /// Unless it is said, every script runs.
     pub fn set_undisturbed(&mut self) {
@@ -576,7 +597,11 @@ impl GlobalScripts {
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
         }
-        for key in self.locals.take_fresh() {
+        let fresh = self.locals.take_fresh();
+        // Another script than the one that was saved under this key (a load under other content) did not ask its questions.
+        let gone = &self.locals.gone;
+        self.questions.retain(|asker| !matches!(asker, Asker::Local(key) if fresh.contains(key) || gone.contains(key)));
+        for key in fresh {
             let LocalKey::Placement(placement) = key else { continue };
             for (name, value) in take_seeds(rpg, placement) {
                 self.locals.instances.set_local(&self.set, key, &name, value);
@@ -641,11 +666,7 @@ impl GlobalScripts {
             let _ = rpg.apply(None, &ctx, op, sheets);
         }
         let (globals, locals) = (&self.instances, &self.locals);
-        self.questions.retain(|asker| match asker {
-            Asker::Global(id) => globals.is_running(id),
-            // Out of the region it waits, a failed one does not.
-            Asker::Local(key) => locals.instances.get(*key).map_or_else(|| locals.has(*key), |i| !i.paused),
-        });
+        self.questions.retain(|asker| hears(globals, locals, asker));
         self.take_writes(rpg);
         self.publish(rpg, false);
         self.log_reports();
@@ -701,6 +722,14 @@ impl GlobalScripts {
                 warn!("{line}");
             }
         }
+    }
+}
+
+/// Whether `asker` still runs, so that an answer finds it: out of the region it waits, a failed one does not.
+fn hears(globals: &GlobalInstances, locals: &LocalScripts, asker: &Asker) -> bool {
+    match asker {
+        Asker::Global(id) => globals.is_running(id),
+        Asker::Local(key) => locals.instances.get(*key).map_or_else(|| locals.has(*key), |i| !i.paused),
     }
 }
 

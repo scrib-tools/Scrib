@@ -13,6 +13,10 @@
 //! **Different on purpose:** `OpenMW` has one box and one answer for the whole game: a second question closes the first
 //! unanswered, and any script reads the answer of any other's box.
 //!
+//! **A save** holds what is still owed an answer and the answers nobody read ([`ScriptQuestions::unanswered`],
+//! [`ScriptQuestions::answers`]): the script's "I asked" is a local and saved, so it would wait for ever otherwise. After the
+//! load ([`ScriptQuestions::restore`]) the boxes come up again.
+//!
 //! The order of things: a run asks ([`ScriptQuestions::asks`], through [`crate::ScriptHost::with_questions`]), the applied
 //! op brings the finished text ([`ScriptQuestions::pose`]), the screen puts up what is due ([`ScriptQuestions::show_due`]) and
 //! reports the choice ([`ScriptQuestions::answer`]). Boxes are known here by the number the screen gave them.
@@ -33,7 +37,7 @@ pub enum Asker {
 }
 
 /// What a box says: the text, its names filled in (key names are the screen's), and the buttons.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     pub text: String,
     pub buttons: Vec<String>,
@@ -154,6 +158,36 @@ impl ScriptQuestions {
     /// Every question without an answer, in the order they were asked.
     pub fn open(&self) -> &[OpenQuestion] {
         &self.open
+    }
+
+    /// The questions somebody still waits for, in the order they were asked: one per asker, the last, as the box it
+    /// replaces is not to come back.
+    pub fn unanswered(&self) -> impl Iterator<Item = &OpenQuestion> {
+        let replaced = |i: usize, of: &Asker| self.open[i + 1..].iter().any(|later| later.asker.as_ref() == Some(of));
+        self.open.iter().enumerate().filter(move |(i, o)| o.heard && !o.asker.as_ref().is_some_and(|of| replaced(*i, of))).map(|(_, o)| o)
+    }
+
+    /// Everything replaced by a save's: `open` ([`Self::unanswered`]) is to be shown again, `answers` are to be read. Askers
+    /// that `runs` does not hold for are left out: nobody would hear them.
+    pub fn restore(
+        &mut self,
+        open: Vec<(Option<Asker>, Question)>,
+        answers: Vec<(Option<Asker>, i32)>,
+        mut runs: impl FnMut(&Asker) -> bool,
+    ) {
+        self.clear();
+        for (asker, question) in open {
+            if asker.as_ref().is_none_or(&mut runs) {
+                self.pose(asker, question);
+            }
+        }
+        // After the questions: asking drops the asker's answer, and of nobody's two boxes one can be answered already.
+        for (asker, index) in answers {
+            if asker.as_ref().is_none_or(&mut runs) {
+                self.asks(asker.as_ref());
+                self.answers.push((asker, index));
+            }
+        }
     }
 
     /// Every answer nobody read yet.

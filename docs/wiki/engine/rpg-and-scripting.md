@@ -219,7 +219,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   every other read is -1. One box per asker: the same question keeps it, another replaces it. A script that only reads hears
   the answers to dialogue results' and the console's boxes. A script with another call that does not run yet always reads -1.
   The answer moves the scripts' version, so a sleeping asker hears it in the next tick. A stopped asker's box stays, unheard.
-  A load and leaving the world drop questions and boxes (`MessageBoxes::clear`). Not saved yet.
+  A load and leaving the world drop questions and boxes (`MessageBoxes::clear`); a save keeps the unanswered questions and the
+  unread answers (`mw/questions`, saves.md), and `GlobalScripts::restore_questions` asks again after the load.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and

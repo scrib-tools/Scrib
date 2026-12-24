@@ -94,7 +94,7 @@ box can hang a script: do 2 and 3 back to back.
   `Cast`) reads -1 always, logged once. The box shows, choosing does nothing, no offering is lost. It ends by itself once the call is bound.
 
 
-## Built (2026-12-24): slices 1 and 2; slice 3 (saving) is open
+## Built (2026-12-24): slices 1, 2 and 3
 - **State:** `mw_rpg/questions.rs` `ScriptQuestions`, in `GlobalScripts::questions` (`pub(super)`). `open()`: every question without an answer
   in the order asked (asker, text with names filled in, buttons, `heard`: its asker still runs); `answers()`: every unread one. `asker: None`
   is a dialogue result's or the console's. A script's question goes there in the tick itself, not through `Rpg`'s events.
@@ -109,3 +109,11 @@ box can hang a script: do 2 and 3 back to back.
 - **A script that does not run whole** reads -1 and its answer is thrown away, not kept for a later build (decided by the agents, owner to confirm).
 - **A box with one button** also closes with Back, a result's too (decided by the agents, owner to confirm).
 - **No test level:** no level carries an MWScript today (they come from content records and cells); it would need a new mechanism.
+
+**Slice 3 (saving), as built:** `mw/questions` v1 = `QuestionsSave { open: [(asker or none, text, buttons)], answers: [(asker or none, index)] }`
+(`mw_saves_bevy/src/questions.rs`), left out when both are empty; damaged, it refuses the save as every section but the picture does.
+- `GlobalScripts::{unanswered_questions, unread_answers, restore_questions}`. Restored: questions first, answers after (asking drops the
+  asker's answer, and of nobody's two boxes one may be answered already).
+- **Content changed:** an asker that no longer runs is dropped at the load, no box. A thing with another script than the saved one: its box
+  may come up once, the new script does not hear it.
+- Tests with real saves: `mw_saves_bevy/src/job_tests/questions.rs`.

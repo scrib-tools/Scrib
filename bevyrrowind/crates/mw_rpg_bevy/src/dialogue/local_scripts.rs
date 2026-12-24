@@ -535,7 +535,7 @@ pub(super) struct LocalScripts {
     /// (absent: not synced since a clear or load).
     stacks: HashMap<u128, Held>,
     /// Stack instances removed since the last [`Self::publish`].
-    gone: Vec<LocalKey>,
+    pub(super) gone: Vec<LocalKey>,
     /// The centre and radius the instances were last synced to.
     synced: Option<(RegionCell, u32)>,
     /// `mw.script.active_radius`, in cells.
