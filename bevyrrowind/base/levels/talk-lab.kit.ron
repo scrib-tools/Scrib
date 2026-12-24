@@ -11,9 +11,15 @@ Kit(
       Button( id: "thief", label: "Theft seen (nearest NPC)", action: "thief", key: "Alt+8" ),
       Button( id: "attack", label: "Fight starts (nearest NPC)", action: "attack", key: "Alt+9" ),
       Toggle( id: "standing", label: "How much they like you (talk window)", tunable: "ui.dialogue.standing" ),
+      Toggle( id: "camera", label: "The camera shows who you talk to", tunable: "camera.talk.on" ),
     ]),
   ],
   checks: [
+    ( id: "DJ-8a", look_for: "in third person talk to the trader, then to one with a wall behind you; switch the row above during a talk", questions: [
+      "Does the person stand in the clear middle, face to you, with nothing of your own back before them?",
+      "Is the way in and out calm?",
+      "In first person: does the look settle on them without a jerk?",
+    ]),
     ( id: "DJ-19", look_for: "talk to someone: a thin bar and a number under the name; Persuasion, then Admire; as Arrille, Barter and close a deal", questions: [
       "Is it clear without a word that this is how much the person likes you?",
       "Does it move at once after Admire, a bribe and a deal?",

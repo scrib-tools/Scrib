@@ -86,8 +86,9 @@ mod tests {
         let kit = app.world().resource::<ActiveKit>().kit.clone();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         let standing = mw_rpg_bevy::dialogue::RPG_UI_TUNABLES.iter().map(|d| d.name()).find(|n| *n == "ui.dialogue.standing");
-        kit.check_bindings(|t| Some(t) == standing, |a| actions.has(a)).expect("every row is an action, or the standing's switch");
-        assert_eq!(kit.tunables().collect::<Vec<_>>(), ["ui.dialogue.standing"]);
+        let camera = sf_camera_bevy::TALK_TUNABLES.iter().map(|d| d.name()).find(|n| *n == "camera.talk.on");
+        kit.check_bindings(|t| Some(t) == standing || Some(t) == camera, |a| actions.has(a)).expect("every row is an action, or one of the two switches");
+        assert_eq!(kit.tunables().collect::<Vec<_>>(), ["ui.dialogue.standing", "camera.talk.on"]);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9]);
         let sent = |app: &mut App| app.world_mut().resource_mut::<Messages<LabCommand>>().drain().collect::<Vec<_>>();
@@ -103,6 +104,6 @@ mod tests {
         }
         sf_scenekit_bevy::set_open(app.world_mut(), true);
         app.update();
-        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 6, "the panel opens on the lab's five buttons and the switch");
+        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 7, "the panel opens on the lab's five buttons and the two switches");
     }
 }

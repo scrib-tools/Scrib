@@ -103,7 +103,7 @@ mod tests {
         let screen = options(&mut app);
         assert_eq!(*screen.focus(), row);
         let words = screen.described().unwrap();
-        assert!(!words.label.is_empty() && words.description.as_ref().is_some_and(|d| d.contains("starts again")), "{words:?}");
+        assert!(!words.label.is_empty() && words.description.as_ref().is_some_and(|d| d.contains("restarts")), "{words:?}");
         assert!(app.should_exit().is_none() && next_start().is_none());
 
         let changed = sf_mods::Profile::path_in(&dir, "test");
@@ -144,6 +144,7 @@ mod tests {
     fn every_action_of_the_game_has_a_reader() {
         let rows = mw_rpg_bevy::player_options::registry();
         let actions: Vec<_> = rows.settings().filter(|d| d.def.kind == SettingKind::Action).map(|d| d.id.as_str()).collect();
-        assert_eq!(actions, [crate::pause_menu::HUD_LAYOUT, crate::pause_menu::STUCK, ACTION]);
+        // The key bindings' row: the screen sends `OptionsChange::OpenKeybinds` for it (`sf_ui_screens` `tests.rs`), which `pause_menu.rs` answers.
+        assert_eq!(actions, [sf_ui::KEYBINDS_KEY, crate::pause_menu::HUD_LAYOUT, crate::pause_menu::STUCK, ACTION]);
     }
 }
