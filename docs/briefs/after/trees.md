@@ -8,6 +8,7 @@ The branch is `main` fc49efd78 plus the climb lane's #35 at 07a614c9a, merged in
 `LEAF_DIFFUSE_TRANSMISSION` in `mw_assets`. `--off foliagetransmission` still wins.
 Try it: `bash bevyrrowind/tools/owner_launch.sh scene level-forest`, camera `glade` or `wood`, Insert, move the slider while looking towards the sun. Nobody has seen it.
 At 0 or off the material changes its shader once, so the first change may take a moment.
+Checked: clippy on `sf_bigworld`, `sf_bigworld_bevy`, `mw_exterior_bevy`; their named tests (`tests_models`, `tests_near`, `forest_lab_tests`); the cooked tree on a software device.
 
 **Row 2, next: one light near and far. Read in the code, nothing measured yet:**
 - The far card (`tree_impostor.wesl`) sets base colour, normal and one roughness (`bigworld.canopy.roughness`). Not set: `diffuse_transmission`, `thickness`, `reflectance`; the
