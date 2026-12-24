@@ -245,7 +245,7 @@ The terminal says which file or record is wrong, often with the line and the col
 A name in the level that no record has. Compare it with the `id` in your record files, letter by letter:
 
 ```text
-level start: no item, container, person or creature `tea/teepot`
+level start: no item, container, table, person or creature `tea/teepot`
 ```
 
 A comma or a bracket is missing, just before this place (line 8, column 9):

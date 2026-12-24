@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use sf_combat_bevy::Combatant;
+use sf_crafting::Notebook;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_rpg::CharacterRpg;
 use sf_sample::{Belongings, Searched};
@@ -165,8 +166,8 @@ fn an_older_save_still_loads() {
     let old = (Some((WorldPos::ORIGIN, 1.0_f32, 37.0_f32)), has, dead);
     let key = SectionKey::new("sample", "state").expect("a key");
     let (raw, moved) = run.app.world().resource::<SaveSections>().registry().migrate(&key, 1, encode(&old)).expect("a step from 1");
-    let (player, has, dead, searched): (Player1, CharacterRpg, Dead1, Searched) = decode(&raw).expect("it reads");
-    assert!(moved && (player, has, dead) == old && searched == Searched::default());
+    let (player, has, dead, searched, book): (Player1, CharacterRpg, Dead1, Searched, Notebook) = decode(&raw).expect("it reads");
+    assert!(moved && (player, has, dead) == old && searched == Searched::default() && book == Notebook::default());
 }
 
 /// A list that may ask for more draws than one opening takes still works: the sample says so and starts.

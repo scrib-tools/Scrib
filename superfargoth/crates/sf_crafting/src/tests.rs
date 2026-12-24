@@ -48,17 +48,17 @@ fn read(files: &[&str]) -> (Making, Vec<String>) {
     (making, issues.iter().map(ToString::to_string).collect())
 }
 
-fn things() -> Making {
+pub(crate) fn things() -> Making {
     let (making, issues) = read(&[THINGS]);
     assert_eq!(issues, Vec::<String>::new());
     making
 }
 
-fn ids(items: &[&str]) -> Vec<RecordId> {
+pub(crate) fn ids(items: &[&str]) -> Vec<RecordId> {
     items.iter().map(|i| RecordId::new(i)).collect()
 }
 
-const MASTER: Maker = Maker { skill: 1.0, table: 1.0 };
+pub(crate) const MASTER: Maker = Maker { skill: 1.0, table: 1.0 };
 
 fn made(making: &Making, way: &str, items: &[&str], maker: Maker) -> Made {
     making.mix(&RecordId::new(way), &ids(items), maker).unwrap()

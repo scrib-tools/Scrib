@@ -16,6 +16,7 @@
   define(kind: "sf.tunable", id: "sample.items.put_height_m", value: (value: "0.9", source: "guess: a hanging hand")),
   define(kind: "sf.tunable", id: "sample.items.put_gap_m", value: (value: "0.2", source: "guess")),
   define(kind: "sf.tunable", id: "sample.items.put_depth_m", value: (value: "1", source: "guess")),
+  define(kind: "sf.tunable", id: "sample.making.skill", value: (value: "0.5", source: "guess: neither a beginner nor a master")),
   define(kind: "sf.tunable", id: "interact.door.swing_s", value: (value: "0.6", source: "guess: a light inner door")),
   define(kind: "sf.tunable", id: "death.beat_s", value: (value: "1.5", source: "guess: seen to fall, then the screen")),
   define(kind: "sf.tunable", id: "death.fade_s", value: (value: "0.5", source: "guess")),

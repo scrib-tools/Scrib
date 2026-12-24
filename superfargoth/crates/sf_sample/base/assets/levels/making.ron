@@ -1,0 +1,14 @@
+// Making things, to try by hand: `cargo run -p sf_sample making`. The crate ahead holds what goes in; the pot is west, the bench east.
+(
+    name: "making",
+    description: "A crate of things to throw together, a pot and a bench",
+    hour: Some(10.0),
+    cameras: [(name: "overview", eye: (6.0, 5.0, 9.0), target: (0.0, 1.0, 3.0))],
+    spawns: [(name: "start", at: (0.0, 0.2, 4.0), yaw: 0.0)],
+    placed: [
+        (id: "sample/crate", at: (0.0, 0.0, 2.8)),
+        (id: "sample/pot", at: (-3.0, 0.0, 4.0)),
+        (id: "sample/bench", at: (3.0, 0.0, 4.0)),
+    ],
+    objects: [(name: "ground", shape: Ground(size: (40.0, 40.0)), at: (0.0, 0.0, 0.0), material: Floor)],
+)

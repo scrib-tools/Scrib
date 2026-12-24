@@ -1,0 +1,210 @@
+//! Making at a table: opened by the use key, a mix goes in and comes out with its powers, the notebook, the save, one more kind by files.
+
+use bevy::ecs::schedule::{Schedules, SystemSet};
+use sf_records::{RecordFormat, RecordId, apply_record_file};
+use sf_rpg::{AttrValue, Attrs};
+use sf_sample::{Belongings, Book, Feel, MakingSystems};
+use sf_tunables::SetBy;
+use sf_tunables_bevy::SetTunable;
+use sf_ui_screens::{CraftIntent, CraftScreen, CraftScreenEvent, CraftScreenModel};
+
+use super::*;
+
+/// In the level `making` with the crate's things in the bag.
+fn supplied(folder: Option<&std::path::Path>) -> Run {
+    let content = Content::load("making").expect("the sample's files load");
+    let mut run = folder.map_or_else(|| Run::new(Content::load("making").expect("they load")), |f| Run::at_home(f, content));
+    run.frames(60);
+    assert_eq!(run.prompt(), Some(("E", "Search Crate")));
+    run.tap(KeyCode::KeyE);
+    run
+}
+
+impl Run {
+    fn making(&mut self) -> Option<(Entity, CraftScreenModel)> {
+        let world = self.app.world_mut();
+        world.query::<(Entity, &CraftScreen)>().iter(world).next().map(|(e, s)| (e, s.model.clone()))
+    }
+
+    fn model(&mut self) -> CraftScreenModel {
+        self.making().expect("the screen is open").1
+    }
+
+    fn wish(&mut self, intent: CraftIntent) -> CraftScreenModel {
+        let screen = self.making().expect("the screen is open").0;
+        self.app.world_mut().write_message(CraftScreenEvent { screen, intent });
+        self.frames(2);
+        self.model()
+    }
+
+    /// One of each named thing into the places.
+    fn put(&mut self, names: &[&str]) -> CraftScreenModel {
+        for name in names {
+            let items = self.model().items;
+            let item = items.iter().find(|i| i.name.starts_with(name)).unwrap_or_else(|| panic!("no {name}: {items:?}"));
+            self.wish(CraftIntent::Add(item.key));
+        }
+        self.model()
+    }
+
+    fn use_at(&mut self, key: KeyCode, prompt: &str) {
+        self.walk_to(key, prompt);
+        self.tap(KeyCode::KeyE);
+    }
+
+    fn pieces(&self, item: &str) -> Vec<(u32, Attrs)> {
+        let stacks = self.app.world().resource::<Belongings>().0.loadout.inventory().stacks();
+        stacks.iter().filter(|s| s.item.as_str() == item).map(|s| (s.count, s.attrs.clone())).collect()
+    }
+}
+
+fn power(id: &str, strength: f32) -> Attrs {
+    Attrs::new().with(id, AttrValue::Float(strength))
+}
+
+#[test]
+fn a_mix_goes_in_and_comes_out_with_its_powers_and_the_page_tells_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut run = supplied(Some(folder.path()));
+    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    let first = run.model();
+    assert!(first.items.len() == 4 && !first.ready && first.pages.is_empty() && first.name_label.is_empty(), "{first:?}");
+    assert_eq!((first.items[0].name.as_str(), first.items[0].text.as_str(), first.note.as_str()), ("Emberleaf (6)", "?, ?", "Put something in"));
+    assert!(run.app.world().resource::<Time<Virtual>>().is_paused());
+
+    let mixed = run.put(&["Rootle", "Emberleaf", "Slow salt"]);
+    assert_eq!((mixed.result, mixed.note, mixed.ready), (vec!["?".to_owned()], String::new(), true), "two pieces and two powers are not given away");
+    run.wish(CraftIntent::More);
+    let made = run.wish(CraftIntent::Make);
+    assert_eq!(made.note, "You made: Glazed emberroot (4)");
+    // Skill 0.5 at the pot is 0.75: of 4, and of 3 x 1.5.
+    let powers = power("sample/heals", 3.0).with("sample/warms", AttrValue::Float(3.0));
+    assert_eq!((run.pieces("sample/emberroot"), run.pieces("sample/rootle")), (vec![(4, powers.clone())], vec![(4, Attrs::new())]));
+    assert_eq!(made.result, ["Glazed emberroot (2)", "Heals 3", "Warms 3"]);
+    assert_eq!((made.pages[0].name.as_str(), made.pages[0].text.as_str()), ("Glazed emberroot", "Emberleaf, Rootle, Slow salt"));
+    assert!(made.items[0].text.contains("warms"), "{:?}", made.items[0]);
+
+    // Closed, the places are forgotten and nothing is lost; the page fills them again.
+    let has = run.has();
+    run.tap(KeyCode::Escape);
+    assert!(run.making().is_none() && run.has() == has);
+    run.tap(KeyCode::KeyE);
+    let page = run.model().pages[0].clone();
+    assert!(page.ready && run.model().slots.iter().all(|s| !s.filled));
+    assert_eq!(run.wish(CraftIntent::Page(page.key)).slots.iter().filter(|s| s.filled).count(), 3);
+
+    // Saved with the screen open; another run has the notebook and the powers.
+    assert_eq!(run.told(KeyCode::F5), "Saved");
+    let book = run.app.world().resource::<Book>().clone();
+    let mut next = Run::at_home(folder.path(), Content::load("making").expect("it loads"));
+    assert_eq!(next.app.world().resource::<Book>(), &Book::default());
+    assert_eq!(next.told(KeyCode::F9), "Loaded");
+    assert!(next.app.world().resource::<Book>() == &book && next.making().is_none());
+    assert_eq!(next.pieces("sample/emberroot"), [(4, powers)]);
+}
+
+#[test]
+fn an_odd_mix_gives_the_fallback_and_the_skill_is_the_tunable_s() {
+    let mut run = supplied(None);
+    run.app.world_mut().write_message(SetTunable::new("sample.making.skill", "1", SetBy::Console));
+    run.frames(2);
+    assert!((run.app.world().resource::<Feel>().skill - 1.0).abs() < 1e-6);
+    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    run.put(&["Rootle"]);
+    run.wish(CraftIntent::Make);
+    assert_eq!(run.pieces("sample/meal"), [(1, power("sample/heals", 4.0))], "a master's");
+    run.wish(CraftIntent::Remove(0));
+    run.put(&["Slow salt"]);
+    assert_eq!(run.wish(CraftIntent::Make).note, "You made: Mush");
+    run.tap(KeyCode::Escape);
+    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    run.put(&["Reed", "Barb"]);
+    run.wish(CraftIntent::Make);
+    assert_eq!(run.pieces("sample/arrow"), [(5, power("sample/pierces", 6.0))], "the bench's factor");
+    run.wish(CraftIntent::Remove(0));
+    run.wish(CraftIntent::Remove(0));
+    run.put(&["Fizz", "Fizz"]);
+    run.wish(CraftIntent::Make);
+    assert_eq!(run.pieces("sample/bomb"), [(1, power("sample/bursts", 8.0))]);
+    // Put down and picked up, it is what it was.
+    run.tap(KeyCode::Escape);
+    let bomb = run.app.world().resource::<Belongings>().0.loadout.inventory().stacks().last().expect("the bomb").id;
+    run.app.world_mut().resource_mut::<Belongings>().hold(bomb);
+    run.until(&[KeyCode::KeyS], 40, |_| false);
+    assert_eq!(run.prompt(), Some(("E", "Put down Fizz bomb")));
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.pieces("sample/bomb"), []);
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.pieces("sample/bomb"), [(1, power("sample/bursts", 8.0))]);
+}
+
+/// When each making system last ran.
+fn ran(run: &Run) -> Vec<bevy::ecs::change_detection::Tick> {
+    let schedule = run.app.world().resource::<Schedules>().get(Update).expect("a frame");
+    let keys = schedule.graph().systems_in_set(MakingSystems.intern()).expect("they are there");
+    schedule.systems().expect("it ran").filter(|(key, _)| keys.contains(key)).map(|(_, s)| s.get_last_run()).collect()
+}
+
+#[test]
+fn a_closed_screen_costs_nothing() {
+    let mut run = supplied(None);
+    run.walk_to(KeyCode::KeyA, "Make things at Pot");
+    let before = ran(&run);
+    run.frames(10);
+    assert_eq!((before.len(), ran(&run)), (3, before.clone()));
+    run.tap(KeyCode::KeyE);
+    assert!(ran(&run).iter().zip(&before).all(|(now, before)| now != before));
+}
+
+#[test]
+fn wrong_records_are_told_at_the_start() {
+    for (record, says) in [
+        (r#"[patch(kind: "sample.table", id: "sample/pot", set: {"way": "test/none"})]"#, "sample/pot: `way` names no way of making: `test/none`"),
+        (r#"[patch(kind: "sf.craft.way", id: "sample/cooking", set: {"otherwise": None})]"#, "sample/pot: the way `sample/cooking` has no `otherwise`"),
+        (r#"[patch(kind: "sf.craft.outcome", id: "sample/meal", set: {"item": "test/none"})]"#, "`sample/meal`: there is no item `test/none`"),
+        (r#"[patch(kind: "sf.craft.power", id: "sample/heals", set: {"step": 0})]"#, "sf.craft.power `sample/heals`: `step`"),
+        (r#"[patch(kind: "sample.table", id: "sample/pot", set: {"interact": "test/none"})]"#, "sample/pot: `interact` names no kind"),
+    ] {
+        let mut content = Content::load("making").expect("the sample's files load");
+        let source = content.records.add_source("test", &[]);
+        let read = apply_record_file(&mut content.records, source, record, RecordFormat::Ron).expect("the records parse");
+        assert!(read.errors.is_empty(), "{:?}", read.errors);
+        let told = SamplePlugin::new(content).err().expect("it is refused");
+        assert!(told.contains(says), "{told}");
+    }
+}
+
+/// A way, a table, things, what they are, what comes out and what it does, and a level: files of a mod, no code.
+#[test]
+fn a_fifth_kind_is_files_alone() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let item = |id: &str| format!(r#"define(kind: "sample.item", id: "{id}", value: (name: "{id}", interact: "sample/item", shape: Box(size: (0.1, 0.1, 0.1)), hold: (0.4, 0.8, 0.2))),"#);
+    let records = format!(r#"[{}{}{}
+        define(kind: "sample.table", id: "dye/vat", value: (shape: Box(size: (0.6, 0.6, 0.6)), name: "vat", interact: "sample/table", way: "dye/dyeing", factor: 2)),
+        define(kind: "sf.craft.way", id: "dye/dyeing", value: (label: "Dye", places: 2, accepts: ["colour"], otherwise: Some("dye/murk"))),
+        define(kind: "sf.craft.traits", id: "dye/petal", value: {{"colour.red": 2}}),
+        define(kind: "sf.craft.outcome", id: "dye/murk", value: (item: "dye/murk")),
+        define(kind: "sf.craft.outcome", id: "dye/ink", value: (ways: ["dye/dyeing"], needs: [(any: [Trait("colour.red")])], item: "dye/ink", is: ["dye"])),
+        define(kind: "sf.craft.power", id: "dye/stains", value: (label: "power-stains", on: ["dye"], from: [(tag: "colour")])),
+    ]"#, item("dye/petal"), item("dye/murk"), item("dye/ink")); // content: code (test fixture)
+    let level = r#"(name: "dye", cameras: [(name: "overview", eye: (5.0, 5.0, 5.0), target: (0.0, 0.0, 0.0))], spawns: [(name: "start", at: (0.0, 0.2, 4.0))],
+        placed: [(id: "dye/petal", at: (0.0, 0.0, 3.2)), (id: "dye/vat", at: (0.0, 0.0, 1.0))],
+        objects: [(name: "ground", shape: Ground(size: (20.0, 20.0)), at: (0.0, 0.0, 0.0))])"#; // content: code (test fixture)
+    let toml = "id = \"dye\"\nname = \"Dye\"\nversion = \"0.1.0\"\n[dependencies]\nsample = \"0.1\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/\"]\n";
+    for (path, text) in [("mod.toml", toml), ("assets/records/dye.ron", &records), ("assets/levels/dye.ron", level), ("assets/l10n/en/dye.ftl", "power-stains = Stains { $amount }\n")] {
+        let path = folder.path().join(path);
+        std::fs::create_dir_all(path.parent().expect("in the folder")).expect("a folder");
+        std::fs::write(path, text).expect("it is written");
+    }
+    let mut run = Run::new(Content::load_mod(folder.path(), "dye").expect("it loads"));
+    run.frames(60);
+    run.tap(KeyCode::KeyE);
+    run.use_at(KeyCode::KeyW, "Make things at vat");
+    // With the keys alone: the only thing in, which leaves the focus on Make.
+    for key in [KeyCode::Enter, KeyCode::Enter] {
+        run.tap(key);
+    }
+    assert_eq!(run.model().note, "You made: dye/ink");
+    assert_eq!(run.pieces("dye/ink"), [(1, power("dye/stains", 4.0))]);
+    assert_eq!(run.app.world().resource::<Book>().0.pages().next().map(|(way, ..)| way.clone()), Some(RecordId::new("dye/dyeing")));
+}

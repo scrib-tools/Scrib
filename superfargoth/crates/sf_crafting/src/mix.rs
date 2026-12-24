@@ -103,8 +103,7 @@ impl Making {
         }
         let Some(name) = &way.otherwise else { return Ok(()) };
         let id = RecordId::new(name);
-        let outcome = self.outcomes.iter().find(|(o, _)| *o == id).map(|(_, o)| o);
-        let outcome = outcome.ok_or_else(|| format!("`otherwise` names no usable outcome: `{name}`"))?;
+        let outcome = self.outcome(&id).ok_or_else(|| format!("`otherwise` names no usable outcome: `{name}`"))?;
         if outcome.needs.is_empty() && outcome.total.is_empty() && outcome.without.is_empty() {
             Ok(())
         } else {
@@ -131,6 +130,11 @@ impl Making {
     /// By id.
     pub fn ways(&self) -> impl Iterator<Item = (&RecordId, &Way)> {
         self.ways.iter()
+    }
+
+    #[must_use]
+    pub fn outcome(&self, id: &RecordId) -> Option<&Outcome> {
+        self.outcomes.iter().find(|(o, _)| o == id).map(|(_, o)| o)
     }
 
     #[must_use]

@@ -20,11 +20,13 @@ use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::Physics;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
+use sf_save_bevy::sf_save::{decode, encode};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
 use crate::people::People;
+use crate::making::Tables;
 use crate::search::{self, Loot};
 use crate::{Creature, Feel, Player};
 
@@ -32,6 +34,8 @@ use crate::{Creature, Feel, Player};
 pub const ITEM_KIND: &str = "sample.item";
 /// The verb that picks an item up; its key and words are records.
 const TAKE: &str = "take"; // content: code (the verb this module runs)
+/// Whose words a lying item's attributes are in the overlay.
+const ATTRS: &str = "sample/attrs"; // content: code (a key of the save)
 /// The one slot of the character's equipment: what it holds.
 const HAND: SlotId = SlotId(0);
 /// Where an item goes when the way ahead is blocked: ahead first, then further round to either side, in eighths of a turn.
@@ -129,15 +133,16 @@ fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
 
 /// # Errors
 /// The level places something no record defines, or a thing is of a usable kind no record defines.
-pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot) -> Result<(), String> {
+pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot, tables: &Tables) -> Result<(), String> {
     let things = items.0.iter().map(|(id, i)| (id.to_string(), &i.interact)).chain(people.0.iter().map(|(id, p)| (id.to_string(), &p.interact)));
+    let things = things.chain(tables.tables.iter().map(|(id, t)| (id.to_string(), &t.interact)));
     let objects = level.objects.iter().filter_map(|o| Some((format!("level {}: {}", level.name, o.name.as_deref().unwrap_or("an object")), o.interact.as_ref()?)));
     if let Some((who, kind)) = things.chain(objects).chain(search::kinds(loot, creatures)).find(|(_, kind)| records.get::<DefData>(&RecordId::new(kind)).is_none()) {
         return Err(format!("{who}: `interact` names no kind of usable object: `{kind}`"));
     }
-    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id);
+    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id) || tables.tables.contains_key(id);
     let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, person or creature `{}`", level.name, p.id)))
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, table, person or creature `{}`", level.name, p.id)))
 }
 
 /// What the level places: the record, its stable id and where.
@@ -174,7 +179,9 @@ fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res
         let id = PlacementId(used.activation.target.0);
         let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
-        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: Attrs::new() };
+        let kept = overlay.0.read().unwrap_or_else(PoisonError::into_inner).state(id, ATTRS).map(decode::<Attrs>);
+        let attrs = kept.and_then(Result::ok).unwrap_or_default();
+        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs };
         match has.0.apply(add) {
             Ok(_) => {
                 overlay.0.write().unwrap_or_else(PoisonError::into_inner).remove(id);
@@ -211,12 +218,22 @@ fn put_down(
         let (at, yaw) = (body.loco.position, body.loco.motion.yaw);
         // No room anywhere round the character: it stays in the hand.
         let Some(pos) = room(&world.probe(Layer::STATIC), at, yaw, &item.shape, &feel) else { continue };
-        if let Err(e) = has.0.loadout.take(stack, 1) {
-            warn!("put down {id}: {e}");
-            continue;
-        }
+        let taken = match has.0.loadout.take(stack, 1) {
+            Ok(taken) => taken,
+            Err(e) => {
+                warn!("put down {id}: {e}");
+                continue;
+            }
+        };
         let at = WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE };
-        overlay.0.write().unwrap_or_else(PoisonError::into_inner).spawn(ws.clone(), placement(&id, at));
+        {
+            let mut world = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
+            let lies = world.spawn(ws.clone(), placement(&id, at));
+            // What a made thing can do stays on it.
+            if !taken.attrs.is_empty() {
+                world.set_state(lies, ATTRS, encode(&taken.attrs));
+            }
+        }
         overlay.set_changed();
     }
 }

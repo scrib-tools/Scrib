@@ -1,38 +1,43 @@
 # After version 1: making things (branch `claude/after-crafting`)
 
-State 2026-12-24, second session. Order: the top of `docs/briefs/lanes/screens.md` on `claude/orders`. Spec: `superfargoth/docs/specs/crafting.md`.
+State 2026-12-24, third session; `main` at batch 12 is merged in. Order: the top of `docs/briefs/lanes/screens.md` on `claude/orders`. Spec: `superfargoth/docs/specs/crafting.md`.
 
 ## What works
 - `sf_crafting` (CR1, Bevy-free): traits, ways, outcomes, powers and pages as text records; `Making::mix`, `Staged`, `Notebook`.
-- **CR2:** Morrowind's potions are staged by it. How many ingredients go in is the record `mw.alchemy` (`sf.craft.way`) in
-  `bevyrrowind/base/records/brewing.ron`; `Brew` holds a `Staged`. Formulas, roll, skill use, records and screen as before. A player sees no difference.
+- **CR2:** Morrowind's potions are staged by it; a player sees no difference.
+- **CR3:** the making screen (`sf_ui_screens::craft_screen`) shows the notebook's pages under the items; no name row without a `name_label`.
+- **CR4:** the sample has a pot and a bench. Throw things together, something comes out with its powers on it, the notebook writes the
+  page, a page fills the places again; both are saved. `Staged::make` and `Staged::fill` are the engine's, the host is `sf_sample/src/making.rs`.
+  A fifth kind (dye) is files alone (test `a_fifth_kind_is_files_alone`).
 
 ## How to try it
-Brewing as before: `cargo dev scene level-alchemy` (AL-1). The mixing itself has no caller: `cargo test -p sf_crafting`.
+`cargo run -p sf_sample making`: the crate ahead holds the things (E), pot to the left, bench to the right (E).
+Try rootle + emberleaf + slow salt in the pot, reed + barb and two fizz powders at the bench, then anything odd.
+Questions for the look: is it clear what "?" means? Do the pages help? Is the list too long? Brewing as before: `cargo dev scene level-alchemy`.
 
 ## Checked
-Green: `sf_crafting` 10, `mw_crafting` 20, `mw_mods` 24 (before the last small change), the tests named alchemy, brew or potion in
-`mw_rpg_bevy`, `mw_exterior_bevy` (one needs an install, not run) and `mw_saves_bevy`; no existing brewing test was changed, one is new. Clippy
-of `sf_crafting`, `mw_crafting`, `mw_rpg_bevy` with all targets. Both censuses, wiki refs.
-Content without the record `mw.alchemy` brews by `mw_crafting::alchemy::usual_way`; a test keeps it equal to the shipped record.
-**CI never ran on this branch.** Not run: `cargo hakari`, `cargo deny`; no Morrowind install here, and nobody has seen it run.
+`sf_crafting` 14, `sf_sample` 95 (2 ignored), the tests named craft, idle and sizes in `sf_ui_screens`, alchemy in `mw_rpg_bevy` 19: none failed.
+Clippy with all targets on these four. Both censuses, wiki refs.
+**CI never ran on this branch.** Not run: `cargo hakari` (`sf_sample` now depends on `sf_crafting`), `cargo deny`. No Morrowind install here. Nobody has seen it run.
+No test of its own: a save of `State` version 2 (the step from 1 has one and passes through it).
 
 ## Next, in this order
-1. **CR3, the screen for any way** (`sf_ui_screens/src/craft_screen.rs`, tests `tests_craft.rs`): the notebook's pages under the items in the left
-   column (`pages_title`, `pages`, `CraftPart::Page`, an intent that asks to stage a page's things), and no name row, also not for the focus, when
-   `name_label` is empty. "?" is the host's text. Brewing's model stays as it is.
-2. **CR4, the sample.** Read `src/search.rs` first: a table is placed as a container is (a record: shape, name, `interact`, way, table's factor),
-   with a verb `make`. Kinds in `content.rs` `Kinds`; the screen in `ui.ron`; names checked at the start as `Loot::read` does; made things are
-   stacks with their powers as `Attrs`. Taking the pieces out, adding the result and writing the page is the same for every game: put it in
-   `sf_crafting`, not in the sample. Then one more kind by a file alone. `State` in `save.rs` needs a version 3 for the notebook.
-   Eating and throwing need a verb of their own, and so has a tool used away from a table: both open, look at how shipped games do it first.
-3. CR5 tasting, pages as items; CR6 in the world.
+1. **CR5, tasting:** a verb on an item in the screen or the bag that costs a piece and calls `Notebook::taste`. Until then a trait that feeds no
+   power (`food`, `shaft`) stays "?". `CraftIntent` has no such intent yet; a new key is the owner's call, so a button on the screen first.
+2. **CR5, pages as items** (`Notebook::find`): a found page is read and stands in the notebook. The notebook in a save is done.
+3. The sample's list of what one has does not say how two stacks of one item differ in their powers.
+4. Eating, throwing and shooting what was made: a verb each. Look first at how shipped games do it: the game sites tried were blocked in the
+   cloud (uesp.net, zelda.fandom.com, zeldadungeon.net, alphr.com).
+5. CR6 in the world: a pot on a fire, things in the hand or lying there.
 
 ## Decided by the agents, owner to confirm
 - Opposites weaken each other; in Zelda two different effects wipe each other out.
 - One taste tells one trait, the strongest not yet known.
+- An unknown result is one "?": neither how many pieces nor how many powers. Powers fed by a known trait are named.
+- Pages have a box of their own under the items, so a long bag never pushes them out of sight.
+- The sample's character has no skills: `sample.making.skill` (0.5, a guess) stands for it.
 
 ## Lines for the shared files
-- CHANGELOG: `2026-12-24 Making things, the core: throw things together and something comes out, by text files (sf_crafting, CR1); Morrowind's potions are staged by it (CR2). No new screen yet.`
+- CHANGELOG: `2026-12-24 Making things: throw things together at a table and something comes out, with a notebook, all by text files (sf_crafting, CR1); Morrowind's potions are staged by it (CR2); the making screen shows pages (CR3); a pot and a bench in the sample, level "making" (CR4).`
 - DECISIONS: `2026-12-24 (owner) Crafting: mix freely with a notebook; learn by tasting and mixing; low skill gives a weaker result, never a lost one; anywhere, better at a good table; one general way for food, potions, arrows and bombs, not potions only.`
-- ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen and sample CR3-CR4 [ ]`.
+- ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen CR3 [x], sample CR4 [x], tasting and pages CR5 [ ], in the world CR6 [ ]`.

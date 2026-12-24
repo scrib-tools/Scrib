@@ -1,0 +1,51 @@
+// Making things: tables, ways, what each thing is, what comes out and what that can do. One more kind of making is records like
+// these in a file of its own. All fields: superfargoth/docs/specs/crafting.md "Record formats"; words: l10n/en/sample.ftl.
+[
+  // Where one stands. `way`: an `sf.craft.way` below. `factor`: how much stronger things get here (1 if left out).
+  define(kind: "sample.table", id: "sample/pot", value: (
+    shape: Cylinder(radius: 0.4, height: 0.7), material: Dark, name: "table-pot", interact: "sample/table", way: "sample/cooking",
+  )),
+  define(kind: "sample.table", id: "sample/bench", value: (
+    shape: Box(size: (0.8, 0.8, 1.4)), material: Orange, name: "table-bench", interact: "sample/table", way: "sample/joining", factor: 1.5,
+  )),
+  // What the level `making` has to throw together.
+  define(kind: "sample.container", id: "sample/crate", value: (
+    shape: Box(size: (0.8, 0.5, 0.5)), material: Yellow, search: (name: "container-crate", interact: "sample/search", loot: "sample/crate"),
+  )),
+  define(kind: "sf.rpg.loot", id: "sample/crate", value: (pick: All, entries: {
+    "rootle": (item: "sample/rootle", count: (6, 6)),
+    "emberleaf": (item: "sample/emberleaf", count: (6, 6)),
+    "frostcap": (item: "sample/frostcap", count: (6, 6)),
+    "slowsalt": (item: "sample/slowsalt", count: (6, 6)),
+    "reed": (item: "sample/reed", count: (6, 6)),
+    "barb": (item: "sample/barb", count: (6, 6)),
+    "fizzpowder": (item: "sample/fizzpowder", count: (6, 6)),
+  })),
+
+  // The pot takes what one can eat or drink, the bench takes anything. `quality`: no skill, master.
+  define(kind: "sf.craft.way", id: "sample/cooking", value: (label: "way-pot", places: 4, accepts: ["food", "herb", "lasting"], quality: (0.5, 1.0), otherwise: Some("sample/mush"))),
+  define(kind: "sf.craft.way", id: "sample/joining", value: (label: "way-bench", places: 3, otherwise: Some("sample/bundle"))),
+
+  define(kind: "sf.craft.traits", id: "sample/rootle", value: {"food": 1, "healing": 2}),
+  define(kind: "sf.craft.traits", id: "sample/emberleaf", value: {"herb": 1, "temper.warm": 3}),
+  define(kind: "sf.craft.traits", id: "sample/frostcap", value: {"herb": 1, "temper.cold": 2}),
+  define(kind: "sf.craft.traits", id: "sample/slowsalt", value: {"lasting": 1}),
+  define(kind: "sf.craft.traits", id: "sample/reed", value: {"shaft": 1}),
+  define(kind: "sf.craft.traits", id: "sample/barb", value: {"sharp": 4}),
+  define(kind: "sf.craft.traits", id: "sample/fizzpowder", value: {"explosive": 4}),
+
+  define(kind: "sf.craft.outcome", id: "sample/mush", value: (item: "sample/mush", is: ["food"])),
+  define(kind: "sf.craft.outcome", id: "sample/meal", value: (ways: ["sample/cooking"], needs: [(any: [Trait("food")])], item: "sample/meal", is: ["food"])),
+  // A special combination names its things.
+  define(kind: "sf.craft.outcome", id: "sample/emberroot", value: (ways: ["sample/cooking"], needs: [(any: [Item("sample/rootle")]), (any: [Item("sample/emberleaf")]), (any: [Item("sample/slowsalt")])], item: "sample/emberroot", is: ["food"], amount: 2)),
+  define(kind: "sf.craft.outcome", id: "sample/draught", value: (ways: ["sample/cooking"], needs: [(any: [Trait("herb")], count: 2)], without: ["food"], item: "sample/draught", is: ["drink"])),
+  define(kind: "sf.craft.outcome", id: "sample/bundle", value: (item: "sample/bundle")),
+  define(kind: "sf.craft.outcome", id: "sample/arrow", value: (ways: ["sample/joining"], needs: [(any: [Trait("shaft")]), (any: [Trait("sharp"), Trait("explosive")])], item: "sample/arrow", is: ["arrow"], amount: 5)),
+  define(kind: "sf.craft.outcome", id: "sample/bomb", value: (ways: ["sample/joining"], total: {"explosive": 8}, without: ["shaft"], item: "sample/bomb", is: ["bomb"])),
+
+  define(kind: "sf.craft.power", id: "sample/heals", value: (label: "power-heals", on: ["food", "drink"], from: [(tag: "healing", times: 2)])),
+  define(kind: "sf.craft.power", id: "sample/warms", value: (label: "power-warms", on: ["food", "drink"], from: [(tag: "temper.warm")], boost: [(tag: "lasting", times: 0.5)], clash: Some("temper"))),
+  define(kind: "sf.craft.power", id: "sample/cools", value: (label: "power-cools", on: ["food", "drink"], from: [(tag: "temper.cold")], boost: [(tag: "lasting", times: 0.5)], clash: Some("temper"))),
+  define(kind: "sf.craft.power", id: "sample/pierces", value: (label: "power-pierces", on: ["arrow"], from: [(tag: "sharp")], combine: Most)),
+  define(kind: "sf.craft.power", id: "sample/bursts", value: (label: "power-bursts", on: ["arrow", "bomb"], from: [(tag: "explosive")], fixed: true)),
+]

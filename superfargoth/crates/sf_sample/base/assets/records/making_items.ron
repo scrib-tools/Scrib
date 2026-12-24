@@ -1,0 +1,45 @@
+// What goes into making and what comes out of it (making.ron says how). Fields: items.ron.
+[
+  define(kind: "sample.item", id: "sample/rootle", value: (
+    name: "item-rootle", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Orange, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/emberleaf", value: (
+    name: "item-emberleaf", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Red, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/frostcap", value: (
+    name: "item-frostcap", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Blue, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/slowsalt", value: (
+    name: "item-slowsalt", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: White, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/reed", value: (
+    name: "item-reed", interact: "sample/item", shape: Box(size: (0.05, 0.05, 0.6)), material: Yellow, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/barb", value: (
+    name: "item-barb", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Grey, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/fizzpowder", value: (
+    name: "item-fizzpowder", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Purple, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/mush", value: (
+    name: "item-mush", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Dark, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/meal", value: (
+    name: "item-meal", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Orange, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/emberroot", value: (
+    name: "item-emberroot", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Red, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/draught", value: (
+    name: "item-draught", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Green, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/bundle", value: (
+    name: "item-bundle", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Dark, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/arrow", value: (
+    name: "item-arrow", interact: "sample/item", shape: Box(size: (0.05, 0.05, 0.6)), material: Yellow, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/bomb", value: (
+    name: "item-bomb", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Purple, hold: (0.4, 0.8, 0.25),
+  )),
+]

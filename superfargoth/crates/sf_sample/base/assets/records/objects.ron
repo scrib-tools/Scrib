@@ -11,6 +11,11 @@
 
   define(kind: "sf.interact.verb", id: "search", value: (label: "Search")),
 
+  define(kind: "sf.interact.verb", id: "make", value: (label: "Make things at")),
+
+  // A table to make things at; which there are is making.ron.
+  define(kind: "sf.interact.def", id: "sample/table", value: (verbs: { "make": Some(()) })),
+
   // What holds something, a chest or a dead body: searched once. Which there are is containers.ron and creatures.ron.
   define(kind: "sf.interact.def", id: "sample/search", value: (verbs: { "search": Some(()) })),
 

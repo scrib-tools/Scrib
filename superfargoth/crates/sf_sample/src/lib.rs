@@ -14,6 +14,7 @@ mod hud;
 mod items;
 mod jobs;
 mod list;
+mod making;
 mod menu;
 mod people;
 mod player;
@@ -45,6 +46,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
 use fight::Fights;
+use making::Tables;
 use search::Loot;
 use talk::Known;
 
@@ -53,6 +55,7 @@ pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER
 pub use hud::HudPlugin;
 pub use jobs::Jobs;
 pub use items::{Belongings, Held, Item, Items, Look, Lying};
+pub use making::{Book, MakingSystems, TABLE_KIND, Table};
 pub use people::{People, Person, Standing};
 pub use player::Player;
 pub use search::{CONTAINER_KIND, Container, Search, Searched};
@@ -73,7 +76,7 @@ pub struct SamplePlugin {
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables);
 
 impl SamplePlugin {
     /// # Errors
@@ -86,9 +89,10 @@ impl SamplePlugin {
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let loot = Loot::read(&content.records, &known)?;
-        items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
+        let tables = Tables::read(&content.records, &content.items)?;
+        items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot, &tables)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0 })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables))), saves: None, menu: false, seed: 0 })
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
@@ -113,7 +117,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        let (content, keymap, people, lines, jobs, fights, loot, tables) = taken.expect("a plugin builds once");
         app.add_plugins((
             AppPhasePlugin { after_boot: if self.menu && self.saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
             TunablesPlugin,
@@ -130,6 +134,7 @@ impl Plugin for SamplePlugin {
         jobs::add(app, jobs);
         doors::add(app);
         search::add(app, loot, self.seed);
+        making::add(app, tables);
         fights.add(app);
         if let Some(folder) = &self.saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
@@ -146,7 +151,7 @@ impl Plugin for SamplePlugin {
             .insert_resource(keymap)
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
-            .add_systems(Startup, (collide, player::enter, people::stand, search::stand, fight::place).chain())
+            .add_systems(Startup, (collide, player::enter, people::stand, search::stand, making::stand, fight::place).chain())
             .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind));
     }
 }

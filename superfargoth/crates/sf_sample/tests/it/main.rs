@@ -9,6 +9,7 @@ mod fight;
 mod guide;
 mod items;
 mod job;
+mod making;
 mod menu;
 mod playtest;
 mod save;

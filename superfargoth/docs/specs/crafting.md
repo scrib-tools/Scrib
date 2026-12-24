@@ -6,7 +6,7 @@
 > from what each thing is (traits with strengths, in text files), a few rules (powers) and special combinations (outcomes
 > that name their items). Food, potions, arrows, coatings and bombs are the same code with other files. A notebook writes
 > down what worked. A game with rules of its own (Morrowind's potions) stages by the same `Way` and keeps its formulas.
-> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3). Not built: a host of the mixing, notebook in a save. Read next: "How a mix is worked out", "Build plan".
+> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4). Not built: tasting, pages as items, using what was made, making in the world. Read next: "How a mix is worked out", "Build plan".
 
 Replaces the spec of 2026-11-10 ([archive](archive/crafting-sessions-2026-11-10.md)), of which only "Created records" was
 built. Enchanting, spellmaking and soul gems are no longer here: [magic.md](magic.md).
@@ -155,8 +155,8 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 | CR1 | `sf_crafting`: records, mix, session, notebook | built 2026-12-24, 10 tests |
 | CR2 | Morrowind's potions on it: `mw.alchemy` a `Way` record (4 places, 2 at least, no twins, no `otherwise`), `mw_rpg_bevy::alchemy` stages with `Staged`; its formulas, roll and tests unchanged; the old staging deleted | built 2026-12-24 |
 | CR3 | The view for any way: `sf_ui_screens::craft_screen` has no rules already; it has the notebook's pages under the items (a page asks to be staged) and no name row where a way needs none; "?" for what cannot be told is the app's text | built 2026-12-24, no host shows pages yet |
-| CR4 | `sf_sample`: a host, the screen, and made-up food, potions, arrows and bombs by files; then one more kind by a file alone | open |
-| CR5 | The notebook in a save; tasting as a verb; pages as items | open |
+| CR4 | `sf_sample/src/making.rs`: tables as records, the screen, made-up food, potions, arrows and bombs by files; the notebook in the save (version 3); one more kind by a mod's files alone (test `a_fifth_kind_is_files_alone`). For every game: `Staged::fill` (a page), `Staged::make` (carry out, all or nothing) | built 2026-12-24, not seen |
+| CR5 | Tasting as a verb; pages as items | open |
 | CR6 | In the world: a pot on a fire, things in the hand or lying there as ingredients | open |
 
 Everything visible is off in the game until the owner has seen it.

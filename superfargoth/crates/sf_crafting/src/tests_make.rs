@@ -1,0 +1,96 @@
+use sf_records::RecordId;
+use sf_rpg::{AttrValue, Attrs, EquipPlacement, EquipRules, ItemStack, Loadout, SlotId, StackId};
+
+use crate::tests::{MASTER, ids, things};
+use crate::{Maker, Making, Notebook, Refusal, Staged};
+
+struct Hand;
+
+impl EquipRules for Hand {
+    fn placement(&self, _: &ItemStack) -> Option<EquipPlacement> {
+        Some(EquipPlacement { slots: std::iter::once(SlotId(0)).collect(), whole_stack: false })
+    }
+}
+
+fn bag(things: &[(&str, u32)]) -> (Loadout, Vec<StackId>) {
+    let mut bag = Loadout::new();
+    let stacks = things.iter().map(|(item, n)| bag.add(RecordId::new(item), *n, Attrs::new()).unwrap()).collect();
+    (bag, stacks)
+}
+
+fn has(bag: &Loadout) -> Vec<(&str, u32)> {
+    bag.inventory().stacks().iter().map(|s| (s.item.as_str(), s.count)).collect()
+}
+
+fn staged(slots: &[StackId], count: u32) -> Staged {
+    Staged { slots: slots.to_vec(), count }
+}
+
+fn make(m: &Making, way: &str, staged: &mut Staged, maker: Maker, bag: &mut Loadout, book: &mut Notebook) -> Result<(String, u32, bool), Refusal> {
+    staged.make(m, &RecordId::new(way), maker, bag, book).map(|d| (d.made.item.to_string(), d.pieces, d.new))
+}
+
+#[test]
+fn a_make_takes_the_pieces_and_gives_the_result_with_its_powers() {
+    let (m, mut book) = (things(), Notebook::default());
+    let (mut bag, s) = bag(&[("emberleaf", 5), ("slowsalt", 2), ("stick", 1)]);
+    let mut mix = staged(&[s[0], s[1], s[0]], 2);
+    assert_eq!(make(&m, "pot", &mut mix, MASTER, &mut bag, &mut book), Ok(("draught".to_owned(), 2, true)));
+    assert_eq!(has(&bag), [("emberleaf", 1), ("stick", 1), ("draught", 2)]);
+    assert_eq!(bag.inventory().stacks()[2].attrs, Attrs::new().with("warms", AttrValue::Float(9.0)));
+    assert_eq!(mix, staged(&[s[0]], 1), "what is left stays in its place");
+    assert!(book.page(&RecordId::new("pot"), &ids(&["slowsalt", "emberleaf", "emberleaf"])).unwrap().tried);
+}
+
+#[test]
+fn like_results_stack_and_unlike_ones_do_not() {
+    let (m, mut book) = (things(), Notebook::default());
+    let (mut bag, s) = bag(&[("rootle", 9)]);
+    for maker in [MASTER, MASTER, Maker::default()] {
+        make(&m, "pot", &mut staged(&s, 1), maker, &mut bag, &mut book).unwrap();
+    }
+    assert_eq!(has(&bag), [("rootle", 6), ("meal", 2), ("meal", 1)]);
+}
+
+#[test]
+fn a_make_that_cannot_be_loses_nothing() {
+    let (m, mut book) = (things(), Notebook::default());
+    let (mut bag, s) = bag(&[("stick", 3), ("barb", 1)]);
+    let full = bag.add(RecordId::new("mush"), u32::MAX, Attrs::new()).unwrap();
+    let before = bag.clone();
+    let mut refused = |way: &str, mix: Staged| {
+        let (mut bag, mut now) = (before.clone(), mix.clone());
+        let why = make(&m, way, &mut now, MASTER, &mut bag, &mut book).unwrap_err();
+        assert!(bag == before && now == mix, "{why:?} changed something");
+        why
+    };
+    assert_eq!(refused("pot", staged(&[], 1)), Refusal::TooFew);
+    assert_eq!(refused("bench", staged(&[s[0], s[1]], 2)), Refusal::Gone, "one barb is not two");
+    assert_eq!(refused("bench", staged(&[s[0], StackId(99)], 1)), Refusal::Gone);
+    assert_eq!(refused("bench", staged(&s, 0)), Refusal::Gone);
+    assert_eq!(refused("pot", staged(&[s[0]], 1)), Refusal::NoRoom, "no more mush");
+    assert_eq!(refused("oven", staged(&s, 1)), Refusal::NoWay);
+    assert_eq!(book, Notebook::default());
+    assert_eq!(bag.take(full, 1).unwrap().count, 1);
+}
+
+#[test]
+fn a_page_fills_the_places() {
+    let m = things();
+    let pot = m.way(&RecordId::new("pot")).unwrap();
+    let (mut bag, s) = bag(&[("rootle", 1), ("fishling", 4), ("emberleaf", 2)]);
+    let worse = bag.add(RecordId::new("fishling"), 9, Attrs::new().with("old", AttrValue::Int(1))).unwrap();
+    bag.equip(s[2], &Hand).unwrap();
+    let fits = |item: &RecordId| m.fits(pot, item);
+    let mut mix = staged(&[s[1]], 3);
+    assert_eq!(mix.fill(pot, &bag, &ids(&["fishling", "rootle", "rootle"]), fits), Err(Refusal::Gone));
+    assert_eq!(mix, staged(&[s[1]], 3), "as it was");
+    mix.fill(pot, &bag, &ids(&["fishling", "fishling", "rootle"]), fits).unwrap();
+    assert_eq!(mix, staged(&[s[1], s[1], s[0]], 1), "the plain ones");
+    mix.fill(pot, &bag, &ids(&["fishling"; 5]), fits).unwrap();
+    assert_eq!(mix.slots, [s[1], s[1], s[1], s[1], worse]);
+    mix.fill(pot, &bag, &ids(&["emberleaf"]), fits).unwrap();
+    assert_eq!(mix.slots, [s[2]], "not the one in the hand");
+    mix.fill(pot, &bag, &ids(&["emberleaf", "emberleaf"]), fits).unwrap();
+    assert_eq!(mix.slots.len(), 2, "but that one too when it takes both");
+}

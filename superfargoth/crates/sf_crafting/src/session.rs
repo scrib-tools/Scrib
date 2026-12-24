@@ -2,9 +2,11 @@
 //! it, and closing forgets it. Every question looks at the stacks as they are now. For any rules: a game with rules of its
 //! own stages by the same [`Way`].
 
+use std::cmp::Reverse;
+
 use serde::{Deserialize, Serialize};
 use sf_records::RecordId;
-use sf_rpg::{Inventory, StackId};
+use sf_rpg::{Inventory, Loadout, StackId};
 
 use crate::data::Way;
 
@@ -33,6 +35,10 @@ pub enum Refusal {
     Gone,
     /// Too little is in ([`Way::least`]).
     TooFew,
+    /// The result does not fit in with what is carried.
+    NoRoom,
+    /// The way is not there, or is worked out by the game's own rules ([`Way::otherwise`]).
+    NoWay,
 }
 
 /// The filled places and how many times to make it.
@@ -73,6 +79,23 @@ impl Staged {
             return Err(Refusal::Gone);
         }
         self.slots.push(id);
+        Ok(())
+    }
+
+    /// What a page says instead of what is in the places. Of several stacks of a thing plain ones go first and what is worn
+    /// or held last, as [`Loadout::remove`] has it; among like ones those that allow the most times.
+    ///
+    /// # Errors
+    /// Why not; then the places are as they were.
+    pub fn fill(&mut self, way: &Way, bag: &Loadout, items: &[RecordId], fits: impl Fn(&RecordId) -> bool) -> Result<(), Refusal> {
+        let (mut staged, stock) = (Self::default(), bag.inventory());
+        for item in items {
+            let free = stock.stacks().iter().filter(|s| s.item == *item && staged.uses(s.id) < s.count);
+            let best = free.min_by_key(|s| (bag.is_equipped(s.id), !s.attrs.is_empty(), Reverse(s.count / (staged.uses(s.id) + 1))));
+            staged.add(way, stock, best.ok_or(Refusal::Gone)?.id, &fits)?;
+        }
+        staged.ready(way, stock)?;
+        *self = staged;
         Ok(())
     }
 
