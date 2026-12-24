@@ -670,6 +670,9 @@ fn update_look(
 /// What the rig reads of the body it follows.
 type Followed<'a> = (&'a ActionBody, Option<&'a LockOn>, Option<&'a EyeAnchor>, Option<&'a EyeBody>);
 
+/// A player camera, where it stands and what it is asked to look at.
+type Rigged<'a> = (&'a mut PlayerCamera, &'a mut Transform, Option<&'a mut CellCoord>, Option<&'a CameraFrame>, Option<&'a CameraTalk>);
+
 /// No collision (the app has no ground probe resource yet).
 struct NoProbe;
 
@@ -684,7 +687,7 @@ fn update_rig<G: GroundProbe + Resource>(
     time: Res<Time<Virtual>>,
     ground: Option<Res<G>>,
     mut shakes: MessageReader<CameraShake>,
-    mut cameras: Query<(&mut PlayerCamera, &mut Transform, Option<&mut CellCoord>, Option<&CameraFrame>, Option<&CameraTalk>)>,
+    mut cameras: Query<Rigged<'_>>,
     characters: Query<&ActionCharacter>,
     bodies: Query<Followed<'_>>,
     lockables: Query<&Lockable>,

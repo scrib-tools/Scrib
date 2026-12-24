@@ -104,6 +104,6 @@ mod tests {
         }
         sf_scenekit_bevy::set_open(app.world_mut(), true);
         app.update();
-        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 6, "the panel opens on the lab's five buttons and the switch");
+        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 7, "the panel opens on the lab's five buttons and the two switches");
     }
 }
