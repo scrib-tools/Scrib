@@ -200,7 +200,7 @@ fn a_door_that_left_in_the_middle_of_its_swing_comes_back_whole() {
         app.world_mut().resource_mut::<DoorBodies>().remove(id);
         let old = app.world().resource::<DoorPivots>().get(id).expect("a pivot");
         app.world_mut().despawn(old);
-        app.world_mut().write_message(IndexChange::Remove { placement: id, reason: sf_interaction::InvalidReason::OwnerUnloaded });
+        app.world_mut().write_message(IndexChange::unload(id));
         for _ in 0..5 {
             frame(&mut app, 1);
             app.update();

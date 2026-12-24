@@ -340,12 +340,19 @@ fn jail(app: &mut App) {
     app.update();
     app.world_mut().write_message(JailDue { player: PlayerId::HOST, speaker: None });
     (0..3).for_each(|_| app.update());
-    assert!(scene(app).is_some_and(|left| left.is_some()), "it began");
+    assert_eq!(stay(app), Stay::InTheCell, "it began");
 }
 
-/// The ticks left of the scene of the sentence held.
-fn scene(app: &App) -> Option<Option<u64>> {
-    app.world().resource::<CrimeSentences>().get(PlayerId::HOST).map(|s| s.scene_left)
+#[derive(Debug, PartialEq)]
+enum Stay {
+    Free,
+    /// Held, for the guard's window to close.
+    Waits,
+    InTheCell,
+}
+
+fn stay(app: &App) -> Stay {
+    app.world().resource::<CrimeSentences>().get(PlayerId::HOST).map_or(Stay::Free, |s| if s.scene_left.is_some() { Stay::InTheCell } else { Stay::Waits })
 }
 
 /// What `GetPCInJail` was last told.
@@ -371,11 +378,11 @@ fn a_save_from_jail_loaded_in_jail_is_served() {
         let save = sf_crime_bevy::crime_save(app.world()).expect("the sentence is saved");
         sf_crime_bevy::crime_load(app.world_mut(), save);
         (0..3).for_each(|_| app.update());
-        assert!(scene(&app).is_some_and(|left| left.is_some()), "it began again");
+        assert_eq!(stay(&app), Stay::InTheCell, "it began again");
         assert_eq!(app.world().resource::<Told>().0, Some(true));
     }
     (0..190).for_each(|_| app.update());
-    assert_eq!(scene(&app), None, "served");
+    assert_eq!(stay(&app), Stay::Free, "served");
     (0..2).for_each(|_| app.update());
     assert_eq!(app.world().resource::<Told>().0, Some(false));
     // The next arrest is not swallowed either.
@@ -390,7 +397,7 @@ fn a_save_from_before_the_arrest_loaded_in_jail_ends_the_stay() {
     app.world_mut().resource_mut::<Told>().0 = Some(true);
     sf_crime_bevy::crime_load(app.world_mut(), sf_crime::CrimeSave::default());
     (0..3).for_each(|_| app.update());
-    assert_eq!(scene(&app), None);
+    assert_eq!(stay(&app), Stay::Free);
     assert_eq!(app.world().resource::<Told>().0, Some(false), "`GetPCInJail` reads 0 again");
     jail(&mut app);
 }
@@ -407,10 +414,10 @@ fn a_jail_due_before_the_tick_that_settles_it_begins() {
     app.update();
     app.world_mut().write_message(JailDue { player: PlayerId::HOST, speaker: None });
     (0..3).for_each(|_| app.update());
-    assert_eq!(scene(&app), None, "nothing settled it yet");
+    assert_eq!(stay(&app), Stay::Free, "nothing settled it yet");
     app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
     (0..4).for_each(|_| app.update());
-    assert!(scene(&app).is_some_and(|left| left.is_some()), "it began");
+    assert_eq!(stay(&app), Stay::InTheCell, "it began");
 }
 
 /// A jail whose sentence never comes is given up, and does not open the next one's cell before its time.
@@ -426,7 +433,7 @@ fn a_jail_due_without_a_sentence_is_over_at_once() {
     let s = Sentence { player: PlayerId::HOST, jurisdiction: current(&app), days: 2, release_place: place, clock: JailClock::PassTime, served: false };
     app.world_mut().write_message(LawEffect(CrimeEffect::SentenceStarted(s)));
     (0..5).for_each(|_| app.update());
-    assert_eq!(scene(&app), Some(None), "it waits for the guard's window");
+    assert_eq!(stay(&app), Stay::Waits, "it waits for the guard's window");
 }
 
 #[test]
