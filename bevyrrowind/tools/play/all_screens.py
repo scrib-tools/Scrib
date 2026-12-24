@@ -1,8 +1,8 @@
 # all_screens.py: opens every screen of the real game once, by the keys and buttons a player has. For each: does it come, does it go, what
 # stays behind, which words are no words (a message's key, a record's id), and a picture. For breakage only; the look is the owner's.
-#   python bevyrrowind/tools/play/all_screens.py <part>...      menu play rows settings things talk (about a minute each, the start of the game with it)
+#   python bevyrrowind/tools/play/all_screens.py <part>...      menu play rows settings things talk services lock box level death (about a minute each, the start of the game with it)
 #   SCRIB_DEV_EXE=<exe>  another build.  SCREENS_OPEN=1  leaves the game open; a part then goes on in the game that is open.
-# Not opened: repair and travel by a person, enchanting, recharging, the lock, level up, death (m45.py, m4.py open the last two).
+# Not opened: recharging. `level` takes ten lessons first (half a minute). `death` comes last: it ends the character.
 # Things and places come from the console, so this proves the screens, not the way to them. Exit code 1 when one did not open or close.
 import os, re, shutil, sys, time
 from drive import *
@@ -15,6 +15,7 @@ SETTINGS = {'ui.theme.active': 'quiet', 'ui.main_menu.look': 'modern'}
 HUD = re.compile(r'^(Health|Magicka|Fatigue|[NSEW]{1,2} \d{3}|\d+(/\d+)?)$')
 NO_WORDS = re.compile(r'^[a-z][a-z0-9]*([-_.][a-z0-9]+)+$|^s[A-Z][a-z]\w+$|[{}]|\ufffd|%[A-Z]|MISSING|^\W*$')
 FINE = {'<', '>', ',', '-', '+', '...', '•', '|', '/'}
+PICK = "Apprentice's Lockpick"
 faults = []
 
 
@@ -133,6 +134,7 @@ def enter():
 
 def back():
     """Out of every screen, by Escape."""
+    until(lambda: not find('Preparing shaders'), 40)  # until it goes no Escape is taken (BG-536), and one too many opens the menu
     for _ in range(5):
         if until(lambda: in_world() and not find('Resume', True), .3, .1):
             return
@@ -244,6 +246,98 @@ def talk():
             until(lambda: find('Goodbye', True), 2, .1)
         click('Goodbye', True)
         back()
+
+
+def meets(who):
+    """Talks to somebody of this place. A jump beside them can end in a wall or behind a counter: the next side, then."""
+    for x, z in ((0, 0), (2.4, 0), (0, -2.4), (2.4, -2.4)):  # `beside_place` itself stands at -1.2, +1.2
+        at = nearest(who)[1]
+        m45.beside_place((at[0] + x, at[1], at[2] + z))
+        n = nearest(who)
+        print(f'   {who}: {n[0]:.1f} m, {n[1][1] - feet()[1]:+.1f} m in height', flush=True)
+        if n[0] < 2.6 and m45.talks(who, 5):
+            return True
+    fault('talk', f'{who} does not talk')
+    picture('no-talk-' + who.split()[0])
+    return False
+
+
+def services():
+    """What a person does for gold beside trade: repair, a ride with its loading screen. Enchanting has no screen, so nobody offers it."""
+    enter()
+    console('player->AddItem gold_001 9000')
+    m45.go('Balmora, Guild of Fighters', 'wayn')
+    if meets('wayn'):
+        screen('repair-wayn', lambda: click('Repair', True, wait=2), ['Close'])
+        until(lambda: find('Goodbye', True), 2, .1)
+        click('Goodbye', True)
+    back()
+    who = 'masalinie merian'  # the guild's guide
+    m45.go('Balmora, Guild of Mages', who)
+    if until(lambda: nearest(who), 5) and meets(who):
+        def rides():
+            if not (click('Caldera') and click('Yes', True, wait=3)):
+                return fault('travel', 'no ride to Caldera')
+            seen = set()
+            end = time.time() + 6
+            while time.time() < end and not (seen and in_world()):
+                seen |= set(words())
+                time.sleep(.05)
+            picture('loading')
+            print('   while it loads:', sorted(t[:40] for t in seen)[:20], flush=True)
+            time.sleep(1)  # still in the old place: the fade comes first
+            until(in_world, 40, .5)
+        screen('travel', lambda: click('Travel', True, wait=2), ['Close', 'Cancel'], close=lambda: None, inside=rides)
+    back()
+
+
+def lock():
+    """A lock picked by hand, on the two chests of the Fighters Guild that are locked in the game's data."""
+    enter()
+    switched_on('lock.by_hand')
+    console('player->AddItem pick_apprentice_01 3')
+    m45.go('Balmora, Guild of Fighters', 'wayn')
+    press('KeyI')  # the tool into the hand, from the bag
+    until(lambda: find('Weight'), 3, .1)
+    if focus(PICK):
+        press('Enter')
+    else:
+        fault('bag', f'{PICK} is not in it: {words()[:12]}')
+    back()
+    key('KeyF', .5)
+    for chest in [p for s, i, p, _, _ in places.refs() if s == 'balmora, guild of fighters' and i == 'com_chest_01_misc05']:
+        for x, z in ((0, 0), (2.4, 0), (0, -2.4), (2.4, -2.4)):
+            m45.beside_place((chest[0] + x, chest[1], chest[2] + z))
+            look(chest)
+            if until(lambda: find('Pick lock'), .6, .1):
+                return screen('lock', lambda: press('KeyE'), ['~Uses left', '~feel for the spot']) and back()
+    fault('lock', f'no prompt to pick it; on screen: {words()[:8]}')
+    back()
+
+
+def box():
+    """A script's question with buttons, and a plain message."""
+    enter()
+    screen('question', lambda: console('MessageBox "Do you want to go on?" "Yes" "No"'), ['No'], close=lambda: click('No', True))
+    read('message') if console('MessageBox "A plain message."') is not None else None
+    back()
+
+
+def level():
+    enter()
+    console('player->AddItem gold_001 9000')
+    m45.train()
+    screen('level-up', pause('Level up'), ['Level 2'])
+    back()
+
+
+def death():
+    enter()
+    press('F5')
+    time.sleep(1)
+    screen('death', lambda: console('player->SetHealth 0'), ['You have died'], close=lambda: click('Load the most recent save'))
+    until(in_world, 60)
+    read('after-the-load')
 
 
 if __name__ == '__main__':
