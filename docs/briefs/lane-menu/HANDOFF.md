@@ -16,7 +16,11 @@ Built, all behind options with today's look as the default, none seen running:
   - Repaired (review of 35e3fc6a1): a class of the player's own is kept, the class menu says its name and has a Done then (`chargen_ways.rs` `kept`).
   - Not proven: `sf_ui_screens/src/quest_line.rs:271` reads a text's broken lines the way the size check did before ad278ad3b and may cut a line wrongly.
 
+State 2026-12-24 15:20 Bangkok: `main` with batch 11 is merged in. Only repairs until the 25th. Known and left: Stop in the bake's long stages (`places`, `distance`) waits for the parts
+already running, since some steps keep a result made without its input (`mw_boot_bevy/src/bake.rs`, the comment at `gate`); a gate per part would need each chain checked for that first.
+
 ## How to work here
+- A fresh container lacks libraries: `apt-get update && apt-get install -y libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`.
 - A first build takes about 22 minutes on the cloud machine, the game crate's tests 12 more. Start `cargo test --no-run` for the crates of the row in the background first. Environment: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; clang and lld are installed.
 - `tools/work_gate.mjs` stops an agent at 260k tokens. The first builder spent all of it reading whole documents. Give an agent one deliverable, the line numbers, and tell it to grep.
 - Run clippy with `--all-targets` before a push: CI refused two small things here.
