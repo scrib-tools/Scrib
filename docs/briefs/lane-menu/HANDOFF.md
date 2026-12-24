@@ -1,7 +1,7 @@
 # Handoff of the menu lane (2026-12-23)
 
 **2026-12-24, 18:00 Bangkok: the three small rows of `claude/orders` are built, do not build them again.** "I am stuck" (`mw_player_bevy/src/unstuck.rs`, `sf_nav_bevy/src/free_place.rs`,
-`sf_controller/src/standing.rs`), the row "Ground relief" (`TERRAIN_RELIEF`) beside "Blend objects into the ground". READY as f3a6ea338.
+`sf_controller/src/standing.rs`), the row "Ground relief" (`TERRAIN_RELIEF`) beside "Blend objects into the ground". READY as abb426e29, CI green.
 **19:20: the six later points of its review are repaired, tests by name green** (a second press leads out of a pit, a save made in a wall, an arrival spot whose ground is not loaded, the fall that went on, seated or climbing = grey,
 the lost line in the wiki). Left from it: a grate of thin bars may let the way through (the test for a wall is one ray).
 
