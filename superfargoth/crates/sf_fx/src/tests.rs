@@ -89,6 +89,8 @@ fn bad_values_are_refused() {
     refused(&|d| d.emitters[0].capacity = 8, "does not fit");
     refused(&|d| d.emitters[0].spawn = Spawn::Rate(0.0), "above 0");
     refused(&|d| d.emitters[0].shape = Shape::Cone { radius: 0.0, angle_deg: 200.0 }, "180");
+    refused(&|d| d.emitters[0].shape = Shape::Landing { half_m: -1.0, on: crate::On::Ground, angle_deg: 0.0 }, "half_m");
+    refused(&|d| d.emitters[0].shape = Shape::Landing { half_m: 1.0, on: crate::On::Edge, angle_deg: 200.0 }, "180");
     refused(&|d| d.emitters[0].light = Light::Glow { nits: -5.0, on_screen: 0.0 }, "nits");
     // Smoke rises.
     let mut up = example();

@@ -48,6 +48,7 @@ use bevy_render::view::RenderViewLodDistances;
 use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextures};
+use sf_render_order_bevy::{Landing, LandingMap};
 use sf_sky_bevy::sun_view::{add_sun_view, Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource, ViewPart};
 
 use crate::{velocity, Precip};
@@ -184,11 +185,22 @@ pub(crate) fn build(app: &mut App) {
         .init_resource::<PrecipOcclusionStats>()
         .add_message::<StaticCastersChanged>()
         .add_systems(Startup, setup)
-        .add_systems(PreUpdate, update)
+        .add_systems(PreUpdate, (update, tell_landing).chain())
         .add_systems(PostUpdate, mark_casters_visible.in_set(VisibilitySystems::CheckVisibility).after(check_visibility_ranges));
     add_sun_view::<Frame>(app);
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.init_resource::<RenderViewLodDistances>().add_systems(ExtractSchedule, extract_lod_distance);
+    }
+}
+
+/// Splashes and drips read the map too ([`Landing`]).
+#[allow(clippy::needless_pass_by_value)]
+fn tell_landing(precip: Res<Precip>, stats: Res<PrecipOcclusionStats>, occlusion: Option<Res<PrecipOcclusion>>, landing: Option<ResMut<Landing>>) {
+    let Some(mut landing) = landing else { return };
+    let map = occlusion.filter(|o| o.params.x > 0.5).map(|o| LandingMap { image: o.image.clone(), clip_from_render: o.clip_from_world, redraw: stats.redraws });
+    if landing.map != map || landing.floor != precip.floor {
+        landing.map = map;
+        landing.floor = precip.floor;
     }
 }
 

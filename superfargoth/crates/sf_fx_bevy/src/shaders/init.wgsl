@@ -48,6 +48,7 @@ SEAT
         particle.velocity = flown[1];
         particle.f32x4_2.w += s.angle.z * particle.age;
     }
+LANDING
     // The update that follows in the same frame writes these.
     particle.size = 0.0;
     particle.hdr_color = vec4(0.0);

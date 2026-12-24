@@ -16,7 +16,7 @@ mod surface;
 mod water;
 
 pub use budget::{Budget, Load};
-pub use def::{Blend, EffectDef, EmitterDef, Facing, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, Shape, Spawn, register_kinds};
+pub use def::{Blend, EffectDef, EmitterDef, Facing, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape, Spawn, register_kinds};
 pub use emission::Emission;
 pub use library::Library;
 #[cfg(feature = "bevy")]

@@ -129,6 +129,27 @@ pub enum Shape {
     /// In a box of these half sizes, leaving at `tilt_deg` from the direction, turned round it by `turn_deg` from +X to -Z; both from,
     /// to, as many to each degree.
     Aimed { half: [f32; 3], tilt_deg: (f32, f32), turn_deg: (f32, f32) },
+    /// Where what falls from the sky lands, as many at each distance from the place out to `half_m`; leaving to within `angle_deg`
+    /// (0-180) of its way there ([`On`]). Nothing is born while nothing falls. Not for [`crate::StandingFx`].
+    Landing {
+        half_m: f32,
+        on: On,
+        #[serde(default)]
+        angle_deg: f32,
+    },
+}
+
+/// What of the world the sky reaches a [`Shape::Landing`] is on, and which way its particles leave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum On {
+    /// The ground, roofs, things: along the surface's normal.
+    Ground,
+    /// Open water: up.
+    Water,
+    /// The edge of a roof or a ledge: down. Its life ends where it meets the ground, if gravity takes it there within `life_s`.
+    Edge,
+    /// The ground, or the water, below such an edge: up.
+    UnderEdge,
 }
 
 /// How a particle covers what is behind it.
@@ -187,12 +208,19 @@ impl Spawn {
 }
 
 impl Shape {
+    /// It is born where falling things land, which the place alone does not say.
+    #[must_use]
+    pub fn lands(self) -> bool {
+        matches!(self, Self::Landing { .. })
+    }
+
     /// How far from the place a particle can be born.
     #[must_use]
     pub fn reach_m(self) -> f32 {
         match self {
             Self::Point => 0.0,
             Self::Sphere { radius } | Self::Disc { radius } | Self::Cone { radius, .. } => radius,
+            Self::Landing { half_m, .. } => half_m,
             Self::Box { half: [x, y, z] } | Self::Aimed { half: [x, y, z], .. } => (x * x + y * y + z * z).sqrt(),
         }
     }
@@ -244,6 +272,10 @@ impl EmitterDef {
                 at_least_0("shape radius", radius);
                 at_least_0("shape angle_deg", angle_deg);
             }
+            Shape::Landing { half_m, angle_deg, .. } => {
+                at_least_0("shape half_m", half_m);
+                at_least_0("shape angle_deg", angle_deg);
+            }
             Shape::Box { half } | Shape::Aimed { half, .. } => half.into_iter().for_each(|v| at_least_0("shape half", v)),
         }
         if let Light::Glow { nits, on_screen } = self.light {
@@ -284,7 +316,7 @@ impl EmitterDef {
                 wrong.push(format!("{name} goes from {from} down to {to}"));
             }
         }
-        if matches!(self.shape, Shape::Cone { angle_deg, .. } if angle_deg > 180.0) {
+        if matches!(self.shape, Shape::Cone { angle_deg, .. } | Shape::Landing { angle_deg, .. } if angle_deg > 180.0) {
             wrong.push("shape angle_deg is over 180".to_owned());
         }
         let (sizes, colors) = (self.size_m.iter().map(|k| k.0).collect::<Vec<_>>(), self.color.iter().map(|k| k.0).collect::<Vec<_>>());

@@ -88,12 +88,12 @@ Kinds in `sf_fx`; no own record = id `default`.
   step. Size `(E/from_j)^¼`: the hollow costs π/4·ρgR⁴. Things: `EnteredWater`, once per floater, all its mass; people:
   the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface.
 
-## Rain on the ground (design 2026-12-24, nothing built)
+## Rain on the ground (points 1 to 4 and `Amount` built 2026-12-24, in no file yet; 5 to 7 to do)
 
 **Do the falling drops move to hanabi? No.** They are closed-form in the vertex shader (`sf_precip_bevy/src/shaders/precip.wesl`): no memory, no
 compute pass, no birth or death, and they already read the occlusion map. hanabi would add an init and an update pass to draw the same.
 **Splashes, drips and mist do go on `sf_fx`**: their look belongs in a file. An earlier handoff doubted that a birth can read the map. It can: hanabi
-0.20.0 gives all passes the effect's pictures, depth ones too ([changelog](https://github.com/djeedai/bevy_hanabi/blob/v0.20.0/CHANGELOG.md), "from all
+0.20.0 gives all passes the effect's pictures (depth ones only on paper: point 2) ([changelog](https://github.com/djeedai/bevy_hanabi/blob/v0.20.0/CHANGELOG.md), "from all
 passes", `SlotDimension::DepthD2`; bound for compute in its `src/render/property.rs`). Read in its source, not run yet.
 
 **How others do it** (code opened 2026-12-24): Source SDK 2013 moves drops on the processor, traces a share (20 %) of those that end and puts at most 20 water
@@ -105,15 +105,16 @@ Tatarchuk 2006, Lagarde 2012 and fxguide on Remember Me could not be opened from
 
 1. **`Shape::Landing { half_m, on: Ground | Water | Edge | UnderEdge, angle_deg }`** in `sf_fx`: born where what falls from the sky lands, within `half_m` of the place, leaving
    along the surface's normal. As many at each distance from the place (radius = `half_m` x random), so that most are near the eye.
-2. **A resource `Landing`** beside `SceneDepth` in `sf_render_order_bevy` (map picture, its matrix, depth range, water height), written by `sf_precip_bevy` from `PrecipOcclusion` and
-   `Precip::floor`. So `sf_fx_bevy` knows no rain, and `sf_precip_bevy` no hanabi. The matrix is in render space: to the anchor's with the wind's origin, as `Weather::wind` does.
-3. **Birth** (new `Variant` flag, slot `DepthD2`, four more properties as `Seats` has them): a random texel in the map's plane, its depth back to a place; normal and exact height
-   from the neighbour texels nearer in depth. No neighbour on either side within 0.5 m (a leaf, a twig): nothing is born. `Water`: the ray meets the floor first. `Edge`: up to
-   some 24 tries for a texel with a neighbour over 0.5 m deeper; a drip's life ends where it meets that ground, `sqrt(2h/g)`. `UnderEdge`: the ground there, for its splash.
-   Found nothing: a life of 1 ms.
-4. **The map lags a frame** (simulated before the shadow pass draws): no births in a frame whose matrix is new, nor the one after.
+2. **The resource `Landing`** (`sf_render_order_bevy/src/landing.rs`): the map, its matrix, the water's height, written by `sf_precip_bevy`. So `sf_fx_bevy` knows no rain, and
+   `sf_precip_bevy` no hanabi. hanabi 0.20's `DepthD2` slot writes invalid WGSL (`texture_depth_2d<f32>`, `H/lib.rs:855`): the map is copied into an `Rg16Float` picture, once
+   a redraw and only while such an effect runs; the depth in two halves, since one half float is 8 cm wrong over 160 m. The matrix goes to the anchor's space with `WindOrigin`.
+3. **Birth** (`Variant::lands`, `Lands`: four more properties, `shaders/landing_init.wgsl`): a random texel in the map's plane, its depth back to a place; normal and height
+   from the neighbour texels nearer in height. None within 0.5 m on an axis (a leaf, a twig): nothing is born. `Water`: the ray meets the floor first. `Edge`: up to
+   24 tries for a texel with a neighbour over 0.5 m lower; a drip's life ends where it meets that ground (drag left out). `UnderEdge`: the ground there, for its splash.
+   Found nothing: dead before it is drawn.
+4. **The map lags a frame** (simulated before the shadow pass draws): no births until matrix and origin were the same for two frames (`HeldMap`).
 5. **Bodies that move must leave the map** (`NoPrecipOcclusion`, twin of `mw_exterior_bevy/src/shelter_casters.rs`): it is redrawn every 6 m, so splashes would stand in the air where somebody was.
-6. **How much:** `FxRequest::Amount(FxKey, f32)`, times a running stream's births (`Emission::tick` takes an amount already). `sf_weather_bevy/src/fx.rs` plays the effects a
+6. **How much:** `FxRequest::Amount(FxKey, f32)` (built), times a running stream's births (`Emission::tick` takes an amount already). `sf_weather_bevy/src/fx.rs` plays the effects a
    precipitation kind names, following the eye, by that kind's intensity: `PrecipKind` gets `effects: [(effect, from, full)]` in place of its unused `splash`. Only while `Precip::enabled`
    (roofless interiors, under water: none), behind `weather.precip.landing` (off) and `fx.enabled`.
 7. **Files:** `rain_splash`, `rain_water`, `rain_drip` with `rain_drip_splash`, `rain_mist` (wide `Lit` cards, `soft_m`, wind, from heavy rain on). Snow and ash name none.

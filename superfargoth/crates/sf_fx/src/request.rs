@@ -17,6 +17,8 @@ pub enum FxRequest {
     Play(PlayFx),
     /// Nothing more is born under this key; what is there lives on to its end.
     Stop(FxKey),
+    /// What runs under this key gives birth to so many times what its file says, until told otherwise; a new one starts with 1.
+    Amount(FxKey, f32),
 }
 
 impl From<PlayFx> for FxRequest {

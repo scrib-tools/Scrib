@@ -214,7 +214,7 @@ impl Standing {
     fn join(&mut self, entity: Entity, effect: &Arc<EffectDef>, place: Place, fresh: bool, pool: &mut Pool, around: &Around) {
         let settings = *around.settings;
         let mut sits = Sits::default();
-        for (emitter, def) in effect.emitters.iter().enumerate().filter(|(_, e)| matches!(e.spawn, Spawn::Rate(_))) {
+        for (emitter, def) in effect.emitters.iter().enumerate().filter(|(_, e)| matches!(e.spawn, Spawn::Rate(_)) && !e.shape.lands()) {
             let edge = f64::from(settings.share_m);
             let (cube, anchor) = if edge > 0.0 {
                 let cube = (place.at.to_f64() / edge).floor();
@@ -415,7 +415,7 @@ pub(crate) fn stand(
                 effect,
                 EffectSpawner::new(&stream(0.0)),
                 group.sent.properties(&group.numbers),
-                EffectMaterial { images: group.skin.variant.images(&around.fog.volume, group.skin.card.as_ref(), &around.depth.image) },
+                EffectMaterial { images: group.skin.variant.images(&around.fog.volume, group.skin.card.as_ref(), &around.depth.image, &around.landing.picture) },
                 (cell, transform, Visibility::Hidden, group.bounds),
                 DrawBand::Sorted,
                 world.layers().content(),

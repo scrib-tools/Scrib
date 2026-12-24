@@ -10,9 +10,9 @@ use bevy_asset::Handle;
 use bevy_hanabi::prelude::*;
 use bevy_hanabi::{BoxedModifier, Modifier, RenderContext, RenderModifier, ShaderWriter, SlotDimension};
 use bevy_image::Image;
-use bevy_math::{Quat, Vec3, Vec4};
+use bevy_math::{Mat4, Quat, Vec3, Vec4};
 use bevy_reflect::Reflect;
-use sf_fx::{Blend, EmitterDef, Facing, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, Shape};
+use sf_fx::{Blend, EmitterDef, Facing, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape};
 
 /// The amounts of particles an instance can hold, smallest first.
 const CLASSES: [u32; 3] = [64, 512, MAX_CAPACITY]; // tunables: const (capacity: an instance's slab of GPU memory)
@@ -33,6 +33,8 @@ pub(crate) struct Variant {
     pub textured: bool,
     /// Fades before what is solid: it reads the scene's depth ([`sf_render_order_bevy::SceneDepth`]).
     pub soft: bool,
+    /// Born where falling things land: it reads their map ([`sf_render_order_bevy::Landing`]).
+    pub lands: bool,
     pub capacity: u32,
     /// Many emitters share an instance ([`Seats`]).
     pub shared: bool,
@@ -40,7 +42,7 @@ pub(crate) struct Variant {
 
 impl Variant {
     pub(crate) fn of(def: &EmitterDef) -> Self {
-        Self { blend: def.blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, capacity: class(def.capacity), shared: false }
+        Self { blend: def.blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, lands: def.shape.lands(), capacity: class(def.capacity), shared: false }
     }
 
     /// For emitters like `def` that share it, `particles` in all.
@@ -48,14 +50,14 @@ impl Variant {
         Self { capacity: class(particles), shared: true, ..Self::of(def) }
     }
 
-    /// Every one there can be that is not shared.
+    /// Every one there can be that is not shared and needs no map of where things land.
     #[cfg(test)]
     pub(crate) fn all() -> impl Iterator<Item = Self> {
         [Blend::Blend, Blend::Add].into_iter().flat_map(|blend| {
             [Facing::Camera, Facing::Velocity].into_iter().flat_map(move |facing| {
                 [(false, false), (true, false), (false, true), (true, true)]
                     .into_iter()
-                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, capacity, shared: false }))
+                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, lands: false, capacity, shared: false }))
             })
         })
     }
@@ -66,6 +68,11 @@ impl Variant {
         let mut module = Module::default();
         for (name, v) in Numbers::default().slots() {
             module.add_property(name, v.into());
+        }
+        if self.lands {
+            for (name, v) in Lands::default().slots() {
+                module.add_property(name, v.into());
+            }
         }
         if self.shared {
             for (name, v) in Seats::default().slots() {
@@ -79,20 +86,24 @@ impl Variant {
         if self.soft {
             module.add_texture_slot("scene depth", SlotDimension::D2);
         }
+        let landing = self.lands.then(|| {
+            module.add_texture_slot("landing", SlotDimension::D2);
+            1 + usize::from(self.textured) + usize::from(self.soft)
+        });
         let look = Look { add: self.blend == Blend::Add, streak: self.facing == Facing::Velocity, textured: self.textured, soft: self.soft };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.lands { " lands" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(if look.add { AlphaMode::Add } else { AlphaMode::Blend })
-            .init(Motion { init: true, shared: self.shared })
-            .update(Motion { init: false, shared: self.shared })
+            .init(Motion { init: true, shared: self.shared, landing })
+            .update(Motion { init: false, shared: self.shared, landing })
             .render(look)
     }
 
     /// The images of its texture slots, in their order.
-    pub(crate) fn images(self, fog: &Handle<Image>, card: Option<&Handle<Image>>, depth: &Handle<Image>) -> Vec<Handle<Image>> {
-        std::iter::once(fog).chain(card).chain(self.soft.then_some(depth)).cloned().collect()
+    pub(crate) fn images(self, fog: &Handle<Image>, card: Option<&Handle<Image>>, depth: &Handle<Image>, landing: &Handle<Image>) -> Vec<Handle<Image>> {
+        std::iter::once(fog).chain(card).chain(self.soft.then_some(depth)).chain(self.lands.then_some(landing)).cloned().collect()
     }
 }
 
@@ -117,6 +128,8 @@ const ATTRIBUTES: &[Attribute] = &[
 struct Motion {
     init: bool,
     shared: bool,
+    /// The texture slot of the map of where things land, for what is born there.
+    landing: Option<usize>,
 }
 
 impl Modifier for Motion {
@@ -144,7 +157,16 @@ impl Modifier for Motion {
             (false, true) => include_str!("shaders/seat_shared_update.wgsl"),
         };
         let main = if self.init { include_str!("shaders/init.wgsl") } else { include_str!("shaders/update.wgsl") };
-        to.main_code += &main.replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string()));
+        let landing = match self.landing {
+            Some(slot) if self.init => {
+                let picture = format!("material_texture_{slot}");
+                to.extra_code += &sf_render_order_bevy::landing_depth_text(&picture);
+                to.extra_code += include_str!("shaders/landing_lib.wgsl");
+                include_str!("shaders/landing_init.wgsl").replace("LANDING_PICTURE", &picture)
+            }
+            _ => String::new(),
+        };
+        to.main_code += &main.replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
         Ok(())
     }
 }
@@ -277,6 +299,15 @@ impl Numbers {
             Shape::Sphere { radius } => Vec4::new(radius * size, 0.0, 0.0, 0.0),
             Shape::Disc { radius } => Vec4::new(radius * size, 0.0, 0.0, 1.0),
             Shape::Cone { radius, angle_deg } => Vec4::new(radius * size, angle_deg.to_radians(), 0.0, 2.0),
+            Shape::Landing { half_m, on, angle_deg } => {
+                let on = match on {
+                    On::Ground => 5.0,
+                    On::Water => 6.0,
+                    On::Edge => 7.0,
+                    On::UnderEdge => 8.0,
+                };
+                Vec4::new(half_m * size, angle_deg.to_radians(), 0.0, on)
+            }
             Shape::Box { half } => (Vec3::from_array(half) * size).extend(3.0),
             Shape::Aimed { half, .. } => (Vec3::from_array(half) * size).extend(4.0),
         };
@@ -346,6 +377,36 @@ impl Numbers {
 
     pub(crate) fn properties(&self) -> EffectProperties {
         EffectProperties::default().with_properties(self.slots().map(|(name, v)| (name.to_owned(), v.into())))
+    }
+
+    pub(crate) fn write(&self, mut to: bevy_ecs::change_detection::Mut<EffectProperties>) {
+        for (name, v) in self.slots() {
+            to = EffectProperties::set_if_changed(to, name, v.into());
+        }
+    }
+}
+
+/// Where falling things land, as an instance's properties say it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Lands {
+    /// The map's clip space from the instance's anchor.
+    pub clip_from_anchor: Mat4,
+    /// The water's height over the anchor.
+    pub floor: Option<f32>,
+}
+
+impl Lands {
+    /// Below everything: no water.
+    const NO_FLOOR: f32 = -1e9; // tunables: const (format: the shader's word for none)
+
+    fn slots(&self) -> [(&'static str, Vec4); 4] {
+        let m = self.clip_from_anchor;
+        [("land_x", m.row(0)), ("land_y", m.row(1)), ("land_z", m.row(2)), ("land", Vec4::new(self.floor.unwrap_or(Self::NO_FLOOR), 0.0, 0.0, 0.0))]
+    }
+
+    /// `numbers` and these as the properties of a new instance.
+    pub(crate) fn properties(&self, numbers: &Numbers) -> EffectProperties {
+        EffectProperties::default().with_properties(numbers.slots().into_iter().chain(self.slots()).map(|(name, v)| (name.to_owned(), v.into())))
     }
 
     pub(crate) fn write(&self, mut to: bevy_ecs::change_detection::Mut<EffectProperties>) {

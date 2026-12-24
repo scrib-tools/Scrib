@@ -13,18 +13,18 @@ use bevy_hanabi::{CompiledParticleEffect, EffectAsset, EffectMaterial, EffectPro
 use bevy_image::Image;
 use bevy_light::{AmbientLight, GlobalAmbientLight, PointLight};
 use bevy_log::{error, warn};
-use bevy_math::Vec3;
+use bevy_math::{Mat4, Vec3};
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
 use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
-use sf_render_order_bevy::{DrawBand, Lamp, LightItem, SceneDepth, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
+use sf_render_order_bevy::{DrawBand, Lamp, Landing, LightItem, SceneDepth, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::{WorldPosOf, WorldspaceRoot, to_grid};
 
-use crate::effects::{Numbers, Variant};
+use crate::effects::{Lands, Numbers, Variant};
 use crate::ready::Compiling;
 use crate::{FxKey, FxLibrary, FxPlace, FxRequest, FxSettings, PlayFx};
 
@@ -36,6 +36,10 @@ const CALM_FRAMES: u32 = 3; // tunables: const (maths: latency between the two w
 
 /// A shader that takes longer than this is broken: what waits for it goes.
 const GIVE_UP_S: f32 = 30.0; // tunables: const (error handling, not tuning)
+
+/// Frames for which the map of where things land must have been the same before anything is born from it: its picture is drawn after
+/// the births of the frame that asks for it, and copied after that.
+const MAP_FRAMES: u32 = 2; // tunables: const (maths: latency between the two worlds)
 
 /// How much runs now.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,6 +85,8 @@ struct Run {
     span_s: f32,
     /// What its file and the request say, without light and place.
     numbers: Numbers,
+    /// Times what its file and the settings say ([`FxRequest::Amount`]).
+    amount: f32,
     calm: u32,
     /// Its instance can simulate; how long it could not.
     simulates: bool,
@@ -111,7 +117,7 @@ impl Run {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // counts of thousands
     fn particles(&self, amount: f32) -> u32 {
         let def = self.def();
-        if self.born_all() { self.emission.alive() } else { ((def.most() as f32 * amount).ceil() as u32).min(def.capacity) }
+        if self.born_all() { self.emission.alive() } else { ((def.most() as f32 * amount * self.amount).ceil() as u32).min(def.capacity) }
     }
 
     fn load(&self, eye: WorldPos, amount: f32) -> Load {
@@ -199,10 +205,34 @@ pub(crate) struct Pool {
     root: Option<Entity>,
     volume: Handle<Image>,
     depth: Handle<Image>,
+    landing: Handle<Image>,
+    map: HeldMap,
     /// What has been said once.
     said: HashSet<String>,
     plays: u64,
     made: u32,
+}
+
+/// The map of where things land, as births have it, and for how many frames it has been this one.
+#[derive(Clone, Copy, Debug, Default)]
+struct HeldMap {
+    now: Option<(Mat4, WorldPos)>,
+    frames: u32,
+}
+
+impl HeldMap {
+    /// This frame's: its matrix, and where the render space's origin is.
+    fn hold(&mut self, now: Option<(Mat4, WorldPos)>) {
+        self.frames = if self.now == now { self.frames.saturating_add(1) } else { 0 };
+        self.now = now;
+    }
+
+    /// It can be read, from `anchor`; the water at the render-space height `floor`.
+    fn lands(&self, anchor: WorldPos, floor: Option<f32>) -> Option<Lands> {
+        let (clip_from_render, origin) = self.now.filter(|_| self.frames >= MAP_FRAMES)?;
+        let at = origin.delta_f32(anchor);
+        Some(Lands { clip_from_anchor: clip_from_render * Mat4::from_translation(at), floor: floor.map(|y| y - at.y) })
+    }
 }
 
 impl Pool {
@@ -223,6 +253,11 @@ impl Pool {
     /// Something with a soft edge runs.
     pub(crate) fn soft(&self) -> bool {
         self.runs.iter().any(|r| r.skin.variant.soft)
+    }
+
+    /// Something born where things land runs.
+    pub(crate) fn lands(&self) -> bool {
+        self.runs.iter().any(|r| r.skin.variant.lands && !r.born_all())
     }
 
     /// What the effects asked for leave of `budget`.
@@ -269,6 +304,7 @@ impl Pool {
                 spans: Default::default(),
                 span_s: 0.0,
                 numbers: numbers(def, asked),
+                amount: 1.0,
                 calm: 0,
                 simulates: false,
                 waited_s: 0.0,
@@ -361,8 +397,8 @@ impl Pool {
                 Births::default(),
                 effect,
                 EffectSpawner::new(&SpawnerSettings::rate(0.0.into()).with_starts_active(false)),
-                run.numbers.properties(),
-                EffectMaterial { images: variant.images(&self.volume, run.skin.card.as_ref(), &self.depth) },
+                if variant.lands { Lands::default().properties(&run.numbers) } else { run.numbers.properties() },
+                EffectMaterial { images: variant.images(&self.volume, run.skin.card.as_ref(), &self.depth, &self.landing) },
                 (cell, transform, Visibility::Inherited, run.bounds(Vec3::ZERO)),
                 DrawBand::Sorted,
                 layers.clone(),
@@ -387,6 +423,7 @@ pub(crate) struct Around<'w, 's> {
     pub(crate) library: Res<'w, FxLibrary>,
     pub(crate) fog: Res<'w, TranslucentFog>,
     pub(crate) depth: Res<'w, SceneDepth>,
+    pub(crate) landing: Res<'w, Landing>,
     pub(crate) server: Option<Res<'w, AssetServer>>,
     pub(crate) eyes: Eyes<'w, 's>,
     pub(crate) at: WorldPosOf<'w, 's>,
@@ -417,6 +454,7 @@ pub(crate) fn take(
         pool.root = Some(root);
     }
     pool.depth.clone_from(&around.depth.image);
+    pool.landing.clone_from(&around.landing.picture);
     // Another fog volume (its grid changed): hanabi drops a live effect's properties with its material. New instances, the
     // particles that were are lost.
     if pool.volume != around.fog.volume {
@@ -473,6 +511,12 @@ pub(crate) fn take(
                 pool.stop(*key);
                 continue;
             }
+            FxRequest::Amount(key, amount) => {
+                if amount.is_finite() {
+                    pool.runs.iter_mut().filter(|r| r.asked.key == Some(*key)).for_each(|r| r.amount = amount.max(0.0));
+                }
+                continue;
+            }
         };
         let Some(effect) = around.library.0.get(&play.effect).cloned() else {
             pool.say(format!("there is no {} {}", sf_fx::KIND, play.effect.as_str()));
@@ -506,6 +550,7 @@ pub(crate) struct Weather<'w, 's> {
     wind: Option<Res<'w, WindField>>,
     origin: Option<Res<'w, WindOrigin>>,
     fog: Res<'w, TranslucentFog>,
+    landing: Res<'w, Landing>,
     lamps: Query<'w, 's, (&'static PointLight, &'static GlobalTransform, Option<&'static InheritedVisibility>), Without<Offscreen>>,
     placed: Query<'w, 's, &'static GlobalTransform>,
 }
@@ -584,11 +629,16 @@ pub(crate) fn show(
     let eye = eye(&eyes);
     let from = eye.and_then(|(e, _)| at.get(e)).unwrap_or_default();
     let lights = weather.lights(eye, settings.sky_fill, pool.runs.iter().any(|r| r.def().light == Light::Lit));
+    let landing = &*weather.landing;
+    // Nobody asked in the last frame: the picture may be older than its map.
+    let map = landing.map.as_ref().filter(|_| landing.seen_by.is_some());
+    pool.map.hold(map.zip(weather.origin.as_deref()).map(|(map, origin)| (map.clip_from_render, origin.0)));
+    let map = pool.map;
     let mut waits = false;
     let (mut failed, mut late) = (Vec::new(), Vec::new());
     for run in &mut pool.runs {
         let Some(entity) = run.entity else { continue };
-        let Ok((mut births, properties, mut aabb, mut visible, stands, (compiled, seen))) = instances.get_mut(entity) else { continue };
+        let Ok((mut births, mut properties, mut aabb, mut visible, stands, (compiled, seen))) = instances.get_mut(entity) else { continue };
         run.age_s += dt;
         let card = picture(&run.skin, server.as_deref());
         if card.is_none() {
@@ -610,13 +660,14 @@ pub(crate) fn show(
         }
         // The first burst of a shader waits until it can be drawn too.
         let ready = run.simulates && (!cold || run.calm > CALM_FRAMES || !matches!(run.def().spawn, Spawn::Burst(_)));
-        births.0 = if run.born_all() {
+        let lands = run.skin.variant.lands.then(|| map.lands(run.anchor, landing.floor));
+        births.0 = if run.born_all() || lands == Some(None) {
             run.emission.age(dt);
             0
         } else if ready {
             let moved = run.last.delta_f32(run.place).length();
             let def = &run.effect.emitters[run.emitter];
-            run.emission.tick(def, settings.amount, dt, moved)
+            run.emission.tick(def, settings.amount * run.amount, dt, moved)
         } else {
             run.last = run.place;
             0
@@ -633,7 +684,10 @@ pub(crate) fn show(
             fog: weather.fog.params,
             ..run.numbers.lit(lit)
         };
-        told.write(properties);
+        told.write(properties.reborrow());
+        if let Some(Some(lands)) = lands {
+            lands.write(properties);
+        }
         aabb.set_if_neq(run.bounds(wind));
         visible.set_if_neq(Visibility::Inherited);
         let (cell, transform) = to_grid(run.place);
@@ -684,5 +738,13 @@ pub(crate) fn soft(pool: Res<Pool>, standing: Res<crate::standing::Standing>, ey
     let seen_by = if pool.soft() || standing.soft() { eye(&eyes).map(|(e, _)| e) } else { None };
     if depth.seen_by != seen_by {
         depth.seen_by = seen_by;
+    }
+}
+
+/// Whether something is born where things land: only then their map is copied for it.
+pub(crate) fn lands(pool: Res<Pool>, eyes: Eyes, mut landing: ResMut<Landing>) {
+    let seen_by = if pool.lands() { eye(&eyes).map(|(e, _)| e) } else { None };
+    if landing.seen_by != seen_by {
+        landing.seen_by = seen_by;
     }
 }

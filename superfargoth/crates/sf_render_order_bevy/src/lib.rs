@@ -37,12 +37,14 @@ use bevy_render::view::ExtractedView;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
 mod fog;
+mod landing;
 mod light;
 mod medium;
 mod passes;
 mod scene_depth;
 mod sky_motion;
 pub use fog::{NO_FOG, TranslucentFog, froxel_fog_lookup_text, particle_fog_text};
+pub use landing::{Landing, LandingMap, landing_depth_text};
 pub use light::{Lamp, LightItem, LightTransmittance, lamp_light, light_of, light_pairs, view_ambient};
 pub use medium::{MEDIUM_NONE, MEDIUM_PLANE, MEDIUM_TEXELS, MEDIUM_WHOLE, NO_MEDIUM, TranslucentMedium, ViewMedium, medium_texels};
 pub use passes::{PassStage, add_pass};
@@ -113,6 +115,7 @@ impl Plugin for RenderOrderPlugin {
         fog::init(app);
         medium::init(app);
         scene_depth::init(app);
+        landing::init(app);
         app.init_resource::<RefractivePlanes>();
         // The rain rings module the surface layer and the water import (headless apps have no
         // embedded registry, as `fog::init`).
@@ -129,6 +132,7 @@ impl Plugin for RenderOrderPlugin {
 
     fn finish(&self, app: &mut App) {
         scene_depth::finish(app);
+        landing::finish(app);
     }
 }
 

@@ -543,3 +543,6 @@ fn a_lamp_lights_smoke_near_it() {
     assert!(near[0] > 60 && near[1] < 10, "{near:?}");
     assert_eq!(far, [0; 3]);
 }
+
+#[path = "landing_tests.rs"]
+mod landing_tests;
