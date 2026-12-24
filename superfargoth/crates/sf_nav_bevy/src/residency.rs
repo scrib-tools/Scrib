@@ -296,7 +296,7 @@ fn stream_tiles(
     }
     b.registered = true;
 
-    let loading = arrival.is_waiting() || scheduler.in_burst();
+    let loading = arrival.is_covered() || scheduler.in_burst();
     let switched = b.follow_settings(scheduler, &build, loading);
     let events = scheduler.product_events(NAV_TILES);
     b.start_reads(&layout, scheduler, &events);

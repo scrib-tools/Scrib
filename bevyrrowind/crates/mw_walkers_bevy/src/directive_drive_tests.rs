@@ -588,3 +588,33 @@ fn a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on() {
         assert!(goes_on && failed(&app) == 0, "go-to {goes}: never walked on");
     }
 }
+
+/// Several people with one goal beyond a tile being built: who stands behind the first at the edge waits as they do, and
+/// everybody gets there once it is there.
+#[test]
+fn people_behind_the_first_at_a_tile_being_built_wait_too() {
+    let mut app = app_with(|_| {});
+    tiles_east(&mut app, TileState::Building);
+    let to = Location::new(nav_ws(), home().offset(TRAVEL));
+    let people: Vec<_> = (1..=3_u8)
+        .map(|n| {
+            let (e, ids) = spawn(&mut app, u128::from(n), vec![DirectiveKind::GoTo(to.clone())]);
+            app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = home().offset(Vec3::X * -1.5 * f32::from(n - 1));
+            (e, u128::from(n), ids[0])
+        })
+        .collect();
+    for tick in 0..(30 * HZ) {
+        app.update();
+        for (e, n, _) in &people {
+            let failed = app.world().get::<DirectiveDrive>(*e).unwrap().stats.goto_failed_walks;
+            let off = planar(position(&app, *e), home());
+            assert_eq!(failed, 0, "tick {tick}: person {n} gave up {off} m on the way");
+        }
+    }
+    tiles_east(&mut app, TileState::Resident);
+    let there = (0..(30 * HZ)).any(|_| {
+        app.update();
+        people.iter().all(|(_, n, go)| stack(&app, *n).status(*go) == DirectiveStatus::Ended)
+    });
+    assert!(there, "not everybody walked on");
+}

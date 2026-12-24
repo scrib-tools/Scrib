@@ -248,7 +248,8 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   `RevealGate` holds (loading screen, door or save fade) the hold `"nav"` is pending until every tile within
   `ai.nav.arrival.wait_m` (64 m, at most the ring's load radius) of the fade's target, else of `PlayerPlace`, is settled;
   empty, unbaked and failed count as settled. At most `ai.nav.arrival.max_wait_s` (5 s) after cells and textures are ready,
-  then one warning and the picture; 0 in either = never. Missing tiles are built at the loading pace meanwhile. Over a complete
+  then one warning and the picture; 0 in either = never. Missing tiles are built at the loading pace as long as
+  the cover is up, also when it waits for something else or gave up on tiles. Over a complete
   bake it waits for the reads of those tiles, the first the ring asks for, 8 at a time, and for adding them in what the cells
   leave of the activate budget, one a frame at least. Without a cover the system does not run.
   *As built (3c, 2026-12-23; the game uses it).* `mw_walkers_bevy::nav_tiles::GameTiles` is the game's `LiveTiles`. `exists`

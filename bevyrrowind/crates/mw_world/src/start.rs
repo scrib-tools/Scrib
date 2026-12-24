@@ -19,7 +19,7 @@ pub const KIND: &str = "mw.start_place";
 #[serde(deny_unknown_fields)]
 pub struct StartPlace {
     pub at: StartAt,
-    /// New Game begins here. Of several, the one that came last (the last mod's).
+    /// New Game begins here. Of several, the one that came last (the last mod's) among those whose place is there.
     #[serde(default)]
     pub new_game: bool,
 }
@@ -64,21 +64,31 @@ pub struct Starts {
     pub list: Vec<Start>,
     /// Records whose place is not in the content, and why.
     pub refused: Vec<(RecordId, String)>,
-    /// The record New Game takes, found or not.
-    chosen: Option<RecordId>,
+    /// The records that ask for New Game, in the order they came, found or not.
+    asked: Vec<RecordId>,
 }
 
 impl Starts {
-    /// Where New Game begins.
+    /// Where New Game begins: the last record that says so and whose place is there. One bad record of a mod must not keep
+    /// the game, and with it every save, from starting; [`Self::passed_over`] names it.
     ///
     /// # Errors
-    /// No record says so, or the one that does names a place that is not there.
+    /// No record says so, or none that does names a place that is there.
     pub fn new_game(&self) -> Result<&Start, String> {
-        let id = self.chosen.as_ref().ok_or_else(|| format!("no start for a new game: the records need a {KIND} with new_game: true"))?;
-        if let Some((_, why)) = self.refused.iter().find(|(r, _)| r == id) {
-            return Err(format!("the start of a new game ({KIND} {id}): {why}"));
+        if let Some(start) = self.list.iter().rev().find(|s| s.new_game) {
+            return Ok(start);
         }
-        self.list.iter().find(|s| s.id == *id).ok_or_else(|| format!("no {KIND} {id}"))
+        let why: Vec<String> = self.passed_over().map(|(id, why)| format!("{KIND} {id}: {why}")).collect();
+        Err(if why.is_empty() {
+            format!("no start for a new game: the records need a {KIND} with new_game: true")
+        } else {
+            format!("the start of a new game: {}", why.join("; "))
+        })
+    }
+
+    /// The records that ask for New Game and whose place is not there, and why.
+    pub fn passed_over(&self) -> impl Iterator<Item = &(RecordId, String)> {
+        self.refused.iter().filter(|(id, _)| self.asked.contains(id))
     }
 }
 
@@ -88,7 +98,7 @@ pub fn places(db: &RecordDb) -> Starts {
     let mut out = Starts::default();
     for (id, place) in db.iter::<StartPlace>() {
         if place.new_game {
-            out.chosen = Some(id.clone());
+            out.asked.push(id.clone());
         }
         match find(db, &place.at) {
             Ok((worldspace, pose)) => out.list.push(Start { id: id.clone(), worldspace, pose, new_game: place.new_game }),
