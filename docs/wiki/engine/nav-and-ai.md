@@ -18,6 +18,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
   stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
+  One tile costs about 4 ms on plain ground to 9.5 in a town on one thread (made-up ground, cloud machine), the grid stages most
+  of it, no single one over a third; the detail mesh adds up to 2 on rough ground. Stage by stage:
+  `sf_nav_recast/src/stage_tests.rs` `measure_tile_stages`; gathering its triangles, 0.03 to 0.5 ms: `mw_bake/src/nav/gather_tests.rs`.
+  `tile_bytes_are_the_ones_the_tag_names` fails when tiles hold other bytes under the same `BAKE_TAG`.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;

@@ -13,6 +13,7 @@ use std::time::Instant;
 use glam::{Vec2, Vec3};
 use sf_nav::{BuildConfig, LinkReport, TileInput};
 
+use crate::BAKE_TAG;
 use crate::build::{STAGES, build_tile, build_tile_marked};
 use crate::tests::{GROUND, H, WATER, class, table};
 
@@ -198,6 +199,29 @@ fn digest(h: u64, bytes: &[u8]) -> u64 {
     bytes
         .iter()
         .fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The library may get faster and `build.rs` may be rewritten, but a bake's tiles are found again by
+/// [`BAKE_TAG`]: the same tag, the same bytes.
+#[test]
+fn tile_bytes_are_the_ones_the_tag_names() {
+    let (cfg, areas) = (cfg(), table());
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    for kind in KINDS {
+        for tx in 0..2 {
+            let input = tile_input(kind, &cfg, tx, 0);
+            let blob = build_tile(&input, &cfg, &areas, &mut LinkReport::default()).unwrap();
+            hash = digest(hash, &blob);
+        }
+    }
+    assert_eq!(
+        (BAKE_TAG, format!("{hash:016x}").as_str()),
+        (
+            "navmesh-rs 0.2.2 dnav7 poly64; sf_nav_recast build 2",
+            "d7761b0e0b23d950"
+        ),
+        "tiles hold other bytes than before: raise the tag, then write both here"
+    );
 }
 
 #[test]

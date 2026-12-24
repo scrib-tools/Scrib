@@ -36,6 +36,8 @@ pub mod routes;
 #[cfg(test)]
 mod agents_tests;
 #[cfg(test)]
+mod gather_tests;
+#[cfg(test)]
 mod live_tests;
 #[cfg(test)]
 mod tests;

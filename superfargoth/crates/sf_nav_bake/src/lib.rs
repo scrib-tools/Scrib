@@ -375,12 +375,16 @@ impl Step for TilesStep {
         if blob.is_empty() {
             return Ok(Vec::new());
         }
-        let decoded = self
-            .0
-            .backend
-            .read_tile_blob(&blob)
-            .map_err(|e| nav_err(TILES, subject, &e))?;
-        let doors = door_polys(&decoded, &doors, cfg.cell_height);
+        let doors = if doors.is_empty() {
+            Vec::new()
+        } else {
+            let decoded = self
+                .0
+                .backend
+                .read_tile_blob(&blob)
+                .map_err(|e| nav_err(TILES, subject, &e))?;
+            door_polys(&decoded, &doors, cfg.cell_height)
+        };
         BakedTile { blob, doors }
             .encode()
             .map_err(|e| BakeError::step(&ProductKey::new(TILES, subject), e))
