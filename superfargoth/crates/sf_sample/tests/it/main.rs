@@ -54,9 +54,14 @@ impl Run {
 
     /// `more` adds to the app before its first frame.
     fn built(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App)) -> Self {
+        Self::numbered(content, folder, menu, more, 0)
+    }
+
+    /// As [`Self::built`], with the number the program starts with.
+    fn numbered(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App), seed: u64) -> Self {
         let mut app = App::new();
         let styles = content.styles();
-        let mut game = SamplePlugin::new(content).expect("the files are sound");
+        let mut game = SamplePlugin::new(content).expect("the files are sound").seeded(seed);
         if let Some(folder) = folder {
             game = game.saving_in(folder);
         }
