@@ -67,7 +67,8 @@ pub const NOTE_PAGE: &str = "note";
 // The paper over the whole screen, in shares of the screen's height: an open book as the journal's, a sheet.
 const BOOK_WIDTH: Val = Val::Vh(122.0); // tunables: const (layout)
 const SHEET_WIDTH: Val = Val::Vh(74.0); // tunables: const (layout)
-const PAPER_HEIGHT: Val = Val::Vh(84.0); // tunables: const (layout)
+/// The lower edge is the room of the line of buttons.
+const EDGES: UiRect = UiRect { top: Val::Vh(4.0), bottom: Val::Px(64.0), ..UiRect::ZERO }; // tunables: const (layout)
 
 /// `reading.hand.enabled`.
 #[derive(Resource, Default)]
@@ -265,7 +266,7 @@ fn open_text(
     let colors = colors.as_deref().cloned().unwrap_or_default();
     let (paper, width) = if scroll { ("sf-reading-scroll", SHEET_WIDTH) } else { ("sf-reading-book", BOOK_WIDTH) };
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
-    let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
+    let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, padding: EDGES, align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
     opened.write(BookOpened(ask.item.clone()));
     commands.spawn((
         UiScreenRoot(READING.into()),
@@ -273,7 +274,7 @@ fn open_text(
         part("sf-reading"),
         fill,
         BackgroundColor(colors.scrim),
-        children![(part(paper), Node { width, max_width: Val::Vw(96.0), height: PAPER_HEIGHT, ..Node::default() }, BackgroundColor(colors.map_cover), children![reader])],
+        children![(part(paper), Node { width, max_width: Val::Vw(96.0), height: Val::Percent(100.0), ..Node::default() }, BackgroundColor(colors.map_cover), children![reader])],
     ));
     push(&mut stack, &registry, READING);
 }

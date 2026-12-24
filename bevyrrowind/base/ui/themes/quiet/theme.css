@@ -117,58 +117,6 @@
     background-image: linear-gradient(to top, var(--quiet-text) 0px, var(--quiet-text) 3px, var(--quiet-cell) 3px, var(--quiet-cell) 100%);
 }
 
-/* ---------------------------------------------------------------- pages
-   Drawn paper, sharp at any size, in the framework's proportions: an open book with its fold, a single sheet. */
-
-.sf-journal-spread,
-.sf-reading-book {
-    -bevy-image: initial;
-    width: 122vh;
-    padding: 0px;
-    background-color: var(--page-paper);
-    background-image: linear-gradient(to right, var(--page-shade) 0%, var(--page-paper) 4%, var(--page-paper) 46%, var(--page-shade) 50%, var(--page-paper) 54%, var(--page-paper) 96%, var(--page-shade) 100%);
-    outline-width: 1px;
-    outline-offset: 0px;
-    outline-color: var(--page-edge);
-}
-
-.sf-reading-scroll {
-    -bevy-image: initial;
-    width: 74vh;
-    padding: 0px;
-    background-color: var(--page-paper);
-    background-image: linear-gradient(to bottom, var(--page-shade) 0%, var(--page-paper) 8%, var(--page-paper) 92%, var(--page-shade) 100%);
-    outline-width: 1px;
-    outline-offset: 0px;
-    outline-color: var(--page-edge);
-}
-
-.sf-journal-block.heading {
-    color: var(--page-heading);
-}
-
-/* The accent is too light for paper: a darker one of the same hue. */
-.sf-reader-prev:focus-visible,
-.sf-reader-next:focus-visible,
-.sf-reader-take:focus-visible,
-.sf-reader-close:focus-visible {
-    color: var(--page-focus);
-    background-image: linear-gradient(to right, var(--page-focus) 0px, var(--page-focus) 3px, transparent 3px, transparent 100%);
-}
-
-/* On the journal's paper: the same marks as on a dark ground, in the inks of the page. */
-.sf-journal-open .sf-journal-filter.selected,
-.sf-journal-open .sf-journal-letter.selected,
-.sf-journal-open .sf-journal-row.selected,
-.sf-journal-open .sf-journal-ribbon.selected {
-    background-image: linear-gradient(to top, var(--mw-journal-topic) 0px, var(--mw-journal-topic) 2px, transparent 2px, transparent 100%);
-}
-
-.sf-journal-open .sf-button:focus-visible {
-    color: var(--page-focus);
-    background-image: linear-gradient(to right, var(--page-focus) 0px, var(--page-focus) 3px, transparent 3px, transparent 100%);
-}
-
 /* ---------------------------------------------------------------- loading screen (`styles_loading` in the record)
    The splash is left out: a drawn background in the modern main menu's colours. */
 

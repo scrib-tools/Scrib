@@ -18,5 +18,14 @@
 The searches named no opened source for books or journals of other games: cdprojektred.com and nexusmods.com are not reachable from here. No claim is made from memory.
 
 ## Asked of `menu`
-- The line of buttons (`legend.rs`) for keyboard and mouse too, not only on a pad: room is kept below the book (7 % of the height).
-- Tokens of the grid (edge, title row), to replace the shares in `journal/book.rs` and `reading.rs`.
+- The line of buttons (`legend.rs`) for keyboard and mouse too, not only on a pad: its 64 px are kept free below the paper.
+
+## State (25th, 04:05 Bangkok)
+- The owner's point "the books' side panel goes": done. In `claude/ui`.
+- Tests: `sf_ui_screens`, `sf_ui_bevy` whole; `mw_boot_bevy` `ui_`; `mw_rpg_bevy` `reading journal stock_words`. Clippy clean on these four. No line for the journal is left in the
+  clip test's lists of known faults. No CI run of its own; nobody has seen it in the game.
+- Repaired with it: a book cut before its font was read stayed blank (`text_measure.rs`).
+- Try it: J in play; use any book or note. Pictures: `ui_pictures -- /tmp/ui --theme quiet --screen journal` (`pictures.md`).
+- Next: (1) a row for a book and a note in the demo table (`demo/sizes.rs`), so that the clip test and the pictures show them; only the journal is there. (2) Pictures of the
+  old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen. (3) Titles as large as the kit's: one size is
+  measured per page today (`SheetProbe`). (4) A page's `<` and `>` in the game's words. (5) The wheel turns books, not yet the journal.
