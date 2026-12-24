@@ -99,7 +99,9 @@ def tabs(name, names):
 def options(name):
     def pages():
         tabs(name, ['Graphics', 'Sound', 'Gameplay', 'Interface', 'Controls'])
-        screen(name + '-keys', lambda: click('Key bindings', True), ['Jump', 'Move Forward', 'Movement'])
+        # Two texts read so: the row, and on the right the heading that explains it. The row is the one to click.
+        row = lambda: min((t for t in texts() if t[2] == 'Key bindings'), key=lambda t: t[1], default=None)
+        screen(name + '-keys', lambda: (r := until(row, 2, .1)) and click_at(r[1], r[0]), ['Jump', 'Move Forward', 'Movement'])
     screen(name, lambda: click('Options', True), ['Reset page', 'Graphics'], inside=pages)
 
 

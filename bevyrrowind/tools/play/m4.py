@@ -13,7 +13,19 @@ import m1
 SECOND, SMITH, TOWN = 'melar baram', 'wayn', 'Seyda Neen'
 WARES = ['Chitin Dagger', 'Netch Leather Boots', 'Common Shirt', 'Common Pants']  # what the first smuggler carries
 GEAR = ['Steel Tower Shield']  # what the guild's smith has and a first job pays for
+STEPS = (.2, .3, -27.8), (-1.6, -2.8, -30.2)  # the wooden steps down to the second one: the navmesh has a gap in them (BG-568)
 deaths = 0
+
+
+def down(who):
+    """Down the steps by hand, until `who` is near or the lower floor is reached."""
+    if feet()[1] < -2.3 or not walk(STEPS[0], .5, 60):
+        return
+    for _ in range(8):
+        look([STEPS[1][0], camera()[0][1], STEPS[1][2]], 2)
+        press('KeyW', ms=350)
+        if feet()[1] < -2.3 or (nearest(who) or (0,))[0] < 5:
+            return
 
 
 def fight(who, tries=5):
@@ -24,9 +36,12 @@ def fight(who, tries=5):
         foe = until(lambda: nearest(who), 20)
         step(f'{who} is there', foe)
         before = len(hits_by(who))
+        if who == SECOND:
+            down(who)
+            foe = nearest(who)
         end = time.time() + 90
         while time.time() < end and foe and foe[0] > 7:  # they come too: a look every two seconds, else the first blow falls on the way
-            walk(foe[1], 6, 2)
+            walk(foe[1], 6, 2 if foe[0] < 15 else 20)
             foe = nearest(who)
         won = duel(150, who)
         took = [(round(d, 1), how) for d, how in hits_by(who)[before:]]
