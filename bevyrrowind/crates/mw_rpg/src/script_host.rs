@@ -127,6 +127,8 @@ pub struct ScriptHost<'a> {
     busy: bool,
     /// Scripts run so far.
     runs: usize,
+    /// Scripts skipped so far.
+    rested: usize,
 }
 
 impl<'a> ScriptHost<'a> {
@@ -142,6 +144,7 @@ impl<'a> ScriptHost<'a> {
             version: None,
             busy: true,
             runs: 0,
+            rested: 0,
         }
     }
 
@@ -156,6 +159,11 @@ impl<'a> ScriptHost<'a> {
     /// Scripts run so far, the skipped ones not counted.
     pub fn runs(&self) -> usize {
         self.runs
+    }
+
+    /// Running scripts skipped so far, asleep over an unchanged version.
+    pub fn rested(&self) -> usize {
+        self.rested
     }
 
     fn restless(&mut self) {
@@ -298,6 +306,10 @@ impl InstanceHost for ScriptHost<'_> {
 
     fn version(&self) -> Option<u64> {
         self.version
+    }
+
+    fn note_rest(&mut self) {
+        self.rested += 1;
     }
 
     fn settled(&self) -> bool {

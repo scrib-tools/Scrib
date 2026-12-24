@@ -220,7 +220,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **A script sleeps** when its last run asked for nothing, left its variables alone and read only what the version covers
   (`mw_rpg/src/script_host.rs`, "Rest"; `mw_script::InstanceHost::version`), until that version moves. `tick_global_scripts` moves it when
   somebody else changed `Rpg`; whatever writes what sleeping scripts read must mark `Rpg` (the clock's `gamehour` does not: its readers never
-  sleep). A new `Host` method calls `restless`. Switch: `mw.script.rest` (on). Proof: `dialogue/script_rest_tests.rs` plays both ways.
+  sleep). A new `Host` method calls `restless`. Switch: `mw.script.rest` (on). Gauges of the
+  frame's last tick: `mwscript/ran`, `mwscript/slept`. Proof: `dialogue/script_rest_tests.rs` plays both ways.
 - **Prices in an open trade window**, the staged deal's too, follow both sheets, which do not mark `Rpg`: `host_trade` compares
   `BarterTerms` each frame and quotes again (`Rpg::requote_trade`: `TradeQuoted`, a haggled margin stays).
 - **Dispositions for the Fight check** (`dialogue/fight_disposition.rs`) rest until `Rpg` or the player's standing changed; whoever was

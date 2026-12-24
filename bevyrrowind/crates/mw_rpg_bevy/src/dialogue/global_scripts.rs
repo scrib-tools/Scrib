@@ -49,6 +49,7 @@ use mw_script::{
 };
 use serde::{Deserialize, Serialize};
 use mw_walkers_bevy::follow_doors::StaysOutside;
+use sf_diag_bevy::{DiagCounters, sf_diag::unit};
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_tunables_bevy::TunablesAppExt as _;
@@ -274,6 +275,8 @@ pub struct GlobalScripts {
     undisturbed: bool,
     /// Scripts the last tick ran.
     runs: usize,
+    /// See [`Self::rested`].
+    rested: usize,
     /// What the last tick applied, in order.
     #[cfg(test)]
     pub(super) last_ops: String,
@@ -349,6 +352,7 @@ impl GlobalScripts {
             version: 0,
             undisturbed: false,
             runs: 0,
+            rested: 0,
             #[cfg(test)]
             last_ops: String::new(),
             missing,
@@ -485,6 +489,11 @@ impl GlobalScripts {
         self.runs
     }
 
+    /// How many running scripts the last [`Self::tick`] left asleep.
+    pub fn rested(&self) -> usize {
+        self.rested
+    }
+
     /// The player's position (engine metres; `None`: unknown), what the next [`Self::tick`]'s
     /// publish gives `ref.var`'s rule 7 ("nearest", [`ObjectLocals`]).
     pub fn set_player_position(&mut self, player: Option<[f64; 3]>) {
@@ -572,7 +581,7 @@ impl GlobalScripts {
             }
             locals.tick(&self.set, &self.interp, &mut self.instances, &mut host);
             self.instances.tick(&self.set, &self.interp, &mut host);
-            self.runs = host.runs();
+            (self.runs, self.rested) = (host.runs(), host.rested());
             moved = host.version().is_some_and(|v| v != self.version);
             self.version = host.version().unwrap_or(self.version);
             host.into_ops()
@@ -757,12 +766,15 @@ struct ScriptWorld<'w, 's> {
 }
 
 /// `Rpg` counts as changed only when the scripts changed what its followers read: they run in every tick.
+/// While something reads the counters: the gauges `mwscript/ran` and `mwscript/slept`, running scripts of the frame's
+/// last tick.
 fn tick_global_scripts(
     mut rpg: ResMut<Rpg>,
     mut scripts: ResMut<GlobalScripts>,
     region: Res<ScriptRegion>,
     sheets: DialogueSheets,
     world: ScriptWorld,
+    counters: Option<Res<DiagCounters>>,
 ) {
     if !rpg.is_changed() {
         scripts.set_undisturbed();
@@ -776,6 +788,12 @@ fn tick_global_scripts(
     scripts.set_player_position(region.player);
     if scripts.tick(rpg.bypass_change_detection(), &sheets) {
         rpg.set_changed();
+    }
+    if let Some(counters) = counters {
+        #[expect(clippy::cast_precision_loss, reason = "gauges; exact below 2^53")]
+        let set = |name: &str, n: usize| counters.set_named(name, unit::COUNT, n as f64);
+        set("mwscript/ran", scripts.runs());
+        set("mwscript/slept", scripts.rested());
     }
 }
 

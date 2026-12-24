@@ -6275,6 +6275,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_diag_bevy",
  "sf_effects_bevy",
  "sf_fx",
  "sf_interaction_bevy",
