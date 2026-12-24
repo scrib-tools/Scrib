@@ -4,6 +4,8 @@
 //! - **Who may** ([`opt_in`], `ai.nav.link.walkers`): only a walker with a move of its own (`sf.ai.moves_of`) and what an
 //!   action body needs ([`Moveset`]: a creature's rig sheet is built, a weapon rig never is) routes over links. A fighter
 //!   has its own switch, `ai.nav.link.fighters`, and crosses in its own body while it chases a target (`sf_ai_bevy::chase`).
+//!   Nobody who runs away ([`AiFlight`]) does: the flight's way was found over no link, and a shorter one over a ledge
+//!   was never checked to keep clear of the threat.
 //! - **The loan** (`npc_fighters::promote`): standing at a link it gets the fighter's components under a [`LentBody`],
 //!   which keeps its [`Mover`]. To the AI it stays a walker: not hostile, no engagement, no token. Its corridor, its
 //!   `Walker` and what it is at stay on it.
@@ -20,6 +22,7 @@ use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND, NPC_KIND};
 use mw_walkers_bevy::physics::Dead;
 use sf_action::MoveKind;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
+use sf_ai_bevy::AiFlight;
 use sf_ai_bevy::chase::AiChase;
 use sf_ai_bevy::link_cross::{Crossing, LentBody, LinkCrossSettings, rests};
 use sf_anim_bevy::AnimLod;
@@ -73,7 +76,7 @@ impl Moveset<'_> {
     }
 }
 
-type Routed = (&'static Character, &'static CharacterBody, &'static Stats, &'static mut NavCorridor, Has<NpcFighter>);
+type Routed = (&'static Character, &'static CharacterBody, &'static Stats, &'static mut NavCorridor, Has<NpcFighter>, Option<&'static AiFlight>);
 
 /// How often [`opt_in`] read somebody's health.
 #[cfg(test)]
@@ -92,9 +95,10 @@ pub(crate) fn opt_in(
     let any = settings.walkers || settings.fighters;
     let table = moveset.table.as_ref().filter(|_| any).and_then(|t| Some((&*t.0, crate::vitals::roles(&t.0)?.0)));
     let alive = |stats: &Stats| table.is_some_and(|(table, health)| crate::vitals::health_of(&stats.view(table), health).cur > 0.0);
-    for (character, body, stats, mut nav, fighter) in &mut bodies {
+    for (character, body, stats, mut nav, fighter, flight) in &mut bodies {
         let on = if fighter { settings.fighters } else { settings.walkers };
-        let able = on && nav.filter.links.limits != Some(LinkLimits::NONE) && moveset.moves(character, body).is_some();
+        let flees = flight.is_some_and(|f| !f.over);
+        let able = on && !flees && nav.filter.links.limits != Some(LinkLimits::NONE) && moveset.moves(character, body).is_some();
         #[cfg(test)]
         if let Some(n) = reads.as_mut() {
             n.0 += usize::from(able);

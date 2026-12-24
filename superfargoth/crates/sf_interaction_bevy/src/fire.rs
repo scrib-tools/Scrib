@@ -339,6 +339,11 @@ fn step(
     }
     let params = effective_params(&settings, fixed.as_deref());
     let now = tick.0;
+    // No object has a state, no heat is left and nothing gets wet: no candidate needs a look.
+    if states.0.is_empty() && fire.0.is_cold() && (wetness.0.is_none() || weather.indoors) {
+        step_fire(&mut fire.0, &mut states.0, &[], &FireEnv { wind: weather.wind }, now, &params);
+        return;
+    }
     let mut bodies = Vec::with_capacity(candidates.0.len());
     let mut touched = Vec::new();
     for (&p, c) in &mut candidates.0 {
@@ -451,7 +456,7 @@ fn outputs(
     mut damage: MessageWriter<PropDamage>,
     mut forced: MessageWriter<PropStage>,
 ) {
-    if tick_fires.0.is_empty() && burning.0.is_empty() && !candidates.0.keys().any(|p| states.0.has(*p, BURNING)) {
+    if tick_fires.0.is_empty() && burning.0.is_empty() && (states.0.is_empty() || !candidates.0.keys().any(|p| states.0.has(*p, BURNING))) {
         return;
     }
     let params = effective_params(&settings, fixed.as_deref());

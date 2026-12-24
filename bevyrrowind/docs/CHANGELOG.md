@@ -3,6 +3,10 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 - 2026-12-24 The game no longer runs out of graphics memory on an 8 GB card in Balmora: it held up to 2 GB it did not use (BG-537). The log says what holds the card's memory (`gpu.memory:`).
+- 2026-12-24 Batch 10, off until the owner's look: the journal as an open book in both hands (`journal.hand.enabled`, #21). A page put away by a hit no longer leaves the player frozen in dev builds. Headless.
+- 2026-12-24 Batch 10: people wait at a walking tile that is still being built instead of giving up (#24); nobody who runs away takes a ledge (#19). Headless.
+- 2026-12-24 Batch 10: quest scripts whose inputs did not change sleep (`mw.script.rest`, on, #18); interactions cost nothing while nobody uses anything (#17); far particles can move in turns (`mw.particles.far_every`, off, #17). Not measured in ms.
+- 2026-12-24 Batch 10: loot lists in the engine, from text files; the sample's chest and dead creatures are filled from them (#25).
 - 2026-12-24 Batch 9, preparing the game's data: the slowest steps are made fast, no product is made twice, one damaged file costs only itself, and walking tiles nobody uses are left out (#35, #24, #17). Not timed on a cold start yet.
 - 2026-12-24 Batch 9, the game: walking tiles the preparation left out are built during play and people wait for them (#24); loose things collide with all their parts (#24); a merchant who refuses stolen goods says why (BG-144, #24). Headless.
 - 2026-12-24 Batch 9, saves and quests: save lists tell manual, quick and damaged saves apart, the Display page chooses the monitor, a dropped scripted item keeps what its script remembers, a carried item's script hears its use (#27). Headless.

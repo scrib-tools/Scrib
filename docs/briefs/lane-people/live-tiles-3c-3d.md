@@ -50,3 +50,13 @@ Left of the review of 70dc6f86a, with designs:
 - Then the builder's items 1 to 6 above. A simpler item 2 for the pool: a fault goes back to the frame as "again" with its rank, and
   the frame queues it only while the ring still wants the tile; the pool keeps `resting_until` and a count of faults in a row.
 - Machine: a cold build of these test programs takes well over 10 minutes on 4 cores. Start it first, in the background.
+
+# Review of d07a680d9 (2026-12-24 00:03 UTC): both points built
+- The game's own copy of `nav_move_state` is gone; its walks use `sf_ai_bevy::nav_move_state`. `Waiting` only while the body stands at
+  the end (`NavCorridor::stands_for_tiles`). Tests: `directive_drive_tests.rs` `a_go_to_and_a_wander_stand_at_...`, `exec_tests.rs`.
+- Next, unchanged: point 4 of the review of f2326446b, items 1 to 6 above, 3d, row 5 (5a first), row 6.
+- For 3d: `claude/lane-climb` rewrites `mw_boot_bevy/src/bake.rs` and moves the decode cache of `mw_bake/src/nav.rs` to
+  `sf_bake/src/decoded.rs` (row 6's slice 1). Stay inside `bake_nav_of`; look at its branch first.
+- Machine, cold: check of the four crates 5 min, their test programs 19 min. Build the tests of several crates in ONE
+  `cargo test -p a -p b --lib --no-run` and run the printed programs from each crate's folder with `CARGO_MANIFEST_DIR` set: a
+  command with a single `-p` resolves other features and compiles Bevy's dependents again.
