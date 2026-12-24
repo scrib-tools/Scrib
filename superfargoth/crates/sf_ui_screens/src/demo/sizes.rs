@@ -645,7 +645,7 @@ fn map(w: &mut World, long: bool) -> Entity {
 }
 
 fn sweet_spot(w: &mut World, long: bool) -> Entity {
-    let model = SweetSpotModel { title: name(long, 0, "Adept lock"), done: 1, of: 3, tool: name(long, 1, "Pick (12)"), keys: pick(long, "A turn, B leave", &format!("{LONG_NAME}, {LONG_BUTTON}")), ..SweetSpotModel::default() };
+    let model = SweetSpotModel { title: name(long, 0, "Adept lock"), done: 1, of: 3, tool: name(long, 1, "Worn pick"), uses: "12 uses left".into(), strain01: 0.6, strain: pick(long, "Strain", LONG_BUTTON), hint: pick(long, "Feel for the spot.", &description()), auto: long, ..SweetSpotModel::default() };
     open(w, "lockpick", SweetSpotScreen { model, feel: SweetSpotFeel { mouse_deg_per_px: 0.5, stick_deg_per_s: 90.0 } })
 }
 
@@ -695,6 +695,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
         over: name(long, i + 1, "Hearth"),
         notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
         blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+        aside: if i % 3 == 1 { name(long, i, "Nothing comes of it.") } else { String::new() },
     };
     let row = |i: usize| ListRow {
         key: i.to_string(),
