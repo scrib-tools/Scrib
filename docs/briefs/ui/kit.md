@@ -26,8 +26,8 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 ## Next, in this order
 1. The pull request from `claude/ui` into `main`. **None is open.** The coordination ran CI by hand on `ci/ui1` (run 51673228577): red in `mw_exterior_bevy`, two tests that
    want the old words of the save list. `continue_names_and_pictures_the_newest_save` is repaired here.
-   **For `pause` (lane `solid`):** `save_new_load_and_delete_from_the_pause_menu` (`pause_menu.rs`:1418) wants " · " after the date; the row ends with the date now.
-   Open the pull request when that is in; it starts one CI run.
+   The other, `save_new_load_and_delete_from_the_pause_menu`, is repaired on `claude/ui-pause` (f18efd865), not in `claude/ui` yet.
+   **First thing for the next run:** once that is in `claude/ui`, open the pull request; it starts one CI run.
 2. A row with a small picture at its start; a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
 4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
@@ -40,8 +40,7 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` as 60d4a2588 (2026-12-25, with save and load, death and the pictures of the other lanes merged in).
-Green in the cloud, by name: `sf_ui`, `sf_ui_bevy`, `sf_ui_screens` whole; `mw_boot_bevy` `ui_theme`; the settings test of the line of keys in `mw_rpg_bevy`; the perf panel's
-scale in `mw_devtools_bevy`. Clippy: `sf_ui_bevy`, `sf_ui_screens`, `mw_boot_bevy`, `mw_devtools_bevy`. Not run: CI, the game, `cargo hakari` (`mw_devtools_bevy` has `sf_ui_bevy` as a normal
-dependency now). The clip tests' lists of the main menu count for the old look only; in the quiet one it fits everywhere. **Nobody has seen any of it in the game.**
-After the last changes of `menu.css`, the shared row and the ground no new picture was drawn.
+In `claude/ui` (2026-12-25, 05:45), with creation, talk, options, services, rest, hits and the pictures merged in. Green in the cloud on that merge: `sf_ui_screens` whole (402).
+Green on the merge before it: clippy of `sf_ui` and `sf_ui_screens`, `mw_exterior_bevy` `menu_saves` (7). Before both merges: `sf_ui` whole (150), `mw_rpg_bevy` `feel` (4).
+Not run: `mw_boot_bevy` `ui_theme` since `menu.css` changed, `mw_devtools_bevy`'s catalog check with the two new `ui.screen.*` tunables, `cargo hakari`, the game.
+**Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
