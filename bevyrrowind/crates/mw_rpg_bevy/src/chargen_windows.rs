@@ -23,7 +23,7 @@ use tes3::esp::{Birthsign, Class, Race, Spell, SpellType};
 use crate::chargen_screen::{
     CHARGEN, ChargenHost, Lacking, attributes_of, bonuses_of, confirm, numbers_text, preview_of, show, skills_of, specialization_of, spell_names, suggests, tr,
 };
-use crate::chargen_ways::{Answer, answer, missing_field};
+use crate::chargen_ways::{Answer, answer, gone, missing_field};
 use crate::dialogue::gmst_text;
 use crate::stats::MwStats;
 
@@ -120,6 +120,7 @@ pub(crate) fn notice(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, w
     match host.refused {
         None => String::new(),
         Some(Lacking::Unknown) => tr(l, "chargen-window-missing"),
+        Some(Lacking::Found) => gone(host, l),
         Some(Lacking::Field(field)) => missing_field(host, db, l, window, field)
             .map_or_else(|| tr(l, "chargen-window-missing"), |title| format!("{} {title}", tr(l, "chargen-note-missing"))),
         Some(Lacking::Step(step)) => {

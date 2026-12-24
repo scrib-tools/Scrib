@@ -251,6 +251,8 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "creation window lists", open: creation_window_lists },
     SizeCase { name: "creation window review", open: creation_window_review },
     SizeCase { name: "creation window menu", open: creation_window_menu },
+    SizeCase { name: "creation window question", open: creation_window_question },
+    SizeCase { name: "creation window result", open: creation_window_result },
     SizeCase { name: "creation window form", open: creation_window_form },
     SizeCase { name: "creation window chooser", open: creation_window_chooser },
     SizeCase { name: "creation window long text", open: creation_window_long_text },
@@ -700,6 +702,21 @@ fn creation_buttons(long: bool, title: &str, count: usize, under: bool) -> Charg
 /// A text and its answers, as a menu or a question has them.
 fn creation_window_menu(w: &mut World, long: bool) -> Entity {
     creation_window(w, long, vec![creation_buttons(long, "Which way?", 3, false)], pick(long, "It rains. What now?", &description()))
+}
+
+/// A question whose answers are sentences: buttons of several lines.
+fn creation_window_question(w: &mut World, long: bool) -> Entity {
+    let labels = (0..3).map(|i| pick(long, "Wait for the ferry.", &description().repeat(1 + i % 2))).collect();
+    let answers = ChargenWindowPart::Buttons { title: String::new(), labels, marked: None, under: false };
+    creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()))
+}
+
+/// What the answers come to: a text alone.
+fn creation_window_result(w: &mut World, long: bool) -> Entity {
+    let result = format!("{}\n\n{}", pick(long, "Your answers come to:", &description()), name(long, 0, "Miller"));
+    let screen = creation_window(w, long, Vec::new(), result);
+    w.get_mut::<ChargenWindowsScreen>(screen).expect("just opened").model.size = Some([361, 320]);
+    screen
 }
 
 fn creation_window_form(w: &mut World, long: bool) -> Entity {

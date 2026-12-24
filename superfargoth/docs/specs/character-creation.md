@@ -18,7 +18,7 @@ Confirm finishes from any tab. A default there is a proposal, not an answer. Oth
 ## Data (framework records)
 
 - `sf.chargen.flow`: `{ steps: [{ id, title, kind, source, default, required }] }`.
-- Step kinds are the Rust verbs: `text`, `pick_one`, `review`. Later `build` (custom class) and `questionnaire`.
+- Step kinds are the Rust verbs: `text`, `pick_one`, `review`. A form (`build`) and a `questionnaire` are ways to a window's pick (`Way`, `sf_rpg/src/chargen.rs`).
 - `source`: `Options("<group>")` reads `sf.chargen.option` `{ group, name, text, icon, requires, grants }`; `Host("<name>")` asks the
   game's provider for the same option view, so race, class and birthsign records are projected, never copied.
 - `grants` (generic): set or add a stat, raise or tag a skill, learn a source (spell, power, ability), add an item.

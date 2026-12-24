@@ -127,7 +127,8 @@ SOFTWARE.
 - Licence: GPL-3.0, as above. Holder: the OpenMW contributors.
 - Ported into: `superfargoth/crates/sf_rpg/src/chargen/walk.rs` (the order of windows, for any list of them), `questions.rs` (the
   walk through questions) and `build.rs` (values that change places) beside it,
-  `bevyrrowind/crates/mw_rpg_bevy/src/chargen_windows.rs` and `bevyrrowind/base/records/chargen.ron`.
+  `bevyrrowind/crates/mw_rpg_bevy/src/chargen_windows.rs`, `chargen_ways.rs`, `chargen_questions.rs` (and its tests: the table of
+  results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data).
 
 ## OpenMW (eating an ingredient)
 

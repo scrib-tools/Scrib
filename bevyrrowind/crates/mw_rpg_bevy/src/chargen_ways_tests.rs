@@ -15,6 +15,7 @@ use tes3::esp::{Race, RaceData, RaceFlags, Skill, SkillData, SkillId};
 use super::*;
 use crate::chargen::tests::stat;
 use crate::chargen_made::become_new;
+use crate::chargen_questions::IniQuestions;
 use crate::chargen_screen::looks_tests::app_over;
 use crate::chargen_screen::{ChargenConfirmed, OpenChargen};
 use crate::chargen_windows::tests::{back, done, pick, records, send, shown, type_name};
@@ -49,11 +50,16 @@ fn people(edit: impl Fn(String) -> String) -> Arc<RecordDb> {
     shared
 }
 
-/// The windows of a new game, the class's menu open.
+/// The windows of a new game, the class's menu open. The player's game has no questions.
 fn at_menu(edit: impl Fn(String) -> String) -> (App, Entity) {
+    at_menu_with(edit, IniQuestions::default())
+}
+
+/// The same with the questions of the player's game.
+pub(crate) fn at_menu_with(edit: impl Fn(String) -> String, questions: IniQuestions) -> (App, Entity) {
     let db = people(edit);
     let (mut app, _) = app_over(db.clone());
-    app.insert_resource(CreatedRecords::new(db)).init_resource::<Toasts>();
+    app.insert_resource(CreatedRecords::new(db)).init_resource::<Toasts>().insert_resource(questions);
     app.world_mut().write_message(OpenChargen { new_game: true, show: Some(ChargenShow::Windows) });
     app.update();
     let screen = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
@@ -65,7 +71,7 @@ fn at_menu(edit: impl Fn(String) -> String) -> (App, Entity) {
     (app, screen)
 }
 
-fn labels(app: &App, screen: Entity, part: usize) -> Vec<String> {
+pub(crate) fn labels(app: &App, screen: Entity, part: usize) -> Vec<String> {
     let ChargenWindowPart::Buttons { labels, .. } = shown(app, screen).parts[part].clone() else { panic!("no buttons") };
     labels
 }

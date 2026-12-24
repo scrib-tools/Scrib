@@ -31,7 +31,7 @@ pub(crate) fn records(edit: impl Fn(String) -> String) -> Arc<RecordDb> {
     for (id, words) in [("sNext", "Onward"), ("sOK", "So be it"), ("sBack", "Return"), ("sName", "Called"), ("sNotifyMessage37", "Say a name."), ("sRaceMenu5", "People"), ("sCustomClassName", "Wayfarer")] {
         db.define(src, RecordId::new(id), GameSetting { id: id.into(), value: GameSettingValue::String(words.into()), ..GameSetting::default() }).unwrap();
     }
-    for file in [flow_file(), mw_base::GAME.text("records/chargen_class.ron")] {
+    for file in [flow_file(), mw_base::GAME.text("records/chargen_class.ron"), mw_base::GAME.text("records/chargen_questions.ron")] {
         let outcome = apply_record_file(db, src, &edit(file), RecordFormat::Ron).unwrap();
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     }

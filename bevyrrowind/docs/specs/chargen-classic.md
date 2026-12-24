@@ -2,7 +2,7 @@
 
 Status: **piece 1 (the walk and the plain windows) built 2026-12-23**, headless only, off: `show: tabs` in `base/records/chargen.ron` is the default; nobody has
 seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). **Piece 2 (make a class) is built (2026-12-24)**, headless only
-and off like the rest: the class window is a menu of two ways, the third (ten questions) is piece 3. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
+and off like the rest. **Piece 3 (ten questions) is built (2026-12-24)**, headless only and off too: the class window is a menu of three ways. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
 `superfargoth/docs/specs/character-creation.md`. READY and green by 2026-12-24 13:00 UTC, else version 1 ships today's tabs.
 
 Source: OpenMW @ `00c983a732bc910914db6693f82f9d4a0664ba89` (master, 2026-12-23), GPL-3.0. `cc` = `apps/openmw/mwgui/charactercreation.cpp`;
@@ -190,6 +190,14 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
    `sInputMenu1`, `sAttributesMenu1`, `sSkillsMenu1`, `sSpecializationMenu1` in real data (one that is missing shows its own name or our word), and any look.
 3. **Ten questions.** `chargen/questions.rs`, table rows, ini provider, buttons body, result window. *Tests:* made-up two-question
    record; all 66 tallies against a test-only port of cc:554-648; a fixed seed's order; no ini: way missing. *Player:* all three ways.
+   *As built (2026-12-24):* `Way::Questionnaire(<record>)`; the record and the original's results are `base/records/chargen_questions.ron`; the player's questions are
+   `IniQuestions` (`mw_rpg_bevy/src/chargen_questions.rs`), read by the app and handed over in `ExteriorOptions::questions`; questions and result are views of
+   `chargen_ways.rs`, the way's `size` is the result's. A new order of the answers each time it is entered (the clock's seed). No ini, or a question that is not
+   whole: the way is not in the menu, one warning each time the windows open. *Tests:* `chargen_questions_tests.rs`. *Other than the original:* **a question has a
+   Back** (button, Escape, a pad's B) to the class menu, which forgets the answers and takes nothing: there one must answer all ten, and nobody should be locked in
+   (decided by the agents, the owner to confirm); a class that the player's data lacks is said in the menu and not taken (there it is taken unchecked); no picture and no
+   voice yet (piece 5; the voice's name is already in `Question::voice`). *Not checked:* real questions and the texts of `sClassChoiceMenu1`,
+   `sMessageQuestionAnswer1`-`3` in real data, and any look.
 4. **Race window as it was.** Portrait body, arrows, skills and powers panels, turning. `chargen_figure.rs` has no turning today: a yaw on the figure, by slider and
    wheel. *Tests:* wrap, race change resets to the first part (the tabs keep one that fits), angle at 0, 500, 600, 999.
 5. **Pictures, sound, small texts.** Class and sign pictures, question voice, effect lines under a sign, tooltips, the review's columns in full.

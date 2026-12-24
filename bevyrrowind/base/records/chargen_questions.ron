@@ -1,0 +1,37 @@
+// The ten questions that find a class (kind `sf.chargen.questionnaire`; a window's `ways` in `chargen.ron` names it).
+// `questions`: `Host("questions")` are the player's own, `[Question 1]`.. of Morrowind.ini; `Asked([(text, answers, voice)])` writes
+// them here. The first answer of a question counts for the first of `leanings`, and so on; `shuffled`: shown in another order
+// each time. `results`: the first row whose tallies all fit gives the class (`is(n)`, `over(n)`, `under(n)`), else `otherwise`.
+// The rows are the original's as OpenMW has them (00c983a7, `charactercreation.cpp` `showClassQuestionDialog`).
+[
+  define(kind: "sf.chargen.questionnaire", id: "class_questions", value: (
+    questions: Host("questions"),
+    leanings: ["combat", "magic", "stealth"],
+    shuffled: true,
+    results: [
+      (when: [("combat", over(7))], gives: "Warrior"),
+      (when: [("magic", over(7))], gives: "Mage"),
+      (when: [("stealth", over(7))], gives: "Thief"),
+      (when: [("combat", is(4))], gives: "Rogue"),
+      (when: [("combat", is(5)), ("stealth", is(3))], gives: "Scout"),
+      (when: [("combat", is(5))], gives: "Archer"),
+      (when: [("combat", is(6)), ("stealth", is(1))], gives: "Barbarian"),
+      (when: [("combat", is(6)), ("stealth", is(3))], gives: "Crusader"),
+      (when: [("combat", is(6))], gives: "Knight"),
+      (when: [("combat", is(7))], gives: "Warrior"),
+      (when: [("magic", is(4))], gives: "Spellsword"),
+      (when: [("magic", is(5))], gives: "Witchhunter"),
+      (when: [("magic", is(6)), ("combat", is(2))], gives: "Sorcerer"),
+      (when: [("magic", is(6)), ("combat", is(3))], gives: "Healer"),
+      (when: [("magic", is(6))], gives: "Battlemage"),
+      (when: [("magic", is(7))], gives: "Mage"),
+      (when: [("stealth", is(5)), ("magic", is(3))], gives: "Monk"),
+      (when: [("stealth", is(5))], gives: "Pilgrim"),
+      (when: [("stealth", is(6)), ("magic", is(1))], gives: "Agent"),
+      (when: [("stealth", is(6)), ("magic", is(3))], gives: "Assassin"),
+      (when: [("stealth", is(6))], gives: "Acrobat"),
+      (when: [("stealth", is(7))], gives: "Thief"),
+    ],
+    otherwise: "Warrior",
+  )),
+]

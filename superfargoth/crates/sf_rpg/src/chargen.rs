@@ -82,7 +82,8 @@ pub struct ChargenWay {
     /// Its button in the menu.
     pub title: WindowText,
     pub way: Way,
-    /// As [`ChargenWindow::size`], for the window this way opens; the window's own is the menu's.
+    /// As [`ChargenWindow::size`], for the window this way opens (of a questionnaire the one that says the result: a question is as
+    /// high as its text); the window's own is the menu's.
     #[serde(default)]
     pub size: Option<(u16, u16)>,
 }
@@ -94,10 +95,12 @@ pub enum Way {
     Pick,
     /// This form ([`FORM_RECORD`]); the host makes the pick out of what is in it.
     Build(String),
+    /// The questions of this record ([`QUESTIONS_RECORD`]); what the answers come to is the pick.
+    Questionnaire(String),
 }
 
 impl Way {
-    /// Why nobody can go this way.
+    /// Why nobody can go this way. The questions of a host's provider are the host's to check ([`Questionnaire::problem`]).
     #[must_use]
     pub fn problem(&self, db: &RecordDb) -> Option<String> {
         match self {
@@ -105,6 +108,13 @@ impl Way {
             Self::Build(form) => match db.get::<ChargenForm>(&RecordId::new(form)) {
                 Some(record) => record.problem().map(|p| format!("the form {form:?}: {p}")),
                 None => Some(format!("no form {form:?}")),
+            },
+            Self::Questionnaire(id) => match db.get::<Questionnaire>(&RecordId::new(id)) {
+                Some(record) => match &record.questions {
+                    QuestionSource::Asked(questions) => record.problem(questions).map(|p| format!("the questionnaire {id:?}: {p}")),
+                    QuestionSource::Host(_) => None,
+                },
+                None => Some(format!("no questionnaire {id:?}")),
             },
         }
     }
@@ -401,17 +411,25 @@ mod tests {
     fn a_window_has_the_ways_the_file_gives_it_and_one_without_its_form_is_told() {
         let window = r#"], windows: [(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake")], ways: [
             (title: Host("Choose"), way: pick, size: Some((640, 400))), (title: Text("t-carve"), way: build("carving")),
+            (title: Text("t-ask"), way: questionnaire("riddles")),
         ])], grants: ["#;
         let flow = parse(&FILE.replace("], grants: [", window));
         let ways: Vec<&Way> = flow.windows[0].ways.iter().map(|w| &w.way).collect();
-        assert_eq!(ways, [&Way::Pick, &Way::Build("carving".into())]);
+        assert_eq!(ways, [&Way::Pick, &Way::Build("carving".into()), &Way::Questionnaire("riddles".into())]);
         let mut db = RecordDb::new();
         register_kinds(&mut db).unwrap();
         assert_eq!(ways[0].problem(&db), None);
         assert!(ways[1].problem(&db).unwrap().contains("carving"));
+        assert!(ways[2].problem(&db).unwrap().contains("riddles"));
         let source = db.add_source("test", &[]);
         db.define(source, RecordId::new("carving"), ChargenForm::default()).unwrap();
         assert!(ways[1].problem(&db).unwrap().contains("no fields"));
+        let mut riddles = Questionnaire { questions: QuestionSource::Asked(Vec::new()), leanings: vec!["wit".into()], shuffled: false, results: Vec::new(), otherwise: "locket".into() };
+        db.define(source, RecordId::new("riddles"), riddles.clone()).unwrap();
+        assert!(ways[2].problem(&db).unwrap().contains("no questions"));
+        riddles.questions = QuestionSource::Host("elder".into());
+        db.define(source, RecordId::new("riddles"), riddles).unwrap();
+        assert_eq!(ways[2].problem(&db), None, "the host's questions are the host's to check");
     }
 
     #[test]

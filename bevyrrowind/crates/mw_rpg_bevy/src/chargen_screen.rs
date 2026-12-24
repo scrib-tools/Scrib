@@ -27,6 +27,7 @@ use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Sp
 
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of, look_of};
 use crate::chargen_made::{DRAFT, with_class};
+use crate::chargen_questions::IniQuestions;
 use crate::chargen_ways::Ways;
 use crate::created::CreatedRecords;
 use crate::stats::MwStats;
@@ -89,6 +90,8 @@ pub(crate) enum Lacking {
     Step(usize),
     /// This field of the open form.
     Field(usize),
+    /// What the answers to the questions came to.
+    Found,
     /// Something no step says.
     Unknown,
 }
@@ -158,14 +161,21 @@ impl ChargenHost {
 
     /// The step's pick as the player reads it. A class of one's own is in no list.
     pub(crate) fn picked_name(&self, db: &RecordDb, step: usize) -> Option<String> {
-        let asked = &self.flow.steps[step];
-        match asked.kind {
-            StepKind::PickOne => self.picked(step).map(|p| self.options[step][p].1.name.clone()).or_else(|| match &asked.source {
-                Some(StepSource::Host(provider)) if provider == "class" => db.get::<Class>(&RecordId::new(self.choices.get(&asked.id)?)).map(|c| c.name.clone()),
-                _ => None,
-            }),
-            _ => self.choices.get(&self.flow.steps[step].id).map(str::to_owned),
+        let pick = self.choices.get(&self.flow.steps[step].id)?;
+        match self.flow.steps[step].kind {
+            StepKind::PickOne => self.name_of(db, step, pick),
+            _ => Some(pick.to_owned()),
         }
+    }
+
+    /// The name of `pick` in the list of `step`, or of a class that is in no list; `None`: there is no such pick.
+    pub(crate) fn name_of(&self, db: &RecordDb, step: usize, pick: &str) -> Option<String> {
+        let id = RecordId::new(pick);
+        let listed = self.options[step].iter().find(|(o, _)| RecordId::new(o) == id).map(|o| o.1.name.clone());
+        listed.or_else(|| match &self.flow.steps[step].source {
+            Some(StepSource::Host(provider)) if provider == "class" => db.get::<Class>(&id).map(|c| c.name.clone()),
+            _ => None,
+        })
     }
 
     /// After a pick: the heads and hairs of the race and sex picked now, each step on one of them, and the character.
@@ -299,7 +309,8 @@ fn open(world: &mut World) {
     let walk = (show_as == ChargenShow::Windows).then(|| ChargenWalk::chained(flow.windows.len()));
     let choices = picks_of(&flow, show_as, identity.as_ref());
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
-    let ways = if walk.is_some() { Ways::open(&stats, l, &mut flow) } else { Ways::default() };
+    let asked = world.get_resource::<IniQuestions>().map_or(&[][..], |q| &q.0);
+    let ways = if walk.is_some() { Ways::open(&stats, l, &mut flow, asked, seed()) } else { Ways::default() };
     let mut options: Vec<_> = flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect();
     // A class of the player's own is nobody else's to pick (`charactercreation.cpp`: it never enters the lists).
     if let Some(created) = world.get_resource::<CreatedRecords>() {
@@ -315,6 +326,12 @@ fn open(world: &mut World) {
         Ok(()) => info!("chargen: open"),
         Err(e) => warn!("chargen screen: {e:?}"),
     }
+}
+
+/// Another number each time the screen opens: the clock.
+fn seed() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |d| d.as_secs().wrapping_mul(1_000_000_000).wrapping_add(u64::from(d.subsec_nanos())))
 }
 
 /// Puts `host` on `root` with the screen of its picks: the tabs, or the window that is open.
