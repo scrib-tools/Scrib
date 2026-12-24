@@ -1,0 +1,41 @@
+# Hits one can feel (lane combat, `claude/ui-hits`, `UI-PASS.md` on `claude/orders`)
+The owner, after the cave fight: "it also lacks feedback: we don't have a lot of info to know when we actually hit (FX, sound?)", and "felt very hard without changing my stats".
+
+## What plays when a blow lands, before this branch (read from the code of batch 18, 2026-12-25)
+| What | Before | On in the game | Seen or heard by the owner |
+|---|---|---|---|
+| Sound of a hit | The struck armour's, then the wound's; always at the same pitch, the same for a dagger and an axe | yes | scene run with sound, no verdict on it |
+| Sound of a swing, a miss | none | - | - |
+| Sound of a guarded blow | The armour's; on bare flesh and creatures none | partly | no |
+| A wall struck | none (dust is built) | off | no |
+| Stop | 0.05 to 0.10 s, both sides | yes | confirmed (CB-1) |
+| Camera shake | light hit about 0.03 degrees: not to be seen | yes | no verdict |
+| Pad rumble | small, by weight | yes | not said |
+| First person: view kick | 0.7 to 1.2 degrees, the one who strikes only | yes | no verdict of its own |
+| Blood, sparks, splinters | built, a record per material | **off** (`fx.enabled`) | never |
+| The struck body gives | built | **off** (`combat.flinch.enabled`) | never |
+| Reel when the poise breaks, push | built | yes | failed: light hits show nothing (BG-195) |
+| Red edge when hurt | on the attacker's side | yes | confirmed |
+| Bar over the foe | with a trail of what was taken; it shows on a miss too | yes | passed (CB-18) |
+| Cry of pain or death | none | - | - |
+
+## After (`claude/ui-hits`; tested headless, nothing heard or seen yet)
+| What | After | On in the game | Switch |
+|---|---|---|---|
+| Sound of a hit | What was struck (bare skin, light, medium or heavy armour over the wound), then what the weapon adds (a fist's smack, a thud for axes and blunt weapons); pitch and volume differ a little each time | yes | `combat.sound.enabled` |
+| Sound of a swing | A swish just before the blade can hit: high for daggers and fists, low for two-handers; yours, the foe's, a creature's | yes | `combat.sound.swing.enabled` |
+| A miss | The swish alone | yes | the same |
+| Sound of a guarded blow | Metal or wood by the weapon that guards, a dull knock for bare hands; never the wound. Creatures too | yes | `combat.sound.enabled` |
+| A wall struck | A knock by its surface (stone, wood, metal, else dull), and dust or chips out of it, once a swing | yes | `combat.sound.enabled`, `fx.hits.enabled` |
+| Blood, sparks, splinters | At the point struck, by what was struck; a guard: by the weapon that guards | yes | `fx.hits.enabled` (all particles: `fx.enabled`) |
+| The struck body gives | The upper body gives, by the side the blow came from, yours and a foe's; a creature's joints jerk; in first person your view tilts | yes | `combat.flinch.enabled` |
+| A lower or higher foe | Body and blade lean toward it | yes | `combat.lean.enabled` |
+| Bar over the foe | The part a blow took lights up at once, pale and a little taller than the bar, for 0.6 s, then drains. A miss, a guarded blow or one that took nothing lights nothing. The bar itself still shows whom you swing at | yes | `combat.hud.taken.enabled` |
+| Camera shake of a light hit | About 0.05 degrees, a good pixel for a tenth of a second (was 0.02); still less than a medium one. A light hit's view kick (first person, 0.7 to 1.1 degrees) and rumble grow with it | yes | the shake setting in the options; `combat.feel.trauma.small` |
+
+Spells, splashes and used objects also know particles; nobody asked for those, so they stay off (`fx.spells.enabled`, `fx.water.enabled`,
+`fx.uses.enabled`; the last on in `level-touch-lab`).
+
+## Requests to lane `menu`
+- `theme.css` (morrowind, quiet): a rule with a token of its own for `#sf-enemy-target-taken` and `#sf-enemy-boss-taken` (`background-color`), the
+  part of a foe's bar the last blow took. There is no token for it; until then it has the poise strip's pale white (`EnemyBarStyle::taken`).

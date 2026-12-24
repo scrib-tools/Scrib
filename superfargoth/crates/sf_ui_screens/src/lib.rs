@@ -35,7 +35,7 @@
 //! - [`death_screen`]: the death screen over an app-filled [`DeathScreenModel`]: a backdrop the
 //!   app fades in, then load most recent save, choose a save, main menu; no Back, no timeout.
 //!   Choices go out as [`DeathScreenEvent`]s.
-//! - [`rest_screen`]: the rest and wait window over an app-filled [`RestScreenModel`] (hours, Rest / Wait / Cancel);
+//! - [`rest_screen`]: the rest and wait screen over an app-filled [`RestScreenModel`] (hours, Rest, Wait);
 //!   choices go out as [`RestScreenEvent`]s.
 //! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
 //!   the picks go out as a [`LevelUpScreenEvent`].
@@ -129,7 +129,7 @@ mod tests_replies;
 #[cfg(test)]
 mod tests_sizes;
 
-use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
+use bevy_app::{App, Last, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
@@ -162,7 +162,7 @@ pub use journal::{JournalLayout, JournalSeenChanged, JournalSource, JournalUi, J
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
-pub use legend::{Legend, LegendLabels, LegendShown};
+pub use legend::{Legend, LegendKey, LegendLabels, LegendShown};
 pub use loading::{LoadingModel, LoadingParts, LoadingScreen, loading_z};
 pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
@@ -280,6 +280,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(pause_menu::on_pause_menu_part)
             .add_observer(death_screen::on_death_screen_part)
             .add_observer(rest_screen::on_rest_screen_part)
+            .add_observer(rest_screen::on_rest_slider)
             .add_observer(level_up_screen::on_level_up_screen_part)
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
@@ -449,8 +450,10 @@ impl Plugin for SfScreensPlugin {
                     inventory::follow_text_size.run_if(resource_changed::<UiSettings>.or_else(resource_changed::<InventoryGridStyle>)),
                 )
                     .before(ScreenSystems::Spawn))
-            // The stack as it stands after every Update system.
-            .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
+            .add_observer(legend::press_hint)
+            // The stack as it stands after every Update system. Not in PostUpdate: a node that comes after the sheet was applied and before the
+            // frame ends has no computed style yet, and bevy_flair asserts that it has.
+            .add_systems(Last, legend::sync_legend)
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).run_if(slide::leaves).in_set(Open::Inventory))
             .add_systems(

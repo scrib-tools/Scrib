@@ -1265,7 +1265,8 @@ fn visible(ui: &mut Ui, root: Entity) -> Vec<sf_rpg::StackId> {
 struct ContainerIntents(Vec<ContainerIntent>);
 
 fn collect_container(mut events: MessageReader<ContainerEvent>, mut out: ResMut<ContainerIntents>) {
-    out.0.extend(events.read().map(|e| e.intent.clone()));
+    // What moves; the focus is told too.
+    out.0.extend(events.read().map(|e| e.intent.clone()).filter(|i| !matches!(i, ContainerIntent::Focused { .. })));
 }
 
 fn open_container() -> (Ui, Entity) {
@@ -1331,7 +1332,7 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
     let (screen, parts) = container(&ui, root);
     assert_eq!(screen.container.focus(), Some(bread));
     assert_eq!(ui.focus(), parts.cell_of(ContainerSide::Container, bread));
-    assert!(ui.text_of(parts.tooltip()).contains("bread"), "the focused stack is named");
+    assert!(ui.text_of(parts.detail()[1]).contains("bread"), "the focused stack is named");
     assert!(
         ui.class_of(parts.pane(ContainerSide::Container))
             .contains("active")
@@ -1573,10 +1574,11 @@ fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
         assert_eq!(container(&ui, root).0.player.focus(), Some(first), "{rows} rows: the focus stays");
         let cell = container(&ui, root).1.cell_of(ContainerSide::Player, first);
         assert_eq!(ui.focus().is_some() && ui.focus() == cell, seen, "{rows} rows: what Confirm acts on");
-        // A cell cut short is still named, one that is gone is not.
-        let tooltip = container(&ui, root).1.tooltip();
-        let named = ui.world().get::<Node>(tooltip).unwrap().display != Display::None;
-        assert_eq!(named, rows < 1.0, "{rows} rows: the name box");
+        // The panel stands still: it goes on naming the focused item, but no key is offered for one out of view.
+        let (screen, parts) = container(&ui, root);
+        assert_eq!(ui.text_of(parts.detail()[1]), screen.player.row(first).unwrap().info.name, "{rows} rows: the panel");
+        let offered = *ui.world().get::<Visibility>(parts.hints()[0]).unwrap() != Visibility::Hidden;
+        assert_eq!(offered, seen, "{rows} rows: the footer's Put");
         ui.tap(GamepadButton::West);
         let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
         assert_eq!(acted, seen, "{rows} rows: how many");
@@ -2032,41 +2034,53 @@ fn tap_key(ui: &mut Ui, key: KeyCode) {
     ui.frames(2);
 }
 
-/// A picture that comes after its row goes into that row's frame alone; without one the empty frame stays.
+/// The right column is about the chosen save: its title, its facts, its picture once that is there. Without a picture, or with
+/// pictures switched off, no empty frame stands there.
 #[test]
-fn saveload_shows_a_picture_when_it_comes() {
+fn saveload_shows_the_facts_and_the_picture_of_the_chosen_save() {
     let mut ui = saves_ui();
-    let root = open_saveload(&mut ui, saves(SaveLoadMode::Load));
-    let pictures = |ui: &Ui, id: &str| {
-        let row = saveload(ui, root).1.row(&entry(id)).unwrap();
-        let children = ui.world().get::<Children>(row).unwrap();
+    let mut model = saves(SaveLoadMode::Load);
+    model.entries[0].facts = vec![("Level".into(), "4".into())];
+    let root = open_saveload(&mut ui, model);
+    let detail = saveload(&ui, root).1.detail();
+    let pictures = |ui: &Ui| {
+        let children = ui.world().get::<Children>(detail).unwrap();
         children.iter().filter_map(|c| ui.world().get::<ImageNode>(c)).map(|n| n.image.clone()).collect::<Vec<_>>()
     };
-    let ids: Vec<String> = saves(SaveLoadMode::Load).entries.into_iter().map(|e| e.id).collect();
-    assert!(ids.iter().all(|id| pictures(&ui, id).is_empty()));
     let image = ui.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
-    let focus = saveload(&ui, root).0.focus();
-    let mut screen = ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap();
-    screen.model.entries[0].thumbnail = Some(image.clone());
-    ui.frames(2);
-    assert_eq!(pictures(&ui, &ids[0]), [image]);
-    assert!(ids[1..].iter().all(|id| pictures(&ui, id).is_empty()));
-    assert_eq!(saveload(&ui, root).0.focus(), focus);
+    let screen = |ui: &mut Ui, change: &dyn Fn(&mut SaveLoadModel)| {
+        change(&mut ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().model);
+        ui.frames(2);
+    };
+    let focus = ui.focus();
+    screen(&mut ui, &|m| m.entries[0].thumbnail = Some(image.clone()));
+    assert!(ui.text_of(detail).contains("Harbour") && pictures(&ui).is_empty(), "the newest is chosen, the picture is another's");
+    assert_eq!(ui.focus(), focus);
+    ui.tap(GamepadButton::DPadDown);
+    let text = ui.text_of(detail);
+    assert!(text.contains("Tower") && text.contains("Level") && text.contains('4'), "{text}");
+    assert_eq!(pictures(&ui), [image]);
+    screen(&mut ui, &|m| m.pictures = false);
+    assert!(pictures(&ui).is_empty());
 }
 
-/// Without pictures a row starts with its text; the switch redraws an open list.
+/// Right goes from a row to the buttons that are on, left from them back to the same row, never to another save.
 #[test]
-fn saveload_keeps_no_room_for_pictures_it_does_not_show() {
+fn saveload_goes_to_the_buttons_and_back_to_the_same_save() {
     let mut ui = saves_ui();
-    let root = open_saveload(&mut ui, SaveLoadModel { pictures: false, ..saves(SaveLoadMode::Save) });
-    let ids: Vec<String> = saves(SaveLoadMode::Save).entries.into_iter().map(|e| e.id).collect();
-    let parts_of = |ui: &Ui| ids.iter().map(|id| ui.world().get::<Children>(saveload(ui, root).1.row(&entry(id)).unwrap()).unwrap().len()).collect::<Vec<_>>();
-    assert_eq!(parts_of(&ui), [2; 3], "the text and the kind");
-    for (on, parts) in [(true, 3), (false, 2)] {
-        ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().model.pictures = on;
-        ui.frames(2);
-        assert_eq!(parts_of(&ui), [parts; 3]);
+    let root = open_saveload(&mut ui, SaveLoadModel { can_delete: false, ..saves(SaveLoadMode::Load) });
+    ui.tap(GamepadButton::DPadDown);
+    let row = ui.focus();
+    let [load, _, back] = saveload(&ui, root).1.buttons();
+    for (key, at) in [(GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadRight, Some(back)), (GamepadButton::DPadLeft, Some(load)), (GamepadButton::DPadLeft, row)] {
+        ui.tap(key);
+        assert_eq!(ui.focus(), at);
+        assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000004-manual")));
     }
+    for _ in 0..5 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(ui.focus(), saveload(&ui, root).1.row(&entry("000001-manual")), "down ends on the last save");
 }
 
 #[test]
@@ -2159,7 +2173,8 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
     assert_eq!(parts.order()[0], SaveLoadRow::New);
     assert_eq!(parts.order()[1], order[0]);
     let new = parts.row(&SaveLoadRow::New).unwrap();
-    assert_eq!(ui.text_of(new), "New save (Save 8)");
+    let text = ui.text_of(new);
+    assert!(text.contains("New save") && text.contains("Save 8") && !text.contains('('), "{text}");
     assert_eq!(ui.text_of(parts.buttons()[0]), "Save");
 }
 
@@ -2934,6 +2949,10 @@ fn collect_options(mut events: MessageReader<OptionsEvent>, mut out: ResMut<Opti
     out.0.extend(events.read().map(|e| e.change.clone()));
 }
 
+/// The container screen: its panel, its footer, nothing moving.
+#[path = "tests_loot.rs"]
+mod loot;
+
 /// What closed screens cost.
 #[path = "tests_idle.rs"]
 mod idle;
@@ -3045,6 +3064,7 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
         [
             ("audio", "Audio"),
             ("interface", "Interface"),
+            ("controls", "Controls"),
             ("gameplay", "Gameplay"),
             ("display", "Display")
         ],
@@ -3052,16 +3072,16 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     );
     let parts = options_parts(&ui, root);
     let keys = parts.row_keys();
-    assert_eq!(keys.len(), 2 * sf_ui::AUDIO_BUSES.len());
+    assert_eq!(keys.len(), sf_ui::AUDIO_BUSES.len(), "a volume each, no mute");
     assert_eq!(keys[0], sf_ui::audio_volume_key("master"));
     let first = parts.row(&keys[0]).unwrap();
-    let tabs = [0, 1, 2, 3].map(|i| parts.tab(i).unwrap());
+    let tabs = [0, 1, 3, 4].map(|i| parts.tab(i).unwrap());
     assert_eq!(ui.focus(), Some(first), "focus starts on the first row");
     assert!(ui.text_of(first).starts_with("Audio master volume"));
     assert_eq!(option_value(&ui, root, &keys[0]), "100%");
     assert!(ui.class_of(first).contains("slider"));
     assert_eq!(ui.text_of(tabs[2]), "Gameplay");
-    assert!(ui.class_of(tabs[0]).contains("active"));
+    assert!(ui.class_of(tabs[0]).contains("selected"));
 
     // Tab next (right trigger): the built-in interface page (the intro videos choice).
     ui.tap(GamepadButton::RightTrigger);
@@ -3069,21 +3089,25 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
         options_parts(&ui, root).row_keys(),
         [sf_ui::INTRO_VIDEOS_KEY]
     );
+    // Again: the built-in controls page, whose row opens the key bindings.
+    ui.tap(GamepadButton::RightTrigger);
+    assert_eq!(options_parts(&ui, root).row_keys(), [sf_ui::KEYBINDS_KEY]);
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_options(&mut ui), [OptionsChange::OpenKeybinds]);
     // Again: the gameplay page, focus on its first row.
     ui.tap(GamepadButton::RightTrigger);
     let parts = options_parts(&ui, root);
     assert_eq!(parts.row_keys(), ["demo.difficulty", "demo.subtitles"]);
     let difficulty = parts.row("demo.difficulty").unwrap();
     let subtitles = parts.row("demo.subtitles").unwrap();
-    let keybinds = parts.keybinds();
     assert_eq!(ui.focus(), Some(difficulty));
-    assert!(ui.class_of(tabs[2]).contains("active"));
-    assert!(!ui.class_of(tabs[0]).contains("active"));
+    assert!(ui.class_of(tabs[2]).contains("selected"));
+    assert!(!ui.class_of(tabs[0]).contains("selected"));
     assert_eq!(option_value(&ui, root, "demo.difficulty"), "50");
     assert_eq!(option_value(&ui, root, "demo.subtitles"), "On");
     assert!(ui.class_of(subtitles).contains("toggle"));
 
-    // A disabled row is skipped; down ends on Key bindings.
+    // A disabled row is skipped; down stays on the last one.
     ui.world_mut()
         .get_mut::<OptionsScreen>(root)
         .unwrap()
@@ -3092,15 +3116,13 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     ui.frames(1);
     assert!(ui.class_of(subtitles).contains("disabled"));
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(keybinds));
-    ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(difficulty));
 
-    // Tab prev three times wraps to the last page; a click on a tab switches too.
-    for _ in 0..3 {
+    // Tab prev four times wraps to the last page; a click on a tab switches too.
+    for _ in 0..4 {
         ui.tap(GamepadButton::LeftTrigger);
     }
-    assert_eq!(ui.world().get::<OptionsScreen>(root).unwrap().page(), 3);
+    assert_eq!(ui.world().get::<OptionsScreen>(root).unwrap().page(), 4);
     assert_eq!(
         options_parts(&ui, root).row_keys(),
         ["demo.quality", "demo.brightness"]
@@ -3115,7 +3137,8 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
 fn options_left_right_step_values_within_bounds() {
     use sf_ui::SettingValue::{Bool, Float, Int, Text};
     let (mut ui, root) = open_options();
-    // Past the built-in interface page to the gameplay page.
+    // Past the built-in interface and controls pages to the gameplay page.
+    ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
 
@@ -3343,28 +3366,21 @@ fn options_disabled_rows_ignore_their_widgets() {
 #[test]
 fn options_open_keybinds_and_back_closes() {
     let (mut ui, root) = open_options();
-    // Past the built-in interface page to the gameplay page.
+    // Past the built-in interface page to the controls page: the key bindings are a row there.
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
-    for _ in 0..2 {
-        ui.tap(GamepadButton::DPadDown);
-    }
-    let parts = options_parts(&ui, root);
-    let (keybinds, back) = (parts.keybinds(), parts.back());
+    let keybinds = options_parts(&ui, root).row(sf_ui::KEYBINDS_KEY).unwrap();
     assert_eq!(ui.focus(), Some(keybinds));
-    assert_eq!(ui.text_of(keybinds), "Key bindings");
     ui.tap(GamepadButton::South);
     assert_eq!(take_options(&mut ui), [OptionsChange::OpenKeybinds]);
     assert!(options_open(&ui), "the app opens the keybinds on top");
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(back));
 
     // Back (pad East): sent, and the screen closes.
     ui.tap(GamepadButton::East);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
 
-    // The back button: the same.
+    // The mouse's way back: the same.
     let (mut ui, root) = open_options();
     let back = options_parts(&ui, root).back();
     ui.world_mut().trigger(Activate { entity: back });
@@ -4829,6 +4845,8 @@ mod tests_compose;
 mod sweet_spot;
 #[path = "tests_list.rs"]
 mod tests_list;
+#[path = "tests_rest.rs"]
+mod tests_rest;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
 #[path = "tests_standing.rs"]

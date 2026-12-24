@@ -115,7 +115,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
+  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
   speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
@@ -134,10 +134,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   attacks play only these (C4: game-clip slots in `sources.ron`), re-cooked at load from the baked clips' keys
   (`mw_player_bevy/src/combat.rs` `load_sheet`, `windows::cook_sheet`). **Step-in** (C4w): a `Step` Clip window (cooked `Min Attack`..`Hit`) closes the root along the facing toward the lock / soft-aim target, to `stop` short, at most `max` (`sf_action/src/step.rs` `step_in`); Morrowind's cook sets `stop` per swing kind where its blade already lands (slash 1.4, thrust 1.7, chop 1.1 m), and a blade that lands from nearer ends it there (`Sense::held_stop`: the measured `blade_reach` less `combat.step.reach_inset_m`, `sf_combat_bevy/src/lock.rs`, BG-455), and `max` 0.4 m, its speed cap (BG-123). **Live retune** (C-G): `combat::CombatTuning` (clip source retimed / raw, hit feel, cook params) re-cooks the sheet in play (`retune_sheet`); the `level-sparring` lab (`mw_exterior_bevy/src/level/sparring_lab.rs`) drives it with K / N and the live `mw.combat.clips.*` tunables. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
   the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
-  guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
+  guarded (what is heard: [audio.md](audio.md) "Blows"); `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
   first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only). Its numbers are
   `CombatTuning::feel`, copied into the table each time they change (`mw_player_bevy/src/combat.rs` `follow_tuning`).
-  **Flinch** (`combat.flinch.enabled`, off; BG-195): an unguarded hit poise holds against (`Tier::Additive`) forces no move; it puts a
+  **Flinch** (`combat.flinch.enabled`, on; BG-195): an unguarded hit poise holds against (`Tier::Additive`) forces no move; it puts a
   `Flinching` on whoever was struck (`sf_combat_bevy/src/flinch.rs`, numbers `sf_combat/src/flinch.rs`), weaker in an own swing.
   `mw_player_bevy/src/flinch.rs` writes its weights into the graph's `flinch.front|back|left|right`: offset poses over everything else,
   from the chest up. Which clip and which moment of it: the graph file, `Hit1@offset35` (the pose 35 % in, as the change from the
@@ -163,7 +163,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   and tells its damage, but takes no health and declares no death (`sf_combat/src/step.rs` `land`). Command: rpg-and-scripting.md.
   **Enemy bars** (C30a, `sf_combat_bevy/src/bars.rs`, combat-hud.md): `EnemyBarsPlugin` rebuilds `EnemyBars` each
   frame (PostUpdate, presentation only): target = the player's lock, else its swing's soft-aim target, else its last hit's
-  defender (held `combat.hud.target.hold_s`, faded), with a damage trail; boss = the nearest engaged `BossBar` fighter;
+  defender (held `combat.hud.target.hold_s`, faded), with a damage trail; what a blow of the player took lights up at its tick (`Taken`, `combat.hud.taken.*`; not on a
+  miss or a held guard) before the trail drains; boss = the nearest engaged `BossBar` fighter;
   optional poise meter. Settings `sf.combat_hud_enemy_bars` / `sf.combat_hud_poise`. Nodes (`bar_nodes.rs`): the target bar
   over the enemy through the player camera (both views), the boss bar bottom centre; look from `EnemyBarStyle`.
   **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.

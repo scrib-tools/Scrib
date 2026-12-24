@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use sf_rpg::{
-    AttrValue, Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, InventoryError, ItemStack,
+    ActorKey, AttrValue, Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, InventoryError, ItemStack,
     Loadout, PlayerId, RecordId, RpgCommand, SlotTable, StackId,
 };
 use sf_ui::records::{ColumnDef, SortKind, ValueSource};
@@ -495,6 +495,28 @@ fn compare_with_what_equipping_displaces() {
         f.view.compare(StackId(999), &f.lo, &f.rules, &f.catalog),
         None
     );
+}
+
+#[test]
+fn a_crates_item_is_compared_with_what_the_player_wears() {
+    let f = Fixture::new();
+    let mut crate_lo = Loadout::new();
+    crate_lo.add(id("fine_sword"), 1, Attrs::new()).unwrap();
+    crate_lo.add(id("bread"), 1, Attrs::new()).unwrap();
+    let mut crate_view = InventoryView::new(Holder::Actor(ActorKey(7)), tabs(), 10.0, 100.0);
+    crate_view.sync(&crate_lo, &f.rules.table, &f.catalog);
+    let cmp = |stack| crate_view.compare_with(stack, &crate_lo, &f.view, &f.lo, &f.rules, &f.catalog);
+
+    // The crate's first stack has the id of the sword the player wears; it is another item, not the worn one.
+    let fine = stack_of(&crate_lo, "fine_sword");
+    assert_eq!(fine, stack_of(&f.lo, "sword"));
+    let c = cmp(fine).unwrap();
+    assert!(!c.worn);
+    assert_eq!(c.candidate, fine);
+    assert_eq!(c.replaces, [stack_of(&f.lo, "sword")]);
+    let (cand, cur, _, verdict) = delta(&c, "damage");
+    assert_eq!((cand, cur, verdict), (Some(11.0), Some(8.0), Verdict::Better));
+    assert_eq!(cmp(stack_of(&crate_lo, "bread")), None, "not something one wears");
 }
 
 #[test]

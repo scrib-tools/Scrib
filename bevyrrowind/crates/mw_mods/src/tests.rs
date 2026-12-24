@@ -528,7 +528,7 @@ fn the_shipped_option_pages_load_and_a_mods_patch_moves_one() {
         pages.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
     };
     let mut profile = default_profile(&install);
-    assert_eq!(order(&profile), ["gameplay", "display", "graphics", "graphics_advanced", "audio", "controls", "interface", "accessibility"]);
+    assert_eq!(order(&profile), ["graphics", "display", "audio", "controls", "gameplay", "interface", "graphics_advanced", "accessibility"]);
 
     let file = r#"[
         patch(kind: "ui.option_page", id: "audio", set: { "order": 5 }),
@@ -541,7 +541,7 @@ fn the_shipped_option_pages_load_and_a_mods_patch_moves_one() {
     profile.enabled.push(ModId::new("kettle_options").unwrap());
     assert_eq!(
         order(&profile),
-        ["audio", "gameplay", "display", "kettles", "graphics", "graphics_advanced", "controls", "interface", "accessibility"]
+        ["audio", "graphics", "display", "kettles", "controls", "gameplay", "interface", "graphics_advanced", "accessibility"]
     );
 }
 

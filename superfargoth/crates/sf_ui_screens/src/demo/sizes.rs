@@ -15,7 +15,7 @@ use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
 use sf_rpg::rules::{DialogueTick, LineRef};
-use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
+use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceEventKind, ServiceKind, SessionId, Side, TradeConfig, TradeLine};
 use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
@@ -36,6 +36,8 @@ use crate::{
     SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
+
+pub mod amounts;
 
 /// A name of 60 letters and spaces.
 pub const LONG_NAME: &str = "The weathered lantern of the seventh keeper at Harrow Bridge";
@@ -248,6 +250,8 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "main menu modern", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Modern) },
     SizeCase { name: "pause", open: pause },
     SizeCase { name: "options", open: options },
+    SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
+    SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
     SizeCase { name: "keybinds", open: keybinds },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
@@ -410,13 +414,18 @@ fn inventory_count(w: &mut World, long: bool) -> Entity {
     open(w, "inventory", screen)
 }
 
-fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+/// The bag's records: tabs, and which number and facts a category shows.
+fn bag_data() -> InventoryData {
     let mut db = RecordDb::new();
     sf_ui_inventory::register_kinds(&mut db).expect("the bag's kinds register");
     let source = db.add_source("demo", &[]);
     let outcome = apply_record_file(&mut db, source, TABS, RecordFormat::Ron).expect("the bag's records parse");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let data = InventoryData::from_db(&db);
+    InventoryData::from_db(&db)
+}
+
+fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+    let data = bag_data();
     let bag = bag(w, long);
     let mut view = bag.view();
     view.set_tabs(data.tabs.clone());
@@ -437,20 +446,33 @@ fn wear(w: &mut World, long: bool) -> Entity {
 fn container(w: &mut World, long: bool) -> Entity {
     let bag = bag(w, long);
     let chest = DemoContainer::default();
-    let screen = chest.screen(&bag).with_title(pick(long, "Old chest", LONG_NAME));
+    let screen = chest.screen(&bag).with_data(bag_data()).with_title(pick(long, "Old chest", LONG_NAME));
     w.insert_resource(bag);
     w.insert_resource(chest);
     open(w, "container", screen)
 }
 
 fn trade(w: &mut World, long: bool) -> Entity {
-    let bag = bag(w, long);
+    let mut bag = bag(w, long);
+    let _ = bag.loadout.add(id("gold"), 100, Attrs::new());
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
     let mut view = TradeView::new(SessionId(4), DemoContainer::default().view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
-        view.set_prices(pane, stacks.into_iter().map(|s| (s, Some(price))));
+        // The last thing of each side is not traded.
+        let last = stacks.last().copied();
+        view.set_prices(pane, stacks.into_iter().map(|s| (s, (Some(s) != last).then_some(price))));
     }
+    // One thing bought whole, one sold.
+    let mut lines = Vec::new();
+    for (side, price) in [(Side::Buy, 10), (Side::Sell, 5)] {
+        let pane = TradePane::of_side(side);
+        let Some(stack) = view.shown(pane).get(1).copied() else { continue };
+        let Some(row) = view.pane(pane).row(stack) else { continue };
+        let (item, count) = (row.stack.item.clone(), row.stack.count);
+        lines.push(TradeLine { side, source: view.pane(pane).holder(), stack, item, attrs: Attrs::new(), count, price });
+    }
+    view.apply_event(&ServiceEventKind::TradeQuoted { session: SessionId(4), lines, merchant_offer: -5, balance: -5 });
     open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
 }
 
@@ -672,6 +694,79 @@ fn pause(w: &mut World, _: bool) -> Entity {
 
 fn options(w: &mut World, long: bool) -> Entity {
     let mut model = OptionsModel::from_settings(&w.resource::<UiRegistryRes>().0, None, None);
+    wordy_options(&mut model, long);
+    open(w, "options", OptionsScreen::new(model))
+}
+
+/// A page with groups and every kind of row: acting at once and waiting for Apply, on and off, after a restart.
+const OPTIONS_PAGE: &str = r#"[
+  define(kind: "ui.option_page", id: "picture", value: (order: 1, groups: [
+    (id: "window", rows: ["d.mode", "d.size", "d.sync", "d.view"]),
+    (id: "detail", rows: ["d.shadows", "d.textures", "d.grass", "d.waves", "d.distance"]),
+    (id: "aid", rows: ["d.free", "d.again"]),
+  ])),
+  define(kind: "ui.option_page", id: "sound", value: (order: 2)),
+  define(kind: "ui.option_page", id: "play", value: (order: 3)),
+  define(kind: "ui.setting", id: "d.mode", value: (label: "mode", description: "mode-desc", page: "picture", apply: Confirm(keep_seconds: 15), kind: Choice(default: "full", options: ["full", "window"]))),
+  define(kind: "ui.setting", id: "d.size", value: (label: "size", description: "size-desc", page: "picture", apply: Confirm(keep_seconds: 15), kind: Choice(default: "a", options: ["a", "b"]))),
+  define(kind: "ui.setting", id: "d.sync", value: (label: "sync", description: "sync-desc", page: "picture", kind: Bool(default: true))),
+  define(kind: "ui.setting", id: "d.view", value: (label: "view", description: "view-desc", page: "picture", kind: Int(default: 75, min: 60, max: 110, step: 5))),
+  define(kind: "ui.setting", id: "d.shadows", value: (label: "shadows", description: "shadows-desc", page: "picture", kind: Choice(default: "high", options: ["low", "high"]))),
+  define(kind: "ui.setting", id: "d.textures", value: (label: "textures", description: "textures-desc", page: "picture", apply: Restart, kind: Choice(default: "high", options: ["low", "high"]))),
+  define(kind: "ui.setting", id: "d.grass", value: (label: "grass", description: "grass-desc", page: "picture", kind: Bool(default: true))),
+  define(kind: "ui.setting", id: "d.waves", value: (label: "waves", description: "waves-desc", disabled_reason: "waves-off", page: "picture", kind: Bool(default: true))),
+  define(kind: "ui.setting", id: "d.distance", value: (label: "distance", description: "distance-desc", page: "picture", kind: Float(default: 1.0, min: 0.0, max: 1.0, step: 0.05))),
+  define(kind: "ui.setting", id: "d.free", value: (label: "free", description: "free-desc", page: "picture", kind: Action)),
+  define(kind: "ui.setting", id: "d.again", value: (label: "again", description: "again-desc", page: "picture", kind: Action)),
+  define(kind: "ui.setting", id: "d.loud", value: (label: "loud", page: "sound", kind: Int(default: 5, min: 0, max: 10))),
+  define(kind: "ui.setting", id: "d.hints", value: (label: "hints", page: "play", kind: Bool(default: true))),
+]"#;
+
+const OPTIONS_WORDS: &str = "\
+set-page-picture = Picture\nset-page-sound = Sound\nset-page-play = Play\n\
+set-group-window = Window\nset-group-detail = Detail\nset-group-aid = Help\n\
+mode = Window\nmode-full = Full screen\nmode-window = In a window\nmode-desc = How the game stands on the screen.\n\
+size = Resolution\nsize-a = 1920 x 1080\nsize-b = 2560 x 1440\nsize-desc = More points are sharper and cost speed.\n\
+sync = Vertical sync\nsync-desc = No torn lines. The picture waits for the screen, so the hands feel it a little later.\n\
+view = Field of view\nview-desc = How much one sees at the sides.\n\
+shadows = Shadows\nshadows-low = Low\nshadows-high = High\nshadows-desc = How sharp and how far.\n\
+textures = Textures\ntextures-low = Low\ntextures-high = High\ntextures-desc = How fine things look up close.\n\
+grass = Grass\ngrass-desc = Grass and small plants on the ground.\n\
+waves = Waves\nwaves-desc = Moving water.\nwaves-off = Needs shadows on high.\n\
+distance = View distance\ndistance-desc = How far the land is drawn.\n\
+free = I am stuck\nfree-desc = Puts you on the nearest open ground.\n\
+again = Prepare the data again\nagain-desc = Takes a few minutes. The game starts anew after it.\n\
+loud = Loudness\nhints = Hints\n";
+
+/// [`OPTIONS_PAGE`] with a value that waits for Apply, one that is not the default and one that is off; or its question.
+fn options_page(w: &mut World, long: bool, asking: bool) -> Entity {
+    let mut db = RecordDb::new();
+    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
+    let source = db.add_source("demo", &[]);
+    let outcome = apply_record_file(&mut db, source, OPTIONS_PAGE, RecordFormat::Ron).expect("the page's records parse");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let en: sf_ui::LanguageIdentifier = "en".parse().expect("a language");
+    let words = sf_ui::L10nSource { mod_id: "demo".into(), locale: en.clone(), path: "l10n/en/demo.ftl".into(), text: OPTIONS_WORDS.into() };
+    let localizer = sf_ui::Localizer::build(&[en], &[words], false).0;
+    let mut model = OptionsModel::from_settings(&sf_ui::UiRegistry::build(&db).0, None, Some(&localizer));
+    for row in model.pages.iter_mut().flat_map(|p| &mut p.rows) {
+        match row.key.as_str() {
+            "d.size" => row.value = sf_ui::SettingValue::Text("b".into()),
+            "d.grass" => row.value = sf_ui::SettingValue::Bool(false),
+            "d.distance" => row.value = sf_ui::SettingValue::Float(0.65),
+            "d.waves" => row.enabled = false,
+            _ => {}
+        }
+    }
+    wordy_options(&mut model, long);
+    let mut screen = OptionsScreen::new(model);
+    if asking {
+        screen.ask_reset();
+    }
+    open(w, "options", screen)
+}
+
+fn wordy_options(model: &mut OptionsModel, long: bool) {
     if long {
         for page in &mut model.pages {
             page.label = LONG_BUTTON.into();
@@ -686,7 +781,6 @@ fn options(w: &mut World, long: bool) -> Entity {
             }
         }
     }
-    open(w, "options", OptionsScreen::new(model))
 }
 
 /// The setup screen with `page`, its buttons in longer words.
@@ -767,7 +861,8 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     let save = |i: usize, title: &str| {
         let mut save = SaveEntryView::new(format!("00000{i}-manual"), i as u64, name(long, i, title));
         save.reason_label = pick(long, "Quicksave", LONG_BUTTON);
-        save.subtitle = pick(long, "Harbour, 2 h 10 min", LONG_NAME);
+        save.subtitle = pick(long, "Day 3, evening", LONG_NAME);
+        save.facts = [("Character", "Wanderer"), ("Level", "4"), ("Time played", "2 h 10 min")].map(|(n, v)| (pick(long, n, LONG_BUTTON), pick(long, v, LONG_NAME))).into();
         save
     };
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
@@ -784,12 +879,13 @@ fn death(w: &mut World, long: bool) -> Entity {
 fn rest(w: &mut World, long: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
     let model = RestScreenModel {
-        heading: name(long, 0, "Rest"),
+        title: name(long, 0, "Rest"),
+        heading: name(long, 1, "It is 14:50"),
         note: pick(long, "You may not sleep here.", &description()),
-        hours_line: button("8 hours"),
+        hours_line: pick(long, "8 hours, until 22:50", LONG_NAME),
         rest_label: button("Rest"),
         wait_label: button("Until healed"),
-        cancel_label: button("Cancel"),
+        ok_label: button("OK"),
         can_sleep: true,
         refused: false,
         max_hours: 24,

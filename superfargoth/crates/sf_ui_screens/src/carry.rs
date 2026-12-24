@@ -15,14 +15,16 @@ use bevy_ecs::prelude::*;
 use bevy_picking::Pickable;
 use bevy_text::{FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
-use sf_rpg::StackId;
+use bevy_ui_widgets::ScrollArea;
+use sf_rpg::{Holder, StackId};
 use sf_ui_bevy::{GamepadFamily, InputMode, RichImages, UiAction, UiKeymap, UiLocalizer};
-use sf_ui_inventory::{Comparison, InventoryView, ItemRow, SideVerb, Verb, Verdict};
+use sf_ui_inventory::{Comparison, InventoryData, InventoryView, ItemRow, SideVerb, Verb, Verdict};
 
 use crate::inventory::{GridPane, InventoryButton, InventoryLayout, InventoryParts, InventoryScreen, ItemPicture, PictureRank, set_picture};
 use crate::keyed::KeyedChildren;
+use crate::kit::{self, GAP};
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, StatBar, classes, part, show, spawn_bar, spawn_button};
+use crate::widgets::{ScreenColors, StatBar, breaks_words, classes, part, show, spawn_bar, spawn_button, text_px};
 
 /// The text sizes of the quiet style, percent of the screen's height (a count is the small size, in a cell's corner).
 // tunables: const (fallback look; a theme sheet sets the sizes)
@@ -30,7 +32,7 @@ pub(crate) const COUNT: f32 = 1.6;
 // tunables: const (fallback look, as above)
 pub(crate) const SMALL: f32 = 1.9;
 // tunables: const (fallback look, as above)
-const NAME: f32 = 3.2;
+pub(crate) const NAME: f32 = 3.2;
 // tunables: const (fallback look, as above)
 const NUMBER: f32 = 6.4;
 
@@ -71,8 +73,37 @@ pub(crate) struct Footer {
     money_seen: Option<i64>,
 }
 
-/// What the focused item's panel was filled from: the stack, its row version and the comparison.
-type DetailKey = (Option<(StackId, u64)>, Option<Comparison>, Option<String>);
+/// What the focused item's panel was filled from: whose stack (an id belongs to one holder), its row version, the
+/// comparison, and the words: why it was refused, and what stands there without an item.
+type DetailKey = (Option<(Holder, StackId, u64)>, Option<Comparison>, Option<String>, String);
+
+/// What the focused item's panel shows, borrowed from whichever screen has it.
+#[derive(Clone, Copy)]
+pub(crate) struct Shown<'a> {
+    pub(crate) view: &'a InventoryView,
+    pub(crate) data: &'a InventoryData,
+    pub(crate) focus: Option<StackId>,
+    pub(crate) compare: Option<&'a Comparison>,
+    /// Why the host refused the focused stack.
+    pub(crate) refused: Option<&'a str>,
+    /// The words in place of a name when nothing is focused.
+    pub(crate) nothing: &'a str,
+}
+
+impl<'a> Shown<'a> {
+    /// The inventory screen's focused item, in either view.
+    pub(crate) fn of(screen: &'a InventoryScreen, labels: &'a ScreenLabels) -> Self {
+        let focus = screen.focused();
+        Self {
+            view: &screen.view,
+            data: &screen.data,
+            focus,
+            compare: screen.compare.as_ref(),
+            refused: screen.refused.as_ref().filter(|(s, _)| Some(*s) == focus).map(|(_, why)| why.as_str()),
+            nothing: if screen.layout == InventoryLayout::Wear { &labels.wear_nothing } else { &labels.inventory_empty },
+        }
+    }
+}
 
 /// The focused item.
 #[derive(Debug)]
@@ -83,6 +114,8 @@ pub(crate) struct Detail {
     pub(crate) picture: Entity,
     pub(crate) name: Entity,
     pub(crate) number: Entity,
+    /// The row of the number, the arrow and the difference.
+    numbers: Entity,
     arrow: Entity,
     pub(crate) delta: Entity,
     pub(crate) line: Entity,
@@ -97,8 +130,8 @@ pub(crate) struct Detail {
 #[derive(Debug)]
 pub(crate) struct Hint {
     pub(crate) root: Entity,
-    glyph: Entity,
-    word: Entity,
+    pub(crate) glyph: Entity,
+    pub(crate) word: Entity,
 }
 
 /// What the Carry view shows, as entities (tests, a game's own decoration).
@@ -148,7 +181,7 @@ pub(crate) fn text(commands: &mut Commands, parent: Entity, name: &'static str, 
     commands.spawn((part(name), Text::new(""), font(size), TextColor(color), Pickable::IGNORE, ChildOf(parent))).id()
 }
 
-fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) -> Entity {
+pub(crate) fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) -> Entity {
     commands.spawn((part(name), Node { align_items: AlignItems::Center, ..node }, ChildOf(parent))).id()
 }
 
@@ -382,7 +415,7 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
     let delta = text(commands, numbers, "sf-carry-delta", NAME, colors.text);
     let line = text(commands, root, "sf-carry-line", SMALL, colors.text);
     let facts = text(commands, root, "sf-carry-facts", SMALL, colors.text);
-    Detail { root, stage, picture, name, number, arrow, delta, line, facts, seen: None, shown: None }
+    Detail { root, stage, picture, name, number, numbers, arrow, delta, line, facts, seen: None, shown: None }
 }
 
 /// The detail panel as the Wear view has it: the picture smaller and the panel only as tall as its content, so that the
@@ -391,6 +424,56 @@ pub(crate) fn compact_detail(commands: &mut Commands, detail: &Detail, stage: f3
     commands.entity(detail.root).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_shrink, n.flex_basis) = (0.0, 0.0, Val::Auto));
     commands.entity(detail.stage).entry::<Node>().and_modify(move |mut n| n.height = Val::Vh(stage));
     commands.entity(detail.picture).entry::<Node>().and_modify(move |mut n| (n.width, n.height) = (Val::Vh(picture), Val::Vh(picture)));
+}
+
+/// The headline number in the container screen, px at the text size 100 %, twice the title (ui-style.md has no size for it yet).
+// tunables: const (fallback look; a theme sheet sets the sizes)
+const STEADY_NUMBER: f32 = 72.0;
+/// Room for a name of two lines and for the number, px as above. A line is 1.2 times its size (Bevy's default line height).
+// tunables: const (as above)
+const STEADY_ROOM: f32 = 88.0;
+
+/// Room for what is said under the number, a line and two of facts, px as above: the picture is as small for an item of few words.
+// tunables: const (as above)
+const STEADY_WORDS: f32 = 80.0;
+/// The picture's height there, percent of the screen's.
+// tunables: const (as above)
+const STEADY_PICTURE: f32 = 26.0;
+
+/// The detail panel as the container screen has it, in the sizes and gaps of `kit.rs`: room for a name of two lines and for the
+/// number of an item that has none, so that what stands below keeps its place from item to item.
+pub(crate) fn steady_detail(commands: &mut Commands, detail: &Detail, colors: &ScreenColors) {
+    // The name's room is a box around it: a least height on the text itself cuts larger text.
+    let room = Node { min_height: text_px(STEADY_ROOM), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
+    let room = commands.spawn((part("sf-carry-name-room"), room)).id();
+    commands.entity(detail.root).insert_children(1, &[room]);
+    commands.entity(room).add_child(detail.name);
+    let words = Node { min_height: text_px(STEADY_WORDS), flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), flex_shrink: 0.0, ..Node::default() };
+    commands.spawn((part("sf-carry-words-room"), words, ChildOf(detail.root))).add_children(&[detail.line, detail.facts]);
+    // What still does not fit scrolls, as every column of a full screen does; it never runs over the footer.
+    commands.entity(detail.root).insert(ScrollArea).entry::<Node>().and_modify(|mut n| {
+        (n.row_gap, n.min_height, n.overflow) = (text_px(GAP[1]), Val::Px(0.0), Overflow::scroll_y());
+    });
+    // A small window with large text has no room for all of it: the picture gives way, never the words.
+    commands.entity(detail.stage).entry::<Node>().and_modify(|mut n| {
+        (n.height, n.min_height, n.flex_shrink) = (Val::Vh(STEADY_PICTURE), Val::Px(0.0), 1.0);
+    });
+    commands.entity(detail.picture).entry::<Node>().and_modify(|mut n| {
+        (n.width, n.height, n.aspect_ratio) = (Val::Auto, Val::Percent(100.0), Some(1.0));
+    });
+    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| {
+        (n.min_height, n.flex_shrink, n.column_gap) = (text_px(STEADY_ROOM), 0.0, text_px(GAP[1]));
+    });
+    for (text, font) in [
+        (detail.name, colors.font(kit::TITLE)),
+        (detail.number, TextFont { font_size: FontSize::Px(STEADY_NUMBER), ..TextFont::default() }),
+        (detail.delta, colors.font(kit::TITLE)),
+        (detail.line, colors.font(1.0)),
+        (detail.facts, colors.font(1.0)),
+    ] {
+        commands.entity(text).insert((font, breaks_words()));
+        commands.entity(text).entry::<Node>().and_modify(|mut n| n.flex_shrink = 0.0);
+    }
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
@@ -433,13 +516,12 @@ fn number(value: f64) -> String {
 }
 
 /// The focused item's one number, and its difference to what it would displace (`None`: nothing to compare, or worn).
-fn headline(screen: &InventoryScreen, stack: StackId) -> Option<(f64, Option<(f64, Verdict)>)> {
-    let row = screen.view.row(stack)?;
-    let stat = screen.data.category(&row.info.category)?.headline.as_ref()?;
+fn headline(shown: &Shown, stack: StackId) -> Option<(f64, Option<(f64, Verdict)>)> {
+    let row = shown.view.row(stack)?;
+    let stat = shown.data.category(&row.info.category)?.headline.as_ref()?;
     let value = row.info.stat(stat.as_str())?;
-    let delta = screen
+    let delta = shown
         .compare
-        .as_ref()
         .filter(|c| c.candidate == stack && !c.worn)
         .and_then(|c| c.stats.iter().find(|d| d.stat == *stat))
         .map(|d| (d.delta, d.verdict));
@@ -448,10 +530,10 @@ fn headline(screen: &InventoryScreen, stack: StackId) -> Option<(f64, Option<(f6
 
 /// The facts line of `stack` (inventory.md "Carry"): the `inv.stat` rows whose `facts` show at the item's value (record
 /// order), then its weight, value and owner, in small type under its text; no key opens it.
-pub(crate) fn facts_line(screen: &InventoryScreen, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> String {
-    let Some(row) = screen.view.row(stack) else { return String::new() };
+pub(crate) fn facts_line(shown: &Shown, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> String {
+    let Some(row) = shown.view.row(stack) else { return String::new() };
     let info = &row.info;
-    let mut out: Vec<String> = screen
+    let mut out: Vec<String> = shown
         .data
         .stats
         .iter()
@@ -535,7 +617,7 @@ pub(crate) fn sync_carry(
             carry.fit_seen = fit;
         }
 
-        carry.detail.sync(&mut commands, screen, &words_for, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());
+        carry.detail.sync(&mut commands, &Shown::of(screen, &labels), &words_for, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());
 
         let glyph = glyphs(keymap.as_deref(), mode.as_deref(), family.as_deref());
         let tab_keys = [glyph(UiAction::TabPrev), glyph(UiAction::TabNext)];
@@ -624,7 +706,7 @@ impl Detail {
     pub(crate) fn sync(
         &mut self,
         commands: &mut Commands,
-        screen: &InventoryScreen,
+        shown: &Shown,
         words_for: &dyn Fn(&str) -> String,
         labels: &ScreenLabels,
         colors: &ScreenColors,
@@ -632,29 +714,30 @@ impl Detail {
         images: Option<&mut RichImages>,
         server: Option<&AssetServer>,
     ) {
-        let focus = screen.focused().and_then(|s| Some((s, screen.view.rows().row_version(&s)?)));
-        let refused = screen.refused.as_ref().filter(|(s, _)| focus.is_some_and(|f| f.0 == *s)).map(|(_, why)| words_for(why));
-        let key = (focus, screen.compare.clone(), refused.clone());
+        let focus = shown.focus.filter(|s| shown.view.row(*s).is_some());
+        let seen = focus.and_then(|s| Some((shown.view.holder(), s, shown.view.rows().row_version(&s)?)));
+        let refused = shown.refused.filter(|_| focus.is_some()).map(words_for);
+        let key = (seen, shown.compare.cloned(), refused.clone(), shown.nothing.to_owned());
         // Its nodes are there from the frame after the spawn.
         if self.seen.as_ref() == Some(&key) || nodes.get(self.picture).is_err() {
             return;
         }
         self.seen = Some(key);
-        let row = focus.and_then(|(s, _)| screen.view.row(s));
+        let row = focus.and_then(|s| shown.view.row(s));
         let image = row.and_then(|r| r.info.icon.as_ref()).and_then(|icon| images.and_then(|images| images.resolve(icon, server)));
-        let shows = set_picture(commands, self.picture, &mut self.shown, row.map(|r| &r.info), image, (PictureRank::Focused, Color::WHITE));
+        let pictured = set_picture(commands, self.picture, &mut self.shown, row.map(|r| &r.info), image, (PictureRank::Focused, Color::WHITE));
         if let Ok(mut node) = nodes.get_mut(self.picture) {
-            show(&mut node, shows);
+            show(&mut node, pictured);
         }
-        let name = row.map_or_else(|| if screen.layout == InventoryLayout::Wear { &labels.wear_nothing } else { &labels.inventory_empty }.clone(), |r| r.info.name.clone());
+        let name = row.map_or_else(|| shown.nothing.to_owned(), |r| r.info.name.clone());
         commands.entity(self.name).insert(Text::new(name));
         let line = refused.or_else(|| row.and_then(|r| r.info.line.clone())).unwrap_or_default();
         commands.entity(self.line).insert(Text::new(line));
 
-        let facts = focus.map(|(s, _)| facts_line(screen, s, labels, words_for)).unwrap_or_default();
+        let facts = focus.map(|s| facts_line(shown, s, labels, words_for)).unwrap_or_default();
         commands.entity(self.facts).insert(Text::new(facts));
 
-        let big = focus.and_then(|(s, _)| headline(screen, s));
+        let big = focus.and_then(|s| headline(shown, s));
         commands.entity(self.number).insert(Text::new(big.map(|(v, _)| number(v)).unwrap_or_default()));
         let change = big.and_then(|(_, delta)| delta);
         let (class, color) = match change {
