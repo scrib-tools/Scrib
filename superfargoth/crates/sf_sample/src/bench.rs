@@ -1,5 +1,6 @@
 //! A benchmark (`benchmarks/<name>.ron`): the camera flies a fixed way through a level while `sf_diag` measures, writes its report
 //! and ends the game. The game itself runs as always, but knows nothing of who plays it: no saves, no kept options, one seed.
+//! One without a way can compare two values of a number in one run ([`Benchmark::compare`]).
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,8 @@ use bevy::window::{ExitCondition, PresentMode, PrimaryWindow, WindowResolution};
 use bevy::winit::{UpdateMode, WinitSettings};
 use serde::Deserialize;
 use sf_camera_bevy::{CameraSystems, PlayerCamera};
+use sf_devpanel_bevy::flip_ab;
+use sf_diag::flip_ab::AbSchedule;
 use sf_diag::{Gate, Measure, Scenario, ScenarioRun, Tolerance, Warmup};
 use sf_diag_bevy::{DiagReport, DiagSettings, DiagSystems, FlyThroughPose, FramePhasePlugin, SfDiagPlugin};
 use sf_mods::ModId;
@@ -50,6 +53,7 @@ pub struct Benchmark {
     pub(crate) level: String,
     resolution: Option<(u32, u32)>,
     scenario: Scenario,
+    ab: Vec<AbSchedule>,
 }
 
 /// The benchmarks there are, by name.
@@ -84,7 +88,21 @@ impl Benchmark {
             ab: None,
         };
         ScenarioRun::new(scenario.clone()).map_err(|e| wrong(&e))?;
-        Ok(Self { level: file.level, resolution: file.resolution, scenario })
+        Ok(Self { level: file.level, resolution: file.resolution, scenario, ab: Vec::new() })
+    }
+
+    /// Goes back and forth between two values while it measures, instead of the time or the frames of its file: `ab` is
+    /// `name=A,B` each, one after another. `set` is what the command line sets, which can change how long each value lasts.
+    ///
+    /// # Errors
+    /// Something that is no `name=A,B`, or a benchmark with a way: the two would be measured at different places.
+    fn compare(&mut self, ab: &[String], set: &[String]) -> Result<(), String> {
+        let specs = flip_ab::specs(None, ab, None, None, None)?;
+        self.ab = flip_ab::schedules(&specs, set)?;
+        if self.ab.is_empty() {
+            return Ok(());
+        }
+        flip_ab::fit_scenario(&mut self.scenario, &self.ab, false)
     }
 
     /// Its window: as many pixels as the file says whatever the desktop's scaling, and frames as fast as they come.
@@ -95,6 +113,19 @@ impl Benchmark {
         }
         // Closed before the end, it has measured nothing: `given_up` ends it.
         WindowPlugin { primary_window: Some(window), exit_condition: ExitCondition::DontExit, ..default() }
+    }
+}
+
+impl crate::Content {
+    /// The benchmark compares two values of a number, `name=A,B` each. [`crate::DevTools`], given the same `set`, does the changing.
+    ///
+    /// # Errors
+    /// There is no benchmark, it flies a way, or something is no `name=A,B`. A number the game refuses ends its start.
+    pub fn compare(&mut self, ab: &[String], set: &[String]) -> Result<(), String> {
+        if ab.is_empty() {
+            return Ok(());
+        }
+        self.benchmark.as_mut().ok_or("--ab needs --bench <name>")?.compare(ab, set)
     }
 }
 
@@ -110,6 +141,10 @@ pub(crate) fn add(app: &mut App, benchmark: Benchmark, folder: Option<&Path>, ga
     settings.meta.insert("level".to_owned(), benchmark.level);
     settings.meta.insert("game".to_owned(), game.map_or("sample", ModId::as_str).to_owned());
     settings.meta.insert("build".to_owned(), if cfg!(debug_assertions) { "dev" } else { "release" }.to_owned());
+    if !benchmark.ab.is_empty() {
+        settings.meta.insert("ab".to_owned(), benchmark.ab.iter().map(AbSchedule::describe).collect::<Vec<_>>().join("; "));
+    }
+    settings.ab = benchmark.ab;
     let diag = SfDiagPlugin::new(settings).with_scenario(benchmark.scenario).expect("checked when it was read");
     app.add_plugins((diag, FramePhasePlugin))
         .add_systems(PostUpdate, follow.in_set(DiagSystems::ApplyPose).after(CameraSystems::Rig).before(TransformSystems::Propagate))
@@ -149,10 +184,13 @@ fn given_up(mut closed: RemovedComponents<PrimaryWindow>, report: Option<Res<Dia
     }
 }
 
-fn tell(report: Res<DiagReport>) {
+fn tell(report: Res<DiagReport>, settings: Res<DiagSettings>) {
     println!("{}", report.report.summary());
     for file in [&report.markdown, &report.json, &report.csv].into_iter().flatten() {
         println!("{}", file.display());
+    }
+    if !settings.ab.is_empty() {
+        println!("{}", settings.output_dir.join("ab.md").display());
     }
     for error in &report.errors {
         eprintln!("{error}");

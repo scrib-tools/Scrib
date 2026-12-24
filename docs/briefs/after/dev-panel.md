@@ -17,24 +17,23 @@ benchmark's report. The game keeps `CATALOG`, its files and commands in `mw_devt
 frees the mouse, the game goes on. A benchmark has no panels, and its report says what was not at its default.
 **To try it:** `cargo run -p sf_sample -- start`, Ctrl+F3; backquote, `ab sample.camera.distance_m 3,8`, close the console, stand still.
 
+**Built: slice 4, a benchmark compares two values in one run:** `cargo run --release -p sf_sample -- --bench street --ab sample.camera.distance_m=3,8`,
+`ab.md` beside the report. `street` is new, the town seen from where the player stands; one with a way (`town`) is refused.
+
 **How to try it:** start the game: F3, Ctrl+F3 and the console's `ab <tunable> <A>,<B>` do what they did. Nobody has seen it run.
 
 **Changed on purpose:** the engine names its variable for the GPU timers `SF_PANEL_GPU_TIMERS`; in this game it is still
 `BEVYRROWIND_PANEL_GPU_TIMERS`. When the timers are off, `ab` points to `help diag.panel.gpu_timers`. The source at the end of a
 line in `docs/ledger/perf.md` is `sf_devpanel_bevy console_ab.rs`.
 
-**Tested, slice 3,** Linux: `sf_sample` `--test it` 114 (2 ignored), its unit test, clippy on it and `sf_devpanel_bevy`, the censuses, the wiki check. In a
-window on a virtual display with a software renderer the program started, took F3, Ctrl+F3 and the console's keys, and logged no error; a wrong
-`--set` ends it with code 2 before the first frame. Nobody looked at the picture. `cargo hakari` and `cargo deny` did not run (`sf_sample` gained
-`sf_console_bevy` with its clipboard, `sf_devpanel_bevy`, `sf_scenekit_bevy`). Slices 1 and 2 were not tested again after the merge of the sample.
-
-**Tested, slices 1 and 2,** Linux, headless: `sf_tunables_bevy` (24), `mw_devtools_bevy` (64), `sf_devpanel_bevy` (63), clippy on them and the app;
-`bevyrrowind tunables --md` wrote the same file before and after slice 2. `docs/tunables-index.md` was out of date before this branch: regenerate it.
+**Tested,** Linux, headless, each slice when it was built, not again after the later ones: slices 1 and 2 `sf_tunables_bevy` (24), `mw_devtools_bevy`
+(64), `sf_devpanel_bevy` (63), clippy on them and the app; slice 3 all of `sf_sample` `--test it` (114), and the program in a window on a software
+renderer: F3, Ctrl+F3 and the console's keys, no error logged; slice 4 `sf_sample` `dev::` and `bench::` (16), its clippy, the censuses, the wiki
+check, not in a window. Nobody looked at a picture. `cargo hakari` and `cargo deny` did not run (`sf_sample` gained `sf_console_bevy`,
+`sf_devpanel_bevy`, `sf_scenekit_bevy`). `docs/tunables-index.md` was out of date before this branch: regenerate it.
 
 **Next:**
-1. `--ab <name>=<A>,<B>` for the sample's benchmarks: `sf_devpanel_bevy::flip_ab` `specs`, `schedules`, `fit_scenario` in
-   `sf_sample/src/bench.rs`, the schedules into `DiagSettings.ab`, `FlipAbPlugin` added in `dev.rs` after `RunTunables` (its `finish` must run
-   later). It refuses a path, and `town` is one: a second file `benchmarks/<name>.ron` with `(kind: "duration", ...)` is needed.
+1. Nothing the row asks for is open. What follows is for the merge.
 2. `claude/after-hosts` moves `list.rs` `wait` and `view.rs` `hold_cursor` into `pause.rs`: ask `OpenTools` there (`hold_keys` with the
    player's `Hearing`, `free_cursor` with `CursorHold`), not with `Standstill`.
 3. `live_ab.rs` is keys over this game's own switches; only its note line and `scene_ab.rs` are worth moving.

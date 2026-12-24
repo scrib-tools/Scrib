@@ -160,7 +160,7 @@ fn a_wrong_benchmark_is_named() {
     ];
     let hall = hall(&broken.each_ref().map(|(name, text)| (*name, text.as_str())));
     let wrong = |name: &str| load(hall.path(), name).err().expect("it is refused");
-    assert_eq!(wrong("wlak"), "no benchmark named `wlak`; there are: nowhere, odd, still, town, walk");
+    assert_eq!(wrong("wlak"), "no benchmark named `wlak`; there are: nowhere, odd, still, street, town, walk");
     assert!(wrong("nowhere").contains("levels/attic.ron: no such file"), "{}", wrong("nowhere"));
     assert!(wrong("still").starts_with("benchmarks/still.ron: ") && wrong("still").contains("speed"), "{}", wrong("still"));
     assert!(wrong("odd").contains("benchmarks/odd.ron") && wrong("odd").contains("pace"), "{}", wrong("odd"));

@@ -1,6 +1,7 @@
 //! The engine's developer tools in this game ([`DevTools`]): frame times (F3), feature switches with their cost (Ctrl+F3), the
 //! console (backquote or F1) with `ab` and `sweep`, and what the command line changes (`--set`, `--tunables`). While a benchmark
-//! measures there are no panels and no console, and its report says which values were not the game's own.
+//! measures there are no panels and no console, and its report says which values were not the game's own; what it compares
+//! (`--ab`) is changed here.
 
 use std::path::PathBuf;
 
@@ -12,12 +13,13 @@ use sf_console_bevy::overlay::{ConsoleInputSystems, ConsoleOverlayPlugin};
 use sf_console_bevy::{ConsoleOpen, ConsolePlugin};
 use sf_devpanel_bevy::console_ab::ConsoleAbPlugin;
 use sf_devpanel_bevy::features_panel::FeaturesPanelPlugin;
+use sf_devpanel_bevy::flip_ab::{self, FlipAbPlugin};
 use sf_devpanel_bevy::keys::PanelKeysPlugin;
 use sf_devpanel_bevy::perf_panel::PerfPanelPlugin;
 use sf_devpanel_bevy::run_tunables::RunTunables;
 use sf_devpanel_bevy::switch_probe::SwitchProbePlugin;
 use sf_devpanel_bevy::{MeasuredCamera, RunPlace};
-use sf_diag_bevy::DiagScenario;
+use sf_diag_bevy::{DiagScenario, DiagSettings};
 use sf_scenekit_bevy::ControlsPause;
 use sf_tunables_bevy::catalog::{Catalog, TunableList, run_overrides};
 use sf_tunables_bevy::overrides::OverrideSet;
@@ -36,6 +38,7 @@ const TUNABLES: &[TunableList] = &[
     ("sf_combat", sf_combat::ALL_TUNABLES),
     ("sf_death_bevy", sf_death_bevy::TUNABLES),
     ("sf_devpanel_bevy::console_ab", sf_devpanel_bevy::console_ab::TUNABLES),
+    ("sf_devpanel_bevy::flip_ab", flip_ab::TUNABLES),
     ("sf_devpanel_bevy::perf_panel", sf_devpanel_bevy::perf_panel::TUNABLES),
     ("sf_devpanel_bevy::switch_probe", sf_devpanel_bevy::switch_probe::TUNABLES),
     ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
@@ -90,6 +93,11 @@ impl Plugin for DevTools {
             names_from: "`tunables` in the console",
         });
         if measured {
+            // After the values of the command line: it checks the number against what they left.
+            let ab = app.world().resource::<DiagSettings>().ab.clone();
+            if !ab.is_empty() {
+                app.add_plugins(FlipAbPlugin(ab));
+            }
             return;
         }
         app.init_resource::<PanelHolds>()

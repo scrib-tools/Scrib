@@ -200,6 +200,11 @@ Benchmark (decided by the agents, owner to confirm):
 - **`town`** is 400 m wide: 1976 objects (64 houses with a door and a lamp each, 49 lit lanterns, 900 boxes, 400 pillars, 25 ramps, 25
   stairs), 208 items, 64 chests, 72 people, 36 posts, 16 brutes. The way is about 690 m at 10 m/s, 70 s, after 5 s of warm-up.
   **All of these are a guess** at a small place in an open world, taken from no game. The first 280 m are at the height of a rider, the rest from above.
+- **`street`** is the same town seen by the player where the level starts, standing still, 30 s (a guess). Only a benchmark without a way can
+  compare: `--bench street --ab <name>=<A>,<B>` goes back and forth between two values of a number in one run (`sf_devpanel_bevy::flip_ab`)
+  and writes `ab.md` and `ab.csv` beside the report. It lasts as long as the comparison: 8 times 3 s, the first two not counted; `--set
+  bench.ab.phase_s=`, `bench.ab.phases=`, `bench.ab.settle_s=` change that. `--ab` again adds another comparison after it. Refused: a way,
+  a number that needs a restart, a value out of its range.
 - The level is laid out by `repeat` lines ([format](test-levels.md) "Repeats"), new in the engine's level format, so 60 lines are enough.
 - The camera flies, the player stands at the start. Everything runs as in play. The brutes see nobody from their places; a test goes the whole way to make sure.
 - Nothing of the player's counts: the saves' folder is not opened, so neither the kept options nor the kept keys are read (stronger than
@@ -209,7 +214,7 @@ Benchmark (decided by the agents, owner to confirm):
 - **No numbers yet:** only the owner's laptop can measure. Known: the way goes on in real time, so a slow machine draws fewer frames of the
   same way; a key pressed meanwhile still reaches the game; every object is drawn with a mesh and a material of its own (`src/view.rs`
   `draw_level`), and that is part of what is measured.
-- Tests: `tests/it/bench.rs`; the format's: `sf_level/src/repeat_tests.rs`.
+- Tests: `tests/it/bench.rs`, the comparison's in `tests/it/dev.rs`; the format's: `sf_level/src/repeat_tests.rs`.
 
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 

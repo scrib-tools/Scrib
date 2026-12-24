@@ -11,7 +11,7 @@ use sf_devpanel_bevy::features_panel::FeaturesPanel;
 use sf_devpanel_bevy::perf_panel::PerfPanel;
 use sf_devpanel_bevy::perf_panel_model::PanelMode;
 use sf_devpanel_bevy::run_tunables::TUNABLES_META;
-use sf_diag_bevy::DiagReport;
+use sf_diag_bevy::{DiagReport, DiagScenario};
 use sf_camera_bevy::PlayerCamera;
 use sf_sample::{DevTools, Feel};
 use sf_tunables_bevy::{OverrideRefusals, Tunables};
@@ -180,4 +180,56 @@ fn a_benchmark_has_no_panels_and_reports_what_was_set() {
     let report = run.app.world().resource::<DiagReport>();
     let said = report.report.meta.get(TUNABLES_META).expect("the report has the line");
     assert!(said.contains("sample.camera.distance_m=6 (command line"), "{said}");
+}
+
+/// Stands where the player does. How long it measures is up to what it compares.
+const STILL: &str = r#"(level: "hall", warmup: (seconds: 0.5, frames: 10), measure: (kind: "duration", seconds: 9))"#;
+
+/// It goes back and forth between the two values in the running game, for as long as the comparison takes, and writes what came of it.
+#[test]
+fn a_benchmark_compares_two_values_of_a_number() {
+    let hall = bench::hall(&[("still", STILL)]);
+    let user = tempfile::TempDir::new().expect("a folder");
+    let set = ["bench.ab.phase_s=0.5", "bench.ab.phases=2", "bench.ab.settle_s=0.1"].map(str::to_owned);
+    let mut content = Content::load_benchmark(Some(hall.path()), "still").expect("it is sound");
+    content.compare(&[format!("{DISTANCE}=3,8")], &set).expect("it can be compared");
+    let tools = DevTools::new(&set, &[]).expect("sound");
+    let mut run = Run::built(content, Some(user.path()), false, |app| {
+        app.add_plugins(tools);
+    });
+    // The value in the middle of each half second that is measured.
+    let mut seen = Vec::new();
+    let exit = (0..600).find_map(|_| {
+        run.app.update();
+        let t = run.app.world().resource::<DiagScenario>().measured_s();
+        #[allow(clippy::cast_precision_loss, reason = "a handful")]
+        if t > 0.25 + 0.5 * seen.len() as f64 && seen.len() < 6 {
+            seen.push(run.app.world().resource::<Feel>().distance);
+        }
+        run.app.should_exit()
+    });
+    assert_eq!(exit, Some(AppExit::Success));
+    assert_eq!(seen, [3.0, 8.0, 3.0, 8.0, 3.0, 8.0], "one round first, then two that count");
+    let report = run.app.world().resource::<DiagReport>();
+    let frames = report.report.frames.as_ref().expect("it was measured").stats.count;
+    assert!((179..=183).contains(&frames), "{frames} frames: six times half a second, not the nine of the file");
+    assert!(report.report.meta.get("ab").is_some_and(|ab| ab.contains(DISTANCE)));
+    let folder = user.path().join("mods/hall/benchmarks");
+    let said = std::fs::read_to_string(folder.join("ab.md")).expect("it is written");
+    assert!(said.contains(DISTANCE), "{said}");
+    assert!(folder.join("ab.csv").is_file());
+}
+
+/// What cannot be compared is refused before the game starts, and says why; the shipped one that stands can be.
+#[test]
+fn what_cannot_be_compared_is_refused() {
+    let hall = bench::hall(&[("walk", bench::WAY), ("still", STILL)]);
+    let compare = |mut content: Content, ab: &str| content.compare(&[ab.to_owned()], &[]);
+    let of = |name: &str| Content::load_benchmark(Some(hall.path()), name).expect("it is sound");
+    let good = format!("{DISTANCE}=3,8");
+    assert!(compare(of("walk"), &good).expect_err("it flies a way").contains("path"));
+    assert!(compare(of("still"), DISTANCE).is_err(), "no values");
+    assert!(compare(of("still"), &format!("{DISTANCE}=3,3")).is_err(), "twice the same");
+    assert!(compare(Content::load("start").expect("the sample's files load"), &good).expect_err("nothing measures").contains("--bench"));
+    compare(Content::load_benchmark(None, "street").expect("the sample's files load"), &good).expect("it stands");
 }
