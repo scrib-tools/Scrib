@@ -24,6 +24,12 @@ fn harbour(play: bool, parts: Vec<PartNow>) -> StartPageModel {
     StartPageModel { title: "Harbour".into(), version: "0.4.2".into(), play, parts, ..StartPageModel::default() }
 }
 
+/// `n` mods that are on, "Net 0" first.
+fn mods(n: usize) -> StartMods {
+    let row = |i| StartMod { id: format!("net{i}"), name: format!("Net {i}"), version: "1.0".into(), files: 7, on: true, ..StartMod::default() };
+    StartMods { rows: (0..n).map(row).collect(), ..StartMods::default() }
+}
+
 fn open(model: StartPageModel) -> (Ui, Entity) {
     let mut ui = typing_ui_with(|app| {
         app.insert_resource(UiRegistryRes(demo::sizes::registry()));
@@ -97,7 +103,8 @@ fn said(ui: &mut Ui, under: Entity) -> String {
 
 /// The row of `id`, its texts in their order.
 fn row(ui: &mut Ui, root: Entity, id: &str) -> Vec<String> {
-    let row = ui.world().get::<StartPageParts>(root).unwrap().row(&of(id)).unwrap_or_else(|| panic!("no row {id}"));
+    let parts = ui.world().get::<StartPageParts>(root).unwrap();
+    let row = parts.row(&StartRow::Part(of(id))).or_else(|| parts.row(&StartRow::Mod(id.into()))).unwrap_or_else(|| panic!("no row {id}"));
     said(ui, row).lines().map(str::to_owned).collect()
 }
 
@@ -129,7 +136,7 @@ const PAD: [GamepadButton; 4] = [GamepadButton::DPadUp, GamepadButton::DPadRight
 fn enter_plays_when_everything_is_ready() {
     let (mut ui, root) = open(harbour(true, vec![part("knots", PartState::Ready)]));
     focused(&ui, root, &StartAct::Play);
-    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nReady\nPlay\nDetails\nQuit");
+    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nReady\nPlay\nMods\nDetails\nQuit");
     enter(&mut ui);
     assert_eq!(asked(&mut ui), [StartIntent::Play]);
 }
@@ -137,7 +144,7 @@ fn enter_plays_when_everything_is_ready() {
 #[test]
 fn prepare_stands_in_the_place_of_play_until_the_game_can_start() {
     let (mut ui, root) = open(harbour(false, vec![part("knots", PartState::Missing), part("lamps", PartState::Missing)]));
-    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nHas to be prepared once before the first game\nPrepare\nDetails\nQuit");
+    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nHas to be prepared once before the first game\nPrepare\nMods\nDetails\nQuit");
     enter(&mut ui);
     assert_eq!(asked(&mut ui), [StartIntent::Prepare]);
 
@@ -146,7 +153,7 @@ fn prepare_stands_in_the_place_of_play_until_the_game_can_start() {
         m.parts = vec![PartNow { seconds: Some(75.0), ..part("knots", PartState::Running) }, part("lamps", PartState::Waiting)];
     });
     focused(&ui, root, &StartAct::Cancel);
-    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nAbout 3 minutes left\n42 %\nKnots\nRunning\n1:15\nCancel\nDetails\nQuit", "only what runs is listed");
+    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nAbout 3 minutes left\n42 %\nKnots\nRunning\n1:15\nCancel\nMods\nDetails\nQuit", "only what runs is listed");
     let fill = ui.world().get::<StartPageParts>(root).unwrap().fill();
     assert_eq!(ui.world().get::<Node>(fill).unwrap().width, Val::Percent(42.968_75));
     enter(&mut ui);
@@ -162,7 +169,7 @@ fn prepare_stands_in_the_place_of_play_until_the_game_can_start() {
         m.parts = vec![part("knots", PartState::Ready), part("lamps", PartState::Missing)];
     });
     focused(&ui, root, &StartAct::Play);
-    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nNot prepared yet: Lamps\nPlay\nPrepare\nDetails\nQuit");
+    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nNot prepared yet: Lamps\nPlay\nPrepare\nMods\nDetails\nQuit");
 }
 
 #[test]
@@ -200,7 +207,7 @@ fn each_state_of_a_part_has_its_row() {
 #[test]
 fn a_part_is_left_for_later_and_taken_back_on_its_row() {
     let (mut ui, root) = open(harbour(true, vec![part("knots", PartState::Ready), part("lamps", PartState::Missing)]));
-    for code in [KeyCode::ArrowDown, KeyCode::ArrowDown] {
+    for code in [KeyCode::ArrowDown; 3] {
         press(&mut ui, code);
     }
     focused(&ui, root, &StartAct::Details);
@@ -230,10 +237,10 @@ fn a_part_is_left_for_later_and_taken_back_on_its_row() {
 fn keys_and_pad_reach_every_button() {
     let parts = || vec![part("knots", PartState::Ready), part("tar", PartState::Failed), part("lamps", PartState::Left)];
     for pad in [false, true] {
-        for details in [false, true] {
-            let (mut ui, root) = open(harbour(true, parts()));
-            if details {
-                click(&mut ui, root, &StartAct::Details);
+        for view in [None, Some(StartAct::Details), Some(StartAct::Mods)] {
+            let (mut ui, root) = open(StartPageModel { mods: mods(3), ..harbour(true, parts()) });
+            if let Some(view) = view {
+                click(&mut ui, root, &view);
             }
             walk_all(&mut ui, root, |ui, n| if pad { ui.tap(PAD[n]) } else { press(ui, KEYS[n]) });
         }
@@ -254,5 +261,107 @@ fn while_the_host_looks_only_the_ways_out_answer() {
 #[test]
 fn trouble_beside_the_parts_is_the_status() {
     let (mut ui, root) = open(StartPageModel { trouble: Some("The list of parts could not be read.".into()), ..harbour(false, Vec::new()) });
-    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nThe list of parts could not be read.\nPrepare\nDetails\nQuit");
+    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nThe list of parts could not be read.\nPrepare\nMods\nDetails\nQuit");
+}
+
+#[test]
+fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
+    let mut mods = mods(3);
+    mods.rows[0] = StartMod { new: true, needs: vec!["Rope".into(), "Tar".into()], refuses: vec!["Old net".into()], errors: vec!["net.toml cannot be read".into()], ..mods.rows[0].clone() };
+    mods.rows[1] = StartMod { missing: true, on: false, needs: vec!["Rope".into()], ..mods.rows[1].clone() };
+    mods.rows[2] = StartMod { about: "A finer net.".into(), loses_to: vec!["Net 1".into()], ..mods.rows[2].clone() };
+    let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
+    click(&mut ui, root, &StartAct::Mods);
+    focused(&ui, root, &StartAct::Back);
+    let wrong = ["Net 0", "New", "On", "Up", "Down", "Details", "Needs: Rope, Tar", "Does not run with: Old net", "net.toml cannot be read"];
+    assert_eq!(row(&mut ui, root, "net0"), wrong);
+    assert_eq!(row(&mut ui, root, "net1"), ["Net 1", "Not in the folder", "Off", "Up", "Down", "Details"], "off, so what it lacks harms nothing");
+    let about = StartAct::About("net2".into());
+    click(&mut ui, root, &about);
+    let details = ["Net 2", "On", "Up", "Down", "Details", "Version 1.0", "A finer net.", "Files: 7", "Some of its files are replaced by: Net 1"];
+    assert_eq!(row(&mut ui, root, "net2"), details);
+    enter(&mut ui);
+    assert_eq!(row(&mut ui, root, "net2").len(), 5, "closed again");
+    let all = said(&mut ui, root);
+    assert!(all.starts_with("Mods\nA mod lower in the list wins a file two mods have.\nBack\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
+    assert!(all.ends_with("Reload\nUndo changes\nSave\nSave and play"), "{all}");
+    assert_eq!(asked(&mut ui), [], "the page changed nothing and asked for nothing");
+}
+
+#[test]
+fn the_focus_goes_with_a_moved_mod_and_the_list_scrolls_to_it() {
+    let (mut ui, root) = open(StartPageModel { mods: mods(60), ..harbour(true, Vec::new()) });
+    click(&mut ui, root, &StartAct::Mods);
+    let down = StartAct::Down("net0".into());
+    click(&mut ui, root, &down);
+    let mut at = 0;
+    for _ in 0..58 {
+        assert_eq!(asked(&mut ui), [StartIntent::MoveMod { id: "net0".into(), down: true }]);
+        change(&mut ui, root, |m| m.mods.rows.swap(at, at + 1));
+        at += 1;
+        focused(&ui, root, &down);
+        enter(&mut ui);
+    }
+    let button = ui.world().get::<StartPageParts>(root).unwrap().entry(&down).unwrap();
+    let place = |e: Entity| (ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y, ui.world().get::<ComputedNode>(e).unwrap().size().y);
+    let mut around = std::iter::successors(Some(button), |e| ui.world().get::<ChildOf>(*e).map(ChildOf::parent));
+    let body = around.find(|e| ui.world().get::<bevy::ui_widgets::ScrollArea>(*e).is_some()).unwrap();
+    let ((y, height), (middle, all)) = (place(button), place(body));
+    assert!(height > 0.0 && (y - middle).abs() + height / 2.0 <= all / 2.0 + 1.0, "{y} is out of sight: {middle}, {all}");
+
+    asked(&mut ui);
+    change(&mut ui, root, |m| m.mods.rows.swap(at, at + 1));
+    enter(&mut ui);
+    assert_eq!(asked(&mut ui), [], "the last one goes no further");
+    focused(&ui, root, &down);
+    press(&mut ui, KeyCode::ArrowLeft);
+    enter(&mut ui);
+    assert_eq!(asked(&mut ui), [StartIntent::MoveMod { id: "net0".into(), down: false }]);
+}
+
+#[test]
+fn the_mods_are_switched_saved_and_undone_by_the_host() {
+    let (mut ui, root) = open(StartPageModel { mods: mods(2), ..harbour(true, Vec::new()) });
+    click(&mut ui, root, &StartAct::Mods);
+    for act in [StartAct::Save, StartAct::Undo] {
+        click(&mut ui, root, &act);
+    }
+    assert_eq!(asked(&mut ui), [], "nothing to save");
+    let switch = StartAct::Switch("net1".into());
+    click(&mut ui, root, &switch);
+    assert_eq!(asked(&mut ui), [StartIntent::SwitchMod { id: "net1".into(), on: false }]);
+    change(&mut ui, root, |m| {
+        m.mods.rows[1].on = false;
+        (m.mods.changed, m.mods.prepare) = (true, true);
+    });
+    focused(&ui, root, &switch);
+    assert!(said(&mut ui, root).contains("The game has to be prepared again for these mods"));
+    for act in [switch, StartAct::Undo, StartAct::Save, StartAct::SaveAndPlay, StartAct::Reload, StartAct::AddMods, StartAct::OpenFolder] {
+        click(&mut ui, root, &act);
+    }
+    let on = StartIntent::SwitchMod { id: "net1".into(), on: true };
+    let rest = [StartIntent::UndoMods, StartIntent::SaveMods, StartIntent::SaveModsAndPlay, StartIntent::ReloadMods, StartIntent::AddMods, StartIntent::OpenModsFolder];
+    assert_eq!(asked(&mut ui), [vec![on], rest.into()].concat());
+    ui.tap(GamepadButton::East);
+    focused(&ui, root, &StartAct::Mods);
+    assert!(said(&mut ui, root).contains("Changes to the mods are not saved"));
+
+    // The work under way was begun with the mods as they are.
+    click(&mut ui, root, &StartAct::Mods);
+    change(&mut ui, root, |m| m.run = Some(StartRun::default()));
+    click(&mut ui, root, &StartAct::Switch("net0".into()));
+    click(&mut ui, root, &StartAct::Save);
+    assert_eq!(asked(&mut ui), []);
+}
+
+#[test]
+fn a_mod_that_goes_leaves_the_focus_beside_it() {
+    let (mut ui, root) = open(StartPageModel { mods: mods(3), ..harbour(true, Vec::new()) });
+    click(&mut ui, root, &StartAct::Mods);
+    click(&mut ui, root, &StartAct::About("net1".into()));
+    change(&mut ui, root, |m| _ = m.mods.rows.remove(1));
+    focused(&ui, root, &StartAct::About("net2".into()));
+    change(&mut ui, root, |m| m.mods.rows.clear());
+    assert!(said(&mut ui, root).contains("The mods folder is empty"));
+    assert!(ui.focus().is_some());
 }

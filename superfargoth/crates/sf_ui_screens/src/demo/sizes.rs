@@ -31,7 +31,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, StartAct, StartLabels, StartPage, StartPageModel, StartRun,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, StartAct, StartLabels, StartMod, StartMods, StartPage, StartPageModel, StartRun,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -245,6 +245,7 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "start home", open: |w, long| start(w, long, false, &[]) },
     SizeCase { name: "start running", open: |w, long| start(w, long, true, &[]) },
     SizeCase { name: "start details", open: |w, long| start(w, long, false, &[StartAct::Details]) },
+    SizeCase { name: "start mods", open: |w, long| start(w, long, false, &[StartAct::Mods, StartAct::About("mod 1".into())]) },
 ];
 /// The small windows, and what stands over the play.
 pub const SMALL: &[SizeCase] = &[
@@ -559,12 +560,29 @@ fn setup(w: &mut World, long: bool, page: SetupPage) -> Entity {
     open(w, "setup", screen)
 }
 
+fn start_mod(long: bool, i: usize) -> StartMod {
+    StartMod {
+        id: format!("mod {i}"),
+        name: name(long, i, "Better knots"),
+        version: "1.2.0".into(),
+        about: if long { description() } else { "Knots that hold.".into() },
+        files: 120,
+        on: i != 3,
+        new: i == 2,
+        missing: i == 4,
+        needs: (0..i % 3).map(|n| name(long, n, "Rope")).collect(),
+        refuses: (0..i % 2).map(|n| name(long, n + 2, "Old rope")).collect(),
+        loses_to: vec![name(long, i + 1, "Best knots")],
+        errors: Vec::new(),
+    }
+}
+
 /// The start page with a part in every state, `pressed` one after the other.
 fn start(w: &mut World, long: bool, run: bool, pressed: &[StartAct]) -> Entity {
     if long {
         let mut labels = w.resource_mut::<StartLabels>();
         let l = &mut *labels;
-        for word in [&mut l.play, &mut l.prepare, &mut l.cancel, &mut l.details, &mut l.back, &mut l.again, &mut l.retry, &mut l.leave, &mut l.take_back, &mut l.missing, &mut l.failed] {
+        for word in [&mut l.play, &mut l.prepare, &mut l.cancel, &mut l.details, &mut l.back, &mut l.again, &mut l.retry, &mut l.leave, &mut l.take_back, &mut l.missing, &mut l.failed, &mut l.mods, &mut l.add_mods, &mut l.open_folder, &mut l.reload, &mut l.undo, &mut l.save, &mut l.save_and_play, &mut l.on, &mut l.off, &mut l.up, &mut l.down, &mut l.mod_new] {
             *word = LONG_BUTTON.into();
         }
         l.quit = LONG_WORD.into();
@@ -590,6 +608,7 @@ fn start(w: &mut World, long: bool, run: bool, pressed: &[StartAct]) -> Entity {
         version: "0.4.2".into(),
         play: !run,
         run: run.then_some(StartRun { fraction: 0.4, minutes: Some(12), ..StartRun::default() }),
+        mods: StartMods { rows: (0..12).map(|i| start_mod(long, i)).collect(), changed: true, prepare: true },
         parts: states.into_iter().enumerate().map(part).collect(),
         ..StartPageModel::default()
     };

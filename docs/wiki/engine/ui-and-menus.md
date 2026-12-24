@@ -348,5 +348,6 @@ clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::faile
 `SetupChoices::parts`. A step without parts is listed as one.
 **The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`; no game opens it yet): `StartPage` is a view over `StartPageModel`
 (title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
-else Cancel), Details a row per part. All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's id, so one more button is a line there, its text and its intent.
+else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows, so the crate needs no `sf_mods`: a host maps `ModRow`, with names for ids).
+All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
 The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.

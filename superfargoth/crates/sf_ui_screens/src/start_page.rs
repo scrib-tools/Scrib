@@ -3,11 +3,12 @@
 //!
 //! - **Home:** title, version, one status line, Play. While work runs: its percentage, the parts under way, Cancel.
 //! - **Details:** every part with its state, size and clock, why it failed, and its buttons.
+//! - **Mods:** every mod with its switch, its place and its details. The page only asks: the host changes the list and the rows follow.
 //! - **The large button** is Play while the game can start as it is, else Prepare. It has the focus until the player moves it.
 //! - **Up and down** go from line to line of buttons, **left and right** along one; past the first and the last line they scroll.
 //! - **Back** goes home. On the home page it does nothing.
 //!
-//! A button is known by what it does and to which part, so the focus stays on it when rows come, go or move.
+//! A button is known by what it does and to which part or mod, so the focus stays on it when rows come, go or move.
 //! `start_page_view.rs` has the systems and the names of the nodes.
 
 use bevy_ecs::prelude::*;
@@ -17,6 +18,7 @@ use sf_ui_bevy::{UiHandlesBack, UiOwnsFocus};
 
 use crate::setup_labels::SetupLabels;
 use crate::start_labels::StartLabels;
+use crate::start_mods::{StartMod, StartMods};
 
 /// A part of the work, by its step and its own id.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -58,6 +60,7 @@ pub struct StartPageModel {
     pub trouble: Option<String>,
     pub run: Option<StartRun>,
     pub parts: Vec<PartNow>,
+    pub mods: StartMods,
 }
 
 /// Which of its pages is shown.
@@ -66,6 +69,7 @@ pub enum StartView {
     #[default]
     Home,
     Details,
+    Mods,
 }
 
 /// A button; on its entity too.
@@ -81,6 +85,18 @@ pub enum StartAct {
     Again(PartId),
     Leave(PartId),
     TakeBack(PartId),
+    Mods,
+    AddMods,
+    OpenFolder,
+    Reload,
+    Undo,
+    Save,
+    SaveAndPlay,
+    /// These four are of the mod with this id.
+    Switch(String),
+    Up(String),
+    Down(String),
+    About(String),
 }
 
 /// What the player wants.
@@ -95,6 +111,17 @@ pub enum StartIntent {
     /// No longer for later.
     TakeBack(PartId),
     Quit,
+    AddMods,
+    OpenModsFolder,
+    /// The mods folder read again; what is changed stays.
+    ReloadMods,
+    /// The mods as they were saved.
+    UndoMods,
+    SaveMods,
+    SaveModsAndPlay,
+    SwitchMod { id: String, on: bool },
+    /// One place up or down.
+    MoveMod { id: String, down: bool },
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -112,12 +139,23 @@ pub struct StartPage {
     focus: Option<StartAct>,
     /// The player chose the focus on this page.
     moved: bool,
+    /// The mod whose details are open.
+    about: Option<String>,
+}
+
+/// What a row stands for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum StartRow {
+    Part(PartId),
+    /// By its id.
+    Mod(String),
 }
 
 impl StartAct {
-    fn part(&self) -> Option<&PartId> {
+    fn row(&self) -> Option<StartRow> {
         match self {
-            Self::Again(part) | Self::Leave(part) | Self::TakeBack(part) => Some(part),
+            Self::Again(part) | Self::Leave(part) | Self::TakeBack(part) => Some(StartRow::Part(part.clone())),
+            Self::Switch(id) | Self::Up(id) | Self::Down(id) | Self::About(id) => Some(StartRow::Mod(id.clone())),
             _ => None,
         }
     }
@@ -163,9 +201,14 @@ impl StartPageModel {
 
     pub(crate) fn off(&self, act: &StartAct) -> bool {
         match act {
-            StartAct::Quit | StartAct::Back | StartAct::Details => false,
+            StartAct::Quit | StartAct::Back | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) => false,
             StartAct::Cancel => self.run.is_some_and(|r| r.stopping),
-            _ => self.busy,
+            // The mods stay as the work under way found them.
+            _ if self.busy || self.run.is_some() => true,
+            StartAct::Undo | StartAct::Save => !self.mods.changed,
+            StartAct::Up(id) => self.mods.at_end(id, false),
+            StartAct::Down(id) => self.mods.at_end(id, true),
+            _ => false,
         }
     }
 
@@ -174,18 +217,28 @@ impl StartPageModel {
             StartAct::Play => &labels.play,
             StartAct::Prepare => &labels.prepare,
             StartAct::Cancel => &labels.cancel,
-            StartAct::Details => &labels.details,
+            StartAct::Details | StartAct::About(_) => &labels.details,
             StartAct::Quit => &labels.quit,
             StartAct::Back => &labels.back,
             StartAct::Again(part) if self.parts.iter().any(|p| p.state == PartState::Failed && PartId::of(p) == *part) => &labels.retry,
             StartAct::Again(_) => &labels.again,
             StartAct::Leave(_) => &labels.leave,
             StartAct::TakeBack(_) => &labels.take_back,
+            StartAct::Mods => &labels.mods,
+            StartAct::AddMods => &labels.add_mods,
+            StartAct::OpenFolder => &labels.open_folder,
+            StartAct::Reload => &labels.reload,
+            StartAct::Undo => &labels.undo,
+            StartAct::Save => &labels.save,
+            StartAct::SaveAndPlay => &labels.save_and_play,
+            StartAct::Switch(id) => if self.mods.get(id).is_some_and(|m| m.on) { &labels.on } else { &labels.off },
+            StartAct::Up(_) => &labels.up,
+            StartAct::Down(_) => &labels.down,
         }
     }
 
-    /// What matters most, in one line.
-    pub(crate) fn status(&self, labels: &StartLabels, setup: &SetupLabels) -> Status {
+    /// What matters most on `view`, in one line.
+    pub(crate) fn status(&self, view: StartView, labels: &StartLabels, setup: &SetupLabels) -> Status {
         let good = |text: String| Status { text, bad: false };
         let bad = |text: String| Status { text, bad: true };
         let names = |parts: &[&PartNow]| parts.iter().map(|p| p.label.as_str()).collect::<Vec<_>>().join(", ");
@@ -197,6 +250,12 @@ impl StartPageModel {
         }
         if let Some(trouble) = &self.trouble {
             return bad(trouble.clone());
+        }
+        if view == StartView::Mods {
+            return good(if self.mods.prepare { labels.mods_prepare.clone() } else { String::new() });
+        }
+        if self.mods.changed {
+            return good(labels.mods_changed.clone());
         }
         let [missing, failed, to_check, left] = [PartState::Missing, PartState::Failed, PartState::ToCheck, PartState::Left].map(|state| self.in_state(state));
         match failed[..] {
@@ -236,7 +295,22 @@ impl StartPage {
 
     /// The parts listed: all of them, or at home those under way.
     pub(crate) fn parts(&self) -> impl Iterator<Item = &PartNow> {
-        self.model.parts.iter().filter(|p| self.view == StartView::Details || p.state == PartState::Running)
+        self.model.parts.iter().filter(|p| match self.view {
+            StartView::Home => p.state == PartState::Running,
+            StartView::Details => true,
+            StartView::Mods => false,
+        })
+    }
+
+    /// The mods listed.
+    pub(crate) fn mods(&self) -> &[StartMod] {
+        if self.view == StartView::Mods { &self.model.mods.rows } else { &[] }
+    }
+
+    /// The mod whose details are open.
+    #[must_use]
+    pub fn about(&self) -> Option<&str> {
+        self.about.as_deref()
     }
 
     /// The buttons over the rows.
@@ -247,23 +321,30 @@ impl StartPage {
                 let main = self.model.main_acts().into_iter().filter(|a| *a != StartAct::Play);
                 [StartAct::Back].into_iter().chain(main).collect()
             }
+            StartView::Mods => vec![StartAct::Back, StartAct::AddMods, StartAct::OpenFolder],
         }
     }
 
     /// The home page's buttons, one to a line.
     pub(crate) fn menu(&self) -> Vec<StartAct> {
         match self.view {
-            StartView::Home => self.model.main_acts().into_iter().chain([StartAct::Details, StartAct::Quit]).collect(),
-            StartView::Details => Vec::new(),
+            StartView::Home => self.model.main_acts().into_iter().chain([StartAct::Mods, StartAct::Details, StartAct::Quit]).collect(),
+            StartView::Details | StartView::Mods => Vec::new(),
         }
+    }
+
+    /// The buttons under the rows.
+    pub(crate) fn foot(&self) -> Vec<StartAct> {
+        if self.view == StartView::Mods { vec![StartAct::Reload, StartAct::Undo, StartAct::Save, StartAct::SaveAndPlay] } else { Vec::new() }
     }
 
     /// The lines of buttons, top to bottom.
     #[must_use]
     pub fn lines(&self) -> Vec<Vec<StartAct>> {
         let rows: Vec<_> = if self.view == StartView::Details { self.parts().map(|p| self.model.part_acts(p)).collect() } else { Vec::new() };
+        let mods = self.mods().iter().map(StartMods::acts);
         let menu = self.menu().into_iter().map(|act| vec![act]);
-        [self.top()].into_iter().chain(rows).chain(menu).filter(|line| !line.is_empty()).collect()
+        [self.top()].into_iter().chain(rows).chain(mods).chain(menu).chain([self.foot()]).filter(|line| !line.is_empty()).collect()
     }
 
     fn at(lines: &[Vec<StartAct>], act: &StartAct) -> Option<(usize, usize)> {
@@ -274,12 +355,13 @@ impl StartPage {
         let from = std::mem::replace(&mut self.view, view);
         (self.focus, self.moved) = match (view, from) {
             (StartView::Home, StartView::Details) => (Some(StartAct::Details), true),
+            (StartView::Home, StartView::Mods) => (Some(StartAct::Mods), true),
             // What failed is why one looks.
             (StartView::Details, _) => {
                 let failed = self.model.parts.iter().find(|p| p.state == PartState::Failed);
                 (failed.and_then(|p| self.model.part_acts(p).into_iter().next()), true)
             }
-            _ => (None, false),
+            _ => (None, view != StartView::Home),
         };
         if self.focus.is_none() {
             self.focus = self.lines().into_iter().flatten().next();
@@ -298,7 +380,7 @@ impl StartPage {
             return;
         }
         // Another button of the same row, else what stands where it stood.
-        let same = lines.iter().flatten().find(|a| a.part().is_some() && a.part() == focus.part()).cloned();
+        let same = lines.iter().flatten().find(|a| a.row().is_some() && a.row() == focus.row()).cloned();
         let there = || {
             let (n, m) = Self::at(before, &focus)?;
             let line = lines.get(n.min(lines.len().checked_sub(1)?))?;
@@ -345,6 +427,14 @@ impl StartPage {
                 self.go(StartView::Details);
                 return None;
             }
+            StartAct::Mods => {
+                self.go(StartView::Mods);
+                return None;
+            }
+            StartAct::About(id) => {
+                self.about = Some(id).filter(|id| self.about.as_ref() != Some(id));
+                return None;
+            }
             StartAct::Back => {
                 self.back();
                 return None;
@@ -356,6 +446,15 @@ impl StartPage {
             StartAct::Again(part) => StartIntent::PrepareAgain(part),
             StartAct::Leave(part) => StartIntent::LeaveForLater(part),
             StartAct::TakeBack(part) => StartIntent::TakeBack(part),
+            StartAct::AddMods => StartIntent::AddMods,
+            StartAct::OpenFolder => StartIntent::OpenModsFolder,
+            StartAct::Reload => StartIntent::ReloadMods,
+            StartAct::Undo => StartIntent::UndoMods,
+            StartAct::Save => StartIntent::SaveMods,
+            StartAct::SaveAndPlay => StartIntent::SaveModsAndPlay,
+            StartAct::Switch(id) => StartIntent::SwitchMod { on: !self.model.mods.get(&id)?.on, id },
+            StartAct::Up(id) => StartIntent::MoveMod { id, down: false },
+            StartAct::Down(id) => StartIntent::MoveMod { id, down: true },
         })
     }
 

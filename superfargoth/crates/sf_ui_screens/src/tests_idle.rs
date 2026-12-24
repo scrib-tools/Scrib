@@ -131,6 +131,7 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("start home", Open::Start, Told::Start, Moved::Start),
     ("start running", Open::Start, Told::Start, Moved::Start),
     ("start details", Open::Start, Told::Start, Moved::Start),
+    ("start mods", Open::Start, Told::Start, Moved::Start),
 ];
 
 /// `case` open over the HUD, standing still.

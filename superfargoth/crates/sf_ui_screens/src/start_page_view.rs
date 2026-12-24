@@ -1,8 +1,9 @@
 //! The start page's systems (`start_page.rs`): its nodes, model to nodes, input.
 //!
-//! Parts: `sf-start` (the opaque root), `-page`, `-title`, `-version`, `-status`, `-percent`, `-bar`, `-bar-fill`, `-top`, `-body`,
-//! `-menu`, `-button`, `-play` (the large one), `-part` with `-part-head`, `-part-name`, `-part-state`, `-part-size`, `-part-clock`,
-//! `-part-cause`, `-part-without`, `-part-buttons`.
+//! Parts: `sf-start` (the opaque root), `-page`, `-title`, `-version`, `-status`, `-percent`, `-bar`, `-bar-fill`, `-note`, `-top`, `-body`,
+//! `-foot`, `-menu`, `-button`, `-play` (the large one), `-part` with `-part-head`, `-part-name`, `-part-state`, `-part-size`, `-part-clock`,
+//! `-part-cause`, `-part-without`, `-part-buttons`; `-mod` with `-mod-head`, `-mod-name`, `-mod-mark`,
+//! `-mod-buttons`, `-mod-problems`, `-mod-details`.
 
 use std::collections::HashMap;
 
@@ -13,14 +14,15 @@ use bevy_picking::events::PointerPress;
 use bevy_text::{DEFAULT_REM_SIZE_PX, RemSize};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ScrollPosition};
-use bevy_ui_widgets::{Activate, ScrollArea};
+use bevy_ui_widgets::{Activate, ScrollArea, ScrollIntoView};
 use sf_ui::setup_parts::{PartNow, PartState};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiNavEvent, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
 use crate::setup_labels::SetupLabels;
 use crate::start_labels::{StartLabels, clock};
-use crate::start_page::{PartId, StartAct, StartPage, StartPageEvent, StartPageModel, StartView};
+use crate::start_mods::{StartMod, StartMods};
+use crate::start_page::{PartId, StartAct, StartPage, StartPageEvent, StartPageModel, StartRow, StartView};
 use crate::widgets::{ScreenColors, WINDOW_MAX_WIDTH, breaks_words, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, show, text_px};
 use crate::{is_target, on_target, screen_of};
 
@@ -46,11 +48,37 @@ struct PartRow {
     acts: KeyedChildren<StartAct>,
 }
 
+/// The nodes of one mod's row.
+#[derive(Debug)]
+struct ModNodes {
+    name: Entity,
+    mark: Entity,
+    problems: Entity,
+    details: Entity,
+    acts: KeyedChildren<StartAct>,
+}
+
+#[derive(Debug)]
+enum RowNodes {
+    Part(PartRow),
+    Mod(ModNodes),
+}
+
+impl RowNodes {
+    fn acts(&self) -> &KeyedChildren<StartAct> {
+        match self {
+            Self::Part(row) => &row.acts,
+            Self::Mod(row) => &row.acts,
+        }
+    }
+}
+
 /// What the nodes were last written from.
 #[derive(Debug)]
 struct Seen {
     model: StartPageModel,
     view: StartView,
+    about: Option<String>,
     lines: Vec<Vec<StartAct>>,
 }
 
@@ -67,22 +95,25 @@ pub struct StartPageParts {
     body: Entity,
     top: KeyedChildren<StartAct>,
     menu: KeyedChildren<StartAct>,
-    rows: KeyedChildren<PartId>,
-    parts: HashMap<PartId, PartRow>,
+    foot: KeyedChildren<StartAct>,
+    note: Entity,
+    rows: KeyedChildren<StartRow>,
+    nodes: HashMap<StartRow, RowNodes>,
     seen: Option<Seen>,
+    /// The rows changed places: the one with the focus is brought into view once the layout has them.
+    follow: bool,
 }
 
 impl StartPageParts {
     /// The entity of `act`'s button.
     #[must_use]
     pub fn entry(&self, act: &StartAct) -> Option<Entity> {
-        self.top.get(act).or_else(|| self.menu.get(act)).or_else(|| self.parts.values().find_map(|row| row.acts.get(act)))
+        [&self.top, &self.menu, &self.foot].into_iter().chain(self.nodes.values().map(RowNodes::acts)).find_map(|line| line.get(act))
     }
 
-    /// The row of `part`.
     #[must_use]
-    pub fn row(&self, part: &PartId) -> Option<Entity> {
-        self.rows.get(part)
+    pub fn row(&self, row: &StartRow) -> Option<Entity> {
+        self.rows.get(row)
     }
 
     /// The bar's fill, as wide as the work is done.
@@ -135,14 +166,16 @@ pub(crate) fn spawn_start_page(mut commands: Commands, colors: Res<ScreenColors>
         let bar = commands.spawn((part_as("sf-start-bar", role::BOX), bar, BackgroundColor(colors.bar_track), ChildOf(page))).id();
         let fill = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(0.0), height: Val::Percent(100.0), ..Node::default() };
         let fill = commands.spawn((part("sf-start-bar-fill"), fill, BackgroundColor(colors.bar_fill), ChildOf(bar))).id();
+        let note = text(&mut commands, page, "sf-start-note", 1.0, &colors);
         let top = commands.spawn((part("sf-start-top"), buttons(), ChildOf(page))).id();
         let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, ..scroll_box() };
         let body = commands.spawn((part("sf-start-body"), Node { row_gap: Val::Px(8.0), ..body }, ScrollArea, ScrollPosition::default(), ChildOf(page))).id();
+        let foot = commands.spawn((part("sf-start-foot"), buttons(), ChildOf(page))).id();
         let menu = Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) };
         let menu = commands.spawn((part("sf-start-menu"), menu, ChildOf(page))).id();
         commands.entity(root).insert(StartPageParts {
-            page, title, version, status, percent, bar, fill, body, parts: HashMap::new(), seen: None,
-            top: KeyedChildren::new(top), menu: KeyedChildren::new(menu), rows: KeyedChildren::new(body),
+            page, title, version, status, percent, bar, fill, note, body, nodes: HashMap::new(), seen: None, follow: false,
+            top: KeyedChildren::new(top), menu: KeyedChildren::new(menu), foot: KeyedChildren::new(foot), rows: KeyedChildren::new(body),
         });
     }
 }
@@ -151,7 +184,11 @@ pub(crate) fn spawn_start_page(mut commands: Commands, colors: Res<ScreenColors>
 fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts: &[StartAct], model: &StartPageModel, labels: &StartLabels, colors: &ScreenColors, menu: bool) {
     line.sync(commands, acts.iter().cloned(), |commands, act| {
         let large = menu && matches!(act, StartAct::Play | StartAct::Prepare | StartAct::Cancel);
-        let name = if large { "sf-start-play" } else { "sf-start-button" };
+        let name = match act {
+            _ if large => "sf-start-play",
+            StartAct::Switch(_) => "sf-start-switch",
+            _ => "sf-start-button",
+        };
         let node = Node {
             max_width: Val::Percent(100.0),
             min_width: if menu { text_px(MENU_WIDTH) } else { Val::Auto },
@@ -174,7 +211,8 @@ fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts:
     for act in acts {
         let Some(entity) = line.get(act) else { continue };
         let off = model.off(act);
-        relabel(commands, entity, model.act_text(act, labels).to_owned(), if off { colors.muted } else { colors.text });
+        let quiet = off || matches!(act, StartAct::Switch(id) if model.mods.get(id).is_none_or(|m| !m.on));
+        relabel(commands, entity, model.act_text(act, labels).to_owned(), if quiet { colors.muted } else { colors.text });
         set_disabled(commands, entity, off);
     }
 }
@@ -215,6 +253,31 @@ fn write_part(commands: &mut Commands, row: &mut PartRow, now: &PartNow, screen:
     write_acts(commands, &mut row.acts, &acts, &screen.model, labels, colors, false);
 }
 
+fn spawn_mod(commands: &mut Commands, colors: &ScreenColors) -> (Entity, ModNodes) {
+    let root = Node { padding: UiRect::all(Val::Px(8.0)), flex_shrink: 0.0, ..column(4.0) };
+    let root = commands.spawn((part_as("sf-start-mod", role::BOX), root)).id();
+    let head = commands.spawn((part("sf-start-mod-head"), Node { column_gap: Val::Px(20.0), ..buttons() }, ChildOf(root))).id();
+    let name = text(commands, head, "sf-start-mod-name", 1.0, colors);
+    commands.entity(name).entry::<Node>().and_modify(|mut node| node.flex_grow = 1.0);
+    let mark = text(commands, head, "sf-start-mod-mark", 1.0, colors);
+    let acts = commands.spawn((part("sf-start-mod-buttons"), Node { flex_shrink: 1.0, ..buttons() }, ChildOf(head))).id();
+    let [problems, details] = ["sf-start-mod-problems", "sf-start-mod-details"].map(|name| text(commands, root, name, 1.0, colors));
+    (root, ModNodes { name, mark, problems, details, acts: KeyedChildren::new(acts) })
+}
+
+fn write_mod(commands: &mut Commands, row: &mut ModNodes, now: &StartMod, screen: &StartPage, labels: &StartLabels, colors: &ScreenColors) {
+    let details = if screen.about() == Some(now.id.as_str()) { labels.mod_details(now) } else { String::new() };
+    for (entity, words, color) in [
+        (row.name, now.name.clone(), if now.on { colors.text } else { colors.muted }),
+        (row.mark, labels.mark(now), if now.missing { colors.worse } else { colors.new }),
+        (row.problems, labels.mod_problems(now), colors.worse),
+        (row.details, details, colors.muted),
+    ] {
+        say(commands, entity, words, color);
+    }
+    write_acts(commands, &mut row.acts, &StartMods::acts(now), &screen.model, labels, colors, false);
+}
+
 /// Model → texts, rows, buttons and focus. Writes only what changed.
 #[allow(clippy::too_many_arguments, reason = "system parameters")]
 pub(crate) fn sync_start_page(
@@ -230,7 +293,7 @@ pub(crate) fn sync_start_page(
 ) {
     for (root, mut screen, mut parts) in &mut screens {
         let parts = &mut *parts;
-        let same = parts.seen.as_ref().is_some_and(|seen| seen.view == screen.view() && seen.model == screen.model);
+        let same = parts.seen.as_ref().is_some_and(|seen| seen.view == screen.view() && seen.about.as_deref() == screen.about() && seen.model == screen.model);
         if labels.is_changed() || setup.is_changed() || !same {
             let before = parts.seen.take();
             screen.settle(before.as_ref().map_or(&[], |seen| &seen.lines));
@@ -239,8 +302,12 @@ pub(crate) fn sync_start_page(
             {
                 *scroll = ScrollPosition::default();
             }
-            write_page(&mut commands, &screen, parts, &labels, &setup, &colors, &mut nodes);
-            parts.seen = Some(Seen { model: screen.model.clone(), view: screen.view(), lines: screen.lines() });
+            parts.follow |= write_page(&mut commands, &screen, parts, &labels, &setup, &colors, &mut nodes);
+            parts.seen = Some(Seen { model: screen.model.clone(), view: screen.view(), about: screen.about().map(str::to_owned), lines: screen.lines() });
+        } else if std::mem::take(&mut parts.follow)
+            && let Some(entity) = screen.focus().and_then(|act| parts.entry(act))
+        {
+            commands.trigger(ScrollIntoView { entity });
         }
         if is_target(&stack, root)
             && let Some(target) = screen.focus().and_then(|act| parts.entry(act))
@@ -251,17 +318,25 @@ pub(crate) fn sync_start_page(
     }
 }
 
-fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPageParts, labels: &StartLabels, setup: &SetupLabels, colors: &ScreenColors, nodes: &mut Query<&mut Node>) {
+/// Returns whether rows changed places.
+fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPageParts, labels: &StartLabels, setup: &SetupLabels, colors: &ScreenColors, nodes: &mut Query<&mut Node>) -> bool {
     let model = &screen.model;
     let home = screen.view() == StartView::Home;
-    let status = model.status(labels, setup);
+    let status = model.status(screen.view(), labels, setup);
     #[allow(clippy::cast_possible_truncation, reason = "0 to 100")]
     let percent = model.run.map(|run| labels.percent.replace("{n}", &((run.fraction.clamp(0.0, 1.0) * 100.0) as i32).to_string()));
+    let (title, note) = match screen.view() {
+        StartView::Home => (&model.title, ""),
+        StartView::Details => (&labels.details, ""),
+        StartView::Mods if model.mods.rows.is_empty() => (&labels.mods, labels.no_mods.as_str()),
+        StartView::Mods => (&labels.mods, labels.mods_note.as_str()),
+    };
     for (entity, words, color) in [
-        (parts.title, if home { model.title.clone() } else { labels.details.clone() }, colors.text),
+        (parts.title, title.clone(), colors.text),
         (parts.version, if home { model.version.clone() } else { String::new() }, colors.muted),
         (parts.status, status.text, if status.bad { colors.worse } else { colors.text }),
         (parts.percent, percent.unwrap_or_default(), colors.text),
+        (parts.note, note.to_owned(), colors.muted),
     ] {
         say(commands, entity, words, color);
     }
@@ -281,7 +356,7 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
             page.justify_content = to;
         }
     }
-    for (entity, on) in [(parts.body, !home || screen.parts().next().is_some()), (parts.top.parent(), !home), (parts.menu.parent(), home)] {
+    for (entity, on) in [(parts.body, !home || screen.parts().next().is_some()), (parts.top.parent(), !home), (parts.menu.parent(), home), (parts.foot.parent(), !screen.foot().is_empty())] {
         if let Ok(mut node) = nodes.get_mut(entity) {
             show(&mut node, on);
         }
@@ -294,18 +369,35 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
     }
     write_acts(commands, &mut parts.top, &screen.top(), model, labels, colors, false);
     write_acts(commands, &mut parts.menu, &screen.menu(), model, labels, colors, true);
-    let rows = &mut parts.parts;
-    parts.rows.sync(commands, screen.parts().map(PartId::of), |commands, id| {
-        let (entity, row) = spawn_part(commands, colors);
+    write_acts(commands, &mut parts.foot, &screen.foot(), model, labels, colors, false);
+    let rows = &mut parts.nodes;
+    let ids = screen.parts().map(|p| StartRow::Part(PartId::of(p))).chain(screen.mods().iter().map(|m| StartRow::Mod(m.id.clone())));
+    let synced = parts.rows.sync(commands, ids, |commands, id| {
+        let (entity, row) = match id {
+            StartRow::Part(_) => {
+                let (entity, row) = spawn_part(commands, colors);
+                (entity, RowNodes::Part(row))
+            }
+            StartRow::Mod(_) => {
+                let (entity, row) = spawn_mod(commands, colors);
+                (entity, RowNodes::Mod(row))
+            }
+        };
         rows.insert(id.clone(), row);
         entity
     });
     rows.retain(|id, _| parts.rows.get(id).is_some());
     for now in screen.parts() {
-        if let Some(row) = rows.get_mut(&PartId::of(now)) {
+        if let Some(RowNodes::Part(row)) = rows.get_mut(&StartRow::Part(PartId::of(now))) {
             write_part(commands, row, now, screen, labels, colors);
         }
     }
+    for now in screen.mods() {
+        if let Some(RowNodes::Mod(row)) = rows.get_mut(&StartRow::Mod(now.id.clone())) {
+            write_mod(commands, row, now, screen, labels, colors);
+        }
+    }
+    synced.reordered
 }
 
 /// Navigation and Back, for the target screen.

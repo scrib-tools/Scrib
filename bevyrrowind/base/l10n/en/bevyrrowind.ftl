@@ -1047,7 +1047,7 @@ setup-stop = Stop
 setup-try-again = Try again
 setup-quit = Quit
 
-# The start page (sf_ui_screens start_page.rs): its buttons, its status line, how a part stands.
+# The start page (sf_ui_screens start_page.rs): its buttons, its status line, how a part stands, the mods page.
 start-play = Play
 start-prepare = Prepare
 start-cancel = Cancel
@@ -1076,6 +1076,28 @@ start-left = Left for later
 start-failed = Failed
 start-without = Missing in the game: { $what }
 start-more-failures = { $n } more
+start-mods = Mods
+start-mods-note = A mod lower in the list wins a file two mods have.
+start-no-mods = The mods folder is empty
+start-mods-changed = Changes to the mods are not saved
+start-mods-prepare = The game has to be prepared again for these mods
+start-add-mods = Add mods
+start-open-folder = Open mods folder
+start-reload = Reload
+start-undo = Undo changes
+start-save = Save
+start-save-and-play = Save and play
+start-on = On
+start-off = Off
+start-up = Up
+start-down = Down
+start-mod-new = New
+start-mod-missing = Not in the folder
+start-mod-needs = Needs: { $mods }
+start-mod-refuses = Does not run with: { $mods }
+start-mod-version = Version { $version }
+start-mod-files = Files: { $n }
+start-mod-loses = Some of its files are replaced by: { $mods }
 start-megabytes = { $n } MB
 start-gigabytes = { $n } GB
 
