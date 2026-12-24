@@ -10249,9 +10249,11 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "rayon",
+ "sf_coords",
  "sf_level",
  "sf_tunables",
  "sf_water",
+ "sf_world",
 ]
 
 [[package]]

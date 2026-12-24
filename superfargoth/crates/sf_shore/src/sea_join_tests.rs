@@ -4,8 +4,10 @@
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3, Vec2};
-use sf_coords::{WorldPos, WorldspaceId};
+use sf_coords::WorldPos;
 use sf_water::{Cascades, LocalSwell, SpectrumParams, WaterBody, WaterQuery, WaterWorld, WaveTwin, WindInput, WorldspaceWater};
+
+use sf_world::WorldspaceId;
 
 use crate::swell::{LongWaves, SeaDrive};
 
@@ -32,7 +34,7 @@ fn swell(waves: &LongWaves, t: f64, even: bool) -> LocalSwell {
     LocalSwell { at: Vec2::ZERO, ex: Vec2::X, ez: Vec2::Y, domain: SIDE, shelf: RIM, far: FAR, reach: s.reach, wave: s.wave, amp: s.amp, heading: s.heading, even }
 }
 
-/// Wave heights Hs (m) along a line off the square's side, from what the water query answers over 100 minutes: with the square's
+/// Wave heights Hs (m) along a line off the square's side, from what the water query answers over 5 hours: with the square's
 /// swell sharing the ramp by power, by height, and the open sea alone.
 fn heights(speed: f32) -> [Vec<f64>; 3] {
     let id = WorldspaceId::from("ws");
@@ -44,15 +46,17 @@ fn heights(speed: f32) -> [Vec<f64>; 3] {
     let mut world = WaterWorld::new();
     world.insert(id.clone(), water);
     let waves = waves(speed);
-    let steps = 1200;
+    let steps = 4000;
     let mut sums = [(); 3].map(|()| vec![0.0; LINE.len()]);
     for k in 0..steps {
         let t = f64::from(k) * 5.0;
+        // Another place of the open sea's repeating tile each time: at one place its waves partly stand.
+        let at = Vec2::new((k * 97 % 256) as f32, (k * 41 % 256) as f32);
         for (sums, even) in sums.iter_mut().zip([Some(true), Some(false), None]) {
-            world.get_mut(&id).expect("ws").set_local_swell(even.map(|even| Arc::new(swell(&waves, t, even))));
+            world.get_mut(&id).expect("ws").set_local_swell(even.map(|even| Arc::new(LocalSwell { at, ..swell(&waves, t, even) })));
             world.step(t);
             for (sum, off) in sums.iter_mut().zip(LINE) {
-                let h = world.sample(&id, WorldPos::from_f64(DVec3::new(f64::from(SIDE) * 0.5 + off, 0.0, 0.0))).expect("sea").height;
+                let h = world.sample(&id, WorldPos::from_f64(DVec3::new(f64::from(at.x) + f64::from(SIDE) * 0.5 + off, 0.0, f64::from(at.y)))).expect("sea").height;
                 *sum += h * h;
             }
         }
@@ -76,7 +80,8 @@ fn the_sea_keeps_its_height_from_the_square_to_the_open_water() {
         };
         eprintln!("  deepest trough: {:.0} % by power, {:.0} % by height", 100.0 * dip(&even), 100.0 * dip(&by_height));
         assert!(dip(&even) < 0.10, "{speed} m/s: a trough of {:.2}", dip(&even));
-        assert!(dip(&by_height) > dip(&even) + 0.05, "{speed} m/s: the old way has no trough: {:.2}", dip(&by_height));
+        // (In a storm the sea grows away from the square, which hides the old way's sag: compare the two half way.)
+        assert!(even[4] > 1.2 * by_height[4], "{speed} m/s, 80 m off: {:.2} m by power, {:.2} m by height", even[4], by_height[4]);
     }
 }
 

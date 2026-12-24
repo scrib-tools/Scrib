@@ -146,7 +146,7 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
     };
     let out = read(&out_buf);
     let outv = read(&vel_buf);
-    let outb = read(&break_buf);
+    let breaks = read(&break_buf);
     let mut broke = 0;
     let mut worst = 0.0f32;
     for (i, q) in queries.iter().enumerate() {
@@ -160,8 +160,8 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
             assert!(a.is_finite() && d <= 2e-4 + 2e-3 * b.abs(), "query {i} {q:?}: gpu {a} vs cpu {b}");
         }
         let [ratio, phase] = sf_water::local_swell::sea_breaking(swell.domain, swell.shelf, swell.far, swell.reach, &swell.wave, &swell.amp, [q[0], q[1]]);
-        let turn = (outb[i][1] - phase).rem_euclid(std::f32::consts::TAU);
-        assert!((outb[i][0] - ratio).abs() <= 2e-3 && turn.min(std::f32::consts::TAU - turn) <= 1e-2, "query {i} breaking: gpu {:?} vs cpu {ratio} {phase}", outb[i]);
+        let turn = (breaks[i][1] - phase).rem_euclid(std::f32::consts::TAU);
+        assert!((breaks[i][0] - ratio).abs() <= 2e-3 && turn.min(std::f32::consts::TAU - turn) <= 1e-2, "query {i} breaking: gpu {:?} vs cpu {ratio} {phase}", breaks[i]);
         broke += u32::from(ratio > 0.5);
         // The swell a step earlier: the phases shifted by omega * dt.
         let mut p = swell.clone();

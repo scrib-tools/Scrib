@@ -97,7 +97,7 @@ fn the_swash_labs_panel_binds_and_everything_is_on_at_start() {
     for name in kit.tunables() {
         assert!(store.id(name).is_some(), "{name} is not in the game's catalog");
     }
-    for name in ["shore.enabled", "shore.sand", "terrain.ground_window.enabled", "terrain.sand_look.style", "shore.swell.height", "shore.swell.period", "shore.swell.angle", "water.foam.style", "water.sea_wind_mps"] {
+    for name in ["shore.enabled", "shore.sand", "terrain.ground_window.enabled", "terrain.sand_look.style", "shore.swell.height", "shore.swell.period", "shore.swell.angle", "water.foam.style", "water.sea_wind_mps", "water.sea_even_join", "water.sea_outer_surf"] {
         assert!(kit.tunables().any(|n| n == name), "{name} row");
     }
     let camera_row = kit.sections.iter().flat_map(|s| &s.rows).any(|r| {
