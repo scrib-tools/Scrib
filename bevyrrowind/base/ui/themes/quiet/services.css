@@ -6,3 +6,9 @@
 .sf-trade-row.disabled .sf-row-value {
     color: var(--mw-dead);
 }
+
+/* The two steps beside the balance: bare signs, so the sum has the room. */
+.sf-trade-offer-less:hover,
+.sf-trade-offer-more:hover {
+    background-color: var(--quiet-hover);
+}

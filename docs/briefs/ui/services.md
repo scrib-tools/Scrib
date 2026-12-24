@@ -30,12 +30,12 @@ then the deal: what you buy with its total, what you sell with its total, the ba
 ## State
 **Lists: built** (`S/service_list.rs`, host `H/service_list_screen.rs`, words `service-*`, demo pages "service list", "empty", "fifty"). As designed, and: a row that scrolls under a
 mouse at rest does not take the focus; the words for Confirm are Learn, Travel, Repair, Buy; the condition is a bar with its percent.
-**Barter: not built.** `S/trade.rs` is still the old window with its Cancel button. The decisions for it are in "The design" above; also decided: `TradeFocus::Cancel` goes from `sf_rpg_ui`
-too, the focus falls back to Accept, `Tooltip` is no longer used there, `SplitDialog` and the drag ghost stay, both panes and `TradeBarRoot` stay drop targets. A trap: the filter
-`CentredWindow` in `mw_rpg_bevy/src/inventory_ui.rs` still names `TradeScreen`; it skips a root that is placed absolutely, as `kit::full_screen` is.
-Nobody has seen the lists in the running game.
+**Barter: built** (`S/trade.rs`, host unchanged). As designed, and: Reset stands beside Accept (beside the balance there was no room at 1280x720); `+` and right always make the sum shown
+larger, also when the player pays (before, `-` raised it); an empty side does not take the focus, and with both empty one Back leaves; hover focuses a line of the deal too.
+In a small window with large text the whole middle column scrolls. Left: a stack partly in the deal still shows the price of the whole stack (the host quotes no other);
+the host's catalogue for barter has no numbers (`stat_labels` is never set), so damage and armour do not show in the game yet; `CentredWindow` no longer names `TradeScreen`.
+Nobody has seen either screen in the running game.
 Tested: `sf_ui_screens` services, legend, ways_out, sizes, idle, roles, pad; `mw_rpg_bevy` service_list_screen, trade_screen, closed_windows, stock_words; `mw_boot_bevy` ui_theme.
-Pictures of the lists read, scaled down: every state, the empty and the fifty; no fault found. `findings.tsv` says "moves on hover" of the name at the right: nothing moves,
+Pictures of barter read, scaled down: rest, hover, long, 1280x720, 2560x1440, text-150, rest in the old look. Pictures of the lists read, scaled down: every state, the empty and the fifty; no fault found. `findings.tsv` says "moves on hover" of the name at the right: nothing moves,
 the column shows the row now under the mouse, and the words of the one before are gone. The demo's item picture shows an empty place (no such file there).
 For `menu`: the label of `kit::row` with `set_label` stood letter under letter in the pictures; here the label gets `flex_grow: 1, flex_basis: 0`. It belongs in `kit::row`; other lists may have it too.
-The wiki page has no line on these screens yet.
