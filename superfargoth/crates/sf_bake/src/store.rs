@@ -42,6 +42,8 @@ use crate::{Digest, Input, ProductKey};
 
 const TAG_RAW: u8 = 0;
 const TAG_LZ4: u8 = 1;
+/// The largest ratio an LZ4 block reaches (each length byte stands for at most 255 bytes).
+const LZ4_MOST: usize = 255; // tunables: const (format: LZ4 block format)
 
 /// The trace log's file name under the store root.
 pub(crate) const TRACE_LOG: &str = "traces.log";
@@ -163,7 +165,10 @@ impl Store {
             encoded.push(TAG_RAW);
             encoded.extend_from_slice(bytes);
         }
-        write_atomic(&self.object_path(&digest), &encoded)?;
+        let path = self.object_path(&digest);
+        // Another thread or process stored the same object first: theirs is identical by construction. Of nothing else in the store
+        // is that true, so nothing else goes on over a failed write.
+        write_atomic(&path, &encoded).or_else(|e| if path.is_file() { Ok(()) } else { Err(e) })?;
         self.objects().write().unwrap_or_else(PoisonError::into_inner).insert(digest);
         Ok(digest)
     }
@@ -195,6 +200,10 @@ impl Store {
         let encoded = fs::read(self.object_path(d)).inspect_err(|e| self.forget_lost(d, e))?;
         match encoded.split_first() {
             Some((&TAG_RAW, rest)) => Ok(rest.to_vec()),
+            // No LZ4 block grows by more than this: a damaged length must not ask for gigabytes.
+            Some((&TAG_LZ4, rest)) if rest.len() < 4 || u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize > rest.len().saturating_mul(LZ4_MOST) => {
+                Err(io::Error::new(io::ErrorKind::InvalidData, format!("object {d} has a wrong length")))
+            }
             Some((&TAG_LZ4, rest)) => {
                 lz4_flex::decompress_size_prepended(rest).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
             }
@@ -225,9 +234,21 @@ impl Store {
         })
     }
 
-    /// Reads an object and checks it still hashes to its name.
+    /// Reads an object and checks it still hashes to its name; one that cannot be decoded does not. An error: it could not be read, which
+    /// says nothing about it.
     pub fn verify(&self, d: &Digest) -> io::Result<bool> {
-        Ok(Digest::of(&self.get(d)?) == *d)
+        match retry_transient(|| self.get(d)) {
+            Ok(bytes) => Ok(Digest::of(&bytes) == *d),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Deletes the file of object `d`.
+    pub(crate) fn remove_object(&self, d: &Digest) -> io::Result<()> {
+        retry_transient(|| fs::remove_file(self.object_path(d)))?;
+        self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
+        Ok(())
     }
 
     fn trace_log(&self) -> io::Result<&RwLock<TraceLog>> {
@@ -500,11 +521,12 @@ impl TraceLog {
             write_atomic(&path, &bytes)?;
         }
         let (mut index, mut records, valid) = parse_log(&bytes);
-        if records - index.len() > index.len() {
-            // Mostly superseded records: keep the live ones only. Done before
-            // the append handle opens, so the rename never replaces an open file.
-            bytes = compacted(&bytes, &index)?;
-            write_atomic(&path, &bytes)?;
+        // Mostly superseded records: keep the live ones only. Done before
+        // the append handle opens, so the rename never replaces an open file.
+        // A log that cannot be replaced now goes on as it is: nothing in it is lost.
+        let shorter = if records - index.len() > index.len() { Some(compacted(&bytes, &index)?) } else { None };
+        if let Some(shorter) = shorter.filter(|shorter| write_atomic(&path, shorter).is_ok()) {
+            bytes = shorter;
             (index, records, _) = parse_log(&bytes);
         } else if valid < bytes.len() {
             // A torn or corrupt tail: cut it off so appends follow the last good record.
@@ -667,7 +689,7 @@ const TRANSIENT_FIRST_SLEEP: Duration = Duration::from_millis(1);
 const TRANSIENT_MAX_SLEEP: Duration = Duration::from_millis(100);
 
 /// Writes through a uniquely named temporary file and renames it into place.
-/// Both steps retry transient Windows lock errors ([`retry_transient`]).
+/// Both steps retry transient Windows lock errors ([`retry_transient`]). An error: `path` is what it was before.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().expect("store paths have a parent");
@@ -676,17 +698,5 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let file_name = path.file_name().expect("store paths have a file name").to_string_lossy();
     let tmp = dir.join(format!("{file_name}.{}-{n}.tmp", std::process::id()));
     retry_transient(|| fs::write(&tmp, bytes))?;
-    match retry_transient(|| fs::rename(&tmp, path)) {
-        Ok(()) => Ok(()),
-        // Another thread or process stored the same object first; theirs is
-        // identical by construction for objects, and newer for the rest.
-        Err(_) if path.exists() => {
-            let _ = fs::remove_file(&tmp);
-            Ok(())
-        }
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+    retry_transient(|| fs::rename(&tmp, path)).inspect_err(|_| _ = fs::remove_file(&tmp))
 }

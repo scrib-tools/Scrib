@@ -6,6 +6,11 @@ use std::io;
 
 use crate::{Digest, Manifest, Store};
 
+/// The fingerprint of no profile: a bake of it began, or its products are looked over.
+pub(crate) fn unfinished() -> Digest {
+    Digest::of(b"sf_bake: not finished")
+}
+
 fn without(fingerprint: &Digest) -> Digest {
     Digest::of(&[b"sf_bake: but for what was left ".as_slice(), &fingerprint.0].concat())
 }
@@ -24,7 +29,7 @@ impl Store {
     /// earlier bake may well be the same as this one's. The finish must be gone already ([`Store::forget_finish`]).
     pub fn save_early(&self, profile: &str, made: &Manifest, later: &[&str]) -> io::Result<usize> {
         let old = self.load_manifest(profile)?;
-        self.save_profile_fingerprint(profile, &Digest::of(b"sf_bake: not finished"))?;
+        self.save_profile_fingerprint(profile, &unfinished())?;
         let open: Vec<&str> = later.iter().copied().filter(|s| !made.products.keys().any(|k| k.step == *s)).collect();
         let mut early = made.clone();
         early.products.extend(old.products.into_iter().filter(|(k, d)| open.contains(&k.step.as_str()) && self.contains(d)));

@@ -28,6 +28,7 @@ mod digest;
 mod early;
 mod finish;
 mod handover;
+mod look_over;
 mod memo;
 mod pin;
 mod store;
@@ -36,6 +37,7 @@ pub use chains::{CHAINS_AT_ONCE, Chain, ChainTime, ChainTimes, TUNABLES, run_cha
 pub use decoded::{DecodeStats, Decoded, ProductSource};
 pub use digest::Digest;
 pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
+pub use look_over::LookedOver;
 pub use memo::{FileHashMemo, StatKey};
 pub use pin::NoInputs;
 pub use store::{GcReport, Manifest, ObjectTail, StepSize, Store};
