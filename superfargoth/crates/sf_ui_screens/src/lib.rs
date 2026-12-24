@@ -77,6 +77,7 @@ pub mod inventory;
 pub mod journal;
 pub mod keybinds;
 pub mod keyed;
+pub mod kit;
 pub mod labels;
 mod legend;
 pub mod loading;

@@ -6,8 +6,23 @@
   define(kind: "ui.theme", id: "morrowind", value: (
     name: "theme-morrowind", stylesheet: "ui/themes/morrowind/theme.css", fonts: { "body": ["Mystic Cards"] }, shows_focus: true,
   )),
-  // No small picture enlarged: plates, thin lines and drawn pages.
+  // The game's look (superfargoth/docs/specs/ui-style.md). No small picture enlarged: plates, thin lines and drawn pages. `sheets`
+  // come after `stylesheet`, in this order: the shared parts, then one file per screen.
   define(kind: "ui.theme", id: "quiet", value: (
     name: "theme-quiet", stylesheet: "ui/themes/quiet/theme.css", based_on: "morrowind", shows_focus: true, styles_loading: true,
+    sheets: [
+      "ui/themes/quiet/kit.css",
+      "ui/themes/quiet/menu.css",
+      "ui/themes/quiet/pause.css",
+      "ui/themes/quiet/options.css",
+      "ui/themes/quiet/loot.css",
+      "ui/themes/quiet/talk.css",
+      "ui/themes/quiet/services.css",
+      "ui/themes/quiet/books.css",
+      "ui/themes/quiet/creation.css",
+      "ui/themes/quiet/person.css",
+      "ui/themes/quiet/magic.css",
+      "ui/themes/quiet/hud.css",
+    ],
   )),
 ]
