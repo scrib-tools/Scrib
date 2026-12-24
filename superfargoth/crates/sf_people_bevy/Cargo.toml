@@ -41,6 +41,8 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # A made-up body for the seat test: its compiled graph names products.
 sf_bake.workspace = true
+# Which worldspace is active: the physics of the errand tests asks.
+sf_world_bevy.workspace = true
 
 [lints]
 workspace = true

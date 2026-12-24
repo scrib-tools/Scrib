@@ -1,6 +1,6 @@
 //! A game with no wander and no fights: a made-up [`Person`] takes a made-up box to a place, then hands it to another one,
-//! with the engine's hosts alone ([`add`] over [`Person`] and [`NoOrder`], [`crate::npc_hold::add`]). No navmesh, no
-//! object-use data: everything is in reach, and the box is carried by its carrier only.
+//! with the engine's hosts alone ([`add`] over [`Person`] and [`NoOrder`], [`crate::npc_hold::add`]). No navmesh:
+//! everything is in reach. The box's class has a carry and no clips, so it is set down at once.
 
 use std::time::Duration;
 
@@ -10,14 +10,25 @@ use bevy_transform::components::Transform;
 use sf_controller::MoverParams;
 use sf_controller_bevy::MoveIntent;
 use sf_ids::{ActorKey, GameInstant};
-use sf_interaction_bevy::InteractionPlugin;
+use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
+use sf_interaction_bevy::sf_interaction::Frame;
+use sf_interaction_bevy::{HolderBones, InteractionPlugin, ObjectUseSystems, rebuild_interaction_data, rebuild_object_use_data};
 use sf_physics_bevy::PhysicsPlugin;
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, HolderLimits, ShapeRef};
-use sf_world::WorldspaceId;
+use sf_records::{RecordDb, RecordFormat, apply_record_file};
+use sf_world::{RecordRef, WorldspaceId};
+use sf_world_bevy::ActiveWorldspace;
 
 use super::*;
 
 const BOX: PlacementId = PlacementId(1);
+const RECORDS: &str = r#"[
+    define(kind: "sf.anim.hand_frame", id: "humanoid", value: (left_bone: "l", right_bone: "r")),
+    define(kind: "sf.interact.prop_class", id: "box", value: (keypoints: { "body": "centre" })),
+    define(kind: "sf.interact.use", id: "box.carry", value: (grips: { "main": (at: "body") }, clips: "use.carry.box")),
+    define(kind: "sf.interact.def", id: "use/box", value: (prop_class: "box")),
+    define(kind: "sf.interact.bind", id: "use/boxes", value: (match: (prefix: "box"), def: "use/box")),
+]"#;
 
 fn room() -> WorldspaceId {
     WorldspaceId::new("made-up room")
@@ -26,19 +37,36 @@ fn room() -> WorldspaceId {
 #[derive(Resource, Default)]
 struct Ended(Vec<ErrandDone>);
 
+/// The hands at a fixed pose: nothing is drawn here.
+fn bones(mut bodies: Query<&mut HolderBones>) {
+    for mut b in &mut bodies {
+        for name in ["l", "r"] {
+            b.0.insert(name.into(), Frame { translation: Vec3::new(0.3, 1.0, 0.4), rotation: Quat::IDENTITY });
+        }
+    }
+}
+
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins((bevy_time::TimePlugin, PhysicsPlugin::default(), InteractionPlugin))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(GameClock::new(GameInstant(0), 1.0))
+        .insert_resource(ActiveWorldspace(Some(room())))
         .init_resource::<Ended>()
         .add_systems(Update, |mut done: MessageReader<ErrandDone>, mut ended: ResMut<Ended>| ended.0.extend(done.read().copied()));
     crate::npc_hold::add(&mut app);
     add::<Person, NoOrder>(&mut app);
+    app.add_systems(Update, bones.after(crate::npc_hold::link).before(ObjectUseSystems::Step));
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let source = db.add_source("made up", &[]);
+    let read = apply_record_file(&mut db, source, RECORDS, RecordFormat::Ron).expect("parses");
+    assert!(read.errors.is_empty(), "{:?}", read.errors);
+    rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
+    rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     let floor = BodyDesc::new(BodyKind::Fixed, at(Vec3::NEG_Y * 0.5), ShapeRef::Box(Vec3::new(10.0, 0.5, 10.0)), Layer::STATIC);
     app.world_mut().resource_mut::<Physics>().insert(&room(), &floor);
-    app.world_mut().resource_mut::<Physics>().worlds.set_active(Some(room()));
     app
 }
 
@@ -58,7 +86,7 @@ fn a_box(app: &mut App, p: Vec3) -> Entity {
     desc.mass = Some(2.0);
     let body = app.world_mut().resource_mut::<Physics>().insert(&room(), &desc);
     app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&room(), BOX, body);
-    app.world_mut().spawn((ItemPivot { worldspace: room(), id: BOX, origin: WorldPos::ORIGIN }, Transform::default())).id()
+    app.world_mut().spawn((ItemPivot { worldspace: room(), id: BOX, origin: WorldPos::ORIGIN }, ItemBase { base: RecordRef::new("THING", "box"), model: None }, Transform::default())).id()
 }
 
 fn lies(app: &App) -> Vec3 {

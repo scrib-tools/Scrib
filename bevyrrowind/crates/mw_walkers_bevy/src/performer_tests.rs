@@ -92,8 +92,8 @@ fn the_hosts_run_in_the_documented_order() {
     assert!(before(slot_use::drive_slot_uses::<Walker, WalkerActivity>, ask_slots));
     assert!(before(ask_slots, lamp_round::drive_lamp_uses));
     assert!(before(lamp_round::drive_lamp_uses, errand::start_errands));
-    assert!(before(errand::start_errands, errand::drive_errands::<crate::walkers::Walker, crate::reaction::Reaction>));
-    assert!(before(errand::drive_errands::<crate::walkers::Walker, crate::reaction::Reaction>, HostSystems::Gesture));
+    assert!(before(errand::start_errands, errand::drive_errands::<Walker, crate::reaction::Reaction>));
+    assert!(before(errand::drive_errands::<Walker, crate::reaction::Reaction>, HostSystems::Gesture));
     assert!(before(HostSystems::Gesture, super::drive));
     assert!(!before(super::drive, ask_slots), "the check tells an order from none");
 }
