@@ -70,6 +70,7 @@ pub mod compose_screen;
 pub mod container;
 pub mod craft_screen;
 pub mod dialogue;
+mod feel;
 pub mod hud;
 pub mod hud_edit;
 mod hud_layouts;
@@ -91,6 +92,7 @@ pub mod quest_line;
 pub mod death_screen;
 pub mod rest_screen;
 pub mod level_up_screen;
+pub mod reading;
 pub mod replies;
 pub mod saveload;
 pub mod service_list;
@@ -156,6 +158,7 @@ pub use container::{
 };
 pub use craft_screen::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
+pub use feel::ScreenBody;
 pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use hud_edit::{HudEditBox, HudEditNodes, HudEditPart, HudEditScreen, HudEditStop};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
@@ -453,6 +456,15 @@ impl Plugin for SfScreensPlugin {
                 )
                     .before(ScreenSystems::Spawn))
             .add_observer(legend::press_hint)
+            .init_resource::<feel::Told>()
+            .add_observer(feel::on_press)
+            .add_observer(feel::on_click_off)
+            .add_systems(
+                Update,
+                (feel::tell_moves.run_if(feel::moved), feel::tell_opened.run_if(any_match_filter::<Added<ScreenBody>>))
+                    .after(ScreenSystems::Sync)
+                    .before(sf_ui_bevy::motion::UiMotionSystems),
+            )
             // The stack as it stands after every Update system. Not in PostUpdate: a node that comes after the sheet was applied and before the
             // frame ends has no computed style yet, and bevy_flair asserts that it has.
             .add_systems(Last, legend::sync_legend)

@@ -12,7 +12,7 @@
 //!   never block it) for line of sight. Lines are paced from their text length: Morrowind gives
 //!   no voice length to the host, and the showcase lines are text only.
 //! - **Out.** Per line, [`ExchangeLine`]; for the host player in `heard`, the speaker's name and
-//!   the line (macros expanded) as a toast, the way barks show. `Learn` effects of a first
+//!   the line (macros expanded) as a subtitle, the way barks show. `Learn` effects of a first
 //!   hearing run as `AddTopic` for that player. A bark that cuts a held line cancels its exchange
 //!   (`run_barks`, `BarkTick::cut_held`).
 
@@ -37,7 +37,7 @@ use sf_rpg::exchange::{self as x, ChatCue, ExchangeHost, ExchangeLine, ExchangeP
 use sf_rpg::rules::{DialogueEffect, DialogueMemory, DialogueTick, LineRef, secs_to_ticks};
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
-use sf_ui_bevy::Toasts;
+use sf_ui_bevy::Subtitles;
 use sf_world_bevy::WorldPosOf;
 use smallvec::SmallVec;
 
@@ -324,7 +324,7 @@ pub(super) fn run_exchanges(
     mut cues: MessageReader<ChatCue>,
     sheets: DialogueSheets,
     mut out: MessageWriter<ExchangeLine>,
-    mut toasts: Option<ResMut<Toasts>>,
+    mut subtitles: Option<ResMut<Subtitles>>,
 ) {
     let now = *state.tick;
     let params = state.settings.params(fixed_hz(&state.fixed));
@@ -361,9 +361,9 @@ pub(super) fn run_exchanges(
     for line in tick.lines {
         if line.heard.contains(&PlayerId::HOST)
             && let Some(subtitle) = rpg.exchange_subtitle(&line, PlayerId::HOST, &sheets)
-            && let Some(toasts) = toasts.as_deref_mut()
+            && let Some(subtitles) = subtitles.as_deref_mut()
         {
-            toasts.push(subtitle);
+            subtitles.push(subtitle);
         }
         out.write(line);
     }

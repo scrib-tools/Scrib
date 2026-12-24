@@ -20,7 +20,7 @@ use sf_records::RecordDb;
 use sf_rpg::exchange::{ExchangeLine, ExchangeRunner};
 use sf_rpg::rules::DialogueEffect;
 use sf_rpg::{ActorKey, PlayerId};
-use sf_ui_bevy::Toasts;
+use sf_ui_bevy::Subtitles;
 use tes3::esp::{Dialogue, Npc};
 
 use super::{LAB_CHAT_PAIR, LAB_CHATS};
@@ -107,7 +107,7 @@ fn app(db: Arc<RecordDb>, player_m: f32) -> (App, [ActorKey; 2]) {
     });
     let body = Transform::from_xyz(-player_m, 0.0, 0.0);
     app.world_mut().spawn((PlayerBody, body, GlobalTransform::from(body)));
-    app.init_resource::<Toasts>().init_resource::<Seen>().insert_resource(rpg).add_systems(Update, see);
+    app.init_resource::<Subtitles>().init_resource::<Seen>().insert_resource(rpg).add_systems(Update, see);
     app.update();
     (app, pair)
 }
@@ -127,7 +127,7 @@ fn chat(app: &mut App) -> Vec<ExchangeLine> {
 }
 
 fn pair_toasts(app: &App) -> Vec<String> {
-    let toasts = app.world().resource::<Toasts>();
+    let toasts = app.world().resource::<Subtitles>();
     toasts.queue().visible().iter().map(|t| t.text.clone()).filter(|t| t.starts_with("Fargoth") || t.starts_with("Hrisskar")).collect()
 }
 

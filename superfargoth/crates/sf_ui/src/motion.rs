@@ -30,6 +30,11 @@ motion_tunable!(/// How far a dropped part falls.
 motion_tunable!(/// The fade that stands in for every movement with reduced motion.
     REDUCED_FADE_S, "ui.motion.reduced_fade_s", 0.1, 0.0, 0.5, Unit::Seconds, "Seconds of the short fade that replaces interface movement when reduced motion is on");
 
+motion_tunable!(/// Seconds a screen takes to come in; the spec's upper bound is 0.2.
+    OPEN_S, "ui.screen.open_s", 0.15, 0.0, 0.2, Unit::Seconds, "Seconds a full screen's content takes to come in");
+motion_tunable!(/// How far below its place a screen's content starts.
+    OPEN_PX, "ui.screen.open_px", 16.0, 0.0, 80.0, Unit::Pixels, "How far below its place a full screen's content starts when it comes in, in pixels");
+
 /// The player's reduced-motion option.
 pub const REDUCE: Def<bool> = def!(bool "ui.motion.reduce" = false)
     .help("Interface parts fade briefly instead of moving")
@@ -39,7 +44,7 @@ pub const REDUCE: Def<bool> = def!(bool "ui.motion.reduce" = false)
     .lifetime(Lifetime::Live);
 
 /// Every tunable of the motion verbs.
-pub const MOTION_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&OVERSHOOT, &POP, &SHAKE_PX, &FALL_PX, &REDUCED_FADE_S, &REDUCE];
+pub const MOTION_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&OVERSHOOT, &POP, &SHAKE_PX, &FALL_PX, &REDUCED_FADE_S, &OPEN_S, &OPEN_PX, &REDUCE];
 
 /// Record kind of [`FeelDef`].
 pub const FEEL_KIND: &str = "ui.feel";
@@ -146,6 +151,8 @@ pub struct MotionStyle {
     pub shake_px: f32,
     pub fall_px: f32,
     pub reduced_fade_s: f32,
+    /// How far below its place a screen's content starts.
+    pub open_px: f32,
     pub reduce: bool,
 }
 
@@ -157,6 +164,7 @@ impl Default for MotionStyle {
             shake_px: SHAKE_PX.default_value(),
             fall_px: FALL_PX.default_value(),
             reduced_fade_s: REDUCED_FADE_S.default_value(),
+            open_px: OPEN_PX.default_value(),
             reduce: REDUCE.default_value(),
         }
     }

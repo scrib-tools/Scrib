@@ -20,12 +20,15 @@ use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
-use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui::{Align, Block, PageView, Paragraph, RichDoc, RunStyle};
+use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, RichReader, ScreenStackRes, Subtitles, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
+use crate::journal::{JournalIntent, JournalPanel};
+use crate::reading::{Paper, spawn_reading};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
@@ -51,6 +54,7 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
   define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
+  define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -217,9 +221,15 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "dialogue persuade", open: dialogue_persuade },
     SizeCase { name: "dialogue choice", open: dialogue_choice },
     SizeCase { name: "journal", open: journal },
+    SizeCase { name: "journal quests", open: |w, long| journal_list(w, long, JournalPanel::Quests) },
+    SizeCase { name: "journal topics", open: |w, long| journal_list(w, long, JournalPanel::Topics) },
+    SizeCase { name: "book", open: |w, long| reading(w, long, Paper::Book, 12) },
+    SizeCase { name: "note", open: |w, long| reading(w, long, Paper::Sheet, 1) },
+    SizeCase { name: "note long", open: |w, long| reading(w, long, Paper::Sheet, 9) },
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
+    SizeCase { name: "container count", open: container_count },
     SizeCase { name: "trade", open: trade },
     SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
     SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
@@ -383,6 +393,35 @@ fn journal(w: &mut World, long: bool) -> Entity {
     open(w, "journal", JournalUi::new(JournalScreen::new(Alphabet::default(), 2, JournalSeen::default())))
 }
 
+fn journal_list(w: &mut World, long: bool, panel: JournalPanel) -> Entity {
+    let root = journal(w, long);
+    w.get_mut::<JournalUi>(root).expect("the journal just opened").request(JournalIntent::Panel(panel));
+    root
+}
+
+/// A text one could take, with a title and this many paragraphs.
+fn reading(w: &mut World, long: bool, paper: Paper, paragraphs: usize) -> Entity {
+    let mut doc = RichDoc::default();
+    let mut write = |words: String, size: f32, align: Align| {
+        let mut p = Paragraph::new(align);
+        p.push_text(&words, &RunStyle { size, ..RunStyle::default() });
+        doc.push(Block::Paragraph(p));
+    };
+    write(name(long, 0, "On the keeping of ferries"), 1.5, Align::Center);
+    for i in 0..paragraphs {
+        write(pick(long && i == 0, description().trim_end(), LONG_WORD), 1.0, Align::Start);
+    }
+    let view = if paper == Paper::Book { PageView::Spread } else { PageView::Single };
+    let reader = RichReader::book(doc).with_view(view).takeable(true);
+    let colors = w.resource::<crate::ScreenColors>().clone();
+    let root = spawn_reading(&mut w.commands(), "reading", paper, reader, &colors);
+    w.flush();
+    let registry = w.remove_resource::<UiRegistryRes>().expect("the table's registry");
+    w.resource_mut::<ScreenStackRes>().0.push(&registry.0, "reading").expect("a screen of the table's registry");
+    w.insert_resource(registry);
+    root
+}
+
 /// Things with an everyday or a long name, some of each kind and one stack of several.
 fn bag(w: &mut World, long: bool) -> DemoInventory {
     let mut bag = DemoInventory::new(12);
@@ -454,11 +493,22 @@ fn container(w: &mut World, long: bool) -> Entity {
     open(w, "container", screen)
 }
 
+/// The amount box over the chest: three of a stack of three.
+fn container_count(w: &mut World, long: bool) -> Entity {
+    let root = container(w, long);
+    let mut screen = w.get_mut::<crate::ContainerScreen>(root).expect("the chest's screen");
+    let (stack, row) = screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).expect("a stack of several");
+    let (stack, all) = (*stack, row.stack.count);
+    screen.count = QuantityPicker::new(1, all, all).map(|p| (crate::ContainerSide::Container, stack, p));
+    root
+}
+
 fn trade(w: &mut World, long: bool) -> Entity {
     let mut bag = bag(w, long);
     let _ = bag.loadout.add(id("gold"), 100, Attrs::new());
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
-    let mut view = TradeView::new(SessionId(4), DemoContainer::default().view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
+    let chest = DemoContainer::default();
+    let mut view = TradeView::new(SessionId(4), chest.view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
         // The last thing of each side is not traded.
@@ -475,7 +525,20 @@ fn trade(w: &mut World, long: bool) -> Entity {
         lines.push(TradeLine { side, source: view.pane(pane).holder(), stack, item, attrs: Attrs::new(), count, price });
     }
     view.apply_event(&ServiceEventKind::TradeQuoted { session: SessionId(4), lines, merchant_offer: -5, balance: -5 });
-    open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
+    open(w, "container", compared(TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)), &chest, &bag))
+}
+
+/// `screen` on the first of the trader's things that can be worn, compared with what the player wears.
+fn compared(mut screen: TradeScreen, chest: &DemoContainer, bag: &DemoInventory) -> TradeScreen {
+    let theirs = TradePane::Provider;
+    let shown = screen.view.shown(theirs);
+    let [goods, mine] = [theirs, TradePane::Player].map(|pane| screen.view.pane(pane));
+    let compare = shown.into_iter().find_map(|stack| goods.compare_with(stack, &chest.loadout, mine, &bag.loadout, &bag.equip, &bag.catalog));
+    if let Some(compare) = compare {
+        screen.view.focus_row(theirs, compare.candidate);
+        screen.compare = Some((theirs, compare));
+    }
+    screen.with_data(bag_data())
 }
 
 /// Something to mend, to learn, a way to go, something too dear, over again up to `rows`.
@@ -1134,6 +1197,7 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.target = Some(name(long, 0, "Door"));
         prompt.rows = (0..4).map(|i| name(long, i, "Bread")).collect();
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
+        prompt.highlight = Some(1);
     }
     w.insert_resource(view);
     reply_panel(w, long);
@@ -1141,6 +1205,10 @@ fn hud(w: &mut World, long: bool) -> Entity {
     toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
     toasts.push(pick(long, "The bell rings", &description()));
     toasts.push(name(long, 2, "Taken"));
+    let mut subtitles = w.resource_mut::<Subtitles>();
+    let config = sf_ui::ToastConfig { fade_in: 0.0, ..*subtitles.config() };
+    subtitles.set_config(config);
+    subtitles.push(pick(long, "Mind the step, it is wet.", &description()));
     open(w, "hud", HudScreen)
 }
 
