@@ -263,8 +263,8 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   what the ring knew of each (`PathReply::near_end`). One of them `Building` makes it "not yet":
   `NavCorridor::awaits_tiles()`, with `failed` left unset, so everyone who gives up on `failed` waits by itself; whoever
   gives up on `falls_short` asks `awaits_tiles` (activities, chases); an executor's `MoveTo` (wander, schedule, directive)
-  is told `NavMoveState::Waiting` while it stands there (`stands_for_tiles`; not on the way, where something else holds it
-  up), which stops its stuck timer. Hosts with runners of their own ask the same `sf_ai_bevy::nav_move_state`. A tile that came in while the search ran counts as
+  is told `NavMoveState::Waiting` while it stands there (`stands_for_tiles`: within `ai.nav.corridor.wait_queue_m`, 4 m, of
+  the end, since others may stand before it; not farther back, where something else holds it up), which stops its stuck timer. Hosts with runners of their own ask the same `sf_ai_bevy::nav_move_state`. A tile that came in while the search ran counts as
   `Building` in the reply (`NavCoverage::came_in`); a request taken back in flight compares the last answer anew. A change of a listed tile asks again, at once
   for one that was being built, else at the end of the path; a change elsewhere (the only way round may lead over it) asks
   again on the walker's own tick of every `ai.nav.corridor.far_retry_s` (10 s, Guess, 1-600; the tick from its key, so a

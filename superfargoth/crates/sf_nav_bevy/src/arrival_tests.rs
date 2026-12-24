@@ -230,6 +230,12 @@ fn a_zero_never_waits_and_without_a_cover_nothing_runs() {
             rig.frame();
         }
         assert!(!rig.app.world().is_resource_changed::<NavArrival>() && !rig.app.world().is_resource_changed::<RevealHolds>());
+        // What began under the cover ends; then the usual pace.
+        shop.set(|d| d.held = [4, 5, 6].into());
+        rig.until("the near ones", |app| resident(app) == [0, 1, 2, 3]);
+        for _ in 0..30 {
+            rig.frame();
+        }
         assert_eq!(rig.stats().building, 1, "the usual pace");
         shop.release();
     }
