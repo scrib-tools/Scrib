@@ -1,7 +1,14 @@
 //! The screens that show a list, with nothing in it, one thing and fifty: for pictures. Not in the tables of the clip tests, which open each screen
 //! once per size already; a screen whose own row has these amounts (`list`, `service list`) is not repeated here.
 
-use super::*;
+use bevy_ecs::prelude::*;
+use sf_rpg::RecordId;
+use sf_rpg::service::{Currency, MerchantMoney, SessionId, TradeConfig};
+use sf_rpg_ui::{TradePane, TradeView};
+
+use super::super::{DemoContainer, DemoInventory, id, open_dialogue, topic_name, world};
+use super::{SizeCase, container, full_view, journal, open, saveload, trade};
+use crate::{DialogueScreen, InventoryLayout, InventoryScreen, SaveEntryView, SaveLoadMode, SaveLoadScreen, TradeScreen};
 
 /// Named `<screen> <amount>`, so that a part of the name finds a screen with its amounts.
 pub const AMOUNTS: &[SizeCase] = &[
@@ -31,7 +38,7 @@ pub const AMOUNTS: &[SizeCase] = &[
 fn talk_of(w: &mut World, count: usize) -> Entity {
     let mut demo = world(0, 0);
     let (talk, mut view) = open_dialogue(&mut demo.world);
-    let topics: Vec<RecordId> = (0..count).map(|i| id(&super::super::topic_name(i))).collect();
+    let topics: Vec<RecordId> = (0..count).map(|i| id(&topic_name(i))).collect();
     let mut db = sf_rpg::DialogueDb::new();
     for t in &topics {
         db.insert_topic(t.clone(), sf_rpg::TopicEntry { kind: sf_rpg::TopicKind::Conversation, name: t.as_str().into(), responses: Vec::new() });
