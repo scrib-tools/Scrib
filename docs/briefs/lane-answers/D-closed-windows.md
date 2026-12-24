@@ -5,18 +5,19 @@ Goal: one condition per group instead of an early return in each system. Count t
 Order of work: recharge, alchemy, self-repair, trade with service list, the shared answers, the dialogue chain last.
 
 ## Built (2026-12-24)
-Recharge, alchemy, self-repair, trade, service list, spellmaking: sets in `window_work.rs` (`WindowWork`), conditions `at_work` (and `asked` in
-`spellmaking.rs`) beside each window. Systems of the crate that run in an idle frame of `Update`, whole crate headless: 140 before, 135 recharge, 129 alchemy,
-124 self-repair, 119 trade and list, 113 spellmaking. `dialogue/closed_windows_tests.rs` counts them and pins the frame of opening, answer and closing;
-a new window adds its set and its number of systems to `members`.
+Recharge, alchemy, self-repair, trade, service list, spellmaking, level up, rest, reading: sets in `window_work.rs` (`WindowWork`), conditions
+`at_work` (also `asked`, `answered`) beside each window. Systems of the crate that run in an idle frame of `Update`, whole crate headless: 140 before,
+135 recharge, 129 alchemy, 124 self-repair, 119 trade and list, 113 spellmaking, 111 level up, 107 rest, 104 reading.
+`dialogue/closed_windows_tests.rs` counts them and pins the frame of opening, answer and closing; a new window adds its set and its number of systems
+to `members`.
 
-**Left, in this order.** The tests for the first three are there and pass on the ungated code.
-- Level up: `(host_level_up, apply_choice)`: a `LevelUpScreen`, `LevelUpScreenEvent`, `LevelUpChosen`.
-- Rest: `(hours_line, host_rest)`: a `RestScreen`, `RestScreenEvent`. `(ask_rest, open_rest)`: `RestRequested`, `UseScreenAsked`, `RestOpen`, `rpg.script_uses.rest`,
-  in the place of `resource_exists::<UiRegistryRes>`; the pause menu writes `RestOpen` after Input, so it is read a frame later as today.
-  `apply_pending_rest` (exclusive; runs only without a `FadeTransition`, so not in the game): `RestPending`.
-- Reading: `(request_reads, open_text)`: `UseApproved`, `ReadOpen`; `host_reading` by itself: `ReaderEvent`. Teaching (`teach`, `FixedUpdate`) not looked at.
-- Then the shared answers and the dialogue chain, as below. `spellmaking::offer` stays: it carries a switch into `Rpg`.
+- Rest and reading have two sets each, since the screens' input lies between asking and answering. The pause menu and the bag write their
+  request after Input: it is read a frame later, as before (a test holds it).
+- `teach` (`FixedUpdate`) runs while a `BookOpened` is in its buffer, not on a reader: it leaves the message unread while no player stands.
+  40 systems of `FixedUpdate` ran in 100 idle frames before, 39 after, the framework's counted in.
+
+**Left:** the shared answers, then the dialogue chain, as below. Leave: `level_up::{track_ready, cue}` (the HUD mark), `apply_pending_rest` (exclusive; runs
+only without a `FadeTransition`, so not in the game), `spellmaking::offer` (it carries a switch into `Rpg`).
 
 ## Bevy 0.20
 - `and_then` / `or_else` short-circuit, `and_eager` / `or_eager` do not. `run_if` on a tuple is evaluated once, just before its first system.
@@ -34,11 +35,11 @@ a new window adds its set and its number of systems to `members`.
 | Service list | its list or screen | `ServiceEventMessage` | `(list_events, close_list)`, may share trade's condition; bodies not read |
 | Spellmaking | `Rpg::making` or its screen | `SpellmakingRequest`, `ServiceEventMessage` | several order points; a test holds the order of `open` |
 | Level up | a `LevelUpScreen` | `LevelUpScreenEvent`, `LevelUpChosen` | `(host_level_up, apply_choice)`; `track_ready` and `cue` drive the HUD mark: leave them |
-| Rest | a `RestScreen` | `RestScreenEvent` | `(hours_line, host_rest)`; `ask_rest` also looks at `rpg.script_uses.rest`; `apply_pending_rest` is exclusive: `RestPending` |
-| Reading | an `OpenText` | `UseApproved`, `ReadOpen` | |
+| Rest | a `RestScreen` | `RestScreenEvent` | `(hours_line, host_rest)`; what asks: `RestRequested`, `UseScreenAsked`, `RestOpen`, `rpg.script_uses.rest` |
+| Reading | never by itself | `UseApproved`, `ReadOpen`; `ReaderEvent` for the answer | an open page that says nothing needs nothing |
 | Dialogue chain (`dialogue.rs`) | `ActiveTalk`, or it was there at the last look | `DialogueRequestEvent` | below |
 
-Shared answers: `forward` of alchemy, self-repair and spellmaking, `magic_window::pick`, `host_rest`, `host_reading`, `host_list`, `host_trade` only read what a
+Shared answers: `forward` of alchemy, self-repair and spellmaking, `magic_window::pick`, `host_list`, `host_trade` (`host_rest` and `host_reading` are done) only read what a
 screen's Input wrote. One set, configured once: a screen on a layer other than the HUD, or `stack.0.version()` moved since the last look.
 `follow` and `refresh` do not belong in it: a window pushed later in the frame would be filled one frame late. `host_trade` also requotes.
 
