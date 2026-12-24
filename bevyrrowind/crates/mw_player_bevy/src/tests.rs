@@ -463,28 +463,15 @@ fn rebinds_and_press_modes_round_trip_through_the_profile_file() {
     assert!(restarted.conflicts().is_empty(), "defaults conflict: {:?}", restarted.conflicts());
 }
 
-/// S4-a (physics-fix-plan.md slice 2): a body restored 1.5 m above a floor whose cell activates
-/// frames later holds still while gated (a witness without the gate falls through the missing
-/// floor), then lands on it. Sanity only: no NaN, not below the floor top.
-#[test]
-fn arrival_waits_for_the_floor_cell_then_lands() {
-    use sf_world::{
-        Anchor, AnchorId, AnchorRole, IndexParams, Location, ModelInfo, Placement, PlacementClass, PlacementFlags, RecordRef, Scheduler,
-        Stage, StageStep, TickInput, build_directory, build_pages,
-    };
+/// A world whose scheduler knows the cell of `at` (a floor lies there) and has not activated it.
+pub(crate) fn knows_the_cell_of(ws: &WorldspaceId, at: WorldPos) -> sf_world_bevy::Streaming {
+    use sf_world::{IndexParams, ModelInfo, Placement, PlacementClass, PlacementFlags, RecordRef, Scheduler, build_directory, build_pages};
     use sf_world_bevy::{Streaming, StreamingConfig};
-
-    let ws = WorldspaceId::new("test");
-    let level = Level::parse(&LEVEL).expect("flat-slopes parses");
-    let floor_y = 0.0;
-    let (mut app, player) = app(60);
-    let above = pos(level.spawn("start").unwrap().at + Vec3::Y * 1.5);
-    // The floor's cell: a scheduler that knows it, not yet activated; no collision yet.
     let floor = Placement {
         id: PlacementId(1),
         base: RecordRef::new("TEST", "floor"),
         model: Some(sf_vfs::VfsPath::new("floor.nif").unwrap()),
-        transform: WorldTransform { pos: above, ..WorldTransform::IDENTITY },
+        transform: WorldTransform { pos: at, ..WorldTransform::IDENTITY },
         class: PlacementClass::Static,
         flags: PlacementFlags::empty(),
     };
@@ -495,6 +482,24 @@ fn arrival_waits_for_the_floor_cell_then_lands() {
     let mut scheduler = Scheduler::new(StreamingConfig::default().scheduler);
     assert!(scheduler.add_worldspace(build_directory(ws.clone(), &params, &pages), None));
     *streaming.scheduler_mut() = scheduler;
+    streaming
+}
+
+/// S4-a (physics-fix-plan.md slice 2): a body restored 1.5 m above a floor whose cell activates
+/// frames later holds still while gated (a witness without the gate falls through the missing
+/// floor), then lands on it. Sanity only: no NaN, not below the floor top.
+#[test]
+fn arrival_waits_for_the_floor_cell_then_lands() {
+    use sf_world::{Anchor, AnchorId, AnchorRole, Location, Stage, StageStep, TickInput};
+    use sf_world_bevy::Streaming;
+
+    let ws = WorldspaceId::new("test");
+    let level = Level::parse(&LEVEL).expect("flat-slopes parses");
+    let floor_y = 0.0;
+    let (mut app, player) = app(60);
+    let above = pos(level.spawn("start").unwrap().at + Vec3::Y * 1.5);
+    // No collision yet.
+    let streaming = knows_the_cell_of(&ws, above);
     app.insert_resource(Statics(StaticWorld::new(WorldPos::ORIGIN)))
         .insert_resource(streaming)
         .insert_resource(PhysicsStreaming::default())

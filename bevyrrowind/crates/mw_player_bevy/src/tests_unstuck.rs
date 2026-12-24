@@ -33,38 +33,77 @@ fn mesh(hole: impl Fn(f32, f32) -> bool) -> NavMeshes {
     NavMeshes(Box::new(nav))
 }
 
-/// The place's boxes moved by `by`, the player at `at` + `by`; pressed once, one frame.
+/// The player at `at` + `by` among the boxes moved by `by`; nothing pressed yet.
+struct Place {
+    app: App,
+    player: Entity,
+    by: Vec3,
+}
+
+impl Place {
+    fn new(list: Boxes, at: Vec3, by: Vec3, nav: Option<NavMeshes>) -> Self {
+        let ws = WorldspaceId::new("test");
+        let mut physics = Physics::default();
+        for (c, half) in list {
+            physics.insert(&ws, &sf_physics::BodyDesc::fixed(WorldTransform::from_pos(pos(*c + by)), ShapeRef::Box(*half), Layer::STATIC));
+        }
+        physics.worlds.set_active(Some(ws.clone()));
+        physics.world_mut(&ws).expect("world").refresh_queries();
+        let mut app = App::new();
+        app.insert_resource(physics)
+            .insert_resource(ActiveWorldspace(Some(ws)))
+            .init_resource::<Time<Real>>()
+            .init_resource::<ArrivalSpot>();
+        app.add_plugins(sf_console_bevy::sf_tunables_bevy::TunablesPlugin);
+        app.add_message::<FreePlayer>();
+        sf_nav_bevy::free_place::add(&mut app);
+        app.add_systems(Update, unstuck::free_player);
+        if let Some(nav) = nav {
+            app.insert_resource(nav);
+        }
+        let start = pos(at + by);
+        let character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+        let body = ActionBody::new(Locomotion::new(start, 0.0), feel::mover_params(), WorldPos::ORIGIN);
+        let player = app.world_mut().spawn((PlayerBody, body, character)).id();
+        app.insert_resource(PlayerMode { on: true, paused: false, body: Some(player), last_ground: Some(start) });
+        Self { app, player, by }
+    }
+
+    fn came_in(&mut self, at: Vec3) {
+        self.app.world_mut().resource_mut::<ArrivalSpot>().0 = Some((pos(at + self.by), 0.0));
+    }
+
+    fn at(&self) -> Vec3 {
+        WorldPos::ORIGIN.delta_f32(self.app.world().get::<ActionBody>(self.player).unwrap().loco.position) - self.by
+    }
+
+    /// One press, one frame: where the body was put, if it was.
+    fn press(&mut self) -> Option<Vec3> {
+        let before = self.at();
+        self.app.world_mut().entity_mut(self.player).remove::<AwaitingGround>();
+        self.app.world_mut().write_message(FreePlayer);
+        self.app.update();
+        let moved = self.app.world().get::<AwaitingGround>(self.player).is_some();
+        assert_eq!(moved, (self.at() - before).length() > 1e-3);
+        moved.then(|| self.at())
+    }
+
+    fn wait(&mut self, secs: f32) {
+        self.app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_secs_f32(secs));
+    }
+
+    fn state(&mut self) -> Mut<'_, ActionCharacter> {
+        self.app.world_mut().get_mut::<ActionCharacter>(self.player).unwrap()
+    }
+}
+
+/// [`Place`], pressed once.
 fn freed(list: Boxes, at: Vec3, by: Vec3, nav: Option<NavMeshes>, set: impl FnOnce(&mut App)) -> Option<Vec3> {
-    let ws = WorldspaceId::new("test");
-    let mut physics = Physics::default();
-    for (c, half) in list {
-        physics.insert(&ws, &sf_physics::BodyDesc::fixed(WorldTransform::from_pos(pos(*c + by)), ShapeRef::Box(*half), Layer::STATIC));
-    }
-    physics.worlds.set_active(Some(ws.clone()));
-    physics.world_mut(&ws).expect("world").refresh_queries();
-    let mut app = App::new();
-    app.insert_resource(physics)
-        .insert_resource(ActiveWorldspace(Some(ws)))
-        .init_resource::<ArrivalSpot>();
-    app.add_plugins(sf_console_bevy::sf_tunables_bevy::TunablesPlugin);
-    app.add_message::<FreePlayer>();
-    sf_nav_bevy::free_place::add(&mut app);
-    app.add_systems(Update, unstuck::free_player);
-    if let Some(nav) = nav {
-        app.insert_resource(nav);
-    }
-    let start = pos(at + by);
-    let player = app.world_mut().spawn((PlayerBody, ActionBody::new(Locomotion::new(start, 0.0), feel::mover_params(), WorldPos::ORIGIN))).id();
-    app.insert_resource(PlayerMode { on: true, paused: false, body: Some(player), last_ground: Some(start) });
-    set(&mut app);
-    app.update();
-    assert!(app.world().get::<AwaitingGround>(player).is_none(), "nobody asked");
-    app.world_mut().write_message(FreePlayer);
-    app.update();
-    let to = WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(player).unwrap().loco.position) - by;
-    let moved = app.world().get::<AwaitingGround>(player).is_some();
-    assert_eq!(moved, (to - at).length() > 1e-3);
-    moved.then_some(to)
+    let mut place = Place::new(list, at, by, nav);
+    set(&mut place.app);
+    place.app.update();
+    assert!(place.app.world().get::<AwaitingGround>(place.player).is_none(), "nobody asked");
+    place.press()
 }
 
 const MIDDLE: Vec3 = Vec3::new(20.0, 0.0, 20.0);
@@ -130,4 +169,89 @@ fn an_override_changes_how_far() {
         t.0.write(id, 6.0_f32, SetBy::Console).unwrap();
     });
     assert!(to.is_some_and(|t| (6.0..7.0).contains(&t.length())), "{to:?}");
+}
+
+/// Four walls of 3 m around 5 m of floor, open above; more floor outside.
+const PIT: [(Vec3, Vec3); 5] = [
+    FLOOR,
+    (Vec3::new(-2.6, 1.5, 0.0), Vec3::new(0.1, 1.5, 2.7)),
+    (Vec3::new(2.6, 1.5, 0.0), Vec3::new(0.1, 1.5, 2.7)),
+    (Vec3::new(0.0, 1.5, -2.6), Vec3::new(2.7, 1.5, 0.1)),
+    (Vec3::new(0.0, 1.5, 2.6), Vec3::new(2.7, 1.5, 0.1)),
+];
+const OUTSIDE: Vec3 = Vec3::new(10.0, 0.0, 10.0);
+
+/// The nearest ground in a pit is the pit's: the second press goes on to where the player came in, a press long after does not.
+#[test]
+fn a_second_press_leads_out_of_a_pit() {
+    let pit = |t: Vec3| t.x.abs() < 2.5 && t.z.abs() < 2.5;
+    let mut place = Place::new(&PIT, Vec3::ZERO, MIDDLE, None);
+    place.came_in(OUTSIDE);
+    assert!(place.press().is_some_and(pit), "first the nearest ground");
+    place.wait(5.0);
+    assert!(place.press().is_some_and(|t| (t - OUTSIDE).length() < 1e-3), "then where the player came in: {}", place.at());
+
+    let mut place = Place::new(&PIT, Vec3::ZERO, MIDDLE, None);
+    place.came_in(OUTSIDE);
+    assert!(place.press().is_some_and(pit));
+    place.wait(sf_nav_bevy::free_place::FREE_PLACE_AGAIN_S.default_value() + 1.0);
+    assert!(place.press().is_some_and(pit), "another time, another trouble: {}", place.at());
+}
+
+/// A save made inside a wall: it is also where the player came in and last stood. Without that, never through a wall.
+#[test]
+fn a_body_loaded_inside_a_wall_comes_out() {
+    let wall = (Vec3::new(0.0, 1.5, 0.0), Vec3::new(1.0, 1.5, 3.0));
+    for nav in [None, Some(mesh(|_, _| false))] {
+        let with = nav.is_some();
+        let mut place = Place::new(&[FLOOR, wall], Vec3::ZERO, MIDDLE, nav);
+        assert_eq!(place.press(), None, "mesh {with}: came in elsewhere, nothing known");
+        place.came_in(Vec3::ZERO);
+        let to = place.press().unwrap_or_else(|| panic!("mesh {with}: not freed"));
+        assert!(to.x.abs() > 1.0 + feel::mover_params().radius && to.y.abs() < 0.05, "mesh {with}: beside the wall: {to}");
+    }
+}
+
+/// Where the player came in is far away and its ground no longer loaded: the body goes there and is held until it is.
+#[test]
+fn an_arrival_spot_that_is_not_loaded_still_counts() {
+    let far = Vec3::new(400.0, 0.0, 400.0);
+    let wall = (Vec3::new(0.0, 1.5, 0.0), Vec3::new(1.0, 1.5, 3.0));
+    let mut place = Place::new(&[FLOOR, wall], Vec3::ZERO, MIDDLE, None);
+    place.came_in(far);
+    assert_eq!(place.press(), None, "no ground there, and none to come");
+    let known = tests::knows_the_cell_of(&WorldspaceId::new("test"), pos(far + MIDDLE));
+    place.app.insert_resource(known).init_resource::<PhysicsStreaming>();
+    assert!(place.press().is_some_and(|t| (t - far).length() < 1e-2), "{}", place.at());
+}
+
+/// Pressed in a fall: the landing at the new place is not that fall's.
+#[test]
+fn the_fall_is_forgotten() {
+    let mut place = Place::new(&[FLOOR], Vec3::ZERO, MIDDLE, None);
+    {
+        let body = &mut place.state().state.body;
+        (body.grounded, body.fall_height, body.air_vspeed) = (false, 40.0, -25.0);
+    }
+    assert!(place.press().is_some());
+    let body = place.state().state.body;
+    assert_eq!((body.fall_height, body.air_vspeed), (0.0, 0.0));
+}
+
+/// A seated body would sit on at the new place: it stays.
+#[test]
+fn a_seated_body_stays() {
+    let mut place = Place::new(&[FLOOR], Vec3::ZERO, MIDDLE, None);
+    place.state().state.seat = Some(sf_action::SeatState {
+        target: sf_action::TargetId(1),
+        slot: 0,
+        back: sf_anim::RootPose::IDENTITY,
+        yaw: 0.0,
+        entered: true,
+        stand: sf_anim::RootPose::IDENTITY,
+        blend_s: 0.0,
+    });
+    assert_eq!(place.press(), None);
+    place.state().state.seat = None;
+    assert!(place.press().is_some(), "stood up");
 }
