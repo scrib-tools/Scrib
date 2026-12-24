@@ -405,6 +405,10 @@ pub fn read_tunables(
         if difficulty.early_buffer != on {
             difficulty.early_buffer = on;
         }
+        let assist = sf_combat::difficulty::AssistTuning::from_values(read);
+        if difficulty.assist != assist {
+            difficulty.assist = assist;
+        }
     }
     if let Some(mut lock) = lock {
         let mut to = *lock;
