@@ -485,7 +485,9 @@ fn a_mods_file_moves_a_hud_part_and_adds_a_layout() {
     let compass = place_of("hud.compass", &parts["hud.compass"], []);
     assert_eq!((compass.anchor, compass.offset, compass.opacity), (Some(Anchor9::TopLeft), Some((0.0, 12.0)), Some(0.6)));
     assert_eq!(parts.len(), base.len());
-    assert!(base.values().all(|part| *part == sf_ui::HudPartDef { place: sf_ui::HudPlace::default(), ..part.clone() }), "the game moves none");
+    // The game gives one part a place of its own: a boss's bar at the top, as the lower middle is taken.
+    let placed: Vec<&str> = base.iter().filter(|(_, part)| part.place != sf_ui::HudPlace::default()).map(|(id, _)| id.as_str()).collect();
+    assert_eq!(placed, ["hud.boss"]);
     assert!(parts.iter().all(|(id, part)| id == "hud.compass" || base[id] == *part));
     let layouts = hud_layouts(&records);
     let compass = place_of("hud.compass", &parts["hud.compass"], [&layouts["quiet_harbour"]]);
