@@ -28,6 +28,9 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    version 1 come first. End only when your room runs out: then push, write the state down, so that the next run goes on at once.
    **Say that you are at work** (2026-12-24, 18:58; two runs of one lane built the same slice): the 60-minute check comes first; if you go on, your first act on the branch, before you read or build anything more, is an
    empty commit `At work: <your lane> [skip ci]`, pushed. Refused, or a commit `At work:` younger than 60 minutes that is not yours: another run has the branch, end at once.
+   **Say that you stop** (2026-12-24, 22:55; lanes stood empty for an hour after a slice): one finished slice is no reason to end, take the next one. When you do end, your very last commit on the branch you worked on is an empty
+   `Free: <your lane> [skip ci]`, pushed after the handoff, never while an agent or a build of yours still works. A newest commit `Free:` cancels every 60-minute rule, here and in the lanes' files: the next run starts on that branch at once.
+   Every lane is started once an hour; a run that finds another at work ends within a minute, and that is right.
 6. **One CI run per finished slice** (2026-12-23, 12:15). All lanes share about five runs at a time, a run takes 35 to 50 minutes, and most were cancelled by the
    next push before they ended, so finished work waited behind them.
    - Still push after every commit that compiles, but put `[skip ci]` at the end of the message of the last commit in the push. No run starts, and one that is running goes on.
