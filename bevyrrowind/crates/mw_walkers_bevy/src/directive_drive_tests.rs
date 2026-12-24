@@ -589,11 +589,14 @@ fn a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on() {
     }
 }
 
-/// Several people with one goal beyond a tile being built: who stands behind the first at the edge waits as they do, and
-/// everybody gets there once it is there.
-#[test]
-fn people_behind_the_first_at_a_tile_being_built_wait_too() {
+/// Three people with one goal beyond a tile being built, `queue_m` for `ai.nav.corridor.wait_queue_m`: who gave up in 30 s.
+fn people_at_a_tile_being_built(queue_m: f32) -> (App, Vec<(u128, DirectiveId)>, Vec<u128>) {
     let mut app = app_with(|_| {});
+    {
+        let mut t = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+        let id = t.0.id_of(&sf_nav_bevy::corridor::CORRIDOR_WAIT_QUEUE_M).expect("registered");
+        t.0.write(id, queue_m, sf_tunables_bevy::SetBy::Console).expect("in range");
+    }
     tiles_east(&mut app, TileState::Building);
     let to = Location::new(nav_ws(), home().offset(TRAVEL));
     let people: Vec<_> = (1..=3_u8)
@@ -603,18 +606,27 @@ fn people_behind_the_first_at_a_tile_being_built_wait_too() {
             (e, u128::from(n), ids[0])
         })
         .collect();
-    for tick in 0..(30 * HZ) {
+    for _ in 0..(30 * HZ) {
         app.update();
-        for (e, n, _) in &people {
-            let failed = app.world().get::<DirectiveDrive>(*e).unwrap().stats.goto_failed_walks;
-            let off = planar(position(&app, *e), home());
-            assert_eq!(failed, 0, "tick {tick}: person {n} gave up {off} m on the way");
-        }
     }
+    let gave_up = |e: Entity| app.world().get::<DirectiveDrive>(e).unwrap().stats.goto_failed_walks > 0;
+    let failed = people.iter().filter(|(e, ..)| gave_up(*e)).map(|(_, n, _)| *n).collect();
+    (app, people.into_iter().map(|(_, n, go)| (n, go)).collect(), failed)
+}
+
+/// Who stands behind the first at the edge waits as they do, and everybody gets there once the tile is there. With no room
+/// for a queue some give up.
+#[test]
+fn people_behind_the_first_at_a_tile_being_built_wait_too() {
+    let (mut app, people, failed) = people_at_a_tile_being_built(4.0);
+    assert_eq!(failed, [0; 0], "gave up");
     tiles_east(&mut app, TileState::Resident);
     let there = (0..(30 * HZ)).any(|_| {
         app.update();
-        people.iter().all(|(_, n, go)| stack(&app, *n).status(*go) == DirectiveStatus::Ended)
+        people.iter().all(|(n, go)| stack(&app, *n).status(*go) == DirectiveStatus::Ended)
     });
     assert!(there, "not everybody walked on");
+
+    let (.., failed) = people_at_a_tile_being_built(0.0);
+    assert!(!failed.is_empty(), "the setting changes nothing");
 }
