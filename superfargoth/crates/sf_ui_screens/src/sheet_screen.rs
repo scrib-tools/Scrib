@@ -250,7 +250,7 @@ fn shape(model: &SheetScreenModel) -> Vec<Vec<(&str, Vec<bool>)>> {
 /// Everything about a row, for the right side.
 fn detail_of(row: &SheetRow) -> (String, ListDetail) {
     let notes = row.detail.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect();
-    (row.name.clone(), ListDetail { over: row.over.clone(), notes, blocks: row.blocks.clone() })
+    (row.name.clone(), ListDetail { over: row.over.clone(), notes, blocks: row.blocks.clone(), ..ListDetail::default() })
 }
 
 /// Model and focus → texts, lines, the right side and focus. Writes only what changed.
