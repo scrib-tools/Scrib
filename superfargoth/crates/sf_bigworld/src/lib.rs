@@ -20,6 +20,7 @@ mod source;
 mod stand_in;
 mod tile;
 pub mod tunables;
+mod variants;
 
 pub use bands::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 pub use canopy::{CanopyCell, CanopyPyramid, CanopySpecies, CanopyTile};
@@ -30,6 +31,7 @@ pub use ring::{Ring, RingDelta, RingSettings, ring_radii};
 pub use source::{InstanceSource, SyntheticForest, Thinned};
 pub use stand_in::{StandInMesh, StandInShape, stand_in};
 pub use tile::TileKey;
+pub use variants::Variants;
 
 #[cfg(test)]
 mod tests;

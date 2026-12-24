@@ -1,0 +1,165 @@
+//! A forest's trees as real models ([`TreeModel`], big-world-rendering.md "Species and assets"): cooked LOD levels of several
+//! parts for the near trees, and the same geometry with its textures in main memory for the impostors' pictures and for the
+//! numbers the far forest needs ([`TreeShape::measure`]). The host finds and reads the files; nothing here knows a path.
+
+use std::sync::Arc;
+
+use bevy_asset::{Assets, Handle, RenderAssetUsages};
+use bevy_ecs::prelude::Resource;
+use bevy_math::{Vec2, Vec3, Vec4};
+use bevy_mesh::Mesh;
+use bevy_pbr::StandardMaterial;
+use sf_bigworld::{CanopySpecies, SpeciesDims};
+use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, capture};
+use sf_lod::{TextureImage, bake::capture_mesh, texture::srgb_to_linear};
+use sf_model::{CookedModel, LodScreen, Material};
+
+/// How errors of LOD levels become distances: the rule of the game's other models ([`sf_model::lod_ranges`]). The host keeps
+/// it equal to theirs.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct TreeLodScreen(pub LodScreen);
+
+/// How a model stands at scale 1: raised by `lift_m` metres of its own size, then `scale` times that size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TreeStand {
+    pub lift_m: f32,
+    pub scale: f32,
+}
+
+/// One LOD level.
+#[derive(Clone, Debug)]
+pub struct TreeLod {
+    /// Metres off the finest level, at the model's own size.
+    pub error_m: f32,
+    pub triangles: u32,
+    pub parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
+}
+
+/// A model the near trees draw and the impostors picture, by kind in [`crate::CanopyForest::models`].
+#[derive(Clone, Debug)]
+pub struct TreeModel {
+    pub name: String,
+    pub stand: TreeStand,
+    /// Finest first, at least one.
+    pub lods: Vec<TreeLod>,
+    pub shape: Arc<TreeShape>,
+}
+
+pub(crate) type Models = [Option<Arc<TreeModel>>];
+
+/// Whether both lists hold the very same models.
+pub(crate) fn same(a: &Models, b: &Models) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.as_ref().map(Arc::as_ptr) == b.as_ref().map(Arc::as_ptr))
+}
+
+/// The finest level in main memory, standing as at scale 1 (its foot at the origin), with a texture per material.
+#[derive(Clone, Debug, Default)]
+pub struct TreeShape {
+    pub mesh: CaptureMesh,
+    /// By [`CaptureMesh::triangle_material`]: the texture, and the alpha below which nothing is there.
+    pub skins: Vec<(Option<TextureImage>, f32)>,
+}
+
+impl TreeShape {
+    /// The pictures of it, around a point of its trunk line, with that sphere's height and radius.
+    pub(crate) fn capture(&self, settings: &ImpostorSettings) -> (ImpostorAtlas, f32, f32) {
+        let at = &self.mesh.positions;
+        let (low, high) = at.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        let middle = if at.is_empty() { Vec3::ZERO } else { Vec3::Y * f32::midpoint(low, high) };
+        let radius = at.iter().map(|p| p.distance(middle)).fold(0.0, f32::max);
+        let shade = |m: u32, uv: Vec2, color: Vec4| {
+            let (texture, cutoff) = self.skins.get(m as usize).map_or((None, 0.0), |(t, c)| (t.as_ref(), *c));
+            let color = color * texture.map_or(Vec4::ONE, |t| t.sample(uv));
+            (color.w >= cutoff).then_some(color)
+        };
+        (capture(&self.mesh, middle, radius, settings, &shade), middle.y, radius)
+    }
+
+    /// What the far forest needs, from what is seen of it (cut-outs open): the top over the foot, the width of a round crown
+    /// that covers as much ground, how much more it covers from the side (mean of eight), and its mean colour from above and
+    /// the sides. `None` when nothing is to be seen from above or the side.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss, reason = "a few texels")]
+    pub fn measure(&self) -> Option<CanopySpecies> {
+        // tunables: const (how it is measured: 3 x 3 pictures of a half sphere are straight down and eight level ones)
+        const LOOK: ImpostorSettings = ImpostorSettings { mode: OctaMode::Hemi, frames: 3, frame_px: 128, supersample: 2 };
+        let (atlas, middle, radius) = self.capture(&LOOK);
+        let (px, side) = (LOOK.frame_px, LOOK.atlas_px());
+        let texel_m = 2.0 * radius / px as f32;
+        let (mut top, mut level, mut height, mut color) = (0.0_f32, 0.0_f32, f32::MIN, Vec3::ZERO);
+        let texels = atlas.albedo.as_chunks::<4>().0;
+        for (i, [r, g, b, a]) in (0..side * side).zip(texels).filter(|(_, t)| t[3] > 0) {
+            let (x, y, share) = (i % side, i / side, f32::from(*a) / 255.0);
+            color += share * Vec3::from([*r, *g, *b].map(srgb_to_linear));
+            if (x / px, y / px) == (1, 1) {
+                top += share;
+            } else {
+                level += share / 8.0;
+                height = height.max(middle + radius - (y % px) as f32 * texel_m);
+            }
+        }
+        let crown_m = 2.0 * (top * texel_m * texel_m / std::f32::consts::PI).sqrt();
+        let species = CanopySpecies {
+            dims: SpeciesDims { height_m: height, crown_m },
+            albedo: (color / (top + 8.0 * level)).to_array(),
+            rho: level / top,
+        };
+        (top > 0.0 && level > 0.0 && height > 0.0).then_some(species)
+    }
+}
+
+/// A [`TreeModel`] off the main thread, before its meshes and materials are assets.
+pub struct TreeParts {
+    pub name: String,
+    pub stand: TreeStand,
+    /// Error, triangles, and per part its mesh and material.
+    lods: Vec<(f32, u32, Vec<(Mesh, Material)>)>,
+    pub shape: TreeShape,
+    pub measured: CanopySpecies,
+}
+
+impl TreeParts {
+    /// `texture` reads a material's texture. `height_m`: the model is scaled to stand that tall; without, it keeps its size.
+    ///
+    /// # Errors
+    /// When the model does not decode or shows nothing.
+    pub fn from_cooked(
+        name: &str,
+        model: &CookedModel,
+        (lift_m, height_m): (f32, Option<f32>),
+        mut texture: impl FnMut(&str) -> Option<TextureImage>,
+    ) -> Result<Self, String> {
+        let first = model.lods.first().ok_or("it has no levels")?;
+        let (mut mesh, cutoffs) = capture_mesh(model).map_err(|e| e.to_string())?;
+        for p in &mut mesh.positions {
+            p.y += lift_m;
+        }
+        let material = |m: u32| model.materials.get(m as usize).cloned().unwrap_or_default();
+        let paths = first.submeshes.iter().map(|s| material(s.material).base_color_texture);
+        let skins = paths.zip(cutoffs).map(|(path, cutoff)| (path.and_then(|p| texture(&p)), cutoff)).collect();
+        let mut shape = TreeShape { mesh, skins };
+        let mut measured = shape.measure().ok_or("nothing of it is over the ground")?;
+        let scale = height_m.map_or(1.0, |h| h / measured.dims.height_m);
+        for p in &mut shape.mesh.positions {
+            *p *= scale;
+        }
+        measured.dims.height_m *= scale;
+        measured.dims.crown_m *= scale;
+        let mut lods = Vec::new();
+        for lod in &model.lods {
+            let mesh = |s| sf_model_bevy::submesh_to_mesh(model, s, RenderAssetUsages::RENDER_WORLD, true);
+            let parts = lod.submeshes.iter().map(|s| Ok((mesh(s)?, material(s.material)))).collect::<Result<_, sf_model::FormatError>>();
+            lods.push((lod.error, lod.triangle_count(), parts.map_err(|e| e.to_string())?));
+        }
+        Ok(Self { name: name.to_owned(), stand: TreeStand { lift_m, scale }, lods, shape, measured })
+    }
+
+    /// Its meshes and materials as assets; `material` maps a material as the host's other models do.
+    pub fn into_model(self, meshes: &mut Assets<Mesh>, mut material: impl FnMut(&Material) -> Handle<StandardMaterial>) -> TreeModel {
+        let lods = self.lods.into_iter().map(|(error_m, triangles, parts)| {
+            let parts = parts.into_iter().map(|(mesh, m)| (meshes.add(mesh), material(&m))).collect();
+            TreeLod { error_m, triangles, parts }
+        });
+        TreeModel { name: self.name, stand: self.stand, lods: lods.collect(), shape: Arc::new(self.shape) }
+    }
+}

@@ -1,0 +1,227 @@
+//! Made-up tree models (a trunk, leaves whose texture is half open): measured and pictured by their alpha, and drawn part by
+//! part at the LOD level their size on screen asks for.
+
+use std::sync::Arc;
+
+use bevy_asset::Assets;
+use bevy_ecs::entity::Entity;
+use bevy_image::Image;
+use bevy_math::{DVec3, Vec2, Vec3};
+use bevy_mesh::Mesh;
+use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+use bevy_pbr::{MeshMaterial3d, StandardMaterial};
+use sf_bigworld::{CanopySpecies, Instance, InstanceSource, TileKey};
+use sf_coords::WorldPos;
+use sf_lod::{CaptureMesh, TextureImage};
+use sf_model::{Aabb, AlphaMode, CookedLod, CookedModel, CookedSubmesh, Material, Vertex};
+
+use crate::tests_near::{World, brute, forest, same, world};
+use crate::{CanopyForest, TreeLodScreen, TreeModel, TreeParts, TreeShape, tests_impostor};
+
+/// A level 4 x 4 m leaf quad 10 m up over a 0.2 m wide upright trunk card; half the leaf texture is clear.
+fn tree(clear: u8) -> TreeShape {
+    let leaf = [(-2.0, -2.0), (2.0, -2.0), (2.0, 2.0), (-2.0, 2.0)];
+    let trunk = [(-0.1, 0.0), (0.1, 0.0), (0.1, 10.0), (-0.1, 10.0)];
+    let positions = leaf.iter().map(|(x, z)| Vec3::new(*x, 10.0, *z)).chain(trunk.iter().map(|(x, y)| Vec3::new(*x, *y, 0.05)));
+    let uvs = leaf.iter().map(|(x, z)| Vec2::new(x / 4.0 + 0.5, z / 4.0 + 0.5)).chain([Vec2::ZERO; 4]);
+    let mesh = CaptureMesh {
+        positions: positions.collect(),
+        uvs: uvs.collect(),
+        indices: vec![0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7],
+        triangle_material: vec![0, 0, 1, 1],
+        ..CaptureMesh::default()
+    };
+    let texels = (0..64 * 64).flat_map(|i| [0, 255, 0, if i % 64 < 32 { 255 } else { clear }]).collect();
+    let texture = TextureImage { width: 64, height: 64, rgba: texels };
+    TreeShape { mesh, skins: vec![(Some(texture), 0.5), (None, 0.0)] }
+}
+
+#[test]
+fn a_model_is_measured_by_what_its_alpha_leaves() {
+    let [whole, half] = [255, 0].map(|clear| tree(clear).measure().expect("a tree"));
+    let area = |s: CanopySpecies| std::f32::consts::PI * (0.5 * s.dims.crown_m).powi(2);
+    assert!((area(whole) - 16.0).abs() < 1.0 && (area(half) - 8.0).abs() < 0.8, "{} {}", area(whole), area(half));
+    assert!((half.dims.height_m - 10.0).abs() < 0.2, "{half:?}");
+    assert!(half.albedo[1] > half.albedo[0], "green leaves over a white trunk: {half:?}");
+}
+
+/// Leaves 4 x 4 m 10 m up over a trunk card, both seen from both sides, sunk half a metre; the coarser level, 0.1 m off, has
+/// one side of the leaves less.
+fn cooked() -> CookedModel {
+    let vertex = |x: f32, y: f32, z: f32, uv| Vertex { position: [x, y - 0.5, z], normal: [0.0, 1.0, 0.0], uv, color: [255; 4] };
+    let quad = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let leaf = quad.map(|[u, v]| vertex(4.0 * u - 2.0, 10.0, 4.0 * v - 2.0, [u, v]));
+    let trunk = quad.map(|[u, v]| vertex(0.4 * u - 0.2, 10.0 * v, 0.0, [u, v]));
+    let (up, both) = ([0, 2, 1, 0, 3, 2], [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3]);
+    let part = |material, at: &[Vertex], index: &[u32]| CookedSubmesh::encode(material, at, index).expect("encodes");
+    let open = Material {
+        name: "leaves".into(),
+        base_color_texture: Some("leaves.dds".into()),
+        alpha: AlphaMode::Mask(0.5),
+        ..Material::default()
+    };
+    CookedModel {
+        bounds: Aabb { min: [-2.0, -0.5, -2.0], max: [2.0, 9.5, 2.0] },
+        has_normals: true,
+        has_uvs: true,
+        has_colors: false,
+        materials: vec![Material { name: "bark".into(), base_color: [0.5, 0.2, 0.1, 1.0], ..Material::default() }, open],
+        lods: vec![
+            CookedLod { error: 0.0, submeshes: vec![part(0, &trunk, &both), part(1, &leaf, &both)] },
+            CookedLod { error: 0.1, submeshes: vec![part(0, &trunk, &both), part(1, &leaf, &up)] },
+        ],
+    }
+}
+
+/// `rgb` in one half, nothing in the other.
+fn leaves(rgb: [u8; 3]) -> TextureImage {
+    let texels = (0..64 * 64).flat_map(|i| [rgb[0], rgb[1], rgb[2], if i % 64 < 32 { 255 } else { 0 }]).collect();
+    TextureImage { width: 64, height: 64, rgba: texels }
+}
+
+fn parts(height_m: Option<f32>, rgb: [u8; 3]) -> TreeParts {
+    let texture = |path: &str| (path == "leaves.dds").then(|| leaves(rgb));
+    TreeParts::from_cooked("made-up", &cooked(), (0.5, height_m), texture).expect("a tree")
+}
+
+fn model(parts: TreeParts, app: &mut bevy_app::App) -> Arc<TreeModel> {
+    app.world_mut().resource_scope(|world, mut meshes: bevy_ecs::prelude::Mut<Assets<Mesh>>| {
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+        let name = |m: &Material| if m.name == "bark" { 0.9 } else { 0.4 };
+        Arc::new(parts.into_model(&mut meshes, |m| materials.add(StandardMaterial { perceptual_roughness: name(m), ..StandardMaterial::default() })))
+    })
+}
+
+#[test]
+fn a_model_keeps_its_size_unless_a_height_is_asked_for() {
+    let area = |s: CanopySpecies| std::f32::consts::PI * (0.5 * s.dims.crown_m).powi(2);
+    let own = parts(None, [0, 255, 0]);
+    assert!((own.measured.dims.height_m - 10.0).abs() < 0.2 && (area(own.measured) - 8.0).abs() < 0.8, "{:?}", own.measured);
+    assert_eq!((own.stand.scale, own.stand.lift_m), (1.0, 0.5));
+    let tall = parts(Some(20.0), [0, 255, 0]);
+    assert!((tall.measured.dims.height_m - 20.0).abs() < 1e-3 && (area(tall.measured) - 32.0).abs() < 3.2, "{:?}", tall.measured);
+    assert!((tall.stand.scale - 2.0).abs() < 0.05, "{:?}", tall.stand);
+    let foot = tall.shape.mesh.positions.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    assert!(foot.abs() < 1e-3, "it stands on the ground, not {foot} m off it");
+    // Nothing but holes is no tree; the caller falls back.
+    let clear = |_: &str| Some(TextureImage { width: 1, height: 1, rgba: vec![0; 4] });
+    let mut bare = cooked();
+    bare.lods[0].submeshes.remove(0);
+    assert!(TreeParts::from_cooked("clear", &bare, (0.0, None), clear).is_err());
+}
+
+/// Trees of one kind of a forest.
+struct Kind(Arc<dyn InstanceSource>, u16);
+
+impl InstanceSource for Kind {
+    fn tile(&self, key: TileKey, tile_m: f32, out: &mut Vec<Instance>) {
+        self.0.tile(key, tile_m, out);
+        out.retain(|t| t.species == self.1);
+    }
+
+    fn max_scale(&self) -> f32 {
+        self.0.max_scale()
+    }
+}
+
+/// The batches of a kind: their mesh's triangles, whether the material is bark, and their slots.
+fn batches(w: &mut World) -> Vec<(usize, bool, Vec<[i64; 4]>)> {
+    let world = w.app.world_mut();
+    let all: Vec<_> = world.query::<(Entity, &GpuBatchedMesh3d, &MeshMaterial3d<StandardMaterial>)>().iter(world).map(|(e, m, k)| (e, m.mesh.clone(), k.0.clone())).collect();
+    let world = w.app.world();
+    let of = |(e, mesh, material): (Entity, bevy_asset::Handle<Mesh>, bevy_asset::Handle<StandardMaterial>)| {
+        let triangles = world.resource::<Assets<Mesh>>().get(&mesh).and_then(Mesh::indices).map_or(0, |i| i.len() / 3);
+        let bark = world.resource::<Assets<StandardMaterial>>().get(&material).expect("kept").perceptual_roughness > 0.8;
+        (triangles, bark, w.slots(e))
+    };
+    all.into_iter().map(of).collect()
+}
+
+#[test]
+fn every_part_stands_at_every_tree_at_the_level_its_size_asks_for() {
+    let mut w = world();
+    let eye = DVec3::new(300.0, 40.0, -200.0);
+    w.place(eye, WorldPos::from_f64(DVec3::ZERO));
+    let model = model(parts(Some(14.0), [0, 255, 0]), &mut w.app);
+    let stand = model.stand;
+    let mut of = forest(100.0);
+    of.species[0] = parts(Some(14.0), [0, 255, 0]).measured;
+    of.models = vec![Some(model)];
+    w.app.insert_resource(of.clone());
+    w.set("bigworld.mesh.enabled", "true");
+    w.settle();
+
+    // The other species, without a model, is drawn as in a forest without the list.
+    let only = |kind| CanopyForest { source: Arc::new(Kind(of.source.clone(), kind)), species: of.species.clone(), models: Vec::new() };
+    let all = batches(&mut w);
+    let (trees, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|(t, ..)| [2, 4].contains(t));
+    assert_eq!(rest.len(), 1);
+    same(&rest[0].2, &brute(&only(1), eye, 80.0));
+
+    // A tree of the model stands raised by its lift and at the model's scale, in every part of one level.
+    let raised = |[x, y, z, s]: [i64; 4]| {
+        let scale = f64::from(stand.scale) * s as f64 / 1000.0;
+        [x, (y as f64 + 100.0 * f64::from(stand.lift_m) * scale).round() as i64, z, (scale * 1000.0).round() as i64]
+    };
+    let switch_m = f64::from(w.app.world().resource::<TreeLodScreen>().0.distance(0.1));
+    let near = |t: &[i64; 4]| {
+        let away = [0, 1, 2].map(|i| (t[i] as f64 / 100.0 - eye[i]).powi(2)).iter().sum::<f64>().sqrt();
+        away < switch_m * f64::from(stand.scale) * t[3] as f64 / 1000.0
+    };
+    let want = brute(&only(0), eye, 80.0);
+    let [fine, coarse]: [Vec<_>; 2] = [true, false].map(|fine| want.iter().filter(|t| near(t) == fine).copied().map(raised).collect());
+    assert!(fine.len() > 20 && coarse.len() > 20, "{} {}", fine.len(), coarse.len());
+    assert_eq!(trees.len(), 4, "two parts, two levels");
+    for bark in [true, false] {
+        let slots = |leaves: usize| {
+            let level = trees.iter().filter(|(t, b, s)| *b == bark && (!bark && *t == leaves || bark && s.len() == if leaves == 4 { fine.len() } else { coarse.len() }));
+            let level: Vec<_> = level.collect();
+            assert_eq!(level.len(), 1, "bark {bark}, {leaves}");
+            level[0].2.clone()
+        };
+        same(&slots(4), &fine);
+        same(&slots(2), &coarse);
+    }
+    let stand_ins = w.stats().triangles - fine.len() * 8 - coarse.len() * 6;
+    assert_eq!(stand_ins, rest[0].0 * rest[0].2.len());
+
+    // Without room for error there is only the finest level; the coarse batches empty.
+    w.app.world_mut().resource_mut::<TreeLodScreen>().0.pixel_error = 1e-6;
+    w.settle();
+    let drawn: usize = batches(&mut w).iter().filter(|(t, bark, _)| !bark && *t == 2).map(|(.., s)| s.len()).sum();
+    assert_eq!((drawn, w.stats().drawn), (0, want.len() + rest[0].2.len()));
+
+    // Another model takes the old one's batches along; no list is the stand-ins again.
+    w.app.insert_resource(CanopyForest { models: Vec::new(), ..of });
+    w.settle();
+    assert_eq!(w.batches(), 2);
+}
+
+/// The impostors' pictures are of the model and follow it; a species without one keeps its stand-in's.
+#[test]
+fn the_pictures_follow_the_model() {
+    let mut app = tests_impostor::app();
+    for (name, value) in [("frames", "4"), ("frame_px", "16"), ("enabled", "true")] {
+        tests_impostor::change(&mut app, &format!("bigworld.impostor.{name}"), value);
+    }
+    let mut pictures = |models: Vec<Option<Arc<TreeModel>>>| {
+        let was = app.world().resource::<CanopyForest>().clone();
+        app.insert_resource(CanopyForest { models, ..was });
+        app.update();
+        let shown = tests_impostor::shown(&mut app);
+        let image = app.world().resource::<Assets<Image>>().get(&shown.albedo).expect("kept").clone();
+        let texels = image.data.expect("in main memory");
+        // One layer per species.
+        let layer = texels.len() / 2;
+        [texels[..layer].to_vec(), texels[layer..].to_vec()]
+    };
+    let mut scratch = bevy_app::App::new();
+    scratch.insert_resource(Assets::<Mesh>::default()).insert_resource(Assets::<StandardMaterial>::default());
+    let stand_ins = pictures(Vec::new());
+    let green = pictures(vec![Some(model(parts(None, [0, 255, 0]), &mut scratch)), None]);
+    let red = pictures(vec![Some(model(parts(None, [255, 0, 0]), &mut scratch)), None]);
+    assert!(stand_ins[1] == green[1] && green[1] == red[1], "the species without a model");
+    assert!(stand_ins[0] != green[0] && green[0] != red[0]);
+    let sum = |t: &[u8], c: usize| t.iter().skip(c).step_by(4).map(|v| u64::from(*v)).sum::<u64>();
+    assert!(sum(&green[0], 1) > sum(&green[0], 0) && sum(&red[0], 0) > sum(&red[0], 1));
+}

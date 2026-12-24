@@ -37,6 +37,8 @@ pub struct CanopyForest {
     pub source: Arc<dyn InstanceSource>,
     /// By [`sf_bigworld::Instance::species`]. An instance of a species outside the list is not drawn.
     pub species: Vec<CanopySpecies>,
+    /// By the same number: the model its near trees and pictures show. Missing or `None`: a stand-in made from its numbers.
+    pub models: Vec<Option<Arc<crate::TreeModel>>>,
 }
 
 impl CanopyForest {

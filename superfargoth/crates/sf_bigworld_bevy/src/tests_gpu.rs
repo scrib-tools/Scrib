@@ -72,7 +72,7 @@ fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
     .add_plugins((TunablesPlugin, TerrainPlugin::default(), CanopyPlugin, NearTreesPlugin, TreeImpostorsPlugin))
     .insert_resource(RenderErrorHandler(|error, _, _| panic!("render error: {error:?}")))
     .insert_resource(TerrainWorld::new(land.clone()))
-    .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species() })
+    .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species(), models: Vec::new() })
     .insert_resource(TerrainDebug { probe_albedo: true, ..default() })
     .init_resource::<Pixels>();
     app.finish();
@@ -322,7 +322,7 @@ fn a_block_of_impostors_covers_what_the_meshes_cover() {
     let source = OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, key);
     let mut trees = Vec::new();
     source.tile(key, TILE_M, &mut trees);
-    app.insert_resource(CanopyForest { source: Arc::new(source), species: Woods::species() });
+    app.insert_resource(CanopyForest { source: Arc::new(source), species: Woods::species(), models: Vec::new() });
     for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
         if let Projection::Perspective(p) = &mut *lens {
             p.fov = fov;
