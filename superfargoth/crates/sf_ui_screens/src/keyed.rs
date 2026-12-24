@@ -26,11 +26,12 @@ impl KeyedSync {
     }
 }
 
-/// The keyed children of `parent`. The parent holds no other children.
+/// The keyed children of `parent`. The parent holds no other children but its [mark](Self::with_mark).
 #[derive(Clone, Debug)]
 pub struct KeyedChildren<K> {
     parent: Entity,
     order: Vec<(K, Entity)>,
+    mark: Option<Entity>,
 }
 
 impl<K: Clone + Eq + Hash> KeyedChildren<K> {
@@ -38,7 +39,13 @@ impl<K: Clone + Eq + Hash> KeyedChildren<K> {
         Self {
             parent,
             order: Vec::new(),
+            mark: None,
         }
+    }
+
+    /// `mark` is a child without a key (a scroll mark): it stays when the children are put in order.
+    pub fn with_mark(self, mark: Entity) -> Self {
+        Self { mark: Some(mark), ..self }
     }
 
     pub fn parent(&self) -> Entity {
@@ -112,7 +119,9 @@ impl<K: Clone + Eq + Hash> KeyedChildren<K> {
         let wanted: Vec<Entity> = order.iter().map(|(_, e)| *e).collect();
         if !now.eq(wanted.iter().copied()) {
             out.reordered = true;
-            commands.entity(self.parent).replace_children(&wanted);
+            // Whoever is not named here is no child any more.
+            let all: Vec<Entity> = wanted.into_iter().chain(self.mark).collect();
+            commands.entity(self.parent).replace_children(&all);
         }
         self.order = order;
         out

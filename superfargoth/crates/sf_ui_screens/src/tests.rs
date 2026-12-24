@@ -242,6 +242,22 @@ fn keyed_children_add_remove_and_reorder_without_rebuilding() {
     assert_eq!(&now[1..], &[first[2], first[1], first[0]]);
 }
 
+#[test]
+fn keyed_children_keep_the_mark_of_their_list() {
+    let mut app = App::new();
+    app.init_resource::<Keys>().add_systems(Update, sync_keys);
+    let parent = app.world_mut().spawn_empty().id();
+    let mark = app.world_mut().spawn(ChildOf(parent)).id();
+    app.world_mut().resource_mut::<Keys>().1 = Some(KeyedChildren::new(parent).with_mark(mark));
+    // Filled, turned round, other keys, empty, filled again.
+    for keys in [&[1, 2, 3][..], &[3, 2, 1], &[4, 3], &[], &[2, 1]] {
+        app.world_mut().resource_mut::<Keys>().0 = keys.to_vec();
+        app.update();
+        assert_eq!(app.world().get::<Children>(parent).unwrap().len(), keys.len() + 1, "{keys:?}");
+        assert_eq!(app.world().get::<ChildOf>(mark).map(ChildOf::parent), Some(parent), "{keys:?}");
+    }
+}
+
 // ---------------------------------------------------------------- dialogue
 
 fn open_dialogue(ui: &mut Ui) -> Entity {
@@ -3402,14 +3418,6 @@ fn options_open_keybinds_and_back_closes() {
 
     // Back (pad East): sent, and the screen closes.
     ui.tap(GamepadButton::East);
-    assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
-    assert!(!options_open(&ui));
-
-    // The mouse's way back: the same.
-    let (mut ui, root) = open_options();
-    let back = options_parts(&ui, root).back();
-    ui.world_mut().trigger(Activate { entity: back });
-    ui.frames(1);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
 }

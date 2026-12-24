@@ -48,7 +48,6 @@ fn roles_options() {
         assert_role(&mut ui, act, role::FRAMED);
     }
     assert_bare(&mut ui, "sf-options-rows");
-    assert_role(&mut ui, "sf-options-back", role::TAB);
 }
 
 #[test]

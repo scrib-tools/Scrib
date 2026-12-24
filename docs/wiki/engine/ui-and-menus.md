@@ -17,7 +17,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.
 - **More than is shown**: `sf_ui_screens/src/scroll_mark.rs` `spawn` gives any scrolling list a thin mark at its edge, there only while something is out
-  of sight; it takes no pointer. Used by the talk's list.
+  of sight; it takes no pointer. Used by the talk's list, Options and Key bindings. A list filled by `KeyedChildren::sync` names its mark once
+  (`with_mark`, `keyed.rs`), or the first new order takes it out of the list.
 - **Pages in the world** (`sf_ui_bevy/src/page.rs:60` `Page`): any screen on a flat rectangle of an entity. `Pages::open` (`:168`)
   gives a camera (for `UiTargetCamera` on the screen's root) and an image (for the host's material). The page keeps its size in UI
   pixels at any `UiScale` or image size. Drawn only for a while after opening and after a change on it (`draw_on_change` `:336`; the module docs

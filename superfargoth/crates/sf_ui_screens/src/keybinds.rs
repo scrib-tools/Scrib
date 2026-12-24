@@ -92,8 +92,6 @@ pub enum KeybindCellKind {
     ResetAll,
     /// Yes or no to "reset all".
     Answer(bool),
-    /// Leaves the screen: the mouse's way back.
-    Back,
     Choice(Option<Resolution>),
 }
 
@@ -209,7 +207,6 @@ pub struct KeybindsParts {
     /// Whether "reset all" was drawn as something one can press.
     reset_shown: Option<bool>,
     status: Entity,
-    back: Entity,
     seen: Option<(u64, PadFamily)>,
 }
 
@@ -247,11 +244,6 @@ impl KeybindsParts {
     /// Its Yes and No.
     pub fn answers(&self) -> [Entity; 2] {
         self.question.buttons
-    }
-
-    /// The mouse's way back.
-    pub fn back(&self) -> Entity {
-        self.back
     }
 
     pub fn overlay(&self) -> Entity {
@@ -321,9 +313,6 @@ pub(crate) fn spawn_keybinds(
     for root in &roots {
         let c = &mut commands;
         let screen = kit::full_screen(c, root, "sf-keybinds", labels.keybinds.clone(), &colors);
-        let back = kit::tab(c, screen.head, "sf-keybinds-back", labels.back.clone(), false, &colors);
-        c.entity(back).insert(KeybindCell(KeybindCellKind::Back));
-        c.entity(back).entry::<Node>().and_modify(|mut n| n.margin.left = Val::Auto);
 
         let table = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), min_height: Val::Px(0.0), ..share(1.0) };
         let table = c.spawn((part("sf-keybinds-table"), table, ChildOf(screen.body))).id();
@@ -339,6 +328,7 @@ pub(crate) fn spawn_keybinds(
         c.spawn((part("sf-keybinds-header-press"), share(SHARES[2]), ChildOf(header)));
         c.spawn((part("sf-keybinds-header-reset"), share(SHARES[3]), ChildOf(header)));
         let rows = kit::list(c, table, "sf-keybinds-rows", 1.0);
+        let mark = crate::scroll_mark::spawn(c, rows, &colors);
 
         let foot = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
         let foot = c.spawn((part("sf-keybinds-foot"), foot, ChildOf(table))).id();
@@ -382,7 +372,7 @@ pub(crate) fn spawn_keybinds(
         let names = ["sf-keybinds-confirm", "sf-keybinds-confirm-text", "sf-keybinds-confirm-choices"];
         let question = Question::spawn(c, root, names, answers, &colors);
         c.entity(root).insert(KeybindsParts {
-            rows: KeyedChildren::new(rows),
+            rows: KeyedChildren::new(rows).with_mark(mark),
             shown: HashMap::new(),
             columns: [0, 0],
             headings,
@@ -397,7 +387,6 @@ pub(crate) fn spawn_keybinds(
             question,
             reset_shown: None,
             status,
-            back,
             seen: None,
         });
     }
@@ -793,8 +782,7 @@ pub(crate) fn on_keybind_cell(
     activate: On<Activate>,
     cells: Query<&KeybindCell>,
     parents: Query<&ChildOf>,
-    mut screens: Query<(&UiScreenRoot, &mut KeybindsScreen, &KeybindsParts)>,
-    mut stack: ResMut<ScreenStackRes>,
+    mut screens: Query<(&mut KeybindsScreen, &KeybindsParts)>,
     mut keymap: ResMut<UiKeymap>,
     mut rebinder: ResMut<UiRebinder>,
 ) {
@@ -804,7 +792,7 @@ pub(crate) fn on_keybind_cell(
     let Some(screen) = screen_of(activate.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    let Ok((root, mut screen, parts)) = screens.get_mut(screen) else {
+    let Ok((mut screen, parts)) = screens.get_mut(screen) else {
         return;
     };
     // Pointer activation moves the focus there too.
@@ -837,10 +825,6 @@ pub(crate) fn on_keybind_cell(
             if *yes {
                 keymap.0.reset_all(None);
             }
-        }
-        KeybindCellKind::Back => {
-            rebinder.0.cancel();
-            stack.0.close(root.0.as_str());
         }
         KeybindCellKind::Choice(choice) => match choice {
             Some(resolution) => {
