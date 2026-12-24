@@ -295,6 +295,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
   `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put
   at rest when removed; `GridPane::bind` removes it when a cell takes another stack. `UiCue` -> `mw_rpg_bevy/src/feel.rs` -> audio.
+- **Every other screen** (`sf_ui_screens/src/feel.rs`): rows `screen.open`, `.move`, `.choose`, `.back`, `.refuse`, each also `.<screen id>`. The body of a
+  screen (`ScreenBody`, set by `kit::full_screen`) glides in; what follows from a press is not told again; the bag is left out.
 - **Two views, one place (W2):** header tabs + slide (`slide.rs`), the Wear view on `sf_stage_bevy`'s stage (whole body until a slot is
   pointed at or chosen: `InventoryScreen::wear_aimed`), page-turn cues (`FeelDef.sounds`), the scrollbar's glide
   (`GridScrollbar.mix`, `ui.inventory.scroll_glide_s`; reduced motion jumps). **See all** (R / pad Y on a slot): `InventoryScreen::see_all`

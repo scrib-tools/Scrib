@@ -66,6 +66,7 @@ pub fn full_screen(commands: &mut Commands, root: Entity, name: &'static str, ti
     let title = commands.spawn((title_text("sf-screen-title", title, colors), ChildOf(head))).id();
     let body = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: text_px(GAP[3]), ..Node::default() };
     let body = commands.spawn((part("sf-screen-body"), body, ChildOf(root))).id();
+    commands.entity(root).insert(crate::ScreenBody(body));
     FullScreen { head, title, body }
 }
 
