@@ -2,6 +2,11 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Batch 12, options: a theme is picked live (Classic, Quiet, and every theme a mod adds), text size and interface size run from 75 to 150 %, and Pause menu > HUD layout moves, scales, fades or hides each part of the HUD (#22). Headless.
+- 2026-12-24 Batch 12, new game: the name is asked last; a start without prepared data opens a setup screen instead of failing, and the data can be prepared again from there (#22). Off until the owner's look: character creation in the original's windows. Headless.
+- 2026-12-24 Batch 12, off until the owner's look: a book or note found in the world is read in both hands (`reading.hand.enabled`, #21); arrows, bolts and thrown weapons that miss stay in what they hit and can be taken (with `mw.combat.ranged.enabled`, #10). A guard's arrest puts away the page in the player's hands (BG-538, #21). Headless.
+- 2026-12-24 Batch 12, the generated land: `level-forest` starts in a clearing among trees (camera `glade`), and a forest species can list real models (`models`, `fit_height`); the scene uses Morrowind's (#35). Not seen yet.
+- 2026-12-24 Batch 12: doors at rest, untouched screens and the sea's waves away from open water cost nothing (#17, #8, #25). Counted headless, not measured in ms.
 - 2026-12-24 Batch 11: the game no longer gets slower the longer one plays (17 to 105 ms in half an hour, BG-542). Indoors one more copy of a lake was made about four times a second, and each copy cost 0.075 ms a frame (BG-543). Seen in the game.
 - 2026-12-24 Batch 11: stealing a thing made in play counts at its worth, not at nothing (BG-442); the foam test that turned `main` red holds its picture. Headless.
 - 2026-12-24 Batch 11: a dead or left-behind enemy no longer blocks travel (BG-465); people in a fight are witnesses (BG-466), and guards join one who already fights the player; a container's weight shows a decimal (BG-462); the playthrough without a window no longer waits for shaders (BG-539). Headless.
