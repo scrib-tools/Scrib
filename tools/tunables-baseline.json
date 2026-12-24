@@ -1,16 +1,16 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4562,
-    "T": 1172,
-    "C": 2673,
-    "?": 717
+    "rows": 4626,
+    "T": 1171,
+    "C": 2737,
+    "?": 718
   },
   "crates": {
     "bevyrrowind": {
       "T": 2,
       "?": 1,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/perf/cli.rs GPU_BUSY_PCT",
         "src/perf/cli.rs OTHER_CPU_LIMIT"
@@ -130,7 +130,7 @@
     "mw_boot_bevy": {
       "T": 0,
       "?": 1,
-      "C": 0,
+      "C": 1,
       "tunables": []
     },
     "mw_combat": {
@@ -364,7 +364,7 @@
     "mw_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 1,
+      "C": 2,
       "tunables": []
     },
     "mw_records": {
@@ -386,13 +386,13 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 12,
-      "C": 37,
+      "C": 38,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 9,
+      "C": 10,
       "tunables": []
     },
     "mw_script": {
@@ -777,13 +777,13 @@
     "sf_bigworld": {
       "T": 0,
       "?": 0,
-      "C": 21,
+      "C": 22,
       "tunables": []
     },
     "sf_bigworld_bevy": {
       "T": 0,
       "?": 0,
-      "C": 14,
+      "C": 15,
       "tunables": []
     },
     "sf_camera": {
@@ -880,7 +880,7 @@
     "sf_combat": {
       "T": 8,
       "?": 5,
-      "C": 38,
+      "C": 39,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -894,7 +894,7 @@
     },
     "sf_combat_bevy": {
       "T": 3,
-      "?": 3,
+      "?": 4,
       "C": 8,
       "tunables": [
         "src/lock.rs LockConfig.eye_height",
@@ -911,7 +911,7 @@
     "sf_console_bevy": {
       "T": 6,
       "?": 3,
-      "C": 0,
+      "C": 1,
       "tunables": [
         "src/overlay/inspect.rs MAX_ITEMS",
         "src/overlay/inspect.rs MAX_VALUE",
@@ -924,7 +924,7 @@
     "sf_controller": {
       "T": 37,
       "?": 3,
-      "C": 9,
+      "C": 13,
       "tunables": [
         "src/avoid.rs AvoidParams.idle_speed",
         "src/avoid.rs AvoidParams.margin",
@@ -1002,7 +1002,7 @@
     "sf_diag": {
       "T": 14,
       "?": 3,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/ab.rs EXACT_MAX",
         "src/ab.rs HITCH_RATIO",
@@ -1142,7 +1142,7 @@
     "sf_interaction_bevy": {
       "T": 0,
       "?": 3,
-      "C": 10,
+      "C": 12,
       "tunables": []
     },
     "sf_level": {
@@ -1188,7 +1188,7 @@
     "sf_map": {
       "T": 0,
       "?": 0,
-      "C": 4,
+      "C": 5,
       "tunables": []
     },
     "sf_map_bake": {
@@ -1253,7 +1253,7 @@
     "sf_nav_bevy": {
       "T": 0,
       "?": 8,
-      "C": 5,
+      "C": 7,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1274,7 +1274,7 @@
     "sf_physics": {
       "T": 41,
       "?": 2,
-      "C": 4,
+      "C": 9,
       "tunables": [
         "src/body.rs ITEM_DAMPING",
         "src/body.rs PhysicsParams.contact_force_threshold",
@@ -1357,13 +1357,13 @@
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 17,
+      "C": 29,
       "tunables": []
     },
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 12,
+      "C": 14,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1880,7 +1880,7 @@
     "sf_ui": {
       "T": 13,
       "?": 4,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/notify.rs ToastConfig.base",
         "src/notify.rs ToastConfig.fade_in",
@@ -1927,15 +1927,14 @@
       "tunables": []
     },
     "sf_ui_screens": {
-      "T": 6,
+      "T": 5,
       "?": 16,
-      "C": 64,
+      "C": 88,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
         "src/loading.rs SWEEP_WIDTH",
         "src/options.rs DEFAULT_FLOAT_STEPS",
-        "src/options.rs PANE_WIDTH",
         "src/widgets.rs ScreenColors.font_size"
       ]
     },
@@ -2193,7 +2192,7 @@
     "sf_worldgen": {
       "T": 0,
       "?": 13,
-      "C": 192,
+      "C": 193,
       "tunables": []
     }
   }

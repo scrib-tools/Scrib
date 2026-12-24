@@ -6,8 +6,8 @@
 - Rows of one page ran on without a heading. **Changed.**
 - Advanced showed the developers' help text for seven of nine rows ("no raster, a plain bed"). **Changed.**
 - Labels in Title Case beside labels in sentence case; descriptions that repeat the label. **Changed** (labels, descriptions).
-- Key bindings had its button at the foot of every page, not in Controls. A row in Controls now; **the button at the foot is still there too.**
-- Both screens are framed windows of 60 x 70 %, not full screens. Open.
+- Key bindings had its button at the foot of every page, not in Controls. A row in Controls now; the button at the foot is gone. **Changed.**
+- Both screens are framed windows of 60 x 70 %, not full screens. Options **changed**, key bindings open.
 - Key bindings: actions of the world and of the menus in one ungrouped list; no title. Open.
 
 ## Other games
@@ -26,15 +26,18 @@ Interface (reading, HUD, edges of the picture, menus).
 - A mod cannot add an options row: `mw_mods/src/lib.rs` registers `ui.option_page` but not `ui.setting`. Not mine; not touched.
 
 ## Asked of `menu`
-- The line of keys for the mouse (your point 2). Until then "Back" goes to the right of the tabs, as in the books (step 1 below, not built).
+- The line of keys for the mouse and the keyboard (your point 2). Until then "Back" stands at the right end of the head and Apply's key on its own button.
+- `kit::row` with an empty value: the label stands letter under letter (seen in the picture of an options row that only acts). `options.rs` gives the label
+  a `flex_basis` and `flex_grow: 1`; the same belongs into the kit (`compose` shows the same fault).
+- The old look (`morrowind`) has no text sizes for `sf-title` and `sf-small`: title, tabs and headings are all the same size there.
+
+## Done: Options on the kit (step 0 and 1)
+Full screen, tabs, groups, one column of controls of one width, acts below the list. Apply from any row by F or pad West (`UiAction::Context1`, no new key).
+`OptionsFocus::Keybinds` and `Back` are gone. Pictures: `--screen "options"`: three rows of the demo table, `options` (volumes), `options page` (every kind of
+row, one staged, one disabled), `options question`. The real pages with the game's words are not in the pictures: their rows come from `mw_exterior_bevy`, which
+the picture program does not link.
 
 ## Next, in this order
-0. **By keys, Apply is now up to 25 steps below the window's rows**, since those stand on the long Graphics page. After a staged change the way to Apply must
-   be one press (an own action in the line of keys, or the foot reached from the staged row).
-1. `spawn_options` on `kit::full_screen`: tabs (`kit::tabs`) into the head, "Back" at their right end, `body` = list left and the pane right, the foot
-   only Reset page, Apply, Revert. Take `OptionsPart::Keybinds`, `OptionsFocus::Keybinds` and `OptionsParts::keybinds` out (users: `tests.rs`,
-   `tests_options_{pane,footer}.rs`, `tests_legend.rs`, `tests_roles.rs`). Theme tests name `sf-options-back sf-framed` (`mw_boot_bevy/src/ui_theme_quiet_tests.rs`).
-2. `keybinds.rs` the same way: title, group headings, one column for keyboard and mouse and one for the pad.
-3. Pictures of both screens: `git show origin/claude/ui-pictures:bevyrrowind/crates/mw_boot_bevy/examples/ui_pictures.rs` (an uncommitted local copy lies in
-   that place, the Mesa driver is installed; the first build of it takes over half an hour).
-4. Two or three other games, with sources.
+1. `keybinds.rs` the same way: title, group headings (from the actions' records), one column for keyboard and mouse and one for the pad. Then `OPTIONS_FRAME`
+   (`options.rs`) goes, and in `docs/wiki/engine/ui-and-menus.md` its two mentions. Look at `spawn_options`, `spawn_acts` and `spawn_questions` first.
+2. Two or three other games, with sources.

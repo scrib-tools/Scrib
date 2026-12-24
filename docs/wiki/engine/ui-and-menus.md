@@ -106,8 +106,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Screen flow** (menus.md §7): a Menu screen `covers` the ones below it on its layer: they are hidden and not
   pickable (`sf_ui_bevy` PostUpdate: `despawn_closed_roots`, `order_screen_roots`, `hide_covered_roots`, before UI
   layout); closed roots despawn there (`UiSeenOpen`, also one that opened and closed within the frame; opt-out `UiKeepWhenClosed`); handlers act only on the input target
-  (`sf_ui_screens::on_target`). Windows have a fixed frame (`widgets::framed_window`, `OPTIONS_FRAME` 60% x 70%), the
-  rows scroll; keybinds uses the same frame. Options footer: Key bindings, Reset page (asks first), Apply and Revert (while a row is staged), Back. Rows honour
+  (`sf_ui_screens::on_target`). The options are a full screen of the kit (`options.rs` `spawn_options`): title, tabs and the
+  mouse's Back in the head; the rows at the left with Reset page (asks first), Apply and Revert (while a row is staged) below them; the description
+  at the right. Apply is also `UiAction::Context1` (F, pad West) from any row; its key stands on the button. Key bindings is still a framed window (`OPTIONS_FRAME`, 60% x 70%). Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches
   (`mw_exterior_bevy/src/advanced_page.rs`, [feature-switches](feature-switches.md)).
 - **Apply, keep or revert** (`sf_ui_screens/src/options/apply.rs`): a record with `apply = { Confirm = { keep_seconds = 15 } }` (15 without the
@@ -121,7 +122,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `superfargoth/base/framework/records/option_pages.ron`. Headings: `set-group-<id>`, shown where a page has several groups.
   `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them in `pause_menu.rs`, again after a saved record file.
 - **A setting without a row** (`SettingDef::replaced_by`): an old file's value goes to the setting that has one. The mutes: a volume of 0.
-- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`) and, until the screen is rebuilt, from the foot.
+- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`), its only way in.
 - **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is

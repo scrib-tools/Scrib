@@ -1418,6 +1418,9 @@ type RowWidgets<'w, 's> = (
     Query<'w, 's, Has<Checked>, With<Checkbox>>,
 );
 
+/// What the name of an action's key is found by.
+type KeyNames<'w> = (Option<Res<'w, UiKeymap>>, Option<Res<'w, InputMode>>, Option<Res<'w, GamepadFamily>>);
+
 /// Run condition: a setting changed, or one is on trial (its seconds show).
 pub(crate) fn store_moves(store: Option<Res<UiSettingsStore>>) -> bool {
     store.is_some_and(|s| s.is_changed() || s.0.trial_left().is_some())
@@ -1435,7 +1438,7 @@ pub(crate) fn sync_options(
     mut screens: Query<(&UiScreenRoot, &mut OptionsScreen, &mut OptionsParts)>,
     (mut bars, sliders, mut nodes, checks): RowWidgets,
     mut focus: ResMut<InputFocus>,
-    (keymap, mode, family): (Option<Res<UiKeymap>>, Option<Res<InputMode>>, Option<Res<GamepadFamily>>),
+    (keymap, device, family): KeyNames,
 ) {
     for (root, mut screen, mut parts) in &mut screens {
         let parts = &mut *parts;
@@ -1633,7 +1636,7 @@ pub(crate) fn sync_options(
             }
         }
         if staged {
-            let key = crate::carry::glyphs(keymap.as_deref(), mode.as_deref(), family.as_deref())(UiAction::Context1);
+            let key = crate::carry::glyphs(keymap.as_deref(), device.as_deref(), family.as_deref())(UiAction::Context1);
             if parts.key_shown != key {
                 commands.entity(parts.apply_key).insert(Text::new(key.clone()));
                 parts.key_shown = key;
