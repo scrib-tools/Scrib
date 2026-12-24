@@ -22,7 +22,8 @@ use sf_ui::ActionRef;
 use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap, UnderToasts};
 
 use crate::hud::HudScreen;
-use crate::widgets::{ScreenColors, classes, label_in, part, show};
+use crate::kit::{GAP, reading_width};
+use crate::widgets::{ScreenColors, breaks_words, classes, label_in, part, show, text_px};
 
 /// The quick-reply panel's view-model, written by the game's reply host.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -38,6 +39,8 @@ pub struct ReplyPanelView {
 /// The panel's parts, on its node (a child of the HUD root).
 #[derive(Component, Debug)]
 pub struct ReplyPanelParts {
+    /// The ground behind the rows and the bar: the world behind may be as light as the words.
+    plate: Entity,
     rows: Entity,
     track: Entity,
     fill: Entity,
@@ -94,38 +97,19 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
                     bottom: Val::Percent(4.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    row_gap: Val::Px(2.0),
                     display: Display::None,
                     ..Node::default()
                 },
                 ChildOf(root),
             ))
             .id();
-        let rows = commands
-            .spawn((
-                part("sf-hud-replies-rows"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::FlexStart,
-                    row_gap: Val::Px(2.0),
-                    ..Node::default()
-                },
-                ChildOf(panel),
-            ))
-            .id();
-        let track = commands
-            .spawn((
-                part("sf-hud-replies-bar"),
-                Node {
-                    width: Val::Px(160.0),
-                    height: Val::Px(3.0),
-                    margin: UiRect::top(Val::Px(4.0)),
-                    ..Node::default()
-                },
-                BackgroundColor(colors.bar_track),
-                ChildOf(panel),
-            ))
-            .id();
+        let node = Node { flex_direction: FlexDirection::Column, padding: UiRect::all(text_px(GAP[1])), row_gap: text_px(GAP[1]), ..reading_width() };
+        let plate = commands.spawn((part("sf-hud-replies-plate"), node, BackgroundColor(colors.scrim), ChildOf(panel))).id();
+        let node = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[0]), ..Node::default() };
+        let rows = commands.spawn((part("sf-hud-replies-rows"), node, ChildOf(plate))).id();
+        // As wide as the plate, so the time left is seen without looking for it.
+        let node = Node { height: Val::Px(3.0), ..Node::default() };
+        let track = commands.spawn((part("sf-hud-replies-bar"), node, BackgroundColor(colors.bar_track), ChildOf(plate))).id();
         let fill = commands
             .spawn((
                 part("sf-hud-replies-bar-fill"),
@@ -138,7 +122,7 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
                 ChildOf(track),
             ))
             .id();
-        commands.entity(panel).insert(ReplyPanelParts { rows, track, fill, shown: None });
+        commands.entity(panel).insert(ReplyPanelParts { plate, rows, track, fill, shown: None });
     }
 }
 
@@ -191,11 +175,22 @@ pub(crate) fn sync_reply_panel(
         let alpha = f32::from(want.alpha) / 100.0;
         if parts.shown.as_ref().is_none_or(|s| s.rows != want.rows || s.alpha != want.alpha) {
             commands.entity(parts.rows).despawn_related::<Children>();
+            let look = RowLook {
+                alpha,
+                answered: want.rows.iter().any(|r| r.picked),
+                keys: want.rows.iter().map(|r| r.glyph.chars().count()).max().unwrap_or(0),
+            };
             for row in &want.rows {
-                spawn_row(&mut commands, parts.rows, row, alpha, &colors);
+                spawn_row(&mut commands, parts.rows, row, &look, &colors);
+            }
+            if let Ok(mut plate) = fills.get_mut(parts.plate) {
+                plate.0 = faded(colors.scrim, alpha);
+            }
+            if let Ok(mut track) = fills.get_mut(parts.track) {
+                track.0 = faded(colors.bar_track, alpha);
             }
             if let Ok(mut fill) = fills.get_mut(parts.fill) {
-                fill.0 = colors.bar_fill.with_alpha(alpha);
+                fill.0 = faded(colors.bar_fill, alpha);
             }
         }
         if let Ok(mut track) = nodes.get_mut(parts.track) {
@@ -233,8 +228,26 @@ fn shown(view: &ReplyPanelView, keymap: Option<&UiKeymap>, mode: Option<&InputMo
     })
 }
 
+/// `color`, `alpha` times as solid as it is.
+fn faded(color: Color, alpha: f32) -> Color {
+    color.with_alpha(color.alpha() * alpha)
+}
+
+/// The width a letter of a key's name gets, so that the answers stand under each other whatever their keys are called.
+const KEY_LETTER: f32 = 11.0; // tunables: const (layout, about half the text size)
+
+/// What all rows of a panel share.
+struct RowLook {
+    /// Opacity.
+    alpha: f32,
+    /// One was chosen: the others step back.
+    answered: bool,
+    /// The letters of the longest key name.
+    keys: usize,
+}
+
 /// One row: `<glyph> <label>`, classed `picked` (and highlighted) once chosen, `disabled` (and muted) while too far away.
-fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, alpha: f32, colors: &ScreenColors) {
+fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, look: &RowLook, colors: &ScreenColors) {
     let ShownRow { glyph, label: text, picked, too_far } = shown;
     let row = commands
         .spawn((
@@ -242,15 +255,18 @@ fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, alpha: f32
             sf_ui_bevy::UiPart("sf-hud-replies-row"),
             classes("sf-hud-replies-row", &[("picked", *picked), ("disabled", *too_far)]),
             Node {
-                column_gap: Val::Px(8.0),
-                padding: UiRect::horizontal(Val::Px(4.0)),
+                column_gap: text_px(GAP[1] * 2.0),
+                padding: UiRect::axes(text_px(GAP[1]), text_px(GAP[0])),
                 ..Node::default()
             },
-            BackgroundColor(if *picked { colors.highlight.with_alpha(alpha) } else { Color::NONE }),
+            BackgroundColor(if *picked { faded(colors.highlight, look.alpha) } else { Color::NONE }),
             ChildOf(rows),
         ))
         .id();
-    let color = if *too_far { colors.muted } else { colors.text }.with_alpha(alpha);
-    commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row)));
-    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), ChildOf(row)));
+    let color = faded(if *too_far || (look.answered && !*picked) { colors.muted } else { colors.text }, look.alpha);
+    #[expect(clippy::cast_precision_loss, reason = "a few letters")]
+    let keys = Node { flex_shrink: 0.0, min_width: text_px(look.keys as f32 * KEY_LETTER), ..Node::default() };
+    commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row))).insert(keys);
+    let words = Node { flex_shrink: 1.0, min_width: Val::Px(0.0), ..Node::default() };
+    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), breaks_words(), ChildOf(row))).insert(words);
 }
