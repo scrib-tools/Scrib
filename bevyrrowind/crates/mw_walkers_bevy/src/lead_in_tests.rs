@@ -51,7 +51,7 @@ use super::search_tests::raise;
 use super::slot_use_tests::{HZ, LOOP, chair, chairs_app, run_until_seated, using};
 use crate::directive_drive::DirectiveDrive;
 use crate::reaction::Reaction;
-use crate::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 /// Chair A (placement 1) 2 m east of the place, as the slot-use harness puts it.

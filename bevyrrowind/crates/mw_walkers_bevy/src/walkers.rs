@@ -432,6 +432,16 @@ impl Walker {
     }
 }
 
+impl sf_people_bevy::slot_use::Routine for Walker {
+    fn release(&mut self) {
+        self.release_held_intent();
+    }
+
+    fn face(&mut self, yaw: f32) {
+        self.driver.face(sf_ai::FaceTarget::Yaw(yaw), 0.0);
+    }
+}
+
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
 pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 
@@ -479,27 +489,17 @@ pub fn add_errands(app: &mut App) {
     );
 }
 
-/// Slot uses (`AI14d`, `slot_use.rs`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the
+/// Slot uses (`AI14d`, `sf_people_bevy::slot_use`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the
 /// interaction shell's claim table), after the directives serve and before the wander, which it pauses while it owns the
 /// actor; and their end when the body leaves the walker's hands (`body_lost.rs`).
 pub fn add_slot_uses(app: &mut App) {
     crate::performer::add(app);
-    sf_ai_bevy::add_slot_tunables(app);
+    sf_people_bevy::slot_use::add::<Walker, crate::activity::WalkerActivity>(app);
     app.add_message::<crate::activity::ActivityOver>()
         .add_message::<crate::activity::ActivityInPlace>()
-        .init_resource::<crate::slot_use::SeatListsRead>()
-        .add_observer(crate::slot_use::release_on_remove)
         .add_observer(crate::body_lost::on_mover_gone)
         .add_observer(crate::body_lost::on_loan_over)
-        .add_observer(crate::body_lost::on_held)
-        .add_systems(
-            FixedUpdate,
-            (crate::slot_use::drive_slot_uses, crate::performer::ask_slots.run_if(any_with_component::<crate::slot_use::WalkerSlotUse>))
-                .chain()
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(HostSystems::Slot),
-        );
+        .add_observer(crate::body_lost::on_held);
 }
 
 /// Activities (`activity.rs`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
@@ -1157,14 +1157,14 @@ fn drive(
 #[allow(clippy::type_complexity)]
 fn apply_held_intent(
     mut walkers: Query<
-        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, &WalkerBody),
+        (&Walker, &mut MoveIntent, Option<&sf_people_bevy::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, &WalkerBody),
         (Without<Dormant>, Without<Held>),
     >,
 ) {
     for (walker, mut intent, slot, activity, body) in &mut walkers {
-        // A slot use walking round its furniture ([`crate::slot_use`]) and an activity's turn before a use
+        // A slot use walking round its furniture ([`sf_people_bevy::slot_use`]) and an activity's turn before a use
         // ([`crate::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
-        let own = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
+        let own = slot.and_then(sf_people_bevy::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
         let own = own.filter(|_| !body.aborted());
         if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;
@@ -2289,7 +2289,7 @@ mod follow_tests;
 
 #[cfg(test)]
 #[path = "slot_use_tests.rs"]
-mod slot_use_tests;
+pub(crate) mod slot_use_tests;
 #[cfg(test)]
 #[path = "slot_use_real_tests.rs"]
 mod slot_use_real_tests;

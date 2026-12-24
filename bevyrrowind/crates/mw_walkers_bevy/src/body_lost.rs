@@ -26,7 +26,7 @@ use crate::errand::WalkerErrand;
 use sf_people_bevy::held_host::HeldHost;
 use sf_people_bevy::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
 use sf_people_bevy::performer::{Part, WalkerBody};
-use crate::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 use crate::walkers::{Walker, clear_corridor_goal};
 
 /// What a lost body may be at.

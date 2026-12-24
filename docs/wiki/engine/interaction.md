@@ -464,7 +464,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   scheduled by `walkers.rs:508` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
   (`find_roles`, `:876`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
   routine goes on, then the directive is cancelled; still in a slot or with its hands at work, it holds the pose and waits at most
-  `step_timeout_s` first), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
+  `step_timeout_s` first), the runner's asks go through the slot use (`sf_people_bevy::slot_use::ActivitySlot`), the held link (`HoldProp`,
   `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
   errands wait (it has the pose and keeps the hands: next section).
 - **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in); on its way to a chair or a cup it just stops. A
@@ -481,7 +481,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`StartUse::travel`). Roles are near from home to home (`activity.rs` `fill`); `put_back` goes to the prop's home, or where it was taken
   when that is occupied, without a surface, out of reach by foot or out of an arm's reach (`not_home`). Furniture moved in a save from
   before homes were kept gets its authored pose as home when activated (`home::adopt`, from `sf_world_bevy` `AuthoredPoses`).
-- **A base settles** (the chair scoot, LF-2 C2b; `mw_walkers_bevy/src/slot_use.rs` "Settle"; not seen in the game). A base record's
+- **A base settles** (the chair scoot, LF-2 C2b; `sf_people_bevy/src/slot_use.rs` "Settle"; not seen in the game). A base record's
   `settle_in` / `settle_out` name uses of the slot's own object (`seat`: `scoot_in`, `scoot_out` → `chair.scoot_in`/`scoot_out` in
   `object_use.ron`). After the enter the sitter rides its chair back toward the chair's home (at most the slide's distance), and the slot
   reports the body in only then, so the seated reach is measured from the moved seat; before the exit the chair goes out by as much.

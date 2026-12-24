@@ -63,7 +63,7 @@ use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
 use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
-use crate::slot_use::{npc_tags, priority_of};
+use sf_people_bevy::slot_use::{npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// `ai.ambient.lamp_hang_max_m`: [`LampSettings::hang_max_m`].

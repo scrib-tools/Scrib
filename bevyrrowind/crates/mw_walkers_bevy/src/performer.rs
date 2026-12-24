@@ -7,7 +7,7 @@
 //!   directive's walk or activity displaces. The wander and the level paths have no part: they run while the pose is free
 //!   (a level path: while nothing aborts).
 //! - **On the tick** the asks follow the schedule: reaction, the hands ([`ask_hands`]), greeting, directive, then the hosts in
-//!   the order of [`HostSystems`]: activity, slot use ([`ask_slots`]), lamp round, errand, everyday gestures, then the wander.
+//!   the order of [`HostSystems`]: activity, slot use, lamp round, errand, everyday gestures, then the wander.
 //! - **A lost body** (a fight's promotion, physics) ends its parts in [`crate::body_lost`]; a removed slot use releases its
 //!   channels with its claim.
 
@@ -28,7 +28,7 @@ use sf_records::RecordId;
 
 use sf_controller_bevy::Mover;
 use sf_people_bevy::npc_hold::{PendingHeldUse, PendingHold, UseAlign};
-use crate::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 
 type HandsBody = (
     &'static mut WalkerBody,
@@ -69,16 +69,6 @@ pub(crate) fn ask_hands(data: Option<Res<ObjectUseData>>, mut bodies: Query<Hand
         });
         if body.asked(Part::Hands) != ask {
             body.set(Part::Hands, ask);
-        }
-    }
-}
-
-/// What each slot use has of the body ([`Part::Slot`]), right after the uses stepped.
-pub(crate) fn ask_slots(mut uses: Query<(&WalkerSlotUse, &mut WalkerBody)>) {
-    for (u, mut body) in &mut uses {
-        let ask = u.ask();
-        if body.asked(Part::Slot) != ask {
-            body.set(Part::Slot, ask);
         }
     }
 }

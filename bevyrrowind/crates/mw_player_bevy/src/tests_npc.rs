@@ -140,7 +140,7 @@ fn seat_asset() -> Arc<sf_anim_bevy::AnimAsset> {
 #[allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
 fn a_sitter_near_a_drawn_sword_leaves_its_chair() {
     use mw_walkers_bevy::directive_drive::DirectiveDrive;
-    use mw_walkers_bevy::slot_use::WalkerSlotUse;
+    use sf_people_bevy::slot_use::WalkerSlotUse;
     use sf_ai::slot_use::SlotPhase;
     use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, SlotWant};
     use mw_walkers_bevy::walkers::ActorSpace;

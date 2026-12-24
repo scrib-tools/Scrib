@@ -235,7 +235,7 @@ Checked against code at `59728055`; the fixes are in the sections above.
   Eight Plates", male, female and beast humanoid graphs each load all 48 seat clips; own-family playable (no fallback):
   `seat.chair` (10), `seat.bench` (21), `seat.stool` (6) = 37 slots per body. Not playable yet: `counter.bar` (26),
   `counter.table` (40), `seat.bed_edge` (4), `bed.lie` (2): lean and bed clips are AN30b-e. AI14h may register its check.
-- **AI14d** (2026-11-29): `mw_walkers_bevy::slot_use` (`drive_slot_uses`, after `drive_directives`, before the wander, only
+- **AI14d** (2026-11-29; since 2026-12-24 in `sf_people_bevy::slot_use`, the game fills `Routine` and `SlotOrder`): `mw_walkers_bevy::slot_use` (`drive_slot_uses`, after `drive_directives`, before the wander, only
   with `InteractionClaims`): a serving `UseNear` gets a `WalkerSlotUse` + an `InteractionUser` (`npc` tag, priority from
   `sf_ai_bevy::ClaimTier::of(source)`); playability (own family, no fallback) sits in `pick_slot`'s `terms` lookup (the
   `playable` predicate sees no clip family). The body: corridor to the entrance, Renew on progress, feet lerped onto the

@@ -254,7 +254,7 @@ holder are untouched. A cell that is not Active takes nothing: the piece stays i
   `chair.pull_out` and `chair.push_in` at `(0, 0, -0.85)`, yaw 0, grips swapped for a user behind the backrest
   (`left` at `back_top` +0.18 x, `right` -0.18 x, palm rotations with them), all Guess (clip session 2026-12-03).
   Clips are authored in place: walkers take no clip root motion.
-- **Walkers** (`mw_walkers_bevy/src/slot_use.rs`, `sf_people_bevy/src/lead_in.rs` `LeadIns::plan`): the lead-in is planned when the
+- **Walkers** (`sf_people_bevy/src/slot_use.rs`, `sf_people_bevy/src/lead_in.rs` `LeadIns::plan`): the lead-in is planned when the
   entrance is picked (no clip of its family: no plan, warned, the walker goes straight to the entrance); with a
   spot on the navmesh the approach corridor goes to the spot, the use runs there facing the spot's yaw, then the
   walker walks to the entrance picked again on the moved chair's frame and sits. After the exit it walks to the same

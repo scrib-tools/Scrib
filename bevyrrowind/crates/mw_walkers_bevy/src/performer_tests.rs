@@ -27,7 +27,8 @@ use super::slot_use_tests::{HZ, using};
 use crate::greeting::{GreetSystems, Greeting};
 use sf_people_bevy::npc_hold::{HoldProp, UseHeld};
 use sf_people_bevy::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, displace, hands_ask};
-use crate::performer::{ask_hands, ask_slots};
+use crate::performer::ask_hands;
+use sf_people_bevy::slot_use::ask_slots;
 use crate::reaction::ReactionSystems;
 
 /// The player beside or behind the NPC, within its Hello's reach and past the 60 degrees that make a free body turn.
@@ -79,13 +80,15 @@ fn before<A, B>(first: impl IntoSystemSet<A>, then: impl IntoSystemSet<B>) -> bo
 
 #[test]
 fn the_hosts_run_in_the_documented_order() {
-    use crate::{activity, directive_drive, errand, lamp_round, slot_use};
+    use crate::{activity, directive_drive, errand, lamp_round};
+    use sf_people_bevy::slot_use;
+    use crate::{activity::WalkerActivity, walkers::Walker};
     assert!(before(ReactionSystems::React, ask_hands));
     assert!(before(ask_hands, GreetSystems::Decide));
     assert!(before(GreetSystems::Apply, directive_drive::drive_directives));
     assert!(before(directive_drive::drive_directives, activity::drive_activities));
-    assert!(before(activity::drive_activities, slot_use::drive_slot_uses));
-    assert!(before(slot_use::drive_slot_uses, ask_slots));
+    assert!(before(activity::drive_activities, slot_use::drive_slot_uses::<Walker, WalkerActivity>));
+    assert!(before(slot_use::drive_slot_uses::<Walker, WalkerActivity>, ask_slots));
     assert!(before(ask_slots, lamp_round::drive_lamp_uses));
     assert!(before(lamp_round::drive_lamp_uses, errand::start_errands));
     assert!(before(errand::start_errands, errand::drive_errands));

@@ -1,4 +1,4 @@
-//! `AI14d` the walker host of a `UseNear` ([`crate::slot_use`]), headless on the wander drive's
+//! `AI14d` the walker host of a `UseNear` ([`sf_people_bevy::slot_use`]), headless on the wander drive's
 //! harness ([`super::drive_tests`]: the real systems on the fixed tick over a flat 40 m navmesh
 //! room) with the interaction shell's claim table (`InteractionPlugin`) and two chairs indexed as
 //! a cell load indexes them. The bodies carry a one-clip graph whose only seat clip is the chair's
@@ -41,7 +41,7 @@ use sf_world::{Location, PlacementId};
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
-use crate::slot_use::{SeatListsRead, WalkerSlotUse, test_bases};
+use sf_people_bevy::slot_use::{SeatListsRead, WalkerSlotUse};
 
 /// Fixed ticks per second (the harness's 60 Hz).
 pub(super) const HZ: usize = 60;
@@ -464,4 +464,17 @@ fn a_new_base_is_a_record_and_its_clip() {
     let mut bare = app_of(&shrine);
     let e = spawn_user_of(&mut bare, 1, Vec3::new(0.0, 0.0, 1.0), "kneel", "kneel.shrine.hold");
     assert_eq!(run_until_seated(&mut bare, &[e], 5), None, "knelt with no base record naming the clip");
+}
+
+/// Test data: the bases (`sf.interact.clip_family` records) of `text` as the shell loads them.
+pub(crate) fn test_bases(text: &str) -> sf_interaction_bevy::ObjectUseData {
+    let mut db = sf_records::RecordDb::new();
+    sf_interaction_bevy::sf_interaction::data::register_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let out = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let mut data = sf_interaction_bevy::ObjectUseData::default();
+    data.rebuild(&db, &sf_interaction_bevy::sf_interaction::data::Vocabulary::default());
+    assert!(data.issues().is_empty(), "{:?}", data.issues());
+    data
 }

@@ -166,7 +166,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   spot `pick_spot` chose near the anchor (`LetGo { at }`) or hands it over (IN45); `ErrandDone` says `Delivered`,
   `Missing`, `Refused` (Give waited `ai.errand.give_wait_s`) or `Blocked` (no path, no carry use). A fight interrupts the
   carry use (its `on_interrupt` drops it); back in the routine the prop is fetched again. Tier 0 runs none yet (AI32).
-- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
+- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `sf_people_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
   senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. A movable chair whose class

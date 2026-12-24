@@ -5,7 +5,7 @@
 //! reference, as `ai.sendto`) gets a [`DirectiveSource::Script`] [`DirectiveKind::UseNear`] at
 //! the spot it stands, wanting slots tagged `<tag>` (a pose family such as `seat`, or a verb
 //! such as `sit`) within `radius` metres (default `mw.ai.use_radius_m`), pushed through
-//! [`MorrowindPolicy`] as a script wander is. The slot host ([`crate::slot_use`]) then picks,
+//! [`MorrowindPolicy`] as a script wander is. The slot host ([`sf_people_bevy::slot_use`]) then picks,
 //! walks, sits and holds the pose.
 //!
 //! - **Checked first** ([`use_near`]): the actor has a body with an animator in a loaded cell,
@@ -33,7 +33,7 @@ use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def
 use sf_world::Location;
 
 use crate::send_to::chosen_actor;
-use crate::slot_use::{BodySeats, npc_tags};
+use sf_people_bevy::slot_use::{BodySeats, npc_tags};
 use crate::walkers::ActorSpace;
 
 /// The console verb.
@@ -85,7 +85,7 @@ pub fn use_near(world: &mut World, actor: ActorKey, tag: &str, radius_m: f32) ->
         count.found += 1;
         let def = defs.get(slot.placement).and_then(|d| d.slots.get(usize::from(slot.slot)));
         let life = world.get_resource::<ObjectUseData>().map(|u| &**u.life());
-        if def.is_some_and(|d| seats.plays(d, crate::slot_use::base_of(life, &d.clips.0).map(|b| &**b))) {
+        if def.is_some_and(|d| seats.plays(d, sf_people_bevy::slot_use::base_of(life, &d.clips.0).map(|b| &**b))) {
             count.playable += 1;
         }
     }

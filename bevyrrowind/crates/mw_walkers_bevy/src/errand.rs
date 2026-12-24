@@ -53,7 +53,7 @@ use sf_people_bevy::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry
 use crate::walkers::walker_limits;
 use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::reaction::{Phase, Reaction};
-use crate::slot_use::npc_tags;
+use sf_people_bevy::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// Where an errand takes its prop.

@@ -15,7 +15,9 @@ bevy_log.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_action.workspace = true
 sf_action_bevy.workspace = true
+sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 sf_anim.workspace = true
 sf_anim_bevy.workspace = true
@@ -23,13 +25,21 @@ sf_anim_graph.workspace = true
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+sf_ids.workspace = true
 sf_interaction_bevy.workspace = true
+sf_nav.workspace = true
+sf_nav_bevy.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy = { workspace = true, features = ["controller"] }
 sf_records.workspace = true
+sf_script.workspace = true
 sf_tunables_bevy.workspace = true
 sf_world.workspace = true
 workspace-hack.workspace = true
+
+[dev-dependencies]
+# A made-up body for the seat test: its compiled graph names products.
+sf_bake.workspace = true
 
 [lints]
 workspace = true

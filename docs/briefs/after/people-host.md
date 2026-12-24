@@ -10,30 +10,28 @@ Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy
   drawn out before the seat), `footing` (where a body stands free beside a slot). `HandLimits` is a person's strength: the game sets it
   on `Walker` from its default Strength, without it an average holder's. `turn_at_once` stayed in the game's `performer.rs`: it
   asks for the game's activity, errand and slot use.
+- Slice 3: `slot_use` (a person walks to a seat or bed, gets in, stays, sleeps, gets out). `slot_use::add::<W, A>` registers it. `W: Routine`
+  is what the person goes on with (let go, face a way): the game's `Walker`; `Person` does nothing there. `A: SlotOrder` names one slot
+  before the directives do: the game's `WalkerActivity`; `NoOrder` for a game without activities. A test of the engine crate has a
+  made-up `Person` sit on a made-up stool and get up, with nothing of the game (no navmesh: it starts at the entrance).
 
 One more needs: nothing new is content here.
 
 ## Tried
-Slice 2, green here: clippy on `bevyrrowind`, `sf_people_bevy`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_interaction_bevy`,
-`mw_devtools_bevy`, `mw_exterior_bevy`; 258 named tests of the walkers, 37 of the player, 25 of the exterior's levels, 5 of the new crate;
-`cargo hakari generate --diff` and `manage-deps --dry-run` (nothing to change).
-The tests that need the install did not run. Nobody has seen it in the running game. `cargo deny` was not run (not installed).
+Slice 3: @@TRIED@@
+Slice 2 was green on clippy, 325 named tests and hakari. The tests that need the install did not run. Nobody has seen any of it in the
+running game. `cargo deny` was not run (not installed).
 
 ## Next, in this order (cuts: `superfargoth/docs/specs/crate-splits.md` section 1, the table "What crosses a group boundary")
-3. `slot_use`. Read, not begun; the edges and a cut for each:
-   - `Walker::release_held_intent` and `w.driver.face(FaceTarget::Yaw(yaw), 0.0)` (end of `drive_slot_uses`): a trait the wander fills
-     (`Routine: Component<Mutability = Mutable>` with `release`, `face`), a type parameter as `lead_in::seat_leads::<B: LeadBody>` has;
-     `Person` implements it with nothing to do, for a game without a wander.
-   - `WalkerActivity::{slot, directive, source}`, only read: a second trait and type parameter. No copied component: it would have to be
-     kept in step on every write of the activity.
-   - `clear_corridor_goal` (`walkers.rs`) moves along; `ActorSpace` is `sf_physics_bevy::body_block::BodySpace`; `POSE_SLOT` is
-     `names::slots::FULL`; `GameClock` comes from `sf_ids`, not `sf_sky_bevy`.
-   - `test_bases` is `cfg(test)` and used by three test files of the game: it stays with them.
-4. `errand`, `activity`, `standing`, `doing`, `body_lost`: `Reaction`, `AiPackageExtras`, `AiRuns` are the edges to cut.
-5. `directive_drive`: the wander (`mw_ai`) becomes a hook the game fills (the trait of 3 is its beginning).
+4. `errand` alone first (read, not begun). Its edges: `Reaction` is read for one fact, "in a fight" (`Phase::Combat`); `Walker` for
+   `release_held_intent` (`Routine::release`) and `driver.walk_speed` (a new `Routine` method); `walker_limits()` in `recipient` becomes the
+   recipient's `HandLimits`; `With<Walker>` in `start_errands` becomes `With<Person>`; `GameClock` comes from `sf_ids`.
+   Then `standing` (its slot name is `names::slots::FULL`), `activity`, `doing` (`tes3`, `mw_actors`, `WalkerContent`: the game's part stays),
+   `body_lost`: `AiPackageExtras`, `AiRuns`, `DirectiveDrive` are the edges to cut.
+5. `directive_drive`: the wander (`mw_ai`) becomes a hook the game fills (`Routine` is its beginning).
 6. Proof: two made-up people with a routine in `sf_sample`, files only.
 Merge `origin/main` before every slice: these files still change for version 1.
 
 ## Lines to add
 - CHANGELOG: "Engine crate `sf_people_bevy`: who has a person's body, hands that pick up, hold, use, put down and give things, chairs drawn
-  out before sitting, stand-ins (out of `mw_walkers_bevy`)."
+  out before sitting, stand-ins, using a seat or a bed (out of `mw_walkers_bevy`)."

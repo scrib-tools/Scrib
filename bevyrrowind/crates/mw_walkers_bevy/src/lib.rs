@@ -79,7 +79,6 @@ pub mod script_fights;
 pub mod search;
 pub mod send_to;
 pub mod sight;
-pub mod slot_use;
 mod standing;
 pub mod use_verb;
 pub mod visibility;

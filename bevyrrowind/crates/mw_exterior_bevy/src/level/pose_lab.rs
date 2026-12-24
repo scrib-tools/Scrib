@@ -2,7 +2,7 @@
 //! IN-POSE): one piece per pose clip family with a baked loop (chair, stool, bench, prayer stool, bed, bar counter,
 //! a wall lean spot) and one NPC. The player uses each piece through the game's own prompts (Sit, Lie, Lean); the
 //! NPC visits the pieces in turn through the path NPCs use today, the walker host's `UseNear`
-//! (`mw_walkers_bevy::slot_use`), one stop per press.
+//! (`sf_people_bevy::slot_use`), one stop per press.
 //!
 //! Controls: the scene kit (`levels/pose-lab.kit.ron`, Insert; quick keys Alt+5 and Alt+6, free in the
 //! game's bindings). The kit's toast confirms every press and says when the NPC's use starts and ends:
@@ -21,7 +21,7 @@
 use bevy::prelude::*;
 use mw_ai::MorrowindPolicy;
 use mw_interaction_bevy::input::{PLAYER_USER, verb_prompt};
-use mw_walkers_bevy::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::{ActorSpace, Walker};
 use sf_ai::slot_use::SlotPhase;
 use sf_ai::{ActorKey, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, GameTime, SlotWant};

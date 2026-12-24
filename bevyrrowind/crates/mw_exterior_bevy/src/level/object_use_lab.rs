@@ -23,7 +23,7 @@ use bevy::prelude::*;
 use mw_ai::MorrowindPolicy;
 use mw_walkers_bevy::activity::{ActivityOver, LifeProps, Outcome, WalkerActivity};
 use sf_people_bevy::npc_hold::LetGo;
-use mw_walkers_bevy::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::Walker;
 use sf_ai::{ActorKey, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStatus, GameTime};
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogical};

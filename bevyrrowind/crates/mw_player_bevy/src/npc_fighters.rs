@@ -39,7 +39,7 @@ use bevy_math::prelude::*;
 use bevy_time::prelude::*;
 use sf_people_bevy::performer::WalkerBody;
 use mw_walkers_bevy::physics::{Dead, Kill};
-use mw_walkers_bevy::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};

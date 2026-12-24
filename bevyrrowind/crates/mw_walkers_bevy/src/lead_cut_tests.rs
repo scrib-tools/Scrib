@@ -28,7 +28,7 @@ use super::drive_tests::Floor;
 use super::lead_in_tests::{OPEN_MIN, PULL, PUSH, UNTIL_MIN, chair_at, holds_claim, setup, spawn_user_with};
 use super::slot_use_tests::{HZ, LOOP, using};
 use crate::physics::KNOCKDOWN_IMPULSE;
-use crate::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 
 /// The two uses of a chair, and the clip each plays.
 const MOVES: [(&str, &str); 2] = [("chair.pull_out", PULL), ("chair.push_in", PUSH)];

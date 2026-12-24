@@ -1,10 +1,10 @@
 //! An NPC uses a chair (`AI14d`, `docs/specs/ai-slots.md` section 4): the walker host of the
 //! `sf_ai::slot_use` steps under a serving [`DirectiveKind::UseNear`], or of the slot an activity wants
-//! ([`crate::activity`]). Walkers are not action
+//! ([`SlotOrder`]). Walkers are not action
 //! characters, so this host carries out the steps' goals on the walker's own body: the claim table
 //! and slot index are the interaction shell's (`sf_interaction_bevy`), the pose plays on the
 //! humanoid graph's full-body montage slot as the player avatar plays its action clips
-//! (`mw_player_bevy/src/avatar.rs` `start` / `stop`).
+//! (on its own full-body slot).
 //!
 //! **Canonical technique:** UE5 Smart Objects (find, claim, move to the slot, mark occupied, run
 //! the behaviour, release on end or abort), the walker's body as the behaviour.
@@ -18,7 +18,7 @@
 //!   check sits in the `terms` lookup, which sees the slot's reference: the index entry the
 //!   `playable` predicate sees carries no clip family.
 //! - **Walk.** The entrance nearest the feet the body can stand at (on the navmesh and free of colliders; else the free
-//!   place nearest to one: [`sf_people_bevy::footing`]), as a [`NavCorridor`] goal; the last steps to a place off the navmesh, or to a
+//!   place nearest to one: [`crate::footing`]), as a [`NavCorridor`] goal; the last steps to a place off the navmesh, or to a
 //!   piece that is out, on checked points; progress renews the claim's lease; arrival asks `Occupy`. No entrance or
 //!   no path: the use releases and seeks again after `ai.slots.repick_s`.
 //! - **Pose.** Enter: the feet move from the approach point onto the slot frame over the enter
@@ -27,12 +27,12 @@
 //!   pinned there (no walk, no avoidance steering) and [`BodyPart::Slot`] has the pose, so the
 //!   wander stays paused; the NPC keeps its senses (not `Held`: that would make it `Dormant`).
 //!   Exit: the exit clip (none when pre-empted), then the feet move to the exit entrance (the
-//!   entry side first, `pick_exit`) or the free place nearest to it ([`sf_people_bevy::footing`]: never into the table), and the
+//!   entry side first, `pick_exit`) or the free place nearest to it ([`crate::footing`]: never into the table), and the
 //!   claim is released.
 //! - **End.** The directive's `until`, a schedule edge or its removal ends the use; a reaction
 //!   owning the actor or a directive pushed above it pre-empts it (out at once, its lead-in not
 //!   undone: a chair stays out). Demotion to tier 0 drops the use, and so does a body that leaves
-//!   the walker's hands ([`crate::body_lost`]); removing [`WalkerSlotUse`] releases its claim and
+//!   the walker's hands (a fight, a fall); removing [`WalkerSlotUse`] releases its claim and
 //!   stops its pose and its lead.
 //! - **Asleep** (`AI14e`, ai.md "Asleep"). In a base that sleeps (its record's `sleeps`: the base data's bed) the
 //!   NPC falls asleep once its pose settles (`Awareness::fall_asleep`: no
@@ -43,7 +43,7 @@
 //! - **Settle** (LF-2 C2b; the chair scoot, superfargoth `interaction-activities.md` "The chair scoot"). A base record may
 //!   say how the body settles once in and unsettles before it leaves (`settle_in`, `settle_out`: uses of the slot's own
 //!   object by name, `scoot_in` → `chair.scoot_in`). Once the enter is over, the first alternative the piece's class has
-//!   and the body runs (its clip, else a stand-in while `perform.stand_ins` is on: [`sf_people_bevy::stand_in`], `Reach::Track`)
+//!   and the body runs (its clip, else a stand-in while `perform.stand_ins` is on: [`crate::stand_in`], `Reach::Track`)
 //!   runs on the piece through the lead-in's path ([`LeadIns::run`]) as far as the piece's home (`home::travel`, at most
 //!   the record's slide); the body rides it, pinned to the seat frame carried by what the piece moved, and the slot
 //!   reports the body in only once the piece rested, the seat frame re-read where it is (so the activity's reach is
@@ -51,10 +51,10 @@
 //!   undo as before. No alternative runs (no such use, no clip and stand-ins off, no home, already home): no settle. An
 //!   urgent exit, a removal or a body lost stops it where it is (`cut_settle`); the home rule brings the piece back later.
 //!
-//! **An activity** ([`crate::activity`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
+//! **An activity** ([`SlotOrder`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
 //! the directives then don't.
 //!
-//! **A base with no loop clip for this body** is held by a stand-in for an activity ([`sf_people_bevy::stand_in`], while
+//! **A base with no loop clip for this body** is held by a stand-in for an activity ([`crate::stand_in`], while
 //! `perform.stand_ins` is on and the slot's family has a base record): the body goes onto the slot's frame and stands there
 //! on its own feet; off, the slot is not offered. The directives' own picks never take such a slot. A missing enter or exit
 //! clip is a blend, as long as the base record's `blend_s` says (else `ai.slots.pose_blend_s`).
@@ -65,14 +65,16 @@
 
 use std::collections::BTreeMap;
 
+use bevy_app::prelude::*;
+use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use bevy_log::info;
 use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use sf_action::SlotKey;
 use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotFail, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget, SlotWant};
-use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, SlotWant};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier, clear_corridor_goal};
 use sf_anim::{RootPose, WarpPlan, WarpProfile};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::join::JoinSpec;
@@ -94,26 +96,25 @@ use sf_interaction_bevy::{
     ActiveUse, ClaimAnswered, ClaimRequest, InteractionClaims, InteractionDefs, InteractionFrames, InteractionIndex, InteractionSettings,
     InteractionUser, SeatClipSets, StopUse,
 };
+use sf_ids::GameClock;
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
-use sf_script::Handle;
-use sf_sky_bevy::GameClock;
+use sf_physics_bevy::body_block::BodySpace;
 use sf_records::RecordId;
+use sf_script::Handle;
 use sf_world::{Location, PlacementId};
 
-use crate::activity::WalkerActivity;
-use sf_people_bevy::footing::{Footing, ring};
-use sf_people_bevy::lead_in::{Lead, LeadIns, LeadPlan};
-use sf_people_bevy::performer::{Part as BodyPart, WalkerBody, displace};
-use sf_people_bevy::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
-use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
+use crate::footing::{Footing, ring};
+use crate::lead_in::{Lead, LeadIns, LeadPlan};
+use crate::performer::{HostSystems, Part as BodyPart, WalkerBody, displace};
+use crate::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 
-/// The user tag of every NPC slot user: the slots' `users` filters (Morrowind's swing doors) test
-/// it. The same string as `mw_interaction::defs::USER_NPC` (a data name, not a tunable).
+/// The user tag of every NPC slot user: the slots' `users` filters (a door only people open) test
+/// it. A name in the data, not a tunable.
 pub const NPC_USER_TAG: &str = "npc";
 
-/// The humanoid graph's full-body montage slot (`mw_graphs::names::slots::FULL`).
-const POSE_SLOT: &str = mw_graphs::names::slots::FULL;
+/// The humanoid graph's full-body montage slot ([`crate::names::slots::FULL`]).
+const POSE_SLOT: &str = crate::names::slots::FULL;
 
 /// A walker's slot use under its serving `UseNear` (module docs). Not saved.
 #[derive(Component, Debug)]
@@ -125,7 +126,7 @@ pub struct WalkerSlotUse {
     state: SlotUse<SlotRef>,
     /// What the body reports at the next step.
     event: BodyEvent,
-    /// The entrance it walks to, then entered by, and where the body stands for it ([`sf_people_bevy::footing`]).
+    /// The entrance it walks to, then entered by, and where the body stands for it ([`crate::footing`]).
     entry: Option<Entrance>,
     place: Option<Vec3>,
     /// Where the corridor ends and the checked steps to that place begin ([`Beside::gate`]).
@@ -135,7 +136,7 @@ pub struct WalkerSlotUse {
     pose: Option<Pose>,
     /// This use put its user to sleep (a bed): getting up or the use's removal wakes it.
     asleep: bool,
-    /// `IN9b` ([`sf_people_bevy::lead_in`]): the lead-in (or its undo) under way, whether this entry looked for one, the
+    /// `IN9b` ([`crate::lead_in`]): the lead-in (or its undo) under way, whether this entry looked for one, the
     /// undo to run after the exit, and whether the lead under way is that undo.
     lead: Option<Lead>,
     lead_checked: bool,
@@ -177,9 +178,69 @@ struct Settling {
 
 /// The slot an activity wants used, and its way out once asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ActivitySlot {
+pub struct ActivitySlot {
     pub slot: SlotRef,
     pub stop: Option<SlotStop>,
+}
+
+/// The routine a person goes on with when no slot has its body (a game's wander): told to let go when the walk to a slot
+/// starts, and which way to stand once the use is over. [`crate::Person`] has none.
+pub trait Routine: Component<Mutability = Mutable> {
+    fn release(&mut self) {}
+    fn face(&mut self, _yaw: f32) {}
+}
+
+impl Routine for crate::Person {}
+
+/// What names one slot for a person to use, before its directives do (module docs, "An activity"). While the component is
+/// there and names none, no slot is used.
+pub trait SlotOrder: Component {
+    fn slot(&self) -> Option<ActivitySlot>;
+    fn directive(&self) -> DirectiveId;
+    fn source(&self) -> DirectiveSource;
+}
+
+/// No such order: people use slots under their directives only.
+#[derive(Component, Clone, Copy, Debug)]
+pub enum NoOrder {}
+
+impl SlotOrder for NoOrder {
+    fn slot(&self) -> Option<ActivitySlot> {
+        match *self {}
+    }
+
+    fn directive(&self) -> DirectiveId {
+        match *self {}
+    }
+
+    fn source(&self) -> DirectiveSource {
+        match *self {}
+    }
+}
+
+/// Slot uses on the fixed tick, in [`HostSystems::Slot`] (which the game orders after its directives are served), while the
+/// interaction shell's claim table is there; what each has of its body right after; and their end. `W`: the body's
+/// [`Routine`], `A`: what orders one slot.
+pub fn add<W: Routine, A: SlotOrder>(app: &mut App) {
+    sf_ai_bevy::add_slot_tunables(app);
+    app.init_resource::<SeatListsRead>().add_observer(release_on_remove).add_systems(
+        FixedUpdate,
+        (drive_slot_uses::<W, A>, ask_slots.run_if(any_with_component::<WalkerSlotUse>))
+            .chain()
+            .run_if(resource_exists::<InteractionClaims>)
+            .run_if(resource_exists::<AiDirectives>)
+            .in_set(HostSystems::Slot),
+    );
+}
+
+/// What each slot use has of the body ([`BodyPart::Slot`]), right after the uses stepped.
+pub fn ask_slots(mut uses: Query<(&WalkerSlotUse, &mut WalkerBody)>) {
+    for (u, mut body) in &mut uses {
+        let ask = u.ask();
+        if body.asked(BodyPart::Slot) != ask {
+            body.set(BodyPart::Slot, ask);
+        }
+    }
 }
 
 /// Which slot a use looks for.
@@ -242,7 +303,7 @@ impl Round {
         if out.finished || near {
             self.intent.desired_facing = Some(self.facing);
         }
-        let turned = sf_people_bevy::lead_in::wrap(self.facing - yaw).abs() <= exec.face_tolerance_rad;
+        let turned = crate::lead_in::wrap(self.facing - yaw).abs() <= exec.face_tolerance_rad;
         if (feet - self.at).with_y(0.0).length() >= exec.progress_min_m {
             self.at = feet;
             self.still_s = 0.0;
@@ -300,28 +361,28 @@ impl WalkerSlotUse {
     }
 
     /// Whether its base settles in or out now (the piece moves with the body in it).
-    pub(crate) fn settling(&self) -> bool {
+    pub fn settling(&self) -> bool {
         self.settling.is_some()
     }
 
     /// Why it last had to look for a slot again: for an activity, whose one slot it is, the end of it.
-    pub(crate) fn failed(&self) -> Option<SlotFail> {
+    pub fn failed(&self) -> Option<SlotFail> {
         self.failed
     }
 
     /// Whether the slot has the body: from its lead-in (a chair pulled out) through the pose to the way out.
-    pub(crate) fn has_body(&self) -> bool {
+    pub fn has_body(&self) -> bool {
         matches!(self.state.phase(), SlotPhase::Entering(_) | SlotPhase::Using(_) | SlotPhase::Exiting { .. })
     }
 
     /// What it has of the body: nothing while it looks for a slot; from its walk there the pose, kept once the slot has it.
-    pub(crate) fn ask(&self) -> Option<Ask> {
+    pub fn ask(&self) -> Option<Ask> {
         let walks = matches!(self.state.phase(), SlotPhase::Approaching(_));
         (walks || self.has_body()).then(|| displace(Channels::POSE, Channels::POSE.when(self.has_body())))
     }
 
     /// The intent of its walk round the piece, restored after the corridor's idle reset.
-    pub(crate) fn round_intent(&self) -> Option<LocomotionIntent> {
+    pub fn round_intent(&self) -> Option<LocomotionIntent> {
         self.round.as_ref().map(|r| r.intent).or(self.lead_intent)
     }
 
@@ -332,7 +393,7 @@ impl WalkerSlotUse {
     }
 
     /// Whether `nav` walks where this use sent it.
-    pub(crate) fn walks(&self, nav: &NavCorridor) -> bool {
+    pub fn walks(&self, nav: &NavCorridor) -> bool {
         goes_to(nav, self.approach) || goes_to(nav, self.walk)
     }
 
@@ -463,13 +524,13 @@ struct PoseClips {
 
 /// The seat clips a body's graph holds: its clip sets with no fallback family, and each seat
 /// clip's index and length.
-pub(crate) struct BodySeats {
+pub struct BodySeats {
     sets: SeatClipSets,
     clips: Vec<(SlotKey, u16, f32)>,
 }
 
 impl BodySeats {
-    pub(crate) fn of(animator: &Animator) -> Self {
+    pub fn of(animator: &Animator) -> Self {
         let asset = &animator.asset;
         // The clip sets index only names under the naming contract (`seat.<family>.b<band>.<part>`,
         // and beds and counters once theirs are baked); every other slot clip is skipped there.
@@ -491,7 +552,7 @@ impl BodySeats {
     }
 
     /// Whether the body can use `def` in `base` (the pick's playability check, `AI14h`'s verb).
-    pub(crate) fn plays(&self, def: &SlotDef, base: Option<&Base>) -> bool {
+    pub fn plays(&self, def: &SlotDef, base: Option<&Base>) -> bool {
         self.pose(def, Side::Front, base, 0.0).is_some()
     }
 
@@ -544,10 +605,10 @@ fn roll_of(entity: Entity, slot: SlotRef) -> f64 {
 
 /// The seat lists of the bodies' graphs, built once per animation asset (not per actor and tick).
 #[derive(Default)]
-pub(crate) struct SeatLists(Vec<(std::sync::Weak<sf_anim_bevy::AnimAsset>, std::sync::Arc<BodySeats>)>);
+pub struct SeatLists(Vec<(std::sync::Weak<sf_anim_bevy::AnimAsset>, std::sync::Arc<BodySeats>)>);
 
 impl SeatLists {
-    pub(crate) fn of(&mut self, animator: &Animator) -> std::sync::Arc<BodySeats> {
+    pub fn of(&mut self, animator: &Animator) -> std::sync::Arc<BodySeats> {
         self.0.retain(|(w, _)| w.strong_count() > 0);
         if let Some((_, seats)) = self.0.iter().find(|(w, _)| w.upgrade().is_some_and(|a| std::sync::Arc::ptr_eq(&a, &animator.asset))) {
             return seats.clone();
@@ -562,7 +623,7 @@ impl SeatLists {
 const NO_FALLBACK: &str = "";
 
 /// `sf_interaction_bevy/src/seat.rs` `band_cm` (private there): a band in metres as whole cm.
-pub(crate) fn band_cm(band: f32) -> u16 {
+pub fn band_cm(band: f32) -> u16 {
     let cm = (band * 100.0).round();
     if cm.is_nan() || cm <= 0.0 {
         0
@@ -585,12 +646,12 @@ fn world_pos(p: Vec3) -> WorldPos {
     WorldPos::from_f64(p.as_dvec3())
 }
 
-pub(crate) fn point_in(object: &Frame, local: Vec3) -> Vec3 {
+pub fn point_in(object: &Frame, local: Vec3) -> Vec3 {
     object.translation + object.rotation * local
 }
 
 /// The claim priority of a directive from `source`.
-pub(crate) fn priority_of(source: DirectiveSource, settings: &InteractionSettings) -> u8 {
+pub fn priority_of(source: DirectiveSource, settings: &InteractionSettings) -> u8 {
     let p = &settings.0;
     match ClaimTier::of(source) {
         ClaimTier::Ambient => p.priority_ambient,
@@ -599,7 +660,7 @@ pub(crate) fn priority_of(source: DirectiveSource, settings: &InteractionSetting
     }
 }
 
-pub(crate) fn npc_tags() -> impl Iterator<Item = TagId> {
+pub fn npc_tags() -> impl Iterator<Item = TagId> {
     std::iter::once(TagId::of(NPC_USER_TAG))
 }
 
@@ -622,56 +683,56 @@ fn claim_answers(answered: &mut MessageReader<ClaimAnswered>) -> BTreeMap<UserKe
 }
 
 /// The interaction shell's state a use reads.
-pub(crate) struct Shell<'a> {
-    pub(crate) claims: &'a InteractionClaims,
-    pub(crate) index: &'a InteractionIndex,
-    pub(crate) defs: &'a InteractionDefs,
-    pub(crate) frames: &'a InteractionFrames,
-    pub(crate) meshes: Option<&'a NavMeshes>,
+pub struct Shell<'a> {
+    pub claims: &'a InteractionClaims,
+    pub index: &'a InteractionIndex,
+    pub defs: &'a InteractionDefs,
+    pub frames: &'a InteractionFrames,
+    pub meshes: Option<&'a NavMeshes>,
     /// The bases (`sf.interact.clip_family` records with a `base`): what a slot's body is in.
-    pub(crate) life: Option<&'a LifeTable>,
+    pub life: Option<&'a LifeTable>,
 }
 
 /// The base a slot of clip family `family` is in: its family's record, else its kind's (`seat.chair`, else `seat`).
-pub(crate) fn base_of<'a>(life: Option<&'a LifeTable>, family: &str) -> Option<&'a std::sync::Arc<Base>> {
+pub fn base_of<'a>(life: Option<&'a LifeTable>, family: &str) -> Option<&'a std::sync::Arc<Base>> {
     let life = life?;
     [family, clip_kind(family)].into_iter().find_map(|id| life.bases.get(&RecordId::new(id)))
 }
 
 impl Shell<'_> {
     /// Whether a body with `seats` can use `def`, in its base.
-    pub(crate) fn plays(&self, seats: &BodySeats, def: &SlotDef) -> bool {
+    pub fn plays(&self, seats: &BodySeats, def: &SlotDef) -> bool {
         seats.plays(def, base_of(self.life, &def.clips.0).map(|b| &**b))
     }
 
     /// [`Self::plays`], or (`stand_ins`) the slot's family has a base record: a stand-in holds the body in it.
-    pub(crate) fn performs(&self, seats: &BodySeats, def: &SlotDef, stand_ins: bool) -> bool {
+    pub fn performs(&self, seats: &BodySeats, def: &SlotDef, stand_ins: bool) -> bool {
         self.plays(seats, def) || (stand_ins && base_of(self.life, &def.clips.0).is_some_and(|b| b.at == BaseAt::Slot))
     }
 
-    pub(crate) fn def_slot(&self, slot: SlotRef) -> Option<&SlotDef> {
+    pub fn def_slot(&self, slot: SlotRef) -> Option<&SlotDef> {
         self.defs.get(slot.placement)?.slots.get(usize::from(slot.slot))
     }
 
-    pub(crate) fn terms(&self, slot: SlotRef) -> Option<SlotTerms> {
+    pub fn terms(&self, slot: SlotRef) -> Option<SlotTerms> {
         let def = self.def_slot(slot)?;
         let mut terms = SlotTerms::of(def, self.claims.0.params());
         terms.enabled = self.index.0.get(slot).is_some();
         Some(terms)
     }
 
-    pub(crate) fn object(&self, slot: SlotRef) -> Option<&Frame> {
+    pub fn object(&self, slot: SlotRef) -> Option<&Frame> {
         self.frames.current(slot.placement)
     }
 
     /// Whether a world point is on the walker's navmesh (no navmesh resource: yes).
-    fn on_navmesh(&self, nav: Option<&NavCorridor>, ws: &ActorSpace, p: Vec3) -> bool {
+    fn on_navmesh(&self, nav: Option<&NavCorridor>, ws: &BodySpace, p: Vec3) -> bool {
         let (Some(meshes), Some(nav)) = (self.meshes, nav) else { return self.meshes.is_none() };
         meshes.0.nearest(&Location::new(ws.0.clone(), world_pos(p)), nav.class, DEFAULT_EXTENT, &nav.filter).is_some()
     }
 
     /// Whether a body can stand within `slack` of `p` ([`Self::on_navmesh`] accepts a point metres off it).
-    fn standable(&self, nav: &NavCorridor, ws: &ActorSpace, p: Vec3, slack: f32) -> bool {
+    fn standable(&self, nav: &NavCorridor, ws: &BodySpace, p: Vec3, slack: f32) -> bool {
         let Some(meshes) = self.meshes else { return true };
         meshes
             .0
@@ -680,11 +741,11 @@ impl Shell<'_> {
     }
 }
 
-/// A slot and the body beside it: what finding a way in or out of it reads ([`sf_people_bevy::footing`]).
+/// A slot and the body beside it: what finding a way in or out of it reads ([`crate::footing`]).
 struct Beside<'a, 'w, 's> {
     shell: &'a Shell<'a>,
     leads: &'a LeadIns<'w, 's>,
-    space: &'a ActorSpace,
+    space: &'a BodySpace,
     nav: Option<&'a NavCorridor>,
     body: &'a MoverParams,
     arrive_m: f32,
@@ -719,7 +780,7 @@ impl<'a> Beside<'a, '_, '_> {
         if footing.walks(from, to) { (vec![to], true) } else { (way, false) }
     }
 
-    /// Where the corridor goes for the last steps to `place` (module docs of [`sf_people_bevy::footing`]): the nearest place round
+    /// Where the corridor goes for the last steps to `place` (module docs of [`crate::footing`]): the nearest place round
     /// the slot with a clear way on. `None`: the corridor goes all the way (`place` is on the navmesh, its piece not `out`),
     /// or there is none.
     fn gate(&self, place: Vec3, feet: Vec3, out: bool) -> Option<Vec3> {
@@ -765,7 +826,7 @@ impl<'a> Beside<'a, '_, '_> {
 }
 
 /// Whether `nav`'s goal is `to`.
-pub(crate) fn goes_to(nav: &NavCorridor, to: Option<Vec3>) -> bool {
+pub fn goes_to(nav: &NavCorridor, to: Option<Vec3>) -> bool {
     nav.goal.as_ref().zip(to).is_some_and(|(g, to)| g.pos == world_pos(to))
 }
 
@@ -779,7 +840,7 @@ enum Walking {
 }
 
 /// Walks the corridor to `to` (`IN9b2`: a use's stand spot, the moved entrance), setting the goal once (`goal`).
-fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &ActorSpace, goal: &mut Option<Vec3>, to: Vec3, feet: Vec3, arrive_m: f32) -> Walking {
+fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &BodySpace, goal: &mut Option<Vec3>, to: Vec3, feet: Vec3, arrive_m: f32) -> Walking {
     if *goal != Some(to) {
         *goal = Some(to);
         nav.set_goal(Location::new(space.0.clone(), world_pos(to)));
@@ -833,12 +894,12 @@ fn idle(animator: &Animator) -> bool {
 
 /// Times [`drive_slot_uses`] looked up what seats a body has clips for since the start: at a pick and on the way in.
 #[derive(Resource, Default)]
-pub(crate) struct SeatListsRead(pub(crate) u64);
+pub struct SeatListsRead(pub u64);
 
-/// `FixedUpdate`, after `drive_directives` and before the wander drive: steps each walker's slot use
+/// `FixedUpdate`, after the directives are served and before the routine's drive: steps each walker's slot use
 /// and carries out its goal (module docs). Runs only with the interaction shell's claim table.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)]
-pub(crate) fn drive_slot_uses(
+pub fn drive_slot_uses<W: Routine, A: SlotOrder>(
     time: Res<Time>,
     (clock, percept): (Option<Res<GameClock>>, Option<Res<AiPerceptClock>>),
     store: Res<AiDirectives>,
@@ -856,9 +917,9 @@ pub(crate) fn drive_slot_uses(
     mut out: MessageWriter<ClaimRequest>,
     mut commands: Commands,
     mut actors: Query<(
-        (Entity, &AiActor, &ActorSpace, &mut Mover, &mut MoveIntent),
-        (Option<&mut NavCorridor>, Option<&mut WalkerSlotUse>, Option<&InteractionUser>, Option<&mut Walker>, &WalkerBody),
-        (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>, Option<&WalkerActivity>),
+        (Entity, &AiActor, &BodySpace, &mut Mover, &mut MoveIntent),
+        (Option<&mut NavCorridor>, Option<&mut WalkerSlotUse>, Option<&InteractionUser>, Option<&mut W>, &WalkerBody),
+        (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>, Option<&A>),
     )>,
     mut animators: Query<&mut Animator>,
     mut leads: LeadIns,
@@ -894,7 +955,7 @@ pub(crate) fn drive_slot_uses(
             continue;
         }
         let stack = store.get(actor.0);
-        let wanted = activity.and_then(WalkerActivity::slot);
+        let wanted = activity.and_then(A::slot);
         let serving = match activity {
             Some(a) => wanted.filter(|w| w.stop.is_none()).map(|w| (a.directive(), Seek::This(w.slot), a.source())),
             None => stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
@@ -1016,7 +1077,7 @@ pub(crate) fn drive_slot_uses(
             }
             SlotGoal::Approach(slot) => {
                 if let Some(w) = walker.as_deref_mut() {
-                    w.release_held_intent();
+                    w.release();
                 }
                 let seat = shell.index.0.get(slot).map(|r| r.world);
                 let (Some(def), Some(object), Some(nav)) = (shell.def_slot(slot), shell.object(slot), nav.as_deref_mut()) else {
@@ -1372,7 +1433,7 @@ pub(crate) fn drive_slot_uses(
                     }
                     u.event = BodyEvent::Exited;
                     if let Some(w) = walker.as_deref_mut() {
-                        w.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
+                        w.face(mover.loco.motion.yaw);
                     }
                 }
             }
@@ -1381,7 +1442,7 @@ pub(crate) fn drive_slot_uses(
                 u.stop_walk(nav.as_deref_mut(), queries.as_deref_mut());
                 commands.entity(entity).remove::<WalkerSlotUse>();
                 if let Some(w) = walker.as_deref_mut() {
-                    w.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
+                    w.face(mover.loco.motion.yaw);
                 }
             }
         }
@@ -1492,7 +1553,7 @@ fn cut_settle(u: &mut WalkerSlotUse, leads: &mut LeadIns, commands: &mut Command
 /// A removed use (its end, a demotion, a body lost, a despawn) leaves nothing behind: its user awake, the body out of
 /// the pose, the lead under way stopped (the piece rests where it is), its claim released.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
-pub(crate) fn release_on_remove(
+pub fn release_on_remove(
     removed: On<Remove<WalkerSlotUse>>,
     mut commands: Commands,
     mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&ActiveUse>, Option<&mut WalkerBody>, Has<AiLogicalBody>)>,
@@ -1530,16 +1591,6 @@ pub(crate) fn release_on_remove(
     messages.write(ClaimRequest(Request { user: u.key, priority: u.priority, op: Op::Release }));
 }
 
-/// Test data: the bases (`sf.interact.clip_family` records) of `text` as the shell loads them.
 #[cfg(test)]
-pub(crate) fn test_bases(text: &str) -> sf_interaction_bevy::ObjectUseData {
-    let mut db = sf_records::RecordDb::new();
-    sf_interaction_bevy::sf_interaction::data::register_kinds(&mut db).unwrap();
-    let source = db.add_source("test", &[]);
-    let out = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap();
-    assert!(out.errors.is_empty(), "{:?}", out.errors);
-    let mut data = sf_interaction_bevy::ObjectUseData::default();
-    data.rebuild(&db, &sf_interaction_bevy::sf_interaction::data::Vocabulary::default());
-    assert!(data.issues().is_empty(), "{:?}", data.issues());
-    data
-}
+#[path = "slot_use_tests.rs"]
+mod tests;

@@ -2,6 +2,7 @@
 //! `performer`: who has which part of the body. `held_host`: hands that take, hold and use things, for people and
 //! for a player's body. `npc_hold`: a person picks up, puts down, uses and gives a thing, from where its own arm reaches.
 //! `lead_in`: a piece drawn out before a seat is used. `footing`: where a body stands free beside a slot.
+//! `slot_use`: a person walks to a seat or a bed, gets in, stays and gets out.
 //! `stand_in`: a move that has no clip yet. `names`: what a body's animation graph has to offer.
 //!
 //! A game marks who the AI moves ([`Person`]) and whom a script moves ([`Scripted`]); records, clips and dialogue stay its own.
@@ -15,6 +16,7 @@ pub mod lead_in;
 pub mod names;
 pub mod npc_hold;
 pub mod performer;
+pub mod slot_use;
 pub mod stand_in;
 
 /// Somebody the AI moves: the host draws what the hands do and goes on with the next use when one is stopped. The game's

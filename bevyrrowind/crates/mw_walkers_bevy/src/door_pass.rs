@@ -65,7 +65,7 @@ use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 
 use sf_people_bevy::performer::WalkerBody;
-use crate::slot_use::{npc_tags, point_in, priority_of};
+use sf_people_bevy::slot_use::{npc_tags, point_in, priority_of};
 use crate::walkers::{WalkerContent, record_opens_doors};
 
 /// The swing doors NPCs never open (the adapter fills it: locked, trapped, or a door script that

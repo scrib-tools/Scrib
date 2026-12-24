@@ -26,7 +26,7 @@
 //!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
 //! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
 //!   among activities only (the component).
-//! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`crate::slot_use`], told the one slot and
+//! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`sf_people_bevy::slot_use`], told the one slot and
 //!   when to leave it, [`ActivitySlot`]). Of a base at a spot (no slot, nothing claimed): the walk to the activity's `spot` and the turn
 //!   ([`Host::spot`]: before a thing, from where its pick-up reaches it or so many metres off it on the side the body comes
 //!   from; some metres away, anywhere the body walks straight to within the area of its choice, facing back the way it came; none: where the
@@ -47,7 +47,7 @@
 //!   upper-body one), else the stand-in; out of reach the job fails with the numbers. Stand-ins off: a move with no clip,
 //!   and any hand use in a base without an upper-body clip, is not playable (`Failed`).
 //!   **A base** with no loop clip for this body is held by a stand-in too, while the slot's family has a base record: the
-//!   body stands on the slot's frame ([`crate::slot_use`]), its riders run over it, and a slot it has the clips for is
+//!   body stands on the slot's frame ([`sf_people_bevy::slot_use`]), its riders run over it, and a slot it has the clips for is
 //!   picked first. Off: such a slot is not offered (the activity does not start, with the reason), a spot whose loop this
 //!   body has no clip for fails.
 //! - **Clips over a spot** ([`crate::standing`], as the everyday gestures play them). The base's loop plays while the body stands
@@ -114,7 +114,7 @@ use sf_people_bevy::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, Pen
 use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use sf_people_bevy::held_host::{carrying_side, reach_body};
-use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
+use sf_people_bevy::slot_use::{ActivitySlot, BodySeats, Shell, SlotOrder, WalkerSlotUse, goes_to, npc_tags, priority_of};
 use crate::standing::{Once, SpotClips};
 use sf_people_bevy::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -343,6 +343,20 @@ struct Stand {
     near: bool,
 }
 
+impl SlotOrder for WalkerActivity {
+    fn slot(&self) -> Option<ActivitySlot> {
+        self.slot
+    }
+
+    fn directive(&self) -> DirectiveId {
+        self.directive
+    }
+
+    fn source(&self) -> DirectiveSource {
+        self.source
+    }
+}
+
 impl WalkerActivity {
     /// The activity record it runs.
     #[must_use]
@@ -413,14 +427,6 @@ impl WalkerActivity {
     pub(crate) fn stands(&self) -> Option<Vec3> {
         let goes = self.jobs.iter().filter(|r| matches!(r.job, Job::Enter { slot: None, .. })).find_map(|r| Some(r.work.stand?.feet));
         self.spot.map(|s| s.0).or(goes)
-    }
-
-    pub(crate) fn source(&self) -> DirectiveSource {
-        self.source
-    }
-
-    pub(crate) fn slot(&self) -> Option<ActivitySlot> {
-        self.slot
     }
 
     /// Its turn before a use, restored after the corridor's idle reset.

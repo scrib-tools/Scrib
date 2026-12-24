@@ -62,7 +62,7 @@ use sf_people_bevy::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAli
 use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
-use crate::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 use sf_people_bevy::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
 use crate::walkers::Walker;
 
