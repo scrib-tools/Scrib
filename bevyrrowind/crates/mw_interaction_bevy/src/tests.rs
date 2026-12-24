@@ -363,7 +363,7 @@ fn a_breakable_item_keeps_take_and_carry() {
     press(&mut app, CUP);
     tick(&mut app, 1);
     app.update();
-    let approved = app.world().resource::<Seen>().approved.last().cloned();
+    let approved = app.world().resource::<Seen>().approved.last().copied();
     assert_eq!(approved.map(|a| (a.activation.target, a.verb)), Some((Handle(CUP.0), None)), "its class's own use, the take");
 }
 
