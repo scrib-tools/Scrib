@@ -86,7 +86,9 @@ fn with_no_room_it_looks_out_of_the_players_eyes_until_there_is() {
     assert!(pose.own_eyes && at(me).delta_f32(pose.eye).length() < 1e-4);
     // Room again, for a moment and then for good.
     let open = world(&[]);
-    let grace = (TalkParams::default().grace_s / DT) as usize;
+    // Half a second at 60 frames, the grace's default.
+    let grace = 30;
+    assert!((TalkParams::default().grace_s - 30.0 * DT).abs() < 1e-3);
     assert!(frames(&mut rig, &open, me, grace / 2).own_eyes, "not at once");
     assert!(frames(&mut rig, &tight, me, 1).own_eyes);
     assert!(!frames(&mut rig, &open, me, grace + 2).own_eyes, "still in the eyes with room outside");
