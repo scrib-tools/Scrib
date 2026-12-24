@@ -1060,11 +1060,15 @@ fn run(cli: Cli) -> Result {
         && let Some(dir) = mw_boot_bevy::mods::user_data()
     {
         mw_devtools_bevy::perf::tunables::set_user_file(dir.join(mw_devtools_bevy::perf::tunables::USER_FILE_NAME));
+    }
+    if let Some(write) = my_tunables_use(cli.command.as_ref())
+        && mw_boot_bevy::mods::user_data().is_some()
+    {
         mw_boot_bevy::mods::use_my_tunables(mw_boot_bevy::mods::MyTunables {
             namespaces: mw_boot_bevy::mods::TUNABLE_NAMESPACES,
             in_effect: mw_exterior_bevy::quality_presets::start_store,
             baked: mw_exterior_bevy::quality_presets::baked_tunables,
-            write: cfg!(feature = "dev"),
+            write,
         });
     }
     let Some(command) = cli.command else {
@@ -1390,7 +1394,7 @@ fn run(cli: Cli) -> Result {
 }
 
 /// Whether a command is an interactive game run, which reads the user dev file
-/// `<user data>/tunables.toml` and the person's tunables folder (`mw_boot_bevy::mods::MY_TUNABLES`): the game itself and `view` (so `scene`) without `--bench` or
+/// `<user data>/tunables.toml` and the person's tunables folder ([`my_tunables_use`]): the game itself and `view` (so `scene`) without `--bench` or
 /// `--screenshot`. Benchmarks and screenshots read only the `--tunables` files they are given, so a
 /// stale local override can't skew a measurement or a baseline (tunables.md "User dev file").
 fn is_interactive(command: Option<&Command>) -> bool {
@@ -1398,6 +1402,15 @@ fn is_interactive(command: Option<&Command>) -> bool {
         None => true,
         Some(Command::View { flags, .. }) => flags.bench.is_none() && flags.screenshot.is_none(),
         Some(_) => false,
+    }
+}
+
+/// Whether a command loads the person's tunables folder (`mw_boot_bevy::mods::MY_TUNABLES`), and then whether it writes it: a dev build's
+/// game does. `bake` only reads it, as the setup screen's bake does: it prepares what the next start asks for ([`bake`], `next_start`).
+fn my_tunables_use(command: Option<&Command>) -> Option<bool> {
+    match command {
+        Some(Command::Bake { .. }) => Some(false),
+        other => is_interactive(other).then_some(cfg!(feature = "dev")),
     }
 }
 
@@ -2015,6 +2028,10 @@ mod tests {
         let shot = parse(&["view", "-2,-9", "--screenshot", "x.png"]);
         assert!(!is_interactive(shot.command.as_ref()));
         assert!(!is_interactive(parse(&["info"]).command.as_ref()));
+        // The person's tunables folder: a bake reads what the next start will, and writes nothing; a measurement never loads it.
+        let played = Some(cfg!(feature = "dev"));
+        assert_eq!((my_tunables_use(None), my_tunables_use(parse(&["bake"]).command.as_ref())), (played, Some(false)));
+        assert_eq!((my_tunables_use(bench.command.as_ref()), my_tunables_use(shot.command.as_ref())), (None, None));
     }
 
     #[test]
