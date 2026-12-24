@@ -1162,3 +1162,4 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 - 2026-12-19 Shore B1: flow into the CPU water query (`ShoreSurface` readback carries the coarse `flow` mip and its grid frame; `WaterQuery` velocity inside the window).
 
 - 2026-12-20 Rest and wait: the pause menu's Rest / Wait entry (no key) or a bed's Sleep opens a screen to rest or wait 1-24 h; refused under water, in the air, near enemies; time, stats and an autosave follow (`specs/rest.md`).
+- 2026-12-25 Relay: `m4.py` ran whole for the first time, New Game to the second smuggler, no death (trial build 9dcbe184e); the review of `main` before version 1: no fault in saves, the mod list and options could be lost in a crash (BG-570, fixed); what makes the slowest frames slow (ledger `perf.md`).
