@@ -34,7 +34,7 @@ use sf_ui_bevy::{
     UiScreenRoot, WHEEL_LINE,
 };
 use sf_ui_css::UiClass;
-use sf_ui_inventory::{InventoryGrid, InventoryView, QuantityPicker};
+use sf_ui_inventory::{Encumbrance, InventoryGrid, InventoryView, QuantityPicker};
 
 use crate::inventory::{
     GridPane, InventoryCell, InventoryGridStyle, SplitDialog, Tooltip, Tracks, drag_bar, move_ghost,
@@ -579,7 +579,7 @@ pub(crate) fn sync_container(
         let held_key = (held.carried.to_bits(), held.capacity.unwrap_or(-1.0).to_bits());
         if parts.capacity_seen != Some(held_key) {
             parts.capacity_seen = Some(held_key);
-            let words = held.capacity.map(|_| weight_text(&labels, held)).unwrap_or_default();
+            let words = held.capacity.map(|_| limit_text(&labels, held)).unwrap_or_default();
             commands.entity(parts.capacity_text).insert(Text::new(words));
         }
 
@@ -1014,6 +1014,13 @@ pub(crate) fn on_container_drop(
     }
 }
 
+/// "Weight held/limit". A container is small: the held weight keeps a decimal, so that "9.7/10" says why the next thing is refused.
+fn limit_text(labels: &ScreenLabels, held: Encumbrance) -> String {
+    let tenths = format!("{:.1}", held.carried);
+    let carried = tenths.strip_suffix(".0").unwrap_or(&tenths);
+    format!("{} {carried}/{:.0}", labels.weight, held.capacity.unwrap_or_default())
+}
+
 /// Drag over: nothing held any more.
 pub(crate) fn on_container_drag_end(
     end: On<PointerDragEnd>,
@@ -1041,5 +1048,18 @@ pub(crate) fn on_container_removed(
         && let Ok(mut ghost) = commands.get_entity(parts.ghost)
     {
         ghost.despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_nearly_full_container_does_not_read_as_full() {
+        let labels = ScreenLabels::default();
+        let said = |carried| limit_text(&labels, Encumbrance { carried, capacity: Some(10.0) });
+        assert!(said(9.7).ends_with(" 9.7/10"), "{}", said(9.7));
+        assert!(said(10.0).ends_with(" 10/10") && said(0.0).ends_with(" 0/10"));
     }
 }

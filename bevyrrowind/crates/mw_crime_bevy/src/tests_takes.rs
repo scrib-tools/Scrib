@@ -157,3 +157,21 @@ fn what_spilled_from_an_owned_chest_is_stolen_when_taken() {
         assert_eq!(take_piece(&mut app, loot).len(), usize::from(owned), "after a load");
     }
 }
+
+/// A thing made in play is in the items' table only: taking it is priced from there, not as worth nothing (BG-442).
+#[test]
+fn a_thing_made_in_play_has_its_worth() {
+    use bevy_ecs::system::RunSystemOnce;
+    let (mut app, _) = chest_app();
+    let made = RecordId::new("test_made_cup");
+    let mut db = RecordDb::over(app.world().resource::<ItemRecords>().0.clone());
+    let src = db.add_source("made", &[]);
+    let mut cup = MiscItem { id: "test_made_cup".into(), ..MiscItem::default() };
+    cup.data.value = 40;
+    db.define(src, made.clone(), cup).unwrap();
+    app.insert_resource(ItemRecords(Arc::new(db)));
+    app.world_mut().write_message(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Placement(CHEST), item: made, count: 1 });
+    app.world_mut().run_system_once(forward_takes).unwrap();
+    let worth: Vec<i32> = app.world_mut().resource_mut::<Messages<ItemTaken>>().drain().map(|t| t.value).collect();
+    assert_eq!(worth.last(), Some(&40));
+}

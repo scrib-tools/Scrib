@@ -27,8 +27,10 @@ use mw_rpg::travel::desk::{DeskCall, Followers, REFUSED_PREFIX, TravelDesk};
 use mw_rpg::travel::{MwTravelParams, TravelOptions};
 use mw_rpg::{BarterTerms, FollowerPricing, MwSheets, MwTradeHost};
 use mw_walkers_bevy::follow_doors::{TravelCompany, travel_company};
+use mw_walkers_bevy::physics::Dead;
 use sf_ai::PerceptTarget;
 use sf_ai_bevy::AiCombat;
+use sf_controller_bevy::Dormant;
 use sf_records::RecordId;
 use sf_rpg::service::{EntryId, EntryRefusal, LabelRef, ServiceCtx, ServiceEntry, ServiceEventKind, ServiceKind};
 use sf_rpg::{ActorKey, PlayerId};
@@ -218,9 +220,10 @@ pub(super) fn add(app: &mut App) {
     );
 }
 
-/// Whether a loaded actor fights the player, for the trips' "not while hunted" check.
+/// Whether a loaded actor fights the player, for the trips' "not while hunted" check. A corpse and a fighter left behind keep
+/// their [`AiCombat`]: they are [`Dormant`], and the dead lie there before that.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(super) fn keep_hunted(mut rpg: ResMut<Rpg>, fights: Query<&AiCombat>) {
+pub(super) fn keep_hunted(mut rpg: ResMut<Rpg>, fights: Query<&AiCombat, (Without<Dormant>, Without<Dead>)>) {
     let hunted = fights.iter().any(|f| f.target.target == PerceptTarget::Player(HOST_KEY));
     if rpg.travel.hunted != hunted {
         rpg.bypass_change_detection().travel.hunted = hunted;
