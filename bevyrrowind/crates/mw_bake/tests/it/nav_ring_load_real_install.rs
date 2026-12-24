@@ -11,7 +11,7 @@
 
 use std::time::{Duration, Instant};
 
-use mw_bake::nav::{HUMANOID, REGION, classes};
+use mw_bake::nav::{HUMANOID, REGION, base_classes};
 use mw_install::MorrowindInstall;
 use sf_bake::Store;
 use sf_nav::{BakedTile, NavBackend, TileKey};
@@ -51,7 +51,7 @@ fn nav_ring_load_cost_around_balmora() {
         .map_or_else(|| mw_bake::default_cache_root().expect("cache root"), std::path::PathBuf::from);
     let store = Store::open(&root).expect("store");
     let manifest = store.load_manifest(&mw_bake::profile_name(&install)).expect("manifest");
-    let cfg = classes().into_iter().find(|c| c.class.id == HUMANOID).expect("humanoid class");
+    let cfg = base_classes().into_iter().find(|c| c.class.id == HUMANOID).expect("humanoid class");
     let size = cfg.cell_size * f32::from(cfg.tile_cells);
     let reach = (RADIUS_M / size).ceil() as i32;
     let mut keys: Vec<(f32, TileKey)> = Vec::new();
@@ -72,7 +72,7 @@ fn nav_ring_load_cost_around_balmora() {
     }
     keys.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let mut backend = RecastBackend::new(RecastConfig::new(classes())).expect("backend");
+    let mut backend = RecastBackend::new(RecastConfig::new(base_classes())).expect("backend");
     let (mut read, mut decode, mut add) = (Part::default(), Part::default(), Part::default());
     let (mut unbaked, mut empty, mut resident, mut bytes) = (0, 0, 0, 0usize);
     let mut sizes: Vec<usize> = Vec::new();

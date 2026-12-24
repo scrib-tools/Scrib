@@ -199,6 +199,9 @@ pub enum TileState {
     Resident,
     /// Baked with no polygons (zero bytes): nothing to add.
     Empty,
+    /// It exists and nobody made it yet: a worker is to build it. Not covered until then, as a tile
+    /// that wasn't read.
+    Building,
     /// No product for it (outside the region's extent, or the bake didn't run).
     Unbaked,
     /// The read, decode or `add_tile` failed; not retried until the tile leaves the ring.
@@ -210,6 +213,7 @@ pub enum TileState {
 pub struct RingCounts {
     pub resident: usize,
     pub empty: usize,
+    pub building: usize,
     pub unbaked: usize,
     pub failed: usize,
 }
@@ -266,6 +270,7 @@ impl NavRing {
             match s {
                 TileState::Resident => c.resident += 1,
                 TileState::Empty => c.empty += 1,
+                TileState::Building => c.building += 1,
                 TileState::Unbaked => c.unbaked += 1,
                 TileState::Failed => c.failed += 1,
             }

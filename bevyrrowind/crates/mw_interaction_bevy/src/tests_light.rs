@@ -29,7 +29,7 @@ use sf_world::{IndexedPlacement, Level, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, EndInputs, LoadedModel, PlacementSpawner, SpawnCx, StreamingConfig, WorldOverlay};
 use tes3::esp::{Light, LightFlags};
 
-use crate::light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, LitMaterial, ResidentLights, SnuffSwitch, light_facts};
+use crate::light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, LitMaterial, PartsLookedAt, ResidentLights, SnuffSwitch, light_facts};
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 
@@ -342,4 +342,66 @@ fn the_hook_hides_the_flame_particles_while_unlit() {
     assert_eq!(flame(&mut app), Visibility::Inherited, "relit: the flame shows");
     approve(&mut app, VERB_SNUFF);
     assert_eq!(flame(&mut app), Visibility::Hidden, "snuffed: the flame hides");
+}
+
+/// How many entities [`crate::light::apply_anchors`] looked at in `frames` frames.
+fn looked_at(app: &mut App, frames: usize) -> usize {
+    app.insert_resource(PartsLookedAt::default());
+    for _ in 0..frames {
+        app.update();
+    }
+    app.world().resource::<PartsLookedAt>().0
+}
+
+/// With every light burning, no mesh is looked at, however many arrive; with one light out, only its own parts are.
+#[test]
+fn no_light_out_looks_at_no_part() {
+    let mut app = light_app();
+    let material = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(emissive());
+    let hook = LightHook(Arc::new(Visuals(material.clone())));
+    let p = candle();
+    spawn(&mut app, &hook, &p);
+    residency(&mut app, &hook, &p, true);
+    tick(&mut app, 1);
+    app.update();
+    let arrive = |app: &mut App| {
+        for _ in 0..500 {
+            app.world_mut().spawn((MeshMaterial3d(material.clone()), Visibility::Inherited));
+        }
+    };
+    arrive(&mut app);
+    assert_eq!(looked_at(&mut app, 100), 0, "all lit");
+    approve(&mut app, VERB_SNUFF);
+    arrive(&mut app);
+    // The anchor, its point light and its mesh.
+    assert_eq!(looked_at(&mut app, 100), 300, "one light out: its three entities a frame");
+    approve(&mut app, VERB_RELIGHT);
+    assert_eq!(looked_at(&mut app, 100), 0, "lit again");
+}
+
+/// A mesh and a point light that arrive under a light snuffed long ago are dark from their first frame, and an anchor
+/// that burns under a dark one keeps its own.
+#[test]
+fn a_part_that_arrives_late_under_a_dark_light_is_dark() {
+    let mut app = light_app();
+    let material = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(emissive());
+    let p = candle();
+    save(&app, false);
+    spawn(&mut app, &LightHook(Arc::new(Nothing)), &p);
+    app.update();
+    app.update();
+    let anchor = app.world().resource::<LightAnchors>().get(CANDLE).expect("an anchor");
+    let world = app.world_mut();
+    let node = world.spawn((Visibility::Inherited, ChildOf(anchor))).id();
+    let part = |world: &mut World, parent| world.spawn((PointLight::default(), MeshMaterial3d(material.clone()), Visibility::Inherited, ChildOf(parent))).id();
+    let late = part(world, node);
+    let burning = world.spawn((LightAnchor { id: GLOW, lit: true, flame: Vec3::ZERO }, Visibility::Inherited, ChildOf(node))).id();
+    let other = part(world, burning);
+    app.update();
+    let shown = |app: &App, e| {
+        let (v, m) = (app.world().get::<Visibility>(e).unwrap(), app.world().get::<MeshMaterial3d<StandardMaterial>>(e).unwrap());
+        (*v, m.0 == material)
+    };
+    assert_eq!(shown(&app, late), (Visibility::Hidden, false), "dark");
+    assert_eq!(shown(&app, other), (Visibility::Inherited, true), "its own anchor burns");
 }

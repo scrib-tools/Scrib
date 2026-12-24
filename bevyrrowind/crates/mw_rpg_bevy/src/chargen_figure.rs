@@ -4,7 +4,8 @@
 //!
 //! - It is a picture, nobody in the game: a ready recipe (`Character::Recipe`), so what gives every new record character
 //!   its stats, voice and talk passes it by, on no render layer, its animation an [`AnimPreview`] (real time, no events).
-//! - It wears what the character will: over a running game what the player wears, else the `player` record's own clothes.
+//! - It wears what the character will: over a running game what the player wears, else the `player` record's own clothes;
+//!   never what covers or hides the head or the hair ([`bare_head`]): those are being picked.
 //! - The shots are `inv.framing` rows: slot `chargen_<step>` for the open tab, else `chargen`.
 //! - It goes with the screen's [`ChargenHost`], however that goes. Without a screen nothing here runs.
 
@@ -18,8 +19,8 @@ use mw_actors::NPC_KIND;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::player::PlayerAvatar;
 use sf_anim_bevy::{AnimLod, AnimPreview, AnimTier};
-use sf_character::{CharacterState, Person};
-use sf_character_bevy::{Character, CharacterBody, CharacterSystems, Characters};
+use sf_character::{CharacterRecipe, CharacterState, Person, slot};
+use sf_character_bevy::{Character, CharacterBody, CharacterContent, CharacterSystems, Characters};
 use sf_item_pictures_bevy::{ItemPictureRules, light_set};
 use sf_records::{RecordDb, RecordId};
 use sf_stage_bevy::{StageShot, StageView};
@@ -86,7 +87,10 @@ fn dress(
         let dressed = CharacterState { worn, held: Some(Vec::new()), person: person.clone() };
         let player = RecordId::new("player"); // content: code (Morrowind's record of the player)
         let recipe = match characters.content().source().recipe(NPC_KIND, &player, &dressed) {
-            Ok(recipe) => Character::Recipe(Box::new(recipe)),
+            Ok(mut recipe) => {
+                bare_head(&mut recipe, characters.content().as_ref());
+                Character::Recipe(Box::new(recipe))
+            }
             Err(e) => {
                 warn!("chargen: no figure: {e}");
                 continue;
@@ -105,6 +109,14 @@ fn dress(
             });
         }
     }
+}
+
+/// Takes off what fills or hides the head or hair slot (a helmet, a hood).
+fn bare_head(recipe: &mut CharacterRecipe, content: &dyn CharacterContent) {
+    let looks = [slot::HEAD, slot::HAIR].map(|s| content.slots().get(s));
+    recipe.worn.retain(|id| {
+        content.parts().wearable(id).is_none_or(|w| !w.occupied().chain(w.hides.iter().copied()).any(|s| looks.contains(&Some(s))))
+    });
 }
 
 /// A new body stands and breathes though the menu pauses the game, near or far from any camera.

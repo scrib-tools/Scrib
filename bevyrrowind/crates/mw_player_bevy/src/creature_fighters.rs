@@ -24,6 +24,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
@@ -189,23 +190,45 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, ra
     Ok(RigBuild { sheet, clips, tactics, sockets, limbs, names, notes })
 }
 
-/// A creature walker in the world whose skeleton has no build yet: its rig sheet starts building off the frame.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+/// A walker [`start_rig_builds`] has to look at: it came, got another record or body (a swap writes it in place), or walks again.
+type Arrived = Or<(Changed<Character>, Changed<CharacterBody>, Added<Mover>)>;
+
+/// How many walkers [`start_rig_builds`] looked at.
+#[cfg(test)]
+#[derive(Resource, Default)]
+pub(crate) struct RigLooks(pub(crate) usize);
+
+/// A creature walker in the world whose skeleton has no build yet: its rig sheet starts building off the frame. Each
+/// walker is looked at when it arrives and then waits in `pending` only while its animator is missing.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 pub(crate) fn start_rig_builds(
     mut rigs: ResMut<CreatureRigs>,
     clips: Option<Res<SheetClips>>,
     tuning: Option<Res<CombatTuning>>,
     ragdolls: Option<Res<RagdollSource>>,
-    walkers: Query<(&Character, &CharacterBody), (With<Mover>, Without<Dead>)>,
+    walkers: Query<(Entity, &Character, &CharacterBody), (With<Mover>, Without<Dead>)>,
     animators: Query<&Animator>,
+    arrived: Query<Entity, (With<CharacterBody>, With<Mover>, Without<Dead>, Arrived)>,
+    mut pending: Local<EntityHashSet>,
+    #[cfg(test)] mut looks: Option<ResMut<RigLooks>>,
 ) {
     let Some(clips) = clips else { return };
-    for (character, body) in &walkers {
+    // Whoever came before the clips was never looked at.
+    if clips.is_added() {
+        pending.extend(walkers.iter().map(|(root, ..)| root));
+    }
+    pending.extend(&arrived);
+    pending.retain(|&root| {
+        #[cfg(test)]
+        if let Some(n) = &mut looks {
+            n.0 += 1;
+        }
+        let Ok((_, character, body)) = walkers.get(root) else { return false };
         let creature = matches!(character, Character::Record { kind, .. } if [CREATURE_KIND, LEVELED_CREATURE_KIND].contains(&&**kind));
         if !creature || rigs.by_skeleton.contains_key(&body.skeleton) {
-            continue;
+            return false;
         }
-        let Ok(animator) = animators.get(body.body) else { continue };
+        let Ok(animator) = animators.get(body.body) else { return true };
         let (skeleton, asset, files) = (body.skeleton.clone(), Arc::clone(&animator.asset), Arc::clone(&clips.0.files));
         let tuning = tuning.as_deref().copied().unwrap_or_default();
         let (params, lunge_m) = (tuning.cook_params(), tuning.lunge_m);
@@ -219,7 +242,8 @@ pub(crate) fn start_rig_builds(
             })
         };
         rigs.by_skeleton.insert(skeleton, RigState::Building(task));
-    }
+        false
+    });
 }
 
 /// What registering a rig touches (module docs).

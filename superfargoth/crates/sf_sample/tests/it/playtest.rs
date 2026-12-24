@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use sf_action_bevy::InputTaken;
 use sf_physics_bevy::Physics;
 use sf_camera_bevy::PlayerCamera;
-use sf_playtest::{EventLog, Expect, Hands, Playthrough, Progress, Skill, Start, State};
+use sf_playtest::{About, EventLog, Expect, Hands, Playthrough, Progress, Skill, Start, State};
 use sf_playtest_bevy::{Guide, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Verb, begin};
 use sf_save_bevy::{LoadRequest, SaveConfig};
 use sf_ui_bevy::{Toasts, UiLocalizer};
@@ -124,6 +124,18 @@ fn save_load_and_continue_work_with_the_games_own_settings() {
     }));
     let run = run.expect("it plays");
     assert_eq!(run.state, State::Passed, "\n{}", lines(&run.log));
+    // Every step's frames were measured, over the second start of the game too, and their stages with them.
+    let about = About { name: "keeps", seed: files.0.seed, steps: &files.0.steps, how: "a test", target: None };
+    let page = run.frames.page(&about);
+    println!("{page}");
+    let cell = |line: &str, i: usize| line.split('|').nth(i).map(|c| c.trim().to_owned()).unwrap_or_default();
+    let heads = page.lines().find(|l| l.starts_with("| step")).expect("the heading");
+    let fixed = heads.split('|').position(|c| c.trim() == "fixed").expect("the fixed stage");
+    for i in 1..=files.0.steps.len() {
+        let line = page.lines().find(|l| l.starts_with(&format!("| {i} |"))).unwrap_or_else(|| panic!("no frames of step {i} in\n{page}"));
+        assert!(cell(line, fixed).parse::<f64>().is_ok_and(|ms| ms >= 0.0), "{line}");
+    }
+    assert!(cell(page.lines().find(|l| l.starts_with("| all |")).expect("the whole run"), fixed).parse::<f64>().is_ok_and(|ms| ms > 0.0));
 }
 
 /// The file's check of a load can fail: here the game says that it loaded, and did not.

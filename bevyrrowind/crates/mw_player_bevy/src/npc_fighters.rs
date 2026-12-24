@@ -86,7 +86,7 @@ pub struct Dying(pub u32);
 
 /// Died in the middle of a mantle or vault: buried once it fell clear of what it was crossing, not inside it.
 #[derive(Component, Clone, Copy, Debug)]
-struct Falls;
+pub(crate) struct Falls;
 
 /// Ticks after which a body that finds no ground ([`Falls`]) is buried where it is.
 // tunables: const (a way out for a body that left the world, not a feel value)
@@ -133,9 +133,14 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<crate::creature_fighters::CreatureRigs>()
         .init_resource::<crate::creature_fighters::RigRules>()
         .add_systems(Update, (crate::creature_fighters::start_rig_builds, crate::creature_fighters::finish_rig_builds).chain())
-        .add_systems(FixedUpdate, (opt_in, promote, bring_out, demote, settle).chain().before(ActionSystems::Command))
-        .add_systems(FixedUpdate, mark_dying.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
-        .add_systems(FixedUpdate, bury.after(take_over).before(ActionSystems::Move));
+        // The conditions are asked where their systems stand, so whoever `promote` made a fighter counts in the same tick. All
+        // a fighter is given goes with it: there is nothing to clear once the last one is gone.
+        .add_systems(
+            FixedUpdate,
+            (opt_in, promote, (bring_out, demote, settle).chain().run_if(any_with_component::<NpcFighter>)).chain().before(ActionSystems::Command),
+        )
+        .add_systems(FixedUpdate, mark_dying.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths).run_if(any_with_component::<NpcFighter>))
+        .add_systems(FixedUpdate, bury.after(take_over).before(ActionSystems::Move).run_if(any_with_component::<Dying>));
 }
 
 /// Whether a stance has the weapon out or coming out.
@@ -246,7 +251,7 @@ pub(crate) fn promote(
 type Engaged = (Entity, &'static NpcEngage, Option<&'static CharacterReadiness>);
 
 /// A fighter with somebody to fight has its weapon out (module docs, "The weapon").
-fn bring_out(mut commands: Commands, fighters: Query<Engaged, (With<NpcFighter>, Without<Dying>)>) {
+pub(crate) fn bring_out(mut commands: Commands, fighters: Query<Engaged, (With<NpcFighter>, Without<Dying>)>) {
     for (root, engage, readiness) in &fighters {
         if engage.target.is_some() && readiness.is_none_or(|r| r.0 != Readiness::Drawn) {
             commands.entity(root).insert(CharacterReadiness(Readiness::Drawn));
@@ -299,7 +304,7 @@ pub(crate) fn demote(
 }
 
 /// A promoted fighter's death (combat's own or its sheet's) marks it [`Dying`].
-fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: MessageReader<CombatantDied>, fighters: Query<&ActionBody, (With<NpcFighter>, Without<Dying>)>) {
+pub(crate) fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: MessageReader<CombatantDied>, fighters: Query<&ActionBody, (With<NpcFighter>, Without<Dying>)>) {
     for died in deaths.read() {
         if let Ok(body) = fighters.get(died.who) {
             commands.entity(died.who).try_insert(Dying(tick.0.0));
@@ -322,7 +327,7 @@ type ToBury = (Entity, &'static Dying, &'static ActionBody, &'static ActionChara
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn bury(
+pub(crate) fn bury(
     mut commands: Commands,
     tick: Res<ActionTick>,
     tuning: Option<Res<CombatTuning>>,

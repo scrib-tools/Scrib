@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The first start, sketched</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#33373b;color:#ddd;font:16px/1.5 system-ui,sans-serif;padding:16px}
+.w{max-width:1100px;margin:0 auto 16px}
+h2{font-size:17px;margin:0 0 6px}
+.w>button{font:15px system-ui;margin:0 6px 6px 0;padding:5px 11px;background:#4a5056;color:#eee;border:1px solid #6a7178;cursor:pointer}
+.w>button.on{background:#d9b36a;color:#1a1712}
+.s{width:100%;min-height:560px;background:#14120f;color:#d8cba9;font-family:Georgia,serif;padding:7% 10%;display:flex;flex-direction:column;gap:14px}
+.s h1{font-weight:normal;font-size:30px;margin:0;color:#e9dfc4}
+.s p{margin:0;max-width:44em}.dim{color:#97896a}.bad{color:#e08a6a}
+.path{border-left:2px solid #caa560;padding:4px 12px;font-size:18px;overflow-wrap:anywhere}
+.s button{font:18px Georgia,serif;background:none;border:0;border-left:2px solid transparent;color:#b8a77e;padding:5px 12px;cursor:pointer;text-align:left}
+.s button:hover,.s button:focus,.s button.first{color:#fff3d4;border-left-color:#caa560;outline:0;background:rgba(202,165,96,.1)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.bar{height:8px;background:#2c2820;max-width:760px}.bar i{display:block;height:100%;width:0;background:#caa560}
+.list{border:1px solid #3a3427;max-width:760px;max-height:190px;overflow:auto;display:flex;flex-direction:column}
+input{font:17px Georgia,serif;background:#1d1a15;color:#e9dfc4;border:1px solid #60502f;padding:6px 9px;max-width:760px;width:100%}
+ul{margin:0;padding-left:20px;color:#97896a}
+</style></head><body>
+<div class="w"><h2>The first start</h2>A sketch to click, not a picture of the game: colours and letters come from the theme there. The speed here is made up.
+Choose how it begins, then use the screen.</div>
+<div class="w" id="pick"></div><div class="w"><div class="s" id="s"></div></div>
+<div class="w">In the game the same is done with the arrow keys and Enter, or a pad. A folder can also be dropped on the window.</div>
+<script>
+const S=document.getElementById('s'),P=document.getElementById('pick');
+const starts={found:'Game found',none:'Game not found',changed:'A mod was added',again:'Stopped last time',fail:'Something fails',same:'Nothing changed'};
+const stages=['Reading the game','Models','The land','Paths for people','The far view','People and creatures','Pictures and surfaces','The map','Water'];
+let how='found',path='',at=0,timer=0,failed=false,dir=['D:','Games'],ran=0;
+const tree={'D:':{Games:{'Another Game':{},'The Game':{'Data':{}}},Music:{}}};
+const esc=t=>t.replace(/[<&]/g,c=>c=='<'?'&lt;':'&amp;');
+const b=(t,f,first)=>`<button ${first?'class="first"':''} onclick="${f}">${t}</button>`;
+function begin(k){how=k;clearInterval(timer);at=k=='again'?.38:0;ran=0;failed=false;path=k=='none'?'':'D:\\Games\\The Game';dir=['D:','Games'];
+ P.innerHTML=Object.entries(starts).map(([i,t])=>`<button class="${i==k?'on':''}" onclick="begin('${i}')">${t}</button>`).join('');
+ k=='none'?choose():k=='same'?menu(true):ready()}
+function ready(){const c=how=='changed',g=how=='again';
+ S.innerHTML=`<h1>${c?'Your mods have changed':'Before the first game'}</h1><p>${c?'Only what the change touches is prepared again.':g?'It goes on where it stopped. What is finished stays.':'The game prepares its world once from your installed game. Nothing in that folder is changed.'}</p>
+ <div class="path">${esc(path)}</div><div class="acts">${b(g?'Go on':'Prepare','work()',1)}${c?b('Start without it','menu()'):''}${b('Another folder','choose()')}${b('Quit','quit()')}</div>`}
+function choose(why){let d=tree;for(const x of dir)d=d[x];
+ S.innerHTML=`<h1>Where is the game?</h1>${why?`<p class="bad">${why}</p>`:how=='none'?`<p>It was not found. Looked at:</p><ul><li>the store's folder: C:\\Store\\common\\The Game</li><li>the Windows registry: no entry</li></ul>`:''}
+ <p class="dim">Type or paste the folder, drop it on the window, or pick it below.</p><input id="t" value="${esc(dir.join('\\'))}" onkeydown="if(event.key=='Enter')take(this.value)">
+ <div class="list">${dir.length>1?b('.. up','up()'):''}${Object.keys(d).map(n=>b(n,`into('${n}')`)).join('')}</div>
+ <div class="acts">${b('Take this folder',"take(document.getElementById('t').value)",1)}${b('Quit','quit()')}</div>`}
+const up=()=>{dir.pop();choose()},into=n=>{dir.push(n);choose()};
+function take(v){if(/The Game(\\Data)?\\?$/.test(v)){path=v;ready()}else choose(`Not the game's folder: there is no Data\\main file in ${esc(v)}.`)}
+function work(){clearInterval(timer);const from=at,t0=Date.now();draw(from,null);timer=setInterval(()=>{const s=(Date.now()-t0)/1000;at=Math.min(1,from+s/14);
+  if(how=='fail'&&!failed&&at>.55){failed=true;clearInterval(timer);return fail()}
+  if(at>=1){clearInterval(timer);return menu()}draw(at,at-from>.05?(1-at)*14*20:null)},200)}
+function draw(f,left){const n=stages[Math.min(stages.length-1,Math.floor(f*stages.length))],m=left==null?'Working out the time left':(how=='changed'||how=='again'?'At most ':'About ')+(left<60?'a minute':Math.ceil(left/60)+' minutes')+' left';
+ if(!S.querySelector('.bar'))S.innerHTML=`<h1>Preparing the world</h1><p id="n"></p><div class="bar"><i></i></div><p class="dim" id="l"></p><div class="acts">${b('Stop','stop()',1)}</div><p class="dim">You can stop or close the game at any moment. Next time it goes on from here.</p>`;
+ document.getElementById('n').textContent=n;document.getElementById('l').textContent=m;S.querySelector('i').style.width=f*100+'%'}
+function stop(){clearInterval(timer);how='again';ready()}
+function fail(){S.innerHTML=`<h1>One step did not work</h1><p>People and creatures: the disk is full.</p><p class="dim">What is finished stays.</p><div class="acts">${b('Try again','work()',1)}${b('Quit','quit()')}</div>`}
+function menu(same){S.innerHTML=`<h1>The main menu</h1><p class="dim">${same?'Nothing to prepare: the game opens here at once.':'It opens by itself: the window closes for a moment, because the game starts itself again.'}</p>`}
+function quit(){S.innerHTML='<p class="dim">The game is closed.</p>'}
+begin('found');
+</script></body></html>

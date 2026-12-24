@@ -1791,17 +1791,45 @@ pub(crate) fn run_build_indirect_parameters(
     preprocess_phase_pipelines: &PreprocessPhasePipelines,
     label: &'static str,
 ) {
+    run_build_indirect_parameters_for_views(
+        ctx,
+        &[retained_view_entity],
+        build_indirect_params_bind_groups,
+        pipeline_cache,
+        indirect_parameters_buffers,
+        build_indirect_parameters_uniform_indices,
+        preprocess_phase_pipelines,
+        label,
+    );
+}
+
+// superfargoth patch (own, O6: one pass for all atlas faces)
+/// [`run_build_indirect_parameters`] for several views in one compute pass. The reset zeroes the
+/// counts of every batch set of the phase, so it runs once, before the views' builds; each view's
+/// batches and batch sets are its own ranges of the phase's buffers, so the builds don't meet.
+pub(crate) fn run_build_indirect_parameters_for_views(
+    ctx: &mut RenderContext,
+    retained_view_entities: &[RetainedViewEntity],
+    build_indirect_params_bind_groups: Option<&BuildIndirectParametersBindGroups>,
+    pipeline_cache: &PipelineCache,
+    indirect_parameters_buffers: Option<&IndirectParametersBuffers>,
+    build_indirect_parameters_uniform_indices: &BuildIndirectParametersMetadata,
+    preprocess_phase_pipelines: &PreprocessPhasePipelines,
+    label: &'static str,
+) {
     let Some(build_indirect_params_bind_groups) = build_indirect_params_bind_groups else {
         return;
     };
     let Some(indirect_parameters_buffers) = indirect_parameters_buffers else {
         return;
     };
-    let Some(view_build_indirect_parameters_uniform_indices) =
-        build_indirect_parameters_uniform_indices.get(&retained_view_entity)
-    else {
+    let views: Vec<_> = retained_view_entities
+        .iter()
+        .filter_map(|view| build_indirect_parameters_uniform_indices.get(view))
+        .collect();
+    if views.is_empty() {
         return;
-    };
+    }
 
     let command_encoder = ctx.command_encoder();
 
@@ -1855,11 +1883,11 @@ pub(crate) fn run_build_indirect_parameters(
         else {
             continue;
         };
-        let Some(build_indirect_parameters_uniform_index) =
-            view_build_indirect_parameters_uniform_indices.get(phase_type_id)
-        else {
+        let view_indices: Vec<_> =
+            views.iter().filter_map(|view| view.get(phase_type_id)).collect();
+        if view_indices.is_empty() {
             continue;
-        };
+        }
 
         // Build indexed indirect parameters.
         if let (
@@ -1881,7 +1909,7 @@ pub(crate) fn run_build_indirect_parameters(
             compute_pass.set_pipeline(build_indexed_indirect_params_pipeline);
 
             for indexed_build_indirect_parameters_metadata in
-                &build_indirect_parameters_uniform_index.indexed
+                view_indices.iter().flat_map(|view| &view.indexed)
             {
                 compute_pass.set_bind_group(
                     0,
@@ -1917,7 +1945,7 @@ pub(crate) fn run_build_indirect_parameters(
             compute_pass.set_pipeline(build_non_indexed_indirect_params_pipeline);
 
             for non_indexed_build_indirect_parameters_metadata in
-                &build_indirect_parameters_uniform_index.non_indexed
+                view_indices.iter().flat_map(|view| &view.non_indexed)
             {
                 compute_pass.set_bind_group(
                     0,

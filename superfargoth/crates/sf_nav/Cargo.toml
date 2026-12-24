@@ -22,6 +22,8 @@ serde.workspace = true
 sf_coords.workspace = true
 # `ActorKey` in the query service's `RequestId` (no `bevy` feature: stays Bevy-free).
 sf_ids.workspace = true
+# The walking agents (`sf.nav.agent`, agents.rs); in the tree already through `sf_world`.
+sf_records.workspace = true
 # Declared tunables (traverse times, NV11b); Bevy-free.
 sf_tunables.workspace = true
 # `Location` and `WorldspaceId`.

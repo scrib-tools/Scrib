@@ -97,9 +97,9 @@ fn a_move_by_one_texel_refreshes_one_row_per_level() {
 }
 
 /// Toroidal addresses wrap into `0..texels` on both sides, linear addressing is `z * texels + x`,
-/// and a carried texel lands at its new toroidal coordinate on a move.
+/// and a texel keeps its address on a move.
 #[test]
-fn addresses_wrap_and_carry_across_a_move() {
+fn addresses_wrap_and_stay_across_a_move() {
     let l = layout();
     let n = i64::from(l.texels);
     assert_eq!(l.toroidal([-1, n]), [l.texels - 1, 0]);
@@ -110,25 +110,21 @@ fn addresses_wrap_and_carry_across_a_move() {
     assert_eq!(l.texel_index([l.texels - 1, l.texels - 1]), (l.texels as usize).pow(2) - 1);
     assert_eq!(l.texel_index(l.toroidal([5, 2])), 2 * l.texels as usize + 5);
 
-    // A world point inside both windows keeps its world texel: the old stored texel moves to the
-    // new local address through the toroidal shift, and the new address reads the same place.
+    // A world texel inside both windows keeps its texture address when the eye moves, on every level.
     let t_max = l.texel_size(l.levels - 1);
     let old_eye = DVec2::new(3.0 * t_max - 1e-6, -2.0 * t_max - 1e-6);
     let new_eye = old_eye + DVec2::new(l.finest, 0.0);
-    let delta = l.shift(0, old_eye, new_eye);
-    assert_eq!(delta, [1, 0]);
-    assert_eq!(l.shift(9, old_eye, new_eye), [1, 0]);
-    let p = DVec2::new(70.0, -45.0);
-    let old_at = l.toroidal(l.texel_at(0, old_eye, p));
-    let new_at = l.toroidal(l.texel_at(0, new_eye, p));
-    assert_ne!(old_at[0], new_at[0], "the strip moved under the point");
-    assert_eq!(l.toroidal_shift(old_at, delta), new_at);
-    assert_eq!(l.toroidal_shift(old_at, [0, 0]), old_at);
+    let p = old_eye + DVec2::new(3.0, -4.0);
+    for level in 0..l.levels {
+        assert_eq!(l.shift(level, old_eye, new_eye), [1, 0]);
+        let (old, new) = (l.texel_at(level, old_eye, p), l.texel_at(level, new_eye, p));
+        assert_eq!([old[0] - 1, old[1]], new, "the window moved under the point");
+        assert_eq!(l.address(level, old_eye, old), l.address(level, new_eye, new));
+    }
     // The centres of the same world texel before and after the move agree.
     let world_before = l.texel_centre(0, old_eye, l.texel_at(0, old_eye, p));
     let world_after = l.texel_centre(0, new_eye, l.texel_at(0, new_eye, p));
     assert!((world_before - world_after).length() < 1e-9);
-    assert_eq!(l.toroidal_shift(old_at, [i64::from(l.texels), 0]), old_at);
 }
 
 /// Each level's texel is double the last: the eye is in the centre texel of every level, every

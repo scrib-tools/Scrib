@@ -167,8 +167,8 @@ fn compose_game_map(sim: &Sim, setup: &ShoreSetup, network: &Network, layout: Le
         let mapped = staging.get_mapped_range(..).expect("mapped");
         mapped.to_vec()
     };
-    let a_bytes = read(&map_a, 16);
-    let b_bytes = read(&map_b, 8);
+    let a_bytes = map_uniform.local_order(&read(&map_a, 16), 16);
+    let b_bytes = map_uniform.local_order(&read(&map_b, 8), 8);
     let per = (n * n) as usize;
     let mut a = vec![vec![[0.0f32; 4]; per]; levels as usize];
     let mut b = vec![vec![[0.0f32; 4]; per]; levels as usize];

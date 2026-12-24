@@ -7,6 +7,7 @@
 //!
 //! - **Request, then host**: the screen's `Drop` becomes a [`DropItemRequest`]; [`apply_item_drops`] checks it, finds the
 //!   place ([`drop_place`]) and answers the screen, with the reason when it refuses.
+//! - **What its script remembers** lies there with it (`dialogue/item_memory.rs`).
 //! - **Its name in the use prompt** ([`name_lying`]): a filled soul gem says whose soul it holds, as in the bag.
 //! - **The stolen mark** travels with the pieces: [`LooseMark`], which the crime host installs.
 
@@ -34,7 +35,7 @@ use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::breakable::{charge_left, loose_extra, place_loose, spawn_live};
-use crate::dialogue::Rpg;
+use crate::dialogue::{Rpg, item_memory};
 use crate::inventory::ItemRecords;
 use crate::inventory_ui::with_soul;
 
@@ -270,6 +271,7 @@ pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &Wo
     };
     let loose = LooseItem { count, owned: false, health, charge: charge_left(&held.attrs), extra: loose_extra(&held.attrs) };
     let overlay = world.get_resource::<WorldOverlay>()?.0.clone();
+    let memory = world.resource::<Rpg>().stack_memory(stack).and_then(|m| m.encode());
     let had = u32::try_from(world.resource::<Rpg>().state.pc.loadout.count(&held.item)).unwrap_or(u32::MAX);
     let placement = {
         let mut overlay = overlay.write().unwrap_or_else(PoisonError::into_inner);
@@ -278,6 +280,9 @@ pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &Wo
             warn!("drop {}: {e:?}", held.item);
             overlay.remove(placement.id);
             return None;
+        }
+        if let Some(memory) = memory {
+            overlay.set_state(placement.id, item_memory::STATE_OWNER, memory);
         }
         placement
     };

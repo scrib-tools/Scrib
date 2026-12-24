@@ -39,12 +39,12 @@ fn record(mut hits: MessageReader<PropDamage>, mut seen: ResMut<Seen>) {
     seen.0.extend(hits.read().copied());
 }
 
-fn ws() -> WorldspaceId {
+pub(crate) fn ws() -> WorldspaceId {
     WorldspaceId::new("test")
 }
 
 /// A host with one active world: a floor whose top is at y = 0. No `PhysicsFocus`: no debris.
-fn app() -> App {
+pub(crate) fn app() -> App {
     let mut app = App::new();
     app.add_plugins((TunablesPlugin, InteractionPlugin))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
@@ -64,7 +64,7 @@ fn app() -> App {
 }
 
 /// One frame: the events cleared and the cursor reset (`First`), then `steps` fixed ticks.
-fn frame(app: &mut App, steps: usize) {
+pub(crate) fn frame(app: &mut App, steps: usize) {
     app.world_mut().resource_mut::<PhysicsEvents>().0.clear();
     app.world_mut().run_schedule(First);
     for _ in 0..steps {
@@ -74,13 +74,18 @@ fn frame(app: &mut App, steps: usize) {
 
 /// Registers `placement` with `health` hp and one removing stage at 0.
 fn register(app: &mut App, placement: PlacementId, health: f32) {
+    register_of(app, placement, health, None);
+}
+
+/// As [`register`], of `material`.
+pub(crate) fn register_of(app: &mut App, placement: PlacementId, health: f32, material: Option<sf_interaction::TagId>) {
     let stage =
         Stage { at: 0.0, model: None, debris: smallvec![], chunks: None, effect: None, on_break: BreakAction::None };
     let def = Arc::new(InteractableDef {
         id: RecordId::new("jar"),
         slots: Vec::new(),
         verbs: SmallVec::new(),
-        material: None,
+        material,
         destructible: Some(DestructibleDef {
             health,
             stages: smallvec![stage],
@@ -102,23 +107,23 @@ fn register(app: &mut App, placement: PlacementId, health: f32) {
 }
 
 /// A body at `pos` (y up from the floor top).
-fn body(app: &mut App, desc: BodyDesc) -> BodyId {
+pub(crate) fn body(app: &mut App, desc: BodyDesc) -> BodyId {
     app.world_mut().resource_mut::<Physics>().insert(&ws(), &desc)
 }
 
-fn at(pos: Vec3) -> WorldTransform {
+pub(crate) fn at(pos: Vec3) -> WorldTransform {
     WorldTransform { pos: WorldPos::ORIGIN.offset(pos), ..WorldTransform::IDENTITY }
 }
 
-fn dynamic(pos: Vec3, shape: ShapeRef, layer: Layer, mass: f32) -> BodyDesc {
+pub(crate) fn dynamic(pos: Vec3, shape: ShapeRef, layer: Layer, mass: f32) -> BodyDesc {
     BodyDesc { mass: Some(mass), ccd: true, ..BodyDesc::new(BodyKind::Dynamic { asleep: false }, at(pos), shape, layer) }
 }
 
-fn place(app: &mut App, placement: PlacementId, id: BodyId) {
+pub(crate) fn place(app: &mut App, placement: PlacementId, id: BodyId) {
     app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws(), placement, id);
 }
 
-fn live(app: &App, placement: PlacementId) -> bool {
+pub(crate) fn live(app: &App, placement: PlacementId) -> bool {
     app.world().resource::<Destructibles>().get(placement).is_some_and(|d| !d.gone)
 }
 

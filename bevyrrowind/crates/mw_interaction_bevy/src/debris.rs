@@ -18,7 +18,7 @@
 //! - **Mesh** ([`dress`], `Update`, `Added<DebrisPiece>`): a `Cuboid` mesh of the piece's box (one
 //!   handle per `(set, piece)`), the set's look, `ChildOf` the `WorldspaceRoot` of the piece's body
 //!   (`big_space` draws a `CellCoord` entity only under its grid) and that worldspace's content
-//!   layer. The shell keeps the `Transform` (it shrinks the piece when fading). Cosmetic, every
+//!   layer. The shell keeps the `Transform` (it sinks the piece when fading). Cosmetic, every
 //!   client, never saved.
 //!
 //! The `mw_rpg_bevy` stage hook that despawns the `LiveRoot` runs after `DebrisSystems::Spawn`,
@@ -212,7 +212,7 @@ pub fn capture(
         if !names || sets.get(&set).is_some() {
             continue;
         }
-        let Some(class) = table.as_ref().and_then(|t| t.get(&base)).map(|b| b.class) else { continue };
+        let Some(cut) = table.as_ref().and_then(|t| t.get(&base)).map(|b| b.class.pieces) else { continue };
         let extent = resident.as_ref().and_then(|r| r.extent(b.placement));
         let scale = extent.map_or(1.0, |e| e.scale);
         let (bounds, surface) = live_bounds(b.placement, &roots, &visuals, materials.as_deref());
@@ -226,7 +226,7 @@ pub fn capture(
         if (scale - 1.0).abs() > f32::EPSILON {
             info!("interact: debris: {} cut from a placement at scale {scale} (the set is reused at every scale)", set.as_str());
         }
-        let pieces: Vec<DebrisPieceDef> = shell_pieces(capture.half, class, &settings.0)
+        let pieces: Vec<DebrisPieceDef> = shell_pieces(capture.half, cut, &settings.0)
             .into_iter()
             .map(|p| DebrisPieceDef {
                 shape: ShapeRef::Box(p.half),
@@ -236,7 +236,7 @@ pub fn capture(
             .collect();
         info!("interact: debris: {} cut, {} pieces ({:?})", set.as_str(), pieces.len(), capture.from);
         let surface = capture.surface.or_else(|| {
-            let rgb = settings.0.material(class).rgb;
+            let rgb = settings.0.material(cut.of).rgb;
             let materials = materials.as_deref_mut()?;
             let flat = looks.flat.entry(rgb.map(f32::to_bits)).or_insert_with(|| {
                 materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), ..StandardMaterial::default() })

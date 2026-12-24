@@ -30,6 +30,31 @@ use sf_sky::{RenderPath, Upscaling};
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UpscalingSetting(pub Upscaling);
 
+/// The network DLSS Super Resolution runs (tunable `render.dlss.model`), as NVIDIA's preset number; 0 = its own choice
+/// for the mode. Changing it rebuilds the DLSS context, live.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DlssModel(u32);
+
+impl DlssModel {
+    /// The preset letters of `nvsdk_ngx_defs.h` that still name a network; anything else is the default.
+    pub fn parse(letter: &str) -> Self {
+        // tunables: const (external contract: NVSDK_NGX_DLSS_Hint_Render_Preset's numbers)
+        Self(match letter {
+            "e" => 5,
+            "f" => 6,
+            "j" => 10,
+            "k" => 11,
+            "l" => 12,
+            "m" => 13,
+            _ => 0,
+        })
+    }
+
+    pub fn preset(self) -> u32 {
+        self.0
+    }
+}
+
 /// The temporal resolve actually running on the raster path:
 /// [`UpscalingSetting`] where this build and GPU support it (DLSS falls back
 /// to TAA). On the ray-traced path it reports what the denoiser uses.
@@ -55,6 +80,7 @@ pub struct UpscalingSupport {
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<UpscalingSetting>()
+        .init_resource::<DlssModel>()
         .init_resource::<ActiveUpscaling>()
         .init_resource::<UpscalingSupport>()
         .init_resource::<TemporalHistory>()
@@ -133,7 +159,7 @@ type DlssState = ();
 #[allow(clippy::type_complexity, clippy::needless_pass_by_value)]
 fn apply(
     mut commands: Commands,
-    setting: Res<UpscalingSetting>,
+    (setting, model): (Res<UpscalingSetting>, Res<DlssModel>),
     support: Res<UpscalingSupport>,
     path: Res<ActiveRenderPath>,
     mut active: ResMut<ActiveUpscaling>,
@@ -179,9 +205,9 @@ fn apply(
             (false, None) => {}
         }
         #[cfg(feature = "dlss")]
-        dlss::sync(&mut e, dlss_state, raster, resolved, setting.0, history.reset);
+        dlss::sync(&mut e, dlss_state, raster, resolved, (setting.0, model.preset()), history.reset);
         #[cfg(not(feature = "dlss"))]
-        let () = dlss_state;
+        let ((), _) = (dlss_state, &model);
         // Back to native MSAA raster: undo what the temporal resolve added.
         // On the ray-traced path Solari owns the camera; the snapshot waits
         // for the way back.
@@ -252,7 +278,7 @@ pub(crate) mod dlss {
         (sr, rr): (Option<Mut<Dlss<DlssSuperResolutionFeature>>>, Option<Mut<Dlss<DlssRayReconstructionFeature>>>),
         raster: bool,
         resolved: Upscaling,
-        setting: Upscaling,
+        (setting, model): (Upscaling, u32),
         reset: bool,
     ) {
         if let Some(mut rr) = rr {
@@ -273,12 +299,15 @@ pub(crate) mod dlss {
                 if sr.perf_quality_mode != m {
                     sr.perf_quality_mode = m;
                 }
+                if sr.model != model {
+                    sr.model = model;
+                }
                 if reset {
                     sr.reset = true;
                 }
             }
             (Some(m), None) => {
-                e.insert((Dlss::<DlssSuperResolutionFeature> { perf_quality_mode: m, ..Dlss::default() }, Msaa::Off));
+                e.insert((Dlss::<DlssSuperResolutionFeature> { perf_quality_mode: m, model, ..Dlss::default() }, Msaa::Off));
             }
             (None, Some(_)) => {
                 e.remove::<Dlss<DlssSuperResolutionFeature>>();
@@ -307,6 +336,28 @@ mod tests {
         let mut app = app(Upscaling::Dlss(sf_sky::UpscaleQuality::Quality));
         app.update();
         assert_eq!(app.world().resource::<ActiveUpscaling>().0, Upscaling::Taa);
+    }
+
+    #[test]
+    fn every_network_the_tunable_offers_has_its_own_preset() {
+        let presets: Vec<u32> =
+            ["default", "e", "f", "j", "k", "l", "m"].iter().map(|c| DlssModel::parse(c).preset()).collect();
+        assert_eq!(presets, [0, 5, 6, 10, 11, 12, 13]);
+    }
+
+    #[cfg(feature = "dlss")]
+    #[test]
+    fn a_change_of_network_reaches_the_camera() {
+        use bevy_anti_alias::dlss::{Dlss, DlssSuperResolutionFeature};
+        let mut app = app(Upscaling::Dlss(sf_sky::UpscaleQuality::Performance));
+        app.insert_resource(UpscalingSupport { dlss_super_resolution: true, ..Default::default() });
+        let cam = app.world_mut().spawn((RenderPathCamera, Msaa::Off)).id();
+        app.update();
+        let model = |app: &App| app.world().get::<Dlss<DlssSuperResolutionFeature>>(cam).expect("DLSS on").model;
+        assert_eq!(model(&app), 0);
+        app.insert_resource(DlssModel::parse("k"));
+        app.update();
+        assert_eq!(model(&app), 11);
     }
 
     /// TAA takes over the camera (jitter, prepasses, no MSAA); `Off` gives

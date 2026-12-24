@@ -208,7 +208,7 @@ pub(crate) fn play(app: &mut App) {
         assert_eq!(rpg.state.world.journal.for_quest(&id("mill_wheel")).count(), 1);
         assert_eq!(scripts.locals().iter().count(), 1, "the chest's script runs");
         rpg.state.world.topics.learn(id("grain prices"));
-        // `mw/rpg`, `mw/deaths`, `sf/services`.
+        // `mw/rpg`, `mw/deaths`, `mw/put_in`, `sf/services`.
         let state = &mut rpg.state;
         state.npcs.modify(MILLER, 15);
         state.inventories.entry(MILLER).or_default().loadout.add(id(test_records::SHIRT_ITEM), 2, default()).unwrap();
@@ -217,6 +217,7 @@ pub(crate) fn play(app: &mut App) {
         state.pc.loadout.add(id(test_records::MISC_ITEM), 7, default()).unwrap();
         state.deaths.counts.insert(id("mill rat"), 3);
         state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 2));
+        state.put_in.note(MILLER, id(test_records::MISC_ITEM));
         assert!(rpg.track(sf_rpg::tracked::TrackCommand::Untrack), "`sf/quests`");
         rpg.services.purses.insert(MILLER, Purse { gold: 137, last_restock: sf_rpg::GameTime { day: 2, minute: 615 } });
     });

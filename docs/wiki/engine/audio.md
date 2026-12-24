@@ -60,6 +60,8 @@ is an event and an `info!` line.
   `mw_walkers_bevy/src/item_surfaces.rs`, a table made once for all items (surface ids are given out by the app's `Surfaces`); a level's
   object says `surface: ".."`. Both files are taken live in dev builds, the second for items that come into the world from then on.
   Walls and floors of the game itself have no surface, so the thing that moves decides. Limp bodies are silent.
+- **Blows on breakables** (`mw_audio_bevy/src/impacts.rs` `blows`): no contact of the physics, so `ImpactAudio::blow` gives the material's sound at
+  `audio.impact.blow_ns` (which band) and `audio.impact.blow_volume`; the same records and switch.
 - **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:525`): NPC voices (the Hello the walker greeting asks
   for, spoken by `present_lines` `lib.rs:630`; idle chatter, `SayVoice`, `LipSync`), NPC boots.
   Without them no NPC greets (nobody can say Hello). Gated until the owner hears them (visual-checks AU-3..AU-5).

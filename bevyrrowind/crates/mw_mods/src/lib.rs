@@ -119,6 +119,7 @@ pub fn base_record_db() -> RecordDb {
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
     sf_ai::register_move_kinds(&mut db).expect("move kind registers once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
+    sf_nav::agents::register_kinds(&mut db).expect("walking agent kind registers once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     sf_crime::challenge::register_kinds(&mut db).expect("challenge kinds register once");
     sf_crime::stolen::register_kinds(&mut db).expect("fence kind registers once");
@@ -128,6 +129,7 @@ pub fn base_record_db() -> RecordDb {
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
+    mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
@@ -550,6 +552,8 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_move_kinds(db).expect("move kind registers once");
         // The drives NPCs arbitrate when they notice a concern (`sf.ai.drive`, `sf.ai.consideration`; AI21b).
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
+        // The bodies that walk, a navmesh each (`sf.nav.agent`; any mod may add them, nav.md "Data model").
+        sf_nav::agents::register_kinds(db).expect("walking agent kind registers once");
         // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
         sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
         // Minigames as data (`sf.challenge.kind` / `.slot`; any mod may add or patch them, crime-locks.md "The pick seam").
@@ -574,6 +578,8 @@ impl ContentAdapter for MwAdapter {
         mw_world::changes::register_kinds(db).expect("placement change kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
+        // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
+        mw_interaction::break_class::register_kinds(db).expect("breakable kinds register once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");

@@ -13,19 +13,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use mw_interaction::breakable::draw;
-use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, SpillParams, spill_draw};
+use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, spill_draw};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements, LiveRoot};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::Destroyed;
 use sf_interaction_bevy::sf_interaction::{self, Tick};
 use sf_physics_bevy::ItemMotion;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{AttrValue, PlayerId};
+use sf_rpg::{ActorKey, AttrValue, Holder, PlayerId};
 use sf_world::{Delta, IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, StreamingConfig, WorldOverlay};
 use tes3::esp::{Container, FixedString, MiscItem, Weapon};
 
-use crate::breakable::{Removal, remove_broken};
+use crate::breakable::{Removal, SpillHost, remove_broken};
 use crate::dialogue::Rpg;
 use crate::inventory::{RefOwners, TakeKind, TakeRequest};
 
@@ -70,7 +70,7 @@ fn app() -> (App, Arc<AtomicU32>, Entity, Entity) {
     let mut spawners = PlacementSpawners::default();
     spawners.set(mw_world::source::CONTAINER, Arc::new(Counting(deactivated.clone())));
     app.insert_resource(spawners).init_resource::<ActivePlacements>().init_resource::<WorldOverlay>();
-    crate::breakable::add(&mut app, |_| SpillParams::default());
+    crate::breakable::add(&mut app, SpillHost::default());
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
     let root = world.spawn((LiveRoot(CRATE), ChildOf(cell_entity))).id();
@@ -120,6 +120,27 @@ fn a_removing_break_takes_a_live_container_out_once() {
     assert_eq!(deactivated.load(Ordering::Relaxed), 1);
 }
 
+/// Who broke what is told once, with what is gone for good; a break nobody did is not told.
+#[test]
+fn a_break_by_somebody_is_told_once_with_what_was_lost() {
+    use crate::breakable::Broke;
+    let mut app = spill_app();
+    let me = sf_interaction::UserKey::Player(mw_game_core::player::HOST_KEY);
+    let mut b = broke(CRATE, true);
+    (b.0.culprit, b.0.overkill) = (Some(me), 2.5);
+    for _ in 0..2 {
+        app.world_mut().write_message(b);
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.world_mut().write_message(broke(FAR_CRATE, true));
+    app.world_mut().run_schedule(FixedUpdate);
+    let told: Vec<Broke> = app.world_mut().resource_mut::<Messages<Broke>>().drain().collect();
+    let [Broke { placement: CRATE, culprit, lost }] = told.as_slice() else { panic!("{told:?}") };
+    assert_eq!(*culprit, me);
+    assert_eq!(lost[0], (RecordId::new("contain_crate_01"), 1));
+    assert!(lost.contains(&(RecordId::new("misc_bottle"), 9)) && lost.iter().all(|(i, _)| i.as_str() != "gold_001"), "{lost:?}");
+}
+
 #[test]
 fn an_unloaded_placement_break_removes_it_from_the_overlay_only() {
     let (mut app, deactivated, root, _) = app();
@@ -148,7 +169,7 @@ fn static_app() -> (App, Arc<AtomicU32>, Entity) {
         .init_resource::<ActivePlacements>()
         .init_resource::<WorldOverlay>()
         .insert_resource(Streaming::new(StreamingConfig::default()));
-    crate::breakable::add(&mut app, |_| SpillParams::default());
+    crate::breakable::add(&mut app, SpillHost::default());
     let world = app.world_mut();
     let cell_entity = world.spawn_empty().id();
     let root = world.spawn((LiveRoot(DRAWN_URN), ChildOf(cell_entity))).id();
@@ -195,6 +216,10 @@ fn spill_db() -> Arc<RecordDb> {
     db.define(src, RecordId::new("contain_crate_01"), crate_record).unwrap();
     for (id, mesh) in [("gold_001", "m\\gold.nif"), ("misc_bottle", "m\\bottle.nif")] {
         db.define(src, RecordId::new(id), MiscItem { id: id.into(), mesh: mesh.into(), ..Default::default() }).unwrap();
+    }
+    for id in ["misc_candle", "misc_letter", "misc_plate", "misc_spoon", "misc_whistle"] {
+        let script = if id == "misc_whistle" { "blow_it".into() } else { String::new() };
+        db.define(src, RecordId::new(id), MiscItem { id: id.into(), mesh: "m\\bottle.nif".into(), script, ..Default::default() }).unwrap();
     }
     db.define(src, RecordId::new("misc_ghost"), MiscItem { id: "misc_ghost".into(), ..Default::default() }).unwrap();
     let mut dagger = Weapon { id: "iron_dagger".into(), mesh: "w\\dagger.nif".into(), ..Default::default() };
@@ -322,6 +347,62 @@ fn an_unloaded_container_spills_into_the_overlay_only() {
     assert!(app.world().resource::<Rpg>().state.inventories.is_empty());
 }
 
+// -- C14: what the player would miss ----------------------------------------------------------
+
+/// The hit that leaves one bottle of ten takes nothing the player would miss, and the clearing a day later leaves it lying: what
+/// they put in themselves, what a script or a dialogue line names, what has a script of its own, what was made in play and what
+/// has a property of its own. The box's other loot thins and is cleared as before.
+#[test]
+fn a_break_neither_destroys_nor_clears_what_the_player_would_miss() {
+    const HOUR: u64 = 3_600_000;
+    let mut app = spill_app();
+    app.insert_resource(OverlayReset::default());
+    app.world_mut().resource_mut::<SpillHost>().named = |_, item| ["misc_letter", "gold_001"].contains(&item.as_str());
+    let made = MiscItem { id: String::new(), name: "Marked Cup".into(), mesh: "m\\bottle.nif".into(), ..Default::default() };
+    let made = crate::created::get_or_create(app.world_mut(), "MISC", "cup", &made).expect("a cup is made");
+    let db = app.world().resource::<crate::inventory::ItemRecords>().0.clone();
+    let id = RecordId::new;
+    {
+        let state = &mut app.world_mut().resource_mut::<Rpg>().state;
+        let key = ActorKey(CRATE.0);
+        let store = &mut crate::inventory::container_store(state, &db, key, &id("contain_crate_01"), 1).loadout;
+        let mut engraved = sf_rpg::Attrs::new();
+        engraved.set("made.engraving", AttrValue::Int(1));
+        for (item, attrs) in [(id("misc_letter"), None), (id("misc_whistle"), None), (made.clone(), None), (id("misc_plate"), Some(engraved))] {
+            store.add(item, 1, attrs.unwrap_or_default()).unwrap();
+        }
+        // The player's own four candles; a fifth goes in and out again, and so does the one spoon.
+        let (host, there) = (Holder::Player(PlayerId::HOST), Holder::Actor(key));
+        let candles = state.pc.loadout.add(id("misc_candle"), 5, Default::default()).unwrap();
+        let spoon = state.pc.loadout.add(id("misc_spoon"), 1, Default::default()).unwrap();
+        crate::inventory::move_stack(state, host, there, candles, 5).unwrap();
+        crate::inventory::move_stack(state, host, there, spoon, 1).unwrap();
+        let of = |state: &crate::dialogue::RpgState, item: &str| {
+            state.inventories[&key].loadout.inventory().stacks().iter().find(|s| s.item == id(item)).unwrap().id
+        };
+        let (candles, spoon) = (of(state, "misc_candle"), of(state, "misc_spoon"));
+        crate::inventory::move_stack(state, there, host, candles, 1).unwrap();
+        crate::inventory::move_stack(state, there, host, spoon, 1).unwrap();
+        assert_eq!(state.put_in.0[&key].iter().collect::<Vec<_>>(), [&id("misc_candle")]);
+    }
+
+    break_with(&mut app, CRATE, 2.5);
+    assert!(app.world().resource::<Rpg>().state.put_in.0.is_empty(), "nothing stays noted about a box that is gone");
+    let missed = [("misc_candle", 4), ("misc_letter", 1), ("misc_plate", 1), ("misc_whistle", 1), (made.as_str(), 1)];
+    let counts = |app: &App| spilled(app).into_iter().map(|(i, l, _)| (i, l.count)).collect::<std::collections::BTreeMap<_, _>>();
+    let lying = counts(&app);
+    for (item, count) in missed {
+        assert_eq!(lying.get(item), Some(&count), "{item}: {lying:?}");
+    }
+    assert_eq!((lying["misc_bottle"], lying["gold_001"]), (1, 25), "the loot thins as before");
+
+    let reset = app.world().resource::<OverlayReset>().for_cell(&ws(), Default::default());
+    app.world().resource::<WorldOverlay>().0.write().unwrap().reconcile(&ws(), Partition::Single, Default::default(), &[], 9000 * HOUR, |_, d| {
+        reset.window(d)
+    });
+    assert_eq!(counts(&app), missed.map(|(i, n)| (i.to_owned(), n)).into(), "only the loot is cleared");
+}
+
 // -- INV4: the player's drop ------------------------------------------------------------------
 
 #[derive(Resource)]
@@ -392,10 +473,10 @@ fn a_used_lockpick_spills_with_the_uses_it_has_left() {
     for (attrs, left) in [(used, Some(3)), (sf_rpg::Attrs::new(), None)] {
         let mut bag = sf_rpg::Loadout::default();
         bag.add(pick.clone(), 1, attrs.clone()).unwrap();
-        let params = SpillParams { loss_max: 0.0, ..Default::default() };
-        let spilled = crate::breakable::spill_stacks(&db, bag.inventory().stacks(), 1, 100.0, false, &params);
-        assert_eq!((spilled.len(), spilled[0].1.health), (1, left));
-        assert_eq!(crate::breakable::loose_attrs(&spilled[0].1), attrs);
+        let params = mw_interaction::SpillParams { loss_max: 0.0, ..Default::default() };
+        let spilled = crate::breakable::spill_stacks(&db, bag.inventory().stacks(), 1, 100.0, false, |_| false, &params);
+        assert_eq!((spilled.len(), spilled[0].loose.health), (1, left));
+        assert_eq!(crate::breakable::loose_attrs(&spilled[0].loose), attrs);
     }
 }
 
@@ -410,7 +491,7 @@ fn a_filled_gem_keeps_its_soul_on_the_ground() {
     let mut chest = sf_rpg::CharacterRpg::default();
     chest.loadout.add(gem.clone(), 2, filled.clone().with(mw_rpg::ATTR_RESTOCK, AttrValue::Int(1))).unwrap();
     let mut rpg = app.world_mut().resource_mut::<Rpg>();
-    rpg.state.inventories.insert(sf_rpg::ActorKey(CRATE.0), chest);
+    rpg.state.inventories.insert(ActorKey(CRATE.0), chest);
     let gems = rpg.state.pc.loadout.add(gem.clone(), 3, filled.clone()).unwrap();
     break_with(&mut app, CRATE, 0.0);
     let dropped = crate::item_drop::drop_stack(app.world_mut(), gems, 3, &ws(), WorldTransform::IDENTITY).expect("it can lie in the world");
@@ -541,4 +622,22 @@ fn a_smash_stamps_the_removal_broken_and_the_spill_ephemeral() {
     assert_eq!(undone, want, "the junk is cleared, the crate stays broken");
     assert!(overlay.is_removed(CRATE));
     assert!(overlay.apply(&ws(), Partition::Single, Default::default(), &[placed(CRATE)]).is_empty());
+}
+
+/// Told of every piece that came out of the box but what the player put in.
+#[test]
+fn what_comes_out_is_told_but_not_what_the_player_put_in() {
+    use crate::breakable::CameOut;
+    let told = |app: &mut App| app.world_mut().resource_mut::<Messages<CameOut>>().drain().collect::<Vec<_>>();
+    let mut app = spill_app();
+    let id = RecordId::new;
+    app.world_mut().resource_mut::<Rpg>().state.put_in.note(ActorKey(CRATE.0), id("misc_bottle"));
+    break_with(&mut app, CRATE, 0.0);
+    let lies = spilled(&app);
+    assert!(lies.len() > 1 && lies.iter().any(|(item, ..)| item == "misc_bottle"), "{lies:?}");
+    let mut want: Vec<_> = lies.iter().filter(|(item, ..)| item != "misc_bottle").map(|(.., p)| CameOut { from: CRATE, piece: p.id }).collect();
+    let mut got = told(&mut app);
+    want.sort_by_key(|c| c.piece);
+    got.sort_by_key(|c| c.piece);
+    assert_eq!(got, want);
 }

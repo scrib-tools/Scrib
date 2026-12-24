@@ -150,7 +150,7 @@ impl LevelMapLayout {
     }
 
     /// The local texel cell of `level` holding world XZ `p` (unwrapped; pass through
-    /// [`Self::toroidal`] for a texture address).
+    /// [`Self::address`] for a texture address).
     #[must_use]
     pub fn texel_at(&self, level: u32, eye: DVec2, p: DVec2) -> [i64; 2] {
         let local = self.world_to_texel(level, eye, p);
@@ -163,8 +163,7 @@ impl LevelMapLayout {
         self.texel_to_world(level, eye, corner_f64(cell) + DVec2::splat(0.5))
     }
 
-    /// The toroidal texture address of unwrapped local texel coordinates at any level: each
-    /// coordinate wrapped into `0..texels`.
+    /// Texel coordinates wrapped onto a level's texture: each into `0..texels`.
     #[must_use]
     pub fn toroidal(&self, local: [i64; 2]) -> [u32; 2] {
         let n = i64::from(self.texels);
@@ -178,16 +177,17 @@ impl LevelMapLayout {
         (cell[1] as usize) * (self.texels as usize) + (cell[0] as usize)
     }
 
-    /// Where a texel stored at `cell` before a level's origin moved by `delta` texels ends up on
-    /// the level's toroidal texture: `toroidal(cell - delta)` (the new local coordinate of the
-    /// same world texel).
+    /// The texture address of local texel `local` at `level` for an eye at `eye`: its world texel coordinates wrapped
+    /// into `0..texels`. A world texel keeps its address while it stays in the window, so a move of the eye rewrites
+    /// only the texels that enter ([`Self::dirty_strips`]) and nothing is copied.
     #[must_use]
-    pub fn toroidal_shift(&self, cell: [u32; 2], delta: [i64; 2]) -> [u32; 2] {
-        self.toroidal([i64::from(cell[0]) - delta[0], i64::from(cell[1]) - delta[1]])
+    pub fn address(&self, level: u32, eye: DVec2, local: [i64; 2]) -> [u32; 2] {
+        let origin = self.origin(level, eye);
+        self.toroidal([origin[0] + local[0], origin[1] + local[1]])
     }
 
-    /// Texels `level`'s snapped origin moved between two eyes (`new_origin - old_origin`): the
-    /// copy-shift of the toroidal texture, and what [`Self::dirty_strips`] is built from.
+    /// Texels `level`'s snapped origin moved between two eyes (`new_origin - old_origin`):
+    /// what [`Self::dirty_strips`] is built from.
     #[must_use]
     pub fn shift(&self, level: u32, old_eye: DVec2, new_eye: DVec2) -> [i64; 2] {
         let old = self.origin(level, old_eye);

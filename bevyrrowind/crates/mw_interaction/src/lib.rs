@@ -8,7 +8,7 @@
 //!   shape (seat front from the backrest, bed head from the boards; the bake calls it, `IN32b2`).
 //! - [`light`]: [`light_interactable`], a fire `LIGH` record to its `Light` slot def (snuff,
 //!   relight; a carryable keeps "Take"), `IN19c`.
-//! - [`breakable`]: [`classify`](breakable::classify) crates, barrels, urns, sacks, pottery and
+//! - [`breakable`]: [`BreakClasses`] crates, barrels, urns, sacks, pottery and
 //!   glass (refusing organic and scripted records), their [`destructible_def`] and the
 //!   [`damage_rules`] rows, `IN38a`.
 //! - [`debris`]: a breakable base's debris set ([`debris_set`]) and its pieces cut from the bounds'
@@ -37,6 +37,7 @@
 
 pub mod activation;
 pub mod bash;
+pub mod break_class;
 pub mod breakable;
 pub mod data;
 pub mod debris;
@@ -56,8 +57,9 @@ pub use bash::{
     BASH_PRIORITY, BashParams, BlowFacts, HeldWeapon, LOCKED, bash_def, bash_material, bash_rules, bash_verb, blow, fragile,
     wear_points, weapon_kind, with_bash,
 };
+pub use break_class::{BreakClass, BreakClasses};
 pub use breakable::{
-    BreakClass, BreakFacts, Breakable, Eligibility, LOOSE_STATE_OWNER, LooseItem, Refusal, Scatter, damage_rules, destructible_def,
+    BreakFacts, Breakable, Eligibility, LOOSE_STATE_OWNER, LooseItem, Refusal, Scatter, damage_rules, destructible_def,
     health_loss, kept_count, lost_fraction, scatter, spill_draw, without_disable_calls,
 };
 pub use debris::{ShellPiece, debris_set, shell_pieces};
