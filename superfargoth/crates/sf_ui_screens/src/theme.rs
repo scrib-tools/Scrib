@@ -31,7 +31,11 @@ impl Plugin for ThemePlugin {
                 (
                     (
                         follow_theme.run_if(resource_changed::<Tunables>.or_else(resource_changed::<UiRegistryRes>)),
-                        style_loading.run_if(any_with_component::<LoadingScreen>),
+                        style_loading.run_if(
+                            any_match_filter::<Added<LoadingScreen>>
+                                .or_else(resource_changed::<UiRegistryRes>)
+                                .or_else(resource_changed::<UiSettings>),
+                        ),
                     )
                         .chain()
                         .before(UiCssSystems),

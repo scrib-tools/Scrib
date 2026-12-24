@@ -237,7 +237,7 @@ pub(crate) fn sync_level_up_screen(
             }
         }
         parts.seen = Some(now);
-        if !screen.focus.is_some_and(|c| order.contains(&c)) {
+        if !screen.focus.is_some_and(|c| order.contains(&c)) && screen.focus != order.first().copied() {
             screen.focus = order.first().copied();
         }
         if !is_target(&stack, root) {

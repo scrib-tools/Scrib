@@ -52,6 +52,8 @@ use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, State, in_state};
 
 use mw_devtools_bevy::perf::{Off, Part};
 use mw_devtools_bevy::ready::settled;
+// Part of the app's options below.
+pub use mw_rpg_bevy::chargen_questions::IniQuestions;
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
 pub use mw_game_core::exterior::{
     CAPTURE_STABLE_FRAMES, CAPTURE_TIMEOUT_SECS, CLOUD_WORLD_SCALE, ExteriorCamera, Quality, Settled, pinned_clouds,
@@ -159,8 +161,12 @@ pub struct ExteriorOptions {
     /// game builds it (`phase.rs`, `main_menu.rs`). Dev runs (`view`, `scene`) leave it off and
     /// go straight to loading.
     pub start_in_main_menu: bool,
+    /// The main menu's options offer "Prepare again" (`prepare_again.rs`): the run has no command, so its start again is the game's.
+    pub prepare_again: bool,
     /// `Morrowind.ini` `[Movies]` names: the menu backdrop video (and later the intro videos).
     pub movies: crate::main_menu::MenuMovies,
+    /// `Morrowind.ini` `[Question 1]`..: the questions of the creation windows that find a class.
+    pub questions: IniQuestions,
     /// `Morrowind.ini` `[Weather]` day ([`crate::ai_ambient::day_cycle`]): when torches and street lamps light
     /// (BG-83).
     pub day_cycle: mw_actors::held::DayCycle,
@@ -927,6 +933,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         Err(e) => warn!("display page: {e}"),
     }
     crate::pause_menu::add(&mut app, options.actors.as_deref());
+    if options.prepare_again {
+        crate::prepare_again::add(&mut app);
+    }
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
     app.add_plugins(crate::advanced_page::AdvancedPagePlugin { apply_saved: options.menu_graphics && !bench });
@@ -939,6 +948,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // over the backdrop the ini names.
     app.insert_resource(crate::menu_backdrop::MenuBackdrops::new(options.actors.as_deref(), &options.movies));
     crate::main_menu::add(&mut app, options.start_in_main_menu);
+    app.insert_resource(options.questions);
     // Its intro videos in Boot, before the menu (`intro.rs`; release start only).
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
     // Its loading screen while the world builds (`loading_screen.rs`; release start only).

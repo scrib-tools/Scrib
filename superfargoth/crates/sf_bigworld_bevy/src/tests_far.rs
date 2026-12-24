@@ -39,7 +39,7 @@ fn species(height_m: f32) -> Vec<CanopySpecies> {
 fn forest(seed: u64, density_per_ha: f32) -> CanopyForest {
     let source =
         SyntheticForest { seed, density_per_ha, species_count: 2, scale: [0.7, 1.3], relief_m: 60.0, relief_wavelength_m: 1700.0 };
-    CanopyForest { source: Arc::new(source), species: species(12.0) }
+    CanopyForest { source: Arc::new(source), species: species(12.0), models: Vec::new() }
 }
 
 struct World {

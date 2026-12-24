@@ -308,6 +308,11 @@ pub(crate) fn on_wear_drag_end(
     screen.end_grab();
 }
 
+/// Run condition: a button of a pointer went down or up (a moving pointer is the observers' work).
+pub(crate) fn button_moved(mut inputs: MessageReader<PointerInput>) -> bool {
+    inputs.read().filter(|i| matches!(i.action, PointerAction::Press(_) | PointerAction::Release(_))).count() > 0
+}
+
 /// A right press cancels a drag wherever the pointer is; a release that reached no handle (its cell is gone) ends it too.
 pub(crate) fn watch_drag(mut inputs: MessageReader<PointerInput>, mut screens: Query<&mut InventoryScreen>) {
     for input in inputs.read() {

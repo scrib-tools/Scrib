@@ -22,7 +22,8 @@ pub struct Scatter {
     pub highest: Option<f64>,
 }
 
-/// One kind of tree, at scale 1.
+/// One kind of tree, at scale 1. With `models` its trees are those, each at its own size, and the numbers here only stand in
+/// for one that is missing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScatterSpecies {
@@ -37,6 +38,30 @@ pub struct ScatterSpecies {
     pub side_to_top: f32,
     /// How common it is, against the other species' shares.
     pub share: f32,
+    /// The models it comes in; which one a tree is stays the same from near and from far.
+    #[serde(default)]
+    pub models: Vec<ScatterModel>,
+    /// Metres every one of its models is made to stand high at scale 1; none: a model keeps its own size.
+    #[serde(default)]
+    pub fit_height: Option<f32>,
+}
+
+/// One of a species' models.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScatterModel {
+    /// What the host finds it by: a model file, or a record of the game that has one.
+    pub model: String,
+    /// How common it is, against the species' other models.
+    #[serde(default = "one")]
+    pub weight: f32,
+    /// Metres its origin stands above the ground (below: negative), at the model's own size.
+    #[serde(default)]
+    pub lift: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 /// A round place without trees.
@@ -83,6 +108,12 @@ impl Scatter {
             }
             if ![s.height, s.crown, s.side_to_top, s.share].into_iter().all(positive) || !s.albedo.iter().all(|c| (0.0..=1.0).contains(c)) {
                 out.push(format!("scatter: species {:?}: sizes and share must be > 0, albedo within 0..1", s.name));
+            }
+            if s.fit_height.is_some_and(|h| !positive(h)) {
+                out.push(format!("scatter: species {:?}: fit_height must be > 0", s.name));
+            }
+            for m in s.models.iter().filter(|m| m.model.trim().is_empty() || !positive(m.weight) || !m.lift.is_finite()) {
+                out.push(format!("scatter: species {:?}: {m:?}: needs a model, a weight > 0 and a finite lift", s.name));
             }
         }
         out.extend(self.clearings.iter().filter(|c| !(c.at.is_finite() && c.radius.is_finite() && c.radius > 0.0)).map(|c| format!("scatter: {c:?}: needs a finite place and a radius > 0")));

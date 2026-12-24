@@ -359,6 +359,15 @@
     use: "book.hold_open", size: (0.46, 0.32), logical: (920.0, 640.0), thickness: 0.004,
     paper: (0.886, 0.816, 0.659), roughness: 0.9, fill: 0.85, stick_pointer: false,
   )),
+  // The pages a book and a note found in the world are read on while `reading.hand.enabled` is on (screen `reading_page`).
+  define(kind: "sf.interact.page", id: "book", value: (
+    use: "book.hold_open", size: (0.46, 0.32), logical: (920.0, 640.0), thickness: 0.004,
+    paper: (0.886, 0.816, 0.659), roughness: 0.9, fill: 0.85, stick_pointer: false,
+  )),
+  define(kind: "sf.interact.page", id: "note", value: (
+    use: "map.read", size: (0.30, 0.38), logical: (600.0, 760.0), thickness: 0.002,
+    paper: (0.886, 0.816, 0.659), roughness: 0.9, fill: 0.85, stick_pointer: false,
+  )),
   define(kind: "sf.interact.use", id: "hammer.carry", value: (
     grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
     carry_class: "one_hand",

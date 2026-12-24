@@ -11,7 +11,7 @@
 <tr><td>Balmora, standing, High</td><td>16.6 ms, 60 fps (16.7: at the limit, one run of 15 s)</td><td>17.9 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.3 ms (13.3: missed)</td></tr>
 </table>
-<p>Walking: the version now on <code>main</code> (the ninth), two runs each on 24 December, after 09:20. Standing: the ninth version, one run each on 24 December, 10:28.</p>
+<p>All four rows are the ninth version. <code>main</code> is the eleventh since 15:09, and neither it nor the twelfth has a frame number yet. Walking: two runs each on 24 December, after 09:20. Standing: the ninth version, one run each on 24 December, 10:28.</p>
 <p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by half a millisecond walking and 1.6 standing; its slowest frames will likely not meet theirs by the 25th.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
@@ -46,12 +46,7 @@
 <li>People follow you or attack when a quest says so.</li>
 <li>Books lying in the world open with E and have a Take button.</li>
 <li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
-<li>Your own footsteps, by the boots you wear.</li>
-<li>Murder counts as a crime.</li>
-<li>Merchants also sell what the original gives them at random by your level; what they wear is not for sale.</li>
-<li>A dropped quest item remembers what it did; the size of the whole interface is an option.</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
-<li>For modders: every screen of the game is a line in one text file; a mod can change one, or add one that existing code draws. Pause, options, bag, map, journal and a talk opened and closed in the game on 24 December.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
@@ -66,18 +61,16 @@
 <tr><td>A bar that shows how much a person likes you (batch 7)</td><td><code>set ui.dialogue.standing true</code></td></tr>
 <tr><td>Small ripples on Medium's water</td><td><code>set water.cascades 4</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
-<tr><td>Bows: draw, aim, shoot</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
+<tr><td>Bows: draw, aim, shoot (one arrow tried in the test level, it hit)</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
 <tr><td>Pictures in the save list</td><td><code>set save.thumbnail.on true</code></td></tr>
 <tr><td>Effects on spells and hits; forests to the horizon</td><td>their test scenes, in the list</td></tr>
 </table>
 <h2>Bugs fixed</h2>
 <ul>
-<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is in batch 11, not on <code>main</code> yet; on the main version, quit and Continue makes it fast again.</li>
+<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is on <code>main</code> since 24 December, 15:09.</li>
 <li><b>The game no longer runs out of graphics memory.</b> On the version before, it closed by itself in 4 of 12 starts on a walk through Balmora at 1440p, because up to 2 GB of the card was held without being used. Now none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
 <li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version now on <code>main</code>.</li>
 <li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
-<li>Quests did not know who had died, so no job that asks for a kill could be finished.</li>
-<li>After saving indoors and coming back, walking out put you under the ground (BG-404).</li>
 <li>Bandits and creatures did not attack on sight; a rat fell through the floor (BG-424); doors jammed on people behind them (BG-408).</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
@@ -85,10 +78,9 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
-<li><b>Bows shoot with the real game data since 23 December, 12:10</b> (one arrow, in the archery test level; it hit). Crossbows and throwing knives have their animations too but were not tried. All three are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456).</li>
+<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). The test player inside the game, without a window, won three of five such fights on 24 December. It guards well and stands level with her there: each time close, and in the two losses half of its swings landed. So on level ground it is an even fight, from the slope at the cave's way in a lost one, and the third milestone is not passed.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
@@ -102,7 +94,7 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>The main version has all ten batches since 24 December, 11:53. All tests passed, every main window opened and closed in the game, and a first job was played from New Game to its pay and back after a restart (with 500 health from the console).</p>
+<p>The main version has all eleven batches since 24 December, 15:09, with the repair of the test that was red now and then.</p>
+<p>The eleventh batch, with the repair of the growing slowness, was merged on a green test run. The hour of play has not been run on it: the repair is shown over nine minutes only. The twelfth is put together, played for a few minutes on 24 December, 15:51, and not on <code>main</code> yet: its tests are running. A start as you do it, on a copy of your own data, first stopped at the new setup screen, which said your mods had changed. That is repaired, and the main menu stands after 12 seconds. New in it, all tried: two interface themes that change live, text size and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). Not tried: whether these stand after a restart. Switched off: books read in both hands and arrows that stay where they hit. One thing to know: if you add a mod, the game no longer asks to prepare it; use "Prepare the world again" in the main menu's Options.</p>
 <p>The hour of play on the tenth version had no crash. The script lost seven of nine cave fights, and in the last round it could not get the travel guide to talk, so the sixth milestone is not passed.</p>
-<p>The third milestone is not passed on it: the cave fight is lost, as on the versions before.</p>
 </body></html>

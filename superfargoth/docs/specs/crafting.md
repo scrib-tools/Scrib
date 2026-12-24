@@ -108,6 +108,9 @@ stand, without `sf_crafting`:
   rebuild the source table, before the characters load.
 - Waiting: `Derived` drafts (enchanted items), hosts that keep the content's own `Arc` (the crime host values a stolen created item at 0), clean-up of unused records.
 
+Decided by the agents, owner to confirm: created records are shared by the world (equal results are one record and stack);
+several at once is on, up to what the things allow; unused ones are kept until a measurement shows that they cost something.
+
 The full design:
 
 Existing, built: `sf_save_bevy::sections::records::RecordOverlay` (`create(kind, stem, &T) -> save:<stem>.<n>`,
@@ -136,7 +139,7 @@ reported and kept. Missing, in this spec:
    existing record-to-def mapping run on one record, not a new path (effects-adapter "Records to SourceDef").
 5. **No garbage collection** in v1 (OpenMW never frees dynamic records). Budget: a record is ~300 B saved; 5,000
    created records are 1.5 MB in the save. A later `sf/records` compaction can drop created records referenced by
-   no inventory, spell book or placement (owner question 5).
+   no inventory, spell book or placement.
 6. **Ids.** `save:<stem>.<n>` from `RecordOverlay::next_id`; `stem` is the kind ("potion", "spell", "ench",
    "item"). Ids are stable (net rule 7) and cross the wire as `RecordId`; co-op clients receive created records
    as `CreatedRecordEvent` (below) before any item that references them.

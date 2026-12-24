@@ -4,15 +4,19 @@ use std::path::Path;
 use std::time::Duration;
 
 use bevy::asset::io::memory::Dir;
+use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
 use bevy::ecs::schedule::{InternedSystemSet, ScheduleLabel};
+use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::{EmSize, RemSize};
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui::{InteractionDisabled, Pressed};
 use bevy_flair::style::StyleSystems;
 use sf_ui_bevy::{Device, InputMode, UiScreenRoot, UiStyleRoot};
 
 use crate::tests::{app, mods, run_until, spawn_screen, target_left};
-use crate::{UiClass, UiCssSystems};
+use crate::{ROOT_SHEET, ROOT_SOURCE, UiClass, UiCssSystems};
 
 /// Flair's sets that only do what a marker asks for.
 fn work() -> [InternedSystemSet; 9] {
@@ -52,7 +56,12 @@ fn started(app: &mut App) -> (usize, usize) {
 fn resting(sheet: &str) -> (App, Entity) {
     let content = Dir::new(Path::new("").to_path_buf());
     content.insert_asset_text(Path::new("a.css"), sheet);
-    let mut app = app(&content);
+    resting_on(&content)
+}
+
+/// The same, under `a.css` of `content`.
+fn resting_on(content: &Dir) -> (App, Entity) {
+    let mut app = app(content);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
     app.insert_resource(mods(&[("a", "a.css")]));
     let screen = spawn_screen(&mut app);
@@ -160,5 +169,85 @@ fn a_new_rem_size_reaches_a_resting_node() {
     app.update();
     assert_eq!(em(&app), EmSize(before.0 * 2.0));
     app.update();
+    assert_eq!(started(&mut app), (0, 0));
+}
+
+/// The states a node has while somebody uses it, each after a rest and in its own frame.
+#[test]
+fn hover_press_focus_and_disabled_reach_a_resting_node() {
+    let sheet = "#target { left: 10px; } #target:hover { left: 20px; } #target:active { left: 30px; } #target:focus { left: 40px; } \
+                 #target:disabled { left: 50px; }";
+    let (mut app, _) = resting(sheet);
+    let part = target(&mut app);
+    let shows = |app: &mut App, left: f32, what: &str| {
+        app.update();
+        assert_eq!(target_left(app), Val::Px(left), "{what}");
+        (0..5).for_each(|_| app.update());
+        assert_eq!(started(app), (0, 0), "{what}");
+    };
+
+    app.world_mut().entity_mut(part).insert(Hovered(true));
+    shows(&mut app, 20.0, "hovered");
+    app.world_mut().entity_mut(part).insert(Hovered(false));
+    shows(&mut app, 10.0, "no longer hovered");
+
+    app.world_mut().entity_mut(part).insert(Pressed);
+    shows(&mut app, 30.0, "pressed");
+    app.world_mut().entity_mut(part).remove::<Pressed>();
+    shows(&mut app, 10.0, "let go");
+
+    app.world_mut().resource_mut::<InputFocus>().set(part, FocusCause::Navigated);
+    shows(&mut app, 40.0, "focused");
+    app.world_mut().resource_mut::<InputFocus>().clear();
+    shows(&mut app, 10.0, "focus gone");
+
+    app.world_mut().entity_mut(part).insert(InteractionDisabled);
+    shows(&mut app, 50.0, "disabled");
+    app.world_mut().entity_mut(part).remove::<InteractionDisabled>();
+    shows(&mut app, 10.0, "enabled");
+}
+
+/// Another sheet (a theme picked in the options) and a saved file, on a screen at rest.
+#[test]
+fn another_sheet_and_a_reloaded_one_reach_a_resting_node() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("a.css"), "#target { left: 10px; }");
+    content.insert_asset_text(Path::new("b.css"), "#target { left: 20px; }");
+    let (mut app, _) = resting_on(&content);
+    let rests = |app: &mut App| {
+        (0..5).for_each(|_| app.update());
+        assert_eq!(started(app), (0, 0));
+    };
+
+    app.insert_resource(mods(&[("b", "b.css")]));
+    assert!(run_until(&mut app, |app| target_left(app) == Val::Px(20.0)), "{:?}", target_left(&mut app));
+    rests(&mut app);
+
+    content.insert_asset_text(Path::new("b.css"), "#target { left: 30px; }");
+    // The content source's watcher asks for the sheet that imports a saved file.
+    app.world().resource::<AssetServer>().reload(format!("{ROOT_SOURCE}://{ROOT_SHEET}"));
+    assert!(run_until(&mut app, |app| target_left(app) == Val::Px(30.0)), "{:?}", target_left(&mut app));
+    rests(&mut app);
+}
+
+/// A rule for wide windows, on a screen at rest.
+#[test]
+fn another_window_size_reaches_a_resting_node() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("a.css"), "#target { left: 10px; } @media (min-width: 2000px) { #target { left: 20px; } }");
+    let (mut app, _) = resting_on(&content);
+    // No camera plugin here: the size its camera would find is written by hand.
+    let sees = |size: UVec2| Camera {
+        computed: ComputedCameraValues { target_info: Some(RenderTargetInfo { physical_size: size, scale_factor: 1.0 }), ..default() },
+        ..default()
+    };
+    let camera = app.world_mut().spawn((Camera2d, sees(UVec2::new(1280, 720)))).id();
+    (0..10).for_each(|_| app.update());
+    assert_eq!((target_left(&mut app), started(&mut app)), (Val::Px(10.0), (0, 0)));
+
+    app.world_mut().entity_mut(camera).insert(sees(UVec2::new(2560, 1440)));
+    (0..2).for_each(|_| app.update());
+    assert_eq!(target_left(&mut app), Val::Px(20.0));
+    (0..5).for_each(|_| app.update());
     assert_eq!(started(&mut app), (0, 0));
 }
