@@ -242,10 +242,10 @@ fn a_games_models_take_plants_and_rocks_at_load() {
         }
     }
     assert!(crags > 0);
-    assert!(ws.place(&all) == (plants, rocks), "the same again");
+    assert_eq!(ws.place(&all), (plants, rocks), "the same again");
     // An empty table changes nothing, a wrong name is said.
     let (same, _) = load().with_models(&table("scale = [1, 1]"), &facts).unwrap();
-    assert!(same.place(&all) == (was, rocks_were));
+    assert_eq!(same.place(&all), (was, rocks_were));
     for bad in ["[species]\nnobody = [{ model = \"oak\" }]", "[rocks]\nnothing = [{ model = \"oak\" }]"] {
         let e = load().with_models(&table(&format!("scale = [1, 1]\n{bad}")), &facts).err().unwrap().to_string();
         assert!(e.contains("nobody") || e.contains("nothing"), "{e}");

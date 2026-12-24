@@ -34,7 +34,7 @@ fn facts(dir: &Path) {
     let [x, y, guide_z] = start_m(dir).unwrap().expect("a start");
     let prm = Params { focus: Some([x, y]), ..Params::default() };
     let t0 = std::time::Instant::now();
-    let out = placements(&ws, &prm, Some([x, y]), Some(&libs()));
+    let out = placements(&ws, &prm, Some([x, y]), Some(&libs()), &HashMap::new());
     println!("load {load_s:.2} s, place {:.2} s, dropped {}", t0.elapsed().as_secs_f64(), out.dropped);
 
     let slope = (g(x + 2.0, y) - g(x - 2.0, y)).hypot(g(x, y + 2.0) - g(x, y - 2.0)).atan2(4.0).to_degrees();
@@ -94,6 +94,30 @@ fn a_small_world_gives_every_layer_and_a_free_start() {
     let out = dir.path().join("out");
     run_world(&WorldRequest { recipe: dir.path().join("small.toml"), seed: None, out: out.clone(), sets: Vec::new() }).unwrap();
     facts(&out);
+
+    // The game's own models: the record's mesh and bounds, unstretched, in the layer's class; the ids stay.
+    use sf_worldgen::world::models::{ModelFacts, ModelTable};
+    let table: ModelTable = toml::from_str("scale = [0.1, 10]\n[species]\nheath = [{ model = \"tuft\" }]\n[rocks]\ncobble = [{ model = \"crag\" }]\n\
+        block = [{ model = \"crag\" }]\ntalus = [{ model = \"crag\" }]\nplaty = [{ model = \"crag\" }]\njagged = [{ model = \"crag\" }]").unwrap();
+    let facts = ModelFacts { foot_m: -1.0, top_m: 1.0, reach_m: 1.0, axis_m: 2.0, lift_m: None, scale: None };
+    let game: HashMap<String, GameModel> = ["tuft", "crag"]
+        .map(|n| {
+            let path = VfsPath::new(&format!("meshes/{n}.nif")).unwrap();
+            let info = ModelInfo { min: -Vec3::ONE, max: Vec3::ONE, bytes: 0, lod_distance: 0.0 };
+            (n.to_owned(), GameModel { path, base: RecordRef::new("STAT", n), info, facts })
+        })
+        .into();
+    let plain = placements(&WorldScatter::load(&out).unwrap(), &Params::default(), None, Some(&libs()), &HashMap::new());
+    let (ws, missing) = WorldScatter::load(&out).unwrap().with_models(&table, &|n| game.get(n).map(|g| g.facts)).unwrap();
+    let with = placements(&ws, &Params::default(), None, Some(&libs()), &game);
+    assert!(missing.is_empty() && with.dropped == plain.dropped);
+    for (k, model) in [(0, "crag"), (3, "tuft")] {
+        let ids = |w: &WorldPlacements| w.lists[k].1.iter().map(|p| p.id).collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids(&plain), ids(&with), "{model}");
+        let of: Vec<&Placement> = with.lists[k].1.iter().filter(|p| p.base.id.as_str() == model).collect();
+        assert!(!of.is_empty() && of.iter().all(|p| p.class == plain.lists[k].1[0].class && p.model.as_ref() == Some(&game[model].path)));
+        assert!(of.iter().all(|p| p.transform.scale == Vec3::splat(p.transform.scale.x)) && with.models[&game[model].path] == game[model].info);
+    }
 }
 
 #[test]

@@ -118,7 +118,13 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     let libs = rock_libraries(&options.perf.off, &options.store, &options.manifest);
     let mut world_content = match anchors {
         Some(a) => Some(moved_content(&content.db, &a, path, &tiles, &towns, store, flora, libs)),
-        None => crate::world_walk::own_scatter(path, tiles.params(), walk.map(|[x, y, _]| [x, y]), &flora, libs),
+        None => {
+            let bounds = |m: &[sf_vfs::VfsPath]| mw_exterior_bevy::worldgen::model_infos(&options.store, &options.manifest, m);
+            let game = |t: &sf_worldgen::world::models::ModelTable| mw_worldgen::scatter_models::resolve(&content.db, t, &bounds);
+            let listed = sf_vfs::VfsPath::new(mw_worldgen::scatter_models::PATH).ok().and_then(|p| vfs.read(&p).ok());
+            let listed = String::from_utf8(listed.unwrap_or_default()).map_err(|e| format!("{}: {e}", mw_worldgen::scatter_models::PATH))?;
+            crate::world_walk::own_scatter(path, tiles.params(), walk.map(|[x, y, _]| [x, y]), &flora, libs, &game, &listed)
+        }
     };
     if !towns.is_empty() {
         let c = world_content.get_or_insert_with(Default::default);

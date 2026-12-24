@@ -458,6 +458,10 @@ for WG-E1c3 and WG-V1b. Order a to h, then i, j, m; then the density fix o.1, o.
   the shown filter. A `[[species]]` row may carry `look` (shape and colours of its stand-in; none = its layer's);
   `scatter.start_clear_m` (load value) keeps the start free. Not wired: no spawner, no `view world:` content, no
   layer switches yet. One rock in ~1100 leaves the ground when sunk: the shown ground steps by a metre within cm.
+- **World walk, a game's own models** (2026-12-24, `world::models`, `sf_scatter_bevy::beside_models`): chosen at load, the product
+  is unchanged. A `ModelTable` gives a species weighted models (drawn by the plant's hash) and a rock class models that join
+  its lists as pack-model entries. Scale is uniform: size mark over the height the model stands over the ground, held inside
+  its scale range. An unknown model keeps the stand-in or the library rock. They draw as statics, in the layer's class.
 
 ## Tunables
 

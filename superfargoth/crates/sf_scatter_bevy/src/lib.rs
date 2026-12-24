@@ -13,10 +13,12 @@
 //! ```
 
 mod gate;
+mod models;
 mod standin;
 pub mod tunables;
 
 pub use gate::{GateSpawner, ScatterLayer, ScatterView, gate};
+pub use models::beside_models;
 pub use standin::{StandinSpawner, standin_mesh};
 
 use bevy_app::{App, Plugin, PreStartup, Update};

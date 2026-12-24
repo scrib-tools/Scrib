@@ -184,3 +184,56 @@ fn a_live_change_reloads_the_resident_cells() {
     let (n, solid) = drawn(&mut a);
     assert_eq!((n, solid.len()), ([N, N, N], 3 * N));
 }
+
+/// Draws one entity per placement and keeps what it was given.
+#[derive(Resource, Default)]
+struct Drawn(Vec<(&'static str, PlacementClass, f32, f32)>);
+struct Note(&'static str);
+
+impl PlacementSpawner for Note {
+    fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, p: &IndexedPlacement) -> u32 {
+        world.resource_mut::<Drawn>().0.push((self.0, p.placement.class, cx.max_distance, cx.end.end));
+        1
+    }
+    fn needs_model(&self, _: &IndexedPlacement) -> bool {
+        self.0 == "statics"
+    }
+}
+
+/// A model of the game goes to the statics' spawner, loaded, ending with its layer; a generated one stays the class's.
+#[test]
+fn a_games_model_draws_as_a_static_to_the_end_of_its_layer() {
+    let id = |s: &str| VfsPath::new(s).unwrap();
+    let mut spawners = PlacementSpawners::default();
+    let class = PlacementClass::Custom(9);
+    spawners.set(PlacementClass::Static, Arc::new(Note("statics"))).set(class, Arc::new(Note("own")));
+    beside_models(&mut spawners, class, ScatterLayer::Ground, &Arc::new([id("standin/a")].into()));
+    let mut world = World::new();
+    world.init_resource::<Drawn>();
+    world.init_resource::<ScatterView>();
+    let end = world.resource::<ScatterView>().draw_m(ScatterLayer::Ground).unwrap()[0];
+    let (ws, layers, lod) = (sf_world::WorldspaceId::new("w"), Default::default(), Default::default());
+    let parent = world.spawn_empty().id();
+    let s = spawners.for_class(class).unwrap().clone();
+    for (model, needs) in [("standin/a", false), ("meshes/b.nif", true)] {
+        let mut placement = placements()[0].clone();
+        (placement.model, placement.class) = (Some(id(model)), class);
+        let p = IndexedPlacement { placement, radius: 1.0 };
+        assert_eq!(s.needs_model(&p), needs);
+        let cx = SpawnCx {
+            worldspace: &ws,
+            cell: IVec3::ZERO,
+            level: sf_world::Level::Near,
+            parent,
+            layers: &layers,
+            local: Transform::IDENTITY,
+            model: None,
+            max_distance: 1e5,
+            end_band: 0.0,
+            end: sf_world_bevy::EndInputs::of(&p, 1e5, 0.0, None),
+            lod: &lod,
+        };
+        s.spawn(&mut world, &cx, &p);
+    }
+    assert_eq!(world.resource::<Drawn>().0, [("own", class, 1e5, 1e5), ("statics", PlacementClass::Static, end, end)]);
+}
