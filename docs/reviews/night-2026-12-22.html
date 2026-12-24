@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, 22 to 24 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
 <h1>Scrib, 22 to 24 December 2026</h1>
-<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health.  Milestones 4 and 5 are played only in steps, with gold from the console.</p>
+<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
@@ -11,8 +11,8 @@
 <tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
-<p>All rows are the twelfth version, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. Two repeats of it were disturbed and do not count (11.7 and 11.9 ms). <code>main</code> is the eleventh since 15:09.</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by one millisecond walking and 1.6 standing. Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough; its slowest frames will likely not meet theirs by the 25th.</p>
+<p>All rows are the twelfth version, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. <code>main</code> is the eleventh since 15:09.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by one millisecond walking and 1.6 standing. Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough; its slowest frames will likely not meet theirs by the 25th.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -44,7 +44,7 @@
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
-<p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
+<p>Type these in the console. What to judge is in <code>docs/reviews/sitting-2026-12-24.md</code>: eight launches, about 90 minutes, then a longer list for later.</p>
 <table>
 <tr><th>What</th><th>Switch</th></tr>
 <tr><td>Spells that fly at a target</td><td><code>set magic.bolt.enabled true</code></td></tr>
@@ -62,9 +62,9 @@
 </table>
 <h2>Bugs fixed</h2>
 <ul>
-<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is on <code>main</code> since 24 December, 15:09.</li>
+<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes).</li>
 <li><b>The game no longer runs out of graphics memory.</b> On the version before, it closed by itself in 4 of 12 starts on a walk through Balmora at 1440p, because up to 2 GB of the card was held without being used. Now none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
-<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version now on <code>main</code>.</li>
+<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in.</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
 </ul>
@@ -85,7 +85,6 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>The main version has all eleven batches since 24 December, 15:09, with the repair of the test that was red now and then.</p>
-<p>The eleventh batch, with the repair of the growing slowness, was merged on a green test run. The hour of play has not been run on it: the repair is shown over nine minutes only. The twelfth is put together, played for a few minutes on 24 December, 15:51, and not on <code>main</code> yet: its tests are running. A start as you do it, on a copy of your own data, first stopped at the new setup screen, which said your mods had changed. That is repaired, and the main menu stands after 12 seconds. New in it, all tried: two interface themes that change live, text size and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). Not tried: whether these stand after a restart. Switched off: books read in both hands and arrows that stay where they hit. One thing to know: if you add a mod, the game no longer asks to prepare it; use "Prepare the world again" in the main menu's Options.</p>
+<p><code>main</code> is the eleventh batch, with the repair of the growing slowness, merged on a green test run. The hour of play has not been run on it: the repair is shown over nine minutes only. The twelfth is put together, played for a few minutes on 24 December, 15:51, and not on <code>main</code> yet: its tests are running. A start as you do it, on a copy of your own data, first stopped at the new setup screen, which said your mods had changed. That is repaired, and the main menu stands after 12 seconds. New in it, all tried: two interface themes that change live, text size and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). Not tried: whether these stand after a restart. Switched off: books read in both hands and arrows that stay where they hit. One thing to know: if you add a mod, the game no longer asks to prepare it; use "Prepare the world again" in the main menu's Options.</p>
 <p>The hour of play on the tenth version had no crash. The script lost seven of nine cave fights, and in the last round it could not get the travel guide to talk, so the sixth milestone is not passed.</p>
 </body></html>
