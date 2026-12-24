@@ -79,7 +79,7 @@ mod tests {
         let mut db = RecordDb::new();
         register_kinds(&mut db).unwrap();
         for (i, text) in files.iter().enumerate() {
-            let src = db.add_source(&format!("test{i}"), &[]);
+            let src = db.add_source(format!("test{i}"), &[]);
             let outcome = sf_records::apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap();
             assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         }

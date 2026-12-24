@@ -127,7 +127,7 @@ fn it_is_let_go_flies_and_strikes_each_once() {
         range.heard(10);
         let world = range.app.world_mut();
         let at = world.query_filtered::<&Transform, With<FlightLoop>>().single(world).unwrap().translation;
-        assert!(at.x == 3.0 && (3.0..4.5).contains(&at.z), "the loop is where it flies: {at}");
+        assert!((at.x - 3.0).abs() < 1e-3 && (3.0..4.5).contains(&at.z), "the loop is where it flies: {at}");
         assert_eq!(range.heard(60), ["-whirr", clack], "{surface}");
         assert_eq!(range.loops(), [0; 0]);
     }
@@ -172,7 +172,7 @@ fn an_end_without_a_wall_is_silent_but_for_the_loop() {
 #[test]
 fn the_nearest_loops_are_kept_as_many_as_the_tunable_says() {
     let mut range = Range::new();
-    let far_to_near: Vec<u64> = (0..15).rev().map(|i| range.shoot(1.0 + i as f32, 10.0, zing())).collect();
+    let far_to_near: Vec<u64> = (0..15_u8).rev().map(|i| range.shoot(1.0 + f32::from(i), 10.0, zing())).collect();
     range.heard(1);
     assert_eq!(range.loops(), far_to_near[3..], "the declared 12");
     range.set_max("2");
