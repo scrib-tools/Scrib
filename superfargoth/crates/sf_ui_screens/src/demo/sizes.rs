@@ -15,7 +15,7 @@ use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
 use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
 use sf_rpg::{Attrs, Deadline, RecordId};
-use sf_rpg_ui::{Alphabet, DialogueAction, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
+use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
@@ -209,13 +209,20 @@ pub fn registry() -> sf_ui::UiRegistry {
 /// The windows a conversation, a bag or a book opens.
 pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "dialogue", open: dialogue },
+    SizeCase { name: "dialogue persuade", open: dialogue_persuade },
+    SizeCase { name: "dialogue choice", open: dialogue_choice },
     SizeCase { name: "journal", open: journal },
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
     SizeCase { name: "trade", open: trade },
-    SizeCase { name: "service list", open: service_list },
-    SizeCase { name: "craft", open: craft },
+    SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
+    SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
+    SizeCase { name: "craft fifty", open: |w, long| craft(w, long, 50) },
+    SizeCase { name: "craft empty", open: |w, long| craft(w, long, 0) },
+    SizeCase { name: "service list", open: |w, long| service_list(w, long, 4) },
+    SizeCase { name: "service list empty", open: |w, long| service_list(w, long, 0) },
+    SizeCase { name: "service list fifty", open: |w, long| service_list(w, long, 50) },
     SizeCase { name: "compose", open: |w, long| compose(w, long, false) },
     SizeCase { name: "compose question", open: |w, long| compose(w, long, true) },
 ];
@@ -306,6 +313,36 @@ fn open(world: &mut World, id: &str, bundle: impl Bundle) -> Entity {
     root
 }
 
+/// An action with a page of its own, each try with its odds, the last one not to be had.
+fn persuade(long: bool) -> DialogueAction {
+    let tries = [("praise", "Praise", "62 %"), ("threaten", "Threaten", "35 %"), ("mock", "Mock", "50 %"), ("gift", "Give 1000 coins", "95 %")];
+    let options = tries.map(|(id, word, odds)| ActionOption::new(id, pick(long, word, LONG_NAME)).with_value(odds).enabled(id != "gift"));
+    DialogueAction::new("persuade", pick(long, "Persuade", LONG_BUTTON)).with_submenu(options.into())
+}
+
+/// The talk with the page of its last action open.
+fn dialogue_persuade(w: &mut World, long: bool) -> Entity {
+    let root = dialogue(w, long);
+    let mut screen = w.get_mut::<DialogueScreen>(root).expect("the talk just opened");
+    let _ = screen.view.activate(DialogueFocus::Action(ActionId::new("persuade")));
+    screen.view.set_standing(Some(Standing::new(43, 100)));
+    root
+}
+
+/// The talk while an answer is due.
+fn dialogue_choice(w: &mut World, long: bool) -> Entity {
+    let root = dialogue(w, long);
+    let mut talk = w.remove_resource::<super::DemoTalk>().expect("the talk just opened");
+    let mut demo = w.remove_resource::<super::DemoWorld>().expect("its world");
+    let mut screen = w.get_mut::<DialogueScreen>(root).expect("the talk just opened");
+    if let Some(request) = screen.view.activate(DialogueFocus::Topic(id("ferries"))) {
+        talk.apply(&mut demo.world, &mut screen.view, &request);
+    }
+    w.insert_resource(talk);
+    w.insert_resource(demo);
+    root
+}
+
 fn dialogue(w: &mut World, long: bool) -> Entity {
     wordy_labels(w, long);
     let mut demo = world(6, 12);
@@ -319,7 +356,7 @@ fn dialogue(w: &mut World, long: bool) -> Entity {
         let learned: Vec<_> = topics.iter().cloned().map(sf_rpg::DialogueOutput::Learned).collect();
         view.apply_outputs(&db, &learned);
     }
-    view.set_actions(vec![DialogueAction::new("barter", pick(long, "Barter", LONG_BUTTON)), DialogueAction::new("travel", pick(long, "Travel", LONG_WORD))]);
+    view.set_actions(vec![DialogueAction::new("barter", pick(long, "Barter", LONG_BUTTON)), DialogueAction::new("travel", pick(long, "Travel", LONG_WORD)), persuade(long)]);
     w.insert_resource(demo);
     w.insert_resource(talk);
     open(w, "dialogue", DialogueScreen::new(view))
@@ -415,39 +452,61 @@ fn trade(w: &mut World, long: bool) -> Entity {
     open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
 }
 
-fn service_list(w: &mut World, long: bool) -> Entity {
+/// Something to mend, to learn, a way to go, something too dear, over again up to `rows`.
+fn service_list(w: &mut World, long: bool, rows: usize) -> Entity {
     let label = |i: usize, plain: &str| LabelRef(id(&name(long, i, plain)));
-    let entry = |i: usize, plain: &str, price, detail| ServiceEntry { id: EntryId(id(plain)), label: label(i, plain), detail, price, state: EntryState::Available };
-    let mut view = ServiceListView::new(ActorKey(7), ServiceKind(id("train")), label(0, "trainer"), 1.0, 10.0);
+    let entry = |i: usize| {
+        let (plain, price, detail) = match i % 4 {
+            0 => ("Worn hat", 10, EntryDetail::Item { holder: sf_rpg::Holder::Player(PlayerId::HOST), stack: sf_rpg::StackId(u32::try_from(i).unwrap_or(0)), condition: 30, max: 100 }),
+            1 => ("Rowing", 40, EntryDetail::Stat { stat: id("rowing"), current: 20, next: 21 }),
+            2 => ("Harrow Bridge", 20, EntryDetail::Destination { place: label(i + 1, "The old landing"), hours: 2 }),
+            _ => ("Bright light", 999, EntryDetail::Text(label(i, "Light for 30 s"))),
+        };
+        ServiceEntry { id: EntryId(id(&format!("row {i}"))), label: label(i, plain), detail, price, state: EntryState::Available }
+    };
+    let mut view = ServiceListView::new(ActorKey(7), ServiceKind(id("train")), label(0, "Services"), 1.0, 10.0);
     view.set_player_gold(100);
-    view.set_entries(vec![
-        entry(0, "cheap", 10, EntryDetail::Text(label(1, "note"))),
-        entry(2, "dear", 999, EntryDetail::Text(label(0, "note"))),
-        entry(1, "trip", 20, EntryDetail::Destination { place: label(1, "town"), hours: 2 }),
-    ]);
-    open(w, "inventory", ServiceListScreen::new(view))
+    view.set_entries((0..rows).map(entry).collect());
+    let pictures = (0..rows).step_by(4).map(|i| (EntryId(id(&format!("row {i}"))), ListPicture::image("demo/hat.png"))).collect();
+    open(w, "inventory", ServiceListScreen::new(view).with_pictures(pictures))
 }
 
 /// A making screen: things to add, four places, a result of some lines.
-fn craft(w: &mut World, long: bool) -> Entity {
+fn craft(w: &mut World, long: bool, count: usize) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        Some(ListPicture { icon: Some("demo/all.png".into()), item: Some(item) })
+    };
+    let line = |i: usize| DetailLine { picture: picture(false), name: name(long, i, "Warm"), about: pick(long, "5 points, for 10 s", LONG_NAME), ..DetailLine::default() };
+    let of = |n| ListDetail { blocks: vec![DetailBlock { title: button("Effects"), lines: (0..n).map(line).collect() }], ..ListDetail::default() };
+    let item = |i: usize| CraftItemView { key: i as u64, picture: picture(true), name: name(long, i, "Herb"), value: (i + 1).to_string(), detail: of(4), matches: i % 5 == 1 };
+    let used = count.min(2);
+    let slot = |i: usize| CraftSlotView {
+        picture: picture(false).filter(|_| i < used),
+        text: if i < used { name(long, i, "Herb") } else { button("Empty") },
+        filled: i < used,
+        detail: of(2),
+        ..CraftSlotView::default()
+    };
     let model = CraftScreenModel {
         heading: name(long, 0, "Cooking"),
+        matches_title: button("Go together"),
         items_title: button("Carried"),
-        items: (0..12).map(item).collect(),
-        slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
+        items: (0..count).map(item).collect(),
+        no_items: pick(long, "You carry nothing for this.", LONG_NAME),
+        slots_title: button("In the pot"),
+        slots: (0..4).map(slot).collect(),
         result_title: button("What comes of it"),
-        result: (0..6).map(|i| name(long, i, "Warm, 5 points for 10 s")).collect(),
+        result: if used < 2 { ListDetail { notes: vec![pick(long, "Two things at least.", LONG_NAME)], ..ListDetail::default() } } else { of(3) },
         name_label: button("Name"),
         name: "Stew".into(),
         amount: button("1 of 3"),
-        less: true,
-        more: true,
+        less: used > 1,
+        more: used > 1,
         note: pick(long, "Two things at least.", LONG_NAME),
         make_label: button("Make"),
-        close_label: button("Close"),
-        ready: true,
+        ready: used > 1,
         ..CraftScreenModel::default()
     };
     open(w, "lockpick", CraftScreen::new(model))
