@@ -1457,6 +1457,11 @@ fn check_class(name: &str, key: &str, e: &Entry, d: &Entry) -> Result<()> {
 // tunables: const (an authoring hint: it only warns, no rock depends on it)
 const TIER_GAP_MIN: f64 = 2.0;
 
+/// The `[params]` entry of a declared value.
+fn entry_of(d: &Declared) -> Entry {
+    Entry { v: d.v, unit: d.unit.to_owned(), min: d.min, max: d.max, source: d.source.clone(), help: String::new() }
+}
+
 impl SpeciesFile {
     /// What holds but will likely not look as meant: rock tiers without a clear gap between their sizes.
     #[must_use]
@@ -1583,22 +1588,7 @@ impl SpeciesFile {
     /// Writes the file with every value explicit (params, columns, classes, each species' numeric values in its
     /// declared columns and its hats); [`Self::parse_toml`] reads it back to an equal file.
     pub fn to_toml(&self) -> Result<String> {
-        let params = self
-            .declared
-            .iter()
-            .filter(|d| !is_unset(d))
-            .map(|d| {
-                let e = Entry {
-                    v: d.v,
-                    unit: d.unit.to_owned(),
-                    min: d.min,
-                    max: d.max,
-                    source: d.source.clone(),
-                    help: String::new(),
-                };
-                (d.name.to_owned(), e)
-            })
-            .collect();
+        let params = self.declared.iter().filter(|d| !is_unset(d)).map(|d| (d.name.to_owned(), entry_of(d))).collect();
         let classes = self
             .classes
             .iter()

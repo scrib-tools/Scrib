@@ -89,7 +89,8 @@ first), canopy, understorey, ground flora. "Shared" = the rocks slice reuses it 
    by the same weight. **The weight enters once** (E2o; the standard inhomogeneous Neyman-Scott form: a covariate
    thins parents or offspring, never both, research `scatter-target-density-2026-11-27.md` Finding 2; E2n measured
    `E[su^2 D]` from three entries). Per layer:
-   - **Canopy: from the class target.** `w_s(x) = D(x) x share_s(x) x p_s(x)`, with `share_s = su_s / sum_c su_c` over
+   - **Canopy: from the class target.** `w_s(x) = D(x) x share_s(x) x p_s(x)`, with `share_s = v_s / sum_c v_c`,
+     `v = (rank x su)^dominance` (2026-12-24; both 1 by default: `su`), over
      the canopy species (1 with one species; the species split the class target by suitability), `p_s` the region
      prior clamped to `[0, region_prior_max]`, and `w = 0` in a mosaic clearing. Intensity before competition, stems
      per ha: `lambda_s(x) = T(c) x w_s(x) / m(c) x g(c)`, `c = class(x)`, `T` = `class.<name>.stems_per_ha`, `m(c)` the
@@ -485,6 +486,11 @@ for WG-E1c3 and WG-V1b. Order a to h, then i, j, m; then the density fix o.1, o.
   is unchanged. A `ModelTable` gives a species weighted models (drawn by the plant's hash) and a rock class models that join
   its lists as pack-model entries. Scale is uniform: size mark over the height the model stands over the ground, held inside
   its scale range. An unknown model keeps the stand-in or the library rock. They draw as statics, in the layer's class.
+- **A leading species** (2026-12-24, `scatter.rs` `standing`, `scatter.dominance`, column `rank`): Design 4's share. A higher
+  dominance hands ground where hats overlap to the best suited species; `rank` settles it between equally suited ones. Shares
+  still sum to 1, so the class targets hold. At their defaults neither is in the inputs hash. In data, classes and hats set the
+  habitats and `rank` lets the shore tree lead by the water (`skerry_sound.species.toml`); clusters still spill a few metres
+  over a class border. Few strays (`background_fraction` 0.05) sharpen the limits.
 
 ## Tunables
 
@@ -513,6 +519,8 @@ Prefix `scatter.`; source Guess unless noted. Species columns go in the file's `
 | species `parent_per_ha` | 1/ha | 0-500 | 4 | Guess (lower layers only since E2o; canopy follows the class target) |
 | species `cluster_sigma_m` / `offspring_mean` | m / count | 2-40 / 1-60 | 12 / 12 | Guess (Thomas, U) |
 | species `background_fraction` | ratio | 0-0.5 | 0.2 | Guess |
+| `dominance` | ratio | 1-16 | 1 | Guess |
+| species `rank` (canopy) | ratio | 0-1 | 1 | Guess |
 | species `size_law`, `size_shape` | enum, ratio | 0.5-6 | reverse-J, 1.2 | Guess (Weibull, de Liocourt U) |
 | species `crown_a_m`, `crown_b` | m, ratio | 0-5, 0-0.5 | 0.75, 0.2 | Brack and Wood form (V snippet) |
 | species `crown_k` | ratio | 0.3-1.2 | 0.8 | Guess (zone of influence, U) |
