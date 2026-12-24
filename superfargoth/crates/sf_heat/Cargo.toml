@@ -1,0 +1,23 @@
+[package]
+name = "sf_heat"
+description = "Bevy-free heat haze for superfargoth: the sources of hot air as records (plumes over fires, layers over hot ground), which of them are worth drawing, how far a layer bends a look (heat-haze.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+sf_records.workspace = true
+sf_tunables.workspace = true
+
+[dev-dependencies]
+ron.workspace = true
+
+[lints]
+workspace = true

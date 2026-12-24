@@ -1,0 +1,38 @@
+[package]
+name = "sf_heat_bevy"
+description = "Heat haze drawn: hot air over fires, lava and hot ground bends the picture behind it, in one fullscreen pass (heat-haze.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_core_pipeline.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_render.workspace = true
+bevy_shader.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_heat.workspace = true
+sf_records.workspace = true
+sf_tunables_bevy.workspace = true
+sf_view_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d"] }
+# Shader compile check (no GPU, no picture), as sf_screen_edges_bevy's.
+naga = { workspace = true, features = ["wgsl-in"] }
+wesl = { workspace = true, features = ["naga-ext"] }
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+
+[lints]
+workspace = true

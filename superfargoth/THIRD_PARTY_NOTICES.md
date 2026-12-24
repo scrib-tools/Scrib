@@ -493,6 +493,12 @@ SOFTWARE.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 - Adapted into: `crates/sf_weather/src/bolt.rs`, with the changes its module docs list.
 
+## bevy_elements (heat haze)
+
+- Source: https://github.com/bevy-coven/bevy_elements, commit `2502eac` (0.8.1), `src/heat_haze/{mod,gpu}.rs`, `src/heat_haze/haze.wesl`, `src/noise.wesl` (`pcg3d`, `lattice_gradient`, `perlin3`).
+- Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+- Adapted into: `crates/sf_heat/src/choose.rs` and `crates/sf_heat_bevy/src/{gather,pass}.rs`, `src/shaders/haze.wesl`, with the changes the docs of `sf_heat` and the head of the shader list.
+
 ## Sierra Water (soft waterline, river ripples, river current)
 
 - Source: https://git.patch.gg/rehan/sierra-water.git, commit `f154e614c21097bb628c3a3f6ab4616e44db8ed8`, `src/waterline.js` (`glassLine`), `src/water.js` (`flowGain`, `shadeRiver`), `src/hydro.js` (`updateConveyance`, `solve`).

@@ -61,7 +61,7 @@ Plumes that lean in the wind; colour fringes; mirrored sky over hot roads (that 
 
 | | What | State |
 |---|---|---|
-| HH-1 | `sf_heat`, `sf_heat_bevy`: records, choice, pass; numbers from a drawn picture on a software renderer | |
+| HH-1 | `sf_heat`, `sf_heat_bevy`: records, choice, pass; numbers from a drawn picture on a software renderer | built 2026-12-24; not looked at, no cost measured |
 | HH-2 | The game: level word `heat`, scene `level-heat-haze` with its panel, fires of the world by a data file | |
 | HH-3 | Hot ground under the sun: the amount from sun, cloud, wetness and the kind of ground, by data | |
 | HH-4 | The sample: a campfire and a lava pit, by files | |

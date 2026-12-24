@@ -59,6 +59,7 @@ workspace-members = [
     "sf_ids",
     "sf_gi",
     "sf_groundcover",
+    "sf_heat",
     "sf_level",
     "sf_lod",
     "sf_map",

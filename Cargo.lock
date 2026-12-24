@@ -9303,6 +9303,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_heat"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "ron",
+ "serde",
+ "sf_records",
+ "sf_tunables",
+]
+
+[[package]]
+name = "sf_heat_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_time",
+ "bevy_transform",
+ "naga",
+ "sf_heat",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_view_bevy",
+ "wesl",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_held_page_bevy"
 version = "0.1.0"
 dependencies = [

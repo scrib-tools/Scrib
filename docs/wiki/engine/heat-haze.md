@@ -1,0 +1,28 @@
+# Heat haze: hot air bends what is behind it
+
+## What it does
+
+Plumes over fires and vents, layers over lava and hot ground: the picture behind them shimmers. Presentation only. Built in the framework,
+**off** (`heat.enabled`); no game adds it yet (spec slice HH-2), and nobody has looked at it.
+
+## How it works
+
+- **Record** `sf.heat.source` (`HeatDef`, `superfargoth/crates/sf_heat/src/def.rs:19`): a `Plume` or a `Layer`. A wrong number is refused at its line.
+- **In the world:** `HeatSource` (record id, size, area) on any entity, `HotGround` for the land under the sun (`superfargoth/crates/sf_heat_bevy/src/lib.rs:36`).
+  The host fills `HeatLibrary`. A hidden source (`InheritedVisibility`) or one whose `RenderLayers` the camera does not see has no haze.
+- **Choice:** `choose` (`superfargoth/crates/sf_heat/src/choose.rs:130`) takes what the picture shows, the most visible first, and fades what nears the
+  end of the list, the smallest size or the picture's edge. More *equally* visible sources than `heat.max_sources` all fade: they cannot all stay.
+- **Relative to the eye:** `HeatPicture` (`superfargoth/crates/sf_heat_bevy/src/pass.rs:52`) holds everything the shader reads, camera included; no world position reaches it.
+- **Pass** `heat_haze` (`superfargoth/crates/sf_heat_bevy/src/pass.rs:232`): after the upscaler, before bloom. It reads the main pass's depth at the render
+  resolution. Pixels outside every source's box are copied exactly. A pixel whose bent place shows something nearer is worked out again with
+  that depth, so what stands in front is not smeared.
+- **Layer:** the heat along a look in closed form (`superfargoth/crates/sf_heat/src/layer.rs:13`), checked against a numeric integral.
+
+## Traps
+
+- With `heat.enabled` off `gather` does not run; `clear` runs once and takes the pictures away.
+- No haze with MSAA, through an orthographic camera or in a sub-viewport.
+- Things that write no depth (glass, particles) are bent as if they stood where the scene behind them does.
+- The drawn tests are ignored in CI: `cargo test -p sf_heat_bevy --lib -- --ignored app_tests` (lavapipe will do).
+
+Spec: `superfargoth/docs/specs/heat-haze.md`. Measured: [ledger](../../ledger/particles.md).
