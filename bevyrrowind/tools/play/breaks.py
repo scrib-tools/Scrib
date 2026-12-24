@@ -4,7 +4,7 @@ import re, sys, time
 from drive import *
 
 THINGS = {'crate': (5, 0, 5), 'barrel': (6.6, 0, 5), 'pot': (8.1, .7, 5)}  # world metres: the level's own numbers
-BLOWS = 5  # a crate has 15 health, a club does 5 and more
+BLOWS = 14  # a crate has 15 health; what a starting character does with a club is measured here
 
 
 def log():
