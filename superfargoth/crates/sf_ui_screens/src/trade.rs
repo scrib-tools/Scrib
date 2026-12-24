@@ -127,6 +127,14 @@ pub struct ServiceLabels {
     pub too_expensive: String,
     /// List screen: a travel row's hours (`{n}` replaced).
     pub hours: String,
+    pub travel_time: String,
+    /// List screen: what training raises, and from what to what (`{from}`, `{to}` replaced).
+    pub level: String,
+    pub level_change: String,
+    /// List screen: how whole a piece is.
+    pub condition: String,
+    /// List screen: the player's gold after the purchase.
+    pub gold_left: String,
     pub no_entries: String,
     pub close: String,
 }
@@ -165,6 +173,11 @@ impl Default for ServiceLabels {
             bought: s("{entry} bought for {price}."),
             too_expensive: s("Too expensive"),
             hours: s("{n} h"),
+            travel_time: s("Travel time"),
+            level: s("Level"),
+            level_change: s("{from} to {to}"),
+            condition: s("Condition"),
+            gold_left: s("Gold left"),
             no_entries: s("Nothing on offer."),
             close: s("Close"),
         }

@@ -293,7 +293,7 @@ fn off_busy_or_carrying_opens_the_flat_one_which_pauses() {
         game.frames(4);
         game.key(KeyCode::KeyJ);
         assert!(game.is_open(JOURNAL) && !game.is_open(JOURNAL_PAGE), "{why}");
-        assert_eq!((game.journals(), game.sheets()), (vec![(JournalLayout::Window, None)], 0), "{why}");
+        assert_eq!((game.journals(), game.sheets()), (vec![(JournalLayout::Screen, None)], 0), "{why}");
         assert!(game.pauses(), "{why}");
         game.key(KeyCode::KeyJ);
         game.assert_nothing_left(why);
