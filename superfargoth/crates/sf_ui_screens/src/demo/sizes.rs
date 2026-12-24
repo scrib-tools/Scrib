@@ -582,6 +582,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
         over: name(long, i + 1, "Hearth"),
         notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
         blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+        aside: if i % 3 == 1 { name(long, i, "Nothing comes of it.") } else { String::new() },
     };
     let row = |i: usize| ListRow {
         key: i.to_string(),

@@ -92,6 +92,8 @@ pub struct ListDetail {
     /// Why nothing would come of it, what came of the last try: a line each, directly under the name.
     pub notes: Vec<String>,
     pub blocks: Vec<DetailBlock>,
+    /// A remark about the thing that is no news: small and quiet, under everything else.
+    pub aside: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -390,6 +392,10 @@ pub(crate) fn write_detail(
         for line in &block.lines {
             write_line(c, holder, line, painter, colors);
         }
+    }
+    if !detail.aside.is_empty() {
+        let node = Node { flex_shrink: 0.0, margin: UiRect::top(gap(2)), ..kit::reading_width() };
+        c.spawn((kit::small_text("sf-list-aside", detail.aside.clone(), colors), breaks_words(), ChildOf(parent))).insert(node);
     }
 }
 

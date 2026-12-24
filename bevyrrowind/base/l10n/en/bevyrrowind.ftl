@@ -886,6 +886,7 @@ self-repair-missed = { $item }: { $result }
 self-repair-success = Repair successful.
 self-repair-failed = Repair failed.
 self-repair-used-up = Your { $tool } is used up.
+self-repair-nothing = Nothing you carry needs repair.
 self-repair-nothing-left = You have nothing left that needs repair.
 self-repair-no-tool = You have no other tool of this kind.
 self-repair-impossible = This cannot be repaired.
