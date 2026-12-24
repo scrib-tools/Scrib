@@ -228,6 +228,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   somebody else changed `Rpg`; whatever writes what sleeping scripts read must mark `Rpg` (the clock's `gamehour` does not: its readers never
   sleep). A new `Host` method calls `restless`. Switch: `mw.script.rest` (on). Gauges of the
   frame's last tick: `mwscript/ran`, `mwscript/slept`. Proof: `dialogue/script_rest_tests.rs` plays both ways.
+  Nobody may mark `Rpg` without a real change (`&self` where nothing is written: a `&mut self` call through `ResMut` marks it):
+  `closed_windows_tests.rs`, and the whole game over a made-up install, `bevyrrowind/apps/bevyrrowind/src/quiet_scripts_tests.rs` (`--ignored`).
 - **Prices in an open trade window**, the staged deal's too, follow both sheets, which do not mark `Rpg`: `host_trade` compares
   `BarterTerms` each frame and quotes again (`Rpg::requote_trade`: `TradeQuoted`, a haggled margin stays).
 - **Dispositions for the Fight check** (`dialogue/fight_disposition.rs`) rest until `Rpg` or the player's standing changed; whoever was
