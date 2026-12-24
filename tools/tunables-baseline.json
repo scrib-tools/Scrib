@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4558,
+    "rows": 4580,
     "T": 1173,
-    "C": 2667,
+    "C": 2689,
     "?": 718
   },
   "crates": {
@@ -62,7 +62,7 @@
     "mw_assets": {
       "T": 10,
       "?": 9,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/cooked.rs CookedLodSettings.max_distance",
         "src/cooked.rs CookedLodSettings.tint_levels",
@@ -130,7 +130,7 @@
     "mw_boot_bevy": {
       "T": 0,
       "?": 1,
-      "C": 0,
+      "C": 1,
       "tunables": []
     },
     "mw_combat": {
@@ -386,7 +386,7 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 12,
-      "C": 37,
+      "C": 38,
       "tunables": []
     },
     "mw_saves_bevy": {
@@ -911,7 +911,7 @@
     "sf_console_bevy": {
       "T": 6,
       "?": 3,
-      "C": 0,
+      "C": 1,
       "tunables": [
         "src/overlay/inspect.rs MAX_ITEMS",
         "src/overlay/inspect.rs MAX_VALUE",
@@ -1023,7 +1023,7 @@
     "sf_diag_bevy": {
       "T": 10,
       "?": 2,
-      "C": 5,
+      "C": 7,
       "tunables": [
         "src/lib.rs DiagSettings.apply_transform",
         "src/lib.rs DiagSettings.exit_on_finish",
@@ -1358,7 +1358,7 @@
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 17,
+      "C": 22,
       "tunables": []
     },
     "sf_playtest_bevy": {
@@ -1881,7 +1881,7 @@
     "sf_ui": {
       "T": 13,
       "?": 4,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/notify.rs ToastConfig.base",
         "src/notify.rs ToastConfig.fade_in",
@@ -1930,7 +1930,7 @@
     "sf_ui_screens": {
       "T": 6,
       "?": 16,
-      "C": 61,
+      "C": 71,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
