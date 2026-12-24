@@ -20,6 +20,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write as _;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError as Busy};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -409,6 +410,7 @@ fn utc(time: SystemTime) -> (i64, i64, i64, i64, i64, i64) {
 
 static CRASH: OnceLock<Crash> = OnceLock::new();
 static LAST: OnceLock<Option<Untold>> = OnceLock::new();
+static PANICS: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static IN_HOOK: Cell<bool> = const { Cell::new(false) };
@@ -427,6 +429,11 @@ pub fn install(config: CrashConfig) {
     }
 }
 
+/// Grows with every panic since [`install`], on any thread, caught or not: a runner that goes on after one compares it.
+pub fn panics() -> u64 {
+    PANICS.load(Ordering::Relaxed)
+}
+
 /// The last run, if [`install`] found that it did not end cleanly.
 pub fn last_run() -> Option<Untold> {
     LAST.get().cloned().flatten()
@@ -438,6 +445,7 @@ pub fn hook() {
     let Some(crash) = current() else { return };
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        PANICS.fetch_add(1, Ordering::Relaxed);
         if IN_HOOK.replace(true) {
             return before(info);
         }

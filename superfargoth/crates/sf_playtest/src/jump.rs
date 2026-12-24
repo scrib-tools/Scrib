@@ -15,6 +15,9 @@ const LEVEL_M: f64 = 0.4; // tunables: const (a step)
 /// The floor at a place on the map, which has no height, is looked for so far above and below the player, storey by storey, m.
 const SLOPE_M: f64 = 60.0; // tunables: const (a hill between two places of one part of the world)
 
+/// So often a jump is asked for again after the game took it back (no ground there, or it came too late).
+const TRIES: u8 = 3; // tunables: const (the second time the place is mostly in)
+
 /// A place in the world.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spot {
@@ -51,6 +54,9 @@ pub struct JumpTo {
     asked: Option<(Spot, bool)>,
     /// Where the player stood as it asked.
     from: (String, DVec3),
+    /// The game was seen on the way there: once it waits for nothing more, the jump is over, wherever it ended.
+    under_way: bool,
+    taken_back: u8,
     waits: String,
 }
 
@@ -62,7 +68,7 @@ impl JumpTo {
     /// `by` is for who walks.
     #[must_use]
     pub fn new(args: GoToArgs) -> Self {
-        Self { to: args.to, near: f64::from(args.near), asked: None, from: (String::new(), DVec3::ZERO), waits: String::new() }
+        Self { to: args.to, near: f64::from(args.near), asked: None, from: (String::new(), DVec3::ZERO), under_way: false, taken_back: 0, waits: String::new() }
     }
 
     /// What it waits for.
@@ -74,6 +80,7 @@ impl JumpTo {
     pub fn tick(&mut self, sight: &Sight, land: &dyn Land, hands: &mut Hands) -> Progress {
         if let Some(what) = land.waits() {
             self.waits = what;
+            self.under_way = self.asked.is_some();
             return Progress::Going;
         }
         if sight.typing {
@@ -88,14 +95,19 @@ impl JumpTo {
             let there = spot.space == here && flat(spot.at, me) <= THERE_M && (spot.at.y - me.y).abs() <= STOREY_M;
             // The game may put a body whose goal has no floor aside: near enough to go on from, once it has moved at all.
             let aside = *only_near && spot.space == here && (self.from.0 != here || flat(self.from.1, me) > THERE_M);
-            if !there && !aside {
+            if !there && !aside && self.under_way {
+                self.taken_back += 1;
+                if self.taken_back >= TRIES {
+                    return Progress::Failed(format!("the game took the jump to {spot:?} back {TRIES} times, to {me} in {here:?}"));
+                }
+            } else if !there && !aside {
                 self.waits = format!("the jump to {spot:?}");
                 return Progress::Going;
             }
-            if spot.yaw.is_some() && !only_near && matches!(&self.to, Place::Thing(n) if land.find(n).is_none_or(|s| s.yaw.is_some())) {
+            if there && spot.yaw.is_some() && !only_near && matches!(&self.to, Place::Thing(n) if land.find(n).is_none_or(|s| s.yaw.is_some())) {
                 return Progress::Done;
             }
-            rough = *only_near;
+            rough = *only_near && (there || aside);
         }
         let goal = match &self.to {
             Place::At(x, z) => Some(Spot { space: here.clone(), at: DVec3::new(*x, me.y, *z), yaw: None }),
@@ -128,7 +140,7 @@ impl JumpTo {
     }
 
     fn ask(&mut self, spot: Spot, rough: bool, from: (String, DVec3), hands: &mut Hands) -> Progress {
-        self.from = from;
+        (self.from, self.under_way) = (from, false);
         self.waits = format!("the jump to {spot:?}");
         hands.jump = Some(spot.clone());
         self.asked = Some((spot, rough));

@@ -1011,7 +1011,12 @@ fn main() -> ExitCode {
 /// Before anything else can die (superfargoth diag.md "Crash report"): `<user data>/crashes`. Only the game itself, as a
 /// player starts it, is a run whose end the next start is told about; a tool or a test view leaves a report of a panic.
 fn install_crash_report(cli: &Cli) {
-    let root = mw_mods::UserDirs::detect(cli.user_data.as_deref()).map_or_else(|| PathBuf::from("userdata"), |dirs| dirs.root);
+    let root = if matches!(cli.command, Some(Command::Playtest { .. })) {
+        // Never the player's own folder.
+        PathBuf::from(playtest::FOLDER)
+    } else {
+        mw_mods::UserDirs::detect(cli.user_data.as_deref()).map_or_else(|| PathBuf::from("userdata"), |dirs| dirs.root)
+    };
     let root = std::path::absolute(&root).unwrap_or(root);
     let mut scrub = crash::Scrub::of_this_machine();
     scrub.folder(&root, "<user data>", crash::Tail::Whole);

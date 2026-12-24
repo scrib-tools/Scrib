@@ -168,6 +168,10 @@ fn rules(app: &mut App) {
     app.insert_resource(jumps()).insert_resource(Rule { kill, dead }).insert_resource(Tally { count });
 }
 
+/// Who is to die at the end of the frame, uncounted until then.
+#[derive(Resource)]
+struct Doomed(String);
+
 /// The job again, its brute dead by rule in place of the fight: the job hears of it as of any death, and is paid.
 #[test]
 fn the_job_is_done_with_a_death_by_rule() {
@@ -190,22 +194,28 @@ fn the_job_is_done_with_a_death_by_rule() {
     let mut quiet = ruled.clone();
     quiet.0.steps.truncate(fight + 1);
     // The sample's job hears only of deaths in a fight: not what this is about.
-    quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_)));
+    // Nor does it ask for the death by name: the step ends with the count alone.
+    quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_) | Expect::Died(_)));
     let silent = |app: &mut App| {
         rules(app);
         let loud = *app.world().resource::<Rule>();
         app.insert_resource(Rule {
-            kill: |world, name| {
-                let mut all = world.query::<(&Name, &mut Combatant)>();
-                let who = all.iter_mut(world).find(|(n, c)| n.as_str() == name && !c.fighter.dead());
-                if let Some((_, mut fighter)) = who { fighter.fighter.vitals.health.cur = 0.0; }
-            },
+            kill: |world, name| world.insert_resource(Doomed(name.to_owned())),
             ..loud
+        });
+        // Counted in the frame, after the tick that asked.
+        app.add_systems(Last, |doomed: Option<Res<Doomed>>, mut all: Query<(&Name, &mut Combatant)>| {
+            let Some(doomed) = doomed else { return };
+            let who = all.iter_mut().find(|(n, c)| n.as_str() == doomed.0 && !c.fighter.dead());
+            if let Some((_, mut fighter)) = who { fighter.fighter.vitals.health.cur = 0.0; }
         });
     };
     let run = as_played("quiet", &quiet, Path::new("")).once(host(&quiet.0, silent)).expect("every step has its verb");
     assert_eq!(run.state, State::Passed, "{}\n{}", run.report.unwrap_or_default(), lines(&run.log));
     assert_eq!(run.log.0.iter().filter(|e| matches!(e.what, sf_playtest::What::Died { .. })).count(), 1, "{}", lines(&run.log));
+    // Within its own step: a later one that waits for such a death must not meet this one.
+    let place = |is: fn(&sf_playtest::What) -> bool| run.log.0.iter().rposition(|e| is(&e.what));
+    assert!(place(|w| matches!(w, sf_playtest::What::Died { .. })) < place(|w| matches!(w, sf_playtest::What::Step { .. })), "{}", lines(&run.log));
 
     // Nobody of that name, a thing the game does not count, a game without the rule: each says so.
     let step = |step: &str| files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));
@@ -316,6 +326,47 @@ fn a_quest_that_panics_does_not_stop_the_others() {
     assert!(matches!(&red.outcome, Ok(Outcome::Panics(why)) if why.contains("quest log is torn")), "{red}");
     assert!(red.to_string().contains("in one game after"), "{red}");
     assert_eq!(built, 2, "the first and the last");
+}
+
+/// A game with a fault outside the test player's own steps.
+struct Torn<'a> {
+    menu: Menu<'a>,
+    /// Its world panics on the way back to the menu; otherwise a thread of it has panicked once the first step is on.
+    on_the_way_out: bool,
+    asked: std::cell::Cell<u64>,
+}
+
+impl Host for Torn<'_> {
+    fn app(&mut self) -> Result<App, String> {
+        self.menu.app()
+    }
+
+    fn panics(&self) -> u64 {
+        self.asked.set(self.asked.get() + 1);
+        u64::from(!self.on_the_way_out && self.asked.get() > 1)
+    }
+
+    fn back(&mut self, _: App) -> Result<App, String> {
+        panic!("the world is torn")
+    }
+}
+
+/// A panic on the way back to the menu is the line of the quest whose world it was, and one on another thread makes a run red.
+#[test]
+fn a_panic_is_the_line_of_the_quest_it_belongs_to() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let quest = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600)])"#;
+    let plays: Vec<Listed> = ["one", "two"].map(|name| (name.to_owned(), Ok(files(quest)))).into();
+    let lines = |on_the_way_out| {
+        let built = AtomicU32::new(0);
+        let host = |_: &Playthrough| Torn { menu: Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, on_the_way_out, asked: 0.into() };
+        batch(&plays, folder.path(), AFTER, false, host, |line| println!("{line}"))
+    };
+    let out = lines(true);
+    assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("the world is torn")), "{}", out[0]);
+    assert!(out[1].passed() && out[1].after.is_empty(), "{}", out[1]);
+    let thread = lines(false);
+    assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread")), "{}", thread[0]);
 }
 
 /// A real fight goes in a fresh game as it does alone; asked for, every quest gets one.
