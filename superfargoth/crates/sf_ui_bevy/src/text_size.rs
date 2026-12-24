@@ -1,5 +1,5 @@
 //! The player's text size ([`UiSettings::text_scale`]) on every text there is, whoever wrote its font: code, a theme, a mod's
-//! sheet. No widget multiplies by itself. A font in `vh` and the like gets the interface size here too: Bevy's [`UiScale`] misses it.
+//! sheet. No widget multiplies by itself. A font in `vh` and the like gets the player's interface size here too: Bevy's [`UiScale`] misses it.
 //!
 //! The bigger size is only lent: written after the style sheets and before Bevy measures the text (`PostUpdate`), taken back in
 //! `First`. So code and sheets always read and write a text's own size, and nothing is ever enlarged twice. Boxes that hold
@@ -11,6 +11,7 @@ use bevy_text::{DEFAULT_REM_SIZE_PX, FontSize, RemSize, TextFont, detect_text_ne
 use bevy_ui::UiScale;
 
 use crate::UiSettings;
+use crate::interface_size::WindowGrowth;
 
 /// Lends the player's text size (`PostUpdate`). Whatever writes [`TextFont`]s in that schedule goes before it.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,6 +24,7 @@ impl Plugin for TextSizePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiSettings>()
             .init_resource::<UiScale>()
+            .init_resource::<WindowGrowth>()
             .insert_resource(Lent(Factors { text: 1.0, interface: 1.0 }))
             .configure_sets(
                 PostUpdate,
@@ -35,7 +37,7 @@ impl Plugin for TextSizePlugin {
     }
 }
 
-/// The text size and the interface size.
+/// The text size, and the interface size without what the window's own size adds: a font in `vh` has that already.
 #[derive(Clone, Copy)]
 struct Factors {
     text: f32,
@@ -43,6 +45,10 @@ struct Factors {
 }
 
 impl Factors {
+    fn new(settings: &UiSettings, scale: &UiScale, growth: &WindowGrowth) -> Self {
+        Self { text: settings.text_scale, interface: scale.0 / growth.0 }
+    }
+
     fn bits(self) -> [u32; 2] {
         [self.text.to_bits(), self.interface.to_bits()]
     }
@@ -63,8 +69,8 @@ fn is_lent(lent: Res<Lent>) -> bool {
 }
 
 /// Run condition of [`enlarge_text`]: the texts are drawn larger or smaller, or were until now.
-fn lends(settings: Res<UiSettings>, scale: Res<UiScale>, lent: Res<Lent>) -> bool {
-    !lent.0.are_one() || !Factors { text: settings.text_scale, interface: scale.0 }.are_one()
+fn lends(settings: Res<UiSettings>, scale: Res<UiScale>, growth: Res<WindowGrowth>, lent: Res<Lent>) -> bool {
+    !lent.0.are_one() || !Factors::new(&settings, &scale, &growth).are_one()
 }
 
 /// A text's own size and the one lent to it, while it is lent.
@@ -85,11 +91,12 @@ fn enlarge_text(
     mut commands: Commands,
     settings: Res<UiSettings>,
     scale: Res<UiScale>,
+    growth: Res<WindowGrowth>,
     mut lent: ResMut<Lent>,
     mut rem: ResMut<RemSize>,
     mut texts: Query<(Entity, &mut TextFont, Option<&mut OwnFontSize>)>,
 ) {
-    let factors = Factors { text: settings.text_scale, interface: scale.0 };
+    let factors = Factors::new(&settings, &scale, &growth);
     let new = lent.0.bits() != factors.bits();
     if new {
         lent.0 = factors;

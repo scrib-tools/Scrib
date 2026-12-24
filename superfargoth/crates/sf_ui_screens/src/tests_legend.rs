@@ -1,4 +1,4 @@
-//! The button legend (`legend.rs`): a pad only, menus only, from the live keymap.
+//! The line of keys (`legend.rs`): menus only, from the live keymap; a click on a hint does what its key does.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use sf_ui_bevy::{GamepadFamily, InputMode, MessageBoxConfig, MessageBoxView, Mes
 use super::*;
 use super::{tests_chargen, tests_compose, tests_craft, tests_map};
 use crate::tests_services::{list_screen, trade_screen};
-use crate::{Legend, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
+use crate::{Legend, LegendKey, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
 
 fn legend_ui(device: Device) -> Ui {
     let mut ui = Ui::with(|app| {
@@ -90,13 +90,25 @@ fn saveload_model() -> SaveLoadScreen {
 }
 
 #[test]
-fn no_legend_for_mouse_and_keyboard_or_over_play() {
+fn no_legend_over_play() {
+    for device in [Device::Kbm, Device::Gamepad] {
+        let mut ui = legend_ui(device);
+        ui.open("hud", HudScreen);
+        assert!(line(&mut ui).is_empty());
+    }
+}
+
+#[test]
+fn by_mouse_and_keys_the_line_leaves_select_out_and_a_click_is_the_key() {
     let mut ui = legend_ui(Device::Kbm);
     ui.open("lockpick", sheet("ember"));
-    assert!(line(&mut ui).is_empty());
-    let mut ui = legend_ui(Device::Gamepad);
-    ui.open("hud", HudScreen);
-    assert!(line(&mut ui).is_empty());
+    assert_eq!(line(&mut ui), ["EscBack"]);
+    let hint = ui.world_mut().query_filtered::<Entity, With<LegendKey>>().iter(ui.world()).next().unwrap();
+    let (pointer, hit) = pointer_hit(&mut ui);
+    let button = PointerButton::Primary;
+    ui.world_mut().trigger(PointerClick { entity: hint, pointer, hit, button, duration: Duration::ZERO, count: 1 });
+    assert!(line(&mut ui).is_empty(), "closed as by Esc");
+    assert!(!ui.world().resource::<ScreenStackRes>().0.is_open("lockpick"));
 }
 
 #[test]

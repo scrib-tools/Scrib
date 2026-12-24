@@ -162,7 +162,7 @@ pub use journal::{JournalLayout, JournalSeenChanged, JournalSource, JournalUi, J
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
-pub use legend::{Legend, LegendLabels, LegendShown};
+pub use legend::{Legend, LegendKey, LegendLabels, LegendShown};
 pub use loading::{LoadingModel, LoadingParts, LoadingScreen, loading_z};
 pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
@@ -449,6 +449,7 @@ impl Plugin for SfScreensPlugin {
                 )
                     .before(ScreenSystems::Spawn))
             // The stack as it stands after every Update system.
+            .add_observer(legend::press_hint)
             .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).run_if(slide::leaves).in_set(Open::Inventory))

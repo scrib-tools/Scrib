@@ -391,6 +391,7 @@ pub fn framed_window(frame: WindowFrame, node: Node) -> Node {
 /// empty text hides it. Used by the save/load screen and the pause menu.
 #[derive(Debug)]
 pub struct Question {
+    dim: Entity,
     pub overlay: Entity,
     pub text: Entity,
     /// Yes, then the cancelling answer.
@@ -408,12 +409,30 @@ impl Question {
         answers: [(&'static str, String, B); 2],
         colors: &ScreenColors,
     ) -> Self {
+        // Over the whole screen and under the question: what is behind is dim and takes no click.
+        let dim = commands
+            .spawn((
+                part("sf-question-dim"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    display: Display::None,
+                    ..Node::default()
+                },
+                BackgroundColor(colors.scrim),
+                ZIndex(9),
+                ChildOf(root),
+            ))
+            .id();
         let overlay = commands
             .spawn((
                 part_as(names[0], role::WINDOW),
                 centred_window(Node {
-                    padding: UiRect::all(Val::Px(16.0)),
-                    row_gap: Val::Px(8.0),
+                    padding: UiRect::all(text_px(crate::kit::GAP[2])),
+                    row_gap: text_px(crate::kit::GAP[2]),
                     flex_direction: FlexDirection::Column,
                     display: Display::None,
                     ..Node::default()
@@ -442,6 +461,7 @@ impl Question {
                 .id()
         });
         Self {
+            dim,
             overlay,
             text,
             buttons,
@@ -460,8 +480,10 @@ impl Question {
         if self.shown == question {
             return;
         }
-        if let Ok(mut node) = nodes.get_mut(self.overlay) {
-            show(&mut node, !question.is_empty());
+        for part in [self.dim, self.overlay] {
+            if let Ok(mut node) = nodes.get_mut(part) {
+                show(&mut node, !question.is_empty());
+            }
         }
         commands
             .entity(self.text)

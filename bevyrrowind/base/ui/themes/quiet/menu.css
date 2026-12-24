@@ -1,2 +1,52 @@
 /* Theme `quiet`: the main menu. Kept by lane `menu`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* The column of the modern look on the grid of a full screen: its edge, room for the line of keys, the three text sizes. The base sheet
+   keeps the layout, so the same menu stands under the old theme too. */
+.sf-main-menu.modern {
+    padding: 6vh 6vw 88px 6vw;
+}
+
+.modern .sf-main-menu-entries {
+    width: 640px;
+}
+
+.modern .sf-main-menu-entry {
+    min-height: 52px;
+    padding: 4px 16px 4px 16px;
+    color: var(--quiet-muted);
+    font-size: var(--text-title);
+}
+
+.modern .sf-main-menu-entry:hover,
+.modern .sf-main-menu-entry:focus-visible {
+    color: var(--quiet-muted);
+}
+
+.modern .sf-main-menu-entry.focused,
+.modern .sf-main-menu-entry.focused:hover,
+.modern .sf-main-menu-entry.focused:focus-visible {
+    color: var(--quiet-accent);
+}
+
+.modern .sf-main-menu-marker {
+    width: 3px;
+    background-color: var(--quiet-accent);
+}
+
+.modern .sf-main-menu-detail {
+    color: var(--quiet-muted);
+    font-size: var(--text-body);
+}
+
+.modern .sf-main-menu-picture {
+    right: 6vw;
+    bottom: 128px;
+}
+
+.modern .sf-main-menu-version {
+    right: 6vw;
+    bottom: 88px;
+    color: var(--quiet-muted);
+    font-size: var(--text-small);
+}

@@ -11,6 +11,7 @@
     --quiet-ground: rgba(8, 8, 12, 0.94);
     --quiet-raised: rgba(238, 240, 244, 0.06);
     --quiet-hover: rgba(238, 240, 244, 0.1);
+    --quiet-dim: rgba(8, 8, 12, 0.6);
 }
 
 .sf-screen {
@@ -64,6 +65,41 @@
 
 .sf-cell {
     background-color: var(--quiet-cell);
+}
+
+/* Behind a question. */
+.sf-question-dim {
+    background-color: var(--quiet-dim);
+}
+
+/* The line of keys. A key's name in a thin box, then what it does. A ground of its own only over the game. */
+.sf-legend {
+    background-color: var(--quiet-ground);
+}
+
+.sf-legend.bare {
+    background-color: transparent;
+}
+
+.sf-legend .sf-carry-hint:hover {
+    background-color: var(--quiet-hover);
+}
+
+.sf-legend .sf-carry-key {
+    background-color: transparent;
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
+
+.sf-legend .sf-carry-glyph {
+    color: var(--mw-normal);
+    font-size: var(--text-small);
+}
+
+.sf-legend .sf-carry-verb {
+    color: var(--quiet-muted);
+    font-size: var(--text-small);
 }
 
 .sf-tip {

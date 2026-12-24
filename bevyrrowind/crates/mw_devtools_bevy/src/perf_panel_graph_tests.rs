@@ -161,13 +161,16 @@ fn an_empty_graph_is_background_and_targets() {
 #[test]
 fn the_panel_scales_with_the_screen_and_the_ui_scale() {
     // Auto: 1440p -> 1.33 physical; a 1.5 OS scale divides the logical px.
-    let (l, p) = super::panel_scale(0.0, 0.9, 1440, 1.5, 1.0);
+    let (l, p) = super::panel_scale(0.0, 0.9, 1440, 1.5, 1.0, 1.0);
     assert!((p - 4.0 / 3.0).abs() < 1e-5 && (l - 8.0 / 9.0).abs() < 1e-5, "{l} {p}");
     // 720p clamps to the minimum.
-    assert_eq!(super::panel_scale(0.0, 0.9, 720, 1.0, 1.0), (0.9, 0.9));
+    assert_eq!(super::panel_scale(0.0, 0.9, 720, 1.0, 1.0, 1.0), (0.9, 0.9));
     // A set scale wins; UiScale 2 doubles the physical size, not the logical px.
-    assert_eq!(super::panel_scale(1.5, 0.9, 720, 1.0, 2.0), (1.5, 3.0));
-    assert_eq!(super::panel_scale(0.0, 0.9, 1080, 0.0, 0.0), (1.0, 1.0));
+    assert_eq!(super::panel_scale(1.5, 0.9, 720, 1.0, 2.0, 1.0), (1.5, 3.0));
+    assert_eq!(super::panel_scale(0.0, 0.9, 1080, 0.0, 0.0, 1.0), (1.0, 1.0));
+    // On 1440 lines the interface is drawn 1.33 times larger already: once, not twice.
+    let (_, p) = super::panel_scale(0.0, 0.9, 1440, 1.0, 4.0 / 3.0, 4.0 / 3.0);
+    assert!((p - 4.0 / 3.0).abs() < 1e-5, "{p}");
 }
 
 #[test]

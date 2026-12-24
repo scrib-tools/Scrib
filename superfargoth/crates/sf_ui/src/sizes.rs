@@ -46,11 +46,21 @@ pub const INTERFACE_MIN_WIDTH: Def<f32> = def!(float "ui.size.min_width_px" = 12
 /// Every tunable of the sizes.
 pub const SIZE_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&TEXT_SIZE, &INTERFACE_SIZE, &INTERFACE_MIN_HEIGHT, &INTERFACE_MIN_WIDTH];
 
-/// The interface size drawn for the player's `choice` on a window of `window` logical pixels: a larger one stops where fewer than `least` of the
-/// interface's pixels would be left. The window never makes it smaller than 1, nor than a smaller choice.
+/// The window every size of a theme is meant for, logical pixels.
+const DESIGN_WINDOW: (f32, f32) = (1920.0, 1080.0); // tunables: const (the unit the sheets are written in)
+
+/// How many times its own size the interface is drawn because the window is larger than the one the sheets are written for, so that a menu
+/// takes the same share of it. A smaller window does not shrink it: the words would be too small to read.
+#[must_use]
+pub fn window_growth(window: (f32, f32)) -> f32 {
+    (window.0 / DESIGN_WINDOW.0).min(window.1 / DESIGN_WINDOW.1).max(1.0)
+}
+
+/// The interface size drawn for the player's `choice` on a window of `window` logical pixels: the choice times [`window_growth`]. It stops where
+/// fewer than `least` of the interface's pixels would be left, but the window never makes it smaller than 1, nor than a smaller choice.
 #[must_use]
 pub fn interface_scale(choice: f32, window: (f32, f32), least: (f32, f32)) -> f32 {
-    choice.min(window.0 / least.0).min(window.1 / least.1).max(choice.min(1.0))
+    (choice * window_growth(window)).min(window.0 / least.0).min(window.1 / least.1).max(choice.min(1.0))
 }
 
 #[cfg(test)]
@@ -58,12 +68,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_small_window_limits_a_larger_interface_only() {
+    fn a_small_window_limits_a_larger_interface_and_a_large_one_draws_it_larger() {
         let least = (INTERFACE_MIN_WIDTH.default_value(), INTERFACE_MIN_HEIGHT.default_value());
         let cases = [
             (1.5, (1920.0, 1080.0), 1.5),
             (1.5, (1280.0, 720.0), 1280.0 / 1200.0),
             (1.5, (3440.0, 720.0), 720.0 / 640.0),
+            (1.0, (1280.0, 720.0), 1.0),
+            (1.0, (1920.0, 1080.0), 1.0),
+            (1.0, (2560.0, 1440.0), 4.0 / 3.0),
+            (0.75, (2560.0, 1440.0), 1.0),
+            (1.5, (2560.0, 1440.0), 2.0),
+            (1.0, (3440.0, 1440.0), 4.0 / 3.0),
+            (1.0, (1920.0, 1440.0), 1.0),
+            (2.0, (3840.0, 2160.0), 3.2),
             (1.5, (800.0, 600.0), 1.0),
             (1.0, (800.0, 600.0), 1.0),
             (0.75, (1920.0, 1080.0), 0.75),

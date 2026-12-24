@@ -1,24 +1,30 @@
-//! The button legend: one line at the bottom that names the pad's buttons of the open screen and what they do now. Only while
-//! a pad is in use, and never for the HUD layer (play). Every screen says its own list ([`legend_of`]; from its live
+//! The line of keys: one line at the bottom that names the keys, or the pad's buttons, of the open screen and what they do now. Never for the
+//! HUD layer (play). A click on a hint does what its key does ([`UiActionPress`]), so a screen needs no Back button of its own; what a click
+//! on the thing itself does ("Select") is named on a pad only. Every screen says its own list ([`legend_of`]; from its live
 //! state, checked against its input function); the buttons come from the live keymap, so a rebind or another pad family shows
 //! at once. The Carry and Wear views and the HUD's edit mode name their verbs in their own line and give no list here,
 //! nor does the main menu in its classic look, whose buttons stand where the bar would.
 
+use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_input_focus::InputFocus;
 use bevy_picking::Pickable;
+use bevy_picking::events::PointerClick;
+use bevy_picking::pointer::PointerButton;
 use bevy_ui::prelude::*;
 use bevy_ui::{InteractionDisabled, ScrollPosition};
 use sf_ui::Layer;
+use sf_ui_css::UiClass;
 use sf_ui_bevy::{
-    Device, GamepadFamily, InputMode, MessageBoxView, MessageBoxes, ReaderLabels, ReaderLayout, ReaderState, RichReader, ScreenStackRes, UiAction,
+    Device, GamepadFamily, InputMode, MessageBoxView, MessageBoxes, ReaderLabels, ReaderLayout, ReaderState, RichReader, ScreenStackRes, UiAction, UiActionPress,
     UiKeymap, UiRebinder, UiScreenRoot, UiStyleRoot, screen_z,
 };
 
+use crate::kit::{EDGE, GAP, KEYS_ROOM};
 use crate::keybinds::{KeybindCell, KeybindsParts};
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, part, show};
+use crate::widgets::{ScreenColors, classes, part, role, show, text_px};
 use crate::{
     ChargenBody, ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
     KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
@@ -256,11 +262,27 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
     out
 }
 
+/// On a hint of the line: the action a click does.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LegendKey(pub UiAction);
+
+/// A click on a hint is a press of its key.
+pub(crate) fn press_hint(click: On<PointerClick>, hints: Query<&LegendKey>, mut presses: MessageWriter<UiActionPress>) {
+    if click.button == PointerButton::Primary
+        && let Ok(LegendKey(action)) = hints.get(click.entity)
+    {
+        presses.write(UiActionPress(*action));
+    }
+}
+
 /// The bar.
 #[derive(Component, Debug, Default)]
 pub struct Legend {
     hints: Vec<crate::carry::Hint>,
     seen: Vec<(String, String)>,
+    acts: Vec<UiAction>,
+    /// On a screen that fills the window; else the line needs a ground of its own.
+    bare: Option<bool>,
 }
 
 /// The device in use and what its buttons are called.
@@ -282,7 +304,7 @@ pub(crate) fn sync_legend(
     stack: Res<ScreenStackRes>,
     pad: Pad,
     screens: Screens,
-    roots: Query<(Entity, &UiScreenRoot, Option<&GlobalZIndex>), Without<Legend>>,
+    roots: Query<(Entity, &UiScreenRoot, Option<&GlobalZIndex>, Option<&UiClass>), Without<Legend>>,
     mut bars: Query<(Entity, &mut Legend, &mut GlobalZIndex)>,
     mut nodes: Query<&mut Node>,
 ) {
@@ -298,12 +320,14 @@ pub(crate) fn sync_legend(
                     width: Val::Percent(100.0),
                     display: Display::None,
                     flex_wrap: FlexWrap::Wrap,
-                    justify_content: JustifyContent::Center,
-                    column_gap: Val::Vh(3.0),
-                    padding: UiRect::axes(Val::Vh(2.0), Val::Vh(0.8)),
+                    align_items: AlignItems::Center,
+                    align_content: AlignContent::Center,
+                    min_height: text_px(KEYS_ROOM),
+                    column_gap: text_px(GAP[2]),
+                    padding: UiRect::axes(Val::Vw(EDGE[0]), text_px(GAP[1])),
                     ..Node::default()
                 },
-                BackgroundColor(colors.scrim),
+                BackgroundColor(Color::NONE),
                 GlobalZIndex(0),
                 Pickable::IGNORE,
             ));
@@ -313,18 +337,36 @@ pub(crate) fn sync_legend(
     let on_pad = pad.mode.as_ref().is_some_and(|m| m.0 == Device::Gamepad);
     // While a key is captured no button does what it says.
     let open = pad.rebinder.as_ref().is_none_or(|r| !r.0.blocks_ui());
-    let target = stack.0.input_target().filter(|t| shown.0 && on_pad && open && t.layer != Layer::Hud);
+    let target = stack.0.input_target().filter(|t| shown.0 && open && t.layer != Layer::Hud);
     let glyph = crate::carry::glyphs(pad.keymap.as_deref(), pad.mode.as_deref(), pad.family.as_deref());
     let mut words: Vec<(String, String)> = Vec::new();
+    let mut acts: Vec<UiAction> = Vec::new();
     if let Some(target) = target {
         let mut top = screen_z(target.layer, stack.0.layer(target.layer).len());
         let mut list = Words::new();
-        for (root, _, z) in roots.iter().filter(|(_, r, _)| r.0 == target.id) {
+        let mut bare = false;
+        for (root, _, z, class) in roots.iter().filter(|(_, r, ..)| r.0 == target.id) {
+            bare |= class.is_some_and(|c| c.0.split(' ').any(|c| c == role::SCREEN));
             // A message box draws above its layer.
             top = z.map_or(top, |z| top.max(z.0 + 1));
             list.extend(legend_of(root, &screens, &labels, &own));
         }
-        words = list.into_iter().map(|(action, word)| (glyph(action), word)).filter(|(glyph, _)| !glyph.is_empty()).collect();
+        // By mouse and keys one presses the thing itself; the word says nothing there.
+        list.retain(|(action, word)| on_pad || *action != UiAction::Confirm || *word != own.select);
+        for (action, word) in list {
+            let glyph = glyph(action);
+            if !glyph.is_empty() {
+                words.push((glyph, word));
+                acts.push(action);
+            }
+        }
+        if legend.bare != Some(bare) {
+            legend.bare = Some(bare);
+            commands.entity(bar).insert((
+                classes("sf-legend", &[("bare", bare)]),
+                BackgroundColor(if bare { Color::NONE } else { colors.scrim }),
+            ));
+        }
         z.set_if_neq(GlobalZIndex(top));
     }
     if let Ok(mut node) = nodes.get_mut(bar) {
@@ -332,6 +374,12 @@ pub(crate) fn sync_legend(
     }
     while legend.hints.len() < words.len() {
         legend.hints.push(crate::carry::spawn_hint(&mut commands, bar, &colors));
+    }
+    if legend.acts != acts {
+        for (hint, action) in legend.hints.iter().zip(&acts) {
+            commands.entity(hint.root).insert(LegendKey(*action));
+        }
+        legend.acts = acts;
     }
     let legend = &mut *legend;
     crate::carry::write_hints(&mut commands, &mut nodes, &legend.hints, &mut legend.seen, words);

@@ -238,6 +238,14 @@ fn the_interface_size_reaches_the_screen_as_far_as_the_window_has_room() {
     drawn(&app, 1.2);
     window(&mut app, SCREEN, 1.0);
     drawn(&app, 1.5);
+    // A larger window draws it larger, by its own pixels: a high density has done that already.
+    set(&mut app, "ui.size.interface", 1.0);
+    window(&mut app, UVec2::new(2560, 1440), 1.0);
+    drawn(&app, 4.0 / 3.0);
+    window(&mut app, UVec2::new(2560, 1440), 4.0 / 3.0);
+    drawn(&app, 1.0);
+    window(&mut app, SCREEN, 1.0);
+    set(&mut app, "ui.size.interface", 1.5);
     window(&mut app, SMALLEST * 2, 2.0);
     drawn(&app, 1.2);
     // Minimised, then a window too small for the size of today.

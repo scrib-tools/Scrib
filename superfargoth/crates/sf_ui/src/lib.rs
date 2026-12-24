@@ -160,7 +160,7 @@ pub use settings::{
     audio_volume_key,
 };
 pub use stack::{OpenScreen, ScreenStack, StackError};
-pub use sizes::{INTERFACE_MIN_HEIGHT, INTERFACE_MIN_WIDTH, INTERFACE_SIZE, SIZE_TUNABLES, TEXT_SIZE, interface_scale};
+pub use sizes::{INTERFACE_MIN_HEIGHT, INTERFACE_MIN_WIDTH, INTERFACE_SIZE, SIZE_TUNABLES, TEXT_SIZE, interface_scale, window_growth};
 pub use theme::{THEME_ACTIVE, THEME_TUNABLES, THEMES};
 pub use view_model::{UiValue, ViewModel};
 pub use virtual_list::{ListFrame, RowBinding, VirtualList};

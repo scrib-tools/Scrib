@@ -18,7 +18,7 @@ use bevy_text::EditableText;
 use bevy_ui::GlobalZIndex;
 use bevy_ui::auto_directional_navigation::AutoDirectionalNavigation;
 use bevy_ui_widgets::Activate;
-use sf_ui::{InputContextId, Layer, ScreenId};
+use sf_ui::{InputContextId, Layer, OpenScreen, ScreenId};
 
 use crate::ScreenStackRes;
 use crate::actions::{UiAction, UiActionTag, UiBindings, spawn_actions};
@@ -57,6 +57,10 @@ pub struct UiActionEvent {
     /// The input target when the action fired.
     pub screen: ScreenId,
 }
+
+/// Does a UI action as if its key had been pressed, for the input target: a click on the hint that names the key.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiActionPress(pub UiAction);
 
 /// UI context entities by input context id, with the action set each carries.
 #[derive(Resource, Debug, Default)]
@@ -428,7 +432,7 @@ pub(crate) fn dispatch_actions(
     typing: Res<Typing>,
     mut out: MessageWriter<UiActionEvent>,
 ) {
-    let Some(target) = stack.0.input_target() else {
+    let Some(target) = stack.0.input_target().cloned() else {
         return;
     };
     let mut close = false;
@@ -448,29 +452,54 @@ pub(crate) fn dispatch_actions(
         {
             continue;
         }
-        out.write(UiActionEvent {
-            action,
-            screen: target.id.clone(),
-        });
-        match action {
-            UiAction::Confirm => {
-                if let Some(entity) = focus.get()
-                    && !activated.0.contains(&entity)
-                {
-                    commands.trigger(Activate { entity });
-                }
-            }
-            UiAction::Back if target.layer != Layer::Hud => {
-                let handled = roots
-                    .iter()
-                    .any(|(_, r, handles)| r.0 == target.id && handles);
-                close |= !handled;
-            }
-            _ => {}
-        }
+        close |= act(action, &target, &mut commands, &roots, &focus, &activated, &mut out);
     }
     if close {
-        let id = target.id.clone();
-        stack.0.close(id.as_str());
+        stack.0.close(target.id.as_str());
+    }
+}
+
+/// What `action` does on the screen `target`; whether it closes it.
+fn act(
+    action: UiAction,
+    target: &OpenScreen,
+    commands: &mut Commands,
+    roots: &Query<(Entity, &UiScreenRoot, Has<UiHandlesBack>)>,
+    focus: &InputFocus,
+    activated: &ActivatedThisFrame,
+    out: &mut MessageWriter<UiActionEvent>,
+) -> bool {
+    out.write(UiActionEvent { action, screen: target.id.clone() });
+    match action {
+        UiAction::Confirm => {
+            if let Some(entity) = focus.get()
+                && !activated.0.contains(&entity)
+            {
+                commands.trigger(Activate { entity });
+            }
+            false
+        }
+        UiAction::Back if target.layer != Layer::Hud => !roots.iter().any(|(_, r, handles)| r.0 == target.id && handles),
+        _ => false,
+    }
+}
+
+/// Carries out the [`UiActionPress`]es; none while an input is captured.
+#[allow(clippy::too_many_arguments)] // system parameters
+pub(crate) fn dispatch_presses(
+    mut commands: Commands,
+    mut stack: ResMut<ScreenStackRes>,
+    mut presses: MessageReader<UiActionPress>,
+    rebinder: Res<crate::UiRebinder>,
+    roots: Query<(Entity, &UiScreenRoot, Has<UiHandlesBack>)>,
+    focus: Res<InputFocus>,
+    activated: Res<ActivatedThisFrame>,
+    mut out: MessageWriter<UiActionEvent>,
+) {
+    for UiActionPress(action) in presses.read() {
+        let Some(target) = stack.0.input_target().filter(|_| !rebinder.0.blocks_ui()).cloned() else { continue };
+        if act(*action, &target, &mut commands, &roots, &focus, &activated, &mut out) {
+            stack.0.close(target.id.as_str());
+        }
     }
 }

@@ -364,10 +364,10 @@ pub const AUTHORED_HEIGHT_PX: f32 = 1080.0;
 /// size multiplier; 0 is auto: the window's physical height over 1080p, at least `min`, so the panel
 /// covers the same share of a 720p or a 1440p screen yet stays readable on small ones. Bevy
 /// multiplies logical px by the window's scale factor and `UiScale`: the first is divided out,
-/// the second kept (the panel follows the game's UI scale).
+/// the second kept (the panel follows the game's UI scale), but for the share of it that the window's size made (`growth`), which auto has already.
 #[allow(clippy::cast_precision_loss, reason = "a window height")]
-pub fn panel_scale(setting: f32, min: f32, physical_height: u32, scale_factor: f32, ui_scale: f32) -> (f32, f32) {
-    let overall = if setting > 0.0 { setting } else { (physical_height as f32 / AUTHORED_HEIGHT_PX).max(min) };
+pub fn panel_scale(setting: f32, min: f32, physical_height: u32, scale_factor: f32, ui_scale: f32, growth: f32) -> (f32, f32) {
+    let overall = if setting > 0.0 { setting } else { (physical_height as f32 / AUTHORED_HEIGHT_PX).max(min) / growth.max(1.0) };
     let sf = if scale_factor > 0.0 { scale_factor } else { 1.0 };
     let ui = if ui_scale > 0.0 { ui_scale } else { 1.0 };
     (overall / sf, overall * ui)
