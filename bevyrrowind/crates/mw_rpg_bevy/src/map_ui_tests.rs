@@ -20,7 +20,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_texture::ktx2_out::{Bc7Quality, bc7_ktx2};
 use sf_tunables_bevy::{SetBy, SetTunable};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
-use sf_ui_screens::MapScreen;
+use sf_ui_screens::{MapScreen, MapScreenParts};
 use sf_world_bevy::{
     ActiveWorldspace, FadeCutHooks, FadeTransition, PlayerPlace, PlayerPlaceSource, StartBlackout, StreamingConfig, WorldStreamingPlugin, WorldspaceId, to_grid,
 };
@@ -288,6 +288,37 @@ fn a_new_game_covers_the_map_and_a_load_brings_its_own_cover() {
     app.insert_resource(saved);
     app.update();
     assert_eq!(*screen(&mut app).explored(), first, "a load");
+}
+
+/// `map.cover.enabled`: the drawn cover goes and comes back over the open map; what was explored is not touched.
+#[test]
+fn the_cover_switches_off_and_on_and_what_was_explored_stays() {
+    // The map is laid out only with a picture.
+    let (mut app, _) = on_a_pad();
+    app.world_mut().run_schedule(FixedUpdate);
+    app.update();
+    let covers = |app: &mut App| {
+        let cover = app.world_mut().query::<&MapScreenParts>().single(app.world()).unwrap().cover;
+        app.world().get::<Node>(cover).unwrap().display != Display::None
+    };
+    let switch = |app: &mut App, on: &str| {
+        app.world_mut().write_message(SetTunable::new("map.cover.enabled", on, SetBy::Console));
+        app.update();
+        app.update();
+    };
+    let (known, explored) = (app.world().resource::<MapRevealRes>().clone(), screen(&mut app).explored().clone());
+    assert!(explored.count() > 0 && explored.count() < (explored.width() * explored.height()) as usize, "some of the land is left to cover");
+    assert!(covers(&mut app));
+    switch(&mut app, "false");
+    assert!(!covers(&mut app));
+    // A map opened while it is off has none either.
+    press(&mut app, KeyCode::KeyM);
+    press(&mut app, KeyCode::KeyM);
+    assert!(!covers(&mut app));
+    switch(&mut app, "true");
+    assert!(covers(&mut app));
+    assert_eq!(*app.world().resource::<MapRevealRes>(), known);
+    assert_eq!(*screen(&mut app).explored(), explored);
 }
 
 #[test]

@@ -819,6 +819,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tfow_flips_the_maps_cover() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Tunables>().register_all(sf_map::TUNABLES).unwrap();
+        let on = |app: &App| {
+            let t = app.world().resource::<Tunables>();
+            t.flag(t.id("map.cover.enabled").unwrap())
+        };
+        assert!(on(&app));
+        run(&mut app, "tfow");
+        assert!(!on(&app), "{:?}", log(&app));
+        assert!(log(&app).iter().any(|l| l.starts_with("map.cover.enabled")), "it says what it did: {:?}", log(&app));
+        run(&mut app, "ToggleFogOfWar");
+        assert!(on(&app), "{:?}", log(&app));
+    }
+
+    #[test]
     fn exposure_prints_the_cameras_readout() {
         use sf_sky_bevy::ExposureReadout;
         let mut app = app();
