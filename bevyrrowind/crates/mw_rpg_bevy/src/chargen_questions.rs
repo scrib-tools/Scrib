@@ -42,4 +42,4 @@ fn unquoted(value: &str) -> &str {
 
 #[cfg(test)]
 #[path = "chargen_questions_tests.rs"]
-mod tests;
+pub(crate) mod tests;

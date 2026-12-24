@@ -8,6 +8,9 @@
 //!   pick that no longer fits becomes the first that does. Their records have no names: they are numbered.
 //! - **Review**: the answers, and the sheet and spells [`crate::stats::preview`] builds, the code a new game starts with.
 //! - **The figure** beside them: the body of the picks ([`crate::chargen_figure`]).
+//! - **Other ways to a pick**: a step that is the first of a window with `ways` offers them all but the list itself. One opens in
+//!   the place of the question ([`crate::chargen_ways`], on the windows' screen) and the question comes back after it: with what it
+//!   led to, or by Back as it was. A class of their own stands first in the list from then on ([`ChargenHost::list_made`]).
 //! - **A suggested name** comes from the people of that race and sex: one's first name, another's last.
 //! - **Confirm** → [`ChargenConfirmed`], once every required text (the name) was asked: a default is no answer. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
 //!   running game (console `chargen screen`) the player becomes that character here.
@@ -19,10 +22,10 @@ use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg::checks::stat_name;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource};
+use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource, WalkStep, Way};
 use sf_stats_bevy::Stats;
 use sf_ui::{FluentArgs, Localizer};
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UiHandlesBack, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::chargen_screen::{ChargenAnswer, ChargenFacts};
 use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenTab, ChargenWindowsEvent, ChargenWindowsScreen, ScreenSystems};
 use sf_vfs::VfsPath;
@@ -31,12 +34,15 @@ use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Sp
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of, look_of};
 use crate::chargen_made::{DRAFT, with_class};
 use crate::chargen_questions::IniQuestions;
-use crate::chargen_ways::Ways;
+use crate::chargen_ways::{Ways, titled};
 use crate::created::CreatedRecords;
 use crate::stats::MwStats;
 
 /// The creation screen's id.
 pub const CHARGEN: &str = "chargen";
+
+/// The provider of the classes.
+const CLASS: &str = "class";
 
 /// How many of the character's best skills the review lists.
 const BEST_SKILLS: usize = 10; // tunables: const (UI layout, rows)
@@ -75,8 +81,21 @@ pub struct ChargenHost {
     pub(crate) walk: Option<ChargenWalk>,
     /// What the last Done of a window found missing.
     pub(crate) refused: Option<Lacking>,
-    /// The windows' ways to a pick.
+    /// The windows' ways to a pick, the tabs' too.
     pub(crate) ways: Ways,
+    /// A way opened from the tabs.
+    aside: Option<Aside>,
+}
+
+/// A way to a pick in the place of the tabs.
+#[derive(Clone, Debug)]
+struct Aside {
+    /// The window whose way it is.
+    window: usize,
+    /// The tabs as they were.
+    screen: ChargenScreen,
+    /// It is over; whether it led to a pick.
+    over: Option<bool>,
 }
 
 /// Why the windows' picks are no character yet.
@@ -116,10 +135,63 @@ impl ChargenHost {
         self.flow.steps.get(tab).map(|s| s.id.as_str())
     }
 
-    /// The window that is open, if this is shown as windows.
+    /// The window that is open: shown as windows, or a way of it opened from the tabs.
     #[must_use]
     pub fn window(&self) -> Option<usize> {
-        self.walk.as_ref().map(ChargenWalk::at)
+        let aside = || self.aside.as_ref().filter(|a| a.over.is_none()).map(|a| a.window);
+        self.walk.as_ref().map(ChargenWalk::at).or_else(aside)
+    }
+
+    /// The window the step `tab` is the first of, and its ways but the list, which the tabs show themselves.
+    fn other_ways(&self, tab: usize) -> Option<(usize, Vec<usize>)> {
+        let window = (0..self.flow.windows.len()).find(|w| self.asked(*w, 0) == Some(tab))?;
+        let ways = self.flow.windows[window].ways.iter().enumerate();
+        Some((window, ways.filter(|(_, w)| w.way != Way::Pick).map(|(i, _)| i).collect()))
+    }
+
+    /// Opens the `n`th of [`Self::other_ways`] of the step `tab` in the place of `screen`.
+    fn turn_aside(&mut self, tab: usize, n: usize, screen: ChargenScreen) {
+        let Some((window, ways)) = self.other_ways(tab) else { return };
+        if let Some(way) = ways.get(n) {
+            let shown = self.flow.windows[window].clone();
+            self.ways.enter(&shown, *way);
+            self.aside = Some(Aside { window, screen, over: None });
+        }
+    }
+
+    /// A way was opened from the tabs and is still open.
+    pub(crate) fn is_aside(&self) -> bool {
+        self.aside.as_ref().is_some_and(|a| a.over.is_none())
+    }
+
+    /// Back to the tabs from a way; `taken`: with what it led to.
+    pub(crate) fn come_back(&mut self, taken: bool) {
+        if let Some(aside) = &mut self.aside {
+            aside.over = Some(taken);
+            self.ways.leave();
+        }
+    }
+
+    /// Done in the open window: the tabs again, or the window that follows.
+    pub(crate) fn onward(&mut self) -> Option<WalkStep> {
+        if self.is_aside() {
+            self.come_back(true);
+            return None;
+        }
+        self.walk.as_mut().map(ChargenWalk::done)
+    }
+
+    /// In the tabs a class of their own is the first of its list: a move through the list would lose it else.
+    fn list_made(&mut self, world: &World, db: &RecordDb, l: Option<&Localizer>) {
+        let (None, Some(made)) = (&self.walk, &self.ways.made) else { return };
+        let id = RecordId::new(DRAFT);
+        for (step, options) in self.flow.steps.iter().zip(&mut self.options) {
+            if matches!(&step.source, Some(StepSource::Host(provider)) if provider == CLASS) {
+                options.retain(|(o, _)| RecordId::new(o) != id);
+                options.insert(0, (DRAFT.to_owned(), viewed(db, l, &self.flow, CLASS, &id, &made.name, &made.description)));
+                picture(world, db, step, &mut options[..1]);
+            }
+        }
     }
 
     /// The step part `part` of window `window` asks: the parts are the window's steps that the flow has.
@@ -310,7 +382,12 @@ fn open(world: &mut World) {
     let choices = picks_of(&flow, show_as, identity.as_ref());
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     let asked = world.get_resource::<IniQuestions>().map_or(&[][..], |q| &q.0);
-    let ways = if walk.is_some() { Ways::open(&stats, l, &mut flow, asked, seed()) } else { Ways::default() };
+    let ways = if walk.is_some() || flow.windows_problem().is_none() {
+        Ways::open(&stats, l, &mut flow, asked, seed())
+    } else {
+        flow.windows.clear();
+        Ways::default()
+    };
     let mut options: Vec<_> = flow.steps.iter().map(|s| options_of(&stats.db, l, &flow, s)).collect();
     // The windows show none.
     if walk.is_none() {
@@ -318,13 +395,15 @@ fn open(world: &mut World) {
             picture(world, &stats.db, step, offered);
         }
     }
-    // A class of the player's own is nobody else's to pick (`charactercreation.cpp`: it never enters the lists).
+    // A class of the player's own is nobody else's to pick (`charactercreation.cpp`: it never enters the lists). In the tabs, where a move
+    // through the list picks, the one this character has stays in it.
     if let Some(created) = world.get_resource::<CreatedRecords>() {
-        for offered in &mut options {
-            offered.retain(|(id, _)| !created.is_made(&RecordId::new(id)));
+        for (step, offered) in flow.steps.iter().zip(&mut options) {
+            let own = choices.get(&step.id).filter(|_| walk.is_none()).map(RecordId::new);
+            offered.retain(|(id, _)| Some(RecordId::new(id)) == own || !created.is_made(&RecordId::new(id)));
         }
     }
-    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: None, ways };
+    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: None, ways, aside: None };
     let root = world.spawn(UiScreenRoot(CHARGEN.into())).id();
     show(world, &stats, root, host);
     let pushed = world.resource_scope(|world, mut stack: Mut<ScreenStackRes>| stack.0.push(&world.resource::<UiRegistryRes>().0, CHARGEN).map(|_| ()));
@@ -340,25 +419,33 @@ fn seed() -> u64 {
     since.map_or(0, |d| d.as_secs().wrapping_mul(1_000_000_000).wrapping_add(u64::from(d.subsec_nanos())))
 }
 
-/// Puts `host` on `root` with the screen of its picks: the tabs, or the window that is open.
+/// Puts `host` on `root` with the screen of its picks: the tabs, or the window that is open. The one takes the other's place in the
+/// same frame: the new one's spawning takes the old one's nodes away.
 pub(crate) fn show(world: &mut World, stats: &MwStats, root: Entity, mut host: ChargenHost) {
     let stats = &host.with_made(stats);
-    host.follow_picks(&stats.db, world.get_resource::<UiLocalizer>().map(|l| &l.0));
+    let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
+    host.follow_picks(&stats.db, l);
+    host.list_made(world, &stats.db, l);
     if let Some(window) = host.window() {
         let model = crate::chargen_windows::model(world, stats, &host, window);
         let mut root = world.entity_mut(root);
-        root.insert(host);
+        root.insert(host).remove::<ChargenScreen>();
         match root.get_mut::<ChargenWindowsScreen>() {
             Some(mut screen) => screen.model = model,
             None => _ = root.insert(ChargenWindowsScreen::new(model)),
         }
     } else {
         let model = model(world, stats, &host);
+        let before = host.aside.take();
         let mut root = world.entity_mut(root);
-        root.insert(host);
-        match root.get_mut::<ChargenScreen>() {
-            Some(mut screen) => screen.model = model,
-            None => _ = root.insert(ChargenScreen::new(model)),
+        root.insert(host).remove::<(ChargenWindowsScreen, UiHandlesBack)>();
+        match (root.get_mut::<ChargenScreen>(), before) {
+            (Some(mut screen), _) => screen.model = model,
+            (None, None) => _ = root.insert(ChargenScreen::new(model)),
+            (None, Some(mut before)) => {
+                before.screen.come_back(model, before.over == Some(true));
+                root.insert(before.screen);
+            }
         }
     }
 }
@@ -389,6 +476,10 @@ fn host(world: &mut World) {
     let Some(stats) = world.get_resource::<MwStats>().cloned() else { return };
     for event in events {
         let Some(mut host) = world.get::<ChargenHost>(event.screen).cloned() else { continue };
+        if host.window().is_some() {
+            continue;
+        }
+        host.refused = None;
         let step = |i: usize| host.flow.steps.get(i).map(|s| s.id.clone());
         match event.intent {
             ChargenIntent::Pick { tab, option } => host.pick(tab, option),
@@ -397,6 +488,10 @@ fn host(world: &mut World) {
                 host.choices.set(id, value);
             }
             ChargenIntent::Suggest { tab } => host.suggest(&stats.db, tab),
+            ChargenIntent::Way { tab, way } => {
+                let Some(screen) = world.get::<ChargenScreen>(event.screen).cloned() else { continue };
+                host.turn_aside(tab, way, screen);
+            }
             ChargenIntent::Confirm => {
                 confirm(world, &stats, &host);
                 continue;
@@ -432,6 +527,9 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
             answer: answer(i),
             missing: missing.contains(&s.id.as_str()),
             must_see: s.required && s.kind == StepKind::Text,
+            ways: host.other_ways(i).map_or_else(Vec::new, |(w, ways)| {
+                ways.into_iter().map(|way| titled(&stats.db, l, Some(&host.flow.windows[w].ways[way].title))).collect()
+            }),
             body: match s.kind {
                 StepKind::Text => ChargenBody::Text {
                     value: host.choices.get(&s.id).unwrap_or_default().to_owned(),
@@ -450,10 +548,13 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
         })
         .collect();
     let titles: Vec<String> = host.flow.steps.iter().filter(|s| missing.contains(&s.id.as_str())).map(|s| tr(l, &s.title)).collect();
+    let missing = if titles.is_empty() { String::new() } else { format!("{} {}", tr(l, "chargen-note-missing"), titles.join(", ")) };
+    let gone = if host.refused == Some(Lacking::Found) { crate::chargen_ways::gone(host, l) } else { String::new() };
+    let note = [gone, missing].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
     ChargenScreenModel {
         tabs,
         figure: host.character.is_some() && world.contains_resource::<sf_character_bevy::Characters>(),
-        note: if titles.is_empty() { String::new() } else { format!("{} {}", tr(l, "chargen-note-missing"), titles.join(", ")) },
+        note,
         next_label: tr(l, "chargen-go-on"),
         confirm_label: tr(l, if host.new_game { "chargen-confirm" } else { "chargen-confirm-change" }),
         ready,
@@ -501,13 +602,16 @@ pub(crate) fn spell_names<'a>(db: &RecordDb, ids: impl Iterator<Item = &'a Recor
     ids.filter_map(|id| db.get::<Spell>(id)).map(|s| s.name.clone()).filter(|n| !n.is_empty()).collect()
 }
 
+/// The record `id` of `provider` as an option, without its picture.
+fn viewed(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, provider: &str, id: &RecordId, name: &str, text: &str) -> ChargenOptionView {
+    let facts = crate::chargen_windows::facts_of(db, l, flow, provider, id);
+    ChargenOptionView { name: name.to_owned(), text: text.trim().to_owned(), picture: None, facts }
+}
+
 /// A step's options (module docs), without their pictures ([`picture`]). An option group of records: none yet (slice 4).
 fn options_of(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, step: &ChargenStep) -> Vec<(String, ChargenOptionView)> {
     let Some(StepSource::Host(provider)) = &step.source else { return Vec::new() };
-    let option = |id: &RecordId, name: &str, text: &str| {
-        let facts = crate::chargen_windows::facts_of(db, l, flow, provider, id);
-        (id.as_str().to_owned(), ChargenOptionView { name: name.to_owned(), text: text.trim().to_owned(), picture: None, facts })
-    };
+    let option = |id: &RecordId, name: &str, text: &str| (id.as_str().to_owned(), viewed(db, l, flow, provider, id, name, text));
     let mut options: Vec<(String, ChargenOptionView)> = match provider.as_str() {
         "race" => {
             let playable = db.iter::<Race>().filter(|(_, r)| r.data.flags.contains(RaceFlags::PLAYABLE));
