@@ -190,7 +190,7 @@ pub fn run(
         }),
     ])
     .map_err(leave)?;
-    let (exterior, nav, interact, lamps, actors) = (ended(exterior), ended(nav), ended(interact), ended(lamps), ended(actors));
+    let (exterior, mut nav, interact, lamps, actors) = (ended(exterior), ended(nav), ended(interact), ended(lamps), ended(actors));
     let ((bodies, items), scripts, (delight, cook)) = (ended(items), ended(scripts), ended(images));
     let ((scene, chains, demand), catalog) = (ended(still), ended(catalog));
     print_actors(&actors);
@@ -200,13 +200,13 @@ pub fn run(
     let fingerprint = sf_bake::Digest(fingerprint);
     let profile_changed = store.profile_fingerprint(&profile) != Some(fingerprint);
     inputs.save()?;
-    let _may_start = mw_bake::early::may_start(&baker, &profile, &[sf_rockgen::bake::LIBRARY_STEP])?;
+    let _may_start = mw_bake::early::may_start(&baker, &profile, &[sf_rockgen::bake::LIBRARY_STEP], nav.to_come().as_deref())?;
     // What the map and the waters read: neither the far field nor the rocks, which the end adds.
     let mut manifest = baker.manifest();
     let unsolid: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-    let (far, rocks) = (OnceLock::new(), OnceLock::new());
+    let (far, rocks, tiles) = (OnceLock::new(), OnceLock::new(), OnceLock::new());
     phase("distance", 0, false)?;
-    let behind = side_by_side(progress, at_once, vec![
+    let mut later = vec![
         // Far field (far-field.md): L1-L3 proxies and impostors over the exterior. It drops the shared decoded models at its
         // end: the other chain has none.
         Chain::new("far", &[], || {
@@ -256,10 +256,20 @@ pub fn run(
                 }
             });
         }),
-    ])
-    .map_err(leave)?;
+    ];
+    // The walking tiles away from the start (`ai.nav.bake.start_first`), on what the first part read; without it all are made.
+    if let Some(rest) = &nav.rest {
+        let (tiles, baker) = (&tiles, &baker);
+        later.push(Chain::new("walking tiles", &[], move || {
+            let _ = tiles.set(rest.bake(baker));
+        }));
+    }
+    let behind = side_by_side(progress, at_once, later).map_err(leave)?;
     phase("finish", 0, false)?;
     let (far, rocks) = (ended(far), ended(rocks));
+    if let Some(done) = tiles.into_inner() {
+        nav.add(done);
+    }
     // What failed without failing the bake: a step's refusal comes again with the same inputs, the disk's may not.
     finishing.left.products(&baker);
     let refused: Vec<String> = baker.failures().into_iter().filter(|(k, _)| k.step == sf_water::solids::STEP).map(|(k, _)| format!("{}: ", k.subject)).collect();

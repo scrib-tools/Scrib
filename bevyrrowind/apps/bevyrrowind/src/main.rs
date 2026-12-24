@@ -778,9 +778,9 @@ impl ViewFlags {
         let store = sf_bake::Store::open(cache_root(self.cache)?)?;
         let manifest = store.load_manifest(&mw_bake::profile_name(install))?;
         let mut heights = mw_world::terrain::HeightSampler::new(db);
-        let interior = matches!(start, StreamStart::Interior { .. });
-        // Interiors have no terrain: "+h" heights are above 0.
-        let mut ground = |x: f64, z: f64| if interior { 0.0 } else { ground_m(&mut heights, x, z) };
+        let placed = matches!(start, StreamStart::Placed { .. });
+        // Interiors and made-up worlds have no ground in the records: "+h" heights are above 0.
+        let mut ground = |x: f64, z: f64| if placed { 0.0 } else { ground_m(&mut heights, x, z) };
         let (eye, target) = match (&self.camera, &start) {
             (Some(raw), _) => parse_exterior_camera(raw, &mut ground)?,
             (None, StreamStart::Exterior(center)) => {
@@ -789,10 +789,10 @@ impl ViewFlags {
                 let (ex, ez) = (center.x + 90.0, center.y + 120.0);
                 (glam::DVec3::new(ex, ground(ex, ez).max(target.y) + 60.0, ez), target)
             }
-            (None, StreamStart::Interior { eye, target, .. }) => (*eye, *target),
+            (None, StreamStart::Placed { eye, target, .. }) => (*eye, *target),
         };
         let worldspace = match start {
-            StreamStart::Interior { worldspace, .. } => worldspace,
+            StreamStart::Placed { worldspace, .. } => worldspace,
             StreamStart::Exterior(_) => mw_world::ids::exterior(),
         };
         let meta = std::collections::BTreeMap::from([
@@ -903,8 +903,8 @@ fn anim_hot_setup(store: &sf_bake::Store, install: &MorrowindInstall) -> Option<
 enum StreamStart {
     /// An exterior place: its center (x, z) in world meters.
     Exterior(glam::DVec2),
-    /// An interior worldspace, with the default eye and target.
-    Interior { worldspace: sf_world::WorldspaceId, eye: glam::DVec3, target: glam::DVec3 },
+    /// A worldspace with the default eye and target; its ground is not read.
+    Placed { worldspace: sf_world::WorldspaceId, eye: glam::DVec3, target: glam::DVec3 },
 }
 
 /// The single-cell viewer's default framing of an interior (eye, target):
@@ -1485,13 +1485,6 @@ fn parse_size(s: &str) -> std::result::Result<(u32, u32), String> {
     Ok((w, h))
 }
 
-/// The cell whose door out is the new-game start: vanilla character generation hands control to
-/// the player as they leave it into Seyda Neen.
-const START_CELL: &str = "Seyda Neen, Census and Excise Office";
-/// The office's door that vanilla character generation sends the player out through (its
-/// destination marker is the start).
-const START_DOOR: &str = "CharGen Exit Door";
-
 /// The view flags' defaults (the release start takes no flags).
 #[derive(Parser)]
 struct DefaultFlags {
@@ -1541,9 +1534,8 @@ fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
     }
 }
 
-/// The game. The streamed exterior in player mode at the new-game start, the
-/// arrival marker of [`START_CELL`]'s door into the exterior (feet on it, facing its heading),
-/// under the main menu (`mw_exterior_bevy::main_menu`) until New game.
+/// The game. The streamed world in player mode where the records say a new game begins
+/// ([`mw_world::start`]: feet on the place, facing its heading), under the main menu (`mw_exterior_bevy::main_menu`) until New game.
 fn play(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Result {
     let (vfs, mut options) = play_options(install, content, None)?;
     options.prepare_again = true;
@@ -1559,30 +1551,14 @@ fn default_flags(cache: Option<PathBuf>) -> ViewFlags {
 fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>, cache: Option<PathBuf>) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = content.map_or_else(|| load(install, false), Ok)?;
     let vfs = delight_from_env(install, vfs, cache.clone())?;
-    let office = mw_world::find_cell(&content.db, START_CELL)
-        .filter(|c| c.is_interior())
-        .map(mw_world::ids::worldspace_of)
-        .ok_or_else(|| format!("no interior {START_CELL:?}"))?;
-    let (_, center) = exterior_place(&content.db, "Seyda Neen").ok_or("no exterior place \"Seyda Neen\"")?;
-    let flags = default_flags(cache);
-    let mut options = flags.exterior_options(install, &content.db, "Bevyrrowind".to_owned(), StreamStart::Exterior(center))?;
-    // The office's doors into the exterior: their destination markers (DODT) are the arrivals.
-    let exterior = mw_world::ids::exterior();
-    let (ends, _) = mw_world::worldspaces::door_ends(&content.db);
-    let outs: Vec<_> = ends.iter().filter(|e| e.worldspace == office && e.destination == exterior).collect();
-    // The office has four: two ex_nord_door_01 and two chargen doors; character generation ends
-    // through START_DOOR. Any door out if a mod renames it.
-    let arrival = &outs
-        .iter()
-        .find(|e| e.base.eq_ignore_ascii_case(START_DOOR))
-        .or(outs.first())
-        .ok_or_else(|| format!("no door from {START_CELL:?} into the exterior"))?
-        .arrival;
-    let facing = (mw_doors_bevy::arrival_rotation(arrival.rotation) * bevy::math::Vec3::NEG_Z).as_dvec3();
-    // The player drops in under the camera: the eye just above the marker, looking its way.
-    options.eye = arrival.pos.to_f64() + glam::DVec3::Y * 0.1;
-    options.target = options.eye + facing * 10.0;
-    println!("new game: outside {START_CELL} ({} door(s) out), at {:.1} facing {facing:.2}", outs.len(), options.eye);
+    let starts = mw_world::start::places(&content.db);
+    let start = starts.new_game()?;
+    let facing = (mw_doors_bevy::arrival_rotation(start.pose.rotation) * bevy::math::Vec3::NEG_Z).as_dvec3();
+    // The player drops in under the camera: the eye just above the place, looking its way.
+    let eye = start.pose.pos.to_f64() + glam::DVec3::Y * 0.1;
+    let from = StreamStart::Placed { worldspace: start.worldspace.clone(), eye, target: eye + facing * 10.0 };
+    println!("new game: {} in {}, at {eye:.1} facing {facing:.2}", start.id, start.worldspace.as_str());
+    let mut options = default_flags(cache).exterior_options(install, &content.db, "Bevyrrowind".to_owned(), from)?;
     options.start_in_main_menu = true;
     if let Some(w) = &mut options.weather {
         w.load_sounds(&content.db, &vfs);
@@ -1619,7 +1595,7 @@ fn view_cell(install: &MorrowindInstall, cell: &str, flags: ViewFlags) -> Result
     // viewer remains for what the streamed view lacks.
     if !flags.wants_single_cell() {
         let (eye, target) = interior_view(&placements);
-        let start = StreamStart::Interior { worldspace: mw_world::ids::worldspace_of(found), eye, target };
+        let start = StreamStart::Placed { worldspace: mw_world::ids::worldspace_of(found), eye, target };
         println!("interior {}: streamed view (--single-cell for the single-cell viewer)", found.name);
         let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - {}", found.name), start)?;
         if let Some(w) = &mut options.weather {

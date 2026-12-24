@@ -156,7 +156,9 @@ and scripts are not in that number.
    starts without them and no earlier step reads them. Until the next start after the end: large things up to 3 km are drawn
    one by one (more cost a frame, `docs/ledger/statics.md` 2026-10-12), nothing stands beyond, the map shows places only, rivers are the files' own.
    Static scene, texture cook, demand and catalog stay before the point: without them the frame suffers everywhere. The
-   navmesh stays until missing tiles are built in play. Host list: `mw_bake::early::LATER`; mechanism: `Store::save_early`.
+   navmesh stays too, or with `ai.nav.bake.start_first` (off until the owner's look) all of it but the tiles away from the
+   start places, which follow (nav.md "The start first"): the game builds one it lacks itself. Host list:
+   `mw_bake::early::LATER`; mechanism: `Store::save_early`.
 3. **Incremental at start**: on every start the host computes the profile fingerprint (stat-based, < 1 s warm); a
    mismatch with the stored one runs the bake behind the start screen before the menu. Traces rebuild only products
    whose inputs changed, so a texture mod costs the de-light of its textures (and terrain layers if a land texture

@@ -18,9 +18,11 @@
 //! - **Water**: a flat quad at the swim level, area [`WATER`] (swimmers only, by filter), as
 //!   `OpenMW` does: `getSwimLevel` in `components/detournavigator/makenavmesh.cpp` (master,
 //!   read 2026-11-11) puts it at `water - (fSwimHeightScale + 1) * half height`, so actors wade
-//!   until deep water. The seabed stays, as in `OpenMW` (nav.md: drop it for non-swimmers only if
-//!   the bake gate needs it). Exterior tiles with no terrain and no object get no water: open sea
-//!   past the land's terrain tiles stores nothing.
+//!   until deep water. The seabed is left out, unlike in `OpenMW`: terrain a body's height under the
+//!   swim level or deeper ([`push_terrain`]) is cut off from every shore, because the ground between
+//!   there and the swim level has no headroom under the water sheet. Objects stay, so a sunken deck is
+//!   walkable. Exterior tiles with no terrain and no object get no water: open sea past the land's
+//!   terrain tiles stores nothing; over a seabed that was left out the water stays.
 //! - **Doors**: the leaf is left out of the geometry; each door is a [`DoorVolume`] (area
 //!   [`DOOR`], `OpenMW`'s `AreaType_door`) over the leaf's footprint, widened to
 //!   [`DOOR_HALF_DEPTH`] on both sides so the doorway and its threshold get their own polygons.
@@ -30,13 +32,21 @@
 //!   [`APPROACH_RADIUS`] (seamless research §4.11). Pathgrid edges as off-mesh links are NV9.
 //! - **For the running game** ([`live`]): the bake also stores what only its plan knew (extent, water, agents) and every nav
 //!   cell, so a tile it did not make can be built later from the store alone.
+//! - **The start first** ([`first`], off by default): the tiles around where a new game begins, the others in a second part.
 
+pub mod first;
 pub mod live;
 pub mod routes;
 #[cfg(test)]
 mod agents_tests;
 #[cfg(test)]
+mod first_tests;
+#[cfg(test)]
+mod gather_tests;
+#[cfg(test)]
 mod live_tests;
+#[cfg(test)]
+mod seabed_tests;
 #[cfg(test)]
 mod tests;
 
@@ -218,6 +228,9 @@ pub struct NavSetup {
     /// `None`: no links.
     pub moves: Option<LinkMoves>,
     pub routes: RouteBuildRules,
+    /// Only the tiles this near a start place, in meters, and those that are there already; the others are left to
+    /// [`NavReport::rest`]. `None`: all at once.
+    pub start_radius: Option<f32>,
 }
 
 impl NavSetup {
@@ -227,7 +240,7 @@ impl NavSetup {
     /// As [`LinkMoves::new`].
     pub fn new(vfs: &Vfs, t: &Tunables) -> Result<Self, String> {
         let moves = links_enabled(t).then(|| LinkMoves::new(vfs, t)).transpose()?;
-        Ok(Self { moves, routes: route_build_rules(t) })
+        Ok(Self { moves, routes: route_build_rules(t), start_radius: sf_nav_bake::area::start_radius(t) })
     }
 }
 
@@ -699,8 +712,10 @@ fn push_mesh(input: &mut TileInput, mesh: &CollisionMesh, o: &NavObject, b: &Nav
     }
 }
 
-/// Appends the terrain tile's triangles over `b` (canonical main diagonal, +Y up).
-fn push_terrain(input: &mut TileInput, tile: &sf_terrain::HeightTile, b: &NavTileBounds) {
+/// Appends the terrain tile's triangles over `b` (canonical main diagonal, +Y up), but for those with all three corners under
+/// `seabed`. Every vertex stays: heights are counted from the lowest one, so the tile's other ground keeps its own. True when
+/// there is ground here at all, left out or not.
+fn push_terrain(input: &mut TileInput, tile: &sf_terrain::HeightTile, b: &NavTileBounds, seabed: f32) -> bool {
     let origin = WorldPos::ORIGIN.delta_f32(tile.coord.origin());
     let quads = sf_terrain::TILE_QUADS;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "clamped sample indices")]
@@ -712,7 +727,7 @@ fn push_terrain(input: &mut TileInput, tile: &sf_terrain::HeightTile, b: &NavTil
     let (i0, i1) = range(b.min.x, b.max.x, origin.x);
     let (j0, j1) = range(b.min.y, b.max.y, origin.z);
     if i0 >= i1 || j0 >= j1 {
-        return;
+        return false;
     }
     let base = u32::try_from(input.verts.len()).expect("tile vertices fit u32");
     let row = u32::try_from(i1 - i0 + 1).expect("small");
@@ -723,6 +738,7 @@ fn push_terrain(input: &mut TileInput, tile: &sf_terrain::HeightTile, b: &NavTil
             input.verts.push(Vec3::new(origin.x + i as f32 * TERRAIN_SPACING, h, origin.z + j as f32 * TERRAIN_SPACING));
         }
     }
+    let mut any = false;
     for j in 0..u32::try_from(j1 - j0).expect("small") {
         for i in 0..row - 1 {
             let a = base + j * row + i;
@@ -731,11 +747,16 @@ fn push_terrain(input: &mut TileInput, tile: &sf_terrain::HeightTile, b: &NavTil
             if !finite {
                 continue;
             }
-            input.tris.push([a, c, b1]);
-            input.tris.push([a, d, c]);
-            input.tri_areas.extend([GROUND, GROUND]);
+            any = true;
+            for tri in [[a, c, b1], [a, d, c]] {
+                if tri.iter().any(|&k| input.verts[k as usize].y >= seabed) {
+                    input.tris.push(tri);
+                    input.tri_areas.push(GROUND);
+                }
+            }
         }
     }
+    any
 }
 
 fn push_water(input: &mut TileInput, b: &NavTileBounds, y: f32) {
@@ -806,15 +827,15 @@ impl NavGeometrySource for MwNavSource {
                 push_mesh(&mut src.input, mesh, o, bounds);
             }
         }
+        let swim = space.water.map(|level| level - 0.5 * class.height * (space.swim_height_scale + 1.0));
+        let seabed = swim.map_or(f32::NEG_INFINITY, |swim| swim - class.height);
+        // Water only over something (terrain, the seabed left out too, or an object): open sea stores nothing.
+        let mut over = !src.input.tris.is_empty();
         for &(x, z) in &terrain {
             let tile = self.cache.height(cx, &tile_subject(ws, TileCoord::new(0, x, z)))?;
-            push_terrain(&mut src.input, &tile, bounds);
+            over |= push_terrain(&mut src.input, &tile, bounds, seabed);
         }
-        // Water only over something (terrain or an object): open sea stores nothing.
-        if let Some(level) = space.water
-            && !src.input.tris.is_empty()
-        {
-            let swim = level - 0.5 * class.height * (space.swim_height_scale + 1.0);
+        if let Some(swim) = swim.filter(|_| over) {
             push_water(&mut src.input, bounds, swim);
         }
         src.doors = doors
@@ -839,7 +860,10 @@ impl NavGeometrySource for MwNavSource {
 #[derive(Clone, Debug, Default)]
 pub struct ClassReport {
     pub name: String,
+    /// All of its tiles, in both parts.
     pub tiles: usize,
+    /// With the start first: what was there by then.
+    pub ahead: Option<first::Ahead>,
     pub stats: StepStats,
     pub wall: Duration,
 }
@@ -860,6 +884,10 @@ pub struct NavReport {
     pub routes: routes::RouteReport,
     /// What the pass was made from, for the steps that need the same lists (`water.rs`).
     pub world: Arc<NavWorld>,
+    /// The tiles left to a second part ([`NavSetup::start_radius`]).
+    pub rest: Option<first::Rest>,
+    /// Start places that are nowhere.
+    pub lost_starts: Vec<String>,
 }
 
 impl std::fmt::Display for NavReport {
@@ -894,6 +922,15 @@ impl std::fmt::Display for NavReport {
             self.elapsed,
             self.failures.len()
         )?;
+        for c in &self.classes {
+            if let Some(a) = c.ahead {
+                let ready = a.near + a.kept;
+                writeln!(f, "nav: {}: {ready} of {} tiles before the game may start ({} near a start, {} kept from an earlier bake)", c.name, c.tiles, a.near, a.kept)?;
+            }
+        }
+        for line in &self.lost_starts {
+            writeln!(f, "nav: {line}")?;
+        }
         writeln!(f, "{}", self.routes)
     }
 }
@@ -977,6 +1014,7 @@ pub fn nav_world(baker: &Baker, db: &RecordDb, models: &[String]) -> NavWorld {
 /// The bake's navmesh pass: after the collision cook and the terrain (their products are this
 /// session's, so tile reads hit). Bakes the links and the lists a tile is built from ([`live`]), then the tiles of each agent
 /// in `db`'s records, timed per agent. An agent's record that can't be used is a failure of its own name; the others bake.
+/// With [`NavSetup::start_radius`] only some tiles: the caller bakes [`NavReport::rest`] and [`NavReport::add`]s it.
 pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavSetup) -> NavReport {
     let started = Instant::now();
     let world = Arc::new(nav_world(baker, db, models));
@@ -1030,28 +1068,33 @@ pub fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup
     lists.extend(cells);
     lists.push(ProductKey::new(AGENTS_STEP, AGENTS_SUBJECT));
     report.failures.extend(baker.bake(&lists).failures().map(|(k, e)| (k.clone(), e.clone())));
+    let areas = setup.start_radius.map(|radius| first::areas(db, radius));
+    let mut rest = Vec::new();
     for Agent { name, build, .. } in agents.list {
         let keys = bake.class_products(&worldspaces, build.class.id);
-        let before = baker.step_stats().get(sf_nav_bake::TILES).copied().unwrap_or_default();
-        let t = Instant::now();
-        let r = baker.bake(&keys);
-        let wall = t.elapsed();
-        report.failures.extend(r.failures().map(|(k, e)| (k.clone(), e.clone())));
-        let after = baker.step_stats().get(sf_nav_bake::TILES).copied().unwrap_or_default();
-        let stats = StepStats {
-            hits: after.hits - before.hits,
-            built: after.built - before.built,
-            overrides: after.overrides - before.overrides,
-            failed: after.failed - before.failed,
-            duplicates: after.duplicates - before.duplicates,
-            run_time: after.run_time.saturating_sub(before.run_time),
-            bytes_written: after.bytes_written - before.bytes_written,
+        let mut class = ClassReport { name, tiles: keys.len(), ..ClassReport::default() };
+        let mut make = |keys: &[ProductKey]| {
+            let done = first::bake_tiles(baker, keys);
+            class.add(&done);
+            report.failures.extend(done.failures);
+            done.made
         };
-        let tiles = keys.iter().filter(|k| k.step == sf_nav_bake::TILES).count();
-        report.classes.push(ClassReport { name, tiles, stats, wall });
+        if let Some((areas, _)) = &areas {
+            let split = first::split(baker, &bake, keys, areas);
+            let ahead = first::Ahead { near: make(&split.near), kept: make(&split.kept) };
+            class.ahead = Some(ahead);
+            rest.push(split.rest);
+        } else {
+            make(&keys);
+        }
+        report.classes.push(class);
     }
     report.geometry = source.geometry_stats();
     source.release_geometry();
+    if let Some((_, lost)) = areas {
+        report.lost_starts = lost;
+        report.rest = Some(first::Rest { keys: rest, source });
+    }
     report.routes = routes::bake_routes(baker, db, setup.routes);
     report
 }

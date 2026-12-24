@@ -1257,11 +1257,10 @@
       "tunables": []
     },
     "sf_nav_recast": {
-      "T": 9,
-      "?": 4,
+      "T": 8,
+      "?": 3,
       "C": 7,
       "tunables": [
-        "src/build.rs DETAIL_SAMPLE_MAX_ERROR_CELLS",
         "src/build.rs MAX_EDGE_LEN_M",
         "src/build.rs MAX_SIMPLIFICATION_ERROR",
         "src/build.rs MERGE_REGION_AREA",

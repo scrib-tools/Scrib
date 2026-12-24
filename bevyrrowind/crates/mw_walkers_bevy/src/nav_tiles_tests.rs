@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_math::{Quat, Vec3};
-use mw_bake::nav::live::{AGENTS_STEP, AGENTS_SUBJECT, CannotBuild, LIVE_DIR, SPACE_STEP};
+use mw_bake::nav::live::{AGENTS_STEP, AGENTS_SUBJECT, CannotBuild, LIVE_DIR, SPACE_STEP, other_tiles};
 use mw_bake::nav::{CELL_STEP, HUMANOID, NavSetup, NavSpace, NavWorld, SpaceInput, bake_nav_of, build_configs};
 use sf_bake::{BakeError, Baker, Manifest, NoInputs, ProductKey, RunCx, Step, Store};
 use sf_controller::steps::COLLISION_COOK;
@@ -79,13 +79,20 @@ fn records() -> RecordDb {
 
 /// Those with `tile_cells` to a tile.
 fn records_with(tile_cells: u16) -> RecordDb {
+    records_of(&[(HUMANOID, tile_cells)])
+}
+
+/// One agent each, with its cells to a tile.
+fn records_of(agents: &[(sf_nav::AgentClassId, u16)]) -> RecordDb {
     let mut db = RecordDb::new();
     sf_nav::agents::register_kinds(&mut db).unwrap();
     let source = db.add_source("made up", &[]);
-    let (class, radius, height, max_climb) = (HUMANOID.0, 0.3, 1.8, 0.4);
+    let (radius, height, max_climb) = (0.3, 1.8, 0.4);
     let (cell_size, cell_height) = (0.3, 0.1);
-    let def = AgentDef { class, radius, height, max_climb, max_slope_deg: None, can_swim: false, links: false, cell_size, cell_height, tile_cells };
-    db.define(source, RecordId::new("walker"), def).unwrap();
+    for &(sf_nav::AgentClassId(class), tile_cells) in agents {
+        let def = AgentDef { class, radius, height, max_climb, max_slope_deg: None, can_swim: false, links: false, cell_size, cell_height, tile_cells, detail_spacing: 1.8, detail_error: 0.1 };
+        db.define(source, RecordId::new(&format!("walker{class}")), def).unwrap();
+    }
     db
 }
 
@@ -100,12 +107,17 @@ struct Bake {
 
 impl Bake {
     fn new() -> Self {
+        Self::of(&records())
+    }
+
+    fn of(records: &RecordDb) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut baker = Baker::new(Store::open(dir.path()).unwrap(), Arc::new(NoInputs));
         baker.register(Slab);
         let world = NavWorld::new(BTreeMap::from([(room(), space(&room())), (yard(), space(&yard()))]), 0.9);
-        let setup = NavSetup { moves: None, routes: route_build_rules(&sf_tunables_bevy::sf_tunables::Tunables::default()) };
-        let report = bake_nav_of(&mut baker, &records(), Arc::new(world), setup, Instant::now());
+        let routes = route_build_rules(&sf_tunables_bevy::sf_tunables::Tunables::default());
+        let setup = NavSetup { moves: None, routes, start_radius: None };
+        let report = bake_nav_of(&mut baker, records, Arc::new(world), setup, Instant::now());
         assert!(report.failures.is_empty(), "{:?}", report.failures);
         Self { dir, whole: Arc::new(baker.manifest()) }
     }
@@ -270,38 +282,96 @@ fn a_bake_that_cannot_be_built_on_runs_as_before() {
 }
 
 #[test]
-fn a_damaged_worldspace_is_said_once_and_its_holes_stay() {
+fn a_damaged_worldspace_keeps_its_holes_and_the_others_are_built() {
     let bake = Bake::new();
     let mut m = (*bake.without(is_tile)).clone();
-    let garbage = bake.store().put(&[1], true).unwrap();
-    m.products.insert(ProductKey::new(SPACE_STEP, room().as_str()), garbage);
+    let space = ProductKey::new(SPACE_STEP, room().as_str());
+    // Its layout's number and nothing after it.
+    let stored = bake.store().get(&m.products[&space]).unwrap();
+    let garbage = bake.store().put(&stored[..1], true).unwrap();
+    m.products.insert(space, garbage);
     let m = Arc::new(m);
     let mut game = Game::new(&bake, &m, room());
     let s = game.settle();
     assert!(s.unbaked > 0 && s.resident + s.failed == 0 && s.built == 0, "{s:?}");
-    // One `Never` turns the queue off, so there is one line; every tile says the same.
-    let tiles = GameTiles::new(m, bake.store(), &agents_now()).unwrap();
+    let tiles = GameTiles::new(m.clone(), bake.store(), &agents_now()).unwrap();
     let key = TileKey { ws: room(), class: HUMANOID, region: 0, x: 0, z: 0 };
-    assert!(tiles.exists(&key));
-    let Err(NoTile::Never(why)) = tiles.make(&key) else { panic!("made") };
-    assert!(why.contains(SPACE_STEP) && why.contains(room().as_str()), "{why}");
+    assert!(!tiles.exists(&key));
+    assert_eq!(tiles.make(&key), Err(NoTile::Nowhere));
+    let s = Game::new(&bake, &m, yard()).settle();
+    assert!(s.resident >= 4 && s.built >= 4, "{s:?}");
+}
+
+/// The bake's disk doesn't answer when the first tile is asked for: later it does, and nothing is lost.
+#[test]
+fn a_builder_that_does_not_open_at_first_opens_later() {
+    let bake = Bake::new();
+    let m = bake.without(is_tile);
+    let key = TileKey { ws: room(), class: HUMANOID, region: 0, x: 0, z: 0 };
+    // Of the room itself and of another worldspace; and the folder the tiles are kept in.
+    let file_of = |ws: WorldspaceId| {
+        let hex = m.products[&ProductKey::new(SPACE_STEP, ws.as_str())].hex();
+        bake.dir.path().join("objects").join(&hex[..2]).join(&hex[2..])
+    };
+    for (n, file) in [file_of(room()), file_of(yard()), bake.live()].into_iter().enumerate() {
+        let tiles = GameTiles::new(m.clone(), bake.store(), &agents_now()).unwrap();
+        let away = bake.dir.path().join("away");
+        let is_live = n == 2;
+        if is_live {
+            let _ = std::fs::remove_dir_all(&file);
+            std::fs::write(&file, b"a file where the folder goes").unwrap();
+        } else {
+            std::fs::rename(&file, &away).unwrap();
+            std::fs::create_dir(&file).unwrap();
+        }
+        assert!(tiles.exists(&key), "{n}: who knows");
+        for _ in 0..2 {
+            assert!(matches!(tiles.make(&key), Err(NoTile::Later(_))), "{n}: {:?}", tiles.make(&key));
+        }
+        assert!(!tiles.opened());
+        if is_live {
+            std::fs::remove_file(&file).unwrap();
+        } else {
+            std::fs::remove_dir(&file).unwrap();
+            std::fs::rename(&away, &file).unwrap();
+        }
+        assert!(tiles.make(&key).is_ok_and(|t| !t.bytes.is_empty()), "{n}");
+    }
 }
 
 #[test]
 fn agents_with_other_tiles_than_the_bake_build_nothing() {
     let bake = Bake::new();
     let mut now = agents_now();
-    assert!(GameTiles::new(bake.whole.clone(), bake.store(), &now).is_ok());
+    assert!(other_tiles(&bake.whole, &bake.store(), &now).is_empty());
     now[0].tile_cells /= 2;
-    let refused = GameTiles::new(bake.without(is_tile), bake.store(), &now).err().expect("refused");
-    assert!(matches!(refused, CannotBuild::OtherTiles { agent: 0, .. }), "{refused}");
-    assert!(refused.to_string().contains("bake again"), "{refused}");
+    let others = other_tiles(&bake.whole, &bake.store(), &now);
+    assert!(others.len() == 1 && others[0].agent == HUMANOID && others[0].to_string().contains("bake again"), "{others:?}");
 
     // Nor are the bake's own tiles read into a mesh of the other size.
     for products in [bake.whole.clone(), bake.without(is_tile)] {
         assert!(!Game::with(&bake, &products, room(), &records_with(20)).has_navmesh());
     }
     assert!(Game::with(&bake, &bake.whole, room(), &records_with(40)).has_navmesh());
+}
+
+/// Two agents, one of them cut otherwise since the bake: the other keeps its navmesh, tiles built later included.
+#[test]
+fn an_agent_with_other_tiles_loses_its_own_navmesh_only() {
+    let small = sf_nav::AgentClassId(HUMANOID.0 + 1);
+    let bake = Bake::of(&records_of(&[(HUMANOID, 40), (small, 40)]));
+    for products in [bake.whole.clone(), bake.without(is_tile)] {
+        let classes = |now: &RecordDb| {
+            let mut game = Game::with(&bake, &products, room(), now);
+            let s = game.settle();
+            assert_eq!(s.failed, 0);
+            game.resident().iter().map(|k| k.class).collect::<BTreeSet<_>>()
+        };
+        assert_eq!(classes(&records_of(&[(HUMANOID, 40), (small, 40)])), BTreeSet::from([HUMANOID, small]));
+        assert_eq!(classes(&records_of(&[(HUMANOID, 20), (small, 40)])), BTreeSet::from([small]));
+        assert_eq!(classes(&records_of(&[(HUMANOID, 40), (small, 20)])), BTreeSet::from([HUMANOID]));
+        assert!(!Game::with(&bake, &products, room(), &records_of(&[(HUMANOID, 20), (small, 20)])).has_navmesh());
+    }
 }
 
 #[test]
@@ -324,7 +394,8 @@ fn a_bake_of_another_navmesh_version_is_refused_and_its_own_tiles_are_read() {
     assert!(matches!(&why, CannotBuild::OtherVersion { bake } if bake.starts_with('X')), "{why}");
     let s = Game::new(&bake, &m, room()).settle();
     assert!(s.resident >= 3 && s.built == 0 && s.failed == 0, "{s:?}");
-    // Its size is looked at first: such tiles are of no use at all.
+    // Its size is looked at all the same: such tiles are of no use at all.
     now[0].tile_cells /= 2;
-    assert!(matches!(refused(&now), CannotBuild::OtherTiles { .. }));
+    assert_eq!(other_tiles(&m, &bake.store(), &now).len(), 1);
+    assert!(!Game::with(&bake, &m, room(), &records_with(20)).has_navmesh());
 }

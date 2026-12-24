@@ -18,11 +18,20 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
   stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
+  With `ai.nav.bake.start_first` (off) the bake makes the tiles near the start places (`mw.start_place`, `base/records/start.ron`)
+  and lists those still valid, then the game may start and the rest follows: `sf_nav_bake/src/area.rs`, `mw_bake/src/nav/first.rs`.
+  One tile costs about 3 ms over deep water, 4 on land and 9.5 in a town on one thread (made-up ground, cloud machine), the grid
+  stages most of it, no single one over a third. How closely a tile follows the ground is in the agent's record
+  (`detail_spacing` 0.9 m, `detail_error` 0.2 m; at most 127 points a polygon). Read by `nearest`, corridor ends, surface moves,
+  debug lines and who has no body yet; feet stand on physics. Stage by stage:
+  `sf_nav_recast/src/stage_tests.rs` `measure_tile_stages`; gathering its triangles, 0.03 to 0.5 ms: `mw_bake/src/nav/gather_tests.rs`.
+  `tile_bytes_are_the_ones_the_tag_names` fails when tiles hold other bytes under the same `BAKE_TAG`.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;
   `bake_nav` (`:960`) runs inside `bevyrrowind bake` (`mw_boot_bevy/src/bake.rs:73`). Water is a flat swim-level quad,
-  as in OpenMW.
+  as in OpenMW; terrain a body's height or more under it is left out (`push_terrain`), so the seabed has no navmesh, what stands
+  on it does (a sunken deck).
 - **Test levels** (`mw_exterior_bevy/src/level/nav.rs`, AI47b): `level:` scenes bake their own tiles at load from the
   level's static colliders (props and `collide: false` left out) through the same `nav.tiles` step: one region at the
   origin, humanoid only, no links, cached in `<store>/level-nav` keyed by the geometry digest; log `nav: level tiles N
@@ -35,7 +44,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
-  nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
+  nearest first; `TileState::Building`, not covered meanwhile; `ai.nav.rebuild.enabled` off = holes, on again = built). A disk that
+  doesn't answer (`NoTile::Later`) rests them for `retry_s`, `retries` times in a row; a damaged worldspace, a broken kept tile or an
+  agent with another tile size costs only itself. The loading screen and the door/save fade wait for the tiles near the arrival
+  (`sf_nav_bevy/src/arrival.rs`, hold `"nav"` in `RevealHolds`; `ai.nav.arrival.wait_m` 64, `max_wait_s` 5, 0 = never). A path that ends beside such a tile is "not yet":
   `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, an executor's `MoveTo` that stands there gets `NavMoveState::Waiting` (`sf_ai_bevy::nav_move_state`, the game's walks too; no stuck timer), and a change of a tile
   round the path's end or under the goal asks for another path at once; any other mesh change does so once per
   `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
