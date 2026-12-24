@@ -1188,17 +1188,17 @@ fn regrid(mut bodies: Query<(&mut ActionBody, &mut CellCoord, &mut Transform), W
 /// to the [`ArrivalSpot`]; `OpenMW` `Scene::playerMoved`, `scene.cpp:575`, commit 4e718b50); in
 /// the exterior, under the world's kill height (back to the last ground, else the arrival spot).
 /// A grounded frame costs one check; a falling one a world lookup and a comparison.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn guard_fall(
     mut commands: Commands,
     mut mode: ResMut<PlayerMode>,
     mut spot: ResMut<ArrivalSpot>,
     physics: Res<Physics>,
     active: Res<ActiveWorldspace>,
-    mut bodies: Query<(&mut ActionBody, Has<AwaitingGround>), With<PlayerBody>>,
+    mut bodies: Query<(&mut ActionBody, Option<&mut ActionCharacter>, Has<AwaitingGround>), With<PlayerBody>>,
 ) {
     let Some(entity) = mode.body else { return };
-    let Ok((mut body, waiting)) = bodies.get_mut(entity) else { return };
+    let Ok((mut body, mut character, waiting)) = bodies.get_mut(entity) else { return };
     let here = body.loco.render_position();
     if body.loco.grounded.is_some() {
         // Standing still leaves both unchanged.
@@ -1245,12 +1245,15 @@ fn guard_fall(
         }
     };
     let Some(back) = back else { return };
-    put_back(&mut commands, entity, &mut body, back);
+    put_back(&mut commands, entity, &mut body, character.as_deref_mut(), back);
 }
 
-/// The body to these feet and this yaw, held until the ground there is in ([`AwaitingGround`]).
-fn put_back(commands: &mut Commands, entity: Entity, body: &mut ActionBody, (feet, yaw): (WorldPos, f32)) {
+/// The body to these feet and this yaw, held until the ground there is in ([`AwaitingGround`]). The fall it was in costs nothing.
+fn put_back(commands: &mut Commands, entity: Entity, body: &mut ActionBody, character: Option<&mut ActionCharacter>, (feet, yaw): (WorldPos, f32)) {
     body.teleport(feet, yaw);
+    if let Some(character) = character {
+        character.state.body.forget_fall();
+    }
     body.frame_origin = from_grid(&to_grid(feet).0, &Transform::IDENTITY);
     commands.entity(entity).insert(AwaitingGround);
 }

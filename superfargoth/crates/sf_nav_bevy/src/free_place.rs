@@ -36,7 +36,15 @@ pub const FREE_PLACE_DROP_M: Def<f32> = def!(float "nav.free_place.drop_m" = 3.0
     .source(Source::Guess)
     .lifetime(Lifetime::Live);
 
-pub const TUNABLES: &[&dyn AnyDef] = &[&FREE_PLACE_LEAST_M, &FREE_PLACE_MOST_M, &FREE_PLACE_DROP_M];
+/// `nav.free_place.again_s`: [`FreePlaceSettings::again_s`].
+pub const FREE_PLACE_AGAIN_S: Def<f32> = def!(float "nav.free_place.again_s" = 60.0)
+    .range(0.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("A stuck body freed again within this time, near where it was put, goes back to where it came in")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live);
+
+pub const TUNABLES: &[&dyn AnyDef] = &[&FREE_PLACE_LEAST_M, &FREE_PLACE_MOST_M, &FREE_PLACE_DROP_M, &FREE_PLACE_AGAIN_S];
 
 /// Circles around the body, and points along them, this far apart, meters.
 // tunables: const (about a body's width)
@@ -50,11 +58,27 @@ pub struct FreePlaceSettings {
     pub least_m: f32,
     pub most_m: f32,
     pub drop_m: f32,
+    /// Real seconds; the host's matter, [`nearest_free_place`] does not read it.
+    pub again_s: f32,
+}
+
+/// What lies between the body and a place it may be put.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// An open way leads there ([`open_way`]).
+    Open,
+    /// Anything, walls too: for a body with no way out of where it is, a last resort.
+    Any,
 }
 
 impl Default for FreePlaceSettings {
     fn default() -> Self {
-        Self { least_m: FREE_PLACE_LEAST_M.default_value(), most_m: FREE_PLACE_MOST_M.default_value(), drop_m: FREE_PLACE_DROP_M.default_value() }
+        Self {
+            least_m: FREE_PLACE_LEAST_M.default_value(),
+            most_m: FREE_PLACE_MOST_M.default_value(),
+            drop_m: FREE_PLACE_DROP_M.default_value(),
+            again_s: FREE_PLACE_AGAIN_S.default_value(),
+        }
     }
 }
 
@@ -64,6 +88,7 @@ pub fn add(app: &mut App) {
     let _least = app.add_tunable(&FREE_PLACE_LEAST_M).bind_resource(|s: &mut FreePlaceSettings, v| s.least_m = v);
     let _most = app.add_tunable(&FREE_PLACE_MOST_M).bind_resource(|s: &mut FreePlaceSettings, v| s.most_m = v);
     let _drop = app.add_tunable(&FREE_PLACE_DROP_M).bind_resource(|s: &mut FreePlaceSettings, v| s.drop_m = v);
+    let _again = app.add_tunable(&FREE_PLACE_AGAIN_S).bind_resource(|s: &mut FreePlaceSettings, v| s.again_s = v);
 }
 
 /// The navmesh to ask, for one kind of body.
@@ -93,15 +118,16 @@ impl<P: GroundProbe + ?Sized> StuckBody<'_, P> {
     }
 }
 
-/// The nearest place [`FreePlaceSettings`] allows: on the navmesh where there is one near, with room for the body, on an open
-/// way from it ([`open_way`]). Places at the body's height come before lower ones.
+/// The nearest place [`FreePlaceSettings`] allows: on the navmesh where there is one near, with room for the body, and a
+/// [`Way`] to it. Places at the body's height come before lower ones.
 pub fn nearest_free_place<P: GroundProbe + ?Sized>(
     body: &StuckBody<'_, P>,
     space: &WorldspaceId,
     mesh: Option<WalkMesh<'_>>,
+    way: Way,
     settings: &FreePlaceSettings,
 ) -> Option<WorldPos> {
-    let FreePlaceSettings { least_m, most_m, drop_m } = *settings;
+    let FreePlaceSettings { least_m, most_m, drop_m, .. } = *settings;
     let step_up = body.params.step_up.max(ROOM_M);
     let on_mesh = |m: &WalkMesh<'_>, at: WorldPos, extent: Vec3| m.nav.nearest(&Location::new(space.clone(), at), m.class, extent, m.filter).map(|n| n.loc.pos);
     // A place whose mesh is not there (not baked, not loaded) is judged by its ground alone.
@@ -122,7 +148,7 @@ pub fn nearest_free_place<P: GroundProbe + ?Sized>(
                 let Some(at) = place.and_then(|p| ground_at(body.probe, p)) else { continue };
                 let away = body.feet.delta_f32(at);
                 let allowed = away.x.hypot(away.z) >= least_m - 1e-3 && away.y <= step_up && away.y >= -drop_m;
-                if allowed && body.fits(at) && open_way(body.probe, body.feet, at, body.params, drop_m) {
+                if allowed && body.fits(at) && (way == Way::Any || open_way(body.probe, body.feet, at, body.params, drop_m)) {
                     return Some(at);
                 }
             }
