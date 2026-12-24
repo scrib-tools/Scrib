@@ -23,6 +23,7 @@ use sf_ui_screens::{
 
 use crate::death::alive;
 use crate::hud::HUD;
+use crate::search::Searched;
 use crate::{people, usable};
 
 /// The records of the screens this module fills.
@@ -191,10 +192,13 @@ fn saves(folder: &Folder) -> impl Bundle + use<> {
 fn new_game(world: &mut World) {
     // A load asked for just before must not end in this game.
     abandon_session(world);
+    let seed = world.resource::<Searched>().next();
     if let Err(e) = apply_baseline(world) {
         error!("no new game: {e}");
         return;
     }
+    // The baseline's number is that of the first game.
+    world.resource_mut::<Searched>().seed = seed;
     // What no save holds.
     let left = [world.run_system_cached(usable::rest), world.run_system_cached(people::turn_back)];
     for e in left.into_iter().filter_map(Result::err) {

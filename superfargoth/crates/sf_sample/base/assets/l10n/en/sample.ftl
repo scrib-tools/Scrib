@@ -5,7 +5,13 @@ verb-snuff = Turn off
 verb-open = Open
 verb-close = Close
 verb-take = Pick up
+verb-search = Search
 put-down = Put down
+search-found = You found:
+search-nothing = There is nothing in it
+container-chest = Chest
+body-post = Broken post
+body-brute = Fallen brute
 hud-health = Health
 items-title = What you have
 items-about = Choose one to hold it, again to put it away
@@ -44,6 +50,7 @@ save-about-hours = Minutes played: { $played }, saved { $ago } h ago
 save-about-days = Minutes played: { $played }, saved { $ago } days ago
 item-stone = Stone
 item-plank = Plank
+item-pearl = Pearl
 theme-modern = Plain
 
 # What people say (records/people.ron): a line's `response` is its key here, a topic `x` is called `topic-x`.

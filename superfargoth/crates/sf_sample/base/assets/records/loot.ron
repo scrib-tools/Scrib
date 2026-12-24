@@ -1,0 +1,23 @@
+// Loot lists: what a container or a dead creature holds. One more list, or one more entry, is a record or a line here, or a
+// patch in a mod. All fields: superfargoth/docs/specs/rpg.md "Loot lists".
+// `pick`: One of the entries by `weight` (the rule if it is not named), All of them, or the Highest `level` (nobody here has one).
+// An entry gives an `item`, or draws from another `list`, `count: (from, to)` times. `nothing`: in how many of a hundred draws
+// there is nothing. `when`, on a list or an entry: conditions as in jobs.ron, of quest.<job>.stage, world.dead.<creature> and
+// player.item.<item> (how many one has).
+[
+  define(kind: "sf.rpg.loot", id: "sample/chest", value: (pick: All, entries: {
+    "pearls": (item: "sample/pearl", count: (2, 5)),
+    "oddment": (list: "sample/oddments"),
+  })),
+  define(kind: "sf.rpg.loot", id: "sample/oddments", value: (entries: {
+    "stone": (item: "sample/stone", weight: 3),
+    "plank": (item: "sample/plank"),
+  })),
+  define(kind: "sf.rpg.loot", id: "sample/post", value: (entries: { "plank": (item: "sample/plank") })),
+  // A second oddment while Ben waits for its end.
+  define(kind: "sf.rpg.loot", id: "sample/brute", value: (pick: All, entries: {
+    "pearls": (item: "sample/pearl", count: (1, 3)),
+    "oddment": (list: "sample/oddments"),
+    "more": (list: "sample/oddments", when: ["quest.brute.stage >= 10"]),
+  })),
+]
