@@ -36,7 +36,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_ui_bevy::ScreenStackRes;
 use sf_ui_bevy::motion::UiFeelEvent;
-use sf_ui_screens::{InventoryOutcome, ScreenSystems, SheetRowChosen};
+use sf_ui_screens::{InventoryOutcome, ScreenSystems, ListRowChosen};
 
 use crate::alchemy::percent;
 use crate::dialogue::{Rpg, gmst_text};
@@ -160,7 +160,7 @@ pub fn add(app: &mut App) {
         .add_message::<RepairEvent>()
         .add_message::<UiFeelEvent>()
         .add_message::<StatCommand>()
-        .add_message::<SheetRowChosen>()
+        .add_message::<ListRowChosen>()
         .configure_sets(Update, WindowWork::SelfRepair.run_if(at_work))
         .add_systems(
             Update,
@@ -181,7 +181,7 @@ fn at_work(
     session: Res<RepairSession>,
     stack: Option<Res<ScreenStackRes>>,
     mut asks: MessageReader<RepairOpen>,
-    mut chosen: MessageReader<SheetRowChosen>,
+    mut chosen: MessageReader<ListRowChosen>,
     mut requests: MessageReader<RepairRequest>,
 ) -> bool {
     let asked = came(&mut asks) | came(&mut chosen) | came(&mut requests);

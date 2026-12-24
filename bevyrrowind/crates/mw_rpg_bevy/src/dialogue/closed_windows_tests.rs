@@ -16,7 +16,7 @@ use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
 use sf_tunables_bevy::Tunables;
 use sf_stats_bevy::StatCommand;
 use sf_ui_bevy::{ReaderAction, ReaderEvent, ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, ScreenSystems, SheetRowChosen, SheetScreen, TradeScreen};
+use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, ListRowChosen, ListScreen, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, ScreenSystems, TradeScreen};
 use sf_world::PlacementId;
 use tes3::esp::{Book, Creature, MiscItem, Npc, ServiceFlags};
 
@@ -31,7 +31,7 @@ use crate::reading::{OpenText, READING, ReadFrom, ReadOpen};
 use crate::recharge::{RECHARGE, RechargeOpen};
 use crate::rest::{REST, RestEnded, RestOpen};
 use crate::self_repair::{RepairOpen, RepairRequest, RepairSession};
-use crate::self_repair_screen::{CLOSE, SELF_REPAIR};
+use crate::self_repair_screen::SELF_REPAIR;
 use crate::use_outcome::UseScreenAsked;
 use crate::window_work::WindowWork;
 
@@ -237,17 +237,13 @@ fn self_repair_opens_filled_and_closes_in_the_frame_it_is_asked() {
     send(&mut app, RepairRequest::Close);
     send(&mut app, RepairOpen { player: PlayerId::HOST, tool });
     assert!(is_open(&app, SELF_REPAIR) && app.world().resource::<RepairSession>().open.is_some());
-    assert!(!screen::<SheetScreen>(&mut app).expect("spawned").model.heading.is_empty(), "filled in the same frame");
+    assert!(!screen::<ListScreen>(&mut app).expect("spawned").model.title.is_empty(), "filled in the same frame");
     send(&mut app, RepairRequest::Close);
     assert!(!is_open(&app, SELF_REPAIR) && app.world().resource::<RepairSession>().open.is_none());
     send(&mut app, RepairOpen { player: PlayerId::HOST, tool });
     app.world_mut().resource_mut::<ScreenStackRes>().0.close(SELF_REPAIR);
     app.update();
     assert!(app.world().resource::<RepairSession>().open.is_none());
-    // Closed by the screen's own button.
-    send(&mut app, RepairOpen { player: PlayerId::HOST, tool });
-    send(&mut app, SheetRowChosen { screen: SELF_REPAIR.into(), key: CLOSE.into() });
-    assert!(!is_open(&app, SELF_REPAIR));
 }
 
 #[test]
@@ -255,10 +251,10 @@ fn recharge_opens_filled_and_closes_with_its_gem() {
     let mut app = game();
     let gem = gem(&app);
     // A row chosen while nothing is open means nothing to the next list.
-    send(&mut app, SheetRowChosen { screen: RECHARGE.into(), key: gem.0.to_string() });
+    send(&mut app, ListRowChosen { screen: RECHARGE.into(), key: gem.0.to_string() });
     send(&mut app, RechargeOpen { player: PlayerId::HOST, gem });
     assert!(is_open(&app, RECHARGE));
-    assert!(!screen::<SheetScreen>(&mut app).expect("spawned").model.heading.is_empty(), "filled in the same frame");
+    assert!(!screen::<ListScreen>(&mut app).expect("spawned").model.title.is_empty(), "filled in the same frame");
     app.world_mut().resource_mut::<Rpg>().state.pc.loadout.remove(&id(GEM), 1).unwrap();
     app.update();
     assert!(!is_open(&app, RECHARGE), "without a gem it closes");

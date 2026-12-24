@@ -16,7 +16,7 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTableRes};
 use sf_tunables_bevy::Tunables;
 use sf_ui_bevy::{ScreenStackRes, Toasts};
-use sf_ui_screens::{InventoryScreen, SheetRowChosen, SheetScreen, SheetScreenModel};
+use sf_ui_screens::{InventoryScreen, ListRowChosen, ListScreen, ListScreenModel};
 use tes3::esp::{Creature, MiscItem, MiscItemData};
 
 use crate::breakable::charge_left;
@@ -133,7 +133,7 @@ fn use_gem(app: &mut App, stack: StackId) {
 }
 
 fn choose(app: &mut App, item: StackId) {
-    app.world_mut().write_message(SheetRowChosen { screen: RECHARGE.into(), key: item.0.to_string() });
+    app.world_mut().write_message(ListRowChosen { screen: RECHARGE.into(), key: item.0.to_string() });
     frames(app);
 }
 
@@ -145,13 +145,13 @@ fn bare(s: &str) -> String {
     s.replace(['\u{2068}', '\u{2069}'], "")
 }
 
-fn model(app: &mut App) -> SheetScreenModel {
-    app.world_mut().query::<&SheetScreen>().single(app.world()).expect("the list").model.clone()
+fn model(app: &mut App) -> ListScreenModel {
+    app.world_mut().query::<&ListScreen>().single(app.world()).expect("the list").model.clone()
 }
 
 /// `(key, value)` of every row.
 fn rows(app: &mut App) -> Vec<(String, String)> {
-    model(app).columns.iter().flatten().flat_map(|s| &s.rows).map(|r| (r.key.clone(), bare(&r.value))).collect()
+    model(app).rows().map(|r| (r.key.clone(), bare(&r.value))).collect()
 }
 
 fn toasts(app: &App) -> Vec<String> {
@@ -174,9 +174,14 @@ fn a_gem_recharges_the_chosen_item_and_the_last_one_closes_the_list() {
     use_gem(&mut app, gem);
     assert_eq!(rows(&mut app), [(short.0.to_string(), "4 / 50".to_owned())], "neither the full ring nor the scroll");
     let shown = model(&mut app);
-    assert_eq!((shown.heading.as_str(), shown.columns[0][0].title.as_str()), ("Recharge an item", "Items short of charge"));
-    assert_eq!(bare(&shown.about), "Clear Gem with the soul of Pale Spirit, size 20. You have 2.");
-    assert!(shown.columns[0][0].rows[0].detail.contains("4 / 50"), "what its magic is: {}", shown.columns[0][0].rows[0].detail);
+    assert_eq!((shown.title.as_str(), shown.groups[0].title.as_str()), ("Recharge an item", "Items short of charge"));
+    let detail = &shown.groups[0].rows[0].detail;
+    let [charge, spent, effects] = detail.blocks.as_slice() else { panic!("{detail:?}") };
+    assert_eq!((charge.lines[0].name.as_str(), charge.lines[0].fraction), ("Charge", Some(4.0 / MAX)));
+    let spent = &spent.lines[0];
+    assert_eq!([&spent.name, &spent.about, &spent.value].map(|t| bare(t)), ["Clear Gem", "Soul of Pale Spirit, size 20", "2 left"]);
+    assert_eq!(effects.title, "Cast when used");
+    assert!(!effects.lines.is_empty(), "what its magic does");
 
     choose(&mut app, short);
     let first = told(&app).done[0].gained.expect("enough skill");
@@ -225,7 +230,7 @@ fn a_lasting_gem_comes_back_empty_and_no_item_gets_more_than_it_holds() {
     choose(&mut app, ring);
     assert_eq!((rings(&app), gems(&app, LASTING)), (vec![(1, MAX)], vec![(1, false), (1, true)]));
     let shown = model(&mut app);
-    assert!(is_open(&app) && shown.columns.is_empty() && shown.about.ends_with("None of your items is short of charge."), "{shown:?}");
+    assert!(is_open(&app) && shown.rows().next().is_none() && shown.empty == "None of your items is short of charge." && !shown.rest.blocks.is_empty(), "{shown:?}");
     // The bag changes underneath: the open list has it at once.
     let ring = give_ring(&mut app, 1, 0.0);
     frames(&mut app);
@@ -329,7 +334,7 @@ fn the_list_opens_over_the_bag_and_takes_the_pad() {
 
     tap(&mut app, GamepadButton::South);
     assert_eq!((told(&app).done.len(), gems(&app, GEM)), (1, vec![(2, true)]), "one press, one gem");
-    let lists = app.world_mut().query::<&SheetScreen>().iter(app.world()).count();
+    let lists = app.world_mut().query::<&ListScreen>().iter(app.world()).count();
     assert_eq!(lists, 1, "the bag underneath did not open another");
 
     tap(&mut app, GamepadButton::East);
