@@ -41,6 +41,7 @@ fn lab() -> App {
         .add_plugins(WeatherPlugin { book: Arc::clone(&setup.book), state: setup.state.clone() })
         .insert_resource(WeatherSite { climates: map.site_at(at), altitude: 0.0 })
         .insert_resource(map)
+        .init_resource::<sf_atmos_bevy::CloudWeatherMap>()
         .init_resource::<KitToast>()
         .insert_resource(ActiveKit { scene: format!("level-{LEVEL}"), kit: Kit::parse(&mw_base::GAME.text("levels/weather-lab.kit.ron")).expect("the kit parses") });
     super::add(&mut app);
@@ -80,7 +81,7 @@ fn every_travelling_weather_comes_over_the_start_camera() {
         assert!(covered, "{name} never covered the start camera");
         let text = super::now_text(app.world()).unwrap();
         assert!(text.contains(name.as_str()), "{text}");
-        let near = app.world().resource::<CurrentWeather>().frame.fog.height_density;
+        let near = app.world().resource::<CurrentWeather>().frame.fog.height.density;
         let (at, _) = super::here(app.world()).unwrap();
         let far = app.world().resource::<WorldWeatherMap>().map.sample(at).ch[row::FOG_DENSITY];
         assert!((near - far).abs() < 1e-4 + 0.01 * near, "{name}: fog here {near}, on the map {far}");

@@ -17,7 +17,7 @@ use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_sky_bevy::GameClock;
 use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_weather_bevy::sf_weather::chart::plain_name;
-use sf_weather_bevy::sf_weather::{ClimateDrawing, ClimateIx};
+use sf_weather_bevy::sf_weather::{ClimateDrawing, ClimateIx, WeatherBook};
 use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 use sf_world::WorldspaceId;
 
@@ -60,7 +60,12 @@ pub(super) fn add(app: &mut App) {
 /// The kinds of patch while weather travels: their rows and names.
 fn kinds(world: &World) -> Vec<(ClimateIx, String)> {
     let Some(records) = world.get_resource::<WeatherRecords>() else { return Vec::new() };
-    records.0.patch_rows().map(|r| (r, plain_name(records.0.climate_id(r)))).collect()
+    records.0.patch_rows().map(|r| (r, name_of(&records.0, r))).collect()
+}
+
+/// The weather a patch row brings, for people.
+fn name_of(book: &WeatherBook, row: ClimateIx) -> String {
+    plain_name(book.patch_preset(row).map_or_else(|| book.climate_id(row), |p| book.preset_id(p)))
 }
 
 fn here(world: &World) -> Option<(DVec2, f64)> {
@@ -85,7 +90,7 @@ fn now_text(world: &World) -> Option<String> {
     let site = world.get_resource::<WorldWeatherMap>()?.site_at(at);
     let over = state.site_under_patches(book, &site, at, now);
     for (row, w) in &over[site.len()..] {
-        let _ = write!(text, " {} {:.0} %", plain_name(book.climate_id(*row)), w * 100.0);
+        let _ = write!(text, " {} {:.0} %", name_of(book, *row), w * 100.0);
     }
     if over.len() == site.len() {
         text.push_str(" nothing that travels");
