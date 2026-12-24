@@ -427,9 +427,13 @@ pub(crate) fn compact_detail(commands: &mut Commands, detail: &Detail, stage: f3
 /// The detail panel as the container screen has it: room for a name of two lines and for the number of an item that has
 /// none, so that what stands below keeps its place from item to item.
 pub(crate) fn steady_detail(commands: &mut Commands, detail: &Detail) {
-    // A line of text is 1.2 times its size (Bevy's default line height).
-    commands.entity(detail.name).entry::<Node>().and_modify(|mut n| n.min_height = Val::Vh(NAME * 2.4));
-    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| n.min_height = Val::Vh(NUMBER * 1.2));
+    // A line of text is 1.2 times its size (Bevy's default line height). The name's room is a box around it: a least height on
+    // the text itself cuts larger text.
+    let room = Node { min_height: Val::Vh(NAME * 2.4), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
+    let room = commands.spawn((part("sf-carry-name-room"), room)).id();
+    commands.entity(detail.root).insert_children(1, &[room]);
+    commands.entity(room).add_child(detail.name);
+    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| (n.min_height, n.flex_shrink) = (Val::Vh(NUMBER * 1.2), 0.0));
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
