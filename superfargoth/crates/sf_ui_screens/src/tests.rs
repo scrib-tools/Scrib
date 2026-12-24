@@ -2401,7 +2401,7 @@ fn pause_menu_lists_windows_without_a_key_aside() {
     assert!(shown(&mut ui));
     let rest = pause_parts(&ui, root).entry(PauseChoice::Rest).unwrap();
     assert!(ui.class_of(rest).contains("aside"));
-    for _ in 0..PauseChoice::ALL.len() + 1 {
+    for _ in 0..=PauseChoice::ALL.len() {
         ui.tap(GamepadButton::DPadDown);
     }
     assert_eq!(ui.focus(), Some(rest));
