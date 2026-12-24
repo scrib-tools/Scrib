@@ -45,13 +45,12 @@ use mw_saves_bevy::menu::{DeferLoads, LoadChosen};
 use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
-use sf_records::RecordDb;
 use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyRequest};
 
 use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_ui::{MainMenuLook, UiRegistry};
+use sf_ui::MainMenuLook;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
@@ -66,14 +65,9 @@ pub const LOAD: &str = "load";
 pub const OPTIONS: &str = "options";
 pub const QUIT: &str = "quit";
 
-/// The game's record of the screen. TODO(ui data): with the other screens, in the builtin
-/// mod's data.
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "main_menu"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "main_menu" } }
-"#;
+/// The start has a front end, so a game can go back to it; dev runs have none.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct FrontEnd;
 
 /// The player's look of the menu, bound to `ui.main_menu.look`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,19 +79,26 @@ pub fn add(app: &mut App, open: bool) {
     if !open {
         return;
     }
-    let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() else { return };
-    registry.0.extend_screens(&screens());
+    if !app.world().contains_resource::<UiRegistryRes>() {
+        return;
+    }
     // Load's screen and its choices (the save menu and `pause_menu` register them too).
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
     app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
-    app.init_resource::<Look>();
+    app.insert_resource(FrontEnd).init_resource::<Look>();
     let _ = app.add_tunable(&sf_ui::MAIN_MENU_LOOK).bind_resource(|l: &mut Look, v| l.0 = MainMenuLook::from_id(v));
     crate::menu_backdrop::add(app);
     crate::menu_saves::add(app);
-    // The new-game baseline: the content's pristine state, before any world exists (New game).
+    // The new-game baseline: the content's pristine state, before any world exists (New game), with whom and what the
+    // skipped character generation hides: no frame may have run yet.
     // The save/load screen over the front end hands its Load choices back (`load_chosen`).
-    app.add_systems(OnEnter(AppPhase::Frontend), (sf_save_bevy::capture_baseline, open_main_menu, defer_loads).chain())
+    app.add_systems(OnEnter(AppPhase::Frontend), (
+        mw_rpg_bevy::dialogue::sync_overlay.run_if(resource_exists::<mw_rpg_bevy::dialogue::Rpg>),
+        sf_save_bevy::capture_baseline,
+        open_main_menu,
+        defer_loads,
+    ).chain())
         .add_systems(OnExit(AppPhase::Frontend), |mut commands: Commands| commands.remove_resource::<DeferLoads>())
         .add_systems(
             Update,
@@ -149,15 +150,6 @@ fn continue_checked(
             toasts.push(told);
         }
     }
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("main menu screen");
-    assert!(outcome.errors.is_empty(), "main menu screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// `OpenMW`'s art id of an entry (`mainmenu.cpp` `updateMenu`); Continue has none.
@@ -560,6 +552,46 @@ pub(crate) mod tests {
                 );
             extra(app);
         })
+    }
+
+    /// A new game has hidden whom the skipped character generation's last lines hide, with no frame before the menu.
+    #[test]
+    fn a_new_game_hides_whom_the_skipped_chargen_hides() {
+        use mw_rpg_bevy::dialogue::{GlobalScripts, Rpg};
+        use sf_records::RecordId;
+        use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, Npc, Reference};
+        const OFFICER: &str = "chargen captain";
+        let mut db = sf_records::RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        db.define(src, RecordId::new(OFFICER), Npc { id: OFFICER.into(), ..Default::default() }).unwrap();
+        let mut cell = Cell::default();
+        cell.references.insert((0, 1), Reference { mast_index: 0, refr_index: 1, id: OFFICER.into(), ..Reference::default() });
+        db.define(src, mw_records::keys::exterior((0, 0)), cell).unwrap();
+        let dial = Dialogue { id: "duties".into(), dialogue_type: DialogueType2::Topic, ..Dialogue::default() };
+        let mut info = DialogueInfo { id: "d1".into(), speaker_id: OFFICER.into(), script_text: "Disable".into(), ..DialogueInfo::default() };
+        info.data.speaker_rank = -1;
+        info.data.player_rank = -1;
+        db.define(src, mw_records::keys::info(&dial, &info), info).unwrap();
+        db.define(src, RecordId::new("duties"), dial).unwrap();
+        let mut rpg = Rpg::new(std::sync::Arc::new(db)).unwrap();
+        let scripts = GlobalScripts::new_game(&mut rpg);
+        rpg.skip_chargen();
+
+        let root = temp_root("chargen-hides");
+        let mut app = release_with(&root, |app| {
+            app.insert_resource(scripts).insert_resource(rpg);
+        });
+        let officer = mw_world::ids::placement_id("test", 1);
+        let hidden = |app: &App| app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap().is_disabled(officer);
+        assert!(hidden(&app));
+        // A game played and left, as after Main menu from the pause menu.
+        app.world().resource::<sf_world_bevy::WorldOverlay>().0.write().unwrap().set_disabled(officer, false);
+        choose(&mut app, NEW_GAME);
+        frames(&mut app, 2);
+        assert_eq!(phase(&app), AppPhase::Loading);
+        assert!(hidden(&app));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn fade_secs(app: &App) -> f32 {

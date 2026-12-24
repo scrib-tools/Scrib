@@ -406,58 +406,6 @@ fn an_investigation_walks_to_its_place_and_stands_there() {
     assert_eq!(app.world().get::<Walker>(e).unwrap().driver.arrival_count(), 0, "the wander stayed paused");
 }
 
-/// The tick before the counted system runs, and how many bodies it wrote since the start ([`count_body_writes`]).
-#[derive(Resource)]
-struct BodyWrites {
-    before: Tick,
-    writes: usize,
-}
-
-/// Counts how many bodies `system` writes, which runs after `from` and before `to` ([`body_writes`]).
-pub(super) fn count_body_writes<A, B, C>(app: &mut App, from: impl IntoSystemSet<A>, system: impl IntoSystemSet<B> + Copy, to: impl IntoSystemSet<C>) {
-    app.insert_resource(BodyWrites { before: Tick::new(0), writes: 0 }).add_systems(
-        FixedUpdate,
-        (
-            (|now: SystemChangeTick, mut seen: ResMut<BodyWrites>| seen.before = now.this_run()).after(from).before(system),
-            (|now: SystemChangeTick, bodies: Query<Ref<crate::performer::WalkerBody>>, mut seen: ResMut<BodyWrites>| {
-                let written = bodies.iter().filter(|b| b.last_changed().is_newer_than(seen.before, now.this_run())).count();
-                seen.writes += written;
-            })
-                .after(system)
-                .before(to),
-        ),
-    );
-}
-
-pub(super) fn body_writes(app: &App) -> usize {
-    app.world().resource::<BodyWrites>().writes
-}
-
-/// Who stands where its investigation led asked the navmesh when it came to stand, not every tick; and no body is written
-/// while what its directive asks of it stays, neither the stander's nor a wanderer's.
-#[test]
-fn who_stands_at_an_investigation_asks_and_writes_nothing() {
-    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives, HostSystems::Activity));
-    let asked = |app: &App, e| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
-    let (wanderer, _) = spawn(&mut app, 2, vec![]);
-    let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
-    for _ in 0..(20 * HZ) {
-        app.update();
-    }
-    assert!(body_writes(&app) > 0 && asked(&app, e) > 60, "its walk is a write and asks as it goes: {} asked", asked(&app, e));
-    let (writes_0, asked_0, at) = (body_writes(&app), asked(&app, e), position(&app, e));
-    for _ in 0..100 {
-        app.update();
-    }
-    assert!(planar(position(&app, e), at) < 0.01, "it stands");
-    assert_eq!((asked(&app, e) - asked_0, body_writes(&app) - writes_0), (0, 0), "asked and written while it stands");
-    assert_eq!(asked(&app, wanderer), 0, "who goes nowhere asks nothing here");
-
-    app.world_mut().resource_mut::<NavMeshes>().set_changed();
-    app.update();
-    assert_eq!(asked(&app, e) - asked_0, 1, "the tiles changed: asked again");
-}
-
 /// A witness's walk to a guard as `sf_crime_bevy::walk_report` gives it (an `Investigate` of source `Reaction` and origin
 /// `crime.report`, and an [`AiHurry`]), in the middle of the actor's wander: its body gets within reach faster than it
 /// walks and stands there; taken back, it wanders on around its old home.
@@ -526,6 +474,58 @@ fn a_crime_report_is_walked_in_a_hurry_and_then_the_wander_goes_on() {
     assert!(wanders(&app) >= before + 2, "{} wander arrivals after the report, {before} before", wanders(&app));
     let radius = app.world().get::<Walker>(e).unwrap().driver.planner.wander.distance;
     assert!(far_late <= radius + 1.0, "wanders {far_late} m from its home (radius {radius})");
+}
+
+/// The tick before the counted system runs, and how many bodies it wrote since the start ([`count_body_writes`]).
+#[derive(Resource)]
+struct BodyWrites {
+    before: Tick,
+    writes: usize,
+}
+
+/// Counts how many bodies `system` writes, which runs after `from` and before `to` ([`body_writes`]).
+pub(super) fn count_body_writes<A, B, C>(app: &mut App, from: impl IntoSystemSet<A>, system: impl IntoSystemSet<B> + Copy, to: impl IntoSystemSet<C>) {
+    app.insert_resource(BodyWrites { before: Tick::new(0), writes: 0 }).add_systems(
+        FixedUpdate,
+        (
+            (|now: SystemChangeTick, mut seen: ResMut<BodyWrites>| seen.before = now.this_run()).after(from).before(system),
+            (|now: SystemChangeTick, bodies: Query<Ref<crate::performer::WalkerBody>>, mut seen: ResMut<BodyWrites>| {
+                let written = bodies.iter().filter(|b| b.last_changed().is_newer_than(seen.before, now.this_run())).count();
+                seen.writes += written;
+            })
+                .after(system)
+                .before(to),
+        ),
+    );
+}
+
+pub(super) fn body_writes(app: &App) -> usize {
+    app.world().resource::<BodyWrites>().writes
+}
+
+/// Who stands where its investigation led asked the navmesh when it came to stand, not every tick; and no body is written
+/// while what its directive asks of it stays, neither the stander's nor a wanderer's.
+#[test]
+fn who_stands_at_an_investigation_asks_and_writes_nothing() {
+    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives, HostSystems::Activity));
+    let asked = |app: &App, e| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
+    let (wanderer, _) = spawn(&mut app, 2, vec![]);
+    let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
+    for _ in 0..(20 * HZ) {
+        app.update();
+    }
+    assert!(body_writes(&app) > 0 && asked(&app, e) > 60, "its walk is a write and asks as it goes: {} asked", asked(&app, e));
+    let (writes_0, asked_0, at) = (body_writes(&app), asked(&app, e), position(&app, e));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert!(planar(position(&app, e), at) < 0.01, "it stands");
+    assert_eq!((asked(&app, e) - asked_0, body_writes(&app) - writes_0), (0, 0), "asked and written while it stands");
+    assert_eq!(asked(&app, wanderer), 0, "who goes nowhere asks nothing here");
+
+    app.world_mut().resource_mut::<NavMeshes>().set_changed();
+    app.update();
+    assert_eq!(asked(&app, e) - asked_0, 1, "the tiles changed: asked again");
 }
 
 /// The tile under somebody who stands where its investigation led goes and comes back: it asks each time, stops being

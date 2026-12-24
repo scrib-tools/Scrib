@@ -7,6 +7,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
 use sf_controller::ProbeQuery;
 use sf_coords::WorldPos;
 use sf_ids::PlayerKey;
+use sf_interaction_bevy::aim::{Facing, by_facing};
 use sf_interaction_bevy::sf_interaction::data::Vocabulary;
 use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, UserKey};
 use sf_interaction_bevy::{
@@ -96,18 +97,6 @@ pub(crate) fn rest(lights: Res<Lights>, doors: Res<Doors>, mut lit: MessageWrite
     shut.write_batch(doors.iter().map(|(placement, _)| DoorRest { placement, open: false, sign: 1 }));
 }
 
-/// How well `u`, now at `place`, can be used from here, and its nearest point; `None` out of reach or not in front.
-fn score(u: &Usable, place: &Frame, body: &ActionBody, feel: &Feel) -> Option<(f32, Vec3)> {
-    let ground = WorldPos::ORIGIN.delta_f32(body.loco.position);
-    let chest = ground + Vec3::Y * (0.5 * feel.height);
-    let nearest = place.translation + place.rotation * (place.rotation.inverse() * (chest - place.translation)).clamp(u.min, u.max);
-    let to = nearest - ground.with_y(nearest.y.clamp(ground.y, ground.y + feel.height));
-    let gap = (to.length() - feel.radius).max(0.0);
-    let facing = sf_controller::forward(body.loco.motion.yaw);
-    let angle = to.with_y(0.0).try_normalize().map_or(0.0, |d| facing.angle_between(d));
-    (gap <= feel.use_reach && angle <= feel.use_angle.to_radians()).then(|| (angle.cos() / (1.0 + gap), nearest))
-}
-
 /// What each player faces within reach, and their key: the engine's focus picks among them.
 #[allow(clippy::too_many_arguments)] // system parameters
 fn aim(
@@ -131,6 +120,14 @@ fn aim(
             let hit = world.and_then(|w| w.probe(Layer::STATIC).cast(&ProbeQuery::ray(chest, dir, to.length())));
             hit.is_none_or(|(body, _)| Some(body) == u.body)
         };
+        let who = Facing {
+            feet: body.loco.position,
+            height: feel.height,
+            radius: feel.radius,
+            forward: sf_controller::forward(body.loco.motion.yaw),
+            reach: feel.use_reach,
+            angle: feel.use_angle.to_radians(),
+        };
         let command = &character.command;
         let key = Button {
             down: command.held(ActionClass::Interact),
@@ -140,7 +137,7 @@ fn aim(
         let faced = usables.0.iter().filter_map(|u| {
             // A door is where its leaf is.
             let place = doors.get(u.placement).map_or(u.frame, Door::leaf);
-            score(u, &place, body, &feel).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s))
+            by_facing(&who, &place, u.min, u.max).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s))
         });
         candidates.write(FocusCandidates {
             player: user.user,

@@ -130,7 +130,7 @@ impl Plugin for GroundcoverGamePlugin {
         app.add_plugins((GroundcoverPlugin, TerrainGroundPlugin, BladesPlugin))
             .insert_resource(GroundcoverInputs { off: false, table })
             .add_systems(Startup, setup)
-            .add_systems(Update, (poll_build, load_models, press_demand))
+            .add_systems(Update, ((poll_build, load_models).run_if(still_building), press_demand))
             // After the batches and blade fields spawn (both `Drive` sets), before visibility: never a frame on a stale layer.
             .add_systems(
                 PostUpdate,
@@ -398,6 +398,11 @@ pub fn setup(
         Ok(Built { source, ground, report, styles, keys: data.model_keys() })
     });
     commands.insert_resource(GroundcoverBuild(task));
+}
+
+/// The groundcover's data is being built or its models still load: never again once all are there.
+fn still_building(build: Option<Res<GroundcoverBuild>>, loading: Option<Res<GroundcoverLoading>>) -> bool {
+    build.is_some() || loading.is_some_and(|l| !l.logged)
 }
 
 /// `Update`: once the [`GroundcoverBuild`] task finished, inserts what it built (or logs its error) and removes it.
@@ -953,6 +958,22 @@ mod tests {
         world.spawn(GroundcoverViewer);
         world.run_system_once(press_demand).unwrap();
         assert!(!world.resource::<sf_surface_bevy::TrailDemand>().press, "off");
+    }
+
+    /// The build and the model loads are looked after until all are there, never again.
+    #[test]
+    fn a_finished_groundcover_is_left_alone() {
+        let mut world = World::new();
+        let works = |world: &mut World| world.run_system_cached(still_building).unwrap();
+        assert!(!works(&mut world), "--off groundcover");
+        world.insert_resource(GroundcoverInputs { off: false, table: Some(table()) });
+        world.run_system_once(setup).unwrap();
+        assert!(works(&mut world), "the build runs");
+        world.remove_resource::<GroundcoverBuild>();
+        world.insert_resource(GroundcoverLoading::default());
+        assert!(works(&mut world), "models load");
+        world.resource_mut::<GroundcoverLoading>().logged = true;
+        assert!(!works(&mut world), "all there");
     }
 
     #[test]

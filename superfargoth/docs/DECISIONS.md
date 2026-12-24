@@ -2490,3 +2490,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-23 (decided by the agents, owner to confirm) A default button the profile does not name gives way to the same input saved on a conflicting action, and is not saved.
 - 2026-12-23 (decided by the agents, owner to confirm) An item's impact sound is the drop sound of its kind; limbs and whatever touches them make no impact sound; an item's own surface record counts before its class.
 - 2026-12-23 (decided by the agents, owner to confirm) After the first start the game starts itself again instead of opening the menu in the same run (`specs/setup.md`).
+- 2026-12-23 (decided by the agents, owner to confirm) The scripted test player writes the world in two places only, a jump and a death by rule; its verbs only read it.
+- 2026-12-23 (decided by the agents, owner to confirm) The sneak eye stands above the crosshair; whoever sees the player counts at any distance (a witness to a theft), the Sneak skill keeps its own distance.
+- 2026-12-23 (decided by the agents, owner to confirm) The game may start while the far field, the map and the solved waters are still being prepared; none of them is needed to play.

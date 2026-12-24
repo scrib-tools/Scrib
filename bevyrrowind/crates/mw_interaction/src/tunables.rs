@@ -351,8 +351,8 @@ const fn density(d: Def<f32>) -> Def<f32> {
     cutting(d.range(10.0, 10_000.0))
 }
 
-/// The solid densities table of the Engineering Toolbox website (wood, clay, glass).
-const DENSITY_SOURCE: Source = Source::Reference("Engineering ToolBox, densities of solids (softwood ~500, clay ~2000, glass ~2500)");
+/// The solid densities table of the Engineering Toolbox website (wood, clay, glass, iron).
+const DENSITY_SOURCE: Source = Source::Reference("Engineering ToolBox, densities of solids (softwood ~500, clay ~2000, glass ~2500, iron ~7850)");
 
 /// `mw.interact.debris.piece_m`: the length a debris strip aims for along a face's longer side.
 pub const DEBRIS_PIECE_M: Def<f32> = cutting(def!(float "mw.interact.debris.piece_m" = 0.25)
@@ -383,6 +383,8 @@ pub const MATERIAL_GLASS_WALL_M: Def<f32> = wall(def!(float "mw.interact.materia
     .help("Debris: thickness of broken glass shards"));
 pub const MATERIAL_CLOTH_WALL_M: Def<f32> = wall(def!(float "mw.interact.material.cloth.wall_m" = 0.004)
     .help("Debris: thickness of a torn sack's scraps"));
+pub const MATERIAL_METAL_WALL_M: Def<f32> = wall(def!(float "mw.interact.material.metal.wall_m" = 0.004)
+    .help("Debris: thickness of a broken barrel's hoops"));
 pub const MATERIAL_WOOD_DENSITY: Def<f32> = density(def!(float "mw.interact.material.wood.density_kg_m3" = 500.0)
     .source(DENSITY_SOURCE)
     .help("Debris mass: density of wood, kg/m^3"));
@@ -395,6 +397,9 @@ pub const MATERIAL_GLASS_DENSITY: Def<f32> = density(def!(float "mw.interact.mat
 pub const MATERIAL_CLOTH_DENSITY: Def<f32> = density(def!(float "mw.interact.material.cloth.density_kg_m3" = 300.0)
     .source(Source::Guess)
     .help("Debris mass: density of woven cloth with its air (not the fibre's ~1500), kg/m^3"));
+pub const MATERIAL_METAL_DENSITY: Def<f32> = density(def!(float "mw.interact.material.metal.density_kg_m3" = 7850.0)
+    .source(DENSITY_SOURCE)
+    .help("Debris mass: density of iron, kg/m^3"));
 
 /// A breakable material's flat debris colour, sRGB 0-1: the pieces of an object whose own surface
 /// was not captured (no live visuals, no bounds yet).
@@ -414,6 +419,8 @@ pub const MATERIAL_GLASS_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.
     .help("Debris: flat sRGB colour of glass shards when the object's own surface was not captured"));
 pub const MATERIAL_CLOTH_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.interact.material.cloth.debris_rgb" = [0.60, 0.54, 0.42])
     .help("Debris: flat sRGB colour of sack scraps when the object's own surface was not captured"));
+pub const MATERIAL_METAL_DEBRIS_RGB: Def<[f32; 3]> = debris_rgb(def!(float3 "mw.interact.material.metal.debris_rgb" = [0.20, 0.19, 0.18])
+    .help("Debris: flat sRGB colour of hoops"));
 
 /// Every material tunable and the [`crate::material::MaterialParams`] value it sets (the shell binds
 /// them in a loop; `MaterialParams::default` reads the declarations through it).
@@ -511,14 +518,17 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MATERIAL_CLAY_WALL_M,
     &MATERIAL_GLASS_WALL_M,
     &MATERIAL_CLOTH_WALL_M,
+    &MATERIAL_METAL_WALL_M,
     &MATERIAL_WOOD_DENSITY,
     &MATERIAL_CLAY_DENSITY,
     &MATERIAL_GLASS_DENSITY,
     &MATERIAL_CLOTH_DENSITY,
+    &MATERIAL_METAL_DENSITY,
     &MATERIAL_WOOD_DEBRIS_RGB,
     &MATERIAL_CLAY_DEBRIS_RGB,
     &MATERIAL_GLASS_DEBRIS_RGB,
     &MATERIAL_CLOTH_DEBRIS_RGB,
+    &MATERIAL_METAL_DEBRIS_RGB,
 ];
 
 /// The values [`crate::defs::def_for`] reads, as plain fields (the shell binds them from
@@ -760,6 +770,8 @@ pub struct DebrisParams {
     pub glass: ShellMaterial,
     /// [`MATERIAL_CLOTH_WALL_M`], [`MATERIAL_CLOTH_DENSITY`].
     pub cloth: ShellMaterial,
+    /// [`MATERIAL_METAL_WALL_M`], [`MATERIAL_METAL_DENSITY`].
+    pub metal: ShellMaterial,
 }
 
 impl DebrisParams {
@@ -772,6 +784,7 @@ impl DebrisParams {
             P::Clay => self.clay,
             P::Glass => self.glass,
             P::Cloth => self.cloth,
+            P::Metal => self.metal,
         }
     }
 }
@@ -791,6 +804,7 @@ impl Default for DebrisParams {
             clay: m(&MATERIAL_CLAY_WALL_M, &MATERIAL_CLAY_DENSITY, &MATERIAL_CLAY_DEBRIS_RGB),
             glass: m(&MATERIAL_GLASS_WALL_M, &MATERIAL_GLASS_DENSITY, &MATERIAL_GLASS_DEBRIS_RGB),
             cloth: m(&MATERIAL_CLOTH_WALL_M, &MATERIAL_CLOTH_DENSITY, &MATERIAL_CLOTH_DEBRIS_RGB),
+            metal: m(&MATERIAL_METAL_WALL_M, &MATERIAL_METAL_DENSITY, &MATERIAL_METAL_DEBRIS_RGB),
         }
     }
 }

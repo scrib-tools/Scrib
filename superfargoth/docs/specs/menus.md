@@ -147,6 +147,8 @@ right above the version text, only while Continue is focused and `save.thumbnail
 - A "new game" video (adapter hook) plays in `Loading` for New game, skippable, before the world fades in.
 - Loading screen (`LoadingScreen`, `Layer::Modal`): a splash image from the adapter's list (random pick), a
   progress bar from the streaming burst's resident/requested counts, an optional hint line (Fluent keys).
+  The black between places (`FadeTransition::z`) lies under it while it stands, and over every UI otherwise (BG-536); no
+  menu opens behind it.
 
 *As built (I1):* `sf_app_bevy::BootHolds` (named holds; none: Boot ends after `PostStartup` as before, else in the
 `PostUpdate` the last is released). `sf.intro_videos` is a framework built-in (`sf_ui::IntroVideos`, page

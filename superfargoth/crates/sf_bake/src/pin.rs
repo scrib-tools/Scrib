@@ -39,12 +39,12 @@ impl Baker {
         products: Arc<Manifest>,
         store: Store,
     ) -> &mut Self {
-        self.pins.push(Pin { steps: steps.into_iter().map(Into::into).collect(), products, store });
+        self.pins.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(Pin { steps: steps.into_iter().map(Into::into).collect(), products, store }));
         self
     }
 
-    fn pin_of(&self, step: &str) -> Option<&Pin> {
-        self.pins.iter().rev().find(|pin| pin.steps.contains(step))
+    fn pin_of(&self, step: &str) -> Option<Arc<Pin>> {
+        self.pins.read().unwrap_or_else(PoisonError::into_inner).iter().rev().find(|pin| pin.steps.contains(step)).cloned()
     }
 
     /// A pinned product's digest; `None` for a step that isn't pinned.

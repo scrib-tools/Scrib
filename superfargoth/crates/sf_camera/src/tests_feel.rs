@@ -301,3 +301,16 @@ fn the_step_passes_a_planted_foot_without_a_corner() {
     let (left, right) = out[390..].iter().fold((0.0f32, 0.0f32), |(l, r), o| (l.max(o.roll), r.min(o.roll)));
     assert!((high - p.step).abs() < 0.02 * p.step && (left - p.step_angle).abs() < 0.02 * p.step_angle && (left + right).abs() < 0.02 * p.step_angle, "{high} {left} {right}");
 }
+
+/// `camera.fp.feel.travel` takes away what walking and running do to the view, and nothing of a landing or of the sprint's width.
+#[test]
+fn a_calm_run_still_lands_and_widens() {
+    use crate::feel::TRAVEL;
+    let with = |travel: f32| FeelParams::from_values(|d| if d.name() == TRAVEL.name() { travel } else { d.default_value() });
+    let (still, full) = (with(0.0), with(1.0));
+    let run = FeelInput { velocity: Vec3::new(2.0, 0.0, 5.0), turn_rate: 1.0, sprinting: false, events: FeelEvents { landing: 0.0, stride: Some(Stride { phase: 0.4, side: 1.0, share: 0.5 }) } };
+    let (rig, out) = play(&run, &run, &still, 60, 1.0 / 60.0);
+    assert_eq!((out, rig.widening()), (FeelOffset::default(), 0.0));
+    assert_ne!(play(&run, &run, &full, 60, 1.0 / 60.0).1, FeelOffset::default());
+    assert_eq!((still.dip.to_bits(), still.widen.to_bits()), (full.dip.to_bits(), full.widen.to_bits()));
+}

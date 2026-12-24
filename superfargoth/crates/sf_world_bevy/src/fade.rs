@@ -122,6 +122,10 @@ pub enum FadePhase {
 /// traveler's transform propagates before the readiness checks trust it.
 const MIN_HOLD_FRAMES: u32 = 3;
 
+/// The black's own layer: over every other UI (HUD, menus, debug text).
+// tunables: const (a draw order, not a quantity)
+pub const FADE_Z: i32 = i32::MAX;
+
 /// The fade state and settings.
 #[derive(Resource, Debug)]
 pub struct FadeTransition {
@@ -132,6 +136,9 @@ pub struct FadeTransition {
     /// Half size of the square around the arrival whose content cells must
     /// be spawned, meters.
     pub ready_margin_m: f32,
+    /// The black's global z-index, [`FADE_Z`] unless the app lowers it: a loading screen that covers a
+    /// long hold puts the black under itself while it stands. Followed by a black already on screen.
+    pub z: i32,
     phase: FadePhase,
     /// Fade-out and fade-in seconds of the running transition ([`Self::time_next_travel`]; `None`: `fade_secs`).
     timing: Option<(f32, f32)>,
@@ -158,6 +165,7 @@ impl Default for FadeTransition {
             fade_secs: 0.3,
             max_hold_secs: 10.0,
             ready_margin_m: 16.0,
+            z: FADE_Z,
             phase: FadePhase::Idle,
             timing: None,
             next_timing: None,
@@ -452,7 +460,7 @@ pub(crate) fn run_fade(
 /// Shows the fade: spawns the full-window node over the traveling camera's
 /// view (the default UI camera when the traveler isn't one), sets its
 /// opacity, removes it when the transition ends.
-pub(crate) fn fade_overlay(mut commands: Commands, mut fade: ResMut<FadeTransition>, mut nodes: Query<&mut BackgroundColor>) {
+pub(crate) fn fade_overlay(mut commands: Commands, mut fade: ResMut<FadeTransition>, mut nodes: Query<(&mut BackgroundColor, &mut GlobalZIndex)>) {
     let color = Color::srgba(0.0, 0.0, 0.0, fade.alpha());
     match (fade.is_active(), fade.overlay) {
         (true, None) => {
@@ -466,8 +474,7 @@ pub(crate) fn fade_overlay(mut commands: Commands, mut fade: ResMut<FadeTransiti
                     ..Node::default()
                 },
                 BackgroundColor(color),
-                // Over every other UI (HUD, menus, debug text).
-                GlobalZIndex(i32::MAX),
+                GlobalZIndex(fade.z),
             ));
             if let Some(camera) = fade.camera {
                 e.insert(UiTargetCamera(camera));
@@ -475,8 +482,9 @@ pub(crate) fn fade_overlay(mut commands: Commands, mut fade: ResMut<FadeTransiti
             fade.overlay = Some(e.id());
         }
         (true, Some(entity)) => {
-            if let Ok(mut bg) = nodes.get_mut(entity) {
+            if let Ok((mut bg, mut z)) = nodes.get_mut(entity) {
                 bg.0 = color;
+                z.set_if_neq(GlobalZIndex(fade.z));
             }
         }
         (false, Some(entity)) => {

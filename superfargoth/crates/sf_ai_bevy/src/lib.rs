@@ -86,6 +86,7 @@ pub mod perception;
 pub mod personal_space;
 #[cfg(feature = "debug")]
 mod perception_gizmos;
+mod rest;
 pub mod schedule;
 pub mod sight;
 pub mod slots;
@@ -112,7 +113,7 @@ pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
 pub use combat::{AttackAnswers, AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
 pub use flight::{AiFlight, AiFlightConfig, FLIGHT_TUNABLES};
-pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiFoe, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES};
+pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiFoe, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES, end_fight};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
@@ -204,6 +205,8 @@ mod light_tests;
 mod link_cross_tests;
 #[cfg(test)]
 mod logical_tests;
+#[cfg(test)]
+mod rest_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(all(test, feature = "debug"))]

@@ -53,7 +53,7 @@ use sf_ids::ActorKey;
 use sf_nav::{AgentClassId, DEFAULT_EXTENT, DoorState, NavBackend, QueryFilter, RouteRules, TraverseTimes, WorldGraph};
 use sf_nav_bevy::{NavCorridor, NavMeshes};
 use sf_tunables_bevy::TunablesAppExt;
-use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::{LinkId, Location, PlacementId, WorldspaceId};
 
 use crate::actor_index::ActorIndex;
@@ -107,6 +107,9 @@ pub const COVER_SPACING_M: Def<f32> = cover_def(def!(float "ai.shelter.cover_spa
     .range(0.4, 3.0)
     .unit(Unit::Meters)
     .help("Closest two shelterers' covered spots may be"));
+
+/// The shelter tunables (the game catalog lists them).
+pub const SHELTER_TUNABLES: &[&dyn AnyDef] = &[&PUBLIC_MAX_S, &COVER_SEARCH_M, &COVER_STEP_M, &COVER_RAYS, &ROOF_MAX_H_M, &COVER_SPACING_M];
 
 /// The covered-spot search (module docs), bound from the `ai.shelter.cover_*` tunables.
 #[derive(Clone, Copy, Debug, PartialEq)]

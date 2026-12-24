@@ -586,3 +586,22 @@ fn a_rest_step_is_the_full_step_of_a_wait_and_nothing_else() {
     let rests = |ws: &WorldState| waits.clone().step_rest(f.root, ws, &f.lib, 0.01).is_some();
     assert!(!rests(&f.state), "its precondition fell away");
 }
+
+#[test]
+fn a_walk_that_waits_for_its_way_is_not_stuck_until_it_may_go_on() {
+    let mut ops = Operators::new();
+    let ids = register_move_operators(&mut ops);
+    let cfg = ExecConfig::default();
+    let kind = OperatorKind::MoveTo { goal: loc(20.0, 0.0, 0.0), gait: ExecGait::Walk, speed: 2.0 };
+    let mut exec = OperatorExec::new(ids.move_to, kind);
+    let mut step = |nav| exec.step(&ctx_at(5.0, 0.0, 0.0, 0.5, nav), &cfg).operator.unwrap().status;
+    // Nearly stuck when the wait begins, and the wait is far longer than the limit.
+    for _ in 0..5 {
+        assert_eq!(step(NavMoveState::Following), OperatorStatus::Running);
+    }
+    for _ in 0..100 {
+        assert_eq!(step(NavMoveState::Waiting), OperatorStatus::Running);
+    }
+    let left = (0..20).take_while(|_| step(NavMoveState::Following) == OperatorStatus::Running).count();
+    assert_eq!(left, 5, "the whole limit again, no more");
+}

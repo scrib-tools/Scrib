@@ -3,8 +3,9 @@
 
 use sf_nav::{
     DEFAULT_EXTENT, Goal, GridBackend, GridCell, GridConfig, JobState, NavBackend, PathJob, PathQuery, PathStatus, PolyFlags, QueryFilter, SliceBudget, TileKey,
+    ClassTiling, RegionFrame, RingLayout, TileState,
 };
-use sf_nav_bevy::NavMeshes;
+use sf_nav_bevy::{BakedNavRing, NavMeshes};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 
 use super::*;
@@ -66,6 +67,50 @@ fn a_walk_that_cannot_arrive_fails_at_once() {
     run_activity(&mut app, NPC, "t.glow");
     assert!(until(&mut app, 5, |app| !results(app).is_empty()), "{}", doing_now(&app, npc));
     assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(_))]), "{:?}", results(&app));
+}
+
+/// The table of tiles round the lane's: all there, but the next one along Z is `next`.
+fn next_tile(app: &mut App, next: TileState) {
+    if !app.world().contains_resource::<BakedNavRing>() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = RingLayout {
+            classes: vec![ClassTiling { class: mw_bake::nav::HUMANOID, tile_size: 40.0 }],
+            regions: std::collections::BTreeMap::new(),
+            default_regions: vec![RegionFrame { region: 0, origin: home() }],
+        };
+        let store = sf_bake::Store::open(dir.path()).unwrap();
+        app.insert_resource(BakedNavRing::new(store, Arc::default(), layout, None));
+    }
+    let mut ring = app.world_mut().resource_mut::<BakedNavRing>();
+    for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
+        let state = if (x, z) == (0, 1) { next } else { TileState::Resident };
+        ring.ring_mut().settle(TileKey { ws: nav_ws(), class: mw_bake::nav::HUMANOID, region: 0, x, z }, state);
+    }
+}
+
+/// The same walk while a tile beside its end is being built: it waits. A build that fails ends the walk as if the tile had
+/// never been there; one that never ends, the time an activity has to get there.
+#[test]
+fn a_walk_that_ends_at_a_tile_being_built_waits_for_it() {
+    for fails in [true, false] {
+        let (mut app, _) = room(THINGS);
+        lane(&mut app);
+        next_tile(&mut app, TileState::Building);
+        if !fails {
+            app.world_mut().resource_mut::<InteractionSettings>().0.activity_way_max_s = 20.0;
+        }
+        super::super::mannerism_tests::light(&mut app, "t_brazier", 900, Vec3::new(0.0, 0.0, 7.0));
+        let npc = sitter(&mut app, NPC, Vec3::new(-1.0, 0.0, 0.0));
+        app.update();
+        run_activity(&mut app, NPC, "t.glow");
+        assert!(!until(&mut app, 15, |app| !results(app).is_empty()), "{:?}", results(&app));
+        assert!(app.world().get::<sf_nav_bevy::NavCorridor>(npc).unwrap().awaits_tiles());
+        if fails {
+            next_tile(&mut app, TileState::Failed);
+        }
+        assert!(until(&mut app, 8, |app| !results(app).is_empty()), "{}", doing_now(&app, npc));
+        assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(_))]), "{:?}", results(&app));
+    }
 }
 
 /// The baked navmesh of real Balmora, `tiles` tiles round `at`. `None` without an install or a bake.

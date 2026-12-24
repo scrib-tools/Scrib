@@ -13,7 +13,8 @@
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root 'target\debug\bevyrrowind.exe'
+# `SCRIB_DEV_EXE`: a copy of an earlier dev build (with its bevy_dylib beside it), so it can be played while the next one compiles.
+$exe = if ($env:SCRIB_DEV_EXE) { $env:SCRIB_DEV_EXE } else { Join-Path $root 'target\debug\bevyrrowind.exe' }
 if (-not (Test-Path $exe)) { throw "no dev build at $exe" }
 # The DLLs `cargo run` would put on PATH: Rust std (sysroot bin) and bevy_dylib (deps).
 $sysroot = (& rustc --print sysroot).Trim()

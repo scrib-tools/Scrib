@@ -196,6 +196,8 @@ pub enum NavMoveState {
     Following,
     Arrived,
     Failed,
+    /// The way ends for now where navmesh is still being built: standing there is no lack of progress.
+    Waiting,
 }
 
 /// Per-tick kinematic and navigation context fed into [`OperatorExec::step`] and [`PlanRunner`].
@@ -347,6 +349,11 @@ impl MoveToState {
                 PathState::Failed(PathFailure::NoPath),
             ),
             NavMoveState::Arrived => stop_output(op, OperatorStatus::Succeeded, PathState::None),
+            NavMoveState::Waiting => {
+                self.best_dist = self.best_dist.min(dist);
+                self.no_progress_s = 0.0;
+                self.running_output(op, ctx.nav)
+            }
             NavMoveState::Idle | NavMoveState::Pending | NavMoveState::Following => {
                 if ctx.nav == NavMoveState::Idle && dist <= cfg.arrive_dist_m {
                     return stop_output(op, OperatorStatus::Succeeded, PathState::None);

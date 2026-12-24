@@ -16,16 +16,19 @@
 //! - **Hint**: while the first load compiles the known pipelines behind this screen
 //!   (`sf_world_bevy::RevealGate::precompiling`, pipeline-warmup.md W7), Fluent `loading-shaders`
 //!   with the count left; empty otherwise (a later slice adds tips as Fluent keys).
+//! - **Over the black**: a save's load is held by the fade between places, whose black lies over every other UI; while this
+//!   screen stands it lies under it ([`black_under`], BG-536). The screen goes with the end of that hold (`phase::loading_done`),
+//!   and the world then comes out of the black.
 
 use bevy::prelude::*;
 use sf_app_bevy::AppPhase;
 use sf_audio_bevy::sf_audio::{Bus, DuckRule, DuckTrigger, FADE_S};
 use sf_audio_bevy::{AudioDucking, AudioSystems};
 use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, in_state};
-use sf_ui_screens::{LoadingModel, LoadingScreen, ScreenSystems};
+use sf_ui_screens::{LoadingModel, LoadingScreen, ScreenSystems, loading_z};
 use sf_world::{Level, RequestKind};
 use sf_ui_bevy::UiLocalizer;
-use sf_world_bevy::{ActiveWorldspace, RevealGate, Streaming};
+use sf_world_bevy::{ActiveWorldspace, FADE_Z, FadeTransition, RevealGate, Streaming, StreamingSystems};
 
 /// Image extensions the asset server decodes for a splash.
 const IMAGE_EXTENSIONS: [&str; 4] = ["tga", "dds", "bmp", "png"];
@@ -39,7 +42,16 @@ pub fn add(app: &mut App, open: bool) {
         return;
     }
     app.add_systems(OnEnter(AppPhase::Loading), open_loading_screen)
-        .add_systems(Update, (feed_progress.run_if(in_state(AppPhase::Loading)).before(ScreenSystems::Sync), hush.before(AudioSystems)));
+        .add_systems(Update, (feed_progress.run_if(in_state(AppPhase::Loading)).before(ScreenSystems::Sync), hush.before(AudioSystems), black_under.before(StreamingSystems::Transition)));
+}
+
+/// The fade's black under the loading screen while it stands, over everything again in the frame it goes.
+fn black_under(screens: Query<(), With<LoadingScreen>>, fade: Option<ResMut<FadeTransition>>) {
+    let Some(mut fade) = fade else { return };
+    let z = if screens.is_empty() { FADE_Z } else { loading_z() - 1 };
+    if fade.z != z {
+        fade.z = z;
+    }
 }
 
 /// The mixer hold that is on while the loading screen covers the world.
@@ -299,6 +311,25 @@ mod tests {
             app.update();
         }
         assert_eq!(app.world().resource::<AudioDucking>().0.rules().len(), 1, "one rule, however many loads");
+    }
+
+    /// BG-536: the black of a save's load lies under the loading screen, and over everything once the screen is gone.
+    #[test]
+    fn the_black_between_places_lies_under_the_loading_screen() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AppPhasePlugin { after_boot: AppPhase::Frontend })).init_resource::<FadeTransition>();
+        add(&mut app, true);
+        app.update();
+        app.update();
+        let z = |app: &App| app.world().resource::<FadeTransition>().z;
+        for _ in 0..2 {
+            assert_eq!(z(&app), FADE_Z, "over the main menu");
+            go(&mut app, AppPhase::Loading);
+            assert!(z(&app) < loading_z() && z(&app) > sf_ui_bevy::screen_z(sf_ui::Layer::Menu, 0), "under the picture, over the menus");
+            go(&mut app, AppPhase::InGame);
+            assert_eq!(z(&app), FADE_Z, "a door's black covers everything");
+            go(&mut app, AppPhase::Frontend);
+        }
     }
 
     /// A reduced app (no install, no streaming): the screen is up through `Loading` and gone in

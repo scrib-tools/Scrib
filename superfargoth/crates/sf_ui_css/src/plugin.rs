@@ -24,6 +24,7 @@ use sf_ui_bevy::{
 };
 
 use crate::compose::{ComposedSheet, Composition, LayerKind, asset_url};
+use crate::rest;
 
 /// Asset source of the generated root sheet (in memory).
 pub const ROOT_SOURCE: &str = "sf_ui";
@@ -109,7 +110,8 @@ impl Plugin for UiCssPlugin {
             app.add_plugins(FallbackFontPlugin);
         }
         app.add_systems(Startup, load_fallback_fonts)
-            .add_systems(Update, take_fallback_fonts);
+            .add_systems(Update, take_fallback_fonts.run_if(resource_exists::<FallbackFontFolder>));
+        rest::rest_flair(app);
         // A part the player moved keeps its place whatever a sheet writes.
         app.configure_sets(PostUpdate, (HudPlaceSystems, UiTextSizeSystems).after(StyleSystems::ApplyComputedProperties));
         app.init_resource::<UiCssSheets>()
@@ -120,7 +122,10 @@ impl Plugin for UiCssPlugin {
             .init_resource::<UiRegistryRes>()
             .add_systems(
                 Update,
-                (compose_root, attribute_errors, (style_roots, apply_classes))
+                (
+                    (compose_root, attribute_errors).chain().run_if(rest::sheets_moved),
+                    (style_roots, apply_classes).run_if(rest::nodes_moved),
+                )
                     .chain()
                     .in_set(UiCssSystems),
             );
@@ -223,6 +228,11 @@ impl UiCssState {
         self.composed.as_ref()
     }
 
+    /// The roots lack the classes or the `input` attribute they should have.
+    pub(crate) fn roots_stale(&self, mode: InputMode) -> bool {
+        self.roots_dirty || self.input != input_value(mode)
+    }
+
     /// Classes every screen root carries: preset, theme, accessibility flags.
     pub fn root_classes(&self) -> &[String] {
         &self.root_classes
@@ -286,7 +296,7 @@ fn load_strict(server: &AssetServer, path: &str) -> Handle<StyleSheet> {
 
 /// Rebuilds the root sheet when its inputs change; the asset server reloads it and flair
 /// restyles every subtree that uses it (live theme, preset and mod-set swaps).
-fn compose_root(
+pub(crate) fn compose_root(
     sheets: Res<UiCssSheets>,
     settings: Res<UiSettings>,
     registry: Res<UiRegistryRes>,
@@ -344,22 +354,25 @@ fn compose_root(
 
 /// The folder being loaded ([`FALLBACK_FONT_DIR`]).
 #[derive(Resource)]
-struct FallbackFontFolder(Handle<LoadedFolder>);
+pub(crate) struct FallbackFontFolder(Handle<LoadedFolder>);
 
 fn load_fallback_fonts(mut commands: Commands, server: Res<AssetServer>) {
     let folder = server.load_folder(asset_url(CONTENT_SOURCE, FALLBACK_FONT_DIR));
     commands.insert_resource(FallbackFontFolder(folder));
 }
 
-/// The folder's fonts become the [`FallbackFonts`], after those the game set itself.
-fn take_fallback_fonts(
-    folder: Option<Res<FallbackFontFolder>>,
+/// The folder's fonts become the [`FallbackFonts`], after those the game set itself. A folder that failed is not asked again.
+pub(crate) fn take_fallback_fonts(
+    folder: Res<FallbackFontFolder>,
     folders: Res<Assets<LoadedFolder>>,
     server: Res<AssetServer>,
     mut fonts: ResMut<FallbackFonts>,
     mut commands: Commands,
 ) {
-    let Some(loaded) = folder.and_then(|f| folders.get(&f.0)) else {
+    let Some(loaded) = folders.get(&folder.0) else {
+        if server.load_state(&folder.0).is_failed() {
+            commands.remove_resource::<FallbackFontFolder>();
+        }
         return;
     };
     let mut found: Vec<_> = loaded
@@ -373,7 +386,7 @@ fn take_fallback_fonts(
 }
 
 /// Load failures of probe sheets become [`CssIssue`]s for their owners; a clean (re)load clears them.
-fn attribute_errors(
+pub(crate) fn attribute_errors(
     mut failed: MessageReader<AssetLoadFailedEvent<StyleSheet>>,
     mut events: MessageReader<AssetEvent<StyleSheet>>,
     mut state: ResMut<UiCssState>,
@@ -439,7 +452,7 @@ fn attribute_errors(
 /// ([`UiStyleRoot`]) may exist before the sheet does (spawned at startup): it gets the sheet
 /// whenever it lacks the current one.
 #[allow(clippy::type_complexity)]
-fn style_roots(
+pub(crate) fn style_roots(
     state: Res<UiCssState>,
     mut roots: Query<&mut Styled, Added<UiScreenRoot>>,
     mut overlays: Query<&mut Styled, (With<UiStyleRoot>, Without<UiScreenRoot>)>,
@@ -465,7 +478,7 @@ fn input_value(mode: InputMode) -> &'static str {
 /// `UiClass` → flair's `ClassList`; screen roots also get the root classes and `input=kbm|gamepad`
 /// (focus visuals per device are CSS: `[input=gamepad] button:focus { .. }`).
 #[allow(clippy::type_complexity)]
-fn apply_classes(
+pub(crate) fn apply_classes(
     mut commands: Commands,
     mode: Res<InputMode>,
     mut state: ResMut<UiCssState>,
@@ -476,7 +489,7 @@ fn apply_classes(
     roots: Query<(Entity, Option<&UiClass>), With<UiScreenRoot>>,
 ) {
     let input = input_value(*mode);
-    let roots_changed = state.roots_dirty || state.input != input;
+    let roots_changed = state.roots_stale(*mode);
     if roots_changed {
         state.roots_dirty = false;
         state.input = input;

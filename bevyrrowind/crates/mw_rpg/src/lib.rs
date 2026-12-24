@@ -25,6 +25,7 @@ mod rules;
 mod runner;
 mod script_ai;
 mod script_host;
+pub mod script_pose;
 mod script_stats;
 mod repair;
 pub mod self_repair;
@@ -46,8 +47,8 @@ pub use db::{
     DialogueLoadError, INFO_REFUSAL, JournalStage, LINK_RULES, MwDialogue, MwJournalDb, MwQuest, response_id,
 };
 pub use disposition::{
-    DispositionExtras, DispositionInput, PlayerFaction, derived_disposition, derived_disposition_unclamped,
-    disposition_input, faction_reaction, faction_standing,
+    DispositionExtras, DispositionInput, PlayerFaction, PlayerStanding, derived_disposition, derived_disposition_unclamped,
+    disposition_input, faction_reaction, faction_standing, player_standing,
 };
 pub use equip::{
     MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, give_outfit, record_outfit, slot_table, worn_items,
@@ -69,6 +70,7 @@ pub use activation::{ActivationFlags, UseRule, UseVerb};
 pub use api::{Checkpoint, CrimeCall, GameOp, GameRun, GameView, MwWorld, ScriptVar};
 pub use runner::{MwResultRunner, MwResults, ResultReport, ResultState, WorldEnv};
 pub use script_ai::{AiPush, MwAi, NoAi};
+pub use script_pose::ScriptPose;
 pub use script_host::{ScriptHost, ScriptReport, ScriptReports};
 pub use services::{
     BarterPriceIn, BarterTerms, EffectiveValueIn, FollowerPricing, HaggleIn, HaggleOut, PartyTerms, RULE_BARTER_HAGGLE,

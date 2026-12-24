@@ -1,0 +1,17 @@
+// Sun shadows while the sun turns (BG-522; scene `level-sun-turn`, check SH-53). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Turning sun",
+  sections: [
+    ( name: "Shadow edges", rows: [
+      Ab( id: "anchor", label: "Shadow texels turn about", tunable: "shadow.sun.anchor", a: ( value: "false", label: "the world's origin (now)" ), b: ( value: "true", label: "the camera (new)" ) ),
+      Slider( id: "step", label: "The sun turns by this much at once (0: smoothly)", tunable: "shadow.sun.step_deg", min: 0, max: 0.2, step: 0.01, unit: "deg" ),
+    ]),
+  ],
+  checks: [
+    ( id: "SH-53", look_for: "stand still and watch the posts' shadows on the ground; with the new setting move the slider from 0.1 to 0.02 and to 0", questions: [
+      "With the camera setting and 0, do the shadows glide without jumps?",
+      "Are their edges calm, or do they still crawl or look jagged?",
+      "Which slider value looks best to you?",
+    ]),
+  ],
+)

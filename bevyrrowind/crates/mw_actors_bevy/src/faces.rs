@@ -101,7 +101,7 @@ struct NoFace;
 
 pub fn add(app: &mut App, vfs: Arc<Vfs>) {
     app.insert_resource(MwFaces { vfs, cache: HashMap::new(), talking: false })
-        .add_systems(Update, (attach_faces, talk_key.run_if(not(resource_exists::<NoTalkKey>)), drive_faces).chain());
+        .add_systems(Update, (attach_faces, drive_faces).chain()); // `talk_key`: with the other developer keys (`actors`)
 }
 
 /// Next pause before a blink: 2-8 s (xorshift per face).
@@ -150,15 +150,15 @@ fn head_model(characters: &Characters, character: &Character) -> Option<VfsPath>
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn talk_key(keys: Res<ButtonInput<KeyCode>>, mut faces: ResMut<MwFaces>) {
-    if keys.just_pressed(KeyCode::KeyY) {
+pub(crate) fn talk_key(keys: Res<ButtonInput<KeyCode>>, off: Option<Res<NoTalkKey>>, mut faces: ResMut<MwFaces>) {
+    if off.is_none() && keys.just_pressed(KeyCode::KeyY) {
         faces.talking = !faces.talking;
         info!("faces: talk key (scaffold) {}", if faces.talking { "on: every NPC talks" } else { "off" });
     }
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn drive_faces(time: Res<Time>, faces: Res<MwFaces>, mut q: Query<(&mut FaceState, &mut MorphCurvePlayer, Option<&Talking>)>) {
+pub(crate) fn drive_faces(time: Res<Time>, faces: Res<MwFaces>, mut q: Query<(&mut FaceState, &mut MorphCurvePlayer, Option<&Talking>)>) {
     let dt = time.delta_secs();
     for (mut st, mut player, talking) in &mut q {
         let t = st.step(dt, talking.map(|t| t.0), faces.talking);

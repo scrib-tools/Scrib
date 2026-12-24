@@ -83,7 +83,7 @@ impl Plugin for LockMarkerPlugin {
             .add_systems(Startup, spawn_marker)
             .add_systems(
                 PostUpdate,
-                (follow_template, style_marker.run_if(resource_changed::<LockMarkerStyle>), place_marker)
+                (follow_template, style_marker.run_if(resource_changed::<LockMarkerStyle>), place_marker.run_if(crate::rest::marker_awake))
                     .chain()
                     .after(TransformSystems::Propagate)
                     .after(CameraUpdateSystems)
@@ -157,7 +157,7 @@ type MarkerQuery = (Entity, &'static mut Node, &'static mut Visibility, Option<&
 
 /// Each frame: the marker on the first player camera's locked target, or hidden (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn place_marker(
+pub(crate) fn place_marker(
     mut commands: Commands,
     style: Res<LockMarkerStyle>,
     // cameras: all (the player's, by its component)

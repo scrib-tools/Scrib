@@ -149,7 +149,7 @@ pub struct AiLogical {
     /// window edge: their schedule edges), in step order; cleared by the next step, taken by concern
     /// discovery (`AI21`).
     edges: Vec<ActorKey>,
-    /// Counts every change of who is stored ([`Self::revision`]).
+    /// Counts every change of who is stored ([`Self::revision`], [`HeldBodies`] looks again then).
     revision: u64,
 }
 
@@ -571,6 +571,25 @@ impl AiTimeSkips {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiLogicalBody;
 
+/// When a body's marker or key came, counted: with the store's own count, whether the held bodies must be looked at again.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub(crate) struct HeldBodies(u64);
+
+impl HeldBodies {
+    /// What the bodies' places in the store depend on; the same twice = nobody entered or left it.
+    fn seen(self, store: &AiLogical) -> (u64, u64) {
+        (self.0, store.revision)
+    }
+}
+
+fn body_marked(_: On<Insert<AiLogicalBody>>, mut held: ResMut<HeldBodies>) {
+    held.0 += 1;
+}
+
+fn body_keyed(_: On<Insert<AiActor>>, mut held: ResMut<HeldBodies>) {
+    held.0 += 1;
+}
+
 /// The promotion queue ([`PromoteQueue`]) and the hold's request buffer, reused every tick.
 #[derive(Resource, Debug, Default)]
 pub struct AiPromoteQueue {
@@ -606,6 +625,8 @@ pub struct AiLogicalStats {
     pub waiting: usize,
     pub tried: u32,
     pub placed: usize,
+    /// Whether the held bodies were looked at this tick (at rest they are not).
+    pub walked: bool,
     /// Microseconds of the promote call (`None` with timings off).
     pub promote_us: Option<f32>,
 }
@@ -658,6 +679,9 @@ impl Plugin for AiLogicalPlugin {
             .init_resource::<AiDirectives>()
             .init_resource::<AiLogicalStats>()
             .init_resource::<AiPromoteSettings>()
+            .init_resource::<HeldBodies>()
+            .add_observer(body_marked)
+            .add_observer(body_keyed)
             .insert_resource(AiPromoteQueue { timings: self.timings, ..AiPromoteQueue::default() })
             .configure_sets(
                 FixedUpdate,
@@ -669,7 +693,7 @@ impl Plugin for AiLogicalPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (hold_logical.in_set(AiLogicalSystems::Hold), release_bodies.in_set(AiLogicalSystems::Cleanup)),
+                (hold_logical.in_set(AiLogicalSystems::Hold), release_bodies.in_set(AiLogicalSystems::Cleanup).run_if(bodies_moved)),
             );
         add_promote_tunables(app);
         crate::schedule::add(app);
@@ -885,15 +909,25 @@ fn tick_seconds(fixed: Option<&Time<Fixed>>) -> f32 {
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn hold_logical(
+pub(crate) fn hold_logical(
     alloc: Option<Res<AllocState>>,
-    store: Res<AiLogical>,
+    (store, held): (Res<AiLogical>, Res<HeldBodies>),
     mut queue: ResMut<AiPromoteQueue>,
     mut stats: ResMut<AiLogicalStats>,
     mut bodies: Query<(Entity, &AiActor, Option<&mut AiTier>), With<AiLogicalBody>>,
     mut commands: Commands,
+    mut last: Local<Option<(u64, u64)>>,
 ) {
     let AiPromoteQueue { queue, requests, .. } = &mut *queue;
+    *stats = AiLogicalStats { states: store.len(), queued: queue.len(), ..AiLogicalStats::default() };
+    // The bodies are walked only when one came or went, a grant moved, or one waits to be placed (its distance is read
+    // each tick).
+    let seen = Some(held.seen(&store));
+    let same = std::mem::replace(&mut *last, seen) == seen;
+    if same && requests.is_empty() && queue.is_empty() && !alloc.as_ref().is_some_and(|a| a.moved()) {
+        return;
+    }
+    stats.walked = true;
     requests.clear();
     for (entity, actor, tier) in &mut bodies {
         let key = actor.0;
@@ -917,11 +951,17 @@ fn hold_logical(
         requests.push(PromoteRequest { actor: key, to, nearest_player_m, pin });
     }
     queue.sync(requests);
-    *stats = AiLogicalStats { states: store.len(), queued: queue.len(), ..AiLogicalStats::default() };
+    stats.queued = queue.len();
+}
+
+/// Somebody entered or left the store, or a body its marker, since the last tick.
+fn bodies_moved(store: Res<AiLogical>, held: Res<HeldBodies>, mut last: Local<Option<(u64, u64)>>) -> bool {
+    let seen = Some(held.seen(&store));
+    std::mem::replace(&mut *last, seen) != seen
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn release_bodies(
+pub(crate) fn release_bodies(
     alloc: (Option<Res<AllocState>>, Option<Res<AiAllocSettings>>, Option<Res<AiAllocStats>>),
     fixed: Option<Res<Time<Fixed>>>,
     store: Res<AiLogical>,

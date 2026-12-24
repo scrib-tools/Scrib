@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4525,
-    "T": 1175,
-    "C": 2635,
-    "?": 715
+    "rows": 4558,
+    "T": 1173,
+    "C": 2667,
+    "?": 718
   },
   "crates": {
     "bevyrrowind": {
@@ -102,7 +102,7 @@
       ]
     },
     "mw_bake": {
-      "T": 20,
+      "T": 19,
       "?": 9,
       "C": 29,
       "tunables": [
@@ -124,8 +124,7 @@
         "src/nav.rs DOOR_HALF_DEPTH",
         "src/nav.rs HEIGHT_BUDGET",
         "src/nav.rs MESH_BUDGET",
-        "src/nav.rs TERRAIN_SPACING",
-        "src/world.rs LAYER_ARRAY_SIZE"
+        "src/nav.rs TERRAIN_SPACING"
       ]
     },
     "mw_boot_bevy": {
@@ -292,7 +291,7 @@
     "mw_interaction": {
       "T": 0,
       "?": 2,
-      "C": 18,
+      "C": 19,
       "tunables": []
     },
     "mw_interaction_bevy": {
@@ -361,6 +360,12 @@
         "src/lib.rs SHAPE_RAY_TOLERANCE_M",
         "src/lib.rs STEP_M"
       ]
+    },
+    "mw_playtest_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
     },
     "mw_records": {
       "T": 0,
@@ -766,7 +771,7 @@
     "sf_bake": {
       "T": 0,
       "?": 2,
-      "C": 9,
+      "C": 10,
       "tunables": []
     },
     "sf_bigworld": {
@@ -1114,6 +1119,12 @@
       "C": 14,
       "tunables": []
     },
+    "sf_held_page_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
+    },
     "sf_ids": {
       "T": 1,
       "?": 4,
@@ -1125,7 +1136,7 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 134,
+      "C": 135,
       "tunables": []
     },
     "sf_interaction_bevy": {
@@ -1143,7 +1154,7 @@
     "sf_lod": {
       "T": 12,
       "?": 3,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/build.rs FarBakeSettings.light_merge",
         "src/cluster.rs SimplifySettings.color_weight",
@@ -1195,7 +1206,7 @@
     "sf_model": {
       "T": 20,
       "?": 4,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/cook.rs CookSettings.base_error",
         "src/cook.rs CookSettings.color_weight",
@@ -1242,7 +1253,7 @@
     "sf_nav_bevy": {
       "T": 0,
       "?": 8,
-      "C": 4,
+      "C": 5,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1347,13 +1358,13 @@
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 13,
+      "C": 17,
       "tunables": []
     },
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 8,
+      "C": 12,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1444,7 +1455,7 @@
     "sf_rpg": {
       "T": 0,
       "?": 0,
-      "C": 18,
+      "C": 20,
       "tunables": []
     },
     "sf_rpg_ui": {
@@ -1494,7 +1505,7 @@
     "sf_scene": {
       "T": 8,
       "?": 5,
-      "C": 18,
+      "C": 19,
       "tunables": [
         "src/bake.rs SceneSettings.casts_shadow",
         "src/bake.rs SceneSettings.layers",
@@ -1756,7 +1767,7 @@
     "sf_terrain": {
       "T": 18,
       "?": 10,
-      "C": 24,
+      "C": 26,
       "tunables": [
         "src/bake.rs TerrainBakeConfig.fill_height",
         "src/bake.rs TerrainBakeConfig.min_top_level",
@@ -1779,7 +1790,7 @@
       ]
     },
     "sf_terrain_bevy": {
-      "T": 31,
+      "T": 30,
       "?": 6,
       "C": 94,
       "tunables": [
@@ -1787,7 +1798,6 @@
         "src/far_map.rs FAR_MAP_TEXEL",
         "src/far_map.rs REFRESH_AGE",
         "src/far_map.rs REFRESH_COS",
-        "src/lib.rs DEFAULT_LAYER_BUDGET",
         "src/lib.rs SHIFT_SETTLE_FRAMES",
         "src/lib.rs SLACK_M",
         "src/lib.rs TerrainSettings.blend_depth",
@@ -1919,8 +1929,8 @@
     },
     "sf_ui_screens": {
       "T": 6,
-      "?": 13,
-      "C": 60,
+      "?": 16,
+      "C": 61,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
@@ -1968,7 +1978,7 @@
     "sf_water": {
       "T": 37,
       "?": 39,
-      "C": 115,
+      "C": 124,
       "tunables": [
         "src/lib.rs TWIN_RESOLUTION",
         "src/records.rs WaterOptics.refraction_strength",
@@ -2154,7 +2164,7 @@
     "sf_world_bevy": {
       "T": 23,
       "?": 3,
-      "C": 10,
+      "C": 11,
       "tunables": [
         "src/debug.rs StreamingDebug.rings",
         "src/fade.rs FadeTransition.fade_secs",

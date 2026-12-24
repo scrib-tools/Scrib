@@ -3,6 +3,7 @@
 //! dominant. Two halves that do not touch are factorised side by side, then the rows of the line between them, which
 //! first take what they need from the halves, each row on its own. Each row's arithmetic is the same whatever the pool.
 
+use std::cell::RefCell;
 use std::ops::Range;
 
 use rayon::prelude::*;
@@ -33,6 +34,22 @@ struct Part {
     rows: Range<usize>,
     /// Two parts that do not touch, at the start of `rows`.
     halves: Option<Box<[Part; 2]>>,
+}
+
+thread_local! {
+    /// The row being worked on, spread over all columns: one a thread for the life of the pool, all zero between two rows
+    /// (each row takes out what it put in).
+    static WORK: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Runs `f` with this thread's row of `n` zeros. `f` hands nothing out to the pool: another piece of work could then start here.
+fn with_work<T>(n: usize, f: impl FnOnce(&mut [f64]) -> T) -> T {
+    WORK.with_borrow_mut(|work| {
+        if work.len() < n {
+            work.resize(n, 0.0);
+        }
+        f(&mut work[..n])
+    })
 }
 
 /// The factors, by rows of the pattern.
@@ -135,15 +152,16 @@ impl Pattern {
     fn part(&self, rows: Rows<'_>, part: &Part, values: Values<'_>) {
         let (start, n) = (part.rows.start, self.order.len());
         let Some(halves) = &part.halves else {
-            let mut work = vec![0.0; n];
             let (none, mut own) = self.split(values, start, start);
-            let mut rest = self.split(Values { upper: &mut *own.upper, lower: &mut *own.lower, diagonal: &mut *own.diagonal }, start, start).1;
-            for i in part.rows.clone() {
-                let (row, after) = self.split(rest, i, i + 1);
-                self.begin(rows, i, start, start, &none, row, &mut work);
-                rest = after;
-            }
-            return self.finish(part.rows.clone(), &mut own, &mut work);
+            return with_work(n, |work| {
+                let mut rest = self.split(Values { upper: &mut *own.upper, lower: &mut *own.lower, diagonal: &mut *own.diagonal }, start, start).1;
+                for i in part.rows.clone() {
+                    let (row, after) = self.split(rest, i, i + 1);
+                    self.begin(rows, i, start, start, &none, row, work);
+                    rest = after;
+                }
+                self.finish(part.rows.clone(), &mut own, work);
+            });
         };
         let line = halves[1].rows.end;
         let (done, mut own) = self.split(values, start, line);
@@ -159,8 +177,8 @@ impl Pattern {
             each.push((i, row));
             rest = after;
         }
-        each.into_par_iter().with_min_len(ROWS).for_each_init(|| vec![0.0; n], |work, (i, row)| self.begin(rows, i, start, line, &done, row, work));
-        self.finish(line..part.rows.end, &mut own, &mut vec![0.0; n]);
+        each.into_par_iter().with_min_len(ROWS).for_each(|(i, row)| with_work(n, |work| self.begin(rows, i, start, line, &done, row, work)));
+        with_work(n, |work| self.finish(line..part.rows.end, &mut own, work));
     }
 
     /// Row `i` with the rows `start..line`, which are `done`, taken out of it; what is left of it stays in `row`.
