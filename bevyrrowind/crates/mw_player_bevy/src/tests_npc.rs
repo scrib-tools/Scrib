@@ -628,6 +628,42 @@ fn a_fighter_killed_on_the_run_keeps_nothing_of_its_flight() {
     assert_eq!(w.resource::<sf_nav_bevy::NavQueries>().published().count(), 0, "no path reply left");
 }
 
+/// Killed while it holds an attack token: the token is back before the body is [`Dead`], and the corpse keeps nothing that
+/// would keep the fight's systems awake.
+#[test]
+fn a_fighter_killed_with_a_token_gives_it_back_and_leaves_no_fight_behind() {
+    use sf_ai_bevy::{AiCombat, AiEngaged, AiFoe, AiPin};
+    use sf_combat_bevy::npc::{NpcEngage, NpcSteer, TokenLedger};
+    let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+    tests_sparring::light1_only(&mut app, 1.0);
+    let npc = walker(&mut app, player, 1.2);
+    app.world_mut().entity_mut(npc).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(!strike(&mut app, npc, 1, 6).is_empty(), "the player's hit");
+    let holders = |app: &App| app.world().resource::<TokenLedger>().book.pools.values().map(|p| p.holders.len()).sum::<usize>();
+    assert!((0..240).any(|_| {
+        frames(&mut app, 1);
+        holders(&app) > 0
+    }), "it asks for its attack");
+    let w = app.world_mut();
+    assert!(w.get::<AiEngaged>(npc).is_some() && w.get::<AiFoe>(npc).is_some() && w.get::<AiPin>(npc).is_some(), "in a fight");
+    w.get_mut::<Combatant>(npc).unwrap().fighter.vitals.health.cur = 0.0;
+    w.write_message(CombatantDied { who: npc, killer: None });
+    assert!((0..30).any(|_| {
+        frames(&mut app, 1);
+        app.world().get::<Dead>(npc).is_some()
+    }), "a corpse");
+    assert_eq!(holders(&app), 0, "its token is back");
+    frames(&mut app, 30);
+    let w = app.world();
+    let left = [w.get::<AiEngaged>(npc).is_some(), w.get::<AiFoe>(npc).is_some(), w.get::<AiPin>(npc).is_some(), w.get::<NpcEngage>(npc).is_some(), w.get::<NpcSteer>(npc).is_some()];
+    assert_eq!(left, [false; 5], "engaged, foe, pin, engage, steer");
+    assert!(w.get::<AiCombat>(npc).is_some() && w.get::<ActionBody>(npc).is_none(), "whom it fought stays, its body goes");
+    let ledger = w.resource::<TokenLedger>();
+    assert!(ledger.requests.is_empty() && ledger.releases.is_empty() && holders(&app) == 0, "{ledger:?}");
+}
+
 // --- Creature fighters (C6f) ---------------------------------------------------------------------
 
 /// A creature rig on the biped fixture: one walk clip (1.4 m/s, 1 s) under the full-body slot, played as each of

@@ -107,6 +107,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
   Out of arrows, or its target within 3 m for 1.5 s (`mw.combat.ranged.npc.melee_{m,s}`): `feel_crowd` and `arm_fighters` put the launcher
   away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
+- **Combat at rest**: with nobody fighting, locked, shooting or struck only `gate` and `step` of `sf_combat_bevy` run; one condition per
+  group (`sf_combat_bevy/src/rest.rs`). A new input of a resting system belongs in its group's condition.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
