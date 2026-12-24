@@ -15,7 +15,7 @@ use sf_records::RecordId;
 use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
-use sf_ui_screens::{SheetRow, SheetRowChosen, SheetScreen};
+use sf_ui_screens::{ListRow, ListRowChosen, ListScreen, SheetScreen};
 use tes3::esp::{AttributeId2, Effect, EffectId, EffectId2, EffectRange, MagicEffect, SkillId2, Spell, SpellData, SpellType};
 
 use super::{MAGIC, MagicOpen};
@@ -98,12 +98,18 @@ fn open(app: &mut App) {
 }
 
 /// `(section title, row)` of the open window.
-fn rows(app: &mut App) -> Vec<(String, SheetRow)> {
-    let model = &app.world_mut().query::<&SheetScreen>().single(app.world()).unwrap().model;
-    model.columns.iter().flatten().flat_map(|s| s.rows.iter().map(|r| (s.title.clone(), r.clone()))).collect()
+fn rows(app: &mut App) -> Vec<(String, ListRow)> {
+    let model = &app.world_mut().query::<&ListScreen>().single(app.world()).unwrap().model;
+    model.groups.iter().flat_map(|s| s.rows.iter().map(|r| (s.title.clone(), r.clone()))).collect()
 }
 
-fn row(app: &mut App, id: &str) -> SheetRow {
+/// What stands about a row: its notes, then a line per effect.
+fn told(row: &ListRow) -> String {
+    let effects = row.detail.blocks.last().into_iter().flat_map(|b| &b.lines).map(|l| format!("{}, {}", l.name, l.about));
+    row.detail.notes.iter().cloned().chain(effects).collect::<Vec<_>>().join("\n")
+}
+
+fn row(app: &mut App, id: &str) -> ListRow {
     rows(app).into_iter().find(|(_, r)| r.key == id).unwrap_or_else(|| panic!("{id}")).1
 }
 
@@ -140,7 +146,21 @@ fn cost_and_chance_show_and_chance_only_below_certain() {
         frames(&mut app);
         let bare: String = row(&mut app, HEAL_SPELL).value.chars().filter(|c| !matches!(c, '\u{2068}' | '\u{2069}')).collect();
         assert_eq!(bare, value);
+        // At the right each number has its word.
+        let facts = row(&mut app, HEAL_SPELL).detail.blocks[0].lines.iter().map(|l| super::unmarked(format!("{} {}", l.name, l.value))).collect::<Vec<_>>();
+        assert_eq!(facts, ["Magicka 7", "Chance to succeed 85%"][..facts.len()]);
+        assert_eq!(facts.len(), if chance < 1.0 { 2 } else { 1 });
     }
+}
+
+#[test]
+fn an_empty_book_says_so() {
+    let mut app = playing();
+    let mut books = app.world_mut().query::<&mut sf_effects_bevy::Effects>();
+    books.iter_mut(app.world_mut()).for_each(|mut e| e.book = Default::default());
+    open(&mut app);
+    let model = app.world_mut().query::<&ListScreen>().single(app.world()).unwrap().model.clone();
+    assert_eq!((model.rows().count(), model.empty.as_str()), (0, "You know no spell you can cast."));
 }
 
 /// BG-409: not everything is counted in points.
@@ -163,11 +183,11 @@ fn a_spell_without_a_built_effect_says_so() {
     let mut app = playing();
     open(&mut app);
     let dead = row(&mut app, DEAD_SPELL);
-    assert!(dead.muted && dead.detail.starts_with("This does nothing yet.\n"), "{}", dead.detail);
+    assert!(dead.muted && told(&dead).starts_with("This does nothing yet.\n"), "{}", told(&dead));
     assert_eq!(dead.name, "The made_up_mark");
     let flies = row(&mut app, TARGET_SPELL);
-    assert!(flies.muted && flies.detail.starts_with("Spells that fly at a target cannot be cast yet.\n"), "{}", flies.detail);
-    assert_eq!(row(&mut app, TOUCH_SPELL).detail, "fortifyattribute: Strength, 10 points, for 10 s, on touch");
+    assert!(flies.muted && told(&flies).starts_with("Spells that fly at a target cannot be cast yet.\n"), "{}", told(&flies));
+    assert_eq!(told(&row(&mut app, TOUCH_SPELL)), "fortifyattribute: Strength, 10 points, for 10 s, on touch");
 }
 
 /// An effect that is built and has a switch of its own reads as not built while that is off, at once.
@@ -187,7 +207,7 @@ fn a_spell_whose_effect_is_switched_off_says_so() {
         t.set_text(id, if on { "true" } else { "false" }).expect("a switch value");
         frames(&mut app);
         let trap = row(&mut app, TRAP_SPELL);
-        assert_eq!((trap.muted, trap.detail.contains("This does nothing yet.")), (!on, !on), "{on}: {}", trap.detail);
+        assert_eq!((trap.muted, told(&trap).contains("This does nothing yet.")), (!on, !on), "{on}: {}", told(&trap));
         assert!(!row(&mut app, HEAL_SPELL).muted, "the others are as they were");
     }
 }
@@ -199,7 +219,7 @@ fn a_chosen_row_is_picked_and_marked_while_the_window_is_open() {
     open(&mut app);
     app.world_mut().resource_mut::<Time<Virtual>>().pause();
     let choose = |app: &mut App, id: &str| {
-        app.world_mut().write_message(SheetRowChosen { screen: MAGIC.into(), key: id.into() });
+        app.world_mut().write_message(ListRowChosen { screen: MAGIC.into(), key: id.into() });
         frames(app);
     };
     choose(&mut app, TOUCH_SPELL);
@@ -224,9 +244,12 @@ fn the_character_window_leaves_the_magic_window_alone() {
     // As if both were there: neither host writes into the other's.
     let other = app.world_mut().spawn((sf_ui_bevy::UiScreenRoot(crate::character_sheet::CHARACTER.into()), SheetScreen::default())).id();
     app.update();
-    let heading = |app: &App, e| app.world().get::<SheetScreen>(e).unwrap().model.heading.clone();
     let magic = app.world_mut().query::<(Entity, &sf_ui_bevy::UiScreenRoot)>().iter(app.world()).find(|(_, r)| r.0.as_str() == MAGIC).unwrap().0;
-    assert_eq!((heading(&app, magic).as_str(), heading(&app, other).as_str()), ("Magic", "Ash"));
+    let titles = |app: &App| {
+        let title = app.world().get::<ListScreen>(magic).unwrap().model.title.clone();
+        (title, app.world().get::<SheetScreen>(other).unwrap().model.heading.clone())
+    };
+    assert_eq!(titles(&app), ("Magic".to_owned(), "Ash".to_owned()));
     app.world_mut().despawn(other);
     assert_eq!(rows(&mut app), before);
 }
@@ -244,7 +267,7 @@ fn item_rows(app: &mut App) -> Vec<(String, String, String, bool, bool)> {
 }
 
 fn choose(app: &mut App, stack: StackId) {
-    app.world_mut().write_message(SheetRowChosen { screen: MAGIC.into(), key: super::item_key(stack) });
+    app.world_mut().write_message(ListRowChosen { screen: MAGIC.into(), key: super::item_key(stack) });
     frames(app);
 }
 
@@ -262,7 +285,7 @@ fn an_item_is_worn_and_marked_while_the_world_waits_and_its_row_shows_what_a_cas
     open(&mut app);
     let ring_row = |value: &str, chosen, muted| vec![("Magic items".to_owned(), RING.to_owned(), value.to_owned(), chosen, muted)];
     assert_eq!(item_rows(&mut app), ring_row("50 / 50", false, false));
-    assert_eq!(row(&mut app, &super::item_key(ring)).detail, "fortifyattribute: Strength, 7 points, for 600 s, on yourself");
+    assert_eq!(told(&row(&mut app, &super::item_key(ring))), "fortifyattribute: Strength, 7 points, for 600 s, on yourself");
 
     app.world_mut().resource_mut::<Time<Virtual>>().pause();
     choose(&mut app, ring);
@@ -270,7 +293,7 @@ fn an_item_is_worn_and_marked_while_the_world_waits_and_its_row_shows_what_a_cas
     assert_eq!(app.world().resource::<Readied>().item, Some(ring));
     assert_eq!(item_rows(&mut app), ring_row("50 / 50", true, false));
     assert_eq!(rows(&mut app).iter().filter(|(_, r)| r.chosen).count(), 1, "the spell's mark is gone");
-    app.world_mut().write_message(SheetRowChosen { screen: MAGIC.into(), key: HEAL_SPELL.into() });
+    app.world_mut().write_message(ListRowChosen { screen: MAGIC.into(), key: HEAL_SPELL.into() });
     frames(&mut app);
     assert!(row(&mut app, HEAL_SPELL).chosen && item_rows(&mut app) == ring_row("50 / 50", false, false), "and back to a spell");
     choose(&mut app, ring);
@@ -282,7 +305,7 @@ fn an_item_is_worn_and_marked_while_the_world_waits_and_its_row_shows_what_a_cas
     assert_eq!(left, format!("{} / 50", spent.floor()));
     cast(&mut app, body);
     let empty = row(&mut app, &super::item_key(ring));
-    assert!(empty.muted && empty.chosen && empty.detail.starts_with("The item does not have enough charge.\n"), "{empty:?}");
+    assert!(empty.muted && empty.chosen && told(&empty).starts_with("Ready to cast.\nThe item does not have enough charge.\n"), "{empty:?}");
 }
 
 #[test]

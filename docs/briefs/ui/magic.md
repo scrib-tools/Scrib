@@ -1,5 +1,23 @@
 # `magic` (lane `climb`): magic, map, alchemy, repair by hand, lockpicking
 
+## Where it stands (25 December)
+
+**Built: the shared screen and Magic.** Nobody has seen either: no picture was drawn, only layout, sheet and host tests ran.
+- `S/list_screen.rs` (`ListScreen`): groups of rows at the left; at the right the focused row's picture, name, notes, numbers (with a bar) and parts.
+  Up and down: rows; left and right: groups; the mouse over a row shows it, a click or confirm chooses it. Demo pages `list`, `list one`, `list fifty`, `list empty`.
+- **Magic** (`R/magic_window.rs`) stands on it. Try: Escape menu, Magic. Closed: what a spell does is beside its row; one list instead of three columns; magicka, chance
+  and charge have their words; a line per effect with the game's large effect picture (`b_` files, as OpenMW reads them; a mod that lacks one shows none there); "Ready to cast.".
+- An item's large picture is drawn from its model and its small icon is never enlarged; until it is drawn, the plate is empty.
+
+**Next, in this order.** Nothing below is started.
+1. Repair by hand (`R/self_repair_screen.rs`) and recharging (`R/recharge.rs`) onto `ListScreen`: a row per piece with `ListPicture::of`; condition as a
+   `DetailLine` with `fraction`; what came of the try as `notes`; the tool as a block; the Close row goes (`act`: "Repair"). With no piece left: `empty` and `rest`.
+2. Alchemy; 3. lockpicking; 4. map; 5. spellmaking: the plan below holds. `list_screen.rs` has `picture_row` and `write_detail` to reuse for alchemy.
+
+Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
+`tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.
+With mouse and keys nothing on the screen says how to choose or leave until `menu` shows the line of keys there too.
+
 Steps 1 and 2 of `UI-PASS.md`, **read in the code** of `origin/ci/batch18` (250c1871c) and `origin/claude/ui-kit` (cd658bd9f).
 No picture was drawn and nothing was compiled: what is said about looks is what the code lays out, to be checked in the pictures.
 
@@ -22,14 +40,6 @@ All five exist; three cannot be reached in the game. All screen records: `B/reco
 All are in `tests_idle.rs` `ROWS` (112-120), magic and repair only as "sheet". Quiet rules of their own: one, for the muted sheet row.
 
 ## What is wrong
-
-**Magic**
-- What a spell does stands at the bottom of the screen, far from the row it belongs to: `S/sheet_screen.rs:199`, `:281`.
-- Three columns of up to ten groups that scroll one by one; the right place for what is chosen is used up by lists: `B/records/magic_window.ron`, `S/sheet_screen.rs:210`.
-- The number beside a spell has no word: "12 · 45%" (`magic-cost-chance`), nothing says cost or chance: `R/magic_window.rs:324`.
-- All effects run together in one text, "Fire Damage, 5 to 10 points, for 5 s, within 3 m, on touch" per line: `R/magic_window.rs:385`, `:419`.
-- No picture. The game's effect records name one (`bevyrrowind/crates/mw_effects/src/mgef.rs:447`), nothing draws it.
-- An empty group is not listed, but a player without spells gets one line in an otherwise empty screen: `R/magic_window.rs:314`.
 
 **Map**
 - With the mouse nothing says how to zoom or close: the line of keys names both, but only for a pad: `S/legend.rs:201`.
