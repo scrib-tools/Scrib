@@ -910,7 +910,7 @@ pub(crate) fn sync_wear(
         }
 
         let words_for = |key: &str| carry::words(localizer, key);
-        parts.detail.sync(&mut commands, screen, &words_for, labels, colors, &mut nodes, images.as_deref_mut(), server);
+        parts.detail.sync(&mut commands, &carry::Shown::of(screen, labels), &words_for, labels, colors, &mut nodes, images.as_deref_mut(), server);
         let load = screen.view.encumbrance();
         if parts.load_seen != Some(load.carried.to_bits()) {
             parts.load_seen = Some(load.carried.to_bits());

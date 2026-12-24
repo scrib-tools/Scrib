@@ -15,9 +15,9 @@ use bevy_ecs::prelude::*;
 use bevy_picking::Pickable;
 use bevy_text::{FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
-use sf_rpg::StackId;
+use sf_rpg::{Holder, StackId};
 use sf_ui_bevy::{GamepadFamily, InputMode, RichImages, UiAction, UiKeymap, UiLocalizer};
-use sf_ui_inventory::{Comparison, InventoryView, ItemRow, SideVerb, Verb, Verdict};
+use sf_ui_inventory::{Comparison, InventoryData, InventoryView, ItemRow, SideVerb, Verb, Verdict};
 
 use crate::inventory::{GridPane, InventoryButton, InventoryLayout, InventoryParts, InventoryScreen, ItemPicture, PictureRank, set_picture};
 use crate::keyed::KeyedChildren;
@@ -71,8 +71,37 @@ pub(crate) struct Footer {
     money_seen: Option<i64>,
 }
 
-/// What the focused item's panel was filled from: the stack, its row version and the comparison.
-type DetailKey = (Option<(StackId, u64)>, Option<Comparison>, Option<String>);
+/// What the focused item's panel was filled from: whose stack (an id belongs to one holder), its row version, the
+/// comparison, and the words: why it was refused, and what stands there without an item.
+type DetailKey = (Option<(Holder, StackId, u64)>, Option<Comparison>, Option<String>, String);
+
+/// What the focused item's panel shows, borrowed from whichever screen has it.
+#[derive(Clone, Copy)]
+pub(crate) struct Shown<'a> {
+    pub(crate) view: &'a InventoryView,
+    pub(crate) data: &'a InventoryData,
+    pub(crate) focus: Option<StackId>,
+    pub(crate) compare: Option<&'a Comparison>,
+    /// Why the host refused the focused stack.
+    pub(crate) refused: Option<&'a str>,
+    /// The words in place of a name when nothing is focused.
+    pub(crate) nothing: &'a str,
+}
+
+impl<'a> Shown<'a> {
+    /// The inventory screen's focused item, in either view.
+    pub(crate) fn of(screen: &'a InventoryScreen, labels: &'a ScreenLabels) -> Self {
+        let focus = screen.focused();
+        Self {
+            view: &screen.view,
+            data: &screen.data,
+            focus,
+            compare: screen.compare.as_ref(),
+            refused: screen.refused.as_ref().filter(|(s, _)| Some(*s) == focus).map(|(_, why)| why.as_str()),
+            nothing: if screen.layout == InventoryLayout::Wear { &labels.wear_nothing } else { &labels.inventory_empty },
+        }
+    }
+}
 
 /// The focused item.
 #[derive(Debug)]
@@ -433,13 +462,12 @@ fn number(value: f64) -> String {
 }
 
 /// The focused item's one number, and its difference to what it would displace (`None`: nothing to compare, or worn).
-fn headline(screen: &InventoryScreen, stack: StackId) -> Option<(f64, Option<(f64, Verdict)>)> {
-    let row = screen.view.row(stack)?;
-    let stat = screen.data.category(&row.info.category)?.headline.as_ref()?;
+fn headline(shown: &Shown, stack: StackId) -> Option<(f64, Option<(f64, Verdict)>)> {
+    let row = shown.view.row(stack)?;
+    let stat = shown.data.category(&row.info.category)?.headline.as_ref()?;
     let value = row.info.stat(stat.as_str())?;
-    let delta = screen
+    let delta = shown
         .compare
-        .as_ref()
         .filter(|c| c.candidate == stack && !c.worn)
         .and_then(|c| c.stats.iter().find(|d| d.stat == *stat))
         .map(|d| (d.delta, d.verdict));
@@ -448,10 +476,10 @@ fn headline(screen: &InventoryScreen, stack: StackId) -> Option<(f64, Option<(f6
 
 /// The facts line of `stack` (inventory.md "Carry"): the `inv.stat` rows whose `facts` show at the item's value (record
 /// order), then its weight, value and owner, in small type under its text; no key opens it.
-pub(crate) fn facts_line(screen: &InventoryScreen, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> String {
-    let Some(row) = screen.view.row(stack) else { return String::new() };
+pub(crate) fn facts_line(shown: &Shown, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> String {
+    let Some(row) = shown.view.row(stack) else { return String::new() };
     let info = &row.info;
-    let mut out: Vec<String> = screen
+    let mut out: Vec<String> = shown
         .data
         .stats
         .iter()
@@ -535,7 +563,7 @@ pub(crate) fn sync_carry(
             carry.fit_seen = fit;
         }
 
-        carry.detail.sync(&mut commands, screen, &words_for, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());
+        carry.detail.sync(&mut commands, &Shown::of(screen, &labels), &words_for, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());
 
         let glyph = glyphs(keymap.as_deref(), mode.as_deref(), family.as_deref());
         let tab_keys = [glyph(UiAction::TabPrev), glyph(UiAction::TabNext)];
@@ -624,7 +652,7 @@ impl Detail {
     pub(crate) fn sync(
         &mut self,
         commands: &mut Commands,
-        screen: &InventoryScreen,
+        shown: &Shown,
         words_for: &dyn Fn(&str) -> String,
         labels: &ScreenLabels,
         colors: &ScreenColors,
@@ -632,29 +660,30 @@ impl Detail {
         images: Option<&mut RichImages>,
         server: Option<&AssetServer>,
     ) {
-        let focus = screen.focused().and_then(|s| Some((s, screen.view.rows().row_version(&s)?)));
-        let refused = screen.refused.as_ref().filter(|(s, _)| focus.is_some_and(|f| f.0 == *s)).map(|(_, why)| words_for(why));
-        let key = (focus, screen.compare.clone(), refused.clone());
+        let focus = shown.focus.filter(|s| shown.view.row(*s).is_some());
+        let seen = focus.and_then(|s| Some((shown.view.holder(), s, shown.view.rows().row_version(&s)?)));
+        let refused = shown.refused.filter(|_| focus.is_some()).map(words_for);
+        let key = (seen, shown.compare.cloned(), refused.clone(), shown.nothing.to_owned());
         // Its nodes are there from the frame after the spawn.
         if self.seen.as_ref() == Some(&key) || nodes.get(self.picture).is_err() {
             return;
         }
         self.seen = Some(key);
-        let row = focus.and_then(|(s, _)| screen.view.row(s));
+        let row = focus.and_then(|s| shown.view.row(s));
         let image = row.and_then(|r| r.info.icon.as_ref()).and_then(|icon| images.and_then(|images| images.resolve(icon, server)));
         let shows = set_picture(commands, self.picture, &mut self.shown, row.map(|r| &r.info), image, (PictureRank::Focused, Color::WHITE));
         if let Ok(mut node) = nodes.get_mut(self.picture) {
             show(&mut node, shows);
         }
-        let name = row.map_or_else(|| if screen.layout == InventoryLayout::Wear { &labels.wear_nothing } else { &labels.inventory_empty }.clone(), |r| r.info.name.clone());
+        let name = row.map_or_else(|| shown.nothing.to_owned(), |r| r.info.name.clone());
         commands.entity(self.name).insert(Text::new(name));
         let line = refused.or_else(|| row.and_then(|r| r.info.line.clone())).unwrap_or_default();
         commands.entity(self.line).insert(Text::new(line));
 
-        let facts = focus.map(|(s, _)| facts_line(screen, s, labels, words_for)).unwrap_or_default();
+        let facts = focus.map(|s| facts_line(shown, s, labels, words_for)).unwrap_or_default();
         commands.entity(self.facts).insert(Text::new(facts));
 
-        let big = focus.and_then(|(s, _)| headline(screen, s));
+        let big = focus.and_then(|s| headline(shown, s));
         commands.entity(self.number).insert(Text::new(big.map(|(v, _)| number(v)).unwrap_or_default()));
         let change = big.and_then(|(_, delta)| delta);
         let (class, color) = match change {
