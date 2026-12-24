@@ -11,8 +11,10 @@
 //!   [`Rpg::service_request`] with the conversation, as `host_dialogue` routes the dialogue's.
 //! - **Events out** ([`trade_events`]): `TradeQuoted`, `TradeRefused`, `TradeDone` and
 //!   `PurseRestocked` feed the view (`TradeView::apply_event`); both panes re-sync and are
-//!   re-priced when the RPG state changes (staging, a settled deal, a script). The columns also follow what the prices
-//!   hang on without it: both sheets' skill, luck, personality and breath ([`BarterTerms`], compared every frame).
+//!   re-priced when the RPG state changes (staging, a settled deal, a script).
+//! - **Terms** ([`host_trade`], after the frame's requests): the columns and the staged lines also follow what the prices
+//!   hang on without the RPG state: both sheets' skill, luck, personality and breath ([`BarterTerms`], compared every
+//!   frame). The lines' new prices come as `TradeQuoted`, a haggled margin stays ([`Rpg::requote_trade`]).
 //! - **Vetoes** ([`tell_vetoes`]): the reason's Fluent text (its label with `-` for `.`) shows on the deal bar, and the
 //!   offer stays; a veto that ends the trade (stolen goods back at their owner) shows it as a toast, the bar being gone.
 //! - **Close**: an accepted deal closes the session (`OpenMW` `TradeWindow::onOfferButtonClicked`
@@ -56,6 +58,10 @@ pub struct OpenTrade {
     pub provider: ActorKey,
 }
 
+/// On a trade screen's root: the terms its columns and staged lines were last quoted with.
+#[derive(Component, Clone, Copy, Debug)]
+struct QuotedWith(Option<BarterTerms>);
+
 /// The trade screen's hosting, from `inventory_ui::add` (it needs the item records and the
 /// player's slots).
 pub fn add(app: &mut App) {
@@ -78,13 +84,14 @@ fn tick_of(tick: Option<&StatTick>) -> u64 {
     tick.map_or(0, |t| u64::from(t.0))
 }
 
-/// The screen's requests → [`Rpg::service_request`] with the open conversation.
+/// The screen's requests → [`Rpg::service_request`] with the open conversation; then everything quoted again if the
+/// terms moved, so an accepted deal is the one that was shown.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn host_trade(
     mut events: MessageReader<ServiceScreenEvent>,
     mut rpg: ResMut<Rpg>,
     active: Option<ResMut<ActiveTalk>>,
-    trades: Query<(), With<OpenTrade>>,
+    mut trades: Query<(&mut TradeScreen, &OpenTrade, &mut QuotedWith)>,
     mut dialogues: Query<&mut DialogueScreen>,
     sheets: DialogueSheets,
     tick: Option<Res<StatTick>>,
@@ -107,6 +114,23 @@ fn host_trade(
             }
             // The list screen's requests and Close: `service_list_screen.rs`.
             ServiceIntent::Request(_) | ServiceIntent::Close => {}
+        }
+    }
+    for (mut screen, open, mut quoted) in &mut trades {
+        let now = rpg.barter_terms_with(open.provider, &sheets);
+        if quoted.0 == now {
+            continue;
+        }
+        quoted.0 = now;
+        // Changed only with a price: most steps of a returning breath round to the same gold.
+        if rpg.bypass_change_detection().requote_trade(open.session, &sheets, tick) {
+            rpg.set_changed();
+        }
+        let Some(quotes) = rpg.trade_quotes(open.session, &sheets, tick) else { continue };
+        for (pane, prices) in [(TradePane::Provider, quotes.provider), (TradePane::Player, quotes.player)] {
+            if prices.iter().any(|&(stack, price)| screen.view.price(pane, stack) != price) {
+                screen.view.set_prices(pane, prices);
+            }
         }
     }
 }
@@ -171,7 +195,6 @@ fn trade_events(
     sheets: DialogueSheets,
     tick: Option<Res<StatTick>>,
     magic: ItemMagic,
-    mut terms: Local<Option<BarterTerms>>,
 ) {
     let tick = tick_of(tick.as_deref());
     let items = magic.over(&*records);
@@ -222,6 +245,7 @@ fn trade_events(
                     UiScreenRoot(TRADE_SCREEN.into()),
                     TradeScreen::new(view).with_title(title),
                     open,
+                    QuotedWith(rpg.barter_terms_with(event.provider, &sheets)),
                 ));
                 if let Err(e) = stack.0.push(&registry.0, TRADE_SCREEN) {
                     warn!("trade: {e:?}");
@@ -245,19 +269,6 @@ fn trade_events(
     if changed {
         for (mut screen, open) in &mut screens {
             refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick, switched);
-        }
-    }
-    let now = screens.iter().next().and_then(|(_, open)| rpg.barter_terms_with(open.provider, &sheets));
-    if *terms == now {
-        return;
-    }
-    *terms = now;
-    for (mut screen, open) in &mut screens {
-        let Some(quotes) = rpg.trade_quotes(open.session, &sheets, tick) else { continue };
-        for (pane, prices) in [(TradePane::Provider, quotes.provider), (TradePane::Player, quotes.player)] {
-            if prices.iter().any(|&(stack, price)| screen.view.price(pane, stack) != price) {
-                screen.view.set_prices(pane, prices);
-            }
         }
     }
 }
@@ -306,6 +317,7 @@ mod tests {
     use sf_rpg::service::{ServiceRequest, Side};
     use sf_rpg::{Holder, StackId};
     use sf_rpg_ui::DialogueRequest;
+    use sf_stats_bevy::Stats;
     use sf_ui_screens::{DialogueRequestEvent, DialogueScreen};
 
     use super::super::services::tests::{
@@ -474,15 +486,16 @@ mod tests {
         );
     }
 
-    /// Both price columns follow the sheets while the window is open, though a sheet does not mark `Rpg` as changed; with
-    /// the sheets at rest the view is not written.
-    #[test]
-    fn open_prices_follow_the_sheets_and_rest_with_them() {
+    /// How often a trade screen was written.
+    #[derive(Resource, Default)]
+    struct Written(u32);
+
+    /// [`app`] with live sheets, a poor trader's for the player, and [`Written`]; also the player's entity and a skilled
+    /// trader's sheet.
+    fn app_with_sheets() -> (App, Entity, Entity, sf_stats_bevy::sf_stats::Sheet) {
         use mw_game_core::player::HOST_KEY;
         use sf_stats_bevy::sf_stats::{Inputs, StatOwner};
-        use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
-        #[derive(Resource, Default)]
-        struct Written(u32);
+        use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes};
         let (mut app, dialogue) = app_with(|app| {
             app.add_plugins(SfStatsPlugin);
         });
@@ -500,21 +513,74 @@ mod tests {
         let player = app.world_mut().spawn(Stats::new(StatOwner::Player(HOST_KEY), poor.player, pc)).id();
         app.world_mut().spawn(Stats::new(StatOwner::Actor(MERCHANT), poor.npc, Inputs::default()));
         app.update();
+        (app, dialogue, player, skilled.player)
+    }
+
+    /// Runs a hundred frames; in how many a trade screen was written.
+    fn written_in_a_hundred(app: &mut App) -> u32 {
+        app.world_mut().resource_mut::<Written>().0 = 0;
+        for _ in 0..100 {
+            app.update();
+        }
+        app.world().resource::<Written>().0
+    }
+
+    /// Both price columns follow the sheets while the window is open, though a sheet does not mark `Rpg` as changed; with
+    /// the sheets at rest the view is not written.
+    #[test]
+    fn open_prices_follow_the_sheets_and_rest_with_them() {
+        let (mut app, dialogue, player, skilled) = app_with_sheets();
         let (screen, _) = open_trade(&mut app, dialogue);
         let prices = |app: &mut App| {
             [TradePane::Provider, TradePane::Player].map(|p| rows(view(app, screen), p).iter().map(|r| r.2.unwrap()).sum::<i64>())
         };
         let before = prices(&mut app);
         app.update();
-        app.world_mut().resource_mut::<Written>().0 = 0;
-        for _ in 0..100 {
-            app.update();
-        }
-        assert_eq!(app.world().resource::<Written>().0, 0, "a hundred frames with nothing changed");
-        app.world_mut().get_mut::<Stats>(player).unwrap().sheet = skilled.player;
+        assert_eq!(written_in_a_hundred(&mut app), 0, "a hundred frames with nothing changed");
+        app.world_mut().get_mut::<Stats>(player).unwrap().sheet = skilled;
         app.update();
         let after = prices(&mut app);
         assert!(after[0] < before[0] && after[1] >= before[1], "a better trader pays less and gets no less: {before:?} {after:?}");
+    }
+
+    /// Lines on the deal bar follow the sheets in the same frame as the columns, a haggled margin stays, and the deal
+    /// settles at the price shown.
+    #[test]
+    fn a_staged_deal_follows_the_sheets_and_settles_at_the_price_shown() {
+        let (mut app, dialogue, player, skilled) = app_with_sheets();
+        let poor = app.world().get::<Stats>(player).unwrap().sheet.clone();
+        let (screen, OpenTrade { session, .. }) = open_trade(&mut app, dialogue);
+        let bottle = stack(&app, SELLER, "misc_bottle");
+        let price = |app: &mut App| view(app, screen).price(TradePane::Provider, bottle).unwrap();
+        // The bar (its one line, the offer, the balance) and the host's session, which must agree.
+        let bar = |app: &mut App| {
+            let deal = view(app, screen).deal();
+            let s = app.world().resource::<Rpg>().trade_session(session).unwrap();
+            assert_eq!((s.lines[0].price, s.merchant_offer, s.balance), (deal.buy_total, deal.merchant_offer, deal.balance));
+            (deal.buy_total, deal.balance)
+        };
+        let old = price(&mut app);
+        request(&mut app, screen, ServiceRequest::Stage { session, side: Side::Buy, source: SELLER, stack: bottle, count: 1 });
+        assert_eq!(bar(&mut app), (old, -old));
+        app.update();
+        assert_eq!(written_in_a_hundred(&mut app), 0, "a staged line rests too");
+        app.world_mut().get_mut::<Stats>(player).unwrap().sheet = skilled;
+        app.update();
+        let new = price(&mut app);
+        assert!(new < old, "a better trader pays less: {old} {new}");
+        assert_eq!(bar(&mut app), (new, -new));
+        app.update();
+        assert_eq!(written_in_a_hundred(&mut app), 0, "and rests again");
+        // Two less than asked, then the old sheet: still two less.
+        request(&mut app, screen, ServiceRequest::SetBalance { session, balance: 2 - new });
+        assert_eq!(bar(&mut app), (new, 2 - new));
+        app.world_mut().get_mut::<Stats>(player).unwrap().sheet = poor;
+        app.update();
+        assert_eq!(bar(&mut app), (old, 2 - old), "the margin stays");
+        request(&mut app, screen, ServiceRequest::SetBalance { session, balance: -old });
+        request(&mut app, screen, ServiceRequest::Accept { session });
+        let rpg = app.world().resource::<Rpg>();
+        assert_eq!([GOLD, "misc_bottle"].map(|i| count(rpg, PLAYER, i)), [100 - u64::try_from(old).unwrap(), 1]);
     }
 
     /// A crime host stand-in: the spoon is stolen, from this merchant when `.0`.

@@ -556,6 +556,26 @@ impl Rpg {
         })
     }
 
+    /// Quotes the staged lines of open session `id` again with `sheets` at tick `tick`; a changed price queues the
+    /// session's `TradeQuoted`. Returns whether one did.
+    pub(super) fn requote_trade(&mut self, id: SessionId, sheets: &dyn MwSheets, tick: u64) -> bool {
+        let Some(&TradeSession { player, provider, .. }) = self.sessions.get(id) else { return false };
+        let Some(actor) = self.content.actors.get(&provider) else { return false };
+        let provider_base = actor.facts.id.clone();
+        let ctx = ServiceCtx { player, provider, provider_base, now: self.game_time(), tick };
+        let config = trade_config();
+        let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+        let mut rules = MwServiceRules::new(&self.content.records, &self.content.gmst, &self.content.bound, &v);
+        rules.stolen = self.stolen_vet.as_deref();
+        let env = TradeEnv { ctx: &ctx, rules: &rules, holdings: &v, config: &config };
+        let Some(session) = self.sessions.get_mut(id, player).filter(|s| !s.lines.is_empty()) else { return false };
+        if !session.requote_all(&env) {
+            return false;
+        }
+        self.service_events.push(event(&ctx, quoted(session)));
+        true
+    }
+
     /// Applies one [`ServiceRequest`] of `talk`'s player at simulation tick `tick` (the haggle
     /// roll's seed) and queues its events. Requests for another provider than `talk`'s speaker,
     /// or for another player's session, are ignored (logged).
@@ -813,12 +833,7 @@ impl Rpg {
                 _ => unreachable!("routed by service_request"),
             };
             let kind = match &result {
-                Ok(None) => ServiceEventKind::TradeQuoted {
-                    session: id,
-                    lines: session.lines.clone(),
-                    merchant_offer: session.merchant_offer,
-                    balance: session.balance,
-                },
+                Ok(None) => quoted(session),
                 Ok(Some(_)) => ServiceEventKind::TradeDone {
                     session: id,
                     balance: session.balance,
@@ -1177,6 +1192,16 @@ pub(super) fn event(ctx: &ServiceCtx, kind: ServiceEventKind) -> ServiceEvent {
         player: ctx.player,
         provider: ctx.provider,
         kind,
+    }
+}
+
+/// What a session's player sees of its staged lines and offer.
+fn quoted(session: &TradeSession) -> ServiceEventKind {
+    ServiceEventKind::TradeQuoted {
+        session: session.id,
+        lines: session.lines.clone(),
+        merchant_offer: session.merchant_offer,
+        balance: session.balance,
     }
 }
 
