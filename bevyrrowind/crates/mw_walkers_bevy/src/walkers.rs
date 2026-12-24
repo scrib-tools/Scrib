@@ -440,6 +440,16 @@ impl sf_people_bevy::slot_use::Routine for Walker {
     fn face(&mut self, yaw: f32) {
         self.driver.face(sf_ai::FaceTarget::Yaw(yaw), 0.0);
     }
+
+    fn walk_speed(&self) -> Option<f32> {
+        Some(self.driver.walk_speed)
+    }
+}
+
+impl sf_people_bevy::errand::Fights for Reaction {
+    fn fights(&self) -> bool {
+        self.phase() == crate::reaction::Phase::Combat
+    }
 }
 
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
@@ -465,28 +475,12 @@ pub fn walker_limits() -> HolderLimits {
     mw_physics::holder_limits(mw_physics::DEFAULT_STRENGTH)
 }
 
-/// NPC errands over a held prop (`AI31`, `errand.rs`): the asks, the `ai.errand.*` tunables and the stages on the
-/// fixed tick, after the directives serve and before the wander (which they pause while they own the actor).
+/// NPC errands over a held prop (`AI31`, [`sf_people_bevy::errand`]), after the directives serve and before the wander
+/// (which they pause while they own the actor).
 pub fn add_errands(app: &mut App) {
     crate::performer::add(app);
     crate::mannerism::add(app);
-    sf_ai_bevy::add_errand_tunables(app);
-    // The asks the stages write (registered again by `add_held` and the interaction shell: idempotent).
-    app.add_message::<crate::errand::StartErrand>()
-        .add_message::<crate::errand::ErrandDone>()
-        .add_message::<sf_people_bevy::npc_hold::HoldProp>()
-        .add_message::<sf_people_bevy::npc_hold::LetGo>()
-        .add_message::<sf_people_bevy::npc_hold::GiveProp>()
-        .add_message::<sf_interaction_bevy::InterruptUse>()
-        .add_systems(
-        FixedUpdate,
-        (
-            crate::errand::start_errands.run_if(on_message::<crate::errand::StartErrand>),
-            crate::errand::drive_errands.run_if(any_with_component::<crate::errand::WalkerErrand>),
-        )
-            .chain()
-            .in_set(HostSystems::Errand),
-    );
+    sf_people_bevy::errand::add::<Walker, Reaction>(app);
 }
 
 /// Slot uses (`AI14d`, `sf_people_bevy::slot_use`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the

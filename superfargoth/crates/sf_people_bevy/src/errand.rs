@@ -1,13 +1,13 @@
-//! NPC errands over a held prop in the game (`AI31`, superfargoth `ai.md` "Errands, operators and links"): the
-//! walker host of the [`sf_ai::errand::Errand`] stages. Fetch, carry, deliver: walk to the prop, `Pick` through the
+//! Errands over a held prop (`AI31`, `ai.md` "Errands, operators and links"): the
+//! host of the [`sf_ai::errand::Errand`] stages. Fetch, carry, deliver: walk to the prop, `Pick` through the
 //! one link ([`HoldProp`], `npc_hold`), carry it at the walk speed times its carry class's `speed_mul`, `Place` it on
 //! the spot `pick_spot` chose (IN46) or `Give` it to another holder.
 //!
 //! - **Ask.** [`StartErrand`] `{ holder, prop, to }` (a script, a test, later `AI32`'s `Errand` directive): one errand
-//!   per walker, refused while it runs one, runs an activity ([`crate::activity`]), holds anything or its hand is still on
+//!   per walker, refused while it runs one, runs an activity, holds anything or its hand is still on
 //!   its way back from a put-down. Ends with [`ErrandDone`] `{ result }`.
-//! - **Walks** go through the walker's [`NavCorridor`] to the navmesh point nearest the target; [`DirectiveDrive`] owns
-//!   the actor meanwhile, so the wander pauses. The target is the stand pose of the use that follows (superfargoth
+//! - **Walks** go through the walker's [`NavCorridor`] to the navmesh point nearest the target; the errand has the body's
+//!   pose meanwhile ([`Part::Errand`]), so the wander pauses. The target is the stand pose of the use that follows (
 //!   `interaction-object-use.md` "Reach and place": where this body reaches the resting prop, or the prop set on its
 //!   spot, with the elbow bent, the use's carrying hand on its grip; `npc_hold::stand_feet`) when the body's graph gives its arm and the target is in its
 //!   reach, else the prop or the spot itself (a floor-level prop: no crouch yet). In reach (`ai.errand.reach_m`,
@@ -18,7 +18,7 @@
 //!   (the errand's `spot` filter over the indexed `Surface` slots, minus claims, moving props and slots a resting item
 //!   covers), else the nearest navmesh floor on the spiral, else the anchor. A refused `Give` or a spot with no path
 //!   places it around the carrier's feet instead. `Place` = [`LetGo`] `{ at }`: set upright on the spot, left to settle.
-//! - **Pre-emption** (a reaction drives the actor): the errand pauses. A fight (row 1) interrupts the carry use, whose
+//! - **Pre-emption** (a reaction drives the actor): the errand pauses. A fight ([`Fights`], row 1) interrupts the carry use, whose
 //!   own `on_interrupt` decides whether the prop drops (data, `sf.interact.use`); a search or a curious look keeps it
 //!   (ai.md "Held prop under pre-emption"). Back in the routine, a dropped prop is fetched again.
 //! - **Give** asks the one link's hand-over ([`GiveProp`], `IN45`) when the recipient (a walker or the player, any
@@ -27,14 +27,16 @@
 //! Tier 0 does not run errands yet (the body is gone; `AI32` steps the stages as events): demotion ends the errand
 //! (`Missing` is not right either, so it ends with no result message). Not saved (ai.md: the link is not).
 
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_math::{EulerRot, Quat, Vec3};
 use sf_ai::errand::{Errand, ErrandGoal, ErrandInput, ErrandResult, ErrandStage, ErrandTo, PropState, Recipient};
-use sf_ai_bevy::{AiErrandSettings, AiLogicalBody};
+use sf_ai_bevy::{AiErrandSettings, AiLogicalBody, clear_corridor_goal};
 use sf_controller::ProbeQuery;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::{WorldPos, WorldTransform};
+use sf_ids::GameClock;
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{InteractParams, Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
 use sf_interaction_bevy::{
@@ -44,17 +46,49 @@ use sf_interaction_bevy::{
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
 use sf_physics_bevy::sf_physics::{BodyId, Layer};
+use sf_physics_bevy::body_block::BodySpace;
 use sf_physics_bevy::{GROUND_LAYERS, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
-use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
-use sf_people_bevy::held_host::{RestArms, held_prop};
-use sf_people_bevy::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand};
-use crate::walkers::walker_limits;
-use sf_people_bevy::performer::{Part, WalkerBody, displace};
-use crate::reaction::{Phase, Reaction};
-use sf_people_bevy::slot_use::npc_tags;
-use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
+use crate::held_host::{RestArms, held_prop};
+use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand};
+use crate::performer::{HostSystems, Part, WalkerBody, displace};
+use crate::slot_use::{NoOrder, Routine, npc_tags};
+use crate::{HandLimits, Person};
+
+/// What says that a person is in a fight: its prop is dropped or kept as its use says (module docs, "Pre-emption").
+pub trait Fights: Component {
+    fn fights(&self) -> bool;
+}
+
+/// A game without fights.
+impl Fights for NoOrder {
+    fn fights(&self) -> bool {
+        match *self {}
+    }
+}
+
+/// Errands on the fixed tick, in [`HostSystems::Errand`]: the asks, the `ai.errand.*` tunables and the stages. `W`: the
+/// person's [`Routine`], `F`: what says it fights. [`crate::npc_hold::add`] carries out what they ask.
+pub fn add<W: Routine, F: Fights>(app: &mut App) {
+    sf_ai_bevy::add_errand_tunables(app);
+    // The asks the stages write (registered again by the hands' host and the interaction shell: idempotent).
+    app.add_message::<StartErrand>()
+        .add_message::<ErrandDone>()
+        .add_message::<HoldProp>()
+        .add_message::<LetGo>()
+        .add_message::<GiveProp>()
+        .add_message::<InterruptUse>()
+        .add_systems(
+            FixedUpdate,
+            (
+                start_errands.run_if(on_message::<StartErrand>),
+                drive_errands::<W, F>.run_if(any_with_component::<WalkerErrand>),
+            )
+                .chain()
+                .in_set(HostSystems::Errand),
+        );
+}
 
 /// Where an errand takes its prop.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,10 +179,10 @@ impl WalkerErrand {
 
 /// Asks in: one errand per walker, none while its hands are kept (module docs, "Ask").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn start_errands(
+pub fn start_errands(
     mut commands: Commands,
     mut asks: MessageReader<StartErrand>,
-    mut walkers: Query<&mut WalkerBody, With<Walker>>,
+    mut walkers: Query<&mut WalkerBody, With<Person>>,
     mut done: MessageWriter<ErrandDone>,
 ) {
     for ask in asks.read() {
@@ -180,23 +214,23 @@ pub(crate) fn start_errands(
 
 /// The world the errand reads: props, holders, bodies.
 #[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct ErrandWorld<'w, 's> {
-    pub(crate) physics: Option<Res<'w, Physics>>,
+pub struct ErrandWorld<'w, 's> {
+    pub physics: Option<Res<'w, Physics>>,
     streaming: Option<Res<'w, PhysicsStreaming>>,
-    pub(crate) pivots: Query<'w, 's, (Entity, &'static ItemPivot)>,
-    pub(crate) holders: Query<'w, 's, (Entity, &'static Holder)>,
-    bodies: Query<'w, 's, (&'static Mover, Option<&'static ActorSpace>)>,
+    pub pivots: Query<'w, 's, (Entity, &'static ItemPivot)>,
+    pub holders: Query<'w, 's, (Entity, &'static Holder)>,
+    bodies: Query<'w, 's, (&'static Mover, Option<&'static BodySpace>, Option<&'static HandLimits>)>,
     held: Query<'w, 's, &'static HeldProp>,
-    pub(crate) index: Option<Res<'w, InteractionIndex>>,
-    pub(crate) claims: Option<Res<'w, InteractionClaims>>,
-    pub(crate) interact: Option<Res<'w, InteractionSettings>>,
+    pub index: Option<Res<'w, InteractionIndex>>,
+    pub claims: Option<Res<'w, InteractionClaims>>,
+    pub interact: Option<Res<'w, InteractionSettings>>,
     meshes: Option<Res<'w, NavMeshes>>,
-    pub(crate) animators: Query<'w, 's, &'static sf_anim_bevy::Animator>,
-    pub(crate) uses: Option<Res<'w, ObjectUseData>>,
+    pub animators: Query<'w, 's, &'static sf_anim_bevy::Animator>,
+    pub uses: Option<Res<'w, ObjectUseData>>,
     /// The item's binding to its class (a pick-up's use) and the walker's handedness (its carrying hand).
     items: (Query<'w, 's, &'static ItemBase>, Option<Res<'w, InteractionData>>, Query<'w, 's, &'static ObjectUser>),
     /// Where the pieces and props belong.
-    pub(crate) homes: Homes<'w>,
+    pub homes: Homes<'w>,
     lights: Option<Res<'w, sf_interaction_bevy::Lights>>,
     /// The skeletons' rest-pose arms, once per animation asset (`held_host::RestArms`).
     rest: Local<'s, RestArms>,
@@ -204,7 +238,7 @@ pub(crate) struct ErrandWorld<'w, 's> {
 
 impl ErrandWorld<'_, '_> {
     /// The prop's body and world pose, when it is an item with a body in the active world.
-    pub(crate) fn prop_pose(&self, prop: Entity) -> Option<(BodyId, WorldTransform)> {
+    pub fn prop_pose(&self, prop: Entity) -> Option<(BodyId, WorldTransform)> {
         let (_, pivot) = self.pivots.get(prop).ok()?;
         let ph = self.physics.as_deref()?;
         let ws = ph.worlds.active()?;
@@ -213,7 +247,7 @@ impl ErrandWorld<'_, '_> {
     }
 
     /// Where the item `prop` belongs.
-    pub(crate) fn home(&self, prop: Entity) -> Option<WorldTransform> {
+    pub fn home(&self, prop: Entity) -> Option<WorldTransform> {
         let (_, pivot) = self.pivots.get(prop).ok()?;
         self.homes.item(&pivot.worldspace, pivot.id)
     }
@@ -227,7 +261,7 @@ impl ErrandWorld<'_, '_> {
     }
 
     /// Whether `body` can be set down at `at`: no other prop is there, and a surface is under it.
-    pub(crate) fn can_lie(&self, body: BodyId, at: &WorldTransform) -> bool {
+    pub fn can_lie(&self, body: BodyId, at: &WorldTransform) -> bool {
         let Some(w) = self.physics.as_deref().and_then(|ph| ph.worlds.active_world()) else { return false };
         let Some((min, max)) = w.local_bounds(body) else { return false };
         let centre = at.pos.offset(at.rotation * ((min + max) / 2.0));
@@ -238,25 +272,25 @@ impl ErrandWorld<'_, '_> {
     }
 
     /// The landmarks that are `is` (a lit `fire`: its flame), by the records of the objects.
-    pub(crate) fn landmarks(&self, is: &str) -> impl Iterator<Item = (PlacementId, Vec3)> {
+    pub fn landmarks(&self, is: &str) -> impl Iterator<Item = (PlacementId, Vec3)> {
         let of = self.uses.as_deref().map(ObjectUseData::mannerisms);
         let lit = self.lights.as_deref().into_iter().flat_map(sf_interaction_bevy::Lights::iter).filter(|(_, l)| l.state.lit);
         lit.filter(move |(_, l)| of.is_some_and(|t| t.landmark(&l.def.id) == Some(is))).map(|(id, l)| (id, l.at))
     }
 
     /// Whether no wall or floor is between `from` and `short_m` before `to`.
-    pub(crate) fn clear(&self, from: Vec3, to: Vec3, short_m: f32) -> bool {
+    pub fn clear(&self, from: Vec3, to: Vec3, short_m: f32) -> bool {
         let Some(w) = self.physics.as_deref().and_then(|ph| ph.worlds.active_world()) else { return true };
         let len = from.distance(to) - short_m;
         (to - from).try_normalize().is_none_or(|dir| len <= 0.0 || w.probe(GROUND_LAYERS).cast(&ProbeQuery::ray(world_pos(from), dir, len)).is_none())
     }
 
     /// The class of the item `prop`, by the data layers' bindings.
-    pub(crate) fn class(&self, prop: Entity) -> Option<sf_records::RecordId> {
+    pub fn class(&self, prop: Entity) -> Option<sf_records::RecordId> {
         held_prop(prop, self.items.0.get(prop).ok(), self.items.1.as_deref(), self.uses.as_deref()?.table()).class
     }
 
-    pub(crate) fn prop_state(&self, holder: Entity, body: Option<BodyId>) -> PropState {
+    pub fn prop_state(&self, holder: Entity, body: Option<BodyId>) -> PropState {
         let Some(body) = body else { return PropState::Gone };
         match self.holders.iter().find(|(_, h)| h.carrier.held() == Some(body)) {
             Some((e, _)) if e == holder => PropState::Held,
@@ -272,7 +306,7 @@ impl ErrandWorld<'_, '_> {
     /// `any_way`: a put-down may turn the prop (a spot, not the place it was taken from). `None`: walk to the target
     /// itself.
     #[allow(clippy::too_many_arguments)] // the walker, the prop, the pose and the use
-    pub(crate) fn stand(&mut self, walker: Entity, mover: &Mover, held: Option<&HeldProp>, prop: Entity, body: BodyId, at: &WorldTransform, name: &str, any_way: bool) -> Option<(Vec3, f32)> {
+    pub fn stand(&mut self, walker: Entity, mover: &Mover, held: Option<&HeldProp>, prop: Entity, body: BodyId, at: &WorldTransform, name: &str, any_way: bool) -> Option<(Vec3, f32)> {
         let animator = self.animators.get(mover.animator?).ok()?;
         let table = self.uses.as_deref()?.table();
         let (bases, defs, users) = &self.items;
@@ -297,20 +331,20 @@ impl ErrandWorld<'_, '_> {
 
     /// Whether the walker's link carries its prop: the class's carry use runs (before that it picks it up: aligns,
     /// plays the pick-up; module docs, "Walks").
-    pub(crate) fn carrying(&self, held: Option<&HeldProp>, active: Option<&ActiveUse>) -> bool {
+    pub fn carrying(&self, held: Option<&HeldProp>, active: Option<&ActiveUse>) -> bool {
         let Some(uses) = self.uses.as_deref() else { return true };
-        held.and_then(|h| sf_people_bevy::held_host::carry_use(uses.table(), h)).is_some_and(|carry| active.is_some_and(|a| a.use_id == carry))
+        held.and_then(|h| crate::held_host::carry_use(uses.table(), h)).is_some_and(|carry| active.is_some_and(|a| a.use_id == carry))
     }
 
     /// The navmesh point nearest `p` (the floor beside a prop on a table).
-    pub(crate) fn floor(&self, nav: &NavCorridor, space: &ActorSpace, p: Vec3) -> Option<Vec3> {
+    pub fn floor(&self, nav: &NavCorridor, space: &BodySpace, p: Vec3) -> Option<Vec3> {
         let at = Location::new(space.0.clone(), world_pos(p));
         let n = self.meshes.as_deref()?.0.nearest(&at, nav.class, DEFAULT_EXTENT, &nav.filter)?;
         Some(n.loc.pos.to_f64().as_vec3())
     }
 
     /// Whether the navmesh goes on in a straight line from `from` to `to`: steps the body can take.
-    pub(crate) fn straight(&self, nav: &NavCorridor, space: &ActorSpace, from: Vec3, to: Vec3) -> bool {
+    pub fn straight(&self, nav: &NavCorridor, space: &BodySpace, from: Vec3, to: Vec3) -> bool {
         let Some(meshes) = self.meshes.as_deref() else { return false };
         let at = |p: Vec3| Location::new(space.0.clone(), world_pos(p));
         let start = meshes.0.nearest(&at(from), nav.class, DEFAULT_EXTENT, &nav.filter);
@@ -321,7 +355,7 @@ impl ErrandWorld<'_, '_> {
 
     /// The put-down pose around `anchor` (module docs, "Spot").
     #[allow(clippy::too_many_arguments)]
-    fn choose_spot(&self, nav: &NavCorridor, space: &ActorSpace, key: UserKey, anchor: (Vec3, Option<PlacementId>), filter: &TagFilter, radius_m: f32, prop: Entity) -> WorldTransform {
+    fn choose_spot(&self, nav: &NavCorridor, space: &BodySpace, key: UserKey, anchor: (Vec3, Option<PlacementId>), filter: &TagFilter, radius_m: f32, prop: Entity) -> WorldTransform {
         let (Some(index), Some(claims), Some(interact)) = (self.index.as_deref(), self.claims.as_deref(), self.interact.as_deref()) else {
             return WorldTransform { pos: world_pos(anchor.0), ..WorldTransform::IDENTITY };
         };
@@ -355,8 +389,8 @@ impl ErrandWorld<'_, '_> {
     }
 
     /// Where the recipient stands, and whether it can take the prop (hands free, a carry for its limits).
-    fn recipient(&self, holder_space: &ActorSpace, who: Entity, feet: Vec3, reach_m: f32, body: Option<BodyId>) -> (Recipient, Option<Vec3>) {
-        let Ok((mover, space)) = self.bodies.get(who) else { return (Recipient::Gone, None) };
+    fn recipient(&self, holder_space: &BodySpace, who: Entity, feet: Vec3, reach_m: f32, body: Option<BodyId>) -> (Recipient, Option<Vec3>) {
+        let Ok((mover, space, hands)) = self.bodies.get(who) else { return (Recipient::Gone, None) };
         if space.is_some_and(|s| s.0 != holder_space.0) {
             return (Recipient::Gone, None);
         }
@@ -365,7 +399,7 @@ impl ErrandWorld<'_, '_> {
             return (Recipient::Away, Some(at));
         }
         let holder = self.holders.get(who).ok().map(|(_, h)| h);
-        let limits = holder.map_or_else(walker_limits, |h| h.carrier.limits);
+        let limits = holder.map_or_else(|| hands.copied().unwrap_or_default().0, |h| h.carrier.limits);
         let mass = body.zip(self.physics.as_deref().and_then(|ph| ph.worlds.active_world())).and_then(|(b, w)| w.mode_mass(b));
         let busy = holder.is_some_and(|h| h.carrier.held().is_some()) || mass.is_none_or(|m| !can_carry(&limits, m));
         (if busy { Recipient::Busy } else { Recipient::Ready }, Some(at))
@@ -385,7 +419,7 @@ fn game_s(clock: Option<&GameClock>) -> f64 {
 }
 
 /// Walk toward `goal` (`walking`: where the walk under way goes; re-targeted past `reach_m`), at `speed`.
-pub(crate) fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &ActorSpace, walking: &mut Option<Vec3>, goal: Vec3, speed: f32, reach_m: f32) {
+pub fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &BodySpace, walking: &mut Option<Vec3>, goal: Vec3, speed: f32, reach_m: f32) {
     if walking.is_none_or(|w| w.distance(goal) > reach_m) || nav.goal.is_none() {
         clear_corridor_goal(nav, queries);
         nav.set_goal(Location::new(space.0.clone(), world_pos(goal)));
@@ -399,21 +433,21 @@ fn errand_ask(drives: bool) -> Ask {
     displace(Channels::HANDS.and(Channels::POSE.when(drives)), Channels::HANDS)
 }
 
-type ErrandBody<'a> = (
-    (Entity, &'a ActorSpace, &'a Mover, &'a mut WalkerErrand, &'a mut WalkerBody),
-    (Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a Reaction>, Option<&'a HoldRefused>, Option<&'a HeldProp>),
+type ErrandBody<'a, W, F> = (
+    (Entity, &'a BodySpace, &'a Mover, &'a mut WalkerErrand, &'a mut WalkerBody),
+    (Option<&'a mut NavCorridor>, Option<&'a mut W>, Option<&'a F>, Option<&'a HoldRefused>, Option<&'a HeldProp>),
     (Option<&'a sf_ai_bevy::AiActor>, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActiveUse>),
 );
 
 /// `FixedUpdate`: steps each errand and carries out its goal (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
-pub(crate) fn drive_errands(
+pub fn drive_errands<W: Routine, F: Fights>(
     mut commands: Commands,
     clock: Option<Res<GameClock>>,
     settings: Option<Res<AiErrandSettings>>,
     mut world: ErrandWorld,
     mut queries: Option<ResMut<NavQueries>>,
-    mut actors: Query<ErrandBody>,
+    mut actors: Query<ErrandBody<W, F>>,
     mut hold: MessageWriter<HoldProp>,
     mut let_go: MessageWriter<LetGo>,
     mut interrupt: MessageWriter<InterruptUse>,
@@ -423,7 +457,7 @@ pub(crate) fn drive_errands(
     let now_s = game_s(clock.as_deref());
     let s = settings.map_or_else(AiErrandSettings::default, |s| *s);
     let within = world.interact.as_deref().map_or_else(InteractParams::default, |i| i.0).use_stand_within_m;
-    for ((entity, space, mover, mut e, mut body), (mut nav, mut walker, reaction, refused, held), (actor, logical, dormant, active)) in &mut actors {
+    for ((entity, space, mover, mut e, mut body), (mut nav, mut walker, fight, refused, held), (actor, logical, dormant, active)) in &mut actors {
         if logical {
             commands.entity(entity).remove::<WalkerErrand>();
             body.set(Part::Errand, None);
@@ -436,7 +470,6 @@ pub(crate) fn drive_errands(
         let near = |p: Vec3| (p - feet).with_y(0.0).length() <= s.reach_m;
         let prop = world.prop_pose(e.prop);
         let state = world.prop_state(entity, prop.map(|(b, _)| b));
-        let phase = reaction.map_or(Phase::Routine, Reaction::phase);
         let paused = body.aborts(Part::Errand);
         if paused {
             // The reaction walks the actor: a resumed walk sets its goal again, from where it then is.
@@ -445,7 +478,7 @@ pub(crate) fn drive_errands(
         } else {
             e.interrupted = false;
         }
-        if phase == Phase::Combat && state == PropState::Held && !e.interrupted {
+        if fight.is_some_and(Fights::fights) && state == PropState::Held && !e.interrupted {
             // Row 1: the carry use's own `on_interrupt` decides (module docs, "Pre-emption").
             interrupt.write(InterruptUse { holder: entity, cause: InterruptCause::Preempted });
             e.interrupted = true;
@@ -511,7 +544,7 @@ pub(crate) fn drive_errands(
             e.spot = Some(world.choose_spot(nav, space, key, anchor, &filter, s.spot_radius_m, e.prop));
             e.spot_here = here;
         }
-        let walk_speed = walker.as_deref().map_or(nav.as_deref().map_or(1.0, |n| n.follower.speed), |w| w.driver.walk_speed);
+        let walk_speed = walker.as_deref().and_then(Routine::walk_speed).unwrap_or_else(|| nav.as_deref().map_or(1.0, |n| n.follower.speed));
         let carry_speed = walk_speed * held.map_or(1.0, |h| h.gates.speed_mul);
         let mut owns = !paused;
         match goal {
@@ -526,7 +559,7 @@ pub(crate) fn drive_errands(
                         let goal = world.floor(n, space, t).unwrap_or(t);
                         walk(n, queries.as_deref_mut(), space, &mut e.walk, goal, speed, s.reach_m);
                         if let Some(w) = walker.as_deref_mut() {
-                            w.release_held_intent();
+                            w.release();
                         }
                     }
                     _ => owns = false,
@@ -578,3 +611,7 @@ pub(crate) fn drive_errands(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "errand_tests.rs"]
+mod tests;

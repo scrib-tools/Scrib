@@ -51,7 +51,7 @@ use sf_world_bevy::WorldOverlay;
 use tes3::esp::Npc;
 
 use crate::activity::{ActivityInPlace, ActivityOver, Filled, LifeProps, Loose, Outcome, WalkerActivity, loose_props, same_choice};
-use crate::errand::{ErrandWorld, WalkerErrand};
+use sf_people_bevy::errand::{ErrandWorld, WalkerErrand};
 use sf_people_bevy::held_host::use_clip;
 use sf_people_bevy::slot_use::{BodySeats, SeatLists, Shell, npc_tags, priority_of};
 use sf_people_bevy::stand_in::StandInSettings;

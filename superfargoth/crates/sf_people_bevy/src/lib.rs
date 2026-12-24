@@ -3,13 +3,14 @@
 //! for a player's body. `npc_hold`: a person picks up, puts down, uses and gives a thing, from where its own arm reaches.
 //! `lead_in`: a piece drawn out before a seat is used. `footing`: where a body stands free beside a slot.
 //! `slot_use`: a person walks to a seat or a bed, gets in, stays and gets out.
-//! `stand_in`: a move that has no clip yet. `names`: what a body's animation graph has to offer.
+//! `errand`: fetch a thing, carry it, put it down or hand it over. `stand_in`: a move that has no clip yet. `names`: what a body's animation graph has to offer.
 //!
 //! A game marks who the AI moves ([`Person`]) and whom a script moves ([`Scripted`]); records, clips and dialogue stay its own.
 
 use bevy_ecs::prelude::*;
 use sf_physics_bevy::sf_physics::HolderLimits;
 
+pub mod errand;
 pub mod footing;
 pub mod held_host;
 pub mod lead_in;

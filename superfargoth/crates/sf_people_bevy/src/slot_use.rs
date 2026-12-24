@@ -188,6 +188,10 @@ pub struct ActivitySlot {
 pub trait Routine: Component<Mutability = Mutable> {
     fn release(&mut self) {}
     fn face(&mut self, _yaw: f32) {}
+    /// How fast this body walks (m/s); without one its corridor's speed stands.
+    fn walk_speed(&self) -> Option<f32> {
+        None
+    }
 }
 
 impl Routine for crate::Person {}

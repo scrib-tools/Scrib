@@ -160,7 +160,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   **Dark by day** (AI27g, `mw.rules.ai.lamps_dark_by_day`, on in Modern): at dawn the lamplighter walks a round of its
   lit lamps and snuffs them (`VERB_SNUFF`); the verb is read from the clock at each lamp (`sf_ai::lamp_act`), each night
   edge ends the previous round. Off: lamps stay lit all day (vanilla).
-- **Errands** (AI31, ai.md "Errands"; `sf_ai/src/errand.rs` stages, `mw_walkers_bevy/src/errand.rs` host): `StartErrand
+- **Errands** (AI31, ai.md "Errands"; `sf_ai/src/errand.rs` stages, `sf_people_bevy/src/errand.rs` host, the game says who fights: `Fights`): `StartErrand
   { holder, prop, to: Place | Give }` walks to the navmesh point nearest the prop, picks it up through the one held-prop
   link (`npc_hold::HoldProp`), carries it at walk speed x its carry class's `speed_mul`, and puts it down upright on the
   spot `pick_spot` chose near the anchor (`LetGo { at }`) or hands it over (IN45); `ErrandDone` says `Delivered`,

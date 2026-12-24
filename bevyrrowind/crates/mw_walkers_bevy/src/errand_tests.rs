@@ -34,7 +34,7 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 
 use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{SPEED, app_with, home, nav_ws};
-use crate::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
+use sf_people_bevy::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
 use sf_people_bevy::npc_hold::{GiveProp, HoldProp};
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));

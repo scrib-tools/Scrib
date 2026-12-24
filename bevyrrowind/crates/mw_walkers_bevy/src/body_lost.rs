@@ -22,7 +22,7 @@ use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::{CarryInput, Holder};
 
 use crate::activity::{ActivityOver, Outcome, WalkerActivity};
-use crate::errand::WalkerErrand;
+use sf_people_bevy::errand::WalkerErrand;
 use sf_people_bevy::held_host::HeldHost;
 use sf_people_bevy::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
 use sf_people_bevy::performer::{Part, WalkerBody};

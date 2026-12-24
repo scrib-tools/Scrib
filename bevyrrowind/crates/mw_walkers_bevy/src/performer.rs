@@ -112,7 +112,7 @@ pub(crate) fn add(app: &mut App) {
 type AtObject = (
     Option<&'static WalkerSlotUse>,
     Option<&'static Holder>,
-    (Has<crate::activity::WalkerActivity>, Has<crate::errand::WalkerErrand>),
+    (Has<crate::activity::WalkerActivity>, Has<sf_people_bevy::errand::WalkerErrand>),
     (Has<ActiveUse>, Has<UseAlign>, Has<PendingHold>, Has<PendingHeldUse>),
 );
 

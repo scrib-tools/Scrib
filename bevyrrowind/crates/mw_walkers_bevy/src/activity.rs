@@ -108,7 +108,7 @@ use crate::body_lost::EmptyHands;
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::doing::{LifePlaces, middle, used_up, wants_the_body};
-use crate::errand::{ErrandWorld, WalkerErrand, walk};
+use sf_people_bevy::errand::{ErrandWorld, WalkerErrand, walk};
 use sf_people_bevy::lead_in::wrap;
 use sf_people_bevy::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
 use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
