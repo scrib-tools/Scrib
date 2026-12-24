@@ -32,7 +32,8 @@ pub const AGENTS_SUBJECT: &str = "all";
 /// write the same log.
 pub const LIVE_DIR: &str = "nav-live";
 /// Bump when the layout of either product changes, [`BuildConfig`] included: it leads their bytes, so an older bake is told apart.
-const FORMAT: u32 = 1; // tunables: const (a file format number)
+/// 2: [`BuildConfig`] has the two lengths of the detail mesh.
+pub(super) const FORMAT: u32 = 2; // tunables: const (a file format number)
 
 /// A worldspace as `mw.nav.space` stores it (region-local meters).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

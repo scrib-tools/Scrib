@@ -178,6 +178,8 @@ mod tests {
                 cell_size: 0.5,
                 cell_height: 0.2,
                 tile_cells: 64,
+                detail_spacing: 0.9,
+                detail_error: 0.2,
             };
             db.define(source, sf_records::RecordId::new(name), def).unwrap();
         }

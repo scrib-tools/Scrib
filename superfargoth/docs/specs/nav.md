@@ -92,7 +92,10 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
 - **Agent classes**: content data, one navmesh per (worldspace, class). As built (`sf_nav::agents`): one `sf.nav.agent`
   record per agent, its id the name: `class` (its number, `0..8`, part of the tile keys), `radius`, `height`,
   `max_climb`, `max_slope_deg` (left out: the mover's), `can_swim`, `links` (has the moves for them), `cell_size`,
-  `cell_height`, `tile_cells`. A changed record re-bakes its own tiles only. `BuildConfig::validate` is the check: a
+  `cell_height`, `tile_cells`, `detail_spacing` and `detail_error` (the detail mesh's sample distance and height error in
+  meters; 0.9 and 0.2 for a body that climbs 0.4, decided by the agents, owner to confirm: feet stand on physics, only a
+  bodiless actor, path ends and debug lines are at this height; Recast holds 127 points a polygon, past that a polygon may
+  be further off). A changed record re-bakes its own tiles only. `BuildConfig::validate` is the check: a
   record that fails it, or uses a number an earlier one has, is refused by name (a failure in the bake's report, a warning
   in the game) and the others stand; no agent at all is a named failure too. Voxel cost scales with `1 / cs²` and
   `cs ≈ radius / 2`: a 1 m radius costs ~10 % of a 0.3 m one, a small one ~4×. The ring keeps every agent's tiles
@@ -167,6 +170,12 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   are recorded as dynamic dependencies. A mod that moves one wall changes only the tiles whose inputs it touched.
 - Step **`nav.links`** per worldspace (off-mesh links, door approach points) and **`nav.routes`** per worldspace (the
   route graph from the adapter's `RouteSource`; "Route graph"; the `nav.coarse` HPA* stub it replaces was deleted 2026-12-23, nothing read it).
+- **No seabed** (2026-12-24; decided by the agents, owner to confirm; OpenMW keeps it): an adapter may leave out ground that a
+  body can neither stand on nor reach. Under a flat swim surface that is every ground triangle with all corners more than
+  the agent's height below it. No margin: ground from there up to the surface has no headroom, so nothing connects across
+  it while the highest step is lower than the body. Keep the vertices (heights count from the lowest one), ask "is there
+  anything here" before leaving out, keep objects.
+- **A tile of another size is refused** by `add_tile` whatever the bake says of itself: its number names another place.
 - Parallel per tile (`sf_bake` execution); empty tiles (open sea, void) produce no object of their own (zero bytes:
   every empty tile shares the store's one empty object).
 - **Where** (NV4a): `sf_nav_bake`, a Bevy-free crate on `sf_bake` + `sf_nav`, backend-agnostic (the host passes a

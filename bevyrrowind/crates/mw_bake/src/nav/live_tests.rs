@@ -324,7 +324,10 @@ fn an_older_bake_is_refused_by_name_and_its_tiles_stay_hits() {
         refused(&Arc::new(products))
     };
     assert!(matches!(with(SPACE_STEP, "Test Shore", &[99, 0]), CannotBuild::OtherVersion { .. }));
-    let other = postcard::to_stdvec(&(1u32, "another navmesh", Vec::<BuildConfig>::new())).unwrap();
+    // The layout before this one, with this very navmesh's name: not read as if it were of now.
+    let before = postcard::to_stdvec(&(live::FORMAT - 1, sf_nav_recast::BAKE_TAG, base_classes())).unwrap();
+    assert!(matches!(with(AGENTS_STEP, AGENTS_SUBJECT, &before), CannotBuild::OtherVersion { bake } if bake.contains("another layout")));
+    let other = postcard::to_stdvec(&(live::FORMAT, "another navmesh", Vec::<BuildConfig>::new())).unwrap();
     assert!(matches!(with(AGENTS_STEP, AGENTS_SUBJECT, &other), CannotBuild::OtherVersion { bake } if bake == "another navmesh"));
     let mut none = (*new).clone();
     none.products.retain(|k, _| k.step != AGENTS_STEP);

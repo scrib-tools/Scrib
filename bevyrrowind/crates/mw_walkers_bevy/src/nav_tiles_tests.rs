@@ -90,7 +90,7 @@ fn records_of(agents: &[(sf_nav::AgentClassId, u16)]) -> RecordDb {
     let (radius, height, max_climb) = (0.3, 1.8, 0.4);
     let (cell_size, cell_height) = (0.3, 0.1);
     for &(sf_nav::AgentClassId(class), tile_cells) in agents {
-        let def = AgentDef { class, radius, height, max_climb, max_slope_deg: None, can_swim: false, links: false, cell_size, cell_height, tile_cells };
+        let def = AgentDef { class, radius, height, max_climb, max_slope_deg: None, can_swim: false, links: false, cell_size, cell_height, tile_cells, detail_spacing: 1.8, detail_error: 0.1 };
         db.define(source, RecordId::new(&format!("walker{class}")), def).unwrap();
     }
     db
@@ -285,8 +285,11 @@ fn a_bake_that_cannot_be_built_on_runs_as_before() {
 fn a_damaged_worldspace_keeps_its_holes_and_the_others_are_built() {
     let bake = Bake::new();
     let mut m = (*bake.without(is_tile)).clone();
-    let garbage = bake.store().put(&[1], true).unwrap();
-    m.products.insert(ProductKey::new(SPACE_STEP, room().as_str()), garbage);
+    let space = ProductKey::new(SPACE_STEP, room().as_str());
+    // Its layout's number and nothing after it.
+    let stored = bake.store().get(&m.products[&space]).unwrap();
+    let garbage = bake.store().put(&stored[..1], true).unwrap();
+    m.products.insert(space, garbage);
     let m = Arc::new(m);
     let mut game = Game::new(&bake, &m, room());
     let s = game.settle();

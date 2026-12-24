@@ -5,8 +5,9 @@
 //! flags from the adapter's [`AreaTable`] (not navmesh-rs's `bake` default `1 | 1 << area`).
 //!
 //! Settings not in [`BuildConfig`] are the demo's: edges ≤ 12 m, contour error 1.3 cells, regions
-//! of ≥ 8² cells kept and < 20² merged, 6 vertices per polygon, detail samples every 6 cells
-//! within one cell height. Where two triangles' spans merge, the higher area id wins (Recast).
+//! of ≥ 8² cells kept and < 20² merged, 6 vertices per polygon. The detail mesh, whose heights
+//! `nearest`, corridors and the debug lines read, takes its two lengths from there; a polygon holds
+//! at most 127 of its points, so a big one on rough ground can be further off than asked. Where two triangles' spans merge, the higher area id wins (Recast).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -28,8 +29,6 @@ const MAX_SIMPLIFICATION_ERROR: f32 = 1.3;
 const MIN_REGION_AREA: i32 = 8 * 8;
 const MERGE_REGION_AREA: i32 = 20 * 20;
 const VERTS_PER_POLY: i32 = 6;
-const DETAIL_SAMPLE_CELLS: f32 = 6.0;
-const DETAIL_SAMPLE_MAX_ERROR_CELLS: f32 = 1.0;
 
 pub(crate) fn stage(what: &'static str) -> impl Fn(Error) -> NavError {
     move |e| NavError::Backend(format!("tile bake, {what}: {e}"))
@@ -196,8 +195,8 @@ pub(crate) fn build_tile_marked(
         &mut ws,
         &mesh,
         &chf,
-        cs * DETAIL_SAMPLE_CELLS,
-        ch * DETAIL_SAMPLE_MAX_ERROR_CELLS,
+        cfg.detail_spacing,
+        cfg.detail_error,
     )
     .map_err(stage("detail mesh"))?;
     done("detail");

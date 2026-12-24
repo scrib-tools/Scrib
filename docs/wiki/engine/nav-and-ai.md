@@ -20,15 +20,18 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
   With `ai.nav.bake.start_first` (off) the bake makes the tiles near the start places (`mw.start_place`, `base/records/start.ron`)
   and lists those still valid, then the game may start and the rest follows: `sf_nav_bake/src/area.rs`, `mw_bake/src/nav/first.rs`.
-  One tile costs about 4 ms on plain ground to 9.5 in a town on one thread (made-up ground, cloud machine), the grid stages most
-  of it, no single one over a third; the detail mesh adds up to 2 on rough ground. Stage by stage:
+  One tile costs about 3 ms over deep water, 4 on land and 9.5 in a town on one thread (made-up ground, cloud machine), the grid
+  stages most of it, no single one over a third. How closely a tile follows the ground is in the agent's record
+  (`detail_spacing` 0.9 m, `detail_error` 0.2 m; at most 127 points a polygon). Read by `nearest`, corridor ends, surface moves,
+  debug lines and who has no body yet; feet stand on physics. Stage by stage:
   `sf_nav_recast/src/stage_tests.rs` `measure_tile_stages`; gathering its triangles, 0.03 to 0.5 ms: `mw_bake/src/nav/gather_tests.rs`.
   `tile_bytes_are_the_ones_the_tag_names` fails when tiles hold other bytes under the same `BAKE_TAG`.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;
   `bake_nav` (`:960`) runs inside `bevyrrowind bake` (`mw_boot_bevy/src/bake.rs:73`). Water is a flat swim-level quad,
-  as in OpenMW.
+  as in OpenMW; terrain a body's height or more under it is left out (`push_terrain`), so the seabed has no navmesh, what stands
+  on it does (a sunken deck).
 - **Test levels** (`mw_exterior_bevy/src/level/nav.rs`, AI47b): `level:` scenes bake their own tiles at load from the
   level's static colliders (props and `collide: false` left out) through the same `nav.tiles` step: one region at the
   origin, humanoid only, no links, cached in `<store>/level-nav` keyed by the geometry digest; log `nav: level tiles N

@@ -348,8 +348,10 @@ impl Step for TilesStep {
         TILES
     }
 
+    /// 2: an agent's record says how closely a tile follows the ground, and a source may leave out
+    /// ground nobody can get to.
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {

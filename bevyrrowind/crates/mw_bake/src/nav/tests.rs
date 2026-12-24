@@ -54,7 +54,7 @@ fn cuboid(lo: Vec3, hi: Vec3) -> CollisionMesh {
 
 /// Model-space shapes: a 20 x 20 m slab, a 0.3 m thick wall with a 1.2 m doorway at x 9.4..10.6
 /// (two boxes), and the door leaf filling the doorway.
-fn meshes() -> BTreeMap<&'static str, CollisionMesh> {
+pub(super) fn meshes() -> BTreeMap<&'static str, CollisionMesh> {
     let floor = cuboid(Vec3::new(0.0, -0.2, 0.0), Vec3::new(20.0, 0.0, 20.0));
     let mut wall = cuboid(Vec3::new(0.0, 0.0, 9.85), Vec3::new(9.4, 3.0, 10.15));
     let right = cuboid(Vec3::new(10.6, 0.0, 9.85), Vec3::new(20.0, 3.0, 10.15));

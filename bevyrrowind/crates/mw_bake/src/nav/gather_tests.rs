@@ -59,7 +59,7 @@ fn measure_gathering() {
             for (mesh, o) in &objects {
                 push_mesh(&mut input, mesh, o, &b);
             }
-            push_terrain(&mut input, &ground, &b);
+            push_terrain(&mut input, &ground, &b, f32::NEG_INFINITY);
             best = best.min(t.elapsed().as_secs_f64() * 1e3);
             tris = input.tris.len();
         }

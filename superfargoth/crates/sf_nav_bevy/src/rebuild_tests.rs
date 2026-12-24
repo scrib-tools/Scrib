@@ -69,7 +69,7 @@ impl NavGeometrySource for Strip {
 /// 0.2 m voxels, 40 per tile: 8 m tiles.
 pub(crate) fn cfg() -> BuildConfig {
     let class = AgentClass { id: H, radius: 0.3, height: 1.8, max_climb: 0.4, max_slope_deg: 45.0, can_swim: false, links: LinkRules::NONE };
-    BuildConfig { class, cell_size: 0.2, cell_height: 0.1, tile_cells: 40 }
+    BuildConfig { class, cell_size: 0.2, cell_height: 0.1, tile_cells: 40, detail_spacing: 1.2, detail_error: 0.1 }
 }
 
 pub(crate) fn nav() -> NavBake {

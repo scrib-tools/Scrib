@@ -8,14 +8,16 @@
     reason = "made-up ground in small whole meters"
 )]
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use glam::{Vec2, Vec3};
-use sf_nav::{BuildConfig, LinkReport, TileInput};
+use sf_coords::WorldPos;
+use sf_nav::{BuildConfig, Goal, LinkReport, NavBackend, PathQuery, PathStatus, TileInput};
 
-use crate::BAKE_TAG;
 use crate::build::{STAGES, build_tile, build_tile_marked};
-use crate::tests::{GROUND, H, WATER, class, table};
+use crate::tests::{GROUND, H, WATER, class, filter, key, loc, table};
+use crate::{BAKE_TAG, RecastBackend, RecastConfig};
 
 /// Swim level: a water sheet lies here where [`Kind::water`] says so.
 const SWIM: f32 = 0.0;
@@ -82,6 +84,8 @@ fn cfg() -> BuildConfig {
         cell_size: 0.15,
         cell_height: 0.1,
         tile_cells: 128,
+        detail_spacing: 0.9,
+        detail_error: 0.2,
     }
 }
 
@@ -172,12 +176,21 @@ fn tile_input(kind: Kind, cfg: &BuildConfig, tx: i32, tz: i32) -> TileInput {
             input.verts.push(Vec3::new(x, kind.height(x, z), z));
         }
     }
+    // Ground under the water sheet with a body's height between them is nobody's.
+    let seabed = if kind.water() {
+        SWIM - cfg.class.height
+    } else {
+        f32::NEG_INFINITY
+    };
     for j in 0..(j1 - j0) as u32 {
         for i in 0..row - 1 {
             let a = base + j * row + i;
-            input.tris.push([a, a + row + 1, a + 1]);
-            input.tris.push([a, a + row, a + row + 1]);
-            input.tri_areas.extend([GROUND, GROUND]);
+            for tri in [[a, a + row + 1, a + 1], [a, a + row, a + row + 1]] {
+                if tri.iter().any(|&k| input.verts[k as usize].y >= seabed) {
+                    input.tris.push(tri);
+                    input.tri_areas.push(GROUND);
+                }
+            }
         }
     }
     if kind.water() {
@@ -217,11 +230,135 @@ fn tile_bytes_are_the_ones_the_tag_names() {
     assert_eq!(
         (BAKE_TAG, format!("{hash:016x}").as_str()),
         (
-            "navmesh-rs 0.2.2 dnav7 poly64; sf_nav_recast build 2",
-            "d7761b0e0b23d950"
+            "navmesh-rs 0.2.6 dnav7 poly64; sf_nav_recast build 3",
+            "c318e3330ef9506e"
         ),
         "tiles hold other bytes than before: raise the tag, then write both here"
     );
+}
+
+/// The tiles `0..n` squared of `kind`, loaded, with a surface that follows the ground within `error`.
+fn loaded(kind: Kind, n: i32, error: f32) -> RecastBackend {
+    let cfg = BuildConfig {
+        detail_error: error,
+        ..cfg()
+    };
+    let mut b = RecastBackend::new(RecastConfig::new(vec![cfg.clone()])).unwrap();
+    for (x, z) in (0..n).flat_map(|z| (0..n).map(move |x| (x, z))) {
+        let blob = b
+            .build_tile(&tile_input(kind, &cfg, x, z), &cfg, &table())
+            .unwrap();
+        b.add_tile(key(x, z), &blob).unwrap();
+    }
+    b
+}
+
+/// The ground as its triangles have it, half a meter each way.
+fn ground(kind: Kind, x: f32, z: f32) -> f32 {
+    let (i, j) = ((x / STEP).floor(), (z / STEP).floor());
+    let (u, v) = (x / STEP - i, z / STEP - j);
+    let h = |di: f32, dj: f32| kind.height((i + di) * STEP, (j + dj) * STEP);
+    let (a, c) = (h(0.0, 0.0), h(1.0, 1.0));
+    if v >= u {
+        let d = h(0.0, 1.0);
+        a + (c - d) * u + (d - a) * v
+    } else {
+        let b = h(1.0, 0.0);
+        a + (b - a) * u + (c - b) * v
+    }
+}
+
+/// The height of triangle `t` at `p`, if it lies over it.
+fn over(t: [Vec3; 3], p: Vec2) -> Option<f32> {
+    let [a, b, c] = t.map(|v| Vec2::new(v.x, v.z));
+    let (u, v, w) = (b - a, c - a, p - a);
+    let d = u.perp_dot(v);
+    let (s, r) = (w.perp_dot(v) / d, u.perp_dot(w) / d);
+    (s >= -1e-4 && r >= -1e-4 && s + r <= 1.0 + 1e-4)
+        .then(|| t[0].y + s * (t[1].y - t[0].y) + r * (t[2].y - t[0].y))
+}
+
+/// The surface under a path is measured every `detail_spacing` and is off by `detail_error` there at most, but for what
+/// the voxels round: up to the next cell, one cell on top (Recast), and as much as steep ground rises inside a cell.
+#[test]
+fn the_walked_surface_follows_the_ground_as_closely_as_the_agent_says() {
+    /// Points of one polygon, corners included, that the library can hold.
+    const FULL: usize = 127;
+    let (cfg, side) = (cfg(), 3);
+    let rounding = 2.0 * cfg.cell_height + cfg.cell_size;
+    let mut worst = Vec::new();
+    for error in [0.1, 0.2, 0.5] {
+        let b = loaded(Kind::Hills, side, error);
+        let (mut lo, mut hi, mut full, mut points) = (f32::MAX, f32::MIN, 0, 0);
+        for (tx, tz) in (0..side).flat_map(|z| (0..side).map(move |x| (x, z))) {
+            let geo = b.tile_geometry(&key(tx, tz)).unwrap();
+            let min = Vec2::new(tx as f32, tz as f32) * cfg.tile_size();
+            for poly in &geo.polys {
+                let used: BTreeSet<u32> = poly.detail.iter().flat_map(|t| t.verts).collect();
+                full += usize::from(used.len() >= FULL);
+                if used.len() >= FULL {
+                    continue;
+                }
+                let corners: Vec<Vec2> = poly
+                    .verts
+                    .iter()
+                    .map(|&i| geo.verts[i as usize])
+                    .map(|v| Vec2::new(v.x, v.z))
+                    .collect();
+                // Nearer an edge than half the spacing the edge's own points count.
+                let inside = |p: Vec2| {
+                    let edges = (0..corners.len()).map(|i| (corners[i], corners[(i + 1) % corners.len()]));
+                    let far = edges.map(|(a, b)| (b - a).normalize().perp_dot(p - a));
+                    let (n, x) = far.fold((f32::MAX, f32::MIN), |(n, x), d| (n.min(d), x.max(d)));
+                    n.max(-x) > 0.51 * cfg.detail_spacing
+                };
+                let steps = (cfg.tile_size() / cfg.detail_spacing) as i32;
+                for (i, j) in (0..=steps).flat_map(|j| (0..=steps).map(move |i| (i, j))) {
+                    let p = min + Vec2::new(i as f32, j as f32) * cfg.detail_spacing;
+                    if !inside(p) {
+                        continue;
+                    }
+                    let mut tris = poly.detail.iter().map(|t| t.verts.map(|i| geo.verts[i as usize]));
+                    let y = tris.find_map(|t| over(t, p)).expect("the detail mesh covers its polygon");
+                    let off = y - ground(Kind::Hills, p.x, p.y);
+                    assert!((-error..=error + rounding).contains(&off), "{off} m off at {p}, asked for {error}");
+                    (lo, hi, points) = (lo.min(off), hi.max(off), points + 1);
+                }
+            }
+        }
+        println!("within {error} m: {lo:.3} to {hi:.3} m over the ground at {points} points, {full} full polygons");
+        assert!(points > 500, "{points}");
+        worst.push(hi - lo);
+    }
+    assert!(worst[0] < worst[1] && worst[1] < worst[2], "the setting does nothing: {worst:?}");
+}
+
+/// Streets, stairs and upper floors of the town of [`Kind::Town`], at the agent's own settings.
+#[test]
+fn paths_over_a_town_are_complete() {
+    let b = loaded(Kind::Town, 2, cfg().detail_error);
+    let f = filter();
+    // In front of the door of house (0, 0), on its upper floor, and the same of the others.
+    let house = |i: i32, j: i32, x: f32, y: f32, z: f32| {
+        let (hx, hz) = (i as f32 * 13.0 + 2.0, j as f32 * 13.0 + 2.0);
+        loc(hx + x, Kind::Town.height(hx + 4.0, hz) + y, hz + z)
+    };
+    let street = |i, j| house(i, j, 4.0, 0.0, -1.0);
+    let upstairs = |i, j| house(i, j, 3.0, 3.0, 6.0);
+    for (from, to) in [
+        (street(0, 0), street(1, 1)),
+        (street(0, 0), upstairs(0, 0)),
+        (upstairs(0, 0), upstairs(1, 1)),
+        (upstairs(1, 0), street(0, 1)),
+    ] {
+        let r = b
+            .find_path_now(PathQuery::new(H, from.clone(), Goal::Point(to.clone()), f.clone()))
+            .unwrap();
+        assert_eq!(r.status, PathStatus::Complete, "{from:?} to {to:?}");
+        let end = WorldPos::ORIGIN.delta_f32(r.waypoints.last().unwrap().pos);
+        let to = WorldPos::ORIGIN.delta_f32(to.pos);
+        assert!((end.y - to.y).abs() < 0.6, "ends at {end}, not on the floor of {to}");
+    }
 }
 
 #[test]

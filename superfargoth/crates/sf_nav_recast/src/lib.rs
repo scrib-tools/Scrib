@@ -62,7 +62,7 @@ use crate::refs::MeshTag;
 
 /// Names this backend's tile format and bake settings for the bake's cache key (`sf_nav_bake`
 /// `NavBakeConfig::backend_tag`). Bump the suffix when `build.rs` changes what a tile holds.
-pub const BAKE_TAG: &str = "navmesh-rs 0.2.2 dnav7 poly64; sf_nav_recast build 2";
+pub const BAKE_TAG: &str = "navmesh-rs 0.2.6 dnav7 poly64; sf_nav_recast build 3";
 
 /// Most tiles one mesh holds at once (Detour slots): 2^13 = 8,192 tiles, ~120 MiB of humanoid
 /// tiles at NV0's ~15 KiB each, past the High residency budget (nav.md "Budgets").
@@ -579,15 +579,17 @@ impl NavBackend for RecastBackend {
             .and_then(|tr| {
                 let h = &m.nav.tile_by_ref(tr).expect("just added").header;
                 let (hx, hy, hl) = (h.x, h.y, h.layer);
-                if (hx, hy, hl) == (key.x, key.z, 0) {
-                    Ok(tr)
+                let across = h.bmax[0] - h.bmin[0];
+                let why = if (hx, hy, hl) != (key.x, key.z, 0) {
+                    format!("the blob is tile ({hx}, {hy}) layer {hl}")
+                } else if (across - size).abs() > 0.01 * size {
+                    // Its number names another place than on this grid.
+                    format!("the blob is a tile of {across} m, tiles here have {size} m")
                 } else {
-                    let _ = m.nav.remove_tile(tr);
-                    Err(bad_tile(
-                        &key,
-                        format!("the blob is tile ({hx}, {hy}) layer {hl}"),
-                    ))
-                }
+                    return Ok(tr);
+                };
+                let _ = m.nav.remove_tile(tr);
+                Err(bad_tile(&key, why))
             });
         match checked {
             Ok(tr) => {

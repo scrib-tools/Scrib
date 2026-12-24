@@ -53,7 +53,7 @@ fn ledge(ramp: bool) -> RecastBackend {
     let envelope = TraverseEnvelope { mantle: (0.54, 2.25), vault: (0.0, 0.0), vault_depth: 0.0, vault_room: 0.0, max_drop: 0.0, max_jump_gap: 0.0, jump_rise: 0.0 };
     let links = LinkRules { envelope, spacing_m: 1.0, dedupe_m: 0.5, max_per_tile: 64, area: GROUND };
     let class = AgentClass { id: AgentClassId(0), radius: if ramp { 0.45 } else { 0.3 }, height: 1.8, max_climb: 0.4, max_slope_deg: 45.0, can_swim: false, links };
-    let cfg = BuildConfig { class, cell_size: 0.15, cell_height: 0.1, tile_cells: 160 };
+    let cfg = BuildConfig { class, cell_size: 0.15, cell_height: 0.1, tile_cells: 160, detail_spacing: 0.9, detail_error: 0.1 };
     let areas = AreaTable::new(vec![AreaDef { id: GROUND, name: "ground".into(), cost: [1.0; MAX_CLASSES], flags: PolyFlags::WALK }]).unwrap();
     let mut input = TileInput { tile_x: 0, tile_z: 0, verts: Vec::new(), tris: Vec::new(), tri_areas: Vec::new(), volumes: Vec::new() };
     let mut quad = |c: [Vec3; 4], area| {
