@@ -39,6 +39,7 @@ mod packet;
 pub mod poise;
 pub mod projectile;
 mod react;
+pub mod ranged;
 pub mod rig;
 mod rules;
 mod shape;
@@ -81,6 +82,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &npc_react::DELAY_FLOOR_S, &npc_react::DELAY_MAX_S, &npc_react::PARRY_JITTER_MAX_S, &npc_react::PARRY_JITTER_MIN_S, &npc_react::SKILL_DEFAULT, &npc_react::AIM_BASE_DEG, &npc_react::AIM_PER_MPS_DEG, &npc_react::AIM_MAX_DEG,
     &projectile::MAX_LIVE,
     &lodge::MAX_LODGED, &lodge::MAX_LODGED_PER_BODY, &lodge::OFF_AXIS, &lodge::FLESH_M,
+    &ranged::ENABLED, &ranged::HEIGHT_FRAC, &ranged::PROMOTE_WAIT_S, &ranged::GRAVITY_MULT, &ranged::STICK_ENABLED, &ranged::STICK_BODIES, &ranged::STICK_MOVERS, &ranged::STICK_MAX, &ranged::STICK_HANDOFF_S,
     &poise::PER_MV, &poise::REGEN_DELAY, &poise::REGEN_PER_S, &poise::BROKEN_S, &poise::KNOCKDOWN_OVERFLOW,
     &tokens::MELEE, &tokens::RANGED, &tokens::CHARGED, &tokens::MAX_CHAIN, &tokens::GRANT_TIMEOUT_S, &tokens::HOLD_MAX_S, &tokens::COOLDOWN_S, &tokens::STEAL_MARGIN, &tokens::W_DIST, &tokens::W_WAIT, &tokens::W_COUNTER, &tokens::WAIT_CAP_S,
 ];

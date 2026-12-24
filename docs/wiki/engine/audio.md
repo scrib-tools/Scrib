@@ -41,7 +41,7 @@ is an event and an `info!` line.
   (`swing_door_sounds`, from the door shell's `DoorChanged`, IN33c3; travel doors: `door_sounds`).
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
-  (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `mw.combat.ranged.enabled`
+  (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `combat.ranged.enabled`
   is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall): "Flights".
 - **Flights** (`sf_audio_bevy/src/flight.rs`, feature `projectiles`, `FlightAudioPlugin`): any projectile by the record `sf.audio.flight`
   (`release`, `loop`, `world: {"default": .., "<surface>": ..}`, all optional, `"none"` = silent). Whoever launches it sends the record's

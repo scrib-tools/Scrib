@@ -89,7 +89,7 @@ pub(super) fn records_over<'a>(db: Arc<sf_records::RecordDb>, weapons: impl Iter
 fn range() -> Range {
     let level = level();
     let mut app = game(&level, records(weapons(&level)));
-    app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "true".to_owned(), SetBy::Console));
+    app.world_mut().write_message(SetTunable::new("combat.ranged.enabled", "true".to_owned(), SetBy::Console));
     let sheet = app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
     let start = level.cameras[0].eye;
     let stand = |at: Vec3, yaw: f32| ActionBody::new(Locomotion::new(WorldPos::from_f64(at.as_dvec3()), yaw), MoverParams::default(), WorldPos::ORIGIN);
@@ -324,7 +324,7 @@ fn the_scene_opens_the_range_with_the_bow_on() {
     }
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = scenes.split("name: \"level-archery\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
-    assert!(scene.contains("level: \"archery\"") && scene.contains("\"mw.combat.ranged.enabled=true\"") && scene.contains("\"mw.combat.ranged.stick.bodies.enabled=true\"") && !scene.contains("camera:"));
+    assert!(scene.contains("level: \"archery\"") && scene.contains("\"combat.ranged.enabled=true\"") && scene.contains("\"combat.ranged.stick.bodies.enabled=true\"") && !scene.contains("camera:"));
 }
 
 /// Somebody of the level who is shot has the piece in them, to be found once they are dead. How it hangs: `mw_rpg_bevy` `shot_body_tests.rs`.
@@ -334,7 +334,7 @@ fn a_body_of_the_range_keeps_the_arrow_until_it_is_dead() {
     use sf_tunables_bevy::{SetBy, SetTunable};
     let mut range = range();
     range.app.init_resource::<sf_world_bevy::WorldOverlay>();
-    for (id, value) in [("mw.combat.ranged.stick.bodies.enabled", "true"), ("mw.combat.ranged.recover.body_mult", "4")] {
+    for (id, value) in [("combat.ranged.stick.bodies.enabled", "true"), ("mw.combat.ranged.recover.body_mult", "4")] {
         range.app.world_mut().write_message(SetTunable::new(id, value, SetBy::Console));
     }
     range.ticks(2);
@@ -383,7 +383,7 @@ fn an_arrow_in_the_gate_or_the_box_goes_along() {
     use sf_physics_bevy::{ItemMotion, RIDES_STATE_OWNER, Ride, STATE_OWNER};
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = scenes.split("name: \"level-archery\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
-    assert!(scene.contains("\"mw.combat.ranged.stick.movers.enabled=true\""));
+    assert!(scene.contains("\"combat.ranged.stick.movers.enabled=true\""));
     let level = level();
     let index = |name: &str| level.objects.iter().position(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("a {name}"));
     let gate = sf_level_bevy::points::points(&level).into_iter().find(|p| p.index == index("gate")).expect("the gate can be used").placement;
@@ -391,7 +391,7 @@ fn an_arrow_in_the_gate_or_the_box_goes_along() {
     let mut range = range();
     arrows_have_bodies(&mut range);
     for on in [true, false] {
-        range.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.stick.movers.enabled", on.to_string(), SetBy::Console));
+        range.app.world_mut().write_message(SetTunable::new("combat.ranged.stick.movers.enabled", on.to_string(), SetBy::Console));
         for (name, up, host) in hosts {
             range.look(level.objects[index(name)].at + Vec3::Y * up - level.cameras[0].eye);
             let (hit, end) = range.shoot();

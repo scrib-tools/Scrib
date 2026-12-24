@@ -6,7 +6,7 @@ Kit(
       Toggle( id: "shoots", label: "It shoots (off: it swings the bow)", tunable: "mw.combat.ranged.npc.enabled" ),
       Slider( id: "skill", label: "Skill: reading, leading, aim", tunable: "combat.npc.skill.default", min: 0, max: 1, step: 0.05 ),
       Slider( id: "settle", label: "Aims on at full draw", tunable: "combat.delivery.ranged.settle_s", min: 0, max: 2, step: 0.05, unit: "s" ),
-      Slider( id: "gravity", label: "Drop (next shot; it aims for it)", tunable: "mw.combat.ranged.gravity_mult", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Slider( id: "gravity", label: "Drop (next shot; it aims for it)", tunable: "combat.ranged.gravity_mult", min: 0, max: 3, step: 0.1, unit: "x" ),
     ]),
   ],
   checks: [

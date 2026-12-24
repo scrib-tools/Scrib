@@ -1,7 +1,7 @@
 //! Shots, the player's and the NPC fighters' (superfargoth combat-delivery.md "Ranged sheet", "Ranged fighters (C8e)"): from the
 //! ammunition over the flight to the hit. The launcher's sheet draws and lets go (`sf_combat_bevy::ShotReleased`); this module does the rest.
 //!
-//! - **Switch**: `mw.combat.ranged.enabled` ([`mw_combat::ranged::ENABLED`]), read where the weapon's class is chosen
+//! - **Switch**: `combat.ranged.enabled` ([`sf_combat::ranged::ENABLED`]), read where the weapon's class is chosen
 //!   (`mw_player_bevy::combat`). A draw or a flight under way when it goes off is finished here.
 //! - **Ammunition** ([`ready`]): the piece in the ammunition slot, when its type is one the held weapon's class shoots
 //!   (`combat/weapon_classes.ron` `ammo`), is the player's [`ReadiedShot`]; without one the draw is withheld and the press says
@@ -14,13 +14,13 @@
 //!   piece from there, as `OpenMW` does (apps/openmw/mwrender/weaponanimation.cpp 127-181, openmw-0.48.0), and [`sync_quivers`] reads
 //!   the count again whatever else changed it. Without a place (a level's partner) the quiver is all there is. [`write_launchers`] keeps its
 //!   `Launcher` (how its full shot flies), which its brain draws and aims by, while both switches, launcher and ammunition are there.
-//! - **Launch** ([`loose`]): from `mw.combat.ranged.height_frac` of the body's height, on its axis, so no wall is ever between
+//! - **Launch** ([`loose`]): from `combat.ranged.height_frac` of the body's height, on its axis, so no wall is ever between
 //!   the shooter and the arrow; at the command's aim ([`mw_player_bevy::shot_aim`]), else along its view ([`sf_combat::shot_direction`]). How it flies: the
 //!   `sf.combat.projectile` record named after the ammunition, else after its type. What it is worth is fixed here
 //!   ([`mw_combat::ranged`]).
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
 //!   ([`StruckByShot`]), a tick later, a creature as soon as its rig's sheet is built. One that is none after
-//!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot;
+//!   `combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot;
 //!   what the world stopped may stay there ([`crate::shot_stick`]), and what a body took in it ([`crate::shot_body`]).
 //! - **Look**: [`crate::shot_look`].
 //! - **Sound**: the `sf.audio.flight` record found as its flight's is, sent along with the launch; `sf_audio_bevy::flight` plays it. A body
@@ -76,7 +76,7 @@ use crate::shot_body::{BodyShots, Measuring};
 use crate::shot_look::LeftHand;
 use crate::shot_stick::{Spent, Stopping};
 
-/// The live values of `mw.combat.ranged.promote_wait_s`, `mw.combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
+/// The live values of `combat.ranged.promote_wait_s`, `combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ShotSettings {
     pub promote_wait_s: f32,
@@ -87,8 +87,8 @@ pub struct ShotSettings {
 impl Default for ShotSettings {
     fn default() -> Self {
         Self {
-            promote_wait_s: ranged::PROMOTE_WAIT_S.default_value(),
-            gravity_mult: ranged::GRAVITY_MULT.default_value(),
+            promote_wait_s: sf_combat::ranged::PROMOTE_WAIT_S.default_value(),
+            gravity_mult: sf_combat::ranged::GRAVITY_MULT.default_value(),
             min_point_m: shot::MIN_POINT.default_value(),
         }
     }
@@ -155,8 +155,8 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, deliver.after(ActionSystems::Command).before(CombatSystems::Step))
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
-    let _ = app.add_tunable(&ranged::PROMOTE_WAIT_S).bind_resource(|s: &mut ShotSettings, v| s.promote_wait_s = v);
-    let _ = app.add_tunable(&ranged::GRAVITY_MULT).bind_resource(|s: &mut ShotSettings, v| s.gravity_mult = v);
+    let _ = app.add_tunable(&sf_combat::ranged::PROMOTE_WAIT_S).bind_resource(|s: &mut ShotSettings, v| s.promote_wait_s = v);
+    let _ = app.add_tunable(&sf_combat::ranged::GRAVITY_MULT).bind_resource(|s: &mut ShotSettings, v| s.gravity_mult = v);
     let _ = app.add_tunable(&shot::MIN_POINT).bind_resource(|s: &mut ShotSettings, v| s.min_point_m = v);
 }
 

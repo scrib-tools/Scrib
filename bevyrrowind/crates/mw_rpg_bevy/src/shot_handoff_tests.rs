@@ -69,7 +69,7 @@ impl Range {
     }
 
     fn set(&mut self, name: &str, value: &str) {
-        self.rig.app.world_mut().write_message(SetTunable::new(format!("mw.combat.ranged.{name}"), value, SetBy::Console));
+        self.rig.app.world_mut().write_message(SetTunable::new(format!("combat.ranged.{name}"), value, SetBy::Console));
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {

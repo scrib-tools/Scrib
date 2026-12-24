@@ -14,17 +14,9 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::modern::{AttackStats, ModernParams, SwingType, WeaponStats};
 
-/// `mw.combat.ranged.enabled`: launchers (a weapon class with `ammo` or `own_ammo`) play their own sheet and shoot.
-pub const ENABLED: Def<bool> = def!(bool "mw.combat.ranged.enabled" = false)
-    .help("Bows and crossbows shoot, throwing weapons are thrown; off: they swing like a sword")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-/// `mw.combat.ranged.npc.enabled`: an NPC with a launcher and ammunition shoots; needs [`ENABLED`] too.
+/// `mw.combat.ranged.npc.enabled`: an NPC with a launcher and ammunition shoots; needs `sf_combat::ranged::ENABLED` too.
 pub const NPC_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.npc.enabled" = false)
-    .help("Enemies who hold a bow, crossbow or throwing weapon and something to shoot use it, and take up another weapon when they cannot (needs mw.combat.ranged.enabled); off: they swing it like a sword")
+    .help("Enemies who hold a bow, crossbow or throwing weapon and something to shoot use it, and take up another weapon when they cannot (needs combat.ranged.enabled); off: they swing it like a sword")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -50,59 +42,6 @@ pub const NPC_MELEE_S: Def<f32> = def!(float "mw.combat.ranged.npc.melee_s" = 1.
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-pub const HEIGHT_FRAC: Def<f32> = def!(float "mw.combat.ranged.height_frac" = 0.8)
-    .range(0.3, 1.0)
-    .unit(Unit::Ratio)
-    .help("Where an arrow leaves its shooter: share of the body's height above the feet")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-pub const PROMOTE_WAIT_S: Def<f32> = def!(float "mw.combat.ranged.promote_wait_s" = 0.5)
-    .range(0.05, 5.0)
-    .unit(Unit::Seconds)
-    .help("How long an arrow's hit waits for a peaceful body to become a fighter; after that it does nothing")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-pub const GRAVITY_MULT: Def<f32> = def!(float "mw.combat.ranged.gravity_mult" = 1.0)
-    .range(0.0, 5.0)
-    .unit(Unit::Ratio)
-    .help("How much an arrow drops, times its projectile record's own gravity_scale (from the next shot on)")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-/// `mw.combat.ranged.stick.enabled`: what a shot leaves where the world stops it (its projectile record's `impact`); needs [`ENABLED`] too.
-pub const STICK_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.stick.enabled" = true)
-    .help("Arrows, bolts and thrown weapons that miss stay in what they hit and can be taken (needs mw.combat.ranged.enabled); off: they are gone")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-/// `mw.combat.ranged.stick.bodies.enabled`: a shot a body took stays in it (its projectile record's `impact.body`) and part of them
-/// can be got back; needs [`ENABLED`] too.
-pub const STICK_BODIES: Def<bool> = def!(bool "mw.combat.ranged.stick.bodies.enabled" = false)
-    .help("Arrows, bolts and thrown weapons that hit somebody stay in the body, and a share of them can be taken from the dead (needs mw.combat.ranged.enabled); off: they are gone")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-/// `mw.combat.ranged.stick.movers.enabled`: a shot that hits a placement which can move or go (a door, a crate) stays in it too and goes
-/// along; needs [`STICK_ENABLED`] and [`ENABLED`] too.
-pub const STICK_MOVERS: Def<bool> = def!(bool "mw.combat.ranged.stick.movers.enabled" = false)
-    .help("Arrows, bolts and thrown weapons stay in doors, crates and other things that move, go along with them, and fall when the thing is gone (needs mw.combat.ranged.enabled and .stick.enabled); off: they fall off at once")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
 /// `mw.combat.ranged.recover.body_mult`: times [`RECOVER_GMST`].
 pub const RECOVER_MULT: Def<f32> = def!(float "mw.combat.ranged.recover.body_mult" = 1.0)
     .range(0.0, 4.0)
@@ -111,24 +50,6 @@ pub const RECOVER_MULT: Def<f32> = def!(float "mw.combat.ranged.recover.body_mul
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-pub const STICK_MAX: Def<u32> = def!(count "mw.combat.ranged.stick.max" = 64)
-    .range(0, 256)
-    .unit(Unit::Count)
-    .help("Shots that lie in the world at once, in all places; the next one past it removes the first")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Gameplay)
-    .lifetime(Lifetime::Live);
-
-pub const STICK_HANDOFF_S: Def<f32> = def!(float "mw.combat.ranged.stick.handoff_s" = 2.0)
-    .range(0.0, 10.0)
-    .unit(Unit::Seconds)
-    .help("How long the arrow that flew is still drawn where it stopped while the one that can be taken is not there yet; 0: it goes at once, and the other appears a moment later")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
 /// The game setting for the shots a body keeps, percent, and what it is worth in a content without it.

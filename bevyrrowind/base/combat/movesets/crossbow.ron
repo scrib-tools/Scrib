@@ -1,6 +1,6 @@
 // The crossbow's sheet (C8b; superfargoth combat-delivery.md "Ranged sheet"): a click shoots, always at full strength; the button
 // held aims until let go. Then it is loaded again (`reload`), which refuses the next shot. The crossbow's row in
-// `weapon_classes.ron` plays it while `mw.combat.ranged.enabled` is on.
+// `weapon_classes.ron` plays it while `combat.ranged.enabled` is on.
 // Times are the `Crossbow` keys (Min = Max Attack 0.200 s, Release 0.333 s, so 0.133 s into the loose), re-cooked at load from
 // the baked clips' own (`mw_combat::windows::cook_shot`). Everything else is a guess to tune, the reload's 2.5 s first of all.
 (

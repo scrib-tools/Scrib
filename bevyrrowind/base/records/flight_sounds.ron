@@ -1,6 +1,6 @@
 // What a projectile sounds like (`sf.audio.flight`; superfargoth/docs/specs/combat-delivery.md "Sounds of a shot"). A shot takes the record
 // named after its ammunition's own record, else after its type (`arrow`, `bolt`, `thrown`), as in `projectiles.ron`. A dev build reads a
-// saved file at the next shot. Heard where shots exist (`mw.combat.ranged.enabled`).
+// saved file at the next shot. Heard where shots exist (`combat.ranged.enabled`).
 //
 // Every field may be left out; `"none"` is silence. The names are the install's own SOUN ids.
 //   `release`: once on the shooter as it leaves. Leave it out for a bow: its clip already has the pull and the release (`Sound:` keys).

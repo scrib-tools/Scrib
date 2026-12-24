@@ -12,13 +12,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
-use mw_combat::ranged::HEIGHT_FRAC;
 use mw_walkers_bevy::physics::Dead;
 use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action_bevy::{ActionBody, LockAim, PlayerInput};
 use sf_camera::AimStage;
 use sf_camera_bevy::PlayerCamera;
 use sf_combat::HurtShape;
+use sf_combat::ranged::HEIGHT_FRAC;
 use sf_combat::shot::{AimBody, TRACE_MAX, aim_point};
 use sf_combat_bevy::Combatant;
 use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
@@ -31,7 +31,7 @@ use crate::PlayerBody;
 use crate::aiming::{PlayerAim, launcher_out};
 use crate::combat::{PlayerCombat, Stance, Wielded, face_view};
 
-/// The live values of `combat.delivery.aim.trace_max_m` and `mw.combat.ranged.height_frac`.
+/// The live values of `combat.delivery.aim.trace_max_m` and `combat.ranged.height_frac`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ShotAimSettings {
     pub trace_max_m: f32,

@@ -880,7 +880,7 @@ spellmaking-known = You know this spell already.
 spellmaking-impossible = This spell cannot be made.
 spellmaking-refuse-combat = Not while enemies are fighting you
 
-# Bows (mw.combat.ranged.enabled)
+# Bows (combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped
 shot-wrong-ammo = This ammunition does not fit your weapon
 

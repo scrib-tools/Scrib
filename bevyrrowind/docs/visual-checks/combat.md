@@ -295,7 +295,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 ### CB-26: Bow, crossbow and throwing knives (C8b)
 
 - First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
-  `range`; the scene turns `mw.combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
+  `range`; the scene turns `combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
   200 bolts and 50 throwing knives are in the pack; townspeople stand 5, 15 and 40 m ahead, 5 m ahead on the right a wooden wall (orange) and a stone one (grey).
 - Do: F draws the bow; hold LMB about a second, let go; Tab for first person; shoot at each target and at the wall. Hold RMB to aim, with and without
   LMB; lock a target (middle mouse) and aim past it with RMB. Then Insert, first row ("In hand"): the crossbow (its bolts come with
@@ -329,7 +329,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 
 ### CB-28: An enemy who shoots (C8e)
 
-- First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `mw.combat.ranged.enabled` and
+- First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `combat.ranged.enabled` and
   `mw.combat.ranged.npc.enabled` on, both stay off in the game). A sparring partner with a bow and 60 arrows stands 15 m ahead, a wall 2 m ahead on the right.
 - Do: stand still for a few arrows; walk and sprint across; step behind the wall; run up to it. F draws your sword. Insert: it shoots on/off, skill,
   how long it aims at full draw, drop. Nobody dies here, both fill up again.

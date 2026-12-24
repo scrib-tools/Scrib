@@ -28,7 +28,7 @@ pub struct WeaponClass {
     /// The weapon types it holds ([`WEAPON_TYPES`]; unused on the default row).
     #[serde(default)]
     pub types: Vec<String>,
-    /// What it shoots, as weapon types: a class with any is a launcher (`mw.combat.ranged.enabled`; off, its weapons play
+    /// What it shoots, as weapon types: a class with any is a launcher (`combat.ranged.enabled`; off, its weapons play
     /// the default row).
     #[serde(default)]
     pub ammo: Vec<String>,

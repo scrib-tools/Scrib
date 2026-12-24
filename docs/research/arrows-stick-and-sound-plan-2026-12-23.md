@@ -212,7 +212,7 @@ Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stay
 
 **Open for step 4:** `land` asks `Has<PlayerBody>` (no shot is shown in the body one plays; the engine has `sf_action_bevy::PlayerInput`) and `deliver` asks `Without<Dead>` of `mw_walkers_bevy`, which the engine does not have.
 
-**For step 3** (step 1 is done, 2026-12-24):
+**For step 3** (steps 1 and 2 are done, 2026-12-24):
 - The switch `combat.ranged.enabled` is bound by the engine too (`ShotSettings::enabled`), and `Stopping`, `stick`, `strike` ask that instead of `CombatTuning::ranged`. `Field` in `shot_stick_tests.rs` sets
   `CombatTuning` by hand in two places: those lines set the engine's as well, after the first update.
 - The piece is `Attrs` in the engine: a fixture says `loose_attrs(&worn(3))` where it said `worn(3)`. The game turns it back with `loose_of` in `lay` and `keep`, so the blobs in a save stay the same.

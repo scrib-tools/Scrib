@@ -1,7 +1,7 @@
 //! What a shot leaves in the body that took it (combat-delivery.md "Stick, in a body", the game's half): its look on the body, and for
 //! a share of them the piece among the things of the dead.
 //!
-//! - **Switch**: `mw.combat.ranged.stick.bodies.enabled`, and `mw.combat.ranged.enabled` with it. Off: the shot is gone, as before.
+//! - **Switch**: `combat.ranged.stick.bodies.enabled`, and `combat.ranged.enabled` with it. Off: the shot is gone, as before.
 //! - **Whether**: [`crate::shot::land`] gives a hit its flight's token ([`crate::shot_stick::Stopping::strike`]); the combat step says
 //!   whether the body took it, unguarded ([`ShotTaken`]). It says so on the tick it gets the hit ([`BodyShots::delivered`]) or never, so
 //!   the look of the flight is held for exactly as long as the hit is ([`HeldLooks`]).

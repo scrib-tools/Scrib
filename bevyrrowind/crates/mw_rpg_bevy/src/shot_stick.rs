@@ -1,7 +1,7 @@
 //! What a shot leaves in the world it hit (combat-delivery.md "C8a, first slice", "Stick"): one ordinary item placement at
 //! its flight angle, which the normal prompt takes.
 //!
-//! - **Switch**: `mw.combat.ranged.stick.enabled`, and `mw.combat.ranged.enabled` with it. Off: the arrow is gone, as before.
+//! - **Switch**: `combat.ranged.stick.enabled`, and `combat.ranged.enabled` with it. Off: the arrow is gone, as before.
 //! - **What is left**: the projectile record's `impact` ([`sf_combat::stuck`]). [`crate::shot::land`] queues what stays
 //!   ([`Stopping::stop`]); [`stick`] places it, and only runs while something is queued.
 //! - **The piece** is the one that was shot: its condition, charge and other properties lie with it ([`LooseItem`]). One whose
@@ -10,14 +10,14 @@
 //!   shape nobody could take it, so it breaks.
 //! - **Lies as** a placement without a `physics` blob, asleep where it is until something touches it, or one that falls, or one that
 //!   leaves the wall with the velocity and spin of its bounce ([`ItemMotion`]): from there it is physics' own. All count as small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral` like a spill.
-//! - **On what moves**: with `mw.combat.ranged.stick.movers.enabled` what sticks in a placement rides it ([`sf_physics_bevy::Ride`]): it
+//! - **On what moves**: with `combat.ranged.stick.movers.enabled` what sticks in a placement rides it ([`sf_physics_bevy::Ride`]): it
 //!   goes along with a door or a crate, and falls when that is gone. Its place is told from where the thing was on the tick of the hit,
 //!   for the item can come later. Any placement carries one, also a wall: it may break. Off, or in a mover that is no placement: it falls.
 //! - **Kept**: what the player would miss (the spill's own question, [`missed`]) lies with no reset stamp and no [`MARK`]: neither time
 //!   nor the cap takes it.
-//! - **Cap**: `mw.combat.ranged.stick.max` over all places, by the number in the [`MARK`] blob, so it survives a load. One whose
+//! - **Cap**: `combat.ranged.stick.max` over all places, by the number in the [`MARK`] blob, so it survives a load. One whose
 //!   entity is still to come (its model or its cell loads) is not removed before it is there: it would come back as a ghost.
-//! - **Hand-over**: the arrow drawn in the air stays until the item is drawn ([`HeldLooks`]), at most `mw.combat.ranged.stick.handoff_s`
+//! - **Hand-over**: the arrow drawn in the air stays until the item is drawn ([`HeldLooks`]), at most `combat.ranged.stick.handoff_s`
 //!   once it is placed. One that leaves nothing after all takes its look along on that tick.
 //! - **Clear** (another place, a load): what is queued is gone, as the flights are, and every held look with it.
 
@@ -31,11 +31,11 @@ use bevy_log::info;
 use bevy_math::Vec3;
 use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use bevy_transform::components::Transform;
-use mw_combat::ranged;
 use mw_interaction::{LooseItem, spill_draw};
 use mw_player_bevy::combat::CombatTuning;
 use sf_action::ClockTime;
 use sf_combat::projectile::{Ended, Impacts};
+use sf_combat::ranged;
 use sf_combat::stuck::{Leaves, Rest, over_cap};
 use sf_controller::{SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
@@ -57,7 +57,7 @@ use crate::shot_body::BodyShots;
 // content: code (save format word)
 pub(crate) const MARK: &str = "mw.shot";
 
-/// The live values of `mw.combat.ranged.stick.*` (`bodies`: [`crate::shot_body`]).
+/// The live values of `combat.ranged.stick.*` (`bodies`: [`crate::shot_body`]).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct StickSettings {
     pub enabled: bool,

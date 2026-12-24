@@ -27,7 +27,7 @@ use crate::shot_body::{BodyShots, KeptPiece, LODGED_BLOB};
 
 const WHO: &str = "stick_bender";
 const PLACE: PlacementId = PlacementId((0xB2 << 64) | 3);
-const BODIES: &str = "mw.combat.ranged.stick.bodies.enabled";
+const BODIES: &str = "combat.ranged.stick.bodies.enabled";
 const MULT: &str = "mw.combat.ranged.recover.body_mult";
 /// Of the body, not of the flight.
 const LAYER: usize = 9;

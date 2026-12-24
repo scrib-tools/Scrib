@@ -72,7 +72,7 @@ fn yard(npc: bool, arrows: u32) -> Yard {
     let archer = app.world_mut().query_filtered::<Entity, With<Sparring>>().single(app.world()).expect("one archer");
     app.world_mut().get_mut::<Quiver>(archer).expect("the level fills it").left = arrows;
     let mut yard = Yard { app, player, archer };
-    yard.set("mw.combat.ranged.enabled", true);
+    yard.set("combat.ranged.enabled", true);
     yard.set("mw.combat.ranged.npc.enabled", npc);
     yard.ticks(3);
     // What each avatar holds; its model needs an install.
@@ -173,7 +173,7 @@ fn with_the_switch_off_it_swings_the_bow() {
     yard.set("mw.combat.ranged.npc.enabled", true);
     assert!(yard.until(600, |y| y.left() == 2), "on, it backs off and shoots");
     // The enemies' switch needs the players'.
-    yard.set("mw.combat.ranged.enabled", false);
+    yard.set("combat.ranged.enabled", false);
     assert!(yard.until(120, Yard::is_a_swordsman));
 }
 
@@ -200,7 +200,7 @@ fn the_scene_opens_on_the_archer() {
     assert!((level.spawn("sparring-archer").unwrap().at.distance(start) - 15.0).abs() < 1e-3);
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = scenes.split("name: \"level-archer\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
-    for has in ["level: \"archer\"", "\"mw.combat.ranged.enabled=true\"", "\"mw.combat.ranged.npc.enabled=true\""] {
+    for has in ["level: \"archer\"", "\"combat.ranged.enabled=true\"", "\"mw.combat.ranged.npc.enabled=true\""] {
         assert!(scene.contains(has), "{has}");
     }
 }

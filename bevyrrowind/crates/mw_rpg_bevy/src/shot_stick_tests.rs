@@ -520,7 +520,7 @@ mod bow {
         let target = rig.target;
         rig.app.world_mut().despawn(target);
         for (name, value) in [("enabled", stick.to_string()), ("max", max.to_string())] {
-            rig.app.world_mut().write_message(SetTunable::new(format!("mw.combat.ranged.stick.{name}"), value, SetBy::Console));
+            rig.app.world_mut().write_message(SetTunable::new(format!("combat.ranged.stick.{name}"), value, SetBy::Console));
         }
         rig.draw(90);
         for _ in 0..200 {

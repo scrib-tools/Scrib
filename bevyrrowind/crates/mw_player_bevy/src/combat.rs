@@ -234,7 +234,7 @@ pub struct CombatTuning {
     pub weapon_damage: bool,
     /// A creature's attack deals its record's own damage ([`mw_combat::modern::CREATURE_DAMAGE`]; `crate::defense`).
     pub creature_damage: bool,
-    /// Launchers play their own sheet and shoot ([`mw_combat::ranged::ENABLED`]). A draw or a flight under way when it goes
+    /// Launchers play their own sheet and shoot ([`sf_combat::ranged::ENABLED`]). A draw or a flight under way when it goes
     /// off is finished.
     pub ranged: bool,
     /// NPCs shoot theirs too ([`mw_combat::ranged::NPC_ENABLED`]); see [`Self::npcs_shoot`].
@@ -269,7 +269,7 @@ impl Default for CombatTuning {
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
             creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
-            ranged: mw_combat::ranged::ENABLED.default_value(),
+            ranged: sf_combat::ranged::ENABLED.default_value(),
             ranged_npc: mw_combat::ranged::NPC_ENABLED.default_value(),
             ranged_npc_melee: (mw_combat::ranged::NPC_MELEE_M.default_value(), mw_combat::ranged::NPC_MELEE_S.default_value()),
             creature_limbs: mw_combat::modern::CREATURE_LIMBS.default_value(),
@@ -411,7 +411,7 @@ pub fn read_tunables(
     next.hit_feel = switch(&sf_combat::feel::ENABLED);
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
-    next.ranged = switch(&mw_combat::ranged::ENABLED);
+    next.ranged = switch(&sf_combat::ranged::ENABLED);
     next.ranged_npc = switch(&mw_combat::ranged::NPC_ENABLED);
     next.creature_limbs = switch(&mw_combat::modern::CREATURE_LIMBS);
     if next != *tuning {
