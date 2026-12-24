@@ -1,19 +1,19 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, night of 22 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
 <h1>Scrib, night of 22 to 23 December 2026</h1>
-<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health. Its last run (12:37, batch 5) was paid, then failed at saving; it is not replayed on the version you have now. No frame rate there. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
+<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health. Played again twice tonight on batch 7 (22:51 and 23:07), through saving, quitting and coming back, both times with 500 health given from the console, so those two do not count as clean runs. No frame rate there. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
 <h2>Frame rate</h2>
-<p>At your 2560x1440, full screen, plugged in, one run each. Your targets are in brackets.</p>
+<p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>14.9 ms, 67 fps (16.7: met)</td><td>21.5 ms (20: missed)</td></tr>
-<tr><td>Balmora, walking, Medium</td><td>13.1 ms, 76 fps (11.1: missed)</td><td>18.3 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, High</td><td>14.2 ms, 70 fps (16.7: met)</td><td>18.5 to 19.2 ms (20: met)</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>11.6 ms, 86 fps (11.1: missed)</td><td>15.8 to 15.9 ms (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High</td><td>17.1 ms, 58 fps (16.7: missed)</td><td>18.9 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.7 ms (13.3: missed)</td></tr>
 </table>
-<p>23 December, before ten more lanes went into batch 7: the version you play has no frame number yet. Medium walking: 18:16 to 18:22, version 0fb8389f0. The other three: 16:42 to 16:55, version f2799410d.</p>
-<p>Medium's walk stutters less: 1 to 7 frames over 25 ms in 65 seconds (seven runs), against 9 to 15 before; the cause is not proven. Its typical frame is only 0.1 ms better than last night. The main thread (11.9 ms), the drawing thread (11.2) and the graphics card (10.2) each take about the whole target, so Medium's target will likely not be met by the 25th; High's can be.</p>
-<p>What got faster: rivers and lakes are no longer recomputed on every frame (High at 1920x1080: 26.7 to 13.3 ms), and finding what the sun and the cameras see takes 0.3 ms less. Two further changes to lamp shadows gained nothing. High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Three changes are faster but may change the picture, so they are off until you have looked: NVIDIA's lighter upscaling network on Medium (0.7 ms), and on High sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
+<p>Walking: the version that goes to <code>main</code> next (batch 9 with the memory repair), two runs each on 24 December, after 09:20. Version 7 on <code>main</code>, measured the same morning: 13.4 ms on Medium, slowest frames 18.3. Standing: one run each on 23 December, before the seventh version.</p>
+<p>Part of the gain is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium is half a millisecond from its target for the typical frame; its slowest frames will likely not meet theirs by the 25th.</p>
+<p>What got faster: rivers and lakes are no longer recomputed on every frame (High at 1920x1080: 26.7 to 13.3 ms), and finding what the sun and the cameras see takes 0.3 ms less. Two further changes to lamp shadows gained nothing. High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. NVIDIA's lighter upscaling network is Medium's default since 21:50 (you saw no difference; 0.7 ms less standing, not in the table above). Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -40,6 +40,7 @@
 </ul>
 <h2>Tested, not yet tried in the game</h2>
 <ul>
+<li>From your look, none of it run in the game: a broken pot leaves shards, a broken barrel staves, round ends and iron hoops; Carry takes whatever the prompt offers you to take, the spilled bottles too; bare hands break things by your strength and hand-to-hand skill (weapons already did); empty hands show only in a sprint, wider apart. The first-person view is calmer: stopping after a run pulls it back 8 cm instead of 26, and walking and running shake it about a third as much; both are sliders in the first-person test place.</li>
 <li>Follow a quest: "Track this quest" in the journal.</li>
 <li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
 <li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
@@ -49,9 +50,10 @@
 <li>Your own footsteps, by the boots you wear.</li>
 <li>Murder counts as a crime.</li>
 <li>In batch 7: merchants also sell what the original gives them at random by your level; what they wear is not for sale. A repair has its sound.</li>
-<li>In batch 7, tested without a window only, not run in the game yet: weapons, arrows and throws break crates, barrels and pots; a dropped quest item remembers what it did; the size of the whole interface is an option; many small rules rest while nothing happens (no frame time measured yet).</li>
+<li>In batch 7, tested without a window only, not run in the game yet: a dropped quest item remembers what it did; the size of the whole interface is an option; many small rules rest while nothing happens (no frame time measured yet).</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
 <li>Hit in the middle of a climb, you no longer end up inside the ledge.</li>
+<li>For modders: every screen of the game is a line in one text file; a mod can change one, or add one that existing code draws. Pause, options, bag, map, journal and a talk opened and closed in the game on 24 December.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
@@ -64,6 +66,7 @@
 <tr><td>A fighter leans toward a low target (12 hits of 23 with it, 10 of 21 without)</td><td><code>set combat.lean.enabled true</code></td></tr>
 <tr><td>Repairing your gear with a hammer from the bag (batch 7)</td><td><code>set self_repair.enabled true</code></td></tr>
 <tr><td>A bar that shows how much a person likes you (batch 7)</td><td><code>set ui.dialogue.standing true</code></td></tr>
+<tr><td>Small ripples on Medium's water</td><td><code>set water.cascades 4</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
 <tr><td>Bows: draw, aim, shoot</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
 <tr><td>Pictures in the save list</td><td><code>set save.thumbnail.on true</code></td></tr>
@@ -71,6 +74,7 @@
 </table>
 <h2>Bugs fixed</h2>
 <ul>
+<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version that goes to <code>main</code> next.</li>
 <li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
 <li>Quests did not know who had died, so no job that asks for a kill could be finished.</li>
 <li>After saving indoors and coming back, walking out put you under the ground (BG-404).</li>
@@ -82,11 +86,12 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
+<li><b>The version on <code>main</code> can run out of graphics memory.</b> It was seen on the version after it: the game closed by itself in 4 of 12 starts on a walk through Balmora at 1440p. The cause: up to 2 GB of the card was held without being used. Repaired in the next version: none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
 <li><b>Bows shoot with the real game data since 23 December, 12:10</b> (one arrow, in the archery test level; it hit). Crossbows and throwing knives have their animations too but were not tried. All three are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (the last time on 23 December, 17:27) and lost four times in between. One reason was seen at 19:29: you stand on a step above her and the blade passes over her head. Leaning toward the target helps there (2 of 2 blows landed), but four fights are too few to switch it on (BG-456).</li>
-<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). On Medium they are rare now (above); High has not been measured since.</li>
+<li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (last on 23 December, 17:27) and lost it eight times in the logs that are kept, six on earlier versions and the last two of them (23:25 and 00:42) on the seventh version. In those two it cast its spell within her reach and took three blows, 32 of its 45 health, before its first swing. Her blows are worth the same as in the fights that were won. Tonight the script guarded first and cast in the pause, as a careful player would, and still lost seven of seven: three on the seventh version, three on the main version before it, one on the eighth. So the seventh is no worse, but <b>a new character does not get through this fight</b>. It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456).</li>
+<li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>
@@ -98,6 +103,7 @@
 <li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
-<h2>Blocked</h2>
-<p>Nothing was refused. The main version has six batches. The seventh is built and waits for its tests, a look at breaking crates, a frame number and a replay of the first job and the cave.</p>
+<h2>Where it stands</h2>
+<p>The main version has seven batches since 24 December, 02:32. The seventh went in by the coordinator's decision: it is as fast as before, the first job passed twice (with extra health from the console), and the cave fight is lost on it as often as on the version before. The third milestone is not passed on it.</p>
+<p>The eighth (your faults, and seven lanes of small speed changes) passed all its tests, and its windows opened in the game. It waits for its frame number, which is measured next. The ninth, with ten more finished lanes, passed its tests too; nobody has played it.</p>
 </body></html>

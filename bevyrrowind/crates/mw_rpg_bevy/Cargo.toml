@@ -110,6 +110,8 @@ sf_effects_bevy.workspace = true
 # `UseApproved` and `ActivationSystems`: talk and take run on an approved use (IN32c2); already in
 # the graph through `mw_doors_bevy`.
 sf_interaction_bevy.workspace = true
+# The map in the player's hands (`map_ui`); already in the graph through `mw_player_bevy`.
+sf_held_page_bevy.workspace = true
 # The inventory's pictures of items (`item_pictures`): the studio, and the nodes that show them.
 sf_item_pictures_bevy.workspace = true
 sf_picture_bevy.workspace = true

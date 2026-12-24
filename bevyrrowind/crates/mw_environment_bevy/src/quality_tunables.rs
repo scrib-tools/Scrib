@@ -128,6 +128,27 @@ pub const BIND_GROUP_WALK_ONCE: Def<bool> = def!(bool "render.wgpu.bind_group_wa
     .group(Group::Textures)
     .lifetime(Lifetime::Restart);
 
+/// `render.wgpu.staging_in_host_memory`: the vendored wgpu-hal switch (gfx-rs/wgpu#11416, reached through
+/// `bevy_render`'s `encode_timing`): what the CPU uploads waits in the computer's memory. `off` (default: no gain
+/// measured, perf 2026-12-24) is stock
+/// wgpu 30: with Resizable BAR every upload first takes room on the graphics card. Read at start.
+pub const STAGING_IN_HOST_MEMORY: Def<bool> = def!(bool "render.wgpu.staging_in_host_memory" = false)
+    .help("Uploads wait in the computer's memory, not in the graphics card's (vendored wgpu-hal); read at start")
+    .source(Source::Industry("gfx-rs/wgpu#11416 and issue #10484: wgpu 27 did so, 28 to 30 put them on the card by accident"))
+    .group(Group::Textures)
+    .lifetime(Lifetime::Restart);
+
+/// `render.wgpu.memory_block_mib`: the largest block of card memory wgpu's allocator asks the driver for
+/// (`MemoryHints::Manual`, from an eighth of it up). A block goes back only when nothing in it lives: with wgpu's own
+/// 256 (its `Performance` hint) a load left 1.5 to 2.2 GiB held and unused, enough to end the game on an 8 GB
+/// card (BG-537). Read at start.
+pub const MEMORY_BLOCK_MIB: Def<u32> = def!(count "render.wgpu.memory_block_mib" = 64)
+    .range(4, 256)
+    .help("Largest block of card memory taken at once; smaller blocks go back to the driver sooner; read at start")
+    .source(Source::Measured("perf 2026-12-24 (BG-537): held and unused after Balmora's walk 2.2 GiB at 256, 0.16 GiB at 64; 64 is the top of wgpu's MemoryUsage hint"))
+    .group(Group::Textures)
+    .lifetime(Lifetime::Restart);
+
 /// This module's tunables.
 /// `render.cluster.keep_gpu_buffers`: the vendored `bevy_pbr` switch (own patch "GPU clustering buffers
 /// kept across frames", `bevy::pbr::set_keep_gpu_cluster_buffers`): each view keeps its GPU clustering
@@ -152,6 +173,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TEXTURE_MAX_SIZE,
     &DEPTH_ONLY_SKIP_MATERIAL,
     &BIND_GROUP_WALK_ONCE,
+    &STAGING_IN_HOST_MEMORY,
+    &MEMORY_BLOCK_MIB,
     &KEEP_GPU_CLUSTER_BUFFERS,
 ];
 

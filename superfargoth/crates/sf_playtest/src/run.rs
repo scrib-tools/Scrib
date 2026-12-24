@@ -134,6 +134,16 @@ impl Runner {
         }
     }
 
+    /// What the verb of a step that ran out of ticks waited for.
+    pub fn waited(&mut self, what: &str) {
+        if let State::Failed(f) = &mut self.state
+            && !self.done
+            && !what.is_empty()
+        {
+            f.why = format!("{}; it waited for {what}", f.why);
+        }
+    }
+
     /// The step that is on fails, for a reason its verb does not know of.
     pub fn fail(&mut self, tick: Tick, why: String) {
         if self.state != State::Running {

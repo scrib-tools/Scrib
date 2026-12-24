@@ -34,7 +34,15 @@ pub(crate) fn ui_app(scale_factor: f32) -> App {
     ui_app_with(scale_factor, |_| {})
 }
 
-fn ui_app_with(scale_factor: f32, extra: impl FnOnce(&mut App)) -> App {
+pub(crate) fn ui_app_with(scale_factor: f32, extra: impl FnOnce(&mut App)) -> App {
+    bare_ui_app_with(scale_factor, |app| {
+        app.add_plugins(UiTextPlugin);
+        extra(app);
+    })
+}
+
+/// Without a plugin of this crate.
+pub(crate) fn bare_ui_app_with(scale_factor: f32, extra: impl FnOnce(&mut App)) -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -47,7 +55,6 @@ fn ui_app_with(scale_factor: f32, extra: impl FnOnce(&mut App)) -> App {
         InputPlugin,
         PickingPlugin,
         InteractionPlugin,
-        UiTextPlugin,
     ))
     .init_resource::<UiSettings>()
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(

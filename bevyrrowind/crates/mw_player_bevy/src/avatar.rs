@@ -611,6 +611,8 @@ pub(crate) fn first_person(
         let p = c.settings.view_model_projection();
         // Arms of their own close onto the body looking down.
         let open = if arms.is_empty() { 1.0 } else { 1.0 - crate::fp_arms::closed(tunables.as_deref(), c.look().pitch) };
+        // What a page in the hands is drawn with is the world's own projection: the hands meet it only in the same one.
+        let open = open * (1.0 - c.pose().map_or(0.0, |p| p.framed));
         vm.set_if_neq(ViewModelSettings { fov_scale: 1.0 + (p.k - 1.0) * open, depth: p.depth * open });
     }
 }

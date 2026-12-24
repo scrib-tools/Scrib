@@ -27,3 +27,22 @@ pub const DENSITY_SCALE: Def<f32> = def!(float "groundcover.density_scale" = 1.0
     .lifetime(Lifetime::Respawn);
 
 pub const TUNABLES: &[&dyn AnyDef] = &[&TILE_SIZE, &MAX_INSTANCES_PER_TILE, &DENSITY_SCALE];
+
+/// `groundcover.statics.reach_m`: how far above the ground a static's bottom may sit and still clear groundcover.
+pub const STATICS_REACH_M: Def<f32> = def!(float "groundcover.statics.reach_m" = 0.5)
+    .range(0.0, 5.0)
+    .unit(Unit::Meters)
+    .help("A static clears groundcover under it only when its bottom is at most this far above the ground (bridges and hanging lights don't)")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Restart);
+
+/// `groundcover.statics.margin_m`: how far past a static's footprint groundcover is cleared.
+pub const STATICS_MARGIN_M: Def<f32> = def!(float "groundcover.statics.margin_m" = 0.25)
+    .range(0.0, 4.0)
+    .unit(Unit::Meters)
+    .help("Groundcover is cleared this far past a grounded static's footprint on every side")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Restart);
+
+/// How a host clears groundcover under the solid things it places (it registers them, it builds the regions).
+pub const STATICS_TUNABLES: &[&dyn AnyDef] = &[&STATICS_REACH_M, &STATICS_MARGIN_M];

@@ -773,6 +773,8 @@ pub mod voices {
 }
 
 #[cfg(test)]
+mod counts;
+#[cfg(test)]
 mod music_tests;
 #[cfg(test)]
 mod impacts_tests;

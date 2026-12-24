@@ -3,6 +3,7 @@
 
 /// CW-7: vendored skin.rs "skip unchanged skins".
 mod skin_skip;
+mod at_rest;
 mod pick;
 mod stage_readiness;
 mod view_arms;

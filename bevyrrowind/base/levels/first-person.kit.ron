@@ -11,29 +11,29 @@ Kit(
     ]),
     ( name: "Eye and body", rows: [
       Slider( id: "forward", label: "Eye ahead of the head joint", tunable: "camera.fp.forward_m", min: 0, max: 0.5, step: 0.01, unit: "m" ),
-      Slider( id: "follow", label: "Head motion the eye follows, not walking or running", tunable: "camera.fp.follow", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "ahead", label: "Eye ahead of the feet, at least (no pull back at a stop)", tunable: "camera.fp.ahead_least_m", min: 0, max: 0.6, step: 0.01, unit: "m" ),
     ]),
     ( name: "Sneaking", rows: [
       Slider( id: "sneak-height", label: "Eye height, share of standing", tunable: "camera.fp.sneak_height", min: 0.2, max: 1, step: 0.01, unit: "" ),
     ]),
     ( name: "Feel (0 is off)", rows: [
+      Ab( id: "travel-ab", label: "Walking and running", tunable: "camera.fp.feel.travel", a: ( value: "1", label: "as before" ), b: ( value: "0.35", label: "calmer" ) ),
+      Slider( id: "travel", label: "Camera motion of walking and running", tunable: "camera.fp.feel.travel", min: 0, max: 2, step: 0.05, unit: "" ),
       Slider( id: "strength", label: "All camera motion together", tunable: "camera.fp.feel.strength", min: 0, max: 2, step: 0.05, unit: "" ),
       Slider( id: "dip", label: "Dip on the hardest landing (a jump takes a quarter)", tunable: "camera.fp.feel.dip_m", min: 0, max: 1.2, step: 0.01, unit: "m" ),
       Slider( id: "roll-strafe", label: "Lean into strafing", tunable: "camera.fp.feel.roll_strafe_deg", min: 0, max: 6, step: 0.05, unit: "deg" ),
       Slider( id: "lean-pitch", label: "Tip forward at a run", tunable: "camera.fp.feel.lean_pitch_deg", min: 0, max: 6, step: 0.05, unit: "deg" ),
       Slider( id: "start", label: "Nod when a run starts", tunable: "camera.fp.feel.start_deg", min: 0, max: 6, step: 0.1, unit: "deg" ),
       Slider( id: "step", label: "Step: lift between two feet", tunable: "camera.fp.feel.step_m", min: 0, max: 0.12, step: 0.002, unit: "m" ),
-      Slider( id: "step-angle", label: "Step: tip to the planted foot", tunable: "camera.fp.feel.step_deg", min: 0, max: 3, step: 0.02, unit: "deg" ),
       Slider( id: "widen", label: "Wider view in a sprint", tunable: "camera.fp.feel.fov_widen", min: 0, max: 0.4, step: 0.01, unit: "" ),
-      Slider( id: "arms", label: "Arms trailing the view", tunable: "camera.fp.feel.arms_deg", min: 0, max: 15, step: 0.5, unit: "deg" ),
     ]),
   ],
   checks: [
     ( id: "FP-5", look_for: "F11, then Tab for first person. Run and sprint on the open floor: each foot, the nod at the start, the wider view with the sprint. Run into the wall. Sneak under the beam. Drop from 1, 2, 4 and 8 m: weight, and no arm in front of the camera", questions: [
-      "Running, do you feel each foot, without it making you sick?",
-      "Running, and drawing or putting away a weapon (F), do you see your hands, and is it clear what they do?",
+      "Walking and running, is the view calm now (row: as before / calmer)?",
+      "Stopping, does the view stay where it is?",
+      "Do empty hands show in a sprint only, and far enough apart?",
       "Dropping from 8 m: no arm in front of the camera, and the landing still heavy enough?",
-      "Looking down, do arms and body fit together, with no gap and no second sleeve?",
     ] ),
   ],
 )

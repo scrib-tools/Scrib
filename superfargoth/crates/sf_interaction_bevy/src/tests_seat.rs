@@ -994,7 +994,7 @@ mod lead {
             class: PlacementClass::Static,
             flags: PlacementFlags::empty(),
         };
-        app.world_mut().resource_mut::<Furniture>().list(&WorldspaceId::new("test"), glam::IVec3::ZERO, placement, RecordId::new("chair"));
+        app.world_mut().resource_mut::<Furniture>().list(&WorldspaceId::new("test"), glam::IVec3::ZERO, placement, Some(RecordId::new("chair")));
         app
     }
 

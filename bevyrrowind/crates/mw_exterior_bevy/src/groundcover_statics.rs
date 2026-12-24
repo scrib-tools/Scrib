@@ -34,30 +34,13 @@ use sf_coords::WorldPos;
 use sf_groundcover::Region;
 use sf_terrain_bevy::sf_terrain::bake::{BakedTerrain, PlacementFootprints};
 use sf_terrain_bevy::sf_terrain::{ResidentTile, TerrainHeights, TileCoord};
-use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Source, Unit, def};
 use sf_vfs::VfsPath;
 use sf_world::{
     CellDirectory, IndexPage, IndexReader, ModelInfo, Placement, PlacementClass, PlacementFlags, WorldspaceId,
     placement_bounds,
 };
 
-/// `groundcover.statics.reach_m`: how far above the ground a static's bottom may sit and still clear groundcover.
-pub const REACH_M: Def<f32> = def!(float "groundcover.statics.reach_m" = 0.5)
-    .range(0.0, 5.0)
-    .unit(Unit::Meters)
-    .help("A static clears groundcover under it only when its bottom is at most this far above the ground (bridges and hanging lights don't)")
-    .source(Source::Guess)
-    .lifetime(Lifetime::Restart);
-
-/// `groundcover.statics.margin_m`: how far past a static's footprint groundcover is cleared.
-pub const MARGIN_M: Def<f32> = def!(float "groundcover.statics.margin_m" = 0.25)
-    .range(0.0, 4.0)
-    .unit(Unit::Meters)
-    .help("Groundcover is cleared this far past a grounded static's footprint on every side")
-    .source(Source::Guess)
-    .lifetime(Lifetime::Restart);
-
-pub const TUNABLES: &[&dyn AnyDef] = &[&REACH_M, &MARGIN_M];
+pub use sf_groundcover::tunables::{STATICS_MARGIN_M as MARGIN_M, STATICS_REACH_M as REACH_M, STATICS_TUNABLES as TUNABLES};
 
 // tunables: const (content convention: Morrowind's flora meshes live in `meshes/f/`)
 const FLORA_PREFIX: &str = "meshes/f/";

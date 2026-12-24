@@ -28,6 +28,7 @@
 //! `npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
 
 pub mod activity;
+mod actor_index;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
@@ -65,6 +66,9 @@ pub mod mannerism;
 mod mesh_memo;
 pub mod moves;
 pub mod nav;
+pub mod nav_tiles;
+#[cfg(test)]
+mod nav_tiles_tests;
 pub mod noise_emitters;
 pub mod performer;
 pub mod physics;

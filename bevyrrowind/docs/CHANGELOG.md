@@ -2,6 +2,24 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 The game no longer runs out of graphics memory on an 8 GB card in Balmora: it held up to 2 GB it did not use (BG-537). The log says what holds the card's memory (`gpu.memory:`).
+- 2026-12-24 Batch 9, preparing the game's data: the slowest steps are made fast, no product is made twice, one damaged file costs only itself, and walking tiles nobody uses are left out (#35, #24, #17). Not timed on a cold start yet.
+- 2026-12-24 Batch 9, the game: walking tiles the preparation left out are built during play and people wait for them (#24); loose things collide with all their parts (#24); a merchant who refuses stolen goods says why (BG-144, #24). Headless.
+- 2026-12-24 Batch 9, saves and quests: save lists tell manual, quick and damaged saves apart, the Display page chooses the monitor, a dropped scripted item keeps what its script remembers, a carried item's script hears its use (#27). Headless.
+- 2026-12-24 Batch 9, off until the owner's look: the map as a sheet in both hands (`map.hand.enabled`, #21), word of what a quest did (DJ-18, #27), spells made of words and soul trap (`magic.words.enabled`, `magic.souls.enabled`, #25), the sneak eye (`ui.stealth.enabled`, #19).
+- 2026-12-24 Batch 9: closed menus, death, the dressing view, unchanged people and far water cost nothing while they are not in use (#17, #25). Not measured alone.
+- 2026-12-24 Batch 9: `bevyrrowind playtest quests` plays a folder of quest files in one start, jumps between places and writes its frame times (#30).
+- 2026-12-24 Loading a save shows the loading picture, its bar and what is left to prepare; it was black for about ten seconds (BG-536). Seen in the game.
+- 2026-12-23 Somebody who sees you hit another person attacks you only if they are the kind who would (BG-491). What the player aims at is the engine's code (BG-418). 17 forgotten settings show in the console's list. Headless.
+- 2026-12-23 Every screen of the game (which layer, does the world wait) is a line in `base/records/screens.ron`; a mod changes or adds one (BG-401). Headless.
+- 2026-12-23 First person: a stop after a run pulls the view back 8 cm instead of 26, walking and running shake it about a third as much (BG-529). Measured headless, not seen yet.
+- 2026-12-23 A broken barrel falls into staves, round ends and iron hoops; any round thing can, from `breakables.ron` (BG-526). Headless.
+- 2026-12-23 Bare hands break things by Strength and Hand-to-hand, as weapons did already (BG-528); a first-person file the exe cannot read no longer ends the game (BG-534). Headless.
+- 2026-12-23 Owner's faults of the touch lab and the water: Carry picks up the small thing you look at (BG-525), a broken pot leaves shards (BG-527), Medium runs the lighter DLSS network, `water.cascades` for small ripples on Medium, off (BG-523). Tested headless, not run in the game yet.
+- 2026-12-23 First person (BG-529): empty hands show in a sprint only and wider apart; one value calms walking and running, one keeps the view still at a stop, both neutral until measured. Not run in the game yet.
+- 2026-12-23 Preparing the game's data: ends at once when nothing changed (`--full` looks at everything), each source and each cooked model is read once, ground textures at the size the graphics preset loads (`bake --quality`, `terrain.layers.bake_floor_px`). Not timed on a cold bake yet.
+- 2026-12-23 Less work where nothing happens, second part: closed screens, the crime rules, people who did not change and what follows the RPG state rest until something changes. Counted headless.
+- 2026-12-23 Scripts hide and show things that have no script of their own, by name; a new game hides whom the skipped character generation hides (DQ-7 part). The use prompt keeps its words while you look at the same thing.
 - 2026-12-23 Swings, arrows and throws break crates, barrels, pots and baskets (C14); what breaks is a record file mods extend; breaking someone's crate is a crime; pieces keep their size (BG-155, BG-156). Scene level-touch-lab, not seen yet (IN-BREAK).
 - 2026-12-23 A dropped scripted item keeps what its script remembers, also over a save (BG-310).
 - 2026-12-23 Loose things collide with all of their parts; hollow ones could lack a leg or a wall (`body.cook`, prepared again once). The first start no longer prepares walking tiles nobody uses; who gets tiles is a record (`sf.nav.agent`).

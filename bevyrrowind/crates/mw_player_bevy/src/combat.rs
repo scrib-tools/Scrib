@@ -384,6 +384,9 @@ pub fn read_tunables(
         let mut to = *lock;
         to.params.view_back = read(&sf_combat::lock::VIEW_BACK);
         to.step_inset = read(&sf_combat::lock::STEP_INSET_M);
+        to.soft.reach = read(&sf_combat::aim::REACH_M);
+        to.soft.cone = read(&sf_combat::aim::CONE_DEG).to_radians();
+        to.soft.window = read(&sf_combat::aim::WINDOW_S);
         lock.set_if_neq(to);
     }
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);

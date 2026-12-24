@@ -225,6 +225,22 @@ fn saved_levels_load_at_the_user_layer_under_the_command_line() {
     assert_eq!(start.texture_cap, None, "Ultra textures: no cap");
     assert_eq!((driver(&app, "sg.shadows"), driver(&app, "sg.textures"), driver(&app, tp::GRAPHICS_PRESET.name())), ("low".into(), "ultra".into(), "custom".into()));
 
+    // What the bake asks ([`qp::at_start`] over the catalog's store, no app) is what the start reads.
+    let told = |quality, quality_set, saved, sets: &[OverrideSet]| {
+        let mut store = Tunables(mw_devtools_bevy::perf::tunables::store_with(&[]).expect("catalog"));
+        let off = Off::default();
+        let choice = qp::StartChoice { quality, quality_set, saved, off: &off, texture_cap: None, overrides: sets };
+        qp::at_start(&mut store, None, &choice).1.texture_cap
+    };
+    assert_eq!(told(Quality::High, false, Some(file.as_path()), &[]), None, "the saved Ultra textures");
+    assert_eq!(told(Quality::High, false, None, &[]), Some(2048), "nothing saved: the default level");
+    assert_eq!(told(Quality::Medium, true, Some(file.as_path()), &[]), Some(1024), "--quality wins over the saved picks");
+    for (quality, cap) in Quality::ALL.into_iter().zip([Some(256), Some(512), Some(1024), Some(2048), None]) {
+        assert_eq!(told(quality, true, None, &[]), cap, "{quality:?}");
+    }
+    let low = [OverrideSet { origin: "--set".into(), overrides: vec![Override { name: "sg.textures".into(), value: "low".into() }] }];
+    assert_eq!(told(Quality::High, false, Some(file.as_path()), &low), Some(512), "--set wins over the saved picks");
+
     // A `CommandLine` member stays above the saved level.
     let mut app = tunables_app(Quality::High, Some(1024));
     let _ = apply_start_levels(&mut app.world_mut().resource_mut::<Tunables>(), &book, &saved, None);

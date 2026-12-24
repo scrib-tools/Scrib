@@ -2,6 +2,7 @@
 //! Build plan AI6: headless goals reached, `MoveTo` -> `Face` -> `Wait`, and no stuck on `NoPath`
 //! or 3 s `NoProgress`).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,9 +24,9 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::ActorKey;
 use sf_nav::{
     AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, BuildConfig, MAX_CLASSES, NavBackend,
-    PolyFlags, QueryFilter, TileInput, TileKey,
+    ClassTiling, PolyFlags, QueryFilter, RegionFrame, RingLayout, TileInput, TileKey, TileState,
 };
-use sf_nav_bevy::{NavCorridor, NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
+use sf_nav_bevy::{BakedNavRing, NavCorridor, NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_world::{Location, WorldspaceId};
@@ -506,4 +507,59 @@ fn unreachable_goal_fails_with_no_path_and_blocked_mover_fails_with_no_progress(
 #[test]
 fn exec_tunable_defaults_match_exec_config_default() {
     assert_eq!(AiExecSettings::default().config, sf_ai::ExecConfig::default());
+}
+
+/// The table of navmesh tiles, 10 m each: the first is there, the next along X is `next`.
+fn next_tile(app: &mut App, next: TileState) {
+    if !app.world().contains_resource::<BakedNavRing>() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = RingLayout {
+            classes: vec![ClassTiling { class: H, tile_size: 10.0 }],
+            regions: BTreeMap::new(),
+            default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
+        };
+        let store = sf_bake::Store::open(dir.path()).unwrap();
+        app.insert_resource(BakedNavRing::new(store, Arc::default(), layout, None));
+    }
+    let mut ring = app.world_mut().resource_mut::<BakedNavRing>();
+    for (x, state) in [(0, TileState::Resident), (1, next)] {
+        ring.ring_mut().settle(TileKey { ws: ws(), class: H, region: 0, x, z: 0 }, state);
+    }
+}
+
+/// Any walk of the executor's (a wander, a schedule, a directive) whose way ends at a tile still being built stands there
+/// far longer than a stuck one may, and walks on once the tile is there. One whose tile can't come gives up as before.
+#[test]
+fn a_walk_stands_at_a_tile_being_built_and_goes_on_or_gives_up_with_it() {
+    for comes in [true, false] {
+        let mut app = build_room_app();
+        next_tile(&mut app, TileState::Building);
+        let mut ops = Operators::new();
+        let op_ids = register_move_operators(&mut ops);
+        let actor = ActorKey(203);
+        let kind = OperatorKind::MoveTo { goal: loc(13.5, 0.0, 8.0), gait: ExecGait::Walk, speed: 2.2 };
+        let walker = app
+            .world_mut()
+            .spawn((
+                AiActor(actor),
+                Mover::new(wpos(2.0, 0.0, 8.0), 0.0, MoverParams::default(), WorldPos::ORIGIN),
+                MoveIntent::default(),
+                NavCorridor::new(actor, H, ws(), 2.2).with_filter(filter()),
+                AiExecutor::with_operators(ws(), [(op_ids.move_to, kind)]),
+            ))
+            .id();
+        let exec = |app: &App| app.world().get::<AiExecutor>(walker).unwrap().last_status();
+        for _ in 0..1200 {
+            app.update();
+            assert_ne!(exec(&app), Some(OperatorStatus::Failed));
+        }
+        let x = app.world().get::<Mover>(walker).unwrap().loco.position.to_f64().x;
+        assert!((5.0..10.0).contains(&x), "at the edge of what is there: {x}");
+        next_tile(&mut app, if comes { TileState::Resident } else { TileState::Failed });
+        let ends = if comes { OperatorStatus::Succeeded } else { OperatorStatus::Failed };
+        assert!((0..900).any(|_| {
+            app.update();
+            exec(&app) == Some(ends)
+        }), "never {ends:?}");
+    }
 }

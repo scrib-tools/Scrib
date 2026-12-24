@@ -434,6 +434,9 @@ pub struct ActorSets {
     /// an animated node ([`rigid_part_needs_rig`]): cooked as `mesh.rig` too,
     /// which character assembly prefers, so the part shows at its rest pose.
     pub rigid_parts: BTreeSet<String>,
+    /// Body-part models that are there but could not be read this time ([`sf_mods::could_not_read`]): `path: error`. The next
+    /// bake may read them, so this one must not count as finished.
+    pub unread: Vec<String>,
 }
 
 /// Whether a body-part model needs the `mesh.rig` cook to render as a rigid
@@ -571,7 +574,16 @@ pub fn actor_sets(db: &Arc<RecordDb>, vfs: &Arc<Vfs>) -> ActorSets {
         db.iter::<tes3::esp::Bodypart>().filter_map(|(_, b)| mw_world::model_path(&b.mesh)).filter(|m| exists(m)).collect();
     for path in models {
         let Ok(vpath) = VfsPath::new(&path) else { continue };
-        let Some(nif) = vfs.read(&vpath).ok().and_then(|bytes| mw_nif::load(&bytes).ok()) else { continue };
+        let bytes = match vfs.read(&vpath) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                if sf_mods::could_not_read(&e) {
+                    sets.unread.push(format!("{path}: {e}"));
+                }
+                continue;
+            }
+        };
+        let Ok(nif) = mw_nif::load(&bytes) else { continue };
         if !nif.had_skin && rigid_part_needs_rig(&crate::to_model(&nif)) {
             sets.rigid_parts.insert(path);
         }
@@ -1239,6 +1251,33 @@ mod tests {
     }
 
     /// The parts are stored in the product: a new one needs a new version, or old bakes never get it (BG-473).
+    /// A file that is there and refuses to be read.
+    struct Held(std::io::ErrorKind);
+    impl sf_vfs::VfsSource for Held {
+        fn label(&self) -> &'static str {
+            "held"
+        }
+        fn visit_files(&self, visit: &mut dyn FnMut(VfsPath)) {
+            visit(VfsPath::new("meshes/b/made_up_foot.nif").unwrap());
+        }
+        fn read(&self, _: &VfsPath) -> std::io::Result<Vec<u8>> {
+            Err(self.0.into())
+        }
+    }
+
+    #[test]
+    fn a_body_part_that_could_not_be_read_is_told_and_a_damaged_one_is_not() {
+        use tes3::esp::{Bodypart, FileType, Header, Plugin};
+        let part = Bodypart { id: "made up foot".into(), mesh: "b\\made_up_foot.nif".into(), ..Bodypart::default() };
+        let bytes = Plugin { objects: vec![Header { file_type: FileType::Esm, ..Header::default() }.into(), part.into()] }.save_bytes().unwrap();
+        let data = Vfs::builder().mount(sf_vfs::MemSource::new("data").with("Test.esm", bytes)).build();
+        let db = Arc::new(mw_records::load(&data, &["Test.esm".to_owned()]).unwrap().db);
+        let unread = |kind| actor_sets(&db, &Arc::new(Vfs::builder().mount(Held(kind)).build())).unread;
+        let held = unread(std::io::ErrorKind::PermissionDenied);
+        assert!(held.len() == 1 && held[0].starts_with("meshes/b/made_up_foot.nif: "), "{held:?}");
+        assert_eq!(unread(std::io::ErrorKind::InvalidData), Vec::<String>::new(), "the same the next time");
+    }
+
     #[test]
     fn new_attack_parts_come_with_a_new_version_of_the_groups() {
         assert_eq!((AnimGroupsStep.version(), mw_graphs::ATTACK_SUBPARTS.join(" ")), (4, "strike small medium large antic over draw hold loose".into()));

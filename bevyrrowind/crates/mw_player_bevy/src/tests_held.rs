@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mw_walkers_bevy::held_host::UseSpace;
+use mw_walkers_bevy::held_host::{HeldHost, UseSpace};
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{Clip, ClipRules, CookSettings, cook_clip};
 use sf_anim_bevy::{AnimAsset, Animator};
@@ -64,4 +64,27 @@ fn a_use_lets_go_of_the_players_hands() {
     app.world_mut().entity_mut(player).remove::<UseHands>();
     app.update();
     assert_eq!(hands(&app), ([0.0; 2], 0), "both let go");
+}
+
+/// What `sf_held_page_bevy` leaves to the game: the body is readied for a page's use, and the host goes with the page.
+#[test]
+fn a_page_brings_a_host_and_takes_it_away_again() {
+    let mut app = App::new();
+    app.add_plugins(sf_console_bevy::sf_tunables_bevy::TunablesPlugin);
+    held_page::add(&mut app);
+    let body = ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let player = app.world_mut().spawn((PlayerBody, body, Transform::default())).id();
+    let sheet = app.world_mut().spawn_empty().id();
+    app.world_mut().trigger(sf_held_page_bevy::PageTaken { holder: player, sheet, use_id: RecordId::new("slate.read") });
+    app.world_mut().flush();
+    let world = app.world();
+    assert!(world.get::<HeldHost>(player).is_some() && world.get::<UseSpace>(player).is_some() && world.get::<sf_physics_bevy::HeldAttach>(player).is_some());
+    app.update();
+    assert!(app.world().get::<HeldHost>(player).is_none(), "no page, no use: taken back");
+
+    // A host that was there before stays.
+    app.world_mut().entity_mut(player).insert(HeldHost::default());
+    app.world_mut().trigger(sf_held_page_bevy::PageTaken { holder: player, sheet, use_id: RecordId::new("slate.read") });
+    app.update();
+    assert!(app.world().get::<HeldHost>(player).is_some());
 }

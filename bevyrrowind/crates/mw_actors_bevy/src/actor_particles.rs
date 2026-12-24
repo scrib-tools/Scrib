@@ -243,12 +243,15 @@ fn prop_particles(
     }
 }
 
+/// Whose body [`body_particles`] looks at: a new or changed one, or one nobody looked at yet.
+type ToLookAt = Or<(Changed<CharacterBody>, Without<BodyParticles>)>;
+
 /// Particles inside creature models, under their joints, on a new body.
 fn body_particles(
     mut commands: Commands,
     mut models: ResMut<ParticleModels>,
     server: Res<AssetServer>,
-    mut roots: Query<(Entity, &CharacterBody, Option<&mut BodyParticles>)>,
+    mut roots: Query<(Entity, &CharacterBody, Option<&mut BodyParticles>), ToLookAt>,
     bodies: Query<(&Animator, &SkeletonBinding)>,
     joints: Query<(Option<&ChildOf>, Has<Visibility>)>,
 ) {
@@ -257,6 +260,10 @@ fn body_particles(
             continue;
         }
         let Ok((animator, binding)) = bodies.get(body.body) else {
+            // The rig is not there yet: the change is seen once, so stay among those to look at.
+            if done.is_some() {
+                commands.entity(root).try_remove::<BodyParticles>();
+            }
             continue;
         };
         let mut out = BodyParticles { body: Some(body.body), ..BodyParticles::default() };
@@ -350,7 +357,7 @@ fn visible_chain(commands: &mut Commands, joints: &Query<(Option<&ChildOf>, Has<
 /// Shows each gated creature emitter while its visibility curves say so, and
 /// lets each system emit while its emission curve does.
 fn gate_particles(roots: Query<&BodyParticles>, animators: Query<&Animator>, mut emitters: Query<(&mut Visibility, &mut ActorEmitter)>) {
-    for particles in &roots {
+    for particles in roots.iter().filter(|p| !p.gates.is_empty()) {
         let Some(Ok(animator)) = particles.body.map(|b| animators.get(b)) else {
             continue;
         };
@@ -418,6 +425,38 @@ mod tests {
         let prop = particle_anchors(&model, |_| false);
         assert_eq!(prop[0].joint, None);
         assert!((prop[0].transform.translation - Vec3A::new(0.0, 1.75, 0.0)).length() < 1e-6);
+    }
+
+    #[derive(Resource, Default)]
+    struct Looked(usize);
+
+    /// A body is looked at once; a new one whose animator comes late is looked at until it is there.
+    #[test]
+    fn a_body_is_looked_at_once_and_a_late_animator_is_waited_for() {
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default())).init_resource::<Looked>();
+        add(&mut app, Arc::new(Vfs::builder().build()));
+        app.add_systems(Update, (|people: Query<(), (With<CharacterBody>, ToLookAt)>, mut looked: ResMut<Looked>| looked.0 += people.iter().count()).before(body_particles));
+        let looked = |app: &mut App, frames: usize| {
+            app.world_mut().resource_mut::<Looked>().0 = 0;
+            (0..frames).for_each(|_| app.update());
+            app.world().resource::<Looked>().0
+        };
+        let asset = crate::fixtures::asset(&[]);
+        let people: Vec<_> = (0..40).map(|_| crate::fixtures::person(app.world_mut(), &asset)).collect();
+        assert_eq!(looked(&mut app, 1), 40);
+        looked(&mut app, 1);
+        assert_eq!(looked(&mut app, 100), 0, "nothing changed");
+
+        let (root, old) = people[3];
+        app.world_mut().entity_mut(old).despawn();
+        let body = crate::fixtures::body(app.world_mut(), root, &asset, false);
+        *app.world_mut().get_mut::<CharacterBody>(root).unwrap() = crate::fixtures::worn(body, Vec::new());
+        assert_eq!(looked(&mut app, 5), 5, "it alone, every frame until it can be done");
+        app.world_mut().entity_mut(body).insert(Animator::new(asset));
+        looked(&mut app, 2);
+        assert_eq!(app.world().get::<BodyParticles>(root).unwrap().body, Some(body));
+        assert_eq!(looked(&mut app, 20), 0);
     }
 
     #[test]

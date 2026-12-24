@@ -9,7 +9,7 @@ use sf_records::RecordId;
 use sf_rpg::{ActorKey, CharacterRpg, ConversationCtx, PlayerId, WorldRpg};
 
 use crate::{
-    ActivationFlags, GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptReport, ScriptReports, ScriptVar, Target,
+    ActivationFlags, GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptPose, ScriptReport, ScriptReports, ScriptVar, Target,
     UseRule,
 };
 
@@ -25,6 +25,14 @@ impl MwWorld for TestWorld {
     }
     fn item_count(&self, _: &ConversationCtx, _: &Target, _: &RecordId) -> u64 {
         0
+    }
+    /// The lever, by itself and by name; a tick is half a second.
+    fn script_pose(&self, ctx: &ConversationCtx, target: &Target) -> Option<(u128, ScriptPose, ScriptPose)> {
+        let start = ScriptPose { angle: [0.0, 0.0, 30.0], ..ScriptPose::default() };
+        (self.actor(ctx, target) == Some(ActorKey(LEVER))).then_some((LEVER, start, start))
+    }
+    fn world_read(&self, _: &ConversationCtx, _: &Target, read: mw_script::WorldRead<'_>) -> f64 {
+        if read == mw_script::WorldRead::SecondsPassed { 0.5 } else { 0.0 }
     }
     fn disabled(&self, ctx: &ConversationCtx, target: &Target) -> bool {
         self.actor(ctx, target) == Some(ActorKey(BANNER))
@@ -219,6 +227,40 @@ fn hiding_asks_the_world_first() {
 #[test]
 fn a_failed_script_hides_nothing() {
     let mut lever = Lever::new("short n\nDisable\nwhile ( 1 )\nset n to 1\nendwhile");
+    assert_eq!(lever.tick(), []);
+}
+
+fn turned(z: f64) -> GameOp {
+    GameOp::MoveObject { placement: LEVER, pose: ScriptPose { angle: [0.0, 0.0, z], ..ScriptPose::default() } }
+}
+
+/// By itself and by its name a script moves one thing, and reads it where it has it; what changes nothing is not said.
+#[test]
+fn an_objects_script_turns_it() {
+    let mut lever = Lever::new(
+        "Rotate Z 10\n\"old_lever\"->Rotate Z 10\nset g_seen to GetAngle Z\nset g_seen to GetStartingAngle Z\nSetAngle Z 40\nSetAtStart\nMove X 0",
+    );
+    assert_eq!(lever.tick(), [turned(35.0), turned(40.0), seen(40.0), seen(30.0), turned(30.0)]);
+    assert_eq!(lever.reports.drain(), []);
+}
+
+/// What the game does not move is said once, as a call that does not run, and an object whose script moves things keeps its
+/// default use until the game does.
+#[test]
+fn a_script_that_moves_what_does_not_move_leaves_things_alone() {
+    let mut lever = Lever::new("set g_seen to OnActivate\n\"banner\"->Rotate Z 10\nset g_seen to \"banner\"->GetPos X");
+    for _ in 0..2 {
+        assert_eq!(lever.tick(), [seen(0.0), seen(0.0)]);
+        assert!(!lever.flags.press(LEVER, None), "the default runs");
+    }
+    let kept = ScriptReport::UseKept { script: "dq_lever".into(), missing: "Rotate".into() };
+    assert_eq!(lever.reports.drain(), [kept, ScriptReport::Unhandled("Rotate".into()), ScriptReport::Unhandled("GetPos".into())]);
+}
+
+/// A failed run moves nothing.
+#[test]
+fn a_failed_script_moves_nothing() {
+    let mut lever = Lever::new("short n\nRotate Z 10\nwhile ( 1 )\nset n to 1\nendwhile");
     assert_eq!(lever.tick(), []);
 }
 

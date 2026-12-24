@@ -18,6 +18,7 @@
 //!   chest looking down, the near plane.
 //! - [`feel`]: the first-person feel layers (landing dip, roll, push, step pulse, wider view with
 //!   speed, arms behind the look), each with a strength down to 0.
+//! - [`frame`]: a flat rectangle (a page held up) looked at straight on, eased in and out over the rig's pose.
 //! - [`comfort`]: the settings list and a rotation-only trauma shake.
 //! - [`view_model`]: the first-person view model's projection (FOV scale, depth slice,
 //!   pseudo-world positions for motion vectors), mirrored by its vertex shaders.
@@ -31,6 +32,7 @@ pub mod edges;
 pub mod eye;
 pub mod feel;
 pub mod first_person;
+pub mod frame;
 pub mod lockon;
 pub mod orbit;
 pub mod player;
@@ -46,6 +48,8 @@ mod tests_eye;
 #[cfg(test)]
 mod tests_feel;
 #[cfg(test)]
+mod tests_frame;
+#[cfg(test)]
 mod tests_view_model;
 
 use std::f32::consts::PI;
@@ -60,6 +64,7 @@ pub use edges::{EdgeInput, EdgeLook, EdgeParams, EdgeRig};
 pub use eye::{BodyPart, EyeParams, EyeRig, NearDisc, clear_depth, clear_of_body, enters_body};
 pub use feel::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig};
 pub use aim::{AimParams, AimRig, AimStage};
+pub use frame::{FrameRect, FrameRig, frame_distance, frame_pose};
 pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use stride::{Stride, StrideClock};

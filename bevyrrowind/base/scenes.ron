@@ -1159,7 +1159,7 @@
             hour: 12.0,
             description: "Greybox range for bow, crossbow and throwing knives at noon: the player with a bow and arrows equipped, the others in the pack, townspeople 5, 15 and 40 m ahead, a wall right of the line of fire (cameras: range, side; F draws the weapon, hold and let go LMB shoots, hold RMB aims, X cast, Tab view, Insert kit panel: weapon and settings)",
             look_for: "F, then hold LMB about a second and let go: an arrow flies to what the middle of the screen covers, points along its way and is gone where it hits; the pose holds while the button is held. Then the crossbow with its bolts and the knives, from the panel: a click shoots too",
-            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true", "--set", "ai.flight.enabled=true"],
+            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true"],
             checks: ["CB-26"],
         ),
         (
@@ -1267,6 +1267,17 @@
             flags: ["--weather", "clear"],
             checks: ["SH-35"],
             ab: (set: "shadow.sun.step", a: (value: "true", label: "stepped sun"), b: (value: "false", label: "continuous sun")),
+        ),
+        (
+            name: "level-sun-turn",
+            level: "shadow-lab",
+            camera: "far",
+            hour: 15.5,
+            kit: "sun-turn",
+            description: "BG-522: posts, pickets and a lattice 100 m from the world's origin under a clear afternoon sun that turns; the panel (Insert) switches what the shadow texels turn about, and how far the sun turns at once",
+            look_for: "the shadow edges on the ground: do they jump, crawl, or glide",
+            flags: ["--weather", "clear"],
+            checks: ["SH-53"],
         ),
         (
             name: "level-shadow-lab-sun-near",
@@ -1731,6 +1742,16 @@
             look_for: "a soft blur at the edges in a first-person sprint; red on the side of a blow, a faint ring at low health; dark grey edges while sneaking unseen, gone when the guard sees you; nothing in the middle of the picture",
             flags: ["--weather", "clear", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["FR-1"],
+        ),
+        (
+            name: "level-sneak-eye",
+            level: "sneak-eye",
+            camera: "start",
+            hour: 12.0,
+            description: "Sneak eye: a guard on watch (right) and a passer-by (left), both seen from behind, a wall between them and an orange one ahead of the guard; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it. Insert opens the panel: the eye on / off, how soon it closes, how fast its lid moves, the dark edges",
+            look_for: "an eye above the crosshair only while sneaking: shut behind both; before the guard it opens by steps, behind the orange wall it closes again; before the passer-by it is open at once, near or far, as long as he sees you; a drawn weapon changes nothing; gone on standing up",
+            flags: ["--weather", "clear", "--set", "ui.stealth.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
+            checks: ["SNK-1"],
         ),
         // ---- Body lab (levels/body-lab.ron; controls levels/body-lab.kit.ron) ----
         (

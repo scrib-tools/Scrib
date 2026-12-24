@@ -29,6 +29,9 @@ bevy_time = { workspace = true, features = ["std"] }
 # (bevy_text 0.20 lays out with parley 0.11; `parley` only to read its line items).
 bevy_text = { version = "0.20", default-features = false }
 parley = { version = "0.11", default-features = false, features = ["std"] }
+# The ray at a page and where the page lies in the world (`page`); both already in the tree through bevy_camera.
+bevy_shape.workspace = true
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_ui.workspace = true
 bevy_ui_widgets.workspace = true
 # The window's arrival: the keyboard layout is read then (`device::read_key_names`); its mode and size (`display`).

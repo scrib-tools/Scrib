@@ -1,5 +1,5 @@
 //! The brewing screen (`docs/specs/crafting-adapter.md` "Alchemy"): `sf_ui_screens::craft_screen` over the session of
-//! `crate::alchemy`. The world waits while it is open (`ui/screens.ron`).
+//! `crate::alchemy`. The world waits while it is open (`records/screens.ron`).
 //!
 //! - **Opens** with a session, **closes** with it; leaving the screen by any way (Back, Close, the stack cleared) ends the
 //!   session, and nothing staged was ever taken from the bag.
@@ -26,7 +26,7 @@ pub const ALCHEMY: &str = "alchemy";
 
 /// After `alchemy::add`.
 pub fn add(app: &mut App) {
-    crate::magic_window::add_screens(app);
+    mw_boot_bevy::ui_screens::add(app);
     app.add_message::<CraftScreenEvent>();
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>).and_then(resource_exists::<Rpg>);
     app.add_systems(

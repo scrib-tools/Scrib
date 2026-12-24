@@ -58,6 +58,16 @@ pub fn emit_setting_changes(
     }));
 }
 
+/// Run condition of [`emit_setting_changes`].
+pub(crate) fn has_changes(store: Option<Res<UiSettingsStore>>) -> bool {
+    store.is_some_and(|s| s.0.has_changes())
+}
+
+/// Run condition of [`tick_setting_trial`].
+pub(crate) fn on_trial(store: Option<Res<UiSettingsStore>>) -> bool {
+    store.is_some_and(|s| s.0.trial_left().is_some())
+}
+
 /// Counts the settings on trial down (`PreUpdate`; real time, so the paused world behind the
 /// menu doesn't hold it). Marks the store changed only when it reverts.
 pub(crate) fn tick_setting_trial(
@@ -110,6 +120,16 @@ pub fn load_machine_settings(
         last_error: result.as_ref().err().map(ToString::to_string),
     });
     result
+}
+
+/// Run condition of [`sync_machine_settings`]: the store changed, a save waits for the menus to close, or the game ends.
+pub(crate) fn machine_due(
+    machine: Option<Res<UiMachineSettings>>,
+    store: Option<Res<UiSettingsStore>>,
+    mut exit: MessageReader<AppExit>,
+) -> bool {
+    let exiting = exit.read().count() > 0;
+    exiting || store.is_some_and(|s| s.is_changed()) || machine.is_some_and(|m| m.dirty || m.is_added())
 }
 
 /// Writes changed `Machine` settings to [`UiMachineSettings::path`] once no Menu or

@@ -45,7 +45,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::debug;
 use bevy_math::Vec3;
 use sf_ai::{DirectiveKind, DirectiveSource, LampEnv, ShelterEnv};
-use sf_ai_bevy::{AiActor, AiAmbientSystems, AiAmbientTick, AiDirectives, AiPerceptionSettings, AiRays, AmbientSeams};
+use sf_ai_bevy::{AiActor, AiAmbient, AiAmbientSystems, AiAmbientTick, AiDirectives, AiPerceptionSettings, AiRays, AmbientSeams};
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
@@ -53,12 +53,13 @@ use sf_ids::ActorKey;
 use sf_nav::{AgentClassId, DEFAULT_EXTENT, DoorState, NavBackend, QueryFilter, RouteRules, TraverseTimes, WorldGraph};
 use sf_nav_bevy::{NavCorridor, NavMeshes};
 use sf_tunables_bevy::TunablesAppExt;
-use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::{LinkId, Location, PlacementId, WorldspaceId};
 
+use crate::actor_index::ActorIndex;
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::{AiPackageExtras, Renewing};
-use crate::logical::{Tier0World, find, follow_renewed, key_index, walk_speed_of};
+use crate::logical::{Tier0World, follow_renewed, walk_speed_of};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{ActorSpace, GroundOnPhysics, MwGround, Walker};
@@ -106,6 +107,9 @@ pub const COVER_SPACING_M: Def<f32> = cover_def(def!(float "ai.shelter.cover_spa
     .range(0.4, 3.0)
     .unit(Unit::Meters)
     .help("Closest two shelterers' covered spots may be"));
+
+/// The shelter tunables (the game catalog lists them).
+pub const SHELTER_TUNABLES: &[&dyn AnyDef] = &[&PUBLIC_MAX_S, &COVER_SEARCH_M, &COVER_STEP_M, &COVER_RAYS, &ROOF_MAX_H_M, &COVER_SPACING_M];
 
 /// The covered-spot search (module docs), bound from the `ai.shelter.cover_*` tunables.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -391,8 +395,12 @@ impl<'a> CoverProbe<'a> {
     }
 }
 
-/// The spots shelterers hold: every `Ambient` `StayNear` home.
-fn held_spots(directives: &AiDirectives) -> Vec<Location> {
+/// The spots shelterers hold: every `Ambient` `StayNear` home. None in weather that sends nobody for cover: a covered spot is
+/// searched for only while the keys shelter ([`sf_ai::FreeTime::pick`]).
+pub(crate) fn held_spots(ambient: Option<&AiAmbient>, directives: &AiDirectives) -> Vec<Location> {
+    if !ambient.and_then(AiAmbient::keys).is_some_and(|k| k.sheltering()) {
+        return Vec::new();
+    }
     directives
         .iter()
         .flat_map(|s| s.iter())
@@ -470,8 +478,8 @@ impl LampEnv for NoLamps {
 /// (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn apply_ambient(
-    world: Tier0World,
-    mut tick: AiAmbientTick,
+    (world, index): (Tier0World, Res<ActorIndex>),
+    (mut tick, ambient): (AiAmbientTick, Option<Res<AiAmbient>>),
     shelters: (Option<Res<AmbientShelters>>, Option<Res<ShelterSettings>>),
     ground: (Option<Res<MwGround>>, Option<Res<sf_physics_bevy::Physics>>, Option<Res<GroundOnPhysics>>, Option<Res<NavMeshes>>),
     rays: (Option<ResMut<AiRays>>, Option<Res<AiPerceptionSettings>>),
@@ -490,8 +498,7 @@ pub(crate) fn apply_ambient(
         tick.apply(world.now(), AmbientSeams { shelter: &none, lamps: &NoLamps }, &|_| None, &mw_ai::MorrowindPolicy, &mut Vec::new());
         return;
     }
-    let index = key_index(bodies.iter().map(|(e, a, ..)| (a.0, e)));
-    let lookup = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok());
+    let lookup = |k: ActorKey| index.find(k, |e| bodies.contains(e)).and_then(|e| bodies.get(e).ok());
     let speed = |k: ActorKey| lookup(k).and_then(|(_, _, _, _, r, w, n)| walk_speed_of(r, w, n));
     let pos_of = |k: ActorKey| lookup(k).map(|(_, _, m, s, ..)| Location::new(s.0.clone(), m.loco.position));
     let door = |id: LinkId| world.door(id);
@@ -509,7 +516,7 @@ pub(crate) fn apply_ambient(
     let max_rays = perception.as_deref().map_or(sf_ai_bevy::perception::MAX_RAYS_PER_TICK.default_value(), |p| p.budget.max_rays_per_tick);
     let budget = max_rays.saturating_sub(ai_rays.as_deref().map_or(0, |r| r.light_cast));
     let cover = probe.zip(meshes.as_deref()).map(|(probe, nav)| {
-        let held = held_spots(tick.directives());
+        let held = held_spots(ambient.as_deref(), tick.directives());
         CoverProbe::new(probe, &*nav.0, &body, settings.cover, budget, held, std::mem::take(&mut searches.0))
     });
     let shelter = GameShelter {
@@ -524,12 +531,15 @@ pub(crate) fn apply_ambient(
     let game_lamps = crate::lamp_round::GameLamps::new(lamps.0.as_deref(), lamps.1.as_deref());
     let seams = AmbientSeams { shelter: &shelter, lamps: &game_lamps };
     served.clear();
-    if runs.is_some() {
-        served.extend(tick.directives().iter().map(|s| (s.actor(), Served::of(s))));
-    }
+    let notes = runs.is_some();
     let policy = Renewing::default();
     let mut events = Vec::new();
-    let stats = tick.apply(world.now(), seams, &pos_of, &policy, &mut events);
+    let stats = tick.apply_noting(world.now(), seams, &pos_of, &policy, &mut events, &mut |s| {
+        // As it was before the tick: a second note of one actor comes after an edit.
+        if notes && served.last().is_none_or(|(k, _)| *k != s.actor()) {
+            served.push((s.actor(), Served::of(s)));
+        }
+    });
     if let Some(cover) = cover {
         let (cast, retry, kept) = cover.finish();
         if let Some(r) = ai_rays.as_deref_mut() {

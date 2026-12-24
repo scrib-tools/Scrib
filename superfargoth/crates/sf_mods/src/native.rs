@@ -33,7 +33,7 @@ impl ContentAdapter for NativeRecords {
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {
         let format = file.extension().and_then(RecordFormat::from_extension);
         let format = format.ok_or_else(|| RecordFileError::new(format!("{file} is not a .ron or .toml file")))?;
-        let bytes = cx.files.read(file).map_err(|e| RecordFileError::new(e.to_string()))?;
+        let bytes = cx.files.read(file).map_err(|e| RecordFileError::read(&e))?;
         let text = std::str::from_utf8(&bytes).map_err(|e| RecordFileError::new(format!("not UTF-8: {e}")))?;
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let outcome = apply_record_file(cx.db, cx.source, text, format)

@@ -26,7 +26,18 @@ impl Plugin for ThemePlugin {
             .init_resource::<UiSettings>()
             .init_resource::<UiRegistryRes>()
             .init_resource::<ScreenColors>()
-            .add_systems(Update, ((follow_theme, style_loading).chain().before(UiCssSystems), offer_themes.before(ScreenSystems::Spawn)));
+            .add_systems(
+                Update,
+                (
+                    (
+                        follow_theme.run_if(resource_changed::<Tunables>.or_else(resource_changed::<UiRegistryRes>)),
+                        style_loading.run_if(any_with_component::<LoadingScreen>),
+                    )
+                        .chain()
+                        .before(UiCssSystems),
+                    offer_themes.run_if(themes_moved).before(ScreenSystems::Spawn),
+                ),
+            );
     }
 }
 
@@ -37,9 +48,6 @@ fn follow_theme(
     mut colors: ResMut<ScreenColors>,
     mut missed: Local<String>,
 ) {
-    if !tunables.is_changed() && !registry.is_changed() {
-        return;
-    }
     let Some(id) = tunables.id(THEME_ACTIVE.name()) else { return };
     let theme = tunables.text(id);
     if registry.0.theme(theme).is_some() {
@@ -80,12 +88,14 @@ fn style_loading(
     }
 }
 
+/// The themes, the words or what the player has set changed.
+fn themes_moved(registry: Res<UiRegistryRes>, localizer: Option<Res<UiLocalizer>>, store: Option<Res<UiSettingsStore>>) -> bool {
+    store.is_some_and(|s| s.is_changed() || registry.is_changed() || localizer.is_some_and(|l| l.is_changed()))
+}
+
 /// The registry's themes as the choices of [`THEMES`], by their names; a stored id that is none of them stays one, last.
 fn offer_themes(registry: Res<UiRegistryRes>, localizer: Option<Res<UiLocalizer>>, store: Option<ResMut<UiSettingsStore>>) {
     let Some(mut store) = store else { return };
-    if !registry.is_changed() && !store.is_changed() && !localizer.as_ref().is_some_and(DetectChanges::is_changed) {
-        return;
-    }
     let words = localizer.as_ref().map(|l| &l.0);
     let mut themes: Vec<_> = registry.0.themes().map(|t| SettingOption { id: t.id.0.clone(), label: name(&t.def.name, words) }).collect();
     if let Some(SettingValue::Text(stored)) = store.0.get(THEME_ACTIVE.name())
