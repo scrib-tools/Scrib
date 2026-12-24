@@ -1,2 +1,15 @@
 /* Theme `quiet`: character creation. Kept by lane `gaps`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* A step still to be answered is quiet as the others: the note over the buttons names it, and red is for a change for the worse only. */
+.sf-chargen-tab.missing {
+    color: var(--quiet-muted);
+}
+
+.sf-chargen-tab.missing.selected {
+    color: var(--mw-normal-over);
+}
+
+.sf-chargen-tab.missing:focus-visible {
+    color: var(--quiet-accent);
+}
