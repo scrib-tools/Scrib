@@ -59,6 +59,27 @@ and one object).
 `surface: "stone"` on an object: what its static collider (each triangle) or a prop's body is made of, an open word the host has
 records for; left out: the host's default. An error where nothing can be touched (`collide: false`, not `dynamic`).
 
+### Repeats (2026-12-24)
+
+A piece of the level many times over, so that a big level is a short file (`sf_level/src/repeat.rs`):
+
+```ron
+repeat: [
+    (name: "house", count: (8, 8), spacing: (40.0, 40.0), at: (0.0, 0.0, 0.0), stray: 4.0, turned: true, seed: 1,
+        objects: [(name: "wall", shape: Box(size: (8.0, 2.8, 0.2)), at: (0.0, 0.0, -3.0))],
+        placed: [(id: "sample/chest", at: (-2.8, 0.0, -2.3))]),
+]
+```
+
+`count`: columns along x, rows along z. `spacing`: metres between them. `at`: the middle of them all (default 0). `stray`: each copy
+stands off its place by up to so many metres along x and z (0). `turned`: each copy is turned by 0, 90, 180 or 270 degrees (no). `seed`:
+another number, other places and turns (0). `objects` and `placed` are as in a level, their `at` measured from the middle of the copy.
+
+`Level::parse` writes the copies out behind the level's own `objects` and `placed` and leaves `repeat` empty, so a host needs nothing
+for it. Copies are called `<name>-<copy>-<part>`; a part without a name has none. A part's mistake is reported once. At most a
+million parts in a repeat. The same file gives the same level on every machine: a test pins the numbers. Quarter turns only, because a sine
+is not rounded alike everywhere. Not there: a repeat in a repeat, places left out, trees on land (`land.scatter`).
+
 ### Actors and props (TS1 part 2, 2026-10-18)
 
 ```ron
@@ -144,13 +165,20 @@ The host (an app or a headless test) owns spawning: one render mesh per
 object, one `Fixed` mesh collider on the static layer per `collide` object
 (the same layer world statics use, so the controller's ground and context
 probes see it unchanged), the sky and lighting, and what spawns do.
+For the objects it can call `sf_level_bevy::place::LevelHost`: it builds them
+under the worldspace's root, with a door's leaf and a prop's dynamic body,
+undrawn where the mesh, material and image assets are missing, and returns
+what each object became; marks only the host knows it adds from that list.
+`place::take_down` removes the fixed bodies when the world is left.
+The sample opens such a level by its file and names in its log what it
+leaves out ([sample](sample.md), "Another game's level").
 
 ## Land (RF-6b, 2026-12-16; on terrain C1, 2026-12-19)
 
 `land: (at, size, height, rough: (up and down, width), cell, material, shapes: [..], rock_material, rocks: [..], water: (cell, springs, drains), ground_layer, rock_layer)`, `sf_level::Land`; `objects` may then be empty.
 - `shapes`, applied in file order: `Hollow(at, radius, floor, bank, layer?)`, `Course(points: [(at, bed, half)], bank, layer?)`, `Mound(at, radius, top, bank, layer?)`. `bank` = slope of the sides. `rocks: [(at, up, half: (x, z), yaw)]` stand on the land.
 - `Land::ground(x, z)` is the one function: the drawn ground, the colliders (`mesh`, `rock_mesh`) and the host's water solve read it. `springs` m³/s in, `drains` out (held at `level`, or dropping away).
-- Host: `mw_exterior_bevy::level::land`, for any level with a `land`. Example: `levels/river-lab.ron`.
+- Host: `sf_level_bevy::place::LevelHost::place_land` builds a `Mesh` land's ground, rocks and colliders and removes the colliders with the level; the water and a `Terrain` land are the game's (`mw_exterior_bevy::level::land`), for any level with a `land`. Example: `levels/river-lab.ron`.
 - `land_draw: Mesh | Terrain` (default `Mesh`, every level unchanged): a `Terrain` level draws its land through `sf_terrain` (`mw_exterior_bevy::level::terrain::LevelTiles`: heights = `Land::ground` at the canonical 0.5 m samples / 256 m tiles, `TerrainCamera` on a camera whose `TerrainWorld` serves the level, streamed physics chunks instead of the greybox meshes and trimesh). Its ground layers are named by record (`ground_layer`, `rock_layer`, a shape's `layer`; `Land::layer_name`): the tile layer map's palette and the macro albedo (`TerrainLayer` mean albedo) follow them, textures from the bake's global `terrain.layers`. `Terrain` needs a `land` and `ground_layer`.
 - `waves: [(up, length, toward, phase)]` (2026-12-22): rolling hills under the shapes, for lands of tens of km. `up` = crest over the plain, `length` = crest to crest, `toward` = the way across the ridges, degrees from +x towards +z, `phase` degrees (90 = a crest at 0, 0). `Land::sag(spacing)` bounds what coarse samples miss of them: a host's tile bounds add it.
 - `scatter: (seed, per_ha, scale: (least, most), species: [(name, height, crown, albedo, side_to_top, share, models: [(model, weight, lift)], fit_height)], clearings: [(at, radius)], highest)` (2026-12-22): trees over the land (`sf_level::Scatter`: `grows`, `pick`). The host makes them (`mw_exterior_bevy::level::scatter::LevelTrees`, an `sf_bigworld::InstanceSource` for every tier). `models` (2026-12-24): what the host finds a model by (a file or a record's id), each at its own size unless `fit_height` names metres; the numbers then only stand in for a missing one. Example: `levels/forest-lab.ron`.

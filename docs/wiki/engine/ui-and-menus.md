@@ -192,7 +192,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
   (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
-  `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `mw_player_bevy/src/menu_cursor.rs`.
+  `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `sf_player_bevy/src/pause.rs` `MenuCursor`.
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
@@ -234,7 +234,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
   `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
-  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
+  (`mw_rpg_bevy/src/player_options.rs` gives the rows, `sf_ui_bevy/src/tunable_rows.rs` `TunableRowsPlugin` sets the tunables, for any game; `keep_tunable_rows` leaves only rows with a declared tunable, each at the value in force, as `sf_sample/src/options.rs` does); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
   (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.
 - **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
   `read_key_names` (Windows layout, real window only) and `learn_key_name`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
@@ -269,7 +269,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   (`GridScrollbar.mix`, `ui.inventory.scroll_glide_s`; reduced motion jumps). **See all** (R / pad Y on a slot): `InventoryScreen::see_all`
   -> `InventoryView::set_fit(slot)` (field `fits.<slot>`), chip `sf-carry-fit` (`InventoryButton::ClearFit`), R clears; the Character tab
   returns to the slot. A meal with no effect shows the game's `sNotifyMessage50` as a toast (`mw_rpg_bevy/src/item_use.rs`
-  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `item_drop::drop_place_beside` (`items.drop.spacing_m`).
+  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `drop_place_beside` (`sf_player_bevy/src/drop.rs`, the sample too) (`items.drop.spacing_m`).
 - **Answers:** the host calls `InventoryScreen::answer(stack, InventoryOutcome)`; `Refused(key)` shows on the item's line.
 - **Hold to repeat:** `repeat_held_verb`, only for `Verb::repeats()` (Use). Carry cells act on the press (`ActivateOnPress`).
 - **Wear view** (W1, 2026-12-16): the same `InventoryScreen`, `switch_view()` swaps the parts (`sf_ui_screens/src/wear.rs`) and keeps the model;

@@ -416,7 +416,7 @@ fn the_player_locks_on_to_a_fighter() {
     app.world_mut().write_message(SetTunable::new("combat.soft_aim.cone_deg", "45", SetBy::Console));
     let npc = walker(&mut app, player, 4.0);
     let press = |app: &mut App| {
-        app.world_mut().get_mut::<PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
+        app.world_mut().get_mut::<sf_action_bevy::PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
         frames(app, 3);
         app.world().get::<ActionCharacter>(player).unwrap().state.lock
     };

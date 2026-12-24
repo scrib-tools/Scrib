@@ -10,8 +10,22 @@ zoom = { kbm = ["mouse_wheel"] }
 jump = { kbm = ["key:Space"], gamepad = ["pad:South"] }
 sprint = { kbm = ["key:ShiftLeft"], gamepad = ["pad:East"] }
 use = { kbm = ["key:KeyE"], gamepad = ["pad:West"] }
+use_second = { kbm = ["key:KeyQ"], gamepad = ["pad:DPadRight"] }
 items = { kbm = ["key:KeyI"], gamepad = ["pad:North"] }
 attack = { kbm = ["mouse:Left"], gamepad = ["pad:RightTrigger"] }
 quicksave = { kbm = ["key:F5"] }
 quickload = { kbm = ["key:F9"] }
 walk = { kbm = ["key:CapsLock"] }
+
+# While the list of what an object offers is open (hold `use`). An action left out keeps the engine's keys.
+[interact_list]
+scroll = { kbm = ["mouse_wheel"] }
+next = { kbm = ["key:ArrowDown"], gamepad = ["pad:DPadDown"] }
+previous = { kbm = ["key:ArrowUp"], gamepad = ["pad:DPadUp"] }
+back = { kbm = ["key:Escape"], gamepad = ["pad:East"] }
+point = { kbm = ["mouse_motion"], gamepad = ["stick:Right"] }
+
+# The engine's own keys, for its windows (names: superfargoth/crates/sf_ui_bevy/src/actions.rs `UiAction`). There is no map here,
+# so its key is free.
+[ui]
+open_map = { kbm = [], gamepad = [] }

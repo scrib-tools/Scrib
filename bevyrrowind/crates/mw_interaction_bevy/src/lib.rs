@@ -165,7 +165,7 @@ use bevy_app::{App, FixedUpdate, PostStartup, RunFixedMainLoop, RunFixedMainLoop
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_bake::interact::{INTERACT_DEFS, SUBJECT, decode_interact_defs};
-use mw_game_core::player::{FocusUpdate, InteractButtons, InteractListOpen};
+use mw_game_core::player::FocusUpdate;
 use mw_player_bevy::{Focus, UsePresses};
 use sf_bake::{Manifest, Store};
 use sf_interaction::InteractableDef;
@@ -183,7 +183,8 @@ pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
 pub use door::{DoorHook, SwingDoor, SwingDoors, TravelDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
-pub use input::{InteractLatch, PLAYER_USER, commit_rules, furniture_prompt, long_lists};
+pub use sf_player_bevy::{ButtonEdges, InteractButtons, InteractLatch, InteractListOpen};
+pub use input::{PLAYER_USER, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
 pub use light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, ResidentLights, SnuffSwitch};
 

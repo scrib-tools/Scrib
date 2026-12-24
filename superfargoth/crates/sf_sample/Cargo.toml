@@ -31,6 +31,9 @@ sf_combat_bevy.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
 sf_death_bevy.workspace = true
+# The benchmark (`--bench`).
+sf_diag.workspace = true
+sf_diag_bevy.workspace = true
 sf_ids.workspace = true
 sf_interaction_bevy.workspace = true
 sf_level.workspace = true
@@ -39,6 +42,7 @@ sf_mods.workspace = true
 sf_physics.workspace = true
 # `CharacterCapsule`: doors stop for the character.
 sf_physics_bevy = { workspace = true, features = ["controller"] }
+sf_player_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true
 sf_rpg_ui.workspace = true

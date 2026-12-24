@@ -33,6 +33,8 @@ a console and BRP for agents.
   `SCENARIOS` (`:25`: `balmora`, `balmora_walk`, `balmora_night`, ...) run with `--repeat N`; results under
   `<out>/<tag>/`; `--bench` runs take `--bench-out`, `--bench-baseline`, `--bench-seconds`, `--resolution WxH`. Run the profiling build
   from the repo root. Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+- **Sample benchmark** (no game data): `sf_sample --bench <name>` flies `benchmarks/<name>.ron`'s way through its level, writes `sf_diag`'s
+  report and exits (`superfargoth/crates/sf_sample/src/bench.rs`); `--mod <folder>` measures a mod's. Spec: sample.md "Benchmark".
 - **Dev tools** (`mw_devtools_bevy`, `lib.rs:1`): `live_ab` (A/B keys and one-line overlay, `view`/`scene` only; F1 help, F3 perf panel below;
   help), `console` (backquote; game commands, other lines run as MWScript), `remote` (BRP, feature `remote` inside
   `dev`, never release), `pipeline_watch` (logs pipelines still compiling; a draw with a pending pipeline is skipped),

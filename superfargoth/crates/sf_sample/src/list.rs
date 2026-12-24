@@ -1,25 +1,23 @@
 //! The list of what one has: the engine's window of rows (`sf_ui_screens::SheetScreen`), one per stack. Choosing a row takes
-//! that item in the hand or puts it away. While a screen that waits is open, the game stands still and hears no keys.
+//! that item in the hand or puts it away.
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
-use sf_action_bevy::PlayerControls;
-use sf_app_bevy::AppPhase;
-use sf_app_bevy::bevy_state::prelude::{State, state_changed};
 use sf_death_bevy::DeathSystems;
 use sf_rpg::StackId;
-use sf_ui_bevy::{ScreenStackRes, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
 use crate::death::alive;
 use crate::items::{Belongings, Items};
-use crate::{Player, controls};
+use crate::controls;
+use crate::options::{GameKeys, Spare};
 
 /// The list's screen record.
 const LIST: &str = "items"; // content: code (the screen this module fills)
 
 /// The keys that work whether a screen is open or not.
-#[derive(Component)]
+#[derive(Component, Default)]
 struct ScreenKeys;
 
 #[derive(InputAction)]
@@ -28,18 +26,15 @@ struct OpenItems;
 
 pub(crate) fn add(app: &mut App) {
     app.add_input_context::<ScreenKeys>()
-        .add_systems(Startup, bind)
-        .add_systems(Update, (choose, toggle.run_if(alive), fill).chain().after(DeathSystems).before(ScreenSystems::Spawn))
-        .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>.or_else(state_changed::<AppPhase>)));
+        .add_systems(PostUpdate, bind)
+        .add_systems(Update, (choose, toggle.run_if(alive), fill).chain().after(DeathSystems).before(ScreenSystems::Spawn));
 }
 
-fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
-    // Before the open screen's own keys, which would take the press.
-    let context = commands.spawn((ScreenKeys, ContextPriority::<ScreenKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
-    let action = commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id();
-    for binding in controls::inputs(&keys, controls::ITEMS) {
-        commands.spawn((BindingOf(action), binding));
-    }
+/// The key that opened the list closes it, unless the list itself needs it; another window has it for itself.
+fn bind(mut keys: GameKeys<ScreenKeys>) {
+    keys.bind(|window| (window == LIST).then_some(Spare::OfItsNeeds), |commands, context| {
+        [(commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id(), controls::ITEMS)]
+    });
 }
 
 fn toggle(mut commands: Commands, keys: Query<&ActionEvents, With<Action<OpenItems>>>, time: Res<Time<Virtual>>, mut screens: UiCommands) {
@@ -73,17 +68,5 @@ fn fill(has: Res<Belongings>, items: Res<Items>, strings: Res<UiLocalizer>, mut 
         }).collect();
         let about = words(if rows.is_empty() { "items-none" } else { "items-about" });
         screen.model = SheetScreenModel { heading: words("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]] };
-    }
-}
-
-/// The screens' records say whether the game waits for them (`pause`); without a game, all of it does.
-fn wait(mut commands: Commands, stack: Res<ScreenStackRes>, phase: Res<State<AppPhase>>, mut time: ResMut<Time<Virtual>>, players: Query<Entity, With<Player>>) {
-    let waits = stack.0.pauses_game() || *phase.get() != AppPhase::InGame;
-    if waits == time.is_paused() {
-        return;
-    }
-    if waits { time.pause() } else { time.unpause() }
-    for player in &players {
-        commands.entity(player).insert(ContextActivity::<PlayerControls>::new(!waits));
     }
 }
