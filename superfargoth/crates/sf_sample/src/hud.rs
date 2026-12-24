@@ -23,6 +23,7 @@ impl Plugin for HudPlugin {
         crate::death::add_screen(app);
         crate::jobs::add_line(app);
         crate::menu::add(app);
+        crate::options::add_screens(app);
     }
 }
 
