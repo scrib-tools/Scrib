@@ -3,33 +3,29 @@ Branch `claude/after-sea`, from `main` 01880ee3e. CI never ran on it. The diagno
 
 ## What works
 - Slice 1 (whitecaps, `level-open-sea`, WA-47) was on `main` before and waits for the owner's look.
-- **Slice 2, foam past the shore square.** With `water.foam.style=swash` the foam outside the shore window vanished. Now the cut look draws it there and the two
-  cross over by the window's weight (`foam_past_window`). Under the styles `cut` and `rayengine` nothing changes.
-
-- Tested on Linux with a software graphics card: `sf_water_bevy`, all 152 tests in one run (149 green, 2 ignored, one that reads the shader's text was out of date);
-  after its repair the 30 about foam, green; clippy on the crate; wiki refs. `bevyrrowind` was not built.
+- **Slice 2, foam past the shore square.** With `water.foam.style=swash` the foam outside the shore window vanished; now the cut look draws it there and the two cross over (`foam_past_window`).
+- **Slice 3, waves far out** (`water.sea_far_waves`, off in the game, on in the scene). The sea went flat 320 to 500 m away. Now the displacement has mips and
+  each vertex reads the one its spacing asks for. Measured on a software graphics card at 20 m/s: 2.8 m of wave height at 500 m where there was 0.03 m, 2.6 m at 650 m.
 
 ## How to try it
-`bevyrrowind scene level-swash` (it sets the style `swash`), with `water.whitecaps` on and `water.sea_wind_mps` raised in the console; look out past the square.
+`bevyrrowind scene level-open-sea`; panel (Insert): "Waves far out" on and off, the sea's wind up, camera "high". Slice 2: `scene level-swash`, `water.whitecaps` on, `water.sea_wind_mps` up, look out past the square.
 
 ## Nobody has seen
-Slice 2 on a screen: whether a seam shows at the square's border. Whitecaps still fade within 150 m of the square, because they are scaled by the
-FFT swell's share there; that is slice 5, so the first white crests stand further out.
+- Slice 3 on a screen: flicker or crawling of the far waves (at 500 m about a quarter of the height lies between two vertices), and the motion vectors far out. One frame of wrong motion is
+  expected when the switch is turned on. Its cost is not measured: `ab water.sea_far_waves` in the console (new: mips of four layers, their copies, one more texture read per far vertex).
+- Slice 2: whether a seam shows at the square's border.
 
-The session of 2026-12-24 has ended (its context is full); nobody is at work, whatever the age of the last commit.
+## Tested, on Linux with a software graphics card
+`sf_water_bevy` whole: 152 passed, 2 ignored; clippy on it; `mw_environment_bevy` the binding of the switch; wiki refs, both censuses. Merges clean with main 01880ee3e.
+The scene's test (`mw_exterior_bevy open_sea`) was still compiling when this was written.
 
-## Next: slice 3, waves on the horizon. Designed from the code, nothing built
-1. Mip levels for the displacement image, as the slopes have (`wave_images`, `lib.rs`; the `gpu.mips` loop and the `water_mips` pass, `render.rs`): `wave_mips(n)` levels.
-2. `fft_offset` (`water_common.wesl`) and `shore_chop` (`water_shore.wesl`) sample level 0 today. Sample `log2(spacing / texel)`, spacing `d / 48`, and let a cascade fade only where its
-   coarsest level is finer than the spacing, in place of the fade at 10 to 16 of its shortest waves (`displacement_weight`).
-3. `prev_displacement` (motion vectors) needs the same levels. It is copied at level 0 only, in two places; the copy after the FFT must move behind the mip pass.
-4. A switch (`water.sea_far_waves`, say), off in the game, that also skips the new mips; bound beside `bind_whitecaps` (`mw_environment_bevy/src/water.rs`); a toggle in `open-sea.kit.ron`.
-5. Test: extend `whitecaps_gpu_tests.rs` (it already runs the FFT without a window) with the mips and `fft_offset` at the clipmap's vertices.
-   The diagnosis asks for a height at 500 m within 10 % of the spectrum. By estimate that is not reachable there: 8 to 16 m between vertices loses waves under about 40 m. Measure against what the vertices can carry.
-   The displacement also ends at 900 m (`ClipmapSettings::displacement_range`, not a tunable).
-Then slices 4 to 6.
+## Next: slice 4, a real storm sea
+A fully-developed cap in the spectrum, a larger first cascade, then a longer default fetch; the game's fetch and storm curve are adapter data (diagnosis, section 5). Then slices 5 and 6.
+Open from slice 3: the displacement still ends at 900 m (`ClipmapSettings::displacement_range`, not a tunable), because the clipmap ends at 1 km. Two more rings
+(`water.clipmap.rings`, read at start) would reach 4 km, with the range following them.
 
-On Linux the graphics tests skip without an adapter: `apt-get install mesa-vulkan-drivers` gives a software one.
+On Linux: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config` (the graphics tests skip without the first; the build fails without the rest).
 
 ## Lines to add
-CHANGELOG: Foam on the open sea no longer vanishes past the shore square with the Swash foam look (BG-325, storm sea slice 2). ROADMAP: storm sea slice 2 built, not seen.
+CHANGELOG: Foam on the open sea no longer vanishes past the shore square with the Swash foam look (BG-325, storm sea slice 2). `The sea's waves stand out to 900 m instead of going flat after 400 m, behind water.sea_far_waves, off (BG-325, storm sea slice 3).`
+ROADMAP: storm sea slices 2 and 3 built, not seen. `visual-checks`, WA-47: also "Waves far out" on the panel.

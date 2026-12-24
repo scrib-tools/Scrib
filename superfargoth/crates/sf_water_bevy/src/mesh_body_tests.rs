@@ -76,6 +76,7 @@ pub(crate) fn world() -> (World, Schedule) {
     world.init_resource::<crate::foam_field::FoamFieldSettings>();
     world.init_resource::<crate::foam_field::FoamField>();
     world.init_resource::<crate::whitecaps::WhitecapSettings>();
+    world.init_resource::<crate::far_waves::FarWaveSettings>();
     world.init_resource::<crate::reactive::WaterReactiveSettings>();
     world.init_resource::<crate::foam_swash::FoamSwashMaps>();
     world.init_resource::<crate::level_map::LevelMap>();

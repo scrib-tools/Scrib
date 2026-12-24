@@ -193,7 +193,7 @@ fn the_far_sea_stands_as_high_as_its_vertices_carry() {
         let var = |shortest: f32| sea.band_variance(std::f64::consts::TAU / 256.0, std::f64::consts::TAU / f64::from(shortest));
         let carried = (var((4.0 * spacing).max(0.1)) / var(0.1)).sqrt() as f32 * near;
         let (hs, off) = (height(&maps[0], k), height(&maps[1], k));
-        let missed = |map: &[[f32; 4]]| 4.0 * rms(map[k * per..(k + 1) * per].as_chunks::<3>().0.iter().map(|[at, a, b]| at[1] - 0.5 * (a[1] + b[1])));
+        let missed = |map: &[[f32; 4]]| 4.0 * rms(map[k * per..(k + 1) * per].as_chunks::<3>().0.iter().map(|[at, a, b]| at[1] - f32::midpoint(a[1], b[1])));
         let (bent, bent_off) = (missed(&maps[0]), missed(&maps[1]));
         println!("{d:4} m, vertices {spacing:5.2} m apart: Hs {hs:.2} m, carried {carried:.2} m, off {off:.2} m, missed between two vertices {bent:.2} m (off {bent_off:.2})");
         assert!((hs - carried).abs() < 0.1 * near, "{d} m: {hs} m drawn, {carried} m carried");
