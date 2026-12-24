@@ -11,8 +11,6 @@ use sf_ui_bevy::{UiRegistryRes, UiSettingsStore};
 
 /// The tunables of the menu's background, for the game catalog.
 pub use sf_ui::BACKDROP_TUNABLES;
-/// The first start's time estimate, for the catalog.
-pub use sf_ui::progress::PROGRESS_TUNABLES;
 /// The tunables of the main menu, for the game catalog.
 pub use sf_ui::MAIN_MENU_TUNABLES;
 /// The tunables of the first start's bar and time left, for the game catalog.
