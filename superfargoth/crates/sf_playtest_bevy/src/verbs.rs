@@ -17,6 +17,8 @@ use crate::{Guide, Jumps, Now, PlaytestAppExt, Rule, Verb, keys};
 
 /// Nobody trips over what is lower than this, m.
 const STEP_M: f32 = 0.4; // tunables: const (what the engine's mover climbs without a jump)
+/// A way is felt in pieces so long, each from the floor the last one ended on, m.
+const PIECE_M: f32 = 0.2; // tunables: const (shorter than a stair's tread; at 45 degrees it rises half of STEP_M)
 /// The body that feels its way is so much thinner than the real one, m.
 const SLACK_M: f32 = 0.05; // tunables: const (else one that touches a wall could go nowhere)
 /// A solid thing hides itself: what stops the eye so near to its middle is the thing, m.
@@ -148,15 +150,31 @@ impl<G: GroundProbe> Eyes for Looking<'_, G> {
     }
 
     fn room(&self, way: Vec2, most: f32) -> f32 {
-        let Some(ground) = self.ground else { return most };
-        let query = self.me(|character, body, _| {
-            let (radius, height) = ((character.params.radius - SLACK_M).max(SLACK_M), character.params.height);
-            let half = (0.5 * (height - STEP_M) - radius).max(0.0);
-            let middle = body.loco.position.offset(Vec3::Y * (STEP_M + radius + half));
-            ProbeQuery::capsule(middle, Vec3::new(way.x, 0.0, way.y), most, radius, half)
-        });
-        query.and_then(|q| ground.probe_one(q)).map_or(most, |hit| hit.distance)
+        let me = self.me(|c, body, _| (body.loco.position, (c.params.radius - SLACK_M).max(SLACK_M), c.params.height));
+        let Some((ground, (feet, radius, height))) = self.ground.zip(me) else { return most };
+        room(ground, feet, (radius, height), Vec3::new(way.x, 0.0, way.y), most)
     }
+}
+
+/// How far a body of `(radius, height)` can walk along `way` from `feet`: over what it climbs without a jump, up and down with the floor.
+fn room(ground: &impl GroundProbe, mut feet: WorldPos, (radius, height): (f32, f32), way: Vec3, most: f32) -> f32 {
+    let half = (0.5 * (height - STEP_M) - radius).max(0.0);
+    let mut gone = 0.0;
+    while gone < most {
+        let piece = PIECE_M.min(most - gone);
+        let middle = feet.offset(Vec3::Y * (STEP_M + radius + half));
+        if let Some(hit) = ground.probe_one(ProbeQuery::capsule(middle, way, piece, radius, half)) {
+            return gone + hit.distance;
+        }
+        gone += piece;
+        feet = feet.offset(way * piece);
+        // The floor there. None: a drop, or too steep to stand on; on from the same height, as over a gap.
+        let floor = ground.probe_one(ProbeQuery::down(feet.offset(Vec3::Y * STEP_M), 2.0 * STEP_M));
+        if let Some(hit) = floor.filter(|hit| hit.walkable(FLAT)) {
+            feet = feet.offset(Vec3::Y * (STEP_M - hit.distance));
+        }
+    }
+    most
 }
 
 impl<G: GroundProbe> Looking<'_, G> {
