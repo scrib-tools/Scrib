@@ -127,12 +127,13 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
   from there would not). A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
 - `In("<place>")`: the part of the world the player is in. `Alive`: they have a body that lives. Both prove a Continue: `m1` saves in a house, a new game begins outdoors.
 - The game (`mw_playtest_bevy/src/rule.rs`): a walker dies by the console's `Kill`, a fighter by `CombatantDied`. People and things are found by record where the player is, so `use` and
-  `take` reach what has no name of its own. The view is only turned, never tilted: whether a thing on the floor gets its prompt that way is untested.
+  `take` reach what has no name of its own.
 
 ## Quests: a folder of them
 
 - `playtests/quests/`: one file per quest, one more needs one more file. `batch` (`sf_playtest_bevy::play`) plays a folder in order of name, a line each: passed (by jumps, if nobody
   walked), the step that failed, or why it was not played. A red or unreadable one does not stop the others.
+- A quest with a real fight gets a fresh game (a fight's dice come from the clock and the fighters' ids, which go on in a shared one), and so does each with `--alone`. A panic is a red line of its own. Folders within the folder count.
 - **One start of the game for all that pass:** between two the host takes the game back to its start (`Host::back`). `leave_unsaved` does it as the pause menu's way to the main menu, without a save,
   and deletes the saves of the test's own folder first, so the menu offers no Continue. After a red one, or a file that ended outside a game, the next gets a fresh game. Settings a quest changed stay.
 - A red one is repeated alone, as ever; the two are compared from their own first tick (`Run::from`), since the clock of a shared game goes on. Red after others and green alone is "does not repeat", and its line names who played before it: something of theirs was left in the game.
@@ -205,7 +206,12 @@ as `view level:<name>` does, with the player in it. Neither has run with an inst
 
 ## As built (the game's side)
 
-**Nothing here has run in the real game: no install on the building machine.** Proven: the three files parse, every verb takes its arguments, keys are in
+**Without an install the game itself plays here too:** `apps/bevyrrowind/tests/made_up_install.rs` writes a content file and box models (one village, two rooms), bakes
+them and runs `bevyrrowind playtest` on them: main menu, character creation, the bag, a door opened by hand, a save, quit, Continue, in under a minute. Found by it: the loading
+screen waited 120 s of game time for pipelines nobody compiles; the save screen closes at the second Back; `use` looks down at what lies low (`Use::search`). Open: a cup on the
+floor gets no prompt although the view is on it. The people there have bones but no clips and no body.
+
+**Nothing here has run on the original's content.** Proven: the three files parse, every verb takes its arguments, keys are in
 the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); chain, guide and `dismiss` play in the sample. `talk`, `buy`, `rest` and `go_in` have
 not been played against any screen.
 
