@@ -284,7 +284,7 @@ impl Painter<'_> {
     }
 
     /// The large picture of an item, on its plate. The icon is not enlarged in its place: until the picture is drawn the plate is empty.
-    pub(crate) fn large(&mut self, c: &mut Commands, parent: Entity, name: &'static str, picture: &ListPicture) {
+    pub(crate) fn large(c: &mut Commands, parent: Entity, name: &'static str, picture: &ListPicture) {
         let Some(item) = picture.large() else { return };
         let side = text_px(LARGE_PICTURE);
         let node = Node { width: side, height: side, flex_shrink: 0.0, ..Node::default() };
@@ -375,7 +375,7 @@ pub(crate) fn write_detail(
         c.spawn((label("sf-list-note", note.clone(), colors), breaks_words(), ChildOf(words))).insert(kit::reading_width());
     }
     if let Some(picture) = picture {
-        painter.large(c, head, "sf-list-large", picture);
+        Painter::large(c, head, "sf-list-large", picture);
     }
     for block in &detail.blocks {
         let node = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, margin: UiRect::top(gap(2)), row_gap: gap(1), max_width: kit::reading_width().max_width, ..Node::default() };

@@ -29,7 +29,7 @@ use crate::{
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
-    PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
+    PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
     SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
@@ -534,7 +534,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
     };
     let row = |i: usize| ListRow {
         key: i.to_string(),
-        picture: (i % 4 != 3).then(|| picture(i % 2 == 0)),
+        picture: (i % 4 != 3).then(|| picture(i.is_multiple_of(2))),
         name: name(long, i, "Lantern"),
         value: (i * 7).to_string(),
         chosen: i == 1,
@@ -609,7 +609,10 @@ fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
 }
 
 fn pause(w: &mut World, _: bool) -> Entity {
-    open(w, "pause", PauseMenuScreen::new(PauseMenuModel::default()))
+    let mut model = PauseMenuModel::default();
+    let windows = [PauseChoice::LevelUp, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest];
+    model.aside = windows.map(PauseEntry::new).to_vec();
+    open(w, "pause", PauseMenuScreen::new(model))
 }
 
 fn options(w: &mut World, long: bool) -> Entity {
