@@ -37,7 +37,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_math::prelude::*;
 use bevy_time::prelude::*;
-use mw_walkers_bevy::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use mw_walkers_bevy::physics::{Dead, Kill};
 use mw_walkers_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::ActionDriven;

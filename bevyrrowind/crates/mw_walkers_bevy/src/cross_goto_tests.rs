@@ -83,7 +83,7 @@ fn drive(app: &App, e: bevy_ecs::entity::Entity) -> &DirectiveDrive {
 
 /// Whether a part has its pose (the wander is paused).
 fn moved(app: &App, e: bevy_ecs::entity::Entity) -> bool {
-    app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved()
+    app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().moved()
 }
 
 /// An NPC (no creature record) with an `AI_T` into the interior walks to the door and, the door

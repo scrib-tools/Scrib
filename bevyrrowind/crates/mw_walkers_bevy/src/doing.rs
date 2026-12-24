@@ -52,9 +52,9 @@ use tes3::esp::Npc;
 
 use crate::activity::{ActivityInPlace, ActivityOver, Filled, LifeProps, Loose, Outcome, WalkerActivity, loose_props, same_choice};
 use crate::errand::{ErrandWorld, WalkerErrand};
-use crate::held_host::use_clip;
+use sf_people_bevy::held_host::use_clip;
 use crate::slot_use::{BodySeats, SeatLists, Shell, npc_tags, priority_of};
-use crate::stand_in::StandInSettings;
+use sf_people_bevy::stand_in::StandInSettings;
 use crate::walkers::{ActorSpace, WalkerContent};
 
 /// The places of the world and what they offer (module docs).

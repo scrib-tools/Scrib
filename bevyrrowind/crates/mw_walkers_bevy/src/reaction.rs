@@ -73,7 +73,7 @@ use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries, NavSystems};
 use sf_world::Location;
 
-use crate::performer::{Part, WalkerBody};
+use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::search::{SearchMode, SearchWorld, Searcher};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal, nav_move_state};
 

@@ -276,6 +276,7 @@ sf_nav_bake = { path = "superfargoth/crates/sf_nav_bake", version = "0.1.0" }
 sf_nav_bevy = { path = "superfargoth/crates/sf_nav_bevy", version = "0.1.0", features = ["debug"] }
 sf_nav_recast = { path = "superfargoth/crates/sf_nav_recast", version = "0.1.0" }
 sf_picture_bevy = { path = "superfargoth/crates/sf_picture_bevy", version = "0.1.0" }
+sf_people_bevy = { path = "superfargoth/crates/sf_people_bevy", version = "0.1.0" }
 sf_physics = { path = "superfargoth/crates/sf_physics", version = "0.1.0", features = ["bake"] }
 sf_physics_bevy = { path = "superfargoth/crates/sf_physics_bevy", version = "0.1.0", features = ["debug"] }
 sf_precip_bevy = { path = "superfargoth/crates/sf_precip_bevy", version = "0.1.0" }

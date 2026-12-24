@@ -28,7 +28,7 @@ use sf_world::{PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
 use sf_world_bevy::big_space::prelude::CellCoord;
 
-use crate::held_host::{HUMANOID_FAMILY, HeldDrawn, joint_world};
+use sf_people_bevy::held_host::{HUMANOID_FAMILY, HeldDrawn, joint_world};
 use crate::npc_hold::HoldProp;
 use crate::walkers::test_harness::spawn_wanderer;
 
@@ -449,7 +449,7 @@ fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set
         }
         drawn_before = drawn;
         if let (Some(space), Some((target, _))) =
-            (w.get::<crate::held_host::UseSpace>(walker), w.get::<UseHands>(walker).and_then(|h| h.ik[sf_interaction_bevy::object_use::RIGHT]))
+            (w.get::<sf_people_bevy::held_host::UseSpace>(walker), w.get::<UseHands>(walker).and_then(|h| h.ik[sf_interaction_bevy::object_use::RIGHT]))
         {
             grip = Some(space.to_world(&target));
         }
@@ -654,7 +654,7 @@ enum Decided {
 /// shoulder's distance from the rest pose's that frame (m; 0 when the body was never drawn). `bend`: the pick-up
 /// clip held at its `attach` mark on the full-body slot meanwhile (the body drawn mid-animation, bent at the hips).
 fn first_decision(app: &mut App, walker: Entity, animator: Entity, cup: Entity, bend: bool) -> (Decided, f32) {
-    use crate::held_host::{rest_arms, use_clip};
+    use sf_people_bevy::held_host::{rest_arms, use_clip};
     use crate::npc_hold::{ReachRefused, UseAlign, UseHeld};
     use sf_anim_graph::{MontageClip, RootMotionMode, SlotRequest};
     use sf_interaction_bevy::object_use::RIGHT;
@@ -787,7 +787,7 @@ fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
 /// the shelf's edge, so the shoulder's side shows) with the uses patched by `patches`: the feet when the cup attached, the
 /// hand that took it (the runtime's carrying side) and that hand joint's distance from its grip target then, m.
 fn pick_up_with(asset: &Arc<AnimAsset>, patches: &str) -> (Vec3, usize, f32) {
-    use crate::held_host::UseSpace;
+    use sf_people_bevy::held_host::UseSpace;
     use crate::npc_hold::UseHeld;
     use sf_interaction_bevy::UseHands;
     let (mut app, _, walker, animator, cup) = table_cup(asset, patches, AnimTier::A0, (-0.18, 1.2));

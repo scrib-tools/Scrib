@@ -416,7 +416,7 @@ fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
 /// real install and the last bake: the cup's own body, the table, the chair as a box, the walkers' capsule. One test per round
 /// (`from_spawn`: the first; else a later one, from behind the chair).
 fn the_lab_npc_finds_where_to_stand_for_the_cup(from_spawn: bool) {
-    use mw_walkers_bevy::held_host::RestArms;
+    use sf_people_bevy::held_host::RestArms;
     use mw_walkers_bevy::npc_hold::walk_stand;
     use sf_controller_bevy::Mover;
     use sf_interaction_bevy::sf_interaction::InteractParams;

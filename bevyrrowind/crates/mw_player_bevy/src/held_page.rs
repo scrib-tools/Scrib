@@ -6,7 +6,7 @@
 use bevy_ecs::prelude::*;
 use bevy_transform::prelude::*;
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::held_host::{self, HUMANOID_FAMILY, HeldDrawn, HeldHost, UseSpace};
+use sf_people_bevy::held_host::{self, HUMANOID_FAMILY, HeldDrawn, HeldHost, UseSpace};
 use sf_action_bevy::ActionBody;
 use sf_anim_bevy::AnimSystems;
 use sf_combat_bevy::HitLanded;

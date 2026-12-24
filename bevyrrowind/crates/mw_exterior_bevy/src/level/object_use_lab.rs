@@ -2,7 +2,7 @@
 //! lab", `OU5`, owner check IN-OU): one NPC at a table runs one of the base mod's activities in [`ROUNDS`]
 //! (`bevyrrowind/base/records/activities.ron`) and starts again: the standing drink (the walk to the cup and every use on
 //! its real clips) or, by default ([`ACTIVITY`]), the seated one (the chair, the tankard taken, drunk from and put back
-//! from the seat: the take and the put-back are stand-ins, `mw_walkers_bevy::stand_in`). Everything it does is the game's
+//! from the seat: the take and the put-back are stand-ins, `sf_people_bevy::stand_in`). Everything it does is the game's
 //! own code (`mw_walkers_bevy::activity`): the lab gives it the directive and says what it does.
 //!
 //! **The round** ([`drive`]): once the NPC is free (no activity, nothing held, no use, no slot) the lab puts the cup back

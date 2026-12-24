@@ -83,6 +83,7 @@
 //! **Tier 0** (`AI10c2`): an actor with `AiLogicalBody` is skipped whole (no advance): the tier-0
 //! step ([`crate::logical`]) runs its stack until it is promoted, then its `GoTo` restarts here.
 
+use sf_people_bevy::Scripted;
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
@@ -121,12 +122,12 @@ use crate::follow::{self, Following, Leaders};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::mesh_memo::{MeshMemo, MeshRevision};
-use crate::performer::{Part, WalkerBody, ask_for, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
 use crate::post::{self, Spot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{
-    ActorSpace, WalkerContent, WanderVocab, Scripted, Walker, clear_corridor_goal, nav_move_state, new_walker, record_opens_doors,
+    ActorSpace, WalkerContent, WanderVocab, Walker, clear_corridor_goal, nav_move_state, new_walker, record_opens_doors,
     record_walk_speed,
 };
 

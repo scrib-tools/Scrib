@@ -29,7 +29,7 @@ use super::Walker;
 use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{app_with, home, nav_ws};
 use crate::greeting::{GreetSystems, Greeting, GreetingState, GreetingsRead, HELLO, HelloAsk};
-use crate::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use crate::physics::Dead;
 
 const PLAYER: PerceptTarget = PerceptTarget::Player(HOST_KEY);

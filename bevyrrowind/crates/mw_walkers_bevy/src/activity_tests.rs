@@ -57,13 +57,13 @@ use super::search_tests::{planar, raise};
 use super::slot_use_tests::HZ;
 use crate::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
 use crate::directive_drive::DirectiveDrive;
-use crate::held_host::HeldHost;
+use sf_people_bevy::held_host::HeldHost;
 use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
-use crate::performer::{Part, WalkerBody};
+use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
-use crate::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
+use sf_people_bevy::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
 use crate::walkers::Walker;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
@@ -1332,12 +1332,12 @@ fn who_is_asked_for_nothing_costs_no_body() {
         (
             (|now: SystemChangeTick, mut before: ResMut<BeforeActivities>| before.0 = now.this_run())
                 .after(crate::directive_drive::drive_directives)
-                .before(crate::performer::HostSystems::Activity),
+                .before(sf_people_bevy::performer::HostSystems::Activity),
             (|now: SystemChangeTick, before: Res<BeforeActivities>, bodies: Query<Ref<WalkerBody>>, mut writes: ResMut<BodyWrites>| {
                 writes.0 += bodies.iter().filter(|b| b.last_changed().is_newer_than(before.0, now.this_run())).count();
             })
-                .after(crate::performer::HostSystems::Activity)
-                .before(crate::performer::HostSystems::Slot),
+                .after(sf_people_bevy::performer::HostSystems::Activity)
+                .before(sf_people_bevy::performer::HostSystems::Slot),
         ),
     );
     // One wanders, one is on post, one is asleep, one serves what no record of ours names; the last sits down.

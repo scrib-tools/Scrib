@@ -5549,6 +5549,7 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_lod_bevy",
  "sf_map",
+ "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_records",
@@ -5783,6 +5784,7 @@ dependencies = [
  "sf_nav_bake",
  "sf_nav_bevy",
  "sf_nav_recast",
+ "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",
@@ -6110,6 +6112,7 @@ dependencies = [
  "sf_nav",
  "sf_nav_bevy",
  "sf_nav_recast",
+ "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",
@@ -6601,6 +6604,7 @@ dependencies = [
  "sf_nav_bake",
  "sf_nav_bevy",
  "sf_nav_recast",
+ "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_ragdoll",
@@ -9684,6 +9688,29 @@ dependencies = [
  "sf_coords",
  "sf_nav",
  "sf_world",
+]
+
+[[package]]
+name = "sf_people_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "sf_anim",
+ "sf_anim_bevy",
+ "sf_anim_graph",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_interaction_bevy",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "workspace-hack",
 ]
 
 [[package]]

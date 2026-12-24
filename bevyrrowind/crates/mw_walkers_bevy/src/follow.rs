@@ -46,7 +46,7 @@ use sf_world::{Location, WorldspaceId};
 
 use crate::directive_drive::DirectiveDrive;
 use crate::follow_ends::FollowEnds;
-use crate::performer::{Part, WalkerBody};
+use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::walkers::{ActorSpace, clear_corridor_goal};
 
 /// The follow being served.

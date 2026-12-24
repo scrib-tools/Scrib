@@ -48,6 +48,7 @@ mw_game_core.workspace = true
 mw_interaction.workspace = true
 mw_anim.workspace = true
 mw_graphs.workspace = true
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 mw_world.workspace = true
 sf_action.workspace = true

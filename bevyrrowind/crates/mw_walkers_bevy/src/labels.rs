@@ -11,7 +11,7 @@
 //!   `lamp`), else the framework's hex.
 //! - **Activity:** a walker holding a slot says what its body does there ([`activity_text`]:
 //!   `going to seat`, `sitting on seat`, `lying in bed`, ...); a move performed by a stand-in adds `stand-in <move>` (the
-//!   activity's words: `stand-in take drink`; `crate::stand_in`).
+//!   activity's words: `stand-in take drink`; `sf_people_bevy::stand_in`).
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
@@ -27,7 +27,7 @@ use sf_world::{Location, PlacementId};
 
 use crate::activity::WalkerActivity;
 use crate::slot_use::{WalkerSlotUse, npc_tags};
-use crate::stand_in::StandIn;
+use sf_people_bevy::stand_in::StandIn;
 
 /// The prefix of the game's own record ids (schedule patterns `mw.shop`), dropped in labels.
 const GAME_PREFIX: &str = "mw.";

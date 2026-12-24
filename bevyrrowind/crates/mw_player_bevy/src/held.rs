@@ -1,5 +1,5 @@
 //! The player body as a host of the object-use runtime (superfargoth `interaction-object-use.md` "Runtime"): the
-//! host systems (bones and clock in, clip, prop placement, fingers) are `mw_walkers_bevy::held_host`, shared with
+//! host systems (bones and clock in, clip, prop placement, fingers) are `sf_people_bevy::held_host`, shared with
 //! NPCs; this module writes the player body's [`HeldDrawn`] (its avatar's animator, the drawn feet and yaw, the
 //! animator's scale) whenever a use runs on it. The player's carry is the physics spring in both views and runs
 //! no use (owner 2026-12-03; the link is `mw_interaction_bevy::held`): the uses the body hosts are its seat
@@ -18,16 +18,16 @@ use sf_controller::CharacterFrame;
 use sf_controller_bevy::Mover;
 
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::held_host::{HeldDrawn, HeldHost, HeldHostSystems};
+use sf_people_bevy::held_host::{HeldDrawn, HeldHost, HeldHostSystems};
 use mw_walkers_bevy::lead_in::{LeadBody, seat_leads};
 
 use crate::avatar::PlayerFeed;
 
-pub use mw_walkers_bevy::held_host::{HeldPresent, held_prop};
+pub use sf_people_bevy::held_host::{HeldPresent, held_prop};
 
 /// Registers the player's drawn-body writer and the shared host systems.
 pub(crate) fn add(app: &mut bevy_app::App) {
-    mw_walkers_bevy::held_host::add(app);
+    sf_people_bevy::held_host::add(app);
     app.add_systems(bevy_app::PostUpdate, drawn.in_set(HeldHostSystems::Drawn)).add_systems(
         bevy_app::FixedUpdate,
         seat_leads::<PlayerFeed>

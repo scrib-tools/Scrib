@@ -26,7 +26,8 @@ use super::greeting_tests::{hello_sheet, hello_table_and_voice};
 use super::slot_use_tests::{HZ, using};
 use crate::greeting::{GreetSystems, Greeting};
 use crate::npc_hold::{HoldProp, UseHeld};
-use crate::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, ask_hands, ask_slots, displace, hands_ask};
+use sf_people_bevy::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, displace, hands_ask};
+use crate::performer::{ask_hands, ask_slots};
 use crate::reaction::ReactionSystems;
 
 /// The player beside or behind the NPC, within its Hello's reach and past the 60 degrees that make a free body turn.
@@ -187,4 +188,15 @@ fn a_greeting_of_a_drinker_leaves_it_to_its_cup() {
         assert!(!b.lends(Channels::POSE), "tick {tick}");
     }
     assert!(greeted > 0, "it never greeted while it drank: {:?}", greeting(&app, npc));
+}
+
+/// The engine's hosts find the slots, parameters and targets of our graphs by their own names.
+#[test]
+fn the_engines_names_are_our_graphs_names() {
+    use mw_graphs::names as ours;
+    use sf_people_bevy::names as engine;
+    assert_eq!((engine::slots::UPPER, engine::slots::FULL), (ours::slots::UPPER, ours::slots::FULL));
+    assert_eq!((engine::ik::HAND_L, engine::ik::HAND_R), (ours::ik::HAND_L, ours::ik::HAND_R));
+    assert_eq!((engine::params::HAND_IK_L, engine::params::HAND_IK_R), (ours::params::HAND_IK_L, ours::params::HAND_IK_R));
+    assert_eq!((engine::params::HAND_BODY_L, engine::params::HAND_BODY_R), (ours::params::HAND_BODY_L, ours::params::HAND_BODY_R));
 }

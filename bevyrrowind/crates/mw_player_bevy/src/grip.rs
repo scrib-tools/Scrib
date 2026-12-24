@@ -15,7 +15,7 @@
 //!
 //! - **Held prop** (IN35, interaction-object-use.md "Runtime"): a running object use's hand targets
 //!   (`UseHands::ik`: the second hand on its grip, the carrying hand turned by `keep` rules), in the
-//!   use space of [`mw_walkers_bevy::held_host::UseSpace`], turned into character space with the frame the
+//!   use space of [`sf_people_bevy::held_host::UseSpace`], turned into character space with the frame the
 //!   bones were sampled in. A body running a use braces neither hand.
 //!
 //! - **Use gesture** ([`crate::use_gesture`]): the hand that reaches to a used object; the brace leaves that hand.
@@ -42,7 +42,7 @@ use sf_controller::CharacterFrame;
 use sf_controller_bevy::Mover;
 use sf_interaction_bevy::{ActiveUse, UseHands};
 use sf_physics_bevy::Physics;
-use mw_walkers_bevy::held_host::UseSpace;
+use sf_people_bevy::held_host::UseSpace;
 
 use mw_game_core::player::PlayerBody;
 

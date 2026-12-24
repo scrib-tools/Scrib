@@ -61,7 +61,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
-use crate::performer::{Part, WalkerBody, ask_for, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::slot_use::{npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};

@@ -47,6 +47,7 @@ mw_player_bevy.workspace = true
 mw_rpg_bevy.workspace = true
 mw_saves_bevy.workspace = true
 mw_scripts_bevy.workspace = true
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 # `ai_ambient.rs` (AI27d3): the storm and rain presets (`WeatherType`).
 mw_weather.workspace = true

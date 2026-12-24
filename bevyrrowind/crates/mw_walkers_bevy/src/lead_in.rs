@@ -6,7 +6,7 @@
 //!   (`furniture::lead_in`: `chair.pull_out` → `slot:sit`), its `on_leave` (`chair.push_in`) undoes it after the
 //!   exit. Nothing listed, no such use: the walker enters as before.
 //! - **Start.** On arrival (the claim occupied), the walker runs the use on the piece through the shared held host
-//!   (`crate::held_host`: bones, the use clip on the full-body slot, finger poses): the use space is anchored at
+//!   (`sf_people_bevy::held_host`: bones, the use clip on the full-body slot, finger poses): the use space is anchored at
 //!   the piece's body, the prop frame turned to the seat's facing (front +Z, interaction-object-use.md "Seat
 //!   frame"), its bounds the body's box seen from that frame. The prop is a stand-in entity with a
 //!   `FurnitureProp` (`keep_claims`: the walker's own claim is re-anchored, not ended, when the chair rests), so
@@ -61,7 +61,7 @@ use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
 use sf_records::RecordId;
 use sf_world::{PlacementId, WorldspaceId};
 
-use crate::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
+use sf_people_bevy::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
 
 /// A lead-in (or its undo) under way on a walker's slot use.
 #[derive(Clone, Debug)]

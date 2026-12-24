@@ -188,7 +188,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_interaction_bevy::HeldProp { prop, class, gates }`, the class from the data layers' bindings on the pivot's
   `ItemBase`). The class's `<class>.carry` use names a `sf.interact.carry_class` (speed, sprint, roll; base mod
   `one_hand`/`pole`/`two_hand`) that `carry_commands` applies in both views. Third person + a carried prop with a carry
-  use: the use runs; the shared host (`mw_walkers_bevy/src/held_host.rs`; the player body's `HeldDrawn` from
+  use: the use runs; the shared host (`sf_people_bevy/src/held_host.rs`; the player body's `HeldDrawn` from
   `mw_player_bevy/src/held.rs`) feeds bones and the clip clock, plays the use clip on the upper (or full) montage slot, and after Evaluate puts the prop on the hand bone (`HeldAttach` → `Carrier::set_attached`: the
   body is kinematic on that pose, no spring), blended over `interact.carry.present_blend_s`; finger poses go through
   `sf_anim_bevy::PoseOverride`; `grip.rs` takes the use's hand IK (ledge > use > brace). First person, a drag or no
@@ -501,7 +501,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 ### The performer (who has an NPC's body)
 
-- **One component**, `WalkerBody` (`mw_walkers_bevy/src/performer.rs`) over the Bevy-free `Performer`
+- **One component**, `WalkerBody` (`sf_people_bevy/src/performer.rs`) over the Bevy-free `Performer`
   (`sf_interaction/src/performer.rs`): per `Part` an `Ask` of channels (`pose`, `hand_l`, `hand_r`, `mouth`, `gaze`), what it keeps
   from being lent, and a strength (`Borrow`, `Displace`, `Abort`). The table of parts and asks is in the spec
   (`interaction-activities.md` "The performer").
@@ -512,7 +512,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   a put-down's clip plays on after its `release`: an errand asked for then is refused, a greeting is voice and head only.
 - **Borrowing.** A `Borrow` part gets nothing that any other part keeps, above or below it (`taken(part, channel)` says so), and
   nothing waits for it (`below()` skips it).
-- **Order on the tick:** `HostSystems` (`performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (the everyday gestures),
+- **Order on the tick:** `HostSystems` (`sf_people_bevy/src/performer.rs`; the game orders them in `mw_walkers_bevy/src/performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (the everyday gestures),
   then the wander.
 - **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `bevyrrowind/base/records/mannerisms.ron`, choice
   `sf_interaction/src/mannerism.rs`): the lowest part, `Borrow`. An NPC that stands near a viewer makes one that fits weather, roof, hour, a

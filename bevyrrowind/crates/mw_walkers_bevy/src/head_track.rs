@@ -72,9 +72,9 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
-use crate::held_host::UseSpace;
+use sf_people_bevy::held_host::UseSpace;
 use crate::light_inputs::LightRecords;
-use crate::performer::{Part, WalkerBody};
+use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::physics::{Dead, KnockedDown};
 use crate::walkers::ActorSpace;
 

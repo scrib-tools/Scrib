@@ -39,7 +39,7 @@
 //!   put-down where the prop belongs, else where it was taken ([`TakenFrom`]). [`Job::Play`]: [`UseHeld`] of the move;
 //!   its marks fire on the record's timing from the moment the use runs, those left at its end. [`Job::Drop`]: the
 //!   hands emptied ([`EmptyHands`]). [`Job::Clip`]: below. [`Job::Abort`]: the hands emptied and the slot left at once.
-//! - **Stand-ins** ([`crate::stand_in`], `perform.stand_ins`): a move with no clip for this body, and a take or put-back
+//! - **Stand-ins** ([`sf_people_bevy::stand_in`], `perform.stand_ins`): a move with no clip for this body, and a take or put-back
 //!   with none, run on a stand-in (the runtime's reach on the record's timing, no clip). **In a base** (a slot) a take, a
 //!   put-back or a held move does not leave it ([`InPlace`]): when the thing (or where it goes) lies within the arm's reach
 //!   (the arm and the trunk's give, `interact.use.trunk_reach_m`, horizontally from the shoulder over where the body is:
@@ -111,12 +111,12 @@ use crate::doing::{LifePlaces, middle, used_up, wants_the_body};
 use crate::errand::{ErrandWorld, WalkerErrand, walk};
 use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
-use crate::performer::{Part, WalkerBody, ask_for, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
-use crate::held_host::{carrying_side, reach_body};
+use sf_people_bevy::held_host::{carrying_side, reach_body};
 use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
 use crate::standing::{Once, SpotClips};
-use crate::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
+use sf_people_bevy::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// A prop slower than this rests, m/s.

@@ -40,7 +40,7 @@ use mw_ai::{AmbientIndex, LampRoundsData, MorrowindAmbientRules};
 use mw_boot_bevy::hot_reload::{DataChanged, LiveRecords, RecordsChanged};
 use mw_walkers_bevy::ambient::AmbientShelters;
 use mw_walkers_bevy::mannerism::Falling;
-use mw_walkers_bevy::performer::HostSystems;
+use sf_people_bevy::performer::HostSystems;
 use mw_walkers_bevy::lamp_round::LAMPS_DARK_BY_DAY;
 use sf_tunables_bevy::{Id, Tunables, TunablesAppExt, tunable_changed};
 use mw_weather::WeatherType;

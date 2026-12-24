@@ -1,6 +1,6 @@
 //! NPC held props (IN9; superfargoth `interaction-carry.md` "NPC", `interaction-object-use.md`): a walker picks up
 //! a loose item for a use and holds it in its hands, through the player's one link and the shared host
-//! ([`crate::held_host`]).
+//! ([`sf_people_bevy::held_host`]).
 //!
 //! - **Ask.** [`HoldProp`] `{ holder, prop }` (a plan's `Pick`, AI31; a script): the walker gets a physics
 //!   `Holder` on first use (limits from the pack's default Strength until NPC attributes reach physics), then
@@ -96,8 +96,8 @@ use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
 
-use crate::held_host::{HeldPresent, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_of, start_use};
-use crate::performer::{Part, WalkerBody};
+use sf_people_bevy::held_host::{HeldPresent, PendingPlace, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_of, start_use};
+use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -153,14 +153,6 @@ pub(crate) struct PendingGive {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoldRefused {
     pub prop: Entity,
-}
-
-/// A let-go with the body's destination pose (exact, at rest), waiting for the release (the carrier lets go in
-/// `PhysicsSystems::Carry`).
-#[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct PendingPlace {
-    pub(crate) body: BodyId,
-    pub(crate) at: WorldTransform,
 }
 
 /// A walker aligning onto a held use's stand pose before the use starts (module docs, "Stand pose"): its feet
@@ -272,7 +264,7 @@ pub(crate) struct ClipReach {
 impl ClipReach {
     /// `u`'s clip on the body drawn by `a` (`scale`: the body's).
     pub(crate) fn of(rest: &mut RestArms, a: &sf_anim_bevy::Animator, table: &ObjectUseTable, u: &ObjectUse, right_handed: bool, scale: bevy_math::Vec3, free_yaw: bool) -> Option<Self> {
-        let hands = table.frames.get(crate::held_host::HUMANOID_FAMILY)?;
+        let hands = table.frames.get(sf_people_bevy::held_host::HUMANOID_FAMILY)?;
         let hand = rest.grasp(a, hands, u, carrying_side(u, right_handed))?;
         Some(Self { hand: Frame { translation: hand.translation * scale, rotation: hand.rotation }, free_yaw })
     }
@@ -284,8 +276,8 @@ impl ClipReach {
         use bevy_math::{Quat, Vec3};
         let (min, max) = w.local_bounds(body)?;
         let bounds = sf_interaction_bevy::sf_interaction::object_use::Bounds { min, max };
-        let palm = &table.frames.get(crate::held_host::HUMANOID_FAMILY)?.palm[side];
-        let grip = crate::held_host::grip_of(u, side)?;
+        let palm = &table.frames.get(sf_people_bevy::held_host::HUMANOID_FAMILY)?.palm[side];
+        let grip = sf_people_bevy::held_host::grip_of(u, side)?;
         let hand = Quat::from_rotation_y(yaw) * self.hand.rotation;
         let toward = at.rotation.inverse() * (hand * palm.rotation * Vec3::NEG_Z);
         let prop = Frame { translation: at.pos.to_f64().as_vec3(), rotation: at.rotation };
@@ -326,7 +318,7 @@ impl ClipReach {
 #[allow(clippy::type_complexity)]
 pub(crate) fn follow_through(
     mut walkers: Query<
-        (&mut crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, &WalkerBody, Has<ActiveUse>),
+        (&mut sf_people_bevy::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, &WalkerBody, Has<ActiveUse>),
         With<Walker>,
     >,
 ) {
@@ -411,7 +403,7 @@ fn at_pose(at: &WorldTransform, local: bevy_math::Vec3) -> bevy_math::Vec3 {
 
 /// A walker as a stand check reads it: its mover, its skeleton's rest-pose arms (`None`: no animator) and whether it
 /// is right-handed.
-pub(crate) type Reacher<'a> = (&'a Mover, Option<crate::held_host::Arms>, bool);
+pub(crate) type Reacher<'a> = (&'a Mover, Option<sf_people_bevy::held_host::Arms>, bool);
 
 /// Why a body with no skeleton refuses every reach (module docs, "Stand pose").
 const NO_SKELETON: &str = "this body has no skeleton with that hand's arm (no animator, or no hand IK in its graph)";
@@ -509,7 +501,7 @@ pub fn walk_stand(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &O
 /// paths: without the clip the prop is taken or set with no reach).
 pub(crate) fn playable(uses: &ObjectUseTable, class: &RecordId, name: &str, animator: &sf_anim_bevy::Animator) -> Option<RecordId> {
     let u = uses.use_of(class, name)?;
-    crate::held_host::use_clip(animator, &u.clips.0)?;
+    sf_people_bevy::held_host::use_clip(animator, &u.clips.0)?;
     Some(u.id.clone())
 }
 
@@ -802,7 +794,7 @@ type LinkBody<'a> = (
     Option<&'a PendingHeldUse>,
     Option<&'a TakenFrom>,
     (Option<&'a Mover>, Option<&'a UseAlign>, Has<ReachRefused>),
-    (Option<&'a crate::stand_in::StandIn>, Has<crate::stand_in::InPlace>),
+    (Option<&'a sf_people_bevy::stand_in::StandIn>, Has<sf_people_bevy::stand_in::InPlace>),
 );
 
 /// What the link reads to reach: the interaction settings, the walkers' animators (their clips; their arms in the
@@ -916,7 +908,7 @@ pub(crate) fn link(
                 let place = if put_down { put_down_place(w, body, pending, taken) } else { None };
                 // The one pick-up path: a plain hold of a resting prop (no use asked, taken from where it rested) runs
                 // the class's pick-up when the body has its clip, else the carry takes it at once.
-                // A stand-in for the class's pick-up runs it with no clip (`crate::stand_in`).
+                // A stand-in for the class's pick-up runs it with no clip (`sf_people_bevy::stand_in`).
                 let stood_in = |c: &RecordId| stand_in.map(|s| &s.use_id).filter(|id| table.use_of(c, PICK_UP_USE).is_some_and(|u| &u.id == *id)).cloned();
                 let pick_up = (first && pending.is_none() && taken.is_some())
                     .then(|| held.as_ref().and_then(|h| h.class.as_ref()).and_then(|c| stood_in(c).or_else(|| playable(table, c, PICK_UP_USE, animator?))))

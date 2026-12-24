@@ -83,7 +83,10 @@ use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, W
 use sf_world_bevy::coords::WorldPosOf;
 
 use crate::mesh_memo::{MeshMemo, MeshRevision};
-use crate::performer::{HostSystems, Part, WalkerBody};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::world::DeferredWorld;
+use sf_people_bevy::Person;
+use sf_people_bevy::performer::{HostSystems, Part, WalkerBody};
 use crate::reaction::Reaction;
 use sf_world_bevy::{
     ActivateCx, ActiveWorldspace, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx,
@@ -392,11 +395,6 @@ pub(crate) struct WalkerContent {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct ActionDriven;
 
-/// A character whose moves a script of the host's plays (a test level's actor): no directive gives it a [`Walker`], so it
-/// neither wanders nor makes gestures of its own.
-#[derive(Component, Clone, Copy, Debug, Default)]
-pub struct Scripted;
-
 /// The shared Morrowind wander HTN vocabulary (`MA3`).
 #[derive(Resource, Clone)]
 pub struct WanderVocab(pub Arc<WanderVocabulary>);
@@ -404,7 +402,8 @@ pub struct WanderVocab(pub Arc<WanderVocabulary>);
 /// A wandering character's HTN wander driver (`mw_ai`, `MA3`), a routine: the perception-reaction
 /// layer ([`crate::reaction::Reaction`], `AI8i`: the search, `AI8f2`) pauses it while it owns the actor.
 #[derive(Component)]
-#[require(Reaction)]
+#[require(Reaction, Person)]
+#[component(on_remove = no_person)]
 pub struct Walker {
     pub driver: WanderDriver,
     variant: Option<u8>,
@@ -418,6 +417,11 @@ pub struct Walker {
     on_navmesh: Option<bool>,
     /// What it last asked the navmesh about where it stands.
     mesh: MeshMemo,
+}
+
+/// A body no walker moves any more is no [`Person`] for the hands' host either (a fight took it, a script plays it).
+fn no_person(mut world: DeferredWorld, ctx: HookContext) {
+    world.commands().entity(ctx.entity).try_remove::<Person>();
 }
 
 impl Walker {
@@ -434,9 +438,9 @@ pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 pub fn add_held(app: &mut App) {
     use sf_interaction_bevy::{ObjectUseData, ObjectUseSystems};
     use sf_physics_bevy::PhysicsSystems;
-    crate::held_host::add(app);
+    sf_people_bevy::held_host::add(app);
     // LF-2: stand-ins for moves with no clip (`perform.stand_ins`).
-    crate::stand_in::add(app);
+    sf_people_bevy::stand_in::add(app);
     app.add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::LetGo>()
         .add_message::<crate::npc_hold::GiveProp>()
@@ -468,20 +472,20 @@ pub fn add_held(app: &mut App) {
             FixedUpdate,
             (crate::npc_hold::follow_through, crate::npc_hold::turn_at_once).after(ControllerSystems::Drive).before(ControllerSystems::Step),
         )
-        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry).run_if(any_with_component::<crate::npc_hold::PendingPlace>))
+        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry).run_if(any_with_component::<sf_people_bevy::held_host::PendingPlace>))
         .add_systems(
             Update,
             crate::npc_hold::link
                 .after(PhysicsSystems::Carry)
-                .after(crate::held_host::ends)
+                .after(sf_people_bevy::held_host::ends)
                 .before(ObjectUseSystems::Step)
                 .run_if(resource_exists::<ObjectUseData>),
         )
-        .add_systems(PostUpdate, crate::held_host::walker_drawn.in_set(crate::held_host::HeldHostSystems::Drawn))
+        .add_systems(PostUpdate, sf_people_bevy::held_host::walker_drawn.in_set(sf_people_bevy::held_host::HeldHostSystems::Drawn))
         // The use's hands into the walker's graph, on the frame drawn now (reach and place).
         .add_systems(
             PostUpdate,
-            crate::held_host::walker_hands
+            sf_people_bevy::held_host::walker_hands
                 .in_set(sf_anim_bevy::AnimSystems::Probe)
                 .after(ControllerSystems::Feed)
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
@@ -945,7 +949,7 @@ fn terrain_missing(heights: &TerrainHeightsMap, ws: &WorldspaceId, pos: WorldPos
 
 /// Steps each awake [`Walker`] (`MA3`): on a resident navmesh tile, steps HTN + [`NavCorridor`]
 /// before [`NavSystems::Corridor`]; off the navmesh (fliers or unbaked cells), runs the pathgrid
-/// fallback route. While a perception reaction owns the actor ([`crate::performer::Part::Reaction`], `AI8i`: a search
+/// fallback route. While a perception reaction owns the actor ([`sf_people_bevy::performer::Part::Reaction`], `AI8i`: a search
 /// or the walk back to its post, [`crate::reaction`], which runs before this) the wander is paused.
 ///
 /// Tiers (`AI9g`, `ai.md` "Tiers and budget"): the HTN planner decides on the actor's [`AiTier`]

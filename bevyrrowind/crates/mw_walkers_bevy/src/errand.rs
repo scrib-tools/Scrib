@@ -48,9 +48,9 @@ use sf_physics_bevy::{GROUND_LAYERS, Holder, ItemBase, ItemPivot, Physics, Physi
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
-use crate::held_host::{RestArms, held_prop};
+use sf_people_bevy::held_host::{RestArms, held_prop};
 use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand, walker_limits};
-use crate::performer::{Part, WalkerBody, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::reaction::{Phase, Reaction};
 use crate::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -298,7 +298,7 @@ impl ErrandWorld<'_, '_> {
     /// plays the pick-up; module docs, "Walks").
     pub(crate) fn carrying(&self, held: Option<&HeldProp>, active: Option<&ActiveUse>) -> bool {
         let Some(uses) = self.uses.as_deref() else { return true };
-        held.and_then(|h| crate::held_host::carry_use(uses.table(), h)).is_some_and(|carry| active.is_some_and(|a| a.use_id == carry))
+        held.and_then(|h| sf_people_bevy::held_host::carry_use(uses.table(), h)).is_some_and(|carry| active.is_some_and(|a| a.use_id == carry))
     }
 
     /// The navmesh point nearest `p` (the floor beside a prop on a table).

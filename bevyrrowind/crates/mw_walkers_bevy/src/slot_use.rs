@@ -43,7 +43,7 @@
 //! - **Settle** (LF-2 C2b; the chair scoot, superfargoth `interaction-activities.md` "The chair scoot"). A base record may
 //!   say how the body settles once in and unsettles before it leaves (`settle_in`, `settle_out`: uses of the slot's own
 //!   object by name, `scoot_in` → `chair.scoot_in`). Once the enter is over, the first alternative the piece's class has
-//!   and the body runs (its clip, else a stand-in while `perform.stand_ins` is on: [`crate::stand_in`], `Reach::Track`)
+//!   and the body runs (its clip, else a stand-in while `perform.stand_ins` is on: [`sf_people_bevy::stand_in`], `Reach::Track`)
 //!   runs on the piece through the lead-in's path ([`LeadIns::run`]) as far as the piece's home (`home::travel`, at most
 //!   the record's slide); the body rides it, pinned to the seat frame carried by what the piece moved, and the slot
 //!   reports the body in only once the piece rested, the seat frame re-read where it is (so the activity's reach is
@@ -54,7 +54,7 @@
 //! **An activity** ([`crate::activity`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
 //! the directives then don't.
 //!
-//! **A base with no loop clip for this body** is held by a stand-in for an activity ([`crate::stand_in`], while
+//! **A base with no loop clip for this body** is held by a stand-in for an activity ([`sf_people_bevy::stand_in`], while
 //! `perform.stand_ins` is on and the slot's family has a base record): the body goes onto the slot's frame and stands there
 //! on its own feet; off, the slot is not offered. The directives' own picks never take such a slot. A missing enter or exit
 //! clip is a blend, as long as the base record's `blend_s` says (else `ai.slots.pose_blend_s`).
@@ -104,8 +104,8 @@ use sf_world::{Location, PlacementId};
 use crate::activity::WalkerActivity;
 use crate::footing::{Footing, ring};
 use crate::lead_in::{Lead, LeadIns, LeadPlan};
-use crate::performer::{Part as BodyPart, WalkerBody, displace};
-use crate::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
+use sf_people_bevy::performer::{Part as BodyPart, WalkerBody, displace};
+use sf_people_bevy::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// The user tag of every NPC slot user: the slots' `users` filters (Morrowind's swing doors) test

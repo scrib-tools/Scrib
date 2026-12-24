@@ -2,12 +2,12 @@
 //! action `hold` starts each box's use on its holder (the player's body, or the level actor at the named spawn) and stops it.
 //!
 //! The box has no physics body, so nothing of the game's carry runs: the shared held host
-//! (`mw_walkers_bevy::held_host`) samples the holder and writes where the use has the thing ([`HeldAttach`]); [`draw`] puts
+//! (`sf_people_bevy::held_host`) samples the holder and writes where the use has the thing ([`HeldAttach`]); [`draw`] puts
 //! the box there, and back where the level has it once the use is over.
 
 use bevy::prelude::*;
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::held_host::{self, HUMANOID_FAMILY, HeldHost, UseSpace};
+use sf_people_bevy::held_host::{self, HUMANOID_FAMILY, HeldHost, UseSpace};
 use sf_anim_bevy::AnimSystems;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::Frame;

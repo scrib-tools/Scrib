@@ -226,7 +226,7 @@ fn the_chairs_mass_is_its_class_data_and_too_heavy_a_chair_is_refused() {
 /// dominant hand; a cup's pick-up patched to `hands: left` takes the left whatever the holder's hand.
 #[test]
 fn the_stand_target_is_the_grip_of_the_carrying_hand() {
-    use crate::held_host::{carrying_side, grip_point};
+    use sf_people_bevy::held_host::{carrying_side, grip_point};
     use sf_interaction_bevy::object_use::{LEFT, RIGHT};
     use sf_interaction_bevy::sf_interaction::object_use::{Bounds, ObjectUseTable};
     let mut db = RecordDb::new();
@@ -259,7 +259,7 @@ fn the_stand_target_is_the_grip_of_the_carrying_hand() {
 /// the default `body_reach_share` (0.85) and 0.4 at 0.5.
 #[test]
 fn the_reach_and_stand_tunables_change_behaviour_through_the_store() {
-    use crate::held_host::{past_reach, reach_of};
+    use sf_people_bevy::held_host::{past_reach, reach_of};
     use crate::npc_hold::{Stand, stand};
     use sf_controller::MoverParams;
     use sf_interaction_bevy::sf_interaction::InteractParams;

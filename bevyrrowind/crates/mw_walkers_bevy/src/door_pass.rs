@@ -64,7 +64,7 @@ use sf_script::Handle;
 use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 
-use crate::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use crate::slot_use::{npc_tags, point_in, priority_of};
 use crate::walkers::{WalkerContent, record_opens_doors};
 
