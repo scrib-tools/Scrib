@@ -12,6 +12,7 @@ use sf_ui_bevy::{ScreenStackRes, UiCommands, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
 use crate::death::alive;
+use crate::dev::{OpenTools, PanelHolds};
 use crate::items::{Belongings, Items};
 use crate::options::{GameKeys, Spare};
 use crate::{Player, controls};
@@ -31,7 +32,7 @@ pub(crate) fn add(app: &mut App) {
     app.add_input_context::<ScreenKeys>()
         .add_systems(PostUpdate, bind)
         .add_systems(Update, (choose, toggle.run_if(alive), fill).chain().after(DeathSystems).before(ScreenSystems::Spawn))
-        .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>.or_else(state_changed::<AppPhase>)));
+        .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>.or_else(state_changed::<AppPhase>).or_else(resource_exists_and_changed::<PanelHolds>)));
 }
 
 /// The key that opened the list closes it, unless the list itself needs it; another window has it for itself.
@@ -75,14 +76,18 @@ fn fill(has: Res<Belongings>, items: Res<Items>, strings: Res<UiLocalizer>, mut 
     }
 }
 
-/// The screens' records say whether the game waits for them (`pause`); without a game, all of it does.
-fn wait(mut commands: Commands, stack: Res<ScreenStackRes>, phase: Res<State<AppPhase>>, mut time: ResMut<Time<Virtual>>, players: Query<Entity, With<Player>>) {
+/// The screens' records say whether the game waits for them (`pause`); without a game, all of it does. A developer panel holds the keys only.
+fn wait(mut commands: Commands, stack: Res<ScreenStackRes>, phase: Res<State<AppPhase>>, tools: OpenTools, mut time: ResMut<Time<Virtual>>, players: Query<Entity, With<Player>>, mut held: Local<bool>) {
     let waits = stack.0.pauses_game() || *phase.get() != AppPhase::InGame;
-    if waits == time.is_paused() {
+    if waits != time.is_paused() {
+        if waits { time.pause() } else { time.unpause() }
+    }
+    let holds = waits || tools.hold_keys();
+    if holds == *held {
         return;
     }
-    if waits { time.pause() } else { time.unpause() }
+    *held = holds;
     for player in &players {
-        commands.entity(player).insert(ContextActivity::<PlayerControls>::new(!waits));
+        commands.entity(player).insert(ContextActivity::<PlayerControls>::new(!holds));
     }
 }

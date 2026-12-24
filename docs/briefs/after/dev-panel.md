@@ -12,6 +12,11 @@ the lists its crates declare (`--set` checks, a bake's store, the index); `catal
 and `--set`. `sf_devpanel_bevy::run_tunables::RunTunables` applies them, ends the run on a refused one and writes them into a
 benchmark's report. The game keeps `CATALOG`, its files and commands in `mw_devtools_bevy/src/perf/tunables.rs`.
 
+**Built: slice 3, the sample measures itself.** `claude/after-sample` (20262bbe8 and later) is merged in, it goes home first. `sf_sample/src/dev.rs`
+`DevTools`: F3, Ctrl+F3, the console (backquote, F1) with `ab` / `sweep`, `--set` and `--tunables`. An open panel holds the player's keys and
+frees the mouse, the game goes on. A benchmark has no panels, and its report says what was not at its default.
+**To try it:** `cargo run -p sf_sample -- start`, Ctrl+F3; backquote, `ab sample.camera.distance_m 3,8`, close the console, stand still.
+
 **How to try it:** start the game: F3, Ctrl+F3 and the console's `ab <tunable> <A>,<B>` do what they did. Nobody has seen it run.
 
 **Changed on purpose:** the engine names its variable for the GPU timers `SF_PANEL_GPU_TIMERS`; in this game it is still
@@ -24,10 +29,11 @@ refusal's exit and the benchmark's report were moved without a test of their own
 in the repo was out of date before this branch: regenerate it.
 
 **Next:**
-1. The sample: `sf_console_bevy` (feature `overlay`), `sf_devpanel_bevy` with `PanelKeysPlugin`, `MeasuredCamera` on its camera,
-   `RunPlace` with the level's name, `ControlsPause` on what stops its keys under a screen. One file `src/dev.rs`, added by
-   `ViewPlugin`. `claude/after-sample` and `claude/after-hosts` change `controls.rs` and `lib.rs`: read them first.
-2. The sample hands in its list too: `RunTunables` with a `Catalog` of its crates, `--set` on its command line.
+1. `--ab <name>=<A>,<B>` for the sample's benchmarks: `sf_devpanel_bevy::flip_ab` `specs`, `schedules`, `fit_scenario` in
+   `sf_sample/src/bench.rs`, the schedules into `DiagSettings.ab`, `FlipAbPlugin` added in `dev.rs` after `RunTunables` (its `finish` must run
+   later). It refuses a path, and `town` is one: a second file `benchmarks/<name>.ron` with `(kind: "duration", ...)` is needed.
+2. `claude/after-hosts` moves `list.rs` `wait` and `view.rs` `hold_cursor` into `pause.rs`: ask `OpenTools` there (`hold_keys` with the
+   player's `Hearing`, `free_cursor` with `CursorHold`), not with `Standstill`.
 3. `live_ab.rs` is keys over this game's own switches; only its note line and `scene_ab.rs` are worth moving.
 4. `claude/lane-tools` (#31) changes 9 files of `mw_devtools_bevy`, among them `perf_panel.rs` and `features_panel_ui.rs`:
    once it is in `main`, merge `main` here and check that git carried its lines over to the moved files.

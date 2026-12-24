@@ -7,6 +7,8 @@ a new game copies. ROADMAP: SAMPLE-1.
 `cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
 `cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
 `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` ("Benchmark").
+Both take `--set <name>=<value>` and `--tunables <file.toml>`. F3 shows the frame times, Ctrl+F3 the feature switches and what each costs, backquote or F1 the
+console (`ab <tunable> <A>,<B>` measures a live value); not while a benchmark runs (`src/dev.rs`).
 
 ## What starter templates ship (read 2026-12-22)
 
@@ -305,8 +307,8 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     (here `src/options.rs:126` `GameKeys`; `mw_controls_bevy/src/lib.rs:654` `rebind_use` for its own).
 25. **Options host:** opening the engine's options and keys screens and carrying out a change, a reset and the kept file (`mw_exterior_bevy/src/pause_menu.rs:307` `open_options`, `:349` `host_options`; here
     `src/options.rs:65`, `:82`, `:29`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
-26. **Measuring while one plays:** the performance panel, the feature-switch panel and the console's `ab` and `sweep` (`mw_devtools_bevy/src/perf_panel.rs`, `features_panel_ui.rs`, `perf/console_ab.rs`), nearly free of
-    Morrowind. The engine has the parts (`sf_diag_bevy`, `sf_tunables_bevy` `FeatureSwitches`); the sample has only `--bench`.
+26. **Measuring while one plays: gone,** `sf_devpanel_bevy` and `sf_console_bevy`; a game hands in its camera, the place's name, what holds its keys, its list of tunables
+    (here `src/dev.rs` `DevTools`). Missing here: `--ab` for a benchmark, and what upscaler runs.
 27. **Swimming and breath:** `sf_water` has the rules; switching a body to swimming, its stroke and drowning are the game's (`mw_environment_bevy/src/swim.rs:299` `swim_bodies`, `:427`, `breath.rs:186`). None here.
 28. **Loading screen host:** opening the engine's `LoadingScreen` for the phase, its progress, silence behind it (`mw_exterior_bevy/src/loading_screen.rs:127`, `:174`, `:66`). None here.
 29. **Graphics presets:** the engine has the mechanism (`PresetsPlugin`); the page of levels, a pick and the kept level at the start are the game's (`mw_exterior_bevy/src/graphics_page.rs:97`, `:217`, `:166`,

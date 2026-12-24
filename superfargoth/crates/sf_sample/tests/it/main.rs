@@ -6,6 +6,7 @@ mod attack;
 mod bench;
 mod controls;
 mod death;
+mod dev;
 mod door;
 mod fight;
 mod guide;

@@ -28,11 +28,11 @@ fn level(count: u32) -> String {
 }
 
 /// Half a second of warm-up, then one second along 10 m.
-const WAY: &str = r#"(level: "hall", warmup: (seconds: 0.5, frames: 10),
+pub(super) const WAY: &str = r#"(level: "hall", warmup: (seconds: 0.5, frames: 10),
     measure: (kind: "path", speed: 10, keyframes: [(position: (0, 2, 20)), (position: (0, 2, 15)), (position: (0, 2, 10))]))"#;
 
 /// A mod with that level and these benchmarks.
-fn hall(benchmarks: &[(&str, &str)]) -> TempDir {
+pub(super) fn hall(benchmarks: &[(&str, &str)]) -> TempDir {
     let folder = TempDir::new().expect("a folder");
     let put = |path: &str, text: &str| {
         let path = folder.path().join(path);
@@ -53,7 +53,7 @@ fn load(folder: &Path, name: &str) -> Result<Content, String> {
 
 impl Run {
     /// Runs until the game ends itself, at most `most` frames; the frames it took.
-    fn play_out(&mut self, most: u32) -> (AppExit, u32) {
+    pub(super) fn play_out(&mut self, most: u32) -> (AppExit, u32) {
         for n in 1..=most {
             self.app.update();
             if let Some(exit) = self.app.should_exit() {

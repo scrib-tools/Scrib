@@ -1,0 +1,178 @@
+//! The developer tools without a window: who has the keys while one is open, and what the command line changes.
+
+use bevy::app::AppExit;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::window::PrimaryWindow;
+use sf_console_bevy::{ConsoleOpen, ConsoleSubmit};
+use sf_devpanel_bevy::MeasuredCamera;
+use sf_devpanel_bevy::console_ab::ConsoleAb;
+use sf_devpanel_bevy::features_panel::FeaturesPanel;
+use sf_devpanel_bevy::perf_panel::PerfPanel;
+use sf_devpanel_bevy::perf_panel_model::PanelMode;
+use sf_devpanel_bevy::run_tunables::TUNABLES_META;
+use sf_diag_bevy::DiagReport;
+use sf_camera_bevy::PlayerCamera;
+use sf_sample::{DevTools, Feel};
+use sf_tunables_bevy::{OverrideRefusals, Tunables};
+
+use super::*;
+
+const DISTANCE: &str = "sample.camera.distance_m";
+
+fn with_tools(content: Content, set: &[&str]) -> Run {
+    let set: Vec<String> = set.iter().map(|s| (*s).to_owned()).collect();
+    let tools = DevTools::new(&set, &[]).expect("they are sound");
+    Run::built(content, None, false, |app| {
+        app.init_asset::<Mesh>().add_plugins(tools);
+    })
+}
+
+fn start() -> Run {
+    let mut run = with_tools(Content::load("start").expect("the sample's files load"), &[]);
+    run.frames(120);
+    run
+}
+
+impl Run {
+    /// A key as the window sends it: the panels want the press itself, the console reads nothing else.
+    fn sent(&mut self, code: KeyCode, state: ButtonState) {
+        let window = self.app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.app.world()).expect("a window");
+        self.app.world_mut().write_message(KeyboardInput { key_code: code, logical_key: Key::Unidentified(NativeKey::Unidentified), state, text: None, repeat: false, window });
+        self.frames(2);
+    }
+
+    fn typed(&mut self, code: KeyCode) {
+        self.sent(code, ButtonState::Pressed);
+        self.sent(code, ButtonState::Released);
+    }
+
+    fn walked(&mut self) -> f32 {
+        let from = self.feet();
+        self.key(KeyCode::KeyW, true);
+        self.frames(60);
+        self.key(KeyCode::KeyW, false);
+        self.frames(30);
+        (self.feet() - from).length()
+    }
+
+    fn game_waits(&self) -> bool {
+        self.app.world().resource::<Time<Virtual>>().is_paused()
+    }
+}
+
+/// The Features panel takes the player's keys, not the game's time, and gives them back.
+#[test]
+fn an_open_panel_has_the_keys_and_the_game_goes_on() {
+    let mut run = start();
+    run.sent(KeyCode::ControlLeft, ButtonState::Pressed);
+    run.typed(KeyCode::F3);
+    run.sent(KeyCode::ControlLeft, ButtonState::Released);
+    assert!(run.app.world().resource::<FeaturesPanel>().open);
+    assert!(!run.game_waits());
+    let held = run.walked();
+    assert!(held < 0.01, "it walked {held} m under the panel");
+    run.app.world_mut().resource_mut::<FeaturesPanel>().open = false;
+    run.frames(3);
+    let free = run.walked();
+    assert!(free > 1.0, "it walked only {free} m after the panel closed");
+}
+
+/// The list of things waits too: whichever of the two closes first, the keys come back with the last one.
+#[test]
+fn a_screen_and_a_panel_leave_nobody_stuck() {
+    let panel = |run: &mut Run, open: bool| {
+        run.app.world_mut().resource_mut::<FeaturesPanel>().open = open;
+        run.frames(3);
+    };
+    for panel_first in [true, false] {
+        let mut run = start();
+        run.tap(KeyCode::KeyI);
+        assert!(run.game_waits(), "the list is open");
+        panel(&mut run, true);
+        if panel_first {
+            panel(&mut run, false);
+            assert!(run.game_waits(), "the list still holds the game");
+        } else {
+            run.tap(KeyCode::KeyI);
+            assert!(!run.game_waits(), "the list is closed");
+        }
+        assert!(run.walked() < 0.01, "one of them still has the keys");
+        if panel_first { run.tap(KeyCode::KeyI) } else { panel(&mut run, false) }
+        let free = run.walked();
+        assert!(free > 1.0, "panel first {panel_first}: it walked only {free} m");
+    }
+}
+
+#[test]
+fn f3_steps_the_frame_times() {
+    let mut run = start();
+    let mode = |run: &Run| run.app.world().resource::<PerfPanel>().mode;
+    assert_eq!(mode(&run), PanelMode::Off);
+    run.typed(KeyCode::F3);
+    assert_eq!(mode(&run), PanelMode::Compact);
+    assert!(run.walked() > 1.0, "it only shows");
+}
+
+/// What is typed into the console does nothing in the game, and what a line sets is there at once.
+#[test]
+fn the_console_has_the_keys_and_sets_the_games_numbers() {
+    let mut run = start();
+    run.typed(KeyCode::Backquote);
+    assert!(run.app.world().resource::<ConsoleOpen>().0);
+    assert!(run.walked() < 0.01, "it walks while one types");
+    run.tap(KeyCode::KeyI);
+    assert!(!run.game_waits(), "a typed letter opened the list of things");
+    run.app.world_mut().write_message(ConsoleSubmit::typed(format!("{DISTANCE} 5.5")));
+    run.frames(3);
+    assert!((run.app.world().resource::<Feel>().distance - 5.5).abs() < 1e-6);
+    run.app.world_mut().write_message(ConsoleSubmit::typed(format!("ab {DISTANCE} 3,6")));
+    run.frames(2);
+    assert!(run.app.world().resource::<ConsoleAb>().wants_gauges(), "the A/B waits for the console to close");
+    run.typed(KeyCode::Backquote);
+    assert!(run.walked() > 1.0);
+}
+
+/// The camera one plays with is the one a measurement watches.
+#[test]
+fn the_players_camera_is_measured() {
+    let mut run = start();
+    let world = run.app.world_mut();
+    assert_eq!(world.query_filtered::<(), (With<PlayerCamera>, With<MeasuredCamera>)>().iter(world).count(), 1);
+}
+
+/// `--set` wins over the game's own file; the names that are not there are refused (the start ends there, `RunTunables`).
+#[test]
+fn the_command_line_changes_the_games_numbers() {
+    let content = || Content::load("start").expect("the sample's files load");
+    let run = with_tools(content(), &["sample.camera.distance_m=6"]);
+    assert!((run.app.world().resource::<Feel>().distance - 6.0).abs() < 1e-6);
+    assert!(run.app.world().resource::<OverrideRefusals>().0.is_empty());
+    assert!(DevTools::new(&["sample.camera.distance_m".to_owned()], &[]).is_err(), "no value");
+    assert!(DevTools::new(&[], &["no/such/file.toml".into()]).is_err());
+}
+
+/// Every tunable of a run is in the list the tools are given, or the start warns about it.
+#[test]
+fn the_list_has_every_tunable_of_a_run() {
+    let run = start();
+    let missing = DevTools::catalog().uncatalogued(run.app.world().resource::<Tunables>());
+    assert!(missing.is_empty(), "not in src/dev.rs `TUNABLES`: {missing:#?}");
+}
+
+/// Measured, there are no panels and no console, and the report names what was changed.
+#[test]
+fn a_benchmark_has_no_panels_and_reports_what_was_set() {
+    let hall = bench::hall(&[("walk", bench::WAY)]);
+    let content = Content::load_benchmark(Some(hall.path()), "walk").expect("it is sound");
+    let user = tempfile::TempDir::new().expect("a folder");
+    let tools = DevTools::new(&[format!("{DISTANCE}=6")], &[]).expect("sound");
+    let mut run = Run::built(content, Some(user.path()), false, |app| {
+        app.add_plugins(tools);
+    });
+    assert!(!run.app.world().contains_resource::<PerfPanel>() && !run.app.world().contains_resource::<ConsoleOpen>());
+    assert_eq!(run.play_out(600).0, AppExit::Success);
+    let report = run.app.world().resource::<DiagReport>();
+    let said = report.report.meta.get(TUNABLES_META).expect("the report has the line");
+    assert!(said.contains("sample.camera.distance_m=6 (command line"), "{said}");
+}

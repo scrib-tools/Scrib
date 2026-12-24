@@ -16,6 +16,7 @@ use sf_ui_bevy::ScreenStackRes;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
+use crate::dev::OpenTools;
 use crate::usable::Usables;
 use crate::people::Standing;
 use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, Look, Player};
@@ -167,13 +168,33 @@ fn figure(commands: &mut Commands, body: Entity, (h, r): (f32, f32), look: MeshM
     });
 }
 
-/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen has a choice to click.
-fn hold_cursor(stack: Res<ScreenStackRes>, mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
+/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen or developer panel has something to click.
+fn hold_cursor(stack: Res<ScreenStackRes>, tools: OpenTools, mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
     for (window, mut cursor) in &mut windows {
-        let hold = window.focused && stack.0.top(Layer::Menu).is_none();
+        let hold = window.focused && stack.0.top(Layer::Menu).is_none() && !tools.free_cursor();
         if cursor.visible == hold {
             cursor.grab_mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
             cursor.visible = !hold;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_console_bevy::ConsoleOpen;
+
+    /// With the console open the mouse is free, and the camera has it again afterwards.
+    #[test]
+    fn the_console_frees_the_mouse() {
+        let mut app = App::new();
+        app.init_resource::<ScreenStackRes>().insert_resource(ConsoleOpen(false)).add_systems(Update, hold_cursor);
+        let window = app.world_mut().spawn((Window { focused: true, ..default() }, CursorOptions::default(), PrimaryWindow)).id();
+        let mut visible = |open: bool| {
+            app.world_mut().resource_mut::<ConsoleOpen>().0 = open;
+            app.update();
+            app.world().get::<CursorOptions>(window).expect("a window has a cursor").visible
+        };
+        assert_eq!([visible(false), visible(true), visible(false)], [false, true, false]);
     }
 }

@@ -1,0 +1,119 @@
+//! The engine's developer tools in this game ([`DevTools`]): frame times (F3), feature switches with their cost (Ctrl+F3), the
+//! console (backquote or F1) with `ab` and `sweep`, and what the command line changes (`--set`, `--tunables`). While a benchmark
+//! measures there are no panels and no console, and its report says which values were not the game's own.
+
+use std::path::PathBuf;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy_enhanced_input::prelude::EnhancedInputSystems;
+use sf_camera_bevy::PlayerCamera;
+use sf_console_bevy::overlay::{ConsoleInputSystems, ConsoleOverlayPlugin};
+use sf_console_bevy::{ConsoleOpen, ConsolePlugin};
+use sf_devpanel_bevy::console_ab::ConsoleAbPlugin;
+use sf_devpanel_bevy::features_panel::FeaturesPanelPlugin;
+use sf_devpanel_bevy::keys::PanelKeysPlugin;
+use sf_devpanel_bevy::perf_panel::PerfPanelPlugin;
+use sf_devpanel_bevy::run_tunables::RunTunables;
+use sf_devpanel_bevy::switch_probe::SwitchProbePlugin;
+use sf_devpanel_bevy::{MeasuredCamera, RunPlace};
+use sf_diag_bevy::DiagScenario;
+use sf_scenekit_bevy::ControlsPause;
+use sf_tunables_bevy::catalog::{Catalog, TunableList, run_overrides};
+use sf_tunables_bevy::overrides::OverrideSet;
+
+use crate::ActiveLevel;
+
+/// Every list of tunables a run of the sample registers.
+const TUNABLES: &[TunableList] = &[
+    ("sf_sample", crate::TUNABLES),
+    ("sf_ai_bevy::perception", sf_ai_bevy::perception::PERCEPTION_TUNABLES),
+    ("sf_ai_bevy::concerns", sf_ai_bevy::concerns::CONCERN_TUNABLES),
+    ("sf_ai_bevy::combat", sf_ai_bevy::combat::COMBAT_TUNABLES),
+    ("sf_ai_bevy::fighter", sf_ai_bevy::fighter::FIGHTER_TUNABLES),
+    ("sf_ai_bevy::flight", sf_ai_bevy::flight::FLIGHT_TUNABLES),
+    ("sf_ai_bevy::discovery", sf_ai_bevy::discovery::DISCOVER_TUNABLES),
+    ("sf_combat", sf_combat::ALL_TUNABLES),
+    ("sf_death_bevy", sf_death_bevy::TUNABLES),
+    ("sf_devpanel_bevy::console_ab", sf_devpanel_bevy::console_ab::TUNABLES),
+    ("sf_devpanel_bevy::perf_panel", sf_devpanel_bevy::perf_panel::TUNABLES),
+    ("sf_devpanel_bevy::switch_probe", sf_devpanel_bevy::switch_probe::TUNABLES),
+    ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
+    ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
+    ("sf_rpg_ui", sf_rpg_ui::TUNABLES),
+    ("sf_ui::hud_layout", sf_ui::HUD_TUNABLES),
+    ("sf_ui::page", sf_ui::page::PAGE_TUNABLES),
+    ("sf_ui::sizes", sf_ui::SIZE_TUNABLES),
+];
+
+/// Adds the tools. After [`crate::SamplePlugin`]; a game that ships without them leaves this out.
+pub struct DevTools {
+    sets: Vec<OverrideSet>,
+}
+
+impl DevTools {
+    /// `set`: `name=value` each; `files`: TOML files of the same. A later one wins, `set` over the files.
+    ///
+    /// # Errors
+    /// A file that cannot be read, or something that is no `name=value`. A name or value the game refuses ends its start.
+    pub fn new(set: &[String], files: &[PathBuf]) -> Result<Self, String> {
+        Ok(Self { sets: run_overrides(set, files, false, None)? })
+    }
+
+    /// Every tunable a run of the sample has, without starting one.
+    #[must_use]
+    pub fn catalog() -> Catalog {
+        Catalog::new(TUNABLES)
+    }
+}
+
+impl Plugin for DevTools {
+    fn build(&self, app: &mut App) {
+        let measured = app.world().contains_resource::<DiagScenario>();
+        app.add_plugins(RunTunables {
+            sets: self.sets.clone(),
+            bench: measured,
+            catalog: Self::catalog(),
+            listed_in: "sf_sample/src/dev.rs `TUNABLES`",
+            names_from: "`tunables` in the console",
+        });
+        if measured {
+            return;
+        }
+        app.init_resource::<PanelHolds>()
+            .insert_resource(ControlsPause {
+                get: |w| w.get_resource::<PanelHolds>().map(|p| p.0),
+                set: |w, on| w.insert_resource(PanelHolds(on)),
+                // The menus hold the player on their own (`list::wait`), so none is ever left over here.
+                menu: |_| false,
+            })
+            .insert_resource(RunPlace { scene: |w| Some(format!("sample {}", w.get_resource::<ActiveLevel>()?.0.name)), upscaler: |_| None })
+            .register_required_components::<PlayerCamera, MeasuredCamera>();
+        // The open console takes the keys before the game's actions read them.
+        app.configure_sets(PreUpdate, ConsoleInputSystems.before(EnhancedInputSystems::Prepare).before(EnhancedInputSystems::Update))
+            .add_plugins((ConsolePlugin, ConsoleOverlayPlugin, PerfPanelPlugin, FeaturesPanelPlugin, SwitchProbePlugin, ConsoleAbPlugin, PanelKeysPlugin));
+    }
+}
+
+/// An open panel has the mouse and the keys; the game goes on, so that what it shows is the game's.
+#[derive(Resource, Default)]
+pub(crate) struct PanelHolds(bool);
+
+/// What of the tools is open; without [`DevTools`], nothing.
+#[derive(SystemParam)]
+pub(crate) struct OpenTools<'w> {
+    panel: Option<Res<'w, PanelHolds>>,
+    console: Option<Res<'w, ConsoleOpen>>,
+}
+
+impl OpenTools<'_> {
+    /// The player's keys rest.
+    pub(crate) fn hold_keys(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.0)
+    }
+
+    /// The mouse is free to click.
+    pub(crate) fn free_cursor(&self) -> bool {
+        self.hold_keys() || self.console.as_ref().is_some_and(|c| c.0)
+    }
+}

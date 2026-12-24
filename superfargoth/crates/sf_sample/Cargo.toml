@@ -28,10 +28,13 @@ sf_camera.workspace = true
 sf_camera_bevy.workspace = true
 sf_combat.workspace = true
 sf_combat_bevy.workspace = true
+# The developer tools (`src/dev.rs`): the console and the panels.
+sf_console_bevy.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
 sf_death_bevy.workspace = true
 # The benchmark (`--bench`).
+sf_devpanel_bevy.workspace = true
 sf_diag.workspace = true
 sf_diag_bevy.workspace = true
 sf_ids.workspace = true
@@ -47,6 +50,7 @@ sf_records.workspace = true
 sf_rpg.workspace = true
 sf_rpg_ui.workspace = true
 sf_save_bevy.workspace = true
+sf_scenekit_bevy.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_tunables.workspace = true
