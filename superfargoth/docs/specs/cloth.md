@@ -74,7 +74,7 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
 `cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built). 6. The near half in
 `sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (built, awaits the owner, CLO-1). 7a. What pushes in a running game (built, off with the rest). 7b. A data file
-that names which model parts are cloth.
+that names which model parts are cloth: 7b-1 the record and the geometry (built, `sf_cloth`); 7b-2 hanging them in the streamed world (open).
 
 ## As built (slice 2: `sf_cloth`)
 
@@ -252,6 +252,19 @@ frame. The seam's look and the cost in the game: not measured, not seen.
 - **Measured headless** (a 1.5 × 1 m flag in 12 m/s, farthest a point got from where it is without them): an arrow at 60 m/s 0.10 / 0.09 / 0.08 m at frames of 4 / 16 / 40 ms, a blow
   0.11 m, a thrown ball 0.40 m, a body 1.75 m.
 - **Known:** a carried thing pushes only through its holder; a flight that was in the air before a cloth swung begins to push from there on. Cost in the game: not measured.
+
+## As built (slice 7b-1: which parts of a model are cloth, `sf_cloth`)
+
+Bevy-free only. **Nothing reads it yet**: no game file, no hanging in the world.
+
+- **Record `sf.cloth.parts`** (`parts.rs`, registered by `register_kinds`): `models: (words, starts)` by the model's file name, any case; `parts`, a list of `materials` (the
+  material's name or its texture's file name; left out = every part), `cloth` (a kind), `top` (default up), `front`; `order`. The lowest `order` counts, then the first id; empty `parts` = no
+  cloth. `PartsLibrary::refill` keeps the last good version of a refused rule.
+- **`sheets(part, rule, kind, rest, smallest, settings)`** (`piece.rs`): splits a part into its connected pieces (corners within 0.1 mm are one), lays each on its sheet, keeps of
+  back-to-back copies the one that looks to the front, and halves edges down to the made mesh's cell. All pieces or none: a solid one, a small one or one lying level without a `top` refuses the part.
+- **Front left out:** cloth held at one side gets that side next to the rest of the model (`rest`, from `Geometry::middle`), because the model's winding says nothing about the pole. Other
+  cloth looks where its largest triangle does.
+- **Known:** two sheets a little apart, not joined, are two cloths.
 
 ## Tests
 

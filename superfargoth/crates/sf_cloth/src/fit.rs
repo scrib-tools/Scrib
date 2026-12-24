@@ -23,6 +23,19 @@ impl ClothFit {
     pub fn made(size_m: (f32, f32)) -> Self {
         Self { corner: Vec3::ZERO, across: Vec3::X, down: Vec3::NEG_Y, normal: Vec3::Z, size: size_m, off: 0.0 }
     }
+
+    /// The same sheet seen from behind: left is right.
+    #[must_use]
+    pub fn turned(self) -> Self {
+        Self { corner: self.corner + self.across * self.size.0, across: -self.across, normal: -self.normal, ..self }
+    }
+
+    /// A point of the model in cloth space (`u`, `v`, distance off the sheet).
+    #[must_use]
+    pub fn place(&self, point: Vec3) -> [f32; 3] {
+        let d = point - self.corner;
+        [d.dot(self.across) / self.size.0, d.dot(self.down) / self.size.1, d.dot(self.normal)]
+    }
 }
 
 /// The farthest off its sheet a vertex may be, as a share of the shorter side: more is no sheet.

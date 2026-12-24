@@ -8,9 +8,10 @@ pub const KIND: &str = "sf.cloth.kind";
 /// The most single points one cloth is held at.
 pub const MAX_POINTS: usize = 8; // tunables: const (capacity: the shader's point slots)
 
-/// Registers [`KIND`] with `db`.
+/// Registers [`KIND`] and [`crate::PARTS_KIND`] with `db`.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<ClothKind>(KIND)
+    db.register_serde::<ClothKind>(KIND)?;
+    db.register_serde::<crate::ClothParts>(crate::PARTS_KIND)
 }
 
 /// One kind of cloth (record [`KIND`]). Cloth space: `u` across the width, `v` down the drop, both 0-1, (0, 0) the upper left

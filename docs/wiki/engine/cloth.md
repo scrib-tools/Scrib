@@ -26,6 +26,8 @@ shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`).
 - **Who tells it** (`superfargoth/crates/sf_cloth_push_bevy/src/lib.rs`, `ClothPushPlugin`): people and creatures, flights, blows and loose physics bodies, from the engine's
   own components. What moves in the fixed step is told as it is drawn (`track.rs`). Nothing of it runs while no cloth swings near the camera.
 - **Slot in the shader:** `MeshTag` bits 16-23; points and weights of this and last frame are one storage buffer, written in place.
+- **Which parts of a model are cloth** (half built, nothing in the game reads it): record `sf.cloth.parts` (`superfargoth/crates/sf_cloth/src/parts.rs`), and `sheets`
+  (`superfargoth/crates/sf_cloth/src/piece.rs`), which makes meshes that bend from such a part, or refuses it.
 
 ### In a level
 

@@ -19,15 +19,19 @@ pub struct ClothMesh {
 /// Fewest cells along a side.
 const MIN_CELLS: f32 = 4.0; // tunables: const (a bent sheet needs a few)
 
+/// Cells across and down that a cloth of `kind` and `size` needs for its shortest wave.
+pub(crate) fn cells(kind: &ClothKind, size: (f32, f32), settings: &BendSettings) -> [u32; 2] {
+    let cell = ClothParams::new(kind, size, settings).shortest_wave_m() / settings.cells_per_wave;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "a few to a few hundred")]
+    [size.0, size.1].map(|length| (length / cell).ceil().clamp(MIN_CELLS, (settings.max_cells as f32).max(MIN_CELLS)) as u32)
+}
+
 impl ClothMesh {
     /// The mesh of `kind`, fine enough for its shortest wave; none for a kind without a size.
     #[must_use]
     pub fn new(kind: &ClothKind, settings: &BendSettings) -> Option<Self> {
         let size = kind.size_m?;
-        let cell = ClothParams::new(kind, size, settings).shortest_wave_m() / settings.cells_per_wave;
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "a few to a few hundred")]
-        let cells = |length: f32| (length / cell).ceil().clamp(MIN_CELLS, (settings.max_cells as f32).max(MIN_CELLS)) as u32;
-        Some(Self::grid(size, [cells(size.0), cells(size.1)]))
+        Some(Self::grid(size, cells(kind, size, settings)))
     }
 
     /// A grid of `cells` across and down.
