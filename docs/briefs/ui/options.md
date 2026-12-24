@@ -23,10 +23,7 @@ Interface (reading, HUD, edges of the picture, menus).
 - Mute: `SettingDef::replaced_by`. A file that says "muted" gives that volume 0 at load, and the mute is not saved again. The volume it had before is lost.
 
 ## For the lead
-- **`claude/ui-pause`: `base/records/play_options.ron` holds `ui.setting` records, a kind the mod loader does not register** (`mw_mods/src/lib.rs`
-  registers only `ui.option_page`), and nothing takes settings from that database into the options. The two rows ("I am stuck", "Arrange the HUD")
-  belong in `base/ui/options.ron`, beside `setup.again`. Their ids are already in my page file, under Gameplay, Help and Interface, HUD.
-- A mod cannot add an options row for the same reason. Not mine; not touched.
+- A mod cannot add an options row: `mw_mods/src/lib.rs` registers `ui.option_page` but not `ui.setting`. Not mine; not touched.
 
 ## Asked of `menu`
 - The line of keys for the mouse (your point 2). Until then "Back" goes to the right of the tabs, as in the books (step 1 below, not built).
