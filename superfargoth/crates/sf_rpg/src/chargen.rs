@@ -73,6 +73,34 @@ pub struct ChargenWindow {
     /// asked at once.
     #[serde(default)]
     pub ways: Vec<ChargenWay>,
+    #[serde(default)]
+    pub layout: WindowLayout,
+}
+
+/// Where a window has what it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowLayout {
+    /// Its steps side by side, what the picks give in a text beside them.
+    #[default]
+    Columns,
+    /// A picture of the character with a slider that turns it, under them the window's steppers ([`WindowStep::stepper`]); beside
+    /// it the other steps, and what the picks give under headings of their own.
+    Portrait {
+        /// Over the picture; absent: nothing.
+        #[serde(default)]
+        title: Option<WindowText>,
+        /// Where the slider stands when the window opens: a place of 0 to 999, the middle is the front.
+        #[serde(default = "front")]
+        turned: u16,
+        /// What stands under the steps, by the host's names ([`ChargenFlow::words`]); the rest is beside them.
+        #[serde(default)]
+        under: Vec<String>,
+    },
+}
+
+fn front() -> u16 {
+    500
 }
 
 /// One way to the pick of a window ([`ChargenWindow::ways`]).
@@ -135,6 +163,9 @@ pub struct WindowStep {
     /// A text step: beside its field a button puts a text of the host's in, if the host has any (a pad alone types nothing).
     #[serde(default)]
     pub suggest: bool,
+    /// A step with a list: one line with the pick and an arrow either side, that goes round; not the whole list.
+    #[serde(default)]
+    pub stepper: bool,
 }
 
 /// A text of a window.
@@ -171,6 +202,13 @@ impl ChargenFlow {
         }
         if let Some(empty) = self.windows.iter().find(|w| !w.ways.is_empty() && w.steps.is_empty()) {
             return Some(format!("the window {:?} has ways to nothing", empty.id));
+        }
+        let lists = |s: &WindowStep| self.step(&s.id).is_some_and(|i| self.steps[i].kind == StepKind::PickOne);
+        if let Some(step) = asked().find(|s| s.stepper && !lists(s)) {
+            return Some(format!("{:?} has no list to step through", step.id));
+        }
+        if let Some(wide) = self.windows.iter().find(|w| matches!(w.layout, WindowLayout::Portrait { turned: 1000.., .. })) {
+            return Some(format!("the picture of the window {:?} opens past the slider's end", wide.id));
         }
         let unasked = self.steps.iter().find(|s| s.required && s.kind != StepKind::Review && s.default.is_none() && !asked().any(|a| a.id == s.id));
         unasked.map(|s| format!("no window asks for {:?}, which is required and has no default", s.id))
@@ -405,6 +443,24 @@ mod tests {
         let mut unknown = flow;
         unknown.windows[1].steps[1].id = "shoe".into();
         assert!(unknown.windows_problem().unwrap().contains("shoe"));
+    }
+
+    #[test]
+    fn a_window_has_the_layout_the_file_gives_it() {
+        let with = |layout: &str, step: &str| {
+            let window = format!("], windows: [(id: \"keep\", title: Text(\"t-keep\"), steps: [(id: \"{step}\", stepper: true)]{layout})], grants: [");
+            parse(&FILE.replace("], grants: [", &window))
+        };
+        let flow = with("", "keepsake");
+        assert!(flow.windows[0].steps[0].stepper && flow.windows[0].layout == WindowLayout::Columns);
+        let flow = with(", layout: portrait(title: Some(Host(\"Looks\")), turned: 600, under: [\"tunes\"])", "keepsake");
+        let own = WindowLayout::Portrait { title: Some(WindowText::Host("Looks".into())), turned: 600, under: vec!["tunes".into()] };
+        assert_eq!(flow.windows[0].layout, own);
+        assert!(!flow.windows_problem().unwrap_or_default().contains("list"));
+        let plain = with(", layout: portrait()", "keepsake").windows.remove(0).layout;
+        assert_eq!(plain, WindowLayout::Portrait { title: None, turned: 500, under: Vec::new() }, "the front");
+        assert!(with("", "moniker").windows_problem().unwrap().contains("moniker"), "a text has no list");
+        assert!(with(", layout: portrait(turned: 1000)", "keepsake").windows_problem().unwrap().contains("keep"));
     }
 
     #[test]

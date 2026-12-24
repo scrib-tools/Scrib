@@ -9,6 +9,10 @@
 //!   up and down through the fields and a column, left and right between the columns in the same row.
 //! - **Up and down** move in the part and on to Done; in a list that is the pick at once. **Left and right** move between
 //!   the parts, and between Back and Done.
+//! - **A stepper** ([`ChargenWindowPart::Stepper`]) is a line with its pick and an arrow either side: left, right, the arrows and Enter
+//!   change it, round and round. Steppers stand under each other.
+//! - **A picture** ([`ChargenWindowsModel::figure`], `chargen_figure.rs`) makes a first column: the picture, the slider that turns
+//!   it, the steppers. Left and right belong to what is in it, so up from its top leads back to the other columns.
 //! - **A field** may have a button under it that asks the app for a text ([`ChargenWindowsIntent::Suggest`]), the way of a pad.
 //! - **Done**: its button, Enter in a field, Enter on the pick of the first list, or a second click on it.
 //! - **What goes out** names its window ([`ChargenWindowsEvent::window`]), and what was typed goes before what was pressed
@@ -16,7 +20,7 @@
 //! - **Back**: its button, or the Back action. The screen never closes itself; the app may close it on a Back.
 //!
 //! Parts: `sf-chargen-windows` (the root), `-window`, `-body`, `-part`, `-title`, `-entries`, `-option`, `-row`, `-input`, `-suggest`,
-//! `-links`, `-link-row`, `-link`, `-link-value`, `-stack`, `-columns`, `-column`, `-choice`, `-detail`, `-text`, `-note`, `-footer`, `-back`, `-done` (each `sf-chargen-..`).
+//! `-links`, `-link-row`, `-link`, `-link-value`, `-lines`, `-stack`, `-columns`, `-column`, `-choice`, `-detail`, `-text`, `-note`, `-footer`, `-back`, `-done` (each `sf-chargen-..`).
 
 use bevy_color::Alpha;
 use bevy_ecs::prelude::*;
@@ -28,7 +32,9 @@ use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
+use crate::chargen_figure::{ChargenTurnPace, ChargenFigureParts, StepperParts, spawn_figure, spawn_stepper};
 use crate::keyed::KeyedChildren;
+use crate::labels::ScreenLabels;
 use crate::widgets::{
     ScreenColors, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, breaks_words, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role,
     scroll_box, set_label, text_field, text_px,
@@ -57,6 +63,10 @@ pub enum ChargenWindowPart {
     /// `suggest`: the button that asks for a text; `None`: there is none. `long`: several lines, more letters.
     Text { title: String, value: String, suggest: Option<String>, long: bool },
     List { title: String, options: Vec<String>, picked: Option<usize> },
+    /// The one that is picked, and an arrow either side; all of them only by stepping.
+    Stepper { title: String, options: Vec<String>, picked: Option<usize> },
+    /// A text that takes no focus. `under`: in the column of the part before it that is no stepper.
+    Lines { title: String, text: String, under: bool },
     Links(Vec<ChargenLink>),
     /// Each opens something ([`ChargenWindowsIntent::Open`]); a move onto one is no pick. `marked`: the one that holds now, where the
     /// focus begins. `under`: in the column of the part before it (module docs, "stacked").
@@ -66,10 +76,20 @@ pub enum ChargenWindowPart {
 impl ChargenWindowPart {
     fn title(&self) -> &str {
         match self {
-            Self::Text { title, .. } | Self::List { title, .. } | Self::Buttons { title, .. } => title,
+            Self::Text { title, .. } | Self::List { title, .. } | Self::Stepper { title, .. } | Self::Lines { title, .. } | Self::Buttons { title, .. } => title,
             Self::Links(_) => "",
         }
     }
+}
+
+/// The column of the picture ([`ChargenWindowsModel::figure`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChargenFigure {
+    pub title: String,
+    /// The app has a picture to show ([`ChargenWindowsParts::picture`]); without one only the title and the steppers are there.
+    pub shown: bool,
+    /// Where the slider stands when the window opens ([`sf_ui::turn`]); from then on [`ChargenWindowsScreen::turned`].
+    pub turned: u16,
 }
 
 /// The window that is open; every string is the app's.
@@ -80,6 +100,8 @@ pub struct ChargenWindowsModel {
     /// Width and height (px at the text size 100 %); absent: by what is in it.
     pub size: Option<[u16; 2]>,
     pub parts: Vec<ChargenWindowPart>,
+    /// A picture of the character in a first column, over the steppers; `None`: no such column.
+    pub figure: Option<ChargenFigure>,
     /// Where the focus begins; absent, or not there: at the window's start.
     pub start: Option<ChargenWindowsPart>,
     /// About the picks, beside the parts (over them in a stacked window); empty: no such box.
@@ -98,16 +120,32 @@ impl ChargenWindowsModel {
         self.parts.iter().any(|p| matches!(p, ChargenWindowPart::Buttons { .. }))
     }
 
-    /// The parts of each column of a stacked window: all but the fields.
+    /// The parts of each column, left to right; the picture's is the first. In a stacked window the fields are in none.
     fn columns(&self) -> Vec<Vec<usize>> {
-        let mut columns: Vec<Vec<usize>> = Vec::new();
-        for (p, part) in self.parts.iter().enumerate().filter(|(_, part)| !matches!(part, ChargenWindowPart::Text { .. })) {
-            match columns.last_mut() {
-                Some(column) if matches!(part, ChargenWindowPart::Buttons { under: true, .. }) => column.push(p),
+        let (stacked, first) = (self.stacked(), usize::from(self.figure.is_some()));
+        let mut columns: Vec<Vec<usize>> = vec![Vec::new(); first];
+        for (p, part) in self.parts.iter().enumerate() {
+            let after_stepper = |column: &Vec<usize>| column.last().is_some_and(|last| self.stepper(*last));
+            let joins = match part {
+                ChargenWindowPart::Text { .. } if stacked => continue,
+                ChargenWindowPart::Stepper { .. } if first == 1 => {
+                    columns[0].push(p);
+                    continue;
+                }
+                ChargenWindowPart::Stepper { .. } => columns.last().is_some_and(after_stepper),
+                ChargenWindowPart::Buttons { under, .. } | ChargenWindowPart::Lines { under, .. } => *under,
+                _ => false,
+            };
+            match columns.get_mut(first..).and_then(<[_]>::last_mut) {
+                Some(column) if joins => column.push(p),
                 _ => columns.push(vec![p]),
             }
         }
         columns
+    }
+
+    fn stepper(&self, part: usize) -> bool {
+        matches!(self.parts.get(part), Some(ChargenWindowPart::Stepper { .. }))
     }
 }
 
@@ -140,6 +178,12 @@ pub enum ChargenWindowsPart {
     Suggest(usize),
     /// Part and place: an option, or a button of a review or a [`ChargenWindowPart::Buttons`].
     Item(usize, usize),
+    /// The slider that turns the picture.
+    Turn,
+    Stepper(usize),
+    /// A stepper's arrows; the focus is the stepper's.
+    Less(usize),
+    More(usize),
     Back,
     Done,
 }
@@ -154,6 +198,8 @@ pub struct ChargenWindowsScreen {
     clicked: Option<ChargenWindowsPart>,
     /// The window `focus` belongs to.
     window: String,
+    /// Where the slider of the picture stands.
+    turned: f32,
     /// Asked for and not sent yet ([`chargen_windows_input`]).
     asked: Vec<ChargenWindowsIntent>,
     /// `asked` waited a frame for what was typed.
@@ -173,15 +219,41 @@ impl ChargenWindowsScreen {
         self.focus
     }
 
+    /// Where the slider that turns the picture stands ([`sf_ui::turn::angle`]); `None`: the window has no picture.
+    #[must_use]
+    pub fn turned(&self) -> Option<f32> {
+        self.model.figure.as_ref().filter(|f| f.shown).map(|_| self.turned)
+    }
+
+    /// Turns the picture to this place of the slider, or as near as it goes.
+    pub fn turn(&mut self, to: f32) {
+        self.turned = to.clamp(0.0, sf_ui::turn::LAST);
+    }
+
+    pub(crate) fn turn_with_focus(&mut self, to: f32) {
+        self.turn(to);
+        self.focus = Some(ChargenWindowsPart::Turn);
+        self.clicked = None;
+    }
+
     /// The window's start: where the model says, the marked button, its first part with an entry; Done where there are only the
     /// buttons of a review.
     fn enter(&mut self) {
         self.window.clone_from(&self.model.window);
         self.clicked = None;
+        self.turned = self.model.figure.as_ref().map_or(0.0, |f| f32::from(f.turned));
         let parts = || (0..self.model.parts.len()).filter(|p| !matches!(self.model.parts[*p], ChargenWindowPart::Links(_)));
         let marked = || parts().filter(|p| matches!(self.model.parts[*p], ChargenWindowPart::Buttons { marked: Some(_), .. })).find_map(|p| self.entry_of(p));
         let start = self.model.start.filter(|start| self.exists(*start));
-        self.focus = start.or_else(marked).or_else(|| parts().find_map(|p| self.entry_of(p))).or_else(|| self.footer());
+        let first = || self.first().filter(|_| parts().next().is_some());
+        self.focus = start.or_else(marked).or_else(first).or_else(|| self.footer());
+    }
+
+    /// The first part with an entry; steppers and the slider only where there is nothing else.
+    fn first(&self) -> Option<ChargenWindowsPart> {
+        let parts = |steppers| (0..self.model.parts.len()).filter(move |p| self.model.stepper(*p) == steppers);
+        let turn = || Some(ChargenWindowsPart::Turn).filter(|e| self.exists(*e));
+        parts(false).find_map(|p| self.entry_of(p)).or_else(turn).or_else(|| parts(true).find_map(|p| self.entry_of(p)))
     }
 
     /// The entry under the parts: Done, else Back.
@@ -196,6 +268,8 @@ impl ChargenWindowsScreen {
             ChargenWindowPart::List { options, picked, .. } => {
                 (!options.is_empty()).then(|| ChargenWindowsPart::Item(part, picked.filter(|p| *p < options.len()).unwrap_or(0)))
             }
+            ChargenWindowPart::Stepper { options, .. } => (!options.is_empty()).then_some(ChargenWindowsPart::Stepper(part)),
+            ChargenWindowPart::Lines { .. } => None,
             ChargenWindowPart::Links(links) => (!links.is_empty()).then_some(ChargenWindowsPart::Item(part, 0)),
             ChargenWindowPart::Buttons { labels, marked, .. } => {
                 (!labels.is_empty()).then(|| ChargenWindowsPart::Item(part, marked.filter(|m| *m < labels.len()).unwrap_or(0)))
@@ -208,6 +282,10 @@ impl ChargenWindowsScreen {
             ChargenWindowsPart::Field(p) => matches!(self.model.parts.get(p), Some(ChargenWindowPart::Text { .. })),
             ChargenWindowsPart::Suggest(p) => self.suggests(p),
             ChargenWindowsPart::Item(p, i) => i < self.items(p),
+            ChargenWindowsPart::Turn => self.turned().is_some(),
+            ChargenWindowsPart::Stepper(p) | ChargenWindowsPart::Less(p) | ChargenWindowsPart::More(p) => {
+                matches!(self.model.parts.get(p), Some(ChargenWindowPart::Stepper { options, .. }) if !options.is_empty())
+            }
             ChargenWindowsPart::Back => self.model.back.is_some(),
             ChargenWindowsPart::Done => self.model.done.is_some(),
         }
@@ -252,18 +330,30 @@ impl ChargenWindowsScreen {
             self.focus = Some(self.beside(focus, direction)?);
             return None;
         }
-        let parts = self.model.parts.len();
+        let sideways = match direction {
+            CompassOctant::East => Some(true),
+            CompassOctant::West => Some(false),
+            _ => None,
+        };
+        match (focus, sideways) {
+            (ChargenWindowsPart::Stepper(p), Some(next)) => return self.step(p, next),
+            // The pace is not the screen's: it is turned in [`chargen_windows_input`].
+            (ChargenWindowsPart::Turn, Some(_)) => return None,
+            _ => {}
+        }
         let to = match (focus, direction) {
             (Item(p, i), CompassOctant::South) if i + 1 < self.items(p) => Some(Item(p, i + 1)),
-            (Item(p, i), CompassOctant::North) => i.checked_sub(1).map(|i| Item(p, i)),
+            (Item(p, i), CompassOctant::North) if i > 0 => Some(Item(p, i - 1)),
             (Field(p), CompassOctant::South) if self.suggests(p) => Some(Suggest(p)),
             (Suggest(p), CompassOctant::North) => Some(Field(p)),
-            (Field(_) | Suggest(_) | Item(..), CompassOctant::South) | (Back, CompassOctant::East) => self.footer().filter(|to| *to != focus),
-            (Field(p) | Suggest(p) | Item(p, _), CompassOctant::East) => (p + 1..parts).find_map(|p| self.entry_of(p)),
-            (Field(p) | Suggest(p) | Item(p, _), CompassOctant::West) => (0..p).rev().find_map(|p| self.entry_of(p)),
-            (Back | Done, CompassOctant::North) => (0..parts).find_map(|p| if self.suggests(p) { Some(Suggest(p)) } else { self.entry_of(p) }),
+            (Back, CompassOctant::East) => self.footer().filter(|to| *to != focus),
+            (Back | Done, CompassOctant::North) => match self.first() {
+                Some(Field(p)) if self.suggests(p) => Some(Suggest(p)),
+                first => first,
+            },
             (Done, CompassOctant::West) => self.model.back.is_some().then_some(Back),
-            _ => None,
+            (Back | Done, _) => None,
+            _ => self.over(focus, direction),
         }?;
         self.focus = Some(to);
         match to {
@@ -272,9 +362,45 @@ impl ChargenWindowsScreen {
         }
     }
 
+    /// From a part of a plain window to another: down and up in its column, down from its end to the footer, left and right to the
+    /// next column with an entry. Up from the top of steppers and the slider: to the window's first other part.
+    fn over(&self, focus: ChargenWindowsPart, direction: CompassOctant) -> Option<ChargenWindowsPart> {
+        use ChargenWindowsPart::{Field, Item, Stepper, Suggest, Turn};
+        let turn = self.exists(Turn).then_some(Turn);
+        let entries = |(c, parts): (usize, &Vec<usize>)| turn.filter(|_| c == 0).into_iter().chain(parts.iter().filter_map(|p| self.entry_of(*p))).collect::<Vec<_>>();
+        let columns: Vec<Vec<_>> = self.model.columns().iter().enumerate().map(entries).collect();
+        let same = |e: &ChargenWindowsPart| match (*e, focus) {
+            (Item(a, _), Item(b, _)) | (Field(a), Suggest(b)) => a == b,
+            (e, focus) => e == focus,
+        };
+        let (c, r) = columns.iter().enumerate().find_map(|(c, column)| Some((c, column.iter().position(same)?)))?;
+        match direction {
+            CompassOctant::South => columns[c].get(r + 1).copied().or_else(|| self.footer()),
+            CompassOctant::North if r > 0 => Some(columns[c][r - 1]),
+            CompassOctant::North => self.first().filter(|_| matches!(focus, Turn | Stepper(_))).filter(|to| *to != focus),
+            CompassOctant::East => columns[c + 1..].iter().find_map(|column| column.first().copied()),
+            CompassOctant::West => columns[..c].iter().rev().find_map(|column| column.first().copied()),
+            _ => None,
+        }
+    }
+
+    /// The next or the one before in a stepper, round and round.
+    fn step(&self, part: usize, next: bool) -> Option<ChargenWindowsIntent> {
+        let Some(ChargenWindowPart::Stepper { options, picked, .. }) = self.model.parts.get(part) else { return None };
+        let count = options.len();
+        let option = match (picked, next) {
+            _ if count == 0 => return None,
+            (None, true) => 0,
+            (None, false) => count - 1,
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+        };
+        (*picked != Some(option)).then_some(ChargenWindowsIntent::Pick { part, option })
+    }
+
     /// The entry next to `focus` in a stacked window.
     fn beside(&self, focus: ChargenWindowsPart, direction: CompassOctant) -> Option<ChargenWindowsPart> {
-        use ChargenWindowsPart::{Back, Done, Field, Item, Suggest};
+        use ChargenWindowsPart::{Back, Done, Field, Item, Less, More, Stepper, Suggest, Turn};
         let fields = (0..self.model.parts.len()).flat_map(|p| [Field(p), Suggest(p)]).filter(|e| self.exists(*e)).collect::<Vec<_>>();
         let entries = |column: Vec<usize>| column.into_iter().flat_map(|p| (0..self.items(p)).map(move |i| Item(p, i))).collect::<Vec<_>>();
         let columns: Vec<Vec<_>> = self.model.columns().into_iter().map(entries).filter(|c| !c.is_empty()).collect();
@@ -283,7 +409,7 @@ impl ChargenWindowsScreen {
             (Back, CompassOctant::East) => self.exists(Done).then_some(Done),
             (Done, CompassOctant::West) => self.exists(Back).then_some(Back),
             (Back | Done, CompassOctant::North) => columns.first().unwrap_or(&fields).last().copied(),
-            (Back | Done, _) => None,
+            (Back | Done | Turn | Stepper(_) | Less(_) | More(_), _) => None,
             (Field(_) | Suggest(_), _) => {
                 let at = fields.iter().position(|e| *e == focus)?;
                 match direction {
@@ -321,12 +447,20 @@ impl ChargenWindowsScreen {
         if !self.exists(entry) {
             return None;
         }
-        self.focus = Some(entry);
+        self.focus = Some(match entry {
+            ChargenWindowsPart::Less(p) | ChargenWindowsPart::More(p) => ChargenWindowsPart::Stepper(p),
+            entry => entry,
+        });
         let again = !click || self.clicked == Some(entry);
         self.clicked = click.then_some(entry);
         let first = self.model.parts.iter().position(|p| matches!(p, ChargenWindowPart::List { .. }));
         match entry {
             ChargenWindowsPart::Back => Some(ChargenWindowsIntent::Back),
+            ChargenWindowsPart::Less(part) => self.step(part, false),
+            ChargenWindowsPart::More(part) => self.step(part, true),
+            // A click on its words is only the focus.
+            ChargenWindowsPart::Stepper(part) => if click { None } else { self.step(part, true) },
+            ChargenWindowsPart::Turn => None,
             ChargenWindowsPart::Suggest(part) => Some(ChargenWindowsIntent::Suggest { part }),
             ChargenWindowsPart::Field(_) if click => None,
             ChargenWindowsPart::Field(_) | ChargenWindowsPart::Done => self.model.done.is_some().then_some(ChargenWindowsIntent::Done),
@@ -348,6 +482,9 @@ enum Shown {
     /// Button and value.
     Links(Vec<(Entity, Entity)>),
     Buttons(Vec<Entity>),
+    Stepper(StepperParts),
+    /// Its text.
+    Lines(Entity),
 }
 
 /// The screen's parts.
@@ -356,6 +493,7 @@ pub struct ChargenWindowsParts {
     window: Entity,
     body: Entity,
     shown: Vec<Shown>,
+    pub(crate) figure: Option<ChargenFigureParts>,
     detail: Option<Entity>,
     notice: Entity,
     back: Entity,
@@ -364,12 +502,29 @@ pub struct ChargenWindowsParts {
 }
 
 impl ChargenWindowsParts {
+    /// An empty node for the app's picture of the character, while the window has one.
+    #[must_use]
+    pub fn picture(&self) -> Option<Entity> {
+        self.figure.as_ref().map(|f| f.picture)
+    }
+
+    fn stepper(&self, part: usize) -> Option<&StepperParts> {
+        match self.shown.get(part)? {
+            Shown::Stepper(stepper) => Some(stepper),
+            _ => None,
+        }
+    }
+
     /// The entity of an entry of the open window.
     #[must_use]
     pub fn entry(&self, entry: ChargenWindowsPart) -> Option<Entity> {
         match entry {
             ChargenWindowsPart::Back => Some(self.back),
             ChargenWindowsPart::Done => Some(self.done),
+            ChargenWindowsPart::Turn => self.figure.as_ref().map(|f| f.row),
+            ChargenWindowsPart::Stepper(p) => self.stepper(p).map(|s| s.row),
+            ChargenWindowsPart::Less(p) => self.stepper(p).map(|s| s.less),
+            ChargenWindowsPart::More(p) => self.stepper(p).map(|s| s.more),
             ChargenWindowsPart::Field(p) => match self.shown.get(p)? {
                 Shown::Field(e, _) => Some(*e),
                 _ => None,
@@ -382,7 +537,7 @@ impl ChargenWindowsParts {
                 Shown::List(items) => items.get(&i),
                 Shown::Links(links) => links.get(i).map(|l| l.0),
                 Shown::Buttons(buttons) => buttons.get(i).copied(),
-                Shown::Field(..) => None,
+                Shown::Field(..) | Shown::Stepper(_) | Shown::Lines(_) => None,
             },
         }
     }
@@ -393,7 +548,7 @@ fn display(shown: bool) -> Display {
 }
 
 fn window_node(model: &ChargenWindowsModel) -> Node {
-    let only_fields = model.detail.is_empty() && model.parts.iter().all(|p| matches!(p, ChargenWindowPart::Text { .. }));
+    let only_fields = model.figure.is_none() && model.detail.is_empty() && model.parts.iter().all(|p| matches!(p, ChargenWindowPart::Text { .. }));
     let own = if model.stacked() || only_fields { None } else { Some(LISTS) };
     let size = model.size.or(own).map(|s| s.map(|px| text_px(f32::from(px))));
     let width = if model.columns().len() > 1 { f32::from(LISTS[0]) } else { FIELDS_WIDTH };
@@ -431,7 +586,7 @@ pub(crate) fn spawn_chargen_windows(mut commands: Commands, colors: Res<ScreenCo
         let footer = commands.spawn((part("sf-chargen-footer"), footer, ChildOf(window))).id();
         let back = commands.spawn((framed_button("sf-chargen-back", "", &colors), ChargenWindowsPart::Back, ChildOf(footer))).id();
         let done = commands.spawn((framed_button("sf-chargen-done", "", &colors), ChargenWindowsPart::Done, ChildOf(footer))).id();
-        commands.entity(root).insert(ChargenWindowsParts { window, body, shown: Vec::new(), detail: None, notice, back, done, seen: None });
+        commands.entity(root).insert(ChargenWindowsParts { window, body, shown: Vec::new(), figure: None, detail: None, notice, back, done, seen: None });
     }
 }
 
@@ -477,19 +632,57 @@ fn stack(commands: &mut Commands, model: &ChargenWindowsModel, body: Entity, col
     (stack, columns, detail, places)
 }
 
+/// The columns of a plain window that hold more than a part: the picture's, and one with parts under each other. A part alone is
+/// its own column. Returns each part's column.
+fn plain_columns(commands: &mut Commands, screen: &ChargenWindowsScreen, parts: &mut ChargenWindowsParts, colors: &ScreenColors) -> Vec<Option<Entity>> {
+    let model = &screen.model;
+    let mut places = vec![None; model.parts.len()];
+    for (c, column) in model.columns().iter().enumerate() {
+        let holder = match &model.figure {
+            Some(figure) if c == 0 => {
+                let (holder, made) = spawn_figure(commands, parts.body, figure, screen.turned, colors);
+                parts.figure = made;
+                holder
+            }
+            _ if column.len() == 1 => continue,
+            _ => {
+                let node = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..self::column(10.0) };
+                commands.spawn((part("sf-chargen-column"), node, ChildOf(parts.body))).id()
+            }
+        };
+        for p in column {
+            places[*p] = Some(holder);
+        }
+    }
+    places
+}
+
 /// The entities of another window's parts.
-fn build(commands: &mut Commands, model: &ChargenWindowsModel, parts: &mut ChargenWindowsParts, colors: &ScreenColors) {
+fn build(commands: &mut Commands, screen: &ChargenWindowsScreen, parts: &mut ChargenWindowsParts, labels: &ScreenLabels, colors: &ScreenColors) {
+    let model = &screen.model;
     commands.entity(parts.body).despawn_related::<Children>();
     commands.entity(parts.window).insert(centred_window(window_node(model)));
     commands.entity(parts.body).insert(body_node(model));
     parts.shown.clear();
+    parts.figure = None;
     let stacked = model.stacked().then(|| stack(commands, model, parts.body, colors));
+    let places = if stacked.is_none() { plain_columns(commands, screen, parts, colors) } else { Vec::new() };
     for (p, content) in model.parts.iter().enumerate() {
         let (parent, node) = match &stacked {
             Some((stack, _, _, columns)) => (columns[p].unwrap_or(*stack), Node { flex_shrink: 0.0, min_width: Val::Px(0.0), ..column(4.0) }),
-            None => (parts.body, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..column(4.0) }),
+            // Under each other: a line keeps its height, the others share the rest.
+            None if model.stepper(p) => (places[p].unwrap_or(parts.body), Node { flex_shrink: 0.0, min_width: Val::Px(0.0), ..column(4.0) }),
+            None => (places[p].unwrap_or(parts.body), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..column(4.0) }),
         };
         let holder = commands.spawn((part("sf-chargen-part"), node, ChildOf(parent))).id();
+        if model.stepper(p) {
+            let made = spawn_stepper(commands, holder, labels, colors);
+            commands.entity(made.row).insert(ChargenWindowsPart::Stepper(p));
+            commands.entity(made.less).insert(ChargenWindowsPart::Less(p));
+            commands.entity(made.more).insert(ChargenWindowsPart::More(p));
+            parts.shown.push(Shown::Stepper(made));
+            continue;
+        }
         let title = commands.spawn((label("sf-chargen-title", content.title(), colors), ChildOf(holder))).id();
         let node = Node { display: display(!content.title().is_empty()), flex_shrink: 0.0, ..Node::default() };
         commands.entity(title).insert((node, breaks_words()));
@@ -507,6 +700,14 @@ fn build(commands: &mut Commands, model: &ChargenWindowsModel, parts: &mut Charg
             }
             ChargenWindowPart::List { .. } => {
                 Shown::List(KeyedChildren::new(commands.spawn((part_as("sf-chargen-entries", role::BOX), scroll_box(), ScrollArea, ChildOf(holder))).id()))
+            }
+            ChargenWindowPart::Stepper { .. } => continue,
+            ChargenWindowPart::Lines { .. } => {
+                let node = Node { min_width: Val::Px(0.0), ..scroll_box() };
+                let lines = commands.spawn((part("sf-chargen-lines"), node, ScrollArea, ChildOf(holder))).id();
+                let text = commands.spawn((label("sf-chargen-text", "", colors), ChildOf(lines))).id();
+                commands.entity(text).insert(breaks_words());
+                Shown::Lines(text)
             }
             ChargenWindowPart::Links(links) => {
                 let list = commands.spawn((part_as("sf-chargen-links", role::BOX), scroll_box(), ScrollArea, ChildOf(holder))).id();
@@ -545,19 +746,21 @@ fn build(commands: &mut Commands, model: &ChargenWindowsModel, parts: &mut Charg
 fn same_shape(a: &ChargenWindowsModel, b: &ChargenWindowsModel) -> bool {
     let kind = |part: &ChargenWindowPart| match part {
         ChargenWindowPart::Text { suggest, long, .. } => (usize::from(suggest.is_some()), *long),
-        ChargenWindowPart::List { .. } => (0, false),
+        ChargenWindowPart::List { .. } | ChargenWindowPart::Stepper { .. } => (0, false),
+        ChargenWindowPart::Lines { under, .. } => (0, *under),
         ChargenWindowPart::Links(links) => (links.len(), false),
         ChargenWindowPart::Buttons { labels, under, .. } => (labels.len(), *under),
     };
     let alike = |(a, b): (&ChargenWindowPart, &ChargenWindowPart)| std::mem::discriminant(a) == std::mem::discriminant(b) && a.title() == b.title() && kind(a) == kind(b);
-    a.window == b.window && a.size == b.size && a.detail.is_empty() == b.detail.is_empty() && a.parts.len() == b.parts.len() && a.parts.iter().zip(&b.parts).all(alike)
+    let figure = |m: &ChargenWindowsModel| m.figure.as_ref().map(|f| (f.title.clone(), f.shown));
+    a.window == b.window && figure(a) == figure(b) && a.size == b.size && a.detail.is_empty() == b.detail.is_empty() && a.parts.len() == b.parts.len() && a.parts.iter().zip(&b.parts).all(alike)
 }
 
 /// Model and focus → texts, entries, classes and focus. Writes only what changed.
 pub(crate) fn sync_chargen_windows(
     mut commands: Commands,
     stack: Res<ScreenStackRes>,
-    colors: Res<ScreenColors>,
+    (colors, labels): (Res<ScreenColors>, Res<ScreenLabels>),
     mut screens: Query<(&UiScreenRoot, &mut ChargenWindowsScreen, &mut ChargenWindowsParts)>,
     mut fields: Query<&mut EditableText>,
     mut focus: ResMut<InputFocus>,
@@ -568,7 +771,7 @@ pub(crate) fn sync_chargen_windows(
             screen.settle();
             let model = &screen.model;
             if !parts.seen.as_ref().is_some_and(|seen| same_shape(seen, model)) {
-                build(&mut commands, model, parts, &colors);
+                build(&mut commands, &screen, parts, &labels, &colors);
             }
             for (p, (content, shown)) in model.parts.iter().zip(&mut parts.shown).enumerate() {
                 match (content, shown) {
@@ -597,6 +800,13 @@ pub(crate) fn sync_chargen_windows(
                             commands.entity(entity).insert(classes("sf-chargen-option", &[("picked", on)]));
                         }
                     }
+                    (ChargenWindowPart::Stepper { title, options, picked }, Shown::Stepper(stepper)) => {
+                        let now = picked.and_then(|p| options.get(p));
+                        let words = [title, now.unwrap_or(title)].into_iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>();
+                        let words = if now.is_some() { words.join(": ") } else { title.clone() };
+                        set_label(&mut commands, stepper.value, words, colors.text);
+                    }
+                    (ChargenWindowPart::Lines { text, .. }, Shown::Lines(label)) => set_label(&mut commands, *label, text.clone(), colors.text),
                     (ChargenWindowPart::Links(links), Shown::Links(rows)) => {
                         for (link, (button, value)) in links.iter().zip(rows) {
                             relabel(&mut commands, *button, link.label.clone(), colors.text);
@@ -645,6 +855,7 @@ pub(crate) fn chargen_windows_input(
     mut actions: MessageReader<UiActionEvent>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut ChargenWindowsScreen, &ChargenWindowsParts)>,
     fields: Query<Ref<EditableText>>,
+    pace: Res<ChargenTurnPace>,
     mut out: MessageWriter<ChargenWindowsEvent>,
 ) {
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
@@ -666,6 +877,15 @@ pub(crate) fn chargen_windows_input(
             }
         }
         for nav in navs.iter().filter(|n| n.screen == root.0) {
+            if screen.focus == Some(ChargenWindowsPart::Turn) {
+                let by = match nav.direction {
+                    CompassOctant::East => pace.page,
+                    CompassOctant::West => -pace.page,
+                    _ => 0.0,
+                };
+                let to = screen.turned + by;
+                screen.turn(to);
+            }
             let intent = screen.navigate(nav.direction);
             screen.asked.extend(intent);
         }

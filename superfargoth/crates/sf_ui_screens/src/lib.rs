@@ -63,6 +63,7 @@
 
 mod carry;
 pub mod chargen_screen;
+pub mod chargen_figure;
 pub mod chargen_windows;
 pub mod compose_screen;
 pub mod container;
@@ -134,8 +135,9 @@ pub use carry::CarryView;
 pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
 };
+pub use chargen_figure::ChargenTurnPace;
 pub use chargen_windows::{
-    ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
+    ChargenFigure, ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
 };
 pub use compose_screen::{
     ComposeIntent, ComposeOption, ComposePart, ComposeQuestion, ComposeRow, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeScreenParts,
@@ -284,6 +286,9 @@ impl Plugin for SfScreensPlugin {
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(chargen_windows::on_chargen_windows_part)
             .add_observer(chargen_windows::on_chargen_windows_press)
+            .add_observer(chargen_figure::on_chargen_slider)
+            .add_observer(chargen_figure::on_chargen_wheel)
+            .init_resource::<ChargenTurnPace>()
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
             .add_observer(compose_screen::on_compose_part)
@@ -402,7 +407,7 @@ impl Plugin for SfScreensPlugin {
                     level_up_screen::level_up_screen_input.in_set(Open::LevelUp),
                     sheet_screen::sheet_screen_input.in_set(Open::Sheet),
                     map_screen::map_screen_input.in_set(Open::Map),
-                    (chargen_screen::chargen_screen_input.in_set(Open::Chargen), chargen_windows::chargen_windows_input.in_set(Open::ChargenWindows)),
+                    (chargen_screen::chargen_screen_input.in_set(Open::Chargen), (chargen_windows::chargen_windows_input, chargen_figure::turn_by_stick).chain().in_set(Open::ChargenWindows)),
                     craft_screen::craft_screen_input.in_set(Open::Craft),
                     compose_screen::compose_screen_input.in_set(Open::Compose),
                     (
@@ -451,7 +456,7 @@ impl Plugin for SfScreensPlugin {
                         sheet_screen::sync_sheet_screen.in_set(Open::Sheet),
                         (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Open::Map),
                         (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Open::HudEdit),
-                        (chargen_screen::sync_chargen_screen.in_set(Open::Chargen), chargen_windows::sync_chargen_windows.in_set(Open::ChargenWindows)),
+                        (chargen_screen::sync_chargen_screen.in_set(Open::Chargen), (chargen_windows::sync_chargen_windows, chargen_figure::sync_turn).chain().in_set(Open::ChargenWindows)),
                         craft_screen::sync_craft_screen.in_set(Open::Craft),
                         compose_screen::sync_compose_screen.in_set(Open::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Open::SweetSpot),
