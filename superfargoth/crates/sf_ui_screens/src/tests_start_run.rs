@@ -84,9 +84,11 @@ impl Harbour {
             move |_: &Folders| match &*made.lock().unwrap() {
                 None => SetupCheck::Missing,
                 Some(text) if *text == seen() => SetupCheck::Done,
+                Some(text) if *text == format!("{} without the tar", seen()) => SetupCheck::DoneButLeft,
                 Some(_) => SetupCheck::Changed { usable: true },
             }
         };
+        let content = now.clone();
         let verbs = SetupVerbs::default().with("mend", check, move |_, progress| {
             runs.fetch_add(1, SeqCst);
             progress.begin("knots", 1);
@@ -99,10 +101,14 @@ impl Harbour {
             if fail.load(SeqCst) {
                 return Err("the rope broke".to_owned().into());
             }
-            progress.begin("tar", 1);
-            *made.lock().unwrap() = Some(now());
+            let tar = progress.wants("tar");
+            if tar {
+                progress.begin("tar", 1);
+            }
+            *made.lock().unwrap() = Some(if tar { now() } else { format!("{} without the tar", now()) });
             Ok(())
         });
+        let verbs = verbs.made_from("mend", move |_| Some(content()));
         let places = vec![SetupPlace { step: "harbour".into(), path: self.at(place), origin: "Shop".into(), given: false }];
         SetupRun::start_looking(SetupPlan { steps: setup_steps(&db), places, verbs, choices: Some(self.at("user/setup.ron")), ..SetupPlan::default() })
     }
@@ -231,7 +237,7 @@ fn a_failure_is_on_its_part_and_try_again_does_it() {
     let again = StartAct::Again(PartId { step: "nets".into(), id: "knots".into() });
     assert_eq!(page(&ui, root).focus(), Some(&again));
     let offered = page(&ui, root).lines().concat();
-    assert!(!offered.iter().any(|a| matches!(a, StartAct::Leave(_) | StartAct::TakeBack(_))), "{offered:?}");
+    assert!(!offered.contains(&StartAct::Leave(PartId { step: "nets".into(), id: "knots".into() })), "it may not wait: {offered:?}");
     enter(&mut ui);
     until(&mut ui, root, |m| m.play && m.run.is_none());
     let offered = page(&ui, root).lines().concat();
@@ -343,4 +349,29 @@ fn a_profile_that_does_not_read_is_told_and_never_written() {
     let model = &page(&ui, root).model;
     assert!(model.trouble.is_some() && model.mods.changed && ended(&ui).is_empty());
     assert_eq!(fs::read_to_string(harbour.profile()).unwrap(), "enabled = [oh no");
+}
+
+#[test]
+fn a_part_is_left_for_later_while_the_work_runs_and_taken_back_at_the_next_start() {
+    let harbour = Harbour::new();
+    harbour.slow.store(true, SeqCst);
+    let (mut ui, root) = harbour.open("game");
+    until(&mut ui, root, |m| !m.busy);
+    enter(&mut ui);
+    until(&mut ui, root, |m| m.run.is_some() && m.parts[0].state == PartState::Running);
+    press(&mut ui, root, &StartAct::Details);
+    let tar = PartId { step: "nets".into(), id: "tar".into() };
+    press(&mut ui, root, &StartAct::Leave(tar.clone()));
+    assert_eq!(states(&ui, root), [PartState::Running, PartState::Left]);
+    harbour.slow.store(false, SeqCst);
+    until(&mut ui, root, |m| m.play && m.run.is_none());
+    drop(ui);
+    let (mut ui, root) = harbour.open("game");
+    until(&mut ui, root, |m| m.play && !m.busy);
+    assert_eq!((states(&ui, root), page(&ui, root).focus()), (vec![PartState::Ready, PartState::Left], Some(&StartAct::Play)));
+    press(&mut ui, root, &StartAct::Details);
+    press(&mut ui, root, &StartAct::TakeBack(tar));
+    press(&mut ui, root, &StartAct::Prepare);
+    until(&mut ui, root, |m| m.play && m.run.is_none() && m.parts[1].state == PartState::Ready);
+    assert_eq!(harbour.runs.load(SeqCst), 2);
 }

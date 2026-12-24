@@ -49,3 +49,42 @@ fn every_work_and_every_step_of_a_bake_has_one_part_in_the_record() {
         assert_eq!(owners(|p| &p.steps, &failure.step) + owners(|p| &p.work, &failure.step), 1, "{failure:?}");
     }
 }
+
+/// The made-up game has no land, so the bake ends with an error and stamps no finish whatever is left: that a bake with something left
+/// never does is `Finishing::end`'s flag, and here that neither the fingerprint nor an old product goes.
+#[test]
+fn what_is_left_keeps_its_old_products_and_the_bake_is_not_called_whole_until_it_is_taken_back() {
+    use mw_bake::early::steps_of;
+    let machine = Machine::new();
+    let install = MorrowindInstall::open(machine.at("game")).unwrap();
+    let (store, profile) = (Store::open(machine.at("bake")).unwrap(), mw_bake::profile_name(&install));
+    let works = ["far", "map", "rocks", "water"].map(str::to_owned);
+    // Each step's part in the record is the one that has its work.
+    for (work, step) in works.iter().flat_map(|w| left_steps(std::slice::from_ref(w)).into_iter().map(move |s| (w, s))) {
+        assert!(shipped_parts().iter().any(|p| p.can_wait && p.work.contains(work) && p.steps.iter().any(|s| s == step)), "{work}: {step}");
+    }
+    assert_eq!(left_steps(&works).len(), mw_bake::early::LATER.len() + 1);
+    let old = |step: &str| (sf_bake::ProductKey::new(step, "old"), store.put(step.as_bytes(), false).unwrap());
+    let before = sf_bake::Manifest { products: left_steps(&works).into_iter().map(old).collect() };
+    store.save_manifest(&profile, &before).unwrap();
+    let bake = |left: &[String]| {
+        let progress = Progress::default();
+        assert!(progress.leave(left));
+        let ended = run(&install, Some(machine.at("bake")), &sf_tunables::Tunables::default(), false, |_| sf_terrain::LayerCap::default(), &progress);
+        assert!(ended.unwrap_err().to_string().contains("static scene not baked"));
+        assert_eq!(progress.passed_by(), left);
+        store.load_manifest(&profile).unwrap()
+    };
+    let content = || sf_bake::Digest(crate::mods::profile_identity().unwrap().fingerprint);
+    let now = bake(&works);
+    assert!(before.products.iter().all(|(key, digest)| now.products.get(key) == Some(digest) && store.verify(digest).unwrap()));
+    assert_ne!(store.profile_fingerprint(&profile), Some(content()));
+    assert!(store.ended_without(&profile, &content()) && !store.has_finish(&profile));
+    // One alone: the others are made, and only its old ones stay.
+    let now = bake(&works[1..2]);
+    let kept: BTreeSet<&str> = now.products.keys().filter(|k| k.subject == "old").map(|k| k.step.as_str()).collect();
+    assert_eq!(kept, steps_of("map").iter().copied().collect());
+    let now = bake(&[]);
+    assert!(now.products.keys().all(|k| k.subject != "old"), "taken back: the bake's own list");
+    assert_eq!(store.profile_fingerprint(&profile), Some(content()));
+}

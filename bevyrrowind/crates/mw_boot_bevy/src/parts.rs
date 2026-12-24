@@ -24,6 +24,11 @@ impl Telling<'_> {
         done
     }
 
+    /// As [`Self::during`], unless `id` is left for later: then nothing ([`Progress::wants`]).
+    pub fn unless_left<T>(&self, id: &str, work: impl FnOnce() -> T) -> Option<T> {
+        self.progress.wants(id).then(|| self.during(id, work))
+    }
+
     /// `failures` of work `id`, each on its step, by what it could not be made from ([`cause`]). Where the baker has no such step (what a step would have read did not open), on the work.
     pub fn failed<'f, E: Display + 'f>(&self, id: &str, failures: impl IntoIterator<Item = (&'f ProductKey, &'f E)>) {
         let steps = self.baker.step_ids();

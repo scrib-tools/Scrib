@@ -31,6 +31,17 @@ pub const LATER: &[&str] = &[
     sf_water::solids::STEP,
 ];
 
+/// The steps of [`LATER`] that `work` makes, by the name the bake asks for it; none for another work.
+#[must_use]
+pub fn steps_of(work: &str) -> &'static [&'static str] {
+    match work {
+        "far" => &LATER[..8],
+        "map" => &LATER[8..12],
+        "water" => &LATER[12..],
+        _ => &[],
+    }
+}
+
 /// Whether `manifest` has what the game refuses to open without (`mw_exterior_bevy` `exterior::build`).
 #[must_use]
 pub fn opens(store: &Store, manifest: &Manifest) -> bool {

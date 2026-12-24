@@ -3,7 +3,7 @@
 //!
 //! - A folder that is wanted, and "Add mods", open the folder page of the setup screen over the start page, in the screen [`FOLDER_SCREEN`].
 //! - **Save** writes the profile, then everything is checked again. **Save and play** prepares first when that finds work.
-//! - Play decides nothing for later starts: what failed or is missing is on the page again the next time.
+//! - Play decides nothing for later starts: what failed or is missing is on the page again the next time. **Leave for later** does.
 //!
 //! A host inserts [`StartDriver`], opens a screen with [`crate::StartPage`] and waits for the message.
 
@@ -94,8 +94,8 @@ impl StartDriver {
                 run.stop();
                 self.then_play = false;
             }
-            // Not offered (`StartPageModel::part_by_part`).
-            StartIntent::LeaveForLater(_) | StartIntent::TakeBack(_) => {}
+            StartIntent::LeaveForLater(part) => _ = run.leave(&part.step, &part.id),
+            StartIntent::TakeBack(part) => _ = run.take_back(&part.step, &part.id),
             intent => self.answer_mods(intent, labels),
         }
         None

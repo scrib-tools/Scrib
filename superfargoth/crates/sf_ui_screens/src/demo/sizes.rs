@@ -598,6 +598,7 @@ fn start(w: &mut World, long: bool, run: bool, pressed: &[StartAct]) -> Entity {
         label: name(long, i, ["Knots", "Floats", "Lamps", "Ropes", "Tar"][i]),
         without: name(long, i + 1, "the lamps on the quay"),
         can_wait: i > 1,
+        can_leave: false,
         state,
         seconds: (state != PartState::Missing).then_some(4000.0 * f64::from(u8::try_from(i).unwrap_or(0))),
         stock: (state != PartState::Missing).then_some(Stock { count: 12, bytes: 700_000_000 * (i as u64 + 1) }),

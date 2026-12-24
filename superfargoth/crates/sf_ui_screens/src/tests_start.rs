@@ -13,7 +13,7 @@ struct Asked(Vec<StartIntent>);
 
 fn part(id: &str, state: PartState) -> PartNow {
     let label = id[..1].to_uppercase() + &id[1..];
-    PartNow { step: "nets".into(), id: id.into(), label, can_wait: matches!(id, "lamps" | "tar"), without: format!("the {id}"), state, ..PartNow::default() }
+    PartNow { step: "nets".into(), id: id.into(), label, can_wait: matches!(id, "lamps" | "tar"), can_leave: matches!(id, "lamps" | "tar") && !matches!(state, PartState::Ready | PartState::Running | PartState::Left), without: format!("the {id}"), state, ..PartNow::default() }
 }
 
 fn of(id: &str) -> PartId {
@@ -201,7 +201,7 @@ fn each_state_of_a_part_has_its_row() {
     });
     assert_eq!(row(&mut ui, root, "tar"), ["Tar", "Running"], "no buttons while work runs");
     assert_eq!(row(&mut ui, root, "buoys"), ["Buoys", "Waiting"]);
-    assert_eq!(page(&ui, root).lines(), [[StartAct::Back, StartAct::Cancel]]);
+    assert_eq!(page(&ui, root).lines(), [vec![StartAct::Back, StartAct::Cancel], vec![StartAct::TakeBack(of("lamps"))]], "what is left can be taken back while the rest runs");
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn a_part_is_left_for_later_and_taken_back_on_its_row() {
     }
     focused(&ui, root, &StartAct::Leave(of("lamps")));
     enter(&mut ui);
-    change(&mut ui, root, |m| m.parts[1].state = PartState::Left);
+    change(&mut ui, root, |m| (m.parts[1].state, m.parts[1].can_leave) = (PartState::Left, false));
     focused(&ui, root, &StartAct::TakeBack(of("lamps")));
     enter(&mut ui);
     press(&mut ui, KeyCode::ArrowUp);

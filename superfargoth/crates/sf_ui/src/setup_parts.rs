@@ -22,7 +22,8 @@ pub struct SetupPartDef {
     /// The kinds of product it owns, as the host's store names them: its size is theirs, and so are its failures.
     #[serde(default)]
     pub steps: Vec<String>,
-    /// The game starts without it.
+    /// The game starts without it, so the player may leave it for later. Its verb asks [`crate::progress::Progress::wants`] for each of its
+    /// `work` and answers [`crate::setup::SetupCheck::DoneButLeft`] once it went without some.
     #[serde(default)]
     pub can_wait: bool,
     /// What the game lacks without it.
@@ -50,6 +51,9 @@ pub struct PartKept {
     pub made_from: Option<String>,
     /// What went wrong the last time.
     pub failures: Vec<WorkFailure>,
+    /// The player left it for later ([`crate::setup::SetupRun::leave`]): no run makes it until it is taken back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
 }
 
 /// How a part stands.
@@ -64,7 +68,7 @@ pub enum PartState {
     Waiting,
     Running,
     Ready,
-    /// The player left it for later. A page can show it; no [`crate::setup::SetupRun`] gives it yet.
+    /// The player left it for later. What an earlier run made of it stays.
     Left,
     /// [`PartNow::failures`] says why.
     Failed,
@@ -80,8 +84,10 @@ pub struct PartNow {
     pub label: String,
     pub without: String,
     pub can_wait: bool,
+    /// It can be left for later now ([`crate::setup::SetupRun::leave`]).
+    pub can_leave: bool,
     pub state: PartState,
-    /// Of the run under way once it has begun there, else of the last one.
+    /// Of the run under way once it has begun there, else of the last one; none for a part that is left.
     pub seconds: Option<f64>,
     /// None: the host does not say.
     pub stock: Option<Stock>,

@@ -75,6 +75,11 @@ impl Machine {
                 made.products.insert(ProductKey::new(step, &subject), store.put(subject.as_bytes(), false)?);
             }
             let profile = mw_bake::profile_name(install);
+            if !progress.wants("map") {
+                store.save_without(&profile, &made, mw_bake::early::steps_of("map"), &Digest(fingerprint))?;
+                return Ok(());
+            }
+            progress.begin_work("map");
             store.save_manifest(&profile, &made)?;
             store.save_profile_fingerprint(&profile, &Digest(fingerprint))?;
             fault.map_or(Ok(()), |fault| Err(fault.into()))
@@ -356,4 +361,22 @@ fn measure_the_start_pages_switch() {
     let start = Instant::now();
     let on = start_page_on(&[]);
     println!("start page: {on}, read in {:?}", start.elapsed());
+}
+
+#[test]
+fn a_part_left_for_later_is_known_to_the_next_start_which_plays_and_makes_it_once_taken_back() {
+    let machine = Machine::new();
+    let map = |run: &SetupRun| run.parts().into_iter().find(|p| p.id == "map").unwrap().state;
+    let mut run = machine.start("game");
+    assert!(run.leave("world", "map") && !run.leave("world", "ground"));
+    run.prepare();
+    // The made-up bake tells of no other part's work, so those are asked for again; the store itself says what it is.
+    settled(&mut run);
+    let run = machine.start("game");
+    assert_eq!(map(&run), PartState::Left);
+    assert!(matches!(run.state(), SetupState::Ready { without: true, .. }), "{:?}", run.state());
+    let mut run = machine.start("game");
+    assert!(run.take_back("world", "map"));
+    run.prepare();
+    assert_eq!((settled(&mut run), map(&run)), (DONE, PartState::Ready));
 }

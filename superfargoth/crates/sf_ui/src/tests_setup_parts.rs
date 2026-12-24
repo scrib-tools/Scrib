@@ -120,6 +120,7 @@ fn the_parts_of_the_records_are_listed_with_what_they_own() {
         label: "Sails".into(),
         without: "The boats row.".into(),
         can_wait: true,
+        can_leave: true,
         state: ToCheck,
         stock: Some(Stock { count: 2, bytes: 100 }),
         ..PartNow::default()
@@ -207,4 +208,112 @@ fn a_part_counts_what_runs_at_the_same_time_once() {
     progress.end_work("cut");
     let cut = WorkTime { cut: true, ..time("cut", 2.0, Some(9.0)) };
     assert_eq!(progress.works(), (vec![cut, time("sew", 9.0, None)], 9.0));
+}
+
+/// A yard whose verb asks before each work and says what it went without. `gone`: what of its work was left the last time.
+fn left_yard(dir: &TempDir, wood: &Arc<AtomicU32>, hold: &Arc<AtomicBool>) -> SetupRun {
+    let mut db = RecordDb::new();
+    crate::register_kinds(&mut db).unwrap();
+    let source = db.add_source("harbour", &[]);
+    let steps = PARTS.replace("label: \"Gear\", weight: 4", "label: \"Gear\", weight: 4, holds: {\"cut\": 1, \"sew\": 1, \"knot\": 3}");
+    assert!(apply_record_file(&mut db, source, &format!("[{steps}]"), RecordFormat::Ron).unwrap().errors.is_empty());
+    let file = dir.path().join("made");
+    let (made, now, content, hold) = (file.clone(), wood.clone(), wood.clone(), hold.clone());
+    let check = move |_: &_| match fs::read_to_string(&file).unwrap_or_default().split_once(' ') {
+        Some((wood, rest)) if wood == now.load(SeqCst).to_string() => if rest.is_empty() { SetupCheck::Done } else { SetupCheck::DoneButLeft },
+        Some(_) => SetupCheck::Changed { usable: true },
+        None => SetupCheck::Missing,
+    };
+    let wood = wood.clone();
+    let action = move |_: &_, progress: &Progress| {
+        progress.begin("hulls", 0);
+        while hold.load(SeqCst) {
+            std::thread::yield_now();
+        }
+        progress.begin("gear", 0);
+        for work in ["cut", "sew", "knot"] {
+            if progress.wants(work) {
+                progress.begin_work(work);
+                progress.end_work(work);
+            }
+        }
+        fs::write(&made, format!("{} {}", wood.load(SeqCst), progress.passed_by().join(","))).unwrap();
+        Ok(())
+    };
+    let verbs = SetupVerbs::default().with("fit", check, action).made_from("fit", move |_| Some(content.load(SeqCst).to_string()));
+    SetupRun::start(SetupPlan { steps: setup_steps(&db), verbs, choices: Some(dir.path().join("setup.ron")), ..SetupPlan::default() })
+}
+
+use PartState::{Left, Waiting};
+
+#[test]
+fn a_part_left_before_the_work_stays_left_over_a_restart_and_is_made_once_taken_back() {
+    let (dir, wood, hold) = (TempDir::new().unwrap(), Arc::<AtomicU32>::default(), Arc::<AtomicBool>::default());
+    let start = || left_yard(&dir, &wood, &hold);
+    let mut run = start();
+    assert!(!run.leave("fleet", "hulls") && !run.leave("fleet", "moat") && !run.leave("moor", "sails"), "it may not wait, or is not there");
+    assert!(run.leave("fleet", "sails") && !run.leave("fleet", "sails"));
+    assert!(matches!(start().state(), SetupState::Ready { without: false, .. }), "nothing is there yet");
+    worked(&mut run);
+    let finished = SetupState::Finished { complete: false };
+    assert_eq!((states(&run), run.state()), (vec![Ready, Left, Ready], &finished));
+    let mut run = start();
+    assert_eq!((states(&run), run.state()), (vec![Ready, Left, Ready], &finished), "the next start knows it");
+    run.prepare_open();
+    assert_eq!(run.state(), &finished, "what is left is no work");
+    // Other wood: the rest is to do, the sails stay left.
+    wood.store(3, SeqCst);
+    let mut run = start();
+    assert_eq!((states(&run), matches!(run.state(), SetupState::Ready { without: true, .. })), (vec![ToCheck, Left, ToCheck], true));
+    worked(&mut run);
+    assert!(run.take_back("fleet", "sails") && !run.take_back("fleet", "sails"));
+    assert!(matches!(start().state(), SetupState::Ready { without: true, .. }), "taken back is remembered too");
+    assert_eq!(states(&run), [Ready, ToCheck, Ready]);
+    worked(&mut run);
+    assert_eq!((states(&run), start().state()), (vec![Ready; 3], &SetupState::Finished { complete: true }));
+}
+
+#[test]
+fn while_it_runs_a_part_can_be_left_and_taken_back_until_its_work_begins() {
+    let (dir, wood, hold) = (TempDir::new().unwrap(), Arc::<AtomicU32>::default(), Arc::new(AtomicBool::new(true)));
+    let mut run = left_yard(&dir, &wood, &hold);
+    run.prepare();
+    until(&mut run, |run| states(run)[0] == Running);
+    assert_eq!(states(&run), [Running, Waiting, Waiting]);
+    assert!(run.leave("fleet", "sails") && run.leave("fleet", "nets") && run.take_back("fleet", "nets"));
+    assert_eq!(states(&run), [Running, Left, Waiting]);
+    assert_eq!(run.weights(), [("fleet/hulls".to_owned(), 1.0), ("fleet/gear".to_owned(), 3.0)], "the bar counts without them");
+    hold.store(false, SeqCst);
+    until(&mut run, |run| matches!(run.state(), SetupState::Finished { .. }));
+    assert_eq!(states(&run), [Ready, Left, Ready]);
+    // The answer to the worker holds.
+    let (progress, both) = (Progress::default(), ["cut".to_owned(), "sew".to_owned()]);
+    assert!(progress.wants("cut") && !progress.leave(&both) && progress.wants("sew"), "one began, so neither is left");
+    let progress = Progress::default();
+    assert!(progress.leave(&both) && !progress.wants("cut"));
+    progress.take_back(&both);
+    assert_eq!((progress.wants("sew"), progress.passed_by()), (true, vec!["cut".to_owned()]), "too late for the first");
+}
+
+#[test]
+fn a_wrong_entry_in_the_choices_is_told_and_leaves_nothing() {
+    let (dir, wood, hold) = (TempDir::new().unwrap(), Arc::<AtomicU32>::default(), Arc::<AtomicBool>::default());
+    let file = dir.path().join("setup.ron");
+    fs::write(&file, r#"(parts: {"fleet": {"hulls": (left: true), "moat": (left: true), "nets": (left: true)}, "moor": {"x": (left: true)}})"#).unwrap();
+    let mut run = left_yard(&dir, &wood, &hold);
+    assert_eq!((states(&run), run.take_issues().len()), (vec![Missing, Missing, Left], 3));
+    fs::write(&file, r#"(parts: {"fleet": {"nets": (left: "often")}})"#).unwrap();
+    let mut run = left_yard(&dir, &wood, &hold);
+    assert_eq!((states(&run), run.take_issues().len()), (vec![Missing; 3], 1), "a file that does not read is told");
+}
+
+#[test]
+fn leaving_the_part_a_run_failed_on_ends_the_matter() {
+    let (dir, yard) = (TempDir::new().unwrap(), Yard::default());
+    yard.how.store(2, SeqCst);
+    let mut run = yard.start(&dir, PARTS);
+    worked(&mut run);
+    assert!(matches!(run.state(), SetupState::Failed { usable: false, .. }), "nothing to start with, so leaving does not hide it");
+    assert!(run.leave("fleet", "nets"));
+    assert!(matches!(run.state(), SetupState::Ready { without: false, .. }), "{:?}", run.state());
 }

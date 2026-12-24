@@ -60,7 +60,7 @@ pub struct StartPageModel {
     pub trouble: Option<String>,
     pub run: Option<StartRun>,
     pub parts: Vec<PartNow>,
-    /// The host can prepare one ready part again and leave one for later: only then are they offered. A failed part's "Try again" always is.
+    /// The host can prepare one ready part again: only then is it offered. A failed part's "Try again" always is.
     pub part_by_part: bool,
     pub mods: StartMods,
 }
@@ -194,13 +194,12 @@ impl StartPageModel {
     /// The buttons of `part`'s row.
     pub(crate) fn part_acts(&self, part: &PartNow) -> Vec<StartAct> {
         let id = PartId::of(part);
-        if self.run.is_some() {
-            return Vec::new();
-        }
-        let one = self.part_by_part;
-        let again = (part.state == PartState::Failed || one && matches!(part.state, PartState::Ready | PartState::ToCheck)).then(|| StartAct::Again(id.clone()));
-        let leave = (one && part.can_wait && matches!(part.state, PartState::Missing | PartState::ToCheck | PartState::Failed)).then(|| StartAct::Leave(id.clone()));
-        let take_back = (one && part.state == PartState::Left).then_some(StartAct::TakeBack(id));
+        // What the work under way has not begun can still be left, and taken back.
+        let (one, still) = (self.part_by_part, self.run.is_none());
+        let again = still && (part.state == PartState::Failed || one && matches!(part.state, PartState::Ready | PartState::ToCheck));
+        let again = again.then(|| StartAct::Again(id.clone()));
+        let leave = part.can_leave.then(|| StartAct::Leave(id.clone()));
+        let take_back = (part.state == PartState::Left).then_some(StartAct::TakeBack(id));
         [again, leave, take_back].into_iter().flatten().collect()
     }
 
@@ -208,6 +207,7 @@ impl StartPageModel {
         match act {
             StartAct::Quit | StartAct::Back | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) => false,
             StartAct::Cancel => self.run.is_some_and(|r| r.stopping),
+            StartAct::Leave(_) | StartAct::TakeBack(_) => self.busy || self.run.is_some_and(|r| r.stopping),
             // The mods stay as the work under way found them.
             _ if self.busy || self.run.is_some() => true,
             StartAct::AddMods | StartAct::Undo | StartAct::Save | StartAct::SaveAndPlay | StartAct::Switch(_) | StartAct::Up(_) | StartAct::Down(_) if self.mods.locked => true,

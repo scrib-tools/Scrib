@@ -35,7 +35,8 @@
         (id: "content", label: "setup-stage-content", weight: 10),
         (id: "models", label: "setup-stage-models", weight: 200),
         (id: "places", label: "setup-stage-places", weight: 350),
-        (id: "distance", label: "setup-stage-distance", weight: 150),
+        // `holds`: the work in it that can be left; without some of it the stage weighs what the rest comes to.
+        (id: "distance", label: "setup-stage-distance", weight: 150, holds: {"far": 150, "rocks": 10, "map": 70, "water": 70}),
         (id: "finish", label: "setup-stage-finish", weight: 5),
       ],
       // What the start page lists, in the order they begin. `work`: a stage, or work the bake names beside others (bake.rs,

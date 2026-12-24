@@ -209,7 +209,11 @@ fn compare(folders: &Folders, before: Found, found: &mut Found, cache: Option<Pa
             }
         }
     }
-    if found.fingerprint == Some(made_for.0) { SetupCheck::Done } else { SetupCheck::Changed { usable: true } }
+    match found.fingerprint {
+        Some(now) if now == made_for.0 => SetupCheck::Done,
+        Some(now) if store.ended_without(&mw_bake::profile_name(&install), &Digest(now)) => SetupCheck::DoneButLeft,
+        _ => SetupCheck::Changed { usable: true },
+    }
 }
 
 /// What there is of each step's products for the folder. The content is not read: only the profile's name and its manifest.

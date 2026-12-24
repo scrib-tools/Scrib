@@ -273,7 +273,7 @@ pub fn run(
         // Far field (far-field.md): L1-L3 proxies and impostors over the exterior. It drops the shared decoded models at its
         // end: the other chain has none.
         Chain::new("far", &[], || {
-            tell.during("far", || {
+            tell.unless_left("far", || {
                 let made = mw_bake::far::bake_far(&mut baker.clone(), &db, &ext);
                 tell.failed("far", made.failures());
                 let _ = far.set(made);
@@ -282,7 +282,7 @@ pub fn run(
         // The one chain here that prints, as it goes.
         Chain::new("rocks, map, water", &[], || {
             // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
-            tell.during("rocks", || {
+            tell.unless_left("rocks", || {
                 let made = bake_rock_libraries(&mut baker.clone());
                 tell.failed("rocks", made.failures());
                 let _ = rocks.set(made);
@@ -293,7 +293,7 @@ pub fn run(
             // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
             // cannot bake is reported, never a failed bake (the game starts without one).
             let view = mw_bake::map::ProductView { store: store.clone(), manifest: manifest.clone() };
-            let map = tell.during("map", || map_part(&db, &view, &store, inputs.clone(), None, &mut finishing.left, progress));
+            let map = tell.unless_left("map", || map_part(&db, &view, &store, inputs.clone(), None, &mut finishing.left, progress)).flatten();
             if let Some(m) = &map {
                 manifest.merge(m);
             }
@@ -302,7 +302,7 @@ pub fn run(
             }
             // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
             // store for the game.
-            tell.during("water", || {
+            tell.unless_left("water", || {
                 let waters = Instant::now();
                 let mut baker = baker.clone();
                 mw_bake::water::register(&mut baker, &db, nav.world.clone());
@@ -336,7 +336,10 @@ pub fn run(
     #[cfg(test)]
     tests::saw_steps(&baker);
     phase("finish", 0, false)?;
-    let (far, rocks) = (ended(far), ended(rocks));
+    // What the player left for later: its old products stay listed, and nothing says that the bake is whole.
+    let left_out = progress.passed_by();
+    let without = |work: &str| left_out.iter().any(|w| w == work);
+    let (far, rocks) = (ended_or_left(far, without("far")), ended_or_left(rocks, without("rocks")));
     // What failed without failing the bake: a step's refusal comes again with the same inputs, the disk's may not.
     finishing.left.products(&baker);
     let refused: Vec<String> = baker.failures().into_iter().filter(|(k, _)| k.step == sf_water::solids::STEP).map(|(k, _)| format!("{}: ", k.subject)).collect();
@@ -347,8 +350,13 @@ pub fn run(
     manifest.merge(&baker.manifest());
     let save = Instant::now();
     inputs.save()?;
-    store.save_manifest(&profile, &manifest)?;
-    store.save_profile_fingerprint(&profile, &fingerprint)?;
+    if left_out.is_empty() {
+        store.save_manifest(&profile, &manifest)?;
+        store.save_profile_fingerprint(&profile, &fingerprint)?;
+    } else {
+        let kept = store.save_without(&profile, &manifest, &left_steps(&left_out), &fingerprint)?;
+        println!("left for later: {}; {kept} older products stay listed for it", left_out.join(", "));
+    }
     let saved = save.elapsed();
 
     let analyze = Instant::now();
@@ -385,7 +393,10 @@ pub fn run(
     for (key, error) in exterior.failures.iter().take(10) {
         eprintln!("  failed: {key}: {error}");
     }
-    println!("far field: {} products in {:.2?}", far.products.len(), far.elapsed);
+    match &far {
+        Some(far) => println!("far field: {} products in {:.2?}", far.products.len(), far.elapsed),
+        None => println!("far field: left for later"),
+    }
     let blend_far = mw_bake::far::blended_proxy_summary(&manifest, &store);
     println!(
         "blended far proxies (B5): {} FAR_PROXY activators; L1 {} nodes ({} tris), L2 {} nodes ({} tris)",
@@ -396,7 +407,7 @@ pub fn run(
         blend_far.l2_triangles,
     );
     print_rest_cooks(&manifest, &store, &models);
-    let far_failures: Vec<_> = far.failures().collect();
+    let far_failures: Vec<_> = far.iter().flat_map(sf_bake::BakeReport::failures).collect();
     for (key, error) in far_failures.iter().take(10) {
         eprintln!("  failed: {key}: {error}");
     }
@@ -447,13 +458,11 @@ pub fn run(
         ),
         Err(e) => eprintln!("pipeline.catalog: not baked: {e}"),
     }
-    println!(
-        "rock libraries: {} classes in {:.2?}, {} failed",
-        rocks.products.len(),
-        rocks.elapsed,
-        rocks.failures().count()
-    );
-    let rocks_failed = print_failures(&rocks);
+    match &rocks {
+        Some(rocks) => println!("rock libraries: {} classes in {:.2?}, {} failed", rocks.products.len(), rocks.elapsed, rocks.failures().count()),
+        None => println!("rock libraries: left for later"),
+    }
+    let rocks_failed = rocks.as_ref().map_or(0, print_failures);
     print!("{nav}");
     for (key, error) in nav.failures.iter().take(10) {
         eprintln!("  failed: {key}: {error}");
@@ -529,7 +538,7 @@ pub fn run(
         errors.push(format!("{} legacy script products failed to translate or compile", scripts.errors()));
     }
     // The very last act: from here the next bake may find nothing to do.
-    finishing.end(!errors.is_empty())?;
+    finishing.end(!errors.is_empty() || !left_out.is_empty())?;
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ").into()) }
 }
 
@@ -685,6 +694,17 @@ struct Actors {
 /// What a chain put into its cell.
 fn ended<T>(cell: OnceLock<T>) -> T {
     cell.into_inner().expect("every chain ended, or its panic went on")
+}
+
+/// As [`ended`]; none for work that was left.
+fn ended_or_left<T>(cell: OnceLock<T>, left: bool) -> Option<T> {
+    if left { None } else { Some(ended(cell)) }
+}
+
+/// The steps of the `works` that were left ([`mw_bake::early::steps_of`]), the rocks' too.
+fn left_steps(works: &[String]) -> Vec<&'static str> {
+    let of = |work: &String| if work == "rocks" { &[sf_rockgen::bake::LIBRARY_STEP][..] } else { mw_bake::early::steps_of(work) };
+    works.iter().flat_map(of).copied().collect()
 }
 
 /// Actor animation, then creature bodies cooked for their rig (`mesh.rig`,

@@ -15,10 +15,9 @@
 - The test scene: `cargo run -p sf_ui_screens --example start_page` (Insert: six states). Check UI-START.
 
 **Next, in this order** (points 1 and 5, the game's parts and the switch, are done):
-3. **Leave for later.** Only what lies behind `mw_bake::early::may_start` can wait: far, rocks, map, water (`early::LATER`). `run` in `mw_boot_bevy/src/bake.rs` skips those chains; `ended()`
-   panics on an empty cell, so their results become optional. `save_early` already lists the old products; the end must keep them and write neither the finish nor the fingerprint. The parts
-   before that point are prepared together. Nothing sets `PartState::Left` yet;
-   `StartPageModel::part_by_part` offers the buttons, `StartDriver::answer` ignores them.
+3. **Leave for later: built, tested over made-up games, nobody has seen it.** `SetupRun::leave` / `take_back` (`sf_ui/src/setup/parts.rs`), kept in `setup.ron` (`parts`, `left: true`); `Progress::wants`
+   is asked right before each work; the bake ends by `Store::save_without`. Try: the example's Details, or `--setup page`. Tests: `-p sf_ui setup_parts`, `-p mw_boot_bevy --lib bake::tests`.
+   Open: a finish stamp after "take back" is untested (the empty game has no land, so its bake always fails); a review.
 4. **Prepare again** for one part: `Store::verify` its products, drop the broken ones, then 3. Today a damaged file is not noticed.
    3 and 4 can destroy data: tests on a made-up store, then one review.
 5. The texts `setup-*` by row 3 of the order.

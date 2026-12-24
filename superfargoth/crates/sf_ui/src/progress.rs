@@ -4,6 +4,9 @@
 //!
 //! Beside the stages, which follow each other, a worker may name the work that runs side by side ([`Progress::begin_work`]) and what
 //! failed without ending it ([`Progress::failed`]); the parts of a page are made of those (`setup_parts.rs`).
+//!
+//! Work may be left for later while the worker runs ([`Progress::leave`]). A worker that has such work asks right before it begins
+//! ([`Progress::wants`]) and says at its end what it went without ([`Progress::passed_by`]).
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -123,6 +126,12 @@ struct Stages {
     finished: Vec<StageDone>,
     works: Vec<WorkTime>,
     failures: Vec<WorkFailure>,
+    /// Not wanted now.
+    left: BTreeSet<String>,
+    /// The worker asked for it and goes, or went, about it.
+    taken: BTreeSet<String>,
+    /// The worker asked for it and goes without.
+    passed: BTreeSet<String>,
 }
 
 struct Shared {
@@ -206,7 +215,43 @@ impl Progress {
     pub fn begin_work(&self, id: &str) {
         self.end_work(id);
         let began = (self.0.clock)().as_secs_f64();
-        self.stages().works.push(WorkTime { id: id.to_owned(), began, ended: None, cut: false });
+        let mut stages = self.stages();
+        stages.taken.insert(id.to_owned());
+        stages.works.push(WorkTime { id: id.to_owned(), began, ended: None, cut: false });
+    }
+
+    /// Whether work `id`, whose turn it is, is to be done. The answer holds: after a yes it can no longer be left, after a no this worker
+    /// goes without it, though it may be taken back.
+    #[must_use]
+    pub fn wants(&self, id: &str) -> bool {
+        let mut stages = self.stages();
+        let wanted = !stages.left.contains(id);
+        if wanted { &mut stages.taken } else { &mut stages.passed }.insert(id.to_owned());
+        wanted
+    }
+
+    /// The work the worker went without ([`Self::wants`]).
+    #[must_use]
+    pub fn passed_by(&self) -> Vec<String> {
+        self.stages().passed.iter().cloned().collect()
+    }
+
+    /// Leaves `works` for later, together or, when any of them has begun, not at all: whether they are left.
+    pub fn leave<'a>(&self, works: impl IntoIterator<Item = &'a String> + Clone) -> bool {
+        let mut stages = self.stages();
+        let free = !works.clone().into_iter().any(|id| stages.taken.contains(id));
+        if free {
+            stages.left.extend(works.into_iter().cloned());
+        }
+        free
+    }
+
+    /// `works` are wanted again. What the worker has already passed by it does not come back to.
+    pub fn take_back<'a>(&self, works: impl IntoIterator<Item = &'a String>) {
+        let mut stages = self.stages();
+        for id in works {
+            stages.left.remove(id);
+        }
     }
 
     /// Work `id` ends.
@@ -313,8 +358,15 @@ pub struct Estimator {
 impl Estimator {
     #[must_use]
     pub fn new(stages: impl IntoIterator<Item = (String, f32)>, rules: EstimateRules) -> Self {
+        let mut new = Self { stages: Vec::new(), rules, shown: 0.0 };
+        new.weigh(stages);
+        new
+    }
+
+    /// The stages cost something else from now on; the bar never goes back for it.
+    pub fn weigh(&mut self, stages: impl IntoIterator<Item = (String, f32)>) {
         let sane = |w: f32| if w.is_finite() { f64::from(w.max(0.0)) } else { 0.0 };
-        Self { stages: stages.into_iter().map(|(id, w)| (id, sane(w))).collect(), rules, shown: 0.0 }
+        self.stages = stages.into_iter().map(|(id, w)| (id, sane(w))).collect();
     }
 
     pub fn update(&mut self, now: &ProgressSnapshot) -> Estimate {

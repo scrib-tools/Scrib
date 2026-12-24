@@ -351,12 +351,14 @@ impl Harbour {
             StartIntent::PrepareAgain(id) => self.prepare(|_, def| def.id == id.id),
             StartIntent::LeaveForLater(id) => {
                 if let Some(part) = self.part(&id) {
-                    (part.before, part.state) = (part.state, PartState::Left);
+                    let was = if part.state == PartState::Waiting { part.before } else { part.state };
+                    (part.before, part.state, part.in_run) = (was, PartState::Left, false);
                 }
             }
             StartIntent::TakeBack(id) => {
+                let running = self.run.is_some();
                 if let Some(part) = self.part(&id) {
-                    part.state = part.before;
+                    (part.state, part.in_run) = (if running { PartState::Waiting } else { part.before }, running);
                 }
             }
             StartIntent::AddMods => {
@@ -412,6 +414,7 @@ impl Harbour {
                 label: def.label.clone(),
                 without: def.without.clone(),
                 can_wait: def.can_wait,
+                can_leave: def.can_wait && matches!(p.state, PartState::Missing | PartState::ToCheck | PartState::Failed | PartState::Waiting),
                 state: p.state,
                 seconds,
                 stock: matches!(p.state, PartState::Ready | PartState::ToCheck).then_some(Stock { count: 1, bytes: def.megabytes << 20 }),

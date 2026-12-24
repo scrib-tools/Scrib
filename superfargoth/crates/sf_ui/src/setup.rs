@@ -15,7 +15,7 @@ use sf_records::{RecordDb, RecordError};
 use crate::own_file::{self, OwnFileError};
 use crate::progress::{EstimateRules, Estimator, Progress, StageDone, WorkTime, minutes_shown};
 use crate::setup_folders::find_in;
-use crate::setup_parts::{PartKept, SetupPartDef, Stocks};
+use crate::setup_parts::{PartKept, PartState, SetupPartDef, Stocks};
 
 mod parts;
 
@@ -96,6 +96,10 @@ pub struct SetupStage {
     pub label: String,
     /// What it costs beside the others, about its seconds on a usual machine.
     pub weight: f32,
+    /// Work that runs inside it and may be left for later, with what each costs: without some the stage costs what the others come to, at
+    /// most its `weight`.
+    #[serde(default)]
+    pub holds: BTreeMap<String, f32>,
 }
 
 /// A step with its record's id.
@@ -132,6 +136,9 @@ impl Folders {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupCheck {
     Done,
+    /// Done for what is there now, but for the work a run was told to leave ([`Progress::passed_by`]). Which that was is kept with the parts, by
+    /// what they were made from: a verb that gives this answer gives [`SetupVerbs::made_from`] too, or its work is asked for again.
+    DoneButLeft,
     /// Never done, or not to its end.
     Missing,
     /// Done, but for something else than is there now; `usable`: the game runs with it as it is.
@@ -379,6 +386,8 @@ pub struct SetupRun {
     state: SetupState,
     job: Option<Job>,
     queue: VecDeque<String>,
+    /// The steps of the run under way or the last one, in its order.
+    ran: Vec<String>,
     progress: Progress,
     past: Vec<StageDone>,
     estimator: Estimator,
@@ -489,6 +498,7 @@ impl SetupRun {
             state: SetupState::Checking,
             job: None,
             queue: VecDeque::new(),
+            ran: Vec::new(),
             progress: Progress::default(),
             past: Vec::new(),
             estimator: Estimator::new([], plan.rules),
@@ -498,6 +508,7 @@ impl SetupRun {
             plan,
         };
         let steps = run.plan.steps.clone();
+        run.forget_wrong_left();
         let mut refused = BTreeMap::new();
         for step in &steps {
             if step.def.required {
@@ -533,6 +544,10 @@ impl SetupRun {
     }
 
     fn saw(&mut self, looked: Looked) {
+        let whole: Vec<String> = looked.checks.iter().filter(|(_, check)| **check == Ok(SetupCheck::Done)).map(|(step, _)| step.clone()).collect();
+        if whole.iter().fold(false, |news, step| self.none_left(step) || news) {
+            self.remember();
+        }
         self.checks = self.not_left_open(looked.checks);
         self.lacking = looked.lacking;
         self.stocks = looked.stocks;
@@ -544,8 +559,8 @@ impl SetupRun {
         for (step, check) in &mut checks {
             let left_open = self.plan.again || self.choices.begun.contains(step);
             match check {
-                Ok(SetupCheck::Done) if left_open => *check = Ok(SetupCheck::Changed { usable: true }),
-                Ok(SetupCheck::Changed { usable: true }) if !left_open => {
+                Ok(SetupCheck::Done | SetupCheck::DoneButLeft) if left_open => *check = Ok(SetupCheck::Changed { usable: true }),
+                Ok(SetupCheck::Changed { usable: true } | SetupCheck::DoneButLeft) if !left_open => {
                     let accepted = self.choices.accepted.get(step);
                     if accepted.is_some() && accepted == self.made_from(step).as_ref() {
                         *check = Ok(SetupCheck::Done);
@@ -642,7 +657,7 @@ impl SetupRun {
     }
 
     fn done(&self, step: &str) -> bool {
-        self.folders.get(step).is_some() || self.checks.get(step) == Some(&Ok(SetupCheck::Done))
+        self.folders.get(step).is_some() || self.checks.get(step) == Some(&Ok(SetupCheck::Done)) || self.done_but_left(step)
     }
 
     /// The work to do, what others need first; `again` is done over.
@@ -651,8 +666,8 @@ impl SetupRun {
         let next = |queue: &VecDeque<String>| {
             self.plan.steps.iter().find(|s| {
                 let SetupKind::Work { needs, .. } = &s.def.kind else { return false };
-                let open = matches!(self.checks.get(&s.id), Some(Ok(SetupCheck::Missing | SetupCheck::Changed { .. }))) || again.contains(&s.id);
-                open && !queue.contains(&s.id) && !self.left_out(s) && needs.iter().all(|need| self.done(need) || queue.contains(need))
+                let open = matches!(self.checks.get(&s.id), Some(Ok(check)) if *check != SetupCheck::Done) && !self.done(&s.id);
+                (open || again.contains(&s.id)) && !self.all_left(&s.id) && !queue.contains(&s.id) && !self.left_out(s) && needs.iter().all(|need| self.done(need) || queue.contains(need))
             })
         };
         while let Some(step) = next(&queue) {
@@ -666,7 +681,7 @@ impl SetupRun {
         if self.no_steps().is_some() {
             return false;
         }
-        let usable = |id: &String| self.done(id) || self.checks.get(id) == Some(&Ok(SetupCheck::Changed { usable: true }));
+        let usable = |id: &String| self.done(id) || self.checks.get(id) == Some(&Ok(SetupCheck::Changed { usable: true })) || self.checks.get(id) == Some(&Ok(SetupCheck::DoneButLeft));
         self.wanted.iter().all(usable)
     }
 
@@ -703,11 +718,12 @@ impl SetupRun {
         if work.is_empty() {
             return match self.wanted.iter().find(|id| !self.done(id)) {
                 Some(step) => self.failed(step, SetupReason::Unfinished),
-                None => SetupState::Finished { complete: self.plan.steps.iter().all(|s| self.done(&s.id)) },
+                None => SetupState::Finished { complete: self.plan.steps.iter().all(|s| self.done(&s.id) && !self.leaves(&s.id)) },
             };
         }
         let changed = |id: &String| matches!(self.checks.get(id), Some(Ok(SetupCheck::Changed { .. })));
-        let why = if self.stopped || work.iter().any(|id| self.choices.begun.contains(id)) {
+        let taken_back = |id: &String| self.checks.get(id) == Some(&Ok(SetupCheck::DoneButLeft));
+        let why = if self.stopped || work.iter().any(|id| self.choices.begun.contains(id) || taken_back(id)) {
             SetupWhy::Stopped
         } else if work.iter().any(changed) {
             if self.plan.again { SetupWhy::Again } else { SetupWhy::Changed }
@@ -787,7 +803,7 @@ impl SetupRun {
             SetupState::Ready { .. } => self.prepare(),
             SetupState::Failed { .. } => self.try_again(),
             SetupState::Finished { .. } => {
-                let open = |step: &&SetupStep| self.parts_of(step).iter().any(|p| p.state != crate::setup_parts::PartState::Ready);
+                let open = |step: &&SetupStep| self.parts_of(step).iter().any(|p| !matches!(p.state, PartState::Ready | PartState::Left));
                 let work = self.plan.steps.iter().filter(|s| matches!(s.def.kind, SetupKind::Work { .. }) && !self.left_out(s));
                 let again: Vec<String> = work.filter(open).map(|s| s.id.clone()).collect();
                 let work = self.to_do(&again);
@@ -871,13 +887,8 @@ impl SetupRun {
     }
 
     fn begin(&mut self, work: VecDeque<String>) {
-        let mut stages = Vec::new();
-        for step in work.iter().filter_map(|id| self.step(id)) {
-            if let SetupKind::Work { stages: own, .. } = &step.def.kind {
-                stages.extend(own.iter().map(|stage| (format!("{}/{}", step.id, stage.id), stage.weight)));
-            }
-        }
-        self.estimator = Estimator::new(stages, self.plan.rules);
+        self.ran = work.iter().cloned().collect();
+        self.estimator = Estimator::new(self.weights(), self.plan.rules);
         self.plan.again = false;
         (self.queue, self.past, self.now, self.stopped) = (work, Vec::new(), SetupNow::default(), false);
         self.work_on();
@@ -887,10 +898,15 @@ impl SetupRun {
         let Some(id) = self.queue.pop_front() else { return self.settle() };
         let Some(SetupKind::Work { run, .. }) = self.step(&id).map(|s| &s.def.kind) else { return self.settle() };
         let Some(Verb { action, .. }) = self.plan.verbs.0.get(run).cloned() else { return self.settle() };
+        // Left while an earlier step ran.
+        if self.all_left(&id) {
+            return self.work_on();
+        }
         self.choices.begun.insert(id.clone());
         self.choices.accepted.remove(&id);
         self.remember();
         self.progress = Progress::default();
+        self.progress.leave(&self.left_works(&id));
         self.now.step.clone_from(&id);
         let (plan, folders, progress, step) = (self.plan.clone(), self.folders.clone(), self.progress.clone(), id.clone());
         let work = move || {
@@ -958,7 +974,8 @@ impl SetupRun {
         let stopping = self.state == SetupState::Stopping;
         let ended = self.progress.snapshot().finished;
         self.past.extend(ended.into_iter().map(|stage| StageDone { id: format!("{step}/{}", stage.id), ..stage }));
-        let done = check == Ok(SetupCheck::Done);
+        let done = matches!(check, Ok(SetupCheck::Done | SetupCheck::DoneButLeft));
+        let whole = check == Ok(SetupCheck::Done);
         // What failed or was stopped stays begun, whatever its check says: it may keep what it has before it tells.
         let check = if done && result.is_err() { Ok(SetupCheck::Changed { usable: true }) } else { check };
         if done && result.is_ok() {
@@ -972,6 +989,9 @@ impl SetupRun {
             _ => None,
         };
         self.keep_parts(step, broke, &works);
+        if whole {
+            self.none_left(step);
+        }
         self.remember();
         let reason = match (result, &check) {
             (Ok(()), _) if done => None,
