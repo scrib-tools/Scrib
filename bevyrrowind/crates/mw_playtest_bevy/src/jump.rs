@@ -78,10 +78,17 @@ pub(crate) fn find(world: &World, name: &str) -> Option<Spot> {
     let front = name.strip_prefix(FRONT);
     if let Some(to) = front.or_else(|| name.strip_prefix(DOOR)) {
         // From here the nearest door there; else any, the first of the content.
-        let doors = world.get_resource::<DoorLinks>()?.0.iter().flat_map(sf_world::DoorLink::exits).filter(|(_, end)| end.worldspace.as_str() == to);
+        let links = &world.get_resource::<DoorLinks>()?.0;
+        let doors = || links.iter().flat_map(sf_world::DoorLink::exits);
         let far = |from: &sf_world::LinkEnd| if Some(&from.worldspace) == active(world) { from.frame.pos.to_f64().distance(me) } else { f64::INFINITY };
-        let (from, end) = doors.min_by(|a, b| far(a.0).total_cmp(&far(b.0)))?;
+        let (from, end) = doors().filter(|(_, end)| end.worldspace.as_str() == to).min_by(|a, b| far(a.0).total_cmp(&far(b.0)))?;
         if front.is_some() {
+            // Where one stands who comes out of it, turned round to it: the door's own place is in the wall, and either side of that is as near.
+            if doors().any(|(back, out)| std::ptr::eq(back, end) && std::ptr::eq(out, from)) {
+                let (feet, door) = (from.arrival.pos.to_f64(), from.frame.pos.to_f64());
+                let to = (door - feet).as_vec3();
+                return Some(Spot { yaw: Some(to.x.atan2(to.z)), ..spot(&from.worldspace, feet) });
+            }
             return Some(spot(&from.worldspace, from.frame.pos.to_f64()));
         }
         // As `mw_doors_bevy::arrival_rotation`: the marker's heading, level. A camera looks along -Z, a body along +Z.

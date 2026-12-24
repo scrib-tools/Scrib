@@ -190,22 +190,30 @@ fn the_job_is_done_with_a_death_by_rule() {
     let mut quiet = ruled.clone();
     quiet.0.steps.truncate(fight + 1);
     // The sample's job hears only of deaths in a fight: not what this is about.
-    quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_)));
+    // Nor does it ask for the death by name: the step ends with the count alone.
+    quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_) | Expect::Died(_)));
+    #[derive(Resource)]
+    struct Doomed(String);
     let silent = |app: &mut App| {
         rules(app);
         let loud = *app.world().resource::<Rule>();
         app.insert_resource(Rule {
-            kill: |world, name| {
-                let mut all = world.query::<(&Name, &mut Combatant)>();
-                let who = all.iter_mut(world).find(|(n, c)| n.as_str() == name && !c.fighter.dead());
-                if let Some((_, mut fighter)) = who { fighter.fighter.vitals.health.cur = 0.0; }
-            },
+            kill: |world, name| world.insert_resource(Doomed(name.to_owned())),
             ..loud
+        });
+        // Counted in the frame, after the tick that asked.
+        app.add_systems(Last, |doomed: Option<Res<Doomed>>, mut all: Query<(&Name, &mut Combatant)>| {
+            let Some(doomed) = doomed else { return };
+            let who = all.iter_mut().find(|(n, c)| n.as_str() == doomed.0 && !c.fighter.dead());
+            if let Some((_, mut fighter)) = who { fighter.fighter.vitals.health.cur = 0.0; }
         });
     };
     let run = as_played("quiet", &quiet, Path::new("")).once(host(&quiet.0, silent)).expect("every step has its verb");
     assert_eq!(run.state, State::Passed, "{}\n{}", run.report.unwrap_or_default(), lines(&run.log));
     assert_eq!(run.log.0.iter().filter(|e| matches!(e.what, sf_playtest::What::Died { .. })).count(), 1, "{}", lines(&run.log));
+    // Within its own step: a later one that waits for such a death must not meet this one.
+    let place = |is: fn(&sf_playtest::What) -> bool| run.log.0.iter().rposition(|e| is(&e.what));
+    assert!(place(|w| matches!(w, sf_playtest::What::Died { .. })) < place(|w| matches!(w, sf_playtest::What::Step { .. })), "{}", lines(&run.log));
 
     // Nobody of that name, a thing the game does not count, a game without the rule: each says so.
     let step = |step: &str| files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));

@@ -31,6 +31,25 @@ const BEGIN: &str = r#"(
     ],
 )"#;
 
+/// A quest as `quests/m2` has them: its words come from the install's own records.
+const ERRAND: &str = r#"(
+    description: "An errand taken, a ride, a rat, the pay and a rest",
+    start: MainMenu, seed: 1, skill: "careful", dismiss: ["Ok"],
+    steps: [
+        (do: "choose", with: (row: "main-menu-new"), expect: [Screen("chargen")], limit: 1200),
+        (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200),
+        (do: "ask", with: (to: "arrille", near: 1.8, says: ["Talk"], about: ["errand"], hears: ["Kill the rat", "journal has been updated"], bye: "Goodbye"), expect: [Is("journal:made_errand", 10), Gained("bag:gold_001", 100)], limit: 2400),
+        // It lives: no pay yet.
+        (do: "ask", with: (to: "arrille", near: 1.8, says: ["Talk"], about: ["errand"], hears: ["It still lives"], bye: "Goodbye"), expect: [Is("journal:made_errand", 10)], limit: 2400),
+        (do: "talk", with: (to: "made_driver", near: 1.8, says: ["Talk"]), expect: [Screen("dialogue")], limit: 2400),
+        (do: "buy", with: (at: "Travel", what: "Made Farm", then: ["Yes"]), expect: [Not(Screen("dialogue")), AtMost("metres:door:made barn", 60), AtMost("bag:gold_001", 99)], limit: 2400),
+        (do: "go_in", with: (to: "made barn", near: 1.8, says: ["Open"], opens: true), expect: [In("made barn")], limit: 2400),
+        (do: "kill", with: (who: "made_rat", near: 2.0), expect: [Is("dead:made_rat", 1), Died("made_rat")], limit: 2400),
+        (do: "ask", with: (to: "arrille", near: 1.8, says: ["Talk"], about: ["errand"], hears: ["Here is your pay"], bye: "Goodbye"), expect: [Is("journal:made_errand", 50), Gained("bag:gold_001", 200), In("seyda neen, arrille's tradehouse")], limit: 2400),
+        (do: "rest", with: (menu: "pause-rest", hours: 2, choose: "rest-wait"), expect: [Not(Screen("rest")), Alive], limit: 2400),
+    ],
+)"#;
+
 /// Runs the game's own program on the install in `folder`; its output, and whether it ended well.
 fn game(folder: &Path, args: &[&str]) -> (String, bool) {
     let cache = folder.join("cache");
@@ -54,7 +73,9 @@ fn a_made_up_village_is_baked_and_played_from_the_main_menu() {
     install::write(&folder.join("install"));
     let quests = folder.join("install/Data Files/playtests/made");
     std::fs::create_dir_all(&quests).expect("a folder");
-    std::fs::write(quests.join("begin.ron"), BEGIN).expect("a file");
+    for (name, quest) in [("begin", BEGIN), ("errand", ERRAND)] {
+        std::fs::write(quests.join(format!("{name}.ron")), quest).expect("a file");
+    }
     // It says what it misses of the original (clips, sky) and goes on: the game starts without.
     let (said, _) = game(folder, &["bake"]);
     println!("{said}");

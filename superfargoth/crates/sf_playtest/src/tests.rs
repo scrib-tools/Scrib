@@ -505,6 +505,27 @@ fn a_jump_goes_to_a_place_that_is_not_loaded_then_beside_its_goal() {
     assert_eq!(asks(&mut door, &at(100.0, 0.0), &land), (Progress::Done, None));
 }
 
+/// The game may take a jump back to where the player last stood: it is asked for again, and not without end.
+#[test]
+fn a_jump_the_game_takes_back_is_asked_for_again_then_fails() {
+    let mut land = Far { here: "yard", loaded: true, waits: false, free: Vec3::Z };
+    let at_home = sight(1, 2.0, Doing::Nothing, 0);
+    for name in ["keg", "door"] {
+        let mut jump = JumpTo::new(GoToArgs { to: Place::Thing(name.to_owned()), near: 1.5, by: Vec::new() });
+        let mut asked = 0;
+        let why = (0..20).find_map(|t| {
+            // Three looks under way, then back where it began.
+            land.waits = t % 4 != 0;
+            let mut hands = Hands::default();
+            let progress = jump.tick(&at_home, &land, &mut hands);
+            asked += u32::from(hands.jump.is_some());
+            if let Progress::Failed(why) = progress { Some(why) } else { assert_eq!(progress, Progress::Going); None }
+        });
+        assert!(why.as_ref().is_some_and(|w| w.contains("took the jump")), "{name}: {why:?}");
+        assert_eq!(asked, 3, "{name}");
+    }
+}
+
 /// A hill: the floor rises with x, and nothing is felt but from a step above it to a storey below.
 struct Hill;
 

@@ -421,7 +421,7 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
         let plays = |test: Option<Res<Playtest>>| test.is_some_and(|t| !t.waits);
         app.init_schedule(PlayerTick)
             .add_systems(First, frames::measure.run_if(begun))
-            .add_systems(PlayerTick, (look::<G>, act, press, deeds).chain())
+            .add_systems(PlayerTick, (look::<G>, by_rule, act, press, deeds).chain())
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
             .add_systems(FixedLast, (blows, by_rule).chain().run_if(begun))
@@ -632,7 +632,8 @@ fn press(
     }
 }
 
-/// A death by rule that no fight tells of (whoever does not fight dies another way in the game): in the log once the game counts it.
+/// A death by rule that no fight tells of (whoever does not fight dies another way in the game): in the log once the game counts it, and
+/// before the step that waits for the count ends: else a later step would take the old death for its own.
 fn by_rule(world: &mut World) {
     let Some(rule) = world.get_resource::<Rule>().copied() else { return };
     let Some((name, before, events)) = world.resource::<Playtest>().doomed.clone() else { return };

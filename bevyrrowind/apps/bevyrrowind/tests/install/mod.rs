@@ -1,9 +1,9 @@
-//! The made-up install: a village of three rooms on flat land, its people, and boxes for every model.
+//! The made-up install: a village, a farm a ride away, three rooms on flat land, their people, one errand, and boxes for every model.
 
 use std::path::Path;
 
 use tes3::esp::{
-    Birthsign, Cell, CellFlags, Class, ClassFlags, Door, FileType, Header, Landscape, LandscapeFlags, LandscapeTexture, MiscItem, Npc, Plugin, Race, RaceFlags, Reference, Skill, SkillId, Static, TES3Object, TextureIndices,
+    Birthsign, Cell, CellFlags, Class, ClassFlags, Creature, CreatureData, Dialogue, DialogueInfo, DialogueType2, Door, FileType, Filter, FilterComparison, FilterType, FilterValue, GameSetting, GameSettingValue, Header, Landscape, LandscapeFlags, LandscapeTexture, MiscItem, Npc, Plugin, QuestState, Race, RaceFlags, Reference, Skill, SkillId, Static, TES3Object, TextureIndices,
     TravelDestination, VertexHeights,
 };
 use tes3::nif::glam::{Mat3, Vec2, Vec3};
@@ -13,6 +13,11 @@ use tes3::nif::{NiAVObject, NiGeometry, NiGeometryData, NiLink, NiNode, NiObject
 const VILLAGE: &str = "Seyda Neen";
 const OFFICE: &str = "Seyda Neen, Census and Excise Office";
 const SHOP: &str = "Seyda Neen, Arrille's Tradehouse";
+/// Where the errand leads.
+const FARM: &str = "Made Farm";
+const BARN: &str = "Made Barn";
+/// The farm's square, from the village's: its land is in the same made-up corner of the world.
+const FARM_OFF: (i32, i32) = (2, 2);
 /// The village's square of the world.
 const GRID: (i32, i32) = (-2, -9);
 const SQUARE: f32 = 8192.0;
@@ -34,6 +39,7 @@ pub fn write(root: &Path) {
     std::fs::write(root.join("Morrowind.ini"), "[Game Files]\nGameFile0=Morrowind.esm\n").expect("a file");
     put("meshes/made/house.nif", boxes(&[(Vec3::new(0.0, 0.0, 150.0), Vec3::new(200.0, 200.0, 150.0))]));
     put("meshes/made/door.nif", boxes(&[(Vec3::new(0.0, 0.0, 64.0), Vec3::new(32.0, 4.0, 64.0))]));
+    put("meshes/made/rat.nif", boxes(&[(Vec3::new(0.0, 0.0, 12.0), Vec3::new(10.0, 24.0, 12.0))]));
     put("meshes/made/cup.nif", boxes(&[(Vec3::ZERO, Vec3::splat(6.0))]));
     for ground in ["_land_default", "made_ground"] {
         put(&format!("textures/{ground}.tga"), grey());
@@ -144,6 +150,7 @@ fn solid(stream: &mut NiStream, at: Vec3, half: Vec3) -> NiLink<NiAVObject> {
 #[allow(clippy::cast_precision_loss)] // small squares
 fn content() -> Vec<u8> {
     let (x, y) = (GRID.0 as f32 * SQUARE + 4000.0, GRID.1 as f32 * SQUARE + 4000.0);
+    let farm = (x + FARM_OFF.0 as f32 * SQUARE, y + FARM_OFF.1 as f32 * SQUARE);
     // Who a new player is by default (`records/chargen.ron`).
     let mut race = Race { id: "Dark Elf".into(), name: "Dark Elf".into(), ..Race::default() };
     race.data.flags = RaceFlags::PLAYABLE;
@@ -166,8 +173,20 @@ fn content() -> Vec<u8> {
         door("made_door"),
         door("CharGen Exit Door"),
         MiscItem { id: "made_cup".into(), name: "Cup".into(), mesh: "made\\cup.nif".into(), ..MiscItem::default() }.into(),
+        MiscItem { id: "gold_001".into(), name: "Gold".into(), mesh: "made\\cup.nif".into(), ..MiscItem::default() }.into(),
+        GameSetting { id: "sTravel".into(), value: GameSettingValue::String("Travel".into()), ..GameSetting::default() }.into(),
+        rat(),
         LandscapeTexture { id: "made_ground".into(), index: 0, file_name: "made_ground.tga".into(), ..LandscapeTexture::default() }.into(),
         Npc { id: "arrille".into(), name: "Arrille".into(), race: "Dark Elf".into(), class: "Trader".into(), ..Npc::default() }.into(),
+        Npc {
+            id: "made_driver".into(),
+            name: "Driver".into(),
+            race: "Dark Elf".into(),
+            class: "Trader".into(),
+            travel_destinations: vec![TravelDestination { translation: [farm.0, farm.1 - 700.0, 0.0], rotation: [0.0; 3], cell: String::new() }],
+            ..Npc::default()
+        }
+        .into(),
         room(OFFICE, vec![placed(1, "made_room", [0.0; 3]), leads(placed(2, "CharGen Exit Door", [0.0, 290.0, 0.0]), "", [x, y - 600.0, 0.0])]),
         room(SHOP, vec![
             placed(3, "made_room", [0.0; 3]),
@@ -175,7 +194,13 @@ fn content() -> Vec<u8> {
             placed(5, "arrille", [0.0, -100.0, 0.0]),
             placed(6, "made_cup", [100.0, 0.0, 6.0]),
         ]),
+        room(BARN, vec![
+            placed(9, "made_room", [0.0; 3]),
+            leads(placed(10, "made_door", [0.0, 290.0, 0.0]), "", [farm.0, farm.1 - 300.0, 0.0]),
+            placed(11, "made_rat", [0.0, -100.0, 0.0]),
+        ]),
     ];
+    objects.extend(errand());
     objects.extend(SKILLS.map(|skill_id| Skill { skill_id, ..Skill::default() }.into()));
     for (dx, dy) in (-2..=2).flat_map(|dx| (-2..=2).map(move |dy| (dx, dy))) {
         let grid = (GRID.0 + dx, GRID.1 + dy);
@@ -185,10 +210,60 @@ fn content() -> Vec<u8> {
             cell.name = VILLAGE.into();
             hold(&mut cell, vec![placed(7, "made_house", [x, y, 0.0]), leads(placed(8, "made_door", [x, y - 204.0, 0.0]), SHOP, [0.0, 200.0, 0.0])]);
         }
+        if (dx, dy) == (0, 0) {
+            hold(&mut cell, vec![placed(12, "made_driver", [x + 500.0, y - 500.0, 0.0])]);
+        }
+        if (dx, dy) == FARM_OFF {
+            cell.name = FARM.into();
+            hold(&mut cell, vec![placed(13, "made_house", [farm.0, farm.1, 0.0]), leads(placed(14, "made_door", [farm.0, farm.1 - 204.0, 0.0]), BARN, [0.0, 200.0, 0.0])]);
+        }
         objects.push(cell.into());
         objects.push(land(grid));
     }
     Plugin { objects }.save_bytes().expect("a content file")
+}
+
+/// The errand: the trader gives it with money for the ride, and pays once the rat in the barn is dead. Each topic's lines in the order they are tried.
+fn errand() -> Vec<TES3Object> {
+    const QUEST: &str = "made_errand";
+    let when = |filter_type, id: &str, least| Filter { filter_type, id: id.into(), comparison: FilterComparison::GreaterEqual, value: FilterValue::Integer(least), ..Filter::default() };
+    let line = |id: &str, prev: &str, who: &str, filters: Vec<Filter>, text: &str, does: &str| {
+        let filters = filters.into_iter().zip(0..).map(|(f, index)| Filter { index, ..f }).collect();
+        let mut info = DialogueInfo { id: id.into(), prev_id: prev.into(), speaker_id: who.into(), filters, text: text.into(), script_text: does.into(), ..DialogueInfo::default() };
+        (info.data.speaker_rank, info.data.player_rank) = (-1, -1);
+        info
+    };
+    let entry = |stage: i32, text: &str, quest_state| {
+        let mut info = DialogueInfo { id: format!("made_entry_{stage}"), text: text.into(), quest_state, ..DialogueInfo::default() };
+        info.data.disposition = stage;
+        info
+    };
+    let topics = [
+        (QUEST, DialogueType2::Journal, vec![
+            entry(0, "An Errand", Some(QuestState::Name)),
+            entry(10, "A rat is in the barn of the farm.", None),
+            entry(50, "The rat is dead and I was paid.", Some(QuestState::Finished)),
+        ]),
+        ("Greeting 0", DialogueType2::Greeting, vec![
+            line("made_hello_1", "", "arrille", vec![], "I may have an errand for you.", ""),
+            line("made_hello_2", "made_hello_1", "made_driver", vec![], "Where to?", ""),
+        ]),
+        ("errand", DialogueType2::Topic, vec![
+            line("made_paid", "", "arrille", vec![when(FilterType::Journal, QUEST, 50)], "You did it already.", ""),
+            line("made_pay", "made_paid", "arrille", vec![when(FilterType::Journal, QUEST, 10), when(FilterType::Dead, "made_rat", 1)], "It is dead. Here is your pay.", "Journal \"made_errand\" 50\nPlayer->AddItem \"gold_001\" 200"),
+            line("made_wait", "made_pay", "arrille", vec![when(FilterType::Journal, QUEST, 10)], "It still lives.", ""),
+            line("made_job", "made_wait", "arrille", vec![], "Kill the rat in the barn. This is for the ride.", "Journal \"made_errand\" 10\nPlayer->AddItem \"gold_001\" 100"),
+        ]),
+    ];
+    topics.into_iter().flat_map(|(id, dialogue_type, lines)| {
+        let head: TES3Object = Dialogue { id: id.into(), dialogue_type, ..Dialogue::default() }.into();
+        std::iter::once(head).chain(lines.into_iter().map(TES3Object::from))
+    }).collect()
+}
+
+fn rat() -> TES3Object {
+    let data = CreatureData { level: 1, strength: 10, agility: 10, speed: 10, endurance: 10, health: 10, fatigue: 10, ..CreatureData::default() };
+    Creature { id: "made_rat".into(), name: "Rat".into(), mesh: "made\\rat.nif".into(), data, ..Creature::default() }.into()
 }
 
 fn still(id: &str, mesh: &str) -> TES3Object {
