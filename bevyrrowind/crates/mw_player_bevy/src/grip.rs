@@ -83,10 +83,12 @@ pub(crate) fn feed(
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
     mut logged: Local<HashMap<Entity, Tick>>,
     mut braces: Local<HashMap<Entity, WallBrace>>,
-    mut palms: Local<HashMap<usize, [Option<PalmFrame>; 2]>>,
+    // By address; the `Weak` keeps it from being used again for another skeleton.
+    mut palms: Local<HashMap<usize, (std::sync::Weak<sf_anim::Skeleton>, [Option<PalmFrame>; 2])>>,
 ) {
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     braces.retain(|e, _| players.contains(*e));
+    logged.retain(|e, _| players.contains(*e));
     for (entity, body, character, transform, feed, stance, held, in_use, mut gesture) in &mut players {
         let Some((mut animator, body_transform)) = feed.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let a = &mut *animator;
@@ -117,9 +119,14 @@ pub(crate) fn feed(
             }
             b.active = brace_active(body, character);
             // The rig's palm axes, once per skeleton.
-            b.palms = *palms.entry(std::sync::Arc::as_ptr(&a.asset.skeleton).addr()).or_insert_with(|| {
-                mw_graphs::palm_axes(&a.asset.skeleton).map(|h| h.and_then(|(fingers, palm)| PalmFrame::new(fingers, palm)))
-            });
+            let skeleton = &a.asset.skeleton;
+            b.palms = palms
+                .entry(std::sync::Arc::as_ptr(skeleton).addr())
+                .or_insert_with(|| {
+                    let axes = mw_graphs::palm_axes(skeleton).map(|h| h.and_then(|(fingers, palm)| PalmFrame::new(fingers, palm)));
+                    (std::sync::Arc::downgrade(skeleton), axes)
+                })
+                .1;
             braces.entry(entity).or_default().update(&drawn, physics, &b, time.delta_secs())
         });
         for (i, slot, param) in [(LEFT, HAND_L, HAND_IK_L), (RIGHT, HAND_R, HAND_IK_R)] {

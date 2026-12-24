@@ -185,6 +185,15 @@ impl ViewSlide {
     }
 }
 
+/// Run condition: a page is going out.
+pub(crate) fn leaves(slides: Query<&ViewSlide>) -> bool {
+    slides.iter().any(leaves_of)
+}
+
+pub(crate) fn leaves_of(slide: &ViewSlide) -> bool {
+    !slide.leaving.is_empty()
+}
+
 /// Places the pages that are leaving one width from the page coming in, and takes them (and the stage of the Wear view)
 /// away when that page has arrived. Runs after the motions have moved the page coming in.
 pub(crate) fn advance_leaving(

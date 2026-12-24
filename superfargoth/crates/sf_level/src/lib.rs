@@ -40,7 +40,7 @@ pub use effects::EffectStands;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
-pub use scatter::{Clearing, Scatter, ScatterSpecies};
+pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
 /// A level file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

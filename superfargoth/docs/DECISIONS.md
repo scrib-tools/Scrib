@@ -2499,3 +2499,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-23 (decided by the agents, owner to confirm) What breaks is records (`mw.break.class`, `.object`, `.whole`). A swing meets objects in the upright fan under its blade. A break spares what the player put in; what breaks in a fight is no vandalism.
 - 2026-12-23 (decided by the agents, owner to confirm) A page in the hands is one entity whose end cleans everything up; its record names no screen. The movement keys move the map and do not close it.
 - 2026-12-24 (decided by the agents, owner to confirm) No smallest text size for a held page: the player's text size does that (`journal-in-hand.md`).
+- 2026-12-24 (decided by the agents, owner to confirm) A long note in the hands turns pages instead of scrolling; a text from the bag stays the window (`journal-in-hand.md`).
+- 2026-12-23 (decided by the agents, owner to confirm) A failed preparation the player started with is not asked for again for the same content.

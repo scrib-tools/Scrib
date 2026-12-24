@@ -602,10 +602,10 @@ pub(crate) fn sync_keybinds(
             screen.focus = KeybindsFocus::Cell { row: 0, col: 0 };
         }
         if let KeybindsFocus::Cell { row, col } = screen.focus {
-            screen.focus = KeybindsFocus::Cell {
-                row: row.min(parts.order.len()),
-                col,
-            };
+            let last = parts.order.len();
+            if row > last {
+                screen.focus = KeybindsFocus::Cell { row: last, col };
+            }
         }
         if !is_target(&stack, root) {
             continue;

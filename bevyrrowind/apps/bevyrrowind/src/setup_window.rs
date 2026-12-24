@@ -23,6 +23,8 @@ fn log_layer(app: &mut App) -> Option<BoxedLayer> {
 /// `headless` (the test): no window of the system's and no graphics.
 fn app(run: SetupRun, headless: bool) -> Result<(App, SetupEnded)> {
     let mut app = App::new();
+    // DLSS builds: the project id must exist before `DefaultPlugins`.
+    mw_environment_bevy::render::RenderSettings::init(&mut app);
     add_source(&mut app)?;
     let mut plugins = DefaultPlugins
         .set(LogPlugin { custom_layer: log_layer, ..default() })

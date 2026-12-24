@@ -85,8 +85,9 @@ fn a_blank_name_blocks_confirm_and_a_suggestion_fits_the_race() {
     names.sort();
     names.dedup();
     assert!(names.len() >= 7 && names.iter().all(|n| !n.trim().is_empty()));
-    let part = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap().activate(ChargenPart::Confirm);
-    assert_eq!(part, Some(ChargenIntent::Confirm));
+    let confirm = |app: &mut App| app.world_mut().get_mut::<ChargenScreen>(screen).unwrap().activate(ChargenPart::Confirm);
+    assert_eq!(confirm(&mut app), None, "the name was never open: Begin leads there first");
+    assert_eq!(confirm(&mut app), Some(ChargenIntent::Confirm));
     let before = app.world().resource::<PlayerIdentity>().clone();
     send(&mut app, screen, ChargenIntent::Confirm);
     assert_eq!(app.world().resource::<PlayerIdentity>(), &before, "a new game is the main menu's to start");

@@ -7,10 +7,17 @@ use crate::handover::Handover;
 use crate::{BakeError, Baker, Digest, Inputs, Manifest, ObjectTail, Outcome, ProductKey, Store};
 
 /// The products of `steps`, as a finished bake left them.
+#[derive(Debug)]
 pub(crate) struct Pin {
     steps: BTreeSet<String>,
     products: Arc<Manifest>,
     store: Store,
+}
+
+impl Pin {
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
+    }
 }
 
 fn lost(step: &str, subject: &str, e: &std::io::Error) -> BakeError {
@@ -39,8 +46,14 @@ impl Baker {
         products: Arc<Manifest>,
         store: Store,
     ) -> &mut Self {
-        self.pins.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(Pin { steps: steps.into_iter().map(Into::into).collect(), products, store }));
+        let pin = Pin { steps: steps.into_iter().map(Into::into).collect(), products, store };
+        self.pins.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(pin));
         self
+    }
+
+    /// Every pin, for a reader that outlives the lock.
+    pub(crate) fn pins(&self) -> Vec<Arc<Pin>> {
+        self.pins.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn pin_of(&self, step: &str) -> Option<Arc<Pin>> {

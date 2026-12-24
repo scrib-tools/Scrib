@@ -30,7 +30,7 @@ fn species() -> Vec<CanopySpecies> {
         .into()
 }
 
-fn forest(density_per_ha: f32) -> CanopyForest {
+pub(crate) fn forest(density_per_ha: f32) -> CanopyForest {
     let source = SyntheticForest {
         seed: 9,
         density_per_ha,
@@ -39,20 +39,20 @@ fn forest(density_per_ha: f32) -> CanopyForest {
         relief_m: 30.0,
         relief_wavelength_m: 700.0,
     };
-    CanopyForest { source: Arc::new(source), species: species() }
+    CanopyForest { source: Arc::new(source), species: species(), models: Vec::new() }
 }
 
 /// What the GPU's buffers would hold.
 #[derive(Default)]
 struct Slots(HashMap<Entity, Vec<u8>>);
 
-struct World {
-    app: App,
+pub(crate) struct World {
+    pub app: App,
     camera: Entity,
     gpu: Slots,
 }
 
-fn world() -> World {
+pub(crate) fn world() -> World {
     let mut app = App::new();
     app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default(), TunablesPlugin))
         .init_asset::<Mesh>()
@@ -72,12 +72,12 @@ fn world() -> World {
 }
 
 impl World {
-    fn set(&mut self, name: &str, value: &str) {
+    pub fn set(&mut self, name: &str, value: &str) {
         self.app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         self.update();
     }
 
-    fn update(&mut self) {
+    pub fn update(&mut self) {
         self.app.update();
         let writes = std::mem::take(&mut self.app.world_mut().resource_mut::<SlotUploads>().0);
         for w in writes {
@@ -91,11 +91,11 @@ impl World {
         }
     }
 
-    fn stats(&self) -> NearTreesStats {
+    pub fn stats(&self) -> NearTreesStats {
         *self.app.world().resource::<NearTreesStats>()
     }
 
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         for _ in 0..5000 {
             self.update();
             if self.stats().complete {
@@ -106,32 +106,36 @@ impl World {
         panic!("never complete: {:?}", self.stats());
     }
 
-    fn place(&mut self, eye: DVec3, origin: WorldPos) {
+    pub fn place(&mut self, eye: DVec3, origin: WorldPos) {
         self.app.insert_resource(TerrainOrigin(origin));
         let at = Transform::from_translation((eye - origin.to_f64()).as_vec3());
         self.app.world_mut().entity_mut(self.camera).insert(GlobalTransform::from(at));
     }
 
     /// World places of the active slots (centimetres) with their scale (thousandths), sorted.
-    #[allow(clippy::cast_possible_truncation)]
-    fn drawn(&self) -> Vec<[i64; 4]> {
-        let zero = self.app.world().resource::<TerrainOrigin>().0.to_f64();
-        let mut out = Vec::new();
-        for slot in self.gpu.0.values().flat_map(|bytes| bytes.as_chunks::<SLOT_BYTES>().0) {
-            let word = |i: usize| u32::from_le_bytes([0, 1, 2, 3].map(|b| slot[4 * i + b]));
-            let f = |i: usize| f64::from(f32::from_bits(word(i)));
-            assert!(word(12) <= 1, "a slot nobody wrote");
-            if word(12) == 1 {
-                let at = (zero + DVec3::new(f(3), f(7), f(11))) * 100.0;
-                let scale = DVec3::new(f(1), f(5), f(9)).length() * 1000.0;
-                out.push([at.x, at.y, at.z, scale].map(|v| v.round() as i64));
-            }
-        }
+    pub fn drawn(&self) -> Vec<[i64; 4]> {
+        let mut out: Vec<_> = self.gpu.0.keys().flat_map(|batch| self.slots(*batch)).collect();
         out.sort_unstable();
         out
     }
 
-    fn batches(&mut self) -> usize {
+    /// [`Self::drawn`] of one batch, unsorted.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn slots(&self, batch: Entity) -> Vec<[i64; 4]> {
+        let zero = self.app.world().resource::<TerrainOrigin>().0.to_f64();
+        let slots = self.gpu.0.get(&batch).map_or(&[][..], |bytes| bytes.as_chunks::<SLOT_BYTES>().0);
+        let active = slots.iter().filter_map(|slot| {
+            let word = |i: usize| u32::from_le_bytes([0, 1, 2, 3].map(|b| slot[4 * i + b]));
+            let f = |i: usize| f64::from(f32::from_bits(word(i)));
+            assert!(word(12) <= 1, "a slot nobody wrote");
+            let at = (zero + DVec3::new(f(3), f(7), f(11))) * 100.0;
+            let scale = DVec3::new(f(1), f(5), f(9)).length() * 1000.0;
+            (word(12) == 1).then(|| [at.x, at.y, at.z, scale].map(|v| v.round() as i64))
+        });
+        active.collect()
+    }
+
+    pub fn batches(&mut self) -> usize {
         let world = self.app.world_mut();
         world.query::<&GpuBatchedMesh3d>().iter(world).count()
     }
@@ -139,7 +143,7 @@ impl World {
 
 /// The trees at least `px` tall from `eye`, looked for in every tile that could hold one.
 #[allow(clippy::cast_possible_truncation)]
-fn brute(forest: &CanopyForest, eye: DVec3, px: f32) -> Vec<[i64; 4]> {
+pub(crate) fn brute(forest: &CanopyForest, eye: DVec3, px: f32) -> Vec<[i64; 4]> {
     let view = ViewScale::new(1000.0, 1.0);
     let middle = TileKey::containing(eye.x, eye.z, TILE_M);
     let mut out = Vec::new();
@@ -161,7 +165,7 @@ fn brute(forest: &CanopyForest, eye: DVec3, px: f32) -> Vec<[i64; 4]> {
 }
 
 /// The same trees up to a step of rounding, whatever order rounding left them in.
-fn same(got: &[[i64; 4]], want: &[[i64; 4]]) {
+pub(crate) fn same(got: &[[i64; 4]], want: &[[i64; 4]]) {
     assert_eq!(got.len(), want.len());
     let mut left = want.to_vec();
     for g in got {

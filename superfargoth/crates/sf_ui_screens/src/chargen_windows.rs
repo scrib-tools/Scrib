@@ -847,6 +847,11 @@ pub(crate) fn sync_chargen_windows(
     }
 }
 
+/// Run condition: something pressed is still to be sent.
+pub(crate) fn asks(screens: Query<&ChargenWindowsScreen>) -> bool {
+    screens.iter().any(|s| !s.asked.is_empty())
+}
+
 /// Navigation, Back and the fields' typing on the target screen, and what was pressed ([`on_chargen_windows_part`]).
 /// Typing goes out first. A letter of this very frame is in its field only at the frame's end (`bevy_text`
 /// `apply_text_edits`), so what was pressed with it waits for the next.
