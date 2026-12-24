@@ -39,6 +39,8 @@ mod search;
 #[cfg(test)]
 mod links_tests;
 #[cfg(test)]
+mod stage_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap};
