@@ -622,7 +622,7 @@ fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
         volumes: Vec::new(),
     };
     let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
-    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40 };
+    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40, detail_spacing: 6.0, detail_error: 0.1 };
     let blob = meshes.build_tile(&floor, &cfg, &mw_bake::nav::areas()).unwrap();
     meshes.add_tile(key, &blob).unwrap();
     let gone = asked(&app);
