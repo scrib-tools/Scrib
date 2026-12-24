@@ -1197,7 +1197,7 @@ pub(crate) mod tests {
         pick_entry(&mut app, PauseChoice::Options);
         let options = app.world_mut().query::<&OptionsScreen>().single(app.world()).expect("options screen");
         let ids: Vec<&str> = options.model.pages.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["audio", "graphics", "interface"]);
+        assert_eq!(ids, ["audio", "graphics", "controls", "interface"]);
     }
 
     /// A screen is a record: a mod's patch, saved while a dev build runs, decides whether the world waits (BG-401).
