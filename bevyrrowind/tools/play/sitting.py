@@ -1,0 +1,114 @@
+# sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
+# there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch      one level each, under a minute
+import os, re, sys, threading, time
+from drive import *
+
+LOG = ROOT / 'bevyrrowind/target/run_dev.err.log'
+log = lambda: re.sub(r'\x1b\[[0-9;]*m', '', LOG.read_text('utf8', 'replace'))
+said = lambda n: [l[28:200] for l in log().splitlines()[n:] if ' INFO ' in l or ' WARN ' in l]
+
+
+def opens(level):
+    step(f'{level} opens', start(OUT / time.strftime(f'{level}-%m%d-%H%M%S'), 'scene', level) and until(in_world, 60))
+    time.sleep(1)
+
+
+def switch(name, *values):
+    """Both values of a row's switch, and what the console says to each."""
+    for v in values:
+        print('  ', name, v, '->', [l[:120] for l in console(f'set {name} {v}')][-1:], flush=True)
+
+
+def to(x, z, near=.25):
+    """Straight there: these levels have no navmesh, and `walk` would wait for one."""
+    for _ in range(12):
+        at = feet()
+        left = flat_dist(at, (x, 0, z))
+        if left < near:
+            return True
+        look([x, at[1] + 1.2, z], 3)
+        press('KeyW', ms=int(min(max(left / 3.2, .06), 2.5) * 1000))
+    print('   not there:', feet(), 'for', (x, z), flush=True)
+
+
+def moves(ms=700, *keys):
+    was = feet()
+    press(*(keys or ['KeyW']), ms=ms)
+    time.sleep(.2)
+    return round(flat_dist(was, feet()), 2)
+
+
+def sparring():
+    opens('level-sparring')
+    step('the player walks', moves() > .5, stop_on_fail=False)
+    key('KeyF')
+    for name, values in (('combat.lean.enabled', ('false', 'true')), ('combat.lean.view_pitch.enabled', ('false', 'true')), ('combat.flinch.enabled', ('false', 'true'))):
+        switch(name, *values)
+    n = len(log().splitlines())
+    to(4.3, -5.0)
+    look([5.4, 1.6, -5.0])
+    press('KeyW', ms=80)
+    for _ in range(4):
+        ex('click_mouse', button='Left')
+        time.sleep(.8)
+    print('   at', feet(), said(n)[-8:], flush=True)
+    shot('sitting-sparring')
+    press('Tab')
+    time.sleep(.6)
+    shot('sitting-sparring-fp')
+
+
+def sun():
+    opens('level-sun-turn')
+    step('the player walks', moves() > .5, stop_on_fail=False)
+    switch('shadow.sun.anchor', 'false', 'true')
+    shot('sitting-sun')
+
+
+def person():
+    opens('level-first-person')
+    press('F11')
+    time.sleep(1)
+    step('walks', moves() > .5, stop_on_fail=False)
+    step('sprints', moves(900, 'ShiftLeft', 'KeyW') > 1.5, stop_on_fail=False)
+    switch('camera.fp.feel.travel', '1', '0.35')
+    shot('sitting-person')
+
+
+def touch():
+    opens('level-touch-lab')
+    switch('mw.use_gesture.enabled', 'true', 'false', 'true')
+    for name, at in (('lever', (6, .6, 0)), ('button', (-6, 1.05, 0)), ('bell', (-4, 1.2, 0)), ('stuck lever', (-8, .6, 0))):
+        to(at[0], at[2] + 1.0)
+        for up in (0, .25, -.25, .4):  # a lever is as thin as the camera's step: another height, then
+            look([at[0], at[1] + up, at[2]], 6)
+            if until(lambda: find('E', True), .4, .1):
+                break
+        prompt, n = words(), len(log().splitlines())
+        press('KeyE')
+        time.sleep(1.5)
+        print('  ', name, [w for w in prompt if w not in ('Health', 'Magicka', 'Fatigue')], '->', [l for l in said(n) if not re.search(r'walkers|physics:|rebind|combat: |trees|rocks|wind', l)][:5], [w for w in words() if w not in prompt][:3], flush=True)
+        shot('sitting-touch-' + name.replace(' ', '-'))
+    to(1.5, -2.6)
+    to(0, -2.9)
+    look([0, 1.4, -3.95])
+    time.sleep(.3)
+    low = feet()[1]
+    press('KeyE')
+    time.sleep(1)
+    press('KeyW', ms=3000)
+    step('the ladder is climbed', feet()[1] - low > 2, f'{feet()[1] - low:.1f} m up', stop_on_fail=False)
+    shot('sitting-touch-ladder')
+
+
+if __name__ == '__main__':
+    late = threading.Timer(85, lambda: (print('LATE: stopped after 85 s', flush=True), stop(), os._exit(2)))
+    late.daemon = True
+    late.start()
+    try:
+        globals()[sys.argv[1]]()
+    finally:
+        late.cancel()
+    print('\n'.join(sorted(set(re.findall(r'(?:ERROR|panicked) .*', log())))[:10]), flush=True)
+    stop()
