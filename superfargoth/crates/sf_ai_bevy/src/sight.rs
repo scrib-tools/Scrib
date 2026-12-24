@@ -293,7 +293,7 @@ impl<G: GroundProbe + Resource> Plugin for AiSightPlugin<G> {
             .init_resource::<SightScratch>()
             .init_resource::<LightScratch>()
             .init_resource::<AiDetectionRules>()
-            .configure_sets(FixedUpdate, AiPerceptionSystems::Sight.before(ControllerSystems::Drive))
+            .configure_sets(FixedUpdate, AiPerceptionSystems::Sight.in_set(crate::AiThinkSystems).before(ControllerSystems::Drive))
             .add_systems(
                 FixedUpdate,
                 (begin_tick, resolve_profiles, sample_light::<G>, queue_sight, cast_rays::<G>, apply_sight)

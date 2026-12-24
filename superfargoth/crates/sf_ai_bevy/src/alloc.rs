@@ -465,7 +465,7 @@ impl Plugin for AiAllocPlugin {
             .insert_resource(AllocState { timings: self.timings, ..AllocState::default() })
             .configure_sets(
                 FixedUpdate,
-                AiAllocSystems::Allocate.before(AiPerceptionSystems::Sight).before(ControllerSystems::Drive),
+                AiAllocSystems::Allocate.in_set(crate::AiThinkSystems).before(AiPerceptionSystems::Sight).before(ControllerSystems::Drive),
             )
             .add_systems(FixedUpdate, allocate_tiers.in_set(AiAllocSystems::Allocate));
         add_alloc_tunables(app);

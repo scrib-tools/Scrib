@@ -299,7 +299,7 @@ pub fn insert_records(app: &mut App, db: &Arc<RecordDb>) {
 /// Registers the greeting's sets and systems (called by the walkers' drive setup).
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<GreetSettings>().init_resource::<GreetClock>();
-    app.configure_sets(
+    app.configure_sets(FixedUpdate, (GreetSystems::Decide, GreetSystems::Apply, GreetSystems::Hold).in_set(sf_ai_bevy::AiThinkSystems)).configure_sets(
         FixedUpdate,
         (
             GreetSystems::Decide.in_set(ControllerSystems::Drive).after(ReactionSystems::React),

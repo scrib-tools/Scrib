@@ -294,7 +294,7 @@ pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiCombatConfig>()
         .init_resource::<AiHostilities>()
         .add_message::<AiFleeRequest>()
-        .configure_sets(FixedUpdate, AiCombatSystems.after(AiPerceptionSystems::Damage))
+        .configure_sets(FixedUpdate, AiCombatSystems.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Damage))
         .add_systems(FixedUpdate, (answer_hits, tick_hostilities, decide_combat).chain().in_set(AiCombatSystems));
     let _ = app.add_tunable(&MAX_HOSTILE).bind_resource(|c: &mut C, v| c.0.max_hostile = v);
     let _ = app.add_tunable(&FORGET_S).bind_resource(|c: &mut C, v| c.0.forget_s = v);

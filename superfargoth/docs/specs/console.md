@@ -235,8 +235,8 @@ The game applies the loaded profile's at `PostStartup`, when every command is re
 (dev builds; a file that can't be read changes nothing): `mw_exterior_bevy/src/console_names.rs`. Morrowind's names:
 `bevyrrowind/base/records/console_aliases.ron` (`tcl`, `coc`, `coe`, `centeronexterior`, `twf`, `togglewireframe`,
 `tfow`, `togglefogofwar`: `toggle map.cover.enabled`, the map's cover over unexplored land; what was explored is not changed).
-`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: AI off (`tai`); the plan
-is `docs/briefs/lane-tools/ROW4-PLAN.md`.
+`CommandSpec::alias` stays for short forms that belong to a command in every game. The plan of the row:
+`docs/briefs/lane-tools/ROW4-PLAN.md`.
 
 **God mode (2026-12-24, ROADMAP 1.13).** `god [on|off]` (without a word it flips) answers `god mode: on (your health does not
 fall)` or `god mode: off`. A command, not a variable ("Co-op" above): it writes `sf_stats_bevy::KeepHealth { owner, on }`, and the
@@ -249,3 +249,15 @@ next fixed tick turns it before that tick's `StatCommand`s (`sf_stats_bevy/src/k
 - `FightState::keeps_health` in `sf_combat`'s `land`: combat works on a copy and declares its own deaths. The game copies the
   flag where it copies the vitals. The hit still lands: stagger, sound, damage number and the AI's reading of it stay.
 A game whose fighters have no sheet sets the second flag itself. Morrowind's names: `tgm`, `togglegodmode`.
+
+**AI off (2026-12-24, ROADMAP 1.13).** `ai.run [on|off]` (without a word it flips) answers `AI: on` or `AI: off (nobody thinks, walks or
+attacks)`. It writes `sf_ai_bevy::RunAi`; the next fixed tick turns the resource `AiThinking` (host state, not saved) before any AI system
+(`sf_ai_bevy/src/think.rs`). One set, `AiThinkSystems`, has the one run condition; every set that senses, decides or steers is in it, the
+corridors (`NavSystems::Corridor`) and the fighters' buttons (`NpcFightSystems`) too, and a game puts its own drives there. Order nothing
+against that set.
+- Off, once: move intents idle, fighters' commands empty, their tokens back, who lines up at a link lets go. Goals, fights and paths stay,
+  and the AI's clocks stand still, so no timer runs out.
+- On, once: blows, noises, notices and world changes from meanwhile are dropped.
+- Goes on while off: animation, physics, death, falling, a link crossing in its move, a slot use (who sits down sits), scripts' orders
+  (written down, served later), the game clock (schedules catch up). Never `Held` / `Dormant`: death and knockdown own them.
+Morrowind's names: `tai`, `toggleai`.

@@ -218,6 +218,6 @@ impl AiScheduleTick<'_> {
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiScheduleEdges>().configure_sets(
         FixedUpdate,
-        AiScheduleSystems::Edges.after(AiLogicalSystems::Promote).before(ControllerSystems::Drive),
+        AiScheduleSystems::Edges.in_set(crate::AiThinkSystems).after(AiLogicalSystems::Promote).before(ControllerSystems::Drive),
     );
 }

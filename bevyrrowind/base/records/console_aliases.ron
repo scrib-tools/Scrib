@@ -17,4 +17,6 @@
   define(kind: "sf.console.alias", id: "togglefogofwar", value: (runs: "toggle map.cover.enabled")),
   define(kind: "sf.console.alias", id: "tgm", value: (runs: "god")),
   define(kind: "sf.console.alias", id: "togglegodmode", value: (runs: "god")),
+  define(kind: "sf.console.alias", id: "tai", value: (runs: "ai.run")),
+  define(kind: "sf.console.alias", id: "toggleai", value: (runs: "ai.run")),
 ]

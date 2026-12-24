@@ -653,6 +653,7 @@ impl Plugin for AiLogicalPlugin {
                 FixedUpdate,
                 (AiLogicalSystems::Hold, AiLogicalSystems::Step, AiLogicalSystems::Promote, AiLogicalSystems::Cleanup)
                     .chain()
+                    .in_set(crate::AiThinkSystems)
                     .after(AiAllocSystems::Allocate)
                     .before(AiPerceptionSystems::Sight)
                     .before(ControllerSystems::Drive),

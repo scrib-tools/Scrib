@@ -867,6 +867,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tai_stops_everybodys_thinking() {
+        let mut app = app();
+        if !app.is_plugin_added::<sf_ai_bevy::AiPlugin>() {
+            app.add_plugins(sf_ai_bevy::AiPlugin::default());
+        }
+        app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+        app.update();
+        let thinks = |app: &App| app.world().resource::<sf_ai_bevy::AiThinking>().0;
+        assert!(thinks(&app));
+        run(&mut app, "tai");
+        app.update();
+        assert!(log(&app).iter().any(|l| l.starts_with("AI: off")), "{:?}", log(&app));
+        assert!(!thinks(&app));
+        run(&mut app, "ToggleAI");
+        app.update();
+        assert!(log(&app).iter().any(|l| l == "AI: on"), "{:?}", log(&app));
+        assert!(thinks(&app));
+        run(&mut app, "tai off");
+        app.update();
+        assert!(!thinks(&app));
+    }
+
+    #[test]
     fn exposure_prints_the_cameras_readout() {
         use sf_sky_bevy::ExposureReadout;
         let mut app = app();

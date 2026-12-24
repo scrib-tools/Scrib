@@ -256,6 +256,10 @@ pub fn load_tactics(path: &str, text: &str, sheet: &CompiledSheet, floors: &Tele
     Some(tactics)
 }
 
+/// What presses the fighters' buttons, in `ActionSystems::Command`: a host that pauses it empties their commands.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NpcFightSystems;
+
 /// The NPC fight glue (module docs). Needs `SfCombatPlugin`.
 pub struct NpcFightPlugin;
 
@@ -266,7 +270,7 @@ impl Plugin for NpcFightPlugin {
             .init_resource::<TokenLedger>()
             .add_message::<TokenNote>()
             .configure_sets(FixedUpdate, CombatSystems::Tokens.after(ActionSystems::Command).before(CombatSystems::Gate))
-            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(ActionSystems::Command))
+            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(NpcFightSystems).in_set(ActionSystems::Command))
             .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens));
     }
 }

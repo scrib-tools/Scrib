@@ -397,6 +397,7 @@ pub(crate) fn add(app: &mut App) {
         .configure_sets(
             FixedUpdate,
             AiAmbientSystems::Edges
+                .in_set(crate::AiThinkSystems)
                 .after(AiScheduleSystems::Edges)
                 .before(AiPerceptionSystems::Sight)
                 .before(ControllerSystems::Drive),

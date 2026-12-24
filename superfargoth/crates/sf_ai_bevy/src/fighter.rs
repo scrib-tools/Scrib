@@ -114,7 +114,7 @@ pub struct AiFighterSystems;
 /// Adds the glue and its tunable (called by [`crate::AiConcernPlugin`] after the combat drive).
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiFighterConfig>()
-        .configure_sets(FixedUpdate, AiFighterSystems.after(AiCombatSystems))
+        .configure_sets(FixedUpdate, AiFighterSystems.in_set(crate::AiThinkSystems).after(AiCombatSystems))
         .add_systems(FixedUpdate, (wary_fighters, engage_fighters, stand_down, walk_fighters.after(ControllerSystems::Drive)).chain().in_set(AiFighterSystems));
     let _ = app.add_tunable(&ARRIVE_M).bind_resource(|c: &mut AiFighterConfig, v| c.arrive_m = v);
 }
