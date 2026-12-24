@@ -130,7 +130,7 @@ fn roles_inventory() {
     assert_role(&mut ui, "sf-inventory-split-ok", role::FRAMED);
     assert_role(&mut ui, "sf-inventory-split-cancel", role::FRAMED);
     assert_bare(&mut ui, "sf-inventory-split-less");
-    assert_role(&mut ui, "sf-tooltip", role::BOX);
+    assert_role(&mut ui, "sf-tooltip", role::TIP);
     assert_bare(&mut ui, "sf-inventory-tab");
 }
 

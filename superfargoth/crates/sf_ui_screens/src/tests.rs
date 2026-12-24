@@ -1244,13 +1244,14 @@ fn inventory_tooltip_follows_focus_with_comparison() {
         "{tip_min} vs {cell_min}"
     );
     assert!(
-        (tip_min.x - cell_max.x - 4.0).abs() < 1.0 || (cell_min.x - tip_max.x - 4.0).abs() < 1.0,
+        (tip_min.x - cell_max.x - 8.0).abs() < 1.0 || (cell_min.x - tip_max.x - 8.0).abs() < 1.0,
         "{tip_min}..{tip_max} beside {cell_min}..{cell_max}"
     );
     assert!(screen.compare.is_some());
     let text = ui.text_of(tooltip);
     assert!(text.contains("blade 4"), "{text}");
-    assert!(text.contains("\none-handed\n"), "its text on lines of its own: {text}");
+    let lines: Vec<String> = with_class(&ui, tooltip, "sf-tooltip-line").into_iter().map(|e| ui.text_of(e)).collect();
+    assert!(lines.contains(&"one-handed".to_owned()), "its text on a line of its own: {lines:?}");
     assert!(text.contains("damage"), "{text}");
 }
 
