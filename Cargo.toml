@@ -238,6 +238,7 @@ sf_combat = { path = "superfargoth/crates/sf_combat", version = "0.1.0" }
 sf_combat_bevy = { path = "superfargoth/crates/sf_combat_bevy", version = "0.1.0" }
 sf_console = { path = "superfargoth/crates/sf_console", version = "0.1.0" }
 sf_console_bevy = { path = "superfargoth/crates/sf_console_bevy", version = "0.1.0", features = ["overlay"] }
+sf_crafting = { path = "superfargoth/crates/sf_crafting", version = "0.1.0" }
 sf_controller = { path = "superfargoth/crates/sf_controller", version = "0.1.0", features = ["bake", "terrain"] }
 sf_controller_bevy = { path = "superfargoth/crates/sf_controller_bevy", version = "0.1.0", features = ["debug"] }
 sf_coords = { path = "superfargoth/crates/sf_coords", version = "0.1.0" }

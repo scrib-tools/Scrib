@@ -9027,6 +9027,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_crafting"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "ron",
+ "serde",
+ "sf_effects",
+ "sf_records",
+ "sf_rpg",
+]
+
+[[package]]
 name = "sf_crime"
 version = "0.1.0"
 dependencies = [
