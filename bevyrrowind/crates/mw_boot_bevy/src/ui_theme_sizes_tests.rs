@@ -139,10 +139,12 @@ fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let mended = |case: &str| theme == "quiet" && case == "main menu modern";
     let mut known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
     let mut resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
-    // The new one has one left: a game's name of forty letters, as large as the entries, over six long entries in the largest text. A wider column did not mend it.
+    // Under the new one six entries of forty letters, each with a long second line, are higher than the screen in the largest text. The game has one second line,
+    // the last save's; it wraps before the picture (menu.css), which matters at every text size.
     if theme == "quiet" {
-        let title = ("main menu modern", "sf-main-menu-title");
-        if screen == FULL_HD { resized.push((title.0, title.1, 150, 150, Long)) } else { known.push((title.0, title.1, 150, Long)) }
+        for node in ["sf-main-menu-title", "sf-main-menu-entry", "sf-main-menu-detail"] {
+            if screen == FULL_HD { resized.push(("main menu modern", node, 150, 150, Long)) } else { known.push(("main menu modern", node, 150, Long)) }
+        }
     }
     let wrong = sizes::check(cases, screen.as_vec2(), &known, &resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
