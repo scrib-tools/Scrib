@@ -112,10 +112,12 @@ fn by_mouse_and_keys_the_line_leaves_select_out_and_a_click_is_the_key() {
 }
 
 #[test]
-fn the_carry_view_has_no_second_legend() {
+fn the_carry_views_verbs_stand_in_the_line() {
     let mut ui = legend_ui(Device::Gamepad);
-    open_carry(&mut ui, 5);
-    assert!(line(&mut ui).is_empty());
+    let root = open_carry(&mut ui, 5);
+    let line = line(&mut ui);
+    assert!(says(&line, "Take off") && says(&line, "Back"), "{line:?}");
+    assert_eq!(with_class(&ui, root, "sf-carry-verb").len(), 0, "no second line");
 }
 
 #[test]
@@ -200,9 +202,9 @@ fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
 fn a_count_dialog_offers_only_yes_and_no() {
     let inventory = DemoInventory::new(12);
     let (mut ui, root) = on_pad(demo::DemoContainer::default().screen(&inventory));
-    // The panes' keys are in the screen's own footer.
+    // The panes' keys are in the one line.
     let footer = |ui: &mut Ui| {
-        assert!(line(ui).is_empty(), "no second legend");
+        assert_eq!(line(ui).len(), loot::footer(ui, root).len(), "all of them, once");
         loot::footer(ui, root)
     };
     assert!(says(&footer(&mut ui), "Take all"));
@@ -214,7 +216,6 @@ fn a_count_dialog_offers_only_yes_and_no() {
     assert!(says(&footer(&mut ui), "How many?"));
     ui.tap(GamepadButton::West);
     assert_eq!(line(&mut ui), ["AOK", "BCancel"]);
-    assert!(loot::footer(&ui, root).is_empty(), "the panes' keys do nothing now");
     ui.tap(GamepadButton::East);
     assert!(says(&footer(&mut ui), "Take all"), "back in the panes");
 }
@@ -363,12 +364,7 @@ fn every_stock_screen_names_its_buttons() {
     for (name, back, open) in STOCK {
         let mut ui = legend_ui(Device::Gamepad);
         open(&mut ui);
-        let mut list = line(&mut ui);
-        // The container names them in its own footer, not twice.
-        if let Some(root) = ui.world_mut().query_filtered::<Entity, With<ContainerScreen>>().iter(ui.world()).next() {
-            assert!(list.is_empty(), "{name}: {list:?}");
-            list = loot::footer(&ui, root);
-        }
+        let list = line(&mut ui);
         println!("{name}: {list:?}");
         assert!(!list.is_empty(), "{name} names nothing");
         assert_eq!(list.iter().any(|h| h.starts_with('B')), *back, "{name}: {list:?}");
