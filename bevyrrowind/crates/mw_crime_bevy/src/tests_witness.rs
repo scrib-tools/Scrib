@@ -163,6 +163,38 @@ fn a_theft_a_guard_sees_raises_the_bounty_and_an_unseen_one_does_not() {
     assert!(committed[0].0 == MwOffence::Theft.id() && committed[0].1 > 0, "{committed:?}");
 }
 
+/// A fighter's body replaces its walker's (`mw_player_bevy::npc_fighters`).
+fn into_a_fighter(app: &mut App, who: Entity) {
+    let mover = app.world_mut().entity_mut(who).take::<Mover>().expect("a walker");
+    app.world_mut().entity_mut(who).insert(ActionBody::new(mover.loco, mover.params, mover.frame_origin));
+}
+
+#[test]
+fn a_guard_in_a_fight_still_sees_a_theft() {
+    let (mut app, _) = field();
+    let guard = person(&mut app, GUARD, -4.0, true);
+    into_a_fighter(&mut app, guard);
+    run(&mut app, 2);
+    steal(&mut app);
+    run(&mut app, 4);
+    assert_eq!(app.world().resource::<Seen>().committed.len(), 1);
+}
+
+#[test]
+fn a_guard_joins_the_one_who_already_fights_the_wanted_player() {
+    let (mut app, _) = field();
+    let me = PerceptTarget::Player(PlayerKey(1));
+    let first = person(&mut app, GUARD, -4.0, true);
+    into_a_fighter(&mut app, first);
+    app.world_mut().resource_mut::<Seen>().bounty = Some((PlayerId::HOST, law(), 60));
+    let (now, cfg) = (app.world().resource::<AiPerceptClock>().clock(), app.world().resource::<AiCombatConfig>().0);
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(GUARD).add(me, HostileReason::Rating, now, &cfg);
+    person(&mut app, ActorKey(11), -5.0, true);
+    run(&mut app, 200);
+    assert!(app.world().resource::<AiHostilities>().hostile(ActorKey(11), me), "a brawl, no talk");
+    assert!(app.world().resource::<Seen>().confronts.is_empty());
+}
+
 /// The whole way from a released break to the law: somebody's box broken in front of a guard is one vandalism worth the
 /// nine jars of ten lost in it, nobody's box is none.
 #[test]

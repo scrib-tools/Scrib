@@ -199,14 +199,14 @@ fn waits_for(world: &World) -> String {
 }
 
 /// Without a window nobody sees a fade: a travel is over when its place is there. Its patience is counted in the game's time, which runs
-/// ahead of the disk here, so the runner's own (`loads`) takes its place. Nothing compiles pipelines either: the loading screen does not wait
-/// for them. A new world has the defaults of both again: each frame.
+/// ahead of the disk here, so the runner's own (`loads`) takes its place. Nothing compiles or draws either: a loading screen waits for the
+/// cells alone. A new world has the fade's defaults again, and the gate its tunables' values (BG-539): each frame.
 fn unseen(fade: Option<ResMut<FadeTransition>>, gate: Option<ResMut<RevealGate>>) {
-    if let Some(mut gate) = gate.filter(|g| g.precompile_max_secs > 0.0) {
-        gate.precompile_max_secs = 0.0;
-    }
     if let Some(mut fade) = fade.filter(|f| f.fade_secs > 0.0) {
         (fade.fade_secs, fade.max_hold_secs) = (0.0, f32::INFINITY);
+    }
+    if let Some(mut gate) = gate.filter(|g| g.max_secs > 0.0 || g.precompile_max_secs > 0.0) {
+        (gate.max_secs, gate.precompile_max_secs) = (0.0, 0.0);
     }
 }
 
@@ -378,16 +378,15 @@ mod tests {
     #[test]
     fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk_alone() {
         let mut app = App::new();
-        app.init_resource::<FadeTransition>().add_systems(First, unseen);
+        app.init_resource::<FadeTransition>().init_resource::<RevealGate>().add_systems(First, unseen);
         for _ in 0..2 {
-            let mut gate = RevealGate::default();
-            gate.precompile_max_secs = 120.0;
-            app.insert_resource(gate);
             app.update();
-            assert!(app.world().resource::<RevealGate>().precompile_max_secs <= 0.0, "the loading screen waits for pipelines nobody makes");
             let fade = app.world().resource::<FadeTransition>();
             assert_eq!((fade.fade_secs, fade.max_hold_secs), (0.0, f32::INFINITY));
+            let gate = app.world().resource::<RevealGate>();
+            assert_eq!((gate.max_secs, gate.precompile_max_secs), (0.0, 0.0), "no wait for pictures nobody draws");
             FadeTransition::reset(app.world_mut());
+            app.world_mut().insert_resource(RevealGate::default()); // as the tunables write it back
         }
     }
 
