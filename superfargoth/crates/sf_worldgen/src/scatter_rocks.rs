@@ -775,9 +775,9 @@ fn weighted<'e>(entries: &'e [RockEntry], weights: &[f64], model: bool, v: f64) 
 /// when only pack models fit they carry it unless the share is 0 (0 = library only, the A/B arm). So the share is
 /// the chance of a pack model wherever one fits and a class exists. **Variant** `hash(instance, 2)`; **yaw**
 /// `hash(instance, 3)`; **tilt** amount `hash(instance, 4) x tilt_jitter_deg` towards `hash(instance, 5)`. The unit
-/// An entry's `place` ([`EntryPlace`]) weighs at the rock's own point, before all of that. The unit
 /// is the parent's (a talus block is its scarp's rock), as the candidates read it; the entries are those of the
-/// rock's regime ([`RockCandidate::regime`], RG-9j) when the unit overrides them there.
+/// rock's regime ([`RockCandidate::regime`], RG-9j) when the unit overrides them there. An entry's `place`
+/// ([`EntryPlace`]) weighs at the rock's own point, before all of that.
 #[must_use]
 pub fn pick<'f>(file: &'f SpeciesFile, prm: &crate::scatter::Params, ground: &dyn RockGround, c: &RockCandidate) -> Option<RockPick<'f>> {
     let row = file.rocks.get(&c.key.context)?;

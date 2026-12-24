@@ -586,17 +586,25 @@ impl CandidateRules<'_> {
         slope.is_none_or(|h| hat(&h, f.slope_deg) > 0.0) && shore.is_none_or(|h| hat(&h, f.water_distance_m) > 0.0)
     }
 
-    /// `share_s = su_s / sum_c su_c` over the canopy species at `(x, y)` (`su` = species `s`'s suitability there;
-    /// 1 with one canopy species).
+    /// What a canopy species of suitability `su` weighs in the share: `(rank x su)^scatter.dominance` (spec "Design"
+    /// 4; `su` itself at their defaults, bit for bit).
+    fn standing(&self, sp: &SpeciesRow, su: f64) -> f64 {
+        let (r, p) = (sp.rank * su, self.file.values.dominance);
+        if p > 1.0 { r.powf(p) } else { r }
+    }
+
+    /// `share_s = standing_s / sum_c standing_c` over the canopy species at `(x, y)` (`su` = species `s`'s suitability
+    /// there; 1 with one canopy species of a rank above 0).
     fn canopy_share(&self, fields: &dyn Fields, s: usize, x: f64, y: f64, su: f64) -> f64 {
         let mut sum = 0.0;
         let at = fields.sample(x, y);
         for (c, sp) in self.file.species.iter().enumerate() {
             if sp.layer == Layer::Canopy {
-                sum += if c == s { su } else { self.suitability[c].at(&self.refined(at, sp, x, y)) };
+                let su = if c == s { su } else { self.suitability[c].at(&self.refined(at, sp, x, y)) };
+                sum += self.standing(sp, su);
             }
         }
-        if sum > 0.0 { su / sum } else { 0.0 }
+        if sum > 0.0 { self.standing(&self.file.species[s], su) / sum } else { 0.0 }
     }
 
     /// The canopy weight `sum_s w_s = D sum_s share_s p_s` at `(x, y)` over the canopy species (`d` = the stand
@@ -609,7 +617,7 @@ impl CandidateRules<'_> {
         for (s, sp) in self.file.species.iter().enumerate() {
             per_species[s] = 0.0;
             if sp.layer == Layer::Canopy {
-                let su = self.suitability[s].at(&self.refined(at, sp, x, y));
+                let su = self.standing(sp, self.suitability[s].at(&self.refined(at, sp, x, y)));
                 per_species[s] = su;
                 su_sum += su;
             }

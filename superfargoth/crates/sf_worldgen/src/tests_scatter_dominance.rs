@@ -136,3 +136,76 @@ outcrop = [{ kind = "class", class = "block", weight = 1 }, { kind = "model", mo
     let text = format!("{f:?}");
     assert_eq!(&blake3::hash(text.as_bytes()).to_hex()[..16], "afbc201eba86d677", "{} bytes", text.len());
 }
+
+/// [`TREES`] with a dominance, and with a rank for the cold tree when one is given.
+fn led(dominance: f64, cold_rank: Option<f64>) -> SpeciesFile {
+    let mut text = TREES.replace(
+        "#params",
+        &format!("\"scatter.dominance\" = {{ v = {dominance}, unit = \"ratio\", min = 1, max = 16, source = \"Guess\" }}"),
+    );
+    if let Some(r) = cold_rank {
+        text = text.replace("#columns", "rank = { unit = \"ratio\", min = 0, max = 1, source = \"Guess\" }");
+        text = text.replace("#cold", &format!("rank = {r}"));
+    }
+    SpeciesFile::parse_toml(&text).unwrap()
+}
+
+/// Trees of both species per hectare of the whole strip.
+fn trees_per_ha(plants: &[Candidate]) -> f64 {
+    (count(plants, 0, [0.0, EAST_M]) + count(plants, 1, [0.0, EAST_M])) as f64 / (EAST_M * 1024.0 / M2_PER_HA)
+}
+
+/// The cold tree's part of the trees over `x`.
+fn cold_share(plants: &[Candidate], x: [f64; 2]) -> f64 {
+    let [c, w] = [0, 1].map(|s| count(plants, s, x) as f64);
+    c / (c + w)
+}
+
+/// Where both grow, the better suited one takes more of the stems the higher the dominance, and the class still
+/// reaches its target.
+#[test]
+fn dominance_gives_the_ground_to_the_leading_species() {
+    // Cold leads from 2 C to 5 C, warm from there to 8 C.
+    let (west, east) = ([410.0, 1024.0], [1024.0, 1638.0]);
+    let runs = [1.0, 4.0, 16.0].map(|p| grown(&led(p, None), None));
+    let got = runs.each_ref().map(|r| (cold_share(r, west), 1.0 - cold_share(r, east), trees_per_ha(r)));
+    println!("leading share west, east, trees/ha of {TARGET_PER_HA}: {got:.3?}");
+    for w in got.windows(2) {
+        assert!(w[1].0 > w[0].0 + 0.03 && w[1].1 > w[0].1 + 0.03, "{got:?}");
+    }
+    assert!(got.iter().all(|g| (g.2 / TARGET_PER_HA - 1.0).abs() < 0.1), "{got:?}");
+}
+
+/// Two species of the same hats: at rank 1 they mix, a lower rank yields by the dominance, rank 0 never grows.
+#[test]
+fn rank_decides_between_equally_suited_species() {
+    let share = |p: f64, rank: f64| {
+        let mut f = led(p, Some(rank));
+        f.species[0].hats = f.species[1].hats;
+        let plants = grown(&f, None);
+        let (s, n) = (cold_share(&plants, [0.0, EAST_M]), trees_per_ha(&plants));
+        println!("dominance {p}, rank {rank}: {s:.3} of {n:.0} trees/ha");
+        assert!((n / TARGET_PER_HA - 1.0).abs() < 0.1, "{n}");
+        s
+    };
+    // Before the competition: 1/2, 1/(1 + 2), 1/(1 + 2^4), 0.
+    let s = [share(4.0, 1.0), share(1.0, 0.5), share(4.0, 0.5), share(4.0, 0.0)];
+    for (got, want) in s.iter().zip([0.5, 1.0 / 3.0, 1.0 / 17.0, 0.0]) {
+        assert!((got - want).abs() < 0.08, "{s:?}");
+    }
+}
+
+/// The defaults written out are the file without them: the same plants. Another value is another file, in the inputs
+/// hash and through [`SpeciesFile::to_toml`].
+#[test]
+fn written_defaults_change_no_plant_and_others_name_a_new_bake() {
+    let old = SpeciesFile::parse_toml(TREES).unwrap();
+    let same = grown(&led(1.0, Some(1.0)), None);
+    assert_eq!(plants_digest(&same), plants_digest(&grown(&old, None)));
+    assert!(!old.to_toml().unwrap().contains("dominance"));
+    let new = led(4.0, Some(0.5));
+    let text = format!("{new:?}");
+    // Among the values, the declared ones and the species.
+    assert!(text.contains("dominance: 4.0") && text.contains("scatter.dominance") && text.contains("rank: 0.5"), "{text}");
+    assert_eq!(SpeciesFile::parse_toml(&new.to_toml().unwrap()).unwrap(), new);
+}

@@ -41,7 +41,9 @@
 //!   to): optional `field_stone_per_ha` and per context an entry list that replaces the unit's (an empty list:
 //!   none of that context in this regime).
 //!
-//! [`SpeciesFile::to_toml`] writes every value explicitly, so a written file parses back to the same
+//! Canopy species share a class's stems by `(rank x suitability)^scatter.dominance` (both 1: an even mix).
+//!
+//! [`SpeciesFile::to_toml`] writes every value explicitly (`scatter.dominance` only when a file changes it), so a written file parses back to the same
 //! [`SpeciesFile`]. Nothing here names a game: species, models and classes are the adapter's data.
 
 use std::collections::BTreeMap;
@@ -63,6 +65,7 @@ pub const SPECIES_COLUMNS: &[(&str, &str)] = &[
     ("cluster_sigma_m", "m"),
     ("offspring_mean", "count"),
     ("background_fraction", "ratio"),
+    ("rank", "ratio"),
     ("size_shape", "ratio"),
     ("size_min_m", "m"),
     ("size_max_m", "m"),
@@ -97,6 +100,14 @@ pub fn declared() -> Vec<Declared> {
     let mut v = vegetation_declared();
     v.extend(crate::scatter_rocks::declared());
     v
+}
+
+// tunables: const (format: the name of a declared value)
+const DOMINANCE: &str = "scatter.dominance";
+
+/// A value newer than the bakes a file's text names, at its default: the text leaves it out.
+fn is_unset(d: &Declared) -> bool {
+    d.name == DOMINANCE && vegetation_declared().contains(d)
 }
 
 /// The vegetation part of [`declared`].
@@ -142,6 +153,8 @@ fn vegetation_declared() -> Vec<Declared> {
           "most parent tiles of a class's sized calibration sample (cost bound)"),
         d("scatter.intensity_scale_max", 16.0, "ratio", 1.0, 40.0, "Guess",
           "bound of the canopy class multiplier g / m"),
+        d(DOMINANCE, 1.0, "ratio", 1.0, 16.0, "Guess",
+          "canopy share of a species = (rank x suitability)^this over the sum: 1 mixes evenly, higher lets the best one lead"),
     ]
 }
 
@@ -154,6 +167,7 @@ pub fn species_declared() -> Vec<Declared> {
         d("cluster_sigma_m", 12.0, "m", 2.0, 40.0, "Guess", "Gaussian spread of a cluster's offspring (Thomas)"),
         d("offspring_mean", 12.0, "count", 1.0, 60.0, "Guess", "mean offspring per parent at full suitability"),
         d("background_fraction", 0.2, "ratio", 0.0, 0.5, "Guess", "share of candidates from a uniform background"),
+        d("rank", 1.0, "ratio", 0.0, 1.0, "Guess", "canopy only: how a species stands against the others where both would grow"),
         d("size_shape", 1.2, "ratio", 0.5, 6.0, "Guess", "shape of the size law (reverse-J rate or Weibull k)"),
         d("size_min_m", 1.0, "m", 0.2, 40.0, "Guess", "smallest size mark (height)"),
         d("size_max_m", 10.0, "m", 0.2, 40.0, "Guess", "largest size mark (height)"),
@@ -314,7 +328,7 @@ pub struct Hats {
 }
 
 /// One species row with every numeric value resolved (given or declared default).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Species {
     pub name: String,
     pub layer: Layer,
@@ -326,6 +340,8 @@ pub struct Species {
     pub cluster_sigma_m: f64,
     pub offspring_mean: f64,
     pub background_fraction: f64,
+    /// Canopy only: factor of its suitability in the canopy share ([`ScatterValues::dominance`]).
+    pub rank: f64,
     pub size_shape: f64,
     pub size_min_m: f64,
     pub size_max_m: f64,
@@ -343,8 +359,33 @@ pub struct Species {
     pub look: Option<crate::standin::StandinLook>,
 }
 
+/// As [`RockRow`]'s: a species of the default rank prints as it did before there was one.
+impl std::fmt::Debug for Species {
+    #[allow(clippy::float_cmp)] // exact: the default itself
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            name, layer, model, size_law, classes, parent_per_ha, cluster_sigma_m, offspring_mean,
+            background_fraction, size_shape, size_min_m, size_max_m, crown_a_m, crown_b, crown_k,
+            shade_tolerance, footprint_ratio, align, tilt_jitter_deg, offset_m, hats, look, rank,
+        } = self;
+        let mut d = f.debug_struct("Species");
+        d.field("name", name).field("layer", layer).field("model", model).field("size_law", size_law);
+        d.field("classes", classes).field("parent_per_ha", parent_per_ha).field("cluster_sigma_m", cluster_sigma_m);
+        d.field("offspring_mean", offspring_mean).field("background_fraction", background_fraction);
+        d.field("size_shape", size_shape).field("size_min_m", size_min_m).field("size_max_m", size_max_m);
+        d.field("crown_a_m", crown_a_m).field("crown_b", crown_b).field("crown_k", crown_k);
+        d.field("shade_tolerance", shade_tolerance).field("footprint_ratio", footprint_ratio).field("align", align);
+        d.field("tilt_jitter_deg", tilt_jitter_deg).field("offset_m", offset_m).field("hats", hats);
+        d.field("look", look);
+        if *rank != 1.0 {
+            d.field("rank", rank);
+        }
+        d.finish()
+    }
+}
+
 /// The scatter-wide v2 values (see [`declared`] for units and meaning).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct ScatterValues {
     pub stand_wavelength_m: f64,
     pub stand_clearing_threshold: f64,
@@ -366,6 +407,35 @@ pub struct ScatterValues {
     pub calib_tiles_min: u32,
     pub calib_tiles_max: u32,
     pub intensity_scale_max: f64,
+    pub dominance: f64,
+}
+
+/// As [`RockRow`]'s: the default dominance is left out.
+impl std::fmt::Debug for ScatterValues {
+    #[allow(clippy::float_cmp)] // exact: the default itself
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            stand_wavelength_m, stand_clearing_threshold, stand_sparse_threshold, stand_inner_threshold,
+            edge_band_m, edge_size_ratio, edge_boost, field_step_m, competition_rounds, shade_per_crown,
+            region_prior_max, census_step_m, calib_area_ha, calib_iters, calib_tol, calib_saturation,
+            calib_z, calib_tiles_min, calib_tiles_max, intensity_scale_max, dominance,
+        } = self;
+        let mut d = f.debug_struct("ScatterValues");
+        d.field("stand_wavelength_m", stand_wavelength_m).field("stand_clearing_threshold", stand_clearing_threshold);
+        d.field("stand_sparse_threshold", stand_sparse_threshold);
+        d.field("stand_inner_threshold", stand_inner_threshold).field("edge_band_m", edge_band_m);
+        d.field("edge_size_ratio", edge_size_ratio).field("edge_boost", edge_boost);
+        d.field("field_step_m", field_step_m).field("competition_rounds", competition_rounds);
+        d.field("shade_per_crown", shade_per_crown).field("region_prior_max", region_prior_max);
+        d.field("census_step_m", census_step_m).field("calib_area_ha", calib_area_ha);
+        d.field("calib_iters", calib_iters).field("calib_tol", calib_tol).field("calib_saturation", calib_saturation);
+        d.field("calib_z", calib_z).field("calib_tiles_min", calib_tiles_min);
+        d.field("calib_tiles_max", calib_tiles_max).field("intensity_scale_max", intensity_scale_max);
+        if *dominance != 1.0 {
+            d.field("dominance", dominance);
+        }
+        d.finish()
+    }
 }
 
 impl ScatterValues {
@@ -432,6 +502,7 @@ impl ScatterValues {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             calib_tiles_max: tiles_max as u32,
             intensity_scale_max: get("scatter.intensity_scale_max")?,
+            dominance: get(DOMINANCE)?,
         })
     }
 }
@@ -719,7 +790,7 @@ impl RockUnit {
 }
 
 /// A parsed species file.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct SpeciesFile {
     pub values: ScatterValues,
     /// The scatter-wide values with the file's v, min, max and source (for a product's provenance).
@@ -740,6 +811,23 @@ pub struct SpeciesFile {
     pub rock_regimes: BTreeMap<String, String>,
     /// The distinct regime names of `rock_regimes`, sorted: a regime id (`u8`) is an index here.
     pub rock_regime_names: Vec<String>,
+}
+
+/// As [`RockRow`]'s: a declared value newer than the text is left out while it is the default.
+impl std::fmt::Debug for SpeciesFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            values, declared, columns, classes, class_size_max, species, rocks, rock_units,
+            rock_regimes, rock_regime_names
+        } = self;
+        let declared: Vec<&Declared> = declared.iter().filter(|d| !is_unset(d)).collect();
+        let mut d = f.debug_struct("SpeciesFile");
+        d.field("values", values).field("declared", &declared).field("columns", columns).field("classes", classes);
+        d.field("class_size_max", class_size_max).field("species", species).field("rocks", rocks);
+        d.field("rock_units", rock_units).field("rock_regimes", rock_regimes);
+        d.field("rock_regime_names", rock_regime_names);
+        d.finish()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -904,6 +992,8 @@ struct RawSpecies {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     background_fraction: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    rank: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     size_shape: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     size_min_m: Option<f64>,
@@ -942,12 +1032,13 @@ struct RawSpecies {
 }
 
 impl RawSpecies {
-    fn numeric(&self) -> [(&'static str, Option<f64>); 15] {
+    fn numeric(&self) -> [(&'static str, Option<f64>); 16] {
         [
             ("parent_per_ha", self.parent_per_ha),
             ("cluster_sigma_m", self.cluster_sigma_m),
             ("offspring_mean", self.offspring_mean),
             ("background_fraction", self.background_fraction),
+            ("rank", self.rank),
             ("size_shape", self.size_shape),
             ("size_min_m", self.size_min_m),
             ("size_max_m", self.size_max_m),
@@ -1082,6 +1173,7 @@ fn species_row(raw: &RawSpecies, columns: &BTreeMap<String, ColumnDecl>) -> Resu
         cluster_sigma_m: values["cluster_sigma_m"],
         offspring_mean: values["offspring_mean"],
         background_fraction: values["background_fraction"],
+        rank: values["rank"],
         size_shape: values["size_shape"],
         size_min_m: values["size_min_m"],
         size_max_m: values["size_max_m"],
@@ -1494,6 +1586,7 @@ impl SpeciesFile {
         let params = self
             .declared
             .iter()
+            .filter(|d| !is_unset(d))
             .map(|d| {
                 let e = Entry {
                     v: d.v,
@@ -1528,6 +1621,7 @@ impl SpeciesFile {
                 cluster_sigma_m: opt("cluster_sigma_m", s.cluster_sigma_m),
                 offspring_mean: opt("offspring_mean", s.offspring_mean),
                 background_fraction: opt("background_fraction", s.background_fraction),
+                rank: opt("rank", s.rank),
                 size_shape: opt("size_shape", s.size_shape),
                 size_min_m: opt("size_min_m", s.size_min_m),
                 size_max_m: opt("size_max_m", s.size_max_m),
