@@ -24,6 +24,8 @@ sf_action.workspace = true
 sf_action_bevy.workspace = true
 sf_combat_bevy.workspace = true
 sf_coords.workspace = true
+# The game's clock.
+sf_ids.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 # The ground the test player's eyes are stopped by.

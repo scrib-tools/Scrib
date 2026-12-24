@@ -15,8 +15,8 @@ use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
 use sf_playtest_bevy::{Host, LOADS_MOST, Listed, Outcome, Play, Playtest, batch, begin, leave_unsaved};
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, RevealGate, Streaming};
 
-/// Pages about failed steps, and each playthrough's own user folder.
-const FOLDER: &str = "target/playtest";
+/// Pages about failed steps, crash reports, and each playthrough's own user folder.
+pub(crate) const FOLDER: &str = "target/playtest";
 /// Updates after the last step.
 const AFTER: u32 = 120; // tunables: const (what the last step set going still reaches the log)
 
@@ -143,6 +143,14 @@ impl Host for Game<'_> {
         loads(world)
     }
 
+    fn waits_for(&self, world: &World) -> String {
+        waits_for(world)
+    }
+
+    fn panics(&self) -> u64 {
+        sf_diag_bevy::sf_diag::crash::panics()
+    }
+
     /// The menu of the same game: its content is not loaded again. A level has none, it is opened anew.
     fn back(&mut self, mut played: App) -> Result<App, String> {
         if self.start == Start::MainMenu {
@@ -162,6 +170,32 @@ fn loads(world: &World) -> bool {
         Some(AppPhase::InGame) => !world.contains_resource::<Settled>() || world.get_resource::<FadeTransition>().is_some_and(FadeTransition::is_holding),
         _ => false,
     }
+}
+
+/// What the loading screen, the first streaming or a door's black waits for: what is in, what the reveal's gate is at, and the oldest loads.
+fn waits_for(world: &World) -> String {
+    const OLDEST: usize = 5; // tunables: const (log format)
+    let phase = world.get_resource::<State<AppPhase>>().map(State::get);
+    let Some(streaming) = world.get_resource::<Streaming>() else { return format!("{phase:?}, no streaming yet") };
+    let here = world.get_resource::<ActiveWorldspace>().and_then(|w| w.0.clone());
+    let held: Vec<_> = streaming.held().into_iter().filter(|(_, n)| *n > 0).map(|(name, n)| format!("{name} {n}")).collect();
+    let requests: Vec<_> = streaming.scheduler().requests().collect();
+    let oldest: Vec<_> = requests
+        .iter()
+        .take(OLDEST)
+        .map(|r| format!("{} {} {:?} {:?} to {:?} ({:?}, {} done, {:.0} s old)", r.worldspace.as_str(), r.cell, r.kind, r.stage, r.target, if r.running { "at work" } else { "waits" }, r.progress, streaming.now() - r.created))
+        .collect();
+    let gate = world.get_resource::<RevealGate>().map(|g| (g.is_holding(), g.cpu_ready(), g.progress()));
+    format!(
+        "{phase:?} in {:?}, its directory in: {}, burst {}, idle {}, reveal (holds, cells and textures in, progress) {gate:?}; held: {}; {} loads, the oldest: {}",
+        here.as_ref().map(sf_world::WorldspaceId::as_str),
+        here.as_ref().is_some_and(|w| streaming.has_directory(w)),
+        streaming.in_burst(),
+        streaming.is_idle(),
+        held.join(", "),
+        requests.len(),
+        oldest.join("; ")
+    )
 }
 
 /// Without a window nobody sees a fade: a travel is over when its place is there. Its patience is counted in the game's time, which runs
@@ -270,7 +304,8 @@ fn watched(install: Baked, todo: Play, window: Window) -> crate::Result {
         if !loading {
             loads_since = None;
         } else if *test.state() == Played::Running && loads_since.get_or_insert_with(Instant::now).elapsed() > LOADS_MOST {
-            test.give_up("the game loads and loads");
+            let why = format!("the game loads and loads: {}", waits_for(world));
+            world.resource_mut::<Playtest>().give_up(&why);
         }
         let test = world.resource::<Playtest>();
         let now = Watched { state: Some(test.state().clone()), step: test.step(), waits_for_a_new_start: test.waits_for_a_new_start() };

@@ -262,6 +262,8 @@ struct Shared {
     plan_views: bool,
     /// The planned view pipelines, as last reported.
     views: ViewPipelineStatus,
+    /// The app has no render world: nothing asked for is ever compiled, so nothing is kept or counted.
+    unrendered: bool,
 }
 
 /// The precache, main world (added by [`PrecachePlugin`]). Cheap to clone (shared with the render
@@ -285,10 +287,21 @@ impl Precache {
     /// Queues `specimens` under `tag`; returns how many. A tag may be requested again (adds).
     pub fn request(&self, specimens: impl IntoIterator<Item = Specimen>, tag: &str) -> usize {
         let mut shared = self.lock();
+        if shared.unrendered {
+            return 0;
+        }
         let id = Self::tag_id(&mut shared, tag);
         let before = shared.inbox.len();
         shared.inbox.extend(specimens.into_iter().map(|s| (id, s)));
         shared.inbox.len() - before
+    }
+
+    /// No render world will take the requests: they are dropped from now on, those made so far as well. A reveal would wait for
+    /// them until its cap ([`crate::RevealGate::max_secs`]), at every load and every door.
+    fn never_rendered(&self) {
+        let mut shared = self.lock();
+        shared.unrendered = true;
+        shared.inbox = Vec::new();
     }
 
     /// Where `tag`'s specimens stand (as of the last rendered frame; ones not yet sent to the render
@@ -492,7 +505,10 @@ impl Plugin for PrecachePlugin {
     fn finish(&self, app: &mut App) {
         let precache = app.world().resource::<Precache>().clone();
         let counters = app.world().get_resource::<DiagCounters>().cloned();
-        let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
+        let Some(render) = app.get_sub_app_mut(RenderApp) else {
+            precache.never_rendered();
+            return;
+        };
         if let Some(counters) = counters
             && !render.world().contains_resource::<DiagCounters>()
         {

@@ -328,6 +328,47 @@ fn a_quest_that_panics_does_not_stop_the_others() {
     assert_eq!(built, 2, "the first and the last");
 }
 
+/// A game with a fault outside the test player's own steps.
+struct Torn<'a> {
+    menu: Menu<'a>,
+    /// Its world panics on the way back to the menu; otherwise a thread of it has panicked once the first step is on.
+    on_the_way_out: bool,
+    asked: std::cell::Cell<u64>,
+}
+
+impl Host for Torn<'_> {
+    fn app(&mut self) -> Result<App, String> {
+        self.menu.app()
+    }
+
+    fn panics(&self) -> u64 {
+        self.asked.set(self.asked.get() + 1);
+        u64::from(!self.on_the_way_out && self.asked.get() > 1)
+    }
+
+    fn back(&mut self, _: App) -> Result<App, String> {
+        panic!("the world is torn")
+    }
+}
+
+/// A panic on the way back to the menu is the line of the quest whose world it was, and one on another thread makes a run red.
+#[test]
+fn a_panic_is_the_line_of_the_quest_it_belongs_to() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let quest = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600)])"#;
+    let plays: Vec<Listed> = ["one", "two"].map(|name| (name.to_owned(), Ok(files(quest)))).into();
+    let lines = |on_the_way_out| {
+        let built = AtomicU32::new(0);
+        let host = |_: &Playthrough| Torn { menu: Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, on_the_way_out, asked: 0.into() };
+        batch(&plays, folder.path(), AFTER, false, host, |line| println!("{line}"))
+    };
+    let out = lines(true);
+    assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("the world is torn")), "{}", out[0]);
+    assert!(out[1].passed() && out[1].after.is_empty(), "{}", out[1]);
+    let thread = lines(false);
+    assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread")), "{}", thread[0]);
+}
+
 /// A real fight goes in a fresh game as it does alone; asked for, every quest gets one.
 #[test]
 fn a_fight_and_who_is_to_be_alone_get_a_fresh_game() {
