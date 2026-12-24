@@ -104,6 +104,11 @@ fn chest_def() -> Arc<InteractableDef> {
     Arc::new(def)
 }
 
+/// A thing whose def only says how it breaks: nothing to do with it by itself.
+fn cup_def() -> Arc<InteractableDef> {
+    Arc::new(InteractableDef { id: RecordId::new("made_cup"), slots: Vec::new(), ..(*chair_def()).clone() })
+}
+
 fn open() -> TagId {
     TagId::of(mw_interaction::activation::verb::OPEN)
 }
@@ -112,6 +117,7 @@ fn defs() -> FurnitureDefs {
     FurnitureDefs(BTreeMap::from([
         (RecordId::new("furn_chair_01"), chair_def()),
         (RecordId::new("com_chest_seat"), chest_def()),
+        (RecordId::new("made_cup"), cup_def()),
     ]))
 }
 
@@ -331,6 +337,34 @@ fn a_defd_container_opens_first_with_activatables_prompt() {
     // Unhandled: the container default (inventory) still reads it, as before the def.
     assert_eq!(seen.outcomes.last(), Some(&ActivationOutcome { activation: opened, handled: false }));
     assert_eq!(seen.approved.last(), Some(&UseApproved { activation: opened, verb: Some(open()), slot: None }));
+}
+
+/// What breaks is taken and carried like anything else that lies about: its def without a use hides neither.
+#[test]
+fn a_breakable_item_keeps_take_and_carry() {
+    const CUP: PlacementId = PlacementId(13);
+    let mut app = app();
+    let placed = Placed { record: "made_cup".into(), worldspace: "test".into(), position: [0.0; 3], radius: 0.1 };
+    app.world_mut().resource_mut::<ScriptPlacements>().loaded.insert(Handle(CUP.0), placed);
+    residency(&mut app, &placement(CUP, "made_cup", DVec3::ZERO, Quat::IDENTITY), true);
+    tick(&mut app, 1);
+    assert!(app.world().resource::<InteractionDefs>().get(CUP).is_some(), "it has a def");
+    aim(&mut app, CUP);
+    let shown = FocusTarget { handle: Handle(CUP.0), record: "made_cup".into(), name: "Cup".into(), verb: Some("Take".into()), distance: 1.0, extras: mw_player_bevy::PromptExtras::default() };
+    app.world_mut().resource_mut::<Focus>().target = Some(shown);
+    for _ in 0..2 {
+        tick(&mut app, 1);
+        app.update();
+    }
+    let target = app.world().resource::<Focus>().target.clone().expect("the cup prompts");
+    assert_eq!((target.name.as_str(), target.verb.as_deref()), ("Cup", Some("Take")));
+    assert_eq!(target.extras.secondary.as_deref().map(str::to_lowercase).as_deref(), Some("carry"));
+
+    press(&mut app, CUP);
+    tick(&mut app, 1);
+    app.update();
+    let approved = app.world().resource::<Seen>().approved.last().cloned();
+    assert_eq!(approved.map(|a| (a.activation.target, a.verb)), Some((Handle(CUP.0), None)), "its class's own use, the take");
 }
 
 /// A resident swing door (`tests_door`'s), at rest open when `open`, aimed at, `Focus::target`
