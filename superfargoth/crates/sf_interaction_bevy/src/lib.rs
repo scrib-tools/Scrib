@@ -164,6 +164,7 @@ mod tests;
 mod tests_activate;
 #[cfg(all(test, feature = "physics"))]
 mod tests_aim;
+#[cfg(all(test, feature = "physics"))]
 mod tests_at_rest;
 #[cfg(test)]
 mod tests_bash;

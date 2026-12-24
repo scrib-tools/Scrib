@@ -210,7 +210,7 @@ fn a_menu_that_ends_under_the_panel_leaves_no_pause() {
     use mw_rpg_bevy::dialogue::menu_is_open;
     let mut app = app();
     app.init_resource::<sf_ui_bevy::ScreenStackRes>();
-    app.world_mut().resource_mut::<sf_ui_bevy::ScreenStackRes>().0.push(&mw_rpg_bevy::dialogue::registry(), "journal").unwrap();
+    app.world_mut().resource_mut::<sf_ui_bevy::ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "journal").unwrap();
     app.world_mut().resource_mut::<PlayerMode>().paused = true;
     assert!(menu_is_open(app.world()));
     app.world_mut().resource_mut::<FeaturesPanel>().open = true;
