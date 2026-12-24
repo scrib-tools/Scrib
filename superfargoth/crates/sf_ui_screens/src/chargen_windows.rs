@@ -1,0 +1,496 @@
+//! Character creation as one window after another (`superfargoth/docs/specs/character-creation.md`), over an opaque full
+//! screen. It knows no order, no rules and no words: the app fills [`ChargenWindowsModel`] with the window that is open and
+//! answers each [`ChargenWindowsEvent`] with the next model (or closes the screen).
+//!
+//! - **A window** is its parts side by side ([`ChargenWindowPart`]: a field, a list, the lines of a review, each opening its
+//!   window), a text about the picks beside them, a notice, Back and Done.
+//! - **Up and down** move in the part and on to Done; in a list that is the pick at once. **Left and right** move between
+//!   the parts, and between Back and Done.
+//! - **Done**: its button, Enter in a field, Enter on the pick of the first list, or a second click on it.
+//! - **Back**: its button, or the Back action. The screen never closes itself; the app may close it on a Back.
+//!
+//! Parts: `sf-chargen-windows` (the root), `-window`, `-body`, `-part`, `-title`, `-entries`, `-option`, `-row`, `-input`, `-links`,
+//! `-link-row`, `-link`, `-link-value`, `-detail`, `-text`, `-note`, `-footer`, `-back`, `-done` (each `sf-chargen-..`).
+
+use bevy_color::Alpha;
+use bevy_ecs::prelude::*;
+use bevy_input_focus::{FocusCause, InputFocus, InputFocusVisible};
+use bevy_math::CompassOctant;
+use bevy_text::{EditableText, TextLayout};
+use bevy_ui::prelude::*;
+use bevy_ui_widgets::{Activate, ScrollArea};
+use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
+
+use crate::keyed::KeyedChildren;
+use crate::widgets::{
+    ScreenColors, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, breaks_words, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role,
+    scroll_box, set_label, text_field, text_px,
+};
+use crate::{is_target, on_target, screen_of};
+
+/// A window without a size of its own (px): one with lists, and one with only fields (as high as they are).
+const LISTS: [u16; 2] = [640, 433]; // tunables: const (UI layout size, px)
+const FIELDS_WIDTH: f32 = 320.0; // tunables: const (UI layout width, px)
+/// The longest text a field takes (characters).
+const TEXT_MAX: usize = 32; // tunables: const (field capacity)
+
+/// A line of a review: a button and what was picked there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChargenLink {
+    pub label: String,
+    pub value: String,
+}
+
+/// What a window has side by side. An empty title is none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChargenWindowPart {
+    Text { title: String, value: String },
+    List { title: String, options: Vec<String>, picked: Option<usize> },
+    Links(Vec<ChargenLink>),
+}
+
+impl ChargenWindowPart {
+    fn title(&self) -> &str {
+        match self {
+            Self::Text { title, .. } | Self::List { title, .. } => title,
+            Self::Links(_) => "",
+        }
+    }
+}
+
+/// The window that is open; every string is the app's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChargenWindowsModel {
+    /// Which window this is: another id is another window, its focus at its start.
+    pub window: String,
+    /// Width and height (px at the text size 100 %); absent: by what is in it.
+    pub size: Option<[u16; 2]>,
+    pub parts: Vec<ChargenWindowPart>,
+    /// About the picks, beside the parts; empty: no such box.
+    pub detail: String,
+    /// What is wrong with a Done that was refused; empty: nothing.
+    pub notice: String,
+    /// `None`: the window has no Back.
+    pub back: Option<String>,
+    pub done: String,
+}
+
+/// What the player asked for; `part` counts the model's parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChargenWindowsIntent {
+    Pick { part: usize, option: usize },
+    Text { part: usize, value: String },
+    /// The button of a review's line.
+    Open { part: usize, link: usize },
+    Back,
+    Done,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ChargenWindowsEvent {
+    pub screen: Entity,
+    pub intent: ChargenWindowsIntent,
+}
+
+/// An activatable entry.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChargenWindowsPart {
+    Field(usize),
+    /// Part and place: an option, or a review's button.
+    Item(usize, usize),
+    Back,
+    Done,
+}
+
+/// On a screen root: creation in windows. The app writes `model` when it changes.
+#[derive(Component, Clone, Debug, Default)]
+#[require(Node, UiOwnsFocus, UiHandlesBack)]
+pub struct ChargenWindowsScreen {
+    pub model: ChargenWindowsModel,
+    focus: Option<ChargenWindowsPart>,
+    /// The option of the last click: a second one on it is Done.
+    clicked: Option<ChargenWindowsPart>,
+    /// The window `focus` belongs to.
+    window: String,
+}
+
+impl ChargenWindowsScreen {
+    #[must_use]
+    pub fn new(model: ChargenWindowsModel) -> Self {
+        let mut screen = Self { model, ..Self::default() };
+        screen.enter();
+        screen
+    }
+
+    #[must_use]
+    pub fn focus(&self) -> Option<ChargenWindowsPart> {
+        self.focus
+    }
+
+    /// The window's start: its first part with an entry; Done where there are only the buttons of a review.
+    fn enter(&mut self) {
+        self.window.clone_from(&self.model.window);
+        self.clicked = None;
+        let first = (0..self.model.parts.len()).filter(|p| !matches!(self.model.parts[*p], ChargenWindowPart::Links(_))).find_map(|p| self.entry_of(p));
+        self.focus = Some(first.unwrap_or(ChargenWindowsPart::Done));
+    }
+
+    /// The entry a part takes the focus with: its field, its pick, else its first.
+    fn entry_of(&self, part: usize) -> Option<ChargenWindowsPart> {
+        match self.model.parts.get(part)? {
+            ChargenWindowPart::Text { .. } => Some(ChargenWindowsPart::Field(part)),
+            ChargenWindowPart::List { options, picked, .. } => {
+                (!options.is_empty()).then(|| ChargenWindowsPart::Item(part, picked.filter(|p| *p < options.len()).unwrap_or(0)))
+            }
+            ChargenWindowPart::Links(links) => (!links.is_empty()).then_some(ChargenWindowsPart::Item(part, 0)),
+        }
+    }
+
+    fn exists(&self, entry: ChargenWindowsPart) -> bool {
+        match entry {
+            ChargenWindowsPart::Field(p) => matches!(self.model.parts.get(p), Some(ChargenWindowPart::Text { .. })),
+            ChargenWindowsPart::Item(p, i) => i < self.items(p),
+            ChargenWindowsPart::Back => self.model.back.is_some(),
+            ChargenWindowsPart::Done => true,
+        }
+    }
+
+    fn items(&self, part: usize) -> usize {
+        match self.model.parts.get(part) {
+            Some(ChargenWindowPart::List { options, .. }) => options.len(),
+            Some(ChargenWindowPart::Links(links)) => links.len(),
+            _ => 0,
+        }
+    }
+
+    /// The focus on something that is there: a new window's start, or the pick of a list that changed under it.
+    fn settle(&mut self) {
+        if self.window != self.model.window {
+            self.enter();
+        } else if let Some(focus) = self.focus.filter(|f| !self.exists(*f)) {
+            let part = if let ChargenWindowsPart::Item(p, _) = focus { self.entry_of(p) } else { None };
+            self.focus = Some(part.unwrap_or(ChargenWindowsPart::Done));
+        }
+    }
+
+    /// One navigation step (module docs); a move onto an option asks for it as the pick.
+    pub fn navigate(&mut self, direction: CompassOctant) -> Option<ChargenWindowsIntent> {
+        use ChargenWindowsPart::{Back, Done, Field, Item};
+        let focus = self.focus?;
+        let parts = self.model.parts.len();
+        let to = match (focus, direction) {
+            (Item(p, i), CompassOctant::South) if i + 1 < self.items(p) => Some(Item(p, i + 1)),
+            (Item(p, i), CompassOctant::North) => i.checked_sub(1).map(|i| Item(p, i)),
+            (Field(_) | Item(..), CompassOctant::South) | (Back, CompassOctant::East) => Some(Done),
+            (Field(p) | Item(p, _), CompassOctant::East) => (p + 1..parts).find_map(|p| self.entry_of(p)),
+            (Field(p) | Item(p, _), CompassOctant::West) => (0..p).rev().find_map(|p| self.entry_of(p)),
+            (Back | Done, CompassOctant::North) => (0..parts).find_map(|p| self.entry_of(p)),
+            (Done, CompassOctant::West) => self.model.back.is_some().then_some(Back),
+            _ => None,
+        }?;
+        self.focus = Some(to);
+        match to {
+            Item(part, option) if self.picked(part).is_some_and(|picked| picked != Some(option)) => Some(ChargenWindowsIntent::Pick { part, option }),
+            _ => None,
+        }
+    }
+
+    /// The pick of a list; `None`: no list.
+    #[allow(clippy::option_option, reason = "no list, or a list without a pick")]
+    fn picked(&self, part: usize) -> Option<Option<usize>> {
+        match self.model.parts.get(part) {
+            Some(ChargenWindowPart::List { picked, .. }) => Some(*picked),
+            _ => None,
+        }
+    }
+
+    /// Activating an entry (module docs); `click`: with the pointer.
+    pub fn activate(&mut self, entry: ChargenWindowsPart, click: bool) -> Option<ChargenWindowsIntent> {
+        if !self.exists(entry) {
+            return None;
+        }
+        self.focus = Some(entry);
+        let again = !click || self.clicked == Some(entry);
+        self.clicked = click.then_some(entry);
+        let first = self.model.parts.iter().position(|p| matches!(p, ChargenWindowPart::List { .. }));
+        match entry {
+            ChargenWindowsPart::Back => Some(ChargenWindowsIntent::Back),
+            ChargenWindowsPart::Field(_) if click => None,
+            ChargenWindowsPart::Field(_) | ChargenWindowsPart::Done => Some(ChargenWindowsIntent::Done),
+            ChargenWindowsPart::Item(part, option) => match self.picked(part) {
+                None => Some(ChargenWindowsIntent::Open { part, link: option }),
+                Some(picked) if picked != Some(option) => Some(ChargenWindowsIntent::Pick { part, option }),
+                Some(_) => (again && first == Some(part)).then_some(ChargenWindowsIntent::Done),
+            },
+        }
+    }
+}
+
+/// The entities of one part.
+#[derive(Debug)]
+enum Shown {
+    Field(Entity),
+    List(KeyedChildren<usize>),
+    /// Button and value.
+    Links(Vec<(Entity, Entity)>),
+}
+
+/// The screen's parts.
+#[derive(Component, Debug)]
+pub struct ChargenWindowsParts {
+    window: Entity,
+    body: Entity,
+    shown: Vec<Shown>,
+    detail: Option<Entity>,
+    notice: Entity,
+    back: Entity,
+    done: Entity,
+    seen: Option<ChargenWindowsModel>,
+}
+
+impl ChargenWindowsParts {
+    /// The entity of an entry of the open window.
+    #[must_use]
+    pub fn entry(&self, entry: ChargenWindowsPart) -> Option<Entity> {
+        match entry {
+            ChargenWindowsPart::Back => Some(self.back),
+            ChargenWindowsPart::Done => Some(self.done),
+            ChargenWindowsPart::Field(p) => match self.shown.get(p)? {
+                Shown::Field(e) => Some(*e),
+                _ => None,
+            },
+            ChargenWindowsPart::Item(p, i) => match self.shown.get(p)? {
+                Shown::List(items) => items.get(&i),
+                Shown::Links(links) => links.get(i).map(|l| l.0),
+                Shown::Field(_) => None,
+            },
+        }
+    }
+}
+
+fn display(shown: bool) -> Display {
+    if shown { Display::Flex } else { Display::None }
+}
+
+fn window_node(model: &ChargenWindowsModel) -> Node {
+    let only_fields = model.detail.is_empty() && model.parts.iter().all(|p| matches!(p, ChargenWindowPart::Text { .. }));
+    let size = model.size.or((!only_fields).then_some(LISTS)).map(|s| s.map(|px| text_px(f32::from(px))));
+    let [width, height] = size.unwrap_or([text_px(FIELDS_WIDTH), Val::Auto]);
+    Node { width, height, max_width: WINDOW_MAX_WIDTH, max_height: WINDOW_MAX_HEIGHT, padding: UiRect::all(Val::Px(14.0)), ..column(10.0) }
+}
+
+/// The body: what is left of a window with a height, else as high as what is in it.
+fn body_node(model: &ChargenWindowsModel) -> Node {
+    let fixed = window_node(model).height != Val::Auto;
+    Node {
+        column_gap: Val::Px(12.0),
+        min_height: Val::Px(0.0),
+        align_items: AlignItems::Stretch,
+        flex_grow: if fixed { 1.0 } else { 0.0 },
+        flex_basis: if fixed { Val::Px(0.0) } else { Val::Auto },
+        ..Node::default()
+    }
+}
+
+pub(crate) fn spawn_chargen_windows(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<ChargenWindowsScreen>>) {
+    for root in &roots {
+        commands.entity(root).insert((
+            part("sf-chargen-windows"),
+            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() },
+            BackgroundColor(colors.panel.with_alpha(1.0)),
+        ));
+        let empty = ChargenWindowsModel::default();
+        let window = commands
+            .spawn((part_as("sf-chargen-window", role::WINDOW), centred_window(window_node(&empty)), BackgroundColor(colors.panel), ChildOf(root)))
+            .id();
+        let body = commands.spawn((part("sf-chargen-body"), body_node(&empty), ChildOf(window))).id();
+        let notice = commands.spawn((label("sf-chargen-note", "", &colors), ChildOf(window))).id();
+        let footer = Node { justify_content: JustifyContent::FlexEnd, flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(6.0), ..line() };
+        let footer = commands.spawn((part("sf-chargen-footer"), footer, ChildOf(window))).id();
+        let back = commands.spawn((framed_button("sf-chargen-back", "", &colors), ChargenWindowsPart::Back, ChildOf(footer))).id();
+        let done = commands.spawn((framed_button("sf-chargen-done", "", &colors), ChargenWindowsPart::Done, ChildOf(footer))).id();
+        commands.entity(root).insert(ChargenWindowsParts { window, body, shown: Vec::new(), detail: None, notice, back, done, seen: None });
+    }
+}
+
+/// A text in a framed box that scrolls.
+fn text_box(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Entity {
+    // Twice a list's width: its lines are the longest.
+    let node = Node { min_width: Val::Px(0.0), flex_grow: 2.0, ..scroll_box() };
+    let holder = commands.spawn((part_as("sf-chargen-detail", role::BOX), node, ScrollArea, ChildOf(body))).id();
+    let text = commands.spawn((label("sf-chargen-text", "", colors), ChildOf(holder))).id();
+    commands.entity(text).insert(breaks_words());
+    text
+}
+
+/// The entities of another window's parts.
+fn build(commands: &mut Commands, model: &ChargenWindowsModel, parts: &mut ChargenWindowsParts, colors: &ScreenColors) {
+    commands.entity(parts.body).despawn_related::<Children>();
+    commands.entity(parts.window).insert(centred_window(window_node(model)));
+    commands.entity(parts.body).insert(body_node(model));
+    parts.shown.clear();
+    for (p, content) in model.parts.iter().enumerate() {
+        let node = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..column(4.0) };
+        let holder = commands.spawn((part("sf-chargen-part"), node, ChildOf(parts.body))).id();
+        let title = commands.spawn((label("sf-chargen-title", content.title(), colors), ChildOf(holder))).id();
+        let node = Node { display: display(!content.title().is_empty()), flex_shrink: 0.0, ..Node::default() };
+        commands.entity(title).insert((node, breaks_words()));
+        parts.shown.push(match content {
+            ChargenWindowPart::Text { .. } => {
+                let row = commands.spawn((part("sf-chargen-row"), line(), ChildOf(holder))).id();
+                let field = text_field(commands, row, "sf-chargen-input", TEXT_MAX, colors);
+                commands.entity(field).insert((ChargenWindowsPart::Field(p), TextLayout::no_wrap()));
+                Shown::Field(field)
+            }
+            ChargenWindowPart::List { .. } => {
+                Shown::List(KeyedChildren::new(commands.spawn((part_as("sf-chargen-entries", role::BOX), scroll_box(), ScrollArea, ChildOf(holder))).id()))
+            }
+            ChargenWindowPart::Links(links) => {
+                let list = commands.spawn((part_as("sf-chargen-links", role::BOX), scroll_box(), ScrollArea, ChildOf(holder))).id();
+                let row = |i| {
+                    let node = Node { justify_content: JustifyContent::SpaceBetween, flex_wrap: FlexWrap::Wrap, ..line() };
+                    let row = commands.spawn((part("sf-chargen-link-row"), node, ChildOf(list))).id();
+                    let link = commands.spawn((framed_button("sf-chargen-link", "", colors), ChargenWindowsPart::Item(p, i), ChildOf(row))).id();
+                    let value = commands.spawn((label("sf-chargen-link-value", "", colors), ChildOf(row))).id();
+                    commands.entity(value).insert((Node { max_width: Val::Percent(100.0), min_width: Val::Px(0.0), ..Node::default() }, breaks_words()));
+                    (link, value)
+                };
+                Shown::Links((0..links.len()).map(row).collect())
+            }
+        });
+    }
+    parts.detail = (!model.detail.is_empty()).then(|| text_box(commands, parts.body, colors));
+}
+
+/// `a` and `b` have the same entities, lists aside: those follow their options.
+fn same_shape(a: &ChargenWindowsModel, b: &ChargenWindowsModel) -> bool {
+    let alike = |(a, b): (&ChargenWindowPart, &ChargenWindowPart)| match (a, b) {
+        (ChargenWindowPart::Links(a), ChargenWindowPart::Links(b)) => a.len() == b.len(),
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b) && a.title() == b.title(),
+    };
+    a.window == b.window && a.size == b.size && a.detail.is_empty() == b.detail.is_empty() && a.parts.len() == b.parts.len() && a.parts.iter().zip(&b.parts).all(alike)
+}
+
+/// Model and focus → texts, entries, classes and focus. Writes only what changed.
+pub(crate) fn sync_chargen_windows(
+    mut commands: Commands,
+    stack: Res<ScreenStackRes>,
+    colors: Res<ScreenColors>,
+    mut screens: Query<(&UiScreenRoot, &mut ChargenWindowsScreen, &mut ChargenWindowsParts)>,
+    mut fields: Query<&mut EditableText>,
+    mut focus: ResMut<InputFocus>,
+) {
+    for (root, mut screen, mut parts) in &mut screens {
+        let parts = &mut *parts;
+        if parts.seen.as_ref() != Some(&screen.model) {
+            screen.settle();
+            let model = &screen.model;
+            if !parts.seen.as_ref().is_some_and(|seen| same_shape(seen, model)) {
+                build(&mut commands, model, parts, &colors);
+            }
+            for (p, (content, shown)) in model.parts.iter().zip(&mut parts.shown).enumerate() {
+                match (content, shown) {
+                    // A field just made holds nothing yet: its text goes in with it.
+                    (ChargenWindowPart::Text { value, .. }, Shown::Field(field)) => match fields.get_mut(*field) {
+                        Ok(mut text) if text.value().to_string() != *value => text.editor_mut().set_text(value),
+                        Ok(_) => {}
+                        Err(_) => {
+                            let mut text = EditableText::new(value);
+                            text.max_characters = Some(TEXT_MAX);
+                            commands.entity(*field).insert(text);
+                        }
+                    },
+                    (ChargenWindowPart::List { options, picked, .. }, Shown::List(items)) => {
+                        items.sync(&mut commands, 0..options.len(), |commands, i| {
+                            let row = commands.spawn((button("sf-chargen-option", "", &colors), ChargenWindowsPart::Item(p, *i))).id();
+                            // The list scrolls: its rows keep the height of their words.
+                            commands.entity(row).entry::<Node>().and_modify(|mut node| node.flex_shrink = 0.0);
+                            row
+                        });
+                        for (i, option) in options.iter().enumerate() {
+                            let Some(entity) = items.get(&i) else { continue };
+                            let on = *picked == Some(i);
+                            relabel(&mut commands, entity, option.clone(), if on { colors.better } else { colors.text });
+                            commands.entity(entity).insert(classes("sf-chargen-option", &[("picked", on)]));
+                        }
+                    }
+                    (ChargenWindowPart::Links(links), Shown::Links(rows)) => {
+                        for (link, (button, value)) in links.iter().zip(rows) {
+                            relabel(&mut commands, *button, link.label.clone(), colors.text);
+                            set_label(&mut commands, *value, link.value.clone(), colors.text);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(detail) = parts.detail {
+                set_label(&mut commands, detail, model.detail.clone(), colors.text);
+            }
+            set_label(&mut commands, parts.notice, model.notice.clone(), colors.worse);
+            commands.entity(parts.notice).insert(Node { display: display(!model.notice.is_empty()), flex_shrink: 0.0, ..Node::default() });
+            relabel(&mut commands, parts.back, model.back.clone().unwrap_or_default(), colors.text);
+            let hidden = model.back.is_none();
+            commands.entity(parts.back).entry::<Node>().and_modify(move |mut node| node.display = display(!hidden));
+            relabel(&mut commands, parts.done, model.done.clone(), colors.text);
+            parts.seen = Some(model.clone());
+        }
+        if !is_target(&stack, root) {
+            continue;
+        }
+        if let Some(target) = screen.focus.and_then(|c| parts.entry(c))
+            && focus.get() != Some(target)
+        {
+            focus.set(target, FocusCause::Navigated);
+        }
+    }
+}
+
+/// Navigation, Back and the field's typing on the target screen.
+pub(crate) fn chargen_windows_input(
+    mut navs: MessageReader<UiNavEvent>,
+    mut actions: MessageReader<UiActionEvent>,
+    mut screens: Query<(Entity, &UiScreenRoot, &mut ChargenWindowsScreen, &ChargenWindowsParts)>,
+    fields: Query<&EditableText, Changed<EditableText>>,
+    mut out: MessageWriter<ChargenWindowsEvent>,
+) {
+    let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
+    let backs: Vec<UiActionEvent> = actions.read().filter(|a| a.action == UiAction::Back).cloned().collect();
+    for (entity, root, mut screen, parts) in &mut screens {
+        for (part, shown) in parts.shown.iter().enumerate() {
+            let (Shown::Field(field), Some(ChargenWindowPart::Text { value, .. })) = (shown, screen.model.parts.get(part)) else { continue };
+            let Ok(text) = fields.get(*field) else { continue };
+            let typed = text.value().to_string();
+            if typed != *value {
+                out.write(ChargenWindowsEvent { screen: entity, intent: ChargenWindowsIntent::Text { part, value: typed } });
+            }
+        }
+        let mut intents: Vec<ChargenWindowsIntent> = navs.iter().filter(|n| n.screen == root.0).filter_map(|n| screen.navigate(n.direction)).collect();
+        intents.extend(backs.iter().any(|b| b.screen == root.0).then_some(ChargenWindowsIntent::Back));
+        out.write_batch(intents.into_iter().map(|intent| ChargenWindowsEvent { screen: entity, intent }));
+    }
+}
+
+/// An entry activated (confirm, click) → [`ChargenWindowsScreen::activate`].
+#[allow(clippy::too_many_arguments, reason = "system parameters")]
+pub(crate) fn on_chargen_windows_part(
+    activate: On<Activate>,
+    kinds: Query<&ChargenWindowsPart>,
+    parents: Query<&ChildOf>,
+    roots: Query<&UiScreenRoot>,
+    mut screens: Query<&mut ChargenWindowsScreen>,
+    stack: Res<ScreenStackRes>,
+    keys: Option<Res<InputFocusVisible>>,
+    mut out: MessageWriter<ChargenWindowsEvent>,
+) {
+    let Ok(part) = kinds.get(activate.entity).copied() else { return };
+    if !on_target(activate.entity, &parents, &roots, &stack) {
+        return;
+    }
+    let Some(entity) = screen_of(activate.entity, &parents, |e| screens.contains(e)) else { return };
+    let Ok(mut screen) = screens.get_mut(entity) else { return };
+    // The focus shows while keys or a pad are in use, and not after a click.
+    let click = keys.is_some_and(|k| !k.0);
+    if let Some(intent) = screen.activate(part, click) {
+        out.write(ChargenWindowsEvent { screen: entity, intent });
+    }
+}

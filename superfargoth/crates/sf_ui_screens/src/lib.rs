@@ -42,6 +42,7 @@
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
 //! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
 //! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
+//! - [`chargen_windows`]: the same as one window after another, over an app-filled [`ChargenWindowsModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
 //!   player's moves go out as [`SweetSpotEvent`]s.
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
@@ -62,6 +63,7 @@
 
 mod carry;
 pub mod chargen_screen;
+pub mod chargen_windows;
 pub mod compose_screen;
 pub mod container;
 pub mod craft_screen;
@@ -132,6 +134,9 @@ use sf_tunables_bevy::TunablesAppExt;
 pub use carry::CarryView;
 pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
+};
+pub use chargen_windows::{
+    ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
 };
 pub use compose_screen::{
     ComposeIntent, ComposeOption, ComposePart, ComposeQuestion, ComposeRow, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeScreenParts,
@@ -246,6 +251,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<LevelUpScreenEvent>()
             .add_message::<MapScreenEvent>()
             .add_message::<ChargenScreenEvent>()
+            .add_message::<ChargenWindowsEvent>()
             .add_message::<CraftScreenEvent>()
             .add_message::<ComposeScreenEvent>()
             .add_message::<SweetSpotEvent>()
@@ -278,6 +284,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(hud_edit::on_hud_edit_gone)
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
+            .add_observer(chargen_windows::on_chargen_windows_part)
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
             .add_observer(compose_screen::on_compose_part)
@@ -366,7 +373,7 @@ impl Plugin for SfScreensPlugin {
                     level_up_screen::spawn_level_up_screen.in_set(New::LevelUp),
                     sheet_screen::spawn_sheet_screen.in_set(New::Sheet),
                     map_screen::spawn_map_screen.in_set(New::Map),
-                    chargen_screen::spawn_chargen_screen.in_set(New::Chargen),
+                    (chargen_screen::spawn_chargen_screen.in_set(New::Chargen), chargen_windows::spawn_chargen_windows.in_set(New::ChargenWindows)),
                     craft_screen::spawn_craft_screen.in_set(New::Craft),
                     compose_screen::spawn_compose_screen.in_set(New::Compose),
                     (
@@ -396,7 +403,7 @@ impl Plugin for SfScreensPlugin {
                     level_up_screen::level_up_screen_input.in_set(Told::LevelUp),
                     sheet_screen::sheet_screen_input.in_set(Told::Sheet),
                     map_screen::map_screen_input.in_set(Told::Map),
-                    chargen_screen::chargen_screen_input.in_set(Told::Chargen),
+                    (chargen_screen::chargen_screen_input.in_set(Told::Chargen), chargen_windows::chargen_windows_input.in_set(Told::ChargenWindows)),
                     craft_screen::craft_screen_input.in_set(Told::Craft),
                     compose_screen::compose_screen_input.in_set(Told::Compose),
                     (
@@ -445,7 +452,7 @@ impl Plugin for SfScreensPlugin {
                         sheet_screen::sync_sheet_screen.in_set(Moved::Sheet),
                         (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Moved::Map),
                         (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Moved::HudEdit),
-                        chargen_screen::sync_chargen_screen.in_set(Moved::Chargen),
+                        (chargen_screen::sync_chargen_screen.in_set(Moved::Chargen), chargen_windows::sync_chargen_windows.in_set(Moved::ChargenWindows)),
                         craft_screen::sync_craft_screen.in_set(Moved::Craft),
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),

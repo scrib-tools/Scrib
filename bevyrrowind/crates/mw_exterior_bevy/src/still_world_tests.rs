@@ -115,6 +115,7 @@ fn options(store: Store) -> ExteriorOptions {
         level: Some(setup),
         worldgen: None,
         start_in_main_menu: false,
+        prepare_again: false,
         movies: crate::main_menu::MenuMovies::from_ini(|_| None),
         day_cycle: mw_actors::held::DayCycle::default(),
     }

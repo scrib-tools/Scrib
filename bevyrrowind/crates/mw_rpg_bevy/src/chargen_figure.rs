@@ -66,12 +66,12 @@ fn strike(gone: On<Remove<ChargenHost>>, mut commands: Commands, shown: Query<&S
 }
 
 /// The figure has the body of the picks.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn dress(
     mut commands: Commands,
     characters: Res<Characters>,
     stats: Option<Res<MwStats>>,
-    mut screens: Query<(Entity, &ChargenHost, Option<&mut Shown>), Changed<ChargenHost>>,
+    mut screens: Query<(Entity, &ChargenHost, Option<&mut Shown>), (Changed<ChargenHost>, With<ChargenScreen>)>,
     avatars: Query<&Character, With<PlayerAvatar>>,
 ) {
     let Some(stats) = stats else { return };

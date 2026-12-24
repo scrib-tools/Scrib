@@ -5,8 +5,11 @@
 
 pub mod bake;
 pub mod delight;
+pub mod first_start;
 pub mod hot_reload;
 pub mod mods;
+pub mod prepare;
+pub mod setup_app;
 pub mod ui_frames;
 pub mod ui_theme;
 

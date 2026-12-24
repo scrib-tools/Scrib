@@ -23,7 +23,7 @@ use sf_ui_inventory::{InventoryData, QuantityPicker};
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::{
-    ChargenBody, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ComposeOption, ComposeQuestion, ComposeRow,
+    ChargenBody, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
@@ -247,6 +247,9 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "level up", open: level_up },
     SizeCase { name: "creation text", open: |w, long| creation(w, long, 0) },
     SizeCase { name: "creation options", open: |w, long| creation(w, long, 1) },
+    SizeCase { name: "creation window text", open: creation_window_text },
+    SizeCase { name: "creation window lists", open: creation_window_lists },
+    SizeCase { name: "creation window review", open: creation_window_review },
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
     SizeCase { name: "hud", open: hud },
@@ -549,7 +552,7 @@ fn folder(long: bool) -> PathBuf {
 }
 
 fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
-    let place = |i: usize| SetupPlace { step: String::new(), path: folder(long), origin: name(long, i, "Fish shop") };
+    let place = |i: usize| SetupPlace { step: String::new(), path: folder(long), origin: name(long, i, "Fish shop"), given: false };
     let list = FolderPage {
         at: Some(folder(long)),
         up: Some(FolderSpot::Drives),
@@ -563,6 +566,7 @@ fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
         places: (0..3).map(place).collect(),
         refused: refused.then(|| (folder(long), SetupReason::Lacks(name(long, 1, "the bell")))),
         path: folder(long).display().to_string(),
+        walked: false,
         list: Some(list),
         reading: false,
         skip: true,
@@ -571,8 +575,13 @@ fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
     setup(w, long, SetupPage::Folder(Box::new(SetupFolderPage { keep: refused, ..page })))
 }
 
+fn setup_folders(long: bool) -> Vec<SetupFolder> {
+    (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long), lacks: Vec::new() }).collect()
+}
+
 fn setup_ready(w: &mut World, long: bool) -> Entity {
-    let folders = (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long) }).collect();
+    let mut folders = setup_folders(long);
+    folders[0].lacks = (0..2).map(|i| name(long, i, "the bell")).collect();
     setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders })
 }
 
@@ -583,7 +592,7 @@ fn setup_working(w: &mut World, long: bool) -> Entity {
 
 fn setup_failed(w: &mut World, long: bool) -> Entity {
     let reason = SetupReason::Panicked(pick(long, "the rope broke", &format!("{LONG_WORD}{LONG_WORD}{LONG_WORD} {}", description().repeat(6))));
-    setup(w, long, SetupPage::Failed { step: name(long, 1, "Mend the nets"), reason, usable: true, skip: true })
+    setup(w, long, SetupPage::Failed { step: name(long, 1, "Mend the nets"), reason, usable: true, skip: true, folders: setup_folders(long) })
 }
 
 fn keybinds(w: &mut World, long: bool) -> Entity {
@@ -637,7 +646,7 @@ fn level_up(w: &mut World, long: bool) -> Entity {
 fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
     let options = (0..12).map(|i| ChargenOptionView { name: name(long, i, "Sort"), text: pick(long, "About it", &description()) }).collect();
     let text = ChargenBody::Text { value: name(long, 0, "Ash"), hint: name(long, 1, "Any name"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
-    let page = |title: &str, body| ChargenTab { title: pick(long, title, LONG_BUTTON), missing: true, body };
+    let page = |title: &str, body| ChargenTab { title: pick(long, title, LONG_BUTTON), missing: true, must_see: false, body };
     let mut tabs = vec![page("Moniker", text), page("Sort", ChargenBody::Options { options, picked: Some(1) })];
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
@@ -650,6 +659,39 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         ready: true,
     };
     open(w, "lockpick", ChargenScreen::new(model))
+}
+
+fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, detail: String) -> Entity {
+    let model = ChargenWindowsModel {
+        window: "open".into(),
+        size: None,
+        parts,
+        detail,
+        notice: name(long, 0, "Say who you are."),
+        back: Some(pick(long, "Back", LONG_BUTTON)),
+        done: pick(long, "Next", LONG_BUTTON),
+    };
+    open(w, "lockpick", ChargenWindowsScreen::new(model))
+}
+
+fn creation_window_text(w: &mut World, long: bool) -> Entity {
+    let field = ChargenWindowPart::Text { title: pick(long, "Moniker", LONG_BUTTON), value: name(long, 0, "Ash") };
+    creation_window(w, long, vec![field], String::new())
+}
+
+fn creation_window_lists(w: &mut World, long: bool) -> Entity {
+    let list = |title: &str, count| ChargenWindowPart::List {
+        title: pick(long, title, LONG_BUTTON),
+        options: (0..count).map(|i| name(long, i, "Sort")).collect(),
+        picked: Some(1),
+    };
+    creation_window(w, long, vec![list("Kin", 12), list("Nature", 2), list("Hat", 9), list("Scarf", 9)], pick(long, "Whistling +5", &description()))
+}
+
+fn creation_window_review(w: &mut World, long: bool) -> Entity {
+    let links = ["Moniker", "Kin", "Trade", "Omen"].iter().enumerate();
+    let links = links.map(|(i, label)| ChargenLink { label: pick(long, label, LONG_BUTTON), value: name(long, i, "Sort") }).collect();
+    creation_window(w, long, vec![ChargenWindowPart::Links(links)], pick(long, "Health 40", &description()))
 }
 
 fn loading(w: &mut World, long: bool) -> Entity {

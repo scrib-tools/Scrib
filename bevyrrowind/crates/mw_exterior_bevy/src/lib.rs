@@ -40,6 +40,7 @@ pub mod main_menu;
 pub mod menu_backdrop;
 mod menu_saves;
 pub mod pause_menu;
+pub mod prepare_again;
 pub mod phase;
 #[cfg(test)]
 mod player_view_options_tests;

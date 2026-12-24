@@ -9,6 +9,7 @@ use mw_game_core::player::PlayerAvatar;
 use sf_character::Person;
 use sf_character_bevy::Character;
 use sf_records::{RecordFormat, apply_record_file};
+use sf_ui_screens::ChargenPart;
 use tes3::esp::{Armor, BipedObject, BipedObjectType, Bodypart, BodypartData, BodypartFlags, BodypartId, BodypartType, ClassData, RaceData};
 
 use super::*;
@@ -22,8 +23,13 @@ fn part(id: &str, race: &str, part: BodypartId, flags: BodypartFlags) -> Bodypar
     Bodypart { id: id.into(), race: race.into(), data: BodypartData { part, vampire: false, flags, bodypart_type: BodypartType::Skin }, ..Bodypart::default() }
 }
 
+/// The shipped flow, its defaults the ids of [`db`].
+pub(crate) fn flow_file() -> String {
+    mw_base::GAME.text("records/chargen.ron").replace("\"Dark Elf\"", "\"Hill Folk\"").replace("\"Spellsword\"", "\"miller\"").replace("Lady's Favor", test_records::SIGN)
+}
+
 /// Two races, one class, the shipped flow with their ids as its defaults, and `more` parts.
-fn db(more: &[Bodypart]) -> Arc<RecordDb> {
+pub(crate) fn db(more: &[Bodypart]) -> Arc<RecordDb> {
     let mut shared = test_records::spell_db(&[]);
     let db = Arc::get_mut(&mut shared).expect("not shared yet");
     sf_rpg::chargen::register_kinds(db).unwrap();
@@ -55,7 +61,7 @@ fn db(more: &[Bodypart]) -> Arc<RecordDb> {
     for p in parts.iter().chain(more) {
         db.define(src, RecordId::new(&p.id), p.clone()).unwrap();
     }
-    let flow = mw_base::GAME.text("records/chargen.ron").replace("\"Dark Elf\"", "\"Hill Folk\"").replace("\"Spellsword\"", "\"miller\"").replace("Lady's Favor", test_records::SIGN);
+    let flow = flow_file();
     let outcome = apply_record_file(db, src, &flow, RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     shared
@@ -65,7 +71,8 @@ fn app(more: &[Bodypart]) -> (App, Entity) {
     app_over(db(more))
 }
 
-fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
+/// The host over `db`, and the player's body.
+pub(crate) fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
     let mut app = game(db);
     app.insert_resource(UiRegistryRes(screens())).init_resource::<ScreenStackRes>();
     add(&mut app);
@@ -76,7 +83,7 @@ fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
 }
 
 fn open_screen(app: &mut App, new_game: bool) -> Entity {
-    app.world_mut().write_message(OpenChargen { new_game });
+    app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }
@@ -95,7 +102,7 @@ fn pick(app: &mut App, screen: Entity, step: &str, option: usize) {
     let tab = tab(app, screen, step);
     let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
     view.open_tab(tab);
-    let intent = view.activate(sf_ui_screens::ChargenPart::Option(option)).expect("an entry of the tab");
+    let intent = view.activate(ChargenPart::Option(option)).expect("an entry of the tab");
     send(app, screen, intent);
 }
 
@@ -377,11 +384,28 @@ fn the_name_is_asked_last_and_enter_goes_on_to_confirm() {
     for _ in 0..last {
         view.step_tab(true);
     }
-    assert_eq!((view.tab(), view.focus()), (last, Some(sf_ui_screens::ChargenPart::Text)));
-    view.activate(sf_ui_screens::ChargenPart::Text);
-    assert_eq!(view.activate(sf_ui_screens::ChargenPart::Confirm), Some(ChargenIntent::Confirm));
+    assert_eq!((view.tab(), view.focus()), (last, Some(ChargenPart::Text)));
+    view.activate(ChargenPart::Text);
+    assert_eq!(view.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm));
     send(&mut app, screen, ChargenIntent::Text { tab: last, value: "Tamsin".into() });
     send(&mut app, screen, ChargenIntent::Confirm);
     let made: Vec<ChargenConfirmed> = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().collect();
     assert!(made.len() == 1 && made[0].identity.name == "Tamsin", "{made:?}");
+}
+
+/// Confirm on the first tab: the defaults are a character, but nobody was asked for the name yet.
+#[test]
+fn confirm_before_the_name_was_asked_leads_to_it() {
+    let (mut app, _) = app(&[]);
+    let screen = open_screen(&mut app, true);
+    let name = tab(&app, screen, "name");
+    let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
+    assert!(view.model.ready);
+    assert_eq!(view.model.tabs.iter().map(|t| t.must_see).collect::<Vec<_>>(), (0..view.model.tabs.len()).map(|i| i == name).collect::<Vec<_>>(), "nothing else");
+    assert_eq!(view.activate(ChargenPart::Confirm), None);
+    assert_eq!((view.tab(), view.focus()), (name, Some(ChargenPart::Text)));
+    // A pick and its new model later it is still asked.
+    pick(&mut app, screen, "race", 1);
+    let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
+    assert_eq!(view.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm));
 }

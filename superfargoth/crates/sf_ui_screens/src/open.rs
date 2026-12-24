@@ -90,6 +90,7 @@ screens! {
         moved laid_out::<crate::MapScreen>.or_else(key_pressed).or_else(crate::map_screen::tile_came);
     HudEdit: crate::HudEditScreen [crate::hud_edit::HudEditNodes], moved key_pressed.or_else(crate::hud_edit::hud_moved);
     Chargen: crate::ChargenScreen [crate::chargen_screen::ChargenScreenParts], told typed;
+    ChargenWindows: crate::ChargenWindowsScreen [crate::chargen_windows::ChargenWindowsParts], told typed;
     Craft: crate::CraftScreen [crate::craft_screen::CraftScreenParts], told typed;
     Compose: crate::ComposeScreen [crate::compose_screen::ComposeScreenParts], told typed;
     SweetSpot: crate::SweetSpotScreen [crate::sweet_spot_screen::SweetSpotParts], told crate::sweet_spot_screen::hands_move;
