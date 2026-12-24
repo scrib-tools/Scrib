@@ -78,7 +78,7 @@ pub(crate) fn user(settings: &InteractionSettings) -> InteractionUser {
 pub(crate) fn add(app: &mut App, content: &Content) {
     app.add_plugins((ScriptsPlugin, InteractionPlugin));
     let mut words = Vocabulary::default();
-    words.tags.extend([LIT, DOOR_OPEN, crate::pot::TAKES, crate::pot::FILLED].map(str::to_owned));
+    words.tags.extend([LIT, DOOR_OPEN, crate::pot::TAKES, crate::pot::NEAR, crate::pot::FILLED].map(str::to_owned));
     rebuild_interaction_data(app.world_mut(), &content.records, &words);
     for issue in app.world().resource::<InteractionData>().issues() {
         warn!("{issue:?}");

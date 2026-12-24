@@ -21,7 +21,7 @@ use sf_physics_bevy::Physics;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
 use sf_save_bevy::sf_save::{decode, encode};
-use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
+use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, PlacementOverlay, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
@@ -176,11 +176,20 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
         );
 }
 
+/// Whether `thing`, which was seen lying there, still does: [`lay`] follows only later in the frame. One that was put down and
+/// taken is forgotten by the overlay, not marked as removed.
+pub(crate) fn lies(overlay: &PlacementOverlay, authored: &Authored, thing: &Placement) -> bool {
+    match overlay.placed(thing.id) {
+        Some((_, now)) => now == thing,
+        None => !overlay.is_removed(thing.id) && authored.0.iter().any(|a| a.placement == *thing),
+    }
+}
+
 /// A used item leaves the world and goes into the inventory.
-fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
+fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, authored: Res<Authored>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
-        let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
+        let there = lying.iter().any(|l| l.0.id == id && lies(&overlay.0.read().unwrap_or_else(PoisonError::into_inner), &authored, &l.0));
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
         let kept = overlay.0.read().unwrap_or_else(PoisonError::into_inner).state(id, ATTRS).map(decode::<Attrs>);
         let attrs = kept.and_then(Result::ok).unwrap_or_default();

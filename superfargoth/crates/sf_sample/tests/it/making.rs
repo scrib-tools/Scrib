@@ -1,12 +1,20 @@
 //! Making at a table: opened by the use key, a mix goes in and comes out with its powers, the notebook, the save, one more kind by files.
 
 use bevy::ecs::schedule::{Schedules, SystemSet};
+use sf_crafting::Pot;
+use sf_interaction_bevy::UseApproved;
+use sf_interaction_bevy::sf_interaction::TagId;
 use sf_records::{RecordFormat, RecordId, apply_record_file};
 use sf_rpg::{AttrValue, Attrs};
-use sf_sample::{Belongings, Book, Feel, MakingSystems};
+use sf_sample::{Belongings, Book, Feel, Lying, MakingSystems};
+use sf_save_bevy::sf_save::decode;
+use sf_script_bevy::sf_script::Handle;
+use sf_script_bevy::{Activated, PLAYER};
 use sf_tunables::SetBy;
 use sf_tunables_bevy::SetTunable;
 use sf_ui_screens::{CraftIntent, CraftScreen, CraftScreenEvent, CraftScreenModel};
+use sf_world::PlacementId;
+use sf_world_bevy::WorldOverlay;
 
 use super::*;
 
@@ -55,6 +63,28 @@ impl Run {
     fn pieces(&self, item: &str) -> Vec<(u32, Attrs)> {
         let stacks = self.app.world().resource::<Belongings>().0.loadout.inventory().stacks();
         stacks.iter().filter(|s| s.item.as_str() == item).map(|s| (s.count, s.attrs.clone())).collect()
+    }
+
+    fn hold(&mut self, item: &str) {
+        let stack = self.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().find(|s| s.item.as_str() == item).expect("one has it").id;
+        self.app.world_mut().resource_mut::<Belongings>().hold(stack);
+        self.frames(5);
+    }
+
+    /// Turned by a step with `key`, one of `item` is put down there.
+    fn lay_down(&mut self, item: &str, key: KeyCode, named: &str) {
+        self.hold(item);
+        self.until(&[key, KeyCode::CapsLock], 12, |_| false);
+        assert_eq!(self.prompt(), Some(("E", format!("Put down {named}").as_str())), "at {}", self.feet());
+        self.tap(KeyCode::KeyE);
+    }
+
+    /// What lies in the world.
+    fn lies(&mut self) -> Vec<String> {
+        let world = self.app.world_mut();
+        let mut all: Vec<_> = world.query::<&Lying>().iter(world).map(|l| l.0.base.id.to_string()).collect();
+        all.sort();
+        all
     }
 }
 
@@ -193,6 +223,7 @@ fn wrong_records_are_told_at_the_start() {
         (r#"[patch(kind: "sf.craft.outcome", id: "sample/meal", set: {"item": "test/none"})]"#, "`sample/meal`: there is no item `test/none`"),
         (r#"[patch(kind: "sf.craft.power", id: "sample/heals", set: {"step": 0})]"#, "sf.craft.power `sample/heals`: `step`"),
         (r#"[patch(kind: "sample.table", id: "sample/pot", set: {"interact": "test/none"})]"#, "sample/pot: `interact` names no kind"),
+        (r#"[patch(kind: "sample.table", id: "sample/pot", set: {"near": -1})]"#, "sample/pot: `near` is 0 or more"),
     ] {
         let mut content = Content::load("making").expect("the sample's files load");
         let source = content.records.add_source("test", &[]);
@@ -296,34 +327,92 @@ fn a_page_found_is_read_once_and_stays_in_the_notebook() {
 fn what_is_in_the_hand_is_thrown_in_and_made_without_the_window() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut run = supplied(Some(folder.path()));
-    let hold = |run: &mut Run, item: &str| {
-        let stack = run.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().find(|s| s.item.as_str() == item).expect("one has it").id;
-        run.app.world_mut().resource_mut::<Belongings>().hold(stack);
-        run.frames(5);
-    };
     run.walk_to(KeyCode::KeyA, "Make things at Pot");
-    hold(&mut run, "sample/barb");
+    run.hold("sample/barb");
     assert_eq!(run.prompt(), Some(("E", "Make things at Pot")), "it takes no barb, so the window opens as ever");
-    hold(&mut run, "sample/rootle");
+    run.hold("sample/rootle");
     assert_eq!(run.prompt(), Some(("E", "Throw in at Pot")));
     assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle");
     assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
-    hold(&mut run, "sample/emberleaf");
+    run.hold("sample/emberleaf");
     assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
     let left = |run: &Run, item: &str| run.pieces(item).iter().map(|(n, _)| n).sum::<u32>();
     assert_eq!((left(&run, "sample/rootle"), left(&run, "sample/emberleaf")), (5, 5));
 
     // What is in is in the save too.
     assert_eq!(run.told(KeyCode::F5), "Saved");
-    hold(&mut run, "sample/slowsalt");
+    run.hold("sample/slowsalt");
     run.tap(KeyCode::KeyE);
     assert_eq!(run.told(KeyCode::F9), "Loaded");
     run.frames(30);
     assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
-    hold(&mut run, "sample/slowsalt");
+    run.hold("sample/slowsalt");
     assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf, Slow salt");
     assert_eq!(run.told(KeyCode::KeyE), "You made: Glazed emberroot (2)");
     assert_eq!(left(&run, "sample/emberroot"), 2);
     assert_eq!(run.app.world().resource::<Book>().0.pages().count(), 1);
     assert_eq!(run.prompt(), Some(("E", "Make things at Pot")), "it is empty again");
+}
+
+#[test]
+fn what_lies_near_the_pot_goes_in_with_one_press() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut run = supplied(Some(folder.path()));
+    run.walk_to(KeyCode::KeyA, "Make things at Pot");
+    run.lay_down("sample/barb", KeyCode::KeyS, "Barb");
+    run.lay_down("sample/emberleaf", KeyCode::KeyW, "Emberleaf");
+    // Out of the pot's `near`.
+    run.lay_down("sample/slowsalt", KeyCode::KeyD, "Slow salt");
+    // Round the barb to the pot's south side.
+    assert!(run.until(&[KeyCode::KeyS, KeyCode::CapsLock], 240, |r| r.feet().z > 5.6) && run.until(&[KeyCode::KeyA, KeyCode::CapsLock], 240, |r| r.feet().x < -2.1), "at {}", run.feet());
+    run.walk_to(KeyCode::KeyW, "Throw in what lies by Pot");
+    run.lay_down("sample/rootle", KeyCode::KeyA, "Rootle");
+    run.walk_to(KeyCode::KeyW, "Throw in what lies by Pot");
+    let all = ["sample/barb", "sample/emberleaf", "sample/rootle", "sample/slowsalt", "sample/warmpage"];
+    let rest = ["sample/barb", "sample/slowsalt", "sample/warmpage"];
+    assert_eq!(run.lies(), all);
+    run.hold("sample/frostcap");
+    assert_eq!(run.prompt(), Some(("E", "Throw in at Pot")), "the hand comes first");
+    let frostcap = run.app.world().resource::<Belongings>().held().expect("it is held").id;
+    run.app.world_mut().resource_mut::<Belongings>().hold(frostcap); // Put away.
+
+    // A load brings back what went in since.
+    assert_eq!(run.told(KeyCode::F5), "Saved");
+    let has = run.has();
+    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf", "the nearest first, not the first put down");
+    assert_eq!((run.lies(), run.has() == has, run.prompt()), (rest.map(str::to_owned).to_vec(), true, Some(("E", "Mix what is in at Pot"))));
+    assert_eq!(run.told(KeyCode::F9), "Loaded");
+    run.frames(30);
+    assert_eq!((run.lies(), run.prompt()), (all.map(str::to_owned).to_vec(), Some(("E", "Throw in what lies by Pot"))));
+
+    // Another run has what is in and what is gone; then it is mixed.
+    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
+    assert_eq!(run.told(KeyCode::F5), "Saved");
+    let mut next = Run::at_home(folder.path(), Content::load("making").expect("it loads"));
+    assert_eq!(next.told(KeyCode::F9), "Loaded");
+    next.frames(30);
+    assert_eq!((next.lies(), next.prompt()), (rest.map(str::to_owned).to_vec(), Some(("E", "Mix what is in at Pot"))));
+    assert_eq!(next.told(KeyCode::KeyE), "You made: Meal");
+    assert_eq!((next.lies(), next.prompt()), (rest.map(str::to_owned).to_vec(), Some(("E", "Make things at Pot"))));
+}
+
+/// Two uses in one frame, before the world follows: a piece is in one place only.
+#[test]
+fn what_was_thrown_in_or_picked_up_is_not_there_a_second_time() {
+    for verbs in [["gather", "gather"], ["take", "take"], ["gather", "take"]] {
+        let mut run = supplied(None);
+        run.walk_to(KeyCode::KeyA, "Make things at Pot");
+        run.lay_down("sample/emberleaf", KeyCode::KeyW, "Emberleaf");
+        let world = run.app.world_mut();
+        let leaf = world.query::<&Lying>().iter(world).find(|l| l.0.base.id.as_str() == "sample/emberleaf").expect("it lies there").0.id;
+        let pot = PlacementId::from_key("level", b"making/placed/sample/pot/1");
+        world.write_message_batch(verbs.map(|verb| {
+            let (target, verb) = (if verb == "take" { leaf } else { pot }, TagId::of(verb));
+            UseApproved { activation: Activated { target: Handle(target.0), actor: PLAYER, verb: Some(verb.0) }, verb: Some(verb), slot: None }
+        }));
+        run.frames(3);
+        let bag: u32 = run.pieces("sample/emberleaf").iter().map(|(n, _)| n).sum();
+        let inside = run.app.world().resource::<WorldOverlay>().0.read().expect("free").state(pot, "sample/in").map(|b| decode::<Pot>(b).expect("a pot").things().len());
+        assert_eq!((bag as usize + inside.unwrap_or(0), run.lies().len()), (6, 1), "{verbs:?}: {bag} in the bag, {inside:?} in the pot");
+    }
 }

@@ -2,11 +2,12 @@
 // these in a file of its own. All fields: superfargoth/docs/specs/crafting.md "Record formats"; words: l10n/en/sample.ftl.
 [
   // Where one stands. `way`: an `sf.craft.way` below. `factor`: how much stronger things get here (1 if left out).
+  // `near`: what lies closer than this to the foot of its middle can be thrown in with one press; meters (0 if left out: nothing).
   define(kind: "sample.table", id: "sample/pot", value: (
-    shape: Cylinder(radius: 0.4, height: 0.7), material: Dark, name: "table-pot", interact: "sample/table", way: "sample/cooking",
+    shape: Cylinder(radius: 0.4, height: 0.7), material: Dark, name: "table-pot", interact: "sample/table", way: "sample/cooking", near: 1.5,
   )),
   define(kind: "sample.table", id: "sample/bench", value: (
-    shape: Box(size: (0.8, 0.8, 1.4)), material: Orange, name: "table-bench", interact: "sample/table", way: "sample/joining", factor: 1.5,
+    shape: Box(size: (0.8, 0.8, 1.4)), material: Orange, name: "table-bench", interact: "sample/table", way: "sample/joining", factor: 1.5, near: 1.8,
   )),
   // What the level `making` has to throw together.
   define(kind: "sample.container", id: "sample/crate", value: (

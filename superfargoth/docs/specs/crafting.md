@@ -6,7 +6,7 @@
 > from what each thing is (traits with strengths, in text files), a few rules (powers) and special combinations (outcomes
 > that name their items). Food, potions, arrows, coatings and bombs are the same code with other files. A notebook writes
 > down what worked. A game with rules of its own (Morrowind's potions) stages by the same `Way` and keeps its formulas.
-> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4); tasting and pages to find (CR5). A pot one throws things into without the window (CR6a). Not built: using what was made, things lying near a table (CR6b). Read next: "How a mix is worked out", "Build plan".
+> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4); tasting and pages to find (CR5). A pot one throws things into without the window, with what lies near it (CR6). Not built: using what was made, the fire under a pot. Read next: "How a mix is worked out", "Build plan".
 
 Replaces the spec of 2026-11-10 ([archive](archive/crafting-sessions-2026-11-10.md)), of which only "Created records" was
 built. Enchanting, spellmaking and soul gems are no longer here: [magic.md](magic.md).
@@ -81,9 +81,15 @@ call their own formulas in between (`mw_rpg_bevy::alchemy`, `Brew` holds a `Stag
 
 `Pot` holds what was thrown in, one piece each, until it is made; the pieces leave the bag at once, so the game saves it. It asks the
 same `Way`, `mix` and `Notebook` as the window, always makes one of all that is in, and refuses without loss. In the sample the use key
-does what fits: something in the hand that the table takes goes in; else what is in is mixed, into the bag; else the window opens.
-Which verb a table offers is its record's, by the state tags `pot.takes` and `pot.filled`. (Decided by the agents, owner to confirm.
-No game site could be opened for a comparison.) What is in cannot be taken out again; mixing always gives something.
+does what fits: something in the hand that the table takes goes in; else what lies near goes in; else what is in is mixed, into the
+bag; else the window opens. Which verb a table offers is its record's, by the state tags `pot.takes`, `pot.near` and `pot.filled`.
+(Decided by the agents, owner to confirm. No game site could be opened for a comparison.) What is in cannot be taken out again;
+mixing always gives something.
+
+Mixing never takes lying things by surprise: they go in with a press of their own (`gather`), all that fit, the nearest first, and only
+the next press mixes. What does not fit, or finds no more room, stays where it lies. How near is near is the table's `near`, meters from
+the foot of its middle; left out, nothing lying goes in. `Pot::gather` takes things in the order given and says which went in; distance and
+the world are the game's. Walls are not looked at. (Decided by the agents, owner to confirm.)
 
 ## The notebook
 
@@ -176,6 +182,7 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 | CR5a | Tasting: `Staged::taste`, a button beside each item on the screen, the way's `taste` (test `a_taste_costs_a_piece_and_tells_what_the_thing_is`) | built 2026-12-24, not seen |
 | CR5b | Pages as items: `page` on `sample.item`, read when taken in the hand; one lies in the level `making` (test `a_page_found_is_read_once_and_stays_in_the_notebook`: a mod's pages, one lying and one in a chest, are files alone) | built 2026-12-24, not seen |
 | CR6a | In the world: what is in the hand is thrown in and mixed without the window, `sf_crafting::Pot`, `sf_sample/src/pot.rs` (test `what_is_in_the_hand_is_thrown_in_and_made_without_the_window`) | built 2026-12-24, not seen |
-| CR6b | Things lying near a table go in too; the fire under a pot, once fires of `claude/after-particles` are in | open |
+| CR6b | Things lying near a table go in too, with one press: `Pot::gather`, `near` of a table (test `what_lies_near_the_pot_goes_in_with_one_press`) | built 2026-12-24, not seen |
+| CR6c | The fire under a pot, once fires of `claude/after-particles` are in | open |
 
 Everything visible is off in the game until the owner has seen it.

@@ -5,7 +5,7 @@ use sf_rpg::{Attrs, Inventory, Loadout, StackId};
 use crate::{Expected, Made, Maker, Making, Notebook, Refusal, Staged, register_kinds};
 
 /// Made-up things: two ways, and results of four kinds, by records alone.
-const THINGS: &str = r#"[
+pub(crate) const THINGS: &str = r#"[
   define(kind: "sf.craft.traits", id: "rootle", value: {"food": 1, "taste.sweet": 1, "healing": 2}),
   define(kind: "sf.craft.traits", id: "fishling", value: {"food": 1, "food.fish": 1, "healing": 1}),
   define(kind: "sf.craft.traits", id: "emberleaf", value: {"herb": 1, "temper.warm": 3}),
@@ -36,7 +36,7 @@ const THINGS: &str = r#"[
   define(kind: "sf.craft.page", id: "grandmas_soup", value: (way: "pot", items: ["fishling", "rootle"])),
 ]"#; // content: code (test fixture)
 
-fn read(files: &[&str]) -> (Making, Vec<String>) {
+pub(crate) fn read(files: &[&str]) -> (Making, Vec<String>) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).unwrap();
     for (n, file) in files.iter().enumerate() {

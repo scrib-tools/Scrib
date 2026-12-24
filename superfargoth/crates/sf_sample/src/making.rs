@@ -50,6 +50,9 @@ pub struct Table {
     /// How much stronger what is made here gets; 1 changes nothing.
     #[serde(default = "even")]
     pub factor: f32,
+    /// How near a thing lies that can go in too, from the foot of the table's middle; meters. 0: nothing that lies there.
+    #[serde(default)]
+    pub near: f32,
 }
 
 const fn even() -> f32 {
@@ -91,6 +94,9 @@ impl Tables {
             if !(table.factor.is_finite() && table.factor > 0.0) {
                 return Err(format!("{id}: `factor` is more than 0"));
             }
+            if !(table.near.is_finite() && table.near >= 0.0) {
+                return Err(format!("{id}: `near` is 0 or more"));
+            }
         }
         Ok(Self { tables, making })
     }
@@ -104,8 +110,10 @@ pub struct Book(pub Notebook);
 #[derive(Component)]
 pub(crate) struct Stands {
     pub placement: PlacementId,
+    pub at: WorldPos,
     pub way: RecordId,
     pub factor: f32,
+    pub near: f32,
 }
 
 /// Reads the page that `item` is into the notebook; what the player is told of it. `None`: it is no page.
@@ -162,7 +170,7 @@ pub(crate) fn stand(
         let mut usable = Usable::new(None, placement, frame, &table.shape);
         (usable.body, usable.name) = (items::solid(&mut physics, ws, &table.shape, at), Some(table.name.clone()));
         usables.0.push(usable);
-        let stands = Stands { placement, way: RecordId::new(&table.way), factor: table.factor };
+        let stands = Stands { placement, at: at.pos, way: RecordId::new(&table.way), factor: table.factor, near: table.near };
         let look = Look { shape: table.shape.clone(), material: table.material };
         let place = Transform::from_translation(frame.translation).with_rotation(frame.rotation);
         let owner = commands.spawn((Name::new(id.to_string()), look, stands, place, Visibility::default())).id();

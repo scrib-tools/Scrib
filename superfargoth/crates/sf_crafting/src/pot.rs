@@ -52,6 +52,17 @@ impl Pot {
         Ok(())
     }
 
+    /// Of `things`, which come from no bag, one after the other goes in as long as it is taken; gives back which did. Those the
+    /// game removes from where they were, the others stay there.
+    pub fn gather<T>(&mut self, making: &Making, way: &RecordId, things: impl IntoIterator<Item = (T, RecordId)>) -> Vec<T> {
+        let taken = things.into_iter().filter_map(|(which, item)| {
+            self.takes(making, way, &item).ok()?;
+            self.things.push(item);
+            Some(which)
+        });
+        taken.collect()
+    }
+
     /// Makes one thing of all that is in: it goes into `bag`, `book` writes its page, and the pot is empty.
     ///
     /// # Errors

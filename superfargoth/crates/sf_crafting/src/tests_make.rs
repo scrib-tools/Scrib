@@ -2,7 +2,7 @@ use sf_effects::Tag;
 use sf_records::RecordId;
 use sf_rpg::{AttrValue, Attrs, EquipPlacement, EquipRules, ItemStack, Loadout, SlotId, StackId};
 
-use crate::tests::{MASTER, ids, things};
+use crate::tests::{MASTER, THINGS, ids, read, things};
 use crate::{Maker, Making, Notebook, Pot, Refusal, Staged};
 
 struct Hand;
@@ -137,6 +137,20 @@ fn a_pot_takes_what_is_thrown_in_and_gives_what_comes_of_it() {
     let done = pot.make(&m, &way, MASTER, &mut bag, &mut book).unwrap();
     assert_eq!((done.made.item.as_str(), done.pieces, done.new, pot.things().len()), ("draught", 1, true, 0));
     assert_eq!(has(&bag), [("emberleaf", 1), ("stick", 1), ("draught", 1)]);
+}
+
+#[test]
+fn a_pot_gathers_what_it_takes_in_order_and_the_rest_stays() {
+    let small = r#"[define(kind: "sf.craft.way", id: "small", value: (label: "s", places: 2, twins: false, accepts: ["herb", "spice"], otherwise: Some("mush")))]"#; // content: code (test fixture)
+    let (m, mut pot) = (read(&[THINGS, small]).0, Pot::default());
+    let gather = |pot: &mut Pot, way: &str, items: &[&str]| pot.gather(&m, &RecordId::new(way), ids(items).into_iter().enumerate());
+    assert_eq!(gather(&mut pot, "none", &["emberleaf"]), [0; 0], "no such way");
+    assert_eq!(gather(&mut pot, "small", &["barb"]), [0; 0]);
+    assert_eq!(pot, Pot::default());
+    assert_eq!(gather(&mut pot, "small", &["emberleaf", "barb", "emberleaf", "slowsalt", "frostcap"]), [0, 3], "unfit, twin and one too many");
+    assert_eq!(pot.things(), &*ids(&["emberleaf", "slowsalt"]));
+    let full = pot.clone();
+    assert_eq!((gather(&mut pot, "small", &["frostcap"]), pot), (vec![], full));
 }
 
 #[test]
