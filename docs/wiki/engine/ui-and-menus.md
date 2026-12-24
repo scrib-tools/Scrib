@@ -110,7 +110,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   layout); closed roots despawn there (`UiSeenOpen`, also one that opened and closed within the frame; opt-out `UiKeepWhenClosed`); handlers act only on the input target
   (`sf_ui_screens::on_target`). The options are a full screen of the kit (`options.rs` `spawn_options`): title, tabs and the
   mouse's Back in the head; the rows at the left with Reset page (asks first), Apply and Revert (while a row is staged) below them; the description
-  at the right. Apply is also `UiAction::Context1` (F, pad West) from any row; its key stands on the button. Key bindings is still a framed window (`OPTIONS_FRAME`, 60% x 70%). Rows honour
+  at the right. Apply is also `UiAction::Context1` (F, pad West) from any row; its key stands on the button. Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches
   (`mw_exterior_bevy/src/advanced_page.rs`, [feature-switches](feature-switches.md)).
 - **Apply, keep or revert** (`sf_ui_screens/src/options/apply.rs`): a record with `apply = { Confirm = { keep_seconds = 15 } }` (15 without the
@@ -124,7 +124,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `superfargoth/base/framework/records/option_pages.ron`. Headings: `set-group-<id>`, shown where a page has several groups.
   `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them in `pause_menu.rs`, again after a saved record file.
 - **A setting without a row** (`SettingDef::replaced_by`): an old file's value goes to the setting that has one. The mutes: a volume of 0.
-- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`), its only way in.
+- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`), its only way in. A full screen of the kit (`sf_ui_screens/src/keybinds.rs`):
+  one row per action; every row and the heads take the same shares of the width (`SHARES`), so nothing has a fixed width. The groups are the
+  `ui.option_page` record `keybinds` (`KEYBINDS_PAGE`; rows `<context>.<action>`, headings `set-group-<id>`); an action it does not name follows
+  under its context. A new action: a line there (test `every_action_stands_in_a_group`, `mw_controls_bevy/src/lib.rs`). Reset all asks first and is
+  dead while nothing is changed. No key cancels a capture (Escape can be bound); it runs out after `CAPTURE_TIMEOUT`.
 - **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is

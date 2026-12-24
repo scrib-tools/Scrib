@@ -275,7 +275,7 @@ window's layout rect is the same before and after hover, value change and tab sw
 `ScreenStack::is_covered/visible`; `sf_ui_bevy` PostUpdate chain `despawn_closed_roots` (`UiSeenOpen`, opt-out
 `UiKeepWhenClosed`) -> `order_screen_roots` -> `hide_covered_roots` (`UiCovered`; Bevy picking already skips hidden nodes),
 before bevy_ui layout; handlers gated by `sf_ui_screens::on_target`. Frame: `widgets::WindowFrame`/`framed_window`,
-`OPTIONS_FRAME` 60% x 70% clamped 640x420..1280x900 (keybinds uses it too; game spawns bare roots, the screen owns the
+`OPTIONS_FRAME` 60% x 70% clamped 640x420..1280x900 (gone: options and key bindings are full screens since 2026-12-25, `ui-style.md`; game spawns bare roots, the screen owns the
 `Node`), pane 280 px, value column 160 px, rows `Overflow::scroll_y` + `ScrollArea`. Options already had tabs (Q/E).
 Footer [Key bindings][Reset page]..[Back], Reset asks with `widgets::Question`, `OptionsChange::Reset` -> store reset.
 Rows honour `enabled_if`/`visible_if`/`order`/`format` (`OptionsModel::refresh`; phase and traits wait for
