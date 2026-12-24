@@ -8,7 +8,7 @@ use bevy_app::App;
 use bevy_ecs::world::World;
 use bevy_time::TimeUpdateStrategy;
 use log::warn;
-use sf_playtest::{Difference, EventLog, Failure, Playthrough, Skill, State};
+use sf_playtest::{About, Difference, EventLog, Failure, Frames, Playthrough, Skill, State};
 
 use crate::{Playtest, begin};
 
@@ -62,6 +62,8 @@ pub struct Run {
     pub log: EventLog,
     /// The page about the step that failed.
     pub report: Option<String>,
+    /// What the frames cost: the CPU alone, no picture is drawn.
+    pub frames: Frames,
 }
 
 /// What a playthrough came to.
@@ -137,10 +139,10 @@ impl Play<'_> {
             app.update();
         }
         let test = app.world().resource::<Playtest>();
-        Ok(Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name) })
+        Ok(Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name), frames: test.frames().clone() })
     }
 
-    /// Plays it, and once more if it is red: with the same seed, on a fresh host. Writes the page about a failed step, and a second one
+    /// Plays it, writes what its frames cost ([`Self::frames`]), and plays it once more if it is red: with the same seed, on a fresh host. Writes the page about a failed step, and a second one
     /// (`<name>-<seed>-again.txt`) if the other run failed elsewhere. With the outcome come the runs.
     ///
     /// # Errors
@@ -149,11 +151,14 @@ impl Play<'_> {
         // A page of an older run says nothing about this one.
         for again in [false, true] {
             _ = std::fs::remove_file(self.report(again));
+            _ = std::fs::remove_file(self.frames(again));
         }
         let one = self.once(host())?;
+        self.write_frames(&one, false);
         let State::Failed(first) = one.state.clone() else { return Ok((Outcome::Passed, vec![one])) };
         self.write(&one, false);
         let two = self.once(host())?;
+        self.write_frames(&two, true);
         let outcome = if two.state == one.state {
             Outcome::Fails(first)
         } else {
@@ -171,8 +176,24 @@ impl Play<'_> {
 
     /// A page that can't be written does not change the result.
     fn write(&self, run: &Run, again: bool) {
-        let (Some(text), path) = (&run.report, self.report(again)) else { return };
-        if let Err(e) = std::fs::create_dir_all(self.reports).and_then(|()| std::fs::write(&path, text)) {
+        let Some(text) = &run.report else { return };
+        self.page(&self.report(again), text);
+    }
+
+    /// Where the page about the frames goes.
+    #[must_use]
+    pub fn frames(&self, again: bool) -> PathBuf {
+        self.reports.join(format!("{}-{}{}-frames.md", self.name, self.play.seed, if again { "-again" } else { "" }))
+    }
+
+    fn write_frames(&self, run: &Run, again: bool) {
+        let build = if cfg!(debug_assertions) { "dev" } else { "release" };
+        let how = format!("Played by a {build} build without a window: the CPU alone, one fixed tick a frame, as fast as it goes. No player's frame rate");
+        self.page(&self.frames(again), &run.frames.page(&About { name: self.name, seed: self.play.seed, steps: &self.play.steps, how: &how, target: None }));
+    }
+
+    fn page(&self, path: &Path, text: &str) {
+        if let Err(e) = std::fs::create_dir_all(self.reports).and_then(|()| std::fs::write(path, text)) {
             warn!("playtest: {}: {e}", path.display());
         }
     }

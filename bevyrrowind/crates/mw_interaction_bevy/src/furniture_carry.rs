@@ -67,9 +67,9 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<Moved>()
         .add_message::<CarryFeedback>()
         .add_systems(Update, allow.after(crate::input::player_user))
-        .add_systems(Update, gate.in_set(ActivationSystems::Gates))
+        .add_systems(Update, gate.in_set(ActivationSystems::Gates).run_if(crate::uses_wait))
         .add_systems(Update, (ask, grab).chain().after(ActivationSystems::Default).before(PhysicsSystems::Carry))
-        .add_systems(FixedUpdate, settle.after(follow_rested).after(FurnitureSystems::Rest));
+        .add_systems(FixedUpdate, settle.after(follow_rested).after(FurnitureSystems::Rest).run_if(on_message::<FurnitureRested>));
 }
 
 pub(crate) fn forget(world: &mut World) {
@@ -97,7 +97,7 @@ fn is_move(verb: Option<TagId>) -> bool {
 
 /// Module docs, "Refused".
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn gate(
+pub(crate) fn gate(
     mut pending: ResMut<PendingUses>,
     claims: Res<InteractionClaims>,
     furniture: Option<Res<Furniture>>,
@@ -194,7 +194,7 @@ fn grab(
 
 /// A moved piece came to rest: its slots are on again, where it stands.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn settle(
+pub(crate) fn settle(
     mut rested: MessageReader<FurnitureRested>,
     resident: Res<ResidentFurniture>,
     mut moved: ResMut<Moved>,

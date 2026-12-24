@@ -10,6 +10,7 @@
 //!   the press says why. The fixed step still plans it again at the release: this is only what the player sees.
 //! - **Cast** ([`cast_on_cue`]): what is readied at the move's start is what leaves the hand at its release, as a
 //!   [`CastRequest`]; the touch target is the living character in front, fighting or not ([`touch_target`]).
+//! - **A spell made of words** ([`super::words`]) starts at the move's start and keeps its own time from there.
 //! - **An item** ([`super::items`]) can stand in the spell's place: chosen, refused, cast and named the same way.
 //! - **Heard**: the first effect's cast sound (`MGEF` `CSND`), else its school's (`<school> cast`).
 
@@ -31,7 +32,7 @@ use sf_combat_bevy::{CastCue, CastMoment};
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_effects_bevy::sf_effects::{CastFailReason, CastPlan, CastQuery, EffectEntry, EffectEvent, EffectOp, ItemQuery, Range, SourceDef};
-use sf_effects_bevy::{EffectClock, EffectCommand, EffectIndex, EffectMessage, EffectRulesRes, EffectTableRes, Effects, SourceTableRes};
+use sf_effects_bevy::{Casts, EffectClock, EffectCommand, EffectIndex, EffectMessage, EffectRulesRes, EffectTableRes, Effects, SourceTableRes, WordsEnabled};
 use sf_records::RecordId;
 use sf_rpg::{ItemStack, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
@@ -44,6 +45,7 @@ use sf_ui_screens::HudMarks;
 
 use super::CastRequest;
 use super::bolts::BoltSettings;
+use super::words::{Press, is_word, offered_as, title};
 use super::items::{CastItem, CastItems, ItemCastRequest, PickItem};
 use crate::effects::MwEffectsRes;
 use crate::stats::MwStats;
@@ -269,9 +271,9 @@ impl Plans<'_, '_> {
 pub(crate) fn keep_ready(
     mut commands: Commands,
     plans: Plans,
-    bolts: Res<BoltSettings>,
+    (bolts, words): (Res<BoltSettings>, Res<WordsEnabled>),
     index: Option<Res<EffectIndex>>,
-    books: Query<&Effects>,
+    books: Query<(&Effects, Option<&Casts>)>,
     bodies: Query<(Entity, Option<&ReadiedCast>), With<PlayerBody>>,
     mut next: MessageReader<NextSpell>,
     mut picks: MessageReader<PickSpell>,
@@ -283,9 +285,9 @@ pub(crate) fn keep_ready(
     let mut presses = next.read().count();
     let picked = picks.read().last().map(|p| p.0.clone());
     let owner = StatOwner::Player(HOST_KEY);
-    let Some(fx) = index.and_then(|i| i.get(owner)).and_then(|e| books.get(e).ok()) else { return };
+    let Some((fx, casts)) = index.and_then(|i| i.get(owner)).and_then(|e| books.get(e).ok()) else { return };
     let Some(sources) = &plans.sources else { return };
-    let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| leaves_as(d, bolts.enabled).is_some());
+    let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| offered_as(d, bolts.enabled, words.0).is_some());
     let can = |id: &RecordId| fx.book.knows(id) && offered(id);
     let picked = picked.filter(can);
     let mut cycled = None;
@@ -337,7 +339,9 @@ pub(crate) fn keep_ready(
         readied.source = source.cloned();
         readied.refused = refused;
     }
-    let ready = ReadiedCast { variant: leaves.filter(|_| refused.is_none()).map(TagId::of) };
+    // One cast at a time: a press during one does nothing.
+    let busy = casts.is_some_and(|c| c.clock.is_some());
+    let ready = ReadiedCast { variant: leaves.filter(|_| refused.is_none() && !busy).map(TagId::of) };
     for (body, had) in &bodies {
         if had != Some(&ready) {
             commands.entity(body).insert(ready);
@@ -374,27 +378,43 @@ fn cast_on_cue(
     mut casts: MessageWriter<CastRequest>,
     mut item_casts: MessageWriter<ItemCastRequest>,
     mut sounds: MessageWriter<PlaySound>,
+    mut press: Press,
 ) {
+    let word = |choice: &Option<Choice>| match choice {
+        Some(Choice::Spell(id)) if sources.as_ref().and_then(|s| s.0.get(id)).is_some_and(is_word) => Some(id.clone()),
+        _ => None,
+    };
+    let touched = |body: &ActionBody| {
+        let feet = body.loco.position;
+        // Anyone alive with stats: a walker minding its own business has a mover, a fighter an action body.
+        let near = others.iter().filter_map(|(s, mover, fighter)| {
+            let at = fighter.map(|b| b.loco.position).or_else(|| mover.map(|m| m.loco.position))?;
+            Some((s.owner, feet.delta_f32(at)))
+        });
+        touch_target(Vec3::ZERO, body.loco.motion.yaw, &settings, near)
+    };
     for cue in cues.read() {
         let Ok(body) = players.get(cue.who) else { continue };
         match cue.at {
             CastMoment::Start => {
                 readied.casting = readied.item.map(Choice::Item).or_else(|| readied.source.clone().map(Choice::Spell));
                 info!("cast: {:?} begins", readied.casting);
+                if let Some(source) = word(&readied.casting) {
+                    press.press(source, touched(body));
+                }
             }
             CastMoment::Cancelled => {
                 info!("cast: {:?} cut short", readied.casting);
+                if word(&readied.casting).is_some() {
+                    press.staggered();
+                }
                 readied.casting = None;
             }
+            // It left, or will, on its own clock.
+            CastMoment::Release if word(&readied.casting).is_some() => readied.casting = None,
             CastMoment::Release => {
                 let Some(source) = readied.casting.take() else { continue };
-                let feet = body.loco.position;
-                // Anyone alive with stats: a walker minding its own business has a mover, a fighter an action body.
-                let near = others.iter().filter_map(|(s, mover, fighter)| {
-                    let at = fighter.map(|b| b.loco.position).or_else(|| mover.map(|m| m.loco.position))?;
-                    Some((s.owner, feet.delta_f32(at)))
-                });
-                let target = touch_target(Vec3::ZERO, body.loco.motion.yaw, &settings, near);
+                let target = touched(body);
                 info!("cast: {source:?} leaves the hand, touch target {target:?}");
                 let entries = match source {
                     Choice::Spell(source) => {
@@ -502,7 +522,8 @@ fn name_mark(
         Some(items.name(&item.stack.item))
     } else {
         let content = |id: &RecordId| stats.as_ref().and_then(|s| s.db.get::<tes3::esp::Spell>(id)).map(|s| s.name.clone());
-        let name = |id: &RecordId| items.spell_name(id).or_else(|| content(id)).unwrap_or_else(|| id.to_string());
+        let made_of_words = |id: &RecordId| stats.as_ref().and_then(|s| title(&s.db, id)).map(|t| say(localizer.as_deref(), t, None));
+        let name = |id: &RecordId| items.spell_name(id).or_else(|| content(id)).or_else(|| made_of_words(id)).unwrap_or_else(|| id.to_string());
         readied.source.as_ref().map(name)
     };
     let text = name.map(|name| say(localizer.as_deref(), "spell-readied", Some(&name)));

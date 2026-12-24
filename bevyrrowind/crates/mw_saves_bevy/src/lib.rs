@@ -29,6 +29,7 @@
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
+//!   - `mw/put_in` ([`PutIn`]): what players put into containers, so a break never destroys it.
 //!   - `mw/deaths` ([`Deaths`]): how many actors of each base record died, and the deaths no `OnDeath` read yet.
 //!     Bodies already dead in a save from before the section are not counted.
 //!   - `mw/ai_runs` (`MA2c3b`, [`AiRunsSave`]): what the AI script reads answer
@@ -108,7 +109,7 @@ use mw_controls_bevy::{QuickLoadAction, QuickSaveAction};
 use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::RestoreBody;
-use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
+use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, PutIn, Rpg, RpgState, ScriptsSave};
 use mw_rpg_bevy::reading::{BooksUsed, set_books_used};
 use mw_walkers_bevy::follow_ends::FollowEnds;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
@@ -139,6 +140,9 @@ pub const SCRIPTS_VERSION: u32 = 2;
 /// `mw/deaths`: [`mw_rpg_bevy::dialogue::Deaths`].
 pub const DEATHS: &str = "deaths";
 pub const DEATHS_VERSION: u32 = 1;
+/// `mw/put_in`: [`mw_rpg_bevy::dialogue::PutIn`].
+pub const PUT_IN: &str = "put_in";
+pub const PUT_IN_VERSION: u32 = 1;
 /// `mw/ai_runs`: [`AiRunsSave`].
 pub const AI_RUNS: &str = "ai_runs";
 pub const AI_RUNS_VERSION: u32 = 1;
@@ -399,6 +403,24 @@ fn deaths_section() -> SaveSection {
     )
 }
 
+/// `mw/put_in`: the RPG state's [`PutIn`] (an older save does not know: what was put in before counts as loot).
+fn put_in_section() -> SaveSection {
+    SaveSection::value(
+        SectionKey::new(OWNER, PUT_IN).expect("valid key"),
+        PUT_IN_VERSION,
+        |w: &World| {
+            let mut put_in = w.get_resource::<Rpg>()?.state.put_in.clone();
+            put_in.0.retain(|store, _| stable(*store));
+            Some(put_in).filter(|p| !p.0.is_empty())
+        },
+        |w: &mut World, v: PutIn| {
+            if let Some(mut rpg) = w.get_resource_mut::<Rpg>() {
+                rpg.state.put_in = v;
+            }
+        },
+    )
+}
+
 fn follow_ends_section() -> SaveSection {
     SaveSection::value(
         SectionKey::new(OWNER, FOLLOW_ENDS).expect("valid key"),
@@ -521,6 +543,7 @@ pub fn register(app: &mut App) {
     .add_save_section(waiting::section())
     // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
     .add_save_section(deaths_section())
+    .add_save_section(put_in_section())
     .add_save_section(sections::characters(host_character, restore_characters))
     .add_save_section(SaveSection::value(
         SectionKey::new(OWNER, RPG).expect("valid key"),
@@ -777,6 +800,13 @@ fn forget_commands(world: &mut World) {
     }
     if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
         effects.clear();
+    }
+    // A press or a blow of the last game, for its casting clocks and its triggers.
+    if let Some(mut casts) = world.get_resource_mut::<Messages<sf_effects_bevy::CastCommand>>() {
+        casts.clear();
+    }
+    if let Some(mut facts) = world.get_resource_mut::<Messages<sf_effects_bevy::TriggerFactMessage>>() {
+        facts.clear();
     }
 }
 
@@ -2306,6 +2336,7 @@ mod tests {
         // Three rats died, one of them unseen by its script (`mw/deaths`).
         rpg.state.deaths.counts.insert(RecordId::new("rat_cave_fgrh"), 3);
         rpg.state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 0xB));
+        rpg.state.put_in.note(BARREL, RecordId::new("misc_com_bottle_01"));
         let before = rpg.state.clone();
         let mut app = app(root.clone(), rpg);
         app.world().resource::<WorldOverlay>().0.write().unwrap().remove(TAKEN);

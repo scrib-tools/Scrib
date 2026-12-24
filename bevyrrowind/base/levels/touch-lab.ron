@@ -5,10 +5,12 @@
 // Open with `bevyrrowind scene level-touch-lab`.
 //   stuck lever x -8 | button x -6 | bell x -4 | supply crate x -2 | basin x 0 | cookpot x 2 | shrine x 4 | lever x 6 | gate x 8
 // Behind the row, z -4: a ladder onto a platform 3.2 m high; east of it, x 4 z -5: a drumble, something to play on; then x 6.5 a knocking board and x 8.5 a wash stand.
+// South-east, z 5: things to break (records/breakables.ron says which records do, and into what): a crate x 5, a barrel of drinks x 6.6, and on a stand x 8.2 a pot
+// and a cup. The club is in the player's hand, a bow in the bag.
 // The lever works the gate, the button the bell: the links are records too, and name the objects as they are named here.
 (
     name: "touch-lab",
-    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate, one that is stuck, a ladder onto a platform, and behind the row a mat and a brewing table that each open a screen a drumble to play on, a board to knock on and a wash stand; each does what its record says when used",
+    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate, one that is stuck, a ladder onto a platform, and behind the row a mat and a brewing table that each open a screen a drumble to play on, a board to knock on and a wash stand; each does what its record says when used; south-east a crate, a barrel, a pot and a cup to break",
     hour: Some(12.0),
     weather: Some("clear"),
     cameras: [
@@ -17,6 +19,15 @@
     spawns: [
         // The player faces the row from its south side, in front of the basin.
         (name: "start", at: (0.0, 0.0, 3.0)),
+    ],
+    player_equipped: [("iron club", 1)],
+    player_items: [("long bow", 1), ("iron arrow", 50)],
+    // Real records, as the game places them: a container falls out of the world when it breaks and what it holds lies there.
+    placed: [
+        (name: "crate", id: "chargen_crate_01_misc01", at: (5.0, 0.0, 5.0), stands: true),
+        (name: "barrel", id: "chargenbarrel_01_drinks", at: (6.6, 0.0, 5.0), stands: true),
+        (name: "pot", id: "misc_de_pot_redware_03", at: (8.1, 0.7, 5.0), stands: true),
+        (name: "cup", id: "misc_com_redware_cup", at: (8.45, 0.7, 5.0), stands: true),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (20.0, 16.0))),
@@ -40,6 +51,7 @@
         (name: "knocking board", shape: Box(size: (0.8, 1.5, 0.08)), at: (6.5, 0.3, -5.0), material: Yellow, interact: Some("touch/knocking_board")),
         (name: "wash stand", shape: Cylinder(radius: 0.45, height: 0.9), at: (8.5, 0.0, -5.0), material: Blue, interact: Some("touch/wash_stand")),
         (name: "gate post east", shape: Box(size: (0.15, 2.2, 0.15)), at: (9.1, 0.0, 0.0), material: Dark),
+        (name: "pot stand", shape: Box(size: (0.9, 0.7, 0.5)), at: (8.2, 0.0, 5.0), material: Dark),
         // What stands still under and around the things that move.
         (name: "lever base", shape: Box(size: (0.4, 0.2, 0.4)), at: (6.0, 0.0, 0.0), material: Dark),
         (name: "stuck lever base", shape: Box(size: (0.4, 0.2, 0.4)), at: (-8.0, 0.0, 0.0), material: Orange),

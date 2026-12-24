@@ -303,7 +303,8 @@ fn add_input(app: &mut App) {
     register(&mut app.world_mut().resource_mut::<UiKeymap>().0);
     app.add_input_context::<QuickReplyControls>()
         .add_systems(Startup, |mut commands: Commands, keymap: Res<UiKeymap>| spawn_controls(&mut commands, &keymap.0))
-        .add_systems(PreUpdate, sync_context.before(EnhancedInputSystems::Update))
+        // Before `Prepare`, which reads what a closed list still holds down: later, play hears that button for one frame.
+        .add_systems(PreUpdate, sync_context.before(EnhancedInputSystems::Prepare))
         .add_systems(PreUpdate, press_replies.after(EnhancedInputSystems::Update))
         .add_systems(Update, rebind);
 }

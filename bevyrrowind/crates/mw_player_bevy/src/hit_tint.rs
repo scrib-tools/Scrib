@@ -35,6 +35,7 @@ use sf_world_bevy::WorldPosOf;
 
 use crate::PlayerBody;
 use crate::combat::CombatTuning;
+use crate::hit_feel::HitSystems;
 
 /// Adds the trigger (module docs). Called from [`crate::add`]; a host with the tint seam but no player plugin may
 /// call it on its own.
@@ -42,6 +43,7 @@ pub fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         request_staggers
+            .in_set(HitSystems)
             .after(CombatSystems::Apply)
             .before(TintSystems::Admit)
             .run_if(resource_exists::<Messages<HitLanded>>)
@@ -76,7 +78,7 @@ pub fn stagger_request(hit: &HitLanded, tuning: &mw_combat::tint::HitTintParams,
 
 /// This tick's landed blows on fighters' bodies -> one `TintRequested` each (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn request_staggers(
+pub(crate) fn request_staggers(
     (tuning, tick): (Option<Res<CombatTuning>>, Option<Res<ActionTick>>),
     mut hits: MessageReader<HitLanded>,
     players: Query<(), With<PlayerBody>>,

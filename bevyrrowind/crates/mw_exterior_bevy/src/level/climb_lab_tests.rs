@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use mw_ai::lab::AiLabData;
 use mw_ai::schedules::{QuestSafety, ScheduleIndex, register_schedule_kinds};
-use mw_bake::nav::{HUMANOID, areas, classes};
+use mw_bake::nav::{HUMANOID, areas, base_classes};
 use sf_ai::{PlaceRef, ScheduleDef};
 use sf_bake::Store;
 use sf_coords::WorldPos;
@@ -37,12 +37,12 @@ impl Lab {
         let rules = sf_vfs::MemSource::new("rules").with(sf_action::BASE_RULES_PATH, sf_action::BASE_RULES.as_str());
         let vfs = sf_vfs::Vfs::builder().mount(rules.with(sf_action::TRAVERSAL_RULES_PATH, sf_action::TRAVERSAL_RULES.as_str())).build();
         let mut app = App::new();
-        with_links(&mut app, &vfs, &[]);
+        with_links(&mut app, &vfs, &[], None);
         let built_with = app.world().resource::<LevelNavClasses>().0.clone();
         let ws = crate::level::worldspace(LEVEL);
         let dir = tempfile::tempdir().unwrap();
         let nav = build_with(&level(), &[], &ws, Store::open(dir.path()).unwrap(), built_with.clone()).unwrap();
-        let mut backend = RecastBackend::new(RecastConfig::new(classes())).unwrap();
+        let mut backend = RecastBackend::new(RecastConfig::new(base_classes())).unwrap();
         assert_eq!(insert(&mut backend, &nav), 0);
         Self { ws, built_with, nav, backend }
     }

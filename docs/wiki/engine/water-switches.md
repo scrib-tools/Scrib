@@ -18,7 +18,7 @@ lists; each is in the app catalog (`bevyrrowind tunables --md`) and registered b
 
 **Whitecaps (BG-325, live):** `water.whitecaps` (framework default on; the game's `base/records/tunables.ron` row is false), `water.whitecaps.threshold`, `.gain`, `.decay_s`, `water.choppiness`; registered by `sf_water_bevy::whitecaps`, bound in `mw_environment_bevy` `bind_whitecaps` (tests `whitecap*`, `foam_tunables`). Panel: scene `level-open-sea` (toggle, threshold, choppiness, `water.sea_wind_mps`).
 
-**Water visibility gate (CW-10a, opt-in, built 2026-11-17, not measured):** without it the FFT, mips, snapshot, SSPR and
+**Water visibility gate (CW-10a, opt-in, built 2026-11-17; on Balmora's walk 2026-12-23 it saved nothing, ledger perf.md):** without it the FFT, mips, snapshot, SSPR and
 velocity run in every exterior frame (the velocity redraw tests the view's depth in hardware, read-only, since 2026-12-07: `water.velocity.depth_test`, on; its shader test still decides) (the clipmap is one `NoFrustumCulling` mesh to the 32 km skirt). `set water.gate.visible on`
 (live both ways; `water.gate.margin_m` 16, `water.gate.idle_fft_s` 0.125; `sf_water_bevy/src/gate.rs`, bound in
 `mw_environment_bevy/src/water.rs` `bind_gate`). Frustum term (CPU): per `WaterCamera`, boxes where water can be drawn (the shore

@@ -12,7 +12,7 @@
 //! slot of one [`ShaderBuffer`] ([`ParticleBuffers`]); its [`MeshTag`] is the
 //! slot's first index; its mesh is a static, shared quad list; the vertex
 //! shader (`shaders/particles.wesl`) places and turns each quad toward the
-//! view. Each frame only the buffer's contents change: one upload of the span
+//! view. Each frame only the buffer's contents change: an upload of the runs
 //! the emitters wrote ([`ParticleUpload`]), no `Mesh`
 //! asset churn (rewriting a mesh per emitter per frame made Bevy rescan every
 //! `Mesh3d` and reallocate the mesh slabs: ~1 ms on the Balmora walk,
@@ -37,7 +37,40 @@ use mw_nif::glam as nif_glam;
 use mw_nif::particles::Simulation;
 use sf_render_order_bevy::{TranslucentFog, TranslucentMedium};
 
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{Def, Group, Source, Unit, def};
+
 use crate::animation::{ModelAnimation, NifAnimation, seed_unit};
+
+/// `mw.particles.upload_gap`: written runs of the particle buffer closer than this go to the GPU as one write. A
+/// write costs about as much as copying a few kilobytes, so near runs are cheaper joined. At its maximum
+/// everything between the first and the last written particle goes up, as before 2026-12-23.
+pub const UPLOAD_GAP: Def<i64> = def!(int "mw.particles.upload_gap" = 256)
+    .range(0, 1_000_000)
+    .unit(Unit::Count)
+    .help("Particle upload: written runs with at most this many particles between them are sent as one")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// [`UPLOAD_GAP`], live.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct UploadGap(pub(crate) u32);
+
+impl Default for UploadGap {
+    fn default() -> Self {
+        Self(gap(UPLOAD_GAP.default_value()))
+    }
+}
+
+fn gap(particles: i64) -> u32 {
+    u32::try_from(particles.max(0)).unwrap_or(u32::MAX)
+}
+
+/// The module's live tunables.
+pub(crate) fn add_tunables(app: &mut App) {
+    app.init_resource::<UploadGap>();
+    let _ = app.add_tunable(&UPLOAD_GAP).bind_resource(|g: &mut UploadGap, v| g.0 = gap(v));
+}
 
 const SHADER: &str = "embedded://mw_assets/shaders/particles.wesl";
 
@@ -171,15 +204,15 @@ const BUFFER_CHUNK: usize = 1024;
 pub(crate) struct ParticleBuffers {
     buffer: Handle<ShaderBuffer>,
     /// The buffer's contents. The asset gets all of it only when `data` grew
-    /// (`resized`); otherwise only the span written this frame (`span`) goes
+    /// (`resized`); otherwise only the runs written this frame (`written`) go
     /// to the GPU, through [`ParticleUpload`].
     data: Vec<GpuParticle>,
     /// End of the last slot ever handed out (`data` grows in chunks past it).
     end: u32,
     /// `data` grew since the last upload: the asset is rewritten whole (a new GPU buffer).
     resized: bool,
-    /// Particles written since the last upload, `[lo, hi)`.
-    span: Option<(u32, u32)>,
+    /// Runs of particles written since the last upload, `[lo, hi)`, in the order written.
+    written: Vec<(u32, u32)>,
     /// Freed slots' first indices, by slot size.
     free: HashMap<u32, Vec<u32>>,
     meshes: HashMap<u32, Handle<Mesh>>,
@@ -190,12 +223,12 @@ impl FromWorld for ParticleBuffers {
     fn from_world(world: &mut World) -> Self {
         let data = vec![[0; 12]; BUFFER_CHUNK];
         let buffer = world.resource_mut::<Assets<ShaderBuffer>>().add(ShaderBuffer::new(data.clone(), RenderAssetUsages::default()));
-        Self { buffer, data, end: 0, resized: false, span: None, free: HashMap::new(), meshes: HashMap::new(), materials: HashMap::new() }
+        Self { buffer, data, end: 0, resized: false, written: Vec::new(), free: HashMap::new(), meshes: HashMap::new(), materials: HashMap::new() }
     }
 }
 
-/// The particles written this frame, as bytes for one `write_buffer` into the
-/// particle buffer at `offset` (bytes). Main world: filled by
+/// The particles written this frame: their bytes, and which of them one `write_buffer`
+/// each puts where in the particle buffer. Main world: filled by
 /// [`upload_particles`]; render world: copied by [`extract_particle_upload`]
 /// and written by [`write_particle_upload`]. Empty when nothing was written or
 /// when the whole buffer went through the asset instead.
@@ -209,8 +242,21 @@ impl FromWorld for ParticleBuffers {
 #[derive(Resource, Default)]
 pub(crate) struct ParticleUpload {
     pub(crate) buffer: AssetId<ShaderBuffer>,
-    pub(crate) offset: u64,
+    /// `(offset in the particle buffer, length)` in bytes, by offset, never overlapping; `bytes` holds them one after another.
+    pub(crate) runs: Vec<(u64, usize)>,
     pub(crate) bytes: Vec<u8>,
+}
+
+impl ParticleUpload {
+    /// Each run's offset in the particle buffer, and its bytes.
+    pub(crate) fn writes(&self) -> impl Iterator<Item = (u64, &[u8])> {
+        let mut at = 0;
+        self.runs.iter().map(move |&(offset, len)| {
+            let bytes = &self.bytes[at..at + len];
+            at += len;
+            (offset, bytes)
+        })
+    }
 }
 
 /// A run of [`ParticleBuffers::data`] owned by one emitter instance.
@@ -245,7 +291,7 @@ impl ParticleBuffers {
     /// Marks particles `[lo, hi)` as written since the last upload.
     fn touch(&mut self, lo: u32, hi: u32) {
         if lo < hi {
-            self.span = Some(self.span.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+            self.written.push((lo, hi));
         }
     }
 
@@ -373,47 +419,72 @@ fn quad_mesh(size: u32) -> Mesh {
     mesh
 }
 
+/// Sorts `runs` and joins those that overlap or have at most `gap` particles between them.
+fn join_runs(runs: &mut Vec<(u32, u32)>, gap: u32) {
+    runs.sort_unstable();
+    runs.dedup_by(|next, kept| {
+        let joined = next.0 <= kept.1.saturating_add(gap);
+        if joined {
+            kept.1 = kept.1.max(next.1);
+        }
+        joined
+    });
+}
+
 /// Sends this frame's particle writes to the GPU: the whole buffer through its
-/// asset when it grew (a new, larger GPU buffer), else only the written span
+/// asset when it grew (a new, larger GPU buffer), else only the written runs
 /// through [`ParticleUpload`].
-pub(crate) fn upload_particles(mut buffers: ResMut<ParticleBuffers>, mut assets: ResMut<Assets<ShaderBuffer>>, mut upload: ResMut<ParticleUpload>) {
-    upload.bytes.clear();
-    let span = buffers.span.take();
+pub(crate) fn upload_particles(
+    mut buffers: ResMut<ParticleBuffers>,
+    mut assets: ResMut<Assets<ShaderBuffer>>,
+    mut upload: ResMut<ParticleUpload>,
+    gap: Res<UploadGap>,
+) {
+    let ParticleUpload { buffer, runs, bytes } = &mut *upload;
+    runs.clear();
+    bytes.clear();
+    let buffers = &mut *buffers;
     if std::mem::take(&mut buffers.resized) {
+        buffers.written.clear();
         if let Some(mut asset) = assets.get_mut(&buffers.buffer) {
             asset.clear();
             asset.extend_from_slice(&buffers.data);
         }
         return;
     }
-    let Some((lo, hi)) = span else {
-        return;
-    };
-    upload.buffer = buffers.buffer.id();
-    upload.offset = u64::from(lo) * size_of::<GpuParticle>() as u64;
-    let ParticleBuffers { data, .. } = &*buffers;
-    upload.bytes.extend(data[lo as usize..hi as usize].iter().flatten().flat_map(|w| w.to_le_bytes()));
+    join_runs(&mut buffers.written, gap.0);
+    *buffer = buffers.buffer.id();
+    for (lo, hi) in buffers.written.drain(..) {
+        let words = buffers.data[lo as usize..hi as usize].as_flattened();
+        let start = bytes.len();
+        bytes.resize(start + size_of_val(words), 0);
+        // Word by word into a slice of the right size: one plain copy once optimized.
+        for (out, word) in bytes[start..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *out = word.to_le_bytes();
+        }
+        runs.push((u64::from(lo) * size_of::<GpuParticle>() as u64, bytes.len() - start));
+    }
 }
 
 /// Render world: this frame's [`ParticleUpload`] from the main world (only the written bytes).
 pub(crate) fn extract_particle_upload(main: Extract<Res<ParticleUpload>>, mut upload: ResMut<ParticleUpload>) {
     upload.buffer = main.buffer;
-    upload.offset = main.offset;
-    upload.bytes.clear();
-    upload.bytes.extend_from_slice(&main.bytes);
+    upload.runs.clone_from(&main.runs);
+    upload.bytes.clone_from(&main.bytes);
 }
 
 /// Render world: writes [`ParticleUpload`] into the particle buffer, after
-/// `prepare_assets` made or resized it. A range past the buffer (an asset
+/// `prepare_assets` made or resized it. A run past the buffer (an asset
 /// upload deferred this frame) is skipped: the next full upload carries it.
 pub(crate) fn write_particle_upload(upload: Res<ParticleUpload>, buffers: Res<RenderAssets<GpuShaderBuffer>>, queue: Res<RenderQueue>) {
     if upload.bytes.is_empty() {
         return;
     }
-    if let Some(gpu) = buffers.get(upload.buffer)
-        && upload.offset + upload.bytes.len() as u64 <= gpu.buffer.size()
-    {
-        queue.write_buffer(&gpu.buffer, upload.offset, &upload.bytes);
+    let Some(gpu) = buffers.get(upload.buffer) else { return };
+    for (offset, bytes) in upload.writes() {
+        if offset + bytes.len() as u64 <= gpu.buffer.size() {
+            queue.write_buffer(&gpu.buffer, offset, bytes);
+        }
     }
 }
 
@@ -829,7 +900,7 @@ mod tests {
             data: Vec::new(),
             end: 0,
             resized: false,
-            span: None,
+            written: Vec::new(),
             free: HashMap::new(),
             meshes: HashMap::new(),
             materials: HashMap::new(),
@@ -1023,7 +1094,7 @@ mod tests {
             data: Vec::new(),
             end: 0,
             resized: false,
-            span: None,
+            written: Vec::new(),
             free: HashMap::new(),
             meshes: HashMap::new(),
             materials: HashMap::new(),

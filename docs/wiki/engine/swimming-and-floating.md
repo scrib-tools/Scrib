@@ -4,6 +4,10 @@
 
 Swimming (FL-5c) and floating bodies (buoyancy BY-6) on the water's CPU twin. Overview: [Terrain and water](terrain-and-water.md).
 
+**What a query costs:** the step only moves the sea's clock; the first `WaterQuery::sample` that needs the swell works the wave field out
+for that step (`superfargoth/crates/sf_water/src/query.rs`, `DueWaves`). Where the shore field has faded the swell to nothing (on land)
+neither the twin nor the shore waves are asked, so a crowd in a town costs no waves. `WorldspaceWater::wave_steps` counts them.
+
 ## How it works
 
 **Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`

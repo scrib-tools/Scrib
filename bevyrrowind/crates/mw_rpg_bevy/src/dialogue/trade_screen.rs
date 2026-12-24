@@ -350,6 +350,7 @@ mod tests {
         add_ui_router(&mut app);
         app.add_message::<ServiceEventMessage>()
             .add_message::<crate::dialogue::SaleVetoed>()
+            .add_message::<crate::dialogue::GoodsSold>()
             .add_message::<ServiceScreenEvent>()
             .add_message::<DialogueRequestEvent>()
             .insert_resource(rpg)

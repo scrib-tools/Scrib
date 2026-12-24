@@ -67,6 +67,8 @@ pub struct HudLayout {
     /// The setting's value, then what the game itself set: the first that has a record is in use.
     choice: [String; 2],
     player: HudLayoutDef,
+    /// The player's file did not read and nobody has told them yet.
+    unread: bool,
     safe_pct: f32,
 }
 
@@ -77,6 +79,7 @@ impl Default for HudLayout {
             layouts: BTreeMap::new(),
             choice: <[String; 2]>::default(),
             player: HudLayoutDef::default(),
+            unread: false,
             safe_pct: HUD_SAFE_PCT.default_value(),
         }
     }
@@ -129,6 +132,17 @@ impl HudLayout {
                 Err(e)
             }
         }
+    }
+
+    /// Whether the player's file did not read, once: whoever asks tells them.
+    pub fn take_unread(&mut self) -> bool {
+        std::mem::take(&mut self.unread)
+    }
+
+    /// The player's file did not read, and [`Self::take_unread`] was not asked yet.
+    #[must_use]
+    pub fn is_unread(&self) -> bool {
+        self.unread
     }
 
     #[must_use]
@@ -189,11 +203,12 @@ fn load_player(profile: Res<UiProfile>, mut layout: ResMut<HudLayout>, mut loade
     if *loaded == file {
         return;
     }
-    let read = file.as_deref().map(read_hud_layout).transpose().unwrap_or_else(|e| {
+    let read = file.as_deref().map(read_hud_layout).transpose();
+    if let Err(e) = &read {
         log::warn!("HUD layout not read, the default shows until a new one is kept: {e}");
-        None
-    });
-    layout.set_player(read.flatten().unwrap_or_default());
+    }
+    layout.unread = read.is_err();
+    layout.set_player(read.ok().flatten().flatten().unwrap_or_default());
     *loaded = file;
 }
 

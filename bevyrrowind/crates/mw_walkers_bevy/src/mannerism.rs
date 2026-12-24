@@ -17,6 +17,8 @@
 //!   ([`Mannerisms::replace_idles`]). Off (Classic), or a body with none of the clips (creatures,
 //!   no animation library): the rolls play, as before.
 
+use std::cell::LazyCell;
+
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -286,12 +288,17 @@ pub(crate) fn drive_mannerisms(
     let table = data.mannerisms();
     about.refresh_landmarks(&data);
     begun.retain(|(at, ..)| now - at < f64::from(set.apart_s));
-    let player = about.player();
+    // Worked out when somebody is due for a look: most ticks nobody is.
+    let about = &about;
+    let (player, eyes) = (LazyCell::new(|| about.player()), LazyCell::new(|| about.eyes()));
     let rules = about.heads.as_ref().map(|h| h.rules).unwrap_or_default();
     let window = sight_window(about.percept.as_deref(), about.perception.as_deref());
     let stands_mps = about.controller.as_ref().map_or_else(|| ControllerSettings::default().idle_speed, |c| c.idle_speed);
-    let (eyes, reach, asks_roof) = (about.eyes(), table.glance_reach_m(), table.asks_roof());
+    let (reach, asks_roof) = (table.glance_reach_m(), table.asks_roof());
     for ((entity, actor, space, mover, walker), (mut body, mut habits, run, awareness), (logical, dormant, held, pinned)) in &mut bodies {
+        if run.is_none() && now < habits.check_s {
+            continue;
+        }
         let feet = mover.loco.position;
         let away = logical || dormant || held || pinned || !matches!(mover.loco.mode, MoverMode::Ground);
         let mut animator = mover.animator.and_then(|a| animators.get_mut(a).ok());
@@ -301,9 +308,6 @@ pub(crate) fn drive_mannerisms(
                 habits.person.rest(now, &set.habits);
                 commands.entity(entity).remove::<MannerismRun>();
             }
-            continue;
-        }
-        if now < habits.check_s {
             continue;
         }
         // The first look is at once, the next ones apart from the others'.
@@ -334,7 +338,7 @@ pub(crate) fn drive_mannerisms(
             habits.glance_after_s = now + f64::from(set.glance_again_s);
             habits.person.rest(now, &set.habits);
         }
-        let glance = player
+        let glance = (*player)
             .map(|p| HeadCandidate { seen: seen_player(awareness, window), ..p })
             .filter(|p| notices(p, &rules) && !engaged_with_player(awareness))
             .map(|p| (feet.delta_f32(p.feet).length(), p.feet));
@@ -413,7 +417,7 @@ fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, 
 
 /// After the corridor and the reactions' stands: the body stands and faces what the gesture is for.
 #[allow(clippy::type_complexity)]
-fn hold(mut bodies: Query<(&MannerismRun, &mut MoveIntent, Option<&mut Avoider>), (Without<Dormant>, Without<Held>)>) {
+pub(crate) fn hold(mut bodies: Query<(&MannerismRun, &mut MoveIntent, Option<&mut Avoider>), (Without<Dormant>, Without<Held>)>) {
     for (run, mut intent, avoider) in &mut bodies {
         intent.0 = LocomotionIntent { desired_facing: Some(run.yaw), ..LocomotionIntent::IDLE };
         if let Some(mut avoider) = avoider {
@@ -441,10 +445,15 @@ pub(crate) fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (attach, drive_mannerisms).chain().in_set(HostSystems::Gesture).run_if(resource_exists::<ObjectUseData>),
+            (
+                attach.run_if(any_match_filter::<(With<AiActor>, With<Mover>, With<Walker>, Without<Mannerisms>)>),
+                drive_mannerisms,
+            )
+                .chain().in_set(HostSystems::Gesture).run_if(resource_exists::<ObjectUseData>),
             hold.in_set(ControllerSystems::Drive)
                 .after(crate::reaction::ReactionSystems::Apply)
-                .before(crate::greeting::GreetSystems::Hold),
+                .before(crate::greeting::GreetSystems::Hold)
+                .run_if(any_with_component::<MannerismRun>),
         ),
     )
     .add_observer(release_on_remove);

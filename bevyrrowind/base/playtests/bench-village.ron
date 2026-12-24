@@ -1,0 +1,19 @@
+// Bench: a village street with 18 people living their day, walked through (frame-budget rows FB-2). Its page:
+// target/playtest/bench-village-1-frames.md; the rows of the `go_to` steps are the numbers. Never played yet: written without an install.
+(
+    description: "A walk up the east side of the village, along the back wall, and back",
+    start: Level("village"),
+    seed: 1,
+    skill: "careful",
+    dismiss: ["Ok"],
+    steps: [
+        (do: "wait_for", with: Screen("hud"), limit: 1200),
+        (do: "go_to", with: (to: At(5.4, 8.4), near: 1.0), limit: 1800),
+        (do: "go_to", with: (to: At(5.6, 2.0), near: 1.0), limit: 1800),
+        (do: "go_to", with: (to: At(5.4, -6.2), near: 1.0), limit: 1800),
+        (do: "go_to", with: (to: At(-1.0, -6.2), near: 1.0), limit: 1800),
+        (do: "go_to", with: (to: At(5.4, -6.2), near: 1.0), limit: 1800),
+        (do: "go_to", with: (to: At(5.6, 2.0), near: 1.0), limit: 1800),
+        (do: "go_to", with: (to: At(0.0, 11.0), near: 1.0), limit: 1800),
+    ],
+)

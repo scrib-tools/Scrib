@@ -23,7 +23,8 @@ use sf_character_bevy::CharacterPlacement;
 
 use super::{DialogueSheets, Rpg, key};
 
-pub(super) fn add(app: &mut App) {
+/// Adds the copy (the dialogue plugin does; a test of who attacks adds it alone).
+pub fn add(app: &mut App) {
     app.add_systems(FixedUpdate, derive_fight_setting.in_set(FightSettingSystems));
 }
 

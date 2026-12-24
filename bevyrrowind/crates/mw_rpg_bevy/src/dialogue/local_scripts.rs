@@ -47,8 +47,8 @@
 //!   wherever the player is (no region). [`LocalScripts::sync_stacks`] diffs the inventory's
 //!   scripted stacks against the last sync every tick (one item-index lookup per stack; work only
 //!   on a change): a new stack starts zeroed, a stack that left the inventory (moved to a
-//!   container, sold, removed) loses its instance and locals (handing them to the world reference
-//!   it becomes is DQ-6). Its self is the stack ([`mw_rpg::Target::Stack`]): `ref.var` reaches its
+//!   container, sold, removed) loses its instance and locals (one dropped on the ground lies there
+//!   with them and brings them back: `item_memory`). Its self is the stack ([`mw_rpg::Target::Stack`]): `ref.var` reaches its
 //!   locals; item, sheet and disposition ops on it do nothing; a global it starts without `ref->`
 //!   takes the item's id. As `OpenMW` `ContainerStore::add` / `remove`
 //!   (`apps/openmw/mwworld/containerstore.cpp` @ 4e718b50: an item with a script entering the
@@ -181,7 +181,7 @@ pub(super) struct ScriptRefs {
 pub const PLAYER_HOLDER: u128 = mw_game_core::player::HOST_KEY.0;
 
 /// The script id of base record `id` (lower-cased; `None`: no such base, or no script).
-fn base_script(db: &RecordDb, id: &RecordId) -> Option<String> {
+pub(crate) fn base_script(db: &RecordDb, id: &RecordId) -> Option<String> {
     macro_rules! scripted {
         ($($ty:ty),*) => {
             $(if let Some(record) = db.get::<$ty>(id) {
@@ -464,6 +464,16 @@ impl ObjectLocals {
         Some((ty, value as f32))
     }
 
+    /// `key`'s script and all its locals by name, in slot order; `None`: it has no script.
+    pub(super) fn all(&self, declared: &Declared, key: LocalKey) -> Option<(String, Vec<(String, f64)>)> {
+        let script = self.script(key)?;
+        let values = self.values.get(&key).map(|v| v.locals.as_slice()).unwrap_or_default();
+        let mut slots: Vec<_> = declared.get(script)?.iter().map(|(name, &(slot, _))| (slot, name)).collect();
+        slots.sort_unstable();
+        let locals = slots.into_iter().map(|(slot, name)| (name.clone(), values.get(slot).copied().unwrap_or(0.0))).collect();
+        Some((script.to_owned(), locals))
+    }
+
     /// A carried `item`'s stack `key` addressed before its instance's first tick (picked up and used in one menu): its
     /// locals read 0 until then, [`LocalScripts::sync_stacks`] starts the instance before it takes the writes.
     pub(super) fn meet_stack(&mut self, key: LocalKey, item: &RecordId) {
@@ -476,11 +486,11 @@ impl ObjectLocals {
 
     /// Writes `key.name`, converted to its type, and queues it; `false`: its script declares no
     /// such local.
-    pub(super) fn set(&mut self, declared: &Declared, key: LocalKey, name: &str, value: f32) -> bool {
+    pub(super) fn set(&mut self, declared: &Declared, key: LocalKey, name: &str, value: f64) -> bool {
         let Some(script) = self.script(key).map(str::to_owned) else { return false };
         let Some(locals) = declared.get(&script) else { return false };
         let Some(&(slot, ty)) = locals.get(name) else { return false };
-        let value = mw_script::interp::store(ty, f64::from(value));
+        let value = mw_script::interp::store(ty, value);
         let len = locals.len();
         let entry = self
             .values

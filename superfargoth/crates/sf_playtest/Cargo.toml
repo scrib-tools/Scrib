@@ -16,6 +16,8 @@ serde.workspace = true
 sf_action.workspace = true
 # `roll`, the seeded dice the foes use too.
 sf_combat.workspace = true
+# Order statistics and stutters, as the benchmarks count them.
+sf_diag.workspace = true
 # Playthroughs and skills are read through it, so a mod's file wins.
 sf_vfs.workspace = true
 

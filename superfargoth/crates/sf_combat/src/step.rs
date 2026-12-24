@@ -19,7 +19,7 @@ use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
 use crate::shot::{ShotContact, planar};
-use crate::shape::{HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_STEPS, WeaponShape, refine_min, sweep_steps};
+use crate::shape::{HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_STEPS, WeaponShape, closest_points, refine_min, sweep_steps};
 use crate::sheet::{HitRow, HitSource, MoveSpec, Movesets};
 
 /// Baked socket tracks by slot (`sf_anim::sample_socket_track` at load).
@@ -372,8 +372,8 @@ pub enum CombatEvent {
     ShotReleased { who: CharacterId, mov: RuleKey, hit: u8, strength: f32 },
     /// A swing ended with a hit row whose window opened and landed on no one, while a living
     /// fighter was near (diagnostics: the shell logs it; no gameplay reads it). `defender`: the
-    /// one the blade came nearest.
-    Whiff { attacker: CharacterId, defender: CharacterId, move_key: RuleKey, hit: u8, reason: WhiffReason },
+    /// one the blade came nearest. `blade`: where it was then ([`crate::Probe::blade`]).
+    Whiff { attacker: CharacterId, defender: CharacterId, move_key: RuleKey, hit: u8, reason: WhiffReason, blade: Vec3 },
 }
 
 /// Why a hit row landed on no one ([`CombatEvent::Whiff`]).
@@ -727,9 +727,20 @@ struct Attack<'s, 'c, 'u> {
 }
 
 impl Attack<'_, '_, '_> {
-    fn probe(&self, hit: u8, di: usize, gap: f32, shape: Option<u16>) -> (usize, Probe) {
+    fn probe(&self, hit: u8, di: usize, gap: f32, shape: Option<u16>, blade: Option<(Vec3, Vec3, f32)>) -> (usize, Probe) {
         let (dist, reach) = self.near[di].unwrap_or((f32::INFINITY, f32::INFINITY));
-        (self.ai, Probe { hit, defender: self.units[di].fighter.id, gap, shape, dist, reach })
+        let blade = blade.map_or(Vec3::ZERO, |b| self.blade_from(di, b));
+        (self.ai, Probe { hit, defender: self.units[di].fighter.id, gap, shape, dist, reach, blade })
+    }
+
+    /// [`Probe::blade`] of the blade `p`-`q` a share `f` through the tick: its point nearest the defender's upright axis.
+    fn blade_from(&self, di: usize, (p, q, f): (Vec3, Vec3, f32)) -> Vec3 {
+        let (a, d) = (&self.units[self.ai], &self.units[di]);
+        let (feet, yaw) = d.body.lerp(f);
+        let rot = Quat::from_rotation_y(yaw);
+        let (on, _) = closest_points(p, q, feet + rot * d.fighter.hurt.bottom, feet + rot * d.fighter.hurt.top);
+        let to = feet - a.body.lerp(f).0;
+        Quat::from_rotation_y(-to.x.atan2(to.z)) * (on - feet)
     }
 
     /// Outside the windows: the blade at the tick's end, for the "met the body only outside the
@@ -743,7 +754,7 @@ impl Attack<'_, '_, '_> {
         let (p, q) = (at(self.w.a), at(self.w.b));
         for (di, d) in self.units.iter().enumerate().filter(|&(di, _)| self.in_reach[di]) {
             let (g, shape) = hurt_gap(self.ctx, d, 1.0, p, q, self.w.radius);
-            out.probes.push(self.probe(Probe::OUTSIDE, di, g, shape));
+            out.probes.push(self.probe(Probe::OUTSIDE, di, g, shape, Some((p, q, 1.0))));
         }
     }
 
@@ -774,7 +785,7 @@ impl Attack<'_, '_, '_> {
         let open = |di: usize, d: &Unit<'_>| self.in_reach[di] && !self.sw.landed.iter().any(|&(h, id)| h == hit && id == d.fighter.id);
         // Out of reach this tick: a probe each, no sweep.
         for di in (0..units.len()).filter(|&di| self.near[di].is_some() && !self.in_reach[di]) {
-            out.probes.push(self.probe(hit, di, f32::INFINITY, None));
+            out.probes.push(self.probe(hit, di, f32::INFINITY, None, None));
         }
         if !units.iter().enumerate().any(|(di, d)| open(di, d)) {
             return;
@@ -825,7 +836,7 @@ impl Attack<'_, '_, '_> {
         // sub-step, by ternary search over its two neighbouring intervals.
         for (di, d) in units.iter().enumerate() {
             if found.contains(&di) {
-                out.probes.push(self.probe(hit, di, 0.0, None));
+                out.probes.push(self.probe(hit, di, 0.0, None, None));
                 continue;
             }
             let (g, k, shape) = closest[di];
@@ -845,11 +856,11 @@ impl Attack<'_, '_, '_> {
             match hurt_test(self.ctx, d, f, p, q, w.radius) {
                 (_, limb, Some(point)) => {
                     out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point, limb });
-                    out.probes.push(self.probe(hit, di, 0.0, None));
+                    out.probes.push(self.probe(hit, di, 0.0, None, None));
                 }
                 (rg, rshape, None) => {
                     let (g, shape) = if nearer((rg, rshape), (g, shape)) { (rg, rshape) } else { (g, shape) };
-                    out.probes.push(self.probe(hit, di, g, shape));
+                    out.probes.push(self.probe(hit, di, g, shape, Some((p, q, f))));
                 }
             }
         }
@@ -896,7 +907,7 @@ fn end_swing(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, out: &mut CombatOutput) {
         } else {
             WhiffReason::Gap { gap: best.gap, shape: best.shape }
         };
-        out.events.push(CombatEvent::Whiff { attacker: u.fighter.id, defender: best.defender, move_key: sw.mov, hit, reason });
+        out.events.push(CombatEvent::Whiff { attacker: u.fighter.id, defender: best.defender, move_key: sw.mov, hit, reason, blade: best.blade });
     }
 }
 
