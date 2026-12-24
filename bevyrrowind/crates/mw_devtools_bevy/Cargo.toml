@@ -142,7 +142,7 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
-# The shipped screens, for tests.
+# features_panel_tests.rs: the game's screens (`ui_screens::screens`).
 mw_boot_bevy.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
