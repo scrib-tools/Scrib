@@ -22,9 +22,9 @@ pub const SMALL: f32 = 0.85; // tunables: const (fallback look, as above)
 pub const GAP: [f32; 4] = [4.0, 8.0, 24.0, 48.0]; // tunables: const (layout grid)
 
 /// The edge of a full screen: percent of the width at the sides, percent of the height at the top.
-const EDGE: [f32; 2] = [6.0, 6.0]; // tunables: const (layout grid)
+pub(crate) const EDGE: [f32; 2] = [6.0, 6.0]; // tunables: const (layout grid)
 /// The room at the bottom that stays free for the line of keys ([`crate::Legend`]).
-const KEYS_ROOM: f32 = 64.0; // tunables: const (layout grid)
+pub(crate) const KEYS_ROOM: f32 = 64.0; // tunables: const (layout grid)
 /// The least height of a row and of a tab.
 const ROW_HEIGHT: f32 = 40.0; // tunables: const (layout grid)
 /// The widest a line of running text and a tooltip get.

@@ -11,7 +11,7 @@
 
 Ran green: `sf_ui_screens` (craft, list, legend, pad, ways out, all sizes, idle), `mw_rpg_bevy` (magic, recharging, repair, alchemy, closed windows), the Magic test of
 `mw_exterior_bevy` (`pause_menu.rs`), clippy of the first two. **Not run:** any scene in the game, `mw_boot_bevy` since the first merge.
-**Comparison with other games: no source could be opened** in the first session; this one did not try again.
+**Comparison with other games: no source could be opened.** Tried on the 24th: beebom.com, www.gamepressure.com, strategywiki.org, en.uesp.net, all outside the network this session may reach.
 
 - **Repair by hand** (`R/self_repair_screen.rs`) and **recharging** (`R/recharge.rs`) stand on it too: condition or charge with a bar, what came of the last try under the
   piece's name, the tool or gem in use as a block. No Close row: Back leaves. Switches as before (off): `self_repair.enabled`, `magic.souls.enabled`. Try: scene `level-self-repair`.
@@ -24,16 +24,31 @@ Ran green: `sf_ui_screens` (craft, list, legend, pad, ways out, all sizes, idle)
   has it still where a screen writes the words after the row was made (`menu`: the label needs `flex_grow: 1`, `flex_basis: 0`, as `list_screen.rs` `picture_row` now sets it);
   `compose` shows the same. The clip test cannot see it, `tests_craft` now asks for one line.
 
-**Next, in this order.** Nothing below is started.
-1. **Lockpicking** (`S/sweet_spot_screen.rs`, `C/lock_view.rs`), decided, not built: `auto: bool` in `SweetSpotModel`; the legend offers "Try your luck" and `sweet_spot_input` sends `Auto`
-   only while it is on, and the host leaves it off (nothing answers it yet). All sizes in `text_px`, the face about 320, in the middle of the screen, over the running world. The strain as a thin
-   bar with a word, not by colour alone. The tool by its name with its uses (`s.tool.item`, name from `mw_rpg_bevy::inventory_ui::item_info` over `ItemRecords`). `keys` drawn only while
-   `InputMode` is not the pad.
-2. Map; 3. spellmaking: the plan below holds.
+**Seen in the game on the 25th, closed:**
+- Repair by hand with nothing damaged says "Nothing you carry needs repair."; "nothing left" only after a try.
+- A power or spell without effect says "This does nothing yet." once, small, under its effects (`ListDetail::aside`), and no longer "Ready to cast." as well. Recharging does the same.
+  The tooltip of an item with such magic still says it in its first line (`Page::item`).
+
+**Lockpicking** (`S/sweet_spot_screen.rs`, `C/lock_view.rs`): built. The lock in the middle of the running world, at most 45 % of the window's height; along the bottom a band with the lock, the
+tool by its name, its uses, how the hands work (another sentence for the pad), and at the right the notches (filled or hollow) and the strain as a bar with its word.
+"Try your luck" is offered only while `SweetSpotModel::auto` is on; the host leaves it off until something answers it. Off in the game as before: `lock.by_hand`. Try: demo page `sweet spot`,
+or `lock.by_hand` on and a lockpick on a locked chest.
+
+**Pictures** of `list`, `craft` (all states, quiet): no text cut, overlapping or off the screen. The one finding, "moves on hover" of `sf-list-head`, is the right side showing the row under the mouse.
+
+**Next.**
+1. **Map** (`S/map_screen.rs`, `R/map_ui.rs`), decided, not built:
+   - The line of keys for mouse and keys is `menu`'s (`claude/ui-kit` 5a9360e1b, not in `claude/ui` on the 24th at 21:50 UTC): with it zoom and Back are named and can be clicked. Nothing to build for that here.
+   - `legend_of` gets a `MapScreen::legend`: Confirm "Pin" / "Remove pin" only while the ring shows (needs `InputMode` there), Context1 "Find me" only with `here`, which centres the view.
+     The hint at the lower right stays for the right mouse button alone; it and the notice (5 % from the bottom) move above `kit::KEYS_ROOM`, else the new line covers them.
+   - Target: filled with `colors.new`, edge `colors.ink`, as the pins are (BG-441).
+   - `map-not-baked`: a sentence for players; the command is in the log already (`map_ui.rs` `MapData::load`). `map_ui_tests.rs:187` asks for the command.
+2. Spellmaking onto the grid.
 
 Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
 `tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.
-With mouse and keys nothing on the screen says how to choose or leave until `menu` shows the line of keys there too.
+Also: `kit.rs` `EDGE` and `KEYS_ROOM` are `pub(crate)`, the same change as on `claude/ui-kit`.
+With mouse and keys nothing on the screen says how to choose or leave until `menu`'s line of keys is in `claude/ui`.
 
 Steps 1 and 2 of `UI-PASS.md`, **read in the code** of `origin/ci/batch18` (250c1871c) and `origin/claude/ui-kit` (cd658bd9f).
 No picture was drawn and nothing was compiled: what is said about looks is what the code lays out, to be checked in the pictures.
@@ -80,7 +95,7 @@ All are in `tests_idle.rs` `ROWS` (112-120), magic and repair only as "sheet". Q
 - No picture of the piece or of the tool.
 
 **Lockpicking**
-- **The pad's line of keys offers "Try your luck", and nothing happens**: `S/sweet_spot_screen.rs:241` offers it, `C/lock_view.rs:184` drops it.
+- (Closed, all five.) **The pad's line of keys offers "Try your luck", and nothing happens**: `S/sweet_spot_screen.rs:241` offers it, `C/lock_view.rs:184` drops it.
 - Keys are written in words for the mouse ("Hold the left button"), also with a pad, beside the shared line: `lock-keys` in `B/l10n/en`, `C/lock_view.rs:145`.
 - The lock is 220 px, plain discs at the lower edge: `S/sweet_spot_screen.rs:105`, `:137`. It is fixed px and does not follow the text size.
 - Strain is shown by colour alone: `S/sweet_spot_screen.rs`, `pick_bar` in `sync_sweet_spot`.

@@ -713,8 +713,13 @@ lock-impossible = This lock cannot be picked.
 lock-disarmed = The trap is disarmed.
 lock-trap-sprung = The trap goes off.
 lock-forced = The lock gives way.
-lock-uses = Uses left:
-lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. Esc leaves.
+lock-uses = { $uses ->
+    [one] { $uses } use left
+   *[other] { $uses } uses left
+}
+lock-strain = Strain
+lock-hint = Move the mouse to feel for the spot. Hold the left button to turn.
+lock-hint-pad = Move the left stick to feel for the spot.
 
 ## Crime (mw_crime_bevy witness.rs)
 crime-reported = Your crime has been reported. Bounty: +{ $amount } gold

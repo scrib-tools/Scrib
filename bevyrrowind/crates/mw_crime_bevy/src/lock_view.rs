@@ -7,12 +7,16 @@
 //!   player stands still, the world runs on). The session's end closes it.
 //! - **Input** ([`collect`], [`send`]): the pick's movement adds up between fixed ticks and goes out as one
 //!   `ChallengeInput` a tick; what one tick cannot turn waits for the next.
+//! - **Words**: the lock's rank, the tool by its name with its uses, how the hands work on the device in use. Trying by chance is
+//!   not offered: nothing answers it yet (`LW11c`).
 //! - **Leave**: Back, another menu over it, or a loss of health sends `ChallengeLeave`: nothing more is paid.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
+use mw_rpg_bevy::inventory::ItemRecords;
+use mw_rpg_bevy::inventory_ui::item_info;
 use sf_crime::challenge::ChallengeInput;
 use sf_crime::LockOutcome;
 use sf_crime::sweet_spot::{SWEET_SPOT, SweetSpotSolver, TURN};
@@ -22,7 +26,7 @@ use sf_crime_bevy::{
 };
 use sf_ids::PlayerId;
 use sf_stats_bevy::{StatTableRes, Stats};
-use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{Device, InputMode, ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotScreen};
 
 use crate::rest::hands_awake;
@@ -105,6 +109,13 @@ fn text(l: Option<&UiLocalizer>, key: &str) -> String {
     l.map_or_else(|| key.to_owned(), |l| l.0.format(key, None).into_owned())
 }
 
+/// "12 uses left".
+fn uses_text(l: Option<&UiLocalizer>, uses: u32) -> String {
+    let mut args = sf_ui::FluentArgs::new();
+    args.set("uses", uses);
+    l.map_or_else(|| uses.to_string(), |l| l.0.format("lock-uses", Some(&args)).into_owned())
+}
+
 /// The player's session whose kind is drawn by this view.
 fn session<'a>(sessions: &'a ChallengeSessions, kinds: &ChallengeKinds) -> Option<&'a sf_crime_bevy::Session> {
     let (_, s) = sessions.of(PlayerId::HOST)?;
@@ -119,7 +130,7 @@ pub(crate) fn open(
     kinds: Res<ChallengeKinds>,
     settings: Res<ChallengeSettings>,
     registry: Res<UiRegistryRes>,
-    localizer: Option<Res<UiLocalizer>>,
+    (localizer, items, mode): (Option<Res<UiLocalizer>>, Option<Res<ItemRecords>>, Option<Res<InputMode>>),
     mut stack: ResMut<ScreenStackRes>,
     mut screens: Query<&mut SweetSpotScreen>,
     mut leave: MessageWriter<ChallengeLeave>,
@@ -141,8 +152,11 @@ pub(crate) fn open(
         strain01: view.strain01,
         done: view.done,
         of: view.of,
-        tool: format!("{} {}", text(l, "lock-uses"), s.tool.uses),
-        keys: text(l, "lock-keys"),
+        strain: text(l, "lock-strain"),
+        tool: items.as_ref().map_or_else(|| s.tool.item.to_string(), |r| item_info(&r.0, &s.tool.item).name),
+        uses: uses_text(l, s.tool.uses),
+        hint: text(l, if mode.is_some_and(|m| m.0 == Device::Gamepad) { "lock-hint-pad" } else { "lock-hint" }),
+        auto: false,
     };
     let feel = SweetSpotFeel { mouse_deg_per_px: settings.mouse_deg_per_px, stick_deg_per_s: settings.stick_deg_per_s };
     if *shown == Some(s.id) {
@@ -180,7 +194,7 @@ pub(crate) fn collect(mut events: MessageReader<SweetSpotEvent>, mut hands: ResM
             SweetSpotEvent::Leave { .. } => {
                 leave.write(ChallengeLeave { player: PlayerId::HOST });
             }
-            // The attempt by chance comes with mastery (`LW11c`).
+            // The attempt by chance comes with mastery (`LW11c`); until then it is not offered.
             SweetSpotEvent::Auto { .. } => {}
         }
     }
