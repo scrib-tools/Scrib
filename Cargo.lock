@@ -9850,6 +9850,8 @@ dependencies = [
  "sf_diag_bevy",
  "sf_render_order_bevy",
  "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "sf_view_bevy",
  "wesl",
  "workspace-hack",

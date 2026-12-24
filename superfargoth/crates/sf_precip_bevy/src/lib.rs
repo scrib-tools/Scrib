@@ -20,7 +20,9 @@
 //! The occlusion map (`occlusion.rs`) kills drops with a caster upstream of
 //! them along their travel (roofs, walls, hills); hosts switch
 //! [`Precip::enabled`] off indoors. [`Precip::floor`] is a plane the drops
-//! never show below (a host's water surface, which writes no depth). Not
+//! never show below (a host's water surface, which writes no depth).
+//! `weather.precip.enabled` ([`PRECIP`]) turns the whole drawing off in a running game: neither system runs then,
+//! nothing is drawn and the map is not redrawn. The weather itself goes on. Not
 //! built: splashes, textures
 //! (procedural shapes). The streaks fog themselves from [`TranslucentFog`] (render-order.md
 //! rule 1, RO-3): dimmed by the transmittance to their distance plus the
@@ -42,6 +44,8 @@ use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Shader
 use bevy_shader::ShaderRef;
 use bevy_time::Time;
 use sf_sky_bevy::{CurrentSky, SkySystems};
+use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Source, def};
+use sf_tunables_bevy::TunablesAppExt;
 
 mod occlusion;
 pub use occlusion::{NoPrecipOcclusion, PrecipOcclusion, PrecipOcclusionConfig, PrecipOcclusionStats};
@@ -64,6 +68,38 @@ pub const SLOTS: usize = 2;
 
 /// Streak length, seconds of travel (a motion-blur look).
 pub const STREAK_S: f32 = 0.035;
+
+/// `weather.precip.enabled`: what falls is drawn.
+pub const PRECIP_ENABLED: Def<bool> = def!(bool "weather.precip.enabled" = true)
+    .help("Rain, snow, ash and dust in the air; off draws none and skips their occlusion map")
+    .source(Source::Owner("2026-12-24"))
+    .group(Group::Effects);
+
+/// The feature switch on [`PRECIP_ENABLED`] (feature-switches.md, FS-L6).
+pub const PRECIP: FeatureSwitch = FeatureSwitch::new(&PRECIP_ENABLED)
+    .label("Rain, snow and ash in the air")
+    .effect(Effect::Skips)
+    .cost(&[Cost::Cpu("sf_precip_bevy::update_layers"), Cost::Cpu("sf_precip_bevy::occlusion::update")])
+    .at(file!(), line!());
+
+/// This crate's tunables.
+pub const TUNABLES: &[&dyn AnyDef] = &[&PRECIP_ENABLED];
+
+/// [`PRECIP_ENABLED`] as the systems read it. [`Precip::enabled`] is the host's: is one outdoors.
+#[derive(Resource, Clone, Copy, Debug)]
+struct Drawn(bool);
+
+impl Default for Drawn {
+    fn default() -> Self {
+        Self(PRECIP_ENABLED.default_value())
+    }
+}
+
+/// Run condition: what falls is drawn.
+#[allow(clippy::needless_pass_by_value)]
+fn drawn(on: Res<Drawn>) -> bool {
+    on.0
+}
 
 /// How a kind draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -231,6 +267,7 @@ impl Plugin for PrecipPlugin {
         if !app.is_plugin_added::<RenderOrderPlugin>() {
             app.add_plugins(RenderOrderPlugin);
         }
+        add_switch(app);
         occlusion::build(app);
         app.add_plugins(MaterialPlugin::<PrecipMaterial>::default())
             .init_resource::<Precip>()
@@ -240,9 +277,29 @@ impl Plugin for PrecipPlugin {
     }
 }
 
+fn add_switch(app: &mut App) {
+    app.init_resource::<Drawn>().register_tunables(TUNABLES).add_feature_switch(&PRECIP);
+    let _bound = app.add_tunable(&PRECIP_ENABLED).bind_resource(|on: &mut Drawn, v| on.0 = v);
+}
+
 /// After the sky: its exposure of this frame, or one frame of a skipped night would show the day's rain.
 fn add_update(app: &mut App) {
-    app.add_systems(Update, update_layers.in_set(PrecipSystems).after(SkySystems::Apply));
+    let switched_off = resource_changed::<Drawn>.and_then(not(drawn));
+    app.init_resource::<Drawn>().add_systems(Update, (update_layers.run_if(drawn), rest.run_if(switched_off)).in_set(PrecipSystems).after(SkySystems::Apply));
+}
+
+/// Switched off: the boxes are hidden, the map is empty and asked for no more. The systems that would do so do not run.
+fn rest(mut layers: Query<&mut Visibility, With<PrecipLayer>>, mut stats: ResMut<PrecipStats>, frame: Option<ResMut<occlusion::Frame>>, map: Option<ResMut<PrecipOcclusion>>) {
+    for mut visibility in &mut layers {
+        *visibility = Visibility::Hidden;
+    }
+    stats.drops = 0;
+    if let Some(mut frame) = frame {
+        frame.0 = None;
+    }
+    if let Some(mut map) = map {
+        map.params = Vec4::ZERO;
+    }
 }
 
 /// A small integer hash (PCG-ish), to [0, 1).

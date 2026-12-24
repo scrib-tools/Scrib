@@ -372,3 +372,83 @@ fn an_empty_redraw_is_asked_for_again() {
     report.tell(2, Capture::Drawn);
     assert_eq!(redraws(), 2);
 }
+
+/// Switched off in a running game, neither system runs, nothing is drawn and no map is asked for; switched on it all comes
+/// back, with a new map though the camera never moved. The weather's own state is not touched.
+#[test]
+fn switched_off_nothing_of_it_runs() {
+    use bevy_app::{PostUpdate, PreUpdate};
+    use bevy_camera::Camera;
+    use bevy_light::DirectionalLight;
+    use bevy_transform::components::GlobalTransform;
+    use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+
+    #[derive(Resource, Default)]
+    struct Asked(u32);
+    let mut app = App::new();
+    let mut materials = Assets::<PrecipMaterial>::default();
+    let material = materials.add(PrecipMaterial {
+        params: PrecipParams::default(),
+        fog_params: Vec4::ZERO,
+        fog_volume: Handle::default(),
+        occ_clip: bevy_math::Mat4::IDENTITY,
+        occ_params: Vec4::ZERO,
+        occ_map: Handle::default(),
+        fog_medium: Handle::default(),
+    });
+    let rain = PrecipSlot { intensity: 1.0, ..PrecipSlot::default() };
+    app.add_plugins(TunablesPlugin)
+        .insert_resource(materials)
+        .insert_resource(Precip { slots: [Some(rain), None], ..Precip::default() })
+        .init_resource::<Time>()
+        .init_resource::<PrecipStats>()
+        .init_resource::<Asked>()
+        .insert_resource(sf_sky_bevy::sun_view::SunViewReport::<occlusion::Frame>::new(false))
+        .insert_resource(TranslucentFog { volume: Handle::default(), params: Vec4::ZERO })
+        .insert_resource(PrecipOcclusion { image: Handle::default(), clip_from_world: bevy_math::Mat4::IDENTITY, params: Vec4::ZERO });
+    add_switch(&mut app);
+    occlusion::add_update(&mut app);
+    add_update(&mut app);
+    // What the renderer would see at the end of a frame.
+    app.add_systems(PostUpdate, |frame: Res<occlusion::Frame>, mut asked: ResMut<Asked>| asked.0 += u32::from(frame.0.is_some()));
+    // The rain leans more each frame, so that the boxes' material changes whenever their system runs.
+    app.add_systems(PreUpdate, |mut precip: ResMut<Precip>| precip.wind.x += 0.001);
+    let layer = app.world_mut().spawn((PrecipLayer::default(), MeshMaterial3d(material.clone()), Visibility::Hidden)).id();
+    app.world_mut().spawn((bevy_camera::Camera3d::default(), Camera::default(), GlobalTransform::IDENTITY));
+    app.world_mut().spawn(DirectionalLight { shadow_maps_enabled: true, ..Default::default() });
+
+    let look = |app: &App| {
+        let world = app.world();
+        let params = world.resource::<Assets<PrecipMaterial>>().get(&material).expect("material").params;
+        (*world.get::<Visibility>(layer).expect("a box"), world.resource::<PrecipStats>().drops, world.resource::<PrecipOcclusion>().params.x, world.resource::<Asked>().0, params)
+    };
+    let switch = |app: &mut App, value: &str| {
+        app.world_mut().write_message(SetTunable::new("weather.precip.enabled".to_owned(), value, SetBy::Console));
+    };
+    for _ in 0..3 {
+        app.update();
+    }
+    let on = look(&app);
+    assert_eq!((on.0, on.2, on.3), (Visibility::Inherited, 1.0, 1), "one map, held while nothing moves");
+    assert!(on.1 > 0);
+    // Off right after a redraw was asked for: it must not be asked for ever after.
+    app.world_mut().resource_mut::<PrecipOcclusion>().params = Vec4::ZERO;
+    app.update();
+    assert_eq!(look(&app).3, 2);
+    switch(&mut app, "off");
+    app.update();
+    let off = look(&app);
+    assert_eq!((off.0, off.1, off.2, off.3), (Visibility::Hidden, 0, 0.0, 2));
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!(look(&app), off, "nothing ran");
+    let precip = app.world().resource::<Precip>();
+    assert!(precip.enabled && precip.slots[0].is_some(), "it still rains, unseen");
+    switch(&mut app, "on");
+    app.update();
+    app.update();
+    let again = look(&app);
+    assert_eq!((again.0, again.2, again.3), (Visibility::Inherited, 1.0, 3), "a new map");
+    assert_ne!(again.4, off.4);
+}

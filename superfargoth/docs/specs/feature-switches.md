@@ -196,7 +196,9 @@ beside them in other crates.
   samples via `perf_panel` `PerfFrameFeed` (gauges kept alive by `PerfGaugeDemand` only while the panel is open or a flip
   waits: ~0 cost closed); `QuickAb` runner (`AbRun`), tunables `diag.switch.{window_s,settle_s,noise_ms,still_m,still_deg,ab_rounds}`.
 - **Player view** (MF-6): Graphics > Advanced, rows generated from player-scope switches (`advanced_page.rs`).
-- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), FS-L4..L8, FS-C2 cost tags to GPU timers,
+- **FS-L6** (2026-12-25): `weather.precip.enabled` (`sf_precip_bevy::PRECIP`): neither system runs, the boxes are hidden, the occlusion map is
+  not redrawn; back on, a new map at once. The weather goes on (wetness, sound, lightning). `--off precipocc` stays for the map alone.
+- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), FS-L4, L5, L7, L8, FS-C2 cost tags to GPU timers,
   FS-P presets, `set part.x` bypasses the refusal, `--off sky` leaves cloud/fog/night switches "available", groundcover
   and other pre-existing tunables missing from the perf CATALOG (needs a devtools dependency).
 
