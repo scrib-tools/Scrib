@@ -123,7 +123,7 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
   writes the world), so whatever hears of deaths hears of it; done once the game counts one more dead. Asked again each second: who is still being dressed can't die yet.
   The log has the death once, also of one who does not fight and so dies without a word of the fighting (`Died` holds for both). A game without a `Rule` refuses the file.
 - `Is("<name>", n)` and `Gained("<name>", n)` (since the step began) hold a number of the game's `Tally` against the file: what a person could count. In the
-  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `saves:written` (a save was really made), `clock:hours` (a rest really passed), `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
+  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `saves:by_hand` (a save the player asked for was really written; not the game's own), `clock:hours` (a rest really passed), `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
   from there would not). A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
 - `In("<place>")`: the part of the world the player is in. `Alive`: they have a body that lives. Both prove a Continue: `m1` saves in a house, a new game begins outdoors.
 - The game (`mw_playtest_bevy/src/rule.rs`): a walker dies by the console's `Kill`, a fighter by `CombatantDied`. People and things are found by record where the player is, so `use` and
@@ -229,7 +229,7 @@ met the screens on the made-up install only.
   can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
 **Missing:** m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
-`Says("Saved")` would prove little: the date in the list of saves (`saves-stamp`) starts with the same word. m1 and m2 ask for `Gained("saves:written", 1)`.
+`Says("Saved")` would prove little: the date in the list of saves (`saves-stamp`) starts with the same word. m1 and m2 ask for `Gained("saves:by_hand", 1)`.
 
 ## Slices
 

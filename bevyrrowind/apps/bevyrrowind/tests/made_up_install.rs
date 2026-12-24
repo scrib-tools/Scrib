@@ -18,10 +18,11 @@ const BEGIN: &str = r#"(
         (do: "press", with: Key("gameplay.inventory"), expect: [Screen("inventory")], limit: 600),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("inventory"))], limit: 600),
         (do: "go_in", with: (to: "seyda neen, arrille's tradehouse", near: 1.8, says: ["Open"], opens: true), expect: [In("seyda neen, arrille's tradehouse")], limit: 2400),
+        (do: "take", with: (what: "made_cup", near: 1.0, says: ["Take"]), expect: [Gained("bag:made_cup", 1)], limit: 1200),
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
         (do: "choose", with: (row: "Save game"), expect: [Screen("saveload")], limit: 600),
         // A save of its own: "Save" would ask to write over the one the door made, and that one's line says "Saved" too.
-        (do: "choose", with: (row: "New save"), expect: [Gained("saves:written", 1)], limit: 1200),
+        (do: "choose", with: (row: "New save"), expect: [Gained("saves:by_hand", 1)], limit: 1200),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("saveload"))], limit: 600),
         (do: "choose", with: (row: "Quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "Yes"), limit: 600),
