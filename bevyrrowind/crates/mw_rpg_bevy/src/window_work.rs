@@ -21,6 +21,7 @@ pub(crate) enum WindowWork {
     /// What the player asks of the spell being made; the window itself follows after the services have spoken.
     SpellRequests,
     Spellmaking,
+    LevelUp,
 }
 
 /// Whether messages came since the last look. They are read then.
