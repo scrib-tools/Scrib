@@ -124,7 +124,7 @@ pub struct JournalSeenChanged {
     pub seen: JournalSeen,
 }
 
-/// The side panel's list.
+/// The list on the left page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JournalPanel {
     #[default]
@@ -276,7 +276,7 @@ impl DataKey {
     }
 }
 
-/// What the side panel was drawn for.
+/// What the list's page was drawn for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct IndexKey {
     panel: JournalPanel,

@@ -226,7 +226,7 @@ fn open_text(
     mut opened: MessageWriter<BookOpened>,
     in_hand: Res<InHand>,
     mut hands: PlayerHands,
-    colors: Res<ScreenColors>,
+    colors: Option<Res<ScreenColors>>,
 ) {
     let Some(ask) = asks.read().last().cloned() else { return };
     if stack.0.is_open(READING) || stack.0.is_open(READING_PAGE) {
@@ -262,6 +262,7 @@ fn open_text(
         push(&mut stack, &registry, READING_PAGE);
         return;
     }
+    let colors = colors.as_deref().cloned().unwrap_or_default();
     let (paper, width) = if scroll { ("sf-reading-scroll", SHEET_WIDTH) } else { ("sf-reading-book", BOOK_WIDTH) };
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
     let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };

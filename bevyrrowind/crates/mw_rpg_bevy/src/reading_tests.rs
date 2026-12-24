@@ -14,7 +14,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_script_bevy::sf_script::Handle;
 use sf_script_bevy::{PLAYER, Placed, ScriptPlacements};
 use sf_interaction_bevy::UseApproved;
-use sf_ui::UiRegistry;
+use sf_ui::{PageView, UiRegistry};
 use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, ReaderLayout, RichReader, ScreenStackRes, UiRegistryRes};
 use sf_world::PlacementId;
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatEvent, StatIdx, StatOp, StatOwner};
@@ -247,12 +247,12 @@ fn a_book_in_the_world_opens_on_its_use_and_take_picks_it_up() {
 }
 
 #[test]
-fn a_carried_note_is_a_scroll_that_only_closes() {
+fn a_carried_note_is_one_sheet_that_only_closes() {
     let mut app = app(made_up());
     app.world_mut().write_message(ReadOpen { item: RecordId::new("zorp note"), from: ReadFrom::Bag });
     app.update();
     let (_, page) = reader(&mut app);
-    assert_eq!((page.layout, page.takeable), (ReaderLayout::Scroll, false));
+    assert_eq!((page.layout, page.view, page.takeable), (ReaderLayout::Book, Some(PageView::Single), false));
     let text = format!("{:?}", page.doc);
     assert!(text.contains("come at once") && !text.contains('%'), "{text}");
     assert!(act(&mut app, ReaderAction::Close).is_empty() && !open(&app));
