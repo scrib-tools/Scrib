@@ -5,30 +5,27 @@ The branch is `main` 01880ee3e (batch 12) plus the climb lane's #35 at 07a614c9a
 
 **Row 1: the laptop's version** (`render.foliage.light_through`, e19e8f78b of `night/batch14`) is in; its line in `docs/bugs.md` comes with `main`.
 
-**Row 2, built: one light near and far.** `bigworld.impostor.mesh_light`, live, off in the game, on in `level-forest`; panel, "Tree pictures": "Lit like the near trees".
-Spec "One light near and far"; GPU test `tests_gpu.rs` `cards_answer_the_sun_as_the_meshes_do` (`-- --ignored`, 3 minutes).
-Try it: `bash bevyrrowind/tools/owner_launch.sh scene level-forest`, camera `glade` or `wood`, towards the sun, Insert, flip the switch: do the trees behind the change-over keep the brightness of
-those before it? Does a card's leaf pattern flicker while you walk? Nobody has seen it.
-Not in it:
-- Normal maps and roughness textures of the materials; a mod's trees with `_n` or ORM maps differ by them.
-- The far forest on the ground (third tier) has its own light still.
-- Seen, not touched: the statics' far pictures (`capture`) mix the empty texels' normal (0, 0, 0) into their mips, which pulls far normals towards (-1, -1, -1). `capture_lit` weights by coverage;
-  the bake of `lod.impostor` could do the same (its version goes up).
+**Built, each a live switch, off in the game, on in `level-forest` (panel: Insert). Nobody has seen any of it; no ms measured.**
+Try them: `bash bevyrrowind/tools/owner_launch.sh scene level-forest`, camera `glade` or `wood`.
 
-**Row 3, built: a soft change.** `bigworld.mesh.fade_out`, live, off in the game, on in `level-forest`; panel, "Tree pictures": "Near trees fade out as their pictures come in", with the slider
-"Share of the near trees' reach they come in over" under it and "Drawn while at least this tall" (Near trees) for the distance. Spec "A soft change". Try it: scene `level-forest`, share at 0.5,
-walk towards the wood: does a tree still jump? Nobody has seen it. Its shadow still goes at once. The first frame of a new or grown batch draws none of its
-trees, as before this row (`upload.rs` `publish`): one frame of flicker is possible.
-How shipped games do it: not read (blocked in the cloud).
+| Row | Tunable, panel row | Look for |
+|---|---|---|
+| 2 one light near and far | `bigworld.impostor.mesh_light`, "Lit like the near trees" | towards the sun: do the trees behind the change-over keep the brightness of those before it? Does a card's leaf pattern flicker while you walk? |
+| 2 shade of crowns | `bigworld.impostor.crown_shade`, "Crowns shade themselves in the pictures" | hour 7 or 18, towards the sun: are the far trees as dark as the near ones? |
+| 3 a soft change | `bigworld.mesh.fade_out`, "Near trees fade out as their pictures come in" | share at 0.5, walk to the wood: does a tree still jump? |
+| 4 wind | `bigworld.wind.enabled`, "Wind in the trees" and its sliders | do near trees and pictures sway alike, does one jump where it changes? Do leaves tear off their branches? |
 
-**Row 2, second half, built: the shade of a crown on itself.** `bigworld.impostor.crown_shade`, live, off in the game, on in `level-forest`; panel, "Tree pictures": "Crowns shade themselves in the
-pictures". Card / mesh in a sun with shadows: 0.84 to 1.21, without it 1.12 to 2.45 (same GPU test, which now checks it). Spec "Shade of a crown on itself". Try it: `glade`, hour 7 or 18, towards the
-sun: are the far trees as dark as the near ones? Nobody has seen it; no ms and no capture time measured. Open: far cards still cast nothing on each other or the ground.
-Checked: clippy and the tests of `sf_lod`, `sf_lod_bevy`, `sf_bigworld_bevy`; `forest_lab` in `mw_exterior_bevy`. Merges clean with main 01880ee3e.
+Not in them (spec "One light near and far", "Shade of a crown on itself", "A soft change", "Wind"):
+- Normal maps and roughness textures are not in the cards; far cards cast nothing; the ground's far forest has its own light.
+- A near tree's shadow goes at once. The first frame of a new batch draws none of its trees: a flick of the wind's switch flickers once.
+- Wind: normals do not turn; the culling boxes are the calm tree's, so a bent top can vanish at the picture's edge.
+- Seen, not touched: the statics' far pictures (`capture`) mix the empty texels' normal into their mips; `capture_lit` weights by coverage.
 
-**Row 4, next:** near trees have no wind. Read in the code: the shared wind is `sf_wind_bevy` (`WindBuffer`, `wind_sample`, `wind_sample_prev`); the cloth lane adds shelter on `claude/lane-gaps`. Spec:
-`weather/wind.md`, "Consumers" and "Bake-time wind data". The near trees are plain `StandardMaterial`s (`near.rs` `Part`), so wind needs a material of their own (an `ExtendedMaterial` with vertex stages for main,
-prepass and shadow); cards bend in `card_vertex`. **Row 5:** not looked at.
+**Row 4 checked:** clippy and the tests of `sf_bigworld`, `sf_bigworld_bevy` (clippy also `sf_wind_bevy`); GPU test `the_wind_leans_a_mesh_and_its_card_alike` (`-- --ignored`).
+NOT finished when this was written: `forest_lab` in `mw_exterior_bevy`, and the other ignored GPU tests.
+`cargo hakari` and `cargo deny` are not on this machine; the new edge `sf_bigworld_bevy` to `sf_wind_bevy` brings no new crate. Merges clean with main 01880ee3e.
+
+**Row 5 (rain), next:** not looked at.
 
 **Machine:** `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev mesa-vulkan-drivers`; with the last one the ignored GPU tests run on the processor.
 `CARGO_INCREMENTAL=0`, debug info off. The first build takes long.
@@ -37,4 +34,5 @@ prepass and shadow); cards bend in `card_vertex`. **Row 5:** not looked at.
 - CHANGELOG: Far tree pictures can take the light as the near trees do (`bigworld.impostor.mesh_light`, off; on in `level-forest`).
 - CHANGELOG: Near trees can fade into their pictures (`bigworld.mesh.fade_out`, off; on in `level-forest`).
 - CHANGELOG: Far tree pictures can take the shade of their own crowns (`bigworld.impostor.crown_shade`, off; on in `level-forest`).
+- CHANGELOG: The wind moves the trees, near ones and their pictures (`bigworld.wind.enabled`, off; on in `level-forest`).
 - `docs/bugs.md`: Far pictures of statics: empty texels pull the normals of small mips (`sf_lod/src/impostor.rs` `mip_chain`), above.

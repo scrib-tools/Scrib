@@ -129,7 +129,7 @@ High preset: DLSS Q internal `H` = 960, fov_y = 60° (`sf_camera/src/comfort.rs:
 
 | Tier | Shown while | High (12 m tree, 8 m crown) | Representation | Shadows |
 |---|---|---|---|---|
-| T0 mesh | height ≥ `mesh.switch_px` (80 px) | 0 → ~125 m | cooked LOD chain (meshopt), geometry leaves where the model has them (alpha-card leaves are tested once, fill rule 5), wind | casts through a shadow LOD of its chain, in its own slot range (fill rule 4); wind only inside T0 |
+| T0 mesh | height ≥ `mesh.switch_px` (80 px) | 0 → ~125 m | cooked LOD chain (meshopt), geometry leaves where the model has them (alpha-card leaves are tested once, fill rule 5), wind | casts through a shadow LOD of its chain, in its own slot range (fill rule 4); wind, also on the cards of T1 down to `wind.min_px` |
 | T1 impostor | crown width ≥ `aggregate.switch_px` (3 px); from there to `aggregate.end_px` (1.5 px) trees leave by rank | ~125 m → ~2.2 km whole, → ~4.4 km the last | octahedral impostor, one card per tree (a quad; the trimmed hull is open), 16×16 frames, normal (the pictures hold depth, unused), 3-frame blend, dither fade; flat card depth (no `frag_depth`) | the card casts nothing; inside the cascade range (~500 m) an opaque proxy casts for it (fill rules 1, 2); none past it |
 | T2 aggregate | below that | from ~2.2 km, complete at ~4.4 km → horizon | the forest drawn by the terrain itself ("T2 in the terrain"); the baked canopy proxy is parked | canopy darkening in the shader; casts nothing |
 
@@ -269,10 +269,24 @@ policy. The adapter decides which models are bigworld species and which stay pla
 
 ### Wind
 
-`sf_wind::sample` drives a height-weighted bend in the T0 vertex shader (the groundcover and UE SimpleGrassWind
-pattern). Motion vectors come from wind at t and t-dt. Animation stops below `wind.min_px` (UE
-`r.Skinning.DefaultAnimationMinScreenSize`; Chlorophyll F19), so cascades of static impostors and of far trees stay
-cacheable.
+**Built (2026-12-24): `bigworld.wind.enabled`, off in the game, on in `level-forest`; no look, no ms.** One rule,
+`sf_bigworld_bevy/src/shaders/tree_wind.wesl`, moves near meshes and cards alike, in the shared field of `sf_wind_bevy`
+(`wind_sample` once per tree, at its foot, as high as it is tall; `wind_sample_prev` and the last frame's time for motion vectors).
+
+- **Trunk.** The top leans with the wind (`lean`), swings about that (`sway`, `sway_hz`), less and slower across it, up to a wind of
+  `full_mps` (tanh). A mesh bends with the square of the height, on an arc; a card shears linearly, so it stays flat and its foot
+  stays. Foot and top agree, between them they are up to a quarter of the lean apart.
+- **Branches and leaves**, meshes only: a vertex attribute (`sf_bigworld::wind_paint`, 8 bytes, painted when the cooked model is read,
+  no bake). A branch swings by its distance from the trunk line and its height; a leaf card (cut-out or two-sided material, not
+  standing on the ground) flutters about its vertex nearest the trunk line. Meshes without the attribute (stand-ins) take the trunk's.
+- **Phase** from the tree's turned x axis, which mesh and card both know.
+- **At rest** below `min_px` of height, easing over `bigworld.fade_band`; measured from the camera in shadow views too. The cards
+  between `mesh.switch_px` and `min_px` move, so a tree does not freeze where it becomes a picture.
+- **Material.** While it blows a batch draws with `WindyTreeMaterial` (the material's twin with vertex stages of its own, main, prepass and
+  shadow; an edited `StandardMaterial` is copied into its twin); the cards take the def `TREE_WIND`. Off, plain materials and no
+  code of the wind; the attribute stays in the meshes. A switch makes the batches anew.
+- **Not in it:** normals do not turn; gusts do not reach into a crown (one sample a tree); the culling boxes are the calm tree's, so a
+  bent top can vanish at the picture's edge; shadow maps with moving trees cannot be kept from frame to frame.
 
 ### Hooks: what other lanes' crates see (none of them change in this lane)
 
@@ -386,6 +400,11 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.shadow.proxy` | true | bool | - | Owner(2026-11-26), BW1 | Live |
 | `bigworld.shadow.mesh_lod_bias` | 1 | 0-4 | levels | Guess (HZD: one fixed shadow LOD per cascade) | Live |
 | `bigworld.shadow.mesh_range_m` | 500 | 0-2000 | m | Reference: cascade reach today (~504 m, far-field.md) | Live |
+| `bigworld.wind.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
+| `bigworld.wind.lean`, `.sway` | 0.004, 0.35 | 0-0.03, 0-1 | share of height per m/s, share of the lean | Guess | Live |
+| `bigworld.wind.branch`, `.leaf` | 0.003, 0.01 | 0-0.05, 0-0.1 | share per m/s | Guess | Live |
+| `bigworld.wind.sway_hz`, `.branch_hz`, `.leaf_hz` | 0.25, 0.6, 2.5 | 0.02-2, 0.05-4, 0.1-10 | Hz | Guess | Live |
+| `bigworld.wind.full_mps` | 20 | 2-60 | m/s | Guess | Live |
 | `bigworld.wind.min_px` | 40 | 0-400 | px | Industry: UE `DefaultAnimationMinScreenSize` 0.1 | Live |
 | `bigworld.aggregate.error_px` | 1.0 | 0.5-8 | px | Reference: far-field one-pixel budget | Restart (rebake) |
 | `bigworld.canopy.radius_m` | 16 000 | 2 000-64 000 | m | Guess | Live |
