@@ -23,15 +23,28 @@ the main menu `modern`, whose automatic background never enlarges the small vide
   before Quit; Skyrim (measured in `jtattersall09403/skyrim-argonia`): the chosen entry is the light one, the others grey. No source on Red Dead Redemption 2, The Witcher 3 or
   Baldur's Gate 3 could be opened: their hosts are blocked here.
 
+**New, 2026-12-25 06:45:**
+- **Every scrolling list shows that it goes on** (`scroll_mark.rs`): a thin mark at its right edge, on every `ScrollArea` of a screen by itself, books excepted. No lane has to do
+  anything; a `scroll_mark::spawn` of one's own is gone. The same measure keeps the wheel from going past the last row.
+- **The first start stands on the grid** (`setup_screen.rs`): title, one column, buttons under it.
+- **One look for a key's name**, a thin box, also in the bag and the crate (`kit.css` `.sf-carry-key`). `--text-number` (72 px) is the one large number of an item (asked by `items`).
+- **The pull request is open: #42**, `claude/ui` into `main`. It stood in conflict with `main` (two docs), and a pull request in conflict starts no CI run.
+  `main` is merged in here.
+
+- **The modern main menu:** a long line about the last save ran under its picture on windows up to 1600 px wide; it wraps before it now. The price, **new on the clip test's list**
+  (`ui_theme_sizes_tests.rs` `check`): with text at 150 % and six entries of forty letters that all have a second line, the top runs off the screen. The game has one such line.
+
 ## Next, in this order
-1. The pull request from `claude/ui` into `main`. **None is open.** The coordination ran CI by hand on `ci/ui1` (run 51673228577): red in `mw_exterior_bevy`, two tests that
-   want the old words of the save list. `continue_names_and_pictures_the_newest_save` is repaired here.
-   The other, `save_new_load_and_delete_from_the_pause_menu`, is repaired on `claude/ui-pause` (f18efd865), not in `claude/ui` yet.
-   **First thing for the next run:** once that is in `claude/ui`, open the pull request; it starts one CI run.
-2. A row with a small picture at its start; a large picture beside a title (asked by `magic`).
+1. **#42: read its CI run** 51689617692 (9c630c435, started 07:00 Bangkok), repair what it names in one push without the mark. No READY before 13:30.
+   Its `policy` job was red by the content census (`feel.rs`): repaired, pushed with the mark so that its test jobs go on. The next push without the mark, once they have ended, shows it green.
+   `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
+   Then the main menu's ground: a hard vertical edge left of the middle, seen in the game too (`pictures.md`; the gradient of `.modern .sf-main-menu-scrim`). Not looked into.
+2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
+   In the crate Esc still stands far from Enter: the five hints are spread over the width (`items`).
 4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
 5. A shadow or a plate for text over the open world, as a token (asked by `hud`).
+6. Seen in the pictures: Load has a Back button beside the line of keys (`solid`), Options one at the upper right (`life`); setup buttons log a flair warning about a gradient set to None.
 
 The cloud can draw: `apt-get update`, then `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev` (the last four also to compile at
 all). The picture command: `docs/briefs/ui/pictures.md`.
@@ -40,7 +53,8 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` (2026-12-25, 05:45), with creation, talk, options, services, rest, hits and the pictures merged in. Green in the cloud on that merge: `sf_ui_screens` whole (402).
-Green on the merge before it: clippy of `sf_ui` and `sf_ui_screens`, `mw_exterior_bevy` `menu_saves` (7). Before both merges: `sf_ui` whole (150), `mw_rpg_bevy` `feel` (4).
-Not run: `mw_boot_bevy` `ui_theme` since `menu.css` changed, `mw_devtools_bevy`'s catalog check with the two new `ui.screen.*` tunables, `cargo hakari`, the game.
+In `claude/ui` (2026-12-25, 06:45), with `main` and every lane's part up to 9a9dc5058 merged in. Green in the cloud on that merge: `sf_ui_screens` whole (416) and its clippy;
+`mw_boot_bevy` `ui_theme`, `setup` (39); `mw_exterior_bevy` `main_menu`, `menu_saves`, `pause_menu` (50). Later merges up to 9c630c435: `sf_ui_screens` whole and the two HUD tests of `mw_mods`.
+Not run here: `mw_devtools_bevy`'s catalog check with the two `ui.screen.*` tunables, `cargo hakari`, the game. The setup screen, the lists and the crate were looked at in
+pictures; the main menu's wrapped line only by its test.
 **Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
