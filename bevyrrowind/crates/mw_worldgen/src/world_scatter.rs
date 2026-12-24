@@ -1,11 +1,13 @@
 //! The rocks and plants a world folder brings itself (`scrib-worldgen world`, its `scatter/`), as streamed placements:
 //! one list per layer for the exterior's in-memory index. Rocks are library rocks ([`world_rocks`]); a plant is a
 //! placement of model `standin/<species>` (`sf_worldgen::standin`), class per layer ([`SCATTER_PLANTS`]).
+//! Either may be a model of the game instead ([`crate::scatter_models`]): its mesh, bounds and record in the same class,
+//! so the layer's switches and its physics hold for it too.
 
 use std::collections::HashMap;
 
 use glam::{DVec3, Quat, Vec3};
-use mw_world::source::SCATTER_PLANTS;
+use mw_world::source::{ROCK_LIBRARY, SCATTER_PLANTS};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_rockgen::Libraries;
 use sf_vfs::VfsPath;
@@ -13,9 +15,10 @@ use sf_world::{ModelInfo, Placement, PlacementFlags, PlacementId, RecordRef};
 use sf_worldgen::scatter::Params;
 use sf_worldgen::scatter_species::Layer;
 use sf_worldgen::standin::{self, StandinLook};
-use sf_worldgen::world::scatter::{Plant, WorldScatter};
+use sf_worldgen::world::scatter::{Plant, RockMesh, WorldScatter};
 
-use crate::flora::rocks::world_rocks;
+use crate::flora::rocks::{rock_id, world_rocks};
+use crate::scatter_models::GameModel;
 
 /// Hash namespace of the plants' placement ids.
 // tunables: const (format: id namespace)
@@ -41,23 +44,50 @@ pub struct WorldPlacements {
 }
 
 /// A plant's transform in the engine frame (Y up, -Z north): the unit stand-in to its crown and height.
+/// A model of the game keeps its shape.
 // Poses are f32 in the placement.
 #[allow(clippy::cast_possible_truncation)]
 fn transform(p: &Plant) -> WorldTransform {
-    let up = Vec3::new(p.up[0] as f32, p.up[2] as f32, -p.up[1] as f32);
+    let scale = p.model.map_or(Vec3::new(p.crown_m as f32, p.size_m as f32, p.crown_m as f32), |m| Vec3::splat(m.scale as f32));
+    pose(p.pos, p.up, p.yaw_rad, scale)
+}
+
+// Poses are f32 in the placement.
+#[allow(clippy::cast_possible_truncation)]
+fn pose(pos: [f64; 3], up: [f64; 3], yaw_rad: f64, scale: Vec3) -> WorldTransform {
+    let up = Vec3::new(up[0] as f32, up[2] as f32, -up[1] as f32);
     WorldTransform {
-        pos: WorldPos::from_f64(DVec3::new(p.pos[0], p.pos[2], -p.pos[1])),
-        rotation: Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(p.yaw_rad as f32),
-        scale: Vec3::new(p.crown_m as f32, p.size_m as f32, p.crown_m as f32),
+        pos: WorldPos::from_f64(DVec3::new(pos[0], pos[2], -pos[1])),
+        rotation: Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(yaw_rad as f32),
+        scale,
     }
 }
 
 /// What the load values `prm` keep of `ws`, clear of `start` (x east, y north), as placements; without `libs` no rocks.
+/// `game`: the models `ws` was given, by name.
 #[must_use]
-pub fn placements(ws: &WorldScatter, prm: &Params, start: Option<[f64; 2]>, libs: Option<&Libraries>) -> WorldPlacements {
+#[allow(clippy::implicit_hasher)] // one caller, the default map
+pub fn placements(ws: &WorldScatter, prm: &Params, start: Option<[f64; 2]>, libs: Option<&Libraries>, game: &HashMap<String, GameModel>) -> WorldPlacements {
     let (plants, rocks) = ws.place_from(prm, start);
     let mut out = WorldPlacements::default();
-    let rock = libs.map(|l| world_rocks(&rocks, l)).unwrap_or_default();
+    let mut rock = libs.map(|l| world_rocks(&rocks, l)).unwrap_or_default();
+    for r in rocks.iter().filter(|_| libs.is_some()) {
+        let RockMesh::Model { model, scale } = &r.mesh else { continue };
+        let Some(g) = game.get(model) else {
+            rock.dropped += 1;
+            continue;
+        };
+        rock.models.insert(g.path.clone(), g.info);
+        #[allow(clippy::cast_possible_truncation)] // poses are f32 in the placement
+        rock.placements.push(Placement {
+            id: rock_id(&r.key),
+            base: g.base.clone(),
+            model: Some(g.path.clone()),
+            transform: pose(r.pos, r.up, r.yaw_rad, Vec3::splat(*scale as f32)),
+            class: ROCK_LIBRARY,
+            flags: PlacementFlags::default(),
+        });
+    }
     out.dropped = if libs.is_some() { rock.dropped } else { rocks.len() };
     out.models = rock.models;
     let species: Vec<Option<(VfsPath, RecordRef)>> = ws
@@ -76,9 +106,15 @@ pub fn placements(ws: &WorldScatter, prm: &Params, start: Option<[f64; 2]>, libs
             out.looks.insert(path.clone(), look);
         }
     }
+    // By the index a plant's model has.
+    let own: Vec<Option<(VfsPath, RecordRef)>> =
+        ws.models().all.iter().map(|m| game.get(&m.name).map(|g| (g.path.clone(), g.base.clone()))).collect();
+    for g in ws.models().all.iter().filter_map(|m| game.get(&m.name)) {
+        out.models.insert(g.path.clone(), g.info);
+    }
     let mut layers: [Vec<Placement>; 3] = Default::default();
     for p in &plants {
-        let Some((model, base)) = &species[p.species as usize] else {
+        let Some((model, base)) = p.model.map_or(&species[p.species as usize], |m| &own[m.index as usize]) else {
             out.dropped += 1;
             continue;
         };

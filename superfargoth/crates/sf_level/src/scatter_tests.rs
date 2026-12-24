@@ -67,3 +67,15 @@ fn broken_waves_and_scatters_are_refused() {
         assert!(WOODS.contains(good) && land(&WOODS.replace(good, bad)).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_species_can_list_models() {
+    let listed = WOODS.replace("share: 3)", "share: 3, fit_height: 12, models: [(model: \"woods/oak.mdl\", weight: 2, lift: -0.3), (model: \"beech\")])");
+    let s = land(&listed).expect("parses").scatter.expect("a scatter");
+    let models: Vec<_> = s.species[0].models.iter().map(|m| (m.model.as_str(), m.weight, m.lift)).collect();
+    assert_eq!((models, s.species[0].fit_height), (vec![("woods/oak.mdl", 2.0, -0.3), ("beech", 1.0, 0.0)], Some(12.0)));
+    assert!(s.species[1].models.is_empty() && s.species[1].fit_height.is_none());
+    for (good, bad) in [("weight: 2", "weight: 0"), ("beech", " "), ("fit_height: 12", "fit_height: 0"), ("lift: -0.3", "lift: inf")] {
+        assert!(listed.contains(good) && land(&listed.replace(good, bad)).is_err(), "{bad}");
+    }
+}

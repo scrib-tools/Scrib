@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use mw_exterior_bevy::exterior::ExteriorOptions;
-use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, nav, pick_camera, rock_lab, texture_lab::{self, LabContent}, texture_stream_lab, worldspace};
+use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, nav, pick_camera, rock_lab, scatter, texture_lab::{self, LabContent}, texture_stream_lab, worldspace};
 use mw_install::MorrowindInstall;
 use sf_level::Level;
 
@@ -51,6 +51,7 @@ pub(crate) fn options(install: &MorrowindInstall, name: &str, mut flags: crate::
     }
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - level {}", level.name), start)?;
     let actors = actors::resolve(&level, &content.db);
+    scatter::resolve_models(&mut level, &content.db);
     let mut placed = actors::resolve_placed(&level, &content.db);
     nav::stand(&level, &mut placed, &options.store, &options.manifest);
     let solids = nav::solids(&placed, &options.store, &options.manifest);
