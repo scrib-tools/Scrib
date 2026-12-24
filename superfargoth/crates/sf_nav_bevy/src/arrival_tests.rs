@@ -49,6 +49,28 @@ fn cover(mut cover: ResMut<Cover>, mut reveal: RevealCheck) {
     }
 }
 
+#[test]
+fn tiles_are_built_at_the_loading_pace_until_the_cover_opens_also_once_it_gave_up_on_them() {
+    let bake = Bake::of([]);
+    let shop = bake.shop();
+    shop.hold(0..TILES_X);
+    let mut rig = rig(&bake, &shop, 4.0);
+    rig.tune(&REBUILD_BUSY, 1000);
+    rig.tune(&ARRIVAL_MAX_WAIT_S, 0.5);
+    // Something else keeps the cover up, as the pipelines do.
+    rig.app.world_mut().resource_mut::<RevealGate>().max_secs = 1e9;
+    rig.app.world_mut().resource_mut::<RevealHolds>().set("other", true);
+    for _ in 0..60 {
+        rig.frame();
+    }
+    assert!(is_up(&rig.app) && !holds(&rig.app), "it waits for the other, no longer for tiles");
+    shop.set(|d| d.held = [4, 5, 6].into());
+    rig.until("the near ones", |app| resident(app) == [0, 1, 2, 3]);
+    rig.until("all others at once", |app| app.world().resource::<BakedNavRing>().stats().building == 3);
+    assert!(is_up(&rig.app));
+    shop.release();
+}
+
 /// The app of the builder's tests with a cover, up from the start.
 fn rig(bake: &Bake, shop: &Arc<Shop>, at: f32) -> Rig {
     let mut rig = Rig::new(bake, shop, loc(at, 0.0, 4.0));
@@ -196,6 +218,8 @@ fn a_zero_never_waits_and_without_a_cover_nothing_runs() {
         shop.hold(0..TILES_X);
         let mut rig = rig(&bake, &shop, 4.0);
         rig.tune(def, 0.0);
+        // No rest between two builds: it is measured in real time, which the frames here are not.
+        rig.tune(&REBUILD_BUSY, 1000);
         rig.until("the picture", |app| !is_up(app));
         assert!(frames(&rig) < 10, "{} frames", frames(&rig));
         for _ in 0..3 {
@@ -208,6 +232,13 @@ fn a_zero_never_waits_and_without_a_cover_nothing_runs() {
             rig.frame();
         }
         assert!(!rig.app.world().is_resource_changed::<NavArrival>() && !rig.app.world().is_resource_changed::<RevealHolds>());
+        // What began under the cover ends; then the usual pace.
+        shop.set(|d| d.held = [4, 5, 6].into());
+        rig.until("the near ones", |app| resident(app) == [0, 1, 2, 3]);
+        rig.until("the next", |app| app.world().resource::<BakedNavRing>().stats().building == 1);
+        for _ in 0..30 {
+            rig.frame();
+        }
         assert_eq!(rig.stats().building, 1, "the usual pace");
         shop.release();
     }

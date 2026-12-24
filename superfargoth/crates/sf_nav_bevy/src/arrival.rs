@@ -7,7 +7,7 @@
 //!   on, not in the bake, failed: those are answers and hold nothing. Over a complete bake that is the
 //!   reading of those tiles, which the ring does first anyway, while the cells and textures load.
 //! - **Never for long:** at most [`ARRIVAL_MAX_WAIT_S`] past the moment cells and textures are ready.
-//! - **Meanwhile** missing tiles are built at the loading pace ([`crate::rebuild`]).
+//! - **While it is up**, for whatever reason, missing tiles are built at the loading pace ([`crate::rebuild`]).
 //! - **No cover, no work:** the system runs only while a [`RevealGate`] holds.
 
 use bevy_ecs::prelude::*;
@@ -77,9 +77,9 @@ pub struct NavArrival {
 }
 
 impl NavArrival {
-    /// Whether a cover is kept up for tiles: they are built as fast as it goes.
-    pub fn is_waiting(&self) -> bool {
-        self.missing > 0
+    /// Whether a cover is up, for tiles or for anything else: nobody sees a frame, so tiles are built as fast as it goes.
+    pub fn is_covered(&self) -> bool {
+        self.covered
     }
 }
 

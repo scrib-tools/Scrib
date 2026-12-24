@@ -39,7 +39,7 @@ Left of the review of 70dc6f86a, with designs:
      first `make`; `GameTiles::open` removes the whole `nav-live` folder when over it (`Store::gc` would leave the trace log).
   6. Full disk: `TilesStep` can keep the bytes it made for the `TileBuilder` alone, no change in `sf_bake`: small. A read-only disk
      without a `nav-live` folder still fails in `Store::open`.
-- 3d: `start-area-plan.md`. Row 6: `items-check-plan.md`; batch 7's `sf_bake/src/decoded.rs` may already be its slice 1.
+- 3d: `start-area-plan.md`. Row 6 is built (0cb7a8765).
 
 # Review of f2326446b (2026-12-23 18:05 UTC), what is left
 - Points 1, 2 and 3 are built: an executor's walk waits (`NavMoveState::Waiting`), a request taken back in flight compares the last
@@ -67,6 +67,6 @@ Left of the review of 70dc6f86a, with designs:
 - Not started: three tests in `mw_walkers_bevy`, model `a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on`:
   (a) blocked halfway to an activity counts as stuck; (b) the claim on a seat outlasts 10 s at a tile being built; (c) two people with
   one goal at the same edge, the second behind the first (`at_end` in `sf_nav_bevy/src/corridor.rs`): repair only if it fails.
-- Not started: builder items 5 (`ai.nav.rebuild.cache_mib`) and 6 (full disk). Row 6, `items-check-plan.md`: slices 0 to 2.
+- Not started: builder items 5 (`ai.nav.rebuild.cache_mib`) and 6 (full disk).
 - An agent's brief must name a wiki page for each system whose crates it names, else the hook refuses it (row 6: `physics.md`,
   `content-pipeline.md`, `nav-and-ai.md`).

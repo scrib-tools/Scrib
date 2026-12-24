@@ -1558,6 +1558,9 @@ fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)
     let vfs = delight_from_env(install, vfs, cache.clone())?;
     let starts = mw_world::start::places(&content.db);
     let start = starts.new_game()?;
+    for (id, why) in starts.passed_over() {
+        eprintln!("warning: a new game does not begin at {id}, its place is not in the content: {why}");
+    }
     let facing = (mw_doors_bevy::arrival_rotation(start.pose.rotation) * bevy::math::Vec3::NEG_Z).as_dvec3();
     // The player drops in under the camera: the eye just above the place, looking its way.
     let eye = start.pose.pos.to_f64() + glam::DVec3::Y * 0.1;
