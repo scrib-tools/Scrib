@@ -5,7 +5,7 @@
 //!
 //! A full screen (ui-style.md). At the left the saves, newest first (keyed rows: title, a small line under it, the kind), with
 //! "New save" on top in save mode; at the right the chosen one: its picture, its title, its facts, and what one does with it
-//! (load or save, delete), with back beside them. Focus moves the selection; confirm (or a click on the selected row) runs the
+//! (load or save, delete). Going back is a key, named and clickable in the line of keys (`legend.rs`). Focus moves the selection; confirm (or a click on the selected row) runs the
 //! primary action; right and left go to the buttons and back to the row.
 //! Overwrite and delete ask first (the question's cancel button is focused); Context1 deletes
 //! the selected save; Back cancels the question, else sends [`SaveLoadChoice::Back`] and closes
@@ -21,6 +21,7 @@ use bevy_image::Image;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_picking::Pickable;
+use bevy_text::Justify;
 use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
@@ -36,6 +37,9 @@ use crate::{is_target, screen_of};
 
 /// The shares of the width: the saves, the chosen one.
 const SHARES: [f32; 2] = [2.0, 3.0]; // tunables: const (layout grid)
+
+/// What the kind of a save takes of its row, the words one.
+const KIND_SHARE: f32 = 0.6; // tunables: const (layout grid)
 
 /// What the screen is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -144,7 +148,7 @@ pub enum SaveLoadFocus {
     Start,
     /// A row of the list (by index into [`SaveLoadModel::rows`]).
     Row(usize),
-    /// A footer button: primary, delete, back.
+    /// A footer button: primary, delete.
     Button(usize),
     /// A button of the question: yes, cancel.
     Confirm(usize),
@@ -245,13 +249,12 @@ pub enum SaveLoadPart {
     Row(SaveLoadRow),
     Primary,
     Delete,
-    Back,
     Yes,
     Cancel,
 }
 
-/// Primary, delete, back.
-const BUTTONS: usize = 3; // tunables: const (layout)
+/// Primary, delete.
+const BUTTONS: usize = 2; // tunables: const (layout)
 
 /// The screen's parts and what they show.
 #[derive(Component, Debug)]
@@ -266,9 +269,11 @@ pub struct SaveLoadParts {
     title: Entity,
     detail: Entity,
     empty: Entity,
-    /// Primary, delete, back.
+    /// What one does with the chosen save; gone while there is none.
+    footer: Entity,
+    /// Primary, delete.
     buttons: [Entity; BUTTONS],
-    disabled: [bool; 2],
+    disabled: [bool; BUTTONS],
     /// Overwrite or delete: yes, cancel.
     question: Question,
 }
@@ -306,8 +311,8 @@ impl SaveLoadParts {
         &self.order
     }
 
-    /// Primary (load or save), delete, back.
-    pub fn buttons(&self) -> [Entity; 3] {
+    /// Primary (load or save), delete.
+    pub fn buttons(&self) -> [Entity; 2] {
         self.buttons
     }
 
@@ -348,6 +353,8 @@ pub(crate) fn spawn_saveload(
     for root in &roots {
         let c = &mut commands;
         let screen = kit::full_screen(c, root, "sf-saveload", "", &colors);
+        // Where the first save would stand.
+        let empty = c.spawn((label("sf-saveload-empty", labels.no_saves.clone(), &colors), ChildOf(screen.body))).id();
         let list = kit::list(c, screen.body, "sf-saveload-list", SHARES[0]);
         let side = Node {
             flex_direction: FlexDirection::Column,
@@ -359,7 +366,6 @@ pub(crate) fn spawn_saveload(
             ..Node::default()
         };
         let side = c.spawn((part("sf-saveload-side"), side, ChildOf(screen.body))).id();
-        let empty = c.spawn((label("sf-saveload-empty", labels.no_saves.clone(), &colors), breaks_words(), ChildOf(side))).id();
         // As high as what is in it, less where the window is low: then it scrolls and the buttons stay.
         let detail = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[2]), min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), ..Node::default() };
         let detail = c.spawn((part("sf-saveload-detail"), detail, ScrollArea, ChildOf(side))).id();
@@ -368,7 +374,6 @@ pub(crate) fn spawn_saveload(
         let buttons = [
             ("sf-saveload-primary", &labels.load, SaveLoadPart::Primary),
             ("sf-saveload-delete", &labels.delete, SaveLoadPart::Delete),
-            ("sf-saveload-back", &labels.back, SaveLoadPart::Back),
         ]
         .map(|(name, text, kind)| c.spawn((framed_button(name, text.clone(), &colors), kind, ChildOf(footer))).id());
         let question = Question::spawn(
@@ -394,8 +399,9 @@ pub(crate) fn spawn_saveload(
             title: screen.title,
             detail,
             empty,
+            footer,
             buttons,
-            disabled: [false; 2],
+            disabled: [false; BUTTONS],
             question,
         });
     }
@@ -415,8 +421,10 @@ fn draw_row(commands: &mut Commands, row: Entity, entry: Option<&SaveEntryView>,
         commands.spawn((kit::small_text("sf-saveload-subtitle", about, colors), Pickable::IGNORE, ChildOf(text)));
     }
     if !kind.is_empty() {
-        let node = Node { flex_shrink: 0.0, max_width: Val::Percent(50.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
-        commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), node, Pickable::IGNORE, ChildOf(row)));
+        // A share from nothing: with its own width and a limit it was measured a line too high, and so was the row.
+        let node = Node { flex_grow: KIND_SHARE, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
+        let right = breaks_words().with_justify(Justify::Right);
+        commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), ChildOf(row))).insert((node, right, Pickable::IGNORE));
     }
 }
 
@@ -523,6 +531,9 @@ pub(crate) fn sync_saveload(
             if let Ok(mut node) = nodes.get_mut(parts.empty) {
                 show(&mut node, parts.order.is_empty());
             }
+            if let Ok(mut node) = nodes.get_mut(parts.footer) {
+                show(&mut node, !parts.order.is_empty());
+            }
             // The list was filled again: the focus stays on its save, wherever that stands now (a save written over moves to
             // the top), or the next confirm would hit another one. A save that left the list: the same index, else the last row.
             if let SaveLoadFocus::Row(i) = screen.focus
@@ -534,7 +545,7 @@ pub(crate) fn sync_saveload(
                 && i >= parts.order.len()
             {
                 screen.focus = if parts.order.is_empty() {
-                    SaveLoadFocus::Button(2)
+                    SaveLoadFocus::Start
                 } else {
                     SaveLoadFocus::Row(parts.order.len() - 1)
                 };
@@ -569,7 +580,8 @@ pub(crate) fn sync_saveload(
                     .and_then(|s| parts.order.iter().position(|k| k == s));
                 screen.focus = match index {
                     Some(i) => SaveLoadFocus::Row(i),
-                    None if parts.order.is_empty() => SaveLoadFocus::Button(2),
+                    // Nothing to stand on: Back still leaves.
+                    None if parts.order.is_empty() => SaveLoadFocus::Start,
                     None => SaveLoadFocus::Row(0),
                 };
             }
@@ -645,6 +657,8 @@ pub(crate) fn sync_saveload(
             && focus.get() != Some(target)
         {
             focus.set(target, FocusCause::Navigated);
+        } else if screen.focus == SaveLoadFocus::Start && focus.get().is_some() {
+            focus.clear();
         }
     }
 }
@@ -689,7 +703,7 @@ pub(crate) fn saveload_input(
 
 /// One focus step: up and down through the rows, right to the first button that is on, left from it back to the chosen
 /// `row`; along the buttons past those that are `off`; left and right in the question (clamped, no wrap).
-fn step(focus: SaveLoadFocus, direction: CompassOctant, rows: usize, row: Option<usize>, off: [bool; 2]) -> SaveLoadFocus {
+fn step(focus: SaveLoadFocus, direction: CompassOctant, rows: usize, row: Option<usize>, off: [bool; BUTTONS]) -> SaveLoadFocus {
     let (dx, dy): (isize, isize) = match direction {
         CompassOctant::North => (0, -1),
         CompassOctant::South => (0, 1),
@@ -715,8 +729,7 @@ pub(crate) fn on_saveload_part(
     activate: On<Activate>,
     kinds: Query<&SaveLoadPart>,
     parents: Query<&ChildOf>,
-    mut screens: Query<(&UiScreenRoot, &mut SaveLoadScreen, &SaveLoadParts)>,
-    mut stack: ResMut<ScreenStackRes>,
+    mut screens: Query<(&mut SaveLoadScreen, &SaveLoadParts)>,
     mut out: MessageWriter<SaveLoadEvent>,
 ) {
     let Ok(kind) = kinds.get(activate.entity) else {
@@ -725,7 +738,7 @@ pub(crate) fn on_saveload_part(
     let Some(entity) = screen_of(activate.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    let Ok((root, mut screen, parts)) = screens.get_mut(entity) else {
+    let Ok((mut screen, parts)) = screens.get_mut(entity) else {
         return;
     };
     let choice = match kind {
@@ -751,10 +764,6 @@ pub(crate) fn on_saveload_part(
         SaveLoadPart::Delete => {
             screen.delete();
             None
-        }
-        SaveLoadPart::Back => {
-            stack.0.close(root.0.as_str());
-            Some(SaveLoadChoice::Back)
         }
     };
     if let Some(choice) = choice {

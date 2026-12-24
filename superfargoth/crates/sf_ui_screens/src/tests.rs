@@ -2092,8 +2092,8 @@ fn saveload_goes_to_the_buttons_and_back_to_the_same_save() {
     let root = open_saveload(&mut ui, SaveLoadModel { can_delete: false, ..saves(SaveLoadMode::Load) });
     ui.tap(GamepadButton::DPadDown);
     let row = ui.focus();
-    let [load, _, back] = saveload(&ui, root).1.buttons();
-    for (key, at) in [(GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadRight, Some(back)), (GamepadButton::DPadLeft, Some(load)), (GamepadButton::DPadLeft, row)] {
+    let [load, _] = saveload(&ui, root).1.buttons();
+    for (key, at) in [(GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadLeft, row)] {
         ui.tap(key);
         assert_eq!(ui.focus(), at);
         assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000004-manual")));
@@ -2185,7 +2185,15 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
         Display::Flex
     );
     assert_eq!(ui.text_of(empty), "No saves yet.");
-    assert_eq!(ui.focus(), Some(parts.buttons()[2]), "focus on back");
+    let footer = ui.world().get::<ChildOf>(parts.buttons()[0]).unwrap().parent();
+    assert_eq!(ui.world().get::<Node>(footer).unwrap().display, Display::None, "nothing to load or delete");
+    assert_eq!(ui.focus(), None, "nothing to stand on");
+    for key in [GamepadButton::DPadDown, GamepadButton::DPadRight, GamepadButton::South, GamepadButton::West] {
+        ui.tap(key);
+    }
+    assert!(take_choices(&mut ui).is_empty());
+    ui.tap(GamepadButton::East);
+    assert_eq!(take_choices(&mut ui), [SaveLoadChoice::Back], "a pad finds the way out of the empty list");
 
     // Save mode: "New save" with its generated name heads the list.
     let mut ui = saves_ui();
@@ -2306,7 +2314,7 @@ fn saveload_delete_needs_confirmation_and_esc_backs_out() {
     );
 
     // The delete button asks too; "yes" deletes.
-    let [_, delete, _] = saveload(&ui, root).1.buttons();
+    let [_, delete] = saveload(&ui, root).1.buttons();
     ui.world_mut().trigger(Activate { entity: delete });
     ui.frames(1);
     assert!(
