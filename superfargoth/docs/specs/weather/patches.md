@@ -43,8 +43,8 @@ Cost target: at most a dozen live patches; resolve pass within its 0.01 ms, CPU 
 ## As built (WP1 core, 2026-12-24)
 
 `sf_weather`: records in `moving.rs` (`weather.main`, `weather.regime`, `weather.patch`), regimes, rates and events in `regime.rs`, shape and
-blend in `patch.rs`, tests on a made-up island in `tests/moving.rs`. **Off** until `WeatherBook::set_moving(Some(&raster))`; only the page
-calls it, not the game. Where it differs from the design above (decided by the agents, owner to confirm):
+blend in `patch.rs`, tests on a made-up island in `tests/moving.rs`. **Off** until `WeatherBook::set_moving(Some(&raster))`; the page
+calls it, and the game's switch does (`weather.moving`, off). Where it differs from the design above (decided by the agents, owner to confirm):
 
 - **Regime odds** are `weight x sum(mean chance x factor)`, the mean over the land. If the weighted factors of a preset add up to one over the
   regimes, a climate with the mean chances keeps them exactly.
@@ -56,9 +56,13 @@ calls it, not the game. Where it differs from the design above (decided by the a
 - **Edges** use the preset's own lead and lag: clouds reach farther than rain. `parts: [Fog]` brings fog without a cloud deck.
 - **Patches are rows** of the table after the climates, one per kind that has a patch out (so a kind far from its time costs nothing and does not
   widen the clouds' envelope). The CPU map and `map.wgsl` (binding 4, `WeatherMap::gpu_patches`) blend them alike: twin test
-  `gpu_patches_match_the_cpu_twin`, 1e-3 on a software driver. **Not yet:** `world_strikes`, surface wetness, the camera's weather.
+  `gpu_patches_match_the_cpu_twin`, 1e-3 on a software driver. **Not yet:** `world_strikes`, surface wetness.
 - **The map is drawn anew only when patches have moved enough to show** (`patch::same_picture`, 1/256 of a weight): one frame in three at 60 fps
   and thirty game seconds to the second. What else is made from the map (fog map) follows its redraws. No milliseconds measured.
+- **The switch** `weather.moving` (`sf_weather_bevy`, off, live) turns the book's travelling weather on for the map's world, again after a hot
+  reload or a new map. Off is the classic setting. `WeatherSite` stays the climates; whoever asks what the weather is where the player stands
+  adds the patches at the clock (`WorldWeatherMap::under_patches`, then `evaluate` or `WeatherState::blend_at`): the camera's weather and the
+  people's shelter (`ai_ambient.rs`) do. A patch's row must not be kept: it is gone once the switch is off.
 - **The rate makes up for the sea:** each climate asks for `-ln(1 - chance)` patches over it, and patches that drift off the land are replaced by
   more of them. Over 400 days the made-up island is under 0.157 of rain and storms where its records ask 0.169. Single regions still differ: a
   wet region gives some of its rain to its neighbours (wet west 17 % rain for 25 % asked, high ground 6 % for none).
