@@ -19,9 +19,13 @@
 //!
 //! - `[rocks.<context>]` (`talus`, `outcrop`, `field`; slice WG-E3a): the row of one rock context: `size_min_m`
 //!   and `size_max_m` (longest axis, required, checked in the species columns of those names), optional
-//!   `sink_small`, `sink_large`, `align` (resolved as species values are).
+//!   `sink_small`, `sink_large`, `align` (resolved as species values are). Instead of the two sizes, a list of size
+//!   tiers `[[rocks.<context>.tier]]`, largest first: the first is the one leading rock of a group, the others the
+//!   stones round it. Each has `size_m = [min, max]` (checked in the columns `size_min_m` and `size_max_m`); a
+//!   follower also `count_mean`, `ring = [near, far]` (the gap between the edges of the two rocks, in radii of the
+//!   leading one) and `downslope` (the share of the stones above it that lie below it instead). Tiers may not overlap.
 //! - `[rock_units."<unit>"]`: one rock unit (a geology unit name of the adapter): optional `field_stone_per_ha`,
-//!   `rockfall`, and per context (`talus`, `outcrop`, `field`) a list of weighted entries,
+//!   `rockfall`, `size_scale` (every size of the unit's rocks times this), and per context (`talus`, `outcrop`, `field`) a list of weighted entries,
 //!   `{ kind = "class", class, weight }` (a library class by name) or
 //!   `{ kind = "model", model, axis_m, scale_min, scale_max, weight }` (a pack model with its longest axis and
 //!   allowed scale range). Weights are finite and positive; an entry is not repeated within its context.
@@ -69,6 +73,10 @@ pub const SPECIES_COLUMNS: &[(&str, &str)] = &[
     ("sink_large", "ratio"),
     ("field_stone_per_ha", "1/ha"),
     ("rockfall", "ratio"),
+    ("size_scale", "ratio"),
+    ("count_mean", "count"),
+    ("ring", "ratio"),
+    ("downslope", "ratio"),
     ("hat_temperature_c", "C"),
     ("hat_precipitation_mm", "mm/yr"),
     ("hat_moisture", "ratio"),
@@ -159,7 +167,8 @@ pub fn species_declared() -> Vec<Declared> {
     ]
 }
 
-/// The declared defaults of the rock columns: sinks of a rock row, then a rock unit's values (spec "Tunables").
+/// The declared defaults of the rock columns: sinks of a rock row, a rock unit's values, then a size tier's (spec
+/// "Tunables").
 /// A rock row's `size_min_m` and `size_max_m` use the species columns of those names and are required.
 #[must_use]
 pub fn rock_declared() -> Vec<Declared> {
@@ -171,6 +180,12 @@ pub fn rock_declared() -> Vec<Declared> {
           "share of the short axis sunk into the ground for the largest rock of the row"),
         d("field_stone_per_ha", 20.0, "1/ha", 0.0, 500.0, "Guess", "field stones per hectare of a rock unit"),
         d("rockfall", 1.0, "ratio", 0.0, 4.0, "Guess", "talus parent intensity factor of a rock unit"),
+        d("size_scale", 1.0, "ratio", 0.3, 3.0, "Guess", "every rock size of a rock unit times this"),
+        d("count_mean", 6.0, "count", 0.0, 60.0, "Guess", "mean stones of a size tier per leading rock"),
+        d("ring", 1.0, "ratio", 0.0, 8.0, "Guess",
+          "gap between a stone's edge and its leading rock's, in radii of the leading rock (left out: 0 to this)"),
+        d("downslope", 0.0, "ratio", 0.0, 1.0, "Guess",
+          "share of a tier's stones above the leading rock that lie below it instead (1: none above)"),
     ]
 }
 
@@ -421,14 +436,59 @@ pub enum RockContext {
     Field,
 }
 
-/// The row of one rock context: its size range (longest axis), sink and up blend, every value resolved.
+/// One size class of a rock group (`[[rocks.<context>.tier]]`), every value resolved.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RockTier {
+    /// Longest axis, smallest and largest, m.
+    pub size_m: [f64; 2],
+    /// Mean stones per group (the leading tier: 1).
+    pub count_mean: f64,
+    /// Gap between the leading rock's edge and the stone's, nearest and farthest, in radii of the leading rock.
+    pub ring: [f64; 2],
+    /// Share of the stones above the leading rock that lie below it instead.
+    pub downslope: f64,
+}
+
+/// The row of one rock context: its size range (longest axis), sink and up blend, every value resolved.
+#[derive(Clone, PartialEq)]
 pub struct RockRow {
     pub size_min_m: f64,
     pub size_max_m: f64,
     pub sink_small: f64,
     pub sink_large: f64,
     pub align: f64,
+    /// The size classes of a group, largest first (the sizes above are then theirs); empty: one size law.
+    pub tiers: Vec<RockTier>,
+}
+
+/// A file's text form names a product's inputs (`world::scatter`), so a row without tiers prints as it did before
+/// there were any, and its bakes stay valid.
+impl std::fmt::Debug for RockRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { size_min_m, size_max_m, sink_small, sink_large, align, tiers } = self;
+        let mut d = f.debug_struct("RockRow");
+        d.field("size_min_m", size_min_m).field("size_max_m", size_max_m);
+        d.field("sink_small", sink_small).field("sink_large", sink_large).field("align", align);
+        if !tiers.is_empty() {
+            d.field("tiers", tiers);
+        }
+        d.finish()
+    }
+}
+
+impl RockRow {
+    /// Mean rocks of a group of the tiers, its leading one counted.
+    #[must_use]
+    pub fn group_mean(&self) -> f64 {
+        self.tiers.iter().map(|t| t.count_mean).sum()
+    }
+
+    /// The tier of a rock of `size_m` before its unit's `size_scale`; `None` without tiers.
+    #[must_use]
+    pub fn tier_of(&self, size_m: f64) -> Option<usize> {
+        // Maths: a size scaled and scaled back may lose its last bits.
+        self.tiers.iter().position(|t| size_m >= t.size_m[0] * (1.0 - 1e-9))
+    }
 }
 
 /// One weighted mesh entry of a rock unit's context (spec "Mesh pick").
@@ -469,14 +529,30 @@ pub struct RegimeOverride {
 }
 
 /// One rock unit (a geology unit of the adapter): its values and the mesh entries of each context.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct RockUnit {
     pub field_stone_per_ha: f64,
     pub rockfall: f64,
+    /// Every size of the unit's rocks times this (the unit at the parent).
+    pub size_scale: f64,
     /// Entries per context; a context with none is left out.
     pub entries: BTreeMap<RockContext, Vec<RockEntry>>,
     /// Overrides per regime name (RG-9j); empty: the unit is the same in every regime.
     pub regimes: BTreeMap<String, RegimeOverride>,
+}
+
+/// As [`RockRow`]'s: a unit of scale 1 prints as it did before there was one.
+impl std::fmt::Debug for RockUnit {
+    #[allow(clippy::float_cmp)] // the default itself
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { field_stone_per_ha, rockfall, size_scale, entries, regimes } = self;
+        let mut d = f.debug_struct("RockUnit");
+        d.field("field_stone_per_ha", field_stone_per_ha).field("rockfall", rockfall);
+        if *size_scale != 1.0 {
+            d.field("size_scale", size_scale);
+        }
+        d.field("entries", entries).field("regimes", regimes).finish()
+    }
 }
 
 impl RockUnit {
@@ -582,14 +658,42 @@ impl RawRocks {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRockRow {
-    size_min_m: f64,
-    size_max_m: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size_min_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size_max_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sink_small: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sink_large: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     align: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tier: Vec<RawTier>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTier {
+    size_m: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    count_mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ring: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    downslope: Option<f64>,
+}
+
+impl RawTier {
+    /// The written form of one tier: its sizes, and the values of the columns `has` allows (a leading tier: none).
+    fn of(t: &RockTier, has: &dyn Fn(&str) -> bool) -> Self {
+        Self {
+            size_m: t.size_m,
+            count_mean: has("count_mean").then_some(t.count_mean),
+            ring: has("ring").then_some(t.ring),
+            downslope: has("downslope").then_some(t.downslope),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -599,6 +703,8 @@ struct RawRockUnit {
     field_stone_per_ha: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rockfall: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size_scale: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     talus: Vec<RockEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -881,24 +987,80 @@ fn rock_value(
     Ok(v)
 }
 
-/// Resolves one rock row: sizes required, positive and ordered; every value in its column.
+/// A pair `[lo, hi]` of positive, ordered sizes, each in its column.
+fn rock_sizes(owner: &str, [lo, hi]: [f64; 2], columns: &BTreeMap<String, ColumnDecl>, declared: &[Declared]) -> Result<[f64; 2]> {
+    let lo = rock_value(owner, "size_min_m", Some(lo), columns, declared)?;
+    let hi = rock_value(owner, "size_max_m", Some(hi), columns, declared)?;
+    if !(lo > 0.0 && lo <= hi) {
+        return Err(Error::Invalid(format!("scatter species: {owner} sizes [{lo}, {hi}] are not positive and ordered")));
+    }
+    Ok([lo, hi])
+}
+
+/// Resolves the size tiers of a rock row: the first a single leading rock, each next one wholly smaller.
+fn rock_tiers(owner: &str, raw: &[RawTier], columns: &BTreeMap<String, ColumnDecl>, declared: &[Declared]) -> Result<Vec<RockTier>> {
+    let mut tiers: Vec<RockTier> = Vec::with_capacity(raw.len());
+    for (i, t) in raw.iter().enumerate() {
+        let owner = format!("{owner} tier {}", i + 1);
+        let size_m = rock_sizes(&owner, t.size_m, columns, declared)?;
+        let Some(above) = tiers.last() else {
+            if t.count_mean.is_some_and(|n| (n - 1.0).abs() > 0.0) || t.ring.is_some() || t.downslope.is_some() {
+                return Err(Error::Invalid(format!(
+                    "scatter species: {owner} is the group's one leading rock: no ring, no downslope, count_mean 1 or left out"
+                )));
+            }
+            tiers.push(RockTier { size_m, count_mean: 1.0, ring: [0.0; 2], downslope: 0.0 });
+            continue;
+        };
+        if size_m[1] >= above.size_m[0] {
+            return Err(Error::Invalid(format!(
+                "scatter species: {owner} [{}, {}] m overlaps the tier above it, [{}, {}] m (largest first, with a gap)",
+                size_m[0], size_m[1], above.size_m[0], above.size_m[1]
+            )));
+        }
+        let ring = match t.ring {
+            Some([near, far]) => {
+                [rock_value(&owner, "ring", Some(near), columns, declared)?, rock_value(&owner, "ring", Some(far), columns, declared)?]
+            }
+            None => [0.0, rock_value(&owner, "ring", None, columns, declared)?],
+        };
+        if ring[0] > ring[1] {
+            return Err(Error::Invalid(format!("scatter species: {owner} ring [{}, {}] is not ordered", ring[0], ring[1])));
+        }
+        tiers.push(RockTier {
+            size_m,
+            count_mean: rock_value(&owner, "count_mean", t.count_mean, columns, declared)?,
+            ring,
+            downslope: rock_value(&owner, "downslope", t.downslope, columns, declared)?,
+        });
+    }
+    Ok(tiers)
+}
+
+/// Resolves one rock row: its sizes or its tiers required, positive and ordered; every value in its column.
 fn rock_row(context: RockContext, raw: &RawRockRow, columns: &BTreeMap<String, ColumnDecl>) -> Result<RockRow> {
     let owner = format!("rock row {context:?}");
     let mut declared = species_declared();
     declared.extend(rock_declared());
-    let size_min_m = rock_value(&owner, "size_min_m", Some(raw.size_min_m), columns, &declared)?;
-    let size_max_m = rock_value(&owner, "size_max_m", Some(raw.size_max_m), columns, &declared)?;
-    if !(size_min_m > 0.0 && size_min_m <= size_max_m) {
-        return Err(Error::Invalid(format!(
-            "scatter species: {owner} sizes [{size_min_m}, {size_max_m}] are not positive and ordered"
-        )));
-    }
+    let tiers = rock_tiers(&owner, &raw.tier, columns, &declared)?;
+    let missing = |n: &str| Error::Invalid(format!("scatter species: {owner}: missing field `{n}` (or [[tier]] tables)"));
+    let [size_min_m, size_max_m] = match (tiers.first(), tiers.last()) {
+        (Some(_), _) if raw.size_min_m.is_some() || raw.size_max_m.is_some() => {
+            return Err(Error::Invalid(format!("scatter species: {owner} gives a size range beside its tiers")));
+        }
+        (Some(big), Some(small)) => [small.size_m[0], big.size_m[1]],
+        _ => {
+            let range = [raw.size_min_m.ok_or_else(|| missing("size_min_m"))?, raw.size_max_m.ok_or_else(|| missing("size_max_m"))?];
+            rock_sizes(&owner, range, columns, &declared)?
+        }
+    };
     Ok(RockRow {
         size_min_m,
         size_max_m,
         sink_small: rock_value(&owner, "sink_small", raw.sink_small, columns, &declared)?,
         sink_large: rock_value(&owner, "sink_large", raw.sink_large, columns, &declared)?,
         align: rock_value(&owner, "align", raw.align, columns, &declared)?,
+        tiers,
     })
 }
 
@@ -992,6 +1154,7 @@ fn rock_unit(
     Ok(RockUnit {
         field_stone_per_ha: rock_value(&owner, "field_stone_per_ha", raw.field_stone_per_ha, columns, &declared)?,
         rockfall: rock_value(&owner, "rockfall", raw.rockfall, columns, &declared)?,
+        size_scale: rock_value(&owner, "size_scale", raw.size_scale, columns, &declared)?,
         entries,
         regimes: overrides,
     })
@@ -1051,7 +1214,22 @@ fn check_class(name: &str, key: &str, e: &Entry, d: &Entry) -> Result<()> {
     crate::recipe::check_range(&format!("scatter species: class {name:?} {key}"), e.v, e.min, e.max)
 }
 
+/// Two neighbouring rock tiers whose sizes are nearer than this read as one size.
+// tunables: const (an authoring hint: it only warns, no rock depends on it)
+const TIER_GAP_MIN: f64 = 2.0;
+
 impl SpeciesFile {
+    /// What holds but will likely not look as meant: rock tiers without a clear gap between their sizes.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        let gaps = self.rocks.iter().flat_map(|(c, r)| r.tiers.windows(2).enumerate().map(move |(i, t)| (c, i, t[0].size_m[0] / t[1].size_m[1])));
+        gaps.filter(|g| g.2 < TIER_GAP_MIN)
+            .map(|(c, i, gap)| {
+                format!("rock row {c:?}: the smallest of tier {} is only {gap:.2} x the largest of tier {}; under {TIER_GAP_MIN} x they read as one size", i + 1, i + 2)
+            })
+            .collect()
+    }
+
     /// The declared defaults, the default class table, no column and no species.
     #[must_use]
     pub fn defaults() -> Self {
@@ -1225,11 +1403,12 @@ impl SpeciesFile {
             .collect();
         let row = |c: RockContext| {
             self.rocks.get(&c).map(|r| RawRockRow {
-                size_min_m: r.size_min_m,
-                size_max_m: r.size_max_m,
+                size_min_m: r.tiers.is_empty().then_some(r.size_min_m),
+                size_max_m: r.tiers.is_empty().then_some(r.size_max_m),
                 sink_small: opt("sink_small", r.sink_small),
                 sink_large: opt("sink_large", r.sink_large),
                 align: opt("align", r.align),
+                tier: r.tiers.iter().enumerate().map(|(i, t)| RawTier::of(t, &|c| i > 0 && declared_col(c))).collect(),
             })
         };
         let rocks = RawRocks {
@@ -1244,6 +1423,7 @@ impl SpeciesFile {
                 let raw = RawRockUnit {
                     field_stone_per_ha: opt("field_stone_per_ha", u.field_stone_per_ha),
                     rockfall: opt("rockfall", u.rockfall),
+                    size_scale: opt("size_scale", u.size_scale),
                     talus: u.entries(RockContext::Talus).to_vec(),
                     outcrop: u.entries(RockContext::Outcrop).to_vec(),
                     field: u.entries(RockContext::Field).to_vec(),

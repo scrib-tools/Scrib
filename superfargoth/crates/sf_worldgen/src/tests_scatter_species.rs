@@ -202,7 +202,7 @@ field = [{ kind = "class", class = "cobble", weight = 1 }]
 #[allow(clippy::float_cmp)]
 fn rock_rows_units_and_entries_parse_and_round_trip() {
     let f = parse(ROCKS).unwrap();
-    let talus = f.rocks[&RockContext::Talus];
+    let talus = &f.rocks[&RockContext::Talus];
     assert_eq!((talus.size_min_m, talus.size_max_m, talus.sink_small, talus.align), (0.4, 12.0, 0.4, 0.7));
     let d = rock_declared();
     let default = |n: &str| d.iter().find(|d| d.name == n).unwrap().v;

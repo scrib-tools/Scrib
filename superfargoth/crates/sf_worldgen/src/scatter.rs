@@ -857,7 +857,7 @@ fn layer_conflicts(file: &SpeciesFile, cands: &[Candidate]) -> Vec<Vec<u32>> {
 }
 
 /// The rock winners of `rounds` rounds: footprint `r = s / 2`, conflict under `rock_k (r_i + r_j)`.
-fn compete_rocks(cands: &[RockCandidate], rock_k: f64, rounds: u32) -> Vec<bool> {
+pub(crate) fn compete_rocks(cands: &[RockCandidate], rock_k: f64, rounds: u32) -> Vec<bool> {
     let pts: Vec<[f64; 2]> = cands.iter().map(|c| c.pos).collect();
     let reach: Vec<f64> = cands.iter().map(|c| rock_k * c.size_m / 2.0).collect();
     independent_set(&pts, &reach, |i, j| rock_priority(&cands[i], &cands[j]), rounds)

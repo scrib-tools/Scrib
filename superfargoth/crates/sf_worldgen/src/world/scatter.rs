@@ -220,6 +220,9 @@ pub struct RockStats {
     pub per_ha: f64,
     /// Longest axis: p10, p50, p90, p99, max, m.
     pub size_m: [f64; 5],
+    /// Rocks per size tier, largest first; empty without tiers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tiers: Vec<usize>,
 }
 
 /// Measured counts of a product (a function of the folder alone).
@@ -231,7 +234,7 @@ pub struct ScatterStats {
     /// Rocks per ha of each rock unit's land.
     pub rock_units_per_ha: BTreeMap<String, f64>,
     pub species: BTreeMap<String, usize>,
-    /// The calibration's own notes (targets the crowns or the climate do not allow).
+    /// The species file's and the calibration's own notes (targets the crowns or the climate do not allow).
     pub warnings: Vec<String>,
 }
 
@@ -261,7 +264,9 @@ fn measure(f: &Folder, won: &LayerWinners, cal: &Calibration, exclude: Option<&E
     }
     let mut stems = vec![[0usize; 3]; names.len()];
     let mut mix_n: Vec<BTreeMap<&str, usize>> = vec![BTreeMap::new(); names.len()];
-    let mut out = ScatterStats { land_ha: r3(land.iter().sum()), warnings: cal.warnings.clone(), ..Default::default() };
+    let mut out = ScatterStats { land_ha: r3(land.iter().sum()), ..Default::default() };
+    out.warnings = f.file.warnings();
+    out.warnings.extend(cal.warnings.iter().cloned());
     for s in &f.file.species {
         out.species.insert(s.name.clone(), 0);
     }
@@ -308,7 +313,17 @@ fn measure(f: &Folder, won: &LayerWinners, cal: &Calibration, exclude: Option<&E
     for (context, name) in [(RockContext::Talus, "talus"), (RockContext::Outcrop, "outcrop"), (RockContext::Field, "field")] {
         let mut s: Vec<f64> = won.rocks.iter().filter(|r| r.key.context == context).map(|r| r.size_m).collect();
         let size_m = [0.1, 0.5, 0.9, 0.99, 1.0].map(|q| r3(super::quantile(&mut s, q)));
-        out.rocks.insert(name.into(), RockStats { count: s.len(), per_ha: r3(s.len() as f64 / out.land_ha.max(1e-9)), size_m });
+        let mut tiers = Vec::new();
+        if let Some(row) = f.file.rocks.get(&context).filter(|r| !r.tiers.is_empty()) {
+            tiers = vec![0; row.tiers.len()];
+            for r in won.rocks.iter().filter(|r| r.key.context == context) {
+                let unit = f.geology.unit_at(r.source[0], r.source[1]).and_then(|u| f.file.rock_units.get(u));
+                if let Some(t) = row.tier_of(r.size_m / unit.map_or(1.0, |u| u.size_scale)) {
+                    tiers[t] += 1;
+                }
+            }
+        }
+        out.rocks.insert(name.into(), RockStats { count: s.len(), per_ha: r3(s.len() as f64 / out.land_ha.max(1e-9)), size_m, tiers });
     }
     for (u, ha) in unit_land {
         let n = won.rocks.iter().filter(|r| f.geology.unit_at(r.pos[0], r.pos[1]) == Some(u)).count();
@@ -619,11 +634,12 @@ pub fn summary(s: &ScatterStats) -> String {
         let _ = writeln!(o, "{n:<22}{:>8.0}{:>8.0}{:>8.1}{:>8.1}{:>8.1}{:>6.0}%  {}{}", c.land_ha, c.target_per_ha, c.canopy_per_ha, c.understorey_per_ha, c.ground_per_ha, c.open_share * 100.0, m.join(", "), if c.ceiling { " [crown ceiling]" } else { "" });
     }
     for (n, r) in &s.rocks {
-        let _ = writeln!(o, "rocks {n:<8}{:>9} {:>7.2}/ha  size p10 {:.2} p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} m", r.count, r.per_ha, r.size_m[0], r.size_m[1], r.size_m[2], r.size_m[3], r.size_m[4]);
+        let tiers = if r.tiers.is_empty() { String::new() } else { format!("  per size tier {:?}", r.tiers) };
+        let _ = writeln!(o, "rocks {n:<8}{:>9} {:>7.2}/ha  size p10 {:.2} p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} m{tiers}", r.count, r.per_ha, r.size_m[0], r.size_m[1], r.size_m[2], r.size_m[3], r.size_m[4]);
     }
     let _ = writeln!(o, "rocks/ha by unit {:?}\nplants {:?}", s.rock_units_per_ha, s.species);
     for w in &s.warnings {
-        let _ = writeln!(o, "calibration: {w}");
+        let _ = writeln!(o, "note: {w}");
     }
     o
 }

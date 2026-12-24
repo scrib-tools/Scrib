@@ -1316,6 +1316,9 @@ pub fn extra(
             if let Some(line) = full_radius_line(&run) {
                 println!("worldgen flora: {line}");
             }
+            for w in run.learned.file.warnings() {
+                println!("worldgen flora: {w}");
+            }
             for w in calibration_warnings(&run) {
                 println!("worldgen flora: calibration: {w}");
             }

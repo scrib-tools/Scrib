@@ -309,6 +309,14 @@ that narrow range (`scatter.rs:597`): "all one size". The RG-2 library is not wi
 **Size law.** Truncated Pareto, `s = s_min (1 - u (1 - (s_min / s_max)^D))^(-1/D)` (WG-R §4.2), `N(>s) ~ s^-D`
 (Turcotte 1986, U; Ord 2021 prefers other laws: `size_law` is a column). Below ~0.3 m groundcover takes over.
 
+**Size tiers and unit scale (optional, 2026-12-24).** `[[rocks.<context>.tier]]`, largest first, replaces the row's
+sizes: a group is one leading rock of the first tier and Poisson(`count_mean`) stones of each smaller one, near edge
+`ring` x the leading radius from its edge, `downslope` of those above it moved below. The size law holds inside a tier;
+overlapping tiers are refused, a gap under 2x is noted in the bake's summary. A talus source sheds one group with one
+run-out; field groups keep `field_stone_per_ha`. The reach grows by the largest group. `[rock_units.X] size_scale`
+multiplies every size of the unit, so sizes of two units can fall into each other's gaps. Files without either bake
+byte for byte as before. All values are Guess; the look is not judged yet.
+
 **Competition and exclusion (shared).** Pass 6 with footprint `r = s / 2`, `R_ij = rock_k (r_i + r_j)`, `rock_k`
 0.9 (rocks may touch), priority (size, hash): the big block keeps its spot, debris fills round it. Pass
 8 as is (roads, sites, anchors, forced clearings, sea, lakes, rivers). **Rock over tree:** rocks are reserved first;
@@ -506,6 +514,10 @@ Prefix `scatter.`; source Guess unless noted. Species columns go in the file's `
 | `rock.pack_model_share` | ratio | 0-1 | 0.5 | Guess; owner check WG-E3 (0 and 1 are the A/B arms); load value (`Params`, not hashed: live per load) |
 | row `size_min_m`, `size_max_m`; `sink_small`, `sink_large` | m; ratio | 0.2-40; 0-0.6 | talus 0.4-12, outcrop 1-20, field 0.3-2; 0.35, 0.15 | Guess |
 | unit `field_stone_per_ha` / `rockfall` | 1/ha / ratio | 0-500 / 0-4 | 20 / 1 | Guess |
+| unit `size_scale` | ratio | 0.3-3 | 1 | Guess |
+| tier `count_mean` | count | 0-60 | 6 | Guess |
+| tier `ring` (near, far) | ratio | 0-8 | 0, 1 | Guess |
+| tier `downslope` | ratio | 0-1 | 0 | Guess |
 
 Removed with the v1 path (E2i.4; `census_step_m` returns at E2o with a new meaning, the class census): `clump_wavelength_m`, `clump_strength`, `occupancy_prior`, `occupancy_max`, `census_step_m`,
 slope classes (`slope_class_deg`, `slope_classes`), bands (`band_base_m`, `band_ratio`, `bands`).
