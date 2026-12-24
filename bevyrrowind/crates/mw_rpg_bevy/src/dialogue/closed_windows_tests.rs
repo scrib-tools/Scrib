@@ -14,10 +14,11 @@ use mw_rpg::{ATTR_SOUL, MwService, NoSheets};
 use sf_rpg::service::{ServiceEvent, ServiceEventKind, ServiceShape};
 use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
 use sf_tunables_bevy::Tunables;
-use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
+use sf_stats_bevy::StatCommand;
+use sf_ui_bevy::{ReaderAction, ReaderEvent, ScreenStackRes, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
 use sf_world::PlacementId;
-use tes3::esp::{Creature, MiscItem, Npc, ServiceFlags};
+use tes3::esp::{Book, Creature, MiscItem, Npc, ServiceFlags};
 
 use super::services::tests::{MERCHANT, barter};
 use super::spellmaking::SpellmakingRequest;
@@ -25,7 +26,10 @@ use super::spellmaking_screen::SPELLMAKING;
 use super::{ActiveTalk, Rpg, ServiceEventMessage, id};
 use crate::alchemy::{AlchemyOpen, AlchemyRequest, AlchemySession, STATION};
 use crate::alchemy_screen::ALCHEMY;
+use crate::level_up::{LEVEL_UP, LevelUpOffered, OfferTrigger};
+use crate::reading::{OpenText, READING, ReadFrom, ReadOpen};
 use crate::recharge::{RECHARGE, RechargeOpen};
+use crate::rest::{REST, RestEnded, RestOpen};
 use crate::self_repair::{RepairOpen, RepairRequest, RepairSession};
 use crate::self_repair_screen::{CLOSE, SELF_REPAIR};
 use crate::use_outcome::UseScreenAsked;
@@ -33,6 +37,7 @@ use crate::window_work::WindowWork;
 
 const GEM: &str = "test_gem";
 const SPIRIT: &str = "test_spirit";
+const BOOK: &str = "test_book";
 
 /// What is there without this crate: Bevy's UI and input, headless.
 fn bare() -> App {
@@ -69,6 +74,7 @@ fn game() -> App {
     spirit.data.soul = 20;
     db.define(src, id(SPIRIT), spirit).unwrap();
     db.define(src, id(GEM), MiscItem { id: GEM.into(), ..MiscItem::default() }).unwrap();
+    db.define(src, id(BOOK), Book { id: BOOK.into(), text: "Once.".into(), ..Book::default() }).unwrap();
     let db = Some(shared);
     let mut app = bare();
     super::add(&mut app, db.clone(), None, None);
@@ -289,4 +295,56 @@ fn spellmaking_opens_filled_and_closes_in_the_frame_it_is_asked() {
     app.world_mut().resource_mut::<ScreenStackRes>().0.close(SPELLMAKING);
     app.update();
     assert!(!making(&app));
+}
+
+#[test]
+fn level_up_opens_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    let offered = LevelUpOffered(OfferTrigger::Menu);
+    // Confirmed on a screen that is gone: nothing for the next one.
+    let nobody = app.world_mut().spawn_empty().id();
+    send(&mut app, LevelUpScreenEvent { screen: nobody, picks: Vec::new() });
+    send(&mut app, offered);
+    assert!(is_open(&app, LEVEL_UP));
+    assert!(!screen::<LevelUpScreen>(&mut app).expect("spawned").model.note.is_empty(), "filled in the same frame");
+    let commands = |app: &App| app.world().resource::<Messages<StatCommand>>().iter_current_update_messages().count();
+    let screen = app.world_mut().query_filtered::<Entity, With<LevelUpScreen>>().single(app.world()).unwrap();
+    let before = commands(&app);
+    send(&mut app, LevelUpScreenEvent { screen, picks: vec![0] });
+    assert!(!is_open(&app, LEVEL_UP));
+    assert_eq!(commands(&app), before + 1, "the pick is applied");
+}
+
+#[test]
+fn rest_opens_answers_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    let nobody = app.world_mut().spawn_empty().id();
+    send(&mut app, RestScreenEvent { screen: nobody, choice: RestChoice::Cancel, hours: 1 });
+    send(&mut app, RestOpen { bed: true });
+    assert!(is_open(&app, REST));
+    assert!(!screen::<RestScreen>(&mut app).expect("spawned").model.hours_line.is_empty(), "filled in the same frame");
+    let screen = app.world_mut().query_filtered::<Entity, With<RestScreen>>().single(app.world()).unwrap();
+    let ended = |app: &App| app.world().resource::<Messages<RestEnded>>().iter_current_update_messages().count();
+    send(&mut app, RestScreenEvent { screen, choice: RestChoice::Wait, hours: 2 });
+    assert!(!is_open(&app, REST));
+    assert_eq!(ended(&app), 1, "no fade: the hours pass at once");
+    // A script's `ShowRestMenu`, and a workbench's kind of use.
+    app.world_mut().resource_mut::<Rpg>().script_uses.rest = Some(false);
+    app.update();
+    assert!(is_open(&app, REST) && app.world().resource::<Rpg>().script_uses.rest.is_none());
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(REST);
+    app.update();
+    send(&mut app, UseScreenAsked { player: PlayerId::HOST, screen: REST.into(), target: PlacementId(1) });
+    assert!(is_open(&app, REST));
+}
+
+#[test]
+fn a_book_opens_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    let reader = app.world_mut().spawn_empty().id();
+    send(&mut app, ReaderEvent { reader, action: ReaderAction::Close });
+    send(&mut app, ReadOpen { item: id(BOOK), from: ReadFrom::Bag });
+    assert!(is_open(&app, READING) && there::<OpenText>(&mut app));
+    send(&mut app, ReaderEvent { reader, action: ReaderAction::Close });
+    assert!(!is_open(&app, READING));
 }
