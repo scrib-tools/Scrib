@@ -1,7 +1,6 @@
 //! The live perf panel (ROADMAP 1.25 CW-17, graphical since CW-17b; `OpenMW`'s F3 profiler, UE's
 //! `stat unitgraph` + `stat unit` + `stat gpu`, RTSS / `PresentMon` frame-time graphs): F3 cycles
-//! off / compact / full in every interactive run, release builds included (it rides on
-//! [`crate::live_ab::add`]); console and BRP `flip perfpanel` ([`crate::live_ab::Switch::PerfPanel`]).
+//! off / compact / full, release builds included ([`crate::keys`], or the game's own key).
 //! Wiki: `docs/wiki/engine/app-and-dev-tools.md` "Perf panel".
 //!
 //! Compact: the frame line (mean, median, p99, max), the bound, a frame-time graph of the last
@@ -105,10 +104,10 @@ pub const GAUGES: Def<bool> = def!(bool "diag.panel.gauges" = true)
 
 /// `diag.panel.gpu_timers`: Bevy's GPU pass timers in interactive runs. Plugins are added before
 /// the command line applies (`--set` lands in `finish`), so this one is read at registration: its
-/// default, or `BEVYRROWIND_PANEL_GPU_TIMERS=1`.
+/// default, or `SF_PANEL_GPU_TIMERS=1`.
 pub const GPU_TIMERS: Def<bool> = def!(bool "diag.panel.gpu_timers" = false)
     .lifetime(Lifetime::Restart)
-    .env_alias("BEVYRROWIND_PANEL_GPU_TIMERS")
+    .env_alias("SF_PANEL_GPU_TIMERS")
     .help("Perf panel (F3): add Bevy's RenderDiagnosticsPlugin for GPU pass times. Always on once added, shown or not (timestamp queries per pass, a resolve and a readback per frame; CW-5b: may cost submit time)")
     .source(Source::Guess);
 
@@ -210,7 +209,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &COLOUR_CLIP,
 ];
 
-/// The panel's mode: F3, `flip perfpanel` (console, BRP). Off at start.
+/// The panel's mode: F3. Off at start.
 #[derive(Resource, Default, Debug)]
 pub struct PerfPanel {
     pub mode: PanelMode,
@@ -287,7 +286,7 @@ struct Ids {
 #[derive(Component)]
 struct PanelRoot;
 
-/// Adds the panel (keys and console reach it through [`crate::live_ab`]).
+/// Adds the panel; a key or a command writes [`PerfPanel`].
 pub struct PerfPanelPlugin;
 
 impl Plugin for PerfPanelPlugin {

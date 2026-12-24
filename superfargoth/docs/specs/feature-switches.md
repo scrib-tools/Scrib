@@ -116,7 +116,7 @@ pub const FROXELS: FeatureSwitch = FeatureSwitch::new(&FROXELS_ENABLED)      // 
   off/on `diag.switch.ab_rounds` (3) times and reports the median delta: an interleaved mini A/B in ~15 s, not a
   bench. A move of the camera during the window marks the result "moved".
 
-### Dev Features panel (game devtools, `mw_devtools_bevy`)
+### Dev Features panel (`sf_devpanel_bevy`)
 
 - An overlay, not a menu screen: the game keeps running, so the frame and F3 graph react while you click. Opened
   by a key (not F10: it opens key bindings; F1-F4, F6-F8, F12 are taken by dev tools; pick a free one in FS-UI1) or `features` with no argument; frees the cursor while
@@ -190,7 +190,7 @@ beside them in other crates.
 - **Live skips**: groundcover (`groundcover.enabled`: batches despawned, jobs/residency/uploads dropped, drive and ground
   refresh gated), froxels (`sky.froxels.enabled`: inject + integrate skipped, textures freed, volume stand-in), terrain far
   map (`shadow.terrain_far.enabled` now in `sf_terrain_bevy`: no bake or upload, params zero = consumers unshadowed).
-- **Panel** `mw_devtools_bevy/src/features_panel*.rs`: Ctrl+F3 / `flip featurespanel`; overlay, opens with
+- **Panel** `sf_devpanel_bevy/src/features_panel*.rs`: Ctrl+F3 / `flip featurespanel`; overlay, opens with
   `PlayerMode::paused` (controls stop, cursor free, clock runs); category tabs, badges, Console layer only, Reset all;
   delta column + live ms header (FS-UI2); A/B button (FS-C1b). **Probe** `switch_probe*.rs`: `SwitchProbe`/`SwitchDelta`,
   samples via `perf_panel` `PerfFrameFeed` (gauges kept alive by `PerfGaugeDemand` only while the panel is open or a flip

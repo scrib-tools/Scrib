@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_text::TextColor;
 use bevy_ui::prelude::Text;
 use bevy_ui_widgets::Activate;
-use mw_game_core::player::PlayerMode;
+use sf_scenekit_bevy::ControlsPause;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, def};
 use sf_tunables_bevy::{Category, Effect, FeatureSwitch, FeatureSwitches, SetBy, Tunables, TunablesAppExt, TunablesPlugin};
 
@@ -100,11 +100,24 @@ fn model_gives_tabs_rows_and_badges() {
     assert!(model::rows(sw, store, Category::Water, |_| DeltaCell::default()).is_empty());
 }
 
+/// A made-up game's controls.
+#[derive(Resource, Default)]
+struct Controls {
+    paused: bool,
+    menu: bool,
+}
+
+const PAUSE: ControlsPause = ControlsPause {
+    get: |w| w.get_resource::<Controls>().map(|c| c.paused),
+    set: |w, p| w.resource_mut::<Controls>().paused = p,
+    menu: |w| w.resource::<Controls>().menu,
+};
+
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin, TunablesPlugin, FeaturesPanelPlugin));
     switches(&mut app);
-    app.insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None });
+    app.init_resource::<Controls>().insert_resource(PAUSE);
     app.update();
     app
 }
@@ -163,7 +176,7 @@ fn panel_toggles_at_the_console_layer_and_closes_clean() {
     assert_eq!(toggles(&mut app), [A, B], "the first tab's rows");
     assert!(button(&mut app, PanelAction::Tab(Category::Sky)).is_some(), "a Sky tab");
     assert!(button(&mut app, PanelAction::Tab(Category::Water)).is_none(), "no tab without switches");
-    assert!(app.world().resource::<PlayerMode>().paused, "controls suspended, cursor free");
+    assert!(app.world().resource::<Controls>().paused, "controls suspended, cursor free");
     assert_eq!(toggle_text(&mut app, A), "on");
 
     // A click flips it at the console layer; the row follows the FeatureToggled.
@@ -200,26 +213,23 @@ fn panel_toggles_at_the_console_layer_and_closes_clean() {
     activate(&mut app, PanelAction::Close);
     assert_eq!(roots(&mut app), 0);
     assert!(toggles(&mut app).is_empty(), "the tree is gone");
-    assert!(!app.world().resource::<PlayerMode>().paused, "gameplay input back as it was");
+    assert!(!app.world().resource::<Controls>().paused, "gameplay input back as it was");
     assert!(!app.world().resource::<FeaturesPanel>().open);
 }
 
-/// A menu that a hit closes under the open panel leaves the player free.
+/// A menu that ends under the open panel leaves the player free; one still open keeps its pause.
 #[test]
-fn a_menu_that_ends_under_the_panel_leaves_no_pause() {
-    use mw_rpg_bevy::dialogue::menu_is_open;
-    let mut app = app();
-    app.init_resource::<sf_ui_bevy::ScreenStackRes>();
-    app.world_mut().resource_mut::<sf_ui_bevy::ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "journal").unwrap();
-    app.world_mut().resource_mut::<PlayerMode>().paused = true;
-    assert!(menu_is_open(app.world()));
-    app.world_mut().resource_mut::<FeaturesPanel>().open = true;
-    app.update();
-    app.world_mut().resource_mut::<sf_ui_bevy::ScreenStackRes>().0.close("journal");
-    app.world_mut().resource_mut::<PlayerMode>().paused = false;
-    app.world_mut().resource_mut::<FeaturesPanel>().open = false;
-    app.update();
-    assert!(!app.world().resource::<PlayerMode>().paused);
+fn a_menu_under_the_panel_keeps_its_own_pause() {
+    for (menu_after, paused_after) in [(false, false), (true, true)] {
+        let mut app = app();
+        app.insert_resource(Controls { paused: true, menu: true });
+        app.world_mut().resource_mut::<FeaturesPanel>().open = true;
+        app.update();
+        app.world_mut().resource_mut::<Controls>().menu = menu_after;
+        app.world_mut().resource_mut::<FeaturesPanel>().open = false;
+        app.update();
+        assert_eq!(app.world().resource::<Controls>().paused, paused_after);
+    }
 }
 
 fn delta(frame: Option<f32>, render: Option<f32>, gpu: Option<f32>) -> SwitchDelta {
@@ -285,7 +295,7 @@ fn probe_app() -> App {
         .init_resource::<PerfFrameFeed>()
         .init_resource::<PerfGaugeDemand>();
     switches(&mut app);
-    app.insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None });
+    app.init_resource::<Controls>().insert_resource(PAUSE);
     app.update();
     app
 }

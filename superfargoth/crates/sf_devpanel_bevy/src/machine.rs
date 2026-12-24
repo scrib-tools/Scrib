@@ -1,5 +1,5 @@
 //! What a measurement ran on: the machine's power source, shared by the perf suite's provenance
-//! (`apps/bevyrrowind/src/perf/ab.rs`) and the console `ab` / `sweep` ledger line.
+//! and the console `ab` / `sweep` ledger line.
 
 use std::process::Command;
 

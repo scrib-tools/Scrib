@@ -6,7 +6,6 @@
 
 use bevy_transform::components::GlobalTransform;
 use bevy_window::{PrimaryWindow, Window};
-use mw_game_core::exterior::ExteriorCamera;
 use sf_console_bevy::{ConsoleOpen, ConsolePlugin, ConsoleSubmit, DevConsole};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, SetBy, def};
 use sf_tunables_bevy::{AnyDef, Tunables, TunablesAppExt, TunablesPlugin, Value};
@@ -14,7 +13,7 @@ use sf_tunables_bevy::{AnyDef, Tunables, TunablesAppExt, TunablesPlugin, Value};
 use super::*;
 use crate::perf_panel::PerfFrameFeed;
 use crate::perf_panel::graph::FrameSample;
-use crate::perf::console_ab_model::{Abort, insert_ledger_line};
+use crate::console_ab_model::{Abort, insert_ledger_line};
 
 const LIVE: Def<f32> = def!(float "test.ab.live" = 1.0).range(0.0, 100.0);
 const RESTART: Def<bool> = def!(bool "test.ab.restart" = false).lifetime(Lifetime::Restart);
@@ -111,7 +110,7 @@ fn last(app: &App) -> String {
 }
 
 fn camera(app: &mut App) -> Entity {
-    app.world_mut().spawn((ExteriorCamera, GlobalTransform::default())).id()
+    app.world_mut().spawn((MeasuredCamera, GlobalTransform::default())).id()
 }
 
 #[test]
@@ -353,7 +352,7 @@ fn an_abort_names_itself_in_words() {
 
 #[test]
 fn the_ledger_line_says_what_it_ran_at_and_flags_battery() {
-    use crate::perf::console_ab_model::Meta;
+    use crate::console_ab_model::Meta;
     let meta = Meta {
         date: "2026-12-21".to_owned(),
         tree: "abc1234".to_owned(),

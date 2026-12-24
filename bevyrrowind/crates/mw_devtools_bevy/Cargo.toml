@@ -94,6 +94,8 @@ sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+# The perf and Features panels, `ab` / `sweep`.
+sf_devpanel_bevy.workspace = true
 sf_diag_bevy = { workspace = true, features = ["assets", "pipelines", "views"] }
 # perf/tunables.rs CATALOG: the texture streaming tunables (BG-118).
 sf_texture.workspace = true

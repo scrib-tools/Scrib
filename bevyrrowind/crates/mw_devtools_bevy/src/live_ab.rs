@@ -43,33 +43,57 @@ use bevy_render::view::screenshot::{Screenshot, save_to_disk};
 use sf_coords::WorldPos;
 use sf_sky_bevy::sf_sky::{UpscaleQuality, Upscaling};
 use sf_sky_bevy::{ActiveUpscaling, GameClock, SkyConfig, UpscalingSetting};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def};
 use sf_world_bevy::big_space::prelude::CellCoord;
 
 /// Adds the keys and overlay (and BRP, with the `remote` feature) when the run is interactive.
 pub fn add(app: &mut App, interactive: bool) {
     if interactive {
-        // The test scene kit (scene panel, its line and toast; test-scene-kit.md): an open panel pauses the
-        // player's controls through `PlayerMode::paused`.
-        app.add_plugins(sf_scenekit_bevy::ScenekitPlugin).insert_resource(sf_scenekit_bevy::ControlsPause {
-            get: |w| w.get_resource::<mw_game_core::player::PlayerMode>().map(|m| m.paused),
-            set: |w, p| {
-                if let Some(mut m) = w.get_resource_mut::<mw_game_core::player::PlayerMode>() {
-                    m.paused = p;
-                }
-            },
-            menu: mw_rpg_bevy::dialogue::menu_is_open,
-        });
-        // Open over a page in the hands, the panel has the mouse where it is; the open console has all of it (a click selects).
-        app.add_observer(|console: On<Add<sf_console_bevy::overlay::OverlayRoot>>, mut commands: Commands| {
-            commands.entity(console.entity).insert(mw_player_bevy::held_page::CoversPages);
-        });
-        app.add_observer(|panel: On<Add<sf_scenekit_bevy::KitPanelRoot>>, mut commands: Commands| {
-            commands.entity(panel.entity).insert(mw_player_bevy::held_page::CoversPages);
-        });
-        app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, crate::perf::console_ab::ConsoleAbPlugin, crate::live_switches::LiveSwitchesPlugin));
+        app.add_plugins(sf_scenekit_bevy::ScenekitPlugin);
+        host_panels(app);
+        app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, sf_devpanel_bevy::console_ab::ConsoleAbPlugin, crate::live_switches::LiveSwitchesPlugin));
         #[cfg(feature = "remote")]
         crate::remote::add(app);
     }
+}
+
+/// The panels' environment variable under this game's name, registered before the engine's list.
+pub const PANEL_ALIASES: &[&dyn AnyDef] = &[&GPU_TIMERS];
+const GPU_TIMERS: Def<bool> = sf_devpanel_bevy::perf_panel::GPU_TIMERS.env_alias("BEVYRROWIND_PANEL_GPU_TIMERS");
+
+/// What the engine's panels ask of this game (`sf_devpanel_bevy`, `sf_scenekit_bevy`; test-scene-kit.md).
+pub(crate) fn host_panels(app: &mut App) {
+    app.register_tunables(PANEL_ALIASES);
+    app.register_required_components::<mw_game_core::exterior::ExteriorCamera, sf_devpanel_bevy::MeasuredCamera>();
+    app.insert_resource(sf_devpanel_bevy::RunPlace {
+        scene: |_| mw_game_core::scenes::active().map(|s| s.name.clone()),
+        upscaler: |w| {
+            w.get_resource::<ActiveUpscaling>().map(|a| match a.0 {
+                Upscaling::Off => "MSAA".to_owned(),
+                Upscaling::Taa => "TAA".to_owned(),
+                Upscaling::Dlss(q) => format!("DLSS {}", q.name()),
+            })
+        },
+    });
+    // An open panel pauses the player's controls through `PlayerMode::paused`.
+    app.insert_resource(sf_scenekit_bevy::ControlsPause {
+        get: |w| w.get_resource::<mw_game_core::player::PlayerMode>().map(|m| m.paused),
+        set: |w, p| {
+            if let Some(mut m) = w.get_resource_mut::<mw_game_core::player::PlayerMode>() {
+                m.paused = p;
+            }
+        },
+        menu: mw_rpg_bevy::dialogue::menu_is_open,
+    });
+    // Open over a page in the hands, a panel has the mouse where it is; the open console has all of it (a click selects).
+    app.add_observer(covers::<sf_console_bevy::overlay::OverlayRoot>)
+        .add_observer(covers::<sf_scenekit_bevy::KitPanelRoot>)
+        .add_observer(covers::<crate::features_panel::FeaturesPanelRoot>);
+}
+
+fn covers<Root: Component>(root: On<Add<Root>>, mut commands: Commands) {
+    commands.entity(root.entity).insert(mw_player_bevy::held_page::CoversPages);
 }
 
 pub struct LiveAbPlugin;

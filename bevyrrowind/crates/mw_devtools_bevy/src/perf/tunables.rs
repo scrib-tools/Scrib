@@ -32,6 +32,7 @@ pub const USER_FILE_NAME: &str = "tunables.toml";
 /// `bevyrrowind tunables --md` shows them; a run logs a warning for a declared tunable that isn't.
 pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     // Game copies carrying the old env names first: a def listed twice keeps its first metadata.
+    ("mw_devtools_bevy::live_ab", crate::live_ab::PANEL_ALIASES),
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("sf_fx", sf_fx::TUNABLES),
     ("sf_effects", sf_effects::TUNABLES),
@@ -85,10 +86,10 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
-    ("mw_devtools_bevy::perf_panel", crate::perf_panel::TUNABLES),
-    ("mw_devtools_bevy::switch_probe", crate::switch_probe::TUNABLES),
-    ("mw_devtools_bevy::perf::flip_ab", crate::perf::flip_ab::TUNABLES),
-    ("mw_devtools_bevy::perf::console_ab", crate::perf::console_ab::TUNABLES),
+    ("sf_devpanel_bevy::perf_panel", crate::perf_panel::TUNABLES),
+    ("sf_devpanel_bevy::switch_probe", crate::switch_probe::TUNABLES),
+    ("sf_devpanel_bevy::flip_ab", crate::perf::flip_ab::TUNABLES),
+    ("sf_devpanel_bevy::console_ab", crate::perf::console_ab::TUNABLES),
     ("mw_environment_bevy::quality_tunables", mw_environment_bevy::quality_tunables::TUNABLES),
     ("mw_environment_bevy::look", mw_environment_bevy::look::TUNABLES),
     ("mw_environment_bevy::worldgen_water", mw_environment_bevy::worldgen_water::TUNABLES),

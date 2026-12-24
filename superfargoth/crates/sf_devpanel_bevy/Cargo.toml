@@ -1,0 +1,40 @@
+[package]
+name = "sf_devpanel_bevy"
+description = "The developer panels of any game on the framework: frame times (F3), feature switches with the cost of a flip (Ctrl+F3), the console's `ab` and `sweep`, the timed A/B of a benchmark run (feature-switches.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6).
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_color = { workspace = true, features = ["std"] }
+bevy_diagnostic = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_input = { workspace = true, features = ["keyboard"] }
+bevy_light.workspace = true
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_render.workspace = true
+bevy_text.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+bevy_ui.workspace = true
+# The Features panel's buttons (`Button` / `Activate`) and its scrolling rows (`ScrollArea`).
+bevy_ui_widgets.workspace = true
+bevy_window = { workspace = true, features = ["std"] }
+sf_console_bevy.workspace = true
+sf_diag_bevy = { workspace = true, features = ["render", "views"] }
+# `ControlsPause`: the game's one seam for every panel.
+sf_scenekit_bevy.workspace = true
+sf_tunables_bevy.workspace = true
+workspace-hack.workspace = true
+
+[lints]
+workspace = true

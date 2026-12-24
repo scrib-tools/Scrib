@@ -78,8 +78,9 @@ a console and BRP for agents.
   (bevy_dev_tools) only shows the camera's prepass buffers full-screen.
 
 ## Perf panel (F3, OpenMW's F3 / UE `stat unitgraph` + `stat unit`)
-`mw_devtools_bevy/src/perf_panel.rs` (pure halves `perf_panel_model.rs` numbers + text, `perf_panel_graph.rs` history,
-columns, pixels; `bevy_ui` tree `perf_panel_ui.rs`), in every interactive run incl. release (added by `live_ab::add`).
+`sf_devpanel_bevy/src/perf_panel.rs` (pure halves `perf_panel_model.rs` numbers + text, `perf_panel_graph.rs` history,
+columns, pixels; `bevy_ui` tree `perf_panel_ui.rs`), in every interactive run incl. release (the game adds it in `live_ab::add`;
+what it hands the engine's panels, camera, scene name, controls pause, is `live_ab::host_panels`).
 F3 cycles off / compact / full (top right); console/BRP `flip perfpanel`. Numbers are means over `diag.panel.window_s`
 (1 s), rewritten every `diag.panel.refresh_s` (0.25 s); the graph is per frame, redrawn every `diag.panel.graph_refresh_s`.
 - **Compact**: frame line (mean ms/fps, median, p99, max: `Time<Real>` delta), "bound by" in its colour, the frame-time

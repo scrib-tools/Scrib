@@ -5540,6 +5540,7 @@ dependencies = [
  "sf_coords",
  "sf_crime_bevy",
  "sf_death_bevy",
+ "sf_devpanel_bevy",
  "sf_diag_bevy",
  "sf_effects",
  "sf_fx",
@@ -9096,6 +9097,35 @@ dependencies = [
  "sf_tunables",
  "sf_tunables_bevy",
  "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_devpanel_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_diagnostic",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_input",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_render",
+ "bevy_text",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_ui",
+ "bevy_ui_widgets",
+ "bevy_window",
+ "sf_console_bevy",
+ "sf_diag_bevy",
+ "sf_scenekit_bevy",
+ "sf_tunables_bevy",
  "workspace-hack",
 ]
 
