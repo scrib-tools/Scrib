@@ -1,6 +1,8 @@
 # Crafting sessions and created records (`sf_crafting`, `sf_rpg_ui`, `sf_ui_screens`)
 
-Status: spec written 2026-11-10; nothing built. Builds on [effects.md](effects.md) (`EffectList`, `SourceDef`,
+Status: spec written 2026-11-10; of it built: created records (CR2 in its smallest form, below) and the making screen's
+framework side (`sf_ui_screens::craft_screen`, for any kind). Not built: `sf_crafting` (`CraftSession`, `CraftRules`), kinds as
+files; potions and spellmaking are plain functions in `mw_crafting` with their own sessions in `mw_rpg_bevy`. Builds on [effects.md](effects.md) (`EffectList`, `SourceDef`,
 `SpellBook`, `ItemModel`), [services.md](services.md) (`ServiceShape::Custom`, `Currency`, `Purse`, `DealVeto`,
 the host-owned session shape), [rpg.md](rpg.md) (items, `Attrs`, `RpgCommand`), [stats.md](stats.md) "Consumers"
 (`UseSkill`), [save.md](save.md) (`sf/records`), [rule-hooks.md](rule-hooks.md) (pure rules), [net.md](net.md)
@@ -370,14 +372,14 @@ CR1 and CR2 do not need the services screens; CR3/CR4 reuse the SV2/SV3 parts on
 
 ## Open questions (owner)
 
-1. **Ingredient discovery**: Morrowind skill-gated reveal (port, default; stateless) or Skyrim-style
-   discover-by-eating/combining (a saved discovery set, `sf/crafting`)? Default: skill-gated reveal in the
-   classic column, modern column shows all effects of an ingredient the player has ever used or bought (a
-   discovery set), so nothing is a hidden guess.
-2. **Failure feel**: Morrowind rolls a failure per unit and consumes ingredients silently-ish. Default: keep the
-   roll (classic) but modern preview shows the exact odds and a failed batch reports "made N of M".
-3. **Created-record scope**: world-shared overlay (default; stable ids, dedup global) or per-character records?
-4. **Batch crafting** (brew or enchant ammo in bulk): on by default (OpenMW has it for potions and ammo).
-5. **Cleanup of unused created records**: never (default, v1) or a compaction at save when a record is referenced
-   by no inventory, spell book or placement?
-6. **Disenchanting / Skyrim-style learning** and a **recipe** kind: wanted for a later phase, or never?
+Asked in the sheet `docs/reviews/sheet-crafting-2026-12-24.html` (2026-12-24), no answer yet: free mixing, recipes or handwork;
+effects learned by tasting and mixing or by skill (was question 1); whether bad luck may cost the ingredients (was 2); making
+anywhere or only at a table. Until the answer, build only what every option needs: the session, kinds, slots and limits as files.
+
+Decided (by the agents, owner to confirm):
+
+- **Created records are shared by the world** (was 3), as built: stable ids, equal results are one record and stack.
+- **Several at once is on** (was 4), as built for potions, up to what the ingredients allow.
+- **Unused created records are kept** (was 5) until a measurement shows that they cost something.
+- **Learning by taking apart** (was 6) belongs to magic and waits for `magic.md`. Recipes are a kind of the same session; when they
+  are built depends on the sheet.
