@@ -18,7 +18,10 @@ benchmark's report. The game keeps `CATALOG`, its files and commands in `mw_devt
 `BEVYRROWIND_PANEL_GPU_TIMERS`. When the timers are off, `ab` points to `help diag.panel.gpu_timers`. The source at the end of a
 line in `docs/ledger/perf.md` is `sf_devpanel_bevy console_ab.rs`.
 
-**Tested** on Linux, headless: `sf_devpanel_bevy` (63), `mw_devtools_bevy` (64), the censuses and the wiki check. Clippy on both and on the app. No window, no graphics card.
+**Tested** on Linux, headless: `sf_tunables_bevy` (24), `mw_devtools_bevy` (64), `sf_devpanel_bevy` (63), the
+censuses and the wiki check. Clippy on all three and on the app. `bevyrrowind tunables --md` writes the same file before and after slice 2. The
+refusal's exit and the benchmark's report were moved without a test of their own. No window, no graphics card. `docs/tunables-index.md`
+in the repo was out of date before this branch: regenerate it.
 
 **Next:**
 1. The sample: `sf_console_bevy` (feature `overlay`), `sf_devpanel_bevy` with `PanelKeysPlugin`, `MeasuredCamera` on its camera,
