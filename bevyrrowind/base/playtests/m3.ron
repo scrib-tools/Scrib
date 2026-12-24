@@ -13,7 +13,7 @@
         // The first Begin leads to the name, which nobody was asked for yet.
         (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("chargen")], limit: 600),
         (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 7200),
-        (do: "go_in", with: (to: "addamasartus", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 14400),
+        (do: "go_in", with: (to: "addamasartus", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 4800),
         // She comes on sight; nobody fights back.
         (do: "wait_for", with: Screen("death"), expect: [Says("death-title")], limit: 10800),
         (do: "choose", with: (row: "death-load-recent"), expect: [Screen("hud"), Not(Screen("death"))], limit: 7200),
@@ -23,6 +23,6 @@
         (do: "go_to", with: (to: Thing("tanisie verethi"), near: 6.0), limit: 3600),
         (do: "fight", with: (foe: "tanisie verethi"), expect: [Died("tanisie verethi")], limit: 10800),
         (do: "press", with: Key("gameplay.ready_weapon"), limit: 120),
-        (do: "go_in", with: (to: "@exterior", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 7200),
+        (do: "go_in", with: (to: "@exterior", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 3600),
     ],
 )

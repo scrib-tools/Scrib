@@ -17,5 +17,7 @@ An agent can animate a rig. No evidence was found of weapon attacks near Elden R
 - Clips edited from Morrowind's cannot be published; an edit list applied to the player's install could.
 - We have MotionBricks (fills between poses) and a retarget from SOMA (`scrib-motiongen`): the reported weak spot, the in-between, is what it does.
 
-## Proposed trial, not agreed
+## Proposed trial: declined by the owner, 2026-12-24
+"No, we'll wait for Kimodo etc. to become better and solve that issue." Do not propose it again; look again when a motion model shows good weapon attacks.
+
 One running and one rolling attack, one-handed sword, from the same short video. Arm A: agent sets poses from frames in Blender, MotionBricks between. Arm B: GEM-X, then the agent repairs feet, blade and hands. Raw to the owner in `level-sparring` with a live switch; at most 5 repair passes per arm; hours written down.

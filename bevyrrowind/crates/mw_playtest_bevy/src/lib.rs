@@ -102,7 +102,8 @@ impl Plugin for PlaytestGamePlugin {
                     // Behind the door at once: nobody opens it.
                     return m.chain(&[("go_to", format!("(to: Thing({door:?}), near: {:?})", a.near)), ("arrive", format!("{:?}", a.to))]);
                 }
-                let front = if m.travel == Travel::Jump { format!("{FRONT}{}", a.to) } else { door.clone() };
+                // Before it, where one stands who comes out: the door itself is in the wall, and no way over the ground ends there.
+                let front = format!("{FRONT}{}", a.to);
                 m.chain(&[
                     ("go_to", format!("(to: Thing({front:?}), near: {:?})", a.near)),
                     ("use", format!("(what: Thing({door:?}), says: {:?})", a.says)),
@@ -154,7 +155,7 @@ impl Verb for Arrive {
     }
 }
 
-/// Where a door, a person or a thing is, if that is in the place the player is in.
+/// Where a door, the ground before it, a person or a thing is, if that is in the place the player is in.
 fn place(world: &World, name: &str) -> Option<DVec3> {
     if name.starts_with(DOOR) {
         return door_to(world, name);

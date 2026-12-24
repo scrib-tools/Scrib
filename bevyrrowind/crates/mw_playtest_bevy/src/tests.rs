@@ -145,6 +145,7 @@ fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
     let yaw = front.yaw.expect("a way to look");
     assert!(Vec3::new(yaw.sin(), 0.0, yaw.cos()).dot(Vec3::NEG_X) > 0.999, "to the door: {yaw}");
     assert_eq!(at(&app, "front:zz yard"), Some(("zz barn".to_owned(), 31.0)));
+    assert_eq!(crate::place(app.world(), "front:zz barn").map(|at| at.x), Some(21.0), "who walks goes there too");
     // Nobody comes out of a door without a way back: next to it is what is left.
     app.world_mut().resource_mut::<DoorLinks>().0[0].two_way = false;
     let one_way = (jumps.find)(app.world(), "front:zz barn").expect("the door");

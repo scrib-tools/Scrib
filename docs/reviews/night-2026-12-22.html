@@ -72,7 +72,7 @@
 </table>
 <h2>Bugs fixed</h2>
 <ul>
-<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is in batch 11, not on <code>main</code> yet; on the main version, quit and Continue makes it fast again.</li>
+<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is on <code>main</code> since 24 December, 15:09.</li>
 <li><b>The game no longer runs out of graphics memory.</b> On the version before, it closed by itself in 4 of 12 starts on a walk through Balmora at 1440p, because up to 2 GB of the card was held without being used. Now none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
 <li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version now on <code>main</code>.</li>
 <li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
@@ -88,7 +88,7 @@
 <li><b>Bows shoot with the real game data since 23 December, 12:10</b> (one arrow, in the archery test level; it hit). Crossbows and throwing knives have their animations too but were not tried. All three are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456).</li>
+<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). The new test player that runs inside the game, without a window, won this fight once on 24 December (the only try that got that far).</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
@@ -102,7 +102,7 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>The main version has all ten batches since 24 December, 11:53. One test there is red now and then: the test itself was at fault, its repair comes with the eleventh batch. Every main window opened and closed in the game, and a first job was played from New Game to its pay and back after a restart (with 500 health from the console).</p>
+<p>The main version has all eleven batches since 24 December, 15:09, with the repair of the test that was red now and then. Every main window opened and closed in the game, and a first job was played from New Game to its pay and back after a restart (with 500 health from the console).</p>
 <p>The eleventh batch, with the repair of the growing slowness, waits for its test run. The twelfth is put together. Its first try in the game found a crash: with DLSS built in, the new setup screen ended the program at the first start. That is repaired and the screen now opens; its generated forest was seen too. The rest of it has not been played: themes picked live, a HUD you can rearrange, text and interface size, a setup screen for the first start, and, switched off, books read in both hands and arrows that stay where they hit.</p>
 <p>The hour of play on the tenth version had no crash. The script lost seven of nine cave fights, and in the last round it could not get the travel guide to talk, so the sixth milestone is not passed.</p>
 <p>The third milestone is not passed on it: the cave fight is lost, as on the versions before.</p>

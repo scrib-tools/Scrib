@@ -217,7 +217,7 @@ the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); ch
 met the screens on the made-up install only.
 
 - A verb made of others is a chain (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
-  menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place, until the player is there.
+  menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place (a locked one only if there is no other), first to the ground before it, until the player is there.
 - `Guide`: what a person knows beyond the view, told by the game: where a place is (`door:<worldspace>`, from `DoorLinks`) and the way over the navmesh. `go_to`
   walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
 - `HeardAsKeys`: the game reads Use from the keymap's action, not from the player's sampler, so the test player presses its key as well.
