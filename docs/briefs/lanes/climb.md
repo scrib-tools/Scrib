@@ -1,3 +1,13 @@
+# AFTER V1 (2026-12-24, evening): the weather map, weather that moves over the island
+`AFTER-V1.md` first. Branch for this: `claude/after-weather`, from `origin/main`. #35 (`claude/lane-climb`) only gets repairs. "lane DONE" does not end the lane.
+**The owner wants** weather that travels across the island, and a map that shows it. The design stands: `superfargoth/docs/specs/weather/patches.md`. Check it against the code first (`sf_weather`, `mw_weather`, `docs/wiki/index.md` for the weather page, `docs/ledger/`), correct it where it is wrong; no sheet needed.
+1. **WP1**: regimes, patches, the field function with the tests the spec names, in `sf_weather` (no Bevy); Morrowind's records in `mw_weather`, as text files. Prove it first on a made-up island in the framework's tests.
+2. **The page** (spec, "The weather map"): one self-contained HTML written by a small tool from the Rust code. The install is not in the cloud: commit the page for the made-up island as `docs/reviews/sheet-weather-map-2026-12-24.html` (the coordination finds it by that name) and say the exact command that writes Morrowind's own on the laptop.
+3. Then WP2 (patches in the game's table and on the graphics card, twin test, scripts, the classic setting), behind a switch, off. Then WP3, the map in the dev panel.
+Wind is one field for the whole world: the cloth lane writes the shared wind (`gaps.md`). Read what is there, build no second one.
+
+---
+
 # Lane `claude/lane-climb`: real trees and rocks (new rows, 2026-12-24, 08:55)
 The bake rows are done and stay as they are (#35, READY hash 91c396f2e: keep it named in the description until it is merged). These rows are new, so "lane DONE" does not end the lane.
 Your general rules are those of your first order: one builder at a time, narrow tests, push after every commit that compiles, `COMMON.md` wins. READY by 20:00 today, row by row; what is not ready then stays on the branch with its state written down.

@@ -1,3 +1,12 @@
+# V1, READY by 2026-12-24 20:00, before everything else (owner, 2026-12-24, 17:20): three small rows on #22
+"lane DONE" does not end the lane. One slice, one READY hash; what is not ready at 20:00 stays on the branch.
+1. **"I am stuck" in the pause menu.** The player was caught in Balmora's archway three times (BG-421) and nothing frees a wedged body. A row in the pause menu, with a yes/no question, puts the player on the nearest ground they can walk on. Engine part: ask the navmesh for the nearest free standing place around the body, not the one it is wedged in (a few metres away, capsule tested for room); no navmesh: `PlayerMode::last_ground`, else the arrival spot (`mw_player_bevy/src/lib.rs`, `guard_fall` about :1188 does that for a fall: share it, do not copy). Works indoors. Not while dead or in a fight. Tests: a body wedged between two walls comes free; nobody lands in a wall, outside a closed room or on a roof.
+2. **Ground parallax as an options row.** `texture.parallax.enabled` is a live switch of the dev panel only (`mw_devtools_bevy/src/live_switches.rs`:92, `part_switches.rs`:88; its values are in `mw_assets/src/map_ab.rs`). Give it a player row like `terrain.blend.enabled` has: declared `Scope::Player`, live, kept after a restart, one source of truth with the dev panel. Say in the pull request whether it reaches the terrain's own material or only objects; the owner means the ground, so if the ground has a switch of its own, that one gets the row.
+3. **Terrain blending** has its row already (Options, Advanced, generated from `terrain.blend.enabled`). Check that it is easy to find: a plain Fluent label ("Blend objects into the ground") and help line for both, next to each other. The default stays off.
+Texts short and plain, no sales words.
+
+---
+
 # Lane `claude/lane-menu`
 Your order: `docs/briefs/lane-menu/ORDER.md` on the branch `claude/lane-menu`. If that file is gone, the lane is done: end at once.
 

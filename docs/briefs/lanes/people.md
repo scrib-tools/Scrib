@@ -1,3 +1,15 @@
+# AFTER V1 (2026-12-24, evening): trees that look the same near and far, and move
+`AFTER-V1.md` first. Branch for this: `claude/after-trees`, from `origin/main`. #24 (`claude/lane-people`) only gets repairs. "lane DONE" does not end the lane.
+**The owner looked at `level-forest` on 24 December: "yes it's very cool"**, and named these faults. The causes were read in the code, nothing was measured: check each.
+1. **First, small: the light through leaves is adjustable.** The green is too strong at times; the owner names subsurface scattering. `LEAF_DIFFUSE_TRANSMISSION` = 0.5 is a `const` in `mw_assets/src/lib.rs` (about :528). Make it a live tunable (0 to 1) for near trees, with a slider and an on/off row on the panel of `level-forest`. Keep today's value as default: the owner picks.
+2. **One look near and far.** Near trees use the game's material (`mw_exterior_bevy/src/tree_models.rs`): normal map, light through leaves. The far picture (`sf_bigworld_bevy/src/shaders/tree_impostor.wesl`) has colour, one normal, one roughness and no light through leaves. Make the same light model answer for both, from the same values, in the engine. A test on made-up trees compares the light of both for several sun directions.
+3. **A soft change** between them, no pop: the parked fade of BW-5. Read how shipped games do it (opened sources). Switch and distance on the panel.
+4. **Wind** in trunk, branches and leaves, near and far alike: `superfargoth/docs/specs/weather.md`, WD2 and WD3. The cloth lane writes the shared wind (`gaps.md`): read it, build no second one.
+5. **Rain**: leaves and bark take the wet layer that other surfaces have.
+All in `level-forest`, each with a switch, off in the game.
+
+---
+
 # Lane `claude/lane-people`
 Your order: `docs/briefs/lane-people/ORDER.md` on the branch `claude/lane-people`, with the rows below BEFORE what is left of it. If that file is gone and the rows below are done, end at once.
 

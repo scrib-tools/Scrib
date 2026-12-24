@@ -1,3 +1,17 @@
+# AFTER V1 (2026-12-24, evening): the setup screen again, from scratch
+`AFTER-V1.md` first. Branch for this: `claude/after-setup`, from `origin/main`; if the screen is not in `main` yet, merge `origin/night/batch12`. #27 (`claude/lane-life`) only gets repairs. "lane DONE" does not end the lane.
+**The owner, 24 December:** the screen of the first start "isn't good. Study how Longshot / Hookshot do it, or how Openmw's launcher do it (ok it's uglier but still). We should have an overview of everything, the bake thing by item etc. All the text currently written is also very "LLM" [...] Can restart from scratch". Decided before and still true: it lives inside the game, no separate program, no character making in it.
+1. **Look first.** Longshot and Hookshot are the PC versions of Ocarina of Time, each with its own launcher and settings. Open their repositories, releases and pictures, and OpenMW's launcher (`apps/launcher` in its source). What is on the first page, what one click does, how preparing the game's data is shown, how they word things. Sources linked.
+2. **The sheet and a clickable sketch** (`COMMON.md` 3): `docs/reviews/sheet-setup-2026-12-24.html`, self-contained, two or three layouts one can click through with made-up data, a recommendation, at most four questions. It must show:
+   - an overview of everything on one page: the game's folder, mods, graphics level, what is ready and what is not, and Play;
+   - the preparation item by item (textures, ground, walking tiles, shapes, map, trees...): state, size, time left, prepare again or later, for each and for all; what failed and why;
+   - the states: first time, a mod added, an item broken, everything ready.
+   The real steps are in `bevyrrowind/base/records/setup_steps.ron` and `mw_boot_bevy/src/setup_app.rs`.
+3. **Texts like a person wrote them.** Short labels, plain verbs, the fact and nothing around it. No "not X but Y", no three-part lists for rhythm, no reassurance, no sales words, no dashes, no sentence that explains what the button already says. Read every line aloud once and cut it. The same pass goes over the existing setup texts in `bevyrrowind/base/l10n/en/`.
+4. **Until the answer** build only what every layout needs: per-item state, size, time and "prepare this one", from the bake (`sf_bake`, `mw_boot_bevy/src/bake.rs`) to `sf_ui`'s setup data, without a screen. The screen of today stays until the owner approves the new one.
+
+---
+
 # Order for the cloud lane `claude/lane-life`
 
 **First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `mw_walkers_bevy`: the largest share of the fixed step (68 systems there, 41 in `Update`). People far away, asleep, sitting or standing still first. `moves::refresh` is already repaired on `night/batch6` (e2ff83565).
