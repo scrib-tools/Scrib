@@ -400,6 +400,16 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
     }
 }
 
+/// Run condition: the pointer is elsewhere (the hint tells what the right button does there).
+pub(crate) fn pointer_moved(pointers: Query<(), Changed<PointerLocation>>, scale: Option<Res<UiScale>>) -> bool {
+    !pointers.is_empty() || scale.is_some_and(|s| s.is_changed())
+}
+
+/// Run condition: a map learned which camera draws it. Until then a page's map cannot tell the window's pointer from its own.
+pub(crate) fn camera_found(maps: Query<(), (With<MapScreen>, Changed<ComputedUiTargetCamera>)>) -> bool {
+    !maps.is_empty()
+}
+
 /// Whether the pointer is on the picture this screen's camera draws: a map on a page in the world has the mouse only there, one
 /// on the window only while it is on no page.
 fn is_on(target: Option<&RenderTarget>, pointer: &Location) -> bool {
@@ -408,11 +418,6 @@ fn is_on(target: Option<&RenderTarget>, pointer: &Location) -> bool {
         (Some(RenderTarget::Image(_)), _) | (_, NormalizedRenderTarget::Image(_)) => false,
         _ => true,
     }
-}
-
-/// Run condition: the pointer is elsewhere (the hint tells what the right button does there).
-pub(crate) fn pointer_moved(pointers: Query<(), Changed<PointerLocation>>, scale: Option<Res<UiScale>>) -> bool {
-    !pointers.is_empty() || scale.is_some_and(|s| s.is_changed())
 }
 
 #[allow(clippy::too_many_arguments, reason = "system parameters")]
@@ -445,6 +450,7 @@ pub(crate) fn map_screen_input(
         let target = camera.and_then(ComputedUiTargetCamera::get).and_then(|c| targets.get(c).ok());
         // A page's camera counts in `UiScale`d pixels as a window's does (`sf_ui_bevy::page`).
         let mouse = pointer.filter(|l| is_on(target, l)).map(|l| l.position / scale);
+        // A held-still pointer leaves the screen at rest.
         if screen.mouse != mouse {
             screen.mouse = mouse;
         }
