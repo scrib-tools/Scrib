@@ -138,6 +138,8 @@ sf_travel_bevy.workspace = true
 sf_ui_bevy.workspace = true
 sf_ui_screens.workspace = true
 tempfile.workspace = true
+# `tests/made_up_install.rs`: a content file and models written there.
+tes3 = { workspace = true, features = ["esp", "nif"] }
 # WA-11/WA-12's reachability tests (`src/waterline_reach_tests.rs`): the waterline drive and the lens over the real
 # coast; all four already in the graph through mw_environment_bevy (same entries, no new features).
 mw_water.workspace = true

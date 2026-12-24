@@ -447,3 +447,36 @@ fn the_precompile_switch_acts_through_the_reveal_check() {
     }
     assert!(frames(&mut app, 30) > 0, "the override stops the wait");
 }
+
+fn door_client(mut reveal: RevealCheck, at: Query<Entity, With<Camera>>, mut seen: ResMut<Statuses>) {
+    let status = reveal.step(RevealAsk { kind: "door", place: "x", focus: at.iter().next(), cells: true, gated: false, give_up: false, precompile: false });
+    seen.0.push(status);
+}
+
+/// BG-539: an app without a renderer compiles nothing, so what it shows is not waited for: the reveal opens once settled, not at its
+/// cap (10 s of game time, at every load and every door).
+#[test]
+fn without_a_renderer_a_reveal_does_not_wait_for_pipelines() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::mesh::MeshPlugin))
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .add_plugins(crate::WorldStreamingPlugin {
+            config: crate::StreamingConfig { pipeline_compile_threads: Some(0), ..crate::StreamingConfig::default() },
+        })
+        .init_resource::<Statuses>()
+        .add_systems(Update, door_client);
+    app.finish();
+    app.cleanup();
+    let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(Cuboid::default());
+    let material = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+    app.world_mut().spawn((Camera::default(), GlobalTransform::default()));
+    app.world_mut().spawn((Mesh3d(mesh), MeshMaterial3d(material), GlobalTransform::default(), InheritedVisibility::VISIBLE));
+    for _ in 0..SETTLE_FRAMES + 2 {
+        app.update();
+    }
+    assert!(app.world().resource::<ResidentWarmup>().requested() > 0, "the shown mesh was asked for");
+    assert!(app.world().resource::<Statuses>().0.iter().any(|s| s.open), "and nothing waits for it");
+    let last = app.world().resource::<RevealGate>().last_reveal().expect("a reveal").clone();
+    assert_eq!(last.capped, None);
+}

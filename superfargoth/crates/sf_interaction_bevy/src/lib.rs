@@ -1046,13 +1046,24 @@ impl Plugin for InteractionPlugin {
             .init_resource::<DoorSweeps>()
             .add_message::<DoorMoved>()
             .add_message::<DoorRest>()
-            .add_systems(FixedUpdate, (sync_params, step, door::register, light::register, destroy::register).chain().in_set(InteractionSystems::Apply))
+            .add_systems(
+                FixedUpdate,
+                (
+                    sync_params,
+                    step,
+                    // The three registers start only when something came, went, moved or is put at rest.
+                    (door::register, light::register, destroy::register).chain().run_if(any_registered),
+                )
+                    .chain()
+                    .in_set(InteractionSystems::Apply),
+            )
+            .configure_sets(FixedUpdate, door::DoorsRun.run_if(door::any_at_work))
             .configure_sets(
                 FixedUpdate,
                 (DoorSystems::Plan, DoorSystems::Commit).chain().after(InteractionSystems::Apply),
             )
-            .add_systems(FixedUpdate, door::plan.in_set(DoorSystems::Plan))
-            .add_systems(FixedUpdate, door::commit.in_set(DoorSystems::Commit))
+            .add_systems(FixedUpdate, door::plan.in_set(DoorSystems::Plan).in_set(door::DoorsRun))
+            .add_systems(FixedUpdate, door::commit.in_set(DoorSystems::Commit).in_set(door::DoorsRun))
             .configure_sets(FixedUpdate, FocusOwnedSystems.in_set(InteractionSystems::Focus))
             .add_systems(FixedUpdate, focus::focus.in_set(InteractionSystems::Focus).after(FocusOwnedSystems))
             .add_systems(FixedUpdate, activate::activate.in_set(InteractionSystems::Activate))
@@ -1234,6 +1245,17 @@ fn bind_debris(app: &mut App) {
     furniture::build(app);
     #[cfg(feature = "physics")]
     home::build(app);
+}
+
+/// Run condition of the registers: an index change or a rest state none of them has read.
+fn any_registered(
+    mut changes: MessageReader<IndexChange>,
+    mut doors: MessageReader<DoorRest>,
+    mut lights: MessageReader<LightRest>,
+    mut breaks: MessageReader<DestructRest>,
+) -> bool {
+    // All four are read to their end, so that none asks twice.
+    changes.read().count() + doors.read().count() + lights.read().count() + breaks.read().count() > 0
 }
 
 /// The settings with `tick_hz` from the fixed timestep (the settings' own without one).

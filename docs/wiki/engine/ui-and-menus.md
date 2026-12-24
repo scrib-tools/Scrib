@@ -44,12 +44,14 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
-- **A closed screen runs nothing**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!`; its systems go `.in_set(Open::<Row>)`, one
-  condition per screen (22 a frame). A message a screen's input reads goes into `Arrived`, or the opened screen answers to the press
-  that opened it. The HUD's parts run on a change of what they show.
+- **A closed screen runs nothing, an open one nobody touches neither**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!` (component, its
+  `*Parts`, own causes). Its systems go `.in_set(New::<Row>)` (makes nodes: the screen came), `Told` (input: a message in `Arrived` came) or `Moved`
+  (draws: the component, words, colours, keys, focus or stack changed, and one frame more). Whatever else a system reads is a cause in the row:
+  time while it runs, `laid_out` for computed sizes, `key_pressed` for glyphs. A draw system that borrows its screen mutably each run stays awake.
+  A loading bar without a known progress runs each frame. `tests_idle.rs` `ROWS` opens every screen: a new one gets a line. The HUD's parts run on a change.
 - **The UI at rest starts one system** of `sf_ui_bevy`, `track_input_mode`, and none of `sf_ui_css` (`sf_ui_css/src/rest.rs`). There `styles_moved` also holds
   back the nine sets of `bevy_flair` that work on marked nodes; its first three, which look for what changed, run every frame.
-  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
+  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
   A new system there gets one too, or `tests_idle.rs` `at_rest_no_system_starts` names it.
 - **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
   Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
@@ -145,7 +147,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   a source whose words can change must raise that number (`Rpg` does where `dialogue/words.rs` and `services::sync_clock` replace its words and calendar).
 - **The journal in the hands** (`journal.hand.enabled`, live, off; `mw_rpg_bevy/src/dialogue/journal_open.rs` `toggle`): J and the pause menu's Journal put
   `JournalUi::book` on the page record `journal` (`object_use.ron`, use `book.hold_open`), screen `journal_page`: time runs on. Free camera, no body, or hands that can't
-  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest asked for then is dismissed (`mw_crime_bevy/src/arrest.rs` `arrest_talks`). Nobody has seen it yet (2026-12-24).
+  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest puts what is in the hands away and talks (`talk_requests.rs` `talk_on_request`; under the window it is dismissed). Nobody has seen it yet (2026-12-24).
+- **A book or note of the world in the hands** (`reading.hand.enabled`, live, off; `mw_rpg_bevy/src/reading.rs` `open_text`): `RichReader::filling`
+  (`sf_ui_bevy/src/reader.rs`: as large as its node, own part names `sf-reader-leaf`, `-foot`) on the page record `book` or `note`, screen `reading_page`: time
+  runs on. The copy is not drawn meanwhile (`Lifted`, given back when the screen goes). From the bag or without free hands: the window. Nobody has seen it yet (2026-12-24).
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and

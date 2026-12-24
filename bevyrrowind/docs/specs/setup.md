@@ -13,7 +13,8 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 2. One bar, the step in plain words, the time left, computed from what was done and how long it took. No text names a number of minutes.
 3. A failure says what failed and offers another try; what is finished stays. When the data is usable all the same, the game can start.
 4. Stopping or closing is safe at any moment: products are written whole or not at all, and the next start finds the finished ones.
-5. Nothing changed: straight to the menu. A mod added or removed (another profile fingerprint): the same screen, only what changed is
+5. Nothing changed: straight to the menu. Changed content whose older data the game can run with: also straight to the menu (since 2026-12-24, BG-546: the
+   fingerprint counts the game's own files, so every update stopped the player). When a mod alone can be told apart from an update, a mod added or removed gets the same screen, only what changed is
    made; the older data can be used as it is. Main menu, Options, Gameplay: "Prepare the world again" (`mw_exterior_bevy` `prepare_again.rs`): the game ends and starts
    again with `--setup again`. Not in the pause menu, nor in a run with a command. A product whose file is damaged in place is not noticed
    (`sf_bake` looks for the file, not at its content), so the words promise only what is missing or made from other files.

@@ -1532,6 +1532,11 @@ type RowWidgets<'w, 's> = (
     Query<'w, 's, Has<Checked>, With<Checkbox>>,
 );
 
+/// Run condition: a setting changed, or one is on trial (its seconds show).
+pub(crate) fn store_moves(store: Option<Res<UiSettingsStore>>) -> bool {
+    store.is_some_and(|s| s.is_changed() || s.0.trial_left().is_some())
+}
+
 /// Model and page → tabs, rows (keyed by setting key), values, and focus. Writes only what
 /// changed.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
@@ -1702,8 +1707,8 @@ pub(crate) fn sync_options(
         }
 
         let left = store.as_ref().and_then(|s| s.0.trial_left());
-        if left.is_some() || screen.asking.is_some() {
-            screen.follow_trial(left);
+        if (left.is_some() || screen.asking.is_some()) && screen.bypass_change_detection().follow_trial(left) {
+            screen.set_changed();
         }
         // Focus: a stop of the current page, else its home.
         if !screen.stops().contains(&screen.focus) {
