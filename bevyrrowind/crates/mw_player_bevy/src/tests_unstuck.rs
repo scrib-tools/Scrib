@@ -221,7 +221,7 @@ fn an_arrival_spot_that_is_not_loaded_still_counts() {
     place.came_in(far);
     assert_eq!(place.press(), None, "no ground there, and none to come");
     let known = tests::knows_the_cell_of(&WorldspaceId::new("test"), pos(far + MIDDLE));
-    place.app.insert_resource(known).init_resource::<sf_physics_bevy::PhysicsStreaming>();
+    place.app.insert_resource(known).init_resource::<PhysicsStreaming>();
     assert!(place.press().is_some_and(|t| (t - far).length() < 1e-2), "{}", place.at());
 }
 
@@ -243,7 +243,7 @@ fn the_fall_is_forgotten() {
 fn a_seated_body_stays() {
     let mut place = Place::new(&[FLOOR], Vec3::ZERO, MIDDLE, None);
     place.state().state.seat = Some(sf_action::SeatState {
-        target: TargetId(1),
+        target: sf_action::TargetId(1),
         slot: 0,
         back: sf_anim::RootPose::IDENTITY,
         yaw: 0.0,
