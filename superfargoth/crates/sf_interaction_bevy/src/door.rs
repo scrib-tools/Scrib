@@ -38,8 +38,11 @@
 //!   its claims) stay put.
 //!
 //! Plan and Commit step by one fixed tick (`1 / tick_hz` s, `interact.door.swing_s` closed to open).
+//!
+//! At rest none of it starts: the systems in [`DoorsRun`] wait for [`any_at_work`], and Plan looks only at the doors
+//! that move or wait to close ([`Doors::settle`]), never at every door.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -79,34 +82,50 @@ impl Door {
 
 /// The resident swing doors, by placement.
 #[derive(Resource, Clone, Debug, Default)]
-pub struct Doors(BTreeMap<PlacementId, Door>);
+pub struct Doors {
+    all: BTreeMap<PlacementId, Door>,
+    /// Those that move or wait to close behind their user: what a tick has to look at.
+    awake: BTreeSet<PlacementId>,
+}
 
 impl Doors {
     #[must_use]
     pub fn get(&self, placement: PlacementId) -> Option<&Door> {
-        self.0.get(&placement)
+        self.all.get(&placement)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (PlacementId, &Door)> {
-        self.0.iter().map(|(p, d)| (*p, d))
+        self.all.iter().map(|(p, d)| (*p, d))
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.all.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.all.is_empty()
     }
 
-    pub(crate) fn get_mut(&mut self, placement: PlacementId) -> Option<&mut Door> {
-        self.0.get_mut(&placement)
+    /// Whether a door moves or waits to close.
+    #[must_use]
+    pub(crate) fn any_awake(&self) -> bool {
+        !self.awake.is_empty()
     }
 
-    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (PlacementId, &mut Door)> {
-        self.0.iter_mut().map(|(p, d)| (*p, d))
+    /// Lists the door among the awake ones or takes it off, by its state: called after every change of a state.
+    fn settle(&mut self, placement: PlacementId) {
+        if self.all.get(&placement).is_some_and(|d| d.state.is_moving() || d.state.close_at.is_some()) {
+            self.awake.insert(placement);
+        } else {
+            self.awake.remove(&placement);
+        }
+    }
+
+    fn drop_door(&mut self, placement: PlacementId) -> bool {
+        self.awake.remove(&placement);
+        self.all.remove(&placement).is_some()
     }
 }
 
@@ -194,29 +213,29 @@ pub(crate) fn register(
         match change {
             IndexChange::Insert { placement, def, object, .. } => {
                 let Some((_, slot, _)) = def.door() else {
-                    if doors.0.remove(placement).is_some() {
+                    if doors.drop_door(*placement) {
                         tags.remove(*placement, DOOR_OPEN);
                     }
                     continue;
                 };
                 let doorway = slot.local.translation;
-                let state = doors.0.get(placement).map_or_else(DoorState::default, |d| d.state);
-                doors.0.insert(*placement, Door { def: Arc::clone(def), object: *object, doorway, state });
+                let state = doors.all.get(placement).map_or_else(DoorState::default, |d| d.state);
+                doors.all.insert(*placement, Door { def: Arc::clone(def), object: *object, doorway, state });
             }
             IndexChange::Move { placement, object } => {
-                if let Some(door) = doors.0.get_mut(placement) {
+                if let Some(door) = doors.all.get_mut(placement) {
                     door.object = *object;
                 }
             }
             IndexChange::Remove { placement, .. } => {
-                if doors.0.remove(placement).is_some() {
+                if doors.drop_door(*placement) {
                     tags.remove(*placement, DOOR_OPEN);
                 }
             }
         }
     }
     for rest in rests.read() {
-        let Some(door) = doors.0.get_mut(&rest.placement) else { continue };
+        let Some(door) = doors.all.get_mut(&rest.placement) else { continue };
         let sign = if rest.sign < 0 { -1 } else { 1 };
         door.state = DoorState::resting(rest.open, sign);
         if rest.open {
@@ -225,6 +244,7 @@ pub(crate) fn register(
             tags.remove(rest.placement, DOOR_OPEN);
         }
         moved.write(DoorMoved { placement: rest.placement, leaf: door.leaf(), snap: true });
+        doors.settle(rest.placement);
     }
 }
 
@@ -250,7 +270,7 @@ pub(crate) fn door_default(
 ) {
     for a in approved.read() {
         let placement = PlacementId(a.activation.target.0);
-        let Some(door) = doors.0.get_mut(&placement) else { continue };
+        let Some(door) = doors.all.get_mut(&placement) else { continue };
         if !verb_acts(a.verb, door.state.open) {
             continue;
         }
@@ -260,6 +280,7 @@ pub(crate) fn door_default(
             (u.user, at)
         });
         let changed = door.state.toggle(placement, door_def, door.doorway, user, tick.0);
+        doors.settle(placement);
         if changed.open {
             tags.insert(placement, DOOR_OPEN);
         } else {
@@ -272,6 +293,30 @@ pub(crate) fn door_default(
 /// One fixed tick's step in seconds and the swing time, from the effective params.
 fn swing_step(params: &InteractParams) -> (f32, f32) {
     (1.0 / params.tick_hz, params.door_swing_s)
+}
+
+/// The systems that only work while a door does: Plan, the blocker test, Commit and the bodies' move.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct DoorsRun;
+
+/// Run condition of [`DoorsRun`]: a door moves or waits to close, someone left a slot, a leaf jumped to a rest state, or
+/// the last sweeps are still to be cleared.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn any_at_work(
+    doors: Res<Doors>,
+    sweeps: Res<DoorSweeps>,
+    mut claims: MessageReader<ClaimChanged>,
+    mut moved: MessageReader<DoorMoved>,
+) -> bool {
+    // Both are read to their end, so that none asks twice.
+    let left = claims.read().filter(|c| lets_go(c.0.kind)).count();
+    let jumped = moved.read().count();
+    left + jumped > 0 || doors.any_awake() || !sweeps.0.is_empty()
+}
+
+/// Whether a claim's event ends it.
+fn lets_go(kind: EventKind) -> bool {
+    matches!(kind, EventKind::Released | EventKind::Invalidated(_))
 }
 
 /// Close-behind, then this tick's sweeps (module docs, Plan).
@@ -291,18 +336,21 @@ pub(crate) fn plan(
     let close_behind_ticks = params.door_close_behind_ticks();
 
     for ClaimChanged(event) in claims.read() {
-        if !matches!(event.kind, EventKind::Released | EventKind::Invalidated(_)) {
+        if !lets_go(event.kind) {
             continue;
         }
-        let Some(door) = doors.get_mut(event.slot.placement) else { continue };
+        let Some(door) = doors.all.get_mut(&event.slot.placement) else { continue };
         let Some((slot, _, door_def)) = door.def.door() else { continue };
         if slot == event.slot.slot {
             door.state.released(event.user, door_def, tick.0, close_behind_ticks);
+            doors.settle(event.slot.placement);
         }
     }
 
     sweeps.0.clear();
-    for (placement, door) in doors.iter_mut() {
+    let awake: Vec<PlacementId> = doors.awake.iter().copied().collect();
+    for placement in awake {
+        let Some(door) = doors.all.get_mut(&placement) else { continue };
         let Some((_, _, door_def)) = door.def.door() else { continue };
         if let Some(changed) = door.state.poll(placement, door_def, door.doorway, tick.0) {
             tags.remove(placement, DOOR_OPEN);
@@ -312,6 +360,7 @@ pub(crate) fn plan(
             let next = door.state.stepped(dt, swing_s).leaf(door_def, &door.object);
             sweeps.0.insert(placement, DoorSweep { next, blocked: false });
         }
+        doors.settle(placement);
     }
 }
 
@@ -329,9 +378,10 @@ pub(crate) fn commit(
         if sweep.blocked {
             continue;
         }
-        let Some(door) = doors.get_mut(placement) else { continue };
+        let Some(door) = doors.all.get_mut(&placement) else { continue };
         let Some((_, _, door_def)) = door.def.door() else { continue };
         door.state = door.state.stepped(dt, swing_s);
         out.write(DoorMoved { placement, leaf: door.state.leaf(door_def, &door.object), snap: false });
+        doors.settle(placement);
     }
 }

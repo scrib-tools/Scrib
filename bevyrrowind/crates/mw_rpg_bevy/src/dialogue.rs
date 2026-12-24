@@ -1062,6 +1062,12 @@ impl Rpg {
         self.content.player = ActorFacts { cell, ..player_facts(&self.content.records, identity) };
     }
 
+    /// The player as the talk's words and conditions read them.
+    #[cfg(test)]
+    pub(crate) fn player(&self) -> &ActorFacts {
+        &self.content.player
+    }
+
     /// Sets [`Rpg::player_cell`].
     pub fn set_player_cell(&mut self, name: &str) {
         name.clone_into(&mut self.content.player.cell);
@@ -1652,6 +1658,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     journal_open::add(app);
     words::add(app);
     register_tunables(app);
+    rest_letter_keys(app);
     app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
@@ -1667,7 +1674,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             Update,
             (
                 track_actors,
-                dev_give_ring,
+                dev_give_ring.in_set(mw_actors_bevy::actors::DevLetterKeys),
                 talk_on_activate.after(ActivationSystems::Default),
                 talk_requests::talk_on_request,
                 talk_requests::greet_for_scripts,
@@ -1902,7 +1909,7 @@ fn track_actors(
 /// A menu (dialogue, journal) or a modal (a message box with buttons) is open: the UI has the
 /// pointer, the player's controls pause and the cursor shows (BG-46: a message box alone, with
 /// no menu under it, left the cursor grabbed and hidden).
-fn menu_open(stack: &ScreenStackRes) -> bool {
+pub(crate) fn menu_open(stack: &ScreenStackRes) -> bool {
     stack.0.top(Layer::Menu).is_some() || stack.0.top(Layer::Modal).is_some()
 }
 
@@ -1916,6 +1923,11 @@ pub fn menu_is_open(world: &World) -> bool {
 #[allow(clippy::needless_pass_by_value)] // system parameter
 pub fn menu_has_keyboard(stack: Option<Res<ScreenStackRes>>) -> bool {
     stack.is_some_and(|s| menu_open(&s))
+}
+
+/// The developer's letter keys rest while a menu has the keyboard: a typed name is no command (BG-486).
+pub(crate) fn rest_letter_keys(app: &mut App) {
+    app.configure_sets(Update, mw_actors_bevy::actors::DevLetterKeys.run_if(not(menu_has_keyboard)));
 }
 
 fn shift(keys: &ButtonInput<KeyCode>) -> bool {

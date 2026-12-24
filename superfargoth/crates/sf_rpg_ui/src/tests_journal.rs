@@ -95,6 +95,37 @@ fn paginator(height: f32) -> LinePaginator<FixedWidthMeasure> {
     )
 }
 
+/// Lines of 1.3, every block's height rounded up as a renderer does.
+struct RoundedMeasure(FixedWidthMeasure);
+
+impl TextMeasure for RoundedMeasure {
+    fn lines(&self, text: &str, style: BlockStyle) -> Vec<std::ops::Range<usize>> {
+        self.0.lines(text, style)
+    }
+
+    fn line_height(&self, _: BlockStyle) -> f32 {
+        1.3
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn height(&self, lines: usize, style: BlockStyle) -> f32 {
+        (lines as f32 * self.line_height(style)).ceil()
+    }
+}
+
+/// Five blocks of one line are 6.5 high by their lines, and 10 as drawn: a page of 7 has room for three.
+#[test]
+fn a_page_holds_no_more_than_its_blocks_take_when_drawn() {
+    let blocks: Vec<Block> = (0..5).map(|i| Block::new(BlockKey::Entry(i), BlockStyle::Body, body(1))).collect();
+    let metrics = PageMetrics { height: 7.0, ..PageMetrics::default() };
+    let pages = LinePaginator::new(RoundedMeasure(FixedWidthMeasure { columns: 10 }), metrics).paginate(&blocks);
+    assert_eq!(pages.iter().map(|p| p.slices.len()).collect::<Vec<_>>(), [3, 2]);
+    // Of one block of eight lines, five are 6.5 and drawn 7: a page of 6.6 takes four.
+    let pages = LinePaginator::new(RoundedMeasure(FixedWidthMeasure { columns: 10 }), PageMetrics { height: 6.6, ..metrics }).paginate(&[Block::new(BlockKey::Entry(0), BlockStyle::Body, body(8))]);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].slices[0].range.end, 44, "four lines of eleven letters");
+}
+
 fn texts<'a>(text: &'a str, ranges: &[std::ops::Range<usize>]) -> Vec<&'a str> {
     ranges.iter().map(|r| &text[r.clone()]).collect()
 }

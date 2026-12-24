@@ -759,7 +759,8 @@ pub(crate) fn sync_trade(
     let colors = &*colors;
     let service = &*service;
     for (root_entity, root, mut screen, mut parts) in &mut screens {
-        let screen = &mut *screen;
+        // The focus and the toast are taken and drawn right here: no change that anyone waits for.
+        let screen = screen.bypass_change_detection();
         let parts = &mut *parts;
         let view = &mut screen.view;
         settle_focus(view);
@@ -1107,6 +1108,11 @@ fn send(out: &mut MessageWriter<ServiceScreenEvent>, screen: Entity, request: Se
         screen,
         intent: ServiceIntent::Request(request),
     });
+}
+
+/// Run condition: a trade closed (by a click, too) and its screen did not yet.
+pub(crate) fn closes(screens: Query<&TradeScreen>) -> bool {
+    screens.iter().any(|s| s.view.is_closed() && !s.close_sent)
 }
 
 /// Directions, pane switch, count, accept, reset, back; closes the screen once the view is

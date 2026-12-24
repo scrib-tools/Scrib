@@ -131,3 +131,8 @@ text, buttons, index)], kept: [(asker, text, buttons)] }` (`mw_saves_bevy/src/qu
 - Open, for `docs/bugs.md`: a placed item whose script asks and lets itself be taken in the same run hands its variables to the carried stack but not its
   question, so the stack waits for ever (`item_memory.rs`; whether a real script does so is not known). An older build keeps `mw/questions` unread and hands it
   on, so an old question can return after going back to it. A tick after the world was left could still pose a question over the main menu (suspected).
+
+## Before `Cast` or another missing call is bound (review of d8f42fb39, confirmed in code, not run)
+Kept questions are all asked at once in the first tick of the build that runs their scripts, wherever the player stands, also those of
+scripts that ask on each use and need no second asking (several shrines). Do in `GlobalScripts::tick` at `ask_kept`, no change to the save:
+ask only while the asker is live in the script region, and not for a script that asks on use (`OnActivate`).

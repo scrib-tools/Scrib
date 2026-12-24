@@ -44,6 +44,7 @@ const KNOWN: &[Known] = &[
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
     ("sheet", "sf-sheet-detail", 125, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
+    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left on the smallest screen.
@@ -65,6 +66,7 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
     ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
+    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
@@ -73,8 +75,6 @@ const RESIZED: &[KnownResized] = &[
     ("carry", "sf-carry-facts", 150, 150, Long), // vh screen: its box is a share of the screen, the words are not
     ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
     ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
-    ("journal", "sf-journal-block", 150, 150, Everyday), // the page is art of a fixed size
-    ("journal", "sf-journal-block", 150, 150, Long), // the page is art of a fixed size
     ("main menu classic", "sf-main-menu-title", 150, 150, Long), // pushed out by the entries below it
     ("main menu modern", "sf-main-menu-detail", 150, 100, Long), // vh screen: six long entries are higher than the screen
     ("main menu modern", "sf-main-menu-entry", 150, 100, Long), // as the line above
@@ -89,11 +89,7 @@ const RESIZED: &[KnownResized] = &[
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
     ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
-    ("hud edit", "sf-hud-edit-button", 150, 100, Everyday), // the buttons take a second line on 1200 px; whole at 100 %
-    ("hud edit", "sf-hud-edit-button", 150, 100, Long), // the buttons take a second line on 1200 px; whole at 100 %
     ("main menu classic", "sf-main-menu-entry", 150, 150, Long), // long entries on 1200x675 px; whole at 100 %
-    ("options", "sf-options-more", 150, 100, Everyday), // the arrow after a value hangs out of its row; whole at 100 %
-    ("options", "sf-options-more", 150, 100, Long), // the arrow after a value hangs out of its row; whole at 100 %
 ];
 
 static RECORDS: LazyLock<RecordDb> = LazyLock::new(mw_mods::base_record_db);
