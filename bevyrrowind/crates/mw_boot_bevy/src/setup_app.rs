@@ -101,9 +101,17 @@ fn under(app: &mut App, plugin: impl Plugin, strings: UiLocalizer, own: &[Overri
 /// The mods of the page: those of `selection`'s user folder, in its profile. None: there is no user folder.
 fn mod_host(selection: Selection, no_game: String) -> Option<StartModHost> {
     let user = mw_mods::UserDirs::detect(selection.user_data.as_deref())?;
-    let read = move |folders: &Folders| {
+    let install = move |folders: &Folders| {
         let folder = folders.get(FOLDER_STEP).ok_or_else(|| no_game.clone())?;
-        let install = MorrowindInstall::open(folder).map_err(|e| e.to_string())?;
+        MorrowindInstall::open(folder).map_err(|e| e.to_string())
+    };
+    let (game, into) = (install.clone(), user.mods());
+    let add = move |folders: &Folders, folder: &Path| {
+        let adapter = mw_mods::MwAdapter::new(game(folders)?, Vec::new());
+        sf_mods::add_mods(folder, &into, &[&adapter]).map_err(|e| e.to_string())
+    };
+    let read = move |folders: &Folders| {
+        let install = install(folders)?;
         let read = mods::open_as(&selection, &install, false).map_err(|e| e.to_string())?;
         Ok((read.repo, read.profile))
     };
@@ -113,6 +121,7 @@ fn mod_host(selection: Selection, no_game: String) -> Option<StartModHost> {
         profiles: user.profiles(),
         fixed: vec![mw_mods::builtin_id(), mw_mods::data_id(), mw_mods::weather_id(), game_file],
         read: Arc::new(read),
+        add: Arc::new(add),
         show: Some(Arc::new(show)),
     })
 }

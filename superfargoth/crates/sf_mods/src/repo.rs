@@ -34,7 +34,9 @@ impl ModRepository {
 
     /// Discovers every mod: first the adapters' synthesized mods (in adapter
     /// order), then each folder with a `mod.toml` under `mod_dirs` (in the
-    /// given order, folders sorted by name). A missing mods directory is empty.
+    /// given order, folders sorted by name), then the folders without one
+    /// ([`ContentAdapter::folder_mods`]), so these never take an id from a mod
+    /// that declares it. A missing mods directory is empty.
     pub fn scan(mod_dirs: &[PathBuf], adapters: &[&dyn ContentAdapter]) -> Self {
         let start = Instant::now();
         let mut repo = Self::new();
@@ -47,17 +49,50 @@ impl ModRepository {
                 repo.add(manifest);
             }
         }
+        let mut bare = Vec::new();
         for dir in mod_dirs {
             let Ok(entries) = std::fs::read_dir(dir) else { continue };
             let mut folders: Vec<PathBuf> =
                 entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
             folders.sort();
             for folder in folders {
-                repo.add_folder(&folder);
+                if folder.join(MANIFEST_FILE).is_file() {
+                    repo.add_folder(&folder);
+                } else {
+                    bare.push(folder);
+                }
             }
+        }
+        for folder in bare {
+            repo.add_bare_folder(&folder, adapters);
         }
         repo.scan_time = start.elapsed();
         repo
+    }
+
+    /// Adds what the adapters see in a folder without a `mod.toml`. A mod whose id is taken is reported and left out, with those of
+    /// the folder that need it.
+    fn add_bare_folder(&mut self, folder: &Path, adapters: &[&dyn ContentAdapter]) {
+        let Some((mods, issues)) = bare_folder(folder, adapters) else {
+            self.issues.push(ModIssue::new(None, IssueKind::NoManifest { path: folder.to_path_buf() }));
+            return;
+        };
+        let mut out: Vec<ModId> = Vec::new();
+        for manifest in mods {
+            let id = manifest.id.clone();
+            let taken = self.by_id.contains_key(&id);
+            let lost = manifest.dependencies.keys().any(|d| out.contains(d));
+            if taken || !lost {
+                self.add(manifest);
+            }
+            if taken || lost {
+                out.push(id);
+            } else if issues.iter().any(|i| i.mod_id.as_ref() == Some(&id) && i.severity() == crate::Severity::Error) {
+                self.invalid.insert(id);
+            }
+        }
+        // What is wrong with one left out must not stand on the mod that has the id.
+        self.issues.extend(issues.into_iter().filter(|i| i.mod_id.as_ref().is_none_or(|id| !out.contains(id))));
     }
 
     /// Loads and adds the mod in `folder`.
@@ -192,11 +227,27 @@ impl ModRepository {
     }
 }
 
+/// The mods the first adapter that knows this kind of folder sees in it, and what is wrong with them.
+fn bare_folder(folder: &Path, adapters: &[&dyn ContentAdapter]) -> Option<(Vec<ModManifest>, Vec<ModIssue>)> {
+    adapters.iter().find_map(|adapter| {
+        let mut issues = Vec::new();
+        let mut mods = adapter.folder_mods(folder, &mut issues);
+        mods.iter_mut().for_each(|m| m.adapter = Some(adapter.name().to_owned()));
+        (!mods.is_empty()).then_some((mods, issues))
+    })
+}
+
+/// Whether `folder` holds a mod: a `mod.toml`, or what one of the `adapters` knows.
+#[must_use]
+pub fn is_mod(folder: &Path, adapters: &[&dyn ContentAdapter]) -> bool {
+    folder.join(MANIFEST_FILE).is_file() || bare_folder(folder, adapters).is_some()
+}
+
 /// Where a mod came from, for reports.
 pub(crate) fn origin(manifest: &ModManifest) -> String {
     match (&manifest.adapter, &manifest.root) {
-        (Some(adapter), _) => format!("adapter:{adapter}"),
-        (None, Some(root)) => root.display().to_string(),
+        (_, Some(root)) => root.display().to_string(),
+        (Some(adapter), None) => format!("adapter:{adapter}"),
         (None, None) => "in memory".to_owned(),
     }
 }

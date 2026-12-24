@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use sf_vfs::VfsPath;
 
-use crate::repo::is_folder_mod;
-use crate::{MANIFEST_FILE, ModId, ModRepository, Profile, Severity, resolve_load_order};
+use crate::repo::is_mod;
+use crate::{ContentAdapter, ModId, ModManifest, ModRepository, Profile, Severity, resolve_load_order};
 
 /// One mod of a [`ModList`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub struct ModRow {
     pub loses_to: Vec<ModId>,
     /// Why it cannot load, in the report's words.
     pub errors: Vec<String>,
-    /// Made by an adapter.
+    /// Made by an adapter of the game's own files.
     adapter: Option<String>,
 }
 
@@ -44,6 +44,13 @@ pub struct ModRow {
 pub struct ModChanges {
     pub added: Vec<ModId>,
     pub gone: Vec<ModId>,
+}
+
+/// Whether a mod nobody has decided about is on; none: it is no folder of the player's. A folder was put there to be used. One that needs
+/// another of the same folder is a choice in it, often an alternative to the next: the player makes it.
+fn new_is_on(repo: &ModRepository, manifest: &ModManifest) -> Option<bool> {
+    let root = manifest.root.as_ref()?;
+    Some(!manifest.dependencies.keys().any(|d| repo.get(d).is_some_and(|m| m.root.as_ref() == Some(root))))
 }
 
 /// Module docs.
@@ -66,11 +73,10 @@ impl ModList {
         let mut order = profile.enabled.clone();
         let known: BTreeSet<&ModId> = profile.known.iter().chain(&profile.enabled).collect();
         merge(&mut order, &profile.known);
-        list.fill(repo, &order, |id, folder| {
-            let on = profile.enabled.contains(id);
-            // The game's own files that no profile names are off on purpose; a folder in the mods folder was put there.
-            let new = folder && !known.contains(id);
-            (on || new, new)
+        list.fill(repo, &order, |id, fresh| {
+            // The game's own files that no profile names are off on purpose.
+            let new = fresh.is_some() && !known.contains(id);
+            (profile.enabled.contains(id) || (new && fresh == Some(true)), new)
         });
         list.saved = list.state();
         // A new one is on, and nobody has kept that yet.
@@ -80,13 +86,12 @@ impl ModList {
         list
     }
 
-    /// Rows for `order`, then those of `repo` it does not name.
-    fn fill(&mut self, repo: &ModRepository, order: &[ModId], state: impl Fn(&ModId, bool) -> (bool, bool)) {
+    /// Rows for `order`, then those of `repo` it does not name. `state` says of an id, with its [`new_is_on`], whether it is on and new.
+    fn fill(&mut self, repo: &ModRepository, order: &[ModId], state: impl Fn(&ModId, Option<bool>) -> (bool, bool)) {
         self.rows.clear();
         self.files.clear();
         for id in order {
-            let folder = repo.get(id).is_some_and(is_folder_mod);
-            let (on, new) = state(id, folder);
+            let (on, new) = state(id, repo.get(id).and_then(|m| new_is_on(repo, m)));
             if repo.get(id).is_some() || on {
                 let row = self.row(repo, id, on, new);
                 self.rows.push(row);
@@ -96,7 +101,7 @@ impl ModList {
             if self.rows.iter().any(|r| r.id == manifest.id) {
                 continue;
             }
-            let (on, new) = state(&manifest.id, is_folder_mod(manifest));
+            let (on, new) = state(&manifest.id, new_is_on(repo, manifest));
             let row = self.row(repo, &manifest.id, on, new);
             // One more of an adapter's comes behind its others, or before the first folder; a folder last.
             let beside = |r: &ModRow| !self.fixed.contains(&r.id) && r.adapter.is_some() && r.adapter == row.adapter;
@@ -129,7 +134,7 @@ impl ModList {
             refuses: Vec::new(),
             loses_to: Vec::new(),
             errors: errors.map(|i| i.kind.to_string()).collect(),
-            adapter: manifest.and_then(|m| m.adapter.clone()),
+            adapter: manifest.filter(|m| m.root.is_none()).and_then(|m| m.adapter.clone()),
         };
         self.files.insert(id.clone(), files);
         row
@@ -192,7 +197,9 @@ impl ModList {
     pub fn refresh(&mut self, repo: &ModRepository) -> ModChanges {
         let before = std::mem::take(&mut self.rows);
         let order: Vec<ModId> = before.iter().filter(|r| r.missing || repo.get(&r.id).is_some()).map(|r| r.id.clone()).collect();
-        self.fill(repo, &order, |id, folder| before.iter().find(|r| r.id == *id).map_or((folder, folder), |r| (r.on, r.new)));
+        self.fill(repo, &order, |id, fresh| {
+            before.iter().find(|r| r.id == *id).map_or((fresh == Some(true), fresh.is_some()), |r| (r.on, r.new))
+        });
         let ids = |rows: &[ModRow], other: &[ModRow]| {
             rows.iter().filter(|r| !other.iter().any(|o| o.id == r.id)).map(|r| r.id.clone()).collect::<Vec<_>>()
         };
@@ -229,19 +236,18 @@ pub struct AddedMods {
     pub there: Vec<String>,
 }
 
-/// Copies `folder` into `mods`: itself when it is a mod, else each mod directly in it. A mod arrives whole or not at all.
+/// Copies `folder` into `mods`: itself when it is a mod ([`is_mod`]), else each mod directly in it. A mod arrives whole or not at all.
 ///
 /// # Errors
 /// Something could not be read or written; the mods copied before it stay.
-pub fn add_mods(folder: &Path, mods: &Path) -> std::io::Result<AddedMods> {
+pub fn add_mods(folder: &Path, mods: &Path, adapters: &[&dyn ContentAdapter]) -> std::io::Result<AddedMods> {
     let folder = folder.canonicalize()?;
     std::fs::create_dir_all(mods)?;
     let mods = mods.canonicalize()?;
-    let is_mod = |dir: &Path| dir.join(MANIFEST_FILE).is_file();
-    let mut sources = if is_mod(&folder) {
+    let mut sources = if is_mod(&folder, adapters) {
         vec![folder]
     } else {
-        std::fs::read_dir(&folder)?.filter_map(Result::ok).map(|e| e.path()).filter(|p| is_mod(p)).collect()
+        std::fs::read_dir(&folder)?.filter_map(Result::ok).map(|e| e.path()).filter(|p| is_mod(p, adapters)).collect()
     };
     sources.sort();
     // Beside the mods folder, where no scan looks; what a copy that broke off left there goes first.

@@ -22,6 +22,9 @@
 //!   and before user mods, so record mods patch them; [`ensure_weather`] keeps
 //!   it in every profile.
 //!
+//! A folder in `<user data>/mods` without a `mod.toml` is read as the Morrowind mod it is ([`MwAdapter::folder_mods`], `folder.rs`): one
+//! mod per content file, since placement ids name a file by its record source; with several, or none, what they share is a mod too.
+//!
 //! Content files apply through [`mw_records::apply_plugin`], masters resolved
 //! through [`RecordCx::source_of`]. User mods live in `<user data>/mods`,
 //! profiles in `<user data>/profiles` ([`UserDirs`]); without a
@@ -31,7 +34,7 @@
 //! `[texture]` settings (textures-adapter.md §8) come from the user-side
 //! `<user data>/textures.toml` ([`UserDirs::textures`], [`MwAdapter::with_textures`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -47,8 +50,12 @@ use sf_mods::{
     RecordCx, RecordFileError, TextureSection, load_profile,
 };
 use sf_records::{RecordDb, SourceId};
-use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
-use tes3::esp::FileType;
+use sf_vfs::{DirSource, MemSource, SourceIndex, VfsPath, VfsSource};
+use tes3::esp::{FileType, TES3Object};
+
+mod folder;
+
+use folder::ModFolder;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
@@ -310,6 +317,10 @@ pub struct MwAdapter {
     plugins: Mutex<Vec<String>>,
     /// Applied content files and their warnings, in load order.
     content: Mutex<(Vec<ContentFile>, Vec<LoadWarning>)>,
+    /// What the mods of a folder load after ([`folder_after`]), found by `discover`.
+    after: Mutex<Vec<ModId>>,
+    /// The folders without a `mod.toml` that were read: the install's content files are never taken from one.
+    folders: Mutex<BTreeSet<PathBuf>>,
     /// Archives that failed to open (the mod loads without them).
     mount_warnings: Mutex<Vec<String>>,
     /// Those of them that could not be read this time ([`sf_mods::could_not_read`]).
@@ -329,6 +340,8 @@ impl MwAdapter {
             apply: true,
             plugins: Mutex::default(),
             content: Mutex::default(),
+            after: Mutex::default(),
+            folders: Mutex::default(),
             mount_warnings: Mutex::default(),
             unread: Mutex::default(),
             textures: BTreeMap::new(),
@@ -404,9 +417,14 @@ impl MwAdapter {
 
     fn open_archives(&self, manifest: &ModManifest) -> Vec<Arc<dyn VfsSource>> {
         let mut layers: Vec<Arc<dyn VfsSource>> = Vec::new();
-        for name in self.archives_of(manifest) {
-            let Some(path) = self.install.data_file(&name) else { continue }; // reported by discover
-            match BsaSource::open(&path) {
+        let data = folder_data(manifest);
+        let names = data.as_deref().map_or_else(|| self.archives_of(manifest), folder::archives);
+        for name in names {
+            let path = data.as_ref().map(|d| d.join(&name)).or_else(|| self.install.data_file(&name));
+            let Some(path) = path else { continue }; // reported by discover
+            // The bake knows the install's archives by their names: one of a folder has its mod's before it.
+            let label = if data.is_some() { format!("{}:{name}", manifest.id) } else { name.clone() };
+            match BsaSource::open(&path).map(|bsa| bsa.labelled(label)) {
                 Ok(bsa) => {
                     if bsa.skipped() > 0 {
                         self.warn_mount(format!("{name}: {} entries with unrepresentable names skipped", bsa.skipped()));
@@ -422,6 +440,25 @@ impl MwAdapter {
             }
         }
         layers
+    }
+
+    /// The bytes of a content file. A folder's is its own, and the install's is never one a folder has under the same name.
+    fn read_plugin(&self, cx: &RecordCx<'_>, file: &VfsPath) -> io::Result<Vec<u8>> {
+        if cx.manifest.adapter.is_none() {
+            return cx.files.read(file);
+        }
+        let folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+        let vfs = cx.files.vfs;
+        let fits = |s: &SourceIndex| {
+            let real = vfs.source(*s).real_path(file);
+            match &cx.manifest.root {
+                Some(root) => real.is_some_and(|r| r.starts_with(root)),
+                None => !real.is_some_and(|r| folders.iter().any(|f| r.starts_with(f))),
+            }
+        };
+        let source = cx.files.find(file).filter(fits).or_else(|| vfs.providers(file).iter().rev().copied().find(fits));
+        let source = source.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{file} not found")))?;
+        vfs.source(source).read(file)
     }
 
     /// One synthesized mod per content file in `Data Files` (headers only).
@@ -456,21 +493,7 @@ impl MwAdapter {
             };
             let mut manifest = ModManifest::synthesized(id, name.clone(), Version::new(0, 0, 0));
             manifest.description = format!("content file {name}");
-            for master in &masters {
-                match mod_id_for(master) {
-                    Ok(dep) => {
-                        manifest.dependencies.insert(dep, VersionReq::STAR);
-                    }
-                    Err(_) => issues.push(issue(format!("{name}: master {master:?} has no valid mod id"))),
-                }
-            }
-            for (file, after) in mw_records::KNOWN_ORDER {
-                if name.eq_ignore_ascii_case(file)
-                    && let Ok(after) = mod_id_for(after)
-                {
-                    manifest.load_after.push(after);
-                }
-            }
+            declare_order(&mut manifest, &masters, issues);
             manifest.content.records.push(name.clone());
             manifests.push(manifest);
             found.push(name);
@@ -478,6 +501,49 @@ impl MwAdapter {
         *self.plugins.lock().unwrap_or_else(PoisonError::into_inner) = found;
         manifests
     }
+}
+
+/// Puts the masters and [`mw_records::KNOWN_ORDER`] of the content file `manifest` is named after into it.
+fn declare_order(manifest: &mut ModManifest, masters: &[String], issues: &mut Vec<ModIssue>) {
+    let name = manifest.name.clone();
+    for master in masters {
+        match mod_id_for(master) {
+            Ok(dep) => {
+                manifest.dependencies.insert(dep, VersionReq::STAR);
+            }
+            Err(_) => {
+                let message = format!("{name}: master {master:?} has no valid mod id");
+                issues.push(ModIssue::new(None, IssueKind::Adapter { adapter: ADAPTER.into(), message }));
+            }
+        }
+    }
+    for (file, after) in mw_records::KNOWN_ORDER {
+        if name.eq_ignore_ascii_case(file)
+            && let Ok(after) = mod_id_for(after)
+        {
+            manifest.load_after.push(after);
+        }
+    }
+}
+
+/// What a mod of a folder loads after: the install's content files that need nothing beyond the install, and when that is all of them, its
+/// loose files and the weather too. One that needs more may need this very mod: then the player's order alone counts, never a cycle.
+fn folder_after(plugins: &[ModManifest]) -> Vec<ModId> {
+    let mut whole: HashSet<&ModId> = HashSet::new();
+    loop {
+        let before = whole.len();
+        whole.extend(plugins.iter().filter(|m| m.dependencies.keys().all(|d| whole.contains(d))).map(|m| &m.id).collect::<Vec<_>>());
+        if whole.len() == before {
+            break;
+        }
+    }
+    let own = if whole.len() == plugins.len() { vec![data_id(), weather_id()] } else { Vec::new() };
+    plugins.iter().map(|m| &m.id).filter(|id| whole.contains(id)).cloned().chain(own).collect()
+}
+
+/// The part of a folder's mod that is laid over `Data Files`; none: not such a mod, or one of several content files in it.
+fn folder_data(manifest: &ModManifest) -> Option<PathBuf> {
+    Some(manifest.root.as_ref()?.join(manifest.content.assets.first()?))
 }
 
 /// A content file's type and masters, reading only its header record.
@@ -512,6 +578,7 @@ impl ContentAdapter for MwAdapter {
         builtin.description = "the base content and the mw script runtime; mounted lowest".into();
         builtin.content.records = RECORD_FOLDERS.map(str::to_owned).to_vec();
         let plugins = self.discover_plugins(issues);
+        *self.after.lock().unwrap_or_else(PoisonError::into_inner) = folder_after(&plugins);
         let mut data = ModManifest::synthesized(data_id(), "Data Files (loose)", Version::new(0, 0, 0));
         data.description = "the install's loose Data Files, over its archives".into();
         data.load_after = plugins.iter().map(|m| m.id.clone()).collect();
@@ -541,7 +608,48 @@ impl ContentAdapter for MwAdapter {
         mods
     }
 
+    fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
+        let Some(found) = ModFolder::find(folder) else { return Vec::new() };
+        let shown = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let after = self.after.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let made = |name: &str, description: String| {
+            let mut manifest = ModManifest::synthesized(mod_id_for(name).ok()?, name, Version::new(0, 0, 0));
+            manifest.description = description;
+            manifest.root = Some(folder.to_path_buf());
+            manifest.load_after.clone_from(&after);
+            manifest.texture = self.textures.get(&manifest.id).cloned().unwrap_or_default();
+            Some(manifest)
+        };
+        let mut mods = Vec::new();
+        let shared = if found.plugins.len() == 1 { None } else { made(&shown, format!("files of {shown}")) };
+        for name in &found.plugins {
+            let Some(mut manifest) = made(name, format!("content file {name}")) else { continue };
+            match read_masters(&folder.join(&found.data).join(name)) {
+                Ok((_, masters)) => declare_order(&mut manifest, &masters, issues),
+                Err(e) => {
+                    let message = format!("{name}: unreadable header: {e}");
+                    issues.push(ModIssue::new(Some(&manifest.id), IssueKind::Adapter { adapter: ADAPTER.into(), message }));
+                }
+            }
+            manifest.content.records.push(name.clone());
+            match &shared {
+                Some(shared) => _ = manifest.dependencies.insert(shared.id.clone(), VersionReq::STAR),
+                None => manifest.content.assets.push(found.data.clone()),
+            }
+            mods.push(manifest);
+        }
+        if let Some(mut shared) = shared {
+            shared.content.assets.push(found.data);
+            mods.insert(0, shared);
+        }
+        self.folders.lock().unwrap_or_else(PoisonError::into_inner).insert(folder.to_path_buf());
+        mods
+    }
+
     fn mount(&self, manifest: &ModManifest) -> Result<Vec<Arc<dyn VfsSource>>, String> {
+        if manifest.root.is_some() {
+            return Ok(if folder_data(manifest).is_some() { self.open_archives(manifest) } else { Vec::new() });
+        }
         match manifest.id.as_str() {
             BUILTIN => Ok(self.base_layers()?.into_iter().chain(self.builtin.iter().cloned()).collect()),
             // The generated record file: a marker the pipeline hands back to `apply_records`.
@@ -659,7 +767,7 @@ impl ContentAdapter for MwAdapter {
         }
         let name = file.file_name().to_owned();
         let start = Instant::now();
-        let bytes = cx.files.read(file).map_err(|e| RecordFileError::read(&e))?;
+        let bytes = self.read_plugin(cx, file).map_err(|e| RecordFileError::read(&e))?;
         let read_time = start.elapsed();
         let start = Instant::now();
         let (plugin, damage) = mw_records::read_plugin(&bytes);
@@ -677,10 +785,18 @@ impl ContentAdapter for MwAdapter {
         // Slot keys and placement ids name the file by its record source (the mod id).
         let source_name = cx.db.source(cx.source).name.clone();
         let mut warnings = Vec::new();
+        let regions: HashSet<_> = plugin.objects.iter().filter_map(|o| if let TES3Object::Region(r) = o { Some(mw_weather::climate_id(&r.id)) } else { None }).collect();
         let start = Instant::now();
         mw_records::apply_plugin(cx.db, cx.source, &source_name, plugin, &master_sources, &mut warnings)
             .map_err(|e| RecordFileError::new(e.to_string()))?;
         let apply_time = start.elapsed();
+        // The weather was made before this one: the climates of its regions are made now, in its own place in the order.
+        if !regions.is_empty() && cx.manifest.adapter.is_some() && cx.source_of(&weather_id()).is_some() {
+            let climates = mw_weather::MwWeather::build(cx.db, self.install.ini.as_ref()).climates;
+            for (id, climate) in climates.into_iter().filter(|(id, _)| regions.contains(id)) {
+                cx.db.define(cx.source, id, climate).map_err(|e| RecordFileError::new(e.to_string()))?;
+            }
+        }
 
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for warning in &warnings {
@@ -716,6 +832,16 @@ impl ContentAdapter for MwAdapter {
             // Its records also read Morrowind.ini (the REGN side is in the plugins' stamps).
             let (size, mtime) = stat_bytes(&self.install.root.join("Morrowind.ini"));
             out.extend(format!("Morrowind.ini {size} {mtime}\n").into_bytes());
+            return out;
+        }
+        if manifest.root.is_some() {
+            // Its content files are among its loose files, which are stat-ed.
+            if let Some(dir) = folder_data(manifest) {
+                for name in folder::archives(&dir) {
+                    let (size, mtime) = stat_bytes(&dir.join(&name));
+                    out.extend(format!("{name} {size} {mtime}\n").into_bytes());
+                }
+            }
             return out;
         }
         for name in self.archives_of(manifest) {
@@ -779,3 +905,5 @@ impl Mods {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_folder;

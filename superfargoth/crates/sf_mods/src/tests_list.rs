@@ -208,14 +208,144 @@ fn mods_are_copied_in_whole_and_none_is_written_over() {
     // What a copy that broke off left.
     std::fs::create_dir_all(dir.path().join("mods.part/rest")).unwrap();
 
-    let one = add_mods(&from.join("a"), &mods).unwrap();
+    let one = add_mods(&from.join("a"), &mods, &[]).unwrap();
     assert_eq!(one, AddedMods { added: vec!["a".into()], there: vec![] });
     assert!(mods.join("a/assets/x.png").is_file() && !mods.join("a/rest").exists());
     std::fs::write(mods.join("a/kept"), "").unwrap();
 
-    let all = add_mods(&from, &mods).unwrap();
+    let all = add_mods(&from, &mods, &[]).unwrap();
     assert_eq!(all, AddedMods { added: vec!["b".into()], there: vec!["a".into()] });
     assert!(mods.join("a/kept").is_file());
     assert!(!dir.path().join("mods.part").exists());
-    assert_eq!(add_mods(&from.join("not-a-mod"), &mods).unwrap(), AddedMods::default());
+    assert_eq!(add_mods(&from.join("not-a-mod"), &mods, &[]).unwrap(), AddedMods::default());
+}
+
+/// A game whose mods were `.box` files and an `art` folder: a folder with one box is a mod, with more a mod each beside the art.
+struct Boxes;
+
+impl ContentAdapter for Boxes {
+    fn name(&self) -> &'static str {
+        "boxes"
+    }
+
+    fn discover(&self, _: &mut Vec<ModIssue>) -> Vec<ModManifest> {
+        vec![ModManifest::synthesized(id("old.box"), "old", semver::Version::new(1, 0, 0))]
+    }
+
+    fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
+        let Ok(files) = std::fs::read_dir(folder) else { return Vec::new() };
+        let mut boxes: Vec<String> = files.filter_map(|f| f.unwrap().file_name().into_string().ok()).filter(|f| f.ends_with(".box")).collect();
+        boxes.sort();
+        if boxes.is_empty() && !folder.join("art").is_dir() {
+            return Vec::new();
+        }
+        let made = |name: &str, assets: bool| {
+            let mut m = ModManifest::synthesized(id(name), name, semver::Version::new(1, 0, 0));
+            m.root = Some(folder.to_path_buf());
+            m.content.assets = if assets { vec!["".into()] } else { Vec::new() };
+            m
+        };
+        for name in &boxes {
+            if std::fs::read(folder.join(name)).unwrap() == b"broken" {
+                issues.push(ModIssue::new(Some(&id(name)), IssueKind::Adapter { adapter: "boxes".into(), message: "broken".into() }));
+            }
+        }
+        if let [one] = &boxes[..] {
+            return vec![made(one, true)];
+        }
+        let art = folder.file_name().unwrap().to_str().unwrap();
+        let each = boxes.iter().map(|name| {
+            let mut m = made(name, false);
+            m.dependencies.insert(id(art), semver::VersionReq::STAR);
+            m
+        });
+        std::iter::once(made(art, true)).chain(each).collect()
+    }
+
+    fn mount(&self, m: &ModManifest) -> Result<Vec<std::sync::Arc<dyn sf_vfs::VfsSource>>, String> {
+        let packed = m.root.iter().filter(|_| !m.content.assets.is_empty());
+        Ok(packed.map(|_| std::sync::Arc::new(sf_vfs::MemSource::new("pack").with("art/a", "packed").with("art/p", "packed")) as _).collect())
+    }
+
+    fn stamp(&self, m: &ModManifest) -> Vec<u8> {
+        m.root.as_ref().map(|r| std::fs::read(r.parent().unwrap().join("stamp")).unwrap_or_default()).unwrap_or_default()
+    }
+}
+
+/// A folder without a `mod.toml`.
+fn bare(root: &Path, files: &[(&str, &str)]) {
+    for (file, text) in files {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn boxes(mods: &Path) -> ModRepository {
+    ModRepository::scan(&[mods.to_path_buf()], &[&Boxes])
+}
+
+#[test]
+fn a_folder_without_a_manifest_is_offered_to_the_adapters_and_comes_after_those_with_one() {
+    let dir = tempfile::tempdir().unwrap();
+    bare(&dir.path().join("a-lamp"), &[("lamp.box", ""), ("art/a", "loose")]);
+    bare(&dir.path().join("b-none"), &[("readme", "")]);
+    bare(&dir.path().join("c-double"), &[("old.box", ""), ("art/a", "")]);
+    bare(&dir.path().join("many"), &[("one.box", ""), ("two.box", "broken"), ("art/m", "")]);
+    // It declares the id the bare folder before it would have.
+    put(dir.path(), "z", "", &[]);
+    bare(&dir.path().join("d"), &[("z.box", "")]);
+    std::fs::write(dir.path().join("z/mod.toml"), "id = \"z.box\"\nname = \"Z\"\nversion = \"1.0.0\"\n").unwrap();
+
+    let repo = boxes(dir.path());
+    let found: Vec<_> = repo.manifests().iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(found, ["old.box", "z.box", "lamp.box", "many", "one.box", "two.box"]);
+    let none = |i: &&ModIssue| matches!(&i.kind, IssueKind::NoManifest { path } if path.ends_with("b-none"));
+    assert_eq!(repo.issues.iter().filter(none).count(), 1);
+    let twice: Vec<_> = repo.issues.iter().filter(|i| matches!(i.kind, IssueKind::DuplicateId { .. })).map(|i| i.kind.to_string()).collect();
+    assert!(twice.len() == 2 && twice[0].contains("c-double") && twice[1].contains("d"), "{twice:?}");
+    assert!(!repo.is_valid(&id("two.box")) && repo.is_valid(&id("one.box")));
+
+    // The one of its folder is on; of several, what they share is, and each is the player's choice.
+    let mut profile = Profile::new("p", ids(&["old.box", "z.box"]));
+    let mut page = ModList::new(&repo, &profile, []);
+    assert_eq!(shown(&page), [("old.box", true), ("z.box", true), ("lamp.box", true), ("many", true), ("one.box", false), ("two.box", false)]);
+    assert_eq!(page.rows().filter(|r| r.new).count(), 4);
+    assert!(!page.rows().last().unwrap().errors.is_empty());
+    page.set(&id("one.box"), true, &repo);
+    page.set(&id("many"), false, &repo);
+    assert_eq!(page.rows().find(|r| r.id == id("one.box")).unwrap().needs, ids(&["many"]));
+    page.set(&id("many"), true, &repo);
+    page.shift(&id("lamp.box"), true, &repo);
+    page.apply(&mut profile);
+    assert_eq!(profile.enabled, ids(&["old.box", "z.box", "many", "lamp.box", "one.box"]));
+    assert!(!ModList::new(&repo, &profile, []).rows().any(|r| r.new));
+
+    // Its archive lies below its loose files.
+    let load = |repo: &ModRepository| load_profile(repo, &profile, &[&Boxes], &semver::Version::new(0, 1, 0));
+    let loaded = load(&repo);
+    let read = |path: &str| loaded.vfs.read(&sf_vfs::VfsPath::new(path).unwrap()).unwrap();
+    assert_eq!((read("art/a"), read("art/p")), (b"loose".to_vec(), b"packed".to_vec()));
+    let print = loaded.fingerprint(&[&Boxes]);
+    assert_eq!(load(&repo).fingerprint(&[&Boxes]), print);
+    std::fs::write(dir.path().join("stamp"), "2").unwrap();
+    assert_ne!(load(&repo).fingerprint(&[&Boxes]), print, "the adapter's stamp");
+    std::fs::remove_file(dir.path().join("stamp")).unwrap();
+    std::fs::write(dir.path().join("a-lamp/lamp.box"), "more").unwrap();
+    assert_ne!(load(&boxes(dir.path())).fingerprint(&[&Boxes]), print, "a file of the folder");
+}
+
+#[test]
+fn folders_without_a_manifest_are_copied_in_when_an_adapter_knows_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, mods) = (dir.path().join("downloads"), dir.path().join("mods"));
+    bare(&from.join("lamp"), &[("lamp.box", ""), ("art/a", "")]);
+    bare(&from.join("nothing"), &[("readme", "")]);
+    put(&from, "rope", "", &[]);
+    assert_eq!(add_mods(&from.join("lamp"), &mods, &[]).unwrap(), AddedMods::default(), "nobody knows it");
+    let one = add_mods(&from.join("lamp"), &mods, &[&Boxes]).unwrap();
+    assert_eq!((one.added, mods.join("lamp/art/a").is_file()), (vec!["lamp".to_owned()], true));
+    let all = add_mods(&from, &mods, &[&Boxes]).unwrap();
+    assert_eq!(all, AddedMods { added: vec!["rope".into()], there: vec!["lamp".into()] });
+    assert!(boxes(&mods).get(&id("lamp.box")).is_some());
 }

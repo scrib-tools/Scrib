@@ -31,7 +31,7 @@ pub use manifest::{Content, MANIFEST_FILE, ManifestError, ModId, ModManifest, No
 pub use native::NativeRecords;
 pub use order::{LoadOrderError, resolve_load_order};
 pub use profile::{InputBindings, PROFILE_EXTENSION, Profile, ProfileError, ScriptLimits, SettingValues};
-pub use repo::ModRepository;
+pub use repo::{ModRepository, is_mod};
 pub use report::{Area, IssueKind, ModIssue, ModReport, ModSummary, Severity, could_not_read};
 
 #[cfg(test)]

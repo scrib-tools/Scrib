@@ -125,7 +125,9 @@ impl Harbour {
             let profile = if file.exists() { Profile::load(&file).map_err(|e| e.to_string())? } else { Profile::new("quay", []) };
             Ok((ModRepository::scan(std::slice::from_ref(&folder), &[]), profile))
         };
-        StartModHost { folder: self.at("user/mods"), profiles: self.at("user/profiles"), fixed: vec![ModId::new("core").unwrap()], read: Arc::new(read), show: None }
+        let into = self.at("user/mods");
+        let add = move |_: &Folders, folder: &Path| sf_mods::add_mods(folder, &into, &[]).map_err(|e| e.to_string());
+        StartModHost { folder: self.at("user/mods"), profiles: self.at("user/profiles"), fixed: vec![ModId::new("core").unwrap()], read: Arc::new(read), add: Arc::new(add), show: None }
     }
 
     fn open(&self, place: &str) -> (Ui, Entity) {

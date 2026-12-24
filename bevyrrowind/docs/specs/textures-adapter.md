@@ -180,7 +180,7 @@ UE's import-preset model applied to mod folders.
   (`texture profile: <source label> -> <profile>`).
 - **Granularity is the mod.** All layers of one mod share its profile. Several packs dumped into one loose
   `Data Files` are one source with one profile: put a pack of another convention in `<user data>/mods/<pack>/`
-  with a `mod.toml` (a folder there without one doesn't load: `NoManifest` warning).
+  with a `mod.toml` (or an old mod's folder without one, whose settings are in `textures.toml` by its id).
 - **Companion lookup uses the companion's source.** For base `foo`, the candidates are the union of every
   profile's normal suffixes (default's first: `_nh`, `_n`, `_nm`, OpenMW's global order, then the new ones); the
   first `foo<suffix>` that resolves and whose **winning file's own source** profile has that suffix as a normal

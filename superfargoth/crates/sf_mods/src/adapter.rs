@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::io;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sf_records::{RecordDb, SourceId};
@@ -25,6 +25,16 @@ pub trait ContentAdapter {
     /// Problems go to `issues`.
     fn discover(&self, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
         let _ = issues;
+        Vec::new()
+    }
+
+    /// The mods in `folder`, one the player put among the mods that has no `mod.toml`; none: the folder is not of a kind this
+    /// adapter knows. Their `root` lies in `folder` and their asset roots are indexed as those of any mod; [`Self::mount`] and
+    /// [`Self::stamp`] answer for their archives. One that needs another of the same folder is a choice in it, and new it is off
+    /// ([`ModList`](crate::ModList)). An error in `issues` that names one of them keeps that one from loading.
+    /// Reads only; also asked of folders that are not installed ([`add_mods`](crate::add_mods)).
+    fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
+        let _ = (folder, issues);
         Vec::new()
     }
 

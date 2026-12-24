@@ -62,7 +62,7 @@ pub fn run(install: &MorrowindInstall, command: ModsCommand) -> Result {
             for m in mods.repo.manifests() {
                 let mark = if mods.profile.enabled.contains(&m.id) { "x" } else { " " };
                 let invalid = if mods.repo.is_valid(&m.id) { "" } else { "  INVALID" };
-                let origin = m.adapter.as_deref().map_or_else(|| "folder".to_owned(), |a| format!("adapter:{a}"));
+                let origin = m.adapter.as_deref().filter(|_| m.root.is_none()).map_or_else(|| "folder".to_owned(), |a| format!("adapter:{a}"));
                 println!("[{mark}] {:<28} {:<10} {:<18} {}{invalid}", m.id.as_str(), m.version.to_string(), origin, m.name);
             }
             Ok(())

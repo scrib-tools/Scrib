@@ -46,6 +46,13 @@ impl BsaSource {
         Ok(Self { label, archive, names, skipped })
     }
 
+    /// Under another name than its file's: two archives of the same file name are not the same.
+    #[must_use]
+    pub fn labelled(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
     /// Entries skipped because their names could not be represented.
     pub fn skipped(&self) -> usize {
         self.skipped

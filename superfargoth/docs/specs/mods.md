@@ -94,6 +94,16 @@ for pure ordering. `deny_unknown_fields` stays on, so typos are errors.
 - **The mods page** (`sf_mods::ModList`, no screen yet, 2026-12-24): switches and order over a profile, after Hookshot's builder. The lower mod
   wins a file two have, unless a mod declares its place. `known` in the profile keeps the place of what is off; a folder in neither list is new and
   comes in switched on, a game file of the adapter's does not. `add_mods` copies a folder in, whole or not at all. Loading reads `enabled` only.
+- **Folders without a `mod.toml`** (2026-12-24): offered to the adapters (`ContentAdapter::folder_mods`) after every folder that has one, so
+  they never take a declared id; nobody takes it: `NoManifest`. `add_mods` asks the same (`is_mod`). Bevyrrowind (`mw_mods/src/folder.rs`): the
+  folder, its `Data Files`, or the one folder in it is the asset root; its `.bsa` lie below its loose files. Placement ids name a file by its
+  record source, so a mod per content file: one file has the assets itself; with several, or none, the assets are a mod named after the folder
+  and each file needs it. They load after the install's files, its loose data and the weather, which record mods patch in the player's order; a
+  region's climate is made again in the place of the file that brings it. If an install file needs a master the install lacks, only the
+  player's order counts (else a cycle).
+  New, a folder's one file is on; of several, the shared files are on and each content file is off, for they are often alternatives: so does
+  OpenMW's launcher, which adds the folder and only marks its content files new (`apps/launcher/datafilespage.cpp`,
+  `components/contentselector/model/contentmodel.cpp` `addFiles` / `setNew`, at 1ae3e4aca277). (decided by the agents, owner to confirm)
 - Repository: `ModRepository::scan(dirs, adapters) -> (Vec<ModManifest>, Vec<ModIssue>)`.
 
 ### One mod → one record source, one VFS group, one script context

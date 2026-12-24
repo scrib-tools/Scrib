@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bevy_log::warn;
 use notify_debouncer_full::notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, recommended_watcher};
-use sf_mods::{AddedMods, ModId, ModList, ModRepository, Profile, add_mods};
+use sf_mods::{AddedMods, ModId, ModList, ModRepository, Profile};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui::setup::Folders;
 
@@ -33,6 +33,7 @@ pub const START_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&MODS_SETTLE_S];
 
 type Installed = (ModRepository, Profile);
 type Read = dyn Fn(&Folders) -> Result<Installed, String> + Send + Sync;
+type Add = dyn Fn(&Folders, &Path) -> Result<AddedMods, String> + Send + Sync;
 type Show = dyn Fn(&Path) -> Result<(), String> + Send + Sync;
 
 /// What the page's mods need of the host.
@@ -45,6 +46,8 @@ pub struct StartModHost {
     pub fixed: Vec<ModId>,
     /// The mods that are there and the profile this start has, for the folders the player chose. An error is in words for the player.
     pub read: Arc<Read>,
+    /// Copies the mods of a folder into [`Self::folder`] ([`sf_mods::add_mods`], with the adapters [`Self::read`] has).
+    pub add: Arc<Add>,
     /// Opens a folder in the system's file window; none: this system has none.
     pub show: Option<Arc<Show>>,
 }
@@ -189,12 +192,12 @@ impl StartModRun {
 
     /// Copies the mods of `folder` in, off the frame ([`Self::added`]).
     pub fn add(&mut self, folder: PathBuf) -> Result<(), String> {
-        let mods = self.host.folder.clone();
+        let (add, folders) = (self.host.add.clone(), self.folders.clone());
         let copy = move || {
             if !folder.is_dir() {
                 return Err(folder.display().to_string());
             }
-            add_mods(&folder, &mods).map_err(|e| e.to_string())
+            add(&folders, &folder)
         };
         self.adding = Some(Builder::new().name("add mods".into()).spawn(copy).map_err(|e| e.to_string())?);
         Ok(())

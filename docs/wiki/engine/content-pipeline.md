@@ -24,6 +24,10 @@ conflicts from disjoint-field merges (`report.rs`).
 `load_profile` (`load.rs:179`) mounts the VFS, applies records and returns `LoadedProfile` with a `ModReport`. Manifest:
 `ModManifest` (`manifest.rs:53`). Host-side game wiring: `mw_boot_bevy/src/mods.rs`, hot reload `hot_reload.rs`.
 
+A folder without `mod.toml` is offered to the adapters (`ContentAdapter::folder_mods`): `mw_mods/src/folder.rs` finds the `Data Files` part of
+an old Morrowind mod, and `MwAdapter` makes a mod per content file of it (specs/mods.md "Folders without a `mod.toml`"). Archives of such a
+folder are labelled `<mod id>:<file>`; the bake knows no stat for them and hashes what it reads of them in every run.
+
 **Morrowind adapters.**
 - `mw_vfs`: `BsaSource` (`mw_vfs/src/lib.rs:17`) and `mount_install` (`:108`): `Morrowind.bsa`, then INI archives, then
   loose `Data Files`; loose beats archives.
