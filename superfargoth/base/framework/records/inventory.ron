@@ -37,6 +37,12 @@
 
   // `ui.feel`: what an action plays (inventory.md "Feel"): motion (Slide, Pop, Fly, Fall, Shake, Fade), time (the tunable that
   // holds its seconds), sound (a cue id of the game), volume. `<action>.<variant>` changes one kind of item only.
+  // Every other screen (`sf_ui_screens` `feel.rs`): it opens, the focus moves, a press, it closes, a press on what is off.
+  define(kind: "ui.feel", id: "screen.open", value: (motion: Glide, time: "ui.screen.open_s")),
+  define(kind: "ui.feel", id: "screen.move", value: ()),
+  define(kind: "ui.feel", id: "screen.choose", value: ()),
+  define(kind: "ui.feel", id: "screen.back", value: ()),
+  define(kind: "ui.feel", id: "screen.refuse", value: ()),
   define(kind: "ui.feel", id: "inventory.open", value: (motion: Fade, time: "ui.inventory.open_s")),
   define(kind: "ui.feel", id: "inventory.close", value: ()),
   define(kind: "ui.feel", id: "inventory.switch_view", value: (motion: Glide, time: "ui.inventory.view_switch_s")),

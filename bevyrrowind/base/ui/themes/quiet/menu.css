@@ -33,6 +33,19 @@
     color: var(--quiet-accent);
 }
 
+/* Off: what cannot be chosen now, also under the pointer. */
+.modern .sf-main-menu-entry.disabled,
+.modern .sf-main-menu-entry.disabled:hover {
+    color: var(--mw-dead);
+}
+
+/* The game's name in line with the entries, a group's gap above them. */
+.modern .sf-main-menu-title {
+    margin: 0px 0px 24px 16px;
+    color: var(--mw-header);
+    font-size: var(--text-title);
+}
+
 .modern .sf-main-menu-marker {
     width: 3px;
     background-color: var(--quiet-accent);

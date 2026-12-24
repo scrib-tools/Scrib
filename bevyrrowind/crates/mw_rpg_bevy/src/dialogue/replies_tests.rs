@@ -25,7 +25,7 @@ use sf_rpg::barks::BarkLine;
 use sf_rpg::replies::{ReplyCommand, ReplyEnd, ReplyOffers, ReplyResolved};
 use sf_rpg::rules::DialogueTick;
 use sf_rpg::{ActorKey, PlayerId};
-use sf_ui_bevy::Toasts;
+use sf_ui_bevy::Subtitles;
 use sf_ui_screens::ReplyPanelView;
 use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, Npc};
 
@@ -77,7 +77,7 @@ fn app_with(db: Arc<RecordDb>, guard: &str, extra: impl FnOnce(&mut App)) -> (Ap
         (e, k)
     });
     app.world_mut().spawn((PlayerBody, Transform::default(), GlobalTransform::default()));
-    app.init_resource::<Toasts>().init_resource::<Seen>().insert_resource(rpg).add_systems(Update, see);
+    app.init_resource::<Subtitles>().init_resource::<Seen>().insert_resource(rpg).add_systems(Update, see);
     extra(&mut app);
     tick(&mut app);
     // Never cut by the wall clock: a loaded machine would push a greeting to the next tick. After the first frame, which
@@ -163,7 +163,7 @@ fn scenario(db: Arc<RecordDb>, guard: &str) {
     }
     let answered = app.world().resource::<Seen>().lines.iter().any(|l| l.speaker == a && l.concept.as_str() == "reply.guard.retort_ok");
     assert!(answered, "{guard}: the guard answers (a follow-up, inside his own bark gap)");
-    let toasts: Vec<String> = app.world().resource::<Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect();
+    let toasts: Vec<String> = app.world().resource::<Subtitles>().queue().visible().iter().map(|t| t.text.clone()).collect();
     assert!(toasts.contains(&"Careful how you speak to the Watch.".to_owned()), "{toasts:?}");
 
     // The second guard, past the greeting's concept gap, with the offer gap off: "I'd like a word."

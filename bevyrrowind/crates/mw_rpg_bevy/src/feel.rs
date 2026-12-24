@@ -43,6 +43,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&motion::SHAKE_PX).bind_resource(|f: &mut UiFeel, v| f.style.shake_px = v);
     let _ = app.add_tunable(&motion::FALL_PX).bind_resource(|f: &mut UiFeel, v| f.style.fall_px = v);
     let _ = app.add_tunable(&motion::REDUCED_FADE_S).bind_resource(|f: &mut UiFeel, v| f.style.reduced_fade_s = v);
+    let _ = app.add_tunable(&motion::OPEN_PX).bind_resource(|f: &mut UiFeel, v| f.style.open_px = v);
     let _ = app.add_tunable(&motion::REDUCE).bind_resource(|f: &mut UiFeel, v| f.style.reduce = v);
     let _ = app.add_tunable(&motion::REDUCE).bind_resource(|s: &mut UiSettings, v| s.reduce_motion = v);
     app.add_systems(Update, (load_feel.before(UiMotionSystems), play_cues.after(UiMotionSystems).before(AudioSystems)));

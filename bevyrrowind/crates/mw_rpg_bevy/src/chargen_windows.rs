@@ -143,6 +143,13 @@ pub(crate) fn text(db: &RecordDb, l: Option<&Localizer>, text: &WindowText, fall
     }
 }
 
+/// What `window` asks, the title of its page: the question of its first step, else what a review calls it.
+pub(crate) fn question(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, window: usize) -> String {
+    let asked = host.asked(window, 0).map(|i| &host.flow.steps[i]);
+    let named = || text(db, l, &host.flow.windows[window].title, &asked.map(|s| tr(l, &s.title)).unwrap_or_default());
+    asked.and_then(|s| s.question.as_ref()).map_or_else(named, |key| tr(l, key))
+}
+
 /// The host's own word `name`: as the flow's file says, else the Fluent message `key`.
 pub(crate) fn word(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, name: &str, key: &str) -> String {
     flow.words.get(name).map_or_else(|| tr(l, key), |t| text(db, l, t, &tr(l, key)))
@@ -202,7 +209,7 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
     };
     ChargenWindowsModel {
         window: host.ways.id(shown),
-        size: host.ways.size(shown).map(|(w, h)| [w, h]),
+        title: question(db, l, host, window),
         parts,
         figure,
         start: None,
