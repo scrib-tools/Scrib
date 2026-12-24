@@ -267,6 +267,19 @@ def look(point, tries=4):
     return False
 
 
+def face(point, tries=4):
+    """Turns the view so that the body, not the eye, looks at a point: the camera stands beside and behind the body, so a swing after `look`
+    goes past something close. A short step forward after it brings the body round."""
+    x, _, z = feet()
+    for _ in range(tries):
+        turn = (math.degrees(math.atan2(point[0] - x, z - point[2])) - camera()[1] + 180) % 360 - 180
+        if abs(turn) < 1:
+            return True
+        ex('move_mouse', delta=[turn / DEG_PER_PX, 0])
+        time.sleep(.12)
+    return False
+
+
 def route(goal):
     """The way to `goal` over the navmesh, and whether it gets there."""
     a = feet()

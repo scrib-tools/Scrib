@@ -3,14 +3,14 @@
 # the same cave. No console, no extra health: who dies loads the last save, as a player would, and the count of deaths is printed.
 # Not in it: ten lessons and the level-up cost more gold than this earns (their steps: m45.py). About fifteen minutes. Exit code 1 on a fail.
 #   python bevyrrowind/tools/play/m4.py [console line ...]     a line, e.g. "set combat.lean.enabled true": a setting, run after New Game, said in the log
-import sys, time
+import re, sys, time
 from drive import *
 from m1 import new_game, save, to_menu
 from m2 import dead, go_through, gold, goodbye, job, ride, talk
 from m3 import CAVE, FOE, duel, hits_by
 import m1
 
-SECOND, SMITH, TOWN = 'melar baram', 'wayn', 'Seyda Neen'
+SECOND, SMITH, TRAINER, TOWN = 'melar baram', 'wayn', 'hasphat antabolis', 'Seyda Neen'
 WARES = ['Chitin Dagger', 'Netch Leather Boots', 'Common Shirt', 'Common Pants']  # what the first smuggler carries
 GEAR = ['Steel Tower Shield']  # what the guild's smith has and a first job pays for
 STEPS = (.2, .3, -27.8), (-1.6, -2.8, -30.2)  # the wooden steps down to the second one: the navmesh has a gap in them (BG-568)
@@ -114,6 +114,31 @@ def deal(names, mine, tries=3):
         press('Escape')
     goodbye()
     return staged
+
+
+def lesson():
+    """Buys the dearest lesson the purse can pay. Ten lessons in the class's skills cost about 3,600 gold, so the level itself is not in this run."""
+    talk(TRAINER)
+    step('training opens', click('Training', True) and until(lambda: find('Your gold'), 5))
+    had, rows = gold(), {}
+    all_ = texts()
+    for y, x, name in all_:  # a row is a skill's name with its price on the same line
+        price = [t[2] for t in all_ if abs(t[0] - y) < 12 and t[1] > x and re.fullmatch(r'\d+( gold)?', t[2])]
+        if price and re.match(r'[A-Z][a-z]', name):
+            rows[name] = int(price[0].split()[0])
+    print(time.strftime('%T'), 'lessons', rows, 'gold', had, flush=True)
+    can = [n for n, p in rows.items() if p <= had]
+    if not can:
+        shot('m4-lesson')
+        step('a lesson the purse can pay', False, [t for t in words()][:60])
+    skill = max(can, key=rows.get)
+    click(skill)
+    until(lambda: find('Yes', True), 2, .1)
+    click('Yes', True)
+    step(f'a lesson in {skill} is paid', until(lambda: gold() == had - rows[skill], 5), f'{had} -> {gold()}')
+    click('Close', True)
+    time.sleep(.6)
+    goodbye()
 
 
 def wear(name):

@@ -79,6 +79,7 @@ def main(only=''):
             continue
         to(*stand, near=.2 if 'post' in name else .45)  # closer costs half a minute of small steps; the post is thin
         look(aim)
+        face(aim)  # the body, not the eye: else the blade goes 0.2 to 0.8 m past the thing
         press('KeyW', ms=80)
         since = time.time()
         swing()

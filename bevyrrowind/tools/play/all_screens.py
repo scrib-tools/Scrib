@@ -101,7 +101,7 @@ def options(name):
         tabs(name, ['Graphics', 'Sound', 'Gameplay', 'Interface', 'Controls'])
         # Two texts read so: the row, and on the right the heading that explains it. The row is the one to click.
         row = lambda: min((t for t in texts() if t[2] == 'Key bindings'), key=lambda t: t[1], default=None)
-        screen(name + '-keys', lambda: (r := until(row, 2, .1)) and click_at(r[1], r[0]), ['Jump', 'Move Forward', 'Movement'])
+        screen(name + '-keys', lambda: (r := until(row, 2, .1)) and click_at(r[1], r[0]), ['Jump', 'Forward', 'Moving'])
     screen(name, lambda: click('Options', True), ['Reset page', 'Graphics'], inside=pages)
 
 
@@ -218,7 +218,7 @@ def things():
     back()
     screen('alchemy', use("Apprentice's Mortar and Pestle", 'apparatus_a_mortar_01 1', 'ingred_saltrice_01 3', 'ingred_marshmerrow_01 3'), ['Brew a potion', 'Brew'])
     back()
-    screen('repair-by-hand', use('Repair Prongs', 'repair_prongs 2'), ['Damaged gear', 'You have nothing left that needs repair.'])
+    screen('repair-by-hand', use('Repair Prongs', 'repair_prongs 2'), ['Damaged gear', '~nothing left that needs repair', '~Nothing you carry needs repair'])
     back()
     m45.go('Balmora, Guild of Fighters', 'wayn')
     boxes_ = [p for s, i, p, _, _ in places.refs() if s == 'balmora, guild of fighters' and i.startswith(('crate_01_', 'com_chest_01', 'de_p_chest'))]
