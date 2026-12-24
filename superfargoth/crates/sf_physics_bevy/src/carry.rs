@@ -82,6 +82,8 @@ pub enum CarryInput {
     /// Grab what is under the crosshair.
     Grab(Entity),
     Drop(Entity),
+    /// Put it down on what is below: lowered, not let fall ([`Carrier::put_down`]). Feedback: `Dropped`.
+    PutDown(Entity),
     /// Throw a carried item (a dragged one is released).
     Throw(Entity),
     /// Turn the carried item (radians about the view's up and right axes).
@@ -183,6 +185,7 @@ fn apply_inputs(
     for input in inputs.read() {
         let (CarryInput::Grab(e)
         | CarryInput::Drop(e)
+        | CarryInput::PutDown(e)
         | CarryInput::Throw(e)
         | CarryInput::Rotate { holder: e, .. }
         | CarryInput::Release { holder: e, .. }
@@ -209,6 +212,7 @@ fn apply_inputs(
                 GrabResult::Busy => None,
             },
             CarryInput::Drop(_) => h.carrier.drop(w).map(|_| CarryOutcome::Dropped),
+            CarryInput::PutDown(_) => h.carrier.put_down(w).map(|_| CarryOutcome::Dropped),
             CarryInput::Release { velocity, .. } => h.carrier.drop(w).map(|body| {
                 let spin = w.velocity(body).map_or(bevy_math::Vec3::ZERO, |v| v.1);
                 w.set_velocity(body, velocity, spin);

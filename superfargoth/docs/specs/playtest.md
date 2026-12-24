@@ -220,6 +220,8 @@ met the screens on the made-up install only.
   menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place (a locked one only if there is no other), first to the ground before it, until the player is there.
 - `Guide`: what a person knows beyond the view, told by the game: where a place is (`door:<worldspace>`, from `DoorLinks`) and the way over the navmesh. `go_to`
   walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
+  The room ahead is felt in pieces of 0.2 m, each from the floor the last one ended on (`verbs.rs` `room`). Before, one level sweep took every ramp and stair
+  for a wall, so the player turned aside below any goal that lies higher (likely BG-547; test `it_walks_up_a_ramp_and_stairs`).
 - `HeardAsKeys`: the game reads Use from the keymap's action, not from the player's sampler, so the test player presses its key as well.
 - `dismiss: ["Ok"]` closes message boxes whenever they come up; the step waits meanwhile. A picture in a button in place of its label says the label.
 - `bevyrrowind playtest <name>`: while the world first streams in, the player's clock stands still. Its saves and settings are its own, in
