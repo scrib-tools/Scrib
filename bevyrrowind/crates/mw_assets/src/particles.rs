@@ -883,8 +883,9 @@ pub(crate) fn simulate_particles(
             if !due {
                 continue;
             }
-            owed
+            owed.min(MAX_STEP_S)
         } else {
+            instance.missed = None;
             dt
         };
         let Some(system) = animations.get(&instance.animation).and_then(|a| a.particles.get(instance.system)) else {
