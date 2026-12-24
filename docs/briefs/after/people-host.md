@@ -18,7 +18,9 @@ Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy
 One more needs: nothing new is content here.
 
 ## Tried
-Slice 3: @@TRIED@@
+Slice 3: green here: clippy on `sf_people_bevy`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_exterior_bevy`; 198 named tests of the
+walkers, 22 of the player, 25 of the exterior's levels, 6 of the engine crate; `cargo hakari` (nothing to change). The game's program
+itself was not built in this slice.
 Slice 2 was green on clippy, 325 named tests and hakari. The tests that need the install did not run. Nobody has seen any of it in the
 running game. `cargo deny` was not run (not installed).
 
