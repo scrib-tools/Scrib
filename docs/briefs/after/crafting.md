@@ -16,18 +16,19 @@ Try rootle + emberleaf + slow salt in the pot, reed + barb and two fizz powders 
 Questions for the look: is it clear what "?" means? Do the pages help? Is the list too long? Brewing as before: `cargo dev scene level-alchemy`.
 
 ## Checked
-`sf_crafting` 15, `sf_sample` 97 (2 ignored; 96 in one run, the last after a repair of the test itself), the tests named craft, idle and sizes in `sf_ui_screens`, alchemy in `mw_rpg_bevy` 19: none failed.
+`sf_crafting` 17, `sf_sample` 98 (2 ignored), the tests named craft, idle and sizes in `sf_ui_screens`, alchemy in `mw_rpg_bevy` 19: none failed.
 Clippy with all targets on these four. Both censuses, wiki refs.
 **CI never ran on this branch.** Not run: `cargo hakari` (`sf_sample` now depends on `sf_crafting`), `cargo deny`. No Morrowind install here. Nobody has seen it run.
 No test of its own: a save of `State` version 2 (the step from 1 has one and passes through it).
 
 ## Next, in this order
-1. ~~CR5a, tasting~~ built 2026-12-24 (spec "The notebook"), not seen. For the look: is "Taste" / "Try out" beside every item too much?
-2. ~~CR5b, pages as items~~ built 2026-12-24, not seen: a white page lies left behind the crate in `making`. Pick it up (E), open what you have (I), choose it.
-3. The sample's list of what one has does not say how two stacks of one item differ in their powers.
-4. Eating, throwing and shooting what was made: a verb each. Look first at how shipped games do it: the game sites tried were blocked in the
-   cloud (uesp.net, zelda.fandom.com, zeldadungeon.net, alphr.com).
-5. CR6 in the world: a pot on a fire, things in the hand or lying there.
+1. ~~CR5, tasting and pages to find~~ built 2026-12-24, not seen. Is "Taste" / "Try out" beside every item too much? The page: a white
+   thing left behind the crate in `making`; pick it up (E), open what you have (I), choose it.
+2. The sample's list of what one has does not say how two stacks of one item differ in their powers.
+3. Eating, throwing and shooting what was made: a verb each, after a look at shipped games: every game site tried was blocked in the cloud.
+4. ~~CR6a~~ built 2026-12-24, not seen: hold a thing (I, choose it), face the pot, E throws it in; with nothing fitting in the hand E mixes; empty, E
+   opens the window as before. For the look: does one miss taking a thing out again? Is one thing at a time too slow?
+5. **CR6b**, not begun: things lying near a table go in too (a distance `near` on the table's record, nearest first), then a fire under the pot.
 
 ## Decided by the agents, owner to confirm
 - What may be tasted: everything that goes into a way that has a word for it (`taste`); no question first, no effect on the taster.
@@ -38,6 +39,6 @@ No test of its own: a save of `State` version 2 (the step from 1 has one and pas
 - The sample's character has no skills: `sample.making.skill` (0.5, a guess) stands for it.
 
 ## Lines for the shared files
-- CHANGELOG: `2026-12-24 Making things: throw things together at a table and something comes out, with a notebook, all by text files (sf_crafting, CR1); Morrowind's potions are staged by it (CR2); the making screen shows pages (CR3); a pot and a bench in the sample, level "making" (CR4); a taste tells what a thing is, and pages to find are read into the notebook (CR5).`
+- CHANGELOG: `2026-12-24 Making things: throw things together at a table and something comes out, with a notebook, all by text files (sf_crafting, CR1); Morrowind's potions are staged by it (CR2); the making screen shows pages (CR3); a pot and a bench in the sample, level "making" (CR4); a taste tells what a thing is, and pages to find are read into the notebook (CR5); what is in the hand is thrown into a pot and mixed there, without the window (CR6a).`
 - DECISIONS: `2026-12-24 (owner) Crafting: mix freely with a notebook; learn by tasting and mixing; low skill gives a weaker result, never a lost one; anywhere, better at a good table; one general way for food, potions, arrows and bombs, not potions only.`
-- ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen CR3 [x], sample CR4 [x], tasting and pages CR5 [x], in the world CR6 [ ]`.
+- ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen CR3 [x], sample CR4 [x], tasting and pages CR5 [x], in the world CR6 [~]`.

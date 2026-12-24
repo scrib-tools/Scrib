@@ -17,6 +17,7 @@ mod list;
 mod making;
 mod menu;
 mod people;
+mod pot;
 mod player;
 mod save;
 mod search;
@@ -135,6 +136,7 @@ impl Plugin for SamplePlugin {
         doors::add(app);
         search::add(app, loot, self.seed);
         making::add(app, tables);
+        pot::add(app);
         fights.add(app);
         if let Some(folder) = &self.saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);

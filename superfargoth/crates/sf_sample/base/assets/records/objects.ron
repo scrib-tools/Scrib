@@ -12,9 +12,17 @@
   define(kind: "sf.interact.verb", id: "search", value: (label: "Search")),
 
   define(kind: "sf.interact.verb", id: "make", value: (label: "Make things at")),
+  define(kind: "sf.interact.verb", id: "throw-in", value: (label: "Throw in at")),
+  define(kind: "sf.interact.verb", id: "mix", value: (label: "Mix what is in at")),
 
   // A table to make things at; which there are is making.ron.
-  define(kind: "sf.interact.def", id: "sample/table", value: (verbs: { "make": Some(()) })),
+  // `pot.takes`: what is in the hand could go in; `pot.filled`: something is in. Else the window opens. A table without
+  // `throw-in` and `mix` has the window alone.
+  define(kind: "sf.interact.def", id: "sample/table", value: (verbs: {
+    "throw-in": Some((requires: Some((all: ["pot.takes"])))),
+    "mix": Some((requires: Some((all: ["pot.filled"], none: ["pot.takes"])))),
+    "make": Some((requires: Some((none: ["pot.takes", "pot.filled"])))),
+  })),
 
   // What holds something, a chest or a dead body: searched once. Which there are is containers.ron and creatures.ron.
   define(kind: "sf.interact.def", id: "sample/search", value: (verbs: { "search": Some(()) })),

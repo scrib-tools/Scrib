@@ -291,3 +291,39 @@ fn a_page_found_is_read_once_and_stays_in_the_notebook() {
     let mut next = load();
     assert_eq!((next.told(KeyCode::F9), pages(&next)), ("Loaded".to_owned(), pages(&run)));
 }
+
+#[test]
+fn what_is_in_the_hand_is_thrown_in_and_made_without_the_window() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut run = supplied(Some(folder.path()));
+    let hold = |run: &mut Run, item: &str| {
+        let stack = run.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().find(|s| s.item.as_str() == item).expect("one has it").id;
+        run.app.world_mut().resource_mut::<Belongings>().hold(stack);
+        run.frames(5);
+    };
+    run.walk_to(KeyCode::KeyA, "Make things at Pot");
+    hold(&mut run, "sample/barb");
+    assert_eq!(run.prompt(), Some(("E", "Make things at Pot")), "it takes no barb, so the window opens as ever");
+    hold(&mut run, "sample/rootle");
+    assert_eq!(run.prompt(), Some(("E", "Throw in at Pot")));
+    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle");
+    assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
+    hold(&mut run, "sample/emberleaf");
+    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
+    let left = |run: &Run, item: &str| run.pieces(item).iter().map(|(n, _)| n).sum::<u32>();
+    assert_eq!((left(&run, "sample/rootle"), left(&run, "sample/emberleaf")), (5, 5));
+
+    // What is in is in the save too.
+    assert_eq!(run.told(KeyCode::F5), "Saved");
+    hold(&mut run, "sample/slowsalt");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.told(KeyCode::F9), "Loaded");
+    run.frames(30);
+    assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
+    hold(&mut run, "sample/slowsalt");
+    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf, Slow salt");
+    assert_eq!(run.told(KeyCode::KeyE), "You made: Glazed emberroot (2)");
+    assert_eq!(left(&run, "sample/emberroot"), 2);
+    assert_eq!(run.app.world().resource::<Book>().0.pages().count(), 1);
+    assert_eq!(run.prompt(), Some(("E", "Make things at Pot")), "it is empty again");
+}

@@ -1,7 +1,7 @@
 //! Making: a table (`records/making.ron`) placed by the level is used, the engine's making screen (`sf_ui_screens::craft_screen`)
 //! opens, and what the player throws together comes out as an item with its powers on it. The rules are the engine's
 //! (`sf_crafting`); here are the table, the maker and the words. What is staged lives on the screen: closed, it is forgotten.
-//! For a save: [`Book`], the notebook.
+//! For a save: [`Book`], the notebook. Without the window: `pot.rs`.
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_coords::WorldPos;
-use sf_crafting::{Maker, Making, Notebook, Outcome, Refusal, Staged, Traits, What};
+use sf_crafting::{Done, Maker, Making, Notebook, Outcome, Refusal, Staged, Traits, What};
 use sf_death_bevy::DeathSystems;
 use sf_interaction_bevy::sf_interaction::{Frame, TagId};
 use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, UseApproved};
@@ -60,7 +60,7 @@ const fn even() -> f32 {
 #[derive(Resource)]
 pub(crate) struct Tables {
     pub tables: BTreeMap<RecordId, Table>,
-    making: Making,
+    pub making: Making,
 }
 
 impl Tables {
@@ -103,9 +103,9 @@ pub struct Book(pub Notebook);
 /// A table that stands in the level.
 #[derive(Component)]
 pub(crate) struct Stands {
-    placement: PlacementId,
-    way: RecordId,
-    factor: f32,
+    pub placement: PlacementId,
+    pub way: RecordId,
+    pub factor: f32,
 }
 
 /// Reads the page that `item` is into the notebook; what the player is told of it. `None`: it is no page.
@@ -220,7 +220,7 @@ fn act(
             CraftIntent::Make => {
                 let maker = Maker { skill: feel.skill, table: at.factor };
                 at.staged.make(making, &at.way, maker, &mut has.0.loadout, &mut book.0).map(|done| {
-                    at.note = format!("{} {}", words.say("making-made"), words.pieces(&done.made.item, done.pieces));
+                    at.note = words.made(&done);
                     info!("{}", at.note);
                 })
             }
@@ -321,17 +321,17 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
     })
 }
 
-struct Words<'a> {
-    strings: &'a Localizer,
-    items: &'a Items,
+pub(crate) struct Words<'a> {
+    pub strings: &'a Localizer,
+    pub items: &'a Items,
 }
 
 impl Words<'_> {
-    fn say(&self, key: &str) -> String {
+    pub fn say(&self, key: &str) -> String {
         self.strings.text(key).unwrap_or_else(|| key.to_owned())
     }
 
-    fn item(&self, id: &RecordId) -> String {
+    pub fn item(&self, id: &RecordId) -> String {
         self.items.0.get(id).map_or_else(|| id.to_string(), |i| self.say(&i.name))
     }
 
@@ -342,6 +342,10 @@ impl Words<'_> {
 
     fn pieces(&self, id: &RecordId, n: u32) -> String {
         if n == 1 { self.item(id) } else { format!("{} ({n})", self.item(id)) }
+    }
+
+    pub fn made(&self, done: &Done) -> String {
+        format!("{} {}", self.say("making-made"), self.pieces(&done.made.item, done.pieces))
     }
 
     /// Trait `a.b` is called `trait-a-b`.
@@ -362,7 +366,7 @@ impl Words<'_> {
         self.strings.format(label, Some(&args)).into_owned()
     }
 
-    fn refused(&self, why: Refusal) -> String {
+    pub fn refused(&self, why: Refusal) -> String {
         self.say(match why {
             Refusal::Full => "making-full",
             Refusal::Twin => "making-twin",

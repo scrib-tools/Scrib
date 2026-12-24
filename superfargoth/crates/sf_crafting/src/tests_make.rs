@@ -3,7 +3,7 @@ use sf_records::RecordId;
 use sf_rpg::{AttrValue, Attrs, EquipPlacement, EquipRules, ItemStack, Loadout, SlotId, StackId};
 
 use crate::tests::{MASTER, ids, things};
-use crate::{Maker, Making, Notebook, Refusal, Staged};
+use crate::{Maker, Making, Notebook, Pot, Refusal, Staged};
 
 struct Hand;
 
@@ -119,4 +119,38 @@ fn a_taste_costs_a_piece_tells_a_trait_and_the_places_follow() {
     assert_eq!(taste(&mut mix, "pot", nameless, &mut bag, &mut book), Err(Refusal::Known), "no record says what it is");
     assert_eq!(taste(&mut mix, "pot", s[1], &mut bag, &mut book), told("slowsalt", "lasting"), "two as strong: the first");
     assert_eq!((has(&bag), &mix), (vec![("rootle", 1), ("old boot", 1)], &staged(&[s[0]], 1)), "a last piece leaves its place");
+}
+
+#[test]
+fn a_pot_takes_what_is_thrown_in_and_gives_what_comes_of_it() {
+    let (m, mut book, mut pot) = (things(), Notebook::default(), Pot::default());
+    let (mut bag, s) = bag(&[("emberleaf", 3), ("slowsalt", 1), ("stick", 1)]);
+    let way = RecordId::new("pot");
+    assert_eq!(pot.make(&m, &way, MASTER, &mut bag, &mut book), Err(Refusal::TooFew));
+    assert_eq!(pot.throw_in(&m, &RecordId::new("none"), s[0], &mut bag), Err(Refusal::NoWay));
+    for stack in [s[0], s[1], s[0]] {
+        pot.throw_in(&m, &way, stack, &mut bag).unwrap();
+    }
+    assert_eq!(pot.throw_in(&m, &way, s[1], &mut bag), Err(Refusal::Gone));
+    assert_eq!((pot.things(), has(&bag)), (&*ids(&["emberleaf", "slowsalt", "emberleaf"]), vec![("emberleaf", 1), ("stick", 1)]));
+    // What a table gives.
+    let done = pot.make(&m, &way, MASTER, &mut bag, &mut book).unwrap();
+    assert_eq!((done.made.item.as_str(), done.pieces, done.new, pot.things().len()), ("draught", 1, true, 0));
+    assert_eq!(has(&bag), [("emberleaf", 1), ("stick", 1), ("draught", 1)]);
+}
+
+#[test]
+fn a_full_pot_and_a_full_bag_lose_nothing() {
+    let (m, mut book, mut pot) = (things(), Notebook::default(), Pot::default());
+    let (mut bag, s) = bag(&[("rootle", 40)]);
+    let way = RecordId::new("pot");
+    while pot.throw_in(&m, &way, s[0], &mut bag).is_ok() {}
+    let places = m.way(&way).unwrap().places;
+    assert_eq!((pot.things().len(), pot.throw_in(&m, &way, s[0], &mut bag)), (usize::from(places), Err(Refusal::Full)));
+    assert_eq!(has(&bag), [("rootle", 40 - u32::from(places))]);
+    let made = m.mix(&way, pot.things(), MASTER).unwrap();
+    bag.add(made.item.clone(), u32::MAX, made.attrs()).unwrap();
+    let before = (pot.clone(), bag.clone(), book.clone());
+    assert_eq!(pot.make(&m, &way, MASTER, &mut bag, &mut book), Err(Refusal::NoRoom));
+    assert_eq!((pot, bag, book), before);
 }
