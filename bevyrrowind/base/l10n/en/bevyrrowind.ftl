@@ -775,7 +775,14 @@ character-misc = Miscellaneous skills
 character-pool = { $now } / { $max }
 character-detail-next = { $percent }% of the way to { $next }
 character-detail-level = { $now } of { $total } skill increases towards level { $next }
-character-detail-changed = { $value } now, { $base } without effects
+character-value-changed = { $value } ({ $by })
+character-without-effects = Without effects
+character-governed-by = Governing attribute
+character-level-ready = You are ready to advance. Choose this row to level up.
+character-next-level = { $picks ->
+    [one] The next level raises one of these
+   *[other] The next level raises { $picks } of these
+}
 
 # Recharging with a soul gem (mw_rpg_bevy::recharge)
 recharge-title = Recharge an item

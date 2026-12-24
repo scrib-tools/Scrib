@@ -33,7 +33,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, SheetTone,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -586,10 +586,32 @@ fn sweet_spot(w: &mut World, long: bool) -> Entity {
     open(w, "lockpick", SweetSpotScreen { model, feel: SweetSpotFeel { mouse_deg_per_px: 0.5, stick_deg_per_s: 90.0 } })
 }
 
+/// Two columns as the character's sheet has them; the first row can be chosen and tells of numbers with a bar and of parts, values stand over and under their base.
 fn sheet(w: &mut World, long: bool) -> Entity {
-    let row = |i: usize| SheetRow { name: name(long, i, "Craft"), value: (i * 7).to_string(), detail: pick(long, "About it", &description()), progress: Some(0.4), ..SheetRow::default() };
+    let line = |i: usize, value: &str, fraction| DetailLine { name: name(long, i, "Reach"), value: value.into(), fraction, ..DetailLine::default() };
+    let row = |i: usize| SheetRow {
+        name: name(long, i, "Craft"),
+        value: match i % 4 {
+            1 => format!("{} (+5)", i * 7),
+            3 => format!("{} (-5)", i * 7),
+            _ => (i * 7).to_string(),
+        },
+        tone: match i % 4 {
+            1 => SheetTone::Better,
+            3 => SheetTone::Worse,
+            _ => SheetTone::Plain,
+        },
+        over: pick(long, "Few", LONG_BUTTON),
+        detail: pick(long, "About it", &description()),
+        blocks: std::iter::once(DetailBlock { title: String::new(), lines: vec![line(i, "", Some(0.4)), line(i + 1, "35", None)] })
+            .chain((i == 0).then(|| DetailBlock { title: pick(long, "The next one brings", LONG_NAME), lines: (0..8).map(|k| line(k, "40 → 45", None)).collect() }))
+            .collect(),
+        progress: Some(0.4),
+        key: if i == 0 { "first".into() } else { String::new() },
+        ..SheetRow::default()
+    };
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
-    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 2)], vec![section(2, 30)], vec![section(1, 4)]] };
+    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]] };
     open(w, "lockpick", SheetScreen::new(model))
 }
 

@@ -38,7 +38,6 @@ const KNOWN: &[Known] = &[
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 125, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
     ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
@@ -55,7 +54,6 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
     ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
@@ -69,7 +67,6 @@ const RESIZED: &[KnownResized] = &[
     ("main menu modern", "sf-main-menu-detail", 150, 100, Long), // vh screen: six long entries are higher than the screen
     ("main menu modern", "sf-main-menu-entry", 150, 100, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 150, 100, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 150, 100, Long), // Bevy measures a text that has a `min_height` as no higher than that
     ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money

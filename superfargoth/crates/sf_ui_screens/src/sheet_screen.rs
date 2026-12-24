@@ -1,11 +1,12 @@
-//! A window of rows, full screen and quiet: columns of sections of rows (name, value, a thin progress line) and a few
-//! lines about the focused row. The app fills [`SheetScreenModel`] and rewrites it when what it shows changes; the screen
-//! knows no stat, no spell and no rule. Up and down move in a column, left and right between columns, the mouse focuses
-//! the row under it. A click or confirm on a row with a `key` sends [`SheetRowChosen`]; the app answers by the model
-//! (`chosen`, `muted`). Back closes it like any stack screen.
+//! A window of rows, full screen and quiet (superfargoth/docs/specs/ui-style.md): at the left columns of sections of rows (name,
+//! value, a thin progress line), at the right everything about the focused row. The app fills [`SheetScreenModel`] and rewrites it
+//! when what it shows changes; the screen knows no stat, no spell and no rule. Up and down move in a column, left and right between
+//! columns, the mouse focuses the row under it. A click or confirm on a row with a `key` sends [`SheetRowChosen`]; the app answers
+//! by the model (`chosen`, `muted`). Back closes it like any stack screen.
 
 use std::collections::HashMap;
 
+use bevy_asset::AssetServer;
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
@@ -14,19 +15,19 @@ use bevy_picking::Pickable;
 use bevy_picking::events::PointerOver;
 use bevy_picking::pointer::{PointerId, PointerLocation};
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::{Activate, ScrollArea};
+use bevy_ui_widgets::Activate;
 use sf_ui::ScreenId;
-use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
+use sf_ui_bevy::{RichImages, ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
-use crate::widgets::{ScreenColors, StatBar, button, classes, label, part, relabel, set_label, spawn_bar, text_px};
+use crate::kit::{self, GAP, Row};
+use crate::list_screen::{DetailBlock, ListDetail, Painter, SHARES, write_detail};
+use crate::widgets::{ScreenColors, StatBar, classes, part, role, set_label, spawn_bar, text_px};
 use crate::{is_target, on_target, screen_of};
 
-/// The lines the detail keeps free under the rows, so they stay where they are from row to row.
-const DETAIL_LINES: f32 = 4.0; // tunables: const (UI layout, lines of text)
-/// A line's height in font sizes.
-const LINE_HEIGHT: f32 = 1.2; // tunables: const (UI layout, Bevy's default line height)
+/// The height of the progress line under a row.
+const LINE: f32 = 2.0; // tunables: const (layout grid)
 
-/// How a value stands to its base.
+/// How a value stands to its base: the class `better` or `worse` on it. The app's words say it too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SheetTone {
     #[default]
@@ -42,8 +43,12 @@ pub struct SheetRow {
     pub tone: SheetTone,
     /// 0 to 1: the line under the row.
     pub progress: Option<f32>,
-    /// Shown while the row has the focus; may hold several lines.
+    /// At the right while the row has the focus, a few small words over its name: what kind of thing it is.
+    pub over: String,
+    /// Under its name; may hold several lines.
     pub detail: String,
+    /// Then its numbers and parts.
+    pub blocks: Vec<DetailBlock>,
     /// The app's id of the row, sent when it is chosen; empty: the row cannot be chosen.
     pub key: String,
     /// The one in use: a mark at its start, class `chosen`.
@@ -139,9 +144,8 @@ impl SheetScreen {
 }
 
 struct RowParts {
-    button: Entity,
+    row: Row,
     mark: Entity,
-    value: Entity,
     bar: Option<Entity>,
 }
 
@@ -150,17 +154,19 @@ struct RowParts {
 pub struct SheetScreenParts {
     heading: Entity,
     about: Entity,
-    body: Entity,
+    columns: Entity,
     detail: Entity,
     rows: HashMap<SheetPart, RowParts>,
     seen: Option<SheetScreenModel>,
+    /// What stands at the right: the row's name and the rest.
+    seen_detail: Option<(String, ListDetail)>,
 }
 
 impl SheetScreenParts {
     /// The entity of a row.
     #[must_use]
     pub fn row(&self, part: SheetPart) -> Option<Entity> {
-        self.rows.get(&part).map(|r| r.button)
+        self.rows.get(&part).map(|r| r.row.button)
     }
 
     /// The mark at the start of a row, visible on the chosen one.
@@ -169,64 +175,66 @@ impl SheetScreenParts {
         self.rows.get(&part).map(|r| r.mark)
     }
 
+    /// What stands at the right about the focused row.
+    #[must_use]
+    pub fn detail(&self) -> Entity {
+        self.detail
+    }
+
     /// The text entity of a row's value.
     #[must_use]
     pub fn value(&self, part: SheetPart) -> Option<Entity> {
-        self.rows.get(&part).map(|r| r.value)
+        self.rows.get(&part).map(|r| r.row.value)
     }
 }
 
 pub(crate) fn spawn_sheet_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<SheetScreen>>) {
     for root in &roots {
-        commands.entity(root).insert((
-            part("sf-sheet"),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(Val::Percent(8.0), Val::Percent(5.0)),
-                row_gap: Val::Px(12.0),
-                ..Node::default()
-            },
-            BackgroundColor(colors.scrim),
-        ));
-        let mut line = |name| commands.spawn((label(name, "", &colors), ChildOf(root))).id();
-        let (heading, about) = (line("sf-sheet-heading"), line("sf-sheet-about"));
-        let grow = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: Val::Percent(4.0), ..Node::default() };
-        let body = commands.spawn((part("sf-sheet-body"), grow, ChildOf(root))).id();
-        let detail = commands.spawn((label("sf-sheet-detail", "", &colors), ChildOf(root))).id();
-        commands.entity(detail).insert(Node { flex_shrink: 0.0, min_height: text_px(colors.font_size * LINE_HEIGHT * DETAIL_LINES), ..Node::default() });
-        commands.entity(root).insert(SheetScreenParts { heading, about, body, detail, rows: HashMap::new(), seen: None });
+        let c = &mut commands;
+        let frame = kit::full_screen(c, root, "sf-sheet", "", &colors);
+        let about = c.spawn((kit::small_text("sf-sheet-about", "", &colors), ChildOf(frame.head))).insert(kit::reading_width()).id();
+        let columns = c.spawn((part("sf-sheet-columns"), columns_node(1), ChildOf(frame.body))).id();
+        let side = kit::list(c, frame.body, "sf-sheet-side", SHARES[1]);
+        let detail = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
+        let detail = c.spawn((part("sf-sheet-detail"), detail, ChildOf(side))).id();
+        c.entity(root).insert(SheetScreenParts { heading: frame.title, about, columns, detail, rows: HashMap::new(), seen: None, seen_detail: None });
     }
 }
 
-/// The sections and rows of `model` under `body`, anew.
-fn build(commands: &mut Commands, body: Entity, model: &SheetScreenModel, colors: &ScreenColors) -> HashMap<SheetPart, RowParts> {
-    commands.entity(body).despawn_children();
+/// The holder of `count` columns: each as wide as the list of a screen with one.
+#[allow(clippy::cast_precision_loss, reason = "a few columns")]
+fn columns_node(count: usize) -> Node {
+    let share = SHARES[0] * count.max(1) as f32;
+    Node { flex_grow: share, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: text_px(GAP[2]), ..Node::default() }
+}
+
+/// The sections and rows of `model` under `holder`, anew.
+fn build(c: &mut Commands, holder: Entity, model: &SheetScreenModel, colors: &ScreenColors) -> HashMap<SheetPart, RowParts> {
+    c.entity(holder).despawn_children().insert(columns_node(model.columns.len()));
     let mut rows = HashMap::new();
     for (column, sections) in model.columns.iter().enumerate() {
-        let node = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), ..Node::default() };
-        let holder = commands.spawn((part("sf-sheet-column"), node, ScrollArea, ChildOf(body))).id();
-        let mut row = 0;
+        let list = kit::list(c, holder, "sf-sheet-column", 1.0);
+        let mut place = 0;
         for section in sections {
-            let title = commands.spawn((label("sf-sheet-section", "", colors), ChildOf(holder))).id();
-            set_label(commands, title, section.title.clone(), colors.muted);
+            if !section.title.is_empty() {
+                kit::group(c, list, "sf-sheet-section", section.title.clone(), colors);
+            }
             for view in &section.rows {
-                let at = SheetPart { column, row };
-                let button = commands.spawn((button("sf-sheet-row", "", colors), at, ChildOf(holder))).id();
-                commands.entity(button).insert(Node { justify_content: JustifyContent::SpaceBetween, flex_shrink: 0.0, padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() });
-                // After the name (`relabel` writes a row's first child), drawn in the row's left padding.
-                let line = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(2.0), bottom: Val::Px(2.0), width: Val::Px(3.0), ..Node::default() };
-                let mark = commands.spawn((part("sf-sheet-mark"), line, BackgroundColor(colors.text), Visibility::Hidden, Pickable::IGNORE, ChildOf(button))).id();
-                let value = commands.spawn((label("sf-sheet-value", "", colors), ChildOf(button))).id();
+                let at = SheetPart { column, row: place };
+                let row = kit::row(c, list, "sf-sheet-row", "", "", colors);
+                c.entity(row.button).insert(at);
+                // In the row's padding, right of the bar the focus draws at the edge.
+                let (gap, side) = (text_px(GAP[0]), text_px(GAP[1]));
+                let mark = Node { position_type: PositionType::Absolute, left: side, top: Val::Percent(50.0), margin: UiRect::top(text_px(-GAP[0] / 2.0)), width: gap, height: gap, ..Node::default() };
+                let mark = c.spawn((part("sf-sheet-mark"), mark, BackgroundColor(colors.text), Visibility::Hidden, Pickable::IGNORE, ChildOf(row.button))).id();
                 let bar = view.progress.map(|_| {
-                    let bar = spawn_bar(commands, button, "sf-sheet-progress", StatBar { current: 0.0, max: 1.0, kind: String::new() }, colors);
-                    commands.entity(bar).insert(Node { position_type: PositionType::Absolute, bottom: Val::Px(0.0), left: Val::Px(8.0), right: Val::Px(8.0), height: Val::Px(2.0), ..Node::default() });
+                    let bar = spawn_bar(c, row.button, "sf-sheet-progress", StatBar { current: 0.0, max: 1.0, kind: String::new() }, colors);
+                    let side = text_px(GAP[1] * 2.0);
+                    c.entity(bar).insert(Node { position_type: PositionType::Absolute, bottom: Val::Px(0.0), left: side, right: side, height: text_px(LINE), ..Node::default() });
                     bar
                 });
-                rows.insert(at, RowParts { button, mark, value, bar });
-                row += 1;
+                rows.insert(at, RowParts { row, mark, bar });
+                place += 1;
             }
         }
     }
@@ -238,11 +246,18 @@ fn shape(model: &SheetScreenModel) -> Vec<Vec<(&str, Vec<bool>)>> {
     model.columns.iter().map(|c| c.iter().map(|s| (s.title.as_str(), s.rows.iter().map(|r| r.progress.is_some()).collect())).collect()).collect()
 }
 
-/// Model and focus → texts, lines and focus. Writes only what changed.
+/// Everything about a row, for the right side.
+fn detail_of(row: &SheetRow) -> (String, ListDetail) {
+    let notes = row.detail.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect();
+    (row.name.clone(), ListDetail { over: row.over.clone(), notes, blocks: row.blocks.clone() })
+}
+
+/// Model and focus → texts, lines, the right side and focus. Writes only what changed.
 pub(crate) fn sync_sheet_screen(
     mut commands: Commands,
     stack: Res<ScreenStackRes>,
     colors: Res<ScreenColors>,
+    (mut images, server): (Option<ResMut<RichImages>>, Option<Res<AssetServer>>),
     mut screens: Query<(&UiScreenRoot, &mut SheetScreen, &mut SheetScreenParts)>,
     mut focus: ResMut<InputFocus>,
 ) {
@@ -251,23 +266,25 @@ pub(crate) fn sync_sheet_screen(
         if parts.seen.as_ref() != Some(&screen.model) {
             let model = screen.model.clone();
             if parts.seen.as_ref().is_none_or(|s| shape(s) != shape(&model)) {
-                parts.rows = build(&mut commands, parts.body, &model, &colors);
+                parts.rows = build(&mut commands, parts.columns, &model, &colors);
             }
             set_label(&mut commands, parts.heading, model.heading.clone(), colors.text);
             set_label(&mut commands, parts.about, model.about.clone(), colors.muted);
             for column in 0..model.columns.len() {
                 for (row, view) in model.rows(column).enumerate() {
                     let Some(at) = parts.rows.get(&SheetPart { column, row }) else { continue };
-                    let plain = if view.muted { colors.unavailable } else { colors.text };
-                    let color = match view.tone {
+                    let (name, plain) = if view.muted { (colors.unavailable, colors.unavailable) } else { (colors.text, colors.muted) };
+                    let value = match view.tone {
                         SheetTone::Plain => plain,
                         SheetTone::Better => colors.better,
                         SheetTone::Worse => colors.worse,
                     };
-                    commands.entity(at.button).insert(classes("sf-sheet-row", &[("chosen", view.chosen), ("muted", view.muted)]));
+                    let states = [(role::ROW, true), ("chosen", view.chosen), ("selected", view.chosen), ("muted", view.muted)];
+                    commands.entity(at.row.button).insert(classes("sf-sheet-row", &states));
+                    commands.entity(at.row.value).insert(classes("sf-row-value", &[("better", view.tone == SheetTone::Better), ("worse", view.tone == SheetTone::Worse)]));
                     commands.entity(at.mark).insert(if view.chosen { Visibility::Inherited } else { Visibility::Hidden });
-                    relabel(&mut commands, at.button, view.name.clone(), plain);
-                    set_label(&mut commands, at.value, view.value.clone(), color);
+                    set_label(&mut commands, at.row.label, view.name.clone(), name);
+                    set_label(&mut commands, at.row.value, view.value.clone(), value);
                     if let (Some(bar), Some(current)) = (at.bar, view.progress) {
                         commands.entity(bar).insert(StatBar { current, max: 1.0, kind: String::new() });
                     }
@@ -278,7 +295,13 @@ pub(crate) fn sync_sheet_screen(
         if screen.focused().is_none() && screen.focus != SheetPart::default() {
             screen.focus = SheetPart::default();
         }
-        set_label(&mut commands, parts.detail, screen.focused().map_or_else(String::new, |r| r.detail.clone()), colors.muted);
+        let detail = screen.focused().map(detail_of);
+        if detail != parts.seen_detail {
+            let mut painter = Painter { images: images.as_deref_mut(), server: server.as_deref() };
+            let (name, about) = detail.clone().unwrap_or_default();
+            write_detail(&mut commands, parts.detail, (&name, None), &about, &mut painter, &colors);
+            parts.seen_detail = detail;
+        }
         if is_target(&stack, root)
             && let Some(target) = parts.row(screen.focus)
             && focus.get() != Some(target)
