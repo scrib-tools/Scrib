@@ -6,7 +6,7 @@
     start: MainMenu,
     seed: 1,
     skill: "careful",
-    travel: Walk,
+    travel: Jump,
     dismiss: ["Ok"],
     steps: [
         (do: "wait_for", with: Screen("main_menu"), expect: [Not(Says("main-menu-continue"))], limit: 1200),

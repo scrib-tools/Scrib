@@ -2,7 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
-- 2026-12-24 Batch 12, the test player inside the game: it goes to a door that is not locked if there is one, first to the ground before it (BG-547), walks up to the smuggler after a load (BG-548), and a failed walk shows its path in the report. It won the cave fight of `m3` three times of three (no window).
+- 2026-12-24 Batch 12: a start without flags no longer stops at the setup screen after an update of the game; it shows only when the game cannot run with the prepared data (BG-546).
+- 2026-12-24 Batch 12, the test player inside the game: it goes to a door that is not locked if there is one, first to the ground before it (BG-547), walks up to the smuggler after a load (BG-548), and a failed walk shows its path in the report. It won the cave fight of `m3` three times of five (no window, level ground). `m1` and `m3` go by jumps; `m1` passes in a minute.
 - 2026-12-24 Batch 12: a build with DLSS no longer crashes at its first start, before the setup screen (seen: the window now stands). The playthrough without a window no longer stands in the loading screen (BG-539, seen on the real install), and no longer waits 10 s of game time at every load and door (#30). `m3` now reaches the fight, `m1` a door it cannot pass (BG-547, BG-548).
 - 2026-12-24 Batch 12, options: a theme is picked live (Classic, Quiet, and every theme a mod adds), text size and interface size run from 75 to 150 %, and Pause menu > HUD layout moves, scales, fades or hides each part of the HUD (#22). Headless.
 - 2026-12-24 Batch 12, new game: the name is asked last; a start without prepared data opens a setup screen instead of failing, and the data can be prepared again from there (#22). Off until the owner's look: character creation in the original's windows. Headless.
