@@ -347,6 +347,7 @@ impl Cut<'_, '_> {
             self.commands.entity(travel.traveler).insert(entry.layers().camera());
         }
         self.active.0 = Some(travel.to.worldspace.clone());
+        self.streaming.ask_again(&travel.to.worldspace);
         self.streaming.begin_burst();
         if travel.reload {
             self.streaming.reload_resident();

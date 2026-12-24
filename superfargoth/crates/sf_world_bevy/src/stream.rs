@@ -780,6 +780,12 @@ impl Streaming {
         self.unavailable.contains(ws)
     }
 
+    /// Somebody is on the way there: an index that could not be had is asked for once more. One failed read, made while
+    /// the door was only near, must not close the place until the world is built again (BG-562).
+    pub fn ask_again(&mut self, ws: &WorldspaceId) {
+        self.unavailable.remove(ws);
+    }
+
     /// Reloads every resident cell behind a fade (a save load: save.md
     /// "Loading", the full replace). Each cell unloads through the normal
     /// stages (spawner hooks run, with [`crate::ActivateCx::discard`] set)
