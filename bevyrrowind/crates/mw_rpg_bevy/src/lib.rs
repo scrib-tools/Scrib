@@ -50,7 +50,10 @@ pub mod place;
 pub mod prop_blows;
 pub mod player_options;
 pub mod quest_track;
+mod player_hands;
 pub mod reading;
+#[cfg(test)]
+mod reading_page_tests;
 #[cfg(test)]
 mod reading_tests;
 pub mod recharge;

@@ -7,6 +7,11 @@
 //!   reader too) and the key names (`%ActionJournal`) as bound, then `mw_ui::book::parse`. The record's scroll flag picks one long page, else two facing pages.
 //! - **Images**: the first path of `image_candidates` the VFS has, from the UI content source.
 //! - **Take** (a book in the world only): the same [`TakeRequest`] as a plain take, so theft and quest hooks see it.
+//! - **In the hands** (`reading.hand.enabled`, off; `superfargoth/docs/specs/journal-in-hand.md` point 11): a text of the world
+//!   opens on a page the player holds ([`READING_PAGE`] on the page record [`BOOK_PAGE`] or [`NOTE_PAGE`]) and time runs on. A
+//!   note is one sheet, turned like a book's when it is long. The copy it is read from is not drawn meanwhile ([`Lifted`]): it
+//!   stays where it lies, for scripts, saves and everybody else. From the bag, over another menu, and without free hands it is
+//!   the window.
 //! - **Teach** (`teach`): the first time a character opens a text whose record names a skill, that skill rises by one
 //!   ([`BooksUsed`]: per record, not per copy, and saved). A text that could raise nothing (the skill is at its top) is used up
 //!   all the same. The page pauses the world, so the raise and its message may wait for it to close.
@@ -19,6 +24,7 @@
 use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
+use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_ui::prelude::*;
@@ -32,8 +38,10 @@ use sf_rpg::PlayerId;
 use sf_script_bevy::{PLAYER, ScriptPlacements, ScriptSlot};
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatSystems, Stats};
-use sf_ui::ImageRef;
-use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_rpg_ui::READING_IN_HAND;
+use sf_tunables_bevy::TunablesAppExt;
+use sf_ui::{ImageRef, PageView};
+use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, ReaderLayout, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::ScreenSystems;
 use sf_ui_screens::widgets::part;
 use sf_vfs::VfsPath;
@@ -41,13 +49,51 @@ use sf_world::PlacementId;
 use tes3::esp::{Book, BookType};
 
 use crate::dialogue::key_words::KeyWords;
-use crate::dialogue::{DialogueSheets, Rpg};
+use crate::dialogue::{DialogueSheets, Rpg, menu_open};
 use crate::inventory::{ItemRecords, TakeKind, TakeRequest};
+use crate::player_hands::PlayerHands;
 use crate::stats::MwStats;
 use crate::window_work::{WindowWork, came};
 
 /// The reading screen's id.
 pub const READING: &str = "reading";
+/// The reading screen's id on a page in the hands.
+pub const READING_PAGE: &str = "reading_page";
+/// The page records (`sf.interact.page`) of a book and of a note or scroll.
+pub const BOOK_PAGE: &str = "book";
+pub const NOTE_PAGE: &str = "note";
+
+/// `reading.hand.enabled`.
+#[derive(Resource, Default)]
+struct InHand(bool);
+
+/// On the screen of a text that is held: the copy it was lifted from, not drawn until the screen is gone, whatever ends it.
+#[derive(Component)]
+struct Lifted {
+    copy: Entity,
+    was: Visibility,
+}
+
+/// `screen` reads the copy `at`: no longer drawn where it lies.
+fn lift(world: &mut World, screen: Entity, at: PlacementId) {
+    let Some(copy) = crate::hidden::item(world, at) else { return };
+    if world.get_entity(screen).is_err() {
+        return;
+    }
+    let Some(mut drawn) = world.get_mut::<Visibility>(copy) else { return };
+    let was = std::mem::replace(&mut *drawn, Visibility::Hidden);
+    world.entity_mut(screen).insert(Lifted { copy, was });
+}
+
+/// The copy is drawn again, if it is still there (taken, or its cell unloaded: it is not).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn lay_back(gone: On<Remove<Lifted>>, lifted: Query<&Lifted>, mut drawn: Query<&mut Visibility>) {
+    if let Ok(l) = lifted.get(gone.entity)
+        && let Ok(mut drawn) = drawn.get_mut(l.copy)
+    {
+        *drawn = l.was;
+    }
+}
 
 /// Where the text being read is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +140,8 @@ pub fn add(app: &mut App) {
     {
         images.resolver = Some(Box::new(move |source, assets| assets.load(image_url(source, |p| VfsPath::new(p).is_ok_and(|p| vfs.contains(&p))))));
     }
-    app.init_resource::<BooksUsed>().add_message::<BookOpened>();
+    app.init_resource::<BooksUsed>().add_message::<BookOpened>().init_resource::<InHand>().add_observer(lay_back);
+    let _ = app.add_tunable(&READING_IN_HAND).bind_resource(|s: &mut InHand, v| s.0 = v);
     app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).in_set(WindowWork::Teaching).run_if(to_teach));
     app.add_message::<ReadOpen>().add_message::<ReaderEvent>().add_message::<UseApproved>().add_systems(
         Update,
@@ -172,9 +219,11 @@ fn open_text(
     focus: Option<Res<PlayerFocus>>,
     mut labels: ResMut<ReaderLabels>,
     mut opened: MessageWriter<BookOpened>,
+    in_hand: Res<InHand>,
+    mut hands: PlayerHands,
 ) {
     let Some(ask) = asks.read().last().cloned() else { return };
-    if stack.0.is_open(READING) {
+    if stack.0.is_open(READING) || stack.0.is_open(READING_PAGE) {
         return;
     }
     let Some(record) = records.0.get::<Book>(&ask.item) else { return };
@@ -192,7 +241,24 @@ fn open_text(
     }
     let text = keys.expand(&rpg.text_for(PlayerId::HOST, &record.text, &sheets));
     let reader = reader(record, &text, ask.from);
-    let paper = if record.data.book_type == BookType::Scroll { "sf-reading-scroll" } else { "sf-reading-book" };
+    let scroll = record.data.book_type == BookType::Scroll;
+    if let ReadFrom::World(at) = ask.from
+        && in_hand.0
+        && !menu_open(&stack)
+        && let Some(page) = hands.take(if scroll { NOTE_PAGE } else { BOOK_PAGE }, READING_PAGE)
+    {
+        info!("read: {} ({} letters, in the hands)", ask.item, text.len());
+        opened.write(BookOpened(ask.item.clone()));
+        let view = if scroll { PageView::Single } else { PageView::Spread };
+        let reader = RichReader { layout: ReaderLayout::Book, ..reader }.with_view(view).filling();
+        let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() };
+        let root = (UiScreenRoot(READING_PAGE.into()), UiTargetCamera(page.camera), OpenText(ask), part("sf-reading-page"), fill, children![reader]);
+        let screen = commands.spawn(root).id();
+        commands.queue(move |world: &mut World| lift(world, screen, at));
+        push(&mut stack, &registry, READING_PAGE);
+        return;
+    }
+    let paper = if scroll { "sf-reading-scroll" } else { "sf-reading-book" };
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
     let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
     opened.write(BookOpened(ask.item.clone()));
@@ -207,7 +273,11 @@ fn open_text(
             children![(reader, Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..Node::default() })],
         )],
     ));
-    if let Err(e) = stack.0.push(&registry.0, READING) {
+    push(&mut stack, &registry, READING);
+}
+
+fn push(stack: &mut ScreenStackRes, registry: &UiRegistryRes, id: &str) {
+    if let Err(e) = stack.0.push(&registry.0, id) {
         warn!("reading screen: {e:?}");
     }
 }
@@ -240,9 +310,9 @@ fn teach(
 
 /// Take asks the host for the item and closes; Close closes.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn host_reading(mut events: MessageReader<ReaderEvent>, open: Query<&OpenText>, mut stack: ResMut<ScreenStackRes>, mut takes: MessageWriter<TakeRequest>) {
+fn host_reading(mut events: MessageReader<ReaderEvent>, open: Query<(&OpenText, &UiScreenRoot)>, mut stack: ResMut<ScreenStackRes>, mut takes: MessageWriter<TakeRequest>) {
     for event in events.read() {
-        let Some(OpenText(text)) = open.iter().next() else { continue };
+        let Some((OpenText(text), screen)) = open.iter().next() else { continue };
         match (event.action, text.from) {
             (ReaderAction::Take, ReadFrom::World(target)) => {
                 takes.write(TakeRequest { player: PlayerId::HOST, target, record: text.item.clone(), kind: TakeKind::Item });
@@ -250,6 +320,6 @@ fn host_reading(mut events: MessageReader<ReaderEvent>, open: Query<&OpenText>, 
             (ReaderAction::Close, _) => {}
             _ => continue,
         }
-        stack.0.close(READING);
+        stack.0.close(screen.0.as_str());
     }
 }
