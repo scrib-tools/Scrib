@@ -8,7 +8,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::message::Messages;
 use bevy_math::{Affine3A, Vec3};
-use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
 use glam::Quat;
 use sf_controller::{CollisionBuilder, StaticShape, SurfaceId};
@@ -118,6 +118,26 @@ fn swing_ticks(app: &App) -> usize {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let n = (p.door_swing_s * p.tick_hz).ceil() as usize;
     n
+}
+
+/// At a frame rate that is no multiple of the tick, so that the pose lies between two steps.
+#[test]
+fn a_pivot_shows_its_body_in_every_frame_of_a_swing_and_after_it() {
+    let mut app = physics_app();
+    stream_door(&mut app);
+    let body = wait_body(&mut app);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 144.0)));
+    approve_open(&mut app);
+    let mut turned = 0.0_f32;
+    for n in 0..swing_ticks(&app) * 3 + 30 {
+        let before = pivot(&app).rotation;
+        app.update();
+        let alpha = app.world().resource::<Time<Fixed>>().overstep_fraction();
+        let shown = app.world().resource::<Physics>().world(&ws()).and_then(|w| w.pose_at(body, alpha)).expect("a live body");
+        assert!(same_rotation(pivot(&app).rotation, shown.rotation), "frame {n}");
+        turned += before.angle_between(pivot(&app).rotation);
+    }
+    assert!(!moving(&app) && turned.to_degrees() > 80.0, "it swung: {} degrees", turned.to_degrees());
 }
 
 #[test]

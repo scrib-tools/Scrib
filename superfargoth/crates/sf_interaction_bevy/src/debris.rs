@@ -124,7 +124,9 @@ pub(crate) fn build(app: &mut bevy_app::App) {
                 .run_if(resource_exists::<Physics>)
                 .run_if(resource_exists::<PhysicsFocus>),
         )
-        .add_systems(FixedUpdate, (fade.in_set(DebrisSystems::Fade), spawn.in_set(DebrisSystems::Spawn)));
+        // No piece lies about, nothing broke: neither starts.
+        .add_systems(FixedUpdate, fade.in_set(DebrisSystems::Fade).run_if(any_with_component::<DebrisPiece>))
+        .add_systems(FixedUpdate, spawn.in_set(DebrisSystems::Spawn).run_if(on_message::<Destroyed>));
 }
 
 /// A uniform `f32` in `[-1, 1)` from the stream, advancing it.
