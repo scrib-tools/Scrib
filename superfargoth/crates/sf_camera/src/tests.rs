@@ -160,7 +160,7 @@ fn recentre_waits_for_idle_look_and_travel() {
 
 // ---------- Collision ----------
 
-fn box_shape(half: Vec3) -> Arc<StaticShape> {
+pub(super) fn box_shape(half: Vec3) -> Arc<StaticShape> {
     let c = |x: f32, y: f32, z: f32| [x * half.x, y * half.y, z * half.z];
     let corners = [
         c(-1.0, -1.0, -1.0),

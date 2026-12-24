@@ -147,6 +147,7 @@ pub mod spellmaking_screen;
 mod sheet_change_tests;
 #[cfg(test)]
 mod standing_tests;
+mod talk_camera;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -1651,6 +1652,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     script_uses::add(app);
     in_combat::add(app);
     talk_requests::add(app);
+    talk_camera::add(app);
     crate::hidden::add(app);
     look::add(app);
     journal_open::add(app);
