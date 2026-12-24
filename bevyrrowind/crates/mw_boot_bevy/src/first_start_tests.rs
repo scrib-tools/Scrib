@@ -120,7 +120,7 @@ fn the_shipped_steps_read_and_every_phase_of_the_bake_has_its_stage_and_its_word
         said(&def.label);
         said(&def.note);
     }
-    let [SetupKind::Folder { missing, .. }, SetupKind::Work { run, needs, stages }] = &steps.iter().map(|s| s.def.kind.clone()).collect::<Vec<_>>()[..] else {
+    let [SetupKind::Folder { missing, .. }, SetupKind::Work { run, needs, stages, .. }] = &steps.iter().map(|s| s.def.kind.clone()).collect::<Vec<_>>()[..] else {
         panic!("{steps:?}")
     };
     said(missing);

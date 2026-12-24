@@ -13,8 +13,11 @@ use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
 
 use crate::own_file::{self, OwnFileError};
-use crate::progress::{EstimateRules, Estimator, Progress, StageDone, minutes_shown};
+use crate::progress::{EstimateRules, Estimator, Progress, StageDone, WorkTime, minutes_shown};
 use crate::setup_folders::find_in;
+use crate::setup_parts::{PartKept, SetupPartDef, Stocks};
+
+mod parts;
 
 /// Record kind of [`SetupStepDef`].
 pub const SETUP_STEP_KIND: &str = "ui.setup_step";
@@ -66,6 +69,9 @@ pub enum SetupKind {
         /// In the order the verb reports them.
         #[serde(default)]
         stages: Vec<SetupStage>,
+        /// What a page lists of it; none: the step is its own one part.
+        #[serde(default)]
+        parts: Vec<SetupPartDef>,
     },
 }
 
@@ -151,12 +157,14 @@ type Check = Arc<dyn Fn(&Folders) -> SetupCheck + Send + Sync>;
 type Action = Arc<dyn Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync>;
 
 type Content = Arc<dyn Fn(&Folders) -> Option<String> + Send + Sync>;
+type Stock = Arc<dyn Fn(&Folders) -> Stocks + Send + Sync>;
 
 #[derive(Clone)]
 struct Verb {
     check: Check,
     action: Action,
     content: Option<Content>,
+    stock: Option<Stock>,
 }
 
 /// What the host can do, by the names the records use.
@@ -172,7 +180,7 @@ impl SetupVerbs {
         check: impl Fn(&Folders) -> SetupCheck + Send + Sync + 'static,
         action: impl Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync + 'static,
     ) -> Self {
-        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None });
+        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None, stock: None });
         self
     }
 
@@ -183,6 +191,16 @@ impl SetupVerbs {
     pub fn made_from(mut self, name: &str, content: impl Fn(&Folders) -> Option<String> + Send + Sync + 'static) -> Self {
         if let Some(verb) = self.0.get_mut(name) {
             verb.content = Some(Arc::new(content));
+        }
+        self
+    }
+
+    /// What is there of the products of verb `name`, by their kinds ([`SetupPartDef::steps`]): the sizes of its parts. Asked after each check, off the
+    /// frame.
+    #[must_use]
+    pub fn stocks(mut self, name: &str, stock: impl Fn(&Folders) -> Stocks + Send + Sync + 'static) -> Self {
+        if let Some(verb) = self.0.get_mut(name) {
+            verb.stock = Some(Arc::new(stock));
         }
         self
     }
@@ -218,6 +236,8 @@ pub struct SetupChoices {
     /// Work that failed and whose failure the player read and started with, and what it was made from ([`SetupVerbs::made_from`]): done, for
     /// exactly that.
     pub accepted: BTreeMap<String, String>,
+    /// By step and part: how long it took and what went wrong the last time.
+    pub parts: BTreeMap<String, BTreeMap<String, PartKept>>,
 }
 
 impl SetupChoices {
@@ -326,9 +346,17 @@ struct Looked {
     checks: Checks,
     /// By the folders' steps ([`lacking`]).
     lacking: BTreeMap<String, Vec<String>>,
+    /// By the steps with work.
+    stocks: BTreeMap<String, Stocks>,
 }
 
-type Outcome = (Result<(), Result<SetupError, String>>, Result<SetupCheck, SetupReason>);
+struct Outcome {
+    result: Result<(), Result<SetupError, String>>,
+    check: Result<SetupCheck, SetupReason>,
+    stocks: Option<Stocks>,
+    /// [`Progress::works`]: what is open was open when it broke off or was stopped.
+    works: (Vec<WorkTime>, f64),
+}
 
 enum Job {
     /// Checks after a choice; the folder with its step, or why not.
@@ -343,6 +371,7 @@ pub struct SetupRun {
     folders: Folders,
     checks: Checks,
     lacking: BTreeMap<String, Vec<String>>,
+    stocks: BTreeMap<String, Stocks>,
     /// Steps that cannot work as their records are.
     broken: BTreeMap<String, SetupReason>,
     /// The required steps and what they need.
@@ -400,7 +429,15 @@ fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<Setup
 
 fn look_at(plan: &SetupPlan, folders: &Folders) -> Looked {
     let checks = plan.steps.iter().filter_map(|s| Some((s.id.clone(), check(plan, &s.id, folders)?))).collect();
-    Looked { checks, lacking: lacks(plan, folders) }
+    let stocks = plan.steps.iter().filter_map(|s| Some((s.id.clone(), stocks_of(plan, &s.id, folders)?))).collect();
+    Looked { checks, lacking: lacks(plan, folders), stocks }
+}
+
+/// None: the host does not say, or could not.
+fn stocks_of(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Stocks> {
+    let SetupKind::Work { run, .. } = &plan.steps.iter().find(|s| s.id == step)?.def.kind else { return None };
+    let stock = plan.verbs.0.get(run)?.stock.as_ref()?;
+    catch_unwind(AssertUnwindSafe(|| stock(folders))).ok()
 }
 
 fn lacks(plan: &SetupPlan, folders: &Folders) -> BTreeMap<String, Vec<String>> {
@@ -422,6 +459,7 @@ impl SetupRun {
             folders: Folders::default(),
             checks: Checks::new(),
             lacking: BTreeMap::new(),
+            stocks: BTreeMap::new(),
             broken: BTreeMap::new(),
             wanted: BTreeSet::new(),
             state: SetupState::Checking,
@@ -478,6 +516,7 @@ impl SetupRun {
     fn saw(&mut self, looked: Looked) {
         self.checks = self.not_left_open(looked.checks);
         self.lacking = looked.lacking;
+        self.stocks = looked.stocks;
     }
 
     /// A check knows what is there, not whether the work came to its end: done, but failed or broken off before
@@ -811,12 +850,18 @@ impl SetupRun {
         let (plan, folders, progress, step) = (self.plan.clone(), self.folders.clone(), self.progress.clone(), id.clone());
         let work = move || {
             let result = catch_unwind(AssertUnwindSafe(|| action(&folders, &progress)));
+            // What a verb that came to its end left open has ended too.
+            if matches!(result, Ok(Ok(()))) {
+                progress.end_all();
+            }
+            let works = progress.works();
             progress.end();
             let result = match result {
                 Ok(result) => result.map_err(Ok),
                 Err(panic) => Err(Err(panic_words(&*panic))),
             };
-            (result, check(&plan, &step, &folders).unwrap_or(Ok(SetupCheck::Missing)))
+            let check = check(&plan, &step, &folders).unwrap_or(Ok(SetupCheck::Missing));
+            Outcome { result, check, stocks: stocks_of(&plan, &step, &folders), works }
         };
         match Builder::new().name("setup".into()).spawn(work) {
             Ok(handle) => (self.state, self.job) = (SetupState::Working, Some(Job::Work(handle, id))),
@@ -836,7 +881,7 @@ impl SetupRun {
                 self.looked(looked, folder);
             }
             Some(Job::Work(handle, step)) => {
-                let outcome = handle.join().unwrap_or_else(|panic| (Err(Err(panic_words(&*panic))), Ok(SetupCheck::Missing)));
+                let outcome = handle.join().unwrap_or_else(|panic| Outcome { result: Err(Err(panic_words(&*panic))), check: Ok(SetupCheck::Missing), stocks: None, works: Default::default() });
                 self.worked(&step, outcome);
             }
             None if self.job.is_some() && self.state != SetupState::Checking => self.measure(),
@@ -864,7 +909,7 @@ impl SetupRun {
         }
     }
 
-    fn worked(&mut self, step: &str, (result, check): Outcome) {
+    fn worked(&mut self, step: &str, Outcome { result, check, stocks, works }: Outcome) {
         let stopping = self.state == SetupState::Stopping;
         let ended = self.progress.snapshot().finished;
         self.past.extend(ended.into_iter().map(|stage| StageDone { id: format!("{step}/{}", stage.id), ..stage }));
@@ -873,8 +918,16 @@ impl SetupRun {
         let check = if done && result.is_err() { Ok(SetupCheck::Changed { usable: true }) } else { check };
         if done && result.is_ok() {
             self.choices.begun.remove(step);
-            self.remember();
         }
+        if let Some(stocks) = stocks {
+            self.stocks.insert(step.to_owned(), stocks);
+        }
+        let broke = match &result {
+            Err(Ok(SetupError::Failed(words)) | Err(words)) => Some(words.as_str()),
+            _ => None,
+        };
+        self.keep_parts(step, broke, &works);
+        self.remember();
         let reason = match (result, &check) {
             (Ok(()), _) if done => None,
             (Ok(()), Err(reason)) => Some(reason.clone()),

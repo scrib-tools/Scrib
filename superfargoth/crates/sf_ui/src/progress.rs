@@ -1,12 +1,16 @@
 //! How far a long piece of work is, told by its thread and read by whoever shows it: [`Progress`] is what the worker counts
 //! into, [`Estimator`] makes one bar and the time left of it. Nobody has to read it: [`Progress::default`] works alone, and
 //! [`Progress::telling`] calls back at each stage (a line for a command's output).
+//!
+//! Beside the stages, which follow each other, a worker may name the work that runs side by side ([`Progress::begin_work`]) and what
+//! failed without ending it ([`Progress::failed`]); the parts of a page are made of those (`setup_parts.rs`).
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 /// No time is told before this much work was really done (not found ready).
@@ -82,6 +86,27 @@ pub struct ProgressSnapshot {
     pub seconds: f64,
 }
 
+/// When named work ran, in seconds since the [`Progress`] was made. A stage is work too.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WorkTime {
+    pub id: String,
+    pub began: f64,
+    /// None: it runs.
+    pub ended: Option<f64>,
+    /// It ended after the worker was asked to stop, so perhaps not whole.
+    pub cut: bool,
+}
+
+/// Something that could not be made while the rest went on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkFailure {
+    /// The kind of product, or the name of the work.
+    pub step: String,
+    /// Why, in words for the player.
+    pub line: String,
+}
+
 /// A word to the listener of [`Progress::telling`].
 #[derive(Clone, Copy, Debug)]
 pub enum StageNews<'a> {
@@ -96,6 +121,8 @@ type Listener = Box<dyn Fn(StageNews<'_>) + Send + Sync>;
 struct Stages {
     open: Option<(String, u64, Duration)>,
     finished: Vec<StageDone>,
+    works: Vec<WorkTime>,
+    failures: Vec<WorkFailure>,
 }
 
 struct Shared {
@@ -145,6 +172,7 @@ impl Progress {
         self.0.done.store(0, Ordering::Relaxed);
         self.0.reused.store(0, Ordering::Relaxed);
         self.stages().open = Some((id.to_owned(), total, (self.0.clock)()));
+        self.begin_work(id);
         if let Some(tell) = &self.0.listener {
             tell(StageNews::Began { id, total });
         }
@@ -168,9 +196,51 @@ impl Progress {
         let ended = StageDone { id, done, reused, seconds: (self.0.clock)().saturating_sub(since).as_secs_f64() };
         stages.finished.push(ended.clone());
         drop(stages);
+        self.end_work(&ended.id);
         if let Some(tell) = &self.0.listener {
             tell(StageNews::Ended(&ended));
         }
+    }
+
+    /// Work `id` begins, beside whatever else runs; one of that name still running ends.
+    pub fn begin_work(&self, id: &str) {
+        self.end_work(id);
+        let began = (self.0.clock)().as_secs_f64();
+        self.stages().works.push(WorkTime { id: id.to_owned(), began, ended: None, cut: false });
+    }
+
+    /// Work `id` ends.
+    pub fn end_work(&self, id: &str) {
+        let (now, cut) = ((self.0.clock)().as_secs_f64(), self.stopped());
+        if let Some(work) = self.stages().works.iter_mut().find(|w| w.id == id && w.ended.is_none()) {
+            (work.ended, work.cut) = (Some(now), cut);
+        }
+    }
+
+    /// The open stage and all work still running end.
+    pub fn end_all(&self) {
+        self.end();
+        let running: Vec<String> = self.stages().works.iter().filter(|w| w.ended.is_none()).map(|w| w.id.clone()).collect();
+        for id in &running {
+            self.end_work(id);
+        }
+    }
+
+    /// Something of `step` (a kind of product, or work by its name) could not be made, and why; the work goes on.
+    pub fn failed(&self, step: &str, line: impl Into<String>) {
+        self.stages().failures.push(WorkFailure { step: step.to_owned(), line: line.into() });
+    }
+
+    /// The named work so far, in the order it began, and the clock it is told by.
+    #[must_use]
+    pub fn works(&self) -> (Vec<WorkTime>, f64) {
+        (self.stages().works.clone(), (self.0.clock)().as_secs_f64())
+    }
+
+    /// What was told to [`Self::failed`].
+    #[must_use]
+    pub fn failures(&self) -> Vec<WorkFailure> {
+        self.stages().failures.clone()
     }
 
     fn counts(&self) -> (u64, u64) {

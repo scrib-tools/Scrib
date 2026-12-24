@@ -38,6 +38,10 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 - **Read before any game data exists**, so from the base folders, not through a profile. A mod cannot change them on a first start.
 - **Progress** (`sf_ui` `Progress`): the worker says begin, count, end and asks whether to stop. Time left = weight left x (seconds spent / weight
   done); parts that were ready count in neither, and then the text says "at most", since more may be ready.
+- **Parts of the work** (2026-12-24, for the new start page; framework only, `sf_ui` `setup_parts.rs`): data beside the stages of a `Work` step: the work it is made of, the kinds of
+  product it owns, whether the game starts without it and what is missing then. A part that ended before a stop reads ready at the next start as long as the content is the same
+  (`SetupVerbs::made_from`); other content makes every part read "to check". A failure stays on its part until that part runs again. `setup_steps.ron` names no parts yet and
+  the bake tells no chains (`Progress::begin_work`), so the game's step is one part.
 - **An own small app**, run before the game's: the game's app is built from the finished data (index, terrain, records), and one process can
   hold only one window event loop. So when all is ready the program **starts itself again** with the same arguments and
   ends; the menu opens. Not the seamless change the owner asked for first; they allowed this if it proves too large.
