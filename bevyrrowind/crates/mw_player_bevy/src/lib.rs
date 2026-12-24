@@ -522,7 +522,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
 
 /// The guards that keep ground under the player. Before the fade: its cut makes the new worldspace the active one a
 /// frame before [`arrive`] moves the body there, and a guard in between would remember the old spot in the new place.
-fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
+/// Public for the "long life" tests (`mw_exterior_bevy`), as [`arrive`] is.
+pub fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
     app.add_systems(
         Update,
         (guard_fall, await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
@@ -927,6 +928,13 @@ pub struct RestoreBody(pub Option<(ActionState, Locomotion)>);
 #[derive(Resource, Default, Clone, Debug)]
 pub struct ArrivalSpot(pub Option<(WorldPos, f32)>, pub(crate) Option<(Location, f32)>);
 
+impl ArrivalSpot {
+    /// Whether an arrival with no ground around it still has a place to go back to: a door or a trip has one, a load has not.
+    pub fn has_way_back(&self) -> bool {
+        self.1.is_some()
+    }
+}
+
 /// A load's arrival replaces the player's body (save.md "Loading": a load is a full replace, never
 /// a merge; player-death.md "Revive"): the old body goes and a fresh one takes its place, as
 /// Unreal's `GameMode::RestartPlayer` spawns a new pawn rather than repairing the old one. Every
@@ -1155,7 +1163,8 @@ fn near_ground(probe: &impl GroundProbe, feet: WorldPos, params: &MoverParams, i
 }
 
 /// The body lives on the camera's worldspace grid (doors move the camera between grids).
-fn follow_worldspace(
+/// Public for the "long life" tests (`mw_exterior_bevy`), as [`arrive`] is.
+pub fn follow_worldspace(
     mut commands: Commands,
     cams: Query<(&PlayerCamera, &ChildOf)>,
     bodies: Query<&ChildOf, With<PlayerBody>>,
