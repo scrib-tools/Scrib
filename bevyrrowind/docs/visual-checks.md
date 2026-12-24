@@ -250,7 +250,7 @@ KM-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: d-pad dow
 KM-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: Start, Journal opens the journal, B back to play; J as before; view "Seyda Neen" (2026-12-23)
 KM-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: tap d-pad up switches first / third person, hold it and the right stick zooms; Tab as before; scene level-sparring (2026-12-23)
 KM-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: the right stick scrolls menus and pans the map, the mouse cursor hides; view "Seyda Neen" (2026-12-23)
-KM-6 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: a line at the bottom of the menus names the buttons; view "Seyda Neen" --set ui.legend.enabled=true (2026-12-23)
+KM-6 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A line at the bottom of the menus names the keys or the pad's buttons, a click is the key; view "Seyda Neen" (2026-12-25)
 SNK-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Sneaking: an eye above the crosshair says hidden, noticed or seen; scene level-sneak-eye (2026-12-23)
 IN-32 | partly confirmed 2026-11-26 (q4 "Sit" prompt, q8 bed E breaks nothing); q1-q3, q5-q7 awaiting owner | [interaction](visual-checks/interaction.md) | Activation through the interaction contract: talk, container, take, door unchanged; chair prompts "Sit" (IN32c)
 IN-19 | PASS 2026-12-01 (candles; no lantern found; candelabras not snuffable BG-148) | [interaction](visual-checks/interaction.md) | Snuff / relight candles and lanterns: prompt, light and flame out and back, stays out across a cell reload (IN19c)

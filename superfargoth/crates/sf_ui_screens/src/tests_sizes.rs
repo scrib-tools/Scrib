@@ -107,6 +107,7 @@ fn app(screen: UVec2) -> App {
         .add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<DemoWorld>::default(), QuestLinePlugin, UiCssPlugin))
         .insert_resource(UiCssSheets { mods: vec![("plain".into(), "ui/plain/style.css".into())], ..default() })
         .insert_resource(UiRegistryRes(sizes::registry()))
+        .insert_resource(crate::LegendShown(true))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
     app.world_mut().spawn((
         Camera2d,
@@ -295,4 +296,17 @@ fn the_places_at_full_size() {
             std::fs::write(Path::new(&folder).join(format!("{} {words}.txt", case.name)), places(app.world_mut())).unwrap();
         }
     }
+}
+
+/// A row's name that fits stands on one line beside its value.
+#[test]
+fn the_words_of_a_row_take_the_room_there_is() {
+    let mut app = app(SCREEN);
+    let column = app.world_mut().spawn(Node { width: Val::Px(600.0), flex_direction: FlexDirection::Column, ..default() }).id();
+    let colors = crate::widgets::ScreenColors::default();
+    let made = crate::kit::row(&mut app.world_mut().commands(), column, "sf-row-test", "The chosen row", "12", &colors);
+    app.world_mut().flush();
+    (0..4).for_each(|_| app.update());
+    let size = app.world().get::<ComputedNode>(made.label).unwrap().size();
+    assert!(size.x > 400.0 && size.y < 40.0, "{size}");
 }

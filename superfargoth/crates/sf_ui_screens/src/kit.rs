@@ -129,7 +129,8 @@ pub fn row(commands: &mut Commands, parent: Entity, name: &'static str, text: im
     };
     let button = commands.spawn((part_as(name, role::ROW), node, Button, UiFocusable, ChildOf(parent))).id();
     let body = |text: String, node: Node| (Text::new(text), colors.font(1.0), TextColor(colors.text), node, Pickable::IGNORE);
-    let words = Node { flex_shrink: 1.0, min_width: Val::Px(0.0), ..Node::default() };
+    // All the room the value leaves, from nothing: at its own width a text that may break inside a word is squeezed to one letter a line.
+    let words = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
     let label = commands.spawn((body(text.into(), words), breaks_words(), ChildOf(button))).id();
     let end = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
     let value = commands.spawn((part("sf-row-value"), body(value.into(), end), ChildOf(button))).id();

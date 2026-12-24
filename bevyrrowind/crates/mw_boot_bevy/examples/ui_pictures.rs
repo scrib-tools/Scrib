@@ -45,7 +45,7 @@ use sf_ui_bevy::{RichImages, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{clip_faults, places, shown_texts};
 use sf_ui_screens::demo::sizes::{self, MENUS, SMALL, SizeCase, VIEWS, WINDOWS};
-use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
+use sf_ui_screens::{JournalUiPlugin, LegendShown, QuestLinePlugin, SfScreensPlugin};
 use sf_vfs::{DirSource, MemSource, Vfs};
 
 const FULL_HD: UVec2 = UVec2::new(1920, 1080);
@@ -184,6 +184,7 @@ impl Stage {
             .add_plugins((EnhancedInputPlugin, TunablesPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin))
             .add_plugins((JournalUiPlugin::<DemoWorld>::default(), QuestLinePlugin))
             .insert_resource(UiRegistryRes(sizes::registry()))
+            .insert_resource(LegendShown(true))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
         ui_theme::add(&mut app, &RECORDS);
         let mut tunables = app.world_mut().resource_mut::<Tunables>();

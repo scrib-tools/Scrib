@@ -183,14 +183,14 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Questions: (1) Does every long list and text move? (2) Is the speed right, for lists and for the map? (3) Does the cursor go
   and come back at the right moments?
 
-### KM-6: The menus name the pad's buttons (`cargo dev view "Seyda Neen" --set ui.legend.enabled=true`, player mode)
-- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then the mouse.
+### KM-6: The menus name their keys and the pad's buttons (`cargo dev view "Seyda Neen"`, player mode)
+- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Mouse and keys, then the pad. Changed 2026-12-25: on by default, left edge, also for mouse and keys, a click on a hint is its key.
 - Do: Start: a line at the bottom says A Select, B Resume. Go to Load, A: select a save, X Delete joins the line. B, B. Select: the map's line has
-  LB and RB for the zoom. Y: the bag has its own line and no second one. Move the mouse in a menu: the line goes; press a pad button: it is back.
+  LB and RB for the zoom. Y: the bag has its own line and no second one. Move the mouse in a menu: the line names keys, without Select; click Back in it; press a pad button: its buttons are back.
   Start, Options: on a slider row there is no Select, on a switch there is. Talk to someone: B says Goodbye. Open a chest: X How many?, Y Take all.
 - Look for: is each word true and clear, does the line hide anything at the bottom of a menu, does it fit on one line in a trade?
-- Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_on`. Without the flag there is no line.
-- Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need? (3) Should it be on for everybody?
+- Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_off`.
+- Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need?
 
 ### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
 - Kind: test level, awaiting owner (built 2026-12-23, not run: no display). F11 drops the player at the start; Insert has the switch and the times.

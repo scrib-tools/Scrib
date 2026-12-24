@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 - 2026-12-25 Interface pass, pause (`claude/ui-pause`): the Escape menu covers the screen and lists what one does with a paused game; character, magic, rest and the journal stand aside only while the device in hand has no key for them; "I am stuck" and "Arrange the HUD" are in Options. Headless.
+- 2026-12-25 Interface pass, menu: menus and HUD keep their share of a window larger than 1080 lines; the line of keys stands in every menu, for mouse and keys too, and can be clicked. Headless.
 - 2026-12-25 Interface pass, menu: the quiet look is the default, with the modern main menu; rules and shared parts for every full screen (`ui-style.md`, `kit.rs`). The old look stays a choice in Options. Not seen by the owner yet.
 - 2026-12-24 Batch 16, answers (#18): a quest script that asks with buttons hears the player's answer, each asker its own; an open question is kept in the save (new optional section `mw/questions`); closed windows and an open talk wake no systems. Shrines still do nothing: they need `Cast`. Headless.
 - 2026-12-24 Batch 16, solid (#17): loading, in play, a save from a place that is gone leads back to the main menu, says so, and costs no other save (BG-561). Headless.

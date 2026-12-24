@@ -8,9 +8,10 @@
     --text-small: 17px;
 
     /* The ground of a full screen, the plate of a thing on it, the plate under the pointer. */
-    --quiet-ground: rgba(8, 8, 12, 0.94);
-    --quiet-raised: rgba(238, 240, 244, 0.06);
-    --quiet-hover: rgba(238, 240, 244, 0.1);
+    /* Bevy mixes light, not colour values: a little white shows far more than in a browser, and so does a bright world behind. */
+    --quiet-ground: rgba(8, 8, 12, 0.985);
+    --quiet-raised: rgba(238, 240, 244, 0.02);
+    --quiet-hover: rgba(238, 240, 244, 0.035);
     --quiet-dim: rgba(8, 8, 12, 0.6);
 }
 
