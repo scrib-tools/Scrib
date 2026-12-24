@@ -386,6 +386,9 @@ pub enum CombatEvent {
         /// A shot's own note ([`crate::Shot::note`]); a blade has none.
         #[serde(default)]
         note: Option<TagId>,
+        /// The launch a shot came from ([`crate::Shot::token`]); a blade has none.
+        #[serde(default)]
+        token: Option<u64>,
         /// `Outcome::raw`: the blow before the defender's guard, armour and resistances.
         #[serde(default)]
         raw: f32,
@@ -996,6 +999,7 @@ struct Blow {
     feel: TagId,
     ease: f32,
     note: Option<TagId>,
+    token: Option<u64>,
     /// A blade: the attacker freezes with its victim and spends the `(row, defender)` pair.
     blade: bool,
 }
@@ -1021,6 +1025,7 @@ impl Blow {
             feel: s.feel,
             ease: s.ease,
             note: s.note,
+            token: s.token,
             blade: false,
         }
     }
@@ -1066,6 +1071,7 @@ fn resolve<R: CombatRules + ?Sized>(
         feel: sheet.map_or(crate::feel::MEDIUM, |s| s.feel),
         ease: sheet.map_or(0.0, |s| s.hit_stop.ease),
         note: None,
+        token: None,
         blade: true,
     };
     land(ctx, units, rules, &blow, stops, out);
@@ -1187,7 +1193,7 @@ fn land<R: CombatRules + ?Sized>(
     }
     let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed, note: p.note });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed, note: p.note, token: p.token });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

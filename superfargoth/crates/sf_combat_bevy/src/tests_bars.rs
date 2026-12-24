@@ -74,6 +74,7 @@ pub(crate) fn hit(app: &mut App, attacker: Entity, defender: Entity) {
         buildup: Dealt::default(),
         push: 0.0,
         note: None,
+        token: None,
         raw: 0.0,
         absorbed: 0.0,
     });

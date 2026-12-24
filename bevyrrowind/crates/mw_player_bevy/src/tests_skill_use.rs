@@ -85,6 +85,7 @@ fn hit(attacker: Entity, defender: Entity, guard: GuardResult) -> HitLanded {
         buildup: Dealt::default(),
         push: 0.0,
         note: None,
+        token: None,
         raw: 0.0,
         absorbed: 0.0,
     }

@@ -78,7 +78,7 @@ fn a_guarded_hit_does_not_flinch_and_a_flinch_ends() {
     let mut blow = |guard, frames| {
         app.world_mut().write_message(HitLanded {
             attacker, defender, guard, hit: 0, point: sf_coords::WorldPos::ORIGIN, kind: TagId::of("zorp"), tier: Tier::Additive, side: Side::Left, feel: TagId::of("zorp"),
-            credit: None, damage: Dealt::default(), buildup: Dealt::default(), push: 0.0, note: None, raw: 0.0, absorbed: 0.0,
+            credit: None, damage: Dealt::default(), buildup: Dealt::default(), push: 0.0, note: None, token: None, raw: 0.0, absorbed: 0.0,
         });
         (0..frames).for_each(|_| app.update());
         app.world().get::<Flinching>(defender).is_some()

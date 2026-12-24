@@ -7,13 +7,16 @@ use bevy_ecs::change_detection::Tick;
 use bevy_ecs::schedule::ScheduleLabel;
 use bevy_input::gamepad::Gamepad;
 use bevy_math::Vec3;
+use bevy_transform::components::Transform;
 use sf_action::{CharacterId, Command, LockRequest};
 use sf_action_bevy::{ActionCharacter, ActionSystems, Operated, PlayerControls};
 use sf_combat::GuardResult;
+use sf_combat::projectile::Touch;
 use sf_coords::WorldPos;
 
 use crate::bars::{BossBar, EnemyBars, EnemyBarsPlugin};
 use crate::lock::Lockable;
+use crate::lodge::{LodgeJoint, LodgeProjectile, Lodged, ShotTaken};
 use crate::npc::{NpcBrain, NpcEngage, NpcFightPlugin};
 use crate::projectile::{ClearProjectiles, SfProjectilePlugin};
 use crate::tests::{DUMMY, Flat, app, script, spawn};
@@ -35,7 +38,7 @@ fn runs(app: &App, label: impl ScheduleLabel, known: Vec<(&'static str, core::an
 
 fn all(app: &App) -> BTreeMap<&'static str, Tick> {
     let mut out = runs(app, FixedUpdate, known![
-        npc::let_go, npc::fight, npc::step_tokens, lock::update_locks::<Flat>, feel::hit_feel, feel::thuds, projectile::launch,
+        npc::let_go, npc::fight, npc::step_tokens, lock::update_locks::<Flat>, feel::hit_feel, feel::thuds, projectile::launch, lodge::take, lodge::lodge_things,
         shot_line::forget, shot_line::look::<Flat>, shot_line::drop_targets,
     ]);
     let core = [
@@ -100,6 +103,7 @@ fn hit(attacker: Entity, defender: Entity) -> HitLanded {
         raw: 0.0,
         absorbed: 0.0,
         note: None,
+        token: None,
     }
 }
 
@@ -154,4 +158,25 @@ fn a_swing_after_a_rest_lands_and_leaves_nothing_awake() {
     assert_eq!(app.world().resource::<tests::Log>().0.len(), 4);
     (0..600).for_each(|_| app.update());
     assert_eq!(ran(&mut app, 100), ["gate", "step"]);
+}
+
+/// Things that stay in a body cost nothing while none comes or goes.
+#[test]
+fn what_is_lodged_wakes_nothing() {
+    let (mut app, player, other) = quiet();
+    let joints: Vec<_> = (0..3_u8).map(|i| {
+        let entity = app.world_mut().spawn((Transform::from_xyz(0.0, f32::from(i) * 0.5, 0.0), ChildOf(other))).id();
+        LodgeJoint { entity, parent: i.checked_sub(1).map(usize::from), flesh: true }
+    }).collect();
+    app.update();
+    let thing = app.world_mut().spawn_empty().id();
+    let taken = ShotTaken { token: 5, who: other, by: player, touch: Touch { at: Vec3::Y, dir: Vec3::Z, depth_m: 0.02 } };
+    app.world_mut().write_message(LodgeProjectile { taken, thing, fit: Transform::IDENTITY, joints, turn: 0.0 });
+    assert_eq!(ran(&mut app, 1), ["gate", "lodge_things", "step"]);
+    assert!(app.world().get::<Lodged>(thing).is_some());
+    assert_eq!(ran(&mut app, 100), ["gate", "step"]);
+    // A blow no flight waits for is none of its business.
+    app.world_mut().write_message(hit(player, other));
+    let woke = ran(&mut app, 3);
+    assert!(woke.contains(&"hit_feel") && !woke.contains(&"take") && !woke.contains(&"lodge_things"), "{woke:?}");
 }

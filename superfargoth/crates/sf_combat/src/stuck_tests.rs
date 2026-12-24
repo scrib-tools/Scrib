@@ -11,13 +11,13 @@ const DEPTH: f32 = 0.07;
 /// Stuck but on "zorpstuff" (breaks) and "wobblefoam" (falls).
 fn dart() -> Impacts {
     let surfaces = BTreeMap::from([("zorpstuff".to_owned(), Impact::Break), ("wobblefoam".to_owned(), Impact::Drop)]);
-    Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces, keep: 1.0 }
+    Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces, ..Impacts::default() }
 }
 
 /// A flight along `dir` that a surface facing `normal` stopped at the origin.
 fn ended(dir: Vec3, normal: Vec3) -> Ended {
     let (id, owner) = (ProjectileId(3), CharacterId(1));
-    Ended { id, token: 9, owner, at: WorldPos::ORIGIN, dir: dir.normalize(), normal, burst_m: 0.0, end: End::World, surface: 0, on_mover: false }
+    Ended { id, token: 9, owner, at: WorldPos::ORIGIN, dir: dir.normalize(), normal, burst_m: 0.0, end: End::World, surface: 0, on_mover: false, touch: None }
 }
 
 fn tip(rest: &Rest) -> Vec3 {

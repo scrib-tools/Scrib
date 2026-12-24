@@ -14,6 +14,7 @@
 //!   dodging are spared), whoever launched it included. What reaches whom is the launcher's: it has the distances.
 //! - **Tokens**: whoever launches takes its token from [`ProjectileTokens`], one count for all of them, so each finds its own
 //!   flights in its own store by the token alone.
+//! - **In a body** ([`crate::lodge`]): what a body took stays in it, if the spec says so.
 //! - A target's last feet come from its body's tick poses, which a teleport resets: a body that jumps across the map is
 //!   not swept over it.
 
@@ -31,6 +32,7 @@ use sf_controller::{GroundHit, GroundProbe, ProbeQuery, TickPose};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::TunablesAppExt;
 
+use crate::lodge::Struck;
 use crate::rest::{launches_awake, lines_awake};
 use crate::shot_line::{self, ShotLineSettings};
 use crate::{CombatData, CombatSystems, Combatant};
@@ -163,6 +165,7 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
                     .after(CombatSystems::Targets)
                     .before(CombatSystems::Delivery),
             );
+        crate::lodge::build(app);
         let _ = app.add_tunable(&MAX_LIVE).bind_resource(|s: &mut ProjectileSettings, v| s.max_live = v);
         let _ = app.add_tunable(&LOS_EVERY_TICKS).bind_resource(|s: &mut ShotLineSettings, v| s.every_ticks = v);
         let _ = app.add_tunable(&ALLY_CLEAR_M).bind_resource(|s: &mut ShotLineSettings, v| s.ally_clear_m = v);
@@ -217,12 +220,13 @@ fn world_hit(h: GroundHit) -> WorldHit {
 }
 
 /// One tick of every flight.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn step<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
     settings: Res<ProjectileSettings>,
     data: Option<Res<CombatData>>,
     mut projectiles: ResMut<Projectiles>,
+    mut flights: ResMut<Struck>,
     mut others: ResMut<ProjectileTargets>,
     bodies: Query<(Entity, &ActionCharacter, &ActionBody, Option<&Combatant>)>,
     mut ended: MessageWriter<ProjectileEnded>,
@@ -266,6 +270,7 @@ pub(crate) fn step<G: GroundProbe + Resource>(
             _ => None,
         };
         let hit = struck.and_then(|id| targets.iter().position(|t| t.id == id)).map(|i| who[i]);
+        flights.keep(&ended, hit, settings.max_live as usize);
         let reached = burst(&ended, struck, &targets, &settings, probe).into_iter();
         ProjectileEnded { ended, hit, reached: reached.map(|r| Reached { entity: who[r.index], id: targets[r.index].id, distance: r.distance }).collect() }
     }));

@@ -113,6 +113,7 @@ impl Fight {
             raw,
             absorbed,
             note: None,
+            token: None,
         });
         for _ in 0..3 {
             self.app.update();

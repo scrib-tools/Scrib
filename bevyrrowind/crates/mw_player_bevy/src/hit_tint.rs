@@ -137,6 +137,7 @@ mod tests {
             buildup: Dealt::default(),
             push,
             note: None,
+            token: None,
             raw: 0.0,
             absorbed: 0.0,
         }

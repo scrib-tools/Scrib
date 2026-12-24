@@ -71,6 +71,17 @@ pub struct Impacts {
     /// Share of those that would stay (stick or drop) that do; the others break.
     #[serde(default = "all")]
     pub keep: f32,
+    /// In a body that really took it.
+    #[serde(default)]
+    pub body: InBody,
+}
+
+/// What stays of a projectile in the body it struck (content data): left out, nothing ([`crate::lodge`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InBody {
+    /// How deep its tip goes in, m; 0: it is gone.
+    pub depth_m: f32,
 }
 
 fn all() -> f32 {
@@ -79,7 +90,7 @@ fn all() -> f32 {
 
 impl Default for Impacts {
     fn default() -> Self {
-        Self { default: Impact::default(), surfaces: BTreeMap::new(), keep: all() }
+        Self { default: Impact::default(), surfaces: BTreeMap::new(), keep: all(), body: InBody::default() }
     }
 }
 
@@ -192,6 +203,18 @@ pub enum End {
     Cleared,
 }
 
+/// How a flight struck a body, in that body's own frame at the moment of touch (its feet the origin, the way it faces undone,
+/// +Y up): the body has moved on before its hit is accepted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Touch {
+    /// The sphere's centre.
+    pub at: Vec3,
+    /// Flight direction, unit.
+    pub dir: Vec3,
+    /// How deep the projectile stays there ([`Impacts::body`]); 0: it does not.
+    pub depth_m: f32,
+}
+
 /// A flight that ended this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ended {
@@ -211,6 +234,8 @@ pub struct Ended {
     pub surface: u16,
     /// [`WorldHit::on_mover`].
     pub on_mover: bool,
+    /// For [`End::Character`].
+    pub touch: Option<Touch>,
 }
 
 /// A launch.
@@ -275,7 +300,7 @@ impl ProjectileSet {
             p.vel = pull(p.vel, GRAVITY * p.spec.gravity_scale, p.spec.drag, dt);
             let step = p.vel * dt;
             let len = step.length();
-            let mut first: Option<(f32, CharacterId)> = None;
+            let mut first: Option<(f32, CharacterId, Touch)> = None;
             for t in targets {
                 if (t.id == p.owner && p.age_s < p.spec.owner_grace_s) || p.passed.contains(&t.id) {
                     continue;
@@ -285,21 +310,24 @@ impl ProjectileSet {
                 let Some(s) = entry(&t.hurt, t.yaw, p0, p1, p.spec.radius) else { continue };
                 if t.evading {
                     p.passed.push(t.id);
-                } else if first.is_none_or(|(at, id)| s < at || (s <= at && t.id < id)) {
-                    first = Some((s, t.id));
+                } else if first.is_none_or(|(at, id, _)| s < at || (s <= at && t.id < id)) {
+                    let facing = glam::Quat::from_rotation_y(-t.yaw);
+                    let dir = facing * p.vel.normalize_or_zero();
+                    first = Some((s, t.id, Touch { at: facing * p0.lerp(p1, s), dir, depth_m: p.spec.impact.body.depth_m }));
                 }
             }
             let wall = (len > 0.0).then(|| world(p.pos, step / len, len, p.spec.radius)).flatten().map(|h| ((h.distance / len).clamp(0.0, 1.0), h));
             let hit = match (first, wall) {
-                (Some((s, id)), wall) if wall.is_none_or(|(w, _)| s <= w) => Some((s, End::Character(id), None)),
-                (_, Some((w, h))) => Some((w, End::World, Some(h))),
+                (Some((s, id, touch)), wall) if wall.is_none_or(|(w, _)| s <= w) => Some((s, End::Character(id), None, Some(touch))),
+                (_, Some((w, h))) => Some((w, End::World, Some(h), None)),
                 _ => None,
             };
             p.pos = p.pos.offset(step * hit.map_or(1.0, |(s, ..)| s));
             p.age_s += dt;
-            let end = hit.map(|(_, e, _)| e).or((p.age_s >= p.spec.life_s).then_some(End::Expired));
+            let end = hit.map(|(_, e, ..)| e).or((p.age_s >= p.spec.life_s).then_some(End::Expired));
             if let Some(end) = end {
-                out.push(ended(*id, p, end, hit.and_then(|(.., h)| h)));
+                let (world, touch) = hit.map_or((None, None), |(.., world, touch)| (world, touch));
+                out.push(Ended { touch, ..ended(*id, p, end, world) });
             }
             end.is_none()
         });
@@ -316,7 +344,7 @@ fn ended(id: ProjectileId, p: &Projectile, end: End, world: Option<WorldHit>) ->
     let burst_m = if matches!(end, End::Character(_) | End::World) { p.burst_m } else { 0.0 };
     let normal = world.and_then(|h| h.normal.try_normalize()).unwrap_or(-dir);
     let (surface, on_mover) = world.map_or((0, false), |h| (h.surface, h.on_mover));
-    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, normal, burst_m, end, surface, on_mover }
+    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, normal, burst_m, end, surface, on_mover, touch: None }
 }
 
 /// The share of the way from `p0` to `p1` (relative to the feet) at which a sphere of `radius` first touches `hurt`
@@ -331,7 +359,7 @@ pub fn entry(hurt: &HurtShape, yaw: f32, p0: Vec3, p1: Vec3, radius: f32) -> Opt
 }
 
 /// Where the way `p0`-`p1` first comes within `reach` of the segment `a`-`b`, as a share of it.
-fn first_touch(p0: Vec3, p1: Vec3, a: Vec3, b: Vec3, reach: f32) -> Option<f32> {
+pub(crate) fn first_touch(p0: Vec3, p1: Vec3, a: Vec3, b: Vec3, reach: f32) -> Option<f32> {
     let gap = |s: f32| crate::shape::closest_on_segment(a, b, p0.lerp(p1, s)).distance(p0.lerp(p1, s));
     if gap(0.0) <= reach {
         return Some(0.0);

@@ -170,3 +170,35 @@ fn a_record_says_what_is_left_on_each_surface() {
     let only: ProjectileSpec = ron::from_str("(radius: 0.15, life_s: 1.0, owner_grace_s: 0.1, impact: (default: Drop))").unwrap();
     assert_eq!(only.impact.on("default", false, 0.999), Impact::Drop, "all are kept unless it says less");
 }
+
+/// Where a body was struck is told in its own frame at the moment of touch, however it moves and turns afterwards.
+#[test]
+fn a_struck_body_knows_where_in_its_own_frame() {
+    let depth = Impacts { body: super::InBody { depth_m: 0.07 }, ..Impacts::default() };
+    let shoot = |target: Target| {
+        let l = bolt(1, 0.0, 120.0);
+        let l = Launch { from: l.from.offset(Vec3::X * 0.1), spec: ProjectileSpec { impact: depth.clone(), ..l.spec }, ..l };
+        let end = fly(l, &[target], 99.0, 1).0[0];
+        (end, end.touch.expect("a body was struck"))
+    };
+    let (end, straight) = shoot(body(2, 1.0));
+    assert_eq!((straight.dir, straight.depth_m), (Vec3::Z, 0.07));
+    assert!((straight.at - (WorldPos::ORIGIN.delta_f32(end.at) - Vec3::Z)).length() < 1e-5);
+    // A quarter turn about +Y takes +Z to +X: what comes along +Z comes along its own -X.
+    let (_, turned) = shoot(Target { yaw: std::f32::consts::FRAC_PI_2, ..body(2, 1.0) });
+    assert!((turned.dir - Vec3::NEG_X).length() < 1e-6, "{}", turned.dir);
+    assert!((turned.at - Vec3::new(-straight.at.z, straight.at.y, straight.at.x)).length() < 1e-5, "{}", turned.at);
+    // Running at the shot, 0.6 m in the tick: the touch is on the capsule where the body was then.
+    let (_, met) = shoot(Target { prev_feet: at(1.6), ..body(2, 1.0) });
+    assert!((met.at - straight.at).length() < 1e-4, "{} {}", met.at, straight.at);
+}
+
+#[test]
+fn only_a_body_has_a_touch_and_a_record_without_the_word_leaves_nothing_there() {
+    let (out, _) = fly(bolt(1, 0.0, 30.0), &[], 1.0, 9);
+    assert_eq!((out[0].end, out[0].touch), (End::World, None));
+    let read = |text: &str| ron::from_str::<Impacts>(text).expect("reads");
+    assert_eq!(read("(default: Drop)").body, super::InBody::default());
+    assert_eq!(read("(body: (depth_m: 0.12))"), Impacts { body: super::InBody { depth_m: 0.12 }, ..Impacts::default() });
+    assert_eq!(fly(bolt(1, 0.0, 120.0), &[body(2, 1.0)], 99.0, 1).0[0].touch.map(|t| t.depth_m), Some(0.0));
+}

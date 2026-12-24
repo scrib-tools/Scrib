@@ -100,7 +100,7 @@ fn records() -> Arc<RecordDb> {
 
 /// Sticks, but breaks on "zorpstuff".
 fn impacts() -> Impacts {
-    Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces: BTreeMap::from([("zorpstuff".to_owned(), Impact::Break)]), keep: 1.0 }
+    Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces: BTreeMap::from([("zorpstuff".to_owned(), Impact::Break)]), ..Impacts::default() }
 }
 
 fn worn(health: i32) -> LooseItem {
@@ -262,6 +262,7 @@ impl Field {
             end: End::World,
             surface: 0,
             on_mover: false,
+            touch: None,
         };
         more(&mut spent, &mut ended);
         let ammo = ammo.clone();

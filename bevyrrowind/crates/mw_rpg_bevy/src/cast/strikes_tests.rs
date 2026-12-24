@@ -164,6 +164,7 @@ impl Rig {
             raw: 0.0,
             absorbed: 0.0,
             note: None,
+            token: None,
             attacker,
             defender,
             hit: 0,
