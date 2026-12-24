@@ -65,7 +65,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &aim::REACH_M, &aim::CONE_DEG, &aim::WINDOW_S,
     &area::LOS, &area::LOS_LIFT_M, &area::MAX_CANDIDATES,
     &creature::LUNGE_M,
-    &difficulty::WINDUP_RATE, &difficulty::PARRY_SCALE, &difficulty::PERFECT_DODGE_SCALE, &difficulty::BUFFER_EARLY_S,
+    &difficulty::WINDUP_RATE, &difficulty::PARRY_SCALE, &difficulty::PERFECT_DODGE_SCALE, &difficulty::BUFFER_EARLY_S, &difficulty::EARLY_BUFFER,
     &feel::STOP_SMALL, &feel::STOP_MEDIUM, &feel::STOP_LARGE, &feel::WEIGHT_LIGHT, &feel::WEIGHT_HEAVY, &feel::WEIGHT_UNARMED, &feel::GUARDED_SCALE, &feel::STOP_MAX, &feel::TRAUMA_SMALL, &feel::TRAUMA_MEDIUM, &feel::TRAUMA_LARGE, &feel::DEFENDER_SCALE, &feel::KICK_DEG, &feel::KICK_S, &feel::RUMBLE_STRONG, &feel::RUMBLE_WEAK, &feel::ENABLED, &feel::RUMBLE_S, &feel::RUMBLE_ON, &feel::THUD_STRONG, &feel::THUD_WEAK, &feel::THUD_S, &feel::THUD_FALL_MPS,
     &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE,
     &item_use::SPEND_ON_START,

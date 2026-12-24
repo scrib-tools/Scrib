@@ -349,7 +349,7 @@ pub fn read_tunables(
     mut tuning: ResMut<CombatTuning>,
     rules: Option<ResMut<ModernRules>>,
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
-    npc: Option<ResMut<sf_combat_bevy::npc::NpcTuning>>,
+    (npc, difficulty): (Option<ResMut<sf_combat_bevy::npc::NpcTuning>>, Option<ResMut<sf_combat_bevy::settings::CombatDifficulty>>),
     (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
     mut seen: Local<Option<u64>>,
 ) {
@@ -378,6 +378,12 @@ pub fn read_tunables(
         let rate = if switch(&sf_combat::lean::ENABLED) { read(&sf_combat::lean::RATE).to_radians() } else { 0.0 };
         if data.lean_rate.to_bits() != rate.to_bits() {
             data.lean_rate = rate;
+        }
+    }
+    if let Some(mut difficulty) = difficulty {
+        let on = switch(&sf_combat::difficulty::EARLY_BUFFER);
+        if difficulty.early_buffer != on {
+            difficulty.early_buffer = on;
         }
     }
     if let Some(mut lock) = lock {

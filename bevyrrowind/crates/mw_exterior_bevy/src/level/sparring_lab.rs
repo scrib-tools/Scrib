@@ -228,6 +228,7 @@ mod tests {
         app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
         // The combat plugin's tunables, as the game has them beside the lab.
         mw_player_bevy::combat::register_tunables(&mut app);
+        sf_tunables_bevy::TunablesAppExt::register_tunables(&mut app, mw_player_bevy::dummy::TUNABLES);
         app.add_systems(Update, mw_player_bevy::combat::read_tunables);
         // The level-up host's offer tunables (the Level up tab's toggles), as the game registers them.
         mw_rpg_bevy::level_up::add(&mut app);
@@ -287,7 +288,7 @@ mod tests {
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 23);
+        assert_eq!(kit.rows().count(), 27);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
     }

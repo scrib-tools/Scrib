@@ -16,6 +16,13 @@ Kit(
       Readout( id: "view", label: "View (Tab)", action: "view" ),
       Toggle( id: "hit_shapes", label: "Hit shapes and blade trail (O)", action: "hit_shapes" ),
     ]),
+    // CB-29: where a blow lands, and when a click counts.
+    ( name: "Blows", rows: [
+      Toggle( id: "partner_fights", label: "Sparring partner fights", tunable: "mw.combat.sparring.enabled" ),
+      Toggle( id: "lean", label: "Lean to a lower or higher target", tunable: "combat.lean.enabled" ),
+      Slider( id: "cone", label: "Turn to a foe this far beside", tunable: "combat.soft_aim.cone_deg", min: 30, max: 45, step: 5, unit: "deg" ),
+      Toggle( id: "early_click", label: "Early click counts", tunable: "combat.assist.early_buffer.enabled" ),
+    ]),
     ( name: "Armour", rows: [
       Choice( id: "dummy_armour", label: "Dummy armour", action: "dummy_armour", options: ["own", "bare", "full heavy"], key: "Alt+7" ),
       Toggle( id: "poise", label: "Poise pools", action: "poise", key: "Alt+9" ),
@@ -51,6 +58,12 @@ Kit(
       "Bare: does it flinch on almost every hit?",
       "Poise pools off: does every hit stagger as before poise, and is 'on' the better fight?",
       "After a break, does the dummy recover and shrug again a moment later (not stagger-locked)?",
+    ]),
+    ( id: "CB-29", look_for: "Blows tab: Sparring partner fights off; F; right ahead the blue deck: strike the one on its near left edge from the floor, then up the yellow stairs, the one below its far edge from above; each with the lean on and off, in third, then first person (Tab)", questions: [
+      "Lean on: does the blow visibly go up to the high one and down to the low one, and land?",
+      "Lean off: does the blow go over the low one?",
+      "Turn 45 against 30 deg: does a blow at someone half beside you turn to them without feeling pulled?",
+      "Early click on: does clicking a little too fast still give the full chain of three?",
     ]),
     ( id: "CB-3c", look_for: "Knockdown blow armed, then take the partner's next blow unguarded; Shift with no direction backsteps", questions: [
       "Does the player fall (Morrowind's knockdown clip), stay down a moment and get up on its own, with no pop or slide?",

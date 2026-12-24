@@ -9,10 +9,12 @@
 // hits, flinch, fall to the knockdown blow (I) and die; they never strike back (no AI yet). The first stands on a
 // 0.4 m ledge 0.5 m from its east edge, the second 0.75 m in front of a wall (Delirium v2 D4, owner check CB-23):
 // struck from the west, a hard blow throws the one off the ledge onto the floor below and the other into the wall.
+// Ahead to the right a 0.75 m deck with stairs on its near side: `dummy-high` stands on its west edge, struck from the floor;
+// `dummy-low` stands on the floor behind its far edge, struck from the deck (CB-29).
 // Open with `bevyrrowind scene level-sparring`.
 (
     name: "sparring",
-    description: "40 m floor; a sparring dummy 3 m ahead of the start that duels the player, a standing dummy 6 m off, two townspeople 4 m east to strike (one on a 0.4 m ledge, one before a wall), and an 8 m deck up a stair flight at the west edge to jump from (fall damage)",
+    description: "40 m floor; a sparring dummy 3 m ahead of the start that duels the player, a standing dummy 6 m off, two townspeople 4 m east to strike (one on a 0.4 m ledge, one before a wall), a 0.75 m deck ahead to the right with a standing dummy on it and one below its far edge, and an 8 m deck up a stair flight at the west edge to jump from (fall damage)",
     weather: Some("clear"),
     // The player's sword (Morrowind.esm `iron longsword`), shown while drawn (F); the sparring dummy
     // holds it too, always drawn.
@@ -27,6 +29,9 @@
         (name: "start", at: (0.0, 0.0, 4.0)),
         (name: "sparring", at: (0.0, 0.0, 1.0), yaw: 180.0),
         (name: "dummy", at: (-6.0, 0.0, 2.0), yaw: 90.0),
+        // One 0.75 m higher than who stands on the floor west of the deck, one 0.75 m lower than who stands on the deck.
+        (name: "dummy-high", at: (5.4, 0.75, -5.0), yaw: 90.0),
+        (name: "dummy-low", at: (7.5, 0.0, -7.0), yaw: 180.0),
         // Facing west, toward the start.
         // On the ledge, 0.5 m from its east edge (x 4.5).
         (name: "townsperson-1", at: (4.0, 0.4, 5.0), yaw: -90.0),
@@ -44,6 +49,9 @@
         // named. The wall is stone, the post wood.
         (name: "strike-metal", shape: Box(size: (0.6, 1.8, 0.6)), at: (-4.0, 0.0, 9.0), material: Dark, surface: "metal"),
         (name: "strike-unnamed", shape: Box(size: (0.6, 1.8, 0.6)), at: (-6.0, 0.0, 9.0), material: Orange),
+        // CB-29 (heights): the deck (x 5-9, z -6.5 to -3.5) and its stairs, 5 of 0.15 / 0.30, up from z -2.
+        (name: "height-deck", shape: Box(size: (4.0, 0.75, 3.0)), at: (7.0, 0.0, -5.0), material: Blue),
+        (name: "height-stairs", shape: Stairs(width: 2.0, steps: 5, rise: 0.15, run: 0.30), at: (7.5, 0.0, -2.75), material: Yellow),
         // SK-1 (falls): far from the fighters, 50 stairs of 0.16 / 0.30 (28 deg, under the controller's step-up and
         // slope limits) climb north from z 19 to an 8 m deck (x -17..-11, z -2..4); its sides are open, an 8 m drop
         // (fall damage from ~5.7 m, `fFallDamageDistanceMin`). Reach: `sparring_lab` test `the_fall_ledge_is_climbable_and_hurts`.

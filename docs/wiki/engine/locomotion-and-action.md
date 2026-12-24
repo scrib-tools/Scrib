@@ -11,7 +11,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   pattern (`sf_action_bevy/src/lib.rs:1-30`). Order per frame: `PreUpdate` input (`bevy_enhanced_input`), `Gather`
   (device edges into `InputSampler`), `FixedUpdate` `Sample` then `Command` (AI, scripts, net write theirs) then
   `Step` then `Move`, then `Interpolate` (blend by `overstep_fraction`, plus the render-correction spring), then cameras.
-- **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer (opt-in early buffer: `CharacterParams.accept_early_ticks` latches a press made that many ticks before `accept` opens, the early-buffer assist, C28b2),
+- **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer (opt-in early buffer: `CharacterParams.accept_early_ticks`, from the player's option or `combat.assist.early_buffer.enabled` latches a press made that many ticks before `accept` opens, the early-buffer assist, C28b2),
   jump buffer and coyote time in ticks, forced landings by impact band; `BodyMemory::fall_height` (`state.rs`, m, not saved) sums each airborne tick's descent, reset on leaving the ground or swimming, and holds the whole fall on the landing tick (game fall damage reads it: `mw_rpg_bevy::fall`); a move whose open `Accept` latches a press it also `Cancel`s into restarts itself, so mashed rolls chain; `ActionOutput::buffering` says what the move latches). Tap/hold buttons (`command.rs` `TapHold`, threshold tunable `move.input.tap_hold_s` 0.30 s) fire the tap on release from neutral but on press while the current move buffers it (dodge during a roll or an attack recovery). Rules: `rule.rs` (`MoveRule` RON compiled
   to a priority-ordered `RuleSet`; `Owner` at `:64`: `Sim`, `Warp`, `Clip`), `BASE_RULES`, `TRAVERSAL_RULES`
   (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`; a hand reaching to a used object comes first: `mw_player_bevy/src/use_gesture.rs`). State is plain
@@ -118,7 +118,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
-  the nearest body within `seek` and `cone`). The blade is
+  the nearest body within `seek` and `cone`); `level-sparring` has a target 0.75 m above and one below to try it on. The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). An NPC picks a move from as far as that blade lands on its
   target's limbs (`sf_combat/src/npc.rs` `blade_reach`, less `combat.npc.pick.reach_inset_m`; a tactics row's own `reach` wins). Up and down it goes as far as the blade does (`blade_heights`), at least `combat.npc.pick.height_reach_m`. A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
