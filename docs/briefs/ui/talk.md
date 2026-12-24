@@ -18,10 +18,15 @@ no longer red as the health bar; after a pick the others step back, one out of r
 its edge (`scroll_mark.rs`: `scroll_mark::spawn(commands, list, colors)`, for any scrolling list; for `menu`: a candidate for `kit::list`).
 Drawn and without a fault: no topics, fifty topics, quick replies open and picked. "The last topic is cut by Goodbye" (seen in the game): not so in the pictures of fifty.
 
+**Third slice, the camera ("the strip shows the player's back", seen in the game).** While one talks the camera shows the person talked to: in third person
+beside the player's back, before their face, never through a wall; in first person the look settles on them (`camera.talk.*`, spec
+dialogue-presentation.md "As built: the first shot"). On, because the coordination named the fault; one switch turns it off: `camera.talk.on`, on the
+panel of `talk-lab`. All its numbers are guesses, nobody has seen it: check DJ-8a.
+
 ## Open
 1. The bar of how much they like you is still off in the game (`ui.dialogue.standing`): persuading without it shows its effect only in words. The owner's choice.
 2. The old look (theme `morrowind`) not drawn.
-3. Whether the person really stands in the clear middle: needs the game, first and third person.
+3. The new camera in the real game, first and third person (DJ-8a): small creatures, people who sit, narrow rooms, bystanders in between (it looks for walls only).
 4. A very long single word in a quick reply is not broken, it runs out of the plate.
 5. The wheel can scroll a list of `kit::row` past its last row into nothing: Bevy counts a text that may break inside a word (`breaks_words`) far taller than it is
    (`ComputedNode::content_size`, 410 px for rows of 160). Found while drawing the mark, which measures the rows themselves. Of all lists, so for `menu`.
