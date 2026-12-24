@@ -26,6 +26,7 @@ use bevy_ecs::prelude::*;
 use bevy_text::{TextColor, TextLayout, TextSpan};
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
+use bevy_ui::LayoutConfig;
 use bevy_ui_widgets::{Activate, Button};
 use sf_ui::{
     MessageBox, MessageBoxChoice, MessageBoxId, MessageBoxQueue, RunStyle, ScreenId, Toast, ToastConfig,
@@ -649,8 +650,6 @@ pub(crate) fn sync_lines<L: Lines>(
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
                     max_width: Val::Vw(L::WIDEST),
-                    // The text takes the plate's width, so its height is measured at the width it is drawn with.
-                    flex_direction: FlexDirection::Column,
                     ..Node::default()
                 },
                 BackgroundColor(faded(colors.toast_background, opacity)),
@@ -661,6 +660,9 @@ pub(crate) fn sync_lines<L: Lines>(
                     TextColor(faded(colors.text, opacity)),
                     // A word wider than the line breaks instead of leaving the plate.
                     TextLayout::linebreak(bevy_text::LineBreak::WordOrCharacter),
+                    // Measured at its exact width and drawn at the rounded one, a long text can need a line more than it got
+                    // (docs/ledger/ui.md 2026-12-24).
+                    LayoutConfig { use_rounding: false },
                     Pickable::IGNORE,
                 )],
             ));
