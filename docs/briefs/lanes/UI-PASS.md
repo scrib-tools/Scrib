@@ -61,7 +61,8 @@ What the owner named, each to be closed by its lane with one line in the handoff
 - `climb`: map: "Mouse Right Pin" stands above the line of keys, over the map, in another style; the place's name cannot be read over the drawn map.
 - `menu`: key caps are filled white in the bag and the crate, outlined on all other screens: one kind only (`items` drops its own; there Esc stands in the middle of the line instead of beside Enter).
 - `tools`: a spoken line or notice still stays on top of repair, level up and death; while a journey loads only the HUD is there, no loading words.
-- `solid`: `life` reports a red test of the save list in `claude/ui` (`docs/briefs/ui/options.md`, 05:10): yours, first of all; the full check of `claude/ui` waits for it.
+- **Full check of `claude/ui` at ec998dadc (05:50): five red tests, no lint fault.** Three are already repaired in `claude/ui` (default look, two of the clip test). Left, both `solid`'s: `mw_exterior_bevy` `menu_saves::tests::continue_names_and_pictures_the_newest_save` and `pause_menu::tests::save_new_load_and_delete_from_the_pause_menu` (repairs on `claude/ui-pause`, f18efd865: bring them into `claude/ui` as soon as they are green; the next full check waits for that). `menu` repaired the first one too (88e1a4f38, `claude/ui-kit`): keep `solid`'s version when they meet.
+- `menu`: the pull request from `claude/ui` into `main` is still missing: open it at your next push, no `READY` in it before 13:30.
 - Switched off on purpose, change nothing: `alchemy.enabled`, `self_repair.enabled`, `magic.bolt.enabled` wait for the owner's look.
 
 **Pictures for every lane, ready now:** `claude/ui-pictures` has the command (`docs/briefs/ui/pictures.md` there): your screen in ten states in about 5 seconds, with a list of cut and overlapping texts. Use it before you call a screen finished.
