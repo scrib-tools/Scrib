@@ -23,7 +23,7 @@ use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap, UnderToasts};
 
 use crate::hud::HudScreen;
 use crate::kit::{GAP, reading_width};
-use crate::widgets::{ScreenColors, breaks_words, classes, label_in, part, show, text_px};
+use crate::widgets::{ScreenColors, classes, label_in, part, show, text_px};
 
 /// The quick-reply panel's view-model, written by the game's reply host.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -267,6 +267,6 @@ fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, look: &Row
     #[expect(clippy::cast_precision_loss, reason = "a few letters")]
     let keys = Node { flex_shrink: 0.0, min_width: text_px(look.keys as f32 * KEY_LETTER), ..Node::default() };
     commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row))).insert(keys);
-    let words = Node { flex_shrink: 1.0, min_width: Val::Px(0.0), ..Node::default() };
-    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), breaks_words(), ChildOf(row))).insert(words);
+    // Broken between words only: a text that may break anywhere is measured one letter wide here.
+    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), ChildOf(row)));
 }

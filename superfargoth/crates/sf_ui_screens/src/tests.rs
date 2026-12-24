@@ -372,6 +372,27 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
 }
 
 /// What the host tells beside the talk is a line of the log, in its words and the notice look.
+/// More topics than fit: a mark at the list's edge says so and follows it; with few there is none.
+#[test]
+fn a_long_list_of_topics_shows_that_there_is_more() {
+    for (case, more) in [("dialogue empty", false), ("dialogue fifty", true)] {
+        let mut ui = Ui::new();
+        let open = demo::sizes::AMOUNTS.iter().find(|c| c.name == case).expect("the demo has it").open;
+        open(ui.world_mut(), false);
+        ui.frames(5);
+        let world = ui.world_mut();
+        let (mark, list) = world.query_filtered::<(Entity, &ChildOf), With<crate::scroll_mark::ScrollMark>>().single(world).map(|(m, l)| (m, l.parent())).expect("one mark");
+        assert_eq!(world.get::<Node>(mark).unwrap().display == Display::Flex, more, "{case}");
+        if more {
+            assert_eq!(world.get::<Node>(mark).unwrap().top, Val::Percent(0.0));
+            world.get_mut::<ScrollPosition>(list).unwrap().y = 100.0;
+            ui.frames(3);
+            let Val::Percent(top) = ui.world_mut().get::<Node>(mark).unwrap().top else { panic!("a share of the list") };
+            assert!(top > 1.0 && top < 50.0, "{top}");
+        }
+    }
+}
+
 #[test]
 fn dialogue_draws_a_hosts_notice() {
     let mut ui = Ui::new();
