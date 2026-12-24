@@ -56,11 +56,12 @@ What the owner named, each to be closed by its lane with one line in the handoff
 - `people`: "You are ready to advance. Level up from the menu." stays under the level-up screen itself.
 - `solid`: death: the save's place, day and time stand below "Main menu", far from "Load the most recent save", which they belong to.
 - `tools`: the idle remark also stands over the death screen, the greeting under repair: no subtitle of a bystander over any full screen.
-- **Third round, the first one with `claude/ui` itself (60d4a2588, 05:25, real art, 2560x1440): every screen opens and closes, no log error.** First of all, `answers`: **barter hangs off the window at the right and the bottom: your own list is cut, the gold line and the buttons are below the edge, so nobody can trade by mouse**; still the old small tables, and a line of speech lies over them.
+- **Third round, the first one with `claude/ui` itself (60d4a2588, 05:25, real art, 2560x1440): every screen opens and closes, no log error.** `answers`: nothing; the barter it opened was the old one, yours came into `claude/ui` after that build (the coordination named it as a fault for a while: wrong, ignore it). The same holds for `life` and `people` (Options, rest and wait): the next build shows them.
 - `screens`: the picture strip between the columns of the talk shows the player's back, not the person talked to.
 - `climb`: map: "Mouse Right Pin" stands above the line of keys, over the map, in another style; the place's name cannot be read over the drawn map.
 - `menu`: key caps are filled white in the bag and the crate, outlined on all other screens: one kind only (`items` drops its own; there Esc stands in the middle of the line instead of beside Enter).
 - `tools`: a spoken line or notice still stays on top of repair, level up and death; while a journey loads only the HUD is there, no loading words.
+- `solid`: `life` reports a red test of the save list in `claude/ui` (`docs/briefs/ui/options.md`, 05:10): yours, first of all; the full check of `claude/ui` waits for it.
 - Switched off on purpose, change nothing: `alchemy.enabled`, `self_repair.enabled`, `magic.bolt.enabled` wait for the owner's look.
 
 **Pictures for every lane, ready now:** `claude/ui-pictures` has the command (`docs/briefs/ui/pictures.md` there): your screen in ten states in about 5 seconds, with a list of cut and overlapping texts. Use it before you call a screen finished.
