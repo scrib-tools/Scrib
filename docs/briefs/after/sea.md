@@ -17,7 +17,9 @@ Branch `claude/after-sea`, from `main` 01880ee3e. CI never ran on it. The diagno
 
 ## Tested, on Linux with a software graphics card
 `sf_water_bevy` whole: 152 passed, 2 ignored; clippy on it; `mw_environment_bevy` the binding of the switch; wiki refs, both censuses. Merges clean with main 01880ee3e.
-The scene's test (`mw_exterior_bevy open_sea`) was still compiling when this was written.
+The scene's two tests (`mw_exterior_bevy open_sea`) and clippy on `mw_environment_bevy` are green too. Not run: clippy on `mw_exterior_bevy`, the tests of `sf_shore_bevy`, the app, a window.
+
+The session of 2026-12-24, 15:24 UTC, has ended (its context is full); nobody is at work, whatever the age of the last commit.
 
 ## Next: slice 4, a real storm sea
 A fully-developed cap in the spectrum, a larger first cascade, then a longer default fetch; the game's fetch and storm curve are adapter data (diagnosis, section 5). Then slices 5 and 6.
