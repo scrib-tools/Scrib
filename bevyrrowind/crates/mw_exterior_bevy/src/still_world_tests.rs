@@ -117,6 +117,7 @@ fn options(store: Store) -> ExteriorOptions {
         start_in_main_menu: false,
         prepare_again: false,
         movies: crate::main_menu::MenuMovies::from_ini(|_| None),
+        questions: crate::exterior::IniQuestions::default(),
         day_cycle: mw_actors::held::DayCycle::default(),
     }
 }
