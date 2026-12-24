@@ -16,6 +16,7 @@ use bevy::render::texture::ManualTextureViews;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiScale;
 use bevy::window::{PrimaryWindow, WindowEvent};
+use mw_boot_bevy::ui_screens::screens;
 use sf_action::{ActionState, BASE_RULES, CharacterId, CharacterParams, RuleKey, RuleSet, SlotInfo, SlotTable};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
 use sf_calendar::CalendarView;
@@ -38,7 +39,7 @@ use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::journal::{JournalButton, JournalIntent, JournalPanel, JournalParts};
 use sf_ui_screens::{JournalLayout, JournalUiPlugin};
 
-use super::super::{Rpg, registry, services, words};
+use super::super::{Rpg, services, words};
 use super::*;
 
 /// Of the made-up quests two of different names.
@@ -84,7 +85,7 @@ impl Game {
                 rules: RuleSet::from_ron(&BASE_RULES).unwrap(),
                 slots: Box::new(["loco.move", "air.fall"].iter().fold(SlotTable::new(), |t, s| t.with(s, SlotInfo::looping()))),
             })
-            .insert_resource(UiRegistryRes(registry()))
+            .insert_resource(UiRegistryRes(screens()))
             .insert_resource(mw_controls_bevy::strings())
             .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
             .insert_resource(Rpg::new(Arc::new(crate::quest_track::tests::records())).unwrap())
@@ -245,7 +246,7 @@ fn the_shipped_page_of_the_journal_has_its_use() {
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let page = data.page(&RecordId::new(JOURNAL)).expect("the journal's page");
     assert!(data.get(&page.use_id).is_some());
-    let screens = registry();
+    let screens = screens();
     assert!([JOURNAL, JOURNAL_PAGE].iter().all(|id| screens.screen(id).is_some()));
 }
 

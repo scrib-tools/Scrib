@@ -197,7 +197,7 @@ fn play(rest: bool, seed: u64, ticks: u32) -> (Vec<String>, usize) {
 }
 
 fn open_menu(app: &mut App) {
-    app.world_mut().resource_mut::<super::ScreenStackRes>().0.push(&super::registry(), "dialogue").unwrap();
+    app.world_mut().resource_mut::<super::ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "dialogue").unwrap();
 }
 
 #[test]
