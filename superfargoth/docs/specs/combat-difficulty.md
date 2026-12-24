@@ -45,6 +45,8 @@ Shipped table (framework default, `sf_combat/data/difficulty.ron`, data not code
 | normal (default) | (0, 0, 0) → 2/2/1 | 1.0 | 1.0 | 1.0 | 1.0 |
 | hard | (+1, +1, +1) → 3/3/2 | 1.25 | 1.0 | 1.5 | 1.0 |
 
+A game puts its own file at the same path (`framework/combat/difficulty.ron`), read through the VFS before the options rows are built.
+
 Default `normal`: the full-challenge setting is the default (research recommendation, decision 16).
 
 ### Assists (per player, `Assists`)

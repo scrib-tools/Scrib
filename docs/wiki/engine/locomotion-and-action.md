@@ -64,6 +64,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Zoom and view switch** (`sf_camera_bevy/src/lib.rs` `zoom_button`, `zoom_by`): the wheel zooms the third-person arm; a pad's `CameraZoomHold`
   let go within `camera.zoom.tap_s` switches the view, held longer `CameraZoomStick` (the look stick's vertical axis, read before the look and
   not taken from it) zooms at `camera.zoom.stick_rate` while the look holds still, locked on too. `CameraToggleView` (Tab) switches on press.
+- **Who one talks to** (`CameraTalk` beside `PlayerCamera`; maths `sf_camera/src/talk.rs`, `camera.talk.*`): third person eases before the other's
+  eyes, the player's back out of the line of sight, walls hold it closer or send it into the player's own eyes; first person turns the look. The game's
+  part: `mw_rpg_bevy/src/dialogue/talk_camera.rs`.
 - **A page before the eyes** (`CameraFrame` beside `PlayerCamera`; maths `sf_camera/src/frame.rs`): the camera eases straight in front of a flat
   rectangle, over the rig, which goes on underneath; look, zoom and view input wait. Within `near` of it `CameraPose::view` says first person
   (the own head is not drawn); `CameraPose::framed` (0..1) is for the host's arms projection. Removing the component eases back.
@@ -167,7 +170,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   miss or a held guard) before the trail drains; boss = the nearest engaged `BossBar` fighter;
   optional poise meter. Settings `sf.combat_hud_enemy_bars` / `sf.combat_hud_poise`. Nodes (`bar_nodes.rs`): the target bar
   over the enemy through the player camera (both views), the boss bar bottom centre; look from `EnemyBarStyle`.
-  **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.
+  **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); the game's steps are its own `base/framework/combat/difficulty.ron` (`PlayerFiles::difficulty`, `combat::load_difficulty`); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.
   **Knockdown** (C2c1, framework only): a reaction entry with `get_up` compiles to an `Owner::Physics` down move
   (`sf_combat/src/sheet.rs`): its start tick puts `ActionOutput::takeover` (the blow from `ActionState::push`, set by
   `sf_combat` with the forced move), it holds invulnerable and latches nothing until `Sense::handed_back` takes its

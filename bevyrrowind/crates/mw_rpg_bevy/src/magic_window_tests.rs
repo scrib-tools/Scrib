@@ -103,10 +103,11 @@ fn rows(app: &mut App) -> Vec<(String, ListRow)> {
     model.groups.iter().flat_map(|s| s.rows.iter().map(|r| (s.title.clone(), r.clone()))).collect()
 }
 
-/// What stands about a row: its notes, then a line per effect.
+/// What stands about a row: its notes, a line per effect, the remark under them.
 fn told(row: &ListRow) -> String {
     let effects = row.detail.blocks.last().into_iter().flat_map(|b| &b.lines).map(|l| format!("{}, {}", l.name, l.about));
-    row.detail.notes.iter().cloned().chain(effects).collect::<Vec<_>>().join("\n")
+    let aside = Some(row.detail.aside.clone()).filter(|a| !a.is_empty());
+    row.detail.notes.iter().cloned().chain(effects).chain(aside).collect::<Vec<_>>().join("\n")
 }
 
 fn row(app: &mut App, id: &str) -> ListRow {
@@ -183,7 +184,7 @@ fn a_spell_without_a_built_effect_says_so() {
     let mut app = playing();
     open(&mut app);
     let dead = row(&mut app, DEAD_SPELL);
-    assert!(dead.muted && told(&dead).starts_with("This does nothing yet.\n"), "{}", told(&dead));
+    assert!(dead.muted && dead.detail.notes.is_empty() && dead.detail.aside == "This does nothing yet.", "said once, under its effects: {:?}", dead.detail);
     assert_eq!(dead.name, "The made_up_mark");
     let flies = row(&mut app, TARGET_SPELL);
     assert!(flies.muted && told(&flies).starts_with("Spells that fly at a target cannot be cast yet.\n"), "{}", told(&flies));
@@ -231,6 +232,7 @@ fn a_chosen_row_is_picked_and_marked_while_the_window_is_open() {
     assert!(said.iter().any(|t| t.contains("cannot be cast yet")), "{said:?}");
     choose(&mut app, DEAD_SPELL);
     assert!(row(&mut app, DEAD_SPELL).chosen, "nothing comes of it, and it can still be picked");
+    assert!(row(&mut app, DEAD_SPELL).detail.notes.is_empty(), "nothing is ready to cast");
     assert_eq!(app.world().resource::<Readied>().source, Some(RecordId::new(DEAD_SPELL)));
     assert!(app.world().resource::<ScreenStackRes>().0.is_open(MAGIC), "it stays open");
 }
@@ -305,7 +307,7 @@ fn an_item_is_worn_and_marked_while_the_world_waits_and_its_row_shows_what_a_cas
     assert_eq!(left, format!("{} / 50", spent.floor()));
     cast(&mut app, body);
     let empty = row(&mut app, &super::item_key(ring));
-    assert!(empty.muted && empty.chosen && told(&empty).starts_with("Ready to cast.\nThe item does not have enough charge.\n"), "{empty:?}");
+    assert!(empty.muted && empty.chosen && told(&empty).starts_with("The item does not have enough charge.\n"), "{empty:?}");
 }
 
 #[test]

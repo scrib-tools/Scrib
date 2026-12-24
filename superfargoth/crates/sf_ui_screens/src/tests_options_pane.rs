@@ -289,8 +289,8 @@ fn options_window_keeps_its_frame_on_hover_value_and_page_change_and_its_rows_sc
 }
 
 #[test]
-fn keybinds_window_keeps_its_frame_and_its_rows_scroll() {
-    let frame = (Vec2::new(960.0, 700.0), TARGET.as_vec2() / 2.0);
+fn keybinds_fill_the_screen_and_its_rows_scroll() {
+    let frame = (TARGET.as_vec2(), TARGET.as_vec2() / 2.0);
     // A bare root, as the app spawns it (the screen places its own window); enough actions to
     // overflow any window.
     let mut ui = Ui::new();
@@ -307,7 +307,7 @@ fn keybinds_window_keeps_its_frame_and_its_rows_scroll() {
     assert_eq!(
         window_rect(&ui, root),
         frame,
-        "60% x 70% of 1600 x 1000, centred"
+        "the whole screen"
     );
 
     // Focus down the list: the rows scroll, the window stays put.
@@ -318,7 +318,8 @@ fn keybinds_window_keeps_its_frame_and_its_rows_scroll() {
     assert_ne!(ui.focus(), Some(first));
     ui.frames(2);
     assert_eq!(window_rect(&ui, root), frame, "the window moved on focus");
-    let row = ui.world().get::<ChildOf>(ui.focus().unwrap()).unwrap().parent();
+    let slots = ui.world().get::<ChildOf>(ui.focus().unwrap()).unwrap().parent();
+    let row = ui.world().get::<ChildOf>(slots).unwrap().parent();
     let rows = ui.world().get::<ChildOf>(row).unwrap().parent();
     assert!(
         ui.world().get::<ScrollPosition>(rows).unwrap().y > 0.0,
