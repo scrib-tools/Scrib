@@ -24,6 +24,7 @@ use bevy::input::ButtonState;
 use bevy::input::gamepad::{Gamepad, GamepadButton};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::log::LogPlugin;
+use bevy::picking::hover::HoverMap;
 use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
@@ -73,17 +74,18 @@ const fn state(name: &'static str, does: Does) -> State {
     State { name, screen: FULL_HD, text: 1.0, long: false, does }
 }
 
+/// In the order they are taken: one app per kind of words, what the player does last, so that nothing of it is in the pictures before.
 const STATES: &[State] = &[
     state("rest", Does::Nothing),
-    state("hover", Does::Points),
-    state("click", Does::Clicks),
-    state("keys", Does::Keys),
-    state("pad", Does::Pad),
-    State { long: true, ..state("long", Does::Nothing) },
     State { screen: UVec2::new(1280, 720), ..state("1280x720", Does::Nothing) },
     State { screen: UVec2::new(2560, 1440), ..state("2560x1440", Does::Nothing) },
     State { text: 0.75, ..state("text-75", Does::Nothing) },
     State { text: 1.5, ..state("text-150", Does::Nothing) },
+    state("keys", Does::Keys),
+    state("pad", Does::Pad),
+    state("hover", Does::Points),
+    state("click", Does::Clicks),
+    State { long: true, ..state("long", Does::Nothing) },
 ];
 
 static RECORDS: LazyLock<RecordDb> = LazyLock::new(mw_mods::base_record_db);
@@ -104,17 +106,23 @@ static FILES: LazyLock<Arc<Vfs>> = LazyLock::new(|| {
     let bronze = |x: u32, y: u32| if (x + y).is_multiple_of(4) { [150, 122, 78, 255] } else { [104, 84, 52, 255] };
     let mut art = MemSource::new("stand-ins");
     for (prefix, side) in [("menu_thick_border", 4), ("menu_thin_border", 2), ("menu_button_frame", 4), ("menu_head_block", 2)] {
-        for suffix in PIECE_SUFFIXES {
-            art.insert(&format!("textures/{prefix}{suffix}.png"), drawn(side, side, bronze)).expect("a plain path");
+        for suffix in &PIECE_SUFFIXES {
+            // Long sides as the original's: a middle of a few pixels smears its rim over the whole box.
+            let (width, height) = match *suffix {
+                "_top" | "_bottom" => (64, side),
+                "_left" | "_right" => (side, 64),
+                _ => (side, side),
+            };
+            art.insert(&format!("textures/{prefix}{suffix}.png"), drawn(width, height, bronze)).expect("a plain path");
         }
     }
-    art.insert("textures/menu_head_block_middle.png", drawn(8, 8, |_, _| [40, 34, 24, 255])).expect("a plain path");
+    art.insert("textures/menu_head_block_middle.png", drawn(64, 64, |_, _| [40, 34, 24, 255])).expect("a plain path");
     let paper = |x: u32, y: u32| if x.min(y) < 6 || (250..262).contains(&x) { [150, 128, 92, 255] } else { [214, 196, 156, 255] };
     art.insert("textures/tx_menubook.png", drawn(512, 256, paper)).expect("a plain path");
     art.insert("textures/scroll.png", drawn(512, 256, |_, _| [214, 196, 156, 255])).expect("a plain path");
     art.insert("textures/menu_icon_equip.png", drawn(44, 44, |x, y| if x.min(y) < 3 || x.max(y) > 40 { [190, 160, 96, 255] } else { [0; 4] })).expect("a plain path");
-    let base = DirSource::scan("game", mw_base::GAME.dir().expect("the game's base folder")).expect("the base folder is read");
-    let files = ui_frames::mount(Vfs::builder().mount(ui_theme::source(None)).mount(base).mount(art).build());
+    let folder = |name: &str, base: &sf_base::BaseFolder| DirSource::scan(name, base.dir().expect("a base folder")).expect("the base folder is read");
+    let files = ui_frames::mount(Vfs::builder().mount(folder("framework", &sf_base::FRAMEWORK)).mount(ui_theme::source(None)).mount(folder("game", &mw_base::GAME)).mount(art).build());
     // This build of Bevy reads no .dds.
     let sheet = files.read(&sf_vfs::VfsPath::new(ui_theme::STYLESHEET).expect("a plain path")).expect("the sheet");
     let sheet = String::from_utf8_lossy(&sheet).replace(".dds\"", ".png\"");
@@ -163,6 +171,7 @@ impl Stage {
             .set(RenderPlugin { synchronous_pipeline_compilation: true, ..default() })
             .set(LogPlugin { filter: "warn,wgpu=error,wgpu_hal=off,bevy_render=error,bevy_winit=off".into(), ..default() })
             .disable::<bevy::winit::WinitPlugin>()
+            .disable::<bevy::audio::AudioPlugin>()
             .disable::<PipelinedRenderingPlugin>();
         if !log {
             plugins = plugins.disable::<LogPlugin>();
@@ -178,7 +187,7 @@ impl Stage {
         let id = tunables.id("ui.theme.active").expect("the theme's tunable");
         tunables.set_noted(id, Value::Str(theme.into()), SetBy::Mod, None).expect("a theme's name");
         let window = app.world_mut().spawn((Window { resolution: screen.into(), ..default() }, PrimaryWindow)).id();
-        let camera = app.world_mut().spawn((Camera2d, Msaa::Off)).id();
+        let camera = app.world_mut().spawn((Camera2d, IsDefaultUiCamera, Msaa::Off)).id();
         // Something bright and dark behind, as the world is behind a window one can see through.
         let sky = [(0.0, [143, 163, 181]), (55.0, [183, 168, 140]), (56.0, [92, 86, 71]), (100.0, [59, 56, 47])];
         let stops = sky.map(|(at, [r, g, b])| ColorStop::percent(Color::srgb_u8(r, g, b), at)).to_vec();
@@ -237,10 +246,17 @@ impl Stage {
 
     /// Until what the screen loads is there and what moves has come to rest.
     fn settle(&mut self) {
+        self.draw(false);
         for _ in 0..6 {
             self.run(4);
             std::thread::sleep(Duration::from_millis(2));
         }
+        self.draw(true);
+    }
+
+    /// Frames nobody looks at are laid out, not drawn.
+    fn draw(&mut self, on: bool) {
+        self.app.world_mut().get_mut::<Camera>(self.camera).expect("the camera").is_active = on;
     }
 
     fn point(&mut self, at: Vec2, action: PointerAction) {
@@ -249,19 +265,35 @@ impl Stage {
         self.run(2);
     }
 
-    /// The middle of the first thing one can press that is wholly on the screen, from the second on: the first often has the focus already.
-    fn something_to_press(&mut self) -> Option<Vec2> {
+    /// Moves the mouse onto something one can press that is wholly on the screen and under nothing else, the first in reading order last: it often has
+    /// the focus already. Gives its middle.
+    fn point_at_something(&mut self) -> Option<Vec2> {
         let screen = Rect::from_corners(Vec2::ZERO, self.screen.as_vec2());
         let world = self.app.world_mut();
-        let mut buttons = world.query_filtered::<(&UiGlobalTransform, &ComputedNode, &InheritedVisibility), With<Button>>();
-        let mut seen: Vec<Rect> = buttons
+        let mut buttons = world.query_filtered::<(Entity, &UiGlobalTransform, &ComputedNode, &InheritedVisibility), With<Button>>();
+        let mut seen: Vec<(Entity, Rect)> = buttons
             .iter(world)
-            .filter(|(_, node, shown)| shown.get() && !node.is_empty())
-            .map(|(at, node, _)| Rect::from_center_size(at.translation, node.size()))
-            .filter(|r| screen.contains(r.min) && screen.contains(r.max))
+            .filter(|(_, _, node, shown)| shown.get() && !node.is_empty())
+            .map(|(e, at, node, _)| (e, Rect::from_center_size(at.translation, node.size())))
+            .filter(|(_, r)| screen.contains(r.min) && screen.contains(r.max))
             .collect();
-        seen.sort_by(|a, b| a.min.y.total_cmp(&b.min.y).then(a.min.x.total_cmp(&b.min.x)));
-        seen.get(1).or(seen.first()).map(Rect::center)
+        seen.sort_by(|(_, a), (_, b)| a.min.y.total_cmp(&b.min.y).then(a.min.x.total_cmp(&b.min.x)));
+        if seen.len() > 1 {
+            seen.rotate_left(1);
+        }
+        for (button, rect) in seen.into_iter().take(12) {
+            let at = rect.center();
+            self.point(at - 3.0, PointerAction::Move { delta: Vec2::ONE });
+            self.point(at, PointerAction::Move { delta: Vec2::splat(3.0) });
+            let world = self.app.world();
+            let hit = world.resource::<HoverMap>().get(&PointerId::Mouse).is_some_and(|under| {
+                under.keys().any(|e| std::iter::successors(Some(*e), |e| world.get::<ChildOf>(*e).map(ChildOf::parent)).any(|e| e == button))
+            });
+            if hit {
+                return Some(at);
+            }
+        }
+        None
     }
 
     fn key(&mut self, key_code: KeyCode, logical_key: Key) {
@@ -290,9 +322,7 @@ impl Stage {
         match does {
             Does::Nothing => {}
             Does::Points | Does::Clicks => {
-                let Some(at) = self.something_to_press() else { return false };
-                self.point(at - 3.0, PointerAction::Move { delta: Vec2::ONE });
-                self.point(at, PointerAction::Move { delta: Vec2::splat(3.0) });
+                let Some(at) = self.point_at_something() else { return false };
                 if does == Does::Clicks {
                     self.point(at, PointerAction::Press(PointerButton::Primary));
                     self.point(at, PointerAction::Release(PointerButton::Primary));
@@ -332,7 +362,8 @@ impl Stage {
             .filter_map(|e| {
                 let (at, node, layout) = (world.get::<UiGlobalTransform>(e)?, world.get::<ComputedNode>(e)?, world.get::<TextLayoutInfo>(e)?);
                 let rect = Rect::from_center_size(at.translation, node.size().min(layout.size));
-                Some((rect, world.get::<Text>(e)?.0.chars().take(40).collect()))
+                let words = &world.get::<Text>(e)?.0;
+                (!words.trim().is_empty()).then(|| (rect, words.chars().take(40).collect()))
             })
             .collect();
         let mut over = Vec::new();
@@ -350,7 +381,9 @@ impl Stage {
 
 /// What changed its place or size between two lists of [`places`], as the first of its lines.
 fn moved(before: &str, after: &str) -> Option<String> {
-    let (old, new): (Vec<_>, Vec<_>) = (before.lines().collect(), after.lines().collect());
+    // The mark of the focus and the tooltip go with the mouse.
+    let follows = |line: &&str| !["focus", "tooltip", "marker"].iter().any(|n| line.contains(n));
+    let (old, new): (Vec<_>, Vec<_>) = (before.lines().filter(follows).collect(), after.lines().filter(follows).collect());
     if old.len() != new.len() {
         // Something came (a tooltip): what was there before must still be there as it was.
         let gone = old.iter().find(|l| !new.contains(l))?;
@@ -364,8 +397,7 @@ fn pictures(folder: &Path, theme: &str, case: &SizeCase, only: Option<&str>) {
     let folder = folder.join(theme).join(case.name.replace(' ', "-"));
     std::fs::create_dir_all(&folder).expect("the folder is made");
     let mut findings = String::new();
-    // One app per way of filling and touching the screen; the sizes share one.
-    let mut resting: BTreeMap<bool, Stage> = BTreeMap::new();
+    let mut stages: BTreeMap<bool, Stage> = BTreeMap::new();
     for state in STATES.iter().filter(|s| only.is_none_or(|o| o == s.name)) {
         let opened = |screen| {
             let mut stage = Stage::new(theme, screen);
@@ -374,13 +406,7 @@ fn pictures(folder: &Path, theme: &str, case: &SizeCase, only: Option<&str>) {
             stage.settle();
             stage
         };
-        let mut touched;
-        let stage = if state.does == Does::Nothing {
-            resting.entry(state.long).or_insert_with(|| opened(state.screen))
-        } else {
-            touched = opened(state.screen);
-            &mut touched
-        };
+        let stage = stages.entry(state.long).or_insert_with(|| opened(state.screen));
         if stage.screen != state.screen {
             stage.resize(state.screen);
         }
