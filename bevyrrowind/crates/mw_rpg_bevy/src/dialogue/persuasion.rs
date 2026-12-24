@@ -37,7 +37,7 @@ use crate::inventory::GOLD;
 /// `mw.persuasion.show_odds`: [`Rpg::show_persuasion_odds`], the modern presentation (DQ-43a);
 /// off is the classic menu, GMST labels alone.
 pub const SHOW_ODDS: Def<bool> = def!(bool "mw.persuasion.show_odds" = true)
-    .help("The Persuasion menu shows each attempt's odds before its label (off: the classic labels alone)")
+    .help("The Persuasion menu shows each attempt's odds beside its label (off: the classic labels alone)")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
@@ -209,8 +209,8 @@ impl Rpg {
     /// (`DialogueWindow` adds `sPersuasion` for NPCs only). Labels from `sPersuasion`,
     /// `sAdmire`, `sIntimidate`, `sTaunt`, `sBribe 10 Gold`, ...; a bribe is disabled while the
     /// player has less gold than it offers (`PersuasionDialog::onOpen`). Modern
-    /// ([`Rpg::show_persuasion_odds`] on, DQ-43a) puts `player`'s exact odds before each label,
-    /// `[62%] Admire`, as the option rows tag a rolled check; none without stats.
+    /// ([`Rpg::show_persuasion_odds`] on, DQ-43a) puts `player`'s exact odds beside each label,
+    /// `62 %`; none without stats.
     /// TODO(co-op): the gold is the host's (`RpgState::pc`), as in [`Rpg::persuade`].
     pub fn persuasion_action(&self, player: PlayerId, speaker: ActorKey, sheets: &dyn MwSheets) -> Option<DialogueAction> {
         if !self.content.actors.get(&speaker).is_some_and(|a| a.facts.npc) {
@@ -224,14 +224,10 @@ impl Rpg {
                 let price = u64::try_from(kind.gold()).unwrap_or(u64::MAX);
                 let label = gmst_text(db, gmst, vanilla);
                 let odds = self.show_persuasion_odds.then(|| self.persuasion_odds(player, speaker, kind, sheets)).flatten();
-                let label = match odds {
-                    Some(permille) => {
-                        let percent = ((permille + 5) / 10).to_string();
-                        fill(&self.words.persuasion_odds, &[("percent", &percent), ("label", &label)])
-                    }
-                    None => label,
-                };
-                ActionOption::new(option, label).enabled(gold >= price)
+                let odds = odds.map_or_else(String::new, |permille| {
+                    fill(&self.words.persuasion_odds, &[("percent", &((permille + 5) / 10).to_string())])
+                });
+                ActionOption::new(option, label).with_value(odds).enabled(gold >= price)
             })
             .collect();
         let label = gmst_text(db, "sPersuasion", "Persuasion");
@@ -507,7 +503,7 @@ mod tests {
         let ctx = talk.session.ctx().clone();
         let record_base = rpg.content.actors[&FARGOTH].base_disposition;
         let modifier = rpg.state.npcs.modifier(FARGOTH);
-        let labels = |view: &DialogueView| view.actions()[0].submenu.iter().map(|o| o.label.clone()).collect::<Vec<_>>();
+        let labels = |view: &DialogueView| view.actions()[0].submenu.iter().map(|o| (o.label.clone(), o.value.clone())).collect::<Vec<_>>();
         let want = |rpg: &Rpg| {
             let host = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &sheets };
             let disposition = MwView::disposition(&host, &ctx);
@@ -516,7 +512,7 @@ mod tests {
                 .map(|&(_, kind, label, vanilla)| {
                     let i = persuasion_input(&sheets, PlayerId::HOST, FARGOTH, kind, disposition, 0).unwrap();
                     let passing = (0..=99u8).filter(|&roll| persuasion_change(&PersuasionInput { roll, ..i }, &gmst).success).count();
-                    format!("[{passing}%] {}", gmst_text(&rpg.content.records, label, vanilla))
+                    (gmst_text(&rpg.content.records, label, vanilla), format!("{passing} %"))
                 })
                 .collect::<Vec<_>>()
         };
@@ -530,7 +526,7 @@ mod tests {
         // Classic: the GMST labels alone.
         rpg.show_persuasion_odds = false;
         rpg.refresh_actions(&talk, &mut view, &sheets);
-        let plain: Vec<_> = PERSUASION_OPTIONS.iter().map(|&(_, _, g, v)| gmst_text(&rpg.content.records, g, v)).collect();
+        let plain: Vec<_> = PERSUASION_OPTIONS.iter().map(|&(_, _, g, v)| (gmst_text(&rpg.content.records, g, v), String::new())).collect();
         assert_eq!(labels(&view), plain);
     }
 

@@ -42,6 +42,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Pictures without a graphics card**: `mw_boot_bevy/examples/ui_pictures.rs` draws every screen of the same table under the game's sheets, in ten states (mouse, keys, pad,
   long names, sizes), and lists what a program can see wrong; how to: `docs/briefs/ui/pictures.md`. `tools/ui-pictures-page.py` makes one page of them.
 - **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
+- **Books, notes and the journal** cover the screen as open paper on a dark ground, in shares of its height; letters 2.2vh (the sheet's `font-size` on
+  the paper). Journal: `sf_ui_screens/src/journal/book.rs` (`JournalLayout::Screen`: tabs and Back above; `Book`: on a page in the world, ribbons); a list lies on the left page. Books:
+  `mw_rpg_bevy/src/reading.rs` around `RichReader::filling` (page number, no turning buttons on one view, the wheel turns).
 - **Fallback fonts**: a sign the theme's font lacks comes from the fonts in `framework/ui/fonts/fallback/` (VFS; one more = one more font file, licences go one folder up), for any
   text: `sf_ui_css/src/plugin.rs` `load_fallback_fonts` -> `FallbackFonts` -> `sf_ui_bevy/src/font_fallback.rs` (ui.md "Fallback fonts").
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
@@ -89,8 +92,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
   `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
-- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Character, Magic, Journal, Rest, Save, Load, Options,
-  Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too (not `journal_page`, the journal in the hands)
+- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play), a full-screen column: Resume, Save, Load, Options, Main menu, Quit; aside,
+  smaller (`PauseMenuModel::aside`): Level up while one is ready, and the windows the device in hand has no key for (`WINDOWS`, `follow_device`). "I am stuck" and the
+  HUD's edit mode are actions of the options (`base/ui/options.ron`, `host_actions`).
+  Main menu and Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too (not `journal_page`, the journal in the hands)
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
 - **Graphics page** (tunables T5d): `mw_exterior_bevy/src/graphics_page.rs`: rows = `ui.setting` records keyed by the
@@ -121,11 +126,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   a row changes. Mode first, then the monitor, then the size, a frame each. No exclusive fullscreen. Log line `display:`. menus.md §7 "S3".
   `sf.monitor` holds a name (`Monitors`: numbered from the left when shared); absent = `auto`, still chosen. The saved monitor gets the window in the first
   frame (winit lists none before). One monitor: greyed out by `trait: "multi_monitor"`, which `SettingsStore::set_trait` feeds; any app may report others.
-- **Dialogue window** (`sf_ui_screens/src/dialogue.rs`): topic names the speaker has nothing on are plain text, as in
+- **Talk screen** (`sf_ui_screens/src/dialogue.rs`, `quiet/talk.css`): fills the window, words left, clear middle, answers right. The host's
+  actions are one line (`DialogueView::step_action`: left, right); one with options opens a page in place of the topics and stays open after a try
+  (`activate`). `ActionOption::value` stands at the right of its row. Topic names the speaker has nothing on are plain text, as in
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
   `DialogueView::notice(text)` adds a line nobody says (`EntryKind::Notice`, class `notice` as the journal's); it is scrolled to
   unless the step brought a spoken line, which is read from its top.
-  Under the name, how much the speaker likes the player: `DialogueView::set_standing(Option<Standing>)`, a bar and its number
+  Beside the name, how much the speaker likes the player: `DialogueView::set_standing(Option<Standing>)`, a bar and its number
   (`ScreenLabels::standing`), no focus, no clicks, no gap without one. Switch `ui.dialogue.standing`, read by the host; off in the game.
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
   nodes exist (a cell spawned this frame binds next frame), rows spawn at their place; icons show at open (IV-1).
@@ -153,7 +160,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **The journal in the hands** (`journal.hand.enabled`, live, off; `mw_rpg_bevy/src/dialogue/journal_open.rs` `toggle`): J and the pause menu's Journal put
   `JournalUi::book` on the page record `journal` (`object_use.ron`, use `book.hold_open`), screen `journal_page`: time runs on. Free camera, no body, or hands that can't
   hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest puts what is in the hands away and talks (`talk_requests.rs` `talk_on_request`; under the window it is dismissed). Nobody has seen it yet (2026-12-24).
-- **I am stuck** (`PauseChoice::Stuck`, asks first; grey while dead, fought, seated or climbing): message `FreePlayer`, `mw_player_bevy/src/unstuck.rs`.
+- **I am stuck** (Options, Gameplay: the action `player.stuck`; while dead, in a fight, seated or climbing a notice says why not): message `FreePlayer`, `mw_player_bevy/src/unstuck.rs`.
   The place comes from `sf_nav_bevy/src/free_place.rs` (`nearest_free_place`: rings around the body, the navmesh's nearest point, room for
   the capsule, `sf_controller/src/standing.rs` `open_way` back to the body: no wall between, no gap in the ground). Without a mesh the ground
   alone decides. None: `last_ground` if elsewhere, else the arrival spot, else (came in right here) the nearest place through anything (`Way::Any`), else a message.
