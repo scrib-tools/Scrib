@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use tes3::esp::{
-    Cell, CellFlags, Class, Door, FileType, Header, Landscape, LandscapeFlags, LandscapeTexture, MiscItem, Npc, Plugin, Race, Reference, Static, TES3Object, TextureIndices,
+    Birthsign, Cell, CellFlags, Class, ClassFlags, Door, FileType, Header, Landscape, LandscapeFlags, LandscapeTexture, MiscItem, Npc, Plugin, Race, RaceFlags, Reference, Skill, SkillId, Static, TES3Object, TextureIndices,
     TravelDestination, VertexHeights,
 };
 use tes3::nif::glam::{Mat3, Vec2, Vec3};
@@ -16,6 +16,11 @@ const SHOP: &str = "Seyda Neen, Arrille's Tradehouse";
 /// The village's square of the world.
 const GRID: (i32, i32) = (-2, -9);
 const SQUARE: f32 = 8192.0;
+
+/// The game's rules ask for each.
+const SKILLS: [SkillId; 27] = [
+    SkillId::Block, SkillId::Armorer, SkillId::MediumArmor, SkillId::HeavyArmor, SkillId::BluntWeapon, SkillId::LongBlade, SkillId::Axe, SkillId::Spear, SkillId::Athletics, SkillId::Enchant, SkillId::Destruction, SkillId::Alteration, SkillId::Illusion, SkillId::Conjuration, SkillId::Mysticism, SkillId::Restoration, SkillId::Alchemy, SkillId::Unarmored, SkillId::Security, SkillId::Sneak, SkillId::Acrobatics, SkillId::LightArmor, SkillId::ShortBlade, SkillId::Marksman, SkillId::Mercantile, SkillId::Speechcraft, SkillId::HandToHand,
+];
 
 /// Writes it to `root`.
 pub fn write(root: &Path) {
@@ -30,6 +35,12 @@ pub fn write(root: &Path) {
     put("meshes/made/house.nif", boxes(&[(Vec3::new(0.0, 0.0, 150.0), Vec3::new(200.0, 200.0, 150.0))]));
     put("meshes/made/door.nif", boxes(&[(Vec3::new(0.0, 0.0, 64.0), Vec3::new(32.0, 4.0, 64.0))]));
     put("meshes/made/cup.nif", boxes(&[(Vec3::ZERO, Vec3::splat(6.0))]));
+    for ground in ["_land_default", "made_ground"] {
+        put(&format!("textures/{ground}.tga"), grey());
+    }
+    for body in ["base_anim", "base_anim_female", "base_animkna", "base_anim.1st", "base_anim_female.1st", "base_animkna.1st"] {
+        put(&format!("meshes/{body}.nif"), skeleton());
+    }
     let (floor, wall) = (Vec3::new(300.0, 300.0, 8.0), 100.0);
     put(
         "meshes/made/room.nif",
@@ -51,6 +62,60 @@ fn boxes(all: &[(Vec3, Vec3)]) -> Vec<u8> {
     let root = stream.insert(NiNode { base: named("Root"), children, ..NiNode::default() });
     stream.roots.push(root.cast::<NiObject>());
     stream.save_bytes().expect("a model")
+}
+
+/// A plain texture (TGA, 24 bit).
+fn grey() -> Vec<u8> {
+    const SIDE: u8 = 64;
+    let mut file = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, SIDE, 0, SIDE, 0, 24, 0];
+    file.resize(file.len() + usize::from(SIDE) * usize::from(SIDE) * 3, 128);
+    file
+}
+
+/// A person's bones, each by its parent and its place from there: standing, arms down and out, facing +y.
+const BONES: [(&str, &str, [f32; 3]); 20] = [
+    ("Bip01", "", [0.0, 0.0, 66.0]),
+    ("Bip01 Pelvis", "Bip01", [0.0; 3]),
+    ("Bip01 Spine", "Bip01 Pelvis", [0.0, 0.0, 8.0]),
+    ("Bip01 Spine1", "Bip01 Spine", [0.0, 0.0, 10.0]),
+    ("Bip01 Spine2", "Bip01 Spine1", [0.0, 0.0, 10.0]),
+    ("Bip01 Neck", "Bip01 Spine2", [0.0, 0.0, 14.0]),
+    ("Bip01 Head", "Bip01 Neck", [0.0, 0.0, 6.0]),
+    ("Clavicle", "Bip01 Neck", [3.0, 0.0, -2.0]),
+    ("UpperArm", "Clavicle", [9.0, 0.0, 0.0]),
+    ("Forearm", "UpperArm", [12.0, 0.0, -14.0]),
+    ("Hand", "Forearm", [10.0, 0.0, -12.0]),
+    ("Finger0", "Hand", [1.0, 3.0, -2.0]),
+    ("Finger01", "Finger0", [1.0, 1.0, -2.0]),
+    ("Finger1", "Hand", [4.0, 0.0, -5.0]),
+    ("Finger11", "Finger1", [1.0, 0.0, -2.0]),
+    ("Thigh", "Bip01 Pelvis", [6.0, 0.0, -2.0]),
+    ("Calf", "Thigh", [0.0, 0.5, -30.0]),
+    ("Foot", "Calf", [0.0, -1.0, -30.0]),
+    ("Toe0", "Foot", [0.0, 8.0, -3.0]),
+    ("Toe0Nub", "Toe0", [0.0, 3.0, 0.0]),
+];
+
+/// [`BONES`] as a model without a mesh; what is not named `Bip01` there has a left (-x) and a right one.
+fn skeleton() -> Vec<u8> {
+    fn under(stream: &mut NiStream, parent: &str, side: Option<(char, f32)>) -> Vec<NiLink<NiAVObject>> {
+        let mut links = Vec::new();
+        for (name, _, at) in BONES.iter().filter(|(_, p, _)| *p == parent) {
+            let sides = if name.starts_with("Bip01") { vec![None] } else { side.map_or(vec![Some(('L', -1.0)), Some(('R', 1.0))], |s| vec![Some(s)]) };
+            for side in sides {
+                let children = under(stream, name, side);
+                let (name, across) = side.map_or(((*name).to_owned(), 1.0), |(letter, across)| (format!("Bip01 {letter} {name}"), across));
+                let base = NiAVObject { translation: Vec3::new(at[0] * across, at[1], at[2]), ..named(&name) };
+                links.push(stream.insert(NiNode { base, children, ..NiNode::default() }).cast());
+            }
+        }
+        links
+    }
+    let mut stream = NiStream::new();
+    let children = under(&mut stream, "", None);
+    let root = stream.insert(NiNode { base: named("Root"), children, ..NiNode::default() });
+    stream.roots.push(root.cast::<NiObject>());
+    stream.save_bytes().expect("a skeleton")
 }
 
 fn named(name: &str) -> NiAVObject {
@@ -78,9 +143,20 @@ fn solid(stream: &mut NiStream, at: Vec3, half: Vec3) -> NiLink<NiAVObject> {
 
 fn content() -> Vec<u8> {
     let (x, y) = (GRID.0 as f32 * SQUARE + 4000.0, GRID.1 as f32 * SQUARE + 4000.0);
+    // Who a new player is by default (`records/chargen.ron`).
+    let mut race = Race { id: "Dark Elf".into(), name: "Dark Elf".into(), ..Race::default() };
+    race.data.flags = RaceFlags::PLAYABLE;
+    (race.data.height, race.data.weight) = ([1.0; 2], [1.0; 2]);
+    let all = [&mut race.data.strength, &mut race.data.intelligence, &mut race.data.willpower, &mut race.data.agility, &mut race.data.speed, &mut race.data.endurance, &mut race.data.personality, &mut race.data.luck];
+    all.into_iter().for_each(|a| *a = [40; 2]);
+    let mut class = Class { id: "Spellsword".into(), name: "Fighter".into(), ..Class::default() };
+    class.data.flags = ClassFlags::PLAYABLE;
     let mut objects = vec![
         Header { file_type: FileType::Esm, version: 1.3, ..Header::default() }.into(),
-        Race { id: "Dark Elf".into(), name: "Dark Elf".into(), ..Race::default() }.into(),
+        race.into(),
+        class.into(),
+        Birthsign { id: "Lady's Favor".into(), name: "A Sign".into(), ..Birthsign::default() }.into(),
+        Npc { id: "player".into(), name: "Player".into(), race: "Dark Elf".into(), class: "Spellsword".into(), ..Npc::default() }.into(),
         Class { id: "Trader".into(), name: "Trader".into(), ..Class::default() }.into(),
         still("made_house", "made\\house.nif"),
         still("made_room", "made\\room.nif"),
@@ -97,6 +173,7 @@ fn content() -> Vec<u8> {
             placed(6, "made_cup", [100.0, 0.0, 6.0]),
         ]),
     ];
+    objects.extend(SKILLS.map(|skill_id| Skill { skill_id, ..Skill::default() }.into()));
     for (dx, dy) in (-2..=2).flat_map(|dx| (-2..=2).map(move |dy| (dx, dy))) {
         let grid = (GRID.0 + dx, GRID.1 + dy);
         let mut cell = Cell::default();

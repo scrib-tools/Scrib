@@ -4,7 +4,7 @@
 
 use glam::{DVec3, Vec2};
 use serde::Deserialize;
-use sf_action::{ActionClass, Tick};
+use sf_action::{ActionClass, Tick, ViewDir};
 
 use crate::fight::{ON_IT, PRESS_TICKS};
 use crate::skill::around;
@@ -21,6 +21,15 @@ const FAN: u8 = 9; // tunables: const (up to 135 degrees: farther is walking bac
 const ASK_TICKS: u32 = 30; // tunables: const (who walks on has moved a few steps; a search over the whole map each tick is dear)
 /// Another floor: near on the flat is not there, m.
 pub(crate) const STOREY_M: f64 = 2.0; // tunables: const (below a room's height, above a stair's few steps)
+
+/// So near a thing on the flat the player walks no further and looks down for it, m.
+const ARM_M: f32 = 0.6; // tunables: const (within reach of a hand; what is solid stops the body before)
+/// The eyes above the feet, about, m.
+const EYES_M: f32 = 1.6; // tunables: const (a grown person; the search goes past it)
+/// The search goes so far past the thing, radians.
+const PAST_IT: f32 = 0.2; // tunables: const (for eyes that are higher or lower)
+/// The view's tilt in a tick, radians.
+const TILT: f32 = 0.03; // tunables: const (100 degrees a second, a calm look down)
 
 /// Where something is.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -63,7 +72,9 @@ fn look(sight: &Sight, skill: &Skill, way: Option<Vec2>, hands: &mut Hands) -> b
         return false;
     };
     let yaw = if way == Vec2::ZERO { view.yaw } else { way.x.atan2(way.y) };
-    hands.view = Some(skill.turned(view, yaw));
+    // Level again after a look down.
+    let pitch = view.pitch - view.pitch.clamp(-TILT, TILT);
+    hands.view = Some(ViewDir { pitch, ..skill.turned(view, yaw) });
     around(yaw - view.yaw).abs() < ON_IT
 }
 
@@ -232,6 +243,8 @@ pub struct Use {
     says: Vec<String>,
     skill: Skill,
     pressed: u32,
+    /// The search is on its way up again.
+    up: bool,
 }
 
 impl Use {
@@ -241,7 +254,7 @@ impl Use {
         if args.says.is_empty() {
             return Err("`says` is empty: any prompt would do".to_owned());
         }
-        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0 })
+        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0, up: false })
     }
 
     /// What it waits for.
@@ -265,8 +278,24 @@ impl Use {
         }
         let way = self.goal.way(sight, eyes);
         if look(sight, &self.skill, way, hands) {
-            hands.stick = way.unwrap_or_default().normalize_or_zero();
+            let far = way.unwrap_or_default().length();
+            if far > ARM_M {
+                hands.stick = way.unwrap_or_default().normalize_or_zero();
+            } else {
+                self.search(sight, far, hands);
+            }
         }
         Progress::Going
+    }
+
+    /// It is at hand and nothing is offered: it lies lower than where the view points. Down to it and up again.
+    #[allow(clippy::cast_possible_truncation)] // near the player
+    fn search(&mut self, sight: &Sight, far: f32, hands: &mut Hands) {
+        let height = self.goal.known.map_or(0.0, |at| (at.y - sight.me.at.y) as f32);
+        let lowest = ((height - EYES_M).atan2(far.max(0.1)) - PAST_IT).max(-1.5);
+        let Some(view) = &mut hands.view else { return };
+        let pitch = sight.me.view.pitch;
+        self.up = if self.up { pitch < 0.0 } else { pitch <= lowest };
+        view.pitch = (pitch + if self.up { TILT } else { -TILT }).clamp(lowest.min(0.0), 0.0);
     }
 }

@@ -135,10 +135,6 @@ impl Host for Game<'_> {
         app.finish();
         app.cleanup();
         mw_playtest_bevy::saves_at_a_tick(&mut app);
-        // Nothing compiles pipelines here: the loading screen does not wait for them.
-        if let Some(mut gate) = app.world_mut().get_resource_mut::<RevealGate>() {
-            gate.precompile_max_secs = 0.0;
-        }
         app.update();
         Ok(app)
     }
@@ -169,8 +165,12 @@ fn loads(world: &World) -> bool {
 }
 
 /// Without a window nobody sees a fade: a travel is over when its place is there. Its patience is counted in the game's time, which runs
-/// ahead of the disk here, so the runner's own (`loads`) takes its place. A new world has the fade's defaults again: each frame.
-fn unseen(fade: Option<ResMut<FadeTransition>>) {
+/// ahead of the disk here, so the runner's own (`loads`) takes its place. Nothing compiles pipelines either: the loading screen does not wait
+/// for them. A new world has the defaults of both again: each frame.
+fn unseen(fade: Option<ResMut<FadeTransition>>, gate: Option<ResMut<RevealGate>>) {
+    if let Some(mut gate) = gate.filter(|g| g.precompile_max_secs > 0.0) {
+        gate.precompile_max_secs = 0.0;
+    }
     if let Some(mut fade) = fade.filter(|f| f.fade_secs > 0.0) {
         (fade.fade_secs, fade.max_hold_secs) = (0.0, f32::INFINITY);
     }
@@ -341,11 +341,13 @@ mod tests {
 
     /// A new world brings the fade back, and it is off again before the next frame's travel.
     #[test]
-    fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk() {
+    fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk_alone() {
         let mut app = App::new();
         app.init_resource::<FadeTransition>().add_systems(First, unseen);
         for _ in 0..2 {
+            app.insert_resource(RevealGate { precompile_max_secs: 120.0, ..RevealGate::default() });
             app.update();
+            assert!(app.world().resource::<RevealGate>().precompile_max_secs <= 0.0, "the loading screen waits for pipelines nobody makes");
             let fade = app.world().resource::<FadeTransition>();
             assert_eq!((fade.fade_secs, fade.max_hold_secs), (0.0, f32::INFINITY));
             FadeTransition::reset(app.world_mut());

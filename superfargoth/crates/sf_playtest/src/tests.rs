@@ -321,6 +321,30 @@ fn it_walks_around_a_wall_to_what_it_sees() {
 /// Nothing in view and nothing solid; the map knows one way, round by a corner.
 struct Map(DVec3);
 
+/// A cup on the floor is only offered to eyes that look down at it.
+#[test]
+fn it_looks_down_at_what_lies_at_its_feet() {
+    let at = DVec3::new(0.0, 0.0, 4.6);
+    let mut verb = Use::new(UseArgs { what: Place::Thing("keg".to_owned()), says: vec!["Take".to_owned()] }, skill("", ""), &str::to_owned).expect("its words");
+    let mut sight = Sight::default();
+    (sight.me.alive, sight.me.at) = (true, at);
+    let mut lowest = 0.0_f32;
+    for _ in 0..200 {
+        let mut hands = Hands::default();
+        verb.tick(&sight, &Wall(at), &mut hands);
+        assert_eq!(hands.stick, Vec2::ZERO, "it walks over what lies there");
+        if hands.held.contains(ActionClass::Interact) {
+            return;
+        }
+        sight.me.view = hands.view.expect("it looks");
+        lowest = lowest.min(sight.me.view.pitch);
+        if sight.me.view.pitch < -1.3 {
+            sight.screen.prompt = Some("Take cup".to_owned());
+        }
+    }
+    panic!("it never takes it; lowest {lowest}");
+}
+
 const CORNER: DVec3 = DVec3::new(6.0, 0.0, 0.0);
 const DOOR: DVec3 = DVec3::new(6.0, 0.0, 6.0);
 
