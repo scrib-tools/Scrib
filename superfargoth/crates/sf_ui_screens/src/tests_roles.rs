@@ -106,11 +106,10 @@ fn roles_dialogue_survive_the_mode_class() {
     open_dialogue(&mut ui);
     ui.frames(3);
     // The sync rewrites the root's and Goodbye's classes (mode, disabled): the role stays.
-    assert_role(&mut ui, "sf-dialogue", role::WINDOW);
-    assert_role(&mut ui, "sf-dialogue-log", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-side", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-goodbye", role::FRAMED);
-    assert_bare(&mut ui, "sf-dialogue-topic");
+    assert_role(&mut ui, "sf-dialogue", role::SCREEN);
+    assert_role(&mut ui, "sf-dialogue-topic", role::ROW);
+    assert_role(&mut ui, "sf-dialogue-goodbye", role::ROW);
+    assert_bare(&mut ui, "sf-dialogue-log");
 }
 
 #[test]
