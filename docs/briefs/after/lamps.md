@@ -1,6 +1,6 @@
 # Lamp shadows only where one sees them: state (branch `claude/after-lamps`, lane gaps)
 
-**The row:** `NEXT.md` "lamps" on `claude/orders`. CI never ran. Merge state: see the end.
+**The row:** `NEXT.md` "lamps" on `claude/orders`. CI never ran. Merges clean with main 01880ee3e and with `origin/ci/batch18` 250c1871c (0 conflicts).
 
 **Slice 1 built, off** (`shadow.lamp.day_gate.by_sight`; spec `superfargoth/docs/specs/local-shadows.md` 3.8): the day gate existed and is on, but it took every lamp for a
 white one and left the sky's light out, so strong warm lamps kept shadow maps at noon (BG-120). By sight it counts both and ranks lamps by how far their shadows are seen. Night
@@ -8,7 +8,9 @@ and rooms without a sky pick as before. The light of a lamp never changes. New g
 
 **Try it:** `bevyrrowind scene level-shadow-lab-lamp-day` (noon), Tab switches new and old (check SH-54). In a town by day: `ab shadow.lamp.day_gate.by_sight true,false`.
 
-**Nobody has seen it, no milliseconds measured.** Tested with made-up lamps only.
+**Nobody has seen it, no milliseconds measured.** Tested with made-up lamps only: the named tests of `sf_sky`, `sf_sky_bevy` (gate, budget, local shadows, quality) and the
+`shadow_lab` tests of `mw_exterior_bevy`; clippy on `sf_sky` and `sf_sky_bevy`. Not run: the app's own scene list tests, clippy on the game's crates, and whether the street light of the
+test level is strong enough at noon for the two arms to differ (its record needs the install).
 
 **For the laptop:** `balmora_walk` at noon, both arms: `local_shadows/lights` and `gated` (was 7 lamps). Are those 7 such lamps? List their radius and colour: not checked, needs the install.
 
@@ -24,4 +26,4 @@ and rooms without a sky pick as before. The light of a lamp never changes. New g
 CHANGELOG: "Lamps by day: a switch leaves out the lamp shadows the sun drowns (`shadow.lamp.day_gate.by_sight`, off; scene `level-shadow-lab-lamp-day`)."
 ROADMAP 1.23 (b): "[~] built, off, look SH-54 and measurement open".
 
-**Machine:** `libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`; the first Bevy build takes a good quarter of an hour on 4 cores.
+**Machine:** `libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`; the first Bevy build took 12 minutes on 4 cores, the level tests 14 more.
