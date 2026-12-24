@@ -160,6 +160,8 @@ pub mod world_change;
 mod tests;
 #[cfg(test)]
 mod tests_activate;
+#[cfg(all(test, feature = "physics"))]
+mod tests_at_rest;
 #[cfg(test)]
 mod tests_bash;
 #[cfg(test)]
@@ -1052,31 +1054,34 @@ impl Plugin for InteractionPlugin {
             .add_systems(FixedUpdate, activate::activate.in_set(InteractionSystems::Activate))
             .add_systems(Update, activate::collect.in_set(ActivationSystems::Collect))
             .add_systems(Update, activate::finish.in_set(ActivationSystems::Default))
+            // Whatever acts on an approved use starts only in a frame with one.
+            .configure_sets(Update, UseReaders.run_if(on_message::<UseApproved>))
+            .configure_sets(FixedUpdate, SeatedRun.run_if(seat::any_seat_use))
             .configure_sets(Update, SeatSystems::Request.after(ActivationSystems::Default))
             .configure_sets(
                 FixedUpdate,
                 SeatSystems::Offer.after(InteractionSystems::Apply).before(sf_action_bevy::ActionSystems::Step),
             )
             .configure_sets(FixedUpdate, SeatSystems::Events.after(sf_action_bevy::ActionSystems::Step))
-            .add_systems(Update, seat::seat_requests.in_set(SeatSystems::Request))
+            .add_systems(Update, seat::seat_requests.in_set(SeatSystems::Request).in_set(UseReaders))
             .configure_sets(Update, DoorSystems::Default.after(ActivationSystems::Default))
-            .add_systems(Update, door::door_default.in_set(DoorSystems::Default))
+            .add_systems(Update, door::door_default.in_set(DoorSystems::Default).in_set(UseReaders))
             .add_message::<RestRequested>()
             .configure_sets(Update, RestSystems.after(ActivationSystems::Default).after(SeatSystems::Request))
-            .add_systems(Update, rest::rest_default.in_set(RestSystems))
+            .add_systems(Update, rest::rest_default.in_set(RestSystems).in_set(UseReaders))
             .init_resource::<Lights>()
             .init_resource::<GameplayLights>()
             .add_message::<LightChanged>()
             .add_message::<LightRest>()
             .configure_sets(Update, LightSystems.after(ActivationSystems::Default))
-            .add_systems(Update, light::light_default.in_set(LightSystems))
+            .add_systems(Update, light::light_default.in_set(LightSystems).in_set(UseReaders))
             .configure_sets(
                 FixedUpdate,
                 SeatClipSystems.after(SeatSystems::Offer).before(sf_action_bevy::ActionSystems::Step),
             )
-            .add_systems(FixedUpdate, seat::seat_offers.in_set(SeatSystems::Offer))
+            .add_systems(FixedUpdate, seat::seat_offers.in_set(SeatSystems::Offer).in_set(SeatedRun))
             .add_systems(FixedUpdate, bind_seat_clips.in_set(SeatClipSystems))
-            .add_systems(FixedUpdate, seat::seat_events.in_set(SeatSystems::Events));
+            .add_systems(FixedUpdate, seat::seat_events.in_set(SeatSystems::Events).in_set(SeatedRun));
         destroy::build(app);
         build_reports(app);
         outcome::build(app);
@@ -1236,6 +1241,14 @@ fn effective_params(settings: &InteractionSettings, fixed: Option<&Time<Fixed>>)
     }
     p
 }
+
+/// The `Update` systems with nothing to do but answer a [`UseApproved`].
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct UseReaders;
+
+/// The seats' two `FixedUpdate` steps, around the action step.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SeatedRun;
 
 /// Rebinds the claim table when the settings or the fixed rate changed.
 fn sync_params(

@@ -74,6 +74,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `at` the health fraction reaches is crossed once, in def order, several per hit; `overkill` (damage past zero over
   full health) feeds the adapter's spill curve. `debris_lod` (`interact.debris.lod_m`), `BreakQueue` (at most
   `interact.debris.breaks_per_tick` per tick, the rest next tick) and the `destruct` rest state (stage + health).
+- **At rest.** Groups with nothing to do do not start: the readers of `UseApproved` (`UseReaders`), seats (`SeatedRun`), held uses
+  (`HoldsRun`), rules (`any_cause`), impacts (`any_impact`), furniture (`any_ask`, `any_moved`). A new reader of `UseApproved` whose only
+  work is that message joins `UseReaders`; one that also clears something each frame (`outcome::apply`) does not.
 - **Destruction shell.** `Destructibles` (`sf_interaction_bevy/src/destroy.rs`, IN1b) registers defs with a
   `destructible` from `IndexChange`; `DestroySystems::Damage` (after Apply) sorts the tick's `PropDamage` by a total
   key, scales by `DestructionRules` (kind x material), applies health at once (one `DestructChanged` per object per
