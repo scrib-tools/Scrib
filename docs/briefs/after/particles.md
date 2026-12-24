@@ -1,6 +1,6 @@
 # After particles: rain, smoke and fire on the GPU system
 
-State (2026-12-24): **row 1 built, off** (`mw.particles.gpu`). **Row 2 half**: soft edges and lamp light in the engine, one smoke file; **words for fire, no file uses them**.
+State (2026-12-25): **row 1 built, off** (`mw.particles.gpu`). **Row 2 half**: soft edges and lamp light in the engine, smoke, **a torch and a campfire as files**.
 **Row 3 built, off** (`weather.precip.landing` and `fx.enabled`): splashes, drops on water, drips, a storm's mist. **Row 4**: rain on `level-fire`.
 **Nobody has seen any of it, CI never ran on this branch, no milliseconds.** Everything is proven by headless tests alone (llvmpipe); for rain on the real level they end
 at the request, that a real roof reaches the births is another test's.
@@ -8,7 +8,8 @@ at the request, that a real roof reaches the births is another test's.
 ## Try
 `bevyrrowind scene level-fire`, Insert, section "Rain": Weather (Clear, Drizzle, Rain, Thunderstorm), "Splashes, drips and mist where the rain lands"
 (off at the start), "New effects at all" (on). Camera `roof`: a roof to walk under, a pool behind it.
-In the game, while it rains: console `fx.enabled true`, then `weather.precip.landing true`. Fire and smoke: `mw.particles.gpu true|false`.
+In the game, while it rains: console `fx.enabled true`, then `weather.precip.landing true`. Fire and smoke: `mw.particles.gpu true|false`; the new
+torch and fire stand beside the old ones there (`fx.enabled`).
 Values, all Guesses: `base/records/fx/rain_*.ron`; from which intensity on: `effects` in `base/weather/extra-presets.ron`.
 
 ## How (wiki particles.md "Where rain lands")
@@ -17,14 +18,13 @@ Values, all Guesses: `base/records/fx/rain_*.ron`; from which intensity on: `eff
 A level gets rain by a kit row with `action: "weather"` (`level/weather_pick.rs`, shared with the street).
 
 ## Fire (wiki "Richer cards", "Upright cards"; spec "File")
-Words `erode`, `core`, `cover`; `facing: Upright`, `tall`, `lean`. Tests: `rich_tests.rs`. **Next: the files `torch_flame` and `campfire`**, on
-`fire-lab`; their starting numbers and traps: spec "Slices and tests", 8.
+Words `erode`, `core`, `cover`; `facing: Upright`, `tall`, `lean`. Tests: `rich_tests.rs`. Files `torch_flame`, `campfire`;
+their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx`. No game model does yet.
 
 ## Decided here
 - `PrecipKind.splash` is gone. A `define` that says it loads; a mod's *patch* of it is refused with its record file.
 - One instance per effect, the kinds' intensities added up. `CUE_STEP` (0.02) is what counts as a change.
-- `mw_weather/drizzle` is new, for the scene; no region has it. The cloud lab lists it too.
-- The pool: the level's water lies 0.1 m below the floor, a hole shows it. Nothing that burns is under it.
+- `mw_weather/drizzle` is new, for the scene; no region has it.
 - The stands of scene `level-particles` leave out what lands: it never rains there, and the budget test would not hold.
 
 ## Look at first
@@ -39,11 +39,10 @@ Words `erode`, `core`, `cover`; `facing: Upright`, `tall`, `lean`. Tests: `rich_
 
 ## Next
 1. The owner's look at `level-fire`, then `ab weather.precip.landing false,true` in a storm.
-2. The fire files, then a record that says which model emitter gets which effect.
+2. A record (picture of the emitter -> effect id, size): `make` in `mw_assets/src/gpu_particles.rs` then returns `FxSource::Record`; then one signal for a flame and its lamp's flicker.
 
 ## Lines to add
 - ROADMAP: `[~]` Morrowind's emitters on the GPU particles, and rain that lands: built, headless, off; awaiting the owner's look.
 - visual-checks: FX-2 (scene `level-fire`) awaits the owner; rain on it needs an entry of its own.
 - CHANGELOG: Effect files can say flames: noise that eats a card, a hot core, tongues that stand and lean. Rain can splash, drip from roofs and raise mist (`weather.precip.landing`, off). Smoke fades before walls and is lit by lamps (off).
 - DECISIONS: Rain's splashes and drips are born on the GPU from the rain's own shelter map, copied into a plain picture.
-- DECISIONS: Equal standing emitters share a hanabi instance by seats.

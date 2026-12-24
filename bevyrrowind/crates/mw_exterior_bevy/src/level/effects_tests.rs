@@ -83,7 +83,7 @@ fn ids(library: &Library) -> BTreeSet<String> {
     library.iter().filter(|(_, e)| has_stand(e)).map(|(id, _)| id.as_str().to_owned()).collect()
 }
 
-/// Every file of `records/fx/` has a stand (but for what lands with the rain), in the first camera's picture and near enough for its effect to start.
+/// Every file of `records/fx/` has a stand (but for what lands with the rain and flames that stand), in the first camera's picture and near enough for its effect to start.
 #[test]
 fn every_shipped_effect_is_on_a_stand() {
     let level = level();

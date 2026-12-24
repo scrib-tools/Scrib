@@ -11,7 +11,7 @@ Kit(
     ( name: "Rain", rows: [
       Choice( id: "weather", label: "Weather", action: "weather", options: ["Clear", "Drizzle", "Rain", "Thunderstorm"] ),
       Toggle( id: "landing", label: "Splashes, drips and mist where the rain lands", tunable: "weather.precip.landing" ),
-      Toggle( id: "effects", label: "New effects at all (off: no splashes, no new smoke)", tunable: "fx.enabled" ),
+      Toggle( id: "effects", label: "New effects at all (off: no splashes, no new flames or smoke)", tunable: "fx.enabled" ),
     ]),
     ( name: "Limits", rows: [
       Slider( id: "far", label: "How far they are seen", tunable: "mw.particles.gpu_distance_m", min: 10, max: 400, step: 10, unit: "m" ),

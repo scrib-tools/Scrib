@@ -36,6 +36,9 @@
         (name: "post", shape: Box(size: (0.1, 1.5, 0.1)), at: (-5.0, 0.0, -2.0)),
         (name: "chimney", shape: Box(size: (0.8, 3.0, 0.8)), at: (4.5, 0.0, -3.0)),
         (name: "chimney_new", shape: Box(size: (0.8, 3.0, 0.8)), at: (7.0, 0.0, -3.0)),
+        // The new torch and the new fire beside the old ones.
+        (name: "post_new", shape: Box(size: (0.1, 1.5, 0.1)), at: (-6.2, 0.0, -2.0)),
+        (name: "hearth_new", shape: Box(size: (1.0, 0.2, 1.0)), at: (2.2, 0.0, -2.5)),
         (name: "hearth", shape: Box(size: (1.0, 0.2, 1.0)), at: (0.0, 0.0, -2.5)),
     ],
     standing: [
@@ -48,6 +51,9 @@
         // wall and over a lamp: no hard line at the wall, lit by the lamp.
         (effect: "smoke_column", at: (7.0, 3.05, -3.0)),
         (effect: "smoke_column", at: (-3.0, 0.1, -3.0), lamp_m: 4.0),
+        // New flames (`records/fx/torch_flame.ron`, `campfire.ron`; they need `fx.enabled`): the torch left of the old one, the fire right of it.
+        (effect: "torch_flame", at: (-6.2, 1.5, -2.0), lamp_m: 4.0),
+        (effect: "campfire", at: (2.2, 0.2, -2.5), lamp_m: 6.0),
         (effect: "old_torch", as_model: true, at: (-9.0, 1.0, -8.0), copies: (10, 10), apart: 2.0),
     ],
     water: Some((level: -0.1)),

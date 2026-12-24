@@ -38,7 +38,7 @@ fn everything_the_level_names_stands_and_can_go_either_way() {
     let level = level();
     let mut app = show(&level);
     let places: usize = level.standing.iter().map(|s| s.places().count()).sum();
-    assert_eq!(places, 106, "what FX-2 says the log says");
+    assert_eq!(places, 108, "what FX-2 says the log says");
     let world = app.world_mut();
     let emitters: Vec<ParticleEmitter> = world.query::<&ParticleEmitter>().iter(world).cloned().collect();
     let by_name = world.query::<&StandingFx>().iter(world).filter(|s| matches!(s.effect, FxSource::Record(_))).count();
@@ -58,6 +58,20 @@ fn everything_the_level_names_stands_and_can_go_either_way() {
             assert_eq!(picture.as_deref(), Some(CARD));
             mw_assets::gpu_particles::convert(system, material, picture, None, 200.0).expect("the graphics card takes it");
         }
+    }
+}
+
+/// The new flames stand beside the old ones, and all the level names by record is a shipped effect that can burn on.
+#[test]
+fn the_new_fires_are_shipped_effects_that_burn_on() {
+    let db = mw_mods::base_record_db();
+    let level = level();
+    let named: Vec<&str> = level.standing.iter().filter(|s| !s.as_model).map(|s| s.effect.as_str()).collect();
+    assert!(named.contains(&"torch_flame") && named.contains(&"campfire"), "{named:?}");
+    for name in named {
+        let effect = db.get::<EffectDef>(&RecordId::new(name)).unwrap_or_else(|| panic!("no effect {name}"));
+        assert_eq!(effect.check(), Ok(()), "{name}");
+        assert!(effect.emitters.iter().all(|e| matches!(e.spawn, sf_fx_bevy::sf_fx::Spawn::Rate(_))), "{name}: only streams burn on");
     }
 }
 

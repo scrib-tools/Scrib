@@ -12,7 +12,7 @@
 
 use bevy::prelude::*;
 use sf_coords::WorldPos;
-use sf_fx_bevy::sf_fx::{EffectDef, Spawn};
+use sf_fx_bevy::sf_fx::{EffectDef, Facing, Spawn};
 use sf_fx_bevy::{FxLibrary, FxPlace, FxRequest, FxStats, PlayFx};
 use sf_level::{EffectStands, Level, Material, Shape};
 use sf_records::RecordId;
@@ -147,9 +147,10 @@ fn play(
     }
 }
 
-/// What is born where the rain lands would show nothing: it never rains here (those are on `fire-lab`).
+/// Not here but on `fire-lab`: what is born where the rain lands (it never rains here), and flames that stand on something
+/// (`Upright`), which a stand would put out and light again every round.
 fn has_stand(effect: &EffectDef) -> bool {
-    effect.emitters.iter().any(|e| !e.shape.lands())
+    effect.emitters.iter().any(|e| !e.shape.lands()) && !effect.emitters.iter().any(|e| e.facing == Facing::Upright)
 }
 
 /// Moves what is born by the metre along its circle.

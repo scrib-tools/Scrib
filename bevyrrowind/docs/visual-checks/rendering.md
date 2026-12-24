@@ -474,6 +474,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Do: Insert: On the graphics card off / on at each camera (`front`, `torches`, `chimney`, `hundred`). Everything begins anew at the switch.
 - Questions: (1) Same size, height, colour, thickness both ways? (2) Smoke as bright? (3) Do all
   hundred burn, also after turning away and back? (4) Any popping or flicker? (5) New smoke at the wall: no
-  hard line where it meets the wall, and lit by the lamp under it?
-- Log: `level: 106 effects stand`, no `level:` error. Cost: console, camera `hundred` still: `ab mw.particles.gpu false,true`.
+  hard line where it meets the wall, and lit by the lamp under it? (6) The new torch (left of the old one) and the new fire (right of it):
+  do they look like fire, better than the old? They burn with "New effects at all", whatever the first switch says.
+- Log: `level: 108 effects stand`, no `level:` error. Cost: console, camera `hundred` still: `ab mw.particles.gpu false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/burning_tests.rs`. Not proven: the look. Status: awaiting owner.
