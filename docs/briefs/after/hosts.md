@@ -29,7 +29,8 @@ Row `hosts` of `NEXT.md`, lane `items`. Branch `claude/after-hosts`, from `main`
      outcomes, all in `records/objects.ron`). The use key itself still comes from the character's command, so playtests press it. A bolt is not in a save, as an open
      door is not (sample.md, 18).
    - Tests passed (Linux): `sf_player_bevy` 9, `sf_sample` 95 (2 ignored), `mw_controls_bevy` 13, `mw_interaction_bevy` 127, `mw_player_bevy` 287 (7 ignored).
-   - Not run yet: clippy, `mw_crime_bevy` and `mw_exterior_bevy` (imports changed in one test file each), `cargo hakari`, `cargo deny`.
+   - Also passed: `mw_crime_bevy` `tests_lock_reach` 1; clippy clean on all these, `mw_game_core` and `mw_exterior_bevy`, whose tests were not run (imports changed in `touch_lab_tests.rs`).
+     `cargo hakari` and `cargo deny` did not run (`sf_player_bevy` now needs `bevy_app` and `sf_interaction`).
 
 **To try it:** `cargo run -p sf_sample`: walk, look, zoom, jump, sprint, swing, with keys and with a pad; Esc and I: the cursor comes, the game waits, and both end with the
 screen. At the closed door: Q bolts it, E unbolts it; hold E, choose with the arrows, let go. In the game: the same, the console and F11 too, then rebind a key in the
