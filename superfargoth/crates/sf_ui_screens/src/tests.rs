@@ -1528,9 +1528,50 @@ fn container_each_pane_scrolls_alone_and_hover_never_does() {
     ui.tap(GamepadButton::South);
     assert!(ui.world().resource::<ScreenStackRes>().0.is_open("container"), "still open");
     assert!(take_container(&mut ui).is_empty());
+    ui.tap(GamepadButton::West);
+    assert!(take_container(&mut ui).is_empty() && container(&ui, root).0.count_dialog().is_none(), "nor does \"how many\" act on it");
     ui.tap(GamepadButton::DPadDown);
     let (screen, parts) = container(&ui, root);
     assert!(parts.cell_of(ContainerSide::Player, screen.player.focus().unwrap()).is_some(), "in view again");
+}
+
+/// The rows just outside the pane stay bound, clipped. What the player does not see there, no button moves.
+#[test]
+fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
+    let (mut ui, root) = open_container_full(1000);
+    ui.tap(GamepadButton::RightTrigger);
+    // Rows scrolled past, and whether the first one is still seen.
+    for (rows, seen) in [(0.0, true), (0.3, true), (0.8, false), (1.0, false), (2.0, false), (5.0, false)] {
+        // The first stack now: one that was seen went to the other side.
+        let first = {
+            let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
+            let first = screen.player.visible()[0];
+            screen.player.set_focus(Some(first));
+            first
+        };
+        ui.frames(3);
+        {
+            let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
+            let to = rows * screen.grids[1].cell_extent();
+            screen.grids[1].scroll_to(to);
+        }
+        ui.frames(3);
+        take_container(&mut ui);
+        assert_eq!(container(&ui, root).0.player.focus(), Some(first), "{rows} rows: the focus stays");
+        let cell = container(&ui, root).1.cell_of(ContainerSide::Player, first);
+        assert_eq!(ui.focus().is_some() && ui.focus() == cell, seen, "{rows} rows: what Confirm acts on");
+        ui.tap(GamepadButton::West);
+        let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
+        assert_eq!(acted, seen, "{rows} rows: how many");
+        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().count = None;
+        ui.frames(2);
+        if !seen {
+            ui.tap(GamepadButton::South);
+            assert!(take_container(&mut ui).is_empty(), "{rows} rows: Confirm");
+            let bound = container(&ui, root).1.cell_of(ContainerSide::Player, first).is_some();
+            assert_eq!(bound, rows < 3.0, "{rows} rows: two stay bound past the edge, a released row's cells are nobody's");
+        }
+    }
 }
 
 /// What taking would steal is said in words and marked for the theme, and only while it holds.
@@ -3364,6 +3405,42 @@ fn the_reticle_closes_in_with_the_draw_and_shows_full() {
     ui.world_mut().insert_resource(HudReticle(None));
     ui.frames(1);
     assert!(!shown(&ui));
+}
+
+/// The sneak eye: no node before the first sneaking, then a class per state, above the crosshair; gone when the player stands up.
+#[test]
+fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
+    use crate::{EyeState, StealthEye, StealthEyeParts, StealthEyePlugin, StealthEyeView};
+    let mut ui = Ui::with(|app| {
+        app.add_plugins(StealthEyePlugin);
+    });
+    let root = ui.open("hud", HudScreen);
+    ui.world_mut().insert_resource(demo::hud());
+    ui.frames(3);
+    assert!(ui.world().get::<StealthEyeParts>(root).is_none(), "nobody sneaked yet");
+    let say = |ui: &mut Ui, eye: Option<StealthEye>| {
+        ui.world_mut().insert_resource(StealthEyeView(eye));
+        ui.frames(60);
+    };
+    let mut heights = Vec::new();
+    let states = [(EyeState::Shut, "hidden"), (EyeState::Half, "caution"), (EyeState::Open, "detected"), (EyeState::Shut, "hidden")];
+    for (state, class) in states {
+        say(&mut ui, Some(StealthEye { state, level: 0.5 }));
+        let parts = ui.world().get::<StealthEyeParts>(root).expect("an eye");
+        let (area, lid, pupil) = (parts.area, parts.lid, parts.pupil);
+        let on = |e: Entity| ui.world().get::<Node>(e).unwrap().display != Display::None;
+        assert!(on(area) && ui.class_of(lid).contains(class) && ui.class_of(pupil).contains(class), "{state:?}: {}", ui.class_of(lid));
+        assert_eq!(on(pupil), state != EyeState::Shut);
+        let node = ui.world().get::<ComputedNode>(lid).unwrap();
+        heights.push(node.size().y);
+        let middle = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation;
+        assert!(middle(lid).y + node.size().y * 0.5 < middle(root).y, "above the crosshair");
+        assert!((middle(lid).x - middle(root).x).abs() <= 1.0);
+    }
+    assert!(heights[0] < heights[1] && heights[1] < heights[2] && (heights[3] - heights[0]).abs() < 0.5, "{heights:?}");
+    say(&mut ui, None);
+    let area = ui.world().get::<StealthEyeParts>(root).unwrap().area;
+    assert_eq!(ui.world().get::<Node>(area).unwrap().display, Display::None);
 }
 
 // ---------------------------------------------------------------- idle cost

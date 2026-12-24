@@ -11,7 +11,8 @@
 //!   that is in the water when it is first seen (somebody died swimming) is done too.
 //! - **People** ([`people`]): whoever has an [`ActionBody`] or an awake [`Mover`], on the tick the feet go under after a tick in the
 //!   air. The speed is that of the tick before: on the tick itself the mover may have braked already. The mover keeps a walker on the
-//!   ground down any step it can take, so wading in is never a fall.
+//!   ground down any step it can take, so wading in is never a fall. The water is only asked about who falls now or fell the tick
+//!   before.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,6 +42,10 @@ use crate::water::Water;
 #[cfg(test)]
 #[path = "water_fx_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "water_fx_crowd_tests.rs"]
+mod crowd_tests;
 
 /// `mw.water_fx.again_after_s`.
 pub const AGAIN_AFTER_S: Def<f32> = def!(float "mw.water_fx.again_after_s" = 1.0)
@@ -151,11 +156,11 @@ fn things(
     }
 }
 
-/// Somebody with dry feet after a tick.
+/// Somebody who falls, with dry feet after a tick.
 #[derive(Clone, Copy)]
 struct Dry {
     feet: WorldPos,
-    /// How fast they fall, m/s; 0 on the ground.
+    /// How fast they fall, m/s.
     fall: f32,
 }
 
@@ -166,15 +171,18 @@ fn person_mass(params: &MoverParams) -> f32 {
     HUMANOID_MASS * room(params) / room(&MoverParams::default())
 }
 
-/// One splash per fall of a person (module docs). Only who was dry the tick before is remembered: somebody first seen wet, or who swims
-/// or wades, has no entry to make. Flying is not falling, and nobody who walks on water goes in.
+/// The awake movers no action body leads: one that does has a mover which only follows it, and that is one person.
+type OnTheirOwn = (Without<Dormant>, Without<ActionBody>);
+
+/// One splash per fall of a person (module docs). Only who fell and was dry the tick before is remembered: who stands or walks makes no
+/// entry on the next tick, nor does somebody first seen wet, or who swims or wades. Flying is not falling, and nobody who walks on water goes in.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn people(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
     time: Res<Time>,
     bodies: Query<(Entity, &ActionBody)>,
-    movers: Query<(Entity, &Mover), Without<Dormant>>,
+    movers: Query<(Entity, &Mover), OnTheirOwn>,
     mut exterior: Local<Option<WorldspaceId>>,
     mut last: Local<(Option<WorldspaceId>, HashMap<Entity, Dry>)>,
     mut asks: Asks,
@@ -189,19 +197,24 @@ fn people(
     if !same {
         *was_in = Some(ws.clone());
     }
-    // An action body may be a mover too, which then only follows it: one person.
     let all = bodies.iter().map(|(e, b)| (e, &b.loco, &b.params));
-    let all = all.chain(movers.iter().filter(|(e, _)| !bodies.contains(*e)).map(|(e, m)| (e, &m.loco, &m.params)));
+    let all = all.chain(movers.iter().map(|(e, m)| (e, &m.loco, &m.params)));
     for (e, loco, params) in all {
         if matches!(loco.mode, MoverMode::Fly { .. }) {
             continue;
         }
+        let (before_that, fall) = (was.get(&e).filter(|_| same), falling(loco));
+        if before_that.is_none() && fall <= 0.0 {
+            continue;
+        }
         let surface = water.world.sample(ws, loco.position).filter(|s| loco.water_floor.is_none() && s.height > loco.position.to_f64().y);
         let Some(surface) = surface else {
-            before.insert(e, Dry { feet: loco.position, fall: falling(loco) });
+            if fall > 0.0 {
+                before.insert(e, Dry { feet: loco.position, fall });
+            }
             continue;
         };
-        let Some(dry) = was.get(&e).filter(|d| same && d.fall > 0.0) else { continue };
+        let Some(dry) = before_that else { continue };
         // Farther down than twice what the fall explains: put there, not fallen.
         let dt = time.delta_secs();
         if -dry.feet.delta_f32(loco.position).y > 2.0 * (dry.fall + params.gravity * dt) * dt {

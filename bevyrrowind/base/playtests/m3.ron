@@ -6,6 +6,7 @@
     start: MainMenu,
     seed: 1,
     skill: "careful",
+    travel: Walk,
     dismiss: ["Ok"],
     steps: [
         (do: "choose", with: (row: "main-menu-new"), expect: [Screen("chargen")], limit: 1200),

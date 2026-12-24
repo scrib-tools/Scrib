@@ -45,8 +45,8 @@ So the player and its step format are ours; everything under them exists.
 ## Design
 
 - **On the fixed tick**, and on real time while a screen pauses the game. The test player reads the world and writes what a player's input layer
-  writes: `PlayerInput`'s sampler (stick, view, buttons, lock request) for the body, key messages for the screens. Nothing sleeps. It never writes game state: no teleport, no console,
-  no health. A step that needs that is marked `setup` and printed as such.
+  writes: `PlayerInput`'s sampler (stick, view, buttons, lock request) for the body, key messages for the screens. Nothing sleeps. It never writes game state: no console,
+  no health; the two exceptions are the jump ("Travel") and a death by rule ("Quests"). A step that needs that is marked `setup` and printed as such.
 - **It knows what a person could see:** screens and their words, the focus prompt, characters in view and what they do. A script
   that needs hidden state for a decision is a fault of the script.
 - **A playthrough is a file** (`playtests/<name>.ron`, read through `sf_vfs`): start (new game, save, level), seed, steps. A step has one verb,
@@ -97,6 +97,47 @@ to 2 taken. So the sample's brute is no test of skill: swinging without pause ke
 - Who casts is seen to cast (`Doing::Casting`) until the spell leaves the hand, and the defence answers it as a blow. `phase_of` (`sf_combat_bevy`) has no word for it and
   reads it as idle, so foes do not react to a cast.
 - Waiting, the player gives no ground: the first version backed off from the brute until both fell off the level.
+
+## Travel: jump or walk
+
+Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough has `travel`: `Jump`, the default, or `Walk`. Files about the way itself (`m1`,
+`m3`, the benches, `job`, `duel`) say `travel: Walk`. The steps are the same either way; `by` is for who walks.
+
+- **The jump is one of two deliberate exceptions** to "never writes game state". A verb still only reads the world: it puts the wish into `Hands::jump`, and one system
+  (`deeds`, `sf_playtest_bevy`) hands it to the game's `Jumps`: where a name is, whether its ground is loaded, what an arrival waits for, and the travel. A game without
+  `Jumps` refuses such a file before the first tick.
+- `go_to` (`sf_playtest::JumpTo`): a goal whose ground is not loaded is travelled to first; then a free floor is looked for around it by the ground probe (within `near`,
+  on its level first, nothing solid between) and taken, facing it. None: the step fails and says so. A goal that walked off meanwhile is followed.
+- The game (`mw_playtest_bevy/src/jump.rs`) writes a door's `StartTravel { party: true }` and is there when the fade is over. Names: a record, `ref:<content file>#<index>`,
+  `door:<worldspace>`. The body in the player's worldspace first, then the overlay, then the whole world index. `go_in` lands behind the nearest door to a place, or
+  from elsewhere the first of the content; the door is not opened, so its lock and script are not tried.
+- The player's clock stands still while a travel's black screen waits for the disk. Without a window the fades take no time, and the fade does not give up
+  by itself: its patience is counted in game time, which runs ahead of the disk there.
+- A step out of ticks says what it waited for.
+
+## Quests: deaths by rule, and what is counted
+
+- `kill` (`who`, `near`, `by`): `Rule`, the default, or `Fight`. By rule the player goes there and the nearest living one dies by the path a death takes in that game (`Rule`, the second thing that
+  writes the world), so whatever hears of deaths hears of it; done once the game counts one more dead. Asked again each second: who is still being dressed can't die yet. A game without a `Rule` refuses the file.
+- `Is("<name>", n)` and `Gained("<name>", n)` (since the step began) hold a number of the game's `Tally` against the file: what a person could count. In the
+  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
+  from there would not). A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
+- `In("<place>")`: the part of the world the player is in. `Alive`: they have a body that lives. Both prove a Continue: `m1` saves in a house, a new game begins outdoors.
+- The game (`mw_playtest_bevy/src/rule.rs`): a walker dies by the console's `Kill`, a fighter by `CombatantDied`. People and things are found by record where the player is, so `use` and
+  `take` reach what has no name of its own. The view is only turned, never tilted: whether a thing on the floor gets its prompt that way is untested.
+
+## Quests: a folder of them
+
+- `playtests/quests/`: one file per quest, one more needs one more file. `batch` (`sf_playtest_bevy::play`) plays a folder in order of name, a line each: passed (by jumps, if nobody
+  walked), the step that failed, or why it was not played. A red or unreadable one does not stop the others.
+- **One start of the game for all that pass:** between two the host takes the game back to its start (`Host::back`). `leave_unsaved` does it as the pause menu's way to the main menu, without a save,
+  and deletes the saves of the test's own folder first, so the menu offers no Continue. After a red one, or a file that ended outside a game, the next gets a fresh game. Settings a quest changed stay.
+- A red one is repeated alone, as ever; the two are compared from their own first tick (`Run::from`), since the clock of a shared game goes on. Red after others and green alone is "does not repeat", and its line names who played before it: something of theirs was left in the game.
+- `talk`, `ask` and `take` are the engine's now (`phrases.rs`). `ask` is a whole conversation in one step: the person, the rows, words of the last reply (`hears`), the leave. Words that stood there
+  from an earlier reply count too: where that matters, hold a number (`Gained`) against it.
+- A jump through a door skips its lock and its script. `go_in` with `opens: true` jumps only to the near side and opens it by hand: `m2` does so at the store, so a missing key is red.
+- In the sample, in CI: `quests/job.ron` and after it `quests/stone.ron`, which looks for what the first might have left (medal, save, dead brute). In the game: `bevyrrowind playtest quests`; `m2` is
+  `quests/m2` now. The game's way back to the menu has not run with an install.
 
 ## As built (PT-5)
 
@@ -156,7 +197,7 @@ Continue in a second app on the same folder. Two runs in about 20 s alone (4-cor
 
 **Benches are playthroughs too** (FB-2), as data: `bench-fight` (level `fight-three`: the player against three for 20 s) and `bench-village` (level `village`:
 a walk among 18 people). The numbers are the rows of their `fight` and `go_to` steps. `fight` with `for_ticks` goes on with the next of that name after a
-death and is done when the time is up; a player who falls first makes the run red, and its page ends there. `start: Level(..)` opens a file of `base/levels/`
+death and is done when the time is up or nobody of them is left (red if none was ever seen); a player who falls first makes the run red, and its page ends there. `start: Level(..)` opens a file of `base/levels/`
 as `view level:<name>` does, with the player in it. Neither has run with an install: whether the player lives for 20 s is a guess.
 
 ## As built (the game's side)
@@ -165,7 +206,7 @@ as `view level:<name>` does, with the player in it. Neither has run with an inst
 the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); chain, guide and `dismiss` play in the sample. `talk`, `buy`, `rest` and `go_in` have
 not been played against any screen.
 
-- A game's verb is a chain of the engine's (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
+- A verb made of others is a chain (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
   menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place, until the player is there.
 - `Guide`: what a person knows beyond the view, told by the game: where a place is (`door:<worldspace>`, from `DoorLinks`) and the way over the navmesh. `go_to`
   walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
@@ -177,8 +218,7 @@ not been played against any screen.
 - `--window` ends with the file; with `--stay` the window stays and the keys are the person's. Closed before the last step it is red and says at which step of how many. It
   can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
-**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m2 reads the job in the journal before the save and
-again after Continue; m1 still compares nothing that only its save has. m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
+**Missing:** m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
 `Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
 
 ## Slices

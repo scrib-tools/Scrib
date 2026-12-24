@@ -31,12 +31,13 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use sf_ai::{
-    ActorKey, AmbientChange, AmbientConfig, AmbientEnv, AmbientInput, AmbientKeys, AmbientRules, DirectiveDone, FreeTime,
-    FreeTimeConfig, GameTime, LampEnv, LogicalEnv, ShelterEnv, StackPolicy, end_shelter, is_shelter, leave_at,
+    ActorKey, AmbientChange, AmbientConfig, AmbientEnv, AmbientInput, AmbientKeys, AmbientRules, DirectiveDone, DirectiveStack,
+    FreeTime, FreeTimeConfig, GameTime, LampEnv, LogicalEnv, ShelterEnv, StackPolicy, end_shelter, is_shelter, leave_at,
 };
 use sf_calendar::CalendarView;
 use sf_controller_bevy::ControllerSystems;
 use sf_ids::GameInstant;
+use sf_ids::clock::MS_PER_MINUTE;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Type, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::Location;
@@ -44,7 +45,7 @@ use sf_world::Location;
 use crate::AiDirectives;
 use crate::AiPerceptionSystems;
 use crate::logical::AiLogical;
-use crate::schedule::AiScheduleSystems;
+use crate::schedule::{AiScheduleSystems, Members};
 
 // --- Tunables ---------------------------------------------------------------------------------
 
@@ -230,6 +231,28 @@ pub enum AiAmbientSystems {
 pub struct AiAmbientEdges {
     applied: Option<AmbientKeys>,
     seen: BTreeSet<ActorKey>,
+    /// Who was stored where at the last walk of every stack (`None`: walk).
+    members: Option<Members>,
+    /// The actors that walk could not serve (no body yet, a stack ahead of the clock, a search cut short): asked each
+    /// tick until they are.
+    waiting: BTreeSet<ActorKey>,
+    /// The end of bad weather, and the settings, after which a walk found every leave minute past.
+    all_left: Option<(GameInstant, FreeTimeConfig)>,
+    walks: u64,
+}
+
+impl AiAmbientEdges {
+    /// How many ticks walked every stack so far (at rest none does).
+    #[must_use]
+    pub fn walks(&self) -> u64 {
+        self.walks
+    }
+
+    /// The actors asked each tick until they can be served.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.waiting.len()
+    }
 }
 
 /// What one [`apply_ambient_edges`] did.
@@ -266,10 +289,31 @@ pub fn apply_ambient_edges(
     policy: &dyn StackPolicy,
     events: &mut Vec<DirectiveDone>,
 ) -> AmbientEdgeStats {
+    apply_ambient_edges_noting(edges, directives, store, ambient, cfg, seams, pos_of, now, policy, events, &mut |_| {})
+}
+
+/// [`apply_ambient_edges`]; `note` gets each stack just before an edit (what it served, for the game's script reads): one
+/// may come twice in a tick, the first time as it was, and one may then stay as it was.
+///
+/// **At rest** no stack is looked at: all are walked only when a key turned, a stack came, went or was replaced, somebody
+/// entered or left tier 0, or people still leave their cover; else only those the last walk could not serve.
+#[expect(clippy::too_many_arguments, reason = "the stores, the rules, the seams and the policy of one tick")]
+pub fn apply_ambient_edges_noting(
+    edges: &mut AiAmbientEdges,
+    directives: &mut AiDirectives,
+    store: &mut AiLogical,
+    ambient: Option<&AiAmbient>,
+    cfg: FreeTimeConfig,
+    seams: AmbientSeams<'_>,
+    pos_of: &dyn Fn(ActorKey) -> Option<Location>,
+    now: GameInstant,
+    policy: &dyn StackPolicy,
+    events: &mut Vec<DirectiveDone>,
+    note: &mut dyn FnMut(&DirectiveStack),
+) -> AmbientEdgeStats {
     let mut out = AmbientEdgeStats::default();
     let Some((amb, keys)) = ambient.and_then(|a| a.keys().map(|k| (a, k))) else {
-        edges.applied = None;
-        edges.seen.clear();
+        *edges = AiAmbientEdges { walks: edges.walks, ..AiAmbientEdges::default() };
         return out;
     };
     let mut change = keys.change_from(&edges.applied.unwrap_or_default());
@@ -283,15 +327,26 @@ pub fn apply_ambient_edges(
     let free0 = amb.free(&tier0_shelter, seams.lamps, cfg);
     let leave_from = amb.shelter_off_at().filter(|_| !keys.sheltering());
 
-    for stack in directives.iter_mut() {
+    let members = Some(Members::of(directives, store));
+    let moved = edges.members != members;
+    if moved {
+        edges.all_left = None;
+    }
+    let leaves = leave_from.filter(|off| edges.all_left != Some((*off, cfg)));
+    let every = moved || !change.is_none() || leaves.is_some();
+    edges.members = members;
+    let asked = std::mem::take(&mut edges.waiting);
+    let mut serve = |stack: &mut DirectiveStack| {
         let key = stack.actor();
         if stack.clock() > minute {
-            continue;
+            edges.waiting.insert(key);
+            return;
         }
         if let Some(state) = store.get(key) {
             edges.seen.remove(&key);
-            let Some(shelter) = change.shelter else { continue };
+            let Some(shelter) = change.shelter else { return };
             let pos = state.pos.clone();
+            note(stack);
             let weather = AmbientChange { shelter: Some(shelter), night: None };
             let pick = free0.on_change(key, &pos, keys, weather, stack, minute, policy, events);
             out.picked += usize::from(!pick.is_none());
@@ -299,16 +354,35 @@ pub fn apply_ambient_edges(
             if (!pick.is_none() || leave_edge) && store.wake(key) {
                 out.woken += 1;
             }
-            continue;
+            return;
         }
-        let Some(pos) = pos_of(key) else { continue };
+        let Some(pos) = pos_of(key) else {
+            edges.waiting.insert(key);
+            return;
+        };
         let first = edges.seen.insert(key);
         if first || !change.is_none() {
+            note(stack);
             let pick = free.on_change(key, &pos, keys, change, stack, minute, policy, events);
             out.picked += usize::from(!pick.is_none());
         }
-        if leave_from.is_some_and(|off| leave_at(key, off, &cfg) <= now) && end_shelter(stack, minute, policy, events) > 0 {
-            out.left += 1;
+        if leave_from.is_some_and(|off| leave_at(key, off, &cfg) <= now) && stack.iter().any(is_shelter) {
+            note(stack);
+            out.left += usize::from(end_shelter(stack, minute, policy, events) > 0);
+        }
+    };
+    if every {
+        directives.iter_mut().for_each(&mut serve);
+        edges.walks += 1;
+        // The last of them leaves on the minute after the whole jitter.
+        if let Some(off) = leaves.filter(|off| off.plus(cfg.leave_jitter_ms).plus(MS_PER_MINUTE) <= now) {
+            edges.all_left = Some((off, cfg));
+        }
+    } else {
+        for key in asked {
+            if let Some(stack) = directives.get_mut(key) {
+                serve(stack);
+            }
         }
     }
     if edges.seen.len() > directives.len() {
@@ -344,6 +418,7 @@ impl AiAmbientTick<'_> {
     /// ray budget wait for the next tick).
     pub fn retry(&mut self, actor: ActorKey) {
         self.edges.seen.remove(&actor);
+        self.edges.waiting.insert(actor);
     }
 
     /// [`apply_ambient_edges`] at `now` with the game's `policy` and seams, counted into
@@ -356,10 +431,23 @@ impl AiAmbientTick<'_> {
         policy: &dyn StackPolicy,
         events: &mut Vec<DirectiveDone>,
     ) -> AmbientEdgeStats {
+        self.apply_noting(now, seams, pos_of, policy, events, &mut |_| {})
+    }
+
+    /// [`Self::apply`] over [`apply_ambient_edges_noting`].
+    pub fn apply_noting(
+        &mut self,
+        now: GameInstant,
+        seams: AmbientSeams<'_>,
+        pos_of: &dyn Fn(ActorKey) -> Option<Location>,
+        policy: &dyn StackPolicy,
+        events: &mut Vec<DirectiveDone>,
+        note: &mut dyn FnMut(&DirectiveStack),
+    ) -> AmbientEdgeStats {
         if self.ambient.as_ref().is_some_and(DetectChanges::is_added) {
             self.edges.applied = None;
         }
-        let s = apply_ambient_edges(
+        let s = apply_ambient_edges_noting(
             &mut self.edges,
             &mut self.directives,
             &mut self.store,
@@ -370,6 +458,7 @@ impl AiAmbientTick<'_> {
             now,
             policy,
             events,
+            note,
         );
         self.stats.picked += s.picked;
         self.stats.left += s.left;

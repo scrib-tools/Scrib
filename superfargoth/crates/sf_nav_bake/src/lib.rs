@@ -158,10 +158,7 @@ impl Shared {
         let Some(cfg) = self.class(key.class) else {
             return false;
         };
-        let covers = |r: &NavRegion| {
-            let (xs, zs) = tiles_of(r, cfg);
-            r.region == key.region && xs.contains(&key.x) && zs.contains(&key.z)
-        };
+        let covers = |r: &NavRegion| r.region == key.region && region_has_tile(r, cfg, key.x, key.z);
         self.source.regions(&key.ws).iter().any(covers)
     }
 
@@ -211,6 +208,13 @@ fn tiles_of(r: &NavRegion, cfg: &BuildConfig) -> (RangeInclusive<i32>, RangeIncl
         tile_range(r.min.x, r.max.x, size),
         tile_range(r.min.y, r.max.y, size),
     )
+}
+
+/// Whether the bake makes tile `(x, z)` of `region` for the class of `cfg`: what [`NavBake::has_tile`] says, for a host that
+/// knows the region and has no bake at hand.
+pub fn region_has_tile(region: &NavRegion, cfg: &BuildConfig, x: i32, z: i32) -> bool {
+    let (xs, zs) = tiles_of(region, cfg);
+    xs.contains(&x) && zs.contains(&z)
 }
 
 fn encode<T: Serialize>(v: &T) -> Result<Vec<u8>, BakeError> {

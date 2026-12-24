@@ -27,6 +27,7 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 use crate::host::CrimeView;
 use crate::reports::OffenceAssessed;
+use crate::rest::LastIn;
 
 const fn gp(d: Def<f32>) -> Def<f32> {
     d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
@@ -81,9 +82,18 @@ impl Concern {
 pub struct CrimeConcerns {
     players: BTreeMap<PlayerId, (Concern, bool)>,
     now: u64,
+    /// Where each player was last.
+    last: LastIn,
 }
 
 impl CrimeConcerns {
+    /// Nobody concerns anybody, and `view`'s players and where they are is known: an update would change nothing.
+    pub(crate) fn at_rest(&self, view: &CrimeView) -> bool {
+        self.last == view.current
+            && self.players.len() == view.players.len()
+            && view.players.iter().all(|p| self.players.get(&p.id) == Some(&(Concern::default(), false)))
+    }
+
     /// `player` concerns every observer now.
     #[must_use]
     pub fn concerning(&self, player: PlayerId) -> bool {
@@ -95,7 +105,7 @@ impl CrimeConcerns {
         self.players.get(&player).map(|(c, _)| *c)
     }
 
-    /// The tick of the last update.
+    /// The tick of the last update (none while nobody is wanted or offends).
     #[must_use]
     pub fn now(&self) -> u64 {
         self.now
@@ -125,7 +135,6 @@ pub fn update_concerns(
     tick: Res<InteractionTick>,
     fixed: Option<Res<Time<Fixed>>>,
     mut concerns: ResMut<CrimeConcerns>,
-    mut last: Local<BTreeMap<PlayerId, JurisdictionId>>,
     mut changed: MessageWriter<ConcernChanged>,
     mut entered: MessageWriter<JurisdictionEntered>,
 ) {
@@ -136,6 +145,7 @@ pub fn update_concerns(
     let window = (f64::from(settings.offending_s.max(0.0)) * hz).round() as u64;
     let concerns = &mut *concerns;
     concerns.now = now;
+    let last = &mut concerns.last;
     for OffenceAssessed { attempt, assessment } in assessed.read() {
         if assessment.seen && window > 0 {
             let (c, _) = concerns.players.entry(attempt.offender).or_default();

@@ -1,0 +1,149 @@
+//! `go_to` without the walk (`travel: Jump`): next to somebody or something in one step, wherever they are. The verb only says where
+//! ([`Hands::jump`]); the host takes the player there by the path of its doors.
+
+use glam::DVec3;
+
+use crate::walk::{STOREY_M, THERE_M, dead};
+use crate::{GoToArgs, Hands, Place, Progress, Sight};
+
+/// Places tried around a goal, per ring.
+const AROUND: u8 = 16; // tunables: const (a body's width apart at arm's length)
+/// The rings, as parts of `near`: inside it, so a goal that shifts a little is still near.
+const RINGS: [f64; 3] = [0.9, 0.65, 0.4]; // tunables: const (a search order)
+/// The floor next to somebody is so much higher or lower at most, m; the floor under a thing on a table comes after.
+const LEVEL_M: f64 = 0.4; // tunables: const (a step)
+
+/// A place in the world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    /// The part of the world it is in, as the game names it; `""` in a game with one.
+    pub space: String,
+    /// The feet, m.
+    pub at: DVec3,
+    /// To stand exactly there and look that way (behind a door), radians; `None`: something to stand next to.
+    pub yaw: Option<f32>,
+}
+
+/// What a jump asks of the world.
+pub trait Land {
+    /// Where this is, near or far, loaded or not.
+    fn find(&self, name: &str) -> Option<Spot>;
+    /// The part of the world the player is in.
+    fn here(&self) -> String;
+    /// What an arrival still waits for; `None`: the player stands there and the place is ready.
+    fn waits(&self) -> Option<String>;
+    /// Whether the ground at a place of the part the player is in can be felt.
+    fn loaded(&self, at: DVec3) -> bool;
+    /// The free floor for the player's body at a place, from a step above it down.
+    fn floor(&self, at: DVec3) -> Option<DVec3>;
+    /// Nothing solid between somebody who stands at `from` and what is at `to`.
+    fn clear(&self, from: DVec3, to: DVec3) -> bool;
+}
+
+/// The verb `go_to` with `travel: Jump`.
+#[derive(Clone, Debug)]
+pub struct JumpTo {
+    to: Place,
+    near: f64,
+    /// Where it asked to be, and whether that is only the goal itself: its ground must load before a free place is looked for.
+    asked: Option<(Spot, bool)>,
+    waits: String,
+}
+
+fn flat(a: DVec3, b: DVec3) -> f64 {
+    (a - b).with_y(0.0).length()
+}
+
+impl JumpTo {
+    /// `by` is for who walks.
+    #[must_use]
+    pub fn new(args: GoToArgs) -> Self {
+        Self { to: args.to, near: f64::from(args.near), asked: None, waits: String::new() }
+    }
+
+    /// What it waits for.
+    #[must_use]
+    pub fn waits_for(&self) -> &str {
+        &self.waits
+    }
+
+    pub fn tick(&mut self, sight: &Sight, land: &dyn Land, hands: &mut Hands) -> Progress {
+        if let Some(what) = land.waits() {
+            self.waits = what;
+            return Progress::Going;
+        }
+        if sight.typing {
+            return Progress::Going;
+        }
+        if !sight.me.alive {
+            return dead();
+        }
+        let (me, here) = (sight.me.at, land.here());
+        let mut rough = false;
+        if let Some((spot, only_near)) = &self.asked {
+            if spot.space != here || flat(spot.at, me) > THERE_M || (spot.at.y - me.y).abs() > STOREY_M {
+                self.waits = format!("the jump to {spot:?}");
+                return Progress::Going;
+            }
+            if spot.yaw.is_some() && !only_near && matches!(&self.to, Place::Thing(n) if land.find(n).is_none_or(|s| s.yaw.is_some())) {
+                return Progress::Done;
+            }
+            rough = *only_near;
+        }
+        let goal = match &self.to {
+            Place::At(x, z) => Some(Spot { space: here.clone(), at: DVec3::new(*x, me.y, *z), yaw: None }),
+            Place::Thing(name) => land.find(name),
+        };
+        let Some(goal) = goal else {
+            self.waits = format!("{:?} to be anywhere", self.to);
+            return Progress::Going;
+        };
+        let level = (goal.at.y - me.y).abs() < STOREY_M;
+        if goal.yaw.is_none() && goal.space == here {
+            if !rough && level && flat(goal.at, me) <= self.near && land.clear(me, goal.at) {
+                return Progress::Done;
+            }
+            if land.loaded(goal.at) {
+                let Some(spot) = self.beside(goal.at, me, here, land) else {
+                    return Progress::Failed(format!("no free floor within {} m of {:?}", self.near, self.to));
+                };
+                return self.ask(spot, false, hands);
+            }
+        }
+        let rough = goal.yaw.is_none();
+        self.ask(goal, rough, hands)
+    }
+
+    fn ask(&mut self, spot: Spot, rough: bool, hands: &mut Hands) -> Progress {
+        self.waits = format!("the jump to {spot:?}");
+        hands.jump = Some(spot.clone());
+        self.asked = Some((spot, rough));
+        Progress::Going
+    }
+
+    /// A free place near `goal` that faces it: on its level first, on the side of `from` first.
+    #[allow(clippy::cast_possible_truncation)] // an angle
+    fn beside(&self, goal: DVec3, from: DVec3, space: String, land: &dyn Land) -> Option<Spot> {
+        let to = from - goal;
+        let first = to.x.atan2(to.z);
+        let turns = (0..AROUND).map(|i| {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            first + side * f64::from(i.div_ceil(2)) * std::f64::consts::TAU / f64::from(AROUND)
+        });
+        let places = RINGS.iter().flat_map(|part| turns.clone().map(move |turn| (self.near * part, turn)));
+        let free = |(off, turn): (f64, f64)| {
+            let floor = land.floor(goal + DVec3::new(turn.sin(), 0.0, turn.cos()) * off)?;
+            land.clear(floor, goal).then_some((floor, turn))
+        };
+        let mut lower = None;
+        for (floor, turn) in places.filter_map(free) {
+            // Towards the goal: the other way round.
+            let spot = Spot { space: space.clone(), at: floor, yaw: Some((turn + std::f64::consts::PI) as f32) };
+            if (floor.y - goal.y).abs() <= LEVEL_M {
+                return Some(spot);
+            }
+            lower = lower.or(Some(spot));
+        }
+        lower
+    }
+}

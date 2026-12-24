@@ -28,7 +28,7 @@ use sf_world::{Location, WorldspaceId};
 
 use crate::link_cross::{Crossing, LinkCrossPlugin, LinkQueue};
 
-const H: AgentClassId = AgentClassId(0);
+pub(crate) const H: AgentClassId = AgentClassId(0);
 const GROUND: AreaId = AreaId(1);
 
 #[derive(Resource)]
@@ -91,7 +91,7 @@ pub(crate) fn block(x0: f32, z0: f32, x1: f32, z1: f32, top: f32) -> Block {
     (Vec3::new(x0, -1.0, z0), Vec3::new(x1, top, z1))
 }
 
-fn ws() -> WorldspaceId {
+pub(crate) fn ws() -> WorldspaceId {
     WorldspaceId::new("yard")
 }
 

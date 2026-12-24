@@ -43,8 +43,9 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 - **No native folder dialog**: a pad cannot use one, and screens are full screen (owner's rule).
 - **Stopping inside a stage**: the bake's `Inputs` refuse with an I/O error once a stop is asked (`mw_boot_bevy` `prepare.rs` `Gate`).
   sf_bake never keeps an I/O error as a result, but some steps swallow a product's error and would be kept without it (`sf_physics`
-  `steps.rs` items check and settle, `sf_lod` `bake.rs` clusters). So only the models, navigation, de-lighting and textures stop on the way;
-  the others stop when they end. While it stops, the player can leave.
+  `steps.rs` items check and settle, `sf_lod` `bake.rs` clusters). So only the models stop on the way. The two
+  phases after them (`places`, `distance`) are chains side by side (`side_by_side`): once a stop is asked no chain begins, one of several steps
+  gives up between two, and what runs ends. Behind the start point (`mw_bake::early`) the game can be started without the rest. While it stops, the player can leave.
 - Framework: `sf_ui` (`progress.rs`, `setup.rs`), `sf_ui_screens` (`setup_screen.rs`). Morrowind: the records (`base/records/setup_steps.ron`), the texts (Fluent), the verb over
   `mw_boot_bevy::bake::run` and the restart's arguments (`first_start.rs`), the app without its window (`setup_app.rs`), the folders `mw_install` looks at.
 

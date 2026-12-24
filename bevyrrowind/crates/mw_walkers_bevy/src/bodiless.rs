@@ -67,6 +67,7 @@ use sf_nav_bevy::NavMeshes;
 use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, PlacementSpawners, Streaming, WorldOverlay};
 
+use crate::actor_index::ActorIndex;
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{PromoteDoorSettings, Tier0World, ViewsEnv, WorldGraphEnv, default_radius_m, view_snapshot};
 use crate::poses::ResidentActors;
@@ -216,16 +217,17 @@ pub(crate) fn follow_bodiless(
     resident: Option<ResMut<ResidentActors>>,
     overlay: Option<Res<WorldOverlay>>,
     streaming: Option<Res<Streaming>>,
-    bodies: Query<&AiActor>,
+    (index, bodies): (Option<Res<ActorIndex>>, Query<(Entity, &AiActor)>),
     mut views: SpawnViews,
 ) {
     let (Some(mut resident), Some(overlay), Some(streaming)) = (resident, overlay, streaming) else { return };
     if !resident.has_away() {
         return;
     }
-    let mut keys: Vec<ActorKey> = bodies.iter().map(|a| a.0).collect();
-    keys.sort_unstable();
-    let has_body = |k: ActorKey| keys.binary_search(&k).is_ok();
+    // (`crate::logical::add` adds the index; without it, this tick's own.)
+    let own = if index.is_none() { ActorIndex::of(bodies.iter().map(|(e, a)| (a.0, e))) } else { ActorIndex::default() };
+    let index = index.as_deref().unwrap_or(&own);
+    let has_body = |k: ActorKey| index.find(k, |e| bodies.contains(e)).is_some();
     let door = |id| world.door(id);
     let no_speed = |_: ActorKey| None;
     let nowhere = |_: PlacementId| None;

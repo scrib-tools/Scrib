@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use mw_install::{Candidate, MorrowindInstall, Origin};
 use mw_records::LoadedContent;
-use sf_bake::{Digest, Manifest, Store};
-use sf_tunables::Tunables;
+use sf_bake::{Digest, Store};
 use sf_ui::progress::Progress;
 use sf_ui::setup::{Folders, SETUP_STEP_KIND, SetupCheck, SetupChoices, SetupError, SetupPlace, SetupPlan, SetupVerbs, setup_steps};
 use sf_vfs::Vfs;
@@ -110,18 +109,11 @@ impl Prepared {
     }
 }
 
-/// Whether `store` has what the game does not open without (`mw_exterior_bevy` `exterior::build`).
-fn opens(store: &Store, manifest: &Manifest) -> bool {
-    let exterior = mw_world::ids::exterior();
-    manifest.get(sf_world::bake::DIR_STEP, exterior.as_str()).is_some()
-        && !sf_terrain::bake::BakedTerrain::new(store.clone(), manifest, exterior.clone()).tiles().is_empty()
-}
-
 fn stored(store: &Store, install: &MorrowindInstall) -> Option<Digest> {
     let profile = mw_bake::profile_name(install);
     let made_for = store.profile_fingerprint(&profile)?;
     let manifest = store.load_manifest(&profile).ok()?;
-    opens(store, &manifest).then_some(made_for)
+    mw_bake::early::opens(store, &manifest).then_some(made_for)
 }
 
 /// Whether `store` was made for another list of archives and content files: a line more in `Morrowind.ini` is another profile. Its products
@@ -146,7 +138,7 @@ fn check(folders: &Folders, prepared: &Prepared, cache: Option<PathBuf>) -> Setu
         found.fingerprint = before.fingerprint;
     } else {
         match mods::load_content(&install, false) {
-            Ok((vfs, content, fingerprint, _)) => (found.fingerprint, found.content) = (Some(fingerprint), Some((vfs, content))),
+            Ok(read) => (found.fingerprint, found.content) = (Some(read.fingerprint), Some((read.vfs, read.content))),
             Err(e) => {
                 eprintln!("setup: {e}");
                 return SetupCheck::Missing;
@@ -194,11 +186,10 @@ struct Host {
     bake: Box<Bake>,
 }
 
-/// Everything [`sf_ui::setup::SetupRun::start`] asks for. `morrowind`: the folder of the command line. `tunables`: the bake's, read when it
-/// begins. The profile must be selected ([`mods::select`]).
+/// Everything [`sf_ui::setup::SetupRun::start`] asks for. `morrowind`: the folder of the command line. `bake`: [`crate::bake::run`] with
+/// what the app knows of the next start. The profile must be selected ([`mods::select`]).
 #[must_use]
-pub fn plan(morrowind: Option<&Path>, again: bool, tunables: impl Fn() -> Result<Tunables> + Send + Sync + 'static) -> (SetupPlan, Prepared) {
-    let bake = move |install: &MorrowindInstall, progress: &Progress| crate::bake::run(install, None, &tunables()?, again, progress);
+pub fn plan(morrowind: Option<&Path>, again: bool, bake: impl Fn(&MorrowindInstall, &Progress) -> Result + Send + Sync + 'static) -> (SetupPlan, Prepared) {
     plan_on(Host { user: mods::user_data(), cache: None, candidates: mw_install::candidates(morrowind), bake: Box::new(bake) }, again)
 }
 

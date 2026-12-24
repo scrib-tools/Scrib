@@ -157,6 +157,7 @@ fn base_kinds() -> RecordDb {
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_ui::setup::register_setup_kind(&mut db).expect("setup step kind registers once");
+    sf_ui::register_screen_kind(&mut db).expect("screen kind registers once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -311,6 +312,8 @@ pub struct MwAdapter {
     content: Mutex<(Vec<ContentFile>, Vec<LoadWarning>)>,
     /// Archives that failed to open (the mod loads without them).
     mount_warnings: Mutex<Vec<String>>,
+    /// Those of them that could not be read this time ([`sf_mods::could_not_read`]).
+    unread: Mutex<Vec<String>>,
     /// `[texture]` settings of synthesized mods, by id ([`Self::with_textures`]).
     textures: BTreeMap<ModId, TextureSection>,
     /// [`base_folders`], or why they are missing (the builtin mod then fails to mount).
@@ -327,6 +330,7 @@ impl MwAdapter {
             plugins: Mutex::default(),
             content: Mutex::default(),
             mount_warnings: Mutex::default(),
+            unread: Mutex::default(),
             textures: BTreeMap::new(),
             base: base_folders().map_err(|e| e.to_string()),
         }
@@ -375,6 +379,11 @@ impl MwAdapter {
         std::mem::take(&mut *self.mount_warnings.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    /// Archives that are there and could not be read during mounting; another load may find them.
+    pub fn take_unread(&self) -> Vec<String> {
+        std::mem::take(&mut *self.unread.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     fn warn_mount(&self, message: String) {
         self.mount_warnings.lock().unwrap_or_else(PoisonError::into_inner).push(message);
     }
@@ -404,7 +413,12 @@ impl MwAdapter {
                     }
                     layers.push(Arc::new(bsa));
                 }
-                Err(e) => self.warn_mount(format!("{name}: {e}")),
+                Err(e) => {
+                    if sf_mods::could_not_read(&e) {
+                        self.unread.lock().unwrap_or_else(PoisonError::into_inner).push(format!("{name}: {e}"));
+                    }
+                    self.warn_mount(format!("{name}: {e}"));
+                }
             }
         }
         layers
@@ -625,6 +639,8 @@ impl ContentAdapter for MwAdapter {
         // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         sf_ui::setup::register_setup_kind(db).expect("setup step kind registers once");
+        // The screens: their layer, and whether the world waits (`ui.screen`; any mod may add or patch them, ui.md).
+        sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
@@ -643,7 +659,7 @@ impl ContentAdapter for MwAdapter {
         }
         let name = file.file_name().to_owned();
         let start = Instant::now();
-        let bytes = cx.files.read(file).map_err(|e| RecordFileError::new(format!("read failed: {e}")))?;
+        let bytes = cx.files.read(file).map_err(|e| RecordFileError::read(&e))?;
         let read_time = start.elapsed();
         let start = Instant::now();
         let (plugin, damage) = mw_records::read_plugin(&bytes);

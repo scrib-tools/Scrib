@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use sf_bake::ProductKey;
+use sf_bake::{Manifest, ProductKey};
 use sf_ui::Localizer;
 use sf_ui::setup::{SetupKind, SetupReason, SetupRun, SetupState, SetupStep, SetupWhy};
 use tempfile::TempDir;
@@ -64,7 +64,7 @@ impl Machine {
         let store = cache.clone();
         let bake = move |install: &MorrowindInstall, progress: &Progress| -> Result {
             progress.begin("content", 0);
-            let (_, _, fingerprint, _) = mods::load_content(install, false)?;
+            let fingerprint = mods::load_content(install, false)?.fingerprint;
             progress.begin("models", 1);
             baked.fetch_add(1, SeqCst);
             let store = Store::open(&store)?;
@@ -244,6 +244,22 @@ fn changed_content_is_the_same_screen_and_the_older_data_can_be_used() {
     // One more content file in the game's own list is another profile: there is nothing under its name yet.
     fs::write(machine.at("game/Morrowind.ini"), "[Game Files]\nGameFile0=Morrowind.esm\nGameFile1=New.esp\n").unwrap();
     assert_eq!(*machine.start("game").state(), changed(false));
+}
+
+/// Closed or stopped while the distance is made: the game may start on what is there. Before the start point nothing is there yet.
+#[test]
+fn a_bake_that_ended_behind_its_start_point_can_be_played_and_one_before_it_cannot() {
+    let machine = Machine::new();
+    assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Never, without: false });
+    machine.prepared();
+    // As `mw_bake::early::may_start` leaves it, on a first bake.
+    let install = MorrowindInstall::open(machine.at("game")).unwrap();
+    let (store, profile) = (Store::open(machine.at("bake")).unwrap(), mw_bake::profile_name(&install));
+    let made = store.load_manifest(&profile).unwrap();
+    fs::remove_dir_all(machine.at("bake/profiles")).unwrap();
+    assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Never, without: false }, "before it");
+    store.save_early(&profile, &made, mw_bake::early::LATER).unwrap();
+    assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Changed, without: true }, "behind it");
 }
 
 #[test]

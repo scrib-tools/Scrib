@@ -9,7 +9,7 @@ use super::lu::{Factors, Pattern};
 
 const GRAVITY: f64 = 9.81; // tunables: const (physics)
 /// Water shallower than this does not flow.
-const DRY: f64 = 1e-7; // tunables: const (maths: guards the divisions by the depth)
+pub(super) const DRY: f64 = 1e-7; // tunables: const (maths: guards the divisions by the depth)
 /// Longest step of a face's speed, where the water hardly moves.
 const STEP_MAX: f64 = 1e5; // tunables: const (maths: the resting state does not depend on it)
 /// The same without inertia: long against friction's response.
@@ -111,15 +111,16 @@ fn map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
 }
 
 impl<'a> Flow<'a> {
+    /// `water`: levels by cell, speeds and discharges by face.
     #[allow(clippy::cast_possible_truncation)]
-    pub fn new(grid: &'a Grid, level: Vec<f64>, speed: Vec<f64>, source: Vec<f64>) -> Self {
+    pub fn new(grid: &'a Grid, (level, speed, discharge): (Vec<f64>, Vec<f64>, Vec<f64>), source: Vec<f64>) -> Self {
         let fine = |c: &super::grid::Cell| {
             let size = i64::from(1_i32 << c.level);
             [(2 * i64::from(c.node.0) + 1) * size, (2 * i64::from(c.node.1) + 1) * size]
         };
         let position: Vec<[i64; 2]> = grid.cells.iter().map(fine).collect();
         let pattern = Pattern::new(&position, &|c| &grid.neighbour[grid.span(c)]);
-        Self { grid, pattern, factors: Factors::default(), level, discharge: vec![0.0; speed.len()], speed, source, pace: vec![0.0; grid.cells.len()] }
+        Self { grid, pattern, factors: Factors::default(), level, discharge, speed, source, pace: vec![0.0; grid.cells.len()] }
     }
 
     pub fn depth(&self, cell: usize) -> f64 {

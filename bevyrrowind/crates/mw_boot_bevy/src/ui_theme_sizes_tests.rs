@@ -15,7 +15,7 @@ use sf_tunables_bevy::TunablesPlugin;
 use sf_ui_bevy::{SfUiPlugin, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_css::UiCssReport;
 use sf_ui_screens::demo::DemoWorld;
-use sf_ui_screens::demo::clip::{places, shown_texts};
+use sf_ui_screens::demo::clip::{drawn_lines, places, shown_texts};
 use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 
@@ -218,10 +218,10 @@ fn a_classic_menu_entry_breaks_no_word() {
         for size in sizes::SIZES {
             size.choose(&mut app);
             let shown = shown_texts(app.world_mut());
-            let texts: Vec<_> = shown.iter().filter_map(|e| Some((app.world().get::<Text>(*e)?, app.world().get::<bevy::text::ComputedTextBlock>(*e)?))).collect();
+            let texts: Vec<_> = shown.iter().filter_map(|e| Some((app.world().get::<Text>(*e)?, drawn_lines(app.world(), *e)))).collect();
             assert!(texts.iter().any(|(text, _)| text.0 == "Continue"));
-            for (text, block) in texts {
-                let ends: Vec<usize> = block.buffer().lines().map(|l| l.text_range().end).filter(|end| *end < text.0.len()).collect();
+            for (text, lines) in texts {
+                let ends: Vec<usize> = lines.iter().map(|l| l.range.end).filter(|end| *end < text.0.len()).collect();
                 assert!(ends.iter().all(|end| text.0[..*end].ends_with(char::is_whitespace)), "{theme}, {:?}: {:?} broken at {ends:?}", size, text.0);
             }
         }

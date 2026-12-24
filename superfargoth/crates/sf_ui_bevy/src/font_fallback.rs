@@ -23,13 +23,19 @@ impl Plugin for FallbackFontPlugin {
         app.init_resource::<FallbackFonts>().add_systems(
             PostUpdate,
             register_fallback_fonts
-                .run_if(resource_exists::<FontCx>)
+                .run_if(resource_exists::<FontCx>.and_then(fonts_moved))
                 .after(bevy_text::load_font_assets_into_font_collection)
                 .before(bevy_text::detect_text_needs_rerender)
                 .before(bevy_text::EditableTextSystems)
                 .before(bevy_ui::UiSystems::Content),
         );
     }
+}
+
+/// A font came or went, or the list changed. The assets themselves say so, in the frame Bevy fills or empties its collection
+/// from them; their events come a frame later, and a text with a borrowed sign would show boxes for that frame.
+fn fonts_moved(fonts: Res<Assets<Font>>, fallback: Res<FallbackFonts>) -> bool {
+    fonts.is_changed() || fallback.is_changed()
 }
 
 /// `parley` also asks the Han list for text of any script (its issue 597).
@@ -39,7 +45,7 @@ fn any_script() -> Script {
 
 /// Keeps the collection's fallback lists equal to [`FallbackFonts`] (Bevy empties the collection when any font asset is
 /// dropped) and lays every text out again when they change.
-fn register_fallback_fonts(
+pub(crate) fn register_fallback_fonts(
     fallback: Res<FallbackFonts>,
     fonts: Res<Assets<Font>>,
     mut font_cx: ResMut<FontCx>,

@@ -22,6 +22,8 @@ pub mod chargen_screen;
 mod chargen_ways;
 mod chargen_windows;
 pub mod container_door;
+#[cfg(test)]
+mod counts;
 pub mod created;
 #[cfg(test)]
 mod created_tests;

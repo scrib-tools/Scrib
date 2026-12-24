@@ -225,7 +225,7 @@ struct FoundLead {
 fn lead_of(source: &LeadSource, slot: SlotRef, verb: TagId, seat: Quat) -> Option<FoundLead> {
     let (data, furniture, homes) = source;
     let piece = furniture.as_deref()?.get(slot.placement)?;
-    let u = crate::furniture::lead_in(data.as_deref()?.table(), &piece.class, verb)?;
+    let u = crate::furniture::lead_in(data.as_deref()?.table(), piece.class.as_ref()?, verb)?;
     let left = crate::home::travel(u, seat, &piece.placement.transform, homes.stored(slot.placement).as_ref());
     Some(FoundLead { use_id: u.id.clone(), on_leave: u.on_leave.clone(), out: left.is_some_and(|m| m <= homes.near_m()) })
 }

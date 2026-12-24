@@ -30,10 +30,16 @@ pub fn register_option_page_kind(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<OptionPageDef>(OPTION_PAGE_KIND)
 }
 
+/// Registers only `ui.screen`: for a game that takes its screens from its mods and the rest of its UI itself
+/// ([`crate::UiRegistry::extend_screens`]).
+pub fn register_screen_kind(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<ScreenDef>(SCREEN_KIND)
+}
+
 /// Registers every UI kind as a serde kind. Call once before loading mods.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     register_option_page_kind(db)?;
-    db.register_serde::<ScreenDef>(SCREEN_KIND)?;
+    register_screen_kind(db)?;
     db.register_serde::<SlotContribution>(SLOT_KIND)?;
     db.register_serde::<ColumnDef>(COLUMN_KIND)?;
     register_look_kinds(db)?;

@@ -52,7 +52,10 @@ pub mod shadow;
 mod source;
 mod tile;
 
-pub use product::{LayerArrays, LayerCap, LayerInfo, LayerTable, MacroProduct, ProductError, RtProxy, TileProduct, layer_id};
+pub use product::{
+    DEFAULT_LAYER_BUDGET, LAYER_ARRAY_MAX_EDGE, LAYERS_BAKE_FLOOR_PX, LayerArrays, LayerCap, LayerInfo, LayerTable,
+    MacroProduct, ProductError, RtProxy, TileProduct, layer_id,
+};
 pub use provider::{GpuField, TerrainTiles};
 
 pub use constrain::{FOOTPRINT_FEATHER, Footprint, FootprintMask, constrain};

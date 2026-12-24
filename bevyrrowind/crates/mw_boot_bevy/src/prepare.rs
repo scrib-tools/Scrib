@@ -1,5 +1,5 @@
 //! How a bake ([`crate::bake::run`]) tells how far it is and lets itself be stopped: the counts of a phase ([`counting`]), its
-//! inputs that refuse once a stop is asked ([`Gate`]), and the error it then leaves with ([`Stopped`]).
+//! inputs that refuse once a stop is asked ([`Gate`]), its chains that are left out then ([`side_by_side`]), and the error it then leaves with ([`Stopped`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -10,7 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::Duration;
 
-use sf_bake::{BakeError, Baker, Digest, Inputs, ProductKey};
+use sf_bake::{BakeError, Baker, Chain, ChainTimes, Digest, Inputs, ProductKey, run_chains};
 use sf_ui::progress::{Progress, StageNews};
 
 /// How often a phase's products are counted.
@@ -99,6 +99,16 @@ pub fn counting<T>(baker: &Baker, keys: &[ProductKey], progress: &Progress, work
     })
 }
 
+/// [`run_chains`], but a chain whose turn comes after a stop was asked is left out. Then, or when a chain gave up half way because of
+/// it, what they were to hand on may be missing: the error comes before anybody reads that.
+///
+/// # Errors
+/// A stop was asked.
+pub fn side_by_side(progress: &Progress, limit: usize, chains: Vec<Chain<'_>>) -> Result<ChainTimes, Stopped> {
+    let (_, times) = run_chains(limit, chains.into_iter().map(|c| c.unless(|| progress.stopped())).collect());
+    if progress.stopped() { Err(Stopped) } else { Ok(times) }
+}
+
 /// A [`Progress`] that prints a line as each phase begins and ends, for the command.
 #[must_use]
 pub fn printed() -> Progress {
@@ -112,6 +122,7 @@ pub fn printed() -> Progress {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::OnceLock;
     use std::sync::atomic::AtomicU32;
 
     use sf_bake::{RunCx, Step, Store};
@@ -182,6 +193,57 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(baker(dir.path(), &Progress::default(), false, true).bake(&keys()).failures().count(), 0);
         assert_eq!(baker(dir.path(), &progress, false, true).bake(&keys()).failures().count(), 0);
+    }
+
+    /// The order of `bake::run`: chains that hand on cells, the start point, chains again, the manifest and the finish.
+    fn made_up_run(dir: &std::path::Path, limit: usize, stop_in: &str) -> Result<(), Stopped> {
+        let progress = Progress::default();
+        let store = Store::open(dir).unwrap();
+        let baker = baker(dir, &progress, false, false);
+        let ask = |here: &str| {
+            if here == stop_in {
+                progress.stop();
+            }
+        };
+        let (net, hold, far) = (OnceLock::new(), OnceLock::new(), OnceLock::new());
+        side_by_side(&progress, limit, vec![
+            Chain::new("net", &[], || {
+                ask("net");
+                if progress.stopped() {
+                    return;
+                }
+                let _ = net.set(baker.bake(&keys()));
+            }),
+            Chain::new("hold", &["net"], || _ = hold.set(net.get().expect("the net ended").failures().count())),
+            Chain::new("idle", &[], || ask("idle")),
+        ])?;
+        assert_eq!(hold.into_inner(), Some(0));
+        store.save_early("p", &baker.manifest(), &[]).unwrap();
+        side_by_side(&progress, limit, vec![Chain::new("far", &[], || {
+            ask("far");
+            if !progress.stopped() {
+                let _ = far.set(());
+            }
+        })])?;
+        far.into_inner().expect("the far chain ended");
+        store.save_manifest("p", &baker.manifest()).unwrap();
+        store.save_profile_fingerprint("p", &Digest::of(b"mods")).unwrap();
+        store.save_finish("p", &Digest::of(b"stamp"), &[], Vec::new()).unwrap();
+        Ok(())
+    }
+
+    #[test]
+    fn a_stop_inside_a_chain_reads_no_empty_cell_and_leaves_no_manifest_and_no_finish() {
+        for (limit, stop_in) in [(1, "net"), (1, "idle"), (1, "far"), (4, "net"), (4, "idle"), (4, "far")] {
+            let dir = tempfile::tempdir().unwrap();
+            assert_eq!(made_up_run(dir.path(), limit, stop_in), Err(Stopped), "{stop_in}, {limit} at once");
+            let store = Store::open(dir.path()).unwrap();
+            assert_eq!(store.load_manifest("p").unwrap().products.is_empty(), stop_in != "far", "only behind the start point is there one");
+            assert_ne!(store.profile_fingerprint("p"), Some(Digest::of(b"mods")));
+            assert!(!store.has_finish("p"));
+            assert_eq!(made_up_run(dir.path(), limit, ""), Ok(()), "the next one goes on");
+            assert!(store.has_finish("p") && store.profile_fingerprint("p") == Some(Digest::of(b"mods")));
+        }
     }
 
     #[test]

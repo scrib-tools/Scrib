@@ -98,7 +98,7 @@ use bevy_transform::TransformSystems;
 pub use sf_sky;
 use sf_calendar::CalendarView;
 use sf_sky::{MediumScales, RenderPath, SkyClock, SkyLight, SkySettings, SkyState, Weather};
-use sf_tunables::{Def, Group, Net, Scope, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Group, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
 pub use cascade_hold::{bind_tunables as bind_cascade_hold_tunables, CascadeHoldStats, HeldSunCascades, SunCascadeHold};
@@ -370,6 +370,9 @@ pub const MOON_SKY_SCATTER: Def<f32> = def!(float "sky.moon.sky_scatter" = 0.15)
     .scope(Scope::Player)
     .net(Net::Presentation)
     .group(Group::Sky);
+
+/// The moon light's tunables (the game catalog lists them).
+pub const MOON_TUNABLES: &[&dyn AnyDef] = &[&MOON_SKY_SCATTER];
 
 /// The `Atmosphere` entity (spawned by the plugin).
 #[derive(Component, Clone, Copy, Debug, Default)]

@@ -46,6 +46,8 @@ struct Sim {
     out: Vec<Transform>,
     hands: InHands,
     began_with: HeldAtStart,
+    /// The eye's values.
+    values: EyeParams,
 }
 
 /// A frame: the arms' joints and the eye, in the body's space.
@@ -55,12 +57,19 @@ struct Shot {
     look: Look,
 }
 
+/// The game's own value (`records/tunables.ron`) of a number, else the framework's.
+fn game_value(d: &Def<f32>) -> f32 {
+    static FILE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| String::clone(&mw_base::GAME.text("records/tunables.ron")));
+    let own = FILE.split_once(&format!("id: \"{}\"", d.name())).and_then(|(_, rest)| rest.split_once("value: \"")).and_then(|(_, v)| v.split('"').next());
+    own.map_or_else(|| d.default_value(), |v| v.parse().expect("a number"))
+}
+
 impl Sim {
     fn new() -> Option<Self> {
         let (body, arms) = (mw_testkit::last_humanoid()?, mw_testkit::last_first_person()?);
         let matched = match_joints(&body.skeleton, &arms.skeleton);
         let file = FirstPersonBody::parse(&builtin_first_person()).expect("the shipped file");
-        Some(Self { body: Animator::new(body), arms: ArmsPoser::new(Animator::new(arms)), file, matched, eye: EyeRig::new(), clock: StrideClock::default(), does: Does::Idle, stance: Stance::None, pitch: 0.0, clips: true, sprint: [1.0; 2], out: Vec::new(), hands: InHands::default(), began_with: HeldAtStart::default() })
+        Some(Self { body: Animator::new(body), arms: ArmsPoser::new(Animator::new(arms)), file, matched, eye: EyeRig::new(), clock: StrideClock::default(), does: Does::Idle, stance: Stance::None, pitch: 0.0, clips: true, sprint: [1.0; 2], out: Vec::new(), hands: InHands::default(), began_with: HeldAtStart::default(), values: EyeParams::from_values(game_value) })
     }
 
     fn step(&mut self) -> Shot {
@@ -89,7 +98,7 @@ impl Sim {
             drawn.push(skeleton.parent(j).map_or(Affine3A::IDENTITY, |p| drawn[p]) * b.output.pose.get(j).to_affine());
         }
         let look = Look::new(0.0, self.pitch.to_radians());
-        let p = EyeParams::from_values(Def::default_value);
+        let p = self.values;
         let (head, shape) = crate::fp_eye::drawn_body(b, &self.file, |p| p).expect("a head");
         // The eye leaves the stride out, as in the game.
         let stride = crate::fp_feel::drawn_stride(b);
@@ -175,7 +184,7 @@ fn measure_the_hands_on_screen() {
 const ALL: [Does; 8] = [Does::Idle, Does::Walk, Does::Run, Does::Sprint, Does::Sneak, Does::Turn, Does::Jump, Does::Fall];
 
 /// With a weapon out, in every move, the hand that holds it (the right one; both for fists and a spell) is ahead of the eye
-/// and on screen. Running and sprinting with empty hands, each fist comes into view in turn.
+/// and on screen. Sprinting with empty hands, each fist comes into view in turn; at any other pace neither does.
 #[test]
 fn hands_are_in_view_with_a_weapon_out_and_running() {
     for stance in Stance::ALL {
@@ -188,9 +197,10 @@ fn hands_are_in_view_with_a_weapon_out_and_running() {
             let (left, right) = (seen("Bip01 L Finger1"), seen("Bip01 R Finger1"));
             let always = shots.len();
             match (stance, does) {
-                (Stance::None, Does::Run | Does::Sprint) => {
+                (Stance::None, Does::Sprint) => {
                     assert!(left > 10 && right > 10, "{does:?}: left {left}, right {right} of {always}");
                 }
+                (Stance::None, Does::Walk | Does::Run) => assert_eq!((left, right), (0, 0), "{does:?}: empty hands stay out of view"),
                 (Stance::None, _) => {}
                 (_, Does::Sprint) => assert!(right > always / 4, "{does:?} {}: right {right} of {always}", stance.name()),
                 (Stance::HandToHand | Stance::Spell, _) => assert_eq!((left, right), (always, always), "{does:?} {}", stance.name()),
@@ -617,4 +627,48 @@ fn the_hand_is_in_view_for_most_of_a_draw_and_a_put_away() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The real body stands, walks, runs, sprints and stops, with nothing of the feel layers, for some values of `camera.fp.ahead_least_m`:
+/// where the drawn head is ahead of the feet, where the eye rests, and how far a start and a stop take it.
+#[test]
+#[ignore = "measurement: the eye ahead of the feet per gait, and what a start and a stop move it"]
+fn measure_the_eye_through_a_run_and_a_stop() {
+    for stance in [Stance::None, Stance::OneHand, Stance::TwoWide] {
+        for ahead_least in [0.0, 0.15, 0.2, 0.25, 0.3, 0.35] {
+            let Some(mut sim) = Sim::new() else { return };
+            sim.stance = stance;
+            sim.values.ahead_least = ahead_least;
+            print!("{} least {ahead_least:.2}:", stance.name());
+            let mut before = sim.run(180).pop().expect("a frame").eye;
+            for does in [Does::Walk, Does::Idle, Does::Run, Does::Idle, Does::Sprint, Does::Idle] {
+                sim.does = does;
+                let eyes: Vec<Vec3> = sim.run(240).iter().map(|s| s.eye).collect();
+                let end = eyes[239];
+                let steady = eyes[180..].iter().fold((f32::MAX, f32::MIN), |(l, h), e| (l.min(e.z), h.max(e.z)));
+                print!(" {does:?} {:+.3} to {:.3} (sways {:.3});", end.z - before.z, end.z, steady.1 - steady.0);
+                before = end;
+            }
+            println!();
+        }
+    }
+}
+
+/// `apart` in the file takes each hand outward to its own side, and only while the body strides.
+#[test]
+fn hands_go_apart_by_the_files_word() {
+    let wide = |apart: f32| -> Option<f32> {
+        let mut sim = Sim::new()?;
+        sim.does = Does::Sprint;
+        for s in &mut sim.file.motion.strides {
+            s.apart = apart;
+        }
+        sim.run(60);
+        let shots = sim.run(60);
+        let frames = u16::try_from(shots.len()).ok()?;
+        Some(shots.iter().map(|s| sim.at(s, "Bip01 L Hand").distance(sim.at(s, "Bip01 R Hand"))).sum::<f32>() / f32::from(frames))
+    };
+    let (Some(together), Some(apart)) = (wide(0.0), wide(10.0)) else { return };
+    println!("hands {together:.3} m from each other, {apart:.3} with 10 degrees");
+    assert!(apart > together + 0.05, "{together} {apart}");
 }

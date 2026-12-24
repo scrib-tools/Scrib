@@ -16,9 +16,12 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use mw_ai::settings::{FleeGmst, FleeInput, aggro_distance_units, flee_rating, wants_to_flee};
 use sf_action_bevy::ActionBody;
+use sf_ai_bevy::body::AiHurry;
 use sf_ai_bevy::combat::answer_hits;
 use sf_ai_bevy::flight::start_flights;
-use sf_ai_bevy::{AiActor, AiAwareness, AiCombatSystems, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiRelations};
+use sf_ai_bevy::{
+    AiActor, AiAwareness, AiCombatSystems, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiPin, AiRelations, AiSeeks, AiWalks, end_fight,
+};
 use sf_controller_bevy::Mover;
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_stats_bevy::sf_stats::Role;
@@ -30,7 +33,16 @@ use crate::walkers::WalkerContent;
 
 /// Adds the rule (called by [`crate::fight_sight::add`]).
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, (flee_by_rating.after(answer_hits).before(start_flights).in_set(AiCombatSystems), end_flights_of_the_dead.after(AiCombatSystems).run_if(any_match_filter::<(With<Dead>, With<AiFlight>)>)));
+    app.add_systems(FixedUpdate, (flee_by_rating.after(answer_hits).before(start_flights).in_set(AiCombatSystems), end_flights_of_the_dead.after(AiCombatSystems).run_if(any_match_filter::<(With<Dead>, With<AiFlight>)>)))
+        .add_observer(end_fights_of_the_dead);
+}
+
+/// The dead fight, hunt and follow nobody: what the AI, the law and the walks put on the actor for it goes. Combat has its
+/// tokens back by then: a fighter becomes [`Dead`] the tick after its death at the earliest.
+fn end_fights_of_the_dead(died: On<Add<Dead>>, pins: Query<Option<&AiPin>>, mut commands: Commands) {
+    let Ok(mut e) = commands.get_entity(died.entity) else { return };
+    end_fight(&mut e, pins.get(died.entity).ok().flatten());
+    e.try_remove::<(AiHurry, AiSeeks, AiWalks)>();
 }
 
 /// The dead run from nobody: the flight goes (and with it what `sf_ai_bevy` put on the actor), and the corridor's goal.

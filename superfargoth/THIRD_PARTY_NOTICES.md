@@ -322,6 +322,13 @@ SOFTWARE.
   `superfargoth patch` hunks in `src/command/` add an opt-in, default-off switch so a render pass walks each bind
   group's textures once, plus walk counters (`vendor/patches/superfargoth-wgpu-core-bind-group-walk-once.diff`).
 
+## wgpu-hal (vendored, altered)
+
+- Source: wgpu-hal 30.0.2 (crates.io; https://github.com/gfx-rs/wgpu).
+- Licence: MIT OR Apache-2.0 (`vendor/wgpu-hal/LICENSE.MIT`, `LICENSE.APACHE`). Holder: the gfx-rs developers.
+- Used in: every renderer crate through Bevy, as the copy in `vendor/wgpu-hal`, which we altered: the `superfargoth patch`
+  hunks carry upstream pull request #11416 (commit `21e3c474`), staging buffers in host memory, with a switch of ours.
+
 ## wesl, wgsl-parse (vendored, altered)
 
 - Source: wesl 0.6.0 and wgsl-parse 0.6.0 (crates.io; https://github.com/webgpu-tools/wesl-rs, tag `v0.6.0`).

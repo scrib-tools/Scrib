@@ -74,6 +74,7 @@ sf_fx = { workspace = true, features = ["bevy"] }
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+sf_held_page_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 # A walker at a navmesh link (`link_bodies.rs`).
 sf_nav.workspace = true
