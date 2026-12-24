@@ -750,6 +750,33 @@ fn the_bed_shapes_the_current_until_switched_off() {
     assert!((middle - edge).abs() < 1e-6 && (drawn_middle - drawn_edge).abs() < 1e-6, "one speed: {middle} {edge} {drawn_middle} {drawn_edge}");
 }
 
+/// BG-543: the exterior a player left for a house is parked (its entities disabled); its lakes are still there.
+#[test]
+fn a_parked_world_gets_no_second_lake() {
+    use bevy_ecs::entity_disabling::Disabled;
+    let guide = GuideWater::from_reader(WATER_JSON.as_bytes()).expect("parses");
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>().init_resource::<WorldspaceRegistry>();
+    WorldspaceRegistry::ensure_in(app.world_mut(), &mw_world::ids::exterior());
+    let settings = super::settings(&mut app);
+    let resolved = super::resolved(&guide, &settings.flow, &settings.joins);
+    add(&mut app, Some((guide, resolved)), WaterLook::default(), settings, None);
+    let mut bodies = app.world_mut().query_filtered::<Entity, (With<GuideWaterBody>, Allow<Disabled>)>();
+    let start = Instant::now();
+    while bodies.iter(app.world()).count() == 0 {
+        assert!(start.elapsed() < Duration::from_secs(30), "the lakes are not built");
+        std::thread::sleep(Duration::from_millis(5));
+        app.update();
+    }
+    let built: Vec<Entity> = bodies.iter(app.world()).collect();
+    for e in &built {
+        app.world_mut().entity_mut(*e).insert(Disabled);
+    }
+    app.update();
+    app.update();
+    assert_eq!(bodies.iter(app.world()).collect::<Vec<_>>(), built);
+}
+
 /// The installed game's wet mask, as `WaterInputs::build` makes it.
 fn installed_mask() -> sf_water::WetMask {
     use tes3::esp::{Plugin, TES3Object};

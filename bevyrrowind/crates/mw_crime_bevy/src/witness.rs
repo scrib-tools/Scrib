@@ -26,6 +26,7 @@ use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_walkers_bevy::fight_sight::FightSetting;
 use mw_walkers_bevy::physics::{Dead, KnockedDown};
 use mw_walkers_bevy::walkers::ActorSpace;
+use sf_action_bevy::ActionBody;
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
 use sf_ai_bevy::{AiActor, AiCannotReport, AiDamaged, AiHostilities, AiPerceptionSettings, AiWitnesses};
 use sf_character_bevy::Character;
@@ -241,7 +242,7 @@ pub fn assess_offences<G: GroundProbe + Resource>(
     mut attempted: MessageReader<OffenceAttempted>,
     c: AssessIn,
     witnesses: AiWitnesses<G>,
-    people: Query<(&AiActor, &MwPerson, &Mover, Option<&FightSetting>, Option<&LawEnforcer>, Has<AiCannotReport>)>,
+    people: Query<(&AiActor, &MwPerson, AnyOf<(&Mover, &ActionBody)>, Option<&FightSetting>, Option<&LawEnforcer>, Has<AiCannotReport>)>,
     asleep: Query<&AiActor, With<Dormant>>,
     spaces: Query<(&AiActor, &ActorSpace)>,
     mut out: MessageWriter<OffenceAssessed>,
@@ -257,8 +258,9 @@ pub fn assess_offences<G: GroundProbe + Resource>(
         let at = attempt.place.pos;
         let mut stats = BTreeMap::new();
         let mut laws: BTreeMap<ActorKey, (JurisdictionId, f32)> = BTreeMap::new();
-        for (actor, p, mover, fight, law, silent) in &people {
-            let off = mover.loco.position.delta_f32(at);
+        for (actor, p, (walker, fighter), fight, law, silent) in &people {
+            let Some(feet) = walker.map(|m| m.loco.position).or(fighter.map(|f| f.loco.position)) else { continue };
+            let off = feet.delta_f32(at);
             stats.insert(
                 actor.0,
                 MwWitnessStats {
