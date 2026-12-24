@@ -25,7 +25,7 @@ use crate::alchemy::{AlchemyOpen, AlchemyRequest, AlchemySession, STATION};
 use crate::alchemy_screen::ALCHEMY;
 use crate::recharge::{RECHARGE, RechargeOpen};
 use crate::self_repair::{RepairOpen, RepairRequest, RepairSession};
-use crate::self_repair_screen::SELF_REPAIR;
+use crate::self_repair_screen::{CLOSE, SELF_REPAIR};
 use crate::use_outcome::UseScreenAsked;
 use crate::window_work::WindowWork;
 
@@ -104,7 +104,7 @@ fn ran(app: &mut App) -> Vec<SystemKey> {
 /// The systems of each window that sleeps while it is closed.
 fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
     let schedule = app.world().resource::<Schedules>().get(Update).expect("the schedule");
-    let windows = [(WindowWork::Recharge, 5), (WindowWork::Alchemy, 6)];
+    let windows = [(WindowWork::Recharge, 5), (WindowWork::Alchemy, 6), (WindowWork::SelfRepair, 5)];
     let members = windows.map(|(window, count)| {
         let systems: Vec<_> = schedule.graph().systems_in_set(window.intern()).expect("registered").iter().copied().collect();
         assert_eq!(systems.len(), count, "{window:?}: every system of the window is behind its condition");
@@ -191,6 +191,10 @@ fn self_repair_opens_filled_and_closes_in_the_frame_it_is_asked() {
     app.world_mut().resource_mut::<ScreenStackRes>().0.close(SELF_REPAIR);
     app.update();
     assert!(app.world().resource::<RepairSession>().open.is_none());
+    // Closed by the screen's own button.
+    send(&mut app, RepairOpen { player: PlayerId::HOST, tool });
+    send(&mut app, SheetRowChosen { screen: SELF_REPAIR.into(), key: CLOSE.into() });
+    assert!(!is_open(&app, SELF_REPAIR));
 }
 
 #[test]
