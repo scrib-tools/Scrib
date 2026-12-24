@@ -24,7 +24,7 @@ use sf_interaction_bevy::sf_interaction::{
     ClipFamily, DoorDef, Frame, IkTargets, InteractableDef, Occupancy, SlotDef, SlotKind, SlotRef, TagFilter, TagId, UserKey,
     VERB_OPEN, VerbDef,
 };
-use sf_interaction_bevy::{ActivateCommand, ActivationSystems, Doors, IndexChange, InteractionClaims, InteractionPlugin, PendingUses};
+use sf_interaction_bevy::{ActivateCommand, ActivationSystems, ClaimAnswered, Doors, IndexChange, InteractionClaims, InteractionPlugin, PendingUses};
 use sf_records::RecordId;
 use sf_script::Handle;
 use sf_script_bevy::{Activated, ActivationOutcome};
@@ -247,6 +247,38 @@ fn a_door_a_gate_keeps_shut_fails_as_refused() {
     assert!(!seen.refused.is_empty(), "a door that stayed shut did not fail the pass");
     assert!(!door_state(&app).open);
     assert!(side(&app, e) >= LEAF_M, "the walker stands {} m from the shut door", side(&app, e));
+}
+
+/// Whether the umbrella of `ai.run` runs (the harness has no `AiPlugin`).
+#[derive(Resource)]
+struct Thinks(bool);
+
+/// `ai.run off` on the tick a walker asks for the door: the claim's answer is said to nobody and is gone when the thinking goes on.
+/// It goes through all the same, with the claim it was granted.
+#[test]
+fn an_answer_said_while_nobody_thinks_does_not_leave_it_at_the_door() {
+    let mut app = app();
+    app.insert_resource(Thinks(true)).configure_sets(FixedUpdate, sf_ai_bevy::AiThinkSystems.run_if(|t: Res<Thinks>| t.0));
+    let e = spawn_walker(&mut app);
+    assert!((0..10 * HZ).any(|_| {
+        app.update();
+        phase(&app, e) == Some(PassPhase::Asking)
+    }), "it never asked");
+    app.world_mut().resource_mut::<Thinks>().0 = false;
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(app.world().resource::<Messages<ClaimAnswered>>().is_empty(), "the answer is still there to read");
+    app.world_mut().resource_mut::<Thinks>().0 = true;
+    assert_eq!(phase(&app, e), Some(PassPhase::Asking));
+    let passed = (0..25 * HZ).any(|_| {
+        app.update();
+        side(&app, e) < -radius(&app, e) && phase(&app, e).is_none()
+    });
+    assert!(passed, "it waits at the door (phase {:?})", phase(&app, e));
+    app.update();
+    app.update();
+    assert!(!holds(&app), "the doorway is still held");
 }
 
 /// BG-408: a walker that stands in the leaf's arc when its way leads through the shut door walks out of it before it opens

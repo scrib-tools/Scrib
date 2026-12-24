@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use bevy_app::App;
+use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::components::Transform;
@@ -15,7 +15,7 @@ use sf_anim::{ClipRules, CookSettings, Event, cook_clip};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_anim_graph::{CompileSource, compile_str};
 use sf_bake::ProductKey;
-use sf_controller_bevy::{Held, Mover};
+use sf_controller_bevy::{Held, MoveIntent, Mover};
 use sf_ids::GameInstant;
 use sf_interaction_bevy::{ActiveUse, Furniture, PieceState};
 use sf_physics_bevy::ImpactOnCharacter;
@@ -170,6 +170,28 @@ fn a_body_taken_while_it_moves_its_chair_keeps_nothing_of_it() {
             }
         }
     }
+}
+
+/// `ai.run off` while it pulls its chair out: the piece comes to rest, and so does its body, with nobody left to steer it.
+#[test]
+fn a_body_stands_once_its_chair_is_out_though_nobody_thinks() {
+    let (mut app, _, npc, _) = stage();
+    until_moving(&mut app, npc, MOVES[0].0, 12);
+    app.configure_sets(FixedUpdate, sf_ai_bevy::AiThinkSystems.run_if(|| false));
+    assert!((0..10 * HZ).any(|_| {
+        app.update();
+        !runs(&app, npc, MOVES[0].0)
+    }), "the chair is never out");
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert_eq!(app.world().get::<MoveIntent>(npc).unwrap().0.desired_velocity, Vec3::ZERO);
+    let at = app.world().get::<Mover>(npc).unwrap().loco.position;
+    for _ in 0..HZ {
+        app.update();
+    }
+    let slid = app.world().get::<Mover>(npc).unwrap().loco.position.delta_f32(at).length();
+    assert!(slid < 0.01, "it slid {slid} m");
 }
 
 /// The hands' and the trunk's reach goes with the walker's hand feed, whatever the body was at: here a plain `UseNear` sitter's, set on the

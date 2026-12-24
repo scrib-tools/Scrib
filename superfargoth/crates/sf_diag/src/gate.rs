@@ -94,6 +94,14 @@ pub enum Gate {
         stat: CounterStat,
         max: f64,
     },
+    /// The sum of every counter whose name ends in `suffix` and that no other gate of the run names: what a new pass costs
+    /// before it has a line of its own. The largest are named. None at all passes.
+    MaxRest {
+        line: String,
+        suffix: String,
+        stat: CounterStat,
+        max: f64,
+    },
 }
 
 /// Outcome of one gate.
@@ -143,10 +151,25 @@ impl Gate {
         }
     }
 
+    /// The counters this gate judges by name.
+    fn counters(&self) -> &[String] {
+        match self {
+            Gate::MaxSum { counters, .. } => counters,
+            Gate::MaxCounter { counter, .. } | Gate::CounterWorstOverMedian { counter, .. } => std::slice::from_ref(counter),
+            _ => &[],
+        }
+    }
+
     /// Evaluates the gate against a run's frame times (with their stats)
     /// and counter summaries.
-    pub fn evaluate(
+    pub fn evaluate(&self, recorder: &Recorder, frames: Option<&Stats>, counters: &BTreeMap<String, CounterSummary>) -> GateResult {
+        self.evaluate_among(std::slice::from_ref(self), recorder, frames, counters)
+    }
+
+    /// [`Self::evaluate`] as one of the run's gates `all` (what [`Gate::MaxRest`] leaves to the others).
+    pub(crate) fn evaluate_among(
         &self,
+        all: &[Gate],
         recorder: &Recorder,
         frames: Option<&Stats>,
         counters: &BTreeMap<String, CounterSummary>,
@@ -220,6 +243,7 @@ impl Gate {
                 None => no_frames(),
             },
             Gate::MaxSum { line, counters: of, stat, max } => max_sum(counters, line, of, *stat, *max),
+            Gate::MaxRest { line, suffix, stat, max } => max_rest(counters, all, line, suffix, *stat, *max),
             Gate::MaxCounter { counter, stat, max } => {
                 let summary = counters.get(counter);
                 let v = summary.and_then(|c| stat.of(c));
@@ -278,6 +302,19 @@ fn max_sum(counters: &BTreeMap<String, CounterSummary>, line: &str, of: &[String
     let sum: f64 = found.iter().filter_map(|(_, v)| *v).sum();
     let note = if absent.is_empty() { String::new() } else { format!(" (not reported: {})", absent.join(", ")) };
     (Some(sum), sum <= max, format!("{line}: {stat:?} {sum:.3}, limit {max}{note}"))
+}
+
+/// How many of the largest counters nobody names a failed or passed [`Gate::MaxRest`] lists.
+const REST_NAMED: usize = 5; // tunables: const (length of a report line)
+
+fn max_rest(counters: &BTreeMap<String, CounterSummary>, all: &[Gate], line: &str, suffix: &str, stat: CounterStat, max: f64) -> (Option<f64>, bool, String) {
+    let named = |name: &String| all.iter().any(|g| g.counters().contains(name));
+    let mut rest: Vec<(&str, f64)> =
+        counters.iter().filter(|(name, _)| name.ends_with(suffix) && !named(name)).filter_map(|(name, c)| Some((name.as_str(), stat.of(c)?))).collect();
+    rest.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let sum: f64 = rest.iter().map(|(_, v)| v).sum();
+    let largest: Vec<String> = rest.iter().take(REST_NAMED).map(|(name, v)| format!("{name} {v:.3}")).collect();
+    (Some(sum), sum <= max, format!("{line}: {stat:?} {sum:.3} over {} without a line, limit {max}; largest: {}", rest.len(), largest.join(", ")))
 }
 
 fn max_stutters(

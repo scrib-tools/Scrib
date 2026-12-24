@@ -176,7 +176,8 @@ switch cannot pass.
 (`"budgets": { "high": "budget.high.json", .. }`: `exterior_balmora`, `_walk`, `exterior_seyda_neen`), and a run gets those of the
 `sf.graphics_preset` it ends at, beside the scenario's own gates; `custom` gets none. One file per preset, not per scenario and preset
 as first planned, so a budget line stands once. A pass that reports nothing counts as 0 and is named; a line with no timer at all
-fails. No gate: the untimed line and the small passes. The budgets are targets, so today's runs fail several of them.
+fails. One `max_rest` gate holds every timed GPU pass that no line names to §2's "small passes" budget and names the five largest, so a new
+pass cannot hide (a timer inside another timer counts twice there). No gate: the untimed line. The budgets are targets, so today's runs fail several of them.
 (2) `node tools/feature-cost-census.mjs --check`, in the `policy` job: a `def!(bool ..)` / `def!(choice ..)` that is on in the game (its
 default, the base mod, or a Medium or High preset) needs a line in `docs/ledger/` with its full name and a number of ms, or
 `// cost: none (<reason>)` at its declaration. The 108 of 2026-12-23 without one are named in `tools/feature-cost-baseline.json`, which

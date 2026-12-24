@@ -1104,6 +1104,8 @@ pub(crate) fn drive_slot_uses(
                         u.lead = None;
                         u.lead_feet = None;
                         u.lead_intent = None;
+                        // Its last step along with the piece is over; nobody else clears it while nobody thinks (`ai.run off`).
+                        intent.0 = LocomotionIntent::IDLE;
                     }
                     // `IN9b2`: from the stand spot, to the moved chair's entrance (picked again on its frame).
                     if u.reapproach {
@@ -1300,6 +1302,8 @@ pub(crate) fn drive_slot_uses(
                         u.lead = None;
                         u.lead_feet = None;
                         u.lead_intent = None;
+                        // Its last step along with the piece is over; nobody else clears it while nobody thinks (`ai.run off`).
+                        intent.0 = LocomotionIntent::IDLE;
                         u.undoing = false;
                     }
                     u.stand = None;

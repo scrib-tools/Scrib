@@ -1,5 +1,5 @@
 {
-  "source": "superfargoth/docs/specs/frame-budget.md sections 1 and 2, Medium: the owner's floors (2026-12-21) and the budget column; the untimed line and the ~20 small passes have no gate",
+  "source": "superfargoth/docs/specs/frame-budget.md sections 1 and 2, Medium: the owner's floors (2026-12-21) and the budget column; the untimed line has no gate",
   "gates": [
     {"gate": "max_frame_stat", "stat": "median", "ms": 11.1},
     {"gate": "max_frame_stat", "stat": "p99", "ms": 13.3},
@@ -13,6 +13,7 @@
     {"gate": "max_sum", "line": "Atmosphere and fog", "counters": ["render/atmosphere_luts/elapsed_gpu", "render/atmosphere_environment/elapsed_gpu", "render/atmos_froxel_inject/elapsed_gpu", "render/atmos_froxel_integrate/elapsed_gpu", "render/render_sky/elapsed_gpu"], "stat": "median", "max": 0.5},
     {"gate": "max_sum", "line": "Water", "counters": ["render/water_caustics/elapsed_gpu", "render/water_velocity/elapsed_gpu", "render/water_fft/elapsed_gpu", "render/water_sspr/elapsed_gpu", "render/water_snapshot/elapsed_gpu", "render/water_mips/elapsed_gpu", "render/surface_trail/elapsed_gpu"], "stat": "median", "max": 0.5},
     {"gate": "max_sum", "line": "Post", "counters": ["render/ssao/elapsed_gpu", "render/bloom/elapsed_gpu", "render/tonemapping/elapsed_gpu", "render/upscaling/elapsed_gpu"], "stat": "median", "max": 0.5},
+    {"gate": "max_rest", "line": "Passes without a line", "suffix": "/elapsed_gpu", "stat": "median", "max": 0.45},
     {"gate": "max_sum", "line": "Main thread: PostUpdate", "counters": ["stage/main/post_update"], "stat": "median", "max": 3.5},
     {"gate": "max_sum", "line": "Main thread: fixed step", "counters": ["stage/main/fixed_main_loop"], "stat": "median", "max": 1.0},
     {"gate": "max_sum", "line": "Main thread: Update", "counters": ["stage/main/update"], "stat": "median", "max": 1.5},

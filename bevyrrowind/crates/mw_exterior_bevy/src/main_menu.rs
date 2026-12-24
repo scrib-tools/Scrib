@@ -363,6 +363,7 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
             Ok(()) => info!("main menu: new game from baseline"),
             Err(e) => error!("main menu: new game: the baseline did not apply: {e}"),
         }
+        lift_console_switches(world);
         mw_rpg_bevy::dialogue::start_calendar(world);
         if let Some(identity) = identity
             && let Err(e) = mw_rpg_bevy::stats::apply_identity(world, HOST_KEY, identity)
@@ -373,6 +374,19 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
     });
     stack.0.close(MAIN_MENU);
     phase.set(AppPhase::Loading);
+}
+
+/// The console's `ai.run off` and `god on` belong to the last game (host state, in no save section): a new one starts
+/// with people who think and a player who can be hurt.
+fn lift_console_switches(world: &mut World) {
+    use sf_stats_bevy::{HealthKeepers, KeepHealth, sf_stats::StatOwner};
+    let player = StatOwner::Player(HOST_KEY);
+    if world.get_resource::<sf_ai_bevy::AiThinking>().is_some_and(|t| !t.0) {
+        world.write_message(sf_ai_bevy::RunAi(true));
+    }
+    if world.get_resource::<HealthKeepers>().is_some_and(|k| k.contains(player)) {
+        world.write_message(KeepHealth { owner: player, on: false });
+    }
 }
 
 /// The creation screen's confirmed character starts the new game.
@@ -487,6 +501,37 @@ pub(crate) mod tests {
         // Play: Esc is the pause menu now.
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE) && paused(&app));
+    }
+
+    /// What the console switched off for the last game is not the new one's.
+    #[test]
+    fn a_new_game_thinks_and_can_be_hurt_again() {
+        use bevy::app::{FixedPreUpdate, FixedUpdate};
+        use sf_stats_bevy::{HealthKeepers, KeepHealth, SfStatsPlugin, sf_stats::StatOwner};
+        let player = StatOwner::Player(HOST_KEY);
+        let mut app = app_with(|app| {
+            app.add_plugins(AppPhasePlugin::default());
+            if !app.is_plugin_added::<SfStatsPlugin>() {
+                app.add_plugins(SfStatsPlugin);
+            }
+            if !app.world().contains_resource::<sf_ai_bevy::AiThinking>() {
+                sf_ai_bevy::think::add(app);
+            }
+            add(app, true);
+        });
+        let switches = |app: &App| (app.world().resource::<sf_ai_bevy::AiThinking>().0, app.world().resource::<HealthKeepers>().contains(player));
+        let tick = |app: &mut App| {
+            app.world_mut().run_schedule(FixedPreUpdate);
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+        app.world_mut().write_message(sf_ai_bevy::RunAi(false));
+        app.world_mut().write_message(KeepHealth { owner: player, on: true });
+        tick(&mut app);
+        assert_eq!(switches(&app), (false, true), "as `tai` and `tgm` leave them");
+        choose(&mut app, NEW_GAME);
+        frames(&mut app, 2);
+        tick(&mut app);
+        assert_eq!(switches(&app), (true, false));
     }
 
     #[test]
