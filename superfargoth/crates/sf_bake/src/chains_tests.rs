@@ -13,6 +13,11 @@ fn six(limit: usize, burst: bool) -> (thread::Result<Vec<usize>>, Vec<String>, u
         Chain::new(name, after, move || {
             log.lock().unwrap().push(format!("{name} starts"));
             most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            // The first chain stays until another ran beside it: on a busy machine the second thread may start late.
+            let until = Instant::now() + Duration::from_secs(10);
+            while limit > 1 && i == 0 && most.load(Ordering::SeqCst) < 2 && Instant::now() < until {
+                thread::sleep(Duration::from_millis(1));
+            }
             thread::sleep(Duration::from_millis(5 * (6 - i as u64)));
             now.fetch_sub(1, Ordering::SeqCst);
             log.lock().unwrap().push(format!("{name} ends"));

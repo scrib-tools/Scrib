@@ -37,6 +37,8 @@ mw_doors_bevy.workspace = true
 mw_game_core.workspace = true
 # Door sounds play on approved uses (IN32c2b).
 mw_interaction.workspace = true
+# Whose weapon class shoots: its clips' sounds are played.
+mw_player_bevy.workspace = true
 mw_rpg = { workspace = true, optional = true }
 # A script's `Say` and `StreamMusic` (DQ-14's messages), and how the RPG host keys actors.
 mw_rpg_bevy.workspace = true
@@ -73,13 +75,16 @@ workspace-hack.workspace = true
 [dev-dependencies]
 bevy = { workspace = true }
 mw_base.workspace = true
+mw_combat.workspace = true
 mw_records.workspace = true
 sf_ids.workspace = true
 bevy_camera.workspace = true
 sf_anim.workspace = true
+sf_anim_graph.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
 sf_character.workspace = true
+sf_combat.workspace = true
 
 [lints]
 workspace = true

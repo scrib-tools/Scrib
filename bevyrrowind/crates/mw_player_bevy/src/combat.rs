@@ -220,7 +220,10 @@ impl ClipSource {
 #[allow(clippy::struct_excessive_bools)] // independent switches, one tunable each
 pub struct CombatTuning {
     pub source: ClipSource,
+    /// Shake, kick, cues and rumble of a landed hit ([`sf_combat::feel::ENABLED`]); its numbers are [`Self::feel`].
     pub hit_feel: bool,
+    /// The hit feel table's built-in values (`combat.feel.*`), under its rows.
+    pub feel: sf_combat::FeelTuning,
     pub windows: mw_combat::windows::WindowParams,
     pub accent: mw_combat::accent::AccentParams,
     /// Morrowind poise (C3a-mw): pool formula and the framework's poise numbers.
@@ -259,6 +262,7 @@ impl Default for CombatTuning {
         Self {
             source: ClipSource::default(),
             hit_feel: sf_combat_bevy::HitFeelSettings::default().enabled,
+            feel: sf_combat::FeelTuning::default(),
             windows: mw_combat::windows::WindowParams::default(),
             accent: mw_combat::accent::AccentParams::default(),
             poise: mw_combat::poise::PoiseParams::default(),
@@ -299,6 +303,7 @@ impl CombatTuning {
     /// [`Self::windows`] and [`Self::accent`] from `read` (the tunables store's live values).
     pub fn read_tunables(&mut self, read: impl Fn(&mw_combat::sf_tunables::Def<f32>) -> f32) {
         self.windows = mw_combat::windows::WindowParams::from_values(&read);
+        self.feel = sf_combat::FeelTuning::from_values(&read);
         self.accent = mw_combat::accent::AccentParams::from_values(&read);
         self.poise = mw_combat::poise::PoiseParams::from_values(&read);
         self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
@@ -343,14 +348,15 @@ pub fn register_tunables(app: &mut App) {
 
 /// Copies the live tunables ([`live_tunables`]) into [`CombatTuning`] when the store changed (and on
 /// the first frame, so the builtin mod's values replace the declared defaults).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)] // system parameters
 pub fn read_tunables(
     tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>,
     mut tuning: ResMut<CombatTuning>,
     rules: Option<ResMut<ModernRules>>,
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
-    npc: Option<ResMut<sf_combat_bevy::npc::NpcTuning>>,
+    (npc, difficulty): (Option<ResMut<sf_combat_bevy::npc::NpcTuning>>, Option<ResMut<sf_combat_bevy::settings::CombatDifficulty>>),
     (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
+    flinch: Option<ResMut<sf_combat_bevy::FlinchFeel>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -375,9 +381,22 @@ pub fn read_tunables(
     next.read_tunables(read);
     let switch = |d: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
     if let Some(mut data) = data {
-        let rate = if switch(&sf_combat::lean::ENABLED) { read(&sf_combat::lean::RATE).to_radians() } else { 0.0 };
-        if data.lean_rate.to_bits() != rate.to_bits() {
-            data.lean_rate = rate;
+        let lean = sf_combat::LeanRules {
+            rate: read(&sf_combat::lean::RATE).to_radians(),
+            to_target: switch(&sf_combat::lean::ENABLED),
+            by_view: switch(&sf_combat::lean::VIEW_PITCH),
+        };
+        if data.lean != lean {
+            data.lean = lean;
+        }
+    }
+    if let Some(mut flinch) = flinch {
+        flinch.set_if_neq(sf_combat_bevy::FlinchFeel(sf_combat::FlinchTuning::from_values(switch(&sf_combat::flinch::ENABLED), read)));
+    }
+    if let Some(mut difficulty) = difficulty {
+        let on = switch(&sf_combat::difficulty::EARLY_BUFFER);
+        if difficulty.early_buffer != on {
+            difficulty.early_buffer = on;
         }
     }
     if let Some(mut lock) = lock {
@@ -389,6 +408,7 @@ pub fn read_tunables(
         to.soft.window = read(&sf_combat::aim::WINDOW_S);
         lock.set_if_neq(to);
     }
+    next.hit_feel = switch(&sf_combat::feel::ENABLED);
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
     next.ranged = switch(&mw_combat::ranged::ENABLED);
@@ -455,7 +475,7 @@ pub fn retune_sheet(
     *player = next;
 }
 
-/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings`, its accent params into the avatar
+/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings` and its numbers into the hit feel table, its accent params into the avatar
 /// slots (the accents read them each tick) and its poise numbers into the movesets (`crate::poise`).
 #[allow(clippy::needless_pass_by_value)]
 pub fn follow_tuning(
@@ -470,10 +490,13 @@ pub fn follow_tuning(
     {
         tiers.0 = tuning.load_tiers;
     }
-    if let Some(mut data) = data
-        && data.movesets.poise != tuning.poise.tuning()
-    {
-        data.movesets.poise = tuning.poise.tuning();
+    if let Some(mut data) = data {
+        if data.movesets.poise != tuning.poise.tuning() {
+            data.movesets.poise = tuning.poise.tuning();
+        }
+        if data.movesets.feel.tuning != tuning.feel {
+            data.movesets.feel.tuning = tuning.feel;
+        }
     }
     if feel.enabled != tuning.hit_feel {
         feel.enabled = tuning.hit_feel;
@@ -783,7 +806,7 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
 
 /// Frame rate, before the fixed loop: the followed body's commands face the view while its camera
 /// is in first person (`Command::face_view`: attacks square up to the view and soft-aim around
-/// it, no hard lock-on; camera.md "First person"), and while it walks and stands too with the new
+/// it, no hard lock-on; camera.md "First person"; `Command::swing_pitch`: up and down too), and while it walks and stands too with the new
 /// eye on (`camera.fp.rig`; `Command::turn_with_view`, first-person-eye.md FE2). The view choice
 /// reaches gameplay only as these input bits, as the look does through `Command::view`.
 pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
@@ -791,6 +814,7 @@ pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut P
         if let Ok(mut input) = players.get_mut(cam.follow) {
             let first_person = cam.view() == ViewChoice::FirstPerson;
             input.sampler.set_face_view(first_person);
+            input.sampler.set_swing_by_view(first_person);
             input.sampler.set_turn_with_view(first_person && cam.params.eye.is_some());
             view.set_if_neq(PlayerView { first_person });
         }

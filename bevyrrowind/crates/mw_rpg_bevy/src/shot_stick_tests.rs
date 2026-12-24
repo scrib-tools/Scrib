@@ -32,7 +32,7 @@ use sf_world_bevy::{
 use tes3::esp::{Weapon, WeaponData, WeaponType};
 
 use super::*;
-use crate::breakable::CameOut;
+use crate::breakable::{CameOut, SpillHost};
 use crate::dialogue::Rpg;
 use crate::inventory::{TakeKind, TakeRequest};
 use crate::shot::{ShotsInFlight, land};
@@ -245,6 +245,11 @@ impl Field {
 
     /// A dart flying along `dir` ends at [`here`] on a wall that faces -Z, `more` changed of what is told of it.
     fn ends(&mut self, dir: Vec3, more: impl FnOnce(&mut Spent, &mut Ended)) {
+        self.ends_as(&RecordId::new(DART), dir, more);
+    }
+
+    /// [`Self::ends`] of a piece of `ammo`.
+    fn ends_as(&mut self, ammo: &RecordId, dir: Vec3, more: impl FnOnce(&mut Spent, &mut Ended)) {
         let mut spent = Spent { impact: impacts(), radius: RADIUS, piece: Some(worn(3)) };
         let mut ended = Ended {
             id: ProjectileId(0),
@@ -259,7 +264,8 @@ impl Field {
             on_mover: false,
         };
         more(&mut spent, &mut ended);
-        self.app.world_mut().run_system_once(move |mut s: Stopping| s.stop(&RecordId::new(DART), spent.clone(), &ended)).unwrap();
+        let ammo = ammo.clone();
+        self.app.world_mut().run_system_once(move |mut s: Stopping| s.stop(&ammo, spent.clone(), &ended)).unwrap();
     }
 
     fn waiting(&self) -> usize {
@@ -343,6 +349,58 @@ fn over_the_cap_the_first_goes_but_never_one_on_its_way() {
         field.settle();
         assert_eq!((field.lying().len(), field.all_drawn()), (left, left), "at most {max}");
     }
+}
+
+/// Three the player would miss, each for another reason: the content knows it by name, it has a property of its own, it was made in play.
+fn three_missed(field: &mut Field) -> Vec<PlacementId> {
+    let named = SpillHost { named: |_, item| item.as_str() == DART, ..SpillHost::default() };
+    field.app.world_mut().insert_resource(named);
+    field.ends(Vec3::Z, |_, _| {});
+    field.settle();
+    field.app.world_mut().remove_resource::<SpillHost>();
+    field.ends(Vec3::Z, |s, _| s.piece.as_mut().unwrap().extra.set("made.engraving", AttrValue::Int(1)));
+    let data = WeaponData { weapon_type: WeaponType::Arrow, ..Default::default() };
+    let made = Weapon { name: "Zorp Dart".into(), mesh: "zing.nif".into(), data, ..Default::default() };
+    let made = crate::created::get_or_create(field.app.world_mut(), "WEAP", "dart", &made).expect("a dart is made");
+    field.ends_as(&made, Vec3::Z, |_, _| {});
+    field.settle();
+    let world = field.app.world_mut();
+    world.query::<&Drawn>().iter(world).map(|d| d.0).filter(|id| *id != POST).collect()
+}
+
+/// Where no ordinary shot may lie they do, and they push none out.
+#[test]
+fn a_piece_the_player_would_miss_does_not_count_for_the_cap() {
+    let mut field = Field::new(true);
+    field.app.world_mut().resource_mut::<StickSettings>().max = 0;
+    let kept = three_missed(&mut field);
+    assert_eq!((kept.len(), field.lying().len()), (3, 0), "all three lie, none has a number");
+    for (max, ordinary) in [(0, 0), (1, 1), (1, 1)] {
+        field.app.world_mut().resource_mut::<StickSettings>().max = max;
+        field.ends(Vec3::Z, |_, _| {});
+        field.settle();
+        assert_eq!((field.lying().len(), field.all_drawn()), (ordinary, 3 + ordinary), "at most {max}");
+        assert!(kept.iter().all(|id| field.drawn(*id) == 1));
+    }
+}
+
+/// The clearing long after takes the ordinary shot beside them, not them.
+#[test]
+fn a_piece_the_player_would_miss_is_not_cleared() {
+    let mut field = Field::new(true);
+    let kept = three_missed(&mut field);
+    field.ends(Vec3::Z, |_, _| {});
+    field.settle();
+    let ordinary = field.lying();
+    assert_eq!((kept.len(), ordinary.len()), (3, 1));
+    let world = field.app.world();
+    let partition = world.resource::<Streaming>().partition(&ws());
+    let cell = partition.cell_of(here());
+    let reset = world.resource::<OverlayReset>().for_cell(&ws(), cell);
+    let mut overlay = world.resource::<WorldOverlay>().0.write().unwrap();
+    let cleared = overlay.reconcile(&ws(), partition, cell, &[], u64::MAX, |_, d| reset.window(d));
+    assert_eq!(cleared, ordinary);
+    assert!(kept.iter().all(|id| overlay.placed(*id).is_some() && overlay.state(*id, SMALL_STATE_OWNER).is_some()));
 }
 
 /// It waits while its model is read; another place or a load ends the wait.

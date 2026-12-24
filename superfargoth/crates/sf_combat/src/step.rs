@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, Forced, Mode, MovesetKey, Push, RATE_ONE, RuleKey, SlotKey, TICK_HZ, TagId, Tick};
 use sf_anim::{JointTracks, SocketTrack};
@@ -146,11 +146,12 @@ fn bent(ctx: &CombatCtx<'_>, u: &Unit<'_>, point: Vec3, lean: f32) -> Vec3 {
     ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean).map_or(point, |l| l.bend(point, lean, hurt.top.y + hurt.radius))
 }
 
-/// Item 4b: every fighter's lean ([`crate::lean`]) toward its lock-on target, else the swing's soft-aim one.
+/// Item 4b: every fighter's lean ([`crate::lean`]) where its command points the swing, else toward its lock-on target, else
+/// the swing's soft-aim one.
 fn lean(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]) {
     #[allow(clippy::cast_precision_loss)]
-    let step = ctx.lean_rate / TICK_HZ as f32;
-    if step <= 0.0 {
+    let step = ctx.lean.rate / TICK_HZ as f32;
+    if step <= 0.0 || !(ctx.lean.to_target || ctx.lean.by_view) {
         for u in units.iter_mut() {
             u.fight.lean = crate::Lean::default();
         }
@@ -163,7 +164,8 @@ fn lean(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]) {
     }
 }
 
-/// The lean unit `ai`'s swing goes to: solved each tick until the first window opens, then held to the end of the last.
+/// The lean unit `ai`'s swing goes to: where its command points it, each tick; else solved each tick until the first window
+/// opens, then held to the end of the last.
 fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
     let u = &units[ai];
     let t1 = u.output.clock.1;
@@ -171,6 +173,12 @@ fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
     let Some(def) = ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean) else { return 0.0 };
     let Some(spec) = ctx.movesets.spec(u.fighter.moveset, u.action.mov) else { return 0.0 };
     if spec.hits.iter().all(|h| t1 > h.end) {
+        return 0.0;
+    }
+    if let Some(pitch) = u.swing_pitch.filter(|_| ctx.lean.by_view) {
+        return def.pointed(pitch);
+    }
+    if !ctx.lean.to_target {
         return 0.0;
     }
     // Committed: held through the windows.
@@ -181,7 +189,8 @@ fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
     chosen.or_else(|| ahead(units, ai, def)).map_or(0.0, |d| solve_lean(ctx, u, spec, def, d))
 }
 
-/// The nearest living body ahead of unit `ai`, within its lean's `seek` and `cone`.
+/// The nearest living body ahead of unit `ai`, within its lean's `seek` and `cone`; one that fights before a bystander,
+/// however near that one is.
 fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Option<&'a Unit<'u>> {
     let u = &units[ai];
     let facing = Quat::from_rotation_y(u.body.yaw) * Vec3::Z;
@@ -191,32 +200,43 @@ fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Optio
         .enumerate()
         .filter(|&(i, d)| i != ai && !d.fighter.dead() && to(d).length() <= def.seek && to(d).dot(facing) >= to(d).length() * def.cone.to_radians().cos())
         .map(|(_, d)| d)
-        .min_by(|a, b| to(a).length_squared().total_cmp(&to(b).length_squared()))
+        .min_by(|a, b| b.fighter.hostile.cmp(&a.fighter.hostile).then(to(a).length_squared().total_cmp(&to(b).length_squared())))
 }
 
 /// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
-/// the trunk's pivot, against `d`'s hurt shape as it stands now. The lunge before the window is taken as done: `d` is no further
-/// away than the blade reaches. Nothing meets it: the lean that comes closest.
+/// the trunk's pivot, against `d`'s hurt shape in the pose it has now, each blade pose where `d` will be by then if it goes on
+/// as it goes now, no nearer than the two bodies let it ([`led`]). The lunge before the window is taken as done: `d` is no further away than the blade reaches. Nothing
+/// meets it: the lean that comes closest.
 fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
     let w = u.fighter.weapon;
-    let mut blades: SmallVec<[(Vec3, Vec3); 32]> = SmallVec::new();
+    // The blade's two ends, and how long from now, s.
+    let mut blades: SmallVec<[(Vec3, Vec3, f32); 32]> = SmallVec::new();
     for row in &spec.hits {
         for k in 0..LEAN_SAMPLES {
             let t = ClockTime(row.start.0 + (row.end.0.saturating_sub(row.start.0)) * k / (LEAN_SAMPLES - 1));
             if let Some((slot, clip_t)) = spec.slot_at(t)
                 && let Some(track) = ctx.sockets.socket(slot)
             {
-                blades.push((track.point(clip_t, w.a), track.point(clip_t, w.b)));
+                let ahead = ClockTime(t.0.saturating_sub(u.output.clock.1.0)).secs();
+                blades.push((track.point(clip_t, w.a), track.point(clip_t, w.b), ahead));
             }
         }
     }
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
-    let reach = blades.iter().map(|(p, q)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
-    let to = d.body.pos - u.body.pos;
-    // `d` in `u`'s root space.
-    let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
-    let at = near.with_y(to.y);
+    let reach = blades.iter().map(|(p, q, _)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
+    #[allow(clippy::cast_precision_loss)]
+    let velocity = Some((d.body.pos - d.body.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    // Bodies meet at their movers' width, not at the slimmer hurt shapes'.
+    let touch = (u.fighter.hurt.radius + d.fighter.hurt.radius) / HurtShape::RADIUS_SCALE;
+    // `d` in `u`'s root space, `ahead` seconds from now.
+    let at = |ahead: f32| {
+        let to = led(d.body.pos - u.body.pos, velocity * ahead, touch);
+        let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
+        near.with_y(to.y)
+    };
+    let blades: SmallVec<[(Vec3, Vec3, Vec3); 32]> = blades.into_iter().map(|(p, q, ahead)| (p, q, at(ahead))).collect();
     let yaw = d.body.yaw - u.body.yaw;
+    // The limbs around `d`'s own feet: the blade comes to them.
     let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
         let mut pose = HurtPose::new();
         hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, d.output.clock.1, &mut pose);
@@ -224,22 +244,44 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
         set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
         let scale = d.fighter.hurt.rig_scale.max(1e-3);
         for (a, b, r) in &mut limbs {
-            (*a, *b, *r) = (at + *a * scale, at + *b * scale, *r * scale);
+            (*a, *b, *r) = (*a * scale, *b * scale, *r * scale);
         }
         limbs
     });
     let gap = |p: Vec3, q: Vec3| match &limbs {
         Some(l) => HurtSet::nearest(l, p, q, w.radius).map_or(f32::INFINITY, |n| n.0),
-        None => d.fighter.hurt.gap(at, yaw, p, q, w.radius),
+        None => d.fighter.hurt.gap(Vec3::ZERO, yaw, p, q, w.radius),
     };
     let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
-    def.least(w.radius * LEAN_DEPTH, |a| blades.iter().map(|(p, q)| gap(def.bend(*p, a, height), def.bend(*q, a, height))).fold(f32::INFINITY, f32::min))
+    let nearest = |lean: f32| blades.iter().map(|(p, q, at)| gap(def.bend(*p, lean, height) - *at, def.bend(*q, lean, height) - *at)).fold(f32::INFINITY, f32::min);
+    def.least(w.radius * LEAN_DEPTH, nearest)
 }
 
+/// Where a body at `from` (seen from another at the origin) is after it went on by `way`: at `touch` m between the two it is
+/// stopped, and only the part of the way that leads past the other goes on. One that is nearer already comes no nearer.
+fn led(from: Vec3, way: Vec3, touch: f32) -> Vec3 {
+    let (p, v) = (Vec2::new(from.x, from.z), Vec2::new(way.x, way.z));
+    let (dot, speed2) = (p.dot(v), v.length_squared());
+    if dot >= 0.0 || speed2 <= 1e-12 {
+        return from + way;
+    }
+    // The share of the way at which the distance is down to `touch`.
+    let over = p.length_squared() - touch * touch;
+    let root = dot * dot - speed2 * over;
+    let share = if over <= 0.0 { 0.0 } else if root < 0.0 { 1.0 } else { ((-dot - root.sqrt()) / speed2).min(1.0) };
+    let met = from + way * share;
+    let out = Vec3::new(met.x, 0.0, met.z).normalize_or_zero();
+    let left = (way * (1.0 - share)).with_y(0.0);
+    met + left - out * left.dot(out).min(0.0)
+}
+
+/// A body that moved faster than this over the last tick was put there: its next place is not told from it, m/s.
+// tunables: const (tells a teleport from a run, above any body's speed)
+const TELEPORT_MPS: f32 = 30.0;
 /// Blade poses tried per hit window by [`solve_lean`].
 // tunables: const (sampling of a solver, not a feel value)
 const LEAN_SAMPLES: u32 = 9;
-/// How deep a leaned blade has to go into the body, a share of its radius: the target may still move a little.
+/// How deep a blade has to go into the body, upright or leaned, a share of its radius: the target may still move a little.
 // tunables: const (safety margin of a solver)
 const LEAN_DEPTH: f32 = 1.0;
 
@@ -262,8 +304,8 @@ pub struct CombatCtx<'a> {
     pub difficulty: Option<&'a DifficultyRow>,
     /// What struck someone in flight since the last step, in the bodies' frame.
     pub shots: &'a [ShotContact],
-    /// How fast a fighter leans toward a lower or higher target, rad/s ([`crate::lean`]); 0: never.
-    pub lean_rate: f32,
+    /// Whether and how fast fighters lean into their swings ([`crate::lean`]); the default: never.
+    pub lean: crate::LeanRules,
     /// Record each open hit row's blade sub-steps into [`CombatOutput::trails`] (debug drawing).
     pub trace: bool,
 }
@@ -298,6 +340,8 @@ pub struct Unit<'a> {
     /// This tick's `sf_action::step` output.
     pub output: &'a ActionOutput,
     pub body: Body,
+    /// This tick's [`sf_action::Command::swing_pitch`].
+    pub swing_pitch: Option<f32>,
     /// A player character (the difficulty's damage scales, C28).
     pub player: bool,
 }

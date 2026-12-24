@@ -11,7 +11,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   pattern (`sf_action_bevy/src/lib.rs:1-30`). Order per frame: `PreUpdate` input (`bevy_enhanced_input`), `Gather`
   (device edges into `InputSampler`), `FixedUpdate` `Sample` then `Command` (AI, scripts, net write theirs) then
   `Step` then `Move`, then `Interpolate` (blend by `overstep_fraction`, plus the render-correction spring), then cameras.
-- **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer (opt-in early buffer: `CharacterParams.accept_early_ticks` latches a press made that many ticks before `accept` opens, the early-buffer assist, C28b2),
+- **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer (opt-in early buffer: `CharacterParams.accept_early_ticks`, from the player's option or `combat.assist.early_buffer.enabled` latches a press made that many ticks before `accept` opens, the early-buffer assist, C28b2),
   jump buffer and coyote time in ticks, forced landings by impact band; `BodyMemory::fall_height` (`state.rs`, m, not saved) sums each airborne tick's descent, reset on leaving the ground or swimming, and holds the whole fall on the landing tick (game fall damage reads it: `mw_rpg_bevy::fall`); a move whose open `Accept` latches a press it also `Cancel`s into restarts itself, so mashed rolls chain; `ActionOutput::buffering` says what the move latches). Tap/hold buttons (`command.rs` `TapHold`, threshold tunable `move.input.tap_hold_s` 0.30 s) fire the tap on release from neutral but on press while the current move buffers it (dodge during a roll or an attack recovery). Rules: `rule.rs` (`MoveRule` RON compiled
   to a priority-ordered `RuleSet`; `Owner` at `:64`: `Sim`, `Warp`, `Clip`), `BASE_RULES`, `TRAVERSAL_RULES`
   (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`; a hand reaching to a used object comes first: `mw_player_bevy/src/use_gesture.rs`). State is plain
@@ -117,8 +117,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
   first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
-  smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
-  the nearest body within `seek` and `cone`). The blade is
+  smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
+  speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
+  foe before a bystander). With `combat.lean.view_pitch.enabled` a command that
+  points its swing (`Command::swing_pitch`, written in first person only) bends it to the look's pitch instead, followed through the
+  windows, never held; spec combat.md "Blows up and down". `level-sparring` has a target 0.75 m above and one below to try both on. The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). An NPC picks a move from as far as that blade lands on its
   target's limbs (`sf_combat/src/npc.rs` `blade_reach`, less `combat.npc.pick.reach_inset_m`; a tactics row's own `reach` wins). Up and down it goes as far as the blade does (`blade_heights`), at least `combat.npc.pick.height_reach_m`. A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
@@ -132,7 +135,14 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (`mw_player_bevy/src/combat.rs` `load_sheet`, `windows::cook_sheet`). **Step-in** (C4w): a `Step` Clip window (cooked `Min Attack`..`Hit`) closes the root along the facing toward the lock / soft-aim target, to `stop` short, at most `max` (`sf_action/src/step.rs` `step_in`); Morrowind's cook sets `stop` per swing kind where its blade already lands (slash 1.4, thrust 1.7, chop 1.1 m), and a blade that lands from nearer ends it there (`Sense::held_stop`: the measured `blade_reach` less `combat.step.reach_inset_m`, `sf_combat_bevy/src/lock.rs`, BG-455), and `max` 0.4 m, its speed cap (BG-123). **Live retune** (C-G): `combat::CombatTuning` (clip source retimed / raw, hit feel, cook params) re-cooks the sheet in play (`retune_sheet`); the `level-sparring` lab (`mw_exterior_bevy/src/level/sparring_lab.rs`) drives it with K / N and the live `mw.combat.clips.*` tunables. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
   the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
   guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
-  first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).
+  first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only). Its numbers are
+  `CombatTuning::feel`, copied into the table each time they change (`mw_player_bevy/src/combat.rs` `follow_tuning`).
+  **Flinch** (`combat.flinch.enabled`, off; BG-195): an unguarded hit poise holds against (`Tier::Additive`) forces no move; it puts a
+  `Flinching` on whoever was struck (`sf_combat_bevy/src/flinch.rs`, numbers `sf_combat/src/flinch.rs`), weaker in an own swing.
+  `mw_player_bevy/src/flinch.rs` writes its weights into the graph's `flinch.front|back|left|right`: offset poses over everything else,
+  from the chest up. Which clip and which moment of it: the graph file, `Hit1@offset35` (the pose 35 % in, as the change from the
+  first). The first-person arms take the weights from the body; the view tilts (`PlayerCamera::set_tilt`), not `Command.view` nor
+  `CameraPose::aim`. A graph without those poses (creatures) kicks `HitReact`.
   **Without clips**: a weapon's path is a text file of timed points per slot (`sf_combat/src/socket_path.rs`
   `SocketTracks::from_ron`), and `StandardCombat` (`sf_combat_bevy/src/standard.rs`) is the engine's rules as a resource
   (`sf_sample/src/fight.rs` uses both).
@@ -221,7 +231,8 @@ A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supp
 `arm` goes back to the default class. Seen in scene `level-archery`.
 What the world stops (`mw.combat.ranged.stick.enabled`, on, but nothing flies while `mw.combat.ranged.enabled` is off): `shot_stick.rs` `stop` asks the record's `impact` what is left (`sf_combat/src/stuck.rs`), `stick` (runs
 only with a queue) waits for the model's front bound, then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
-asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning.
+asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning. A piece the
+player would miss (`breakable.rs` `missed`, as for a broken container's spill) gets neither that number nor the reset stamp: nothing clears it.
 The arrow drawn in the air is handed over: `HeldLooks` (`flight_look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
 the item's pose, and drops it on the first tick with the item's `ItemPivot`, at the latest after `mw.combat.ranged.stick.handoff_s` (2 s).
 

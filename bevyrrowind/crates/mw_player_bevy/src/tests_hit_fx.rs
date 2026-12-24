@@ -3,6 +3,7 @@
 
 use bevy_app::Last;
 use mw_boot_bevy::hot_reload::LiveRecords;
+use sf_console_bevy::sf_tunables_bevy::{SetBy, Tunables};
 use sf_combat::feel::{FLESH, HEAVY, LIGHT, MEDIUM, UNARMED};
 use sf_combat::{GuardResult, HitFeelTable, Tier};
 use sf_audio_bevy::PlaySound;
@@ -48,7 +49,7 @@ fn records(text: &str) -> Arc<RecordDb> {
 }
 
 /// The armed player, its sword drawn, and an NPC fighter before it.
-fn fight() -> (App, Entity, Entity) {
+pub(crate) fn fight() -> (App, Entity, Entity) {
     let (mut app, player) = armed_with(|app| {
         hit_feel::add(app, Some(records("[]")));
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
@@ -94,6 +95,44 @@ fn feel_row_picks_the_effect() {
     assert!(!app.world().resource::<HitFeelSettings>().enabled);
     let two = asked(&mut app);
     assert_eq!((hits.len(), two.len(), two[0].effect.as_str()), (2, 1, "hit_metal"), "hit feel off hides no effect");
+}
+
+/// Sets a tunable as a mod or the console does.
+pub(crate) fn set(app: &mut App, name: &str, value: sf_console_bevy::sf_tunables_bevy::Value) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.id(name).unwrap_or_else(|| panic!("{name} is registered"));
+    t.set_by(id, value, SetBy::Console).unwrap();
+}
+
+/// BG-415: the declared numbers and the switch of the hit feel reach the fight, and stay when the rows are read again.
+#[test]
+fn hit_feel_overrides_reach_the_cue() {
+    use sf_console_bevy::sf_tunables_bevy::Value;
+    #[derive(Resource, Default)]
+    struct Cues(Vec<HitFeelCue>);
+    let (mut app, _, npc) = fight();
+    app.init_resource::<Cues>().add_systems(Last, |mut m: MessageReader<HitFeelCue>, mut out: ResMut<Cues>| out.0.extend(m.read()));
+    let hit = HitLanded { feel: MEDIUM, tier: Tier::Small, ..strike(&mut app, npc, 1, 6)[0].1 };
+    let felt = |app: &mut App| {
+        app.world_mut().resource_mut::<Cues>().0.clear();
+        blow(app, hit, GuardResult::Unguarded);
+        std::mem::take(&mut app.world_mut().resource_mut::<Cues>().0)
+    };
+    let shipped = felt(&mut app)[0].feel;
+    assert_eq!(shipped, app.world().resource::<CombatData>().movesets.feel.feel(MEDIUM, Tier::Small, FLESH));
+    assert!((shipped.trauma_attacker - 0.10).abs() < 1e-6 && (shipped.stop_s - 0.045).abs() < 1e-6, "no shipped value changed: {shipped:?}");
+    set(&mut app, "combat.feel.trauma.small", Value::Float(0.5));
+    set(&mut app, "combat.feel.stop.small", Value::Float(0.2));
+    frames(&mut app, 2);
+    let over = felt(&mut app)[0].feel;
+    assert!((over.trauma_attacker - 0.5).abs() < 1e-6 && (over.stop_s - 0.2).abs() < 1e-6, "{over:?}");
+    // The rows are read again (a saved file).
+    app.insert_resource(LiveRecords(records("[]")));
+    frames(&mut app, 2);
+    assert_eq!(felt(&mut app)[0].feel, over, "the override survives a reload");
+    set(&mut app, "combat.feel.enabled", Value::Bool(false));
+    frames(&mut app, 2);
+    assert!(felt(&mut app).is_empty(), "switched off by its tunable");
 }
 
 /// The weapon the defender holds, by its type; bare hands: the body.
