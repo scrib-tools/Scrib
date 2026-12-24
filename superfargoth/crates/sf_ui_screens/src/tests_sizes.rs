@@ -37,7 +37,6 @@ const KNOWN: &[Known] = &[
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
 ];
 
 /// The faults left on the smallest screen.
@@ -48,7 +47,6 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("sheet", "sf-sheet-detail", 75, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
     ("wear", "sf-carry-money", 125, Everyday), // the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-money", 125, Long), // the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-weight", 150, Everyday), // as the money

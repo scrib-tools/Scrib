@@ -6120,6 +6120,8 @@ dependencies = [
  "sf_nav_recast",
  "sf_physics",
  "sf_physics_bevy",
+ "sf_playtest",
+ "sf_playtest_bevy",
  "sf_records",
  "sf_screen_edges_bevy",
  "sf_script",
