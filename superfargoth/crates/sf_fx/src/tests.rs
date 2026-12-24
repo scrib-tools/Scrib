@@ -52,7 +52,8 @@ fn example_reads() {
     let short = r#"[
         define(kind: "sf.fx.effect", id: "made_up_dust", value: (emitters: [
             (spawn: Rate(20), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))]),
-            (spawn: PerMetre(3.5), shape: Box(half: (1, 2, 3)), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))], texture: "fx/puff.png"),
+            (spawn: PerMetre(3.5), shape: Box(half: (1, 2, 3)), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))], texture: "fx/puff.png",
+             erode: (cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2), core: (1, 0.8, 0.3), cover: 0.4),
         ])),
         patch(kind: "sf.fx.effect", id: "ember_puff", set: { "max_distance_m": 25.0 }),
     ]"#;
@@ -62,6 +63,10 @@ fn example_reads() {
     let dust = library.get(&RecordId::new("made_up_dust")).unwrap();
     assert_eq!((dust.emitters[0].light, dust.emitters[0].shape, dust.emitters[0].most()), (Light::Lit, Shape::Point, 40));
     assert_eq!((dust.emitters[1].shape, dust.emitters[1].texture.as_deref()), (Shape::Box { half: [1.0, 2.0, 3.0] }, Some("fx/puff.png")));
+    let said = |e: &EmitterDef| (e.erode, e.core, e.cover);
+    assert_eq!(said(&dust.emitters[0]), (None, None, None));
+    assert_eq!(said(&dust.emitters[1]), (Some(Erode { cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2 }), Some([1.0, 0.8, 0.3]), Some(0.4)));
+    assert_eq!(dust.check(), Ok(()));
     assert!(!dust.ends());
     assert_eq!(library.get(&RecordId::new("ember_puff")).unwrap().max_distance_m, 25.0);
 }
@@ -92,6 +97,22 @@ fn bad_values_are_refused() {
     refused(&|d| d.emitters[0].shape = Shape::Landing { half_m: -1.0, on: On::Ground, angle_deg: 0.0 }, "half_m");
     refused(&|d| d.emitters[0].shape = Shape::Landing { half_m: 1.0, on: On::Edge, angle_deg: 200.0 }, "180");
     refused(&|d| d.emitters[0].light = Light::Glow { nits: -5.0, on_screen: 0.0 }, "nits");
+    let erode = Erode { cell_m: 0.1, rise_m_s: 1.0, bend: 0.2, feather: 0.1 };
+    for (bad, says) in [
+        (Erode { cell_m: 0.0, ..erode }, "erode cell_m"),
+        (Erode { cell_m: -0.1, ..erode }, "erode cell_m"),
+        (Erode { cell_m: f32::NAN, ..erode }, "erode cell_m"),
+        (Erode { rise_m_s: -1.0, ..erode }, "erode rise_m_s"),
+        (Erode { bend: f32::INFINITY, ..erode }, "erode bend"),
+        (Erode { feather: f32::NAN, ..erode }, "erode feather"),
+    ] {
+        refused(&|d| d.emitters[0].erode = Some(bad), says);
+    }
+    refused(&|d| d.emitters[0].core = Some([1.0, -0.1, 0.0]), "core");
+    refused(&|d| d.emitters[0].core = Some([1.0, f32::NAN, 0.0]), "core");
+    for bad in [-0.1, 1.1, f32::NAN] {
+        refused(&|d| d.emitters[0].cover = Some(bad), "cover");
+    }
     // Smoke rises.
     let mut up = example();
     up.emitters[0].gravity = -0.2;

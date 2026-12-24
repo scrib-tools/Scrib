@@ -86,6 +86,16 @@ pub struct EmitterDef {
     /// Metres before a wall or the ground over which its card fades, instead of being cut by it; 0: it is cut.
     #[serde(default)]
     pub soft_m: f32,
+    /// Moving noise bends its card and eats it away as its opacity falls: `color`'s opacity then says how much of the card is left,
+    /// not how see-through it is.
+    #[serde(default)]
+    pub erode: Option<Erode>,
+    /// Linear RGB where the card is thick (its middle, where nothing is eaten); `color` stays its edge's.
+    #[serde(default)]
+    pub core: Option<[f32; 3]>,
+    /// How much it covers what is behind it, whatever `blend` says: 0 adds its light, 1 lies over it, between them it does both.
+    #[serde(default)]
+    pub cover: Option<f32>,
     /// The most particles alive at once.
     #[serde(default = "default_capacity")]
     pub capacity: u32,
@@ -175,6 +185,23 @@ pub enum Light {
         #[serde(default)]
         on_screen: f32,
     },
+}
+
+/// Noise on a card ([`EmitterDef::erode`]), another for each particle; sizes grow with what asked for it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Erode {
+    /// How wide its coarse blobs are, metres; finer ones of half the size lie in them.
+    pub cell_m: f32,
+    /// How fast they run to the card's top, m/s.
+    #[serde(default)]
+    pub rise_m_s: f32,
+    /// How far they push the card's picture aside at its top, in widths of the card; less further down, not at all at its foot.
+    #[serde(default)]
+    pub bend: f32,
+    /// How soft the eaten edge is: the share of its thickness over which the card comes up from nothing.
+    #[serde(default)]
+    pub feather: f32,
 }
 
 /// Which way a card is turned.
@@ -282,6 +309,12 @@ impl EmitterDef {
             at_least_0("light nits", nits);
             at_least_0("light on_screen", on_screen);
         }
+        if let Some(Erode { rise_m_s, bend, feather, .. }) = self.erode {
+            for (name, v) in [("erode rise_m_s", rise_m_s), ("erode bend", bend), ("erode feather", feather)] {
+                at_least_0(name, v);
+            }
+        }
+        self.core.iter().flatten().for_each(|v| at_least_0("core", *v));
         self.size_m.iter().for_each(|(_, v)| at_least_0("size_m", *v));
         self.color.iter().flat_map(|(_, c)| c).for_each(|v| at_least_0("color", *v));
         match self.spawn {
@@ -327,6 +360,14 @@ impl EmitterDef {
             if !times.iter().all(|t| (0.0..=1.0).contains(t)) || !times.is_sorted() {
                 wrong.push(format!("{name}: its times must rise from 0 to 1"));
             }
+        }
+        if let Some(Erode { cell_m, .. }) = self.erode
+            && !(cell_m.is_finite() && cell_m > 0.0)
+        {
+            wrong.push(format!("erode cell_m {cell_m} must be above 0"));
+        }
+        if let Some(cover) = self.cover.filter(|v| !(0.0..=1.0).contains(v)) {
+            wrong.push(format!("cover {cover} must be 0 to 1"));
         }
         if self.capacity == 0 || self.capacity > MAX_CAPACITY {
             wrong.push(format!("capacity {} must be 1 to {MAX_CAPACITY}", self.capacity));

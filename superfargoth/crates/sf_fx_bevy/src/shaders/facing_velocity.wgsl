@@ -6,5 +6,3 @@
     axis_x = normalize(cross(axis_y, axis_z));
     axis_y = cross(axis_z, axis_x);
     size = vec3(thin, max(thin, particle.size + length(across) * particle.f32x4_1.w), 1.0);
-    // A streak is thin: one look at the fog, at its middle.
-    color = vec4(fx_fogged(color.rgb, particle_fog_point(particle.f32x4_0, transform_position_simulation_to_clip(position), far)), color.a);

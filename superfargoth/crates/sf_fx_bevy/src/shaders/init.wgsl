@@ -55,4 +55,5 @@ LANDING
     particle.f32x4_0 = vec4(0.0);
     particle.f32x4_1 = vec4(0.0);
     particle.f32x2_0 = vec2(0.0);
+WORDS
 }

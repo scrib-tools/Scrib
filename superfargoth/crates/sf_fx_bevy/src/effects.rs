@@ -34,6 +34,9 @@ pub(crate) struct Variant {
     pub textured: bool,
     /// Fades before what is solid: it reads the scene's depth ([`sf_render_order_bevy::SceneDepth`]).
     pub soft: bool,
+    /// Says `erode`, `core` or `cover`: one shader draws all three, so files that mix them need no more of them. Always premultiplied,
+    /// `blend` is then only the `cover` it stands for.
+    pub rich: bool,
     /// Born where falling things land: it reads their map ([`sf_render_order_bevy::Landing`]).
     pub lands: bool,
     pub capacity: u32,
@@ -43,7 +46,9 @@ pub(crate) struct Variant {
 
 impl Variant {
     pub(crate) fn of(def: &EmitterDef) -> Self {
-        Self { blend: def.blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, lands: def.shape.lands(), capacity: class(def.capacity), shared: false }
+        let rich = def.erode.is_some() || def.core.is_some() || def.cover.is_some();
+        let blend = if rich { Blend::Blend } else { def.blend };
+        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, lands: def.shape.lands(), capacity: class(def.capacity), shared: false }
     }
 
     /// For emitters like `def` that share it, `particles` in all.
@@ -51,23 +56,29 @@ impl Variant {
         Self { capacity: class(particles), shared: true, ..Self::of(def) }
     }
 
-    /// Every one there can be that is not shared and needs no map of where things land.
+    /// Every one there can be that is not shared, needs no map of where things land and says no word of the richer cards ([`Self::more`]).
     #[cfg(test)]
     pub(crate) fn all() -> impl Iterator<Item = Self> {
         [Blend::Blend, Blend::Add].into_iter().flat_map(|blend| {
             [Facing::Camera, Facing::Velocity].into_iter().flat_map(move |facing| {
                 [(false, false), (true, false), (false, true), (true, true)]
                     .into_iter()
-                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, lands: false, capacity, shared: false }))
+                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, lands: false, capacity, shared: false }))
             })
         })
+    }
+
+    /// The shaders on top of [`Self::all`], each in the smallest size.
+    #[cfg(test)]
+    pub(crate) fn more() -> impl Iterator<Item = Self> {
+        Self::all().filter(|v| v.blend == Blend::Blend && v.capacity == CLASSES[0]).map(|v| Self { rich: true, ..v })
     }
 
     /// Cards simulated from their anchor. Alone on screen or not: one that waits unseen still empties. A shared one that is hidden
     /// stands still.
     pub(crate) fn asset(self) -> EffectAsset {
         let mut module = Module::default();
-        for (name, v) in Numbers::default().slots() {
+        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), ..Numbers::default() }).slots() {
             module.add_property(name, v.into());
         }
         if self.lands {
@@ -91,14 +102,19 @@ impl Variant {
             module.add_texture_slot("landing", SlotDimension::D2);
             1 + usize::from(self.textured) + usize::from(self.soft)
         });
-        let look = Look { add: self.blend == Blend::Add, streak: self.facing == Facing::Velocity, textured: self.textured, soft: self.soft };
+        let look = Look { add: self.blend == Blend::Add, streak: self.facing == Facing::Velocity, textured: self.textured, soft: self.soft, rich: self.rich };
+        let alpha = match (self.rich, look.add) {
+            (true, _) => AlphaMode::Premultiply,
+            (_, true) => AlphaMode::Add,
+            _ => AlphaMode::Blend,
+        };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.lands { " lands" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, if self.lands { " lands" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
-            .with_alpha_mode(if look.add { AlphaMode::Add } else { AlphaMode::Blend })
-            .init(Motion { init: true, shared: self.shared, landing })
-            .update(Motion { init: false, shared: self.shared, landing })
+            .with_alpha_mode(alpha)
+            .init(Motion { init: true, shared: self.shared, rich: self.rich, landing })
+            .update(Motion { init: false, shared: self.shared, rich: self.rich, landing })
             .render(look)
     }
 
@@ -124,11 +140,19 @@ const ATTRIBUTES: &[Attribute] = &[
     Attribute::F32X2_1,
 ];
 
+/// What a rich card carries on top: [`Rich::erode`]; the core's colour; cover, its noise's seed, whether there is a core.
+const RICH: &[Attribute] = &[Attribute::F32X4_3, Attribute::F32X3_0, Attribute::F32X3_1];
+
+fn attributes(rich: bool) -> Cow<'static, [Attribute]> {
+    if rich { [ATTRIBUTES, RICH].concat().into() } else { Cow::Borrowed(ATTRIBUTES) }
+}
+
 /// How particles are born, and how they move.
 #[derive(Clone, Copy, Debug, Reflect)]
 struct Motion {
     init: bool,
     shared: bool,
+    rich: bool,
     /// The texture slot of the map of where things land, for what is born there.
     landing: Option<usize>,
 }
@@ -139,7 +163,7 @@ impl Modifier for Motion {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        Cow::Borrowed(ATTRIBUTES)
+        attributes(self.rich)
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -167,7 +191,12 @@ impl Modifier for Motion {
             }
             _ => String::new(),
         };
-        to.main_code += &main.replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
+        let words = match (self.rich, self.init) {
+            (false, _) => "",
+            (true, true) => include_str!("shaders/rich_init.wgsl"),
+            (true, false) => include_str!("shaders/rich_update.wgsl"),
+        };
+        to.main_code += &main.replace("WORDS\n", words).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
         Ok(())
     }
 }
@@ -189,6 +218,7 @@ struct Look {
     streak: bool,
     textured: bool,
     soft: bool,
+    rich: bool,
 }
 
 impl Modifier for Look {
@@ -209,7 +239,7 @@ impl Modifier for Look {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        Cow::Borrowed(ATTRIBUTES)
+        attributes(self.rich)
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -226,16 +256,28 @@ impl RenderModifier for Look {
         to.set_needs_uv();
         to.render_extra += &sf_render_order_bevy::particle_fog_text();
         to.render_extra += if self.add { include_str!("shaders/fogged_add.wgsl") } else { include_str!("shaders/fogged_blend.wgsl") };
-        let facing = if self.streak { include_str!("shaders/facing_velocity.wgsl") } else { include_str!("shaders/facing_camera.wgsl") };
+        let facing = match (self.streak, self.rich) {
+            (false, _) => include_str!("shaders/facing_camera.wgsl"),
+            (true, true) => include_str!("shaders/facing_velocity.wgsl"),
+            (true, false) => concat!(include_str!("shaders/facing_velocity.wgsl"), include_str!("shaders/streak_fog.wgsl")),
+        };
         to.vertex_code += &include_str!("shaders/vertex.wgsl").replace("FACING", facing);
-        to.fragment_code += if self.textured { include_str!("shaders/fragment_texture.wgsl") } else { include_str!("shaders/fragment_round.wgsl") };
-        if !self.streak || self.soft {
+        if self.rich {
+            to.render_extra += include_str!("shaders/rich_lib.wgsl");
+            let picture = if self.textured { "textureSample(material_texture_1, material_sampler_1, uv)" } else { "vec4(1.0, 1.0, 1.0, max(1.0 - dot(uv * 2.0 - 1.0, uv * 2.0 - 1.0), 0.0))" };
+            to.fragment_code += &include_str!("shaders/fragment_rich.wgsl").replace("PICTURE", picture);
+        } else {
+            to.fragment_code += if self.textured { include_str!("shaders/fragment_texture.wgsl") } else { include_str!("shaders/fragment_round.wgsl") };
+        }
+        if !self.streak || self.soft || self.rich {
             to.set_needs_particle_fragment();
         }
         if self.soft {
             to.fragment_code += &include_str!("shaders/fragment_soft.wgsl").replace("DEPTH_SLOT", if self.textured { "2" } else { "1" });
         }
-        if !self.streak {
+        if self.rich {
+            to.fragment_code += include_str!("shaders/fragment_rich_fog.wgsl");
+        } else if !self.streak {
             to.fragment_code += include_str!("shaders/fragment_fog.wgsl");
         }
         Ok(())
@@ -277,12 +319,35 @@ pub(crate) struct Numbers {
     pub aim: Vec4,
     /// The emitter's own steady pull, m/s², in its axes; 1: its particles go with it.
     pub pull: Vec4,
-    /// Seconds a card grows, and shrinks; metres over which it fades before what is solid.
+    /// Seconds a card grows, and shrinks; metres over which it fades before what is solid; 1: it has a core.
     pub card: Vec4,
     /// How far a card is turned at birth from, to, radians; how fast it turns on, radians a second.
     pub angle: Vec4,
     /// [`sf_render_order_bevy::TranslucentFog::params`].
     pub fog: Vec4,
+    /// Of a [`Variant::rich`] card.
+    pub rich: Option<Rich>,
+}
+
+/// `erode`, `core` and `cover` as properties.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rich {
+    /// Blobs in metres (0: none), their speed, bend, feather.
+    pub erode: Vec4,
+    /// The core's colour, and the cover.
+    pub core: Vec4,
+}
+
+impl Rich {
+    fn of(def: &EmitterDef, size: f32) -> Self {
+        let erode = def.erode.map_or(Vec4::ZERO, |e| Vec4::new(e.cell_m * size, e.rise_m_s * size, e.bend, e.feather));
+        let cover = def.cover.unwrap_or(if def.blend == Blend::Add { 0.0 } else { 1.0 });
+        Self { erode, core: Vec3::from_array(def.core.unwrap_or_default()).extend(cover) }
+    }
+
+    fn slots(&self) -> [(&'static str, Vec4); 2] {
+        [("erode", self.erode), ("core", self.core)]
+    }
 }
 
 /// `keys` with its last one repeated to fill the slots.
@@ -334,8 +399,9 @@ impl Numbers {
             color: colors.map(|(_, c)| Vec4::from_array(c) * tint.extend(1.0)),
             aim,
             pull: (Vec3::from_array(def.pull) * size).extend(f32::from(u8::from(def.clings))),
-            card: Vec4::new(def.grow_s, def.fade_s, def.soft_m * size, 0.0),
+            card: Vec4::new(def.grow_s, def.fade_s, def.soft_m * size, f32::from(u8::from(def.core.is_some()))),
             angle: Vec4::new(def.start_deg.0, def.start_deg.1, def.spin_deg_s, 0.0) * DEGREE,
+            rich: Variant::of(def).rich.then(|| Rich::of(def, size)).map(|r| Rich { core: r.core * tint.extend(1.0), ..r }),
             ..Self::default()
         }
     }
@@ -343,10 +409,11 @@ impl Numbers {
     /// Under this light (radiance before exposure).
     pub(crate) fn lit(mut self, light: Vec3) -> Self {
         self.color = self.color.map(|c| c * light.extend(1.0));
+        self.rich = self.rich.map(|r| Rich { core: r.core * light.extend(1.0), ..r });
         self
     }
 
-    fn slots(&self) -> [(&'static str, Vec4); 24] {
+    fn slots(&self) -> impl Iterator<Item = (&'static str, Vec4)> + use<> {
         let [color_0, color_1, color_2, color_3, color_4, color_5, color_6, color_7] = self.color;
         [
             ("last", self.last.extend(0.0)),
@@ -374,6 +441,8 @@ impl Numbers {
             ("color_7", color_7),
             ("fog", self.fog),
         ]
+        .into_iter()
+        .chain(self.rich.map(|r| r.slots()).into_iter().flatten())
     }
 
     pub(crate) fn properties(&self) -> EffectProperties {
@@ -407,7 +476,7 @@ impl Lands {
 
     /// `numbers` and these as the properties of a new instance.
     pub(crate) fn properties(&self, numbers: &Numbers) -> EffectProperties {
-        EffectProperties::default().with_properties(numbers.slots().into_iter().chain(self.slots()).map(|(name, v)| (name.to_owned(), v.into())))
+        EffectProperties::default().with_properties(numbers.slots().chain(self.slots()).map(|(name, v)| (name.to_owned(), v.into())))
     }
 
     pub(crate) fn write(&self, mut to: bevy_ecs::change_detection::Mut<EffectProperties>) {
@@ -440,7 +509,7 @@ impl Seats {
 
     /// `numbers` and these as the properties of a new instance.
     pub(crate) fn properties(&self, numbers: &Numbers) -> EffectProperties {
-        let all = numbers.slots().into_iter().map(|(name, v)| (name.to_owned(), v)).chain(self.slots());
+        let all = numbers.slots().map(|(name, v)| (name.to_owned(), v)).chain(self.slots());
         EffectProperties::default().with_properties(all.map(|(name, v)| (name, v.into())))
     }
 

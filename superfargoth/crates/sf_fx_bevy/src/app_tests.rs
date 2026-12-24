@@ -94,6 +94,9 @@ fn card(spawn: Spawn, color: [f32; 4], life: f32) -> EmitterDef {
         stretch_s: 0.0,
         soft_m: 0.0,
         texture: None,
+        erode: None,
+        core: None,
+        cover: None,
         capacity: 64,
         inherit_tint: true,
         inherit_size: true,
@@ -223,10 +226,17 @@ impl Stage {
 
     /// The picture now; time stands still while it is fetched.
     fn shoot(&mut self) -> Shot {
+        let bytes = self.fetch(self.target.clone());
+        let stride = bytes.len() / SIZE.y as usize;
+        Shot(bytes.chunks_exact(stride).flat_map(|row| row.as_chunks::<4>().0[..SIZE.x as usize].to_vec()).collect())
+    }
+
+    /// What is in `picture` now.
+    fn fetch(&mut self, picture: Handle<Image>) -> Vec<u8> {
         let got: Arc<Mutex<Vec<u8>>> = Arc::default();
         self.app.world_mut().resource_mut::<Time<Virtual>>().pause();
         let sink = got.clone();
-        let reader = self.app.world_mut().spawn(Readback::texture(self.target.clone())).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
+        let reader = self.app.world_mut().spawn(Readback::texture(picture)).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
         for _ in 0..200 {
             self.app.update();
             if !got.lock().unwrap().is_empty() {
@@ -236,9 +246,7 @@ impl Stage {
         }
         self.app.world_mut().despawn(reader);
         self.app.world_mut().resource_mut::<Time<Virtual>>().unpause();
-        let bytes = got.lock().unwrap().clone();
-        let stride = bytes.len() / SIZE.y as usize;
-        Shot(bytes.chunks_exact(stride).flat_map(|row| row.as_chunks::<4>().0[..SIZE.x as usize].to_vec()).collect())
+        got.lock().unwrap().clone()
     }
 }
 
@@ -502,7 +510,7 @@ fn a_soft_card_fades_before_a_wall() {
     for msaa in [Msaa::Off, Msaa::Sample4] {
         let shot = |behind: f64| {
             let soft = |textured: bool| EmitterDef { soft_m: 1.0, texture: textured.then(|| "half.png".to_owned()), ..card(Spawn::Burst(1), GREEN, 100.0) };
-            let mut stage = Stage::new(vec![("hard".into(), card(Spawn::Burst(1), GREEN, 100.0)), ("soft".into(), soft(false)), ("picture".into(), soft(true))]);
+            let mut stage = Stage::new(vec![("hard".into(), card(Spawn::Burst(1), GREEN, 100.0)), ("soft".into(), soft(false)), ("picture".into(), soft(true)), ("rich".into(), EmitterDef { core: Some([0.0, 1.0, 0.0]), ..soft(false) })]);
             let mut views = stage.app.world_mut().query::<&mut Msaa>();
             for mut m in views.iter_mut(stage.app.world_mut()) {
                 *m = msaa;
@@ -511,14 +519,14 @@ fn a_soft_card_fades_before_a_wall() {
             stage.run(3);
             let asks = |stage: &Stage| stage.app.world().resource::<sf_render_order_bevy::SceneDepth>().seen_by.is_some();
             assert!(!asks(&stage), "nothing soft runs yet");
-            for (id, right) in [("hard", -3.0), ("soft", 0.0), ("picture", 3.0)] {
+            for (id, right) in [("hard", -3.0), ("soft", 0.0), ("picture", 3.0), ("rich", 1.5)] {
                 stage.play(id, FxPlace::World(there(right, 0.0)), None);
             }
-            stage.wait(3);
+            stage.wait(4);
             stage.run(5);
             assert!(asks(&stage));
             let shot = stage.shoot();
-            [-3.0, 0.0, 2.9].map(|right| shot.at(right, 0.0, 2)[1])
+            [-3.0, 0.0, 2.9, 1.5].map(|right| shot.at(right, 0.0, 2)[1])
         };
         let (near, far) = (shot(0.2), shot(5.0));
         eprintln!("{msaa:?}: near the wall {near:?}, away {far:?}");
@@ -552,3 +560,6 @@ fn a_lamp_lights_smoke_near_it() {
 
 #[path = "landing_tests.rs"]
 mod landing_tests;
+
+#[path = "rich_tests.rs"]
+mod rich_tests;
