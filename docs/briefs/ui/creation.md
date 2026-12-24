@@ -3,7 +3,7 @@
 Branch `claude/ui-creation`. Order: `docs/briefs/lanes/UI-PASS.md` on `claude/orders`. The look is look A of `docs/reviews/sheet-character-creation-2026-12-23.html`
 (the owner on it: Morrowind's own windows first, look A after; BG-524: "it's not pretty and doesn't follow the scheme from the og game").
 
-## What is wrong today (from the code; to be checked against the pictures)
+## What was wrong (from the code; no picture of the old screen was made). The first, for the windows, and nothing else is still so
 - Two screens for one flow: tabs (`chargen_screen.rs`, on) and windows (`chargen_windows.rs`, off). Both are a box in the middle, sizes of their own.
 - No picture of a class or a birthsign, though the player's data has them (`textures/levelup/<class id>.dds`, else `warrior.dds`: OpenMW `class.cpp` `setClassImage`; a sign's own
   `texture` field, shown 259 x 133 there: `openmw_chargen_birth.layout`).
@@ -76,6 +76,25 @@ Decided: "Begin" stands on every step, as today. Whoever is in a hurry presses i
 No page was read: `eip.gg` and `gamerant.com` are outside this cloud session's allowed network. Whoever has the network adds the lines, or the owner allows the two hosts in the session's settings.
 
 ## State
-2026-12-24: the code is read and the plan above written. **Slices 1 and 2 are not begun: no code, no pictures (before or after), no test, no clippy run.** The run used up its room on reading, and the first build of the
-picture tool had not ended. The list "What is wrong today" is still from the code alone.
-Next, with a fresh agent: the "before" pictures (`docs/briefs/ui/pictures.md`), then slices 1 and 2 as one change (the host does not compile without the other half), a commit when both compile.
+**2026-12-24: slices 1 and 2 are built, and turning the body with them.** How it works: `character-creation.md` "The full screen".
+Works, by tests over made-up records and by the pictures: moving picks, the answer stands in the line of steps, Enter goes on and ends on "Begin", a pad alone gets through, "Begin" from the first
+step asks for the name first, a review row opens its step, a picture or its stand-in or no room at all, at most twice its own pixels wide.
+
+Try it: `cargo run -p mw_boot_bevy --example ui_pictures -- /tmp/ui --theme quiet --screen creation` (rows `creation options`, `creation text`, `creation review`); in the game New Game, or `chargen screen` in the console.
+Pictures looked at: rest, hover, long, 1280x720, 2560x1440, text 75 and 150. The first ones had every row's words letter under letter; repaired; no finding in `findings.tsv` after it.
+
+Nobody has seen, for want of the game's data and a graphics card:
+- The screen with a real body, real class and sign pictures (their paths come from OpenMW, not from a look into the files), real texts. The demo has a checkerboard and an empty middle.
+- Turning by drag and wheel on this screen: the way from the mouse to the turn has no test, only the turn itself. The first place is the front (the windows open a little turned).
+- Holding a key down in the list of peoples builds a body for each one passed: it may stutter. If it does: build it once the focus rests.
+- After the window changes its size, the limit of a picture's width follows with the next move, not at once.
+- The other theme (`morrowind`): not looked at. A picked row has no mark of its own there; the open step has.
+
+Decided here: Enter on an option nobody picked yet picks it and goes on. A review opens with the focus on "Go on". A step still to be answered is not red: the note names it.
+
+Next: slice 3. The windows and `creation window *` rows are as they were, but for two small headings more in the review's numbers ("Body and mind", "Attributes").
+
+For `menu`: `kit::row` gives its label `min_width: 0`, and with words that may break anywhere it then stands letter under letter (this screen; `compose` in `pictures.md` looks the same). Here the label takes
+`flex_grow: 1` and `flex_basis: 0`; the kit could do that for all.
+For CHANGELOG: "Character creation is a full screen: one question at a time, the character large in the middle and turning, pictures of classes and birthsigns, your answers in the line of steps."
+For `docs/bugs.md`: nothing.

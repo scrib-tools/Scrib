@@ -553,8 +553,8 @@ pub(crate) fn picture_file(db: &RecordDb, step: &ChargenStep, id: &str, there: i
         _ => None,
     };
     let named = named.unwrap_or_default();
-    let stem = named.rsplit_once('.').map_or(named.as_str(), |(stem, _)| stem);
-    step.picture_files(&[("id", id), ("picture", stem)]).find(|file| there(file))
+    let bare = named.rsplit_once('.').map_or(named.as_str(), |(bare, _)| bare);
+    step.picture_files(&[("id", id), ("picture", bare)]).find(|file| there(file))
 }
 
 /// The display name of the skill `index` (ESM order), if it is one.

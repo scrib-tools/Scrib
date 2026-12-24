@@ -5,7 +5,7 @@ comparison with shipped games: [`../research/character-creation-2026-12-22.md`](
 
 ## Decision
 
-One screen, one tab per step, any order, a live preview beside it, a final confirm. "Quick start" takes the defaults. Steps and
+One full screen, one question at a time, the steps in any order, the character in the middle, a final confirm ("The full screen" below). "Quick start" takes the defaults. Steps and
 their options are records, so a game or a mod adds a step ("keepsake", "lifepath") by saving a file. Later, a script opens a single
 step by its id: that is Morrowind's census office, with no second system.
 
@@ -29,7 +29,7 @@ Confirm finishes from any tab. A default there is a proposal, not an answer. Oth
 | Part | Where | Knows |
 |---|---|---|
 | Flow, options, choices (`ChargenChoices`: step id to pick), "what is missing", merge of grants | `sf_rpg` (Bevy-free), beside `level_up.rs` | no game, no UI |
-| The screen: tabs, list, text of the focused entry, preview column, Confirm | `sf_ui_screens`, pattern `level_up_screen.rs` (model in, events out, no words) | no rules |
+| The screen: line of steps, list, figure, the chosen one with its picture, "go on", Confirm | `sf_ui_screens`, pattern `level_up_screen.rs` (model in, events out, no words) | no rules |
 | The host: provider for `race`, `sex`, `head`, `hair`, `class`, `birthsign`; preview; apply | `mw_rpg_bevy`, pattern `level_up.rs` | Morrowind |
 
 **The preview is the result.** Host builds the sheet with the code that starts the game (`new_player`: `chargen_ops`, start spells,
@@ -88,6 +88,17 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
   owner to confirm)
 - Dialogue has no head or hair filter, so it gets neither.
 
+## The full screen (built 2026-12-24; `show: tabs`)
+
+- **Head:** the open step's question (`question`, a Fluent id; without one the title), under it every step's name with what was answered.
+- **Left:** the list, the field or the review's rows; under it, never scrolled away, what is missing, "Go on" (not on the last step) and Confirm (every step).
+- **Middle:** the figure, turned by the wheel, a drag (the picture's whole width is once round) and the scroll stick; it goes round without an end.
+- **Right:** the chosen one's name, picture, description and facts (words and a value, under small headings). The numbers stand only in the review.
+- **Coming onto an option picks it.** Enter or a pad's confirm on it goes on, so does the second click. Up from the buttons leads to the pick. In a review
+  the focus opens on "Go on"; a row opens its step.
+- **Pictures** are the step's `pictures`: files tried in order, `{id}` the option's record id, `{picture}` the file its record names. Never wider than
+  twice the picture's own pixels, in its own shape; none, or one still loading, takes no room.
+
 ## The figure (built 2026-12-22, headless only; nobody has seen it)
 
 A column of the screen shows the body of the picks, in New Game and over a running game (`mw_rpg_bevy/src/chargen_figure.rs`).
@@ -103,7 +114,7 @@ A column of the screen shows the body of the picks, in New Game and over a runni
   Never what fills or hides the head or hair slot (a helmet, a hood): those are being picked. The living body keeps it on.
 - **Over a running game** the living body no longer follows the picks, only the figure does: nothing to put back on leaving.
   (decided by the agents, owner to confirm: one picture in both cases, and the living body was mostly behind the window)
-- **Not built:** turning the body by drag (the inventory has no such mechanism), the graph's idle gestures, blinking.
+- **Not built:** the graph's idle gestures, blinking.
 
 ## Tunables
 

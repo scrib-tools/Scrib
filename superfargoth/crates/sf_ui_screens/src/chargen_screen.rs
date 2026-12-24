@@ -23,10 +23,10 @@ use bevy_image::Image;
 use bevy_input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy_math::{CompassOctant, UVec2, Vec2};
 use bevy_picking::events::PointerPress;
-use bevy_text::{EditableText, TextColor, TextLayout};
+use bevy_text::{EditableText, Justify, TextColor, TextLayout};
 use bevy_ui::prelude::*;
 use bevy_ui::widget::NodeImageMode;
-use bevy_ui_widgets::{Activate, TextInput};
+use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
 use sf_ui::turn::LAST;
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 use sf_ui_css::UiClass;
@@ -39,6 +39,10 @@ use crate::{is_target, on_target, screen_of};
 
 /// The shares of the width: the list, the figure, the chosen one.
 const SHARES: [f32; 3] = [3.0, 4.0, 4.0]; // tunables: const (layout proportion)
+/// The most of the window's height the line of steps takes (percent): with long answers in a large text it scrolls.
+const STEPS_MOST: f32 = 25.0; // tunables: const (layout proportion)
+/// The most of its column's height the note and the buttons take (percent): the list keeps the rest.
+const FOOT_MOST: f32 = 50.0; // tunables: const (layout proportion)
 /// A picture is drawn at most this many times its own pixels wide: more is a blur.
 const PICTURE_MOST: f32 = 2.0; // tunables: const (layout proportion)
 /// The longest text a step takes (characters).
@@ -445,9 +449,12 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
         commands.entity(tabs).entry::<Node>().and_modify(|mut node| {
             node.width = Val::Percent(100.0);
             node.margin.top = text_px(GAP[1]);
+            node.max_height = Val::Vh(STEPS_MOST);
+            node.overflow = Overflow::scroll_y();
         });
+        commands.entity(tabs).insert(ScrollArea);
         // `flex_basis` 0: each column takes its share of the window, never its content's width.
-        let node = Node {
+        let style = Node {
             flex_direction: FlexDirection::Column,
             flex_grow: SHARES[0],
             flex_basis: Val::Px(0.0),
@@ -455,16 +462,16 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
             row_gap: text_px(GAP[2]),
             ..Node::default()
         };
-        let left = commands.spawn((part("sf-chargen-list"), node, ChildOf(screen.body))).id();
+        let left = commands.spawn((part("sf-chargen-list"), style, ChildOf(screen.body))).id();
         let entries = kit::list(&mut commands, left, "sf-chargen-entries", 1.0);
-        let node = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), ..whole() };
-        let foot = commands.spawn((part("sf-chargen-foot"), node, ChildOf(left))).id();
+        let style = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), max_height: Val::Percent(FOOT_MOST), overflow: Overflow::scroll_y(), ..whole() };
+        let foot = commands.spawn((part("sf-chargen-foot"), style, ScrollArea, ChildOf(left))).id();
         let note = commands.spawn((kit::small_text("sf-chargen-note", "", &colors), ChildOf(foot))).id();
-        let node = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), ..Node::default() };
-        let buttons = commands.spawn((part("sf-chargen-buttons"), node, ChildOf(foot))).id();
+        let style = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), ..whole() };
+        let buttons = commands.spawn((part("sf-chargen-buttons"), style, ChildOf(foot))).id();
         let button = |commands: &mut Commands, name, entry: ChargenPart| {
             let (button, _) = spawn_framed_button(commands, Some(buttons), name, "", &colors);
-            commands.entity(button).insert(entry);
+            commands.entity(button).insert(entry).entry::<Node>().and_modify(|mut node| node.max_width = Val::Percent(100.0));
             button
         };
         let next = button(&mut commands, "sf-chargen-next", ChargenPart::Next);
@@ -475,10 +482,10 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
         let name = commands.spawn((kit::title_text("sf-chargen-name", "", &colors), ChildOf(column))).insert(whole()).id();
         let image = ImageNode { image_mode: NodeImageMode::Stretch, ..ImageNode::default() };
         let picture = commands.spawn((part("sf-chargen-picture"), image, picture_node(None, 1.0), ChildOf(column))).id();
-        let node = Node { flex_shrink: 0.0, ..kit::reading_width() };
-        let text = commands.spawn((label("sf-chargen-text", "", &colors), ChildOf(column))).insert((node, breaks_words())).id();
-        let node = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[3]), row_gap: text_px(GAP[2]), ..whole() };
-        let facts = commands.spawn((part("sf-chargen-facts"), node, ChildOf(column))).id();
+        let style = Node { flex_shrink: 0.0, ..kit::reading_width() };
+        let text = commands.spawn((label("sf-chargen-text", "", &colors), ChildOf(column))).insert((style, breaks_words())).id();
+        let style = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[3]), row_gap: text_px(GAP[2]), ..whole() };
+        let facts = commands.spawn((part("sf-chargen-facts"), style, ChildOf(column))).id();
         commands.entity(root).insert(ChargenScreenParts {
             question: screen.title,
             tabs: KeyedChildren::new(tabs),
@@ -567,8 +574,7 @@ fn spawn_facts(commands: &mut Commands, parent: Entity, facts: &[ChargenFacts], 
         for (words, value) in &group.lines {
             let node = Node { justify_content: JustifyContent::SpaceBetween, column_gap: text_px(GAP[2]), ..Node::default() };
             let line = commands.spawn((node, ChildOf(holder))).id();
-            let node = Node { min_width: Val::Px(0.0), ..Node::default() };
-            commands.spawn((label("sf-chargen-fact-words", words.clone(), colors), ChildOf(line))).insert((node, breaks_words()));
+            commands.spawn((label("sf-chargen-fact-words", words.clone(), colors), ChildOf(line))).insert(breaks_words());
             if !value.is_empty() {
                 commands.spawn((label("sf-row-value", value.clone(), colors), ChildOf(line))).insert(whole());
             }
@@ -627,18 +633,28 @@ pub(crate) fn sync_chargen_screen(
                 (ChargenPart::Text, Some(ChargenBody::Text { value, .. })) => text_field(commands, value, &colors),
                 (ChargenPart::Suggest, _) => {
                     let (button, _) = spawn_framed_button(commands, None, "sf-chargen-suggest", "", &colors);
-                    commands.entity(button).insert(*part).entry::<Node>().and_modify(|mut node| node.align_self = AlignSelf::Start);
+                    commands.entity(button).insert(*part).entry::<Node>().and_modify(|mut node| {
+                        node.align_self = AlignSelf::Start;
+                        node.max_width = Val::Percent(100.0);
+                    });
                     button
                 }
                 _ => {
                     let name = if matches!(part, ChargenPart::Answer(_)) { "sf-chargen-link" } else { "sf-chargen-option" };
                     let row = kit::row(commands, list, name, "", "", &colors);
                     commands.entity(row.button).insert(*part);
-                    // An answer may be as long as a name gets: both sides give way.
-                    commands.entity(row.value).insert(breaks_words()).entry::<Node>().and_modify(|mut node| {
+                    // Shares of the row, not the words' own width: `kit::row`'s least width of nothing stood them letter under letter. An
+                    // answer may be as long as a name gets, so both sides give way.
+                    let half = |mut node: Mut<Node>| {
+                        node.flex_grow = 1.0;
                         node.flex_shrink = 1.0;
+                        node.flex_basis = Val::Px(0.0);
                         node.min_width = Val::Px(0.0);
-                    });
+                    };
+                    commands.entity(row.label).entry::<Node>().and_modify(half);
+                    if matches!(part, ChargenPart::Answer(_)) {
+                        commands.entity(row.value).insert(breaks_words().with_justify(Justify::Right)).entry::<Node>().and_modify(half);
+                    }
                     row.button
                 }
             });
@@ -700,7 +716,7 @@ pub(crate) fn sync_chargen_screen(
             for (entity, shown) in [(c.name, !chosen.name.is_empty()), (c.text, !chosen.text.is_empty())] {
                 commands.entity(entity).entry::<Node>().and_modify(move |mut node| crate::widgets::show(&mut node, shown));
             }
-            let scale = laid.get(c.column).map_or(1.0, |n| n.inverse_scale_factor()).recip();
+            let scale = laid.get(c.column).map_or(1.0, ComputedNode::inverse_scale_factor).recip();
             let pixels = image.and_then(|id| parts.pixels.get(&id).copied());
             commands.entity(c.picture).insert(picture_node(pixels, scale));
             if let Some(picture) = &chosen.picture {
@@ -765,6 +781,7 @@ pub(crate) fn chargen_screen_input(
 }
 
 /// An entry activated (confirm, click) → [`ChargenScreen::activate`].
+#[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn on_chargen_screen_part(
     activate: On<Activate>,
     kinds: Query<&ChargenPart>,

@@ -748,8 +748,7 @@ fn creation_picture(w: &mut World) -> Option<Handle<Image>> {
         let shade = if (i % width / 16 + i / width / 16) % 2 == 0 { 70 } else { 100 };
         [shade, shade, shade + 20, 255]
     });
-    let mut image = Image::default();
-    image.data = Some(pixels.collect());
+    let mut image = Image { data: Some(pixels.collect()), ..Image::default() };
     (image.texture_descriptor.size.width, image.texture_descriptor.size.height) = (width, height);
     w.get_resource_mut::<Assets<Image>>().map(|mut images| images.add(image))
 }
