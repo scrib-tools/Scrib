@@ -56,8 +56,8 @@ use bevy_log::warn;
 pub use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, UsePressed};
 use sf_ui::{ActionDef, ActionRef, Keymap, L10nSource, LanguageIdentifier, Layer, Localizer, PressMode};
 use sf_ui_bevy::{
-    HUD_SCOPE, ScreenStackRes, UiKeymap, UiLocalizer, UiProfile, UiRegistryRes, UiScreenRoot, keymap_bindings,
-    press_condition,
+    HUD_SCOPE, ScreenStackRes, UiKeymap, UiLocalizer, UiProfile, UiRegistryRes, UiScreenRoot, bind_action,
+    bind_inputs, keymap_bindings,
 };
 use sf_ui_screens::KeybindsScreen;
 
@@ -316,9 +316,7 @@ pub fn keymap() -> Keymap {
     keymap
 }
 
-/// Spawns `control`'s keymap bindings on the action entity `action`, each given its modifiers
-/// by `modify` (per binding: a stick's vertical axis feeds Y, mouse and stick scale apart), and
-/// the action's hold / toggle condition.
+/// `control`'s keymap bindings and hold / toggle condition on the action entity `action` ([`sf_ui_bevy::bind_action`]).
 pub fn bind(
     commands: &mut Commands,
     keymap: &Keymap,
@@ -326,26 +324,7 @@ pub fn bind(
     action: Entity,
     modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
 ) {
-    let id = control.id();
-    bind_inputs(commands, keymap, &id, action, modify);
-    if let Some(toggle) = press_condition(keymap, &id) {
-        commands.entity(action).insert(toggle);
-    }
-}
-
-/// `id`'s keymap bindings on `action`, without the hold / toggle condition (Use and Use
-/// Secondary: the interaction gesture reads their mode, [`InteractButtons`]).
-fn bind_inputs(
-    commands: &mut Commands,
-    keymap: &Keymap,
-    id: &ActionRef,
-    action: Entity,
-    mut modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
-) {
-    for binding in keymap_bindings(keymap, id) {
-        let mut entity = commands.spawn((BindingOf(action), binding));
-        modify(&binding, &mut entity);
-    }
+    bind_action(commands, keymap, &control.id(), action, modify);
 }
 
 /// Context of the use action (lives without a player body: free-camera activation).
@@ -583,6 +562,7 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     let context = commands.spawn((Name::new("use controls"), UseControls)).id();
     let action =
         commands.spawn((ActionOf::<UseControls>::new(context), Action::<UseAction>::new(), InteractTag::Use)).id();
+    // Without the hold / toggle condition, both: the interaction gesture reads their mode ([`InteractButtons`]).
     bind_inputs(commands, keymap, &Control::Use.id(), action, |_, _| {});
     let secondary = commands
         .spawn((ActionOf::<UseControls>::new(context), Action::<UseSecondaryAction>::new(), InteractTag::Secondary))

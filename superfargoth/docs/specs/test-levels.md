@@ -59,6 +59,27 @@ and one object).
 `surface: "stone"` on an object: what its static collider (each triangle) or a prop's body is made of, an open word the host has
 records for; left out: the host's default. An error where nothing can be touched (`collide: false`, not `dynamic`).
 
+### Repeats (2026-12-24)
+
+A piece of the level many times over, so that a big level is a short file (`sf_level/src/repeat.rs`):
+
+```ron
+repeat: [
+    (name: "house", count: (8, 8), spacing: (40.0, 40.0), at: (0.0, 0.0, 0.0), stray: 4.0, turned: true, seed: 1,
+        objects: [(name: "wall", shape: Box(size: (8.0, 2.8, 0.2)), at: (0.0, 0.0, -3.0))],
+        placed: [(id: "sample/chest", at: (-2.8, 0.0, -2.3))]),
+]
+```
+
+`count`: columns along x, rows along z. `spacing`: metres between them. `at`: the middle of them all (default 0). `stray`: each copy
+stands off its place by up to so many metres along x and z (0). `turned`: each copy is turned by 0, 90, 180 or 270 degrees (no). `seed`:
+another number, other places and turns (0). `objects` and `placed` are as in a level, their `at` measured from the middle of the copy.
+
+`Level::parse` writes the copies out behind the level's own `objects` and `placed` and leaves `repeat` empty, so a host needs nothing
+for it. Copies are called `<name>-<copy>-<part>`; a part without a name has none. A part's mistake is reported once. At most a
+million parts in a repeat. The same file gives the same level on every machine: a test pins the numbers. Quarter turns only, because a sine
+is not rounded alike everywhere. Not there: a repeat in a repeat, places left out, trees on land (`land.scatter`).
+
 ### Actors and props (TS1 part 2, 2026-10-18)
 
 ```ron

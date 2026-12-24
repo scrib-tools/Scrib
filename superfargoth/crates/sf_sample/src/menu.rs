@@ -24,7 +24,7 @@ use sf_ui_screens::{
 use crate::death::alive;
 use crate::hud::HUD;
 use crate::search::{Games, Searched};
-use crate::{people, usable};
+use crate::{options, people, usable};
 
 /// The records of the screens this module fills.
 const MAIN: &str = "main_menu"; // content: code (the screen this module fills)
@@ -35,6 +35,7 @@ const SAVES: &str = "saveload"; // content: code (the screen this module fills)
 const CONTINUE: &str = "continue"; // content: code (the entry this module carries out)
 const NEW: &str = "new"; // content: code (as above)
 const LOAD: &str = "load"; // content: code (as above)
+const OPTIONS: &str = "options"; // content: code (as above)
 const QUIT: &str = "quit"; // content: code (as above)
 
 /// The newest save of any playthrough that loads.
@@ -66,6 +67,7 @@ fn words(strings: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
         (&mut l.resume, "pause-resume"),
         (&mut l.pause_save, "pause-save"),
         (&mut l.pause_load, "menu-load"),
+        (&mut l.options, "menu-options"),
         (&mut l.main_menu, "pause-main-menu"),
         (&mut l.quit, "menu-quit"),
         (&mut l.load_title, "menu-load"),
@@ -162,7 +164,7 @@ fn front_end(mut screens: Screens, mut gate: ResMut<SaveGate>, mut verify: Messa
 /// Continue is there with a save that loads, Load with any.
 fn offer(mut done: MessageReader<VerifyDone>, folder: Folder, mut menus: Query<&mut MainMenuScreen>) {
     let Some(loads) = done.read().filter(|d| d.source == NEWEST).last().map(|d| d.result.is_ok()) else { return };
-    let there = [(CONTINUE, loads), (NEW, true), (LOAD, !folder.saves().is_empty()), (QUIT, true)];
+    let there = [(CONTINUE, loads), (NEW, true), (LOAD, !folder.saves().is_empty()), (OPTIONS, true), (QUIT, true)];
     let entries = there.into_iter().filter(|(_, there)| *there).map(|(id, _)| MainMenuEntry::new(id, folder.words(&format!("menu-{id}"))));
     let model = MainMenuModel { title_text: folder.words("menu-title"), ..MainMenuModel::new(entries).with_quit(QUIT) };
     for mut menu in menus.iter_mut().filter(|m| m.model != model) {
@@ -177,6 +179,7 @@ fn chosen(mut choices: MessageReader<MainMenuEvent>, mut screens: Screens, folde
             CONTINUE => _ = loads.write(LoadRequest(NEWEST)),
             NEW => screens.commands.queue(new_game),
             LOAD => screens.open(SAVES, saves(&folder)),
+            OPTIONS => screens.commands.run_system_cached(options::open),
             QUIT => _ = exit.write(AppExit::Success),
             other => warn!("main menu: no entry {other}"),
         }
@@ -219,8 +222,8 @@ fn pause(mut actions: MessageReader<UiActionEvent>, saves: Option<Res<SaveSessio
     if !actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD) || screens.stack.0.top(Layer::Menu).is_some() {
         return;
     }
-    let all = [PauseChoice::Resume, PauseChoice::Save, PauseChoice::Load, PauseChoice::MainMenu, PauseChoice::Quit];
-    let needs_none = |c: &PauseChoice| matches!(c, PauseChoice::Resume | PauseChoice::Quit);
+    let all = [PauseChoice::Resume, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::MainMenu, PauseChoice::Quit];
+    let needs_none = |c: &PauseChoice| matches!(c, PauseChoice::Resume | PauseChoice::Options | PauseChoice::Quit);
     let entries = all.into_iter().filter(|c| saves.is_some() || needs_none(c)).map(PauseEntry::new).collect();
     screens.open(PAUSE, PauseMenuScreen::new(PauseMenuModel { entries }));
 }
@@ -237,6 +240,7 @@ fn paused(
         match event.choice {
             PauseChoice::Save => _ = save.write(SaveRequest::slot(SaveReason::Manual)),
             PauseChoice::Load => commands.run_system_cached(|mut screens: Screens, folder: Folder| screens.open(SAVES, saves(&folder))),
+            PauseChoice::Options => commands.run_system_cached(options::open),
             PauseChoice::MainMenu => _ = leave.write(LeaveRequest(LeaveTo::FrontEnd)),
             PauseChoice::Quit if saves_there.is_some() => _ = leave.write(LeaveRequest(LeaveTo::Desktop)),
             PauseChoice::Quit => _ = exit.write(AppExit::Success),

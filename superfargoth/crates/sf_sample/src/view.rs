@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sf_camera_bevy::PlayerCamera;
 use sf_coords::WorldPos;
+use sf_diag_bevy::DiagScenario;
 use sf_level::{MeshData, Shape};
 use sf_interaction_bevy::{DoorPivot, Doors, Lights};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
@@ -36,6 +37,9 @@ impl Plugin for ViewPlugin {
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
+        if app.world().contains_resource::<DiagScenario>() {
+            crate::bench::add_view(app);
+        }
     }
 }
 

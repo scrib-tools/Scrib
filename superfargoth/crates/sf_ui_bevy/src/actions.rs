@@ -7,6 +7,7 @@
 //! (menu open included) applies at once to open and future screens.
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::EntityCommands;
 use bevy_enhanced_input::prelude::*;
 use bevy_input::gamepad::GamepadAxis;
 use bevy_math::Vec2;
@@ -204,6 +205,35 @@ pub fn is_vertical_axis(binding: &Binding) -> bool {
 /// choice, is the plain input state (`None`).
 pub fn press_condition(keymap: &Keymap, action: &ActionRef) -> Option<Toggle> {
     (keymap.press_mode(action) == Some(PressMode::Toggle)).then(Toggle::default)
+}
+
+/// Spawns `id`'s keymap bindings on the action entity `action`, each given its modifiers by `modify` (per binding: a
+/// stick's vertical axis feeds Y, mouse and stick scale apart), and the action's hold / toggle condition.
+pub fn bind_action(
+    commands: &mut Commands,
+    keymap: &Keymap,
+    id: &ActionRef,
+    action: Entity,
+    modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
+) {
+    bind_inputs(commands, keymap, id, action, modify);
+    if let Some(toggle) = press_condition(keymap, id) {
+        commands.entity(action).insert(toggle);
+    }
+}
+
+/// [`bind_action`] without the hold / toggle condition, for an action whose reader handles that mode itself.
+pub fn bind_inputs(
+    commands: &mut Commands,
+    keymap: &Keymap,
+    id: &ActionRef,
+    action: Entity,
+    mut modify: impl FnMut(&Binding, &mut EntityCommands<'_>),
+) {
+    for binding in keymap_bindings(keymap, id) {
+        let mut entity = commands.spawn((BindingOf(action), binding));
+        modify(&binding, &mut entity);
+    }
 }
 
 /// Tags each spawned action entity with its [`UiAction`], so one query reads

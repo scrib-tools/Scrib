@@ -4,6 +4,7 @@
 //! chooser and mover, and the engine's third-person camera. [`ViewPlugin`] draws it, with the engine's HUD ([`HudPlugin`]). The level, the speeds and
 //! the keys are text files under `base/` ([`Content`]).
 
+mod bench;
 mod content;
 mod controls;
 mod death;
@@ -15,6 +16,7 @@ mod items;
 mod jobs;
 mod list;
 mod menu;
+mod options;
 mod people;
 mod player;
 mod save;
@@ -31,7 +33,7 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_app_bevy::{AppPhase, AppPhasePlugin};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
-use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
+use sf_camera_bevy::{CameraSystems, PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
 use sf_combat_bevy::Combatant;
 use sf_controller::{CollisionMesh, SurfaceId};
@@ -48,6 +50,7 @@ use fight::Fights;
 use search::Loot;
 use talk::Known;
 
+pub use bench::Benchmark;
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime};
 pub use hud::HudPlugin;
@@ -92,6 +95,7 @@ impl SamplePlugin {
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
+    /// A benchmark ([`Content::load_benchmark`]) saves nothing and reads nothing there: only its report goes there.
     #[must_use]
     pub fn saving_in(self, folder: impl Into<PathBuf>) -> Self {
         Self { saves: Some(folder.into()), ..self }
@@ -113,9 +117,12 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        // Measured, it is the same game for everyone: no saves, so no options kept beside them and no main menu, and the same chances.
+        let benchmark = content.benchmark.take();
+        let (saves, seed) = if benchmark.is_some() { (None, 0) } else { (self.saves.as_ref(), self.seed) };
         app.add_plugins((
-            AppPhasePlugin { after_boot: if self.menu && self.saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
+            AppPhasePlugin { after_boot: if self.menu && saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
             TunablesPlugin,
             EnhancedInputPlugin,
             PhysicsPlugin::default(),
@@ -129,9 +136,9 @@ impl Plugin for SamplePlugin {
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
         jobs::add(app, jobs);
         doors::add(app);
-        search::add(app, loot, self.seed);
+        search::add(app, loot, seed);
         fights.add(app);
-        if let Some(folder) = &self.saves {
+        if let Some(folder) = saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
@@ -147,7 +154,12 @@ impl Plugin for SamplePlugin {
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
             .add_systems(Startup, (collide, player::enter, people::stand, search::stand, fight::place).chain())
-            .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind));
+            .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind).before(CameraSystems::Input))
+            .add_systems(Update, controls::rebind);
+        options::add(app);
+        if let Some(benchmark) = benchmark {
+            bench::add(app, benchmark, self.saves.as_deref(), content.game.as_ref());
+        }
     }
 }
 
