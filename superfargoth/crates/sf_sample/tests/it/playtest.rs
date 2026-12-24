@@ -233,6 +233,7 @@ impl Host for Menu<'_> {
             app.add_plugins(PlaytestPlugin::<Physics>::default()).insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
             app.world_mut().resource_mut::<SaveConfig>().background = false;
             rules(app);
+            app.add_verb("breaks", |m| m.step.args::<()>().map(|()| Box::new(Breaks) as Box<dyn Verb>));
         });
         Ok(run.app)
     }
@@ -243,7 +244,7 @@ impl Host for Menu<'_> {
 }
 
 /// `playtests/quests/` as a batch plays it, with `more` files after its own; what is told, and how often the game was started.
-fn quests(more: &[(&str, &str)], reports: &Path) -> (Vec<Line>, u32) {
+fn quests(more: &[(&str, &str)], reports: &Path, alone: bool) -> (Vec<Line>, u32) {
     let content = Content::load("start").expect("the sample's files load");
     let named = Playthrough::names(content.vfs(), "quests").into_iter().map(|name| (name.clone(), Playthrough::read(content.vfs(), &name)));
     let made_up = more.iter().map(|(name, text)| ((*name).to_owned(), Playthrough::parse(name, text)));
@@ -260,7 +261,7 @@ fn quests(more: &[(&str, &str)], reports: &Path) -> (Vec<Line>, u32) {
     }
     let built = AtomicU32::new(0);
     let mut told = Vec::new();
-    let lines = batch(&listed, reports, AFTER, |_| Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, |line| told.push(line.clone()));
+    let lines = batch(&listed, reports, AFTER, alone, |_| Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, |line| told.push(line.clone()));
     assert_eq!(told, lines);
     for line in &lines {
         println!("{line}");
@@ -272,7 +273,7 @@ fn quests(more: &[(&str, &str)], reports: &Path) -> (Vec<Line>, u32) {
 #[test]
 fn a_folder_of_quests_is_played_in_one_life_of_the_game() {
     let folder = tempfile::tempdir().expect("a folder");
-    let (lines, built) = quests(&[], folder.path());
+    let (lines, built) = quests(&[], folder.path(), false);
     assert!(lines.len() > 1 && lines.iter().all(Line::passed));
     assert_eq!(built, 1, "each quest builds the game anew");
     assert_eq!(lines[1].after, [lines[0].name.clone()]);
@@ -285,7 +286,7 @@ fn a_folder_of_quests_is_played_in_one_life_of_the_game() {
 fn a_red_quest_does_not_stop_the_others() {
     let folder = tempfile::tempdir().expect("a folder");
     let red = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "wait_for", with: Screen("hats"), limit: 30)])"#;
-    let (lines, built) = quests(&[("odd/red", red), ("odd/torn", "(")], folder.path());
+    let (lines, built) = quests(&[("odd/red", red), ("odd/torn", "(")], folder.path(), false);
     let [.., before, red, torn, last] = &lines[..] else { panic!("too few lines") };
     assert!(before.passed() && last.passed() && last.after.is_empty());
     assert!(matches!(&red.outcome, Ok(Outcome::Fails(f)) if f.step == 1) && red.after.contains(&before.name), "{red}");
@@ -293,6 +294,41 @@ fn a_red_quest_does_not_stop_the_others() {
     // The first, the red one's second run, the last.
     assert_eq!(built, 3);
     assert!(folder.path().join("odd/red-1.txt").exists());
+}
+
+/// A fault of the game in the middle of a quest.
+struct Breaks;
+
+impl Verb for Breaks {
+    fn tick(&mut self, _: &Now, _: &mut Hands) -> Progress {
+        panic!("the quest log is torn")
+    }
+}
+
+/// A panic is a red line of its own, and the next plays in a fresh game.
+#[test]
+fn a_quest_that_panics_does_not_stop_the_others() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let breaks = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "breaks", with: (), limit: 30)])"#;
+    let (lines, built) = quests(&[("odd/breaks", breaks)], folder.path(), false);
+    let [.., before, red, last] = &lines[..] else { panic!("too few lines") };
+    assert!(before.passed() && last.passed() && last.after.is_empty());
+    assert!(matches!(&red.outcome, Ok(Outcome::Panics(why)) if why.contains("quest log is torn")), "{red}");
+    assert!(red.to_string().contains("in one game after"), "{red}");
+    assert_eq!(built, 2, "the first and the last");
+}
+
+/// A real fight goes in a fresh game as it does alone; asked for, every quest gets one.
+#[test]
+fn a_fight_and_who_is_to_be_alone_get_a_fresh_game() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let fight = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "kill", with: (who: "nobody", near: 2.0, by: Fight), limit: 30)])"#;
+    let (lines, _) = quests(&[("odd/fight", fight)], folder.path(), false);
+    let [.., before, red, _] = &lines[..] else { panic!("too few lines") };
+    assert!(!before.after.is_empty() && red.after.is_empty(), "{red}");
+    let (lines, built) = quests(&[], folder.path(), true);
+    assert!(lines.iter().all(|l| l.passed() && l.after.is_empty()));
+    assert_eq!(built as usize, lines.len());
 }
 
 /// Saves elsewhere are nobody's to delete.

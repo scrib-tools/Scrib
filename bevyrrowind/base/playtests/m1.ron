@@ -19,6 +19,8 @@
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
         (do: "choose", with: (row: "Save game"), expect: [Screen("saveload")], limit: 600),
         (do: "choose", with: (row: "Save"), expect: [Says("Saved")], limit: 1200),
+        // The save screen closes at the second Back.
+        (do: "press", with: Key("ui.back"), limit: 600),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("saveload"))], limit: 600),
         (do: "choose", with: (row: "Quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "Yes"), limit: 600),
