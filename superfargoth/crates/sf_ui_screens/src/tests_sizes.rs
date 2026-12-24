@@ -45,9 +45,6 @@ const KNOWN: &[Known] = &[
 const KNOWN_SMALLEST: &[Known] = &[
     ("carry", "sf-carry-tab-word", 150, Everyday), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
     ("carry", "sf-carry-tab-word", 150, Long), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
-    ("craft", "sf-craft-amount", 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-step", 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-text", 150, Long), // the right column is fuller than the window is high
     ("inventory count", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
@@ -68,9 +65,6 @@ const KNOWN_SMALLEST: &[Known] = &[
 const RESIZED: &[KnownResized] = &[
     ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
     ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
-    ("craft", "sf-craft-amount", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-step", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
     ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
     ("journal", "sf-journal-row", 150, 150, Long), // the wrapped tabs leave the list no room
     ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
@@ -86,8 +80,6 @@ const RESIZED: &[KnownResized] = &[
 const RESIZED_SMALLEST: &[KnownResized] = &[
     ("compose", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
     ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
-    ("craft", "sf-craft-input", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-label", 150, 150, Long), // the right column is fuller than the window is high
     ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
     ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
     ("level up", "sf-level-up-note", 150, 100, Long), // the note leaves the list less than a line

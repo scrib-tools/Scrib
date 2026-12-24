@@ -832,19 +832,27 @@ map-not-baked = This map has not been drawn yet. Close the game and run: bevyrro
 # Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
 alchemy-title = Brew a potion
 alchemy-ingredients = Your ingredients
+alchemy-matches = Go with your choice
+alchemy-others = Other ingredients
+alchemy-slots = In the mortar
+alchemy-add = Add
+alchemy-remove = Take out
 alchemy-no-ingredients = You carry no other ingredients.
 alchemy-slot-empty = Empty
-alchemy-count = × { $count }
+alchemy-count = { $count }
 alchemy-potion = Potion
 alchemy-no-effects = Choose ingredients that have an effect in common.
 alchemy-too-weak = You are not skilled enough for these.
-alchemy-effect-hidden = ?
-alchemy-chance = Chance: { $chance }%
+alchemy-effect-shared = Also in your choice
+alchemy-effects-hidden = { $count ->
+    [one] One effect you cannot tell yet
+   *[other] { $count } effects you cannot tell yet
+}
+alchemy-chance = { $chance }%
 alchemy-name = Name
 alchemy-name-unknown = Unknown potion
 alchemy-amount = Brew { $count } of { $most }
 alchemy-brew = Brew
-alchemy-close = Close
 alchemy-made = Made { $made } of { $tried }.
 alchemy-made-none = The brew failed. The ingredients are used up.
 alchemy-no-mortar = You need a mortar and pestle.

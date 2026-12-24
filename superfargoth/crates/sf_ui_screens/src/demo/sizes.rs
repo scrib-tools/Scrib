@@ -215,7 +215,10 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "container", open: container },
     SizeCase { name: "trade", open: trade },
     SizeCase { name: "service list", open: service_list },
-    SizeCase { name: "craft", open: craft },
+    SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
+    SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
+    SizeCase { name: "craft fifty", open: |w, long| craft(w, long, 50) },
+    SizeCase { name: "craft empty", open: |w, long| craft(w, long, 0) },
     SizeCase { name: "compose", open: |w, long| compose(w, long, false) },
     SizeCase { name: "compose question", open: |w, long| compose(w, long, true) },
 ];
@@ -427,25 +430,41 @@ fn service_list(w: &mut World, long: bool) -> Entity {
 }
 
 /// A making screen: things to add, four places, a result of some lines.
-fn craft(w: &mut World, long: bool) -> Entity {
+fn craft(w: &mut World, long: bool, count: usize) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        Some(ListPicture { icon: Some("demo/all.png".into()), item: Some(item) })
+    };
+    let line = |i: usize| DetailLine { picture: picture(false), name: name(long, i, "Warm"), about: pick(long, "5 points, for 10 s", LONG_NAME), ..DetailLine::default() };
+    let of = |n| ListDetail { blocks: vec![DetailBlock { title: button("Effects"), lines: (0..n).map(line).collect() }], ..ListDetail::default() };
+    let item = |i: usize| CraftItemView { key: i as u64, picture: picture(true), name: name(long, i, "Herb"), value: (i + 1).to_string(), detail: of(4), matches: i % 5 == 1 };
+    let used = count.min(2);
+    let slot = |i: usize| CraftSlotView {
+        picture: picture(false).filter(|_| i < used),
+        text: if i < used { name(long, i, "Herb") } else { button("Empty") },
+        filled: i < used,
+        detail: of(2),
+        ..CraftSlotView::default()
+    };
     let model = CraftScreenModel {
         heading: name(long, 0, "Cooking"),
+        matches_title: button("Go together"),
         items_title: button("Carried"),
-        items: (0..12).map(item).collect(),
-        slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
+        items: (0..count).map(item).collect(),
+        no_items: pick(long, "You carry nothing for this.", LONG_NAME),
+        slots_title: button("In the pot"),
+        slots: (0..4).map(slot).collect(),
         result_title: button("What comes of it"),
-        result: (0..6).map(|i| name(long, i, "Warm, 5 points for 10 s")).collect(),
+        result: if used < 2 { ListDetail { notes: vec![pick(long, "Two things at least.", LONG_NAME)], ..ListDetail::default() } } else { of(3) },
         name_label: button("Name"),
         name: "Stew".into(),
         amount: button("1 of 3"),
-        less: true,
-        more: true,
+        less: used > 1,
+        more: used > 1,
         note: pick(long, "Two things at least.", LONG_NAME),
         make_label: button("Make"),
-        close_label: button("Close"),
-        ready: true,
+        ready: used > 1,
         ..CraftScreenModel::default()
     };
     open(w, "lockpick", CraftScreen::new(model))

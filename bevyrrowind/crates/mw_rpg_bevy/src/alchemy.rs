@@ -39,7 +39,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::Localizer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
-use sf_ui_screens::{CraftScreenEvent, InventoryOutcome, ScreenSystems};
+use sf_ui_screens::{CraftScreenEvent, InventoryOutcome, ListPicture, ScreenSystems};
 use tes3::esp::{Apparatus, Ingredient};
 
 use crate::alchemy_screen;
@@ -310,6 +310,11 @@ impl Brewer<'_, '_> {
             Some(stat) => say(l, "magic-effect-stat", &[("effect", effect.into()), ("stat", stat.into())]),
             None => effect,
         }
+    }
+
+    /// The effect's picture.
+    pub(crate) fn effect_picture(&self, key: EffectUse) -> Option<ListPicture> {
+        crate::magic_window::effect_picture(&self.effects.as_ref()?.0.info(key.effect)?.presentation.icon)
     }
 
     /// Whether the effect has a strength and a time worth telling.

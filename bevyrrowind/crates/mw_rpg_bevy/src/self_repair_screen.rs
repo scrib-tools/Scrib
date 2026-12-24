@@ -135,8 +135,8 @@ impl Words<'_> {
         item_info(self.db, item).name
     }
 
-    fn picture(&self, item: &RecordId) -> Option<ListPicture> {
-        Some(ListPicture::of(&carry_info(self.db, &InventoryData::default(), item)))
+    fn picture(&self, item: &RecordId) -> ListPicture {
+        ListPicture::of(&carry_info(self.db, &InventoryData::default(), item))
     }
 
     #[allow(clippy::cast_precision_loss, reason = "condition points")]
@@ -154,7 +154,7 @@ impl Words<'_> {
             let blocks = vec![DetailBlock { title: String::new(), lines: vec![condition] }, tool.clone()];
             ListRow {
                 key: d.stack.0.to_string(),
-                picture: self.picture(d.item),
+                picture: Some(self.picture(d.item)),
                 name: self.name(d.item),
                 value,
                 muted: bench.tool.is_none(),
@@ -186,7 +186,7 @@ impl Words<'_> {
                 ("quality-word", self.games("sQuality", "self-repair-quality").into()),
                 ("quality", quality.into()),
             ]);
-            DetailLine { picture: self.picture(item), name: self.name(item), about, ..DetailLine::default() }
+            DetailLine { picture: Some(self.picture(item)), name: self.name(item), about, ..DetailLine::default() }
         });
         let line = line.unwrap_or_else(|| DetailLine { name: self.own("self-repair-tool-none"), ..DetailLine::default() });
         DetailBlock { title: self.own("self-repair-tool"), lines: vec![line] }

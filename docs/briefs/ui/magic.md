@@ -2,21 +2,34 @@
 
 ## Where it stands (25 December)
 
-**Built: the shared screen and Magic.** Nobody has seen either: no picture was drawn, only layout, sheet and host tests ran.
+**Built: the shared screen, Magic, repair by hand, recharging, alchemy.** The owner has seen none of them.
 - `S/list_screen.rs` (`ListScreen`): groups of rows at the left; at the right the focused row's picture, name, notes, numbers (with a bar) and parts.
   Up and down: rows; left and right: groups; the mouse over a row shows it, a click or confirm chooses it. Demo pages `list`, `list one`, `list fifty`, `list empty`.
 - **Magic** (`R/magic_window.rs`) stands on it. Try: Escape menu, Magic. Closed: what a spell does is beside its row; one list instead of three columns; magicka, chance
   and charge have their words; a line per effect with the game's large effect picture (`b_` files, as OpenMW reads them; a mod that lacks one shows none there); "Ready to cast.".
 - An item's large picture is drawn from its model and its small icon is never enlarged; until it is drawn, the plate is empty.
 
-Ran green on the merge with `claude/ui`: `sf_ui_screens` (list, sheet, legend, sizes, both idle tests), `mw_rpg_bevy` (magic, recharging, services, closed windows),
-`mw_boot_bevy` (`quiet_views`, `morrowind_views`, both sizes), clippy. **Not run:** the changed Magic test in `mw_exterior_bevy` (compiles only; three crates an hour).
-Not done for Magic: the comparison with other games (no page was opened), the pictures (`--screen list`).
+Ran green:  (craft, list, legend, pad, ways out, all sizes, idle),  (magic, recharging, repair, alchemy, closed windows), the Magic test of
+`mw_exterior_bevy` (`pause_menu.rs`), clippy of the first two. **Not run:** any scene in the game, `mw_boot_bevy` since the first merge.
+**Comparison with other games: no source could be opened** in the first session; this one did not try again.
+
+- **Repair by hand** (`R/self_repair_screen.rs`) and **recharging** (`R/recharge.rs`) stand on it too: condition or charge with a bar, what came of the last try under the
+  piece's name, the tool or gem in use as a block. No Close row: Back leaves. Switches as before (off): `self_repair.enabled`, `magic.souls.enabled`. Try: scene `level-self-repair`.
+- **Alchemy** (`S/craft_screen.rs`, `R/alchemy_screen.rs`), full screen on the grid: at the left the ingredients with pictures, those that share a known effect with the choice first and
+  under a heading of their own; in the middle the one in question, a line per known effect, "Also in your choice", how many one cannot tell; at the right the places, the potion, its name,
+  the amount, Brew. After adding one the focus goes to the first that fits. No Close button. The six `KNOWN` entries are gone. Try: scene `level-alchemy`; demo pages `craft`, `craft one`,
+  `craft fifty`, `craft empty`. Off as before: `alchemy.enabled`.
+
+- **Pictures** drawn for `craft` and `list` (quiet). They showed a real fault, repaired: in every row of the shared list, Magic included, a short name stood letter under letter. `kit::row`
+  has it still where a screen writes the words after the row was made (`menu`: the label needs `flex_grow: 1`, `flex_basis: 0`, as `list_screen.rs` `picture_row` now sets it);
+  `compose` shows the same. The clip test cannot see it, `tests_craft` now asks for one line.
 
 **Next, in this order.** Nothing below is started.
-1. Repair by hand (`R/self_repair_screen.rs`) and recharging (`R/recharge.rs`) onto `ListScreen`: a row per piece with `ListPicture::of`; condition as a
-   `DetailLine` with `fraction`; what came of the try as `notes`; the tool as a block; the Close row goes (`act`: "Repair"). With no piece left: `empty` and `rest`.
-2. Alchemy; 3. lockpicking; 4. map; 5. spellmaking: the plan below holds. `list_screen.rs` has `picture_row` and `write_detail` to reuse for alchemy.
+1. **Lockpicking** (`S/sweet_spot_screen.rs`, `C/lock_view.rs`), decided, not built: `auto: bool` in `SweetSpotModel`; the legend offers "Try your luck" and `sweet_spot_input` sends `Auto`
+   only while it is on, and the host leaves it off (nothing answers it yet). All sizes in `text_px`, the face about 320, in the middle of the screen, over the running world. The strain as a thin
+   bar with a word, not by colour alone. The tool by its name with its uses (`s.tool.item`, name from `mw_rpg_bevy::inventory_ui::item_info` over `ItemRecords`). `keys` drawn only while
+   `InputMode` is not the pad.
+2. Map; 3. spellmaking: the plan below holds.
 
 Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
 `tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.

@@ -1,11 +1,12 @@
 //! The brewing screen (`docs/specs/crafting-adapter.md` "Alchemy"): `sf_ui_screens::craft_screen` over the session of
 //! `crate::alchemy`. The world waits while it is open (`records/screens.ron`).
 //!
-//! - **Opens** with a session, **closes** with it; leaving the screen by any way (Back, Close, the stack cleared) ends the
+//! - **Opens** with a session, **closes** with it; leaving the screen by any way (Back, the stack cleared) ends the
 //!   session, and nothing staged was ever taken from the bag.
-//! - **The list** is the bag's ingredients that are not staged, by name, each with the effects the player can tell. One
-//!   that shares such an effect with a staged one is marked; those that share one unknown to the player are not, that
-//!   would give it away.
+//! - **The list** is the bag's ingredients that are not staged, by name. One that shares an effect the player can tell with a
+//!   staged one stands first; those that share one unknown to the player do not, that would give it away.
+//! - **The one in question** has its picture and a line per effect the player can tell, marked where a staged one has it
+//!   too, then how many they cannot tell.
 //! - **The line beside Brew** says what came of the last request, else what is missing, in the game's own words where its
 //!   data has them.
 
@@ -14,12 +15,15 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use mw_crafting::alchemy::{EffectUse, SLOTS};
 use mw_effects::magnitude_unit;
+use sf_records::RecordId;
 use sf_rpg::StackId;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{CraftIntent, CraftItemView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, ScreenSystems};
+use sf_ui_inventory::InventoryData;
+use sf_ui_screens::{CraftIntent, CraftItemView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, DetailBlock, DetailLine, ListDetail, ListPicture, ScreenSystems};
 
 use crate::alchemy::{AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession, Brew, Brewer, Plan, Refusal};
 use crate::dialogue::{Rpg, gmst_text};
+use crate::inventory_ui::carry_info;
 use crate::magic_window::{magnitude_text, number, say};
 use crate::window_work::WindowWork;
 
@@ -63,7 +67,6 @@ fn forward(
             CraftIntent::Less => AlchemyRequest::Count(count.saturating_sub(1)),
             CraftIntent::More => AlchemyRequest::Count(count.saturating_add(1)),
             CraftIntent::Make => AlchemyRequest::Brew,
-            CraftIntent::Close => AlchemyRequest::Close,
         });
     }
 }
@@ -107,34 +110,42 @@ fn refresh(brewer: Brewer, mut screens: Query<(&UiScreenRoot, &mut CraftScreen)>
 fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
     let plan = brewer.plan(brew);
     let tr = |key: &str| say(brewer.words(), key, &[]);
-    let pieces = |name: &str, count: u32| format!("{name} {}", say(brewer.words(), "alchemy-count", &[("count", i64::from(count).into())]));
-    let mut slots = Vec::new();
-    let mut known: Vec<EffectUse> = Vec::new();
-    let mut items = Vec::new();
-    for slot in &brew.slots {
-        if let Some((_, _, ingredient, count)) = brewer.ingredients().find(|(id, ..)| id == slot) {
-            slots.push(CraftSlotView { text: pieces(&ingredient.name, count), filled: true });
-            known.extend(brewer.known_effects(ingredient).into_iter().flatten());
-        }
-    }
-    slots.resize_with(SLOTS.max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), filled: false });
+    let pieces = |count: u32| say(brewer.words(), "alchemy-count", &[("count", i64::from(count).into())]);
+    let picture = |item: &RecordId| Some(ListPicture::of(&carry_info(brewer.db(), &InventoryData::default(), item)));
+    let staged: Vec<_> = brew.slots.iter().filter_map(|slot| brewer.ingredients().find(|(id, ..)| id == slot)).collect();
+    let known: Vec<EffectUse> = staged.iter().flat_map(|(_, _, i, _)| brewer.known_effects(i)).flatten().collect();
+    let slot = |(_, item, ingredient, count): &(StackId, &RecordId, &tes3::esp::Ingredient, u32)| CraftSlotView {
+        picture: picture(item),
+        text: ingredient.name.clone(),
+        value: pieces(*count),
+        detail: effects(brewer, &brewer.known_effects(ingredient), &[]),
+        filled: true,
+    };
+    let mut slots: Vec<_> = staged.iter().map(slot).collect();
+    slots.resize_with(SLOTS.max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), ..CraftSlotView::default() });
     // A second stack of a staged ingredient cannot join it: left out too.
-    for (id, _, ingredient, count) in brewer.ingredients().filter(|(_, item, ..)| !plan.ingredients.contains(item)) {
-        let effects = brewer.known_effects(ingredient);
-        let text = effects.iter().map(|e| e.map_or_else(|| tr("alchemy-effect-hidden"), |key| brewer.effect_name(key)));
-        items.push(CraftItemView {
-            key: u64::from(id.0),
-            name: pieces(&ingredient.name, count),
-            text: text.collect::<Vec<_>>().join(", "),
-            matches: effects.iter().flatten().any(|key| known.contains(key)),
-        });
-    }
+    let free = brewer.ingredients().filter(|(_, item, ..)| !plan.ingredients.contains(item));
+    let mut items: Vec<_> = free
+        .map(|(id, item, ingredient, count)| {
+            let has = brewer.known_effects(ingredient);
+            CraftItemView {
+                key: u64::from(id.0),
+                picture: picture(item),
+                name: ingredient.name.clone(),
+                value: pieces(count),
+                matches: has.iter().flatten().any(|key| known.contains(key)),
+                detail: effects(brewer, &has, &known),
+            }
+        })
+        .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name).then(a.key.cmp(&b.key)));
     CraftScreenModel {
         heading: tr("alchemy-title"),
-        items_title: tr("alchemy-ingredients"),
+        matches_title: tr("alchemy-matches"),
+        items_title: tr(if items.iter().any(|i| i.matches) { "alchemy-others" } else { "alchemy-ingredients" }),
         items,
         no_items: tr("alchemy-no-ingredients"),
+        slots_title: tr("alchemy-slots"),
         slots,
         result_title: tr("alchemy-potion"),
         result: result(brewer, &plan),
@@ -145,24 +156,42 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
         more: brew.count < plan.most,
         note: note(brewer, brew, &plan),
         make_label: tr("alchemy-brew"),
-        close_label: tr("alchemy-close"),
+        add_label: tr("alchemy-add"),
+        remove_label: tr("alchemy-remove"),
         ready: plan.refusal.is_none(),
     }
 }
 
+/// A line per effect the player can tell, marked when it is one of `shared`, then how many they cannot (`None`).
+fn effects(brewer: &Brewer, known: &[Option<EffectUse>], shared: &[EffectUse]) -> ListDetail {
+    let line = |key: &EffectUse| DetailLine {
+        picture: brewer.effect_picture(*key),
+        name: brewer.effect_name(*key),
+        about: if shared.contains(key) { say(brewer.words(), "alchemy-effect-shared", &[]) } else { String::new() },
+        ..DetailLine::default()
+    };
+    let lines = known.iter().flatten().map(line).chain(hidden(brewer, known.iter().filter(|k| k.is_none()).count())).collect();
+    ListDetail { blocks: vec![DetailBlock { title: say(brewer.words(), "magic-effects", &[]), lines }], ..ListDetail::default() }
+}
+
+/// The line for `count` effects the player cannot tell; none for none.
+fn hidden(brewer: &Brewer, count: usize) -> Option<DetailLine> {
+    let name = || say(brewer.words(), "alchemy-effects-hidden", &[("count", count.into())]);
+    (count > 0).then(|| DetailLine { name: name(), ..DetailLine::default() })
+}
+
 /// What the potion does, a line per effect, then the chance.
 #[allow(clippy::cast_precision_loss, reason = "points and seconds")]
-fn result(brewer: &Brewer, plan: &Plan) -> Vec<String> {
+fn result(brewer: &Brewer, plan: &Plan) -> ListDetail {
     let l = brewer.words();
     if plan.potion.effects.is_empty() {
-        return vec![say(l, if plan.shared.is_empty() { "alchemy-no-effects" } else { "alchemy-too-weak" }, &[])];
+        let why = say(l, if plan.shared.is_empty() { "alchemy-no-effects" } else { "alchemy-too-weak" }, &[]);
+        return ListDetail { notes: vec![why], ..ListDetail::default() };
     }
-    let effects = plan.potion.effects.iter().map(|e| {
-        if !brewer.tells(e.index) {
-            return say(l, "alchemy-effect-hidden", &[]);
-        }
+    let (told, untold): (Vec<&_>, Vec<&_>) = plan.potion.effects.iter().partition(|e| brewer.tells(e.index));
+    let effects = told.into_iter().map(|e| {
         let (points, seconds) = brewer.measured(e.key);
-        let mut parts = vec![brewer.effect_name(e.key)];
+        let mut parts = Vec::new();
         if points {
             let strength = e.magnitude as f32;
             parts.push(magnitude_text(l, magnitude_unit(e.key.effect), strength, strength));
@@ -170,9 +199,15 @@ fn result(brewer: &Brewer, plan: &Plan) -> Vec<String> {
         if seconds {
             parts.push(say(l, "magic-effect-seconds", &[("seconds", number(e.duration as f32))]));
         }
-        parts.join(", ")
+        DetailLine { picture: brewer.effect_picture(e.key), name: brewer.effect_name(e.key), about: parts.join(", "), ..DetailLine::default() }
     });
-    effects.chain([say(l, "alchemy-chance", &[("chance", i64::from(plan.chance).into())])]).collect()
+    let chance = DetailLine {
+        name: say(l, "magic-fact-chance", &[]),
+        value: say(l, "alchemy-chance", &[("chance", i64::from(plan.chance).into())]),
+        ..DetailLine::default()
+    };
+    let lines = effects.chain(hidden(brewer, untold.len())).chain([chance]).collect();
+    ListDetail { blocks: vec![DetailBlock { title: String::new(), lines }], ..ListDetail::default() }
 }
 
 /// The line beside Brew (module docs). The game's texts: `OpenMW` `ca5e2576` `apps/openmw/mwgui/alchemywindow.cpp`

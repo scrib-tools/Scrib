@@ -1,13 +1,13 @@
 //! The making screen (`craft_screen.rs`): every control by focus, a pad alone, typing in the name, the mouse.
 
 use bevy::input::keyboard::Key;
-use bevy::picking::events::PointerPress;
+use bevy::picking::events::{PointerOver, PointerPress};
 use bevy::text::EditableText;
 use bevy_ui_widgets::Activate;
 
 use super::tests_chargen::{key, typing_ui_with};
 use super::*;
-use crate::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
+use crate::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView, ListDetail};
 
 /// What the screen asked for, since the last look.
 #[derive(Resource, Default)]
@@ -16,16 +16,15 @@ struct Got(Vec<CraftIntent>);
 /// `items` carried, `used` of four places filled.
 pub(super) fn model(items: &[u64], used: usize) -> CraftScreenModel {
     CraftScreenModel {
-        items: items.iter().map(|k| CraftItemView { key: *k, name: format!("Thing {k}"), text: "Warm, ?".into(), matches: *k == 2 }).collect(),
+        items: items.iter().map(|k| CraftItemView { key: *k, name: format!("Thing {k}"), matches: false, ..CraftItemView::default() }).collect(),
         no_items: "Nothing left".into(),
-        slots: (0..4).map(|n| CraftSlotView { text: format!("Place {n}"), filled: n < used }).collect(),
-        result: vec!["Warm, 5 points".into()],
+        slots: (0..4).map(|n| CraftSlotView { text: format!("Place {n}"), filled: n < used, ..CraftSlotView::default() }).collect(),
+        result: ListDetail { notes: vec!["Warm, 5 points".into()], ..ListDetail::default() },
         name: "Stew".into(),
         amount: "1 of 3".into(),
         more: true,
         note: "Say when".into(),
         make_label: "Make".into(),
-        close_label: "Close".into(),
         ready: used > 1,
         ..CraftScreenModel::default()
     }
@@ -64,7 +63,7 @@ fn answer(ui: &mut Ui, root: Entity, model: CraftScreenModel) {
 
 #[test]
 fn craft_every_control_is_reached_by_the_pad() {
-    use CraftPart::{Amount, Close, Item, Less, Make, More, Name, Slot};
+    use CraftPart::{Amount, Item, Less, Make, More, Name, Slot};
     let (mut ui, root) = craft_ui(model(&[7, 8], 2));
     let mut seen = vec![at(&ui, root)];
     let walk = [GamepadButton::DPadDown, GamepadButton::DPadRight, GamepadButton::DPadRight, GamepadButton::DPadLeft];
@@ -72,13 +71,20 @@ fn craft_every_control_is_reached_by_the_pad() {
         ui.tap(button);
         seen.push(at(&ui, root));
     }
-    assert_eq!(seen, [Item(7), Item(8), Make, Close, Make, Amount, Name, Slot(3), Slot(2), Slot(1), Slot(0)]);
-    for part in [Item(7), Item(8), Slot(0), Slot(3), Name, Less, Amount, More, Make, Close] {
+    assert_eq!(seen, [Item(7), Item(8), Make, Make, Item(8), Item(7), Item(7), Item(7), Item(7), Item(7), Item(7)]);
+    ui.tap(GamepadButton::DPadRight);
+    seen.clear();
+    for _ in 0..6 {
+        ui.tap(GamepadButton::DPadUp);
+        seen.push(at(&ui, root));
+    }
+    assert_eq!(seen, [Amount, Name, Slot(3), Slot(2), Slot(1), Slot(0)]);
+    for part in [Item(7), Item(8), Slot(0), Slot(3), Name, Less, Amount, More, Make] {
         let node = ui.world().get::<ComputedNode>(entity(&ui, root, part).unwrap()).unwrap();
         assert!(node.size().min_element() > 0.0, "{part:?} is on the screen");
     }
     ui.tap(GamepadButton::DPadLeft);
-    assert_eq!(at(&ui, root), Item(8), "back where the list was left");
+    assert_eq!(at(&ui, root), Item(7), "back where the list was left");
     assert_eq!(got(&mut ui), []);
 }
 
@@ -152,7 +158,6 @@ fn craft_with_the_mouse() {
         (CraftPart::Slot(1), Some(CraftIntent::Remove(1)), CraftPart::Slot(1)),
         (CraftPart::Slot(3), None, CraftPart::Slot(3)),
         (CraftPart::Make, Some(CraftIntent::Make), CraftPart::Make),
-        (CraftPart::Close, Some(CraftIntent::Close), CraftPart::Close),
     ] {
         let entity = entity(&ui, root, part).unwrap();
         ui.world_mut().trigger(Activate { entity });
@@ -182,7 +187,35 @@ fn craft_a_long_list_stays_inside_the_window() {
         ui.world_mut().get_mut::<CraftScreen>(root).unwrap().navigate(bevy::math::CompassOctant::South);
     }
     ui.frames(4);
+    let high = |part| ui.world().get::<ComputedNode>(entity(&ui, root, part).unwrap()).unwrap().size().y;
+    assert!(high(CraftPart::Item(59)) < 60.0 && high(CraftPart::Slot(0)) < 60.0, "a short name takes one line: {}", high(CraftPart::Item(59)));
     let y = |part| ui.world().get::<UiGlobalTransform>(entity(&ui, root, part).unwrap()).unwrap().translation.y;
-    assert!(y(CraftPart::Item(59)) > 0.0 && y(CraftPart::Item(59)) < y(CraftPart::Close), "{}", y(CraftPart::Item(59)));
-    assert!(y(CraftPart::Close) < TARGET.as_vec2().y);
+    assert!(y(CraftPart::Item(59)) > 0.0 && y(CraftPart::Item(59)) < TARGET.as_vec2().y, "{}", y(CraftPart::Item(59)));
+    assert!(y(CraftPart::Make) < TARGET.as_vec2().y);
+}
+
+/// Those that go with the choice stand first; the mouse shows what it is over, but leaves the name's field only by a click.
+#[test]
+fn craft_the_matching_ones_stand_first_and_the_mouse_shows_the_one_under_it() {
+    let mut shown = model(&[1, 2, 3], 1);
+    shown.items[2].matches = true;
+    shown.matches_title = "Fits".into();
+    let (mut ui, root) = craft_ui(shown);
+    assert_eq!(at(&ui, root), CraftPart::Item(3));
+    let over = |ui: &mut Ui, part| {
+        let entity = entity(ui, root, part).unwrap();
+        let (pointer, hit) = pointer_hit(ui);
+        ui.world_mut().trigger(PointerOver { entity, pointer, hit });
+        ui.frames(2);
+    };
+    over(&mut ui, CraftPart::Item(2));
+    assert_eq!(at(&ui, root), CraftPart::Item(2));
+    over(&mut ui, CraftPart::Slot(0));
+    assert_eq!(at(&ui, root), CraftPart::Slot(0));
+    ui.world_mut().get_mut::<CraftScreen>(root).unwrap().activate(CraftPart::Slot(3));
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(at(&ui, root), CraftPart::Name);
+    over(&mut ui, CraftPart::Item(2));
+    assert_eq!(at(&ui, root), CraftPart::Name, "one writes there");
+    assert_eq!(got(&mut ui), [], "looking asks for nothing");
 }

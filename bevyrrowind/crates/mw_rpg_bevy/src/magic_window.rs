@@ -289,6 +289,14 @@ pub(crate) fn shown(def: &SourceDef, plan: Option<CastPlan>) -> (f32, Option<f32
     (cost, (chance < 1.0).then(|| (chance.max(0.0) * 100.0).floor()))
 }
 
+/// The game's own picture of an effect with this icon: the large one of its two, `b_` before the file's name (`OpenMW` ca5e2576
+/// `components/misc/resourcehelpers.cpp` `correctBigIconPath`), so nothing small is enlarged.
+pub(crate) fn effect_picture(icon: &str) -> Option<ListPicture> {
+    let small = icon_path(icon)?;
+    let (folder, file) = small.rsplit_once('/')?;
+    Some(ListPicture::image(format!("{folder}/b_{file}")))
+}
+
 /// What the rows are read against.
 pub(crate) struct Page<'a> {
     db: &'a RecordDb,
@@ -378,12 +386,8 @@ impl Page<'_> {
         DetailLine { name: say(self.l, name, &[]), value, ..DetailLine::default() }
     }
 
-    /// The game's own picture of an effect: the large one of its two, `b_` before the file's name (`OpenMW` ca5e2576
-    /// `components/misc/resourcehelpers.cpp` `correctBigIconPath`), so nothing small is enlarged.
     fn picture(&self, e: &EffectEntry) -> Option<ListPicture> {
-        let small = icon_path(&self.fx.info_by_key(&e.effect)?.presentation.icon)?;
-        let (folder, file) = small.rsplit_once('/')?;
-        Some(ListPicture::image(format!("{folder}/b_{file}")))
+        effect_picture(&self.fx.info_by_key(&e.effect)?.presentation.icon)
     }
 
     /// Everything about what the player can cast: that it is the one in use, `why` it is quiet, its numbers, a line per effect.

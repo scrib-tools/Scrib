@@ -16,7 +16,7 @@ use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
 use sf_tunables_bevy::Tunables;
 use sf_stats_bevy::StatCommand;
 use sf_ui_bevy::{ReaderAction, ReaderEvent, ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, ListRowChosen, ListScreen, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, ScreenSystems, TradeScreen};
+use sf_ui_screens::{ComposeScreen, CraftScreen, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, ListRowChosen, ListScreen, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, ScreenSystems, TradeScreen};
 use sf_world::PlacementId;
 use tes3::esp::{Book, Creature, MiscItem, Npc, ServiceFlags};
 
@@ -222,11 +222,10 @@ fn alchemy_opens_filled_and_closes_in_the_frame_it_is_asked() {
     app.world_mut().resource_mut::<ScreenStackRes>().0.close(ALCHEMY);
     app.update();
     assert!(app.world().resource::<AlchemySession>().open.is_none());
-    // From a workbench of the world, and closed by the screen's own button.
+    // From a workbench of the world.
     send(&mut app, UseScreenAsked { player: PlayerId::HOST, screen: STATION.into(), target: PlacementId(1) });
     assert!(is_open(&app, ALCHEMY));
-    let screen = app.world_mut().query_filtered::<Entity, With<CraftScreen>>().single(app.world()).unwrap();
-    send(&mut app, CraftScreenEvent { screen, intent: CraftIntent::Close });
+    send(&mut app, AlchemyRequest::Close);
     assert!(!is_open(&app, ALCHEMY));
 }
 

@@ -81,16 +81,17 @@ fn shown(app: &mut App) -> CraftScreenModel {
     let mut model = screen(app).model;
     for item in &mut model.items {
         bare(&mut item.name);
-        bare(&mut item.text);
+        item.detail.blocks[0].lines.iter_mut().for_each(|l| bare(&mut l.name));
     }
     model.slots.iter_mut().for_each(|s| bare(&mut s.text));
-    model.result.iter_mut().for_each(bare);
+    model.result.blocks.iter_mut().flat_map(|b| &mut b.lines).for_each(|l| [&mut l.name, &mut l.about, &mut l.value].into_iter().for_each(bare));
     [&mut model.amount, &mut model.note, &mut model.name].into_iter().for_each(bare);
     model
 }
 
-fn items(model: &CraftScreenModel) -> Vec<(&str, &str, bool)> {
-    model.items.iter().map(|i| (i.name.as_str(), i.text.as_str(), i.matches)).collect()
+fn items(model: &CraftScreenModel) -> Vec<(String, String, bool)> {
+    let effects = |i: &sf_ui_screens::CraftItemView| i.detail.blocks[0].lines.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(", ");
+    model.items.iter().map(|i| (format!("{} × {}", i.name, i.value), effects(i), i.matches)).collect()
 }
 
 use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, East, South};
@@ -99,7 +100,7 @@ use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, East, South};
 fn a_brew_with_the_pad_alone() {
     let mut app = brewing(&[(MORTAR, 1), (LEAF, 3), (ROOT, 2), (ASH, 1)], 90.0);
     let model = shown(&mut app);
-    let names: Vec<_> = items(&model).iter().map(|i| i.0.to_owned()).collect();
+    let names: Vec<_> = items(&model).iter().map(|i| i.0.clone()).collect();
     assert_eq!(names, ["test_ash × 1", "test_leaf × 3", "test_root × 2"], "by name");
     assert_eq!((model.note.as_str(), model.ready), ("Choose at least two ingredients.", false));
     // The leaf; the focus is then on the root, which goes with it.
@@ -110,8 +111,9 @@ fn a_brew_with_the_pad_alone() {
     let model = shown(&mut app);
     assert_eq!(model.slots.iter().filter(|s| s.filled).count(), 2);
     assert!(model.ready && model.note.is_empty(), "{model:?}");
-    assert_eq!(model.result.last().unwrap(), "Chance: 100%");
-    assert!(model.result[0].contains(" points, for ") && !model.name.is_empty(), "{model:?}");
+    let made = &model.result.blocks[0].lines;
+    assert_eq!(made.last().unwrap().value, "100%");
+    assert!(made[0].about.contains(" points, for ") && !model.name.is_empty(), "{model:?}");
     // Up to the amount: two of two, then Brew.
     taps(&mut app, &[DPadRight, DPadUp, DPadRight, DPadRight]);
     assert_eq!(shown(&mut app).amount, "Brew 2 of 2");
@@ -120,8 +122,8 @@ fn a_brew_with_the_pad_alone() {
     assert_eq!((bag.len(), &bag[1], bag[3].1), (4, &(LEAF.to_owned(), 1), 2), "{bag:?}");
     let model = shown(&mut app);
     assert_eq!((model.note.as_str(), model.ready), ("Made 2 of 2.", false), "the roots are used up");
-    taps(&mut app, &[DPadRight, South]);
-    assert!(!is_open(&app), "Close leaves");
+    tap(&mut app, East);
+    assert!(!is_open(&app), "Back leaves");
 }
 
 #[test]
@@ -159,12 +161,12 @@ fn a_filled_place_gives_its_ingredient_back_to_the_list() {
 #[test]
 fn an_unskilled_brewer_is_told_nothing_hidden() {
     let mut app = brewing(&[(MORTAR, 1), (LEAF, 1), (ROOT, 1)], 10.0);
-    assert_eq!(items(&shown(&mut app)), [("test_leaf × 1", "?", false), ("test_root × 1", "?, ?", false)]);
+    assert_eq!(items(&shown(&mut app)), [("test_leaf × 1", "One effect you cannot tell yet", false), ("test_root × 1", "2 effects you cannot tell yet", false)].map(|(name, effects, matches)| (name.to_owned(), effects.to_owned(), matches)));
     tap(&mut app, South);
     assert!(!shown(&mut app).items[0].matches);
     tap(&mut app, South);
     let model = shown(&mut app);
-    assert_eq!((model.result[0].as_str(), model.name.as_str()), ("?", "Unknown potion"), "{model:?}");
+    assert_eq!((model.result.blocks[0].lines[0].name.as_str(), model.name.as_str()), ("One effect you cannot tell yet", "Unknown potion"), "{model:?}");
 }
 
 /// Use on a tool plays its own sound, not the drink's; the shipped rows.
