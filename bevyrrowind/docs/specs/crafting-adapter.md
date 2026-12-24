@@ -72,8 +72,7 @@ charge unless Autocalc, then `round(total, GameEnchantment) x iMagicItemCharge{O
 ### Alchemy (`mw.alchemy`)
 
 **As built (A1, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_crafting/src/alchemy.rs`,
-plain functions without `sf_crafting`: `shared_effects`, `fits`, `Tools::offer`, `apply_tools`, `factor`, `potion`,
-`brew_one`, `chance`, `most`, `revealed`, `potion_record`, `look_of`. The tool table and the reveal rule were read again
+plain functions: `shared_effects`, `Tools::offer`, `apply_tools`, `factor`, `potion`, `brew_one`, `chance`, `revealed`, `potion_record`, `look_of`. The tool table and the reveal rule were read again
 and are as below. The shown chance is the true share of the 100 rolls (`floor(f) + 1`, 100 % from 99), not
 `clamp(f, 0, 100)`. An effect without an MGEF record or base cost is left out where OpenMW throws. The look comes from
 the potion's name, weight, value and effects; the list of looks is the caller's (content).
@@ -85,7 +84,8 @@ answer. Off (`alchemy.enabled`) until the owner has seen it; the bag's "Mix" ver
 Looks and sounds: `base/records/brewing.ron` (`mw.brewing`). Choices: nothing in common is refused, uses nothing up and is
 told before a missing name; the suggested name is the first effect the brewer can tell, else a neutral word, so it gives no
 hidden effect away; a typed name stays when the ingredients change. The rolls count the tries as well as the tick, because
-an open screen stops the tick. The session types of crafting.md (`CraftSession`, `CraftRules`) are deferred.
+an open screen stops the tick. Since 2026-12-24 the engine stages (`sf_crafting::Staged`) by the way `mw.alchemy` of
+`brewing.ron`: 4 places, 2 at least, none twice; the formulas stay here.
 The screen: `sf_ui_screens::craft_screen` (generic: items, places, result lines, name, amount, Make, Close) with the host
 `mw_rpg_bevy/src/alchemy_screen.rs`. Leaving it by any way ends the session. Choices: the list is by name and shows each
 ingredient's effects the player can tell; one that shares such an effect with a staged one is marked, one that shares an

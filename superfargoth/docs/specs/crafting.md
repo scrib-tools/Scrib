@@ -6,7 +6,7 @@
 > from what each thing is (traits with strengths, in text files), a few rules (powers) and special combinations (outcomes
 > that name their items). Food, potions, arrows, coatings and bombs are the same code with other files. A notebook writes
 > down what worked. A game with rules of its own (Morrowind's potions) stages by the same `Way` and keeps its formulas.
-> Built: the core, `sf_crafting`. Not built: hosts, screen, notebook in a save. Read next: "How a mix is worked out", "Build plan".
+> Built: the core, `sf_crafting`; Morrowind's potions are staged by it. Not built: a host of the mixing, its screen, notebook in a save. Read next: "How a mix is worked out", "Build plan".
 
 Replaces the spec of 2026-11-10 ([archive](archive/crafting-sessions-2026-11-10.md)), of which only "Created records" was
 built. Enchanting, spellmaking and soul gems are no longer here: [magic.md](magic.md).
@@ -74,7 +74,8 @@ What a power means is the game's: it maps the power's id to an effect of `sf_eff
 the stacks after any change, `costs` says what to take. It knows no rules, so a game with its own stages by the same `Way` (one
 without `otherwise`). The game's host takes requests, answers with events, and moves the items (net rules 2 and 5).
 
-There is no rules trait yet: only one set of rules exists in the engine. Row 3 (Morrowind's potions) is the second user and shows its shape.
+There is no rules trait, and the second user showed that none is needed: Morrowind's potions share the `Way` and the `Staged` session, and
+call their own formulas in between (`mw_rpg_bevy::alchemy`, `Brew` holds a `Staged`).
 
 ## The notebook
 
@@ -148,8 +149,8 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 
 | Row | Deliverable | State |
 |---|---|---|
-| CR1 | `sf_crafting`: records, mix, session, notebook | built 2026-12-24, 10 tests, no caller yet |
-| CR2 | Morrowind's potions on it: `mw.alchemy` a `Way` record (4 places, 2 at least, no twins, no `otherwise`), `mw_rpg_bevy::alchemy` stages with `Staged`; its formulas, roll and tests unchanged; the old staging deleted | open |
+| CR1 | `sf_crafting`: records, mix, session, notebook | built 2026-12-24, 10 tests |
+| CR2 | Morrowind's potions on it: `mw.alchemy` a `Way` record (4 places, 2 at least, no twins, no `otherwise`), `mw_rpg_bevy::alchemy` stages with `Staged`; its formulas, roll and tests unchanged; the old staging deleted | built 2026-12-24 |
 | CR3 | The view for any way: `sf_ui_screens::craft_screen` has no rules already; it gets the notebook's pages, "?" for what cannot be told, and no name field where a way needs none | open |
 | CR4 | `sf_sample`: a host, the screen, and made-up food, potions, arrows and bombs by files; then one more kind by a file alone | open |
 | CR5 | The notebook in a save; tasting as a verb; pages as items | open |

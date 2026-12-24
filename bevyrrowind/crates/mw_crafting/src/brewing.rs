@@ -28,7 +28,8 @@ pub struct Brewing {
     pub failed: Option<RecordId>,
 }
 
-/// Registers [`BREWING_KIND`].
+/// Registers [`BREWING_KIND`] and the kinds of `sf_crafting`: a brew is staged by one of its ways ([`crate::alchemy::WAY`]).
 pub fn register_kind(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<Brewing>(BREWING_KIND)
+    db.register_serde::<Brewing>(BREWING_KIND)?;
+    sf_crafting::register_kinds(db)
 }

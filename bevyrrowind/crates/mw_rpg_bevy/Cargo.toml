@@ -55,6 +55,8 @@ mw_graphs.workspace = true
 mw_crime.workspace = true
 # What a brew makes, and its chance (`alchemy`; Bevy-free).
 mw_crafting.workspace = true
+# What is staged, by any rules (crafting.md "The session").
+sf_crafting.workspace = true
 # The verb rule of the talk and take defaults (`runs_default`, IN32c2; Bevy-free).
 mw_interaction.workspace = true
 mw_records.workspace = true

@@ -252,7 +252,7 @@ fn staging_moves_nothing_and_follows_the_stacks() {
     bag.take(rootle, 4).unwrap();
     bag.take(leaf, 1).unwrap();
     staged.settle(&bag);
-    assert_eq!(staged.places, [rootle], "one root is left, and no leaf");
+    assert_eq!(staged.slots, [rootle], "one root is left, and no leaf");
 
     let mut one = Staged::default();
     one.add(strict, &bag, rootle, |_| true).unwrap();

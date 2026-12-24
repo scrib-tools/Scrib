@@ -72,13 +72,6 @@ fn what_an_effect_works_on_is_part_of_it() {
 }
 
 #[test]
-fn the_same_ingredient_twice_is_rejected() {
-    assert!(fits([], "a") && fits(["a", "b", "c"], "d"));
-    assert!(!fits(["a", "b"], "B"));
-    assert!(!fits(["a", "b", "c", "d"], "e"), "four slots");
-}
-
-#[test]
 fn potion_numbers_match_the_table() {
     let (fx, gmst) = (world(10.0), MwGmst::vanilla());
     assert_eq!(standard(), 59.0);
@@ -143,7 +136,6 @@ fn a_roll_over_the_factor_fails() {
     // Rolls 0 to 59 are 60 of 100.
     assert_eq!([59.0, 59.5, 0.0, 98.0, 99.0, 500.0].map(|f| chance(f, &out)), [60, 60, 1, 99, 100, 100]);
     assert_eq!(chance(59.0, &PotionOut::default()), 0);
-    assert_eq!((most([3, 7]), most([])), (3, 0));
 }
 
 #[test]

@@ -16,6 +16,8 @@ mw_effects.workspace = true
 # The game settings (`MwGmst`).
 mw_stats.workspace = true
 serde.workspace = true
+# `Way`: how many ingredients go in, as a file (`sf.craft.way`, crafting.md).
+sf_crafting.workspace = true
 sf_records.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 

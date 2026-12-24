@@ -271,7 +271,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 `mw_rpg::ATTR_HEALTH`; none means whole. `Rpg::set_carried_local` tells a carried item's script what happened to it.
 
 **Brewing** (`mw_rpg_bevy/src/alchemy.rs`; off, `alchemy.enabled`, on in scene `level-alchemy`; screen `alchemy_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a tool in the bag (`item_use.rs`, `AlchemyDoor`)
-opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Rules:
+opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Staging is the engine's (`sf_crafting/src/session.rs`
+`Staged`; how many go in: `sf.craft.way` `mw.alchemy` in `brewing.ron`). Rules:
 `mw_crafting/src/alchemy.rs`; looks and sounds: `mw.brewing` in `base/records/brewing.ron`. An open screen stops the fixed tick, so a
 roll must not be seeded by the tick alone. Skill gain lands when the tick runs again.
 

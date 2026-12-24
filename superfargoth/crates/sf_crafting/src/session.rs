@@ -39,19 +39,19 @@ pub enum Refusal {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Staged {
     /// In the order they were filled; a stack may stand twice, one piece each.
-    pub places: Vec<StackId>,
+    pub slots: Vec<StackId>,
     pub count: u32,
 }
 
 impl Default for Staged {
     fn default() -> Self {
-        Self { places: Vec::new(), count: 1 }
+        Self { slots: Vec::new(), count: 1 }
     }
 }
 
 impl Staged {
     fn uses(&self, stack: StackId) -> u32 {
-        self.places.iter().map(|p| u32::from(*p == stack)).sum()
+        self.slots.iter().map(|p| u32::from(*p == stack)).sum()
     }
 
     /// One piece of stack `id` in the next free place; `fits` says whether the item belongs there.
@@ -63,7 +63,7 @@ impl Staged {
         if !fits(item) {
             return Err(Refusal::Unfit);
         }
-        if self.places.len() >= usize::from(way.places) {
+        if self.slots.len() >= usize::from(way.places) {
             return Err(Refusal::Full);
         }
         if !way.twins && self.items(stock).contains(item) {
@@ -72,40 +72,40 @@ impl Staged {
         if self.uses(id) >= pieces {
             return Err(Refusal::Gone);
         }
-        self.places.push(id);
+        self.slots.push(id);
         Ok(())
     }
 
     /// Place `n` empty again.
     pub fn remove(&mut self, n: usize) {
-        if n < self.places.len() {
-            self.places.remove(n);
+        if n < self.slots.len() {
+            self.slots.remove(n);
         }
     }
 
     /// What is in the places, in their order.
     #[must_use]
     pub fn items(&self, stock: &impl Stock) -> Vec<RecordId> {
-        self.places.iter().filter_map(|p| stock.stack(*p)).map(|(item, _)| item.clone()).collect()
+        self.slots.iter().filter_map(|p| stock.stack(*p)).map(|(item, _)| item.clone()).collect()
     }
 
     /// How many times the stacks are enough for.
     #[must_use]
     pub fn most(&self, stock: &impl Stock) -> u32 {
         let times = |p: &StackId| stock.stack(*p).map_or(0, |(_, pieces)| pieces / self.uses(*p).max(1));
-        self.places.iter().map(times).min().unwrap_or(0)
+        self.slots.iter().map(times).min().unwrap_or(0)
     }
 
     /// After the stock changed: a place without a piece is empty, and the count is one the stacks are enough for.
     pub fn settle(&mut self, stock: &impl Stock) {
         let mut kept: Vec<StackId> = Vec::new();
-        for &place in &self.places {
+        for &place in &self.slots {
             let before = kept.iter().filter(|k| **k == place).count();
             if stock.stack(place).is_some_and(|(_, pieces)| before < pieces as usize) {
                 kept.push(place);
             }
         }
-        self.places = kept;
+        self.slots = kept;
         self.count = self.count.clamp(1, self.most(stock).max(1));
     }
 
@@ -114,7 +114,7 @@ impl Staged {
     /// # Errors
     /// [`Refusal::TooFew`], or [`Refusal::Gone`] for a place whose stack is used up.
     pub fn ready(&self, way: &Way, stock: &impl Stock) -> Result<(), Refusal> {
-        if self.places.len() < usize::from(way.least) {
+        if self.slots.len() < usize::from(way.least) {
             Err(Refusal::TooFew)
         } else if self.most(stock) == 0 {
             Err(Refusal::Gone)
@@ -127,7 +127,7 @@ impl Staged {
     #[must_use]
     pub fn costs(&self, times: u32) -> Vec<(StackId, u32)> {
         let mut costs: Vec<(StackId, u32)> = Vec::new();
-        for &place in &self.places {
+        for &place in &self.slots {
             if costs.iter().all(|(s, _)| *s != place) {
                 costs.push((place, self.uses(place) * times));
             }

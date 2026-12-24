@@ -12,7 +12,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
-use mw_crafting::alchemy::{EffectUse, SLOTS};
+use mw_crafting::alchemy::EffectUse;
 use sf_rpg::StackId;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{CraftIntent, CraftItemView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, ScreenSystems};
@@ -113,7 +113,8 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
             known.extend(brewer.known_effects(ingredient).into_iter().flatten());
         }
     }
-    slots.resize_with(SLOTS.max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), filled: false });
+    let places = brewer.way().map_or(0, |way| usize::from(way.places));
+    slots.resize_with(places.max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), filled: false });
     // A second stack of a staged ingredient cannot join it: left out too.
     for (id, _, ingredient, count) in brewer.ingredients().filter(|(_, item, ..)| !plan.ingredients.contains(item)) {
         let effects = brewer.known_effects(ingredient);

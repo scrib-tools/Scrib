@@ -5314,6 +5314,7 @@ dependencies = [
  "mw_effects",
  "mw_stats",
  "serde",
+ "sf_crafting",
  "sf_records",
  "tes3",
 ]
@@ -6289,6 +6290,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_crafting",
  "sf_effects_bevy",
  "sf_fx",
  "sf_held_page_bevy",

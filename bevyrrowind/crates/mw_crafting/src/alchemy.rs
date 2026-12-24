@@ -14,11 +14,12 @@ use mw_stats::MwGmst;
 use serde::{Deserialize, Serialize};
 use tes3::esp::{Alchemy, AlchemyData, ApparatusType, AttributeId2, Effect, EffectId2, EffectRange, Ingredient, SkillId2};
 
-/// The ingredient slots of a brew (`setAlchemist`: `mIngredients.resize(4)`).
-pub const SLOTS: usize = 4; // tunables: const (Morrowind's rule)
+/// The `sf.craft.way` record a brew is staged by (`base/records/brewing.ron`): how many ingredients go in, the fewest, and
+/// none twice. It has no `otherwise`: what comes out is worked out here, not by `sf_crafting::Making`.
+pub const WAY: &str = "mw.alchemy"; // content: code (the one way that is worked out by the formulas here)
 
-/// The fewest ingredients of a potion (`getReadyStatus`).
-pub const MIN_INGREDIENTS: usize = 2; // tunables: const (Morrowind's rule)
+/// The effects of a potion a brewer can ever tell (`knownEffect`).
+const TOLD: usize = 8; // tunables: const (Morrowind's rule)
 
 /// The skill or attribute an effect works on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -92,16 +93,6 @@ pub fn shared_effects(fx: &MwEffects, ingredients: &[&Ingredient]) -> Vec<Effect
         }
     }
     shared
-}
-
-/// Whether an ingredient with id `new` may join the ones staged: a free slot, and none of the same record yet.
-#[must_use]
-pub fn fits<'a>(staged: impl IntoIterator<Item = &'a str>, new: &str) -> bool {
-    let mut free = SLOTS;
-    staged.into_iter().all(|id| {
-        free = free.saturating_sub(1);
-        !id.eq_ignore_ascii_case(new)
-    }) && free > 0
 }
 
 /// The qualities of the best tools at hand, one per kind. Only the mortar must be there.
@@ -210,12 +201,6 @@ pub fn potion(i: &PotionIn<'_>) -> PotionOut {
     PotionOut { effects: effects.collect(), value: (x * g.alchemy_mod) as u32 }
 }
 
-/// How many potions `counts` (the staged stacks) are enough for.
-#[must_use]
-pub fn most(counts: impl IntoIterator<Item = u32>) -> u32 {
-    counts.into_iter().min().unwrap_or(0)
-}
-
 /// Whether one try succeeds: `roll` is 0 to 99. The ingredients are used up either way; the skill is only used by a
 /// success.
 #[must_use]
@@ -235,7 +220,7 @@ pub fn chance(factor: f32, potion: &PotionOut) -> u32 {
 #[must_use]
 #[allow(clippy::cast_precision_loss, reason = "a small index")]
 pub fn revealed(index: usize, alchemy: f32, wort: f32) -> bool {
-    index < 2 * SLOTS && alchemy >= wort * (index / 2 + 1) as f32
+    index < TOLD && alchemy >= wort * (index / 2 + 1) as f32
 }
 
 /// How a potion looks: its model and picture, as content paths.
