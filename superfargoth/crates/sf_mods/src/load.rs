@@ -14,7 +14,7 @@ use crate::adapter::{RecordFile, record_folder};
 use crate::repo::{FileKind, declared_files, is_folder_mod, origin};
 use crate::{
     Area, ContentAdapter, IssueKind, LoadOrderError, ModFiles, ModId, ModIssue, ModManifest, ModReport, ModRepository,
-    ModSummary, Profile, RecordCx, ScriptLimits, resolve_load_order,
+    ModSummary, PersonalMod, Profile, RecordCx, ScriptLimits, resolve_load_order,
 };
 
 /// One mod as loaded.
@@ -80,6 +80,12 @@ impl LoadedProfile {
         self.mods.iter().find(|m| m.id() == id)
     }
 
+    /// The mods that make up the game a save or a bake belongs to: all but the player's own values
+    /// ([`Profile::personal`]).
+    pub fn shared_mods(&self) -> impl Iterator<Item = &LoadedMod> {
+        self.mods.iter().filter(|m| self.profile.personal_id() != Some(m.id()))
+    }
+
     /// The mod whose layer `source` is.
     pub fn owner(&self, source: SourceIndex) -> Option<&LoadedMod> {
         self.mods.iter().find(|m| m.layers.contains(&source.0))
@@ -123,7 +129,7 @@ impl LoadedProfile {
     }
 
     /// The profile fingerprint (mods.md "Bake cache interaction"): blake3 over
-    /// the load-ordered mods (id, version, manifest), each synthesized mod's
+    /// the load-ordered [shared mods](Self::shared_mods) (id, version, manifest), each synthesized mod's
     /// adapter [`stamp`](ContentAdapter::stamp), and the stat key (path, size,
     /// modification time) of every file on disk in every layer. Reads stats
     /// only, never file contents, so a warm start can compare it cheaply with
@@ -136,7 +142,7 @@ impl LoadedProfile {
         let mut h = blake3::Hasher::new();
         h.update(b"sf_mods.profile.v1");
         let mut files: Vec<VfsPath> = Vec::new();
-        for m in &self.mods {
+        for m in self.shared_mods() {
             let manifest = &m.manifest;
             field(&mut h, manifest.id.as_str().as_bytes());
             field(&mut h, manifest.version.to_string().as_bytes());
@@ -196,7 +202,7 @@ pub fn load_profile(
 
     let start = Instant::now();
     let entries = order.into_iter().cloned().zip(layers);
-    let (records, mods) = record_step(entries, &vfs, adapters, true, &mut issues);
+    let (records, mods) = record_step(entries, &vfs, adapters, profile.personal.as_ref(), true, &mut issues);
     timings.records = start.elapsed();
     shadow_issues(&vfs, &mods, adapters, &mut issues);
 
@@ -215,7 +221,7 @@ impl LoadedProfile {
         let start = Instant::now();
         let mut issues = Vec::new();
         let entries = self.mods.iter().map(|m| (m.manifest.clone(), m.layers.clone()));
-        let (records, mods) = record_step(entries, &vfs, adapters, false, &mut issues);
+        let (records, mods) = record_step(entries, &vfs, adapters, self.profile.personal.as_ref(), false, &mut issues);
         self.report.issues.retain(|i| i.kind.area() != Area::Records);
         self.report.issues.append(&mut issues);
         self.records = records;
@@ -227,11 +233,13 @@ impl LoadedProfile {
 }
 
 /// Step 4: one record source per mod in load order, each mod's record files
-/// applied through the adapter for their extension, then adapters finish.
+/// applied through the adapter for their extension, then adapters finish. The
+/// `personal` mod ([`Profile::personal`]) depends on every other, and its lines for baked tunables are left out.
 fn record_step(
     entries: impl Iterator<Item = (ModManifest, Range<u16>)>,
     vfs: &Vfs,
     adapters: &[&dyn ContentAdapter],
+    personal: Option<&PersonalMod>,
     check_files: bool,
     issues: &mut Vec<ModIssue>,
 ) -> (RecordDb, Vec<LoadedMod>) {
@@ -242,8 +250,12 @@ fn record_step(
         adapter.register_kinds(&mut records);
     }
     for (manifest, layers) in entries {
-        let mut depends_on: Vec<SourceId> =
-            manifest.dependencies.keys().chain(manifest.optional.keys()).filter_map(|d| sources.get(d).copied()).collect();
+        let personal = personal.filter(|p| p.id == manifest.id);
+        let mut depends_on: Vec<SourceId> = if personal.is_some() {
+            sources.values().copied().collect()
+        } else {
+            manifest.dependencies.keys().chain(manifest.optional.keys()).filter_map(|d| sources.get(d).copied()).collect()
+        };
         depends_on.sort_unstable();
         let source = records.add_source(manifest.id.as_str(), &depends_on);
         sources.insert(manifest.id.clone(), source);
@@ -253,7 +265,7 @@ fn record_step(
         if check_files && !is_folder_mod(manifest) {
             check_mounted_files(manifest, files, issues);
         }
-        for RecordFile { path: file, name: path, listed } in files.record_files(&manifest.content.records) {
+        for RecordFile { path: file, name: path, listed } in files.all_record_files(&manifest.content.records) {
             if !files.contains(&file) {
                 continue; // reported by validation
             }
@@ -265,7 +277,7 @@ fn record_step(
                 }
                 continue;
             };
-            let mut cx = RecordCx { manifest, source, db: &mut records, files, sources: &sources, issues };
+            let mut cx = RecordCx { manifest, source, db: &mut records, files, sources: &sources, not_applied: personal.map(|p| &p.baked), issues };
             if let Err(e) = adapter.apply_records(&mut cx, &file) {
                 issues.push(e.issue(&manifest.id, path));
             }
@@ -340,23 +352,29 @@ fn record_issues(records: &RecordDb, sources: &HashMap<ModId, SourceId>, issues:
 /// with an error, and the order is re-resolved without them (their dependents
 /// then fail in turn), so one broken mod never blocks the rest. Factorio and
 /// MO2 refuse or disable the same cases; Factorio also disables a mod whose
-/// enabled optional dependency has the wrong version.
+/// enabled optional dependency has the wrong version. The personal mod
+/// ([`Profile::personal`]) comes last, whatever its manifest says.
 fn resolve<'a>(repo: &'a ModRepository, profile: &Profile, api: &Version, issues: &mut Vec<ModIssue>) -> Vec<&'a ModManifest> {
     let mut issue = |id: &ModId, kind| issues.push(ModIssue::new(Some(id), kind));
+    let usable = |id: &ModId| -> Result<&'a ModManifest, IssueKind> {
+        let manifest = repo.get(id).ok_or(IssueKind::UnknownMod)?;
+        if !repo.is_valid(id) {
+            Err(IssueKind::InvalidMod)
+        } else if !manifest.api.matches(api) {
+            Err(IssueKind::ApiIncompatible { required: manifest.api.clone(), provided: api.clone() })
+        } else {
+            Ok(manifest)
+        }
+    };
     let mut enabled: Vec<ModId> = Vec::with_capacity(profile.enabled.len());
-    for id in &profile.enabled {
+    for id in profile.enabled.iter().filter(|id| profile.personal_id() != Some(id)) {
         if enabled.contains(id) {
             issue(id, IssueKind::DuplicateInProfile);
-        } else if let Some(manifest) = repo.get(id) {
-            if !repo.is_valid(id) {
-                issue(id, IssueKind::InvalidMod);
-            } else if !manifest.api.matches(api) {
-                issue(id, IssueKind::ApiIncompatible { required: manifest.api.clone(), provided: api.clone() });
-            } else {
-                enabled.push(id.clone());
-            }
-        } else {
-            issue(id, IssueKind::UnknownMod);
+            continue;
+        }
+        match usable(id) {
+            Ok(_) => enabled.push(id.clone()),
+            Err(kind) => issue(id, kind),
         }
     }
     for id in profile.settings.keys() {
@@ -365,7 +383,7 @@ fn resolve<'a>(repo: &'a ModRepository, profile: &Profile, api: &Version, issues
         }
     }
 
-    let order = loop {
+    let mut order = loop {
         let error = match resolve_load_order(repo.manifests(), &enabled) {
             Ok(order) => break order,
             Err(e) => e,
@@ -408,6 +426,12 @@ fn resolve<'a>(repo: &'a ModRepository, profile: &Profile, api: &Version, issues
     for manifest in &order {
         for dependency in manifest.optional.keys().filter(|d| !loaded.contains(d)) {
             issue(&manifest.id, IssueKind::OptionalMissing { dependency: dependency.clone() });
+        }
+    }
+    if let Some(id) = profile.personal_id() {
+        match usable(id) {
+            Ok(manifest) => order.push(manifest),
+            Err(kind) => issue(id, kind),
         }
     }
     order
@@ -484,7 +508,7 @@ fn summarize(vfs: &Vfs, mods: &[LoadedMod]) -> Vec<ModSummary> {
                 unique: 0,
                 overrides: BTreeMap::new(),
                 overridden_by: BTreeMap::new(),
-                record_files: m.files(vfs).record_files(&manifest.content.records).len(),
+                record_files: m.files(vfs).all_record_files(&manifest.content.records).len(),
                 script_entry_points: manifest.content.scripts.len(),
                 styles: manifest.ui.styles.len(),
             }

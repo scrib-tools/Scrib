@@ -5,8 +5,9 @@
 //! flags from the adapter's [`AreaTable`] (not navmesh-rs's `bake` default `1 | 1 << area`).
 //!
 //! Settings not in [`BuildConfig`] are the demo's: edges ≤ 12 m, contour error 1.3 cells, regions
-//! of ≥ 8² cells kept and < 20² merged, 6 vertices per polygon, detail samples every 6 cells
-//! within one cell height. Where two triangles' spans merge, the higher area id wins (Recast).
+//! of ≥ 8² cells kept and < 20² merged, 6 vertices per polygon. The detail mesh, whose heights
+//! `nearest`, corridors and the debug lines read, takes its two lengths from there; a polygon holds
+//! at most 127 of its points, so a big one on rough ground can be further off than asked. Where two triangles' spans merge, the higher area id wins (Recast).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -28,8 +29,6 @@ const MAX_SIMPLIFICATION_ERROR: f32 = 1.3;
 const MIN_REGION_AREA: i32 = 8 * 8;
 const MERGE_REGION_AREA: i32 = 20 * 20;
 const VERTS_PER_POLY: i32 = 6;
-const DETAIL_SAMPLE_CELLS: f32 = 6.0;
-const DETAIL_SAMPLE_MAX_ERROR_CELLS: f32 = 1.0;
 
 pub(crate) fn stage(what: &'static str) -> impl Fn(Error) -> NavError {
     move |e| NavError::Backend(format!("tile bake, {what}: {e}"))
@@ -63,15 +62,43 @@ fn check_input(input: &TileInput) -> Result<(), NavError> {
 
 /// Bakes the tile at (`input.tile_x`, `input.tile_z`) of a grid whose origin is the region's
 /// (region-local meters). An empty `Vec` means the tile has no polygons: the bake stores none.
-#[allow(
-    clippy::too_many_lines,
-    reason = "the Recast pipeline reads best as one sequence of stages"
-)]
 pub(crate) fn build_tile(
     input: &TileInput,
     cfg: &BuildConfig,
     areas: &AreaTable,
     report: &mut LinkReport,
+) -> Result<Vec<u8>, NavError> {
+    build_tile_marked(input, cfg, areas, report, |_| ())
+}
+
+/// The stages of a tile in the order [`build_tile_marked`] ends them.
+#[cfg(test)]
+pub(crate) const STAGES: [&str; 11] = [
+    "copy",
+    "rasterise",
+    "filters",
+    "compact",
+    "erode",
+    "distance",
+    "regions",
+    "contours",
+    "polygons",
+    "detail",
+    "tile data",
+];
+
+/// [`build_tile`], telling `done` the name of each stage as it ends (the stage timings of
+/// `stage_tests`).
+#[allow(
+    clippy::too_many_lines,
+    reason = "the Recast pipeline reads best as one sequence of stages"
+)]
+pub(crate) fn build_tile_marked(
+    input: &TileInput,
+    cfg: &BuildConfig,
+    areas: &AreaTable,
+    report: &mut LinkReport,
+    mut done: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, NavError> {
     cfg.validate()?;
     check_input(input)?;
@@ -109,21 +136,25 @@ pub(crate) fn build_tile(
 
     let mut ws = Workspace::new();
     let mut tri_areas: Vec<u8> = input.tri_areas.iter().map(|a| a.0).collect();
+    done("copy");
     recast::clear_unwalkable_triangles(&mut ws, class.max_slope_deg, &verts, &tris, &mut tri_areas)
         .map_err(stage("slope"))?;
     let mut hf = Heightfield::new(&mut ws, cells, cells, bmin, bmax, cs, ch)
         .map_err(stage("heightfield"))?;
     hf.rasterize_triangles(&mut ws, &verts, &tris, &tri_areas, walkable_climb)
         .map_err(stage("rasterize"))?;
+    done("rasterise");
     hf.filter_low_hanging_walkable_obstacles(&mut ws, walkable_climb)
         .map_err(stage("low hanging filter"))?;
     hf.filter_ledge_spans(&mut ws, walkable_height, walkable_climb)
         .map_err(stage("ledge filter"))?;
     hf.filter_walkable_low_height_spans(&mut ws, walkable_height)
         .map_err(stage("low height filter"))?;
+    done("filters");
     let mut chf = CompactHeightfield::build(&mut ws, walkable_height, walkable_climb, &hf)
         .map_err(stage("compact"))?;
     drop(hf);
+    done("compact");
     recast::erode_walkable_area(&mut ws, walkable_radius, &mut chf).map_err(stage("erode"))?;
     for v in &input.volumes {
         let pv: Vec<f32> = v
@@ -134,7 +165,9 @@ pub(crate) fn build_tile(
         recast::mark_convex_poly_area(&mut ws, &pv, v.min_y, v.max_y, v.area.0, &mut chf)
             .map_err(stage("area volume"))?;
     }
+    done("erode");
     recast::build_distance_field(&mut ws, &mut chf).map_err(stage("distance field"))?;
+    done("distance");
     recast::build_regions(
         &mut ws,
         &mut chf,
@@ -143,6 +176,7 @@ pub(crate) fn build_tile(
         MERGE_REGION_AREA,
     )
     .map_err(stage("regions"))?;
+    done("regions");
     let contours = ContourSet::build(
         &mut ws,
         &chf,
@@ -151,7 +185,9 @@ pub(crate) fn build_tile(
         recast::CONTOUR_TESS_WALL_EDGES,
     )
     .map_err(stage("contours"))?;
+    done("contours");
     let mesh = PolyMesh::build(&mut ws, &contours, VERTS_PER_POLY).map_err(stage("polygons"))?;
+    done("polygons");
     if mesh.npolys == 0 {
         return Ok(Vec::new());
     }
@@ -159,10 +195,11 @@ pub(crate) fn build_tile(
         &mut ws,
         &mesh,
         &chf,
-        cs * DETAIL_SAMPLE_CELLS,
-        ch * DETAIL_SAMPLE_MAX_ERROR_CELLS,
+        cfg.detail_spacing,
+        cfg.detail_error,
     )
     .map_err(stage("detail mesh"))?;
+    done("detail");
     let flags: Vec<u16> = mesh
         .areas
         .iter()
@@ -177,7 +214,7 @@ pub(crate) fn build_tile(
         .collect();
     let kinds: Vec<u32> = links.iter().map(|l| u32::from(l.kind.code())).collect();
     let to_i32 = |n: usize| i32::try_from(n).map_err(|_| stage("tile data")(Error::SizeOverflow));
-    detour::create_nav_mesh_data(&NavMeshCreateParams {
+    let blob = detour::create_nav_mesh_data(&NavMeshCreateParams {
         verts: &mesh.verts,
         vert_count: mesh.nverts,
         polys: &mesh.polys,
@@ -210,5 +247,7 @@ pub(crate) fn build_tile(
         build_bv_tree: true,
         ..NavMeshCreateParams::default()
     })
-    .map_err(stage("tile data"))
+    .map_err(stage("tile data"))?;
+    done("tile data");
+    Ok(blob)
 }

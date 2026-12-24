@@ -3,7 +3,7 @@
 //! and [`MwEffects`], the table built from the content's MGEF records.
 //!
 //! Ported from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:
-//! `components/esm3/loadmgef.cpp` (`HardcodedFlags` 13-27, `load` 180-210: the legacy format
+//! `components/esm3/loadmgef.cpp` (`HardcodedFlags` 13-27, `getMagnitudeDisplayType` 749-765, `load` 180-210: the legacy format
 //! keeps only the record's spellmaking / enchanting / negative-light bits and ORs the hardcoded
 //! ones in; `makeResistancesMap` / `makeWeaknessesMap` 290-430; `sGmstEffectIds` 434;
 //! `sMagicEffectIds` 584), `components/esm3/loadmgef.hpp` (`Flags` 32-61) and
@@ -275,6 +275,32 @@ pub fn effect_key(index: usize) -> Option<EffectKey> {
 #[must_use]
 pub fn effect_index(key: &str) -> Option<usize> {
     EFFECTS.iter().position(|e| e.0.eq_ignore_ascii_case(key))
+}
+
+/// What an effect's magnitude counts, for the UI (`MagicEffect::MagnitudeDisplayType`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MagnitudeUnit {
+    #[default]
+    Points,
+    Percent,
+    /// The record counts feet; shown in metres ([`crate::FOOT_M`]).
+    Feet,
+    Levels,
+    /// Tenths of the Intelligence.
+    TimesIntelligence,
+}
+
+/// The unit of effect `index`'s magnitude (`MagicEffect::getMagnitudeDisplayType`, `loadmgef.cpp` 749-765).
+/// An effect without a magnitude has [`flag::NO_MAGNITUDE`] and nothing to show.
+#[must_use]
+pub fn magnitude_unit(index: usize) -> MagnitudeUnit {
+    match index {
+        84 => MagnitudeUnit::TimesIntelligence,
+        59 | 64..=66 => MagnitudeUnit::Feet,
+        118 | 119 => MagnitudeUnit::Levels,
+        28..=36 | 40 | 47 | 57 | 68 | 90..=99 => MagnitudeUnit::Percent,
+        _ => MagnitudeUnit::Points,
+    }
 }
 
 /// `HardcodedFlags[index]`; 0 past the table.

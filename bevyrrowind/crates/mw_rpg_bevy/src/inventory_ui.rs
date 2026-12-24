@@ -1045,16 +1045,20 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
     }
 
     /// Owner 2026-12-16 (C sorted and changed the weather): a system behind `menu_has_keyboard` rests while the inventory
-    /// is open and runs without it. So do the letters outside this crate, by their set (BG-486).
+    /// is open and runs without it. So do the letters outside this crate, by their set (BG-486). In the game they rest until
+    /// `mw.dev.letter_keys` is on (BG-394).
     #[test]
-    fn development_letter_keys_rest_while_a_menu_is_open() {
+    fn development_letter_keys_rest_in_the_game_and_while_a_menu_is_open() {
         #[derive(Resource, Default)]
         struct Ran(u32);
         let registry = mw_boot_bevy::ui_screens::screens();
         let mut app = App::new();
         app.init_resource::<Ran>()
-            .add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).in_set(mw_actors_bevy::actors::DevLetterKeys));
+            .add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).in_set(mw_game_core::dev_keys::DevLetterKeys));
         crate::dialogue::rest_letter_keys(&mut app);
+        app.update();
+        assert_eq!(app.world().resource::<Ran>().0, 0, "the game: the keys rest");
+        app.insert_resource(mw_game_core::dev_keys::DevKeys { on: true });
         app.update();
         assert_eq!(app.world().resource::<Ran>().0, 1, "no UI at all: the keys work");
         let mut stack = sf_ui::ScreenStack::default();

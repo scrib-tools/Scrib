@@ -2,10 +2,15 @@
 //! blade goes with the trunk. Moves are authored against a body of the fighter's own size on level ground, so without
 //! this a sword passes over anything knee-high, and under a foe up the slope.
 //!
-//! The angle is the smallest one with which the move's own blade meets the target's hurt shape, so a swing that lands
-//! upright (two fighters of one size on level ground) never bends. It follows the target until the move's first hit window opens and is held from there to the end of the
-//! last one (as `NoTurn` holds the facing: a target that moves away in the window is not chased), then goes back. Only
-//! movesets whose sheet has a `lean` do ([`LeanDef`]): the rig has to be able to show it (an `AimPitch` in its graph).
+//! The angle is the smallest one with which the move's own blade goes well into the target's hurt shape, so a swing that
+//! lands upright (two fighters of one size on level ground) never bends; one that only grazes does. The target is taken where
+//! it will be as the blade comes, if it goes on as it goes. It is followed until the move's first hit window opens and the
+//! angle is held from there to the end of the last one (as `NoTurn` holds the facing: a target that turns off in the window is
+//! not chased), then goes back. Only movesets whose sheet has a `lean` do ([`LeanDef`]): the rig has to be able to show it
+//! (an `AimPitch` in its graph).
+//!
+//! A swing whose command says how high it goes ([`sf_action::Command::swing_pitch`]: a player in first person) takes that
+//! instead of a solved angle, and follows it to the end of the last window: the player aims, nothing is held.
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -19,6 +24,20 @@ pub const RATE: Def<f32> = def!(float "combat.lean.rate_deg_s" = 240.0)
     .unit(Unit::Degrees)
     .help("How fast a fighter bends toward a lower or higher target, and back, per second")
     .net(Net::Gameplay);
+pub const VIEW_PITCH: Def<bool> = def!(bool "combat.lean.view_pitch.enabled" = false)
+    .help("First person: a swing goes up and down with the look, body and blade")
+    .net(Net::Gameplay);
+
+/// What makes fighters lean, and how fast (the tunables above).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LeanRules {
+    /// Rad/s ([`RATE`]).
+    pub rate: f32,
+    /// Toward a target ([`ENABLED`]).
+    pub to_target: bool,
+    /// Where a command points its swing ([`sf_action::Command::swing_pitch`], [`VIEW_PITCH`]).
+    pub by_view: bool,
+}
 
 /// How a moveset's rig leans into its swings, authored `lean: (pivot: 0.68, down: 40.0, up: 25.0, sink: 0.1, seek: 2.4, cone: 50.0)`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -65,6 +84,12 @@ impl Lean {
 }
 
 impl LeanDef {
+    /// The lean of a swing pointed `pitch` radians up, as far as the trunk bends.
+    #[must_use]
+    pub fn pointed(&self, pitch: f32) -> f32 {
+        if pitch.is_finite() { (-pitch).clamp(-self.up.to_radians(), self.down.to_radians()) } else { 0.0 }
+    }
+
     /// How far a body `height` m high sinks at `lean`, m.
     #[must_use]
     pub fn sunk(&self, lean: f32, height: f32) -> f32 {
@@ -78,15 +103,14 @@ impl LeanDef {
         leaned(point, lean, self.pivot * height) - Vec3::Y * self.sunk(lean, height)
     }
 
-    /// The smallest lean, radians, whose `gap` (blade to body, m, negative inside) is at least `depth` deep. Upright wins
-    /// whenever it touches at all; with no lean deep enough, the one that comes closest.
+    /// The smallest lean, radians, whose `gap` (blade to body, m, negative inside) is at least `depth` deep: none when the
+    /// upright blade already is. With no lean deep enough, the one that goes deepest or comes closest.
     #[must_use]
     pub fn least(&self, depth: f32, gap: impl Fn(f32) -> f32) -> f32 {
-        let upright = gap(0.0);
-        if upright <= 0.0 {
+        let mut best = (gap(0.0), 0.0);
+        if best.0 <= -depth {
             return 0.0;
         }
-        let mut best = (upright, 0.0);
         let mut deg = STEP_DEG;
         while deg < self.down.max(self.up) + STEP_DEG {
             for lean in [deg.min(self.down).to_radians(), -deg.min(self.up).to_radians()] {
@@ -129,8 +153,10 @@ mod tests {
         let low = DEF.least(0.05, gap(0.6));
         assert!(gap(0.6)(low) <= -0.05 && gap(0.6)(low - STEP_DEG.to_radians()) > -0.05, "{low}");
         assert!(DEF.least(0.05, gap(1.6)) < 0.0);
-        // Touched upright, however lightly: no lean.
-        assert_eq!(DEF.least(0.05, gap(1.3)).to_bits(), 0f32.to_bits());
+        // Deep enough upright: no lean. Only grazed: into the body.
+        assert_eq!(DEF.least(0.05, gap(1.2)).to_bits(), 0f32.to_bits());
+        let graze = gap(1.33);
+        assert!((-0.05..0.0).contains(&graze(0.0)) && graze(DEF.least(0.05, graze)) <= -0.05, "{}", graze(0.0));
         // Out of its bend: as far as it goes.
         assert!((DEF.least(0.05, gap(-1.0)) - 40f32.to_radians()).abs() < 1e-6);
     }

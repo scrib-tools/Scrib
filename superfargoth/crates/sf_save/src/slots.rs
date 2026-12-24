@@ -184,9 +184,23 @@ pub fn save_of(path: PathBuf) -> PathBuf {
 /// Errors: `path` could not be deleted, and nothing was; or its older state could not, and takes its place.
 pub fn delete(fs: &dyn SaveFs, path: &Path) -> io::Result<()> {
     let bak = with_suffix(path, "bak");
-    let keep = fs.exists(&bak) && is_own_save(fs, path, &bak);
+    if !fs.exists(&bak) || is_own_save(fs, path, &bak) {
+        return fs.remove(path);
+    }
+    let id = |p: &Path| retrying(|| fs.open(p)).ok().and_then(|mut r| read_meta(&mut r, &Limits::default()).ok()).map(|(_, m)| m.save_id);
+    let older = id(&bak);
     fs.remove(path)?;
-    if !keep && fs.exists(&bak) { fs.remove(&bak) } else { Ok(()) }
+    match fs.remove(&bak) {
+        // A list filled on another thread just now took it for what a crash left, and gave it the deleted save's name.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            match id(path) {
+                now if now.is_some() && now == older => fs.remove(path),
+                None if fs.exists(path) => Err(io::Error::other("an older state of the save took its place and cannot be read")),
+                _ => Ok(()), // gone, or a save written there since
+            }
+        }
+        done => done,
+    }
 }
 
 /// The backup `bak` is worth more than an older state of the save at `path`.

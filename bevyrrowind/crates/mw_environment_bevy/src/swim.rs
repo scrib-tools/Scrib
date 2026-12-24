@@ -162,10 +162,7 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     app.init_resource::<SwimStrokeSettings>();
     let _ratio = app.add_tunable(&SWIM_VERTICAL_RATIO).bind_resource(|s: &mut SwimStrokeSettings, v| s.vertical_ratio = v);
     let _pitch = app.add_tunable(&SWIM_PITCH_BELOW_M).bind_resource(|s: &mut SwimStrokeSettings, v| s.pitch_below = v);
-    if let Some(scale) = swim_height_scale {
-        let mut tunables = app.world_mut().resource_mut::<Tunables>();
-        crate::shadow_tunables::set_layer(&mut tunables, &ENTER_FRACTION, scale.clamp(0.0, 1.0), SetBy::Mod, "fSwimHeightScale");
-    }
+    set_game_settings(&mut app.world_mut().resource_mut::<Tunables>(), swim_height_scale);
     app.add_systems(
         FixedUpdate,
         (
@@ -174,6 +171,13 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
             swim_stroke.before(ActionSystems::Step),
         ),
     );
+}
+
+/// `fSwimHeightScale` as what the content says of `swim.enter_fraction`: a mod's line stands above it.
+pub(crate) fn set_game_settings(tunables: &mut Tunables, swim_height_scale: Option<f32>) {
+    if let Some(scale) = swim_height_scale {
+        crate::shadow_tunables::set_layer(tunables, &ENTER_FRACTION, scale.clamp(0.0, 1.0), SetBy::Content, "fSwimHeightScale");
+    }
 }
 
 /// The mover's capsule: end-sphere centres `radius` above the feet and `radius` below the top

@@ -126,6 +126,7 @@ macro_rules! rows {
     };
 }
 
+// tunables: not in the catalog (a report of what this run built: `--off <part>` decides it, never a stored value)
 rows! {
     Terrain "terrain" World "Terrain";
     Near "near" World "Near cells' statics";

@@ -53,6 +53,7 @@ pub const MIN_PAGE_LUMINANCE: Def<f32> = def!(float "ui.held_page.min_page_lumin
     .lifetime(Lifetime::Live);
 
 /// `ui.held_page.close_on_damage`: a hit puts the page away.
+// cost: none (a rule of play, read when a hit lands)
 pub const CLOSE_ON_DAMAGE: Def<bool> = def!(bool "ui.held_page.close_on_damage" = true)
     .help("A hit puts the page in the hands away. Falling to the ground does so whatever this says")
     .source(Source::Guess)

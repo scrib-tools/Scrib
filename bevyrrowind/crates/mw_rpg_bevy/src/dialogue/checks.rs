@@ -230,7 +230,7 @@ impl Rpg {
     /// call, then the option rows (stats or memory may have changed them).
     #[allow(clippy::too_many_arguments)]
     pub fn options_tick(
-        &mut self,
+        &self,
         talk: &mut Talk,
         view: &mut DialogueView,
         mem: &mut DialogueMemory,

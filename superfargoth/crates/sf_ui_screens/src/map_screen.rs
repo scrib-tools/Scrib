@@ -296,6 +296,10 @@ fn cover() -> Node {
     Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), overflow: Overflow::clip(), ..Node::default() }
 }
 
+fn cover_display(params: &MapParams) -> Display {
+    if params.cover_enabled { Display::Flex } else { Display::None }
+}
+
 pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>, mut images: ResMut<Assets<Image>>, roots: Query<(Entity, &MapScreen), Added<MapScreen>>) {
     for (root, screen) in &roots {
         commands.entity(root).insert((part("sf-map"), cover(), BackgroundColor(colors.panel.with_alpha(1.0))));
@@ -306,7 +310,7 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
         let covering = commands
             .spawn((
                 part("sf-map-cover"),
-                Node { position_type: PositionType::Absolute, ..Node::default() },
+                Node { position_type: PositionType::Absolute, display: cover_display(&screen.params), ..Node::default() },
                 cover_image,
                 Pickable::IGNORE,
                 ChildOf(surface),
@@ -399,6 +403,11 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
 /// Run condition: the pointer is elsewhere (the hint tells what the right button does there).
 pub(crate) fn pointer_moved(pointers: Query<(), Changed<PointerLocation>>, scale: Option<Res<UiScale>>) -> bool {
     !pointers.is_empty() || scale.is_some_and(|s| s.is_changed())
+}
+
+/// Run condition: a map learned which camera draws it. Until then a page's map cannot tell the window's pointer from its own.
+pub(crate) fn camera_found(maps: Query<(), (With<MapScreen>, Changed<ComputedUiTargetCamera>)>) -> bool {
+    !maps.is_empty()
 }
 
 /// Whether the pointer is on the picture this screen's camera draws: a map on a page in the world has the mouse only there, one
@@ -641,15 +650,24 @@ pub(crate) fn sync_map_screen(
                 parts.drawn.insert(v.tile, commands.spawn(bundle).id());
             }
         }
-        if parts.covered != screen.explored_changes
+        // Switched off, its picture and place wait until it is back.
+        let covers = screen.params.cover_enabled;
+        if covers
+            && parts.covered != screen.explored_changes
             && let Ok(node) = pictures.get(parts.cover)
             && images.insert(node.image.id(), cover_picture(&screen.explored)).is_ok()
         {
             parts.covered = screen.explored_changes;
         }
         if let Ok((mut node, ..)) = nodes.get_mut(parts.cover) {
-            let rect = screen.view.fog_rect(&screen.explored, screen.viewport);
-            put(&mut node, rect.min, Some(rect.max - rect.min));
+            if covers {
+                let rect = screen.view.fog_rect(&screen.explored, screen.viewport);
+                put(&mut node, rect.min, Some(rect.max - rect.min));
+            }
+            let display = cover_display(&screen.params);
+            if node.display != display {
+                node.display = display;
+            }
         }
         let at = |world: Vec2| screen.view.world_to_screen(world, screen.viewport);
         let half = Vec2::splat(screen.params.mark_px * 0.5);

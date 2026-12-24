@@ -9,6 +9,7 @@ use bevy_ecs::schedule::ScheduleLabel;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use mw_walkers_bevy::physics::Dead;
 use mw_walkers_bevy::walkers::{ActorSpace, MwGround};
+use mw_rpg_bevy::dialogue::crime_hooks::{JailDue, JailStatus, MwCrimeScript, MwCrimeScriptCall};
 use sf_ai::{DirectiveStack, GameTime, PerceptTarget};
 use sf_ai_bevy::{AiActor, AiConcernPlugin, AiConcerning, AiDamaged, AiDirectives, AiObserver, AiSightPlugin, Perceivable};
 use sf_character_bevy::Character;
@@ -17,6 +18,7 @@ use sf_controller_bevy::Mover;
 use sf_crime::{CrimeEffect, JailClock, JurisdictionId, ObjectLaw, Ownership, Sentence};
 use sf_crime_bevy::{CrimeSentences, CrimeSpace, LawEffect, LawEnforcer, OffenceAssessed};
 use sf_interaction_bevy::InteractionPlugin;
+use sf_rpg::rules::DialogueTick;
 use sf_script_bevy::sf_script::ScriptRuntime;
 use sf_script_bevy::{Scripts, ScriptsPlugin};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
@@ -56,7 +58,8 @@ macro_rules! known {
 
 fn fixed() -> Known {
     known![
-        sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, confiscate_vetoed, reconcile_held, reload_fences,
+        sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on, forward_takes, forward_breaks, confiscate_vetoed,
+        forget_sold, reconcile_held, reload_fences,
         publish_vet, log_offences, security_uses, locks::apply_tool_wear, lock_view::tell_attempts, lock_view::send,
         bounty::sync_bounties, arrest::sync_jurisdictions, arrest::settle_dialogue_calls, arrest::arrest_talks,
         bounty::apply_law_effects, arrest::apply_arrest_effects, concern::log_concerns, concern::mirror_concern<AiConcerning>,
@@ -192,7 +195,7 @@ fn counter_set(app: &mut App, value: f32) {
     app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Script, vec![StatOp::CounterSet { stat, value }]));
 }
 
-/// Standing and walking about (3 m of one cell). Before `crate::rest`: 29 of 31 in the fixed step, 7 of 7 in `Update`.
+/// Standing and walking about (3 m of one cell). Before `crate::rest`: all but two in the fixed step, 7 of 7 in `Update`.
 #[test]
 fn a_hundred_quiet_frames_run_only_the_view() {
     let (mut app, me) = town();
@@ -229,6 +232,32 @@ fn a_take_after_a_rest_is_filed_and_judged_on_its_tick() {
     app.update();
     app.update();
     assert_eq!(app.world().resource::<StolenVetNow>().0.ledgers.get(PlayerId::HOST).map_or(0, |l| l.stolen_count(&item)), 0);
+}
+
+/// A crate broken after a rest: vandalism on its tick, what spills is its owner's, and what was sold leaves the ledger.
+#[test]
+fn a_break_and_a_sale_after_a_rest_are_heard_on_their_tick() {
+    let (mut app, _) = town();
+    rest(&mut app);
+    let culprit = UserKey::Player(HOST_KEY);
+    let piece = PlacementId(77);
+    app.world_mut().write_message(Broke { placement: SHELF, culprit, lost: Vec::new() });
+    app.world_mut().write_message(CameOut { from: SHELF, piece });
+    app.update();
+    assert_eq!(filed(&app), [MwOffence::Vandalism.id()]);
+    let owner = app.world().resource::<ObjectLaws>().get(piece).map(|l| l.ownership.owner.clone());
+    assert_eq!(owner, Some(Owner::Actor(BAKER)));
+
+    rest(&mut app);
+    let item = RecordId::new("bread");
+    app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(item.clone(), 1, sf_rpg::Attrs::new()).unwrap();
+    app.world_mut().write_message(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Placement(SHELF), item: item.clone(), count: 1 });
+    app.update();
+    let stolen = |app: &App| app.world().resource::<StolenLedgers>().get(PlayerId::HOST).map_or(0, |l| l.stolen_count(&item));
+    assert_eq!(stolen(&app), 1);
+    app.world_mut().write_message(GoodsSold { player: PlayerId::HOST, item: item.clone(), count: 1, held: 1 });
+    app.update();
+    assert_eq!(stolen(&app), 0);
 }
 
 #[test]
@@ -320,7 +349,7 @@ fn a_second_sentence_begins_after_the_first_was_served() {
         let s = Sentence { player: PlayerId::HOST, jurisdiction: current(&app), days: 2, release_place: place, clock: JailClock::PassTime, served: false };
         app.world_mut().write_message(LawEffect(CrimeEffect::SentenceStarted(s)));
         app.update();
-        app.world_mut().write_message(mw_rpg_bevy::dialogue::crime_hooks::JailDue { player: PlayerId::HOST, speaker: None });
+        app.world_mut().write_message(JailDue { player: PlayerId::HOST, speaker: None });
         app.update();
         app.update();
         let serving = app.world().resource::<CrimeSentences>().get(PlayerId::HOST).expect("a sentence");
@@ -328,6 +357,110 @@ fn a_second_sentence_begins_after_the_first_was_served() {
         (0..190).for_each(|_| app.update());
         assert!(!app.world().resource::<CrimeSentences>().in_jail(PlayerId::HOST), "served");
     }
+}
+
+/// A two-day sentence, begun as after the guard's window closed.
+fn jail(app: &mut App) {
+    let place = app.world().resource::<CrimeView>().players[0].place.clone();
+    let s = Sentence { player: PlayerId::HOST, jurisdiction: current(app), days: 2, release_place: place, clock: JailClock::PassTime, served: false };
+    app.world_mut().write_message(LawEffect(CrimeEffect::SentenceStarted(s)));
+    app.update();
+    app.world_mut().write_message(JailDue { player: PlayerId::HOST, speaker: None });
+    (0..3).for_each(|_| app.update());
+    assert_eq!(stay(app), Stay::InTheCell, "it began");
+}
+
+#[derive(Debug, PartialEq)]
+enum Stay {
+    Free,
+    /// Held, for the guard's window to close.
+    Waits,
+    InTheCell,
+}
+
+fn stay(app: &App) -> Stay {
+    app.world().resource::<CrimeSentences>().get(PlayerId::HOST).map_or(Stay::Free, |s| if s.scene_left.is_some() { Stay::InTheCell } else { Stay::Waits })
+}
+
+/// What `GetPCInJail` was last told.
+#[derive(Resource, Default)]
+struct Told(Option<bool>);
+
+fn told(app: &mut App) {
+    app.init_resource::<Told>().add_systems(bevy_app::Last, |mut told: ResMut<Told>, mut status: MessageReader<JailStatus>| {
+        if let Some(s) = status.read().last() {
+            told.0 = Some(s.in_jail);
+        }
+    });
+}
+
+/// A quick save in the cell and a quick load of it in the same scene, twice: the sentence goes on and ends.
+#[test]
+fn a_save_from_jail_loaded_in_jail_is_served() {
+    let (mut app, _) = town();
+    set(&mut app, "crime.jail.scene_s", "3");
+    told(&mut app);
+    jail(&mut app);
+    for _ in 0..2 {
+        let save = sf_crime_bevy::crime_save(app.world()).expect("the sentence is saved");
+        sf_crime_bevy::crime_load(app.world_mut(), save);
+        (0..3).for_each(|_| app.update());
+        assert_eq!(stay(&app), Stay::InTheCell, "it began again");
+        assert_eq!(app.world().resource::<Told>().0, Some(true));
+    }
+    (0..190).for_each(|_| app.update());
+    assert_eq!(stay(&app), Stay::Free, "served");
+    (0..2).for_each(|_| app.update());
+    assert_eq!(app.world().resource::<Told>().0, Some(false));
+    // The next arrest is not swallowed either.
+    jail(&mut app);
+}
+
+#[test]
+fn a_save_from_before_the_arrest_loaded_in_jail_ends_the_stay() {
+    let (mut app, _) = town();
+    told(&mut app);
+    jail(&mut app);
+    app.world_mut().resource_mut::<Told>().0 = Some(true);
+    sf_crime_bevy::crime_load(app.world_mut(), sf_crime::CrimeSave::default());
+    (0..3).for_each(|_| app.update());
+    assert_eq!(stay(&app), Stay::Free);
+    assert_eq!(app.world().resource::<Told>().0, Some(false), "`GetPCInJail` reads 0 again");
+    jail(&mut app);
+}
+
+/// A script jails the player outside a talk, with more than one frame to a tick: the second step comes first.
+#[test]
+fn a_jail_due_before_the_tick_that_settles_it_begins() {
+    let (mut app, _) = town();
+    rest(&mut app);
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(0));
+    app.update();
+    let call = MwCrimeScriptCall { player: PlayerId::HOST, speaker: None, script: MwCrimeScript::GoToJail, tick: DialogueTick(0) };
+    app.world_mut().write_message(call);
+    app.update();
+    app.world_mut().write_message(JailDue { player: PlayerId::HOST, speaker: None });
+    (0..3).for_each(|_| app.update());
+    assert_eq!(stay(&app), Stay::Free, "nothing settled it yet");
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    (0..4).for_each(|_| app.update());
+    assert_eq!(stay(&app), Stay::InTheCell, "it began");
+}
+
+/// A jail whose sentence never comes is given up, and does not open the next one's cell before its time.
+#[test]
+fn a_jail_due_without_a_sentence_is_over_at_once() {
+    let (mut app, _) = town();
+    rest(&mut app);
+    told(&mut app);
+    app.world_mut().write_message(JailDue { player: PlayerId::HOST, speaker: None });
+    (0..5).for_each(|_| app.update());
+    assert_eq!(app.world().resource::<Told>().0, Some(false));
+    let place = app.world().resource::<CrimeView>().players[0].place.clone();
+    let s = Sentence { player: PlayerId::HOST, jurisdiction: current(&app), days: 2, release_place: place, clock: JailClock::PassTime, served: false };
+    app.world_mut().write_message(LawEffect(CrimeEffect::SentenceStarted(s)));
+    (0..5).for_each(|_| app.update());
+    assert_eq!(stay(&app), Stay::Waits, "it waits for the guard's window");
 }
 
 #[test]

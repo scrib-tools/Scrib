@@ -18,6 +18,7 @@ mod filter;
 mod levelled;
 pub mod look;
 mod persuasion;
+pub mod questions;
 pub mod replies;
 mod result;
 mod rule_dialogue;
@@ -67,6 +68,7 @@ pub use rules::{
 };
 pub use result::{ResultCall, ResultEffect, ResultError, ResultRunner, Target};
 pub use activation::{ActivationFlags, UseRule, UseVerb};
+pub use questions::{AnswerRule, Asker, Question, ScriptQuestions, UnreadAnswer};
 pub use api::{Checkpoint, CrimeCall, GameOp, GameRun, GameView, MwWorld, ScriptVar};
 pub use runner::{MwResultRunner, MwResults, ResultReport, ResultState, WorldEnv};
 pub use script_ai::{AiPush, MwAi, NoAi};

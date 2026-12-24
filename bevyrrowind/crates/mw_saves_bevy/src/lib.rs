@@ -46,6 +46,8 @@
 //!     them wholesale against the live script set (a script gone from the content is dropped,
 //!     locals remapped by name; each case logged once); a save from before the section restarts
 //!     the new game's start list.
+//!   - `mw/questions` ([`questions`]): the boxes with buttons nobody answered yet and the answers no script read yet. An older
+//!     save has none: a script that had asked waits for ever, as it did.
 //! - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave` (save.md "Slots and
 //!   files"; `<user data>` is the mods user folder, `mw_mods::UserDirs`, also holding
 //!   `profiles/`). Two quicksaves rotate.
@@ -103,7 +105,7 @@ use sf_weather_bevy::{WeatherRecords, WorldSurface, WorldWeather};
 use sf_world::{Location, WorldspaceId};
 use sf_travel_bevy::{ActiveTrips, TravelSystems};
 use sf_world_bevy::big_space::prelude::CellCoord;
-use sf_world_bevy::{ActiveWorldspace, FadeCutHooks, FadeTransition, StartBlackout, StartTravel, WorldOverlay, from_grid};
+use sf_world_bevy::{ActiveWorldspace, FadeCutHooks, FadeTransition, StartBlackout, StartTravel, Streaming, StreamingSystems, WorldOverlay, from_grid};
 
 use mw_controls_bevy::{QuickLoadAction, QuickSaveAction};
 use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
@@ -125,6 +127,7 @@ mod job_tests;
 pub mod menu;
 mod pictures;
 mod quests;
+mod questions;
 #[cfg(test)]
 mod rest_tests;
 mod waiting;
@@ -561,7 +564,9 @@ pub fn register(app: &mut App) {
     ))
     .add_save_section(scripts_section())
     // After the scripts: their load forgets who waited.
-    .add_save_section(greetings::section());
+    .add_save_section(greetings::section())
+    // After the scripts too: what they asked is forgotten with them, and only who runs again is asked for.
+    .add_save_section(questions::section());
 }
 
 fn scripts_section() -> SaveSection {
@@ -621,11 +626,15 @@ fn set_overlay(world: &mut World, overlay: sf_world::PlacementOverlay) {
 
 /// Load is a full replace (save.md "Loading"): every menu and modal closes (dialogue,
 /// journal, inventory, keybinds, message boxes), so the controls and the camera resume when
-/// the fade ends (`dialogue.rs` pauses them only while a menu is open).
+/// the fade ends (`dialogue.rs` pauses them only while a menu is open). The waiting message
+/// boxes go too: their askers are the old game's.
 fn close_menus(world: &mut World) {
     if let Some(mut stack) = world.get_resource_mut::<sf_ui_bevy::ScreenStackRes>() {
         stack.0.clear(sf_ui::Layer::Modal);
         stack.0.clear(sf_ui::Layer::Menu);
+    }
+    if let Some(mut boxes) = world.get_resource_mut::<sf_ui_bevy::MessageBoxes>() {
+        boxes.clear();
     }
 }
 
@@ -762,9 +771,8 @@ pub fn add(app: &mut App) {
         warn!("saves: no resolved mod profile; saves carry no content identity");
     }
     register(app);
-    load_behind_fade(app);
-    // Before the trips advance: the frame a trip ends in is still blocked.
-    app.add_systems(Update, (gate_fade.before(TravelSystems), keys, notices).chain());
+    behind_fades(app);
+    app.add_systems(Update, (keys, notices).chain().after(gate_fade));
     menu::add(app);
     capture::add(app);
     travel_autosave(app);
@@ -848,6 +856,43 @@ fn load_behind_fade(app: &mut App) {
 /// `<user data>` (the mods user folder), else `./userdata`.
 fn save_root() -> PathBuf {
     mw_boot_bevy::mods::user_data().unwrap_or_else(|| PathBuf::from("userdata"))
+}
+
+/// Loads apply at a fade's cut, and no save is taken while the player is between places or in one that is not there.
+pub fn behind_fades(app: &mut App) {
+    load_behind_fade(app);
+    // Before the trips advance: the frame a trip ends in is still blocked. The place is judged on what streaming found
+    // this frame, before the frame's end takes a save.
+    app.add_systems(Update, (gate_fade.before(TravelSystems), gate_place.after(StreamingSystems::Drive)));
+}
+
+/// The [`SaveGate`] refusal while the active place cannot be had.
+const NO_PLACE: &str = "the place is not in the loaded content";
+/// The [`SaveGate`] blocker until streaming knows whether the active place is there (the fade can give up before a slow disk answers).
+const PLACE_UNKNOWN: &str = "the place is being looked up";
+
+/// No save of any kind in a place the content does not have (BG-561): the player falls there, and quick, timed and exit
+/// saves of the fall would push the good ones out.
+fn gate_place(streaming: Option<Res<Streaming>>, active: Option<Res<ActiveWorldspace>>, mut gate: ResMut<SaveGate>, mut held: Local<Option<&'static str>>) {
+    let now = streaming.zip(active).and_then(|(s, a)| {
+        let ws = a.0.as_ref()?;
+        if s.is_unavailable(ws) {
+            Some(NO_PLACE)
+        } else {
+            (!s.has_directory(ws)).then_some(PLACE_UNKNOWN)
+        }
+    });
+    if now == *held {
+        return;
+    }
+    *held = now;
+    gate.allow(NO_PLACE);
+    gate.unblock(PLACE_UNKNOWN);
+    match now {
+        Some(NO_PLACE) => gate.refuse(NO_PLACE),
+        Some(unknown) => gate.block(unknown),
+        None => {}
+    }
 }
 
 /// No saving while a fade runs or a trip is bought (a save in between would hold a fare without its journey).
@@ -1017,6 +1062,27 @@ mod tests {
         app.update();
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
         loaded[0].0.as_ref().expect("loaded");
+    }
+
+    /// A load over a game that asks something leaves no box: the queue goes with the Modal layer, or the box stays
+    /// drawn without keyboard and pad (`sf_ui_bevy`, `clearing_takes_the_box_off_the_screen`).
+    #[test]
+    fn a_load_leaves_no_message_box() {
+        let root = temp_root("boxes");
+        let mut app = bare_app(root.clone());
+        app.insert_resource(WorldOverlay::default()).insert_resource(GameClock::default());
+        app.init_resource::<sf_ui_bevy::MessageBoxes>();
+        save(&mut app);
+        let shown = |app: &App| app.world().resource::<sf_ui_bevy::MessageBoxes>().0.version();
+        let mut boxes = app.world_mut().resource_mut::<sf_ui_bevy::MessageBoxes>();
+        for text in ["Pull it?", "Take it?"] {
+            boxes.show(text, vec!["Yes".into(), "No".into()], &sf_ui_bevy::MessageBoxConfig::default());
+        }
+        let up = shown(&app);
+        load(&mut app);
+        assert!(app.world().resource::<sf_ui_bevy::MessageBoxes>().0.is_empty());
+        assert_ne!(shown(&app), up, "so the drawn one goes");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// F9 in the running game with the newest quicksave damaged: the one before it is loaded and the player is told.

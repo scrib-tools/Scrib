@@ -136,12 +136,6 @@ pub fn add(app: &mut App) {
         (if k.armed { "next hit on you is lethal" } else { "lethal hit off" }).to_owned()
     })
     .kit_value("lethal", |w| Some(KitValue::Bool(w.resource::<LethalNextHit>().armed)))
-    .kit_action("hit_feel", |w, v| {
-        let mut t = w.resource_mut::<CombatTuning>();
-        t.hit_feel = flag(v, t.hit_feel);
-        format!("hit feel set: {}", on_off(t.hit_feel))
-    })
-    .kit_value("hit_feel", |w| Some(KitValue::Bool(w.resource::<CombatTuning>().hit_feel)))
     .kit_action("clips", |w, v| {
         let mut t = w.resource_mut::<CombatTuning>();
         t.source = pick(v, t.source, ClipSource::Retimed, ClipSource::next, CLIP_SOURCES.len());
@@ -228,6 +222,7 @@ mod tests {
         app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
         // The combat plugin's tunables, as the game has them beside the lab.
         mw_player_bevy::combat::register_tunables(&mut app);
+        sf_tunables_bevy::TunablesAppExt::register_tunables(&mut app, mw_player_bevy::dummy::TUNABLES);
         app.add_systems(Update, mw_player_bevy::combat::read_tunables);
         // The level-up host's offer tunables (the Level up tab's toggles), as the game registers them.
         mw_rpg_bevy::level_up::add(&mut app);
@@ -287,7 +282,7 @@ mod tests {
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 23);
+        assert_eq!(kit.rows().count(), 29);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
     }
@@ -359,7 +354,9 @@ mod tests {
         assert_eq!(row(&mut app, "clips"), "clips set: Morrowind raw");
         assert_eq!(app.world().resource::<CombatTuning>().source, ClipSource::Raw);
         assert_eq!(press(app.world_mut(), "clips", Some(KitValue::Index(0))), Ok("clips set: Morrowind retimed".to_owned()));
-        assert_eq!(row(&mut app, "hit_feel"), "hit feel set: OFF");
+        row(&mut app, "hit_feel");
+        assert_eq!(shows(&app, "hit_feel"), "OFF");
+        app.update();
         assert!(!app.world().resource::<CombatTuning>().hit_feel);
         app.world_mut().resource_mut::<PlayerView>().first_person = true;
         assert_eq!(shows(&app, "view"), "first person");

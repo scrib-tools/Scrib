@@ -30,6 +30,8 @@ def opens(row, sign, tries=4):
         if click(row, True, wait=4) and until(lambda: find(sign, True), 3):
             return True
         print('LOST CLICK', row, n + 1, flush=True)
+        if not find(row, True):  # a tutorial box took the Escape: close it and open the menu again
+            key('Escape')
     return False
 
 

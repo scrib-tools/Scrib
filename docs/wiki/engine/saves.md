@@ -28,6 +28,10 @@ screen and Continue.
   time stands still, nothing waits or is retried). `Autosave::enabled` false (`view`/`scene` runs, `leave.rs`): no automatic save, F5 and the
   menu still save, so a test level becomes Continue's save only if somebody saves there. Interval, triggers and
   `save.on_exit` are rows of the Gameplay options (`base/ui/options.ron`).
+- **A place that is gone** (a save or door into a worldspace without an index, `Streaming::is_unavailable`): `mw_saves_bevy`
+  `gate_place` holds saves until streaming knows the active place, then refuses every one there, the exit save too; `mw_exterior_bevy/src/phase.rs` goes back
+  to the main menu, from play at once (`place_gone`), from the loading screen after the fade, and says why (`place-gone`). A door or trip brings the player
+  back to where they stood instead (`ArrivalSpot::has_way_back`, `mw_player_bevy` `await_ground`).
 - **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
   (Desktop: `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by
   `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
@@ -50,7 +54,10 @@ screen and Continue.
   player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
   locals/globals), `mw/waiting` (below, "Commands under way"), `mw/ai_runs` and `mw/follow_ends` (what scripts read of an actor's packages; where their follow orders end, by actor and
   the `DirectiveId` of `sf/ai`), `mw/greetings` (whom a script's `ForceGreeting` sent and who is not heard to the end, the one
-  talking first; `mw_saves_bevy/src/greetings.rs`, applied after `mw/scripts`). Stable ids only, never entity bits.
+  talking first; `mw_saves_bevy/src/greetings.rs`, applied after `mw/scripts`), `mw/questions` (the scripts' boxes with buttons nobody
+  answered yet, the answers no script read yet, and the questions of scripts with a call that does not run yet, whose answer was
+  thrown away, by asker; `mw_saves_bevy/src/questions.rs`, applied after `mw/scripts`: the boxes come up again in the next frame,
+  the last kind only once the script runs whole, else it stays in the saves; an asker gone from the content is dropped). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body

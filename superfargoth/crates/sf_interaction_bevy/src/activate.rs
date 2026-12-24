@@ -10,7 +10,7 @@
 //!    [`rank_verbs`] for this user: the target's [`InteractionStateTags`] meet the verb's
 //!    `requires`, and its slot is either already this user's claim or one
 //!    [`Claims::would_claim`] grants at the command's priority. `verb: None` takes the best offered
-//!    verb, and the activation names it. A target **without a def** passes only with `verb: None`
+//!    verb, and the activation names it. A target **without a def** (or one without uses) passes only with `verb: None`
 //!    and no slot (the pack's classes: talk, containers, books, until IN32 gives them defs).
 //!    **Reach is the host's check**, before it writes the command: the player's focus range, the
 //!    NPC's plan (it stands at the slot's entrance); this crate knows no positions for it.
@@ -219,7 +219,7 @@ pub enum ActivationSystems {
 
 /// The verbs `target` offers `user` now, best first ([`rank_verbs`]: the target's state tags and
 /// the user's `tags` meet the verb's `requires`, and its slot is the user's claim already or one [`Claims::would_claim`]
-/// grants at `priority` for `tags`); `None` when the target has no def. A pose slot is offered only when
+/// grants at `priority` for `tags`); `None` when the target has no def, or one without uses ([`InteractableDef::has_uses`]). A pose slot is offered only when
 /// `clips` (the host's [`crate::SeatClipSets`]; `None`: no host clips known, no check) can play its family
 /// at its band (`playable`: a verb that cannot run is not offered, interaction.md "Using a slot" 7). Shared by
 /// validation (step 2) and the player's focus ([`crate::focus`]), so the prompt offers what validation accepts.
@@ -237,7 +237,7 @@ pub(crate) fn offered_verbs(
     index: &InteractionIndex,
     clips: Option<&crate::SeatClipSets>,
 ) -> Option<SmallVec<[VerbChoice; 4]>> {
-    let def = defs.get(target)?;
+    let def = defs.get(target).filter(|d| d.has_uses())?;
     let claims = &claims.0;
     let offered = |r: sf_interaction::SlotRef| {
         if claims.claim_on(r).is_some_and(|c| c.user == user) {

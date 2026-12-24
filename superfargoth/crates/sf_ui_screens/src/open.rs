@@ -86,7 +86,7 @@ screens! {
     LevelUp: crate::LevelUpScreen [crate::level_up_screen::LevelUpScreenParts];
     Sheet: crate::SheetScreen [crate::sheet_screen::SheetScreenParts];
     Map: crate::MapScreen [crate::map_screen::MapScreenParts],
-        told crate::map_screen::pointer_moved,
+        told crate::map_screen::pointer_moved.or_else(crate::map_screen::camera_found),
         moved laid_out::<crate::MapScreen>.or_else(key_pressed).or_else(crate::map_screen::tile_came);
     HudEdit: crate::HudEditScreen [crate::hud_edit::HudEditNodes], moved key_pressed.or_else(crate::hud_edit::hud_moved);
     Chargen: crate::ChargenScreen [crate::chargen_screen::ChargenScreenParts], told typed;

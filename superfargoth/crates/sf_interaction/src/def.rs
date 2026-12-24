@@ -87,6 +87,13 @@ pub struct InteractableDef {
 }
 
 impl InteractableDef {
+    /// Whether it says what can be done with the object. One that only says how it breaks or what it is made of leaves
+    /// that to the game's class of the object, as if there were no def.
+    #[must_use]
+    pub fn has_uses(&self) -> bool {
+        !self.slots.is_empty() || !self.verbs.is_empty()
+    }
+
     /// The first door slot: its index, the slot (its `local` is the doorway) and the door data.
     #[must_use]
     pub fn door(&self) -> Option<(u8, &SlotDef, &DoorDef)> {

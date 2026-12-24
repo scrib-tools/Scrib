@@ -405,7 +405,9 @@ fn end_silent_voices(
             } else if one_shot {
                 commands.entity(e).try_despawn();
             }
-            if let Some(path) = player.0.path() {
+            // A failed loop stays and comes by every frame: its path is written out once.
+            let known = broken.0.values().any(|h| h.id() == player.0.id());
+            if let Some(path) = player.0.path().filter(|_| !known) {
                 broken.0.entry(path.to_string()).or_insert_with(|| player.0.clone());
             }
         } else if one_shot && sounds.contains(&player.0) {

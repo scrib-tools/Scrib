@@ -254,6 +254,54 @@ fn a_made_class_is_in_no_list() {
     }
 }
 
+/// Who has a class of their own keeps it through the windows by directions and confirm; the class just made too.
+#[test]
+fn a_class_of_ones_own_is_kept_from_the_menu() {
+    let (mut app, _) = app_over(people(|t| t));
+    let db = app.world().resource::<MwStats>().db.clone();
+    app.insert_resource(CreatedRecords::new(db)).init_resource::<Toasts>();
+    let class = Class { data: class_of(&filled(app.world().resource::<MwStats>())).unwrap().data, name: "Pebble Counter".into(), ..Class::default() };
+    let sign = Some(RecordId::new("the kettle"));
+    let identity = crate::chargen::PlayerIdentity { name: "Ash".into(), race: RecordId::new("reed kin"), class: RecordId::new(DRAFT), birthsign: sign, ..Default::default() };
+    become_new(app.world_mut(), HOST_KEY, identity, Some(&class)).unwrap();
+    app.world_mut().write_message(OpenChargen { new_game: false, show: Some(ChargenShow::Windows) });
+    app.update();
+    let screen = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
+    let app = &mut app;
+    let had = app.world().get::<ChargenHost>(screen).unwrap().choices.get("class").unwrap().to_owned();
+    assert_eq!((done(app, screen), done(app, screen)), ("race".to_owned(), "class".to_owned()));
+    let menu = shown(app, screen);
+    assert_eq!((menu.detail.as_str(), menu.done.as_deref()), ("Pebble Counter", Some("Onward")), "it says what stays");
+    // A look into the list and into the form, with something picked in each, then Back: it stays.
+    send(app, screen, ChargenWindowsIntent::Open { part: 0, link: 0 });
+    pick(app, screen, 0, "Weaver");
+    assert_eq!((back(app, screen), shown(app, screen).detail), ("class".to_owned(), "Pebble Counter".to_owned()));
+    form(app, screen);
+    type_name(app, screen, "Somebody Else");
+    assert_eq!((back(app, screen), shown(app, screen).detail), ("class".to_owned(), "Pebble Counter".to_owned()));
+    assert_eq!(app.world().get::<ChargenHost>(screen).unwrap().choices.get("class"), Some(had.as_str()));
+    let mut hands = Hands(ChargenWindowsScreen::new(ChargenWindowsModel { start: None, ..shown(app, screen) }));
+    assert_eq!(hands.0.focus(), Some(Item(0, 0)), "the ways first");
+    let ways = labels(app, screen, 0).len();
+    assert_eq!(hands.go(app, screen, &vec![South; ways]), DoneButton);
+    assert_eq!(hands.confirm(app, screen), "birthsign");
+    assert_eq!(done(app, screen), "review");
+    send(app, screen, ChargenWindowsIntent::Done);
+    let taken = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().last().expect("confirmed");
+    assert_eq!((taken.identity.class, taken.made), (RecordId::new(&had), None), "the same record, no second one");
+
+    // A new game: one made and come back to stays as well; a class of the list has no Done here.
+    let (mut app, screen) = at_menu(|t| t);
+    let app = &mut app;
+    assert_eq!((shown(app, screen).done, done(app, screen)), (None, "class".to_owned()));
+    form(app, screen);
+    type_name(app, screen, "Reed Cutter");
+    assert_eq!((done(app, screen), back(app, screen)), ("birthsign".to_owned(), "class".to_owned()));
+    assert_eq!(shown(app, screen).detail, "Reed Cutter");
+    assert_eq!(done(app, screen), "birthsign");
+    assert_eq!(app.world().get::<ChargenHost>(screen).unwrap().choices.get("class"), Some(DRAFT));
+}
+
 fn filled(stats: &MwStats) -> FormValues {
     fill(stats, None, "class_form").unwrap().1
 }

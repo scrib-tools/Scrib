@@ -141,6 +141,7 @@ pub const BOSS_NAME: &str = "Sparring Partner";
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KnockdownPrimed(pub Tier);
 
+// cost: none (a rule of play for the dummies of the test levels; the game has none)
 pub const SPARRING_ENABLED: Def<bool> = def!(bool "mw.combat.sparring.enabled" = true)
     .help("Sparring partners fight; off: they stand (a test scene's panel switches them on)")
     .source(Source::Guess)

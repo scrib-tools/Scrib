@@ -78,6 +78,7 @@ pub const GRAVITY_MULT: Def<f32> = def!(float "mw.combat.ranged.gravity_mult" = 
     .lifetime(Lifetime::Live);
 
 /// `mw.combat.ranged.stick.enabled`: what a shot leaves where the world stops it (its projectile record's `impact`); needs [`ENABLED`] too.
+// cost: none (what a shot leaves; shots themselves are off in the game: mw.combat.ranged.enabled carries the cost)
 pub const STICK_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.stick.enabled" = true)
     .help("Arrows, bolts and thrown weapons that miss stay in what they hit and can be taken (needs mw.combat.ranged.enabled); off: they are gone")
     .source(Source::Guess)

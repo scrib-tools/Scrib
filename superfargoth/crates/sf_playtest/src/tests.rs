@@ -347,6 +347,57 @@ fn it_looks_down_at_what_lies_at_its_feet() {
     panic!("it never takes it; lowest {lowest}");
 }
 
+/// Where the game lets nobody look straight down, what lies right at the feet is taken from a step back.
+#[test]
+fn it_steps_back_from_what_lies_lower_than_it_can_look() {
+    const LOWEST: f32 = -1.22;
+    let mut at = DVec3::new(0.0, 0.0, 4.75);
+    let mut verb = Use::new(UseArgs { what: Place::Thing("keg".to_owned()), says: vec!["Take".to_owned()] }, skill("", ""), &str::to_owned).expect("its words");
+    let mut sight = Sight::default();
+    sight.me.alive = true;
+    for _ in 0..600 {
+        sight.me.at = at;
+        let mut hands = Hands::default();
+        verb.tick(&sight, &Wall(at), &mut hands);
+        if hands.held.contains(ActionClass::Interact) {
+            assert!(at.z < 4.6, "from {at}");
+            return;
+        }
+        sight.me.view = hands.view.expect("it looks");
+        sight.me.view.pitch = sight.me.view.pitch.max(LOWEST);
+        at += DVec3::new(f64::from(hands.stick.x), 0.0, f64::from(hands.stick.y)) * 0.05;
+        // Where the eyes' line meets the floor.
+        let meets = at.z + 1.5 / f64::from(-sight.me.view.pitch.min(-0.01)).tan();
+        sight.screen.prompt = ((meets - 5.0).abs() < 0.1).then(|| "Take cup".to_owned());
+    }
+    panic!("it never takes it; it stands at {at}");
+}
+
+/// With a wall close behind there is no room for the whole step back: it looks from where it got to.
+#[test]
+fn a_wall_behind_ends_the_step_back() {
+    const LOWEST: f32 = -1.22;
+    let mut at = DVec3::new(0.0, 0.0, 4.75);
+    let mut verb = Use::new(UseArgs { what: Place::Thing("keg".to_owned()), says: vec!["Take".to_owned()] }, skill("", ""), &str::to_owned).expect("its words");
+    let mut sight = Sight::default();
+    sight.me.alive = true;
+    let (mut backed, mut looks_up_and_down) = (0, 0);
+    for _ in 0..600 {
+        sight.me.at = at;
+        let mut hands = Hands::default();
+        verb.tick(&sight, &Wall(at), &mut hands);
+        if hands.stick.y < 0.0 {
+            backed += 1;
+        } else if backed > 0 && sight.me.view.pitch < -1.0 {
+            looks_up_and_down += 1;
+        }
+        sight.me.view = hands.view.expect("it looks");
+        sight.me.view.pitch = sight.me.view.pitch.max(LOWEST);
+        at.z = (at.z + f64::from(hands.stick.y) * 0.05).max(4.5);
+    }
+    assert!((1..60).contains(&backed) && looks_up_and_down > 20, "{backed} ticks back, {looks_up_and_down} ticks looking");
+}
+
 const CORNER: DVec3 = DVec3::new(6.0, 0.0, 0.0);
 const DOOR: DVec3 = DVec3::new(6.0, 0.0, 6.0);
 
@@ -427,10 +478,10 @@ fn a_fight_for_a_time_needs_somebody_and_ends_with_the_last_one() {
 fn what_is_counted_is_held_against_the_steps_beginning() {
     let paid = Sight { counts: [("coins".to_owned(), Count { now: 130, before: 30 })].into(), here: "yard".to_owned(), ..Sight::default() };
     let met = |text: &str| ron::from_str::<Expect>(text).expect("it reads").met(&paid, &EventLog::default(), 0);
-    for so in [r#"Gained("coins", 100)"#, r#"Is("coins", 130)"#, r#"AtMost("coins", 130)"#, r#"In("yard")"#, "Not(Alive)", r#"Not(In("barn"))"#] {
+    for so in [r#"Gained("coins", 100)"#, r#"GainedAtLeast("coins", 99)"#, r#"GainedAtLeast("coins", 100)"#, r#"Is("coins", 130)"#, r#"AtMost("coins", 130)"#, r#"In("yard")"#, "Not(Alive)", r#"Not(In("barn"))"#] {
         assert!(met(so), "{so}");
     }
-    for not in [r#"Gained("coins", 130)"#, r#"Is("coins", 100)"#, r#"Is("hats", 0)"#, r#"AtMost("coins", 129)"#, r#"AtMost("hats", 9)"#, r#"Gained("hats", 0)"#, "Alive"] {
+    for not in [r#"Gained("coins", 130)"#, r#"GainedAtLeast("coins", 101)"#, r#"GainedAtLeast("hats", 0)"#, r#"Is("coins", 100)"#, r#"Is("hats", 0)"#, r#"AtMost("coins", 129)"#, r#"AtMost("hats", 9)"#, r#"Gained("hats", 0)"#, "Alive"] {
         assert!(!met(not), "{not}");
     }
     assert_eq!(ron::from_str::<Expect>(r#"Not(Is("coins", 1))"#).expect("it reads").counted(), Some("coins"));

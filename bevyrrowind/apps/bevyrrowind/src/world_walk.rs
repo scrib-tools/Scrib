@@ -1,16 +1,19 @@
 //! `view world:<folder>` of a world that brings its own nature (`scrib-worldgen world`): where a walk starts, and the
 //! folder's rocks and plants as the exterior's content (`mw_worldgen::world_scatter`).
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use glam::DVec3;
 use mw_exterior_bevy::worldgen::WorldgenContent;
+use mw_worldgen::scatter_models::{self, GameModel};
 use mw_worldgen::world_scatter::placements;
 use sf_rockgen::Libraries;
 use sf_worldgen::filter::FilterParams;
 use sf_worldgen::scatter::Params;
 use sf_worldgen::tiles::GuideTiles;
+use sf_worldgen::world::models::ModelTable;
 use sf_worldgen::world::scatter::{self, WorldScatter};
 
 /// The eye above the ground where a walk starts, m: the player drops to its feet there.
@@ -23,15 +26,48 @@ pub(crate) fn start_view(tiles: &GuideTiles, [x, y]: [f64; 2]) -> (DVec3, DVec3)
     (DVec3::new(x, f64::from(tiles.height(x, -y, 0)) + EYE_M, -y), DVec3::from_array(tiles.summit()))
 }
 
+/// `ws` with the models `listed` ([`mw_worldgen::scatter_models`]) gives its world, as `game` resolves them; a world without
+/// any, or a list that does not hold (said on the console), stays as it is.
+fn with_game_models(
+    ws: WorldScatter,
+    dir: &Path,
+    game: &dyn Fn(&ModelTable) -> HashMap<String, GameModel>,
+    listed: &str,
+) -> (WorldScatter, HashMap<String, GameModel>) {
+    let name = scatter::name(dir).ok().flatten().unwrap_or_default();
+    let table = scatter_models::parse(listed).map(|mut worlds| worlds.remove(&name));
+    let checked = table.and_then(|t| t.map(|t| t.check(ws.file()).map(|()| t).map_err(|e| e.to_string())).transpose());
+    let table = match checked {
+        Ok(Some(t)) => t,
+        Ok(None) => return (ws, HashMap::new()),
+        Err(e) => {
+            eprintln!("warning: world:{}: {e}; its plants are stand-ins, its rocks the library's", dir.display());
+            return (ws, HashMap::new());
+        }
+    };
+    let game = game(&table);
+    let (ws, missing) = ws.with_models(&table, &|n| game.get(n).map(|g| g.facts)).expect("the table was checked");
+    for m in &missing {
+        eprintln!("warning: scatter models: {m}: no such record, or its mesh is not in the bake; stand-ins and library rocks take its place");
+    }
+    for m in &ws.models().all {
+        let f = &m.facts;
+        println!("scatter model {}: {:.1} m high, scales {:.2} to {:.2}, origin {:?} m over the ground", m.name, f.top_m - f.foot_m, m.scale[0], m.scale[1], f.lift_m);
+    }
+    (ws, game)
+}
+
 /// The rocks and plants of world folder `dir`, posed on the ground of filter values `shown` and clear of `start`
 /// (x east, y north); without `libs` no rocks. `None` (said on the console) without a readable product: the world opens
-/// bare.
+/// bare. `listed` and `game`: [`with_game_models`].
 pub(crate) fn own_scatter(
     dir: &Path,
     shown: &FilterParams,
     start: Option<[f64; 2]>,
     prm: &Params,
     libs: Option<Arc<Libraries>>,
+    game: &dyn Fn(&ModelTable) -> HashMap<String, GameModel>,
+    listed: &str,
 ) -> Option<WorldgenContent> {
     // A guide of another tool has no scatter to miss.
     let seed = scatter::seed(dir).ok()??;
@@ -48,14 +84,16 @@ pub(crate) fn own_scatter(
             return None;
         }
     };
-    let out = placements(&ws, prm, start, libs.as_deref());
+    let (ws, game) = with_game_models(ws, dir, game, listed);
+    let out = placements(&ws, prm, start, libs.as_deref(), &game);
     let start = start.map_or("none".to_owned(), |[x, y]| format!("({x:.0} east, {y:.0} north)"));
     let counts: Vec<String> = out.lists.iter().map(|(name, l)| format!("{name} {}", l.len())).collect();
     println!(
-        "worldgen scatter: seed {seed}, start {start}, {}; {} left out for want of a library, in {:.2} s",
+        "worldgen scatter: seed {seed}, start {start}, {}; {} left out for want of a library, in {:.2} s; the budget keeps {}",
         counts.join(", "),
         out.dropped,
-        began.elapsed().as_secs_f32()
+        began.elapsed().as_secs_f32(),
+        out.cut_line()
     );
     let about = format!("seed {seed}: {}", counts.join(", "));
     Some(WorldgenContent { about, extra: out.lists, models: out.models, rock_libraries: libs, standins: out.looks, ..Default::default() })
@@ -63,8 +101,6 @@ pub(crate) fn own_scatter(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use mw_exterior_bevy::worldgen::{content_index, content_models, index_line};
     use sf_rockgen::{Aabb, Library, RockLods, Variant};
     use sf_worldgen::world::{WorldRequest, run_world, scatter::start_m};
@@ -107,7 +143,10 @@ mod tests {
         let prm = Params { focus: Some([x, y]), ..Params::default() };
         let roomy = Params { start_clear_m: prm.start_clear_m + 60.0, ..prm };
         let libs = Arc::new(libs());
-        let content = own_scatter(&dir, &shown, Some([x, y]), &prm, Some(libs.clone())).expect("content");
+        // This world is not in the shipped list: no record is asked for.
+        let shipped = mw_base::GAME.text(scatter_models::PATH);
+        let none = |_: &ModelTable| -> HashMap<String, GameModel> { panic!("asked for models") };
+        let content = own_scatter(&dir, &shown, Some([x, y]), &prm, Some(libs.clone()), &none, &shipped).expect("content");
         assert!(content.about.starts_with("seed 5: rocks "), "{}", content.about);
         assert!(content.placements.is_empty() && content.extra.len() == 4 && content.extra.iter().all(|(_, l)| !l.is_empty()));
         let models = content.all().filter_map(|p| p.model.as_ref());
@@ -117,7 +156,7 @@ mod tests {
             c.all().map(|p| p.transform.pos.to_f64()).filter(|p| (p.x - eye.x).hypot(p.z - eye.z) < r).count()
         };
         assert_eq!(near(&content, prm.start_clear_m), 0);
-        let wide = own_scatter(&dir, &shown, Some([x, y]), &roomy, Some(libs)).unwrap();
+        let wide = own_scatter(&dir, &shown, Some([x, y]), &roomy, Some(libs), &none, &shipped).unwrap();
         assert!(near(&content, roomy.start_clear_m) > 0 && near(&wide, roomy.start_clear_m) == 0, "the clear radius is read");
 
         let bake = HashMap::new();
@@ -128,9 +167,9 @@ mod tests {
         assert!(line.contains(&format!("canopy {}", content.extra[1].1.len())), "{line}");
 
         // No rock libraries: the plants alone.
-        let rockless = own_scatter(&dir, &shown, None, &prm, None).unwrap();
+        let rockless = own_scatter(&dir, &shown, None, &prm, None, &none, &shipped).unwrap();
         assert!(rockless.extra[0].1.is_empty() && !rockless.extra[1].1.is_empty());
         std::fs::remove_dir_all(dir.join("scatter")).unwrap();
-        assert!(own_scatter(&dir, &shown, None, &prm, None).is_none());
+        assert!(own_scatter(&dir, &shown, None, &prm, None, &none, &shipped).is_none());
     }
 }

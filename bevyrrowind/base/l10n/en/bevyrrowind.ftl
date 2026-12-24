@@ -298,6 +298,10 @@ set-graphics-sky-desc = Cloud detail.
 set-page-graphics_advanced = Advanced
 set-feature-preset = Preset
 set-feature-needs = Needs
+set-feature-terrain-blend-enabled = Blend objects into the ground
+set-feature-terrain-blend-enabled-desc = Rocks, walls and trees fade softly into the ground where they touch it. Costs some speed.
+set-feature-terrain-detail-enabled = Ground relief
+set-feature-terrain-detail-enabled-desc = Stones and ruts in the ground close to you stand out instead of looking flat. Costs some speed. Works only with ground textures that come with height maps.
 
 ## Save/load screen (mw_saves_bevy menu.rs; fields after OpenMW's savegame dialog). The default
 ## name is OpenMW's "Day 24 - 16 Last Seed 7 p.m."; reasons `saves-reason-<SaveReason token>`.
@@ -339,6 +343,7 @@ saves-duration-second = { $n } s
 saves-cant-save = Can't save now
 saves-cant-load = Can't load during a transition
 saves-delete-failed = Delete failed: { $error }
+saves-delete-older-left = Deleted, but its older copy is still there: { $error }
 mw-month-0 = Morning Star
 mw-month-1 = Sun's Dawn
 mw-month-2 = First Seed
@@ -394,6 +399,9 @@ pause-magic = Magic
 pause-journal = Journal
 pause-rest = Rest / Wait
 pause-hud-layout = HUD layout
+pause-stuck = I am stuck
+pause-confirm-stuck = Move to the nearest free ground?
+stuck-no-place = No free ground found near here.
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
 pause-confirm-quit = Quit the game? Unsaved progress will be lost.
@@ -440,6 +448,8 @@ touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
 leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
 leave-went-unsaved = Your game was not saved when you left.
+# A save or a door leads to a place no loaded mod has: back at the main menu (mw_exterior_bevy phase.rs).
+place-gone = The place to load is not in the loaded content (is a mod missing?); your saves are unchanged.
 
 ## After a crash (mw_exterior_bevy crash_report.rs)
 crash-report-found = The game stopped unexpectedly last time. A report is at { $path }
@@ -768,6 +778,17 @@ magic-effect-points = { $points ->
    *[other] { $points } points
 }
 magic-effect-range-points = { $low } to { $high } points
+magic-effect-percent = { $points } %
+magic-effect-range-percent = { $low } to { $high } %
+magic-effect-metres = { $points } m
+magic-effect-range-metres = { $low } to { $high } m
+magic-effect-levels = { $points ->
+    [one] { $points } level
+   *[other] { $points } levels
+}
+magic-effect-range-levels = { $low } to { $high } levels
+magic-effect-times-int = { $points } times Intelligence
+magic-effect-range-times-int = { $low } to { $high } times Intelligence
 magic-effect-seconds = for { $seconds } s
 magic-effect-area = within { $metres } m
 magic-on-self = on yourself

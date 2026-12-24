@@ -87,7 +87,7 @@ fn landing() -> Location {
 struct Bodies(BTreeMap<PlacementId, Stats>);
 
 /// The rig entities of a body: enough for [`promote`](crate::npc_fighters).
-fn dressed(body: Entity) -> CharacterBody {
+pub(crate) fn dressed(body: Entity) -> CharacterBody {
     let key = OutfitCacheKey { skeleton: "human".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
     CharacterBody { body, skeleton: "human".into(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() }
 }

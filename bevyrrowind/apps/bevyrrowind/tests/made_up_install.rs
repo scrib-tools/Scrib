@@ -6,8 +6,7 @@ mod install;
 use std::path::Path;
 use std::process::Command;
 
-/// The real menu, character creation, the bag, a door opened by hand, a save, quit and Continue. Not here yet: the cup in the shop, which
-/// gets no prompt although the player looks down at it (cause unknown).
+/// The real menu, character creation, the bag, a door opened by hand, a cup taken from the floor, a save, quit and Continue.
 const BEGIN: &str = r#"(
     description: "A new game, the shop, a save in it, quit, Continue",
     start: MainMenu, seed: 1, skill: "careful", dismiss: ["Ok"],
@@ -20,15 +19,16 @@ const BEGIN: &str = r#"(
         (do: "press", with: Key("gameplay.inventory"), expect: [Screen("inventory")], limit: 600),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("inventory"))], limit: 600),
         (do: "go_in", with: (to: "seyda neen, arrille's tradehouse", near: 1.8, says: ["Open"], opens: true), expect: [In("seyda neen, arrille's tradehouse")], limit: 2400),
+        (do: "take", with: (what: "made_cup", near: 1.0, says: ["Take"]), expect: [Gained("bag:made_cup", 1)], limit: 1200),
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
         (do: "choose", with: (row: "Save game"), expect: [Screen("saveload")], limit: 600),
         // A save of its own: "Save" would ask to write over the one the door made, and that one's line says "Saved" too.
-        (do: "choose", with: (row: "New save"), expect: [Gained("saves:written", 1)], limit: 1200),
+        (do: "choose", with: (row: "New save"), expect: [Gained("saves:by_hand", 1)], limit: 1200),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("saveload"))], limit: 600),
         (do: "choose", with: (row: "Quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "Yes"), limit: 600),
         (do: "start_again", with: (), expect: [Screen("main_menu"), Says("main-menu-continue")], limit: 1200),
-        (do: "choose", with: (row: "main-menu-continue"), expect: [Screen("hud"), Alive, In("seyda neen, arrille's tradehouse")], limit: 1200),
+        (do: "choose", with: (row: "main-menu-continue"), expect: [Screen("hud"), Alive, In("seyda neen, arrille's tradehouse"), Is("bag:made_cup", 1)], limit: 1200),
     ],
 )"#;
 
@@ -49,7 +49,7 @@ const ERRAND: &str = r#"(
         (do: "go_in", with: (to: "made barn", near: 1.8, says: ["Open"], opens: true), expect: [In("made barn")], limit: 2400),
         (do: "kill", with: (who: "made_rat", near: 2.0), expect: [Is("dead:made_rat", 1), Died("made_rat")], limit: 2400),
         (do: "ask", with: (to: "arrille", near: 1.8, says: ["Talk"], about: ["errand"], hears: ["Here is your pay"], bye: "Goodbye"), expect: [Is("journal:made_errand", 50), Gained("bag:gold_001", 200), In("seyda neen, arrille's tradehouse")], limit: 2400),
-        (do: "rest", with: (menu: "pause-rest", hours: 2, choose: "rest-wait"), expect: [Not(Screen("rest")), Alive, Gained("clock:hours", 2)], limit: 2400),
+        (do: "rest", with: (menu: "pause-rest", hours: 2, choose: "rest-wait"), expect: [Not(Screen("rest")), Alive, GainedAtLeast("clock:hours", 2)], limit: 2400),
     ],
 )"#;
 

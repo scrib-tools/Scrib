@@ -5,11 +5,12 @@ use mw_actors::equip::EquipRules;
 use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR};
 use mw_game_core::player::HOST_KEY;
 use sf_action::TagId;
+use sf_action_bevy::ActionTick;
 use sf_character::{Hand, HeldItem};
 use sf_character_bevy::Character;
 use sf_coords::WorldPos;
 use sf_combat::{Dealt, GuardResult, Side, Tier};
-use sf_combat_bevy::{HitFeelCue, HitLanded};
+use sf_combat_bevy::{HitLanded, HitMaterial};
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::{Rebase, Role, StatDef, StatEvent, StatIdx, StatKind, StatOwner, StatTable, TestModel};
 use sf_stats_bevy::{SfStatsPlugin, StatMessage, StatRules, StatTableRes, Stats};
@@ -47,7 +48,7 @@ fn setup() -> (App, Entity, Entity, StatTable) {
         .insert_resource(StatRules(Arc::new(TestModel::default().rules())))
         .insert_resource(DefenseRecords::new(Arc::new(db), EquipRules::from_db(&RecordDb::new()), 1.0))
         .add_message::<HitLanded>()
-        .add_message::<HitFeelCue>()
+        .init_resource::<ActionTick>()
         .init_resource::<Used>();
     app.add_systems(FixedUpdate, collect.after(sf_stats_bevy::StatSystems::Events));
     add(&mut app);
@@ -96,10 +97,6 @@ fn wounding(mut hit: HitLanded) -> HitLanded {
     hit
 }
 
-fn cue(attacker: Entity, defender: Entity, guard: GuardResult, material: TagId) -> HitFeelCue {
-    HitFeelCue { attacker, defender, point: WorldPos::default(), tier: Tier::Small, guard, class: TagId::of("medium"), material, feel: sf_combat::feel::HitFeel::default() }
-}
-
 #[test]
 fn the_mappings_follow_the_records() {
     assert_eq!(weapon_skill(WeaponType::AxeTwoHand), "axe");
@@ -112,26 +109,26 @@ fn the_mappings_follow_the_records() {
 
 /// A scripted exchange: three hits by the player's sword, two held blows (blocks), one wounding blow on heavy armour
 /// and one on bare flesh, one blow that dealt nothing, and a foe's own hit on another foe, give exactly 3 + 2 + 1 + 1 `SkillUsed`, each on its skill and
-/// use kind 0. A hit between two non-players trains nothing.
+/// use kind 0. A hit between two non-players trains nothing. No hit feel runs here: the armour is asked of the body (BG-414).
 #[test]
 fn a_scripted_fight_counts_its_skill_uses() {
     let (mut app, player, foe, table) = setup();
     let w = app.world_mut();
+    let dressed_in = |material| HitMaterial { body: vec![material], guard: None };
+    w.entity_mut(player).insert(dressed_in(HEAVY_ARMOR));
     for _ in 0..3 {
         w.write_message(hit(player, foe, GuardResult::Unguarded));
     }
     for _ in 0..2 {
         w.write_message(hit(foe, player, GuardResult::Held));
-        w.write_message(cue(foe, player, GuardResult::Held, HEAVY_ARMOR));
     }
     w.write_message(wounding(hit(foe, player, GuardResult::Unguarded)));
-    w.write_message(cue(foe, player, GuardResult::Unguarded, HEAVY_ARMOR));
-    w.write_message(wounding(hit(foe, player, GuardResult::Unguarded)));
-    w.write_message(cue(foe, player, GuardResult::Unguarded, sf_combat::feel::FLESH));
     // A blow that dealt nothing trains no armour (`OpenMW` `healthDamage > 0`).
     w.write_message(hit(foe, player, GuardResult::Unguarded));
-    w.write_message(cue(foe, player, GuardResult::Unguarded, HEAVY_ARMOR));
     w.write_message(hit(foe, foe, GuardResult::Unguarded));
+    w.run_schedule(FixedUpdate);
+    w.entity_mut(player).insert(dressed_in(sf_combat::feel::FLESH));
+    w.write_message(wounding(hit(foe, player, GuardResult::Unguarded)));
     w.run_schedule(FixedUpdate);
     let idx = |k: &str| table.find(k).unwrap();
     let mut used = app.world().resource::<Used>().0.clone();

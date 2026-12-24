@@ -310,7 +310,7 @@ impl MagicTables {
 }
 
 /// The issue of a record of type `T`, with the source that wrote it last.
-fn issue<T: Send + Sync + 'static>(db: &RecordDb, kind: &'static str, id: &RecordId, message: String) -> MagicIssue {
+pub(crate) fn issue<T: Send + Sync + 'static>(db: &RecordDb, kind: &'static str, id: &RecordId, message: String) -> MagicIssue {
     let by = db.entry::<T>(id).map(|e| db.source(e.last_touched_by()).name.clone()).unwrap_or_default();
     MagicIssue { kind, id: id.clone(), message, by }
 }

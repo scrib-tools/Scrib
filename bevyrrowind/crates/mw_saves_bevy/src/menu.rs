@@ -503,7 +503,11 @@ fn host(
                 let fs = &*folder.storage.0;
                 match delete(fs, &path) {
                     Ok(()) => info!("saves: deleted {}", path.display()),
-                    Err(e) => crate::notice(toasts.as_deref_mut(), &tr(l, "saves-delete-failed", &[("error", FluentValue::from(e.to_string()))])),
+                    Err(e) => {
+                        // The save itself is gone when only its older state could not be removed: that one is listed in its place.
+                        let line = if fs.exists(&path) { "saves-delete-failed" } else { "saves-delete-older-left" };
+                        crate::notice(toasts.as_deref_mut(), &tr(l, line, &[("error", FluentValue::from(e.to_string()))]));
+                    }
                 }
                 refill(&folder, &mut list, (&mut shots, &mut checks), &mut screens);
             }

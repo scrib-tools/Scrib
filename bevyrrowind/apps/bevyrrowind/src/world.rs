@@ -94,9 +94,9 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     let (vfs, mut content) = mw_boot_bevy::load(install, false)?;
     let vfs = with_guide_mods(flags.delight(install, vfs)?, path).map_err(|e| format!("world:{dir}: {e}"))?;
     println!("content loaded in {:.2} s", started.elapsed().as_secs_f32());
-    // The exterior worldspace with the given camera (the `Interior` start only carries them: `exterior_options`
+    // The exterior worldspace with the given camera (the `Placed` start only carries them: `exterior_options`
     // would read the content's ground for a place).
-    let start = crate::StreamStart::Interior { worldspace: ext, eye, target };
+    let start = crate::StreamStart::Placed { worldspace: ext, eye, target };
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - world {dir}"), start)?;
     // The shore bake reads the content's coast: the generated world has open water only (neutral optics), plus its
     // guide's lakes and rivers (`water.json`, GW-3).
@@ -116,9 +116,14 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     // RG-P5a: the scatter's library rocks draw from the bake's rock variant libraries, unless `--off rocklibrary`.
     let store = (&options.store, &options.manifest);
     let libs = rock_libraries(&options.perf.off, &options.store, &options.manifest);
-    let mut world_content = match anchors {
-        Some(a) => Some(moved_content(&content.db, &a, path, &tiles, &towns, store, flora, libs)),
-        None => crate::world_walk::own_scatter(path, tiles.params(), walk.map(|[x, y, _]| [x, y]), &flora, libs),
+    let mut world_content = if let Some(a) = anchors {
+        Some(moved_content(&content.db, &a, path, &tiles, &towns, store, flora, libs))
+    } else {
+        let bounds = |m: &[sf_vfs::VfsPath]| mw_exterior_bevy::worldgen::model_infos(&options.store, &options.manifest, m);
+        let game = |t: &sf_worldgen::world::models::ModelTable| mw_worldgen::scatter_models::resolve(&content.db, t, &bounds);
+        let listed = sf_vfs::VfsPath::new(mw_worldgen::scatter_models::PATH).ok().and_then(|p| vfs.read(&p).ok());
+        let listed = String::from_utf8(listed.unwrap_or_default()).map_err(|e| format!("{}: {e}", mw_worldgen::scatter_models::PATH))?;
+        crate::world_walk::own_scatter(path, tiles.params(), walk.map(|[x, y, _]| [x, y]), &flora, libs, &game, &listed)
     };
     if !towns.is_empty() {
         let c = world_content.get_or_insert_with(Default::default);

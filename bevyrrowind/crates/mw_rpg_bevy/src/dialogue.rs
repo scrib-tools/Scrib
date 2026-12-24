@@ -12,8 +12,7 @@
 //! `scripts.rs` writes `Activated`); an approved use (`UseApproved`: no script handled it, no gate
 //! refused it) opens the window
 //! ([`talk_on_activate`]). The journal opens and closes by its action (J) or from the pause menu ([`journal_open`]). While a menu is
-//! open the player's controls are paused (`PlayerMode::paused`). Dev: `Shift+U` gives the player
-//! Fargoth's ring (scaffold [`DevGiveRing`]).
+//! open the player's controls are paused (`PlayerMode::paused`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, PoisonError};
@@ -21,7 +20,6 @@ use std::sync::{Arc, PoisonError};
 use bevy_app::prelude::*;
 use bevy_camera_controller::free_camera::FreeCameraState;
 use bevy_ecs::prelude::*;
-use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_rpg::{
@@ -41,13 +39,14 @@ use mw_interaction::{DefaultAction, runs_default};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{
-    ActorKey, Attrs, CharacterRpg, ConversationCtx, DialogueOutput, DialogueSession,
+    ActorKey, CharacterRpg, ConversationCtx, DialogueOutput, DialogueSession,
     HeardLine, Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, TopicKind, WorldRpg,
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
 use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg_ui::{DialogueRequest, DialogueView, JournalLabels, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
+use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::Layer;
 use sf_ui_bevy::{
     MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, UiRegistryRes,
@@ -121,6 +120,9 @@ mod pin;
 #[cfg(test)]
 mod regreet_tests;
 mod reply_panel;
+mod questions;
+#[cfg(test)]
+mod questions_tests;
 pub mod replies;
 mod script_audio;
 mod script_items;
@@ -149,6 +151,8 @@ pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
 mod walk_away;
+#[cfg(test)]
+mod closed_windows_tests;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub(crate) use local_scripts::base_script;
@@ -164,7 +168,8 @@ pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
 pub use services::{GoodsSold, SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
 
-/// Fargoth's ring (scaffold [`DevGiveRing`]).
+/// Fargoth's ring.
+#[cfg(test)]
 const RING: &str = "ring_keley";
 
 fn id(s: &str) -> RecordId {
@@ -1444,9 +1449,9 @@ impl Rpg {
                 self.state.globals.insert(name, value);
             }
             // Its names and globals have this moment's value; the key names are the screen's ([`show_events`]).
-            ResultEffect::MessageBox { text, buttons } => {
+            ResultEffect::MessageBox { text, buttons, asker } => {
                 let text = self.text_for(ctx.player, &text, sheets);
-                self.events.push(ResultEffect::MessageBox { text, buttons });
+                self.events.push(ResultEffect::MessageBox { text, buttons, asker });
             }
             e @ (ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
             e @ ResultEffect::Say { .. } => self.say(ctx, e),
@@ -1569,11 +1574,6 @@ pub(crate) fn talks_with(world: &World, actor: ActorKey) -> bool {
 #[derive(Resource, Default)]
 struct JournalSeenStore(JournalSeen);
 
-/// Scaffold `DevGiveRing`: `Shift+U` puts Fargoth's ring in the player's inventory, so the
-/// flow can be played before containers and pickup exist. Removal path: 2.2 U5 inventory
-/// wiring plus item pickup (the ring is in the Census office in the real flow).
-struct DevGiveRing;
-
 /// The framework's dialogue tunables, for the game catalog (`mw_devtools_bevy` `CATALOG`).
 pub use sf_rpg::TUNABLES as RPG_TUNABLES;
 pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
@@ -1583,6 +1583,7 @@ pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
     &[
         &checks::PERCENT_PER_POINT,
+        &DEV_LETTER_KEYS,
         &exchanges::EAR_HEIGHT_M,
         &look::ATTIRE_FULL_GOLD,
         &notices::NOTICES,
@@ -1595,6 +1596,8 @@ pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
 pub(crate) fn register_tunables(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
+    app.init_resource::<mw_game_core::dev_keys::DevKeys>();
+    let _ = app.add_tunable(&DEV_LETTER_KEYS).bind_resource(|k: &mut mw_game_core::dev_keys::DevKeys, v| k.on = v);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
     let _ = app.add_tunable(&notices::NOTICES).bind_resource(|r: &mut Rpg, v| r.show_quest_notices = v);
     let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
@@ -1669,7 +1672,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             Update,
             (
                 track_actors,
-                dev_give_ring.in_set(mw_actors_bevy::actors::DevLetterKeys),
                 talk_on_activate.after(ActivationSystems::Default),
                 talk_requests::talk_on_request,
                 talk_requests::greet_for_scripts,
@@ -1689,7 +1691,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
-                show_events.in_set(ScriptSaysSent),
+                (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
                 send_stat_commands,
                 services::teach_spells,
                 send_ai_pushes,
@@ -1920,30 +1922,19 @@ pub fn menu_has_keyboard(stack: Option<Res<ScreenStackRes>>) -> bool {
     stack.is_some_and(|s| menu_open(&s))
 }
 
-/// The developer's letter keys rest while a menu has the keyboard: a typed name is no command (BG-486).
+/// `mw.dev.letter_keys`: the developer's plain letters work outside a test scene.
+pub const DEV_LETTER_KEYS: Def<bool> = def!(bool "mw.dev.letter_keys" = false)
+    .help("The developer's plain letter keys work in the game too: C weather, T and P clock, [ ] hour, V test ball, B bodies, H cloth, Y talking faces, K feet, G, O and Shift+J drawings; off: only in a test scene")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The developer's letter keys rest in the game (BG-394), and in a test scene while a menu has the keyboard: a typed name
+/// is no command (BG-486).
 pub(crate) fn rest_letter_keys(app: &mut App) {
-    app.configure_sets(Update, mw_actors_bevy::actors::DevLetterKeys.run_if(not(menu_has_keyboard)));
-}
-
-fn shift(keys: &ButtonInput<KeyCode>) -> bool {
-    keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-}
-
-/// Dev: `Shift+U` gives the player Fargoth's ring (scaffold [`DevGiveRing`]).
-#[allow(clippy::needless_pass_by_value)]
-fn dev_give_ring(keys: Res<ButtonInput<KeyCode>>, mut rpg: ResMut<Rpg>) {
-    if !keys.just_pressed(KeyCode::KeyU) || !shift(&keys) {
-        return;
-    }
-    let _ = DevGiveRing;
-    let ring = id(RING);
-    let _ = rpg.state.pc.apply(RpgCommand::AddItem {
-        holder: Holder::Player(PlayerId::HOST),
-        item: ring.clone(),
-        count: 1,
-        attrs: Attrs::new(),
-    });
-    info!("dialogue: dev gave {RING} (now {})", rpg.state.pc.loadout.count(&ring));
+    use mw_game_core::dev_keys::{DevLetterKeys, dev_keys_on};
+    app.configure_sets(Update, (mw_actors_bevy::actors::DevLetterKeys, DevLetterKeys).run_if(dev_keys_on.and_then(not(menu_has_keyboard))));
 }
 
 /// The NPC the player talks to from this frame's approved uses: the last player use of an NPC
@@ -2274,8 +2265,7 @@ pub fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
 fn show_events(
     mut rpg: ResMut<Rpg>,
     mut notices: notices::Notices,
-    mut boxes: ResMut<MessageBoxes>,
-    config: Option<Res<MessageBoxConfig>>,
+    mut scripts: Option<ResMut<GlobalScripts>>,
     keys: key_words::KeyWords,
     mut audio: script_audio::ScriptAudio,
 ) {
@@ -2287,12 +2277,14 @@ fn show_events(
     for event in rpg.take_events() {
         let Some(event) = audio.send(event, &mut notices.toasts) else { continue };
         match event {
-            ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
+            ResultEffect::MessageBox { text, buttons, .. } if buttons.is_empty() => {
                 notices.say(&rpg, keys.expand(&text));
             }
-            ResultEffect::MessageBox { text, buttons } => {
-                let config = config.as_deref().cloned().unwrap_or_default();
-                boxes.show(keys.expand(&text), buttons, &config);
+            // On screen by [`questions::show`], next.
+            ResultEffect::MessageBox { text, buttons, asker } => {
+                if let Some(scripts) = &mut scripts {
+                    scripts.questions.pose(asker, mw_rpg::Question { text, buttons });
+                }
             }
             _ => {}
         }
@@ -2341,6 +2333,7 @@ mod tests {
     use super::*;
     use crate::stats::NewGameSheets;
     use mw_install::MorrowindInstall;
+    use sf_rpg::Attrs;
     use sf_rpg_ui::{Alphabet, DialogueMode, JournalScreen};
 
     const FARGOTH: ActorKey = ActorKey(1);

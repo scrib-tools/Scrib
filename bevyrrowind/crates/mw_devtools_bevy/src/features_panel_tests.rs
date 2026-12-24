@@ -160,6 +160,8 @@ fn panel_toggles_at_the_console_layer_and_closes_clean() {
     app.world_mut().resource_mut::<FeaturesPanel>().open = true;
     app.update();
     assert_eq!(roots(&mut app), 1);
+    let blocks = app.world_mut().query_filtered::<(), (With<FeaturesPanelRoot>, With<sf_console_bevy::overlay::BlocksPick>)>().iter(app.world()).count();
+    assert_eq!(blocks, 1, "a click on the panel selects nothing behind it");
     assert_eq!(toggles(&mut app), [A, B], "the first tab's rows");
     assert!(button(&mut app, PanelAction::Tab(Category::Sky)).is_some(), "a Sky tab");
     assert!(button(&mut app, PanelAction::Tab(Category::Water)).is_none(), "no tab without switches");

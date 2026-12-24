@@ -239,6 +239,22 @@ impl Life {
     }
 }
 
+/// The [`Role::Health`] pool: its stat, its slot and its `depleted_below`.
+fn health_pool(table: &StatTable) -> Option<(StatIdx, usize, f32)> {
+    let h = table.role(Role::Health)?;
+    match (table.try_slot(h), table.def(h).kind) {
+        (Some(Slot::Pool(s)), StatKind::Pool { depleted_below, .. }) => Some((h, usize::from(s), depleted_below)),
+        _ => None,
+    }
+}
+
+/// Takes back what `pool` lost since `was` ([`Sheet::set_keeps_health`]).
+fn keep_health(pool: &mut PoolStat, was: PoolStat, depleted_below: f32) {
+    // A maximum that falls takes the current along: a fortify that ends must not leave its share behind.
+    let least = if pool.max < was.max { was.current.min(pool.max.max(depleted_below)) } else { was.current };
+    pool.current = pool.current.max(least);
+}
+
 /// Runs `ops` in order on `sheet`, recomputes the caches and appends the events. Model calls
 /// see fresh caches. Returns how many ops were rejected (wrong stat kind, unknown index, refused
 /// level-up, model recursion too deep); a rejected op changes nothing.
@@ -271,18 +287,23 @@ pub fn apply_within(
     out: &mut Vec<StatEvent>,
 ) -> usize {
     let before = Observed::take(sheet, true);
+    let health = health_pool(table).filter(|_| !sheet.building);
+    let keep = sheet.keeps_health && !matches!(ctx.cause.kind, CauseKind::Load | CauseKind::Debug);
+    let was = health.map(|(_, s, _)| sheet.pools[s]);
     sheet.recompute(table, rules, ctx.inputs);
+    if let (true, Some((_, s, below)), Some(was)) = (keep, health, was) {
+        keep_health(&mut sheet.pools[s], was, below);
+    }
     let ready_before = rules.leveling.ready(&sheet.view(table));
     let mut run = Run { table, rules, inputs: ctx.inputs, owner: ctx.owner, cause: ctx.cause, out, rejected: 0 };
-    let health = table.role(Role::Health).filter(|_| !sheet.building).and_then(|h| match (table.try_slot(h), table.def(h).kind) {
-        (Some(Slot::Pool(s)), StatKind::Pool { depleted_below, .. }) => Some((h, usize::from(s), depleted_below)),
-        _ => None,
-    });
     let (effect, dead) = (ctx.cause.kind == CauseKind::Effect, life.dead);
     for op in ops {
         let was = health.map(|(_, s, _)| sheet.pools[s]);
         run.op(sheet, op, 0);
         if let (Some((h, s, below)), Some(was)) = (health, was) {
+            if keep {
+                keep_health(&mut sheet.pools[s], was, below);
+            }
             let own = !matches!(op, StatOp::PoolAdjust { pool, .. } if *pool != h);
             life.settle(&mut sheet.pools[s], was, below, own.then_some(op), effect);
         }
@@ -292,6 +313,9 @@ pub fn apply_within(
     let was = health.map(|(_, s, _)| sheet.pools[s]);
     sheet.recompute(table, rules, ctx.inputs);
     if let (Some((_, s, below)), Some(was)) = (health, was) {
+        if keep {
+            keep_health(&mut sheet.pools[s], was, below);
+        }
         life.settle(&mut sheet.pools[s], was, below, None, effect);
     }
     if effect {
@@ -318,6 +342,7 @@ pub fn tick(table: &StatTable, rules: &Rules, sheet: &mut Sheet, ctx: &TickCtx<'
     }
     let cause = Cause { kind: CauseKind::Regen, source: None, tick: ctx.tick };
     let before = Observed::take(sheet, sheet.dirty || inputs_changed);
+    let kept = health_pool(table).filter(|_| sheet.keeps_health).map(|(_, s, below)| (s, sheet.pools[s], below));
     sheet.recompute(table, rules, ctx.inputs);
     if sheet.pools.iter().any(|p| p.current < p.max) {
         let mut ops = SmallVec::<[StatOp; 3]>::new();
@@ -326,6 +351,10 @@ pub fn tick(table: &StatTable, rules: &Rules, sheet: &mut Sheet, ctx: &TickCtx<'
         for op in ops.iter().filter(|op| matches!(op, StatOp::PoolAdjust { .. } | StatOp::PoolSetCurrent { .. })) {
             run.op(sheet, op, 1);
         }
+        sheet.refresh_derived(table, rules, ctx.inputs);
+    }
+    if let Some((s, was, below)) = kept {
+        keep_health(&mut sheet.pools[s], was, below);
         sheet.refresh_derived(table, rules, ctx.inputs);
     }
     before.diff(table, sheet, ctx.owner, cause, out);

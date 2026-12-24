@@ -10,6 +10,8 @@
 //!   shape nobody could take it, so it breaks.
 //! - **Lies as** a placement without a `physics` blob, asleep where it is until something touches it, or one that falls. Both count as
 //!   small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral` like a spill.
+//! - **Kept**: what the player would miss (the spill's own question, [`missed`]) lies with no reset stamp and no [`MARK`]: neither time
+//!   nor the cap takes it.
 //! - **Cap**: `mw.combat.ranged.stick.max` over all places, by the number in the [`MARK`] blob, so it survives a load. One whose
 //!   entity is still to come (its model or its cell loads) is not removed before it is there: it would come back as a ghost.
 //! - **Hand-over**: the arrow drawn in the air stays until the item is drawn ([`HeldLooks`]), at most `mw.combat.ranged.stick.handoff_s`
@@ -40,7 +42,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, OverlayReset, Streaming, WorldOverlay};
 
-use crate::breakable::{lay_loose, place_loose, remove_broken, spawn_live};
+use crate::breakable::{lay_loose, loose_attrs, missed, place_loose, remove_broken, spawn_live};
 use crate::flight_look::{FlightLook, HeldLooks};
 use crate::inventory::ItemRecords;
 
@@ -189,7 +191,7 @@ pub(crate) fn stick(world: &mut World) {
     if on(settings, world.get_resource::<CombatTuning>()) {
         let max = settings.max as usize;
         stopped.queue.retain(|shot| {
-            let fate = if max > 0 { place(world, &mut stopped.fronts, shot) } else { Fate::Breaks };
+            let fate = place(world, &mut stopped.fronts, shot, max > 0);
             let mut held = world.resource_mut::<HeldLooks>();
             match fate {
                 Fate::Waits => return true,
@@ -207,13 +209,17 @@ pub(crate) fn stick(world: &mut World) {
     *world.resource_mut::<StoppedShots>() = stopped;
 }
 
-/// Puts `shot` in the world, if it can.
-fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped) -> Fate {
+/// Puts `shot` in the world, if it can. `litter`: also one nobody would miss.
+fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped, litter: bool) -> Fate {
     let (Some(db), Some(bodies), Some(overlay)) =
         (world.get_resource::<ItemRecords>().map(|r| r.0.clone()), world.get_resource::<PhysicsBodySource>(), world.get_resource::<WorldOverlay>())
     else {
         return Fate::Breaks;
     };
+    let kept = missed(world, &db, &shot.ammo, &loose_attrs(&shot.piece));
+    if !kept && !litter {
+        return Fate::Breaks;
+    }
     let Some(model) = mw_world::source::resolve_base(&db, shot.ammo.as_str()).and_then(|b| sf_vfs::VfsPath::new(&b.model?).ok()) else {
         return Fate::Breaks;
     };
@@ -231,12 +237,14 @@ fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped
     let put = if shot.rest.stuck { lay_loose } else { place_loose };
     let placement = {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-        let number = marks(&overlay).map(|(n, _)| n).max().map_or(0, |n| n + 1);
         let Some(placement) = put(&mut overlay, &db, &shot.worldspace, &shot.ammo, &shot.piece, transform) else { return Fate::Breaks };
         overlay.set_state(placement.id, SMALL_STATE_OWNER, Vec::new());
-        overlay.set_state(placement.id, MARK, number.to_le_bytes().to_vec());
-        if let Some(reset) = world.get_resource::<OverlayReset>() {
-            reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
+        if !kept {
+            let number = marks(&overlay).map(|(n, _)| n).max().map_or(0, |n| n + 1);
+            overlay.set_state(placement.id, MARK, number.to_le_bytes().to_vec());
+            if let Some(reset) = world.get_resource::<OverlayReset>() {
+                reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
+            }
         }
         placement
     };
@@ -261,7 +269,7 @@ fn front_of<'a>(fronts: &'a mut BTreeMap<String, Front>, bodies: &PhysicsBodySou
     front
 }
 
-/// The shots in the world, by number.
+/// The shots in the world that count for the cap, by number.
 fn marks(overlay: &PlacementOverlay) -> impl Iterator<Item = (u64, PlacementId)> {
     overlay.states_of(MARK).filter_map(|(id, blob)| Some((u64::from_le_bytes(blob.try_into().ok()?), id)))
 }

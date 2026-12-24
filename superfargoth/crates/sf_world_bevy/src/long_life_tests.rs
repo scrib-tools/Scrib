@@ -209,3 +209,46 @@ fn long_life_names_what_a_door_leaves_behind() {
     let grown = levels.grown().join("\n");
     assert!(grown.contains("LeftBehind") && grown.contains("Assets<Mesh>"), "{grown}");
 }
+
+/// A disk that fails the first read of the hall's index.
+struct Stumbles(MemoryIndex, std::sync::atomic::AtomicBool);
+
+impl sf_world::IndexReader for Stumbles {
+    fn directory(&self, space: &WorldspaceId) -> Result<Option<Vec<u8>>, String> {
+        if *space == hall() && !self.1.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err("the disk stumbled".into());
+        }
+        self.0.directory(space)
+    }
+
+    fn page(&self, space: &WorldspaceId, page: IVec3) -> Result<Option<Vec<u8>>, String> {
+        self.0.page(space, page)
+    }
+}
+
+/// BG-562: a place whose index could not be read once is read again by the next travel into it.
+#[test]
+fn a_failed_index_is_read_again_on_the_way_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut life = Life::new(dir.path());
+    life.app.insert_resource(WorldIndexSource(Arc::new(Stumbles(index(), std::sync::atomic::AtomicBool::new(false)))));
+    life.app.world_mut().resource_mut::<FadeTransition>().max_hold_secs = 0.05;
+    for had in [false, true] {
+        let travel = StartTravel { traveler: life.player, to: place(hall(), 0.0), rotation: Quat::IDENTITY, reload: false, party: false };
+        life.app.world_mut().write_message(travel);
+        life.app.update();
+        let mut known = None;
+        for _ in 0..5000 {
+            life.app.update();
+            let world = life.app.world();
+            let streaming = world.resource::<Streaming>();
+            let answered = streaming.has_directory(&hall()) || streaming.is_unavailable(&hall());
+            if answered && !world.resource::<FadeTransition>().is_active() {
+                known = Some(streaming.has_directory(&hall()));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(known, Some(had), "the hall's index");
+    }
+}

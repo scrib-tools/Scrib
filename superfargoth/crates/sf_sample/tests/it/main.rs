@@ -10,6 +10,7 @@ mod guide;
 mod items;
 mod job;
 mod menu;
+mod meters;
 mod playtest;
 mod save;
 mod search;

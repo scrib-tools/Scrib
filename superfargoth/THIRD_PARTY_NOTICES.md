@@ -346,7 +346,8 @@ SOFTWARE.
   in `vendor/navmesh-rs/NOTICE`).
 - Used in: `crates/sf_nav_recast` (nav.md NV2), through the copy in `vendor/navmesh-rs`, which we altered: the
   `superfargoth patch` hunks in `src/detour/query.rs` and `src/detour/mod.rs` make `DetachedQuery` public
-  (`vendor/patches/superfargoth-navmesh-rs-detached-query.diff`; zlib clause 2: marked as altered here and there).
+  (`vendor/patches/superfargoth-navmesh-rs-detached-query.diff`), and the detail mesh keeps its work between the
+  points it adds (`src/recast/detail.rs`, `vendor/patches/superfargoth-navmesh-rs-faster-detail-mesh.diff`; zlib clause 2: marked as altered here and there).
   `sf_nav_recast/src/build.rs` follows the Recast demo's `Sample_TileMesh::buildTileMesh` stage order and settings.
 
 ```text

@@ -170,6 +170,14 @@ fn ids(events: &[PlaceDiscovered]) -> Vec<&str> {
     events.iter().map(|e| e.place.as_str()).collect()
 }
 
+/// 100 km at 8 m would be 12500 cells wide, more than a texture holds (BG-412): the cells grow, the land stays covered.
+#[test]
+fn a_land_too_wide_for_a_texture_gets_larger_cells() {
+    let dims = |w: f32, h: f32| RevealGrid::dims(&Rect2::new(Vec2::ZERO, v(w, h)), 8.0);
+    assert_eq!(dims(65536.0, 100.0), (8.0, 8192, 13));
+    assert_eq!(dims(100_000.0, 100.0), (16.0, 6250, 7));
+}
+
 #[test]
 fn a_disc_reveals_exactly_the_cells_with_centres_within_r() {
     let mut g = RevealGrid::new(&Rect2::new(Vec2::ZERO, Vec2::splat(1024.0)), 64.0);

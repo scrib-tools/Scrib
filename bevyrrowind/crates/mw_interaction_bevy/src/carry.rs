@@ -58,7 +58,7 @@ pub(crate) fn put_down(
     let Some(body) = carrying_body(mode.as_deref(), &holders) else { return };
     let keys = &mut latch.0;
     if keys.use_btn.pressed {
-        out.write(CarryInput::Drop(body));
+        out.write(CarryInput::PutDown(body));
     }
     keys.use_btn.pressed = false;
     keys.use_btn.released = false;

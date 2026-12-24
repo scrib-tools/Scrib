@@ -11,7 +11,8 @@
 //! - **Refresh** ([`refresh_vitals`], `CombatSystems::Stats`, after `StatSystems::Apply`): health
 //!   1:1 (a current below the pool's `depleted_below` is 0, dead to combat as to the sheet),
 //!   stamina = fatigue x [`mw_combat::STAMINA_PER_FATIGUE`] (a negative fatigue shows as 0). What
-//!   was written is kept.
+//!   was written is kept. A sheet that keeps its health (`god`, `Sheet::keeps_health`) says so to the fighter
+//!   (`FightState::keeps_health`): combat declares its own deaths.
 //! - **Poise** (C3a-mw, `crate::poise`): a combatant with a `PoiseOutfit` gets its Morrowind pool from the
 //!   outfit and the sheet's Strength/Endurance (modified values), [`poise_pool`] keeping its current value;
 //!   the pool stays combat's own (nothing goes back to the sheet). `PoiseOverride::on` false (test scenes)
@@ -93,9 +94,11 @@ fn depleted_below(table: &StatTable, pool: StatIdx) -> f32 {
 /// Health as combat sees it: 0 below the pool's `depleted_below`.
 #[must_use]
 pub(crate) fn health_of(s: &SheetRead<'_>, health: StatIdx) -> Pool {
-    let max = s.max(health).max(0.0);
+    let below = depleted_below(s.table(), health);
+    // A kept health outlives its maximum (`Sheet::set_keeps_health`).
+    let max = s.max(health).max(if s.sheet().keeps_health() { below } else { 0.0 });
     let cur = s.current(health);
-    Pool { cur: if cur < depleted_below(s.table(), health) { 0.0 } else { cur.min(max) }, max }
+    Pool { cur: if cur < below { 0.0 } else { cur.min(max) }, max }
 }
 
 /// The combat vitals of a sheet (module docs, "Refresh"); `poise` is combat's own.
@@ -208,6 +211,10 @@ pub(crate) fn refresh_vitals(
         let vitals = vitals_of(&view, pools, poise);
         if combatant.fighter.vitals != vitals {
             combatant.fighter.vitals = vitals;
+        }
+        let keeps = stats.sheet.keeps_health();
+        if combatant.fight.keeps_health != keeps {
+            combatant.fight.keeps_health = keeps;
         }
         link.written = Some(vitals);
     }

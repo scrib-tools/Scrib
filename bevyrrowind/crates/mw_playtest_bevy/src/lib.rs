@@ -15,7 +15,8 @@ mod rule;
 #[cfg(test)]
 mod tests;
 
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, PreUpdate};
+use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use serde::Deserialize;
@@ -28,7 +29,7 @@ use sf_nav_bevy::NavMeshes;
 use sf_physics_bevy::Physics;
 use sf_playtest::{Hands, Key, Progress, Tap, Travel, Way};
 use sf_playtest_bevy::{Guide, HeardAsKeys, Now, PlaytestAppExt, PlaytestPlugin, Verb};
-use sf_save_bevy::SaveConfig;
+use sf_save_bevy::{SaveConfig, SaveDone};
 use sf_world::{LinkEnd, Location};
 use sf_world_bevy::{ActiveWorldspace, DoorLinks};
 
@@ -77,6 +78,8 @@ impl Plugin for PlaytestGamePlugin {
             .insert_resource(rule::TALLY)
             .insert_resource(rule::RULE)
             .init_resource::<jump::Index>()
+            .init_resource::<rule::SavesByHand>()
+            .add_systems(PreUpdate, rule::count_saves.run_if(resource_exists::<Messages<SaveDone>>))
             .insert_resource(HeardAsKeys(vec![(ActionClass::Interact, "gameplay.use".to_owned())]))
             .add_verb("buy", |m| {
                 let a: BuyArgs = m.step.args()?;

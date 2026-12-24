@@ -347,10 +347,10 @@ enum Command {
         command: mods::ModsCommand,
     },
     /// Every declared tunable (name, default, unit, range, source, lifetime, net, scope, env alias,
-    /// where): `--md` writes the index (`docs/tunables-index.md`), `--json` prints JSON. Needs no
+    /// where): `--md` writes the index (a local file, not in git), `--json` prints JSON. Needs no
     /// install. Set one for a run with `view ... --set name=value` (tunables.md).
     Tunables {
-        /// Write the Markdown index to `--out` (default: `docs/tunables-index.md` at the repo root,
+        /// Write the Markdown index to `--out` (default: `docs/tunables-index.md` at the repo root, ignored by git,
         /// found from the current folder up).
         #[arg(long)]
         md: bool,
@@ -360,6 +360,10 @@ enum Command {
         /// Print every tunable as JSON.
         #[arg(long)]
         json: bool,
+        /// Write or refresh the folder where you edit them, one file per system, and print its path. A dev
+        /// build that you play does this at every start. Values other mods set show up if the game is found.
+        #[arg(long)]
+        my: bool,
     },
     /// Benchmarks: the suite runner, trace and Nsight summaries (`docs/perf.md`).
     Perf {
@@ -774,9 +778,9 @@ impl ViewFlags {
         let store = sf_bake::Store::open(cache_root(self.cache)?)?;
         let manifest = store.load_manifest(&mw_bake::profile_name(install))?;
         let mut heights = mw_world::terrain::HeightSampler::new(db);
-        let interior = matches!(start, StreamStart::Interior { .. });
-        // Interiors have no terrain: "+h" heights are above 0.
-        let mut ground = |x: f64, z: f64| if interior { 0.0 } else { ground_m(&mut heights, x, z) };
+        let placed = matches!(start, StreamStart::Placed { .. });
+        // Interiors and made-up worlds have no ground in the records: "+h" heights are above 0.
+        let mut ground = |x: f64, z: f64| if placed { 0.0 } else { ground_m(&mut heights, x, z) };
         let (eye, target) = match (&self.camera, &start) {
             (Some(raw), _) => parse_exterior_camera(raw, &mut ground)?,
             (None, StreamStart::Exterior(center)) => {
@@ -785,10 +789,10 @@ impl ViewFlags {
                 let (ex, ez) = (center.x + 90.0, center.y + 120.0);
                 (glam::DVec3::new(ex, ground(ex, ez).max(target.y) + 60.0, ez), target)
             }
-            (None, StreamStart::Interior { eye, target, .. }) => (*eye, *target),
+            (None, StreamStart::Placed { eye, target, .. }) => (*eye, *target),
         };
         let worldspace = match start {
-            StreamStart::Interior { worldspace, .. } => worldspace,
+            StreamStart::Placed { worldspace, .. } => worldspace,
             StreamStart::Exterior(_) => mw_world::ids::exterior(),
         };
         let meta = std::collections::BTreeMap::from([
@@ -899,8 +903,8 @@ fn anim_hot_setup(store: &sf_bake::Store, install: &MorrowindInstall) -> Option<
 enum StreamStart {
     /// An exterior place: its center (x, z) in world meters.
     Exterior(glam::DVec2),
-    /// An interior worldspace, with the default eye and target.
-    Interior { worldspace: sf_world::WorldspaceId, eye: glam::DVec3, target: glam::DVec3 },
+    /// A worldspace with the default eye and target; its ground is not read.
+    Placed { worldspace: sf_world::WorldspaceId, eye: glam::DVec3, target: glam::DVec3 },
 }
 
 /// The single-cell viewer's default framing of an interior (eye, target):
@@ -1057,6 +1061,16 @@ fn run(cli: Cli) -> Result {
     {
         mw_devtools_bevy::perf::tunables::set_user_file(dir.join(mw_devtools_bevy::perf::tunables::USER_FILE_NAME));
     }
+    if let Some(write) = my_tunables_use(cli.command.as_ref())
+        && mw_boot_bevy::mods::user_data().is_some()
+    {
+        mw_boot_bevy::mods::use_my_tunables(mw_boot_bevy::mods::MyTunables {
+            namespaces: mw_boot_bevy::mods::TUNABLE_NAMESPACES,
+            in_effect: mw_exterior_bevy::quality_presets::start_store,
+            baked: mw_exterior_bevy::quality_presets::baked_tunables,
+            write,
+        });
+    }
     let Some(command) = cli.command else {
         return start(cli.morrowind.as_deref(), cli.setup);
     };
@@ -1070,7 +1084,12 @@ fn run(cli: Cli) -> Result {
             return scenes::run(cli.morrowind, name.as_deref(), list, file.as_deref(), extra);
         }
         Command::Perf { command } => return perf::cli::run(command),
-        Command::Tunables { md, out, json } => return tunables_index(md, out, json),
+        Command::Tunables { md, out, json, my } => {
+            if my {
+                write_my_tunables(cli.morrowind.as_deref())?;
+            }
+            return if my && !md && !json { Ok(()) } else { tunables_index(md, out, json) };
+        }
         Command::WorldgenView { dirs, settings } => {
             let arms = mw_viewers_bevy::worldgen_view::arms::parse(&dirs)?;
             return if mw_viewers_bevy::worldgen_view::run(arms, settings) { Ok(()) } else { Err("worldgen-view failed".into()) };
@@ -1375,7 +1394,7 @@ fn run(cli: Cli) -> Result {
 }
 
 /// Whether a command is an interactive game run, which reads the user dev file
-/// `<user data>/tunables.toml`: the game itself and `view` (so `scene`) without `--bench` or
+/// `<user data>/tunables.toml` and the person's tunables folder ([`my_tunables_use`]): the game itself and `view` (so `scene`) without `--bench` or
 /// `--screenshot`. Benchmarks and screenshots read only the `--tunables` files they are given, so a
 /// stale local override can't skew a measurement or a baseline (tunables.md "User dev file").
 fn is_interactive(command: Option<&Command>) -> bool {
@@ -1384,6 +1403,37 @@ fn is_interactive(command: Option<&Command>) -> bool {
         Some(Command::View { flags, .. }) => flags.bench.is_none() && flags.screenshot.is_none(),
         Some(_) => false,
     }
+}
+
+/// Whether a command loads the person's tunables folder (`mw_boot_bevy::mods::MY_TUNABLES`), and then whether it writes it: a dev build's
+/// game does. `bake` only reads it, as the setup screen's bake does: it prepares what the next start asks for ([`bake`], `next_start`).
+fn my_tunables_use(command: Option<&Command>) -> Option<bool> {
+    match command {
+        Some(Command::Bake { .. }) => Some(false),
+        other => is_interactive(other).then_some(cfg!(feature = "dev")),
+    }
+}
+
+/// `tunables --my`: the folder a played dev run writes, without a window. Without an install the values are
+/// the base game's.
+fn write_my_tunables(morrowind: Option<&std::path::Path>) -> Result {
+    use mw_boot_bevy::mods;
+    let folder = mods::my_tunables_folder().ok_or("no user data folder; pass --user-data")?;
+    let store = match detect_install(morrowind) {
+        Ok((install, _)) => mw_exterior_bevy::quality_presets::start_store(&mods::load(&mods::open(&install, true)?).records)?,
+        Err(e) => {
+            eprintln!("the game was not found ({e}): the values are the base game's, without your other mods");
+            mw_exterior_bevy::quality_presets::start_store(mw_environment_bevy::shadow_tunables::base_records())?
+        }
+    };
+    folder.create().map_err(|e| format!("{}: {e}", folder.root.display()))?;
+    let done = folder.refresh(&store);
+    println!("{}", folder.files().display());
+    println!("{} file(s) written; remove the # before a name and change its value", done.written.len());
+    for (path, e) in &done.failed {
+        eprintln!("error: {} is left as it is: {e}", path.display());
+    }
+    if done.failed.is_empty() { Ok(()) } else { Err(format!("{} file(s) not brought up to date", done.failed.len()).into()) }
 }
 
 /// `tunables --md [--out PATH]` / `--json`.
@@ -1453,13 +1503,6 @@ fn parse_size(s: &str) -> std::result::Result<(u32, u32), String> {
     Ok((w, h))
 }
 
-/// The cell whose door out is the new-game start: vanilla character generation hands control to
-/// the player as they leave it into Seyda Neen.
-const START_CELL: &str = "Seyda Neen, Census and Excise Office";
-/// The office's door that vanilla character generation sends the player out through (its
-/// destination marker is the start).
-const START_DOOR: &str = "CharGen Exit Door";
-
 /// The view flags' defaults (the release start takes no flags).
 #[derive(Parser)]
 struct DefaultFlags {
@@ -1518,9 +1561,8 @@ fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
     }
 }
 
-/// The game. The streamed exterior in player mode at the new-game start, the
-/// arrival marker of [`START_CELL`]'s door into the exterior (feet on it, facing its heading),
-/// under the main menu (`mw_exterior_bevy::main_menu`) until New game.
+/// The game. The streamed world in player mode where the records say a new game begins
+/// ([`mw_world::start`]: feet on the place, facing its heading), under the main menu (`mw_exterior_bevy::main_menu`) until New game.
 fn play(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Result {
     let (vfs, mut options) = play_options(install, content, None)?;
     options.prepare_again = true;
@@ -1536,30 +1578,17 @@ fn default_flags(cache: Option<PathBuf>) -> ViewFlags {
 fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>, cache: Option<PathBuf>) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = content.map_or_else(|| load(install, false), Ok)?;
     let vfs = delight_from_env(install, vfs, cache.clone())?;
-    let office = mw_world::find_cell(&content.db, START_CELL)
-        .filter(|c| c.is_interior())
-        .map(mw_world::ids::worldspace_of)
-        .ok_or_else(|| format!("no interior {START_CELL:?}"))?;
-    let (_, center) = exterior_place(&content.db, "Seyda Neen").ok_or("no exterior place \"Seyda Neen\"")?;
-    let flags = default_flags(cache);
-    let mut options = flags.exterior_options(install, &content.db, "Bevyrrowind".to_owned(), StreamStart::Exterior(center))?;
-    // The office's doors into the exterior: their destination markers (DODT) are the arrivals.
-    let exterior = mw_world::ids::exterior();
-    let (ends, _) = mw_world::worldspaces::door_ends(&content.db);
-    let outs: Vec<_> = ends.iter().filter(|e| e.worldspace == office && e.destination == exterior).collect();
-    // The office has four: two ex_nord_door_01 and two chargen doors; character generation ends
-    // through START_DOOR. Any door out if a mod renames it.
-    let arrival = &outs
-        .iter()
-        .find(|e| e.base.eq_ignore_ascii_case(START_DOOR))
-        .or(outs.first())
-        .ok_or_else(|| format!("no door from {START_CELL:?} into the exterior"))?
-        .arrival;
-    let facing = (mw_doors_bevy::arrival_rotation(arrival.rotation) * bevy::math::Vec3::NEG_Z).as_dvec3();
-    // The player drops in under the camera: the eye just above the marker, looking its way.
-    options.eye = arrival.pos.to_f64() + glam::DVec3::Y * 0.1;
-    options.target = options.eye + facing * 10.0;
-    println!("new game: outside {START_CELL} ({} door(s) out), at {:.1} facing {facing:.2}", outs.len(), options.eye);
+    let starts = mw_world::start::places(&content.db);
+    let start = starts.new_game()?;
+    for (id, why) in starts.passed_over() {
+        eprintln!("warning: a new game does not begin at {id}, its place is not in the content: {why}");
+    }
+    let facing = (mw_doors_bevy::arrival_rotation(start.pose.rotation) * bevy::math::Vec3::NEG_Z).as_dvec3();
+    // The player drops in under the camera: the eye just above the place, looking its way.
+    let eye = start.pose.pos.to_f64() + glam::DVec3::Y * 0.1;
+    let from = StreamStart::Placed { worldspace: start.worldspace.clone(), eye, target: eye + facing * 10.0 };
+    println!("new game: {} in {}, at {eye:.1} facing {facing:.2}", start.id, start.worldspace.as_str());
+    let mut options = default_flags(cache).exterior_options(install, &content.db, "Bevyrrowind".to_owned(), from)?;
     options.start_in_main_menu = true;
     if let Some(w) = &mut options.weather {
         w.load_sounds(&content.db, &vfs);
@@ -1596,7 +1625,7 @@ fn view_cell(install: &MorrowindInstall, cell: &str, flags: ViewFlags) -> Result
     // viewer remains for what the streamed view lacks.
     if !flags.wants_single_cell() {
         let (eye, target) = interior_view(&placements);
-        let start = StreamStart::Interior { worldspace: mw_world::ids::worldspace_of(found), eye, target };
+        let start = StreamStart::Placed { worldspace: mw_world::ids::worldspace_of(found), eye, target };
         println!("interior {}: streamed view (--single-cell for the single-cell viewer)", found.name);
         let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - {}", found.name), start)?;
         if let Some(w) = &mut options.weather {
@@ -1917,6 +1946,10 @@ fn exterior_start(
 mod travel_reach_tests;
 
 #[cfg(test)]
+#[path = "quiet_scripts_tests.rs"]
+mod quiet_scripts_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1978,17 +2011,22 @@ mod tests {
         let shot = parse(&["view", "-2,-9", "--screenshot", "x.png"]);
         assert!(!is_interactive(shot.command.as_ref()));
         assert!(!is_interactive(parse(&["info"]).command.as_ref()));
+        // The person's tunables folder: a bake reads what the next start will, and writes nothing; a measurement never loads it.
+        let played = Some(cfg!(feature = "dev"));
+        assert_eq!((my_tunables_use(None), my_tunables_use(parse(&["bake"]).command.as_ref())), (played, Some(false)));
+        assert_eq!((my_tunables_use(bench.command.as_ref()), my_tunables_use(shot.command.as_ref())), (None, None));
     }
 
     #[test]
     fn tunables_index_flags() {
         let md = |cli: Cli| match cli.command {
-            Some(Command::Tunables { md, out, json }) => (md, out, json),
+            Some(Command::Tunables { md, out, json, .. }) => (md, out, json),
             _ => panic!("tunables"),
         };
         assert_eq!(md(parse(&["tunables", "--md"])), (true, None, false));
         assert_eq!(md(parse(&["tunables", "--md", "--out", "x.md"])), (true, Some(PathBuf::from("x.md")), false));
         assert!(Cli::try_parse_from(["bevyrrowind", "tunables", "--out", "x.md"]).is_err());
         assert_eq!(md(parse(&["tunables", "--json"])), (false, None, true));
+        assert!(matches!(parse(&["tunables", "--my"]).command, Some(Command::Tunables { my: true, md: false, json: false, .. })));
     }
 }

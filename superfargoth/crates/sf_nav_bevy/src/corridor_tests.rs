@@ -218,6 +218,8 @@ pub(super) fn build_grid(
         cell_size: 0.2,
         cell_height: 0.1,
         tile_cells: 40, // 8 m tiles
+        detail_spacing: 1.2,
+        detail_error: 0.1,
     };
 
     let areas = table();

@@ -286,6 +286,7 @@ Tunables (prefix `map.`; a game sets defaults by base-mod record, per preset whe
 | `map.compass.fade_m` | 100 | 0-1000 | m | Presentation | Guess |
 | `map.compass.hint_range_m` (preset) | 150 | 0-1000 | m | Presentation | Guess (Skyrim undiscovered hint) |
 | `map.guide.reroute_m` | 15 | 1-200 | m | Presentation | Guess |
+| `map.cover.enabled` | true | bool | none | Presentation | Guess (off: the cover is not drawn, `MapReveal` stays as it is) |
 | `map.coop.shared_reveal` | false | bool | none | Gameplay | Guess (owner question 2) |
 
 `const`: tile size 256 px, BC7 format, save version, pin text capacity (64 chars), hillshade maths. The light

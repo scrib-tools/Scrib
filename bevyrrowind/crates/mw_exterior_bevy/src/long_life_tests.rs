@@ -54,10 +54,15 @@ fn cellar() -> WorldspaceId {
 
 /// A few things without a model, outside and in the cellar.
 fn index() -> MemoryIndex {
+    index_of(&[(valley(), 12), (cellar(), 3)])
+}
+
+/// These places, each with so many things.
+fn index_of(places: &[(WorldspaceId, u16)]) -> MemoryIndex {
     let params = IndexParams::default();
     let mut index = MemoryIndex::new();
-    for (space, n) in [(valley(), 12), (cellar(), 3)] {
-        let things = (0..n).map(|i: u16| Placement {
+    for (space, n) in places {
+        let things = (0..*n).map(|i| Placement {
             id: PlacementId::from_key("mill", format!("{space:?}/{i}").as_bytes()),
             base: RecordRef::new("thing", "mill sack"),
             model: None,
@@ -66,7 +71,7 @@ fn index() -> MemoryIndex {
             flags: PlacementFlags::empty(),
         });
         let (pages, _) = sf_world::build_pages(&params, things.collect::<Vec<_>>(), &|_: &sf_vfs::VfsPath| None);
-        let directory = sf_world::build_directory(space, &params, &pages);
+        let directory = sf_world::build_directory(space.clone(), &params, &pages);
         index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
     }
     index
@@ -121,6 +126,7 @@ impl Life {
                 .add_systems(Update, respawn.before(mw_player_bevy::arrive))
                 .add_systems(OnEnter(WorldAlive), enter.after(crate::exterior::WorldSetup));
             mw_rpg_bevy::rest::add(app);
+            mw_saves_bevy::behind_fades(app);
             test_world_setup_in(app, valley());
             crate::teardown::add(app);
         });
@@ -346,4 +352,204 @@ fn a_rest_cut_short_by_the_main_menu_is_not_given_later() {
     let mut reader = life.world().resource::<Messages<RestEnded>>().get_cursor_current();
     life.begin(CONTINUE);
     assert_eq!(reader.read(life.world().resource::<Messages<RestEnded>>()).count(), 0, "Continue gives the old rest");
+}
+
+/// Continue with a save from a place the content no longer has (its mod was taken out): the main menu again, not a loading
+/// screen for ever. With the place back the same save goes on.
+#[test]
+fn a_save_from_a_place_that_is_gone_ends_at_the_main_menu() {
+    let roots = Roots::new();
+    let mut life = Life::new(&roots.path("gone"));
+    {
+        let mut fade = life.world().resource_mut::<FadeTransition>();
+        (fade.fade_secs, fade.max_hold_secs) = (0.0, 5.0);
+    }
+    life.begin(NEW_GAME);
+    life.door(cellar());
+    life.leave();
+    life.world().insert_resource(WorldIndexSource(Arc::new(index_of(&[(valley(), 12)]))));
+    choose(&mut life.0, CONTINUE);
+    life.until("loading", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Loading);
+    life.until("back at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend && quiet(w));
+    crate::pause_menu::tests::frames(&mut life.0, 3);
+    assert_eq!(blacks(life.world()), 0, "the main menu is under the fade's black");
+    assert!(told_gone(life.world()), "the player is told why");
+    life.begin(NEW_GAME);
+    life.world().resource_mut::<sf_save_bevy::SaveOnExit>().on = false;
+    life.leave();
+    life.world().insert_resource(WorldIndexSource(Arc::new(index())));
+    life.begin(CONTINUE);
+    assert_eq!(life.world().resource::<sf_world_bevy::ActiveWorldspace>().0, Some(cellar()));
+}
+
+/// The notice about a place that is gone is up.
+fn told_gone(w: &World) -> bool {
+    let (toasts, l) = (w.resource::<sf_ui_bevy::Toasts>(), w.resource::<sf_ui_bevy::UiLocalizer>());
+    assert!(l.0.has("place-gone"), "the sentence is in the language file");
+    let text = l.0.format("place-gone", None);
+    toasts.queue().visible().iter().any(|t| t.text == text)
+}
+
+/// Every save file under `root`, with its bytes.
+fn save_files(root: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).expect("a folder of saves") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("a save");
+                files.insert(path, bytes);
+            }
+        }
+    }
+    files
+}
+
+/// A disk that takes its time to say that the cellar is not there.
+struct Slow(MemoryIndex);
+
+impl sf_world::IndexReader for Slow {
+    fn directory(&self, ws: &WorldspaceId) -> Result<Option<Vec<u8>>, String> {
+        if *ws == cellar() {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        self.0.directory(ws)
+    }
+
+    fn page(&self, ws: &WorldspaceId, page: IVec3) -> Result<Option<Vec<u8>>, String> {
+        self.0.page(ws, page)
+    }
+}
+
+/// BG-561: in play, a load of a save whose place is gone, with quicksaves pressed, the timer running and a way out asked for
+/// all along, and once with a disk slower than the fade's patience. The main menu, told why, and not one save written or lost; with the place back that save loads.
+#[test]
+fn a_load_in_play_into_a_place_that_is_gone_costs_no_save() {
+    let roots = Roots::new();
+    let root = roots.path("gone in play");
+    for (leaves, hold) in [(false, 5.0), (true, 5.0), (false, 0.1)] {
+        let mut life = Life::new(&root);
+        {
+            let mut fade = life.world().resource_mut::<FadeTransition>();
+            (fade.fade_secs, fade.max_hold_secs) = (0.0, 5.0);
+        }
+        life.begin(NEW_GAME);
+        life.door(cellar());
+        life.save();
+        let there = life.world().resource::<SaveSession>().last_path.clone().expect("saved");
+        life.leave();
+        life.world().insert_resource(WorldIndexSource(Arc::new(Slow(index_of(&[(valley(), 12)])))));
+        life.begin(NEW_GAME);
+        life.save();
+        life.world().resource_mut::<FadeTransition>().max_hold_secs = hold;
+        let before = save_files(&root);
+        assert!(before.contains_key(&there));
+
+        life.world().resource_mut::<sf_save_bevy::Autosave>().interval = Some(Duration::from_millis(100));
+        life.world().write_message(LoadRequest::path(there.clone()));
+        life.0.update();
+        for _ in 0..400 {
+            if life.phase() == AppPhase::Frontend {
+                break;
+            }
+            life.world().write_message(SaveRequest::quick());
+            if leaves && life.world().resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(cellar()) {
+                life.world().write_message(LeaveRequest(LeaveTo::FrontEnd));
+            }
+            life.0.update();
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        assert_eq!(life.phase(), AppPhase::Frontend, "back at the main menu");
+        crate::pause_menu::tests::frames(&mut life.0, 3);
+        let after = save_files(&root);
+        assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "leaves {leaves}, hold {hold}: files written or lost");
+        assert!(after == before, "leaves {leaves}, hold {hold}: a save was changed");
+        assert_eq!(blacks(life.world()), 0, "the main menu is under the fade's black");
+        assert!(told_gone(life.world()), "the player is told why");
+
+        // In the valley saving works again.
+        life.world().resource_mut::<FadeTransition>().max_hold_secs = 5.0;
+        life.world().resource_mut::<sf_save_bevy::Autosave>().interval = None;
+        life.begin(NEW_GAME);
+        life.save();
+        life.leave();
+        // The mod is back.
+        life.world().insert_resource(WorldIndexSource(Arc::new(index())));
+        life.begin(NEW_GAME);
+        life.world().write_message(LoadRequest::path(there));
+        life.until("in the cellar", |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(cellar()) && quiet(w));
+        assert_eq!(life.phase(), AppPhase::InGame);
+        life.save();
+    }
+}
+
+/// Ground under the feet in the valley, and none anywhere else.
+#[derive(Resource, Default)]
+struct ValleyFloor(bool);
+
+impl sf_controller::GroundProbe for ValleyFloor {
+    fn probe(&self, queries: &[sf_controller::ProbeQuery], out: &mut [Option<sf_controller::GroundHit>]) {
+        out.fill(None);
+        if self.0 {
+            for (query, out) in queries.iter().zip(out) {
+                let down = query.dir.y < -0.5;
+                *out = down.then(|| sf_controller::GroundHit::new(query.origin.offset(query.dir), Vec3::Y, 1.0, sf_controller::SurfaceId(0)));
+            }
+        }
+    }
+}
+
+/// A door into a place that is gone, in play: the player is brought back to where they stood and plays on, nothing is
+/// lost, and saving works again. Only with no such place does it end at the main menu.
+#[test]
+fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
+    let roots = Roots::new();
+    let root = roots.path("a door to nowhere");
+    for stood in [true, false] {
+        let mut life = Life::new(&root);
+        life.0.init_resource::<ValleyFloor>().init_resource::<sf_physics_bevy::Physics>();
+        life.0.add_systems(Update, mw_player_bevy::follow_worldspace);
+        life.0.add_systems(First, |active: Res<sf_world_bevy::ActiveWorldspace>, mut floor: ResMut<ValleyFloor>| {
+            floor.0 = active.0 == Some(valley());
+        });
+        mw_player_bevy::add_ground_guards::<ValleyFloor>(&mut life.0);
+        {
+            let mut fade = life.world().resource_mut::<FadeTransition>();
+            (fade.fade_secs, fade.max_hold_secs) = (0.0, 5.0);
+        }
+        life.world().insert_resource(WorldIndexSource(Arc::new(index_of(&[(valley(), 12)]))));
+        life.begin(NEW_GAME);
+        life.save();
+        if stood {
+            let w = life.world();
+            let mut body = w.query_filtered::<&mut sf_action_bevy::ActionBody, With<PlayerBody>>().single_mut(w).expect("one body");
+            body.loco.grounded = Some(sf_controller::GroundHit::new(body.loco.position, Vec3::Y, 0.1, sf_controller::SurfaceId(0)));
+            life.0.update();
+        }
+        assert_eq!(life.world().resource::<mw_player_bevy::ArrivalSpot>().has_way_back(), stood);
+        let before = save_files(&root);
+
+        let w = life.world();
+        let traveler = w.query_filtered::<Entity, With<mw_doors_bevy::DoorUser>>().single(w).unwrap();
+        let to = Location::new(cellar(), WorldPos::new(IVec3::ZERO, Vec3::new(4.0, 2.0, 0.0)));
+        w.write_message(StartTravel { traveler, to, rotation: Quat::IDENTITY, reload: false, party: true });
+        life.until("in the place that is gone", |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(cellar()));
+        life.world().write_message(SaveRequest::quick());
+        if !stood {
+            life.until("at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend);
+            assert!(told_gone(life.world()), "the player is told why");
+            assert!(save_files(&root) == before, "no save of the fall");
+            continue;
+        }
+        life.until("back in the valley", |w| {
+            assert_eq!(*w.resource::<State<AppPhase>>().get(), AppPhase::InGame, "the game goes on");
+            w.resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(valley()) && quiet(w)
+        });
+        crate::pause_menu::tests::frames(&mut life.0, 3);
+        assert_eq!(life.phase(), AppPhase::InGame);
+        life.save();
+    }
 }
