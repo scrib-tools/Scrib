@@ -5,10 +5,8 @@
 **Works, nobody has seen it, and it never ran over a real Morrowind:**
 - **In the game, off:** `cargo run -p bevyrrowind -- --setup page` opens the page once; `ui.setup.start_page = true` in `<user data>/tunables.toml` at every start without a command, "Prepare the world again" too.
   `cargo test -p mw_boot_bevy --lib setup_app`, `cargo test -p bevyrrowind --bin bevyrrowind setup`. Check UI-START-GAME.
-- The driver: `sf_ui_screens/src/start_run.rs` (`StartDriver`, `StartRunPlugin`, `StartEnd`) over `SetupRun::start_looking` and `start_mod_host.rs` (`StartModHost`). `cargo test -p sf_ui_screens --lib tests_start_run`.
-- `sf_mods::ModList` (`list.rs`): switches, order, who wins a file, needs, refusals, `add_mods`. `cargo test -p sf_mods tests_list`.
-- Parts as data: `sf_ui/src/setup_parts.rs`; the wiki's setup part says how. The game's eleven: `setup_steps.ron`, told by `mw_boot_bevy/src/parts.rs`.
-- The page: `sf_ui_screens/src/start_page.rs` (model, buttons, focus), `start_page_view.rs` (nodes, systems), `start_mods.rs`, `start_labels.rs`. `cargo test -p sf_ui_screens tests_start`.
+- The driver `sf_ui_screens/src/start_run.rs`, the mods `start_mod_host.rs` over `sf_mods::ModList`; the page `start_page.rs`, `start_page_view.rs`, `start_mods.rs`, `start_labels.rs`. `cargo test -p sf_ui_screens --lib tests_start`.
+- Parts as data: `sf_ui/src/setup_parts.rs`, the game's `setup_steps.ron` and `mw_boot_bevy/src/parts.rs`; the wiki's setup part says how.
 - The test scene: `cargo run -p sf_ui_screens --example start_page` (Insert: six states). Check UI-START.
 
 **Built, tested over made-up games:**
@@ -17,7 +15,7 @@
 - The texts by row 3: `setup-*`, `start-*` in `bevyrrowind.ftl`, the English in `setup_labels.rs`, `start_labels.rs`.
 - One review of all that touches the store: its faults are repaired.
 - **Mods without `mod.toml`**, as nearly every old Morrowind mod is: added, listed, switched, ordered, loaded. The hook is `ContentAdapter::folder_mods` (`sf_mods`), Morrowind's side `mw_mods/src/folder.rs`; rules and reasons in `specs/mods.md`.
-  One plugin comes in on; of several each comes in off, their shared files on. `cargo test -p sf_mods -p mw_mods`. No real mod was tried.
+  One plugin comes in on; of several each comes in off, their shared files on. `cargo test -p sf_mods -p mw_mods`. Those tests, `tests_start`, `setup_app` and clippy of what it touches pass. No real mod was tried.
 
 **Next, in this order**
 1. **Another game folder** from the page. Planned, nothing written: `StartPageModel` gets the folders (step, label, path, what it lacks), Details shows a row for each over the parts (`StartRow::Folder`, the nodes of a mod's row do), with the button "Another folder". `SetupRun::change_folder` (`sf_ui/src/setup.rs`) must answer in `Finished` too; the folder page and Back exist (`StartDriver::folder_model`).
