@@ -121,6 +121,11 @@ Tried and not taken: the two as the first rows. The way up passes classes as the
 1280x720 with text and interface at 150 %, and inside the list they are out of sight when it opens on a pick far down. Left and right change the step everywhere; a key is the owner's call.
 Known limit: who comes down to a class and goes on down within `ui.chargen.stay_s` (1 s, a guess) gets the class from before; standing still or turning round counts as choosing.
 
+For `menu`, red on `claude/ui` 9a9dc5058, not from this branch:
+- `mw_boot_bevy` `ui_theme::sizes_tests::quiet_menus` and `quiet_menus_on_the_smallest`: `sf-main-menu-title` spills out of `sf-main-menu` (66 to 122 px) with long words and text at 150 %.
+- `node tools/content-census.mjs --check` (CI): `sf_ui_screens/src/feel.rs`:20 to 23, four names; the `// content: code` mark over `OPEN` covers only its next line.
+The four `*_small*` tests the order gave this lane are green: `sf-chargen-option` is off both lists of known faults.
+
 Next for whoever goes on, small first:
 1. The ten questions: "3 of 10" and one question back. Plan: `sf_rpg::chargen::Asking` keeps the place of each answer; `back()` takes the last one off its tally and gives its place.
    `chargen_ways.rs`: Back in a question does that and starts the focus on the earlier answer; on the first question as now, in both callers. The count is a Fluent message with
