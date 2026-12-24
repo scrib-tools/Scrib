@@ -48,6 +48,12 @@ impl MessageBoxes {
     ) -> MessageBoxId {
         self.0.show(text, buttons, &config.ok_label)
     }
+
+    /// Drops every box unanswered; the drawn one goes with the next draw and
+    /// its screen closes.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// How message boxes open.

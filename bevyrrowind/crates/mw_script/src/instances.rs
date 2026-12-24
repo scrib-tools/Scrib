@@ -694,6 +694,9 @@ impl<H: InstanceHost + ?Sized> Host for Scoped<'_, H> {
     fn disabled(&mut self, target: &Target) -> Option<bool> {
         self.inner.disabled(target)
     }
+    fn button_pressed(&mut self) -> Option<i32> {
+        self.inner.button_pressed()
+    }
     fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
         self.inner.move_object(target, call)
     }

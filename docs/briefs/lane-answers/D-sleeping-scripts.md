@@ -4,6 +4,11 @@
 Design from reading the code at d3821e61d. How often real scripts would sleep is not known: count it.
 Wiki: `docs/wiki/engine/rpg-and-scripting.md` ("Global MWScripts", local scripts). Order: `PERF.md` on `claude/orders`.
 
+Whether they do sleep in the whole game: yes, counted over a made-up install (`apps/bevyrrowind/src/quiet_scripts_tests.rs`): 4 waiting scripts, 0 runs
+in 100 frames beside a person, in an open talk and after it. The talk marked `Rpg` in each frame before (`Rpg::options_tick`). Not covered there: the
+original's content, a fight, voices, a crime, a trip. A bark's line (`bark_said`), a landed hit, a game minute's refill of a drained enchanted item
+and a walker's changed package (`sync_ai_runs`) each wake everyone once.
+
 ## Idea
 A run is a function of its own locals and what it reads. A run that asked for nothing, left its locals bit-equal and read only
 things that carry a version gives the same result until the version moves: skip it. No difference for the player, so the

@@ -121,6 +121,9 @@ mod pin;
 #[cfg(test)]
 mod regreet_tests;
 mod reply_panel;
+mod questions;
+#[cfg(test)]
+mod questions_tests;
 pub mod replies;
 mod script_audio;
 mod script_items;
@@ -1446,9 +1449,9 @@ impl Rpg {
                 self.state.globals.insert(name, value);
             }
             // Its names and globals have this moment's value; the key names are the screen's ([`show_events`]).
-            ResultEffect::MessageBox { text, buttons } => {
+            ResultEffect::MessageBox { text, buttons, asker } => {
                 let text = self.text_for(ctx.player, &text, sheets);
-                self.events.push(ResultEffect::MessageBox { text, buttons });
+                self.events.push(ResultEffect::MessageBox { text, buttons, asker });
             }
             e @ (ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
             e @ ResultEffect::Say { .. } => self.say(ctx, e),
@@ -1691,7 +1694,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
-                show_events.in_set(ScriptSaysSent),
+                (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
                 send_stat_commands,
                 services::teach_spells,
                 send_ai_pushes,
@@ -2276,8 +2279,7 @@ pub fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
 fn show_events(
     mut rpg: ResMut<Rpg>,
     mut notices: notices::Notices,
-    mut boxes: ResMut<MessageBoxes>,
-    config: Option<Res<MessageBoxConfig>>,
+    mut scripts: Option<ResMut<GlobalScripts>>,
     keys: key_words::KeyWords,
     mut audio: script_audio::ScriptAudio,
 ) {
@@ -2289,12 +2291,14 @@ fn show_events(
     for event in rpg.take_events() {
         let Some(event) = audio.send(event, &mut notices.toasts) else { continue };
         match event {
-            ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
+            ResultEffect::MessageBox { text, buttons, .. } if buttons.is_empty() => {
                 notices.say(&rpg, keys.expand(&text));
             }
-            ResultEffect::MessageBox { text, buttons } => {
-                let config = config.as_deref().cloned().unwrap_or_default();
-                boxes.show(keys.expand(&text), buttons, &config);
+            // On screen by [`questions::show`], next.
+            ResultEffect::MessageBox { text, buttons, asker } => {
+                if let Some(scripts) = &mut scripts {
+                    scripts.questions.pose(asker, mw_rpg::Question { text, buttons });
+                }
             }
             _ => {}
         }

@@ -198,12 +198,14 @@ fn message_box_formats_in_the_api() {
     run.message_box(
         "%.1f gold",
         &[MessageArg::Num(5.0), MessageArg::Str("Ok".into())],
+        None,
     );
     assert_eq!(
         run.ops(),
         [GameOp::MessageBox {
             text: "5.0 gold".into(),
-            buttons: vec!["Ok".into()]
+            buttons: vec!["Ok".into()],
+            asker: None,
         }]
     );
 }
@@ -255,6 +257,7 @@ fn ops_round_trip_through_serde() {
         GameOp::MessageBox {
             text: "hi".into(),
             buttons: vec![],
+            asker: None,
         },
         GameOp::PlaySound(id("snd")),
         GameOp::Stats {

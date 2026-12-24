@@ -22,10 +22,12 @@
 //!   [`ScriptHost::with_ref_bases`]; without it, none.
 //! - **Uses** ([`crate::activation`]): `OnActivate` and `Activate` answer for a placement's own script only.
 //!   An inventory item's reads 0; a global's, and `ref->` ones, are unhandled.
+//! - **Questions** ([`crate::questions`], [`ScriptHost::with_questions`]): `GetButtonPressed` answers the run's own asker, once.
+//!   Its -1 lets the script sleep: whoever brings an answer ([`ScriptQuestions::answer`]) moves the version.
 //! - **Rest** ([`ScriptHost::with_rest`]): a script that asks for nothing and whose reads did not change is not run again
 //!   ([`InstanceHost::version`]). The version stands for the journal, the dead, the globals (not `gamehour`), what the
 //!   player carries, `MenuMode`, `CellChanged`, `GetPCCell`, an `OnActivate` or `OnDeath` that answers no for the run's own
-//!   placement, and calls that do not run yet. Everything else changes without saying so, and a script that reads it runs in
+//!   placement, a `GetButtonPressed` that answers -1, and calls that do not run yet. Everything else changes without saying so, and a script that reads it runs in
 //!   every tick. A run that writes a global (another value than it had), the journal or somebody's things moves the version,
 //!   so the scripts after it run in the same tick. A new [`Host`] method calls `restless` unless what it reads is on this list.
 //! - `StartScript` / `StopScript` / `ScriptRunning` never reach this host inside a tick: the
@@ -46,6 +48,7 @@ use sf_records::RecordId;
 
 use crate::activation::{ActivationFlags, UseRule};
 use crate::api::{self, Checkpoint, GameOp, GameRun, GameView, Target};
+use crate::questions::{AnswerRule, Asker, ScriptQuestions};
 
 /// Something the host should log; [`ScriptReports`] keeps each one once.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +65,8 @@ pub enum ScriptReport {
     EmptyShowMap { script: String },
     /// The script reads its object's uses, but `missing` does not run yet: the object keeps its default use.
     UseKept { script: String, missing: String },
+    /// The script reads an answer, but `missing` does not run yet: it reads that nothing was chosen.
+    AnswerKept { script: String, missing: String },
     /// `Enable`, `Disable` or `GetDisabled` of a name nothing in the world answers to: nothing done.
     NamesNothing { script: String, function: String, name: String },
 }
@@ -80,6 +85,9 @@ impl fmt::Display for ScriptReport {
             Self::EmptyShowMap { script } => write!(f, "global script {script}: ShowMap with an empty prefix ignored"),
             Self::UseKept { script, missing } => {
                 write!(f, "local script {script}: {missing} not implemented yet, so using its object does the default")
+            }
+            Self::AnswerKept { script, missing } => {
+                write!(f, "script {script}: {missing} not implemented yet, so it never hears which button was chosen")
             }
             Self::NamesNothing { script, function, name } => write!(f, "script {script}: {function}: {name} names nothing"),
         }
@@ -106,6 +114,9 @@ impl ScriptReports {
     }
 }
 
+/// How each script reads the answers, by its lower-cased id.
+type AnswerRules<'a> = &'a dyn Fn(&str) -> AnswerRule<'a>;
+
 /// One tick of global runs over the game API (see the module docs).
 pub struct ScriptHost<'a> {
     run: GameRun<'a>,
@@ -120,6 +131,10 @@ pub struct ScriptHost<'a> {
     ref_bases: Option<&'a dyn Fn(LocalKey) -> Option<String>>,
     /// The placements' uses, and what each one's script may do with them.
     uses: Option<(&'a mut ActivationFlags, &'a dyn Fn(u128) -> UseRule<'a>)>,
+    /// What the scripts asked the player, and how each reads the answers.
+    questions: Option<(&'a mut ScriptQuestions, AnswerRules<'a>)>,
+    /// The running local instance; `None`: a global runs.
+    local: Option<LocalKey>,
     /// [`InstanceHost::version`]; `None`: every script runs.
     version: Option<u64>,
     /// The run asked for something, or read what no version covers. Every [`Host`] method says so with
@@ -141,6 +156,8 @@ impl<'a> ScriptHost<'a> {
             checkpoint: None,
             ref_bases: None,
             uses: None,
+            questions: None,
+            local: None,
             version: None,
             busy: true,
             runs: 0,
@@ -196,6 +213,18 @@ impl<'a> ScriptHost<'a> {
     pub fn with_uses(mut self, flags: &'a mut ActivationFlags, rule: &'a dyn Fn(u128) -> UseRule<'a>) -> Self {
         self.uses = Some((flags, rule));
         self
+    }
+
+    /// The runs' `GetButtonPressed` (module docs), `rule` by script id; without it every one reads -1.
+    #[must_use]
+    pub fn with_questions(mut self, questions: &'a mut ScriptQuestions, rule: AnswerRules<'a>) -> Self {
+        self.questions = Some((questions, rule));
+        self
+    }
+
+    /// The running instance, as whoever asks the player something.
+    fn asker(&self) -> Asker {
+        self.local.map_or_else(|| Asker::Global(self.script.clone()), Asker::Local)
     }
 
     /// The committed runs' ops so far, in call order.
@@ -281,11 +310,13 @@ fn self_object(target: &str) -> Target {
 impl InstanceHost for ScriptHost<'_> {
     fn begin_run(&mut self, script: &str, target: Option<&str>) {
         self.start(script);
+        self.local = None;
         self.self_target = target.map(self_object);
     }
 
     fn begin_local_run(&mut self, script: &str, key: LocalKey) {
         self.start(script);
+        self.local = Some(key);
         self.self_target = match key {
             LocalKey::Placement(p) => Some(Target::Ref(p)),
             LocalKey::Stack { holder, stack } => Some(Target::Stack { holder, stack }),
@@ -439,7 +470,32 @@ impl Host for ScriptHost<'_> {
                 MessageArg::Word(s) => UiArg::Word(s.clone()),
             })
             .collect();
-        self.run.message_box(format, &args);
+        let asker = self.asker();
+        if self.run.message_box(format, &args, Some(asker.clone()))
+            && let Some((questions, rule)) = &mut self.questions
+        {
+            if rule(&self.script).barred.is_some() {
+                questions.asks_unheard(&asker);
+            } else {
+                questions.asks(Some(&asker));
+            }
+        }
+    }
+
+    fn button_pressed(&mut self) -> Option<i32> {
+        let asker = self.asker();
+        let Some((questions, rule)) = &mut self.questions else { return Some(-1) };
+        let rule = rule(&self.script);
+        if let Some(missing) = rule.barred {
+            questions.discard(&asker);
+            self.reports.push(ScriptReport::AnswerKept { script: self.script.clone(), missing: missing.to_owned() });
+            return Some(-1);
+        }
+        let index = questions.take((!rule.listens).then_some(&asker));
+        if index.is_some() {
+            self.restless();
+        }
+        Some(index.unwrap_or(-1))
     }
 
     fn play_sound(&mut self, sound: &Ident) {
