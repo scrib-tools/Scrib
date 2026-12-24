@@ -85,4 +85,10 @@
     label: "set-autosave-exit", description: "set-autosave-exit-desc", page: "gameplay", group: "saves",
     kind: Bool(default: true),
   )),
+  // An action: it holds no value, and Rust does what its id stands for (`mw_exterior_bevy` `prepare_again.rs`).
+  define(kind: "ui.setting", id: "setup.again", value: (
+    label: "set-prepare-again", description: "set-prepare-again-desc", page: "gameplay", group: "setup",
+    kind: Action,
+    visible_if: [(phase: "frontend"), (trait: "setup")],
+  )),
 ]

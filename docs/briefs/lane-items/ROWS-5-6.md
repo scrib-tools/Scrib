@@ -15,6 +15,17 @@ Order: 2a, 1a, 2b (none touches `sf_effects*`), then 1b, 1c, 2c, 2d, 1d.
   Care = a meter that starts at 0 and gives damage 1.0 to 1.15, so never below normal. Growing = a meter that strikes fill.
 - **1b** (after M1 step 4) `sf_effects/src/item.rs`, kind `sf.effects.item`, id = the item's: meters, changes per `When`, `worn` source, triggers with a cost. Needs `Worn`, `TakenOff`, `Used` for items.
 - **1c** the sample: lamp, blade, boots by file, attrs kept when put down, a fourth item by file only.
+  Design for 1a to 1c, read against the code 2026-12-24, nothing written yet:
+  - `sf_rpg::meter`: a meter's value is the `Float` attr of its own name on the stack (read an `Int` too; not finite = at its start; at its
+    start the attr goes, so pieces stack). One `change(loadout, stack, name, meter, by)` splits one piece off a larger stack, writes, and does
+    `at_zero`; it says `warned` / `emptied` only on the crossing. `number(meters, attrs, name)` multiplies what each gives.
+  - `sf_effects::item`: `changes: {name: (on: When, meter, by)}`; `build` takes which `When`s the host answers and refuses the others by
+    name (`When::check` is the spells' list). `Every` runs on `ticks_for`, by the tick number, not from the moment it was equipped.
+  - Sample: `hold` puts one piece in the hand; `HitLanded.attacker` / `.defender` are `Strikes` / `Struck`; the number `damage` times the
+    player's `Fight.attack`, the number `light` a `PointLight` under `Held` (`view.rs`). Mark `Belongings` changed only when a meter moved.
+  - Sample: a `Placement` holds no attrs, so what lies in the world needs a map by `PlacementId` in the save's `State`: version 3, and
+    `typed_step(1, ..)` must then give version 2's type. Put the new items in the chest (`loot.ron`): tests count what lies in `start.ron`.
+  - Boots need a stat sheet and worn effects in the sample: a slice after the lamp and the blade.
 - **1d** Morrowind's wear and charge through `meter::change`, tests unchanged; lamps and care behind switches.
 
 ## Row 6

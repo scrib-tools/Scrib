@@ -53,7 +53,7 @@ use sf_ui_bevy::UiLocalizer;
 /// For a host that asks which screen hears the keys.
 pub use sf_ui_bevy;
 pub use leave::leave_unsaved;
-pub use play::{Host, Line, Listed, Outcome, Play, Run, batch};
+pub use play::{Host, LOADS_MOST, Line, Listed, Outcome, Play, Run, batch};
 
 /// One tick of the player: before every gameplay system of a fixed tick, or while the game is paused, by real time.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
@@ -221,6 +221,8 @@ pub struct Playtest {
     seed: u64,
     /// The first step that failed, as it was in that tick.
     failed: Option<(Sight, usize)>,
+    /// Who was to die by rule: how many of them were dead before, and the events until then.
+    doomed: Option<(String, i64, usize)>,
     /// The game has ended itself.
     ended: bool,
     /// It was built anew since.
@@ -344,6 +346,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         owed: Duration::ZERO,
         seed: play.seed,
         failed: None,
+        doomed: None,
         ended: false,
         again: false,
         waits: false,
@@ -418,10 +421,10 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
         let plays = |test: Option<Res<Playtest>>| test.is_some_and(|t| !t.waits);
         app.init_schedule(PlayerTick)
             .add_systems(First, frames::measure.run_if(begun))
-            .add_systems(PlayerTick, (look::<G>, act, press, deeds).chain())
+            .add_systems(PlayerTick, (look::<G>, by_rule, act, press, deeds).chain())
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
-            .add_systems(FixedLast, blows.run_if(begun))
+            .add_systems(FixedLast, (blows, by_rule).chain().run_if(begun))
             .add_systems(Last, (screen::read, ends).run_if(begun));
     }
 }
@@ -463,7 +466,7 @@ fn look<G: GroundProbe + Resource>(
     let (Ok((_, mine, body, fighter, _)), Some(camera)) = (bodies.get(me), cameras.iter().find(|c| c.follow == me)) else { return };
     let look = camera.look();
     let locked = mine.state.lock.map(|t| CharacterId(t.0));
-    test.sight.me = Me { alive: !fighter.fighter.dead(), view: sf_action::ViewDir { yaw: look.yaw, pitch: look.pitch }, can_lock, locked, at: body.loco.position.to_f64() };
+    test.sight.me = Me { alive: !fighter.fighter.dead(), dead: fighter.fighter.dead(), view: sf_action::ViewDir { yaw: look.yaw, pitch: look.pitch }, can_lock, locked, at: body.loco.position.to_f64() };
     let feet = body.loco.position;
     let eye = feet.offset(fighter.fighter.hurt.head);
     let ahead = sf_controller::forward(look.yaw);
@@ -571,6 +574,12 @@ fn deeds(world: &mut World) {
     let doomed = world.resource_mut::<Playtest>().hands.kill.take();
     if let Some((name, rule)) = doomed.zip(world.get_resource::<Rule>().copied()) {
         info!("playtest: {name:?} dies by rule");
+        // Asked for again, it is the same death.
+        if world.resource::<Playtest>().doomed.as_ref().is_none_or(|d| d.0 != name) {
+            let dead = (rule.dead)(world, &name);
+            let mut test = world.resource_mut::<Playtest>();
+            test.doomed = Some((name.clone(), dead, test.log.0.len()));
+        }
         (rule.kill)(world, &name);
     }
     let Some(spot) = world.resource_mut::<Playtest>().hands.jump.take() else { return };
@@ -620,6 +629,23 @@ fn press(
         for mut camera in cameras.iter_mut().filter(|c| c.follow == me) {
             camera.set_look(Look { yaw: view.yaw, pitch: view.pitch });
         }
+    }
+}
+
+/// A death by rule that no fight tells of (whoever does not fight dies another way in the game): in the log once the game counts it, and
+/// before the step that waits for the count ends: else a later step would take the old death for its own.
+fn by_rule(world: &mut World) {
+    let Some(rule) = world.get_resource::<Rule>().copied() else { return };
+    let Some((name, before, events)) = world.resource::<Playtest>().doomed.clone() else { return };
+    let counted = (rule.dead)(world, &name) > before;
+    let mut test = world.resource_mut::<Playtest>();
+    let told = test.log.died(&name, events);
+    if counted && !told {
+        let tick = test.sight.tick;
+        test.log.push(tick, What::Died { who: Who { id: CharacterId(0), name }, by: None });
+    }
+    if counted || told {
+        test.doomed = None;
     }
 }
 

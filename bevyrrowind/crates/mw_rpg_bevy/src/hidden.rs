@@ -63,7 +63,7 @@ fn hand_over(mut rpg: ResMut<Rpg>, mut toggled: ResMut<Toggled>) {
     }
 }
 
-fn item(world: &mut World, id: PlacementId) -> Option<Entity> {
+pub(crate) fn item(world: &mut World, id: PlacementId) -> Option<Entity> {
     marked(world, |p: &ItemPivot| p.id == id)
 }
 

@@ -13,7 +13,7 @@ fn ui(edit: impl Fn(String) -> String) -> Option<App> {
 }
 
 fn open_screen(app: &mut App, new_game: bool) -> Entity {
-    app.world_mut().write_message(OpenChargen { new_game });
+    app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }
@@ -42,8 +42,8 @@ fn the_screen_lists_the_playable_records_and_its_preview_is_the_character_confir
     let host = app.world().get::<ChargenHost>(screen).unwrap().clone();
     let counts: Vec<usize> = host.options.iter().map(Vec::len).collect();
     println!("options per step {counts:?}");
-    assert!(counts[3] > 1 && counts[4] > 1, "heads and hairs of the default race and sex");
-    assert_eq!([&counts[..3], &counts[5..]].concat(), [0, 10, 2, 21, 13, 0], "name, races, sexes, classes, birthsigns, review");
+    assert!(counts[2] > 1 && counts[3] > 1, "heads and hairs of the default race and sex");
+    assert_eq!([&counts[..2], &counts[4..]].concat(), [10, 2, 21, 13, 0, 0], "races, sexes, classes, birthsigns, review, name");
     let model = shown(&app, screen);
     assert!(model.ready, "the defaults are a character: {}", model.note);
     for tab in &model.tabs {
@@ -70,22 +70,24 @@ fn the_screen_lists_the_playable_records_and_its_preview_is_the_character_confir
 fn a_blank_name_blocks_confirm_and_a_suggestion_fits_the_race() {
     let Some(mut app) = ui(|t| t) else { return };
     let screen = open_screen(&mut app, true);
-    send(&mut app, screen, ChargenIntent::Text { tab: 0, value: "  ".into() });
+    let tab = app.world().get::<ChargenHost>(screen).unwrap().flow.steps.iter().position(|s| s.id == "name").unwrap();
+    send(&mut app, screen, ChargenIntent::Text { tab, value: "  ".into() });
     let model = shown(&app, screen);
-    assert!(!model.ready && model.tabs[0].missing);
+    assert!(!model.ready && model.tabs[tab].missing);
     assert!(model.preview.contains("Strength"), "the sheet still shows");
     let mut names = Vec::new();
     for _ in 0..8 {
-        send(&mut app, screen, ChargenIntent::Suggest { tab: 0 });
-        let ChargenBody::Text { value, .. } = shown(&app, screen).tabs[0].body.clone() else { panic!() };
+        send(&mut app, screen, ChargenIntent::Suggest { tab });
+        let ChargenBody::Text { value, .. } = shown(&app, screen).tabs[tab].body.clone() else { panic!() };
         names.push(value);
     }
     println!("suggested {names:?}");
     names.sort();
     names.dedup();
     assert!(names.len() >= 7 && names.iter().all(|n| !n.trim().is_empty()));
-    let part = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap().activate(ChargenPart::Confirm);
-    assert_eq!(part, Some(ChargenIntent::Confirm));
+    let confirm = |app: &mut App| app.world_mut().get_mut::<ChargenScreen>(screen).unwrap().activate(ChargenPart::Confirm);
+    assert_eq!(confirm(&mut app), None, "the name was never open: Begin leads there first");
+    assert_eq!(confirm(&mut app), Some(ChargenIntent::Confirm));
     let before = app.world().resource::<PlayerIdentity>().clone();
     send(&mut app, screen, ChargenIntent::Confirm);
     assert_eq!(app.world().resource::<PlayerIdentity>(), &before, "a new game is the main menu's to start");

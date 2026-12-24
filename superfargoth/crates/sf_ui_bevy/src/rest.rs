@@ -16,7 +16,7 @@ use bevy_text::Font;
 use crate::keybinds::UiRebinder;
 use crate::nav::{NavState, UiFocusable, UiOwnsFocus};
 use crate::router::{ActivatedThisFrame, NewNavigable, UiActionEvent};
-use crate::{RichReader, RichTextTheme, ScreenStackRes, UiActionTag, UiScreenRoot};
+use crate::{RichTextTheme, ScreenStackRes, UiActionTag, UiScreenRoot};
 
 /// A screen opened, closed or moved.
 pub(crate) fn stack_moved(stack: Res<ScreenStackRes>, mut seen: Local<Option<u64>>) -> bool {
@@ -63,10 +63,9 @@ pub(crate) fn activated(seen: Res<ActivatedThisFrame>) -> bool {
     !seen.0.is_empty()
 }
 
-/// A book is open, or its input has something to skip.
-pub(crate) fn reader_input_live(readers: Query<(), With<RichReader>>, mut actions: MessageReader<UiActionEvent>, mut wheel: MessageReader<MouseWheel>) -> bool {
-    let came = (actions.read().count() > 0) | (wheel.read().count() > 0);
-    came || !readers.is_empty()
+/// Something came that a reader may answer to.
+pub(crate) fn reader_input_live(mut actions: MessageReader<UiActionEvent>, mut wheel: MessageReader<MouseWheel>) -> bool {
+    (actions.read().count() > 0) | (wheel.read().count() > 0)
 }
 
 /// Texts measure differently now.

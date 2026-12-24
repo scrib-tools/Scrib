@@ -9,6 +9,9 @@
 //!   (shoulder buttons) and anyone writing [`ReaderEvent`]s.
 //! - **Scroll**: one long page in a scrolling viewport; prev/next scroll by
 //!   most of a viewport, the mouse wheel by lines.
+//! - Either can **fill** what it is drawn on ([`RichReader::filling`]), such as a page in the world: the
+//!   leaves share its width over a row of buttons. These parts have names of their own (`sf-reader-leaf`,
+//!   ...), since a theme gives the others their pixels.
 //!
 //! Pages are measured **from the laid-out page body node**, as browsers
 //! fragment into the real fragmentainer: a CSS theme sizes pages (padding,
@@ -27,10 +30,10 @@ use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
-use bevy_text::{TextColor, TextLayout, TextSpan, Underline};
+use bevy_text::{TextColor, TextFont, TextLayout, TextSpan, Underline};
 use bevy_ui::prelude::*;
 use bevy_ui::widget::InlineImage;
-use bevy_ui::{InteractionDisabled, ScrollPosition};
+use bevy_ui::{ComputedUiRenderTargetInfo, InteractionDisabled, ScrollPosition};
 use bevy_ui_widgets::{Activate, Button};
 use sf_ui::{
     Block, DocPos, Fragment, ImageRef, Inline, Page, PageFormat, PageView, Pagination, Paragraph,
@@ -68,6 +71,8 @@ pub struct RichReader {
     pub view: Option<PageView>,
     /// Show a Take button (the book or scroll can be picked up).
     pub takeable: bool,
+    /// As large as the node it is in, whatever the theme's page size. Read once, when the reader appears.
+    pub fills: bool,
     /// Reading position: the first page start of the open view. Kept across
     /// re-pagination; set it to open the document elsewhere.
     pub bookmark: DocPos,
@@ -80,6 +85,7 @@ impl RichReader {
             layout: ReaderLayout::Book,
             view: None,
             takeable: false,
+            fills: false,
             bookmark: DocPos::default(),
         }
     }
@@ -94,6 +100,12 @@ impl RichReader {
     #[must_use]
     pub fn takeable(mut self, takeable: bool) -> Self {
         self.takeable = takeable;
+        self
+    }
+
+    #[must_use]
+    pub fn filling(mut self) -> Self {
+        self.fills = true;
         self
     }
 
@@ -162,6 +174,8 @@ pub struct ReaderState {
     /// Bookmark written by the reader itself (so an outside change is seen).
     own_bookmark: Option<DocPos>,
     chrome: Option<Chrome>,
+    /// Drawn with all it needs: nothing waits for a layout, a font or an image.
+    settled: bool,
 }
 
 impl ReaderState {
@@ -243,6 +257,49 @@ fn part(name: &'static str) -> (Name, UiPart) {
     (Name::new(name), UiPart(name))
 }
 
+/// The margin of a leaf that fills its page, a share of the pages' width.
+const LEAF_MARGIN: Val = Val::Percent(4.0); // tunables: const (layout)
+
+/// The names and nodes of a reader's boxes: at the theme's sizes, or filling ([`RichReader::fills`]).
+struct Boxes {
+    pages: (&'static str, Node),
+    page: (&'static str, Node),
+    scroll: (&'static str, Node),
+    controls: (&'static str, Node),
+}
+
+impl Boxes {
+    fn sized() -> Self {
+        let sheet = |width, height| Node { width: Val::Px(width), height: Val::Px(height), padding: UiRect::all(Val::Px(24.0)), ..Node::default() };
+        Self {
+            pages: ("sf-reader-pages", Node { column_gap: Val::Px(32.0), ..Node::default() }),
+            page: ("sf-reader-page", sheet(360.0, 480.0)),
+            scroll: ("sf-reader-scroll", Node { overflow: Overflow::scroll_y(), ..sheet(480.0, 560.0) }),
+            controls: ("sf-reader-controls", Node { column_gap: Val::Px(16.0), ..Node::default() }),
+        }
+    }
+
+    /// The buttons keep the height they need, the leaves share the rest alike.
+    fn filling() -> Self {
+        let share = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), min_height: Val::Px(0.0), ..Node::default() };
+        let leaf = Node { height: Val::Percent(100.0), padding: UiRect::all(LEAF_MARGIN), ..share.clone() };
+        let controls = Node {
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            justify_content: JustifyContent::Center,
+            column_gap: Val::Px(24.0),
+            padding: UiRect::bottom(Val::Px(8.0)),
+            ..Node::default()
+        };
+        Self {
+            pages: ("sf-reader-open", Node { width: Val::Percent(100.0), ..share }),
+            page: ("sf-reader-leaf", leaf.clone()),
+            scroll: ("sf-reader-leaf-scroll", Node { overflow: Overflow::scroll_y(), ..leaf }),
+            controls: ("sf-reader-foot", controls),
+        }
+    }
+}
+
 /// Spawns the chrome of new readers.
 pub(crate) fn spawn_reader_chrome(
     mut commands: Commands,
@@ -254,32 +311,16 @@ pub(crate) fn spawn_reader_chrome(
         let mut right_page = None;
         let mut viewport = None;
         commands.entity(entity).insert(part("sf-reader"));
-        let pages = commands
-            .spawn((
-                part("sf-reader-pages"),
-                Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: Val::Px(32.0),
-                    ..Node::default()
-                },
-                ChildOf(entity),
-            ))
-            .id();
+        let boxes = if reader.fills { Boxes::filling() } else { Boxes::sized() };
+        if reader.fills {
+            let whole = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..Node::default() };
+            commands.entity(entity).insert(whole);
+        }
+        let pages = commands.spawn((part(boxes.pages.0), boxes.pages.1, ChildOf(entity))).id();
         match reader.layout {
             ReaderLayout::Book => {
                 for index in 0..2 {
-                    let page = commands
-                        .spawn((
-                            part("sf-reader-page"),
-                            Node {
-                                width: Val::Px(360.0),
-                                height: Val::Px(480.0),
-                                padding: UiRect::all(Val::Px(24.0)),
-                                ..Node::default()
-                            },
-                            ChildOf(pages),
-                        ))
-                        .id();
+                    let page = commands.spawn((part(boxes.page.0), boxes.page.1.clone(), ChildOf(pages))).id();
                     bodies.push(spawn_body(&mut commands, page, entity, index));
                     if index == 1 {
                         right_page = Some(page);
@@ -287,35 +328,12 @@ pub(crate) fn spawn_reader_chrome(
                 }
             }
             ReaderLayout::Scroll => {
-                let view = commands
-                    .spawn((
-                        part("sf-reader-scroll"),
-                        Node {
-                            width: Val::Px(480.0),
-                            height: Val::Px(560.0),
-                            padding: UiRect::all(Val::Px(24.0)),
-                            overflow: Overflow::scroll_y(),
-                            ..Node::default()
-                        },
-                        ScrollPosition::default(),
-                        ChildOf(pages),
-                    ))
-                    .id();
+                let view = commands.spawn((part(boxes.scroll.0), boxes.scroll.1, ScrollPosition::default(), ChildOf(pages))).id();
                 bodies.push(spawn_body(&mut commands, view, entity, 0));
                 viewport = Some(view);
             }
         }
-        let controls = commands
-            .spawn((
-                part("sf-reader-controls"),
-                Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: Val::Px(16.0),
-                    ..Node::default()
-                },
-                ChildOf(entity),
-            ))
-            .id();
+        let controls = commands.spawn((part(boxes.controls.0), boxes.controls.1, ChildOf(entity))).id();
         let mut button = |name: &'static str, label: &str, action: ReaderAction| {
             commands
                 .spawn((
@@ -557,6 +575,7 @@ pub(crate) fn layout_readers(
     };
     for (mut reader, mut state) in &mut readers {
         let state = &mut *state;
+        state.settled = false;
         let Some(chrome) = state.chrome.clone() else {
             continue;
         };
@@ -641,6 +660,7 @@ pub(crate) fn layout_readers(
                 reader.bookmark = at;
                 state.own_bookmark = Some(at);
             }
+            state.settled = true;
             continue;
         }
         for (fragment, parent) in &fragments {
@@ -676,6 +696,7 @@ pub(crate) fn layout_readers(
             );
         }
         state.shown = Some(shown);
+        state.settled = true;
         let bookmark = pages.first().map_or(DocPos::default(), |p| p.start);
         if reader.layout == ReaderLayout::Book && reader.bookmark != bookmark {
             reader.bookmark = bookmark;
@@ -693,6 +714,28 @@ pub(crate) fn layout_readers(
             reader.layout == ReaderLayout::Book && state.view >= last,
         );
     }
+}
+
+type MovedPage = (With<ReaderBody>, Or<(Changed<ComputedNode>, Changed<ComputedUiRenderTargetInfo>)>);
+
+/// Run condition of what draws the readers: one is new, was changed or turned, waits for something, or its place, its sheet's
+/// fonts or what texts are measured by changed.
+pub(crate) fn readers_moved(
+    readers: Query<(Ref<RichReader>, &ReaderState)>,
+    pages: Query<(), MovedPage>,
+    scrolls: Query<(), Changed<ScrollPosition>>,
+    fonts: Query<(), Changed<TextFont>>,
+    settings: Option<Res<UiSettings>>,
+    ticks: Res<ThemeTick>,
+) -> bool {
+    let turned = |state: &ReaderState| state.shown != Some((state.generation, state.view));
+    readers.iter().any(|(reader, state)| reader.is_changed() || !state.settled || turned(state))
+        || (!readers.is_empty()
+            && (!pages.is_empty()
+                || !scrolls.is_empty()
+                || !fonts.is_empty()
+                || ticks.is_changed()
+                || settings.is_some_and(|s| s.is_changed())))
 }
 
 /// The reader's document cut for a page body of `size` (physical pixels);
