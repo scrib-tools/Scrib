@@ -42,4 +42,16 @@
   define(kind: "ui.option_page", id: "graphics_advanced", value: (order: 60, hidden: true, groups: [
     (id: "all", rows: ["shadow.terrain_far.enabled", "water.translucent_fog.enabled"]),
   ])),
+  // Not a page of its own: the groups of the key bindings screen, rows `<context>.<action>`. An action not named here follows after
+  // these, under its context.
+  define(kind: "ui.option_page", id: "keybinds", value: (order: 70, groups: [
+    (id: "bind-walk", rows: ["gameplay.move_forward", "gameplay.move_back", "gameplay.move_left", "gameplay.move_right", "gameplay.move", "gameplay.jump", "gameplay.sprint", "gameplay.walk", "gameplay.sneak"]),
+    (id: "bind-look", rows: ["gameplay.look", "gameplay.toggle_view", "gameplay.zoom", "gameplay.zoom_hold"]),
+    (id: "bind-hands", rows: ["gameplay.use", "gameplay.use_secondary"]),
+    (id: "bind-fight", rows: ["gameplay.ready_weapon", "gameplay.attack", "gameplay.heavy_attack", "gameplay.guard", "gameplay.lock_on", "gameplay.cast", "gameplay.next_spell"]),
+    (id: "bind-windows", rows: ["ui.open_menu", "gameplay.inventory", "gameplay.character", "gameplay.journal", "ui.open_map", "gameplay.quicksave", "gameplay.quickload"]),
+    (id: "bind-answers", rows: ["quick_replies.reply_1", "quick_replies.reply_2", "quick_replies.reply_3", "quick_replies.reply_4"]),
+    (id: "bind-choices", rows: ["interact_list.next", "interact_list.previous", "interact_list.scroll", "interact_list.point", "interact_list.back"]),
+    (id: "bind-menus", rows: ["ui.nav_up", "ui.nav_down", "ui.nav_left", "ui.nav_right", "ui.nav_stick", "ui.scroll_stick", "ui.confirm", "ui.back", "ui.tab_prev", "ui.tab_next", "ui.switch_view", "ui.context_1", "ui.context_2", "ui.context_3", "ui.context_4"]),
+  ])),
 ]

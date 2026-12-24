@@ -263,6 +263,11 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
     SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
     SizeCase { name: "keybinds", open: keybinds },
+    SizeCase { name: "keybinds page", open: |w, long| keybinds_page(w, long, 0) },
+    SizeCase { name: "keybinds press", open: |w, long| keybinds_page(w, long, 1) },
+    SizeCase { name: "keybinds question", open: |w, long| keybinds_page(w, long, 2) },
+    SizeCase { name: "keybinds changed", open: keybinds_changed },
+    SizeCase { name: "keybinds reset all", open: |w, long| keybinds_page(w, long, 3) },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
     SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
@@ -645,7 +650,7 @@ fn map(w: &mut World, long: bool) -> Entity {
 }
 
 fn sweet_spot(w: &mut World, long: bool) -> Entity {
-    let model = SweetSpotModel { title: name(long, 0, "Adept lock"), done: 1, of: 3, tool: name(long, 1, "Pick (12)"), keys: pick(long, "A turn, B leave", &format!("{LONG_NAME}, {LONG_BUTTON}")), ..SweetSpotModel::default() };
+    let model = SweetSpotModel { title: name(long, 0, "Adept lock"), done: 1, of: 3, tool: name(long, 1, "Worn pick"), uses: "12 uses left".into(), strain01: 0.6, strain: pick(long, "Strain", LONG_BUTTON), hint: pick(long, "Feel for the spot.", &description()), auto: long, ..SweetSpotModel::default() };
     open(w, "lockpick", SweetSpotScreen { model, feel: SweetSpotFeel { mouse_deg_per_px: 0.5, stick_deg_per_s: 90.0 } })
 }
 
@@ -673,6 +678,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
         over: name(long, i + 1, "Hearth"),
         notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
         blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+        aside: if i % 3 == 1 { name(long, i, "Nothing comes of it.") } else { String::new() },
     };
     let row = |i: usize| ListRow {
         key: i.to_string(),
@@ -917,9 +923,51 @@ fn setup_failed(w: &mut World, long: bool) -> Entity {
 fn keybinds(w: &mut World, long: bool) -> Entity {
     let mut keymap = w.resource_mut::<UiKeymap>();
     super::register_gameplay(&mut keymap.0);
-    let more = sf_ui::ActionDef::button("gameplay", "sneak", ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
-    let _ = keymap.0.register(more.label(name(long, 0, "Sneak")));
+    // The demo ships no strings, so an action shows its id made readable.
+    let more = sf_ui::ActionDef::button("gameplay", &name(long, 0, "sneak"), ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
+    let _ = keymap.0.register(more);
     open(w, "keybinds", KeybindsScreen::new(Some("gameplay")))
+}
+
+/// Four actions of the play, one changed.
+fn play_actions(w: &mut World, long: bool) {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    for (i, word) in ["whistle", "wave", "sit", "sing"].into_iter().enumerate() {
+        let word = if i < 2 { word.to_owned() } else { name(long, i, word) };
+        let def = sf_ui::ActionDef::button("play", &word, if i == 0 { vec!["key:KeyH", "pad:LeftThumb"] } else { Vec::new() });
+        let _ = keymap.0.register(def.press(sf_ui::PressMode::Hold));
+    }
+    let whistle = sf_ui::ActionRef::new("play", "whistle");
+    let _ = keymap.0.set(&whistle, sf_ui::Device::Kbm, &["key:Ctrl+Shift+KeyH", "mouse:Middle"]);
+}
+
+/// Enough actions to scroll, in the play's and the menus' groups, one changed; `ask`: 1 waits for a key, 2 asks about one in use, 3 about "reset all".
+fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    super::register_gameplay(&mut keymap.0);
+    play_actions(w, long);
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    let mut rebinder = sf_ui_bevy::UiRebinder::default();
+    if ask == 1 || ask == 2 {
+        let slot = sf_ui::SlotRef { action: sf_ui::ActionRef::new("play", "wave"), device: sf_ui::Device::Kbm, slot: 0 };
+        let _ = rebinder.start(&keymap, slot);
+    }
+    if ask == 2 {
+        let key = ["mouse:Middle".to_owned()];
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame::default());
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame { pressed: &key, held: &key });
+    }
+    w.insert_resource(rebinder);
+    let screen = KeybindsScreen::new(None);
+    open(w, "keybinds", if ask == 3 { screen.asking_reset() } else { screen })
+}
+
+/// What the player changed: other keys, one key for two actions, hold and toggle, empty slots.
+fn keybinds_changed(w: &mut World, long: bool) -> Entity {
+    play_actions(w, long);
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    let _ = keymap.0.set(&sf_ui::ActionRef::new("play", "wave"), sf_ui::Device::Kbm, &["mouse:Middle"]);
+    open(w, "keybinds", KeybindsScreen::new(Some("play")))
 }
 
 fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
