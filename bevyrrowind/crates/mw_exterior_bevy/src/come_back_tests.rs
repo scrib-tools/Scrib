@@ -225,6 +225,10 @@ pub(crate) fn play(app: &mut App) {
     // `mw/greetings`: a script sent the miller to talk to the player.
     restore_greetings(w, vec![MILLER]);
 
+    // `mw/questions`: the miller's talk asked something, and the answer to an earlier question is still to be read.
+    let pay = mw_rpg::Question { text: "Pay the miller?".into(), buttons: vec!["Yes".into(), "No".into()] };
+    w.resource_mut::<GlobalScripts>().restore_questions(vec![(None, pay)], vec![(None, 1)]);
+
     // `sf/overlay`: one thing taken, one moved, one with a state of its own.
     {
         let overlay = w.resource::<WorldOverlay>();
