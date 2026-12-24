@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15; WP1 and WP2 but for parked patches are built (2026-12-25, "As built"), WP3 has its picture (`sf_weather::picture`), not its panel. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; WP1 and WP2 but for parked patches are built (2026-12-25, "As built"), WP3's panel too, without its live values. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -78,8 +78,11 @@ calls it, and the game's switch does (`weather.moving`, off). Where it differs f
 - **The next patch over a place** is known ahead (`WeatherState::next_over`): the test level jumps to it; a forecast can use it.
 - **Test level** `weather-lab` (`scene level-weather-lab`, WE-27): one more climate, kind of patch or level is a text file.
 - **The picture for a panel** (`picture.rs` `WeatherPicture`): the land and its weather at any moment as RGBA pixels, with wind arrows and a mark,
-  from the same layers, land and colours as the page (`layers.rs`). No panel shows it yet. 2.1 ms for 320 x 256 in a cloud test build: a panel
-  paints it about once a second and never while closed.
+  from the same layers, land and colours as the page (`layers.rs`). 2.1 ms for 320 x 256 in a cloud test build.
+- **The panel** (`sf_weathermap_bevy`, switch `weather.map.enabled`, off; lower left): the picture with the host's towns and the player's mark, some
+  hours ahead on request (`weather.map.ahead_h`), and under it the main weather, what drifts over the player and what comes next. A picture a
+  second while the clock goes on (`weather.map.interval_s`), none while it stands; closed, no system runs. A crate of its own beside the weather,
+  not a tab of the dev panel: any game can add it. Still missing from the design: the patches' number, size and speed as live values.
 
 ## The weather map
 

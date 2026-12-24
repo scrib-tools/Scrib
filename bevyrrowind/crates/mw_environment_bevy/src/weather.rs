@@ -75,7 +75,7 @@ fn map_page(db: &sf_records::RecordDb, days: f64, seed: u64, from: f64) -> std::
     }
     let name = |id: &RecordId| {
         let region = db.iter::<tes3::esp::Region>().find(|(_, r)| climate_id(&r.id) == *id).map(|(_, r)| r.name.clone()).filter(|n| !n.is_empty());
-        region.unwrap_or_else(|| preset_name_of(id).map_or_else(|| sf_weather::chart::plain_name(id), str::to_owned))
+        region.unwrap_or_else(|| name_for_people(id))
     };
     Ok(sf_weather::chart::page(&sf_weather::chart::ChartInput {
         title: "The weather over the island",
@@ -90,6 +90,11 @@ fn map_page(db: &sf_records::RecordDb, days: f64, seed: u64, from: f64) -> std::
         step_hours: 0.5,
         table_days: 100.0,
     }))
+}
+
+/// A weather's or main weather's name for people.
+pub fn name_for_people(id: &RecordId) -> String {
+    preset_name_of(id).map_or_else(|| sf_weather::chart::plain_name(id), str::to_owned)
 }
 
 /// Interiors a place needs to count as a town on the weather map.
@@ -224,6 +229,8 @@ pub struct WeatherSetup {
     /// The exterior's snow and ash cover looks (surface weather W5a: `mw_weather::cover`'s
     /// pick, resolved; the host decodes their textures for `sf_surface_bevy::CoverLayers`).
     pub cover: [Option<mw_weather::sf_surface::cover::SurfaceLayer>; 2],
+    /// The exterior's towns, world X, Z: names on the weather map.
+    towns: Vec<(String, glam::DVec2)>,
     /// Climates drawn for a level and the worldspace they lie in, instead of the exterior's ([`WeatherSetup::draw`]).
     drawn: Option<(sf_weather::ClimateRaster, RecordId)>,
 }
@@ -265,7 +272,7 @@ impl WeatherSetup {
         let start_climate = cells.get(&grid_at(eye)).copied().or(fallback);
         let start = force.cloned().or_else(|| start_climate.and_then(|c| state.current(&book, c, hours)).map(|p| book.preset_id(p).clone())).map(|id| preset_name(&id));
         let cover = mw_weather::cover::active_layers().resolve(db, &mw_world::ids::exterior().0).map(Option::<&mw_weather::sf_surface::cover::SurfaceLayer>::cloned);
-        Self { book: std::sync::Arc::new(book), state, cells, fallback, start, sounds: sf_audio::SoundBank::default(), cover, drawn: None }
+        Self { book: std::sync::Arc::new(book), state, cells, fallback, start, sounds: sf_audio::SoundBank::default(), cover, towns: towns(db), drawn: None }
     }
 
     /// Lays the climates of `drawing` under the level in `worldspace` instead of the exterior's; `force` and `hours` as in
@@ -282,6 +289,11 @@ impl WeatherSetup {
     /// The worldspace the weather map covers: the exterior, or the level with climates of its own.
     pub fn worldspace(&self) -> RecordId {
         self.drawn.as_ref().map_or_else(|| mw_world::ids::exterior().0, |d| d.1.clone())
+    }
+
+    /// The towns of the world the weather map covers: none on a level.
+    pub fn towns(&self) -> &[(String, glam::DVec2)] {
+        if self.drawn.is_some() { &[] } else { &self.towns }
     }
 
     /// The exterior's region raster for the world weather map (WE4c): the

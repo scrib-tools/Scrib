@@ -332,6 +332,7 @@ sf_water_bevy = { path = "superfargoth/crates/sf_water_bevy", version = "0.1.0" 
 sf_water_fx_bevy = { path = "superfargoth/crates/sf_water_fx_bevy", version = "0.1.0" }
 sf_weather = { path = "superfargoth/crates/sf_weather", version = "0.1.0" }
 sf_weather_bevy = { path = "superfargoth/crates/sf_weather_bevy", version = "0.1.0" }
+sf_weathermap_bevy = { path = "superfargoth/crates/sf_weathermap_bevy", version = "0.1.0" }
 sf_wind = { path = "superfargoth/crates/sf_wind", version = "0.1.0" }
 sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }

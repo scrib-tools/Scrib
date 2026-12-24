@@ -39,6 +39,7 @@ fn lab() -> App {
         .init_resource::<SkyConfig>()
         .insert_resource(GameClock::at(0.0, hour, 24 * super::MS_PER_HOUR))
         .add_plugins(WeatherPlugin { book: Arc::clone(&setup.book), state: setup.state.clone() })
+        .add_plugins(sf_weathermap_bevy::WeatherMapPlugin)
         .insert_resource(WeatherSite { climates: map.site_at(at), altitude: 0.0 })
         .insert_resource(map)
         .init_resource::<sf_atmos_bevy::CloudWeatherMap>()
@@ -59,7 +60,8 @@ fn every_travelling_weather_comes_over_the_start_camera() {
     let mut app = lab();
     let actions = app.world().resource::<KitActions>().clone();
     let kit = app.world().resource::<ActiveKit>().kit.clone();
-    kit.check_bindings(|n| n == "weather.moving", |a| actions.has(a)).expect("every row binds something that exists");
+    let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
+    kit.check_bindings(|n| tunables.id(n).is_some(), |a| actions.has(a)).expect("every row binds something that exists");
     kit.check_options(|o| actions.has_options(o)).expect("the choice has its provider");
     let kinds = super::kinds(app.world());
     assert_eq!(kinds.len(), 3, "{kinds:?}");

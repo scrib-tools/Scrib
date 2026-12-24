@@ -7,6 +7,8 @@ Kit(
       Choice( id: "next", label: "Go to when the next one comes", action: "weather-lab.next", options_from: "weather-lab.kinds" ),
       Slider( id: "speed", label: "Speed of the day (30 = the game's)", action: "weather-lab.speed", min: 1, max: 600, step: 1 ),
       Readout( id: "now", label: "Now", action: "weather-lab.now" ),
+      Toggle( id: "map", label: "Weather map (lower left)", tunable: "weather.map.enabled" ),
+      Slider( id: "ahead", label: "Map: hours from now", tunable: "weather.map.ahead_h", min: 0, max: 72, step: 1, unit: "h" ),
     ]),
   ],
   checks: [

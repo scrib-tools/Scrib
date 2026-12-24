@@ -142,6 +142,8 @@ sf_water.workspace = true
 sf_water_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_weather_bevy.workspace = true
+# The weather map's panel, beside the weather.
+sf_weathermap_bevy.workspace = true
 sf_wind_bevy.workspace = true
 sf_world = { workspace = true }
 sf_world_bevy.workspace = true
