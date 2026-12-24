@@ -6,7 +6,7 @@ use crate::{DetailBlock, DetailLine, ListDetail, ListGroup, ListRow, ListRowChos
 
 fn model(counts: &[usize]) -> ListScreenModel {
     let line = |i: usize| DetailLine { name: format!("Part of craft {i}"), value: "3".into(), about: "in the hands".into(), fraction: Some(0.5), ..DetailLine::default() };
-    let detail = |i: usize| ListDetail { over: "Craft".into(), notes: vec![format!("Note {i}")], blocks: vec![DetailBlock { title: "Parts".into(), lines: vec![line(i)] }] };
+    let detail = |i: usize| ListDetail { over: "Craft".into(), notes: vec![format!("Note {i}")], blocks: vec![DetailBlock { title: "Parts".into(), lines: vec![line(i)] }], ..ListDetail::default() };
     let mut next = 0;
     let mut row = || {
         next += 1;

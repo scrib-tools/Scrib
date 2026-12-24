@@ -40,7 +40,8 @@ can be worn, the signed difference in the `better` / `worse` colours; condition 
 Repaired from the pictures: "in the deal" and "not traded" made their row two or three lines high; at 75 % text the lower edge of Reset and Accept was cut; at 1280x720 "Value" was cut
 (the item has 36 % of the column now, before 28 %; the item with its condition too is one line longer and scrolls there).
 Other faults seen, not touched: `ItemCatalog for ItemRecords` (`inventory.rs`, `inventory_ui.rs`) is used by tests only now (lane `items`).
-Nobody has seen either screen in the running game.
+The coordination opened both in the running game (rounds 1 to 4 in `UI-PASS.md`), before the numbers and the last repairs came in. Named there and closed: "45 -> 46" and the skill said twice; "0 h" and the place said twice;
+the hidden "Nothing on offer."; rows "not traded" too tall; a spell that cannot be cast yet is refused with its reason and takes no gold (`service_list_screen/tests/spells.rs`).
 Tested for the numbers: `mw_rpg_bevy` trade_screen (`a_weapon_says_its_damage_and_the_difference_to_the_worn_one`: the drawn window), closed_windows, item_magic, inventory_ui; `sf_ui_screens`
 services, sizes, idle, loot, roles, list. Pictures of `trade` in the quiet look read again: rest, 1280x720, text-75, text-150.
 Tested: `sf_ui_screens` services, legend, ways_out, sizes, idle, roles, pad; `mw_rpg_bevy` service_list_screen, trade_screen, closed_windows, stock_words; `mw_boot_bevy` ui_theme.
