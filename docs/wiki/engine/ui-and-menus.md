@@ -38,6 +38,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   A line that wraps and is only as wide as its children spaces them by margins, not `column_gap`: taffy sums the two in different orders and breaks it by a rounding error (`hud_edit.rs`).
   The same table runs under the game's sheets, 1920x1080 and 1280x720: `mw_boot_bevy/src/ui_theme_sizes_tests.rs`. A window's maximum is
   `widgets::WINDOW_MAX_WIDTH/HEIGHT` (vw/vh): a percentage does nothing on a root that is not absolute.
+- **Pictures without a graphics card**: `mw_boot_bevy/examples/ui_pictures.rs` draws every screen of the same table under the game's sheets, in ten states (mouse, keys, pad,
+  long names, sizes), and lists what a program can see wrong; how to: `docs/briefs/ui/pictures.md`. `tools/ui-pictures-page.py` makes one page of them.
 - **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
 - **Fallback fonts**: a sign the theme's font lacks comes from the fonts in `framework/ui/fonts/fallback/` (VFS; one more = one more font file, licences go one folder up), for any
   text: `sf_ui_css/src/plugin.rs` `load_fallback_fonts` -> `FallbackFonts` -> `sf_ui_bevy/src/font_fallback.rs` (ui.md "Fallback fonts").
@@ -64,7 +66,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   (Options, Interface): `sf_ui_screens/src/theme.rs` `ThemePlugin` writes `UiSettings::theme`, offers the choices (`options_from: "ui.themes"`) and
   turns the framework's focus ring off for a theme with `shows_focus`. An id nobody defines shows the game's own (`sf.tunable` record) and stays
   stored. A mod's `[ui] styles` sheets come from `mw_boot_bevy::mods::ui_sheets`. `ThemeDef::fonts`, `icons`, `sounds`, `presets` have no reader.
-- **The theme `quiet`** (off by default): `bevyrrowind/base/ui/themes/quiet/theme.css` on top of the game's sheet; served at `ui/themes/quiet/theme.css` because
+- **Full screens** (`superfargoth/docs/specs/ui-style.md`, the rules): `sf_ui_screens/src/kit.rs` `full_screen`, `list`, `row`, `tab`, `tip`; a theme styles their role
+  classes (`widgets.rs` `role`). A `ui.theme` record may name more `sheets` after its `stylesheet`: `quiet` has `kit.css` and one per screen.
+- **The theme `quiet`** (the default): `bevyrrowind/base/ui/themes/quiet/theme.css` on top of the game's sheet; served at `ui/themes/quiet/theme.css` because
   the base folder is mounted whole, so one more theme is a sheet there plus a record. No frames, book, scroll or worn-mark art: plates, inward outlines (no
   room taken), gradients; the page text boxes keep the base's sizes. A picture of the base goes with `-bevy-image: initial` (`background-image: none` sets
   nothing in bevy_flair 0.9). `styles_loading` in a record gives the loading screen the sheet (`theme.rs` `style_loading`); without it the sheet's `.sf-loading*`

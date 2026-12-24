@@ -70,7 +70,7 @@ fn inner(app: &App, entity: Entity) -> (f32, f32) {
 #[test]
 fn quiet_draws_no_original_picture_and_the_base_has_them_back() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(&loaded(dir.path()), None);
+    let mut app = app(&loaded(dir.path()), Some("morrowind"));
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
     let pictured = ["sf-journal-book", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-options-rows sf-box", "sf-message-box-panel"]
         .map(|c| part(&mut app, root, c, false));
@@ -138,7 +138,7 @@ fn quiet_shows_the_focus_by_colour_and_shape() {
 #[test]
 fn only_quiet_draws_the_loading_screen() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(&loaded(dir.path()), None);
+    let mut app = app(&loaded(dir.path()), Some("morrowind"));
     let screen = app.world_mut().spawn((LoadingScreen::new(LoadingModel::default()), UiClass::new("sf-loading"))).id();
     let splash = app.world_mut().spawn((UiClass::new("sf-loading-backdrop"), Node::default(), ChildOf(screen))).id();
     for _ in 0..20 {
@@ -179,6 +179,29 @@ fn quiet_text_reads_on_the_plate_and_on_the_page() {
         println!("{name}: {ratio:.2}");
         assert!(ratio >= 4.5, "{name}: {ratio:.2}");
     }
+}
+
+/// What a new player sees: this theme, with every sheet its record lists there, in the record's order, and none with a fault.
+#[test]
+fn quiet_is_the_look_nobody_picked_with_all_its_sheets() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(&loaded(dir.path()), None);
+    assert_eq!(app.world().resource::<sf_ui_bevy::UiSettings>().theme.as_str(), "quiet");
+    let (registry, _) = UiRegistry::build(&mw_mods::base_record_db());
+    let quiet = &registry.theme("quiet").unwrap().def;
+    assert!(quiet.sheets.len() > 1, "{:?}", quiet.sheets);
+    let css = app.world().resource::<sf_ui_css::UiCssState>().composed().unwrap().css.clone();
+    let places: Vec<_> = std::iter::once(&quiet.stylesheet).chain(&quiet.sheets).map(|path| css.find(path.as_str()).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
+    assert!(places.is_sorted(), "{css}");
+    // The shared parts' sheet is the second: once it draws, the first was read too.
+    let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+    let tip = part(&mut app, root, "sf-x sf-tip", false);
+    until(&mut app, "the shared parts", |app| app.world().get::<Outline>(tip).is_some());
+    for _ in 0..20 {
+        app.update();
+    }
+    let issues = &app.world().resource::<UiCssReport>().issues;
+    assert!(issues.is_empty(), "{issues:?}");
 }
 
 /// The player reads its name in the list, from the shipped strings.

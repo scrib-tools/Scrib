@@ -334,7 +334,7 @@ fn the_classic_entries_are_there_at_once() {
     std::fs::write(&saves[1], b"not a save").expect("damage the save");
     let slow = Arc::new(Slow::default());
     slow.let_go();
-    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    let mut app = start_over(&slow, &root, 10.0, |app| set(app, "ui.main_menu.look", Value::Str("classic".into())));
     assert_eq!(menu(&mut app).model.ids(), ALL);
     assert!(slow.read.lock().unwrap().is_empty(), "names only");
 
@@ -359,12 +359,12 @@ fn the_classic_entries_are_there_at_once() {
     let bak = saves[0].with_extension("sfsave.bak");
     std::fs::rename(&saves[0], &bak).expect("only the backup is left");
     std::fs::remove_file(&saves[1]).expect("deleted");
-    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    let mut app = start_over(&slow, &root, 10.0, |app| set(app, "ui.main_menu.look", Value::Str("classic".into())));
     assert_eq!(menu(&mut app).model.ids(), ALL);
     std::fs::copy(&bak, &saves[1]).expect("a second save");
 
     // Every save gone while the list is open: the entries follow when it closes.
-    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    let mut app = start_over(&slow, &root, 10.0, |app| set(app, "ui.main_menu.look", Value::Str("classic".into())));
     choose(&mut app, LOAD);
     frames(&mut app, 3);
     for file in std::fs::read_dir(saves[0].parent().expect("its folder")).expect("read") {

@@ -8,6 +8,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use bevy_ui::UiScale;
+use bevy_ui::prelude::*;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
@@ -43,6 +44,7 @@ pub const LONG_BUTTON: &str = "Something rather longer";
 /// Screens the demo's registry does not have.
 const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
+  define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
@@ -227,6 +229,7 @@ pub const VIEWS: &[SizeCase] = &[
 ];
 /// The menus.
 pub const MENUS: &[SizeCase] = &[
+    SizeCase { name: "shared parts", open: kit_page },
     SizeCase { name: "main menu classic", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Classic) },
     SizeCase { name: "main menu modern", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Modern) },
     SizeCase { name: "pause", open: pause },
@@ -502,6 +505,46 @@ fn sheet(w: &mut World, long: bool) -> Entity {
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
     let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 2)], vec![section(2, 30)], vec![section(1, 4)]] };
     open(w, "lockpick", SheetScreen::new(model))
+}
+
+/// Every shared part of `kit.rs` on one full screen, in each of its states.
+fn kit_page(w: &mut World, long: bool) -> Entity {
+    use crate::kit::{full_screen, group, list, reading_width, row, small_text, tab, tabs, tip, title_text};
+    use crate::widgets::{classes, label, role, set_disabled, spawn_framed_button};
+    let say = |short: &str, wordy: &str| -> String { (if long { wordy } else { short }).to_owned() };
+    let root = w.spawn(UiScreenRoot("kit".into())).id();
+    let colors = w.resource::<crate::ScreenColors>().clone();
+    let mut queue = bevy_ecs::world::CommandQueue::default();
+    let mut commands = Commands::new(&mut queue, w);
+    let c = &mut commands;
+    let screen = full_screen(c, root, "sf-kit", say("Shared parts", LONG_NAME), &colors);
+    let pages = tabs(c, screen.head, "sf-kit-tabs");
+    for (i, name) in ["First", "Second", "Third"].into_iter().enumerate() {
+        tab(c, pages, "sf-kit-tab", say(name, LONG_BUTTON), i == 0, &colors);
+    }
+    let left = list(c, screen.body, "sf-kit-list", 2.0);
+    group(c, left, "sf-kit-group", say("A group", LONG_NAME), &colors);
+    for (name, state) in [("A row", ""), ("The chosen row", "selected"), ("A row that is off", "disabled")] {
+        let row = row(c, left, "sf-kit-row", say(name, LONG_NAME), "12", &colors);
+        c.entity(row.button).insert(classes("sf-kit-row", &[(role::ROW, true), (state, !state.is_empty())]));
+        set_disabled(c, row.button, state == "disabled");
+    }
+    let right = list(c, screen.body, "sf-kit-thing", 3.0);
+    c.spawn((title_text("sf-kit-name", say("The thing itself", LONG_NAME), &colors), ChildOf(right)));
+    let about = say("What one reads about it, in the size of everything one reads.", &[LONG_NAME; 6].join(". "));
+    c.spawn((label("sf-kit-about", about, &colors), crate::widgets::breaks_words(), ChildOf(right))).insert(reading_width());
+    c.spawn((small_text("sf-kit-note", say("A side note", LONG_NAME), &colors), ChildOf(right)));
+    spawn_framed_button(c, Some(right), "sf-kit-button", say("Do it", LONG_BUTTON), &colors);
+    let box_ = tip(c, root, "sf-kit-tip", &colors);
+    c.spawn((small_text("sf-kit-tip-text", say("A tooltip", LONG_NAME), &colors), ChildOf(box_)));
+    c.entity(box_).entry::<Node>().and_modify(|mut n| {
+        n.display = Display::Flex;
+        n.right = Val::Vw(6.0);
+        n.bottom = Val::Vh(12.0);
+    });
+    queue.apply(w);
+    w.resource_scope(|w, registry: Mut<UiRegistryRes>| { w.resource_mut::<ScreenStackRes>().0.push(&registry.0, "kit").expect("the page"); });
+    root
 }
 
 fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
