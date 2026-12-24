@@ -104,7 +104,8 @@ impl Bake {
         let mut baker = Baker::new(Store::open(dir.path()).unwrap(), Arc::new(NoInputs));
         baker.register(Slab);
         let world = NavWorld::new(BTreeMap::from([(room(), space(&room())), (yard(), space(&yard()))]), 0.9);
-        let setup = NavSetup { moves: None, routes: route_build_rules(&sf_tunables_bevy::sf_tunables::Tunables::default()) };
+        let routes = route_build_rules(&sf_tunables_bevy::sf_tunables::Tunables::default());
+        let setup = NavSetup { moves: None, routes, start_radius: None };
         let report = bake_nav_of(&mut baker, &records(), Arc::new(world), setup, Instant::now());
         assert!(report.failures.is_empty(), "{:?}", report.failures);
         Self { dir, whole: Arc::new(baker.manifest()) }

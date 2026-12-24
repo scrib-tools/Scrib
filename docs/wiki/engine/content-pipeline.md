@@ -82,7 +82,8 @@ after textures and actors; all end before the point below; behind it far | rocks
 seconds and start. A chain prints nothing: it returns what to say.
 
 **The game may start before the end.** After the catalog the bake saves a first manifest and prints `the game may start now`
-(`mw_bake/src/early.rs` `may_start`, `LATER`); far field, rocks, map and running water follow and the whole is saved again. Without the
+(`mw_bake/src/early.rs` `may_start`, `LATER`); far field, rocks, map and running water follow and the whole is saved again
+(with `ai.nav.bake.start_first`, off, also the walking tiles away from the start: `mw_bake/src/nav/first.rs`). Without the
 exterior's index or ground nothing is saved there and it says so. The first list also names the old products of the later steps
 (`sf_bake/src/early.rs` `Store::save_early`), so a bake that is stopped takes no map or distance away. Until the end there is no stamp and
 the stored fingerprint matches no profile: `mods report` says stale. A running game reads the manifest at its start: it sees the rest at

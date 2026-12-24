@@ -13,12 +13,12 @@ use super::live::{CannotBuild, tile_builder};
 use super::tests::{DOOR_MODEL, FLOOR, FakeCollision, WALL, bounds_of, placed, rule_files, world, ws};
 use super::*;
 
-fn shore() -> WorldspaceId {
+pub(super) fn shore() -> WorldspaceId {
     WorldspaceId::new("Test Shore")
 }
 
 /// A fake `terrain.tile`: ground that falls from +2 m to -2 m over its 256 m along X, so it goes under water at 0.
-struct FakeTerrain;
+pub(super) struct FakeTerrain;
 
 impl Step for FakeTerrain {
     fn id(&self) -> &'static str {
@@ -42,16 +42,16 @@ impl Step for FakeTerrain {
 }
 
 /// Where the shore's made-up things stand.
-struct Shore {
-    water: f32,
+pub(super) struct Shore {
+    pub water: f32,
     /// The house's distance along Z: moved by a mod.
-    house: f32,
+    pub house: f32,
 }
 
-const SHORE: Shore = Shore { water: 0.0, house: 0.0 };
+pub(super) const SHORE: Shore = Shore { water: 0.0, house: 0.0 };
 
 /// The room and the shore. The ground ends at x 128 m; the extent goes on over open sea.
-fn both(s: &Shore) -> Arc<NavWorld> {
+pub(super) fn both(s: &Shore) -> Arc<NavWorld> {
     let mut out = world();
     let at = Vec3::new(-20.0, 1.0, s.house);
     let placements = [
@@ -95,7 +95,7 @@ fn bake_with(dir: &Path, world: Arc<NavWorld>, moves: Option<LinkMoves>) -> (Arc
     baker.register(FakeCollision).register(FakeTerrain);
     let mut db = RecordDb::new();
     assert_eq!(base_agents(&mut db), Vec::<String>::new());
-    let setup = NavSetup { moves, routes: route_build_rules(&Tunables::default()) };
+    let setup = NavSetup { moves, routes: route_build_rules(&Tunables::default()), start_radius: None };
     let report = bake_nav_of(&mut baker, &db, world, setup, Instant::now());
     assert!(report.failures.is_empty(), "{:?}", report.failures);
     (Arc::new(baker.manifest()), report)

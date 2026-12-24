@@ -44,7 +44,7 @@ fn baker(dir: &std::path::Path) -> Baker {
 
 /// The game's own navmesh pass over the synthetic room.
 fn bake(baker: &mut Baker, db: &RecordDb) -> NavReport {
-    let setup = NavSetup { moves: None, routes: route_build_rules(&Tunables::default()) };
+    let setup = NavSetup { moves: None, routes: route_build_rules(&Tunables::default()), start_radius: None };
     bake_nav_of(baker, db, Arc::new(world()), setup, Instant::now())
 }
 

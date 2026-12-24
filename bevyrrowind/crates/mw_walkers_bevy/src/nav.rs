@@ -41,6 +41,7 @@ pub use sf_nav_bevy::rebuild::TUNABLES as REBUILD_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
+pub use sf_nav_bake::area::TUNABLES as AREA_BAKE_TUNABLES;
 pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
 pub use sf_nav_bake::routes::TUNABLES as ROUTE_BAKE_TUNABLES;
 /// How near a door an arrival marker is still its approach (`mw_exterior_bevy` registers it; the bake reads its default).
@@ -60,6 +61,7 @@ fn has_tiles(manifest: &Manifest) -> bool {
 fn register(app: &mut App) {
     app.register_tunables(LINK_BAKE_TUNABLES)
         .register_tunables(ROUTE_BAKE_TUNABLES)
+        .register_tunables(AREA_BAKE_TUNABLES)
         .register_tunables(sf_ai_bevy::link_cross::TUNABLES);
 }
 

@@ -175,6 +175,13 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   without the bake. Re-bake granularity is the adapter's read granularity: a moved wall re-bakes the tiles whose
   reads (e.g. a cell's placement list) changed. Finer early cutoff (a stored per-tile input product) was rejected: it
   would store the triangle soup, ~3× the navmesh on disk.
+- **The start first** (`sf_nav_bake::area`; 2026-12-24, decided by the agents, owner to confirm): with
+  `ai.nav.bake.start_first` (default off: one part, all tiles) a host makes the links, the lists a tile is built from, the
+  routes and only the tiles near its start places, then lets the game start (bake.md "What bakes when") and makes the
+  others after. Near: within `ai.nav.bake.start_m` (256 m, the ring's load radius) outdoors, the whole room indoors.
+  Also before the point: every tile an earlier bake left whose inputs are unchanged (`Baker::cached`, nothing is built),
+  so a whole bake stays whole, and none that would hide a mod's change is listed. The finished bake is the same
+  either way. A tile asked for in between is built in play ("Runtime rebuild"). No start place: no tile first, no failure.
 - **Gate**: a cold bake of every navmesh for the first pack, every agent, stays within the "few minutes" rule on the
   High reference; measured in NV4; over it, coarsen exterior humanoid tiles.
 

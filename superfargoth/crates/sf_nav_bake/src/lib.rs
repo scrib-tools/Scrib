@@ -17,8 +17,10 @@
 //!   backend needed).
 //!
 //! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool. A game that builds
-//! single tiles while it runs uses [`TileBuilder`] ([`builder`]).
+//! single tiles while it runs uses [`TileBuilder`] ([`builder`]). A host that lets the game start
+//! before all tiles are made asks [`area`] which come first.
 
+pub mod area;
 pub mod builder;
 #[cfg(test)]
 mod builder_tests;
