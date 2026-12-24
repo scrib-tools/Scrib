@@ -56,8 +56,11 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
    - For lane `answers`: the trade window has the box with name and drag without a change of `trade.rs`; keep `SplitDialog::sync` and `TradeScreen::view`. It still asks "How many?":
      say buy or sell in `ServiceLabels::how_many` if wanted. `Tooltip::sync` no longer needs `geometry` and `screen`: drop both when you touch it.
    - For `menu`: `.sf-tip` lets a little of the words behind through (`--mw-panel` is 90 %).
-2. **Bag and worn view.** They still have edges of 4 % and sizes in `vh`. For the text sizes: take `.sf-container` off the selectors in `loot.css` and give `carry::spawn` the kit's gaps.
-   The old bag (`inventory`, the small window) draws names over the pictures and counts; ask whether anything still opens it before touching it.
+2. **Bag and worn view: done, seen in pictures (`quiet`: rest, 1280x720, text-150 of `wear`) by an agent, not by the owner.** On the kit's measures only (`slide::page_edges`), not `kit::full_screen`:
+   the head stands still over two sliding pages. The names stay in the middle, clear of the body; load and money at the right of the head. All verbs stand in `legend.rs`.
+   - For `menu`, changed in `legend.rs`: the localizer for the bag's words, and `LineStart` on a root: where the line begins (the worn view: beside the body).
+   - The line has no colour for "Steal all": the crate's heading says "(owned)" in its colour.
+   - Left: in `morrowind` the open view is not marked (both names gold). Not looked at: hover, long, pad, 2560x1440; `carry` and `container` in `morrowind`. The small window (`InventoryLayout::Window`) is untouched.
 3. **Sources** (opened 2026-12-25). SkyUI's own code (github.com/schlangster/skyui 8354287): the amount slider stands in the item's own card, so one always sees of what
    (`src/ItemMenus/ItemCard.as`): taken, the box names its item. Page keys and shoulder buttons jump a quarter of the stack (`src/Common/QuantitySlider.as`): not built, worth it for
    arrows and gold. A plain take asks "how many" only from 6 pieces up, a setting (`build/skyui/config.txt`:32): ours asks on its own key. "Take all" stands in the line of keys: the same.

@@ -595,7 +595,7 @@
 
 /* ---------------------------------------------------------------- inventory, Carry view
    The quiet style (inventory.md "Style"): no frames, near-black plates, one accent for the focus and only for it, three text
-   sizes. Sizes are shares of the screen's height. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */
+   sizes. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */
 
 :root {
     --quiet-text: rgb(238, 240, 244);
@@ -651,7 +651,7 @@
 .sf-carry-weight,
 .sf-carry-money {
     color: var(--quiet-text);
-    font-size: 1.9vh;
+    font-size: 20px;
 }
 
 .sf-carry-line {
@@ -660,12 +660,12 @@
 
 .sf-carry-count {
     color: var(--quiet-text);
-    font-size: 1.6vh;
+    font-size: 17px;
 }
 
 .sf-carry-glyph {
     color: rgb(20, 20, 26);
-    font-size: 1.9vh;
+    font-size: 17px;
 }
 
 /* The menus' button legend, at the bottom of the screen. */
@@ -673,15 +673,19 @@
     background-color: var(--quiet-plate);
 }
 
+.sf-inventory-view-tab-name {
+    font-size: 36px;
+}
+
 .sf-carry-name,
 .sf-carry-delta {
     color: var(--quiet-text);
-    font-size: 3.2vh;
+    font-size: 36px;
 }
 
 .sf-carry-number {
     color: var(--quiet-text);
-    font-size: 6.4vh;
+    font-size: 72px;
 }
 
 .sf-carry-delta.better {
@@ -724,17 +728,6 @@
 }
 
 .sf-container .sf-container-pane-title.owned {
-    color: var(--mw-owned);
-}
-
-/* What a click would do. */
-.sf-container-take-all:hover,
-.sf-container-close:hover {
-    background-color: var(--quiet-plate);
-}
-
-/* Taking all of it would be a theft: over the verb's own colour. */
-.sf-container-take-all.owned .sf-carry-verb {
     color: var(--mw-owned);
 }
 
