@@ -4,7 +4,7 @@
 /* The column of the modern look on the grid of a full screen: its edge, room for the line of keys, the three text sizes. The base sheet
    keeps the layout, so the same menu stands under the old theme too. */
 .sf-main-menu.modern {
-    padding: 6vh 6vw 88px 6vw;
+    padding: 2vh 6vw 72px 6vw;
 }
 
 .modern .sf-main-menu-entries {
@@ -12,8 +12,8 @@
 }
 
 .modern .sf-main-menu-entry {
-    min-height: 52px;
-    padding: 4px 16px 4px 16px;
+    min-height: 48px;
+    padding: 0px 16px 0px 16px;
     color: var(--quiet-muted);
     font-size: var(--text-title);
 }
@@ -36,7 +36,7 @@
 
 .modern .sf-main-menu-detail {
     color: var(--quiet-muted);
-    font-size: var(--text-body);
+    font-size: var(--text-small);
 }
 
 .modern .sf-main-menu-picture {
@@ -46,7 +46,7 @@
 
 .modern .sf-main-menu-version {
     right: 6vw;
-    bottom: 88px;
+    bottom: 72px;
     color: var(--quiet-muted);
     font-size: var(--text-small);
 }

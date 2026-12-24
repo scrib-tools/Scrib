@@ -129,7 +129,7 @@ mod tests_replies;
 #[cfg(test)]
 mod tests_sizes;
 
-use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
+use bevy_app::{App, Last, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
@@ -448,9 +448,10 @@ impl Plugin for SfScreensPlugin {
                     inventory::follow_text_size.run_if(resource_changed::<UiSettings>.or_else(resource_changed::<InventoryGridStyle>)),
                 )
                     .before(ScreenSystems::Spawn))
-            // The stack as it stands after every Update system.
             .add_observer(legend::press_hint)
-            .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
+            // The stack as it stands after every Update system. Not in PostUpdate: a node that comes after the sheet was applied and before the
+            // frame ends has no computed style yet, and bevy_flair asserts that it has.
+            .add_systems(Last, legend::sync_legend)
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).run_if(slide::leaves).in_set(Open::Inventory))
             .add_systems(

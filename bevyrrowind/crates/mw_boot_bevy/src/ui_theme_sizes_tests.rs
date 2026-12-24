@@ -143,9 +143,17 @@ fn normal(theme: &str) -> Color {
     Color::srgb_u8(rgb[0], rgb[1], rgb[2])
 }
 
+/// What the lists name for the old sheet only: `quiet` has mended it.
+fn mended(theme: &str, screen: UVec2, node: &str, interface: u16) -> bool {
+    theme == "quiet" && screen == FULL_HD && (interface == 150 || node == "sf-main-menu-title")
+}
+
 fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
-    let wrong = sizes::check(cases, screen.as_vec2(), known, resized, || app(theme, screen));
+    let menu = "main menu modern";
+    let known: Vec<Known> = known.iter().filter(|k| k.0 != menu || !mended(theme, screen, k.1, 100)).copied().collect();
+    let resized: Vec<KnownResized> = resized.iter().filter(|k| k.0 != menu || !mended(theme, screen, k.1, k.2)).copied().collect();
+    let wrong = sizes::check(cases, screen.as_vec2(), &known, &resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
 }
 
