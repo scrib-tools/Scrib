@@ -14,6 +14,7 @@ use sf_character_bevy::{CharacterPlacement, OutfitAssets};
 use sf_combat::GuardResult;
 use sf_combat_bevy::lodge::Lodged;
 use sf_rpg::{ActorKey, AttrValue};
+use sf_shots_bevy::look::{FlightBody, FlightLook, HeldLooks};
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, SubtreeLayers, WorldOverlay};
 use tes3::esp::Weapon;
@@ -21,7 +22,6 @@ use tes3::esp::Weapon;
 use super::*;
 use crate::body_loot::body_store;
 use crate::cast::bolt_look_tests::drawable;
-use crate::flight_look::{FlightBody, FlightLook, HeldLooks};
 use crate::inventory::{ItemsTaken, TakenSource};
 use crate::shot_body::{BodyShots, KeptPiece, LODGED_BLOB};
 

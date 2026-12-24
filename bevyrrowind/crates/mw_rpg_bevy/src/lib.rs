@@ -31,7 +31,6 @@ pub mod dialogue;
 pub mod effects;
 pub mod fall;
 mod fight_gate;
-pub mod flight_look;
 mod hidden;
 pub mod inventory;
 pub mod inventory_ui;

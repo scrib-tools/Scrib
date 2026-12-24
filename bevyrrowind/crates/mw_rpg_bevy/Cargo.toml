@@ -17,12 +17,7 @@ sf_fx = { workspace = true, features = ["bevy"] }
 # A flying spell's model, ball and light (`cast::bolt_look`); all already in the graph through `mw_actors_bevy`.
 bevy_asset.workspace = true
 bevy_camera.workspace = true
-bevy_light.workspace = true
-bevy_mesh.workspace = true
 bevy_pbr.workspace = true
-bevy_shape.workspace = true
-bevy_world_serialization.workspace = true
-big_space.workspace = true
 mw_assets.workspace = true
 bevy_camera_controller = { workspace = true, features = ["free_camera"] }
 bevy_ecs = { workspace = true, features = ["std"] }
@@ -94,6 +89,8 @@ sf_controller.workspace = true
 mw_player_bevy.workspace = true
 sf_action.workspace = true
 sf_combat_bevy.workspace = true
+# What is seen of a flight and what it leaves (`shot`, `cast::bolt_look`).
+sf_shots_bevy.workspace = true
 # What a bolt flies as (`cast::bolts`: `ProjectileSpec`, `Launch`) and `combat.feel.*` in the options rows' test.
 sf_combat.workspace = true
 # `ActionBody`: where the player stands, for a drop (already in the graph through `mw_player_bevy`).
@@ -153,6 +150,11 @@ workspace-hack.workspace = true
 sf_save_bevy.workspace = true
 
 [dev-dependencies]
+# What is seen of a flight (`cast/bolt_look_tests`, `shot_look_tests`).
+bevy_light.workspace = true
+bevy_mesh.workspace = true
+bevy_world_serialization.workspace = true
+big_space.workspace = true
 # A made-up baked map tile in a temporary store (`map_ui_tests.rs`).
 sf_texture.workspace = true
 tempfile.workspace = true

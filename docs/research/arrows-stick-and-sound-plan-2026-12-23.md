@@ -183,3 +183,38 @@ Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stay
 - Not covered: `StaticWorld` of the walkers (`walkers.rs` `CollisionSource`, used with physics off) stays unnamed.
 - With `audio.impact.enabled` on, a thing whose surface has no sound of its own now sounds as the wall it hits (`wood`, `metal`), no longer as `default`. Off in the game.
 - `support.cook` meshes (shelves that items stand in) have no sheet: they stay default, where arrows stick.
+
+## F. The host of a shot moves into the engine (order of 2026-12-24): the cut
+**Crate:** `sf_shots_bevy` beside `sf_combat_bevy`, which stays free of physics streaming, the overlay and materials (`sf_ai_bevy`, `sf_death_bevy`, `sf_playtest_bevy` take it). Over
+`sf_combat_bevy`, `sf_physics_bevy`, `sf_world_bevy`, `sf_character_bevy`; `sf_audio_bevy` from step 4 on.
+
+**The hook:** one trait `ShotItems`, one resource with it. What is shot is a `RecordId` and its own properties (`sf_rpg::Attrs`), nothing more is known of it. Methods:
+- `shoot(world, released)` (step 4): the flight's spec and speed, its `Shot`, the item, the piece taken from whoever shot it, its sounds; or why nothing flies.
+- `model(world, item)` as drawn, `body_model(world, item)` as physics asks for it.
+- `missed(world, item, piece)`; `lay(world, overlay, ..)`, `show(world, ..)`, `remove(world, id)`: an ordinary item of the game, put down, spawned, taken away.
+- `keep(world, taken, item, piece)`: a body took it; whose things it is among now, if anybody's.
+- `mark()`: the overlay owner of the cap's number. A stored key, so the game names it: `mw.shot` stays.
+
+| Now | Goes to |
+|---|---|
+| `flight_look.rs` whole | `look.rs`. The glow's exposure weight comes from the caller (it was `mw_assets::set_emissive`) |
+| `shot_stick.rs` whole | `stick.rs` |
+| `shot_body.rs`: `BodyShots`, `settle`, `hang`, `clear`, `KeptPiece`; `STICK` of `shot_look.rs` | `body.rs` |
+| `shot_body.rs`: chance, `mw.lodged`, `hand_over`, `take_out` | stay |
+| `shot.rs`: `Flying`, `ShotsInFlight`, `loose`, `land`, `deliver`; `shot_look.rs` | `flight.rs`, `hand.rs` (step 4) |
+| `shot.rs`: `sync_quivers`, `ready`, `write_launchers`, `refuse`, `Flights`, `Making`, `take_piece` | stay, behind `shoot` |
+| `mw_player_bevy`: `StruckByShot`, `Dressed` | `sf_combat_bevy::projectile` (step 4), `sf_character_bevy`; the old paths re-export them |
+
+**Tunables:** the definitions go to `sf_combat::ranged`: `combat.ranged.` + `enabled`, `height_frac`, `promote_wait_s`, `gravity_mult`, `stick.enabled`, `stick.bodies.enabled`, `stick.movers.enabled`,
+`stick.max`, `stick.handoff_s`. Defaults as they are, so the game overrides none of them. The game's own, as their readers stay: `mw.combat.ranged.recover.body_mult`, `.npc.enabled`, `.npc.melee_m`, `.npc.melee_s`.
+
+**Order, a commit each:** 1. the crate with `look.rs`. 2. The tunables' names. 3. `stick.rs` and `body.rs` together, for each needs the other's queue. 4. `flight.rs`, `hand.rs`. 5. The sample.
+
+**Open for step 4:** `land` asks `Has<PlayerBody>` (no shot is shown in the body one plays; the engine has `sf_action_bevy::PlayerInput`) and `deliver` asks `Without<Dead>` of `mw_walkers_bevy`, which the engine does not have.
+
+**For step 3** (step 1 is done, 2026-12-24):
+- The switch `combat.ranged.enabled` is bound by the engine too (`ShotSettings::enabled`), and `Stopping`, `stick`, `strike` ask that instead of `CombatTuning::ranged`. `Field` in `shot_stick_tests.rs` sets
+  `CombatTuning` by hand in two places: those lines set the engine's as well, after the first update.
+- The piece is `Attrs` in the engine: a fixture says `loose_attrs(&worn(3))` where it said `worn(3)`. The game turns it back with `loose_of` in `lay` and `keep`, so the blobs in a save stay the same.
+- `hang` cannot ask the hook (it takes no world): `settle` becomes exclusive under its `run_if(due)`, asks `keep`, `model` and `body_model` and stores the answers in the queue.
+- The game's tests read `StoppedShots.queue`, `Fronts.0`, `marks`, `BodyShots::len`: these become public.

@@ -89,7 +89,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   measured distance from its origin to its tip. `over_cap` picks the first ones over a cap, never one whose entity is still to come (`Streaming::is_pending_spawn`, `in_flight`).
   The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `mw.combat.ranged.stick.{enabled,max}` (on under
   `mw.combat.ranged.enabled`, which is off; 64). Not yet: arrows in bodies (plan A5), a breakable or door that goes from under one.
-- **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`mw_rpg_bevy/src/flight_look.rs` `HeldLooks`). It
+- **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`sf_shots_bevy/src/look.rs` `HeldLooks`). It
   stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
   goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
 - **Stick, turned away** (2026-12-24, decided by the agents, owner to confirm): `Impact::Bounce { off, along, spin }`, a word of the record like the others. The flight still ends at
@@ -158,7 +158,7 @@ the running game. All of it (decided by the agents, owner to confirm):
   spell of target entries alone, and a `Launch` that comes all the same (a mixed spell, the console) is logged and dropped. A bolt in the air when it goes off
   flies on and lands, so no token is left behind.
 
-**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`) on what it shares with arrows, `mw_rpg_bevy/src/flight_look.rs` (`FlightLook`, `FlightBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
+**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`) on what it shares with arrows, `sf_shots_bevy/src/look.rs` (`FlightLook`, `FlightBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
 measured its cost. All of it (decided by the agents, owner to confirm):
 - Model: the MGEF bolt static (`BVFX`) of the first target entry's effect, its NIF as `WorldAssetRoot`; the model's front (Morrowind's north, engine -Z) along
   the flight. No static, no model or a failed load: a glowing ball in the effect's colour with the flight's own `radius`, `magic.bolt.ball.glow` (4 x a fully

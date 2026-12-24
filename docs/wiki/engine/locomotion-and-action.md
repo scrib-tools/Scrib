@@ -82,7 +82,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
-  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `sf_shots_bevy/src/look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
 - **Projectiles that stay in bodies** (game: `mw_rpg_bevy/src/shot_body.rs`, `mw.combat.ranged.stick.bodies.enabled`, off; a share is got back from the dead, kept aside in the overlay blob `mw.lodged` until then): `impact: (body: (depth_m: ...))` on the record. The host writes the launch's token on
   `Shot::token`; an unguarded `HitLanded` with it on the struck body becomes `ShotTaken` (`CombatSystems::Taken`). The host answers before `CombatSystems::Lodge` with
   `LodgeProjectile { taken, thing, fit, joints, turn }` (`sf_combat_bevy/src/lodge.rs`): joints are all of `SkeletonBinding::joints` in order, `flesh` = in the outfit's skin. The
@@ -238,7 +238,7 @@ What the world stops (`mw.combat.ranged.stick.enabled`, on, but nothing flies wh
 only with a queue) waits for the model's front bound, then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
 asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning. A piece the
 player would miss (`breakable.rs` `missed`, as for a broken container's spill) gets neither that number nor the reset stamp: nothing clears it.
-The arrow drawn in the air is handed over: `HeldLooks` (`flight_look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
+The arrow drawn in the air is handed over: `HeldLooks` (`sf_shots_bevy/src/look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
 the item's pose, and drops it on the first tick with the item's `ItemPivot`, at the latest after `mw.combat.ranged.stick.handoff_s` (2 s).
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in

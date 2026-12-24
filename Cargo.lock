@@ -6244,7 +6244,6 @@ dependencies = [
  "bevy_math",
  "bevy_mesh",
  "bevy_pbr",
- "bevy_shape",
  "bevy_tasks",
  "bevy_time",
  "bevy_transform",
@@ -6317,6 +6316,7 @@ dependencies = [
  "sf_rpg_ui",
  "sf_save_bevy",
  "sf_script_bevy",
+ "sf_shots_bevy",
  "sf_sky_bevy",
  "sf_stage_bevy",
  "sf_stats_bevy",
@@ -10304,6 +10304,34 @@ dependencies = [
  "sf_world",
  "wesl",
  "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_shots_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_shape",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_world_serialization",
+ "big_space",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_coords",
+ "sf_physics_bevy",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 

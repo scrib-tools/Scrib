@@ -1,4 +1,4 @@
-//! What every flight's look shares, a spell's bolt ([`crate::cast::bolt_look`]) and an arrow ([`crate::shot_look`]) alike.
+//! What every flight's look shares, a spell's bolt and an arrow alike.
 //! Presentation only: it reads the flights and writes nothing they read. The kind of flight says which model, what stands in
 //! for it and what comes with it ([`Drawing::spawn`]); this module does the rest.
 //!
@@ -59,18 +59,18 @@ pub enum FlightBody {
 /// What a flight is drawn as without a model; on its [`FlightBody`].
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum StandIn {
-    /// A ball that glows and shades nothing: it is a light.
-    Glow { radius: f32, emissive: LinearRgba },
+    /// A ball that glows and shades nothing: it is a light. `emissive` and `exposure_weight` as [`StandardMaterial`] has them.
+    Glow { radius: f32, emissive: LinearRgba, exposure_weight: f32 },
     /// A thin stick along the flight.
     Stick { length: f32, thick: f32, color: LinearRgba },
 }
 
 /// What was already warned about: each fault once in a run.
 #[derive(Resource, Clone, Debug, Default)]
-pub(crate) struct Warned(pub(crate) BTreeSet<String>);
+pub struct Warned(pub BTreeSet<String>);
 
 impl Warned {
-    pub(crate) fn once(&mut self, fault: String) {
+    pub fn once(&mut self, fault: String) {
         if !self.0.contains(&fault) {
             warn!("flight: {fault}");
             self.0.insert(fault);
@@ -81,7 +81,7 @@ impl Warned {
 /// The looks that stay after their flight, by its token (module docs, "Hand-over"). Who holds one says so between
 /// [`CombatSystems::Delivery`] and [`follow_flights`] on the tick the flight ends.
 #[derive(Resource, Clone, Debug, Default)]
-pub(crate) struct HeldLooks(BTreeMap<u64, Hold>);
+pub struct HeldLooks(BTreeMap<u64, Hold>);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Hold {
@@ -95,28 +95,33 @@ struct Hold {
 
 impl HeldLooks {
     /// The look of `token` stays where it is.
-    pub(crate) fn hold(&mut self, token: u64) {
+    pub fn hold(&mut self, token: u64) {
         self.0.insert(token, Hold::default());
     }
 
     /// The held look of `token`, if there is one, becomes `item`, which will lie `at` facing `dir`, and waits `ticks` for it.
-    pub(crate) fn hand_over(&mut self, token: u64, item: PlacementId, at: WorldPos, dir: Vec3, ticks: u32) {
+    pub fn hand_over(&mut self, token: u64, item: PlacementId, at: WorldPos, dir: Vec3, ticks: u32) {
         if let Some(hold) = self.0.get_mut(&token) {
             *hold = Hold { at: Some(at), dir, item: Some(item), left: ticks };
         }
     }
 
-    pub(crate) fn let_go(&mut self, token: u64) {
+    pub fn let_go(&mut self, token: u64) {
         self.0.remove(&token);
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.0.clear();
     }
 
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
+    #[must_use]
+    pub fn len(&self) -> usize {
         self.0.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     /// One tick on: those whose item is there, was there and is gone, or is late, are over.
@@ -141,7 +146,7 @@ impl HeldLooks {
 
 /// Where a kind of flight gives its new ones their look: after the ended ones lost theirs.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct NewLooks;
+pub struct NewLooks;
 
 /// The shared half; every kind of flight asks for it ([`add`]).
 struct FlightLooks;
@@ -159,7 +164,7 @@ impl Plugin for FlightLooks {
 }
 
 /// Registers the shared half, once however many kinds ask.
-pub(crate) fn add(app: &mut App) {
+pub fn add(app: &mut App) {
     if !app.is_plugin_added::<FlightLooks>() {
         app.add_plugins(FlightLooks);
     }
@@ -167,7 +172,7 @@ pub(crate) fn add(app: &mut App) {
 
 /// Whether this app has what a look is made of.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn drawable(
+pub fn drawable(
     flights: Option<Res<Projectiles>>,
     places: Option<Res<WorldspaceRegistry>>,
     server: Option<Res<AssetServer>>,
@@ -180,7 +185,7 @@ pub(crate) fn drawable(
 
 /// The looks of flights in the air move on, held ones go where their item will lie, those of other ended ones go.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn follow_flights(
+pub fn follow_flights(
     mut commands: Commands,
     flights: Res<Projectiles>,
     mut held: ResMut<HeldLooks>,
@@ -214,8 +219,8 @@ pub(crate) fn follow_flights(
 
 /// What a kind of flight needs to give its new ones a look (in [`NewLooks`]).
 #[derive(SystemParam)]
-pub(crate) struct Drawing<'w, 's> {
-    pub(crate) commands: Commands<'w, 's>,
+pub struct Drawing<'w, 's> {
+    pub commands: Commands<'w, 's>,
     flights: Res<'w, Projectiles>,
     looks: Query<'w, 's, &'static FlightLook>,
     spawned: MessageReader<'w, 's, ProjectileSpawned>,
@@ -226,14 +231,14 @@ pub(crate) struct Drawing<'w, 's> {
 }
 
 /// A flight without a look: where it left from, if it did so this tick, and what it is.
-pub(crate) struct Unseen {
+pub struct Unseen {
     from: WorldPos,
-    pub(crate) flight: Projectile,
+    pub flight: Projectile,
 }
 
 impl Drawing<'_, '_> {
     /// The flights without a look; none where there is no place to draw in.
-    pub(crate) fn unseen(&mut self) -> Vec<Unseen> {
+    pub fn unseen(&mut self) -> Vec<Unseen> {
         let left_from: BTreeMap<u64, WorldPos> = self.spawned.read().map(|s| (s.launch.token, s.launch.from)).collect();
         if self.flights.0.is_empty() || self.place().is_none() {
             return Vec::new();
@@ -244,12 +249,12 @@ impl Drawing<'_, '_> {
     }
 
     /// The worldspace the player is in.
-    pub(crate) fn place(&self) -> Option<WorldspaceEntry> {
+    pub fn place(&self) -> Option<WorldspaceEntry> {
         self.places.get(self.active.as_ref()?.0.as_ref()?)
     }
 
     /// `of`'s look with `more` on it: `model` along the flight, or the stand-in.
-    pub(crate) fn spawn(&mut self, of: &Unseen, name: String, model: Option<String>, stand_in: StandIn, more: impl Bundle) -> Option<Entity> {
+    pub fn spawn(&mut self, of: &Unseen, name: String, model: Option<String>, stand_in: StandIn, more: impl Bundle) -> Option<Entity> {
         let (root, layers) = self.place().map(|p| (p.root, p.layers()))?;
         let (cell, mut transform) = to_grid(of.from);
         face(&mut transform, of.flight.vel);
@@ -261,9 +266,9 @@ impl Drawing<'_, '_> {
     }
 }
 
-/// What is seen of a flight, for a thing that is drawn on where it struck ([`crate::shot_body`]).
+/// What is seen of a flight, for a thing that is drawn on where it struck.
 #[derive(SystemParam)]
-pub(crate) struct Bodies<'w, 's> {
+pub struct Bodies<'w, 's> {
     looks: Query<'w, 's, (Entity, &'static FlightLook, &'static Children)>,
     seen: Query<'w, 's, (), With<FlightBody>>,
     children: Query<'w, 's, &'static Children>,
@@ -275,7 +280,7 @@ pub(crate) struct Bodies<'w, 's> {
 impl Bodies<'_, '_> {
     /// The [`FlightBody`] of the flight of `token`, out of its look, which is gone; without one a new one of `model`, else `stand_in`.
     /// It belongs to nothing yet, stands at its own origin and is drawn in `layers`.
-    pub(crate) fn take(&mut self, commands: &mut Commands, token: u64, model: Option<String>, stand_in: StandIn, layers: RenderLayers) -> Entity {
+    pub fn take(&mut self, commands: &mut Commands, token: u64, model: Option<String>, stand_in: StandIn, layers: RenderLayers) -> Entity {
         let look = self.looks.iter().find(|(_, look, _)| look.token == token);
         let seen = look.and_then(|(look, _, parts)| Some((look, parts.iter().find(|p| self.seen.contains(*p))?)));
         let Some((look, body)) = seen else {
@@ -313,9 +318,8 @@ impl Shapes<'_> {
     fn insert(&mut self, body: &mut EntityCommands, stand_in: StandIn) {
         body.insert(FlightBody::StandIn);
         match stand_in {
-            StandIn::Glow { radius, emissive } => {
-                let mut material = StandardMaterial { base_color: LinearRgba::BLACK.into(), ..StandardMaterial::default() };
-                mw_assets::set_emissive(&mut material, emissive);
+            StandIn::Glow { radius, emissive, exposure_weight } => {
+                let material = StandardMaterial { base_color: LinearRgba::BLACK.into(), emissive, emissive_exposure_weight: exposure_weight, ..StandardMaterial::default() };
                 body.insert((Mesh3d(self.meshes.add(Sphere::new(radius))), MeshMaterial3d(self.materials.add(material)), NotShadowCaster));
             }
             StandIn::Stick { length, thick, color } => {
@@ -326,11 +330,8 @@ impl Shapes<'_> {
     }
 }
 
-/// Turns a model's front along `vel`: the engine's -Z, which is the content's +Y (north) in every model the importer reads.
-/// For bolts and ammunition alike, without a turn of their own: `OpenMW` (ca5e2576) flies both along `orient * (0, 1, 0)` and
-/// hangs the model under that same `orient` (`apps/openmw/mwworld/projectilemanager.cpp:433-449` `launchProjectile`, 270-288
-/// `createModel`).
-pub(crate) fn face(transform: &mut Transform, vel: Vec3) {
+/// Turns a model's front, the engine's -Z, along `vel`. Every kind of flight takes models that face so, without a turn of its own.
+pub fn face(transform: &mut Transform, vel: Vec3) {
     if vel.length_squared() > 0.0 {
         transform.look_to(vel, Vec3::Y);
     }

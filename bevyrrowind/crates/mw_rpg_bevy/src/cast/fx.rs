@@ -37,13 +37,13 @@ use sf_effects_bevy::sf_effects::{CastFailReason, EffectEntry, EffectEvent, Effe
 use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, SourceTableRes};
 use sf_fx::{FxPlace, FxRequest, PlayFx, SpellFx, SpellPart};
 use sf_records::RecordId;
+use sf_shots_bevy::look::{FlightLook, NewLooks};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_world_bevy::{ActiveWorldspace, WorldPosOf};
 
 use super::bolt_look::{BoltLook, NO_COLOUR, colour};
 use super::bolts::{BoltSettings, BoltsInFlight, land};
 use crate::effects::MwEffectsRes;
-use crate::flight_look::{FlightLook, NewLooks};
 use crate::stats::MwStats;
 use crate::worn::Enchantments;
 

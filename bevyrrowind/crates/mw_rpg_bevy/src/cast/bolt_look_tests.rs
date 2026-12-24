@@ -32,6 +32,7 @@ use sf_combat_bevy::projectile::{ClearProjectiles, ProjectileSpawned, Projectile
 use sf_controller::forward;
 use sf_coords::WorldPos;
 use sf_records::{RecordDb, RecordId};
+use sf_shots_bevy::look::{FlightBody, Warned};
 use sf_tunables_bevy::{SetBy, SetTunable};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, SubtreeLayers, WorldspaceRegistry, from_grid};
@@ -42,7 +43,6 @@ use super::bolts::DEFAULT_BOLT;
 use super::bolts_tests::{A_WHOLE_FLIGHT, Rig, Wall, at, space};
 use crate::effects::MwEffectsRes;
 use crate::effects::test_records::TARGET_SPELL;
-use crate::flight_look::{FlightBody, Warned};
 
 /// The made-up bolt static, and its model as the asset server is asked for it.
 const STATIC: &str = "vfx_test_comet";

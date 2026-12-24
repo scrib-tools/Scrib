@@ -1,5 +1,5 @@
 //! What a flying spell looks like (superfargoth combat-delivery.md "C8a, first slice"): a model and a light that follow each
-//! bolt of [`super::bolts`]. Where it is drawn, how long and how it is turned: [`crate::flight_look`].
+//! bolt of [`super::bolts`]. Where it is drawn, how long and how it is turned: [`sf_shots_bevy::look`].
 //!
 //! - **Model**: the bolt static of the first entry's magic effect (`MGEF` `BVFX`), its model as a runtime import. No static, a
 //!   static without a model or a model that does not load: a glowing ball in the effect's colour, of the radius the flight hits
@@ -11,18 +11,19 @@ use bevy_app::prelude::*;
 use bevy_color::LinearRgba;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use bevy_pbr::StandardMaterial;
 use mw_assets::LightCalibration;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_effects::{MwEffectInfo, MwEffects};
 use mw_world::{LightAnimation, LightInfo};
 use sf_effects_bevy::sf_effects::EffectKey;
 use sf_records::{RecordDb, RecordId};
+use sf_shots_bevy::look::{Drawing, NewLooks, StandIn, Warned};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Lifetime, Net, Scope, Source, Unit, def};
 
 use super::bolts::BoltsInFlight;
 use crate::effects::MwEffectsRes;
-use crate::flight_look::{Drawing, NewLooks, StandIn, Warned};
 use crate::stats::MwStats;
 
 /// The light of an effect without a colour, sRGB.
@@ -65,13 +66,13 @@ impl Default for BoltLookSettings {
     }
 }
 
-/// A [`FlightLook`](crate::flight_look::FlightLook) that is a spell's: it carries the light.
+/// A [`FlightLook`](sf_shots_bevy::look::FlightLook) that is a spell's: it carries the light.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BoltLook;
 
 /// Registers the look ([`super::add`] calls it).
 pub(super) fn add(app: &mut App) {
-    crate::flight_look::add(app);
+    sf_shots_bevy::look::add(app);
     app.init_resource::<BoltLookSettings>().register_tunables(TUNABLES).add_systems(FixedUpdate, draw_bolts.in_set(NewLooks));
     let _ = app.add_tunable(&LIGHT_RADIUS).bind_resource(|s: &mut BoltLookSettings, v| s.light_radius_m = v);
     let _ = app.add_tunable(&BALL_GLOW).bind_resource(|s: &mut BoltLookSettings, v| s.ball_glow = v);
@@ -134,7 +135,7 @@ fn draw_bolts(
         // Not a spell's: whoever launched it draws it.
         let Some(effect) = bolts.get(new.flight.token).and_then(|d| d.entries.first()).map(|e| &e.effect) else { continue };
         let (model, color) = content.of(effect);
-        let ball = StandIn::Glow { radius: new.flight.spec.radius, emissive: glow(color, settings.ball_glow) };
+        let ball = ball(new.flight.spec.radius, glow(color, settings.ball_glow));
         let light = LightInfo { color, radius: settings.light_radius_m, animation: LightAnimation::Steady, fire: false };
         let lamp = drawing.place().filter(|_| light.radius > 0.0).map(|place| {
             let calibration = calibration.as_ref().map(|c| **c).unwrap_or_default();
@@ -145,6 +146,13 @@ fn draw_bolts(
             drawing.commands.entity(look).insert(lamp);
         }
     }
+}
+
+/// What a bolt of `radius` without a model flies as, calibrated as every glowing surface of the game.
+fn ball(radius: f32, light: LinearRgba) -> StandIn {
+    let mut material = StandardMaterial::default();
+    mw_assets::set_emissive(&mut material, light);
+    StandIn::Glow { radius, emissive: material.emissive, exposure_weight: material.emissive_exposure_weight }
 }
 
 /// `color` (sRGB) as the light a ball gives off, `times` as bright as a lit surface.

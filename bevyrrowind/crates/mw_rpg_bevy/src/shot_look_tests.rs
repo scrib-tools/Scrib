@@ -17,12 +17,12 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
 use sf_combat_bevy::projectile::{ClearProjectiles, Projectiles};
 use sf_records::{RecordDb, RecordId};
+use sf_shots_bevy::look::{FlightBody, FlightLook, Warned};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry, from_grid};
 use tes3::esp::{Weapon, WeaponData, WeaponType};
 
 use crate::cast::bolt_look_tests::drawable;
-use crate::flight_look::{FlightBody, FlightLook, Warned};
 use crate::shot_look::ArrowLook;
 use crate::shot_tests::{Rig, Yard};
 

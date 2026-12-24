@@ -43,13 +43,13 @@ use sf_coords::WorldTransform;
 use sf_physics_bevy::sf_physics::BodyId;
 use sf_physics_bevy::{ItemMotion, Physics, PhysicsBodySource, PhysicsStreaming, RIDES_STATE_OWNER, RideHost, SMALL_STATE_OWNER, STATE_OWNER};
 use sf_records::{RecordDb, RecordId};
+use sf_shots_bevy::look::{FlightLook, HeldLooks};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_vfs::VfsPath;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, OverlayReset, Streaming, WorldOverlay};
 
 use crate::breakable::{lay_loose, loose_attrs, missed, remove_broken, spawn_live};
-use crate::flight_look::{FlightLook, HeldLooks};
 use crate::inventory::ItemRecords;
 use crate::shot_body::BodyShots;
 
@@ -119,7 +119,7 @@ pub(crate) enum Front {
     NoBody,
 }
 
-/// How far ahead of its origin a model of `bounds` reaches: models face -Z ([`crate::flight_look`]).
+/// How far ahead of its origin a model of `bounds` reaches: models face -Z ([`sf_shots_bevy::look`]).
 pub(crate) fn front(bounds: [Vec3; 2]) -> f32 {
     -bounds[0].z
 }
@@ -175,11 +175,11 @@ impl StoppedShots {
 }
 
 pub(crate) fn add(app: &mut App) {
-    crate::flight_look::add(app);
+    sf_shots_bevy::look::add(app);
     crate::shot_body::add(app);
     app.init_resource::<StickSettings>().init_resource::<StoppedShots>().init_resource::<Fronts>().add_systems(
         FixedUpdate,
-        stick.after(crate::shot::land).before(crate::flight_look::follow_flights).run_if(|stopped: Res<StoppedShots>| stopped.waits()),
+        stick.after(crate::shot::land).before(sf_shots_bevy::look::follow_flights).run_if(|stopped: Res<StoppedShots>| stopped.waits()),
     );
     let _ = app.add_tunable(&ranged::STICK_ENABLED).bind_resource(|s: &mut StickSettings, v| s.enabled = v);
     let _ = app.add_tunable(&ranged::STICK_BODIES).bind_resource(|s: &mut StickSettings, v| s.bodies = v);
@@ -305,7 +305,7 @@ fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -
         Front::Fills(bounds) => *bounds,
     };
     let mut facing = Transform::IDENTITY;
-    crate::flight_look::face(&mut facing, shot.rest.dir);
+    sf_shots_bevy::look::face(&mut facing, shot.rest.dir);
     let pos = shot.rest.placed(front(bounds), bounds, facing.rotation);
     let mut transform = WorldTransform { pos, rotation: facing.rotation, ..WorldTransform::IDENTITY };
     let ride = shot.host.filter(|_| shot.rest.how == Leaves::Stuck).map(|host| {
