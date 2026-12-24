@@ -16,7 +16,7 @@ use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
 use sf_tunables_bevy::Tunables;
 use sf_stats_bevy::StatCommand;
 use sf_ui_bevy::{ReaderAction, ReaderEvent, ScreenStackRes, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
+use sf_ui_screens::{ComposeScreen, CraftIntent, CraftScreen, CraftScreenEvent, DialogueRequestEvent, DialogueScreen, LevelUpScreen, LevelUpScreenEvent, RestChoice, RestScreen, RestScreenEvent, ServiceListScreen, ScreenSystems, SheetRowChosen, SheetScreen, TradeScreen};
 use sf_world::PlacementId;
 use tes3::esp::{Book, Creature, MiscItem, Npc, ServiceFlags};
 
@@ -150,6 +150,17 @@ fn there<C: Component>(app: &mut App) -> bool {
 /// Writes `message` and lets one frame pass.
 fn send(app: &mut App, message: impl Message) {
     app.world_mut().write_message(message);
+    app.update();
+}
+
+/// Writes `message` where the pause menu and the bag do, after the screens' input, in the one frame this runs.
+fn send_late<M: Message + Clone>(app: &mut App, message: M) {
+    let write = move |mut out: MessageWriter<M>, mut done: Local<bool>| {
+        if !std::mem::replace(&mut *done, true) {
+            out.write(message.clone());
+        }
+    };
+    app.add_systems(Update, write.after(ScreenSystems::Input));
     app.update();
 }
 
@@ -347,4 +358,24 @@ fn a_book_opens_and_closes_in_the_frame_it_is_asked() {
     assert!(is_open(&app, READING) && there::<OpenText>(&mut app));
     send(&mut app, ReaderEvent { reader, action: ReaderAction::Close });
     assert!(!is_open(&app, READING));
+}
+
+/// The pause menu's Rest and the bag's Use answer their screens: what they ask for opens in the frame after, once.
+#[test]
+fn a_rest_or_a_book_asked_after_the_input_opens_in_the_next_frame() {
+    let mut app = game();
+    send_late(&mut app, RestOpen { bed: false });
+    assert!(!is_open(&app, REST));
+    app.update();
+    assert!(is_open(&app, REST));
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(REST);
+    (0..3).for_each(|_| app.update());
+    assert!(!is_open(&app, REST), "asked once");
+    send_late(&mut app, ReadOpen { item: id(BOOK), from: ReadFrom::Bag });
+    assert!(!is_open(&app, READING));
+    app.update();
+    assert!(is_open(&app, READING));
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(READING);
+    (0..3).for_each(|_| app.update());
+    assert!(!is_open(&app, READING), "asked once");
 }
