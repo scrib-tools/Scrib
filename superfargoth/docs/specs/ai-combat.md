@@ -177,6 +177,8 @@ band and line of sight once C8e ships ranged rows (declared, not built).
   When the only place that far lies behind the threat (a wall or a shore close behind the actor), the way comes more than
   `nearer_m` nearer to it and is not taken; half of `flee_m` farther is asked for, then half again, down to `replan_m`: the
   actor runs to the wall and stands there.
+- **The way as it was checked** (as built): no flight crosses a navmesh link, a walker's own corridor included, since a
+  shorter way over a ledge was never checked against the threat. A search that a replaced tile broke is asked again.
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says

@@ -9,7 +9,7 @@
 //!   threat as a concern ([`crate::concerned`]), so the actor knows when it is followed.
 //! - **Where to** ([`run_flights`]): a [`Goal::Away`] path query on the actor's own navmesh class and filter (its
 //!   [`NavCorridor`]) but over no link, at least `ai.morale.flee_m` from the threat's last known place; asked again when that place moved
-//!   `ai.morale.replan_m`, or after a new blow. Struck from farther off than that, a place that much farther still. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
+//!   `ai.morale.replan_m`, after a new blow, or when a navmesh tile was replaced under the search. Struck from farther off than that, a place that much farther still. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
 //!   the last through their corridor, a fighter is steered from one to the next. The end of the way: stand and face the
 //!   threat ([`AiFlight::next`] is `None`), which is also what a cornered actor does (a partial way) and one with no way.
 //!   A way that leads past the threat, nearer than `ai.morale.clear_m`, is no way, nor is one that comes more than
@@ -30,7 +30,7 @@ use sf_ai::{PerceptTarget, Pin};
 use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
 use sf_controller_bevy::Dormant;
 use sf_coords::WorldPos;
-use sf_nav::{Goal, PathPriority, PathQuery, PolyFlags, RequestId};
+use sf_nav::{Goal, NavError, PathPriority, PathQuery, PolyFlags, RequestId};
 use sf_nav_bevy::{NavCorridor, NavQueries, NavSystems};
 use sf_rpg::rules::DialogueTick;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -331,6 +331,11 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
     if let Some(id) = flight.request {
         if let Some(reply) = q.take(id) {
             flight.request = None;
+            if matches!(reply.result, Err(NavError::MeshChanged)) {
+                // A tile was replaced under the search, which says nothing about the way: ask for the same again.
+                flight.planned = None;
+                return;
+            }
             // Struck again since it asked: that blow's way is still to come.
             flight.fresh &= flight.planned.is_none();
             // No way at all: it stands until the threat moves.
