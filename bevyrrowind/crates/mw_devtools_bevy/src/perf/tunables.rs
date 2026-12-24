@@ -215,7 +215,6 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_controller::mover", sf_controller::MOVER_TUNABLES),
     ("sf_sky::night", sf_sky_bevy::sf_sky::MOON_GLOW_TUNABLES),
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
-    ("mw_script", mw_script::SCRIPT_TUNABLES),
     ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
 ];
 
