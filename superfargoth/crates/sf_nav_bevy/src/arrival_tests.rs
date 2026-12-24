@@ -218,6 +218,8 @@ fn a_zero_never_waits_and_without_a_cover_nothing_runs() {
         shop.hold(0..TILES_X);
         let mut rig = rig(&bake, &shop, 4.0);
         rig.tune(def, 0.0);
+        // No rest between two builds: it is measured in real time, which the frames here are not.
+        rig.tune(&REBUILD_BUSY, 1000);
         rig.until("the picture", |app| !is_up(app));
         assert!(frames(&rig) < 10, "{} frames", frames(&rig));
         for _ in 0..3 {
@@ -233,6 +235,7 @@ fn a_zero_never_waits_and_without_a_cover_nothing_runs() {
         // What began under the cover ends; then the usual pace.
         shop.set(|d| d.held = [4, 5, 6].into());
         rig.until("the near ones", |app| resident(app) == [0, 1, 2, 3]);
+        rig.until("the next", |app| app.world().resource::<BakedNavRing>().stats().building == 1);
         for _ in 0..30 {
             rig.frame();
         }
