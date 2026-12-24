@@ -483,7 +483,7 @@ impl CarryRecords<'_> {
         screen
     }
 
-    fn equip(&self) -> Option<&mw_rpg::MwEquipRules> {
+    pub(crate) fn equip(&self) -> Option<&mw_rpg::MwEquipRules> {
         self.equip.as_ref().map(|e| &e.0)
     }
 

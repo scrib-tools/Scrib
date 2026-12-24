@@ -31,3 +31,61 @@
 .sf-container-close:hover {
     background-color: var(--quiet-hover);
 }
+
+/* ---------------------------------------------------------------- amount box, tooltip */
+
+/* Its edge is in the box itself (`amount.rs`). Solid: words lie behind it. */
+.sf-inventory-split {
+    padding: 0px;
+    background-color: var(--quiet-cell);
+}
+
+.sf-inventory-split-body {
+    background-color: transparent;
+}
+
+/* The number asked for: the size of an item's headline number above, which the rules do not have yet. */
+.sf-inventory-split-count {
+    color: var(--mw-header);
+    font-size: 72px;
+}
+
+.sf-inventory-split-total {
+    color: var(--quiet-muted);
+    font-size: var(--text-body);
+}
+
+.sf-inventory-split-less,
+.sf-inventory-split-more {
+    font-size: var(--text-body);
+}
+
+.sf-inventory-split-less:hover,
+.sf-inventory-split-more:hover {
+    background-color: var(--quiet-hover);
+}
+
+.sf-inventory-split-bar {
+    background-color: var(--quiet-line);
+}
+
+.sf-inventory-split-bar .sf-bar-fill {
+    background-color: var(--quiet-muted);
+}
+
+.sf-inventory-split-thumb {
+    background-color: var(--mw-normal);
+}
+
+.sf-tooltip-name {
+    color: var(--mw-header);
+    font-size: var(--text-body);
+}
+
+.sf-tooltip-line.better {
+    color: var(--quiet-better);
+}
+
+.sf-tooltip-line.worse {
+    color: var(--quiet-worse);
+}

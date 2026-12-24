@@ -1265,13 +1265,14 @@ fn inventory_tooltip_follows_focus_with_comparison() {
         "{tip_min} vs {cell_min}"
     );
     assert!(
-        (tip_min.x - cell_max.x - 4.0).abs() < 1.0 || (cell_min.x - tip_max.x - 4.0).abs() < 1.0,
+        (tip_min.x - cell_max.x - 8.0).abs() < 1.0 || (cell_min.x - tip_max.x - 8.0).abs() < 1.0,
         "{tip_min}..{tip_max} beside {cell_min}..{cell_max}"
     );
     assert!(screen.compare.is_some());
     let text = ui.text_of(tooltip);
     assert!(text.contains("blade 4"), "{text}");
-    assert!(text.contains("\none-handed\n"), "its text on lines of its own: {text}");
+    let lines: Vec<String> = with_class(&ui, tooltip, "sf-tooltip-line").into_iter().map(|e| ui.text_of(e)).collect();
+    assert!(lines.contains(&"one-handed".to_owned()), "its text on a line of its own: {lines:?}");
     assert!(text.contains("damage"), "{text}");
 }
 
@@ -1970,17 +1971,12 @@ fn keybinds_capture_conflict_and_grid_focus() {
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_some());
     let parts = ui.world().get::<KeybindsParts>(root).unwrap();
     let choices = parts.choice_buttons().to_vec();
-    assert_eq!(ui.focus(), Some(choices[0]), "swap focused");
+    assert_eq!(ui.focus(), Some(choices[3]), "the harmless answer has the focus");
     assert!(
         ui.text_of(parts.overlay())
-            .contains("is also bound to Back")
+            .contains("is already used for Back")
     );
-    // Right x3: cancel; confirm (on RT now) answers. The binding stays RT, focus returns to
-    // the cell.
-    for _ in 0..3 {
-        ui.tap(GamepadButton::DPadRight);
-    }
-    assert_eq!(ui.focus(), Some(choices[3]));
+    // Confirm (on RT now) cancels. The binding stays RT, focus returns to the cell.
     ui.tap(GamepadButton::RightTrigger2);
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_none());
     assert_eq!(ui.focus(), Some(cell));
@@ -2092,8 +2088,8 @@ fn saveload_goes_to_the_buttons_and_back_to_the_same_save() {
     let root = open_saveload(&mut ui, SaveLoadModel { can_delete: false, ..saves(SaveLoadMode::Load) });
     ui.tap(GamepadButton::DPadDown);
     let row = ui.focus();
-    let [load, _, back] = saveload(&ui, root).1.buttons();
-    for (key, at) in [(GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadRight, Some(back)), (GamepadButton::DPadLeft, Some(load)), (GamepadButton::DPadLeft, row)] {
+    let [load, _] = saveload(&ui, root).1.buttons();
+    for (key, at) in [(GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadLeft, row)] {
         ui.tap(key);
         assert_eq!(ui.focus(), at);
         assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000004-manual")));
@@ -2185,7 +2181,15 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
         Display::Flex
     );
     assert_eq!(ui.text_of(empty), "No saves yet.");
-    assert_eq!(ui.focus(), Some(parts.buttons()[2]), "focus on back");
+    let footer = ui.world().get::<ChildOf>(parts.buttons()[0]).unwrap().parent();
+    assert_eq!(ui.world().get::<Node>(footer).unwrap().display, Display::None, "nothing to load or delete");
+    assert_eq!(ui.focus(), None, "nothing to stand on");
+    for key in [GamepadButton::DPadDown, GamepadButton::DPadRight, GamepadButton::South, GamepadButton::West] {
+        ui.tap(key);
+    }
+    assert!(take_choices(&mut ui).is_empty());
+    ui.tap(GamepadButton::East);
+    assert_eq!(take_choices(&mut ui), [SaveLoadChoice::Back], "a pad finds the way out of the empty list");
 
     // Save mode: "New save" with its generated name heads the list.
     let mut ui = saves_ui();
@@ -2306,7 +2310,7 @@ fn saveload_delete_needs_confirmation_and_esc_backs_out() {
     );
 
     // The delete button asks too; "yes" deletes.
-    let [_, delete, _] = saveload(&ui, root).1.buttons();
+    let [_, delete] = saveload(&ui, root).1.buttons();
     ui.world_mut().trigger(Activate { entity: delete });
     ui.frames(1);
     assert!(
@@ -3456,8 +3460,8 @@ fn hud_bars_keyed_and_prompt_glyph_follows_the_device() {
     ui.frames(1);
     let prompt = ui.world().get::<HudParts>(root).unwrap().prompt();
     assert!(ui.class_of(prompt).contains("blocked"));
-    assert_eq!(hud::heading_label(48.0), "NE 048");
-    assert_eq!(hud::heading_label(-90.0), "W 270");
+    assert_eq!(hud::heading_label(48.0), "NE");
+    assert_eq!(hud::heading_label(-90.0), "W");
 }
 
 /// The reticle: hidden, then a ring round the exact middle that closes in with the draw and says full; gone again.
@@ -4886,3 +4890,5 @@ mod tests_stick;
 mod tests_pad;
 #[path = "tests_ways_out.rs"]
 mod tests_ways_out;
+#[path = "tests_keybinds.rs"]
+mod tests_keybinds;

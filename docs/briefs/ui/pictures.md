@@ -17,7 +17,7 @@ The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25
 
 ## Handoff (lane playtest)
 Built: the command (85 screens in the quiet look: 2 min 40 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is
-b84feb42c (25 December, 05:35 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+accc05432 (25 December, 06:16 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
 Next, in this order:
 1. After each merge into `claude/ui`: merge it, run the command with `--theme quiet`, make the page again without `--before`, push. Last one by 13:30 Bangkok, 25 December.
 2. The amounts nothing, one and fifty are in `demo/sizes/amounts.rs` (talk, journal, bag, worn, chest, trade, saves, options with one and fifty rows), outside the clip
@@ -27,14 +27,14 @@ Next, in this order:
 5. Meant, no faults: `click` on `wear` finds texts off the screen (the view slides away to the bag); `hover` on `list`, `craft`, `trade`, `service list` and `container`
    says that something moves (it shows another row's facts).
 
-### Faults to point at, in b84feb42c. Fixed on your branch already: ignore it.
+### Faults to point at, in accc05432. Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
 | climb | `compose` | "Range", "Strength", "Time" letter under letter in every state; the ">" and "+" stand on or over the window's right edge at rest, and hang out of the row at 75 % text |
 | items | `wear fifty` | "Take off", "See all", "Weight 210/200" break into two lines in the line of keys at 1920x1080, the second line cut; two keys both say "Take off" |
 | items | `inventory`, `inventory count` | The name runs into the count ("bread (10%)" and "5"); "Cancel" hangs 39 px out of the amount box; a long name is cut |
 | answers | `trade` | A row that says "in the deal" or "not traded" has its name below its icon and is taller than the others: the rows are off the grid |
-| tools | `hud`, `hud edit`, 1280x720 | The list under the prompt ("Bread") lies on the notices ("The bell rings", "Taken") |
+| tools | `hud`, `hud edit`, 1280x720 | The list under the prompt ("Bread") lies on the notices ("The bell rings", "Mind the step, it is wet.") |
 | tools | `hud edit` | "Toasts" is higher than its box |
 | menu | `main menu classic`, long | The version line is cut |
 | solid, life, answers, climb | `load`, `options`, `trade`, `service list`, `list`, `craft` with fifty | Nothing says that the list goes on below. The talk has a thin mark for it now, `sf_ui_screens/src/scroll_mark.rs`: use it |

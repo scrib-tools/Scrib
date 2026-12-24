@@ -1,2 +1,51 @@
 /* Theme `quiet`: HUD, prompts, notices, message boxes, subtitles, loading screen. Kept by lane `tools`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* Text over the open world has no ground of its own: a shadow holds it on a pale sky. */
+.sf-hud-mark,
+#sf-hud-quest-name,
+#sf-hud-quest-step,
+#sf-hud-compass-heading,
+#sf-hud-prompt-text,
+#sf-hud-prompt-secondary,
+#sf-hud-prompt .sf-glyph,
+.sf-hud-prompt-row,
+#sf-hud-replies-rows {
+    text-shadow: 1px 1px black;
+}
+
+/* A side note over the world reads as text, not as the muted grey of a screen. */
+.sf-hud-mark,
+#sf-hud-quest-name,
+.sf-hud-prompt-row {
+    color: var(--mw-normal);
+}
+
+/* Room for the mark of the picked one, in every row, so none moves. */
+.sf-hud-prompt-row {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+/* The row a release of the key picks: the focus. */
+.sf-hud-prompt-row.highlight {
+    color: var(--quiet-accent);
+    background-image: linear-gradient(to right, var(--quiet-accent) 0px, var(--quiet-accent) 3px, transparent 3px, transparent 100%);
+}
+
+/* A question is read before what lies behind it. */
+#sf-message-box {
+    background-color: rgba(8, 8, 12, 0.6);
+}
+
+#sf-message-box-panel {
+    background-color: rgb(8, 8, 12);
+}
+
+#sf-message-box-button {
+    min-height: 40px;
+}
+
+#sf-message-box-button:hover {
+    background-color: var(--quiet-hover);
+}

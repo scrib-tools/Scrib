@@ -10,7 +10,7 @@ use sf_action::{SPRINT_ON_PRESS, TAP_HOLD_S, TapHold, VIEW_SPRINT_CONE_DEG, VIEW
 use sf_action_bevy::{ActionCharacter, ActionSystems, PlayerInput};
 use sf_camera::eye::RIG;
 use sf_camera::player::{INVERT_Y, ZOOM_STICK_RATE, ZOOM_TAP_S};
-use sf_camera::{AimParams, EyeParams, FeelParams, LookSpeed};
+use sf_camera::{AimParams, EyeParams, FeelParams, LookSpeed, TalkParams};
 use sf_camera_bevy::{CameraSystems, LookInput, PlayerCamera};
 use sf_console_bevy::sf_tunables_bevy::Tunables;
 
@@ -91,6 +91,7 @@ pub(crate) fn tune(
     let rig = read(store, &RIG);
     let (eye, feel) = (rig.then(|| EyeParams::from_values(number)), rig.then(|| FeelParams::from_values(number)));
     let aim = AimParams::from_values(number);
+    let talk = TalkParams::from_values(read(store, &sf_camera::talk::ON), number);
     let (fov, rate, tap) = (crate::player_view::fov_deg(store), number(&ZOOM_STICK_RATE), number(&ZOOM_TAP_S));
     for mut cam in &mut cameras {
         if has(Part::Eye) && cam.params.eye != eye {
@@ -104,6 +105,9 @@ pub(crate) fn tune(
         }
         if !has(Part::View) {
             continue;
+        }
+        if cam.params.talk != talk {
+            cam.params.talk = talk;
         }
         let zoom = cam.params.zoom;
         if (zoom.stick_rate.to_bits(), zoom.tap_s.to_bits()) != (rate.to_bits(), tap.to_bits()) {

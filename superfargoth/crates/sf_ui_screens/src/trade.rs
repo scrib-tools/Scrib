@@ -45,10 +45,11 @@ use sf_rpg_ui::{
 };
 use sf_ui_bevy::{
     RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus,
-    UiScreenRoot,
+    UiLocalizer, UiScreenRoot,
 };
-use sf_ui_inventory::{ItemInfo, PictureSubject};
+use sf_ui_inventory::{Comparison, InventoryData, ItemInfo, PictureSubject};
 
+use crate::carry;
 use crate::inventory::{ItemPicture, PictureRank, SplitDialog, move_ghost, spawn_ghost};
 use crate::keyed::KeyedChildren;
 use crate::kit::{self, GAP, Row};
@@ -203,7 +204,7 @@ fn with_n(template: &str, n: impl std::fmt::Display) -> String {
 
 const PANES: [TradePane; 2] = [TradePane::Provider, TradePane::Player];
 /// The share of the height the focused item has in the middle column; the deal has the rest.
-const ABOUT: f32 = 0.28; // tunables: const (layout grid)
+const ABOUT: f32 = 0.36; // tunables: const (layout grid)
 /// The least height of the focused item and of the deal. Only a small window with large text comes under their sum: there the whole
 /// middle column scrolls.
 const LEAST: [f32; 2] = [80.0, 264.0]; // tunables: const (layout grid)
@@ -226,8 +227,10 @@ pub struct TradeScreen {
     pub view: TradeView,
     /// The provider's display name (its pane's heading).
     pub title: String,
-    /// Display names of stats (the catalog's `StatDef` labels, localized) for the focused item.
-    pub stat_labels: Vec<(RecordId, String)>,
+    /// The inventory records: which number counts for which kind of item, and the numbers' names.
+    pub data: InventoryData,
+    /// The host's comparison of [`TradeScreen::about`] with what the player wears.
+    pub compare: Option<(TradePane, Comparison)>,
     /// The item last focused in a pane: it stays in sight while the focus is in the deal.
     about: Option<(TradePane, StackId)>,
     close_sent: bool,
@@ -240,7 +243,8 @@ impl TradeScreen {
         Self {
             view,
             title: String::new(),
-            stat_labels: Vec::new(),
+            data: InventoryData::default(),
+            compare: None,
             about: None,
             close_sent: false,
             still: None,
@@ -254,9 +258,14 @@ impl TradeScreen {
     }
 
     #[must_use]
-    pub fn with_stat_labels(mut self, labels: Vec<(RecordId, String)>) -> Self {
-        self.stat_labels = labels;
+    pub fn with_data(mut self, data: InventoryData) -> Self {
+        self.data = data;
         self
+    }
+
+    /// The item in the middle: the focused one, or while the focus is in the deal the last one.
+    pub fn about(&self) -> Option<(TradePane, StackId)> {
+        self.view.focused_stack().or(self.about)
     }
 }
 
@@ -332,10 +341,10 @@ impl Drawn {
             node.flex_basis = Val::Px(0.0);
         });
         // Words may stand here, not only a price: a third of the width has less room to spare,
-        // and in a very narrow column they wrap.
+        // and in a very narrow column they wrap: at half of it. In percent of the row the row got the height of a word a line.
         commands.entity(row.value).entry::<Node>().and_modify(|mut node| {
             node.margin = UiRect::left(text_px(GAP[1]));
-            node.max_width = Val::Percent(50.0);
+            node.max_width = Val::Vw(13.0);
         });
         Self { row, picture, seen: None }
     }
@@ -546,7 +555,8 @@ fn spawn_about(commands: &mut Commands, bar: Entity, colors: &ScreenColors) -> A
     let node = Node { flex_grow: ABOUT, flex_shrink: 0.0, flex_basis: Val::Px(0.0), min_height: text_px(LEAST[0]), column_gap: text_px(GAP[2]), ..Node::default() };
     let root = commands.spawn((part("sf-trade-about"), node, ChildOf(bar))).id();
     let words = kit::list(commands, root, "sf-trade-about-words", 1.0);
-    let node = Node { display: Display::None, height: Val::Percent(100.0), max_height: text_px(PICTURE), aspect_ratio: Some(1.0), flex_shrink: 0.0, ..Node::default() };
+    // Not the whole height: a square that high leaves the words no width in a small window.
+    let node = Node { display: Display::None, height: Val::Percent(78.0), max_height: text_px(PICTURE), aspect_ratio: Some(1.0), flex_shrink: 0.0, ..Node::default() };
     let picture = commands
         .spawn((part_as("sf-trade-picture", role::CELL), node, BackgroundColor(colors.cell), ImageNode::default(), Pickable::IGNORE, ChildOf(root)))
         .id();
@@ -572,6 +582,8 @@ pub(crate) fn spawn_trade(
         commands.entity(deal).entry::<Node>().and_modify(|mut node| {
             node.flex_shrink = 0.0;
             node.min_height = text_px(LEAST[1]);
+            // The column clips: a button's lowest line may fall on its edge.
+            node.padding.bottom = text_px(GAP[0]);
         });
         let listed = kit::list(&mut commands, deal, "sf-trade-lines", 1.0);
         let nothing = kit::group(&mut commands, listed, "sf-trade-nothing", service.nothing_chosen.clone(), colors);
@@ -724,14 +736,16 @@ fn counted(name: &str, n: u32, labels: &ServiceLabels) -> String {
     if n > 1 { with_n(&labels.several, n).replace("{name}", name) } else { name.to_owned() }
 }
 
-/// What is said of the focused item: its line, what it weighs and is worth, its numbers.
-fn detail_of(info: &ItemInfo, stats: &[(RecordId, String)], labels: &ScreenLabels) -> ListDetail {
-    let line = |name: &str, value: String| DetailLine { name: name.to_owned(), value, ..DetailLine::default() };
-    let mut lines = vec![line(&labels.weight, info.weight.to_string()), line(&labels.value, info.value.to_string())];
-    lines.extend(info.stats.iter().map(|(id, value)| {
-        let name = stats.iter().find(|(stat, _)| stat == id).map_or(id.as_str(), |(_, name)| name.as_str());
-        line(name, value.to_string())
-    }));
+/// What is said of the focused item, as the crate's panel says it: its line, its one number with the difference to what is
+/// worn, its facts.
+fn detail_of(shown: &carry::Shown, stack: StackId, info: &ItemInfo, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> ListDetail {
+    let stat = carry::headline_stat(shown, stack);
+    let number = carry::headline(shown, stack).zip(stat).map(|((value, change), stat)| {
+        let name = shown.data.stats.iter().find(|def| def.id == *stat).map_or(stat.as_str(), |def| &def.label);
+        DetailLine { name: words_for(name), value: carry::number(value), change, ..DetailLine::default() }
+    });
+    let facts = carry::facts(shown, stack, labels, words_for).into_iter().filter(|(of, ..)| of.is_none() || *of != stat);
+    let lines = number.into_iter().chain(facts.map(|(_, name, value)| DetailLine { name, value, ..DetailLine::default() })).collect();
     ListDetail {
         notes: info.line.iter().flat_map(|l| l.lines()).map(str::to_owned).collect(),
         blocks: vec![DetailBlock { lines, ..DetailBlock::default() }],
@@ -747,7 +761,7 @@ pub(crate) fn sync_trade(
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
     service: Res<ServiceLabels>,
-    stack: Res<ScreenStackRes>,
+    (stack, localizer): (Res<ScreenStackRes>, Option<Res<UiLocalizer>>),
     (mut images, server): (Option<ResMut<RichImages>>, Option<Res<AssetServer>>),
     mut screens: Query<(&UiScreenRoot, &mut TradeScreen, &mut TradeParts)>,
     mut nodes: Query<&mut Node>,
@@ -815,8 +829,13 @@ pub(crate) fn sync_trade(
         if let Some(at) = view.focused_stack() {
             screen.about = Some(at);
         }
-        let info = screen.about.and_then(|(pane, stack)| view.pane(pane).row(stack)).map(|r| &r.info);
-        let about = info.map(|info| (info.name.clone(), PictureSubject::of(info), detail_of(info, &screen.stat_labels, &labels)));
+        let about = screen.about.and_then(|(pane, stack)| {
+            let info = &view.pane(pane).row(stack)?.info;
+            let compare = screen.compare.as_ref().filter(|(of, _)| *of == pane).map(|(_, compare)| compare);
+            let shown = carry::Shown { view: view.pane(pane), data: &screen.data, focus: Some(stack), compare, refused: None, nothing: "" };
+            let words_for = |key: &str| carry::words(localizer.as_deref(), key);
+            Some((info.name.clone(), PictureSubject::of(info), detail_of(&shown, stack, info, &labels, &words_for)))
+        });
         if parts.about.seen != about {
             commands.entity(parts.about.words).despawn_children().insert(ScrollPosition::default());
             if let Some((name, picture, detail)) = &about {
