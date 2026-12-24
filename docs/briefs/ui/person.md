@@ -76,5 +76,8 @@ Level row. Pictures: `docs/briefs/ui/pictures.md`, `--screen sheet`, `rest`, `"l
 `pause_menu::tests::save_new_load_and_delete_from_the_pause_menu` (`pause_menu.rs:1418`) expects the save's line to start "Day 3 - 18 Last Seed 6 p.m. · ", and the new save screen (27195f26d,
 lane `pause`) no longer puts a "·" after it. `sf_sample` `items`, `meters`, `menu`, `death`: 21 green.
 
+Also not this lane's: `mw_boot_bevy` `ui_theme::sizes_tests` `*_small*` (4 tests) are red because "creation window lists", `sf-chargen-option`, is whole now and still stands in `KNOWN` and
+`KNOWN_SMALLEST` of `ui_theme_sizes_tests.rs`: its lane (creation) takes it off.
+
 For whoever changes them: texts are empty at spawn and written by `set_label` in the sync; `Node` changes on kit parts by `entry::<Node>().and_modify`. Attributes and the condition have our
 own words (`stat-<key>-about`): the content's settings for them are not verified.

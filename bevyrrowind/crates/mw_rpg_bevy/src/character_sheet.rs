@@ -215,7 +215,7 @@ impl Words<'_> {
             let name = self.text("character-detail-level", &[("now", tally), ("total", total), ("next", base + 1.0)]);
             lines.push(DetailLine { name, fraction: row.progress, ..DetailLine::default() });
             if self.level_up.menu_entry {
-                row.key = LEVEL_UP.to_owned();
+                LEVEL_UP.clone_into(&mut row.key);
                 notes.insert(0, self.text("character-level-ready", &[]));
             } else if self.level_up.ready {
                 notes.insert(0, self.text("level-up-ready-other", &[]));

@@ -21,7 +21,7 @@ use sf_ui_bevy::{RichImages, ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRo
 
 use crate::kit::{self, GAP, Row};
 use crate::list_screen::{DetailBlock, ListDetail, Painter, SHARES, write_detail};
-use crate::widgets::{ScreenColors, StatBar, classes, part, role, set_label, spawn_bar, text_px};
+use crate::widgets::{ScreenColors, StatBar, breaks_as_measured, classes, part, role, set_label, spawn_bar, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The height of the progress line under a row.
@@ -223,6 +223,7 @@ fn build(c: &mut Commands, holder: Entity, model: &SheetScreenModel, colors: &Sc
                 let at = SheetPart { column, row: place };
                 let row = kit::row(c, list, "sf-sheet-row", "", "", colors);
                 c.entity(row.button).insert(at);
+                c.entity(row.label).insert(breaks_as_measured());
                 // In the row's padding, right of the bar the focus draws at the edge.
                 let (gap, side) = (text_px(GAP[0]), text_px(GAP[1]));
                 let mark = Node { position_type: PositionType::Absolute, left: side, top: Val::Percent(50.0), margin: UiRect::top(text_px(-GAP[0] / 2.0)), width: gap, height: gap, ..Node::default() };
