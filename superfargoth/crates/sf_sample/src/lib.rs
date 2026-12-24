@@ -70,6 +70,7 @@ pub struct SamplePlugin {
     saves: Option<PathBuf>,
     menu: bool,
     seed: u64,
+    warnings: Vec<String>,
 }
 
 /// The files, and what was read and checked from them.
@@ -85,10 +86,16 @@ impl SamplePlugin {
         let fights = Fights::read(&content.moves, &content.records)?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
-        let loot = Loot::read(&content.records, &known)?;
+        let (loot, warnings) = Loot::read(&content.records, &known)?;
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0 })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0, warnings })
+    }
+
+    /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
+    #[must_use]
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
