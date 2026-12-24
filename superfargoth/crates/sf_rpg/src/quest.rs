@@ -225,6 +225,8 @@ pub struct KnownTopic {
 pub struct Topics {
     known: BTreeMap<RecordId, KnownTopic>,
     clock: u32,
+    #[serde(skip)]
+    revision: Revision,
 }
 
 impl Topics {
@@ -236,6 +238,7 @@ impl Topics {
         let learned = self.clock;
         self.clock = self.clock.wrapping_add(1);
         self.known.insert(topic, KnownTopic { learned, heard: Vec::new() });
+        self.revision = Revision::default();
         true
     }
 
@@ -250,7 +253,13 @@ impl Topics {
         let entry = self.known.get_mut(&topic).expect("learned above");
         if !entry.heard.iter().any(|h| h.source == line.source) {
             entry.heard.push(line);
+            self.revision = Revision::default();
         }
+    }
+
+    /// Another number after every change, and for other topics (a load); not saved.
+    pub fn revision(&self) -> u64 {
+        self.revision.0
     }
 
     pub fn get(&self, topic: &RecordId) -> Option<&KnownTopic> {

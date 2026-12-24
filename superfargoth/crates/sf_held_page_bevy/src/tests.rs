@@ -50,6 +50,11 @@ value = { layer = "Menu", implementation = { Template = "slate" } }
 
 [[define]]
 kind = "ui.screen"
+id = "ledger"
+value = { layer = "Menu", implementation = { Template = "ledger" } }
+
+[[define]]
+kind = "ui.screen"
 id = "question"
 value = { layer = "Modal", implementation = { Template = "question" } }
 "#;
@@ -305,7 +310,7 @@ fn each_way_to_put_it_away_leaves_nothing_and_it_can_be_taken_again() {
     type Way = (&'static str, fn(&mut Run));
     let ways: [Way; 10] = [
         ("the screen closed", |r| assert!(r.app.world_mut().resource_mut::<ScreenStackRes>().0.close(SCREEN))),
-        ("Back", |r| assert!(r.app.world_mut().resource_mut::<ScreenStackRes>().0.pop(sf_ui::Layer::Menu).is_some())),
+        ("Back", |r| assert!(r.app.world_mut().resource_mut::<ScreenStackRes>().0.pop(Layer::Menu).is_some())),
         ("a hit the game tells of", |r| {
             let holder = r.holder;
             r.app.world_mut().write_message(HolderStruck { holder });
@@ -347,6 +352,25 @@ fn each_way_to_put_it_away_leaves_nothing_and_it_can_be_taken_again() {
     run.frames(1);
     run.holder = run.camera;
     run.assert_gone(&surface, "the holder despawned");
+}
+
+/// Another screen of the page's own layer puts it away and stays; one of a layer above, a question, does not.
+#[test]
+fn another_menu_over_the_page_puts_it_away() {
+    let mut run = app();
+    let surface = run.take().unwrap();
+    run.frames(10);
+    let open = |run: &mut Run, id: &str| {
+        let registry = run.app.world().resource::<UiRegistryRes>().0.clone();
+        run.app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, id).unwrap();
+        run.frames(3);
+    };
+    open(&mut run, "question");
+    assert!(run.sheet().is_some() && run.is_open(), "a question is asked over the page");
+    open(&mut run, "ledger");
+    run.assert_gone(&surface, "another menu");
+    let stack = &run.app.world().resource::<ScreenStackRes>().0;
+    assert!(stack.is_open("ledger") && stack.is_open("question"), "only the page's own screen closes");
 }
 
 #[test]

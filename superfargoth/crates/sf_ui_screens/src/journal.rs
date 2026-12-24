@@ -12,6 +12,12 @@
 //! it). "New" markers clear when the player leaves a spread (turns the page, opens something
 //! else); every change of the seen state goes out as [`JournalSeenChanged`] for the profile.
 //! While a quest that can be followed is open, a button under the list follows it or stops ([`TrackAsked`]).
+//!
+//! [`JournalLayout`] says where the parts lie: in a window over the game, or as an open book that fills what it is drawn on
+//! (`journal/book.rs`). It is laid out again when the content is another one ([`JournalSource`]), not when the resource is
+//! marked changed.
+
+mod book;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -23,6 +29,7 @@ use bevy_ecs::prelude::*;
 use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ScrollPosition};
+use bevy_input_focus::InputFocus;
 use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_rpg::tracked::TrackCommand;
 use sf_rpg::{RecordId, WorldRpg};
@@ -46,10 +53,17 @@ use crate::widgets::{
 };
 use crate::{ScreenSystems, screen_of};
 
-/// The game's journal data: the replicated world state and the content pack's labels.
+/// The game's journal data: the replicated world state and the content pack's labels. An open journal follows the revisions of
+/// the world's quests, journal and topics, the followed quest, and [`Self::labels_version`]; nothing else is looked at.
 pub trait JournalSource: Resource {
     fn world(&self) -> &WorldRpg;
     fn labels(&self) -> &dyn JournalLabels;
+
+    /// Another number whenever [`Self::labels`] may say something else (a language, a calendar). A game whose words never
+    /// change while a journal is open leaves it.
+    fn labels_version(&self) -> u64 {
+        0
+    }
 
     /// The quest the player follows (quests.md "Tracked quest").
     fn tracked(&self) -> Option<&RecordId> {
@@ -132,24 +146,45 @@ pub enum JournalIntent {
     Track(TrackCommand),
 }
 
+/// Where the journal's parts lie.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JournalLayout {
+    /// A window: the book, the lists beside it.
+    #[default]
+    Window,
+    /// An open book that fills what it is drawn on; a list takes the left page.
+    Book,
+}
+
 /// On a screen root: the journal.
 #[derive(Component)]
 #[require(Node)]
 pub struct JournalUi {
     pub screen: JournalScreen,
+    layout: JournalLayout,
     panel: JournalPanel,
+    /// The book shows [`Self::panel`]'s list; the window always does.
+    list_open: bool,
     intents: Vec<JournalIntent>,
     opened: bool,
 }
 
 impl JournalUi {
+    /// In a window ([`JournalLayout::Window`]).
     pub fn new(screen: JournalScreen) -> Self {
         Self {
             screen,
+            layout: JournalLayout::Window,
             panel: JournalPanel::default(),
+            list_open: false,
             intents: Vec::new(),
             opened: false,
         }
+    }
+
+    /// As an open book ([`JournalLayout::Book`]). It says itself how many pages are shown at a time.
+    pub fn book(screen: JournalScreen) -> Self {
+        Self { layout: JournalLayout::Book, ..Self::new(screen) }
     }
 
     /// Queues an intent (applied in the next layout pass).
@@ -159,6 +194,54 @@ impl JournalUi {
 
     pub fn panel(&self) -> JournalPanel {
         self.panel
+    }
+
+    pub fn layout(&self) -> JournalLayout {
+        self.layout
+    }
+
+    /// Whether the book's left page is [`Self::panel`]'s list.
+    pub fn list_open(&self) -> bool {
+        self.list_open
+    }
+
+    /// Pages shown at a time, where the window shows `window`.
+    fn pages(&self, window: usize) -> usize {
+        match (self.layout, self.list_open) {
+            (JournalLayout::Window, _) => window,
+            (JournalLayout::Book, false) => 2,
+            (JournalLayout::Book, true) => 1,
+        }
+    }
+
+    /// The list of `panel`. In the book it covers the left page, and the right one stays.
+    fn open_list(&mut self, panel: JournalPanel) {
+        self.panel = panel;
+        if self.layout == JournalLayout::Book && !self.list_open {
+            let first = self.screen.first_visible_page();
+            let shown = self.screen.visible_pages().len();
+            self.screen.set_pages_per_spread(1);
+            self.screen.go_to_page(first + shown.saturating_sub(1));
+        }
+        self.list_open = true;
+    }
+
+    /// What Context1 does: the other list of the window, the next ribbon of the book.
+    fn next_view(&self) -> JournalIntent {
+        match (self.layout, self.list_open, self.panel) {
+            (JournalLayout::Book, false, _) | (JournalLayout::Window, _, JournalPanel::Topics) => JournalIntent::Panel(JournalPanel::Quests),
+            (_, _, JournalPanel::Quests) => JournalIntent::Panel(JournalPanel::Topics),
+            (JournalLayout::Book, true, JournalPanel::Topics) => JournalIntent::Open(BookContent::Journal),
+        }
+    }
+
+    /// The ribbon of what the book shows; none for a quest or a topic the game opened without its list.
+    fn ribbon(&self) -> Option<book::Ribbon> {
+        match (self.list_open, self.panel) {
+            (true, JournalPanel::Quests) => Some(book::Ribbon::Quests),
+            (true, JournalPanel::Topics) => Some(book::Ribbon::Topics),
+            (false, _) => (*self.screen.content() == BookContent::Journal).then_some(book::Ribbon::Journal),
+        }
     }
 }
 
@@ -180,6 +263,22 @@ struct MadeFor {
     scale: MeasureScale,
     pages: usize,
     sheet: SheetFont,
+}
+
+/// The content a journal was laid out for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DataKey {
+    quests: u64,
+    journal: u64,
+    topics: u64,
+    labels: u64,
+}
+
+impl DataKey {
+    fn of(source: &impl JournalSource) -> Self {
+        let world = source.world();
+        Self { quests: world.quests.revision(), journal: world.journal.revision(), topics: world.topics.revision(), labels: source.labels_version() }
+    }
 }
 
 /// What the side panel was drawn for.
@@ -204,14 +303,20 @@ struct RowView {
     tracked: bool,
 }
 
+/// What each layout has of its own.
+#[derive(Debug)]
+enum Frame {
+    Window { right_page: Entity, page_label: Entity },
+    Book(book::BookParts),
+}
+
 /// The journal's parts.
 #[derive(Component, Debug)]
 pub struct JournalParts {
     bodies: [Entity; 2],
-    right_page: Entity,
+    frame: Frame,
     prev: Entity,
     next: Entity,
-    page_label: Entity,
     filters: Entity,
     letters: KeyedChildren<String>,
     letters_box: Entity,
@@ -222,6 +327,7 @@ pub struct JournalParts {
     rows_for: Option<JournalPanel>,
     index_seen: Option<IndexKey>,
     made_for: Option<MadeFor>,
+    data: Option<DataKey>,
     shown: Option<(u64, usize)>,
     generation: u64,
 }
@@ -263,9 +369,14 @@ pub(crate) fn spawn_journal(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
-    roots: Query<Entity, Added<JournalUi>>,
+    roots: Query<(Entity, &JournalUi), Added<JournalUi>>,
 ) {
-    for root in &roots {
+    for (root, ui) in &roots {
+        if ui.layout == JournalLayout::Book {
+            let parts = book::spawn(&mut commands, root, &labels, &colors);
+            commands.entity(root).insert(parts);
+            continue;
+        }
         commands.entity(root).insert((
             part("sf-journal"),
             centred_window(Node {
@@ -429,22 +540,7 @@ pub(crate) fn spawn_journal(
                 ChildOf(side),
             ))
             .id();
-        for (text, filter) in [
-            (labels.active.clone(), QuestFilter::Active),
-            (labels.finished.clone(), QuestFilter::Finished),
-            (labels.all.clone(), QuestFilter::All),
-        ] {
-            let (e, _) = spawn_button(
-                &mut commands,
-                Some(filters),
-                "sf-journal-filter",
-                text,
-                &colors,
-            );
-            commands
-                .entity(e)
-                .insert(JournalButton(JournalIntent::QuestFilter(filter)));
-        }
+        spawn_filters(&mut commands, filters, &labels, &colors);
         let letters_box = commands
             .spawn((
                 part("sf-journal-letters"),
@@ -475,10 +571,9 @@ pub(crate) fn spawn_journal(
         commands.entity(track).entry::<Node>().and_modify(|mut n| n.display = Display::None);
         commands.entity(root).insert(JournalParts {
             bodies,
-            right_page,
+            frame: Frame::Window { right_page, page_label },
             prev,
             next,
-            page_label,
             filters,
             letters: KeyedChildren::new(letters_box),
             letters_box,
@@ -488,9 +583,18 @@ pub(crate) fn spawn_journal(
             rows_for: None,
             index_seen: None,
             made_for: None,
+            data: None,
             shown: None,
             generation: 0,
         });
+    }
+}
+
+/// The filters over the quest list.
+fn spawn_filters(commands: &mut Commands, parent: Entity, labels: &ScreenLabels, colors: &ScreenColors) {
+    for (text, filter) in [(&labels.active, QuestFilter::Active), (&labels.finished, QuestFilter::Finished), (&labels.all, QuestFilter::All)] {
+        let (e, _) = spawn_button(commands, Some(parent), "sf-journal-filter", text.clone(), colors);
+        commands.entity(e).insert(JournalButton(JournalIntent::QuestFilter(filter)));
     }
 }
 
@@ -603,13 +707,15 @@ pub(crate) fn layout_journal<R: JournalSource>(
     (theme, sheets): (Res<RichTextTheme>, SheetFonts),
     labels: Res<ScreenLabels>,
     (mut seen_out, mut track_out): (MessageWriter<JournalSeenChanged>, MessageWriter<TrackAsked>),
+    (mut focus, parents): (ResMut<InputFocus>, Query<&ChildOf>),
 ) {
     let Some(source) = source else {
         return;
     };
+    let data = DataKey::of(&*source);
     let theme_changed = theme.is_changed();
     let text_scale = settings.as_ref().map_or(1.0, |s| s.text_scale);
-    let pages = if settings
+    let window_pages = if settings
         .as_ref()
         .is_some_and(|s| s.preset.as_str() == "controller")
     {
@@ -621,7 +727,10 @@ pub(crate) fn layout_journal<R: JournalSource>(
         // What was asked is taken and laid out right here: no change that anyone waits for.
         let ui = ui.bypass_change_detection();
         let parts = &mut *parts;
-        let Ok(body) = computed.get(parts.bodies[0]) else {
+        let as_book = ui.layout == JournalLayout::Book;
+        // The book's left body is not laid out while a list lies on it.
+        let measured = parts.bodies[usize::from(as_book)];
+        let Ok(body) = computed.get(measured) else {
             continue;
         };
         let size = body.content_box().size();
@@ -635,16 +744,19 @@ pub(crate) fn layout_journal<R: JournalSource>(
         let made_for = MadeFor {
             size: (size.x.to_bits(), size.y.to_bits()),
             scale,
-            pages,
-            sheet: sheets.of(parts.bodies[0]),
+            pages: if as_book { 2 } else { window_pages },
+            sheet: sheets.of(measured),
         };
+        let inks = as_book.then(|| book::ink(&colors));
+        let colors = inks.as_ref().unwrap_or(&*colors);
         let fresh = parts.made_for.as_ref() != Some(&made_for);
         let theme = theme.under(made_for.sheet.clone());
         let gap = theme.gap(text_scale) * scale.scale_factor;
         // Pagination and intents need the game data and the measure; most frames need neither.
-        let changed =
-            !ui.opened || fresh || source.is_changed() || theme_changed || !ui.intents.is_empty();
+        let refresh = fresh || parts.data != Some(data) || theme_changed;
+        let changed = !ui.opened || refresh || !ui.intents.is_empty();
         if changed {
+            let size = if as_book { book::page_size(size) } else { size };
             let measure = JournalMeasure {
                 inner: RefCell::new(measure.at(&theme, scale)),
                 width: size.x,
@@ -664,8 +776,8 @@ pub(crate) fn layout_journal<R: JournalSource>(
                 labels: source.labels(),
                 paginator: &paginator,
             };
-            let refresh = fresh || source.is_changed() || theme_changed;
-            apply_journal(entity, ui, pages, refresh, &ctx, &mut seen_out, &mut track_out);
+            parts.data = Some(data);
+            apply_journal(entity, ui, window_pages, refresh, &ctx, &mut seen_out, &mut track_out);
             parts.made_for = if paginator.measure.incomplete() {
                 None // fonts still loading: measure again next frame
             } else {
@@ -687,7 +799,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
             }
             let blocks = ui.screen.blocks();
             for (i, page) in ui.screen.visible_pages().iter().enumerate() {
-                let body = parts.bodies[i];
+                let body = if as_book && ui.list_open { parts.bodies[1] } else { parts.bodies[i] };
                 for (n, slice) in page.slices.iter().enumerate() {
                     let block = &blocks[slice.block];
                     spawn_slice(
@@ -699,25 +811,35 @@ pub(crate) fn layout_journal<R: JournalSource>(
                         n > 0,
                         &theme,
                         gap / scale.scale_factor,
-                        &colors,
+                        colors,
                     );
                 }
             }
             let spread = ui.screen.spread_index();
             let count = ui.screen.spread_count();
-            commands.entity(parts.page_label).insert(Text::new(format!(
-                "{} / {}",
-                if count == 0 { 0 } else { spread + 1 },
-                count
-            )));
+            match &parts.frame {
+                Frame::Window { page_label, .. } => {
+                    let spread = if count == 0 { 0 } else { spread + 1 };
+                    commands.entity(*page_label).insert(Text::new(format!("{spread} / {count}")));
+                }
+                Frame::Book(book) => book.number(&mut commands, &ui.screen, ui.list_open),
+            }
             set_disabled(&mut commands, parts.prev, spread == 0);
             set_disabled(&mut commands, parts.next, spread + 1 >= count);
         }
-        if let Ok(mut node) = nodes.get_mut(parts.right_page) {
-            show(&mut node, ui.screen.pages_per_spread() == 2);
+        match &mut parts.frame {
+            Frame::Window { right_page, .. } => {
+                if let Ok(mut node) = nodes.get_mut(*right_page) {
+                    show(&mut node, ui.screen.pages_per_spread() == 2);
+                }
+            }
+            Frame::Book(book) => book.sync(&mut commands, ui, parts.bodies[0], &mut nodes),
         }
 
-        sync_index(&mut commands, ui, parts, &*source, &labels, &colors, &mut nodes);
+        sync_index(&mut commands, ui, parts, &*source, &labels, colors, &mut nodes);
+        if as_book {
+            book::keep_focus_in_sight(&mut focus, entity, parts.next, &parents, &nodes);
+        }
     }
 }
 
@@ -726,18 +848,18 @@ pub(crate) fn layout_journal<R: JournalSource>(
 fn apply_journal(
     entity: Entity,
     ui: &mut JournalUi,
-    pages: usize,
+    window_pages: usize,
     refresh: bool,
     ctx: &JournalCtx<'_>,
     seen_out: &mut MessageWriter<JournalSeenChanged>,
     track_out: &mut MessageWriter<TrackAsked>,
 ) {
     if !ui.opened {
-        ui.screen.set_pages_per_spread(pages);
+        ui.screen.set_pages_per_spread(ui.pages(window_pages));
         ui.screen.open(ctx, BookContent::Journal);
         ui.opened = true;
     } else if refresh {
-        ui.screen.set_pages_per_spread(pages);
+        ui.screen.set_pages_per_spread(ui.pages(window_pages));
         ui.screen.refresh(ctx);
     }
     let intents = std::mem::take(&mut ui.intents);
@@ -756,15 +878,19 @@ fn apply_journal(
             }
             JournalIntent::Open(content) => {
                 ui.screen.mark_visible_seen(ctx);
+                if content == BookContent::Journal {
+                    ui.list_open = false;
+                    ui.screen.set_pages_per_spread(ui.pages(window_pages));
+                }
                 ui.screen.open(ctx, content);
             }
-            JournalIntent::Panel(panel) => ui.panel = panel,
+            JournalIntent::Panel(panel) => ui.open_list(panel),
             JournalIntent::QuestFilter(filter) => {
-                ui.panel = JournalPanel::Quests;
+                ui.open_list(JournalPanel::Quests);
                 ui.screen.set_quest_filter(filter);
             }
             JournalIntent::Letter(letter) => {
-                ui.panel = JournalPanel::Topics;
+                ui.open_list(JournalPanel::Topics);
                 ui.screen.set_letter(letter.as_deref());
             }
             JournalIntent::MarkAllSeen => ui.screen.mark_all_seen(ctx),
@@ -1067,21 +1193,22 @@ impl JournalUi {
     /// the focus is on one of its buttons that is live.
     pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, focused: bool) -> Words {
         let spread = self.screen.spread_index();
-        let other = match self.panel {
-            JournalPanel::Quests => &labels.topics,
-            JournalPanel::Topics => &labels.quests,
+        let next = match self.next_view() {
+            JournalIntent::Panel(JournalPanel::Quests) => &labels.quests,
+            JournalIntent::Panel(JournalPanel::Topics) => &labels.topics,
+            _ => &labels.journal,
         };
         words([
             (focused, UiAction::Confirm, &own.select),
             (spread > 0, UiAction::TabPrev, &own.previous),
             (spread + 1 < self.screen.spread_count(), UiAction::TabNext, &own.next),
-            (true, UiAction::Context1, other),
+            (true, UiAction::Context1, next),
             (true, UiAction::Back, &labels.back),
         ])
     }
 }
 
-/// Shoulder buttons turn pages; Context1 switches the side list.
+/// Shoulder buttons turn pages; Context1 goes to the next view ([`JournalUi::next_view`]).
 pub(crate) fn journal_input(
     mut actions: MessageReader<UiActionEvent>,
     mut journals: Query<(&UiScreenRoot, &mut JournalUi)>,
@@ -1094,10 +1221,7 @@ pub(crate) fn journal_input(
             let intent = match action.action {
                 UiAction::TabPrev => JournalIntent::Prev,
                 UiAction::TabNext => JournalIntent::Next,
-                UiAction::Context1 => JournalIntent::Panel(match ui.panel {
-                    JournalPanel::Quests => JournalPanel::Topics,
-                    JournalPanel::Topics => JournalPanel::Quests,
-                }),
+                UiAction::Context1 => ui.next_view(),
                 _ => continue,
             };
             ui.request(intent);

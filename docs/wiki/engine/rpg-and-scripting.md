@@ -9,7 +9,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
   (`quest.rs:55`), `Journal` (`:155`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
   `QuestSteps`, `current_step`; the host player's is `Rpg::quests`, kept and told to the HUD by `mw_rpg_bevy/src/quest_track.rs`,
-  worked out again only when `QuestLog::revision` or `Journal::revision` moved: the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  worked out again only when `QuestLog::revision` or `Journal::revision` moved (`Topics::revision` is the third, for the journal screen): the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
@@ -118,7 +118,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   ranks.
 - **In the game** (`mw_rpg_bevy`): `dialogue::add` (`exterior.rs:316`): `Rpg` resource is the `MwView`/`MwWorld`
   over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal
-  (day headings: calendar date and day count, `Rpg::day_heading`, `dialogue/words.rs`).
+  (day headings: calendar date and day count, `Rpg::day_heading`, `dialogue/words.rs`; other words or another calendar raise `Rpg::labels_version`,
+  or an open journal keeps the old ones; in the hands: [ui-and-menus](ui-and-menus.md) "The journal in the hands").
   The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
   is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
   and frees the cursor (`menu_open`, `pause_player`; BG-46).

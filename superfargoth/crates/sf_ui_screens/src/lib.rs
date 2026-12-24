@@ -119,6 +119,8 @@ mod tests_services;
 #[cfg(test)]
 mod tests_quests;
 #[cfg(test)]
+mod tests_journal_book;
+#[cfg(test)]
 mod tests_replies;
 #[cfg(test)]
 mod tests_sizes;
@@ -151,7 +153,7 @@ pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use hud_edit::{HudEditBox, HudEditNodes, HudEditPart, HudEditScreen, HudEditStop};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
-pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
+pub use journal::{JournalLayout, JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
