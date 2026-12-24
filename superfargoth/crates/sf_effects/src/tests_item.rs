@@ -97,6 +97,7 @@ fn a_mistake_is_named_with_who_wrote_it() {
         (r#""changes.dulls.on": Dies"#, "changes.dulls.on: nothing in this game tells of `Dies`"),
         (r#""changes.dulls.on": Every(0.0)"#, "changes.dulls.on: `Every` needs more than 0 seconds"),
         (r#""meters.edge.starts": 11.0"#, "meters.edge.starts: 11 is not between 0 and `max` (10)"),
+        (r#""meters.Edge": (title: "Edge", max: 5.0)"#, "meters.edge: the same name as `Edge`, capitals do not count"),
     ] {
         let patch = format!(r#"[patch(kind: "sf.effects.item", id: "blade", set: {{{set}}})]"#);
         let (tables, issues) = load(&[ITEMS, &patch]);

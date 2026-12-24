@@ -122,8 +122,13 @@ impl ItemTables {
 }
 
 fn check(data: &ItemData, answers: &impl Fn(When) -> bool) -> Result<(), String> {
+    let mut ids = BTreeMap::new();
     for (name, meter) in &data.meters {
         meter.check().map_err(|e| format!("meters.{name}.{e}"))?;
+        // A piece keeps where it stands under the name's id: two names of one id would share it.
+        if let Some(other) = ids.insert(RecordId::new(name), name) {
+            return Err(format!("meters.{name}: the same name as `{other}`, capitals do not count"));
+        }
     }
     for (name, change) in &data.changes {
         if let When::Every(seconds) = change.on
