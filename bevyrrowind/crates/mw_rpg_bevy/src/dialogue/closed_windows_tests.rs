@@ -104,7 +104,13 @@ fn ran(app: &mut App) -> Vec<SystemKey> {
 /// The systems of each window that sleeps while it is closed.
 fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
     let schedule = app.world().resource::<Schedules>().get(Update).expect("the schedule");
-    let windows = [(WindowWork::Recharge, 5), (WindowWork::Alchemy, 6), (WindowWork::SelfRepair, 5)];
+    let windows = [
+        (WindowWork::Recharge, 5),
+        (WindowWork::Alchemy, 6),
+        (WindowWork::SelfRepair, 5),
+        (WindowWork::Trade, 3),
+        (WindowWork::ServiceList, 2),
+    ];
     let members = windows.map(|(window, count)| {
         let systems: Vec<_> = schedule.graph().systems_in_set(window.intern()).expect("registered").iter().copied().collect();
         assert_eq!(systems.len(), count, "{window:?}: every system of the window is behind its condition");

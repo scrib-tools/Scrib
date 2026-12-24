@@ -47,6 +47,7 @@ use super::{ActiveTalk, DialogueSheets, Rpg, host_dialogue};
 use crate::inventory::ItemRecords;
 use crate::inventory_ui::{PcSlots, container_view, player_view};
 use crate::item_magic::ItemMagic;
+use crate::window_work::{WindowWork, came};
 
 /// The trade screen's id (`records/screens.ron`).
 pub const TRADE_SCREEN: &str = "trade";
@@ -74,9 +75,16 @@ pub fn add(app: &mut App) {
                 .before(send_service_events),
             (tell_vetoes, trade_events, close_trade)
                 .chain()
-                .after(send_service_events),
+                .after(send_service_events)
+                .in_set(WindowWork::Trade)
+                .run_if(at_work),
         ),
     );
+}
+
+/// Whether a trade is open, or the host said something of a service ([`crate::window_work`]).
+fn at_work(mut events: MessageReader<ServiceEventMessage>, trades: Query<(), With<OpenTrade>>) -> bool {
+    came(&mut events) || !trades.is_empty()
 }
 
 /// The simulation tick the requests apply at (seeds haggle rolls), 0 without the stats plugin.

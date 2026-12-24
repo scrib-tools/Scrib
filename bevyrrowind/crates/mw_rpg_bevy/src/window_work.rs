@@ -16,6 +16,8 @@ pub(crate) enum WindowWork {
     Recharge,
     Alchemy,
     SelfRepair,
+    Trade,
+    ServiceList,
 }
 
 /// Whether messages came since the last look. They are read then.
