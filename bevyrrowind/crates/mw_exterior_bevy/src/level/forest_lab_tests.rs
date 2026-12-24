@@ -183,7 +183,7 @@ fn the_cameras_stand_over_the_ground_and_see_far_woods() {
         }
         println!("{}: {over:.1} m up, {woods} looks end in far woods, {open} on open ground, skyline wooded in {skyline} of 31", c.name);
         match c.name.as_str() {
-            "ridge" | "overview" => assert!(woods > 100 && woods > 2 * open, "{}", c.name),
+            "glade" | "ridge" | "overview" => assert!(woods > 100 && woods > 2 * open, "{}", c.name),
             "clearing" => assert!(woods > 50 && open > 10),
             "skyline" => assert!(woods > 50 && skyline > 15),
             _ => {}
@@ -205,6 +205,54 @@ fn the_wood_camera_stands_among_near_trees() {
         }
     }
     assert!(seen.iter().all(|n| *n > 5), "{seen:?}");
+}
+
+/// The scene starts where trees stand around the eye, and the near trees' own plugin draws those as meshes from there.
+#[test]
+fn the_scene_starts_among_trees_that_are_drawn_as_meshes() {
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = &scenes[scenes.find("name: \"level-forest\"").expect("the scene")..];
+    let name = scene.split_once("camera: \"").and_then(|(_, rest)| rest.split_once('"')).expect("a start camera").0;
+    let (level, land) = (level(), land());
+    let camera = level.cameras.iter().find(|c| c.name == name).expect("one of the level's");
+    let eye = camera.eye.xz().as_dvec2();
+    // The tiles the 30 m round the eye reach into, each once.
+    let mut tiles: Vec<DVec2> = Vec::new();
+    for to in [DVec2::new(-30.0, -30.0), DVec2::new(30.0, -30.0), DVec2::new(-30.0, 30.0), DVec2::new(30.0, 30.0)] {
+        let at = eye + to;
+        if tiles.iter().all(|t| TileKey::containing(t.x, t.y, TILE_M) != TileKey::containing(at.x, at.y, TILE_M)) {
+            tiles.push(at);
+        }
+    }
+    let near: Vec<DVec2> = tiles.iter().flat_map(|at| trees(&land, 1.0, *at)).map(|(p, _)| p - eye).filter(|to| to.length() < 30.0).collect();
+    println!("{name}: {} trees within 30 m", near.len());
+    for side in [DVec2::X, DVec2::Y, DVec2::NEG_X, DVec2::NEG_Y] {
+        assert!(near.iter().any(|to| to.normalize().dot(side) > 0.7), "{name}: no tree within 30 m towards {side}");
+    }
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), sf_tunables_bevy::TunablesPlugin)).init_asset::<Mesh>().init_asset::<StandardMaterial>().init_asset::<Shader>();
+    app.add_plugins(sf_bigworld_bevy::NearTreesPlugin);
+    app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("bigworld.mesh.enabled", "true", sf_tunables_bevy::SetBy::Console));
+    let mut view = Camera::default();
+    view.computed.target_info = Some(bevy::camera::RenderTargetInfo { physical_size: UVec2::new(1707, 960), scale_factor: 1.0 });
+    let lens = Projection::Perspective(PerspectiveProjection { fov: std::f32::consts::FRAC_PI_3, ..default() });
+    let place = Transform::from_translation(camera.eye).looking_at(camera.target, Vec3::Y);
+    app.world_mut().spawn((view, lens, sf_terrain_bevy::TerrainCamera, place, GlobalTransform::from(place)));
+    scatter::add(&mut app, &level);
+    app.finish();
+    app.cleanup();
+    let stats = |app: &App| *app.world().resource::<sf_bigworld_bevy::NearTreesStats>();
+    for _ in 0..5000 {
+        app.update();
+        if stats(&app).complete && stats(&app).drawn > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+    let stats = stats(&app);
+    println!("{stats:?}");
+    assert!(stats.complete && stats.overflow == 0 && stats.drawn >= near.len(), "{stats:?} for {} trees within 30 m", near.len());
 }
 
 /// A coarse tile's bounds hold the hills between its samples.
