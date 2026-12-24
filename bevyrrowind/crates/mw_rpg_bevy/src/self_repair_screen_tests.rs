@@ -8,7 +8,7 @@ use bevy_app::App;
 use bevy_time::TimeUpdateStrategy;
 use sf_rpg::{AttrValue, Attrs};
 use sf_ui_bevy::ScreenStackRes;
-use sf_ui_screens::{SheetRow, SheetScreen, SheetScreenParts};
+use sf_ui_screens::{ListRow, ListScreen, ListScreenParts};
 
 use crate::alchemy_screen_tests::{real_ui, tap, taps};
 use crate::alchemy_tests::use_item;
@@ -17,7 +17,7 @@ use crate::self_repair::RepairSession;
 use crate::self_repair_screen::SELF_REPAIR;
 use crate::self_repair_tests::{HAMMER, SWORD, app_with, set_skill, switch, worn};
 
-use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, East, South};
+use GamepadButton::{DPadDown, East, South};
 
 /// A certain hand (Armorer 90) with a gamepad, the bag at hand.
 fn standing(items: &[(&str, u32, Attrs)]) -> App {
@@ -48,25 +48,33 @@ fn is_open(app: &App) -> bool {
     app.world().resource::<ScreenStackRes>().0.is_open(SELF_REPAIR)
 }
 
-fn screen(app: &mut App) -> SheetScreen {
-    app.world_mut().query::<&SheetScreen>().single(app.world()).unwrap().clone()
+fn screen(app: &mut App) -> ListScreen {
+    app.world_mut().query::<&ListScreen>().single(app.world()).unwrap().clone()
 }
 
 /// The damaged pieces' conditions as shown.
 fn pieces(app: &mut App) -> Vec<String> {
-    screen(app).model.columns[0].iter().flat_map(|s| &s.rows).map(|r| unmarked(r.value.clone())).collect()
+    screen(app).model.rows().map(|r| unmarked(r.value.clone())).collect()
 }
 
 /// The focused row, which is the one that is drawn focused.
-fn focused(app: &mut App) -> SheetRow {
-    let parts = app.world_mut().query::<(&SheetScreen, &SheetScreenParts)>().single(app.world()).unwrap();
+fn focused(app: &mut App) -> ListRow {
+    let parts = app.world_mut().query::<(&ListScreen, &ListScreenParts)>().single(app.world()).unwrap();
     let drawn = parts.1.row(parts.0.focus());
     assert!(drawn.is_some() && app.world().resource::<InputFocus>().get() == drawn, "the focus is on a row that is there");
     let mut row = screen(app).focused().expect("a row").clone();
-    for text in [&mut row.name, &mut row.value, &mut row.detail] {
+    for text in [&mut row.name, &mut row.value].into_iter().chain(&mut row.detail.notes) {
         *text = unmarked(std::mem::take(text));
     }
     row
+}
+
+/// The tool beside the pieces: its name, and what is left in it.
+fn tool(app: &mut App) -> (String, String) {
+    let model = screen(app).model;
+    let detail = model.rows().next().map_or(&model.rest, |r| &r.detail);
+    let line = &detail.blocks.last().expect("the tool").lines[0];
+    (unmarked(line.name.clone()), unmarked(line.about.clone()))
 }
 
 fn at(app: &mut App) -> (String, String) {
@@ -86,16 +94,9 @@ fn every_row_is_reached_by_pad() {
         tap(&mut app, DPadDown);
     }
     assert_eq!(at(&mut app).1, "900 / 1000", "the last one stays");
-    let bars: Vec<_> = screen(&mut app).model.columns[0][0].rows.iter().map(|r| r.progress.unwrap()).collect();
+    let bars: Vec<_> = screen(&mut app).model.rows().map(|r| r.detail.blocks[0].lines[0].fraction.unwrap()).collect();
     assert_eq!(bars, [0.005, 0.25, 0.9]);
-    taps(&mut app, &[DPadRight, DPadUp]);
-    assert_eq!(at(&mut app), texts("Clay Hammer", "Uses: 3, Quality: 0.5"));
-    tap(&mut app, South);
-    assert!(is_open(&app) && focused(&mut app).detail.is_empty(), "the tool itself is not chosen");
-    tap(&mut app, DPadDown);
-    assert_eq!(at(&mut app), texts("Close", ""));
-    tap(&mut app, DPadLeft);
-    assert_eq!(at(&mut app).0, "Reed Sword");
+    assert_eq!(tool(&mut app), texts("Clay Hammer", "Uses: 3, Quality: 0.5"));
 }
 
 #[test]
@@ -120,30 +121,29 @@ fn a_mended_row_leaves_the_list() {
     until(&mut app, 1);
     assert_eq!(at(&mut app).1, "900 / 1000", "the one before it");
     until(&mut app, 0);
-    let row = focused(&mut app);
-    assert_eq!(row.name, "Close");
-    assert!(row.detail.ends_with("You have nothing left that needs repair."), "{}", row.detail);
+    let left = screen(&mut app).model;
+    assert_eq!(left.empty, "You have nothing left that needs repair.");
+    assert!(left.rest.notes[0].contains("Repair successful."), "what came of the last try stays: {:?}", left.rest.notes);
     assert!(is_open(&app), "it stays open");
 }
 
 #[test]
 fn a_whole_repair_with_the_pad_alone() {
     let mut app = repairing(&[(SWORD, 1, worn(5)), (SWORD, 1, worn(999)), (HAMMER, 1, worn(2)), (HAMMER, 1, Attrs::new())]);
-    assert_eq!(unmarked(screen(&mut app).model.heading), "Repair");
+    assert_eq!(unmarked(screen(&mut app).model.title), "Repair");
     tap(&mut app, South);
     let row = focused(&mut app);
-    let points = row.detail.strip_prefix("Reed Sword: Repair successful. (+").and_then(|s| s.strip_suffix(')')).unwrap_or_else(|| panic!("{}", row.detail));
+    let points = row.detail.notes[0].strip_prefix("Reed Sword: Repair successful. (+").and_then(|s| s.strip_suffix(')')).unwrap_or_else(|| panic!("{:?}", row.detail));
     let points: i64 = points.parse().unwrap();
     assert_eq!(row.value, format!("{} / 1000", 5 + points), "the focus stays on it");
     // The other is whole at the first try, which is the tool's last use: the next hammer is taken up.
     taps(&mut app, &[DPadDown, South]);
     let row = focused(&mut app);
-    assert_eq!(row.detail, "Reed Sword: Repair successful. (+1)\nYour Clay Hammer is used up.");
+    assert_eq!(row.detail.notes, ["Reed Sword: Repair successful. (+1)", "Your Clay Hammer is used up."]);
     assert_eq!((pieces(&mut app).len(), row.value), (1, format!("{} / 1000", 5 + points)));
-    tap(&mut app, DPadRight);
-    assert_eq!(at(&mut app), texts("Clay Hammer", "Uses: 3, Quality: 0.5"));
-    taps(&mut app, &[DPadDown, South]);
-    assert_eq!((is_open(&app), &app.world().resource::<RepairSession>().open), (false, &None), "Close leaves");
+    assert_eq!(tool(&mut app), texts("Clay Hammer", "Uses: 3, Quality: 0.5"));
+    tap(&mut app, East);
+    assert_eq!((is_open(&app), &app.world().resource::<RepairSession>().open), (false, &None), "Back leaves");
 }
 
 #[test]
@@ -172,16 +172,17 @@ fn with_no_tool_or_nothing_to_mend_it_says_so() {
     let mut app = repairing(&[(SWORD, 1, worn(5)), (HAMMER, 1, worn(1))]);
     tap(&mut app, South);
     let row = focused(&mut app);
-    assert!(row.muted && row.detail.ends_with("\nYour Clay Hammer is used up.\nYou have no other tool of this kind."), "{}", row.detail);
+    assert!(row.muted && row.detail.notes[1..] == ["Your Clay Hammer is used up.", "You have no other tool of this kind."], "{:?}", row.detail);
     tap(&mut app, South);
     let again = focused(&mut app);
-    assert_eq!((again.value, again.detail.as_str()), (row.value, "You have no other tool of this kind."));
-    tap(&mut app, DPadRight);
-    assert_eq!(at(&mut app), texts("None", ""));
+    assert_eq!((again.value, again.detail.notes), (row.value, vec!["You have no other tool of this kind.".to_owned()]));
+    assert_eq!(tool(&mut app), texts("None", ""));
 
     let mut app = repairing(&[(SWORD, 1, Attrs::new()), (HAMMER, 1, Attrs::new())]);
-    let row = focused(&mut app);
-    assert_eq!((row.name.as_str(), row.detail.as_str()), ("Close", "You have nothing left that needs repair."));
+    let left = screen(&mut app).model;
+    assert_eq!((left.rows().count(), left.empty.as_str()), (0, "You have nothing left that needs repair."));
     tap(&mut app, South);
+    assert!(is_open(&app), "there is nothing to choose");
+    tap(&mut app, East);
     assert!(!is_open(&app));
 }
