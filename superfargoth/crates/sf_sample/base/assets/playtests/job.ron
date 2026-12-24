@@ -5,6 +5,7 @@
     start: MainMenu,
     seed: 1,
     skill: "careful",
+    travel: Walk,
     steps: [
         (do: "choose", with: (row: "menu-new"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 600),
         (do: "go_to", with: (to: Thing("sample/ben"), near: 1.5), limit: 1200),

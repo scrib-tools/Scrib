@@ -442,6 +442,12 @@ fn records_section() -> SaveSection {
     sections::records(|w| w.get_resource::<CreatedRecords>().map(|c| c.overlay().clone()), mw_rpg_bevy::created::replace)
 }
 
+fn forget_new_game_toggles(world: &mut World) {
+    if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
+        rpg.forget_new_game_toggles();
+    }
+}
+
 /// What the effects of the world before a load were about to do.
 fn forget_effect_out(world: &mut World) {
     if let Some(mut pending) = world.get_resource_mut::<sf_effects_bevy::PendingEffectOut>() {
@@ -456,6 +462,7 @@ pub fn register(app: &mut App) {
     app.on_load_reset(close_menus);
     app.on_load_reset(sf_map_bevy::forget_map);
     app.on_load_reset(forget_rest);
+    app.on_load_reset(forget_new_game_toggles);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
@@ -2276,7 +2283,7 @@ mod tests {
         physics.insert(&ws, &BodyDesc::fixed(at(0.0, -0.5), ShapeRef::Box(Vec3::new(20.0, 0.5, 20.0)), Layer::STATIC));
         let body = physics.insert(&ws, &BodyDesc::fixed(placement.transform, ShapeRef::Box(Vec3::splat(0.3)), Layer::STATIC));
         app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, STOOL, body);
-        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, RecordId::new("stool"));
+        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, Some(RecordId::new("stool")));
         app.world_mut().write_message(LoosenFurniture { placement: STOOL });
         app.world_mut().run_schedule(FixedUpdate);
         let mut physics = app.world_mut().resource_mut::<Physics>();

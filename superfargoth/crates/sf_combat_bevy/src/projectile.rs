@@ -31,6 +31,7 @@ use sf_controller::{GroundHit, GroundProbe, ProbeQuery, TickPose};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::TunablesAppExt;
 
+use crate::rest::{launches_awake, lines_awake};
 use crate::shot_line::{self, ShotLineSettings};
 use crate::{CombatData, CombatSystems, Combatant};
 
@@ -152,12 +153,13 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
             .add_message::<ProjectileEnded>()
             .configure_sets(FixedUpdate, (CombatSystems::Step, CombatSystems::Launch, CombatSystems::Targets, CombatSystems::Delivery, CombatSystems::Apply).chain())
             .configure_sets(FixedUpdate, CombatSystems::Targets.run_if(in_flight.or_else(shot_line::due)))
-            .add_systems(FixedUpdate, launch.in_set(CombatSystems::Launch))
+            .add_systems(FixedUpdate, launch.in_set(CombatSystems::Launch).run_if(launches_awake))
             .add_systems(FixedUpdate, step::<G>.in_set(CombatSystems::Delivery).run_if(in_flight))
             .add_systems(
                 FixedUpdate,
-                (shot_line::forget, shot_line::look::<G>.run_if(shot_line::due), shot_line::drop_targets)
+                (shot_line::forget, shot_line::look::<G>, shot_line::drop_targets)
                     .chain()
+                    .run_if(lines_awake)
                     .after(CombatSystems::Targets)
                     .before(CombatSystems::Delivery),
             );
@@ -184,7 +186,7 @@ pub fn prev_feet(feet: WorldPos, (prev, curr): (TickPose, TickPose)) -> WorldPos
 
 /// The tick's messages into the set.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn launch(
+pub(crate) fn launch(
     settings: Res<ProjectileSettings>,
     mut projectiles: ResMut<Projectiles>,
     mut launches: MessageReader<LaunchProjectile>,
@@ -216,7 +218,7 @@ fn world_hit(h: GroundHit) -> WorldHit {
 
 /// One tick of every flight.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn step<G: GroundProbe + Resource>(
+pub(crate) fn step<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
     settings: Res<ProjectileSettings>,
     data: Option<Res<CombatData>>,

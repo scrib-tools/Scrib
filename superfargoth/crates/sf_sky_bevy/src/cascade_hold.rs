@@ -50,7 +50,7 @@ use bevy_mesh::morph::MeshMorphWeights;
 use bevy_mesh::skinning::SkinnedMesh;
 use bevy_mesh::Mesh3d;
 use sf_sky::cascade_hold::{
-    movers_shadow_slice, postponed, step, CascadeHoldConfig, HoldCapture, HoldDecision, HoldView, MoverSphere, Redraw, SliceShape,
+    movers_shadow_slice, postponed, refit, step, CascadeHoldConfig, HoldCapture, HoldDecision, HoldView, MoverSphere, Redraw, SliceShape,
 };
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -91,6 +91,7 @@ pub fn bind_tunables(app: &mut App) {
     let _bound = app.add_tunable(&sf_sky::cascade_hold::MOVERS).bind_resource(|h: &mut SunCascadeHold, v| h.0.movers = v);
     let _bound = app.add_tunable(&sf_sky::cascade_hold::MOVER_TEXEL).bind_resource(|h: &mut SunCascadeHold, v| h.0.mover_max_texel_m = v);
     let _bound = app.add_tunable(&sf_sky::cascade_hold::SPREAD).bind_resource(|h: &mut SunCascadeHold, v| h.0.spread = v);
+    let _bound = app.add_tunable(&sf_sky::cascade_hold::ANCHOR).bind_resource(|h: &mut SunCascadeHold, v| h.0.anchor = v);
 }
 
 pub(crate) fn build(app: &mut App) {
@@ -116,7 +117,8 @@ pub(crate) fn finish(app: &mut App) {
     );
 }
 
-/// Replaces held-index cascades with `sf_sky`'s padded fit, held or fresh.
+/// Replaces held-index cascades with `sf_sky`'s padded fit, held or fresh, and with the texel grid anchored at the camera
+/// (`shadow.sun.anchor`) every other one with its own fit on that grid.
 pub fn hold_far_cascades(
     config: Res<SunCascadeHold>,
     map: Option<Res<DirectionalLightShadowMap>>,
@@ -128,10 +130,11 @@ pub fn hold_far_cascades(
 ) {
     held.0.clear();
     let config = config.0;
-    let (true, Some(map)) = (config.enabled, map) else {
+    let (true, Some(map)) = (config.enabled || config.anchor, map) else {
         captures.clear();
         return;
     };
+    let hold_from = if config.enabled { config.hold_from } else { usize::MAX };
     let movers: Vec<MoverSphere> = if config.movers {
         movers
             .iter()
@@ -156,7 +159,7 @@ pub fn hold_far_cascades(
             let Ok((camera_transform, projection)) = views.get(camera) else { continue };
             let world_from_view = camera_transform.to_matrix();
             let mut redrawn = false;
-            for (index, cascade) in view_cascades.iter_mut().enumerate().skip(config.hold_from) {
+            for (index, cascade) in view_cascades.iter_mut().enumerate().skip(if config.anchor { 0 } else { hold_from }) {
                 let Some(&far) = cascade_config.bounds.get(index) else { continue };
                 // Bevy's near bounds: the minimum distance, then the previous far bound less the overlap.
                 let near = if index == 0 { cascade_config.minimum_distance } else { overlap * cascade_config.bounds[index - 1] };
@@ -165,17 +168,24 @@ pub fn hold_far_cascades(
                 seen.insert(key);
                 let in_slice = movers_shadow_slice(world_from_view, light_rotation, &slice.corners, &movers);
                 let view = HoldView { world_from_view, light_rotation, movers: in_slice, extra_age: postponed(&config, index, redrawn) };
-                let (fit, decision) = step(&config, captures.entry(key).or_default(), &view, &slice);
+                let capture = captures.entry(key).or_default();
+                let (fit, decision) = if index < hold_from {
+                    (refit(&config, capture, &view, &slice, 0.0), None)
+                } else {
+                    let (fit, decision) = step(&config, capture, &view, &slice);
+                    (fit, Some(decision))
+                };
                 cascade.world_from_cascade = fit.world_from_cascade;
                 cascade.clip_from_cascade = fit.clip_from_cascade;
                 cascade.clip_from_world = fit.clip_from_world;
                 cascade.texel_size = fit.texel_size;
                 match decision {
-                    HoldDecision::Hold => {
+                    None => {}
+                    Some(HoldDecision::Hold) => {
                         stats.held += 1;
                         held.0.push((light, camera, u32::try_from(index).unwrap_or(u32::MAX)));
                     }
-                    HoldDecision::Redraw(reason) => {
+                    Some(HoldDecision::Redraw(reason)) => {
                         redrawn = true;
                         stats.redrawn[reason.index()] += 1;
                     }

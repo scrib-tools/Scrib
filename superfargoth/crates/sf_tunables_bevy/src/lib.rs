@@ -24,6 +24,7 @@
 //! - [`presets`]: presets as data (slice T5b): [`PresetsPlugin`] applies the `sf.graphics_preset` /
 //!   `sg.*` driver levels a host loaded from `sf.tunable_preset` records ([`Presets`]).
 
+use std::any::TypeId;
 use std::ops::{Deref, DerefMut};
 
 use bevy_app::{App, Plugin, PostStartup, PreStartup, PreUpdate};
@@ -452,22 +453,57 @@ fn register_or_check(tunables: &mut Tunables, def: &dyn AnyDef) -> Option<Tunabl
 /// generation is not the one it last applied (never applied: due).
 type ResourceBind<R> = Box<dyn for<'w> FnMut(&sf_tunables::Tunables, &mut ResMut<'w, R>) + Send + Sync>;
 
-/// Every binding into resource `R`, in registration order, run by [`run_resource_binds`].
+/// Every binding into resource `R`, in registration order.
 #[derive(Resource)]
 struct ResourceBinds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(Vec<ResourceBind<R>>);
 
-/// Runs `R`'s bindings while `R` exists. `R` is marked changed only by a binding that applies.
+/// Runs `R`'s bindings if `R` exists, and says whether it does. `R` is marked changed only by a binding that applies.
 fn run_resource_binds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(
     tunables: Res<Tunables>,
     target: Option<ResMut<R>>,
     mut binds: ResMut<ResourceBinds<R>>,
-) {
-    let Some(mut target) = target else {
-        return;
-    };
+) -> bool {
+    let Some(mut target) = target else { return false };
     for bind in &mut binds.bypass_change_detection().0 {
         bind(&tunables, &mut target);
     }
+    true
+}
+
+/// The bound resource types. One system for all of them ([`run_all_resource_binds`]): with one each, 201 idle systems cost
+/// the game 0.35 ms a frame plus their scheduling (docs/ledger/perf.md 2026-12-23).
+#[derive(Resource, Default)]
+struct BoundResources {
+    list: Vec<BoundResource>,
+    /// The store's revision at the last run.
+    revision: u64,
+}
+
+struct BoundResource {
+    resource: TypeId,
+    exists: fn(&World) -> bool,
+    /// [`run_resource_binds`], never scheduled.
+    run: Box<dyn System<In = (), Out = bool>>,
+    /// A binding was added, or a value changed while the resource did not exist: due as soon as it does.
+    waiting: bool,
+}
+
+/// Runs the bindings of every resource type after a change of the store, and those that wait for their resource. Never through
+/// `resource_scope`: putting a resource back marks it changed (`bevy_ecs` 0.20.1), and much waits for a change of [`Tunables`].
+fn run_all_resource_binds(world: &mut World) {
+    let Some(revision) = world.get_resource::<Tunables>().map(|t| t.revision()) else { return };
+    let bound = world.resource::<BoundResources>();
+    let changed = bound.revision != revision;
+    if !changed && !bound.list.iter().any(|b| b.waiting && (b.exists)(world)) {
+        return;
+    }
+    let mut list = std::mem::take(&mut world.resource_mut::<BoundResources>().list);
+    for b in list.iter_mut().filter(|b| changed || b.waiting) {
+        b.waiting = !b.run.run((), world).unwrap_or(false);
+    }
+    let mut bound = world.resource_mut::<BoundResources>();
+    bound.list = list;
+    bound.revision = revision;
 }
 
 /// Binds a registered tunable ([`TunablesAppExt::add_tunable`]).
@@ -501,12 +537,23 @@ impl<T: Type + Sync + Send> TunableBuilder<'_, T> {
             apply(&mut **target, tunables.read(id));
             seen = Some(generation);
         });
-        // One system per bound resource type, not per binding: an idle binding system still cost
-        // the executor about 1 µs a frame (428 of them: docs/ledger/perf.md 2026-11-30).
-        if !self.app.world().contains_resource::<ResourceBinds<R>>() {
-            self.app.insert_resource(ResourceBinds::<R>(Vec::new()));
+        if !self.app.world().contains_resource::<BoundResources>() {
             self.app
-                .add_systems(PreUpdate, run_resource_binds::<R>.in_set(TunableSystems::Bind));
+                .init_resource::<BoundResources>()
+                .add_systems(PreUpdate, run_all_resource_binds.in_set(TunableSystems::Bind));
+        }
+        let world = self.app.world_mut();
+        if world.contains_resource::<ResourceBinds<R>>() {
+            let mut bound = world.resource_mut::<BoundResources>();
+            if let Some(b) = bound.list.iter_mut().find(|b| b.resource == TypeId::of::<R>()) {
+                b.waiting = true;
+            }
+        } else {
+            world.insert_resource(ResourceBinds::<R>(Vec::new()));
+            let mut run = Box::new(IntoSystem::into_system(run_resource_binds::<R>));
+            run.initialize(world);
+            let exists = World::contains_resource::<R>;
+            world.resource_mut::<BoundResources>().list.push(BoundResource { resource: TypeId::of::<R>(), exists, run, waiting: true });
         }
         self.app.world_mut().resource_mut::<ResourceBinds<R>>().0.push(bind);
         self

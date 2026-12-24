@@ -23,6 +23,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::concerns::AiConcernBoard;
 use crate::discovery::{AiDiscoverySystems, AiNoticed};
+use crate::rest::{NoticeStage, notices_awake};
 use crate::sight::AiPerceptClock;
 
 // Listed in [`crate::concerns::CONCERN_TUNABLES`] and bound here, by [`crate::AiConcernPlugin`].
@@ -95,8 +96,8 @@ pub struct AiGlanceSystems;
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiGlanceConfig>()
         .init_resource::<AiGlances>()
-        .configure_sets(FixedUpdate, AiGlanceSystems.after(AiDiscoverySystems))
-        .add_systems(FixedUpdate, track_glances.in_set(AiGlanceSystems));
+        .configure_sets(FixedUpdate, (AiGlanceSystems.after(AiDiscoverySystems), NoticeStage.after(AiDiscoverySystems).run_if(notices_awake)))
+        .add_systems(FixedUpdate, track_glances.in_set(AiGlanceSystems).in_set(NoticeStage));
     let _ = app.add_tunable(&GLANCE_S).bind_resource(|c: &mut AiGlanceConfig, v| c.glance_s = v);
 }
 
@@ -109,7 +110,7 @@ fn now_s(clock: &AiPerceptClock) -> f64 {
 
 /// Ends the glances that ran out, then starts this tick's (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn track_glances(
+pub(crate) fn track_glances(
     mut noticed: MessageReader<AiNoticed>,
     board: Res<AiConcernBoard>,
     clock: Res<AiPerceptClock>,

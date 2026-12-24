@@ -7,11 +7,15 @@
 //! the tick command (`mw_walkers_bevy` `carry_commands`).
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use mw_game_core::player::{PlayerBody, PlayerMode};
 use mw_interaction::activation::verb;
 use mw_player_bevy::Focus;
 use sf_interaction::TagId;
-use sf_physics_bevy::{CarryInput, Holder};
+use sf_coords::WorldPos;
+use sf_physics_bevy::sf_physics::BodyId;
+use sf_physics_bevy::{CarryInput, Holder, Physics, PhysicsStreaming};
+use sf_world::PlacementId;
 
 use crate::input::InteractLatch;
 
@@ -62,14 +66,37 @@ pub(crate) fn put_down(
     keys.secondary_btn.released = false;
 }
 
-/// A Carry command grabs into the player's body's hands (what its view has under the crosshair,
-/// the carrier's own ray) instead of activating; `true` when `verb` was Carry.
-pub(crate) fn grab(verb: Option<TagId>, mode: Option<&PlayerMode>, out: &mut MessageWriter<CarryInput>) -> bool {
+/// The physics body of what the player looks at, and where.
+#[derive(SystemParam)]
+pub(crate) struct Aimed<'w> {
+    focus: Res<'w, Focus>,
+    physics: Option<Res<'w, Physics>>,
+    streaming: Option<Res<'w, PhysicsStreaming>>,
+}
+
+impl Aimed<'_> {
+    /// The body of `target` in the active world and the point to grab it at: where the focus ray met it, else its origin.
+    fn body(&self, target: PlacementId) -> Option<(BodyId, WorldPos)> {
+        let worlds = &self.physics.as_deref()?.worlds;
+        let body = self.streaming.as_deref()?.body(worlds.active()?, target)?;
+        let origin = worlds.active_world()?.pose(body)?.pos;
+        let met = self.focus.at.filter(|_| self.focus.hit.is_some_and(|h| h.handle.0 == target.0));
+        Some((body, met.unwrap_or(origin)))
+    }
+}
+
+/// A Carry command on `target` grabs it into the player's body's hands instead of activating; `true` when `verb` was
+/// Carry. The body is the prompt's own target: the camera's ray found it, and in third person the ray from the
+/// body's eyes runs beside that one and passes a small thing by (BG-525). A target without a body: the carrier's ray.
+pub(crate) fn grab(verb: Option<TagId>, target: PlacementId, mode: Option<&PlayerMode>, aimed: &Aimed, out: &mut MessageWriter<CarryInput>) -> bool {
     if verb != Some(TagId::of(verb::CARRY)) {
         return false;
     }
-    if let Some(body) = mode.and_then(|m| m.body) {
-        out.write(CarryInput::Grab(body));
+    if let Some(holder) = mode.and_then(|m| m.body) {
+        out.write(match aimed.body(target) {
+            Some((body, at)) => CarryInput::GrabAt { holder, body, at },
+            None => CarryInput::Grab(holder),
+        });
     }
     true
 }

@@ -113,8 +113,10 @@ fn a_started_bake_and_another_manifest_end_the_finish() {
     assert_eq!(ask(dir.path(), &stamp), Err(Look::Manifest));
 
     store.save_manifest(PROFILE, &manifest).unwrap();
+    assert!(store.has_finish(PROFILE));
     store.forget_finish(PROFILE).unwrap();
     store.forget_finish(PROFILE).unwrap();
+    assert!(!store.has_finish(PROFILE));
     assert_eq!(ask(dir.path(), &stamp), Err(Look::NeverFinished), "a killed bake leaves none");
 }
 

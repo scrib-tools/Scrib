@@ -161,7 +161,7 @@ pub(super) fn setup() -> (App, BodyId) {
         class: PlacementClass::Static,
         flags: PlacementFlags::empty(),
     };
-    app.world_mut().resource_mut::<Furniture>().list(&ws, bevy_math::IVec3::ZERO, placement, RecordId::new("chair"));
+    app.world_mut().resource_mut::<Furniture>().list(&ws, bevy_math::IVec3::ZERO, placement, Some(RecordId::new("chair")));
     (app, body)
 }
 
@@ -355,7 +355,7 @@ fn reload(app: &mut App) {
     let loaded = PlacementOverlay::from_bytes(&bytes).expect("the overlay loads");
     let chair = loaded.placed(PlacementId(1)).expect("the moved chair is saved").1.clone();
     *overlay.write().unwrap() = loaded;
-    app.world_mut().resource_mut::<Furniture>().list(&nav_ws(), bevy_math::IVec3::ZERO, chair, RecordId::new("chair"));
+    app.world_mut().resource_mut::<Furniture>().list(&nav_ws(), bevy_math::IVec3::ZERO, chair, Some(RecordId::new("chair")));
 }
 
 /// A chair an earlier sitter left out, all the way or half-way: the next one pulls only what is missing, and pushes it

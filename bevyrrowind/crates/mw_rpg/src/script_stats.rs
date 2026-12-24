@@ -42,6 +42,7 @@
 //!   when the bounty reaches 0 (crime spec).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use mw_script::{Dynamic, StatCall, StatFn};
 use mw_stats::{MwTable, RANKS};
@@ -64,7 +65,8 @@ enum Who {
 /// The run's copies of the sheets it wrote (dropped with the run; the host applies the effects).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StatOverlay {
-    sheets: HashMap<Who, Sheet>,
+    /// Shared with the last checkpoint until a write copies it; reads never do.
+    sheets: Arc<HashMap<Who, Sheet>>,
 }
 
 /// What a call does once its sheet is known.
@@ -149,11 +151,12 @@ impl StatOverlay {
     /// copy can't be stepped: later reads in the run see the host's sheet.
     fn apply(&mut self, t: &MwTable, sheets: &dyn MwSheets, ctx: &ConversationCtx, who: Who, ops: &[StatOp]) {
         let Some(rules) = sheets.rules() else { return };
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.sheets.entry(who) {
+        let mine = Arc::make_mut(&mut self.sheets);
+        if let std::collections::hash_map::Entry::Vacant(slot) = mine.entry(who) {
             let Some(base) = host_sheet(sheets, ctx, who) else { return };
             slot.insert(base.clone());
         }
-        let Some(sheet) = self.sheets.get_mut(&who) else { return };
+        let Some(sheet) = mine.get_mut(&who) else { return };
         step_copy(t, rules, sheet, who, ops);
     }
 }

@@ -68,11 +68,16 @@ pub(crate) fn due(settings: Res<ShotLineSettings>, tick: Option<Res<ActionTick>>
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn look<G: GroundProbe + Resource>(
     mut commands: Commands,
-    (settings, tick, ground): (Res<ShotLineSettings>, Res<ActionTick>, Option<Res<G>>),
+    (settings, tick, ground): (Res<ShotLineSettings>, Option<Res<ActionTick>>, Option<Res<G>>),
     others: Res<ProjectileTargets>,
     shooters: Query<Shooter>,
     bodies: Query<(Entity, &ActionCharacter, &ActionBody, Option<&Combatant>)>,
 ) {
+    // Without the action layer nobody shoots, though spells may fly.
+    let Some(tick) = tick else { return };
+    if !shooters.iter().any(|(_, c, _, engage, _, line)| engage.target.is_some_and(|t| is_due(*settings, tick.0.0, c.id, t, line))) {
+        return;
+    }
     let mut living: Vec<(CharacterId, WorldPos, f32, HurtShape)> = bodies
         .iter()
         .filter(|(e, .., combatant)| !others.skip.contains(e) && combatant.is_none_or(|k| !k.fighter.dead()))

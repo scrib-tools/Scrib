@@ -64,6 +64,7 @@ pub struct MessageBoxConfig {
 impl Default for MessageBoxConfig {
     fn default() -> Self {
         Self {
+            // content: code (the default screen of the engine's own message boxes; `MessageBoxConfig::screen` takes another)
             screen: ScreenId::from("sf.message_box"),
             ok_label: "OK".into(),
         }
@@ -329,6 +330,36 @@ pub struct ToastStack;
 /// One drawn toast.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ToastView(pub ToastId);
+
+/// Run condition of [`tick_toasts`] and [`sync_toasts`], asked before both: a toast is up, one came or went, or the column
+/// is not there yet.
+pub(crate) fn toasts_live(toasts: Res<Toasts>, mut seen: Local<Option<u64>>) -> bool {
+    let version = Some(toasts.queue.version());
+    std::mem::replace(&mut *seen, version) != version || !toasts.queue.visible().is_empty()
+}
+
+/// Something under the toasts, or their column, that changed its place or its size.
+type Moved = (
+    Or<(With<UnderToasts>, With<ToastStack>)>,
+    Or<(
+        Changed<ComputedNode>,
+        Changed<UiGlobalTransform>,
+        Changed<ComputedUiRenderTargetInfo>,
+        Changed<HudShaped>,
+    )>,
+);
+
+/// Run condition of [`lift_toasts`]: the toasts did something (which they do each frame one is up), or [`Moved`]. The column
+/// also follows with no toast up, since it comes down only then.
+pub(crate) fn column_moved(
+    toasts: Res<Toasts>,
+    moved: Query<(), Moved>,
+    mut gone: RemovedComponents<UnderToasts>,
+    mut unshaped: RemovedComponents<HudShaped>,
+) -> bool {
+    // All of them are read: no `||`.
+    (gone.read().count() > 0) | (unshaped.read().count() > 0) | toasts.is_changed() | !moved.is_empty()
+}
 
 /// Advances toasts on real time.
 pub(crate) fn tick_toasts(

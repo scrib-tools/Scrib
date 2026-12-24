@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::instances::{
-    GlobalInstances, InstanceHost, LoadReport, SavedLocal, Scoped, ScriptSet, key, load_locals,
+    GlobalInstances, InstanceHost, LoadReport, SavedLocal, Me, Scoped, ScriptSet, key, load_locals,
     save_locals,
 };
 use crate::interp::{Interpreter, Locals, RunError, store};
@@ -265,13 +265,12 @@ impl LocalInstances {
                 continue;
             };
             inst.locals.0.resize(script.locals.len(), 0.0);
-            let self_target = host.local_self(key);
             host.begin_local_run(&inst.script, key);
             let result = {
                 let mut scoped = Scoped {
                     inner: &mut *host,
                     globals: &*globals,
-                    self_target,
+                    me: Me::Local(key),
                     pending: &mut pending,
                 };
                 interp.run(script, &mut inst.locals, &mut scoped)

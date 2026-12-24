@@ -119,6 +119,12 @@ impl ActionRules {
     pub fn down(&self, c: &ActionCharacter) -> bool {
         self.rules.get(c.state.mov).is_some_and(|r| r.rule.owner == sf_action::Owner::Physics)
     }
+
+    /// Whether a hit, or another forced move, has `c`'s body.
+    #[must_use]
+    pub fn forced(&self, c: &ActionCharacter) -> bool {
+        self.rules.get(c.state.mov).is_some_and(|r| r.rule.kind == MoveKind::Forced)
+    }
 }
 
 /// The chooser half of a character.

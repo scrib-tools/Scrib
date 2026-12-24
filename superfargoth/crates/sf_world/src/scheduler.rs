@@ -447,6 +447,9 @@ struct EffAnchor {
     keep_only: bool,
 }
 
+/// One way through a door link: (link index, leaving from b).
+type ExitKey = (usize, bool);
+
 /// Where an anchor was when it left a worldspace.
 struct Ghost {
     id: AnchorId,
@@ -461,8 +464,10 @@ pub struct Scheduler {
     requests: BTreeMap<RequestId, Request>,
     next_request: u64,
     links: Vec<DoorLink>,
-    /// (link index, leaving from b) currently prefetching.
-    prefetching: BTreeSet<(usize, bool)>,
+    /// Where the links are left from, by worldspace, with their place. The prefetch asks it every tick.
+    exits: BTreeMap<WorldspaceId, Vec<(ExitKey, WorldPos)>>,
+    /// The exits currently prefetching.
+    prefetching: BTreeSet<ExitKey>,
     /// Each anchor's last effective pose, to notice it changing worldspace.
     last_seen: BTreeMap<AnchorId, EffAnchor>,
     ghosts: Vec<Ghost>,
@@ -502,6 +507,7 @@ impl Scheduler {
             requests: BTreeMap::new(),
             next_request: 0,
             links: Vec::new(),
+            exits: BTreeMap::new(),
             prefetching: BTreeSet::new(),
             last_seen: BTreeMap::new(),
             ghosts: Vec::new(),
@@ -607,6 +613,12 @@ impl Scheduler {
 
     /// The door links used for prefetch.
     pub fn set_links(&mut self, links: Vec<DoorLink>) {
+        self.exits.clear();
+        for (li, link) in links.iter().enumerate() {
+            for (exit, (from, _)) in link.exits().enumerate() {
+                self.exits.entry(from.worldspace.clone()).or_default().push(((li, exit == 1), from.frame.pos));
+            }
+        }
         self.links = links;
         self.prefetching.clear();
         self.revision += 1;
@@ -940,27 +952,28 @@ impl Scheduler {
     fn door_prefetch(&mut self, input: &[Anchor], out: &mut Vec<EffAnchor>) {
         let radii = self.config.door_prefetch;
         let mut now_prefetching = BTreeSet::new();
-        for (li, link) in self.links.iter().enumerate() {
-            for (exit, (from, to)) in link.exits().enumerate() {
-                let key = (li, exit == 1);
-                let was = self.prefetching.contains(&key);
-                let near = input.iter().filter(|a| a.role == AnchorRole::Gameplay && a.location.worldspace == from.worldspace).any(|a| {
-                    let d = a.location.pos.delta(from.frame.pos).length();
-                    d <= f64::from(radii.load) || (was && d <= f64::from(radii.unload))
-                });
-                if near && now_prefetching.insert(key) {
-                    let pos = to.arrival.pos.to_f64();
-                    out.push(EffAnchor {
-                        ws: to.worldspace.clone(),
-                        pos,
-                        pred: pos,
-                        view: None,
-                        driver: Driver::Prefetch,
-                        scale: 1.0,
-                        keep_only: false,
-                    });
+        for a in input.iter().filter(|a| a.role == AnchorRole::Gameplay) {
+            for (key, at) in self.exits.get(&a.location.worldspace).into_iter().flatten() {
+                let d = a.location.pos.delta(*at).length_squared();
+                if d <= f64::from(radii.load).powi(2) || (d <= f64::from(radii.unload).powi(2) && self.prefetching.contains(key)) {
+                    now_prefetching.insert(*key);
                 }
             }
+        }
+        // In the order of the links, whoever stands near them: the selection gate compares the list.
+        for &(li, from_b) in &now_prefetching {
+            let link = &self.links[li];
+            let to = if from_b { &link.a } else { &link.b };
+            let pos = to.arrival.pos.to_f64();
+            out.push(EffAnchor {
+                ws: to.worldspace.clone(),
+                pos,
+                pred: pos,
+                view: None,
+                driver: Driver::Prefetch,
+                scale: 1.0,
+                keep_only: false,
+            });
         }
         self.prefetching = now_prefetching;
     }

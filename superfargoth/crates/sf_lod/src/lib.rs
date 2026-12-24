@@ -18,6 +18,7 @@ pub mod node;
 pub mod octa;
 pub mod policy;
 pub mod products;
+mod submeshes;
 pub mod texture;
 
 #[cfg(feature = "bake")]

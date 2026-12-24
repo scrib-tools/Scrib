@@ -206,7 +206,7 @@ mod tests {
     };
 
     use super::super::{
-        ActiveTalk, DialogueClose, DialogueRequestEvent, add_ui_router, close_dialogue, host_dialogue, id, registry,
+        ActiveTalk, DialogueClose, DialogueRequestEvent, add_ui_router, close_dialogue, host_dialogue, id,
     };
     use super::*;
     use crate::inventory::GOLD;
@@ -305,7 +305,7 @@ mod tests {
         add_ui_router(&mut app);
         app.add_message::<DialogueRequestEvent>()
             .insert_resource(rpg)
-            .insert_resource(UiRegistryRes(registry()))
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
             .init_resource::<ScreenStackRes>()
             .init_resource::<Sent>()
             .add_systems(Update, (host_dialogue, end_closed_talk).chain());
@@ -313,7 +313,7 @@ mod tests {
         app.add_systems(Update, collect.after(send_crime_hooks));
         let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
         app.insert_resource(ActiveTalk { talk, screen, cause: sf_rpg::talk::TalkCause::Activate });
-        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "dialogue").unwrap();
         app.finish();
         (app, screen)
     }

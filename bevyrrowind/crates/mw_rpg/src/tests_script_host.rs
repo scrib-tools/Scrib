@@ -10,7 +10,7 @@ use sf_records::RecordId;
 use sf_rpg::{ActorKey, CharacterRpg, ConversationCtx, PlayerId, WorldRpg};
 
 use crate::{
-    CrimeCall, GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptReport, ScriptReports, ScriptVar,
+    CrimeCall, GameOp, GameRun, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptReport, ScriptReports, ScriptVar,
     Target,
 };
 
@@ -174,6 +174,26 @@ fn a_step_limit_run_leaves_no_ops_and_later_runs_see_only_committed_writes() {
         }]
     );
     assert!(!instances.is_running("dq_loop"));
+}
+
+/// A hundred runs that only read share one overlay; the first write copies it once, and a rollback drops that copy.
+#[test]
+fn a_run_copies_the_earlier_writes_only_when_it_writes() {
+    let (world, player, env, ctx) = (WorldRpg::default(), CharacterRpg::default(), TestWorld::new(), ctx());
+    let mut run = GameRun::new(GameView { ctx: &ctx, world: &world, player: &player, env: &env });
+    let (count, seen) = (id("g_count"), id("g_seen"));
+    assert!(run.set_global(&count, 7.0));
+    let first = run.checkpoint();
+    for _ in 0..100 {
+        let checkpoint = run.checkpoint();
+        assert_eq!((run.global(&count), run.quest_stage(&id("q"))), (Some(7.0), 0));
+        assert!(checkpoint.shares(&run) && first.shares(&run), "nothing written, nothing copied");
+    }
+    assert!(run.set_global(&seen, 1.0));
+    assert!(!first.shares(&run));
+    run.rollback(first);
+    assert_eq!((run.global(&count), run.global(&seen)), (Some(7.0), Some(0.0)));
+    assert_eq!(run.ops().len(), 1);
 }
 
 #[test]

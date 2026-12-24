@@ -49,6 +49,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<LinkData>(crate::link::LINK_KIND)?;
     crate::activity::register_kinds(db)?;
     crate::mannerism::register_kinds(db)?;
+    crate::held_page::register_kinds(db)?;
     crate::object_use::register_kinds(db)
 }
 

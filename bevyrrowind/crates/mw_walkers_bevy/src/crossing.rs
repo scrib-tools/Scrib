@@ -38,6 +38,8 @@
 //! - **Proof line:** `actors: N re-homed` (`, M without a held placement` when some wait), at most
 //!   once a second.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
@@ -54,7 +56,7 @@ use sf_world::{Location, Partition, PlacementId, WorldspaceId};
 use sf_world_bevy::{Rehomed, StreamCell, Streaming, WorldOverlay, WorldspaceRoot};
 
 use crate::physics::Dead;
-use crate::poses::{ResidentActors, content_turn, held_placement, rig_of, standing_pose, write_crossing};
+use crate::poses::{ResidentActors, content_turn, held_placement, rig_of, stands_at, write_crossing};
 use crate::walkers::ActorSpace;
 
 /// The streaming cell a body's entity belongs to (`AI10c3b2`): set by `attach` from its ancestor
@@ -74,6 +76,8 @@ pub struct CrossingStats {
     rehomed: u32,
     unplaced: u32,
     logged_unplaced: u32,
+    /// Bodies whose pose [`crossings`] wrote out as a [`Crossing`] since the start: those away from home.
+    worked_out: AtomicU64,
 }
 
 /// The [`BodyCell`] of an entity: its nearest ancestor (or itself) carrying a [`StreamCell`].
@@ -119,18 +123,6 @@ type CrossingBody = (
     &'static BodyCell,
 );
 
-impl Crossers<'_, '_> {
-    /// Where body `entity` stands ([`standing_pose`]); `None` for a living body a layer holds
-    /// (module docs) or one whose rig has no world frame.
-    fn pose(&self, entity: Entity) -> Option<(Location, f32)> {
-        let (root, mover, action, lent, body, held, dead, space, ..) = self.bodies.get(entity).ok()?;
-        if held && !dead {
-            return None;
-        }
-        standing_pose(space, mover, action, lent, dead, || world_frame(rig_of(root, body), &self.rigs, &self.roots).map(|(_, f, _)| f))
-    }
-}
-
 /// A body standing outside the cell it belongs to.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Crossing {
@@ -148,28 +140,35 @@ pub(crate) struct Crossing {
 
 /// Every body standing outside its [`BodyCell`] in the same worldspace (`partition_of`: each
 /// worldspace's streaming partition). A body that changed worldspace is not this slice's.
+///
+/// Every body, every frame, but one at home costs its feet's cell against its own only: the movers are
+/// marked changed each frame, so change detection could not tell who moved.
 pub(crate) fn crossings(cx: &Crossers<'_, '_>, partition_of: impl Fn(&WorldspaceId) -> Option<Partition>) -> Vec<Crossing> {
     let mut found = Vec::new();
-    let mut last: Option<(WorldspaceId, Option<Partition>)> = None;
-    for (entity, .., space, placement, home) in &cx.bodies {
-        if space.0 != home.worldspace {
+    let mut last: Option<(&WorldspaceId, Option<Partition>)> = None;
+    for (entity, mover, action, loan, body, held, dead, space, placement, home) in &cx.bodies {
+        // A living body a layer holds is its owner's (module docs).
+        if space.0 != home.worldspace || (held && !dead) {
             continue;
         }
-        let Some(pose) = cx.pose(entity) else { continue };
-        let partition = match &last {
-            Some((ws, p)) if *ws == space.0 => *p,
+        let partition = match last {
+            Some((ws, p)) if *ws == space.0 => p,
             _ => {
                 let p = partition_of(&space.0);
-                last = Some((space.0.clone(), p));
+                last = Some((&space.0, p));
                 p
             }
         };
         let Some(partition) = partition else { continue };
-        let to = partition.cell_of(pose.0.pos);
-        if to != home.cell {
-            let from_origin = partition.cell_origin(home.cell);
-            found.push(Crossing { entity, worldspace: space.0.clone(), id: placement.0, from: home.cell, to, from_origin, pose });
+        let rig = || world_frame(rig_of(entity, body), &cx.rigs, &cx.roots).map(|(_, f, _)| f);
+        let Some((pos, yaw)) = stands_at(mover, action, loan, dead, rig) else { continue };
+        let to = partition.cell_of(pos);
+        if to == home.cell {
+            continue;
         }
+        cx.stats.worked_out.fetch_add(1, Ordering::Relaxed);
+        let (worldspace, pose) = (space.0.clone(), (Location::new(space.0.clone(), pos), yaw));
+        found.push(Crossing { entity, worldspace, id: placement.0, from: home.cell, to, from_origin: partition.cell_origin(home.cell), pose });
     }
     found
 }
@@ -224,7 +223,9 @@ pub(crate) fn rehome_found(
 pub(crate) fn rehome_crossers(mut cx: Crossers, mut streaming: ResMut<Streaming>) {
     let found = crossings(&cx, |ws| streaming.scheduler().directory(ws).map(|d| d.partition));
     if found.is_empty() {
-        cx.stats.unplaced = 0;
+        if cx.stats.unplaced != 0 {
+            cx.stats.unplaced = 0;
+        }
         return;
     }
     rehome_found(&mut cx, found, |ws, id, from, to| streaming.rehome(ws, id, from, to));

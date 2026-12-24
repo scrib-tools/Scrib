@@ -3,6 +3,7 @@
 //! of its home cell's unload and the absence of a twin at its reload are the runtime's, not a
 //! stand-in's. The recipe (rings, anchors, levels) is `sf_world_bevy`'s `two_cells` test fixture.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use bevy_mesh::MeshPlugin;
 use bevy_pbr::StandardMaterial;
 use bevy_time::TimePlugin;
 use bevy_transform::components::Transform;
+use sf_action_bevy::ActionBody;
 use sf_character::OutfitKey;
 use sf_character_bevy::{CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Mover, MoverParams};
@@ -326,4 +328,33 @@ fn a_corpse_that_died_across_the_border_lies_in_one_cell_only() {
     assert_eq!(spawned.cell, s.b, "spawned by B's list");
     let at = PARTITION.cell_origin(s.b).offset(spawned.local);
     assert!(at.delta_f32(point).length() < 1e-3, "where it lay: {at:?}");
+}
+
+/// Bodies in their own cell (two walkers, a fighter, a corpse) cost a comparison each: a hundred frames long nothing is
+/// written out for them and [`CrossingStats`] is not written. The first over the border is the one that is.
+#[test]
+fn bodies_in_their_own_cell_are_only_compared() {
+    let mut s = scene();
+    let body = the_body(&mut s);
+    let world = s.app.world_mut();
+    let others: Vec<Entity> = world.query_filtered::<Entity, With<CharacterPlacement>>().iter(world).filter(|e| *e != body).collect();
+    let mover = world.get::<Mover>(others[0]).unwrap().clone();
+    world.entity_mut(others[0]).remove::<Mover>().insert(ActionBody::new(mover.loco, mover.params, mover.frame_origin));
+    let rig = world.spawn((Transform::IDENTITY, ChildOf(others[1]))).id();
+    world.entity_mut(others[1]).insert((Dead, dressed(rig)));
+    let seen = |s: &Scene| {
+        let stats = s.app.world().resource_ref::<CrossingStats>();
+        (stats.worked_out.load(Ordering::Relaxed), stats.last_changed())
+    };
+    s.app.update();
+    let before = seen(&s);
+    for _ in 0..100 {
+        s.app.update();
+    }
+    assert_eq!(seen(&s), before, "worked out or written with everybody at home");
+
+    s.app.world_mut().get_mut::<Mover>(body).unwrap().loco.position = at_x(OVER_X);
+    s.app.update();
+    assert_eq!(seen(&s).0, before.0 + 1, "the one over the border, once");
+    assert_eq!(ancestor_cell(&mut s, body), Some(s.b));
 }

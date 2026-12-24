@@ -301,6 +301,39 @@ fn session_math_stage_unstage_cap_merge_and_haggle_margin() {
     assert_eq!((t.merchant_offer, t.balance, t.haggled), (0, 0, false));
 }
 
+/// Prices that moved for another reason than the lines reach every staged line; the player's margin and the deal's sign stay.
+#[test]
+fn a_staged_deal_is_quoted_again_and_keeps_the_haggled_margin() {
+    let (w, s) = world();
+    let mut r = rules();
+    let (c, cfg) = (ctx(P1), config());
+    let (p, m) = (Holder::Player(P1), Holder::Actor(MERCHANT));
+    let mut t = session(P1);
+    {
+        let env = TradeEnv { ctx: &c, rules: &r, holdings: &w, config: &cfg };
+        assert!(!t.requote_all(&env), "nothing staged");
+        t.stage(&env, Side::Sell, p, s.sword, 1).expect("stage");
+        t.stage(&env, Side::Sell, p, s.potion, 2).expect("stage");
+        t.stage(&env, Side::Buy, m, s.gem, 1).expect("stage");
+        assert_eq!((t.merchant_offer, t.balance), (60 - 50, 10));
+        let before = t.clone();
+        assert!(!t.requote_all(&env), "the same prices");
+        assert_eq!(t, before);
+    }
+    r.sell_permille.insert(P1, 800);
+    let env = TradeEnv { ctx: &c, rules: &r, holdings: &w, config: &cfg };
+    assert!(t.requote_all(&env));
+    assert_eq!(t.lines.iter().map(|l| l.price).collect::<Vec<_>>(), [80, 16, 50]);
+    assert_eq!((t.merchant_offer, t.balance, t.haggled), (46, 46, false), "an offer not haggled follows");
+    // Ten more than offered, then worse prices: still ten more.
+    t.set_balance(&cfg, 56).expect("haggle");
+    r.sell_permille.insert(P1, 600);
+    let env = TradeEnv { ctx: &c, rules: &r, holdings: &w, config: &cfg };
+    assert!(t.requote_all(&env));
+    assert_eq!((t.merchant_offer, t.balance, t.haggled), (72 - 50, 32, true));
+    assert_eq!(t.lines.len(), 3, "nothing left the deal");
+}
+
 // ---------------------------------------------------------------- accept order
 
 #[test]
