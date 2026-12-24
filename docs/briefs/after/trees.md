@@ -20,6 +20,9 @@ Not in it:
 - Seen on the way, not touched: the statics' far pictures (`capture`) mix the empty texels' normal (0, 0, 0) into their mips, which pulls far normals towards (-1, -1, -1). `capture_lit` weights by coverage;
   the bake of `lod.impostor` could do the same (its version goes up).
 
+Checked: clippy on `sf_lod`, `sf_bigworld`, `sf_bigworld_bevy`, `mw_assets`, `mw_exterior_bevy`; the named tests of all but `sf_bigworld` (none of its own changed);
+all six GPU tests on a software device. **Next: the shade of row 2 (first point), then row 3.**
+
 **Row 3:** the card already comes in dithered under the mesh (`canopy_fade_in_level`, `bigworld.fade_band`); the mesh goes away at once. The slot's tag is free on mesh batches (always 0).
 **Row 4:** near trees have no wind. The shared wind is `sf_wind`; the cloth lane adds shelter to it on `claude/lane-gaps`. The spec for trees: `weather/wind.md`, "Consumers" and "Bake-time wind data".
 **Row 5:** not looked at.
