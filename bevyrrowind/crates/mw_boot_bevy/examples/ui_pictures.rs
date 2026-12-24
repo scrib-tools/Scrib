@@ -361,7 +361,11 @@ impl Stage {
             .into_iter()
             .filter_map(|e| {
                 let (at, node, layout) = (world.get::<UiGlobalTransform>(e)?, world.get::<ComputedNode>(e)?, world.get::<TextLayoutInfo>(e)?);
-                let rect = Rect::from_center_size(at.translation, node.size().min(layout.size));
+                let mut rect = Rect::from_center_size(at.translation, node.size().min(layout.size));
+                if let Some(seen) = world.get::<CalculatedClip>(e) {
+                    // What a list has scrolled away lies over nothing.
+                    rect = rect.intersect(seen.clip);
+                }
                 let words = &world.get::<Text>(e)?.0;
                 (!words.trim().is_empty()).then(|| (rect, words.chars().take(40).collect()))
             })
