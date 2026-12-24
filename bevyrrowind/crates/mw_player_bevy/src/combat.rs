@@ -220,7 +220,10 @@ impl ClipSource {
 #[allow(clippy::struct_excessive_bools)] // independent switches, one tunable each
 pub struct CombatTuning {
     pub source: ClipSource,
+    /// Shake, kick, cues and rumble of a landed hit ([`sf_combat::feel::ENABLED`]); its numbers are [`Self::feel`].
     pub hit_feel: bool,
+    /// The hit feel table's built-in values (`combat.feel.*`), under its rows.
+    pub feel: sf_combat::FeelTuning,
     pub windows: mw_combat::windows::WindowParams,
     pub accent: mw_combat::accent::AccentParams,
     /// Morrowind poise (C3a-mw): pool formula and the framework's poise numbers.
@@ -259,6 +262,7 @@ impl Default for CombatTuning {
         Self {
             source: ClipSource::default(),
             hit_feel: sf_combat_bevy::HitFeelSettings::default().enabled,
+            feel: sf_combat::FeelTuning::default(),
             windows: mw_combat::windows::WindowParams::default(),
             accent: mw_combat::accent::AccentParams::default(),
             poise: mw_combat::poise::PoiseParams::default(),
@@ -299,6 +303,7 @@ impl CombatTuning {
     /// [`Self::windows`] and [`Self::accent`] from `read` (the tunables store's live values).
     pub fn read_tunables(&mut self, read: impl Fn(&mw_combat::sf_tunables::Def<f32>) -> f32) {
         self.windows = mw_combat::windows::WindowParams::from_values(&read);
+        self.feel = sf_combat::FeelTuning::from_values(&read);
         self.accent = mw_combat::accent::AccentParams::from_values(&read);
         self.poise = mw_combat::poise::PoiseParams::from_values(&read);
         self.knockdown_impulse_per_mv = read(&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV);
@@ -399,6 +404,7 @@ pub fn read_tunables(
         to.soft.window = read(&sf_combat::aim::WINDOW_S);
         lock.set_if_neq(to);
     }
+    next.hit_feel = switch(&sf_combat::feel::ENABLED);
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
     next.ranged = switch(&mw_combat::ranged::ENABLED);
@@ -465,7 +471,7 @@ pub fn retune_sheet(
     *player = next;
 }
 
-/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings`, its accent params into the avatar
+/// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings` and its numbers into the hit feel table, its accent params into the avatar
 /// slots (the accents read them each tick) and its poise numbers into the movesets (`crate::poise`).
 #[allow(clippy::needless_pass_by_value)]
 pub fn follow_tuning(
@@ -480,10 +486,13 @@ pub fn follow_tuning(
     {
         tiers.0 = tuning.load_tiers;
     }
-    if let Some(mut data) = data
-        && data.movesets.poise != tuning.poise.tuning()
-    {
-        data.movesets.poise = tuning.poise.tuning();
+    if let Some(mut data) = data {
+        if data.movesets.poise != tuning.poise.tuning() {
+            data.movesets.poise = tuning.poise.tuning();
+        }
+        if data.movesets.feel.tuning != tuning.feel {
+            data.movesets.feel.tuning = tuning.feel;
+        }
     }
     if feel.enabled != tuning.hit_feel {
         feel.enabled = tuning.hit_feel;

@@ -136,12 +136,6 @@ pub fn add(app: &mut App) {
         (if k.armed { "next hit on you is lethal" } else { "lethal hit off" }).to_owned()
     })
     .kit_value("lethal", |w| Some(KitValue::Bool(w.resource::<LethalNextHit>().armed)))
-    .kit_action("hit_feel", |w, v| {
-        let mut t = w.resource_mut::<CombatTuning>();
-        t.hit_feel = flag(v, t.hit_feel);
-        format!("hit feel set: {}", on_off(t.hit_feel))
-    })
-    .kit_value("hit_feel", |w| Some(KitValue::Bool(w.resource::<CombatTuning>().hit_feel)))
     .kit_action("clips", |w, v| {
         let mut t = w.resource_mut::<CombatTuning>();
         t.source = pick(v, t.source, ClipSource::Retimed, ClipSource::next, CLIP_SOURCES.len());
@@ -360,7 +354,9 @@ mod tests {
         assert_eq!(row(&mut app, "clips"), "clips set: Morrowind raw");
         assert_eq!(app.world().resource::<CombatTuning>().source, ClipSource::Raw);
         assert_eq!(press(app.world_mut(), "clips", Some(KitValue::Index(0))), Ok("clips set: Morrowind retimed".to_owned()));
-        assert_eq!(row(&mut app, "hit_feel"), "hit feel set: OFF");
+        row(&mut app, "hit_feel");
+        assert_eq!(shows(&app, "hit_feel"), "OFF");
+        app.update();
         assert!(!app.world().resource::<CombatTuning>().hit_feel);
         app.world_mut().resource_mut::<PlayerView>().first_person = true;
         assert_eq!(shows(&app, "view"), "first person");
