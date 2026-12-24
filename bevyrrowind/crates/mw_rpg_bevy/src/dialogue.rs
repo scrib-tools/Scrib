@@ -53,8 +53,10 @@ use sf_ui_bevy::{
     MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, UiRegistryRes,
     UiTextPlugin,
 };
+#[cfg(test)]
+use sf_ui_screens::DialogueRequestEvent;
 use sf_ui_screens::{
-    DialogueRequestEvent, JournalSeenChanged, JournalSource,
+    JournalSeenChanged, JournalSource,
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
     talk_host::{Conversation, DIALOGUE_SCREEN, OpenTalk, TalkEnd, TalkWindow},
 };
