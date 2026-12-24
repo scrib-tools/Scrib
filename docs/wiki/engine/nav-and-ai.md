@@ -18,7 +18,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
   stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
-  With `ai.nav.bake.start_first` (off) the bake makes the tiles near the start places (`mw.start_place`, `base/records/start.ron`)
+  With `ai.nav.bake.start_first` (off) the bake makes the tiles near the start places (`mw.start_place`, `base/records/start.ron`; New Game takes the last whose place is there)
   and lists those still valid, then the game may start and the rest follows: `sf_nav_bake/src/area.rs`, `mw_bake/src/nav/first.rs`.
   One tile costs about 3 ms over deep water, 4 on land and 9.5 in a town on one thread (made-up ground, cloud machine), the grid
   stages most of it, no single one over a third. How closely a tile follows the ground is in the agent's record

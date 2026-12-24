@@ -84,6 +84,15 @@ fn a_mod_moves_the_start_or_brings_its_own() {
 }
 
 #[test]
+fn a_mods_start_that_is_not_there_leaves_the_one_before_it_and_is_named() {
+    let bad = r#"[define(kind: "mw.start_place", id: "a_mods", value: (at: Cell(name: "Nowhere", pos: (0.0, 0.0, 0.0)), new_game: true))]"#;
+    let starts = places(&db(&[&door_out("Office", "front"), bad]));
+    assert_eq!(starts.new_game().unwrap().id.as_str(), "here");
+    let [(id, why)] = &starts.passed_over().collect::<Vec<_>>()[..] else { panic!("{:?}", starts.refused) };
+    assert!(id.as_str() == "a_mods" && why.contains("Nowhere"), "{id} {why}");
+}
+
+#[test]
 fn a_place_that_is_not_there_is_an_error_that_names_it() {
     for (layer, says) in [(door_out("Nowhere", "front"), "Nowhere"), (door_out("Attic", "front"), "Attic")] {
         let starts = places(&db(&[&layer]));
