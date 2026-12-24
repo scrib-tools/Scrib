@@ -12,7 +12,7 @@ use bevy_ecs::prelude::*;
 use bevy_input_focus::{InputFocus, InputFocusVisible};
 use bevy_text::{EditableText, FontSize, LineBreak, TextColor, TextFont, TextLayout};
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, InteractionDisabled};
+use bevy_ui::{ComputedNode, InteractionDisabled, LayoutConfig};
 use bevy_ui_widgets::{Button, ScrollIntoView, Slider, SliderOrientation, SliderRange, SliderStep, SliderThumb, SliderValue, TextInput, TrackClick};
 use sf_ui_bevy::{UiFocusable, UiPart};
 use sf_ui_css::UiClass;
@@ -156,6 +156,13 @@ pub const WINDOW_MAX_HEIGHT: Val = Val::Vh(94.0); // tunables: const (layout)
 /// [`label`] takes it next to its bundle.
 pub fn breaks_words() -> TextLayout {
     TextLayout::linebreak(LineBreak::WordOrCharacter)
+}
+
+/// [`breaks_words`] for a running text that fills a part of a shared width. Layout measures a text at its exact width, but Bevy
+/// breaks it again at the width in whole pixels: up to a pixel less, so perhaps a line more than the node has room for. Without
+/// rounding both are the same. For a text at a whole place in its parent, or its letters blur.
+pub(crate) fn breaks_as_measured() -> (TextLayout, LayoutConfig) {
+    (breaks_words(), LayoutConfig { use_rounding: false })
 }
 
 /// A text part in another colour than the default.

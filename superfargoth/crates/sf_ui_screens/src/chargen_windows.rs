@@ -36,7 +36,7 @@ use crate::chargen_figure::{ChargenTurnPace, ChargenFigureParts, StepperParts, s
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    ScreenColors, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, breaks_words, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role,
+    ScreenColors, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, breaks_as_measured, breaks_words, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role,
     scroll_box, set_label, text_field, text_px,
 };
 use crate::{is_target, on_target, screen_of};
@@ -596,7 +596,7 @@ fn text_box(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Ent
     let node = Node { min_width: Val::Px(0.0), flex_grow: 2.0, ..scroll_box() };
     let holder = commands.spawn((part_as("sf-chargen-detail", role::BOX), node, ScrollArea, ChildOf(body))).id();
     let text = commands.spawn((label("sf-chargen-text", "", colors), ChildOf(holder))).id();
-    commands.entity(text).insert(breaks_words());
+    commands.entity(text).insert(breaks_as_measured());
     text
 }
 
@@ -617,7 +617,7 @@ fn stack(commands: &mut Commands, model: &ChargenWindowsModel, body: Entity, col
     let stack = commands.spawn((part("sf-chargen-stack"), node, ScrollArea, ChildOf(body))).id();
     let detail = (!model.detail.is_empty()).then(|| {
         let text = commands.spawn((label("sf-chargen-text", "", colors), ChildOf(stack))).id();
-        commands.entity(text).insert((Node { flex_shrink: 0.0, ..Node::default() }, breaks_words()));
+        commands.entity(text).insert((Node { flex_shrink: 0.0, ..Node::default() }, breaks_as_measured()));
         text
     });
     let columns = commands.spawn((part("sf-chargen-columns"), Node { column_gap: Val::Px(16.0), flex_shrink: 0.0, ..Node::default() })).id();
@@ -706,7 +706,7 @@ fn build(commands: &mut Commands, screen: &ChargenWindowsScreen, parts: &mut Cha
                 let node = Node { min_width: Val::Px(0.0), ..scroll_box() };
                 let lines = commands.spawn((part("sf-chargen-lines"), node, ScrollArea, ChildOf(holder))).id();
                 let text = commands.spawn((label("sf-chargen-text", "", colors), ChildOf(lines))).id();
-                commands.entity(text).insert(breaks_words());
+                commands.entity(text).insert(breaks_as_measured());
                 Shown::Lines(text)
             }
             ChargenWindowPart::Links(links) => {
