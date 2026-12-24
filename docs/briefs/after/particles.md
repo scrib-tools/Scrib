@@ -1,7 +1,7 @@
 # After particles: rain, smoke and fire on the GPU system
 
 State: **row 1 built, off** (`mw.particles.gpu`); **row 4 begun**: the scene has torches, a chimney and a fire, no rain and no modern fire yet. Rows 2 and 3
-not begun. CI never ran on this branch; nobody has seen it; no milliseconds.
+not begun. CI and `cargo hakari` never ran on this branch; nobody has seen it; no milliseconds.
 
 ## Works
 - `StandingFx` (`sf_fx`, `sf_fx_bevy/src/standing.rs`): burns at its entity, rests far away, unseen or over budget; up to 16 equal emitters

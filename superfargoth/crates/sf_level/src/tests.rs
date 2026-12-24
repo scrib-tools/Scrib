@@ -464,7 +464,7 @@ fn effect_stands_are_apart_and_every_row_shows_over_the_one_before() {
 
 #[test]
 fn standing_effects_have_their_places() {
-    let with = |of: &str| Level::parse(&format!("(name: \"l\", cameras: [(name: \"c\", eye: (0, 2, 5), target: (0, 0, 0))], standing: [(effect: \"fire\", at: (1, 2, 3){of})])"));
+    let with = |of: &str| Level::parse(&format!("(name: \"l\", cameras: [(name: \"c\", eye: (0, 2, 5), target: (0, 0, 0))], objects: [(shape: Ground(size: (4, 4)))], standing: [(effect: \"fire\", at: (1, 2, 3){of})])"));
     let one = &with("").unwrap().standing[0];
     assert_eq!((one.places().collect::<Vec<_>>(), one.size, one.as_model, one.lamp_m), (vec![Vec3::new(1.0, 2.0, 3.0)], 1.0, false, 0.0));
     let field = &with(", copies: (2, 2), apart: 3").unwrap().standing[0];
