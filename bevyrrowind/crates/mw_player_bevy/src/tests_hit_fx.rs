@@ -169,7 +169,7 @@ fn guard_uses_its_material() {
 }
 
 /// `npc`'s drawn body carries `items`, nothing was given: what dressing a record with its own loadout leaves on it.
-fn carries(app: &mut App, npc: Entity, items: &[&str]) {
+pub(crate) fn carries(app: &mut App, npc: Entity, items: &[&str]) {
     use sf_character::{Hand, HeldItem};
     let item = |id: &&str| HeldItem { item: RecordId::new(id), model: sf_vfs::VfsPath::new("a.nif").unwrap(), hand: Hand::Main, drawn: None, sheathed: None, light: None };
     let props = items.iter().map(|i| sf_character_bevy::HeldProp::bare(item(i), Entity::PLACEHOLDER)).collect();

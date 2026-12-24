@@ -1796,6 +1796,8 @@ mod tests_combat;
 #[cfg(test)]
 mod tests_hit_fx;
 #[cfg(test)]
+mod tests_guarded;
+#[cfg(test)]
 mod tests_surface_fx;
 #[cfg(test)]
 mod tests_npc;
