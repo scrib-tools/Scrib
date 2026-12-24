@@ -24,6 +24,7 @@
 //! - **Pages** ([`page`]): any screen on a flat rectangle in the world, with the mouse on it.
 //! - **Settings** ([`settings`]): [`SettingChanged`] for every effective store change, and
 //!   `Machine` settings in a per-machine file ([`load_machine_settings`]).
+//! - **Tunable rows** ([`tunable_rows`]): a `ui.setting` row named after a tunable sets it.
 //! - **Profile** ([`profile`]): [`insert_from_profile`] builds registry, settings, strings and
 //!   bindings from an `sf_mods` profile; changes are saved back when the player leaves the menus.
 //!
@@ -57,6 +58,7 @@ pub mod scroll;
 pub mod settings;
 pub mod text_measure;
 pub mod text_size;
+pub mod tunable_rows;
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +78,8 @@ mod tests_settings;
 mod tests_text;
 #[cfg(test)]
 mod tests_text_size;
+#[cfg(test)]
+mod tests_tunable_rows;
 
 use bevy_app::{App, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -129,6 +133,7 @@ pub use bevy_window::FileDragAndDrop;
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use interface_size::InterfaceLimits;
 pub use text_size::UiTextSizeSystems;
+pub use tunable_rows::{IgnoreKeptOptions, TunableRowsPlugin, keep_tunable_rows};
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
     RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,

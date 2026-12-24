@@ -3,14 +3,18 @@
 use std::time::Duration;
 
 mod attack;
+mod bench;
 mod controls;
 mod death;
 mod door;
 mod fight;
+mod foreign;
 mod guide;
+mod host;
 mod items;
 mod job;
 mod menu;
+mod options;
 mod playtest;
 mod save;
 mod search;
@@ -61,7 +65,7 @@ impl Run {
     /// As [`Self::built`], with the number the program starts with.
     fn numbered(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App), seed: u64) -> Self {
         let mut app = App::new();
-        let styles = content.styles();
+        let (styles, window) = (content.styles(), content.window());
         let mut game = SamplePlugin::new(content).expect("the files are sound").seeded(seed);
         if let Some(folder) = folder {
             game = game.saving_in(folder);
@@ -69,8 +73,8 @@ impl Run {
         if menu {
             game = game.with_menu();
         }
-        app.add_plugins((styles, MinimalPlugins, TransformPlugin, InputPlugin))
-            .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
+        app.add_plugins((styles, MinimalPlugins, InputPlugin))
+            .add_plugins((AssetPlugin::default(), window, ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
             .add_plugins((game, HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
         more(&mut app);

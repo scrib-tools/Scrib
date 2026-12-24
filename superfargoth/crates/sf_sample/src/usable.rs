@@ -18,7 +18,7 @@ use sf_interaction_bevy::{
 };
 use sf_death_bevy::Dead;
 use sf_level::{Level, Shape};
-use sf_physics::{BodyId, Layer};
+use sf_physics::{BodyId, Layer, PhysicsWorld};
 use sf_physics_bevy::Physics;
 use sf_player_bevy::{InteractButtons, InteractLatch, InteractListOpen};
 use sf_records::RecordId;
@@ -45,6 +45,8 @@ pub(crate) struct Usable {
     min: Vec3,
     max: Vec3,
     pub body: Option<BodyId>,
+    /// A prop, whose body moves: how far the body's middle is above its foot.
+    lift: Option<f32>,
     /// The item it is, if it is one.
     pub item: Option<RecordId>,
     /// What the prompt calls it: a key of `l10n/`, or the words themselves.
@@ -55,7 +57,13 @@ impl Usable {
     pub fn new(object: Option<usize>, placement: PlacementId, frame: Frame, shape: &Shape) -> Self {
         let vertices = shape.mesh().positions;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
-        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, item: None, name: None }
+        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, lift: None, item: None, name: None }
+    }
+
+    /// Where it is now.
+    fn place(&self, world: Option<&PhysicsWorld>) -> Frame {
+        let body = || Some((world?.pose(self.body?)?, self.lift?));
+        body().map_or(self.frame, |(pose, lift)| Frame { translation: WorldPos::ORIGIN.delta_f32(pose.pos) - pose.rotation * (Vec3::Y * lift), rotation: pose.rotation })
     }
 }
 
@@ -68,9 +76,10 @@ impl Usables {
         Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), p)| Usable::new(Some(i), p.placement, p.object, &object.shape)).collect())
     }
 
-    pub fn set_body(&mut self, object: usize, body: BodyId) {
+    /// `lift`: of a prop ([`Usable`]).
+    pub fn set_body(&mut self, object: usize, body: BodyId, lift: Option<f32>) {
         if let Some(u) = self.0.iter_mut().find(|u| u.object == Some(object)) {
-            u.body = Some(body);
+            (u.body, u.lift) = (Some(body), lift);
         }
     }
 }
@@ -163,8 +172,8 @@ fn aim(
         };
         let input = GestureInput { use_btn, ..keys_now };
         let faced = usables.0.iter().filter_map(|u| {
-            // A door is where its leaf is.
-            let place = doors.get(u.placement).map_or(u.frame, Door::leaf);
+            // A door is where its leaf is, a prop where it was pushed.
+            let place = doors.get(u.placement).map_or_else(|| u.place(world), Door::leaf);
             by_facing(&who, &place, u.min, u.max).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s))
         });
         candidates.write(FocusCandidates {

@@ -24,3 +24,8 @@ next = { kbm = ["key:ArrowDown"], gamepad = ["pad:DPadDown"] }
 previous = { kbm = ["key:ArrowUp"], gamepad = ["pad:DPadUp"] }
 back = { kbm = ["key:Escape"], gamepad = ["pad:East"] }
 point = { kbm = ["mouse_motion"], gamepad = ["stick:Right"] }
+
+# The engine's own keys, for its windows (names: superfargoth/crates/sf_ui_bevy/src/actions.rs `UiAction`). There is no map here,
+# so its key is free.
+[ui]
+open_map = { kbm = [], gamepad = [] }

@@ -9,11 +9,11 @@ use sf_camera::LookSpeed;
 use sf_camera_bevy::{CameraAction, LookInput};
 use sf_player_bevy::{InteractKeys, ListControl, MoveInputs, Rebind, RebindInteract, add_interact_controls, spawn_camera_controls, spawn_interact_controls, spawn_player_controls};
 use sf_ui::{ActionDef, ActionRef, Keymap};
-use sf_ui_bevy::{UiKeymap, bind_action};
+use sf_ui_bevy::{HUD_SCOPE, UiKeymap};
 
 use crate::{Feel, Player};
 
-const CONTEXT: &str = "gameplay";
+pub(crate) const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
 const BUTTONS: [&str; 14] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, SECOND, ITEMS, ATTACK, QUICKSAVE, QUICKLOAD];
 const STICKS: [&str; 2] = ["move", "look"];
@@ -52,7 +52,7 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     spawn_interact_controls(commands, keymap, &interact_keys());
 }
 
-/// The engine's keymap with the sample's actions as `tables` bind them.
+/// The engine's keymap with the sample's actions as `tables` bind them, which are the defaults a reset brings back.
 ///
 /// # Errors
 /// An action the sample doesn't know, or an input name that isn't one.
@@ -68,12 +68,13 @@ pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<UiKeymap,
         }
     }
     let issues = keymap.load_tables(tables);
-    if issues.is_empty() { Ok(UiKeymap(keymap)) } else { Err(format!("controls.toml: {issues:?}")) }
-}
-
-/// What a named action of the sample is bound to, on the action entity `action`.
-pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, name: &str, action: Entity) {
-    bind_action(commands, &controls.0, &ActionRef::new(CONTEXT, name), action, |_, _| {});
+    if !issues.is_empty() {
+        return Err(format!("controls.toml: {issues:?}"));
+    }
+    // The key that opens the menu is heard in the game too: taking it for something else asks first.
+    keymap.link_scopes(CONTEXT, HUD_SCOPE);
+    keymap.make_defaults();
+    Ok(UiKeymap(keymap))
 }
 
 /// Spawns `body`'s actions with their bindings.

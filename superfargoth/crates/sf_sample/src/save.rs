@@ -3,7 +3,7 @@
 //! player and every creature get a fresh body, as after a death.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
@@ -20,13 +20,14 @@ use sf_save_bevy::{
     Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, capture_baseline, read, sections,
 };
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, Toasts, UI_CONTEXT_PRIORITY, UiKeymap, UiLocalizer};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{DeathScreenEvent, DialogueRequestEvent, SheetRowChosen};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 
 use crate::fight::{self, Placed, Returned};
 use crate::items::Belongings;
+use crate::options::{GameKeys, Spare};
 use crate::player::{self, Entrance};
 use crate::search::Searched;
 use crate::talk::{Story, StorySave};
@@ -57,7 +58,7 @@ struct State {
 }
 
 /// The keys that work whether a screen is open or not.
-#[derive(Component)]
+#[derive(Component, Default)]
 struct SaveKeys;
 
 #[derive(InputAction)]
@@ -68,12 +69,15 @@ struct QuickSave;
 #[action_output(bool)]
 struct QuickLoad;
 
-/// Saves of `level` go below `root`; one of another level is not this game's. A mod's `game` has a folder of its own there.
+/// Where a game keeps its files below `root`: a mod's `game` has a folder of its own there.
+pub(crate) fn place(root: &Path, game: Option<&ModId>) -> PathBuf {
+    game.map_or_else(|| root.to_owned(), |id| root.join("mods").join(id.as_str()))
+}
+
+/// Saves of `level` go below `root`; one of another level is not this game's.
 pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &str) {
-    let (root, content_id) = match game {
-        Some(id) => (root.join("mods").join(id.as_str()), format!("sf_sample/{id}/{level}")),
-        None => (root, format!("sf_sample/{level}")),
-    };
+    let root = place(&root, game);
+    let content_id = game.map_or_else(|| format!("sf_sample/{level}"), |id| format!("sf_sample/{id}/{level}"));
     app.add_plugins(SfSavePlugin { config: SaveConfig { root, ..default() } })
         .insert_resource(SaveIdentity { content_id, ..default() })
         // Only what the player asks for.
@@ -110,7 +114,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
         )
         .on_load_reset(reset)
         .add_input_context::<SaveKeys>()
-        .add_systems(Startup, bind)
+        .add_systems(PostUpdate, bind)
         // What a new game brings back (`menu.rs`).
         .add_systems(PostStartup, capture_baseline)
         .add_systems(Update, (keys, tell).chain());
@@ -164,13 +168,12 @@ fn forget<M: Message>(world: &mut World) {
     }
 }
 
-fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
-    let context = commands.spawn((SaveKeys, ContextPriority::<SaveKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
-    let save = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickSave>::new())).id();
-    let load = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickLoad>::new())).id();
-    for (action, name) in [(save, controls::QUICKSAVE), (load, controls::QUICKLOAD)] {
-        controls::bind(&mut commands, &keys, name, action);
-    }
+/// They work over a window too, with the keys it leaves.
+fn bind(mut keys: GameKeys<SaveKeys>) {
+    keys.bind(|_| Some(Spare::OfItsKeys), |commands, context| {
+        let of = ActionOf::<SaveKeys>::new(context);
+        [(commands.spawn((of.clone(), Action::<QuickSave>::new())).id(), controls::QUICKSAVE), (commands.spawn((of, Action::<QuickLoad>::new())).id(), controls::QUICKLOAD)]
+    });
 }
 
 fn keys(

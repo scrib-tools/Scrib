@@ -29,11 +29,11 @@ impl Run {
         run
     }
 
-    fn phase(&self) -> AppPhase {
+    pub(super) fn phase(&self) -> AppPhase {
         *self.app.world().resource::<State<AppPhase>>().get()
     }
 
-    fn open(&self, screen: &str) -> bool {
+    pub(super) fn open(&self, screen: &str) -> bool {
         self.app.world().resource::<ScreenStackRes>().0.is_open(screen)
     }
 
@@ -43,7 +43,7 @@ impl Run {
         world.query::<&MainMenuScreen>().single(world).expect("one main menu").model.ids()
     }
 
-    fn taps(&mut self, keys: &[KeyCode]) {
+    pub(super) fn taps(&mut self, keys: &[KeyCode]) {
         for key in keys {
             self.tap(*key);
         }
@@ -60,7 +60,7 @@ impl Run {
     }
 
     fn leave_to_menu(&mut self) {
-        self.leave_by(3);
+        self.leave_by(4);
         assert_eq!(self.phase(), AppPhase::Frontend);
         assert!(self.open("main_menu") && !self.open("pause") && !self.open("hud"));
     }
@@ -87,7 +87,7 @@ impl Run {
 fn behind_the_first_menu_nothing_acts_and_new_game_starts() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut run = Run::at_menu(folder.path(), at_the_brute(3.0));
-    assert_eq!((run.phase(), run.entries()), (AppPhase::Frontend, vec!["new".to_owned(), "quit".to_owned()]));
+    assert_eq!((run.phase(), run.entries()), (AppPhase::Frontend, vec!["new".to_owned(), "options".to_owned(), "quit".to_owned()]));
     let before = run.game();
     run.taps(&[KeyCode::KeyW, KeyCode::KeyE, KeyCode::KeyI, KeyCode::Space, KeyCode::Escape]);
     run.mouse(true);
@@ -131,7 +131,7 @@ fn a_new_game_has_nothing_of_the_old_one_and_leaves_its_saves_alone() {
     assert_eq!(run.told(KeyCode::F5), "Saved");
 
     run.leave_to_menu();
-    assert_eq!(run.entries(), ["continue", "new", "load", "quit"]);
+    assert_eq!(run.entries(), ["continue", "new", "load", "options", "quit"]);
     let old: Vec<_> = files(folder.path()).into_iter().map(|p| (std::fs::read(&p).expect("it is read"), p)).collect();
     assert_eq!(old.len(), 2, "the quicksave and the one made on leaving");
     run.taps(&[KeyCode::ArrowDown, KeyCode::Enter]);
@@ -190,7 +190,7 @@ fn escape_closes_the_open_window_first_and_the_pad_pauses_too() {
     let world = run.app.world_mut();
     assert_eq!(world.query::<&SheetScreen>().iter(world).count(), 0, "no list over the pause");
     // Without a folder there are no saves, and no main menu.
-    assert_eq!(world.query::<&PauseMenuScreen>().single(world).expect("one").model.entries.len(), 2);
+    assert_eq!(world.query::<&PauseMenuScreen>().single(world).expect("one").model.entries.len(), 3);
     run.tap(KeyCode::Escape);
     assert!(!run.menu_open() && run.walks());
 
@@ -224,7 +224,7 @@ fn a_save_from_the_pause_is_in_the_list_and_quit_saves_first() {
     assert!(run.feet().distance(feet) < 0.1 && !run.menu_open() && run.walks());
 
     assert!(run.app.should_exit().is_none());
-    run.leave_by(4);
+    run.leave_by(5);
     assert_eq!(run.app.should_exit(), Some(AppExit::Success));
     assert_eq!(files(folder.path()).len(), 3);
 }
@@ -237,7 +237,7 @@ fn a_damaged_save_is_no_continue_but_can_be_deleted() {
     let kept = files(folder.path());
     std::fs::write(&kept[0], b"not a save").expect("it is written");
     let mut run = Run::at_menu(folder.path(), yard(&[]));
-    assert_eq!(run.entries(), ["new", "load", "quit"]);
+    assert_eq!(run.entries(), ["new", "load", "options", "quit"]);
     run.taps(&[KeyCode::ArrowDown, KeyCode::Enter]);
     assert!(run.open("saveload"));
     assert_eq!(run.told(KeyCode::Enter), "This save cannot be loaded");
@@ -246,7 +246,7 @@ fn a_damaged_save_is_no_continue_but_can_be_deleted() {
     assert!(files(folder.path()).is_empty());
     run.tap(KeyCode::Escape);
     assert!(!run.open("saveload") && run.phase() == AppPhase::Frontend);
-    assert_eq!(run.entries(), ["new", "quit"]);
+    assert_eq!(run.entries(), ["new", "options", "quit"]);
 }
 
 /// The same save, continued in two runs, does not decide what the game begun after it finds.
