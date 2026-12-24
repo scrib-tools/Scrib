@@ -715,6 +715,7 @@ pub(crate) fn start_particles(
     nodes: Query<&NifNode>,
     animations: Res<Assets<NifAnimation>>,
     (standard, assets): (Res<Assets<StandardMaterial>>, Res<AssetServer>),
+    mut gpu: crate::gpu_particles::Gpu,
     (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>),
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
@@ -744,6 +745,12 @@ pub(crate) fn start_particles(
             };
             if (!system.auto_play && !actor) || system.max_particles == 0 {
                 continue; // driven by gameplay (spell effects): not yet
+            }
+            // Who asks it when to emit, or from where, needs the CPU's.
+            let hosted = gate.is_some_and(|g| g.emits(index).is_some()) || live.is_some_and(|l| l.systems.iter().any(|s| s.system == index));
+            if !hosted && let Some(burns) = gpu.emitter((&emitter.animation, animation), index, range.map(|r| r.0), &standard) {
+                commands.spawn((burns, Transform::IDENTITY, Visibility::Inherited, ChildOf(entity)));
+                continue;
             }
             let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, (&standard, &assets), (&fog, &medium), &mut materials))
             else {

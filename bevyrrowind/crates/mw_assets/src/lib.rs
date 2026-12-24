@@ -17,6 +17,7 @@ pub mod animation;
 pub mod billboard;
 pub mod cooked;
 pub mod emitters;
+pub mod gpu_particles;
 pub mod lights;
 pub mod map_ab;
 pub mod particles;
@@ -141,7 +142,7 @@ impl Plugin for MwAssetsPlugin {
                 (
                     animation::animate_materials,
                     (animation::assign_phases, animation::animate_nodes).chain(),
-                    (particles::sync_materials, particles::start_particles, particles::simulate_particles, particles::upload_particles).chain(),
+                    (particles::sync_materials, gpu_particles::switch, gpu_particles::refresh, particles::start_particles, particles::simulate_particles, particles::upload_particles).chain(),
                     lights::mark_lamp_bodies,
                     lights::animate_lights,
                     cooked::spawn_cooked,
@@ -154,6 +155,7 @@ impl Plugin for MwAssetsPlugin {
         // it on from code (tests, A/B tools).
         animation::add_live_gate(app);
         particles::add_tunables(app);
+        gpu_particles::add_tunables(app);
         lights::add_emitter_attach(app);
         emitters::add(app);
         app

@@ -1,0 +1,282 @@
+//! A model's particle emitters on the GPU system (`superfargoth/docs/specs/particles.md`, "Standing"): [`convert`] says one as an
+//! effect of [`sf_fx`], [`StandingFx`] burns it at the particle node. `mw.particles.gpu` picks the path, live; what the effects
+//! cannot say ([`Refusal`]) stays on the CPU ([`crate::particles`]) either way.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bevy::ecs::system::SystemParam;
+use bevy::math::Affine3A;
+use bevy::prelude::*;
+use mw_nif::particles::{EmitFrom, Modifier, ParticleSystem};
+use sf_emitters::Terms;
+use sf_fx::{Blend, EffectDef, EmitterDef, Facing, FxSource, Light, Shape, Spawn, StandingFx, StandingFxRuns};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{Def, Group, Source, Unit, def};
+
+use crate::animation::{NifAnimation, animated_materials};
+use crate::particles::{Flame, ParticleInstance, ParticlesStarted};
+
+/// `mw.particles.gpu`: the models' own emitters (torch flames, chimney smoke, steam) on the GPU particles.
+pub const GPU: Def<bool> = def!(bool "mw.particles.gpu" = false)
+    .help("Particles of the models (flames, smoke, steam) simulated on the graphics card; off: on the processor, as before")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `mw.particles.gpu_distance_m`: an emitter farther from the eye than this is not drawn on that path.
+pub const GPU_DISTANCE: Def<f32> = def!(float "mw.particles.gpu_distance_m" = 200.0)
+    .range(10.0, 2000.0)
+    .unit(Unit::Meters)
+    .help("mw.particles.gpu: how far a placed model's particles are seen")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// [`GPU`] and [`GPU_DISTANCE`], live.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct GpuPath {
+    pub(crate) on: bool,
+    distance_m: f32,
+}
+
+impl Default for GpuPath {
+    fn default() -> Self {
+        Self { on: GPU.default_value(), distance_m: GPU_DISTANCE.default_value() }
+    }
+}
+
+pub(crate) fn add_tunables(app: &mut App) {
+    app.init_resource::<GpuPath>().init_resource::<Effects>();
+    let _ = app.add_tunable(&GPU).bind_resource(|p: &mut GpuPath, v| p.on = v);
+    let _ = app.add_tunable(&GPU_DISTANCE).bind_resource(|p: &mut GpuPath, v| p.distance_m = v);
+}
+
+/// Why an emitter stays on the CPU.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error("it emits in a part of its cycle only")]
+    Window,
+    #[error("it is born along the model's nodes")]
+    Nodes,
+    #[error("its emitter moves inside the model")]
+    Moves,
+    #[error("a point pulls at it")]
+    Spherical,
+    #[error("its material is animated")]
+    Animated,
+    #[error("its picture has no path")]
+    Picture,
+    #[error("it neither blends nor adds")]
+    Mode,
+    #[error("its emitter is mirrored or stretched")]
+    Mirrored,
+    #[error("the effect is refused: {0}")]
+    Effect(String),
+}
+
+/// `system`, drawn with `material` and `picture` (an asset server path), as a standing effect of the entity at its particle node.
+/// `terms`: those of its emitter class, if one takes it.
+///
+/// # Errors
+/// What the effect format has no word for.
+pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Option<String>, terms: Option<Terms>, max_distance_m: f32) -> Result<StandingFx, Refusal> {
+    if !system.emits_throughout() {
+        return Err(Refusal::Window);
+    }
+    if system.emit_from != EmitFrom::Box {
+        return Err(Refusal::Nodes);
+    }
+    if system.animated_emitter {
+        return Err(Refusal::Moves);
+    }
+    let texture = Some(picture.ok_or(Refusal::Picture)?);
+    let blend = match material.alpha_mode {
+        AlphaMode::Add => Blend::Add,
+        // As `particles::particle_base`: whatever does not add blends.
+        AlphaMode::Blend | AlphaMode::Opaque | AlphaMode::Mask(_) => Blend::Blend,
+        _ => return Err(Refusal::Mode),
+    };
+    let (scale, turn, offset) = Affine3A::from_cols_array(&system.emitter_transform.to_cols_array()).to_scale_rotation_translation();
+    if scale.min_element() <= 0.0 || scale.max_element() - scale.min_element() > 1e-3 * scale.max_element() {
+        return Err(Refusal::Mirrored);
+    }
+
+    let light = if material.unlit {
+        Light::Glow { nits: 0.0, on_screen: 1.0 }
+    } else if let Some(t) = terms {
+        // `scale × mix(1, exposure, weight)` of the CPU path's shader.
+        Light::Glow { nits: t.scale * t.weight, on_screen: t.scale * (1.0 - t.weight) }
+    } else if Flame::of(material, None).is_some() {
+        // Without a class it is lit up to its plain picture (`saturated_light`), and it sits in its own lamp's light.
+        Light::Glow { nits: 0.0, on_screen: 1.0 }
+    } else {
+        Light::Lit
+    };
+    let base = material.base_color.to_linear().to_f32_array();
+    let hue = |c: mw_nif::glam::Vec4| std::array::from_fn(|i| c.to_array()[i] * base[i]);
+    let (mut pull, mut color) = (Vec3::ZERO, vec![(0.0, hue(system.initial_color))]);
+    let (mut grow_fade, mut start_deg, mut spin_deg_s) = (None, (0.0, 0.0), 0.0);
+    for modifier in &system.modifiers {
+        match modifier {
+            // Steady in the particle node's space.
+            Modifier::PlanarGravity { acceleration } => pull += turn.inverse() * Vec3::from_array(acceleration.to_array()),
+            Modifier::SphericalGravity { .. } => return Err(Refusal::Spherical),
+            Modifier::GrowFade { grow, fade } => {
+                if grow_fade.replace((grow.max(0.0), fade.max(0.0))).is_some() {
+                    return Err(Refusal::Effect("it grows twice".to_owned()));
+                }
+            }
+            Modifier::Color(curve) => {
+                let keys: Vec<_> = curve.keys().map(|(t, v, ..)| (t, hue(v))).collect();
+                if !keys.is_empty() {
+                    color = keys;
+                }
+            }
+            Modifier::Rotation { speed } => {
+                start_deg = (0.0, 360.0);
+                spin_deg_s += speed.to_degrees();
+            }
+        }
+    }
+    let (grow_s, fade_s) = grow_fade.unwrap_or_default();
+    let spread = |middle: f32, by: f32| (middle - by.abs(), middle + by.abs());
+    let degrees = |(from, to): (f32, f32)| (from.to_degrees(), to.to_degrees());
+    let other = system.lifespan + system.lifespan_variation;
+    let emitter = EmitterDef {
+        spawn: Spawn::Rate(system.birth_rate),
+        shape: Shape::Aimed {
+            half: (Vec3::from_array(system.emitter_box.to_array()) * scale * 0.5).to_array(),
+            tilt_deg: degrees(spread(system.declination, system.declination_variation)),
+            turn_deg: degrees(spread(system.planar_angle, system.planar_angle_variation)),
+        },
+        speed: spread(system.speed, system.speed_variation),
+        life_s: (system.lifespan.min(other), system.lifespan.max(other)),
+        gravity: 0.0,
+        pull: pull.to_array(),
+        drag: 0.0,
+        wind: 0.0,
+        size_m: vec![(0.0, 2.0 * system.initial_size)],
+        grow_s,
+        fade_s,
+        color,
+        start_deg,
+        spin_deg_s,
+        clings: system.local_space,
+        blend,
+        light,
+        facing: Facing::Camera,
+        stretch_s: 0.0,
+        texture,
+        capacity: u32::try_from(system.max_particles).unwrap_or(u32::MAX),
+        inherit_tint: false,
+        inherit_size: true,
+    };
+    let effect = EffectDef { max_distance_m, emitters: vec![emitter] };
+    effect.check().map_err(Refusal::Effect)?;
+    Ok(StandingFx { effect: FxSource::Made(Arc::new(effect)), offset, turn })
+}
+
+/// A child of a particle node that burns one of its systems on the GPU, beside the CPU path's [`ParticleInstance`].
+#[derive(Component)]
+pub(crate) struct GpuEmitter {
+    animation: Handle<NifAnimation>,
+    system: u32,
+    range: Option<f32>,
+}
+
+/// What was made of each system, shared by all copies of a model: animation, system, range.
+#[derive(Resource, Default)]
+pub(crate) struct Effects(HashMap<(AssetId<NifAnimation>, u32, Option<u32>), Result<StandingFx, Refusal>>);
+
+/// What [`crate::particles::start_particles`] asks for the GPU path.
+#[derive(SystemParam)]
+pub(crate) struct Gpu<'w> {
+    path: Res<'w, GpuPath>,
+    runs: Option<Res<'w, StandingFxRuns>>,
+    effects: ResMut<'w, Effects>,
+    server: Res<'w, AssetServer>,
+}
+
+impl Gpu<'_> {
+    /// `system` of `animation` as a child of its particle node, if the switch is on and the effects can say it. Its material is loaded.
+    pub(crate) fn emitter(
+        &mut self,
+        (handle, animation): (&Handle<NifAnimation>, &NifAnimation),
+        system: u32,
+        range: Option<f32>,
+        materials: &Assets<StandardMaterial>,
+    ) -> Option<(GpuEmitter, StandingFx)> {
+        if !self.path.on || self.runs.is_none() {
+            return None;
+        }
+        let key = (handle.id(), system, range.map(f32::to_bits));
+        let distance_m = range.unwrap_or(self.path.distance_m);
+        let made = self.effects.0.entry(key).or_insert_with(|| {
+            let made = make(animation, system, materials, &self.server, distance_m);
+            if let Err(why) = &made {
+                debug!("particles: system {system} of {:?} stays on the CPU: {why}", handle.path());
+            }
+            made
+        });
+        let fx = made.clone().ok()?;
+        Some((GpuEmitter { animation: handle.clone(), system, range }, fx))
+    }
+}
+
+fn make(animation: &NifAnimation, index: u32, materials: &Assets<StandardMaterial>, server: &AssetServer, distance_m: f32) -> Result<StandingFx, Refusal> {
+    let missing = || Refusal::Effect("no such system".to_owned());
+    let system = animation.particles.get(index as usize).ok_or_else(missing)?;
+    if animated_materials(&animation.controllers, animation.materials.len()).get(system.material) == Some(&true) {
+        return Err(Refusal::Animated);
+    }
+    let material = animation.materials.get(system.material).and_then(|m| materials.get(m)).ok_or_else(missing)?;
+    let path = material.base_color_texture.as_ref().and_then(|t| server.get_path(t.id()));
+    let named = path.as_ref().map(|p| p.path().to_string_lossy().into_owned());
+    let terms = Flame::of(material, named).and_then(|f| crate::emitters::class_terms(crate::emitters::SOURCE_FLAME, f.texture.as_deref()));
+    convert(system, material, path.map(|p| p.to_string()), terms, distance_m)
+}
+
+/// The switch was flipped: every emitter starts anew, on the other path.
+pub(crate) fn switch(
+    mut commands: Commands,
+    path: Res<GpuPath>,
+    runs: Option<Res<StandingFxRuns>>,
+    started: Query<(Entity, Option<&Children>), With<ParticlesStarted>>,
+    ours: Query<(), Or<(With<ParticleInstance>, With<GpuEmitter>)>>,
+    mut was: Local<bool>,
+) {
+    let on = path.on && runs.is_some();
+    if std::mem::replace(&mut *was, on) == on {
+        return;
+    }
+    for (node, children) in &started {
+        for &child in children.into_iter().flatten().filter(|c| ours.contains(**c)) {
+            commands.entity(child).try_despawn();
+        }
+        commands.entity(node).try_remove::<ParticlesStarted>();
+    }
+}
+
+/// The emitter classes' terms or the distance changed: what burns takes the new ones.
+pub(crate) fn refresh(
+    mut gpu: Gpu,
+    animations: Res<Assets<NifAnimation>>,
+    materials: Res<Assets<StandardMaterial>>,
+    mut burning: Query<(&GpuEmitter, &mut StandingFx)>,
+    mut seen: Local<Option<(u64, u32)>>,
+) {
+    let now = (crate::emitters::generation(), gpu.path.distance_m.to_bits());
+    if seen.replace(now) == Some(now) {
+        return;
+    }
+    gpu.effects.0.clear();
+    for (emitter, mut fx) in &mut burning {
+        let Some(animation) = animations.get(&emitter.animation) else { continue };
+        if let Some((_, new)) = gpu.emitter((&emitter.animation, animation), emitter.system, emitter.range, &materials) {
+            fx.set_if_neq(new);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "gpu_particles_tests.rs"]
+mod tests;

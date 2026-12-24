@@ -22,7 +22,11 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   made (`Made`, the caller's own switch). The same emitters within `fx.share_m` sit on up to 16 seats of one instance (0: each its own).
   Out of view an instance stands still, past `max_distance_m` or the budget it is given back; whoever comes into view is born
   burning, moved on in closed form (`shaders/init.wgsl`). Entities are read only when they change. Counter: `StandingStats`.
-  **Nothing in the game uses it yet**: the models' own emitters still run on the CPU (`mw_assets/src/particles.rs`).
+- **Models' own emitters** (torch flames, smoke, steam) run on the CPU (`bevyrrowind/crates/mw_assets/src/particles.rs`), or with
+  `mw.particles.gpu` (off; live, both ways) as `StandingFx` under their particle node: `convert`
+  (`bevyrrowind/crates/mw_assets/src/gpu_particles.rs`) says one as an effect, shared by all copies of the model. What it cannot say
+  (`Refusal`: emission windows, births along nodes, a moving emitter, a pull to a point, an animated material, over 8 colour keys) and what
+  an actor's animation steers stays on the CPU either way; the reason is a `debug!` line. Seen up to `mw.particles.gpu_distance_m` (200), an actor's up to its `ParticleRange`.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
@@ -92,6 +96,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - World: Morrowind's statics and terrain are all `default` until the collision bake stores surface names (a new `COLLISION_FORMAT` and a
   re-bake). A chop into the floor puffs too. Loose things show nothing; a fast tip can pass a thin pole.
 - Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).
+- `mw.particles.gpu`: smoke takes no light from lamps (the CPU path does); the cards of one instance are not sorted among themselves.
 - No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

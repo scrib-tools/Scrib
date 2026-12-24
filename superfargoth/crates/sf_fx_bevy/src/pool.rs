@@ -163,7 +163,7 @@ impl Run {
 
 /// The box that holds the particles of `def`, `size` times as large, born between `from` and `to`.
 pub(crate) fn around(def: &EmitterDef, size: f32, wind: Vec3, from: Vec3, to: Vec3) -> Aabb {
-    let streak = if def.facing == Facing::Velocity { def.stretch_s * def.speed.1 * size } else { 0.0 };
+    let streak = if def.facing == Facing::Velocity { def.stretch_s * def.fastest() * size } else { 0.0 };
     // It takes the wind up only as fast as its drag; at most it goes with it all its life.
     let carried = if def.drag > 0.0 { wind * def.life_s.1 } else { Vec3::ZERO };
     let falls = Vec3::new(0.0, -def.falls_m(), 0.0);

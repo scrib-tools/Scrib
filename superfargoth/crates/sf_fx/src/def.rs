@@ -37,7 +37,7 @@ pub struct EmitterDef {
     pub spawn: Spawn,
     #[serde(default)]
     pub shape: Shape,
-    /// Speed at birth, m/s: from, to.
+    /// Speed at birth, m/s: from, to; below 0 the other way.
     #[serde(default)]
     pub speed: (f32, f32),
     /// How long a particle lives, seconds: from, to.
@@ -232,10 +232,8 @@ impl EmitterDef {
         for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s)] {
             at_least_0(name, v);
         }
-        for (name, (from, to)) in [("speed", self.speed), ("life_s", self.life_s)] {
-            at_least_0(name, from);
-            at_least_0(name, to);
-        }
+        at_least_0("life_s", self.life_s.0);
+        at_least_0("life_s", self.life_s.1);
         match self.shape {
             Shape::Point => {}
             Shape::Sphere { radius } | Shape::Disc { radius } => at_least_0("shape radius", radius),
@@ -267,6 +265,7 @@ impl EmitterDef {
             }
         };
         a_number("gravity", &[self.gravity]);
+        a_number("speed", &[self.speed.0, self.speed.1]);
         a_number("pull", &self.pull);
         a_number("start_deg", &[self.start_deg.0, self.start_deg.1]);
         a_number("spin_deg_s", &[self.spin_deg_s]);
@@ -325,6 +324,12 @@ impl EmitterDef {
         }
     }
 
+    /// The fastest it is born, m/s, whichever way.
+    #[must_use]
+    pub fn fastest(&self) -> f32 {
+        self.speed.0.abs().max(self.speed.1.abs())
+    }
+
     /// The widest a card gets, metres.
     #[must_use]
     pub fn widest_m(&self) -> f32 {
@@ -334,7 +339,7 @@ impl EmitterDef {
     /// How far from its place of birth a particle can get in its life, by itself and by its emitter's pull: gravity and wind apart.
     #[must_use]
     pub fn flies_m(&self) -> f32 {
-        let (speed, life) = (self.speed.1, self.life_s.1);
+        let (speed, life) = (self.fastest(), self.life_s.1);
         let pull = self.pull.iter().map(|v| v * v).sum::<f32>().sqrt();
         let flies = if self.drag > 0.0 { speed / self.drag * (1.0 - (-self.drag * life).exp()) } else { speed * life };
         flies + 0.5 * pull * life * life

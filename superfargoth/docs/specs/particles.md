@@ -19,7 +19,7 @@ Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_
 [define(kind: "sf.fx.effect", id: "ember_puff", value: (max_distance_m: 60, emitters: [(
   spawn: Burst(40), // Rate(per_s) | PerMetre(n)
   shape: Cone(radius: 0.1, angle_deg: 35), // Point | Sphere(radius: r) | Disc(radius: r) | Box(half: (x, y, z)); +Y = dir
-  speed: (1.0, 4.0), life_s: (0.4, 0.9), gravity: 0.3, drag: 1.5, wind: 0.0,
+  speed: (1.0, 4.0) /* below 0: backwards */, life_s: (0.4, 0.9), gravity: 0.3, drag: 1.5, wind: 0.0,
   size_m: [(0.0, 0.06), (1.0, 0.0)], // (life 0-1, value), up to 4 keys
   color: [(0.0, (1.0, 0.8, 0.4, 1.0)), (1.0, (0.9, 0.2, 0.0, 0.0))], // linear
   blend: Add, // Blend
@@ -90,5 +90,5 @@ Kinds in `sf_fx`; no own record = id `default`.
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (llvmpipe too).
 3-5. **Spells**, **hits**, **splashes**: built; `R/fx_tests.rs`, `tests_{hit,surface}_fx.rs`, `water_fx_tests.rs`.
-7. **Standing**: built (`standing_tests.rs`). Next: a model's emitters converted into `EffectDef` in `mw_assets`, behind a switch.
+7. **Standing**: built (`standing_tests.rs`). A model's emitters as `EffectDef`: built, `mw_assets/src/gpu_particles.rs`, off (`mw.particles.gpu`).
 6. **Level** `particles`: built, a stand per loaded effect; `level/effects_tests.rs`. Left: look, cost.

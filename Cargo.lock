@@ -5074,6 +5074,7 @@ dependencies = [
  "mw_world",
  "naga",
  "sf_emitters",
+ "sf_fx",
  "sf_model",
  "sf_model_bevy",
  "sf_render_order_bevy",
