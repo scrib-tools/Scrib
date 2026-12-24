@@ -69,5 +69,6 @@ mod swim_reach_tests;
 #[cfg(test)]
 mod swing_contact_tests;
 mod trails;
+pub mod tree_models;
 pub mod worldgen;
 pub mod worldgen_roads;

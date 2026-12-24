@@ -8757,6 +8757,8 @@ dependencies = [
  "sf_diag_bevy",
  "sf_lod",
  "sf_lod_bevy",
+ "sf_model",
+ "sf_model_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
  "sf_world",

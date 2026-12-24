@@ -15,6 +15,7 @@ mod blocks;
 mod canopy;
 mod far_trees;
 mod impostor;
+mod models;
 mod near;
 mod slots;
 mod tiles;
@@ -25,6 +26,7 @@ pub use blocks::TreeImpostorBatch;
 pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems, ForestDensity};
 pub use far_trees::TreeImpostorsStats;
 pub use impostor::{TreeImpostorKey, TreeImpostorMaterial, TreeImpostorParams, TreeImpostorsPlugin, TreeImpostorsSettings};
+pub use models::{TreeLod, TreeLodScreen, TreeModel, TreeParts, TreeShape, TreeStand};
 pub use near::{NearTreeBatch, NearTreesPlugin, NearTreesSettings, NearTreesStats};
 pub use sf_bigworld;
 pub use slots::canopy_slots;
@@ -37,5 +39,7 @@ mod tests_far;
 mod tests_gpu;
 #[cfg(test)]
 mod tests_impostor;
+#[cfg(test)]
+mod tests_models;
 #[cfg(test)]
 mod tests_near;

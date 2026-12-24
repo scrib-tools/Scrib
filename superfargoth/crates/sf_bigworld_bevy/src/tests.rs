@@ -55,7 +55,7 @@ fn app() -> App {
         .init_asset::<Image>()
         .init_asset::<Shader>()
         .add_plugins(CanopyPlugin)
-        .insert_resource(CanopyForest { source: edge(), species: vec![SPECIES] });
+        .insert_resource(CanopyForest { source: edge(), species: vec![SPECIES], models: Vec::new() });
     let mut camera = Camera::default();
     camera.computed.target_info = Some(RenderTargetInfo { physical_size: UVec2::new(1600, 1000), scale_factor: 1.0 });
     app.world_mut().spawn((
@@ -208,7 +208,7 @@ fn an_override_of_every_tunable_changes_the_layer() {
 
     // The two budgets: how many tiles are in work, and how many arrive in a frame.
     let restart = |app: &mut App| {
-        app.insert_resource(CanopyForest { source: edge(), species: vec![SPECIES] });
+        app.insert_resource(CanopyForest { source: edge(), species: vec![SPECIES], models: Vec::new() });
         app.update();
         let first = app.world().resource::<CanopyStats>().waiting;
         std::thread::sleep(std::time::Duration::from_millis(200));
