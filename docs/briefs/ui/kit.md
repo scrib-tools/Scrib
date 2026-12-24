@@ -36,6 +36,7 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 
 ## Next, in this order
 1. **#42: read its CI run** 51689617692 (9c630c435, started 07:00 Bangkok), repair what it names in one push without the mark. No READY before 13:30.
+   Its `policy` job was red by the content census (`feel.rs`): repaired, pushed with the mark so that its test jobs go on. The next push without the mark, once they have ended, shows it green.
    `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
    Then the main menu's ground: a hard vertical edge left of the middle, seen in the game too (`pictures.md`; the gradient of `.modern .sf-main-menu-scrim`). Not looked into.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
