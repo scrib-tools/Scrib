@@ -255,7 +255,8 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
     ]
     .map(|d| app.add_tunable(d).id());
     let [fall_drop, fall_grade, fall_drowned] = [&network::FALL_MIN_DROP_M, &network::FALL_MIN_GRADE, &network::FALL_DROWNED_M].map(|d| app.add_tunable(d).id());
-    let [coarser, to_shore, steps, search] = [&network::NETWORK_COARSER, &network::NETWORK_TO_SHORE, &network::NETWORK_STEPS, &network::NETWORK_SEARCH_CELLS].map(|d| app.add_tunable(d).id());
+    let [coarser, to_shore, steps, starts, search] =
+        [&network::NETWORK_COARSER, &network::NETWORK_TO_SHORE, &network::NETWORK_STEPS, &network::NETWORK_COARSE_STARTS, &network::NETWORK_SEARCH_CELLS].map(|d| app.add_tunable(d).id());
     // Read when a water is spawned; registered here so every world has it.
     let _tile = tile_side(app);
     let t = app.world().resource::<Tunables>();
@@ -270,6 +271,7 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
         rest_share: t.read(share),
         rest_outflow: t.read(outflow),
         steps: t.read(steps),
+        coarse_starts: t.read(starts),
         search_cells: t.read(search),
         fall_drop_m: t.read(fall_drop),
         fall_grade: t.read(fall_grade),

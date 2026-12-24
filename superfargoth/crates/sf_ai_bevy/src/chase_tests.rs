@@ -1,7 +1,8 @@
 //! A fighter goes to a target it cannot walk straight to: the yard, the bodies and the links of [`crate::link_cross_tests`],
 //! this module's chase over the fight's own steer, and a stand-in brain that puts the steer on the stick.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -15,14 +16,14 @@ use sf_controller::MoverMode;
 use sf_controller_bevy::ControllerSystems;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
-use sf_nav::{QueryFilter, TraverseKind};
-use sf_nav_bevy::NavCorridor;
+use sf_nav::{ClassTiling, QueryFilter, RegionFrame, RingLayout, TileKey, TileState, TraverseKind};
+use sf_nav_bevy::{BakedNavRing, NavCorridor};
 use sf_tunables_bevy::{SetBy, SetTunable};
 
 use crate::chase::AiChase;
 use crate::fighter::{arrive, engage_fighters, standoff};
 use crate::link_cross::{Crossing, LinkCrossSettings};
-use crate::link_cross_tests::{Block, block, feet, kind, ledge, loc, walker, yard_with};
+use crate::link_cross_tests::{Block, H, ws, block, feet, kind, ledge, loc, walker, yard_with};
 use crate::sight::AiPerceptClock;
 use crate::sight_tests::{CHEST, EYE, HEAD, PLAYER, Walls};
 use crate::{AiActor, AiCombat, AiCombatConfig, AiConcernPlugin, AiDamaged, AiFighterConfig, AiFighterSystems, AiObserver, AiSightPlugin, Perceivable};
@@ -416,6 +417,51 @@ fn a_target_past_the_edge_of_the_navmesh_is_out_of_reach() {
     app.world_mut().get_mut::<AiCombat>(e).unwrap().ring_m = 1.0;
     app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
     backs_off(&mut app, e, target, BACK_M);
+}
+
+/// The table of the yard's navmesh tile, `(0, 0)`, and of the next one along X, which is `next`.
+fn tiles(app: &mut App, next: TileState) {
+    if !app.world().contains_resource::<BakedNavRing>() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = RingLayout {
+            classes: vec![ClassTiling { class: H, tile_size: 24.0 }],
+            regions: BTreeMap::new(),
+            default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
+        };
+        let store = sf_bake::Store::open(dir.path()).unwrap();
+        app.insert_resource(BakedNavRing::new(store, Arc::default(), layout, None));
+    }
+    let mut ring = app.world_mut().resource_mut::<BakedNavRing>();
+    for (x, state) in [(0, TileState::Resident), (1, next)] {
+        ring.ring_mut().settle(TileKey { ws: ws(), class: H, region: 0, x, z: 0 }, state);
+    }
+}
+
+/// Its way ends where the next tile of navmesh is still being built: it stands there, and has no way only once that tile
+/// can't come.
+#[test]
+fn a_fighter_waits_at_a_tile_being_built_and_has_no_way_when_the_build_fails() {
+    let mut app = yard_and(&[block(0.0, 0.0, 24.0, 8.0, 0.0)], &[block(24.0, 0.0, 40.0, 8.0, 0.0)], &[]);
+    tiles(&mut app, TileState::Building);
+    let there = Vec3::new(32.0, 0.0, 4.0);
+    let target = player(&mut app, there);
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    let e = fighter(&mut app, Vec3::new(14.0, 0.0, 4.0), there);
+    let refused = |app: &App| {
+        let now = app.world().resource::<AiPerceptClock>().tick;
+        app.world().get::<AiChase>(e).unwrap().found_no_way(PLAYER, WorldPos::ORIGIN.offset(there), now, 1.0)
+    };
+    for tick in 0..600 {
+        app.update();
+        assert!(!refused(&app), "tick {tick}");
+    }
+    let at = feet(&app, e);
+    assert!((19.0..26.0).contains(&at.x), "{at}: it stands where its way ends");
+    tiles(&mut app, TileState::Failed);
+    assert!((0..120).any(|_| {
+        app.update();
+        refused(&app)
+    }));
 }
 
 /// Jumps on the flat, over and over: another height is not another place.

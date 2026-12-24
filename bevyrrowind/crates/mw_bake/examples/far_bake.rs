@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let report = baker.bake(&mw_bake::model_keys(&paths));
     let models_time = t.elapsed();
     let t = Instant::now();
-    let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths);
+    let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths, sf_terrain::LayerCap::preset(None));
     let exterior_time = t.elapsed();
     let ext = world::exterior();
     let t = Instant::now();

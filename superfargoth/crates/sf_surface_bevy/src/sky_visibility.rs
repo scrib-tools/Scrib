@@ -267,6 +267,9 @@ pub(crate) struct SkyGpu {
     march: CachedComputePipelineId,
     blur: CachedComputePipelineId,
     params: Buffer,
+    /// The parameters of this frame and what [`Self::params`] holds.
+    wanted: Vec<u8>,
+    written: Vec<u8>,
     targets: Option<Targets>,
     /// Bound while the pass is off (the uniform then says so) and where a pass reads nothing.
     blank: TextureView,
@@ -354,6 +357,8 @@ impl FromWorld for SkyGpu {
                 usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            wanted: Vec::new(),
+            written: Vec::new(),
             targets: None,
             blank: texture(device, "sky_visibility_blank", UVec2::ONE, FORMAT),
             blank_heights: texture(device, "sky_visibility_no_terrain", UVec2::ONE, TextureFormat::R32Float),
@@ -417,7 +422,6 @@ pub(crate) fn extract(
     gpu: Option<ResMut<SkyGpu>>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
-    queue: Res<RenderQueue>,
 ) {
     let (Some(mut gpu), Some(exposure)) = (gpu, exposure) else { return };
     gpu.ready = None;
@@ -442,7 +446,7 @@ pub(crate) fn extract(
     gpu.terrain = terrain.as_deref().cloned();
     let far = exposure.far_valid() && uniform.far_shelter.x > 0.0;
     let planes = planes.as_deref().map_or(&[][..], |p| p.0.as_slice());
-    queue.write_buffer(&gpu.params, 0, &params(&settings, &uniform, far, planes));
+    gpu.wanted = params(&settings, &uniform, far, planes);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -454,10 +458,16 @@ fn prepare(
     images: Res<RenderAssets<GpuImage>>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
     device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
     cache: Res<PipelineCache>,
 ) {
     let (Some(mut gpu), Some(exposure)) = (gpu, exposure) else { return };
     let gpu = &mut *gpu;
+    // Here and not in `extract`, which holds up both threads.
+    if gpu.active && gpu.wanted != gpu.written {
+        queue.write_buffer(&gpu.params, 0, &gpu.wanted);
+        gpu.written.clone_from(&gpu.wanted);
+    }
     let (true, Some(targets), Some(view_uniform)) = (gpu.active, &gpu.targets, view_uniforms.uniforms.binding()) else { return };
     let Some((entity, depth)) = views.iter().find_map(|(e, t)| Some((e, t.depth_only_view()?))) else { return };
     let terrain = gpu.terrain.as_ref().and_then(|t| Some((&images.get(&t.heights)?.texture_view, &buffers.get(&t.params)?.buffer)));

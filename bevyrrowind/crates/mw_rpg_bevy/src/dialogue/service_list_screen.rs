@@ -49,7 +49,7 @@ use crate::inventory::GOLD;
 use crate::inventory_ui::item_info;
 use crate::magic_window::{Page, SpellTexts};
 
-/// The service list screen's id (`SCREENS` in `dialogue.rs`).
+/// The service list screen's id (`records/screens.ron`).
 pub const SERVICE_SCREEN: &str = "service";
 
 /// Row height and viewport of the list, in rows (a trainer's 3 skills, a guide's destinations).
@@ -324,7 +324,7 @@ mod tests {
     };
 
     use super::super::services::{OpenList, advance_sky, sync_clock};
-    use super::super::{PERSUASION_ACTION, View, add_ui_router, end_closed_talk, registry, send_stat_commands};
+    use super::super::{PERSUASION_ACTION, View, add_ui_router, end_closed_talk, send_stat_commands};
     use super::super::services::teach_spells;
     use super::*;
     use crate::stats::MwStats;
@@ -482,7 +482,7 @@ mod tests {
             .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::ZERO))
             .insert_resource(GameClock::default())
             .insert_resource(rpg)
-            .insert_resource(UiRegistryRes(registry()))
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
             .init_resource::<ScreenStackRes>()
             .init_resource::<ServiceLabels>()
             .add_systems(
@@ -521,7 +521,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<ScreenStackRes>()
             .0
-            .push(&registry(), "dialogue")
+            .push(&mw_boot_bevy::ui_screens::screens(), "dialogue")
             .unwrap();
         if services.intersects(ServiceFlags::OFFERS_SPELLS | ServiceFlags::OFFERS_SPELLMAKING) {
             crate::effects::add(&mut app, &db);

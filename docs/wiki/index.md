@@ -93,6 +93,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [audio](../ledger/audio.md): 1 entry, last 2026-12-22 (battle music)
 [shadows](../ledger/shadows.md): 22 entries, last 2026-11-12 (sun cascades, lamp cache, resets A1-B2, PCSS, lamp reach)
 [sky-weather](../ledger/sky-weather.md): 17 entries, last 2026-11-12 (atmosphere medium P1, clouds, fog, night lighting, rain)
+[effects](../ledger/effects.md): magic effects, casting clocks, triggers
 [water](../ledger/water.md): 1 entry, last 2026-11-12 (water pass, SSPR reflections; older water lines in sky-weather)
 [perf](../ledger/perf.md): 27 entries, last 2026-11-12 (frame time: culling, bind groups, skinning, ceilings, A/B)
 [streaming](../ledger/streaming.md): 16 entries, last 2026-11-12 (cell streaming, origin shift, stutters)

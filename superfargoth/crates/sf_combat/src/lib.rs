@@ -15,7 +15,7 @@
 // Geometry reads best with its textbook names (a, b, p, q, s, t).
 #![allow(clippy::many_single_char_names)]
 
-mod aim;
+pub mod aim;
 pub mod area;
 pub mod creature;
 pub mod difficulty;
@@ -61,6 +61,7 @@ pub use poise::{PoiseResult, PoiseSpec, PoiseTuning, escalate};
 /// the combat host registers it (BG-126).
 pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &shot::MIN_POINT, &shot::TRACE_MAX,
+    &aim::REACH_M, &aim::CONE_DEG, &aim::WINDOW_S,
     &area::LOS, &area::LOS_LIFT_M, &area::MAX_CANDIDATES,
     &creature::LUNGE_M,
     &difficulty::WINDUP_RATE, &difficulty::PARRY_SCALE, &difficulty::PERFECT_DODGE_SCALE, &difficulty::BUFFER_EARLY_S,

@@ -372,3 +372,40 @@ fn a_script_never_waits_for_a_line_that_does_not_play() {
         assert_eq!(line(&app), Some(2.0), "on {on}, {first}, here {here}");
     }
 }
+
+/// Without a script's sound none of the systems runs; each cause wakes all four in its own frame, a line as long as it plays.
+#[test]
+fn at_rest_nothing_runs_and_each_cause_wakes_it_at_once() {
+    use crate::counts::runs;
+    let mut app = app(true);
+    actor(&mut app, ANNA);
+    let systems = crate::script_sound::resting();
+    let all = systems.len();
+    let rest = |app: &mut App| assert_eq!(runs(app, &systems, 100, |_, _| {}), 0);
+    // `all` in the frame of `cause`, nothing after it.
+    let once = |app: &mut App, cause: &dyn Fn(&mut App)| {
+        assert_eq!(runs(app, &systems, 1, |app, _| cause(app)), all);
+        rest(app);
+    };
+    // The frame that tells everybody a line could be waited for has been.
+    assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::ScriptLines>().0.as_ref().map(std::collections::BTreeSet::len), Some(0));
+    rest(&mut app);
+    once(&mut app, &|app| stream(app, "music/special/fanfare.mp3"));
+    assert_eq!(music(&app).1, Some("music/special/fanfare.mp3"));
+    once(&mut app, &|app| {
+        app.world_mut().write_message(sf_save_bevy::LoadDone(Ok(loaded())));
+    });
+    assert_eq!(music(&app).1, None);
+    once(&mut app, &|app| say(app, Some(ANNA), "sound/vo/none.mp3"));
+    once(&mut app, &|app| set(app, "audio.script.enabled", "false"));
+    assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::ScriptLines>().0, None);
+    once(&mut app, &|app| set(app, "audio.script.enabled", "true"));
+
+    assert_eq!(runs(&mut app, &systems, 1, |app, _| say(app, Some(ANNA), "sound/vo/a.mp3")), all);
+    assert_eq!(runs(&mut app, &systems, 20, |_, _| {}), 20 * all, "while she speaks");
+    let voice = app.world_mut().query_filtered::<(Entity, &Voice), With<ChildOf>>().iter(app.world()).find(|(_, v)| v.bus == Bus::Voice).unwrap().0;
+    app.world_mut().despawn(voice);
+    assert_eq!(runs(&mut app, &systems, 1, |_, _| {}), all, "the scripts are told that she is done");
+    assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::ScriptLines>().0.as_ref().map(std::collections::BTreeSet::len), Some(0));
+    rest(&mut app);
+}

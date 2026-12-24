@@ -1,6 +1,6 @@
 //! The magic window's host (ui-adapter.md U-P6): the spells and powers the player knows as `sf_ui_screens::sheet_screen`
 //! rows, and the pick of the one the cast press uses. Which groups, in which column: `sf.effects.book_section` records
-//! (`records/magic_window.ron`). The screen's own record: `ui/screens.ron`. Opened by the pause menu ([`MagicOpen`]); the
+//! (`records/magic_window.ron`). The screen's own record: `records/screens.ron`. Opened by the pause menu ([`MagicOpen`]); the
 //! world pauses.
 //!
 //! A row nothing would come of now is quiet and its first line says why: a spell that only flies while no bolts do, one
@@ -21,10 +21,10 @@ use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
 use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectDef, EffectEntry, EffectKey, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes, WordsEnabled};
-use sf_records::{RecordDb, RecordFormat, RecordId};
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
-use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, FluentValue, Layer, Localizer};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 use tes3::esp::Spell;
@@ -42,9 +42,6 @@ use crate::stats::MwStats;
 /// The window's screen id.
 pub const MAGIC: &str = "magic";
 
-/// The screens' file in the game's base.
-const FILE: &str = "ui/screens.ron";
-
 /// Before the stack in an item row's key. No record's id has an upper case letter, so it is no spell's.
 const ITEM_KEY: &str = "ITEM ";
 
@@ -55,7 +52,7 @@ pub struct MagicOpen;
 /// Registers the host (without effects nothing opens).
 pub fn add(app: &mut App) {
     app.add_message::<MagicOpen>().add_message::<PickSpell>().add_message::<PickItem>();
-    add_screens(app);
+    mw_boot_bevy::ui_screens::add(app);
     let ready = resource_exists::<UiRegistryRes>
         .and_then(resource_exists::<ScreenStackRes>)
         .and_then(resource_exists::<MwStats>)
@@ -70,23 +67,6 @@ pub fn add(app: &mut App) {
         )
             .run_if(ready),
     );
-}
-
-/// The game's own screens, known to the UI (again: the same ones).
-pub(crate) fn add_screens(app: &mut App) {
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
-}
-
-/// The screens of [`FILE`].
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, &mw_base::GAME.text(FILE), RecordFormat::Ron).expect("screens");
-    assert!(outcome.errors.is_empty(), "screens: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// Only on a living game, as the character window: a player with a book, no menu, no message box, no loading screen.

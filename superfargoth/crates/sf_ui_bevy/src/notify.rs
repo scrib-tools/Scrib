@@ -64,6 +64,7 @@ pub struct MessageBoxConfig {
 impl Default for MessageBoxConfig {
     fn default() -> Self {
         Self {
+            // content: code (the default screen of the engine's own message boxes; `MessageBoxConfig::screen` takes another)
             screen: ScreenId::from("sf.message_box"),
             ok_label: "OK".into(),
         }

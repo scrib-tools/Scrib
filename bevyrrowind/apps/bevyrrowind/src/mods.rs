@@ -38,11 +38,15 @@ fn id(raw: &str) -> Result<ModId> {
     Ok(ModId::new(raw.to_ascii_lowercase())?)
 }
 
-/// Whether the last bake ran with this profile fingerprint.
+/// Whether the last bake ran with this profile fingerprint, and ended with nothing left to look at again.
 fn bake_status(install: &MorrowindInstall, fingerprint: &[u8; 32]) -> String {
     let Ok(root) = mw_boot_bevy::bake::cache_root(None) else { return "no bake cache".into() };
     let Ok(store) = sf_bake::Store::open(&root) else { return "no bake cache".into() };
-    match store.profile_fingerprint(&mw_bake::profile_name(install)) {
+    let profile = mw_bake::profile_name(install);
+    match store.profile_fingerprint(&profile) {
+        Some(stored) if stored.0 == *fingerprint && !store.has_finish(&profile) => {
+            "baked, but something failed or could not be read (`bevyrrowind bake` looks again)".into()
+        }
         Some(stored) if stored.0 == *fingerprint => "up to date".into(),
         Some(_) => "stale (run `bevyrrowind bake`)".into(),
         None => "no fingerprint stored (run `bevyrrowind bake`)".into(),

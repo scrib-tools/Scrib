@@ -15,7 +15,7 @@ use tes3::esp::{
     Weapon,
 };
 
-use super::{CarryMemory, CarryRecords, PcSlots, carry_screen, compare_focus, open, open_containers, remember, screens, sync_open};
+use super::{CarryMemory, CarryRecords, PcSlots, carry_screen, compare_focus, open, open_containers, remember, sync_open};
 use crate::cast::bolts::BoltSettings;
 use crate::cast::items::ItemSettings;
 use crate::cast::items_tests::{RING, SCROLL};
@@ -71,7 +71,7 @@ fn playing() -> App {
 /// As [`playing`], over the records of `define`.
 pub(crate) fn playing_with(define: impl FnOnce(&mut RecordDb)) -> App {
     let (mut app, _) = with_a_bag_of(define);
-    app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&screens());
+    app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&mw_boot_bevy::ui_screens::screens());
     app.add_message::<ContainerOpened>().init_resource::<PcSlots>().init_resource::<CarryMemory>().add_systems(
         bevy_app::Update,
         (open_containers.before(sf_ui_screens::ScreenSystems::Spawn), (sync_open, compare_focus, remember).chain().before(sf_ui_screens::ScreenSystems::Sync)),

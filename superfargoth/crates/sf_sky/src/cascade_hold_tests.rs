@@ -162,9 +162,9 @@ fn pad_grows_the_texel_and_keeps_snapping() {
     let s = slice(70.0, 205.0, MAP);
     let light = Mat4::from_quat(sun());
     let camera = start().world_from_view;
-    let bare = fit_cascade(&s.corners, MAP as f32, light, camera, 0.0);
+    let bare = fit_cascade(&s.corners, MAP as f32, light, camera, 0.0, Vec2::ZERO);
     let pad = hold_pad(&CascadeHoldConfig::default(), &s.corners);
-    let padded = fit_cascade(&s.corners, MAP as f32, light, camera, pad);
+    let padded = fit_cascade(&s.corners, MAP as f32, light, camera, pad, Vec2::ZERO);
     let diameter = |f: &CascadeFit| f.texel_size * MAP as f32;
     assert_eq!(diameter(&bare), diameter(&bare).round(), "whole-meter diameter");
     assert_eq!(diameter(&padded), diameter(&padded).round(), "whole-meter diameter");
@@ -211,7 +211,7 @@ fn a_mover_redraws_its_held_cascade_every_frame() {
         step(&config, &mut state, &start(), &s);
         assert_eq!(step(&config, &mut state, &moving, &s).1, HoldDecision::Hold, "{label}");
     }
-    let texel = fit_cascade(&s.corners, MAP as f32, Mat4::from_quat(sun()), start().world_from_view, hold_pad(&config, &s.corners)).texel_size;
+    let texel = fit_cascade(&s.corners, MAP as f32, Mat4::from_quat(sun()), start().world_from_view, hold_pad(&config, &s.corners), Vec2::ZERO).texel_size;
     assert!(texel <= config.mover_max_texel_m, "High's cascade 1 is under the default limit: {texel}");
 }
 
@@ -262,4 +262,53 @@ fn a_postponed_cascade_still_follows_the_view() {
     assert_eq!(after_capture(&config, &next), HoldDecision::Hold);
     next.world_from_view.w_axis += Vec4::new(5.0, 0.0, 0.0, 0.0);
     assert_eq!(after_capture(&config, &next), HoldDecision::Redraw(Redraw::Moved));
+}
+
+/// BG-522: 200 m from the origin the sun turns for a second (0.125 degrees). How far a point beside the camera slides through the
+/// texels of the nearest cascade, in all, over 60 turns of the light.
+#[test]
+fn a_turning_light_leaves_the_texels_beside_the_camera_where_they_are() {
+    let s = slice(0.1, 10.0, MAP);
+    let camera = Vec3::new(120.0, 4.0, -160.0);
+    let slid = |anchor: bool| {
+        let config = CascadeHoldConfig { anchor, ..CascadeHoldConfig::default() };
+        let (mut state, mut last, mut sum) = (None, None::<Vec2>, 0.0);
+        for i in 0..=60u8 {
+            let light = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.9 - 0.125f32.to_radians() * f32::from(i) / 60.0);
+            let fit = refit(&config, &mut state, &view(camera, Quat::from_rotation_y(0.3), light), &s, 0.0);
+            let at = (fit.clip_from_world.project_point3(camera + Vec3::new(1.0, -2.0, 1.0)).xy() * 0.5 + 0.5) * MAP as f32;
+            let within = at - at.floor();
+            if let Some(last) = last.replace(within) {
+                let d = within - last;
+                sum += (d - d.round()).length();
+            }
+        }
+        sum
+    };
+    let (free, held) = (slid(false), slid(true));
+    println!("texels in a second: {free:.2} about the origin, {held:.2} about the camera");
+    assert!(held < 1.0 && free > 5.0 * held, "{free} {held}");
+}
+
+/// A light that stands: the anchored grid snaps as Bevy's does, by whole texels as the camera walks, and stays the same grid.
+#[test]
+fn a_walk_under_a_still_light_moves_the_anchored_maps_by_whole_texels() {
+    let config = CascadeHoldConfig { anchor: true, ..CascadeHoldConfig::default() };
+    let s = slice(0.1, 10.0, MAP);
+    let mut state = None;
+    let turned = sun() * Quat::from_rotation_x(0.01);
+    refit(&config, &mut state, &start(), &s, 0.0);
+    refit(&config, &mut state, &HoldView { light_rotation: turned, ..start() }, &s, 0.0);
+    let grid = state.as_ref().unwrap().grid;
+    assert_ne!(grid, Vec2::ZERO, "the turn moved it");
+    let point = start().position() + Vec3::NEG_Y;
+    let mut first = None;
+    for i in 0..50u8 {
+        let walked = view(start().position() + Vec3::new(0.013, 0.0, 0.021) * f32::from(i), Quat::from_rotation_y(0.3), turned);
+        let fit = refit(&config, &mut state, &walked, &s, 0.0);
+        let at = fit.clip_from_world.project_point3(point).xy() * 0.5 * MAP as f32;
+        let moved = at - *first.get_or_insert(at);
+        assert!((moved - moved.round()).abs().max_element() < 0.05, "{moved}");
+        assert_eq!(state.as_ref().unwrap().grid, grid);
+    }
 }

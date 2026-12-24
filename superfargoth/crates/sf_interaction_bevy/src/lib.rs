@@ -121,6 +121,8 @@ use sf_world::PlacementId;
 use smallvec::SmallVec;
 
 pub mod activate;
+#[cfg(feature = "physics")]
+pub mod aim;
 pub mod bash;
 #[cfg(feature = "physics")]
 pub mod blow;
@@ -160,6 +162,8 @@ pub mod world_change;
 mod tests;
 #[cfg(test)]
 mod tests_activate;
+#[cfg(all(test, feature = "physics"))]
+mod tests_aim;
 #[cfg(test)]
 mod tests_bash;
 #[cfg(test)]

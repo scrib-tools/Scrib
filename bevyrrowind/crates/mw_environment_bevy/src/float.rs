@@ -42,6 +42,10 @@ use crate::water::Water;
 #[path = "float_tests.rs"]
 pub(crate) mod tests;
 
+#[cfg(test)]
+#[path = "float_idle_tests.rs"]
+mod idle_tests;
+
 /// `mw.buoyancy.corpse_density`: a corpse's bones float at this density, kg/m³.
 pub const CORPSE_DENSITY: Def<f32> = def!(float "mw.buoyancy.corpse_density" = 1050.0)
     .range(900.0, 1100.0)
@@ -161,7 +165,7 @@ pub(crate) fn add(app: &mut App, items: ItemRecords) {
         .init_resource::<CorpseFloat>()
         .configure_sets(FixedUpdate, BuoyancySystems::Apply.after(crate::water::step))
         .add_systems(PostStartup, hook)
-        .add_systems(FixedUpdate, (attach, attach_corpses).after(PhysicsSystems::Step));
+        .add_systems(FixedUpdate, (attach.run_if(any_woke), attach_corpses.run_if(any_match_filter::<Fallen>)).after(PhysicsSystems::Step));
     let _density = app.add_tunable(&CORPSE_DENSITY).bind_resource(|s: &mut CorpseFloat, v| s.density = v);
 }
 
@@ -189,6 +193,12 @@ fn floater_for(world: &PhysicsWorld, ws: &WorldspaceId, id: BodyId, params: &Pon
     let volume: f32 = body.pontoons.iter().map(|p| p.volume).sum();
     body.density = weight.and_then(|w| item_density(w, volume));
     Some(Floater { worldspace: ws.clone(), bodies: vec![body] })
+}
+
+/// A body woke in this frame's steps: [`attach`] has something to look at.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn any_woke(events: Res<PhysicsEvents>) -> bool {
+    events.0.iter().any(|e| matches!(e, PhysicsEvent::Woke(_)))
 }
 
 /// Bodies that woke in this frame's steps of the active world, if it has CPU water, get a
@@ -242,8 +252,11 @@ fn attach(
     }
 }
 
+/// Who [`attach_corpses`] looks at: with nobody it does not run.
+type Fallen = Or<(With<Ragdoll>, With<CorpseFloater>)>;
+
 /// What [`attach_corpses`] reads of a character with a ragdoll or a corpse floater.
-type Deaths<'w, 's> = Query<'w, 's, (Entity, Option<&'static Ragdoll>, Option<&'static mut Floater>, Has<CorpseFloater>), Or<(With<Ragdoll>, With<CorpseFloater>)>>;
+type Deaths<'w, 's> = Query<'w, 's, (Entity, Option<&'static Ragdoll>, Option<&'static mut Floater>, Has<CorpseFloater>), Fallen>;
 
 /// Death ragdolls (live, `RagdollMode::Death`) in a worldspace with CPU water get one [`Floater`]
 /// of their bones at [`CorpseFloat::density`] (live: a change re-densities the floating ones); a
@@ -258,7 +271,6 @@ fn attach_corpses(
     mut deaths: Deaths,
     mut commands: Commands,
 ) {
-    let params = settings.pontoon_params();
     for (entity, ragdoll, floater, ours) in &mut deaths {
         let dead = ragdoll.is_some_and(|r| matches!(r.mode, RagdollMode::Death { .. }));
         let live = ragdolls.iter().find(|(e, ..)| *e == entity).filter(|_| dead);
@@ -280,6 +292,7 @@ fn attach_corpses(
             continue;
         }
         let Some(world) = physics.worlds.get(ws) else { continue };
+        let params = settings.pontoon_params();
         let bodies: Vec<FloatBody> = instance.bodies.iter().filter_map(|&id| FloatBody::from_world(world, id, &params, Some(corpse.density))).collect();
         if !bodies.is_empty() {
             commands.entity(entity).insert((Floater { worldspace: ws.clone(), bodies }, CorpseFloater));

@@ -142,6 +142,12 @@ pub const MARK_PX: Def<f32> = presentation(
         .help("Size of the player's arrow and of the target's mark, in 1080p reference pixels"),
 );
 
+/// `map.hand.enabled`: [`MapParams::in_hand`].
+pub const HAND_ENABLED: Def<bool> = presentation(
+    def!(bool "map.hand.enabled" = false)
+        .help("The map opens on a sheet in the player's hands, where a body can hold one; off: over the whole screen"),
+);
+
 /// The map core's tunables (`map.*`), for the game catalog and the plugin that registers them.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &REVEAL_CELL_M,
@@ -159,6 +165,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &PAN_STEP,
     &ZOOM_STEP,
     &MARK_PX,
+    &HAND_ENABLED,
 ];
 
 /// The values the core reads, rebuilt from the [`Tunables`] store.
@@ -179,6 +186,7 @@ pub struct MapParams {
     pub pan_step: f32,
     pub zoom_step: f32,
     pub mark_px: f32,
+    pub in_hand: bool,
 }
 
 impl Default for MapParams {
@@ -199,6 +207,7 @@ impl Default for MapParams {
             pan_step: PAN_STEP.default_value(),
             zoom_step: ZOOM_STEP.default_value(),
             mark_px: MARK_PX.default_value(),
+            in_hand: HAND_ENABLED.default_value(),
         }
     }
 }
@@ -229,6 +238,7 @@ impl MapParams {
             pan_step: f(&PAN_STEP)?,
             zoom_step: f(&ZOOM_STEP)?,
             mark_px: f(&MARK_PX)?,
+            in_hand: store.read(store.id_of(&HAND_ENABLED)?),
         })
     }
 }

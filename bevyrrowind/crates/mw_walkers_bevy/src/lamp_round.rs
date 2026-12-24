@@ -37,7 +37,7 @@
 //!   `sf_ai::lamp_act`; tier 0 at the step's end), never stored, as each night edge ends the round
 //!   before it. A snuff on a lamp already out is refused and finishes the use like a refused relight.
 
-use std::cell::RefCell;
+use std::cell::{LazyCell, RefCell};
 
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
@@ -61,7 +61,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
-use crate::performer::{Part, WalkerBody, displace};
+use crate::performer::{Part, WalkerBody, ask_for, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::slot_use::{npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -253,11 +253,11 @@ pub(crate) fn drive_lamp_uses(
     )>,
 ) {
     let now = clock.map_or_else(GameTime::default, |c| GameTime::from(c.now));
-    let lamps = GameLamps::new(Some(&lights), active.as_deref());
+    // Built for the first who has a lamp to do: on most ticks nobody has.
+    let round = LazyCell::new(|| (GameLamps::new(Some(&lights), active.as_deref()), act_now(ambient.as_deref(), now.instant())));
     let arrive_m = exec.map_or(0.15, |e| e.config.arrive_dist_m);
     let hang_max_m = settings.map_or_else(|| LampSettings::default().hang_max_m, |s| s.hang_max_m);
     let priority = interact.as_deref().map(|s| priority_of(DirectiveSource::Ambient, s));
-    let act = act_now(ambient.as_deref(), now.instant());
     let policy = Renewing::default();
     let mut events = Vec::new();
     let mut ran = Vec::new();
@@ -275,13 +275,14 @@ pub(crate) fn drive_lamp_uses(
                     clear_corridor_goal(n, queries.as_deref_mut());
                 }
             }
-            body.set(Part::Lamp, None);
+            ask_for(&mut body, Part::Lamp, None);
             continue;
         };
+        let (lamps, act) = &*round;
         let mut walk = use_.copied().filter(|u| u.directive == id).unwrap_or(WalkerLampUse { directive: id, goal: None });
         if body.taken(Part::Lamp, Channel::Pose).is_some() {
             // Something above has the body; the walk restarts from where it hands back.
-            body.set(Part::Lamp, None);
+            ask_for(&mut body, Part::Lamp, None);
             walk.goal = None;
             if use_ != Some(&walk) {
                 commands.entity(entity).insert(walk);
@@ -314,7 +315,7 @@ pub(crate) fn drive_lamp_uses(
             },
         };
         if let Step::Walking = step {
-            body.set(Part::Lamp, Some(displace(Channels::POSE, Channels::NONE)));
+            ask_for(&mut body, Part::Lamp, Some(displace(Channels::POSE, Channels::NONE)));
             if let Some(w) = walker.as_deref_mut() {
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
@@ -335,8 +336,8 @@ pub(crate) fn drive_lamp_uses(
                     tags: npc_tags().collect(),
                 });
             }
-            activate.write(lamp_command(actor.0, lamp, priority, act));
-            stats.count(act);
+            activate.write(lamp_command(actor.0, lamp, priority, *act));
+            stats.count(*act);
         } else {
             stats.skipped += 1;
         }
@@ -346,7 +347,7 @@ pub(crate) fn drive_lamp_uses(
         if use_.is_some() {
             commands.entity(entity).remove::<WalkerLampUse>();
         }
-        body.set(Part::Lamp, None);
+        ask_for(&mut body, Part::Lamp, None);
         let Some(stack) = store.get_mut(actor.0) else { continue };
         ran.push((actor.0, Served::of(stack)));
         stack.finish(id, now, &policy, &mut events);

@@ -164,6 +164,11 @@ impl BakedNavRing {
         &self.ring
     }
 
+    /// For a host that keeps the table of tiles by itself, without [`NavRingPlugin`].
+    pub fn ring_mut(&mut self) -> &mut NavRing {
+        &mut self.ring
+    }
+
     pub fn stats(&self) -> RingStats {
         let c = self.ring.counts(None);
         let builds = self.builds.as_ref().map(Builds::counts).unwrap_or_default();

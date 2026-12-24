@@ -199,7 +199,16 @@ pub fn add(app: &mut App, content: Arc<MwCharacters>) {
         .add_systems(Update, carry_lights_when_dark.before(CharacterSystems))
         .add_systems(
             Update,
-            (light_held_slots, place_held_lights, budget_held_lights, feed_stance, mark_light_props, self_light_props).chain().after(CharacterSystems),
+            (
+                // Their commands go together: one sync point before the lights and props are worked on.
+                (light_held_slots, mark_light_props, feed_stance),
+                (
+                    (place_held_lights, budget_held_lights).run_if(any_with_component::<HeldTorch>),
+                    self_light_props.run_if(any_with_component::<SelfLitProp>),
+                ),
+            )
+                .chain()
+                .after(CharacterSystems),
         );
 }
 
@@ -223,12 +232,15 @@ fn self_light_props(
     mut cache: ResMut<SelfLitMaterials>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     props: Query<(Entity, Ref<SelfLitProp>)>,
-    parents: Query<&ChildOf>,
     children: Query<&Children>,
-    mut meshes: ParamSet<(Query<Entity, AddedMaterial>, Query<MaterialSlot>)>,
+    mut meshes: ParamSet<(Query<(), AddedMaterial>, Query<MaterialSlot>)>,
 ) {
-    let mut targets: Vec<Entity> = props.iter().filter(|(_, m)| m.is_added()).flat_map(|(p, _)| children.iter_descendants(p)).collect();
-    targets.extend(meshes.p0().iter().filter(|e| parents.iter_ancestors(*e).any(|a| props.contains(a))));
+    // From the props down (a handful of entities), never from every new mesh of the world up.
+    let added = meshes.p0();
+    let mut targets: Vec<Entity> = Vec::new();
+    for (prop, mark) in &props {
+        targets.extend(children.iter_descendants(prop).filter(|e| mark.is_added() || added.contains(*e)));
+    }
     let mut meshes = meshes.p1();
     for entity in targets {
         let Ok(mut mesh) = meshes.get_mut(entity) else { continue };
@@ -500,6 +512,34 @@ mod tests {
         assert!((lit.emissive.red - 0.5).abs() < 1e-6, "fully lit = the plain texture in exposed units");
         let flame = StandardMaterial { alpha_mode: AlphaMode::Add, ..StandardMaterial::default() };
         assert!(mw_assets::self_lit(&flame).is_none(), "flames keep their material");
+    }
+
+    /// A carried light's meshes glow whether they were there when it was marked or came later; a mesh of the world does not,
+    /// however long nobody carried a light when it came.
+    #[test]
+    fn only_what_hangs_under_a_carried_light_is_self_lit() {
+        let mut app = App::new();
+        app.init_resource::<SelfLitMaterials>()
+            .insert_resource(Assets::<StandardMaterial>::default())
+            .add_systems(Update, self_light_props.run_if(any_with_component::<SelfLitProp>));
+        let plain = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+        let mesh = |app: &mut App, under: Entity| app.world_mut().spawn((MeshMaterial3d(plain.clone()), ChildOf(under))).id();
+        let glows = |app: &App, e: Entity| app.world().get::<MeshMaterial3d<StandardMaterial>>(e).unwrap().0 != plain;
+        let house = app.world_mut().spawn_empty().id();
+        let wall = mesh(&mut app, house);
+        app.update();
+        let torch = app.world_mut().spawn_empty().id();
+        let handle = mesh(&mut app, torch);
+        app.update();
+        assert!(!glows(&app, handle), "not marked yet");
+        app.world_mut().entity_mut(torch).insert(SelfLitProp);
+        app.update();
+        assert!(glows(&app, handle) && !glows(&app, wall));
+        let (late, deep) = (mesh(&mut app, torch), mesh(&mut app, handle));
+        let door = mesh(&mut app, house);
+        app.update();
+        assert!(glows(&app, late) && glows(&app, deep) && !glows(&app, door));
+        assert!(app.world().get::<NotShadowCaster>(late).is_some() && app.world().get::<NotShadowCaster>(door).is_none());
     }
 
     #[test]

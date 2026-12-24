@@ -1,6 +1,7 @@
 # m3.py: milestone 3, played with keys and mouse only: from New Game into the smugglers' cave outside the first village. Lose a fight there
 # (guarded first, then not), die, load, try again: cast at her, win with the sword, walk out. PASS or FAIL per step, exit code 1 on a fail.
-#   python bevyrrowind/tools/play/m3.py [console line ...]
+#   python bevyrrowind/tools/play/m3.py [--guarded] [console line ...]
+# `--guarded`: the cast of the last fight waits behind the guard for the end of her chain, as the swings do. Easier than without: count apart.
 import re, sys, time
 from drive import *
 from m1 import new_game, to_menu
@@ -53,6 +54,22 @@ def stand(done, seconds, guard):
     return hits_by(FOE)[before:]
 
 
+def cast_guarded(who=FOE, seconds=20):
+    """Guards her blows until her chain of them is over, then casts in the pause. True once the spell has left the hand."""
+    swings = lambda: log().count(f'combat hit: {who}') + log().count(f'combat whiff: {who}')
+    until(lambda: face_foe(False, who) and locked(), 5, .1)  # before the guard goes up (BG-436)
+    casts, seen, last, end = log().count('leaves the hand'), swings(), None, time.time() + seconds
+    ex('send_mouse_button', button='Right', duration_ms=int(seconds * 1000))
+    while time.time() < end and not (last and time.time() - last > .7):
+        if (n := swings()) > seen:
+            seen, last = n, time.time()
+        time.sleep(.05)
+    ex('send_mouse_button', button='Right', duration_ms=20)
+    time.sleep(.1)
+    press('KeyX')
+    return until(lambda: log().count('leaves the hand') > casts, 6, .05)
+
+
 def duel(seconds=90, who=FOE):
     """Wins the fight as a careful player does: guards her blows until her chain of them is over, then answers with two swings."""
     before, end = dead(who), time.time() + seconds
@@ -77,9 +94,10 @@ def duel(seconds=90, who=FOE):
 
 
 if __name__ == '__main__':
+    guarded_cast = '--guarded' in sys.argv
     to_menu()
     new_game()
-    for line in sys.argv[1:]:
+    for line in [a for a in sys.argv[1:] if a != '--guarded']:
         print('CONSOLE', line, console(line), flush=True)
     go_through('outside', CAVE, 'into the cave')
     inside = feet()
@@ -98,10 +116,13 @@ if __name__ == '__main__':
     key('KeyF')
     foe = until(lambda: nearest(FOE), 20)
     walk(foe[1], 9, 60)  # from afar: a cast in her reach is two free blows for her
-    face_foe(close=False)
-    casts = log().count('leaves the hand')
-    press('KeyX')
-    step('a spell leaves the hand', until(lambda: log().count('leaves the hand') > casts, 6), stop_on_fail=False)
+    if guarded_cast:
+        step('a spell leaves the hand, cast behind the guard', cast_guarded(), stop_on_fail=False)
+    else:
+        face_foe(close=False)
+        casts = log().count('leaves the hand')
+        press('KeyX')
+        step('a spell leaves the hand', until(lambda: log().count('leaves the hand') > casts, 6), stop_on_fail=False)
     step('she falls', duel(), hits_by(FOE)[-8:])
     key('KeyF')
     go_through(CAVE, 'outside', 'out of the cave')

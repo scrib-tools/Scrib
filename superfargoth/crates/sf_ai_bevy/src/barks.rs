@@ -69,11 +69,11 @@ pub fn notice_cue(noticed: &AiNoticed, feeds: &ConcernFeeds, tick: DialogueTick)
 pub(crate) fn add(app: &mut App) {
     app.add_message::<BarkCue>()
         .configure_sets(FixedUpdate, AiBarkSystems.after(AiDiscoverySystems))
-        .add_systems(FixedUpdate, cue_notices.in_set(AiBarkSystems));
+        .add_systems(FixedUpdate, cue_notices.in_set(AiBarkSystems).in_set(crate::rest::NoticeStage));
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn cue_notices(
+pub(crate) fn cue_notices(
     mut noticed: MessageReader<AiNoticed>,
     feeds: Res<AiConcernFeeds>,
     tick: Option<Res<DialogueTick>>,

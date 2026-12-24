@@ -1,6 +1,6 @@
 //! The spellmaking screen (`docs/specs/crafting-adapter.md` "Spellmaking"): `sf_ui_screens::compose_screen` over the session
 //! of [`super::spellmaking`], on top of the conversation it was opened from. The world goes on, as in any conversation
-//! (`ui/screens.ron`).
+//! (`records/screens.ron`).
 //!
 //! - **Opens** with a session, **closes** with it: a bought spell, goodbye, walking away, a fight, a load.
 //! - **Leaving** the screen by any other way (the stack cleared) ends the session. Nothing was paid, the draft is gone.
@@ -20,7 +20,7 @@ pub const SPELLMAKING: &str = "spellmaking";
 
 /// From `spellmaking::add`.
 pub(super) fn add(app: &mut App) {
-    crate::magic_window::add_screens(app);
+    mw_boot_bevy::ui_screens::add(app);
     app.add_message::<ComposeScreenEvent>();
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>).and_then(resource_exists::<Rpg>);
     app.add_systems(

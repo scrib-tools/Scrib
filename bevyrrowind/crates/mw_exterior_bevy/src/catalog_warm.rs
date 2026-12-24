@@ -114,8 +114,15 @@ fn register_view_looks(
     terrain: Option<Res<sf_terrain_bevy::TerrainSettings>>,
     registered: Option<Res<RegisteredLooks>>,
     mut commands: Commands,
+    mut parts: Local<Option<(bool, bool)>>,
 ) {
     let (Some(off), Some(precache)) = (off, precache) else { return };
+    // Every frame of the game ends here: the looks are worked out only when a part came, went or changed.
+    let now = Some((surface.is_some(), terrain.is_some()));
+    if *parts == now && !off.is_changed() && !precache.is_changed() && !terrain.as_ref().is_some_and(Res::is_changed) {
+        return;
+    }
+    *parts = now;
     let exterior = exterior_look(&off, surface.is_some(), terrain.is_some_and(|t| t.blend.enabled));
     let looks = if exterior.is_empty() {
         ViewLooks::default()

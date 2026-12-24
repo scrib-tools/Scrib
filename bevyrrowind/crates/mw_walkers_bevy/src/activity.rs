@@ -111,7 +111,7 @@ use crate::doing::{LifePlaces, middle, used_up, wants_the_body};
 use crate::errand::{ErrandWorld, WalkerErrand, walk};
 use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
-use crate::performer::{Part, WalkerBody, displace};
+use crate::performer::{Part, WalkerBody, ask_for, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::held_host::{carrying_side, reach_body};
 use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
@@ -771,16 +771,18 @@ impl Host<'_, '_, '_, '_> {
                 return Some(failed(format!("no path to where it is reached from ({:.2}, {off:.2} m away)", stand.feet)));
             }
             let within = if stand.yaw.is_some() { self.rules.exec.arrive_dist_m } else { self.rules.reach_m };
-            if let Some(short) = n.falls_short().filter(|short| work.walk.is_some() && *short > within) {
+            if let Some(short) = n.falls_short().filter(|short| work.walk.is_some() && *short > within && !n.awaits_tiles()) {
                 self.stand_still(work);
                 return Some(failed(format!("no way to where it is reached from ({:.2}, {off:.2} m away): the way ends {short:.2} m before it", stand.feet)));
             }
             if off > within && !(work.walk.is_some() && n.is_arrived()) {
+                // The way there may still be built: it waits, no longer than its time on the way (`interact.activity.way_max_s`).
+                let waits = work.walk.is_some() && n.awaits_tiles();
                 let speed = self.body.walk_mps * self.body.held.map_or(1.0, |h| h.gates.speed_mul);
                 if let Some(n) = self.nav.as_deref_mut() {
                     walk(n, self.queries.as_deref_mut(), self.body.space, &mut work.walk, goal, speed, self.rules.exec.arrive_dist_m);
                 }
-                return Some(progress(work, off, self.rules.exec.progress_min_m));
+                return Some(if waits { one(JobEvent::Progressed) } else { progress(work, off, self.rules.exec.progress_min_m) });
             }
             self.stand_still(work);
             work.arrived = true;
@@ -1382,12 +1384,20 @@ type ActivityBody<'a> = (
     (Has<StandIn>, Has<InPlace>),
 );
 
+/// Those of [`ActivityBody`] that run an activity (a lent body keeps its activity, but is no walker meanwhile).
+type RunningActivity<'a> = (Entity, &'a ActorSpace, &'a WalkerActivity);
+type OnWalker = (With<AiActor>, With<Mover>, With<DirectiveDrive>, With<WalkerBody>);
+
+/// Bodies [`drive_activities`] read whole since the start: those that run an activity or are to start one.
+#[derive(Resource, Default)]
+pub(crate) struct ActivityBodiesRead(pub(crate) u64);
+
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, runs and ends the
 /// activities (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 pub(crate) fn drive_activities(
     time: Res<Time>,
-    (clock, frames): (Option<Res<GameClock>>, Res<FramesDone>),
+    (clock, frames, mut bodies_read): (Option<Res<GameClock>>, Res<FramesDone>, ResMut<ActivityBodiesRead>),
     (mut store, runs): (ResMut<AiDirectives>, Option<ResMut<AiRuns>>),
     (exec, errand, interact): (Option<Res<AiExecSettings>>, Option<Res<AiErrandSettings>>, Res<InteractionSettings>),
     (defs, slot_frames, stand_ins): (Res<InteractionDefs>, Res<InteractionFrames>, Option<Res<StandInSettings>>),
@@ -1397,7 +1407,7 @@ pub(crate) fn drive_activities(
     mut commands: Commands,
     mut asks: Asks,
     errands: Query<&WalkerErrand>,
-    mut actors: Query<ActivityBody>,
+    mut actors: ParamSet<(Query<RunningActivity, OnWalker>, Query<ActivityBody>)>,
     (mut over, mut in_place_now): (MessageWriter<ActivityOver>, MessageWriter<ActivityInPlace>),
 ) {
     let instant = clock.map_or(GameInstant::ZERO, |c| c.now);
@@ -1409,10 +1419,10 @@ pub(crate) fn drive_activities(
     let overlay = overlay.as_deref();
     let Some(lib) = world.uses.as_deref().map(|u| u.life().clone()) else { return };
     let mut reserved: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
-    reserved.extend(actors.iter().filter_map(|(_, (w, ..), ..)| w).flat_map(|w| w.filled.iter().copied()));
+    reserved.extend(actors.p0().iter().flat_map(|(.., w)| w.filled.iter().copied()));
     // Where each activity has its body stand, kept current below.
     let mut standing: Vec<(Entity, ActorSpace, Vec3)> =
-        actors.iter().filter_map(|((e, _, space, ..), (w, ..), ..)| Some((e, space.clone(), w?.stands()?))).collect();
+        actors.p0().iter().filter_map(|(e, space, w)| Some((e, space.clone(), w.stands()?))).collect();
     let policy = Renewing::default();
     let (mut events, mut ran) = (Vec::new(), Vec::new());
     for (
@@ -1421,8 +1431,40 @@ pub(crate) fn drive_activities(
         (held, holder, active, (pending_hold, emptying), refused, taken),
         (mut parts, logical, dormant, search),
         (stood_in, in_place),
-    ) in &mut actors
+    ) in &mut actors.p1()
     {
+        let stack = store.get(actor.0);
+        let reacts = parts.aborts(Part::Activity);
+        // Most run none and are asked for none: they leave here.
+        let start = if w.is_some() {
+            if dormant && !logical {
+                continue;
+            }
+            None
+        } else {
+            ask_for(&mut parts, Part::Activity, None);
+            let serving = stack.filter(|_| !logical && !dormant && !reacts).and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
+                DirectiveKind::Custom(id) => Some((d.id, d.spec.source, lib.activities.get(id)?.clone(), None)),
+                // LF-3: what its brain chose ([`crate::doing`]).
+                DirectiveKind::Do(x) => {
+                    let choice = x.doing.as_ref()?;
+                    let activity = lib.activities.get(&choice.activity)?;
+                    // One that wants nothing of the body leaves it to the routine (module docs).
+                    wants_the_body(activity).then(|| (d.id, d.spec.source, activity.clone(), Some(choice.clone())))
+                }
+                _ => None,
+            });
+            let search = search.filter(|s| {
+                let on = serving.as_ref().is_some_and(|(id, _, _, choice)| *id == s.directive && *choice == s.choice);
+                if !on {
+                    commands.entity(entity).remove::<ActivitySearch>();
+                }
+                on
+            });
+            let Some(serving) = serving else { continue };
+            Some((serving, search))
+        };
+        bodies_read.0 += 1;
         let key = UserKey::Actor(actor.0);
         let body = Body {
             entity,
@@ -1440,33 +1482,12 @@ pub(crate) fn drive_activities(
             refused,
             taken,
             greets: parts.taken(Part::Activity, Channel::Pose) == Some(Strength::Borrow),
-            reacts: parts.aborts(Part::Activity),
+            reacts,
             light: parts.asked(Part::Light).is_some(),
             stood_in: stood_in || in_place,
         };
-        let stack = store.get(actor.0);
         let Some(mut w) = w else {
-            parts.set(Part::Activity, None);
-            let serving = stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
-                DirectiveKind::Custom(id) => Some((d.id, d.spec.source, lib.activities.get(id)?.clone(), None)),
-                // LF-3: what its brain chose ([`crate::doing`]).
-                DirectiveKind::Do(x) => {
-                    let choice = x.doing.as_ref()?;
-                    let activity = lib.activities.get(&choice.activity)?;
-                    // One that wants nothing of the body leaves it to the routine (module docs).
-                    wants_the_body(activity).then(|| (d.id, d.spec.source, activity.clone(), Some(choice.clone())))
-                }
-                _ => None,
-            });
-            let serving = serving.filter(|_| !logical && !dormant && !body.reacts);
-            let search = search.filter(|s| {
-                let on = serving.as_ref().is_some_and(|(id, _, _, choice)| *id == s.directive && *choice == s.choice);
-                if !on {
-                    commands.entity(entity).remove::<ActivitySearch>();
-                }
-                on
-            });
-            let Some((id, source, activity, choice)) = serving else { continue };
+            let Some(((id, source, activity, choice), search)) = start else { continue };
             let mut search =
                 search.cloned().unwrap_or_else(|| ActivitySearch { directive: id, choice: choice.clone(), busy: 0.0, looked: None, since: 0.0 });
             let busy = if body.out_of_slots() {
@@ -1596,11 +1617,8 @@ pub(crate) fn drive_activities(
             }
             continue;
         };
-        if dormant && !logical {
-            continue;
-        }
         let w = &mut *w;
-        parts.set(Part::Activity, Some(w.ask()));
+        ask_for(&mut parts, Part::Activity, Some(w.ask()));
         if let Some(walker) = walker.as_deref_mut() {
             walker.release_held_intent();
         }

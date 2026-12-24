@@ -33,7 +33,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::ComputeTaskPool;
 use sf_ids::ActorKey;
 use sf_nav::{
-    FullCoverage, NavCoverage, PathPriority, PathQuery, PathReply, QueryBudget, QueryService,
+    FullCoverage, NavCoverage, PathPriority, PathQuery, PathReply, QueryBudget, QueryService, QueryTotals,
     RequestId, TickBatch,
 };
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -204,6 +204,11 @@ impl NavQueries {
         before - self.ready.len() + self.svc().cancel_actor(actor)
     }
 
+    /// Requests made, finished and cancelled since the start.
+    pub fn totals(&mut self) -> QueryTotals {
+        self.svc().totals()
+    }
+
     fn svc(&mut self) -> &mut QueryService {
         self.service.get_mut().unwrap_or_else(PoisonError::into_inner)
     }
@@ -277,7 +282,7 @@ fn run_queries(
     } else {
         batch.run_serial(backend);
     }
-    let report = service.commit(batch);
+    let report = service.commit(batch, coverage);
     counters.tick_ms = Some(started.elapsed().as_secs_f32() * 1000.0);
     counters.queue_depth = Some(service.queue_len());
     counters.running = Some(service.running());

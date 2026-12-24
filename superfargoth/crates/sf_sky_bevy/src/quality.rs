@@ -272,6 +272,7 @@ impl Plugin for ShadowQualityPlugin {
         let ids = ViewQualityIds::register(app);
         app.add_feature_switch(&SUN_SOFT_SWITCH)
             .add_feature_switch(&sun_step::STEP_SWITCH)
+            .add_feature_switch(&sf_sky::cascade_hold::ANCHOR_SWITCH)
             .add_feature_switch(&CONTACT_SWITCH)
             .add_feature_switch(&SSAO_SWITCH)
             .add_feature_switch(&UPSCALING_SWITCH);
