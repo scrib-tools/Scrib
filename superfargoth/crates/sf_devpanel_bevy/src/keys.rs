@@ -43,7 +43,9 @@ mod tests {
         let press = |app: &mut App, keys: &[KeyCode]| {
             let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             input.reset_all();
-            keys.iter().for_each(|k| input.press(*k));
+            for key in keys {
+                input.press(*key);
+            }
             app.update();
             (app.world().resource::<PerfPanel>().mode, app.world().resource::<FeaturesPanel>().open)
         };

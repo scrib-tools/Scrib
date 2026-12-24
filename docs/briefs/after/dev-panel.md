@@ -13,7 +13,7 @@ cost of a flip and its quick A/B, the console's `ab` / `sweep` and the timed A/B
 `BEVYRROWIND_PANEL_GPU_TIMERS`. When the timers are off, `ab` points to `help diag.panel.gpu_timers`. The source at the end of a
 line in `docs/ledger/perf.md` is `sf_devpanel_bevy console_ab.rs`.
 
-**Tested** on Linux, headless: `sf_devpanel_bevy` (63), `mw_devtools_bevy` (64), the censuses and the wiki check. No window, no graphics card.
+**Tested** on Linux, headless: `sf_devpanel_bevy` (63), `mw_devtools_bevy` (64), the censuses and the wiki check. Clippy on both and on the app. No window, no graphics card.
 
 **Next:**
 1. The sample: `sf_console_bevy` (feature `overlay`), `sf_devpanel_bevy` with `PanelKeysPlugin`, `MeasuredCamera` on its camera,
