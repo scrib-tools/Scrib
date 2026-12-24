@@ -59,3 +59,46 @@
 .sf-options-pane-label {
     color: var(--mw-header);
 }
+
+/* ---------------------------------------------------------------- key bindings
+   The inputs are values beside the actions' names; a cell is a plate, so an empty one can be seen and hit. */
+
+.sf-keybinds-slot,
+.sf-keybinds-press {
+    color: var(--quiet-muted);
+}
+
+.sf-keybinds-slot {
+    background-color: var(--quiet-raised);
+}
+
+.sf-keybinds-slot:hover,
+.sf-keybinds-press:hover,
+.sf-keybinds-reset:hover {
+    background-color: var(--quiet-hover);
+}
+
+/* What the player changed is as light as a picked thing. */
+.sf-keybinds-row.modified .sf-keybinds-slot {
+    color: var(--mw-normal-over);
+}
+
+.sf-keybinds-row .sf-keybinds-slot.unbound {
+    color: var(--mw-dead);
+}
+
+/* Two actions on one input: beside the sign after the name. */
+.sf-keybinds-row.conflicted .sf-keybinds-label {
+    color: var(--quiet-worse);
+}
+
+/* Nothing to reset: only the focus shows it. */
+.sf-keybinds-reset.off {
+    color: transparent;
+}
+
+.sf-keybinds-row .sf-keybinds-slot:focus-visible,
+.sf-keybinds-row .sf-keybinds-press:focus-visible,
+.sf-keybinds-row .sf-keybinds-reset:focus-visible {
+    color: var(--quiet-accent);
+}
