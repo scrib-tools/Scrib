@@ -547,6 +547,6 @@ fn an_empty_journal_and_an_empty_list_say_so() {
         held.ask(QUESTS);
         let words: Vec<String> = held.named("sf-journal-none").into_iter().filter(|e| held.is_shown(*e)).map(|e| held.words(e)).collect();
         assert!(words.contains(&ScreenLabels::default().journal_none), "{words:?}");
-        assert!(held.parts().rows().count() == 0);
+        assert_eq!(held.parts().rows().count(), 0);
     }
 }
