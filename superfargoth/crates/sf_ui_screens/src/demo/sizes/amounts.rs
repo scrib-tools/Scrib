@@ -121,7 +121,9 @@ fn options_of(w: &mut World, count: usize) -> Entity {
     let root = options(w, false);
     let mut model = w.get::<OptionsScreen>(root).expect("the options' screen").model.clone();
     for page in &mut model.pages {
-        page.rows = page.rows.iter().cycle().take(count).cloned().collect();
+        // A key each: rows of one key are one row to the screen.
+        let rows = page.rows.iter().cycle().take(count).cloned().enumerate();
+        page.rows = rows.map(|(i, row)| crate::OptionRow { key: format!("{}.{i}", row.key), ..row }).collect();
     }
     w.entity_mut(root).insert(OptionsScreen::new(model));
     root
