@@ -545,9 +545,7 @@
 }
 
 .sf-hud-prompt.owned #sf-hud-prompt-text,
-.sf-hud-prompt.owned #sf-hud-prompt-secondary,
-.sf-container-pane.owned #sf-container-pane-title,
-.sf-container-take-all.owned {
+.sf-hud-prompt.owned #sf-hud-prompt-secondary {
     color: var(--mw-owned);
 }
 
@@ -710,6 +708,34 @@
 
 .sf-carry-arrow.worse {
     -bevy-image-color: var(--quiet-worse);
+}
+
+/* loot. The sizes of the shared parts are in the theme `quiet`; here only the colours. The name of the pane in use is light, the other
+   one's quiet; what taking would steal is over both. */
+.sf-container .sf-container-pane-title,
+.sf-container-capacity,
+.sf-container-weight,
+.sf-container-empty {
+    color: var(--quiet-muted);
+}
+
+.sf-container .sf-container-pane-title.active {
+    color: var(--quiet-text);
+}
+
+.sf-container .sf-container-pane-title.owned {
+    color: var(--mw-owned);
+}
+
+/* What a click would do. */
+.sf-container-take-all:hover,
+.sf-container-close:hover {
+    background-color: var(--quiet-plate);
+}
+
+/* Taking all of it would be a theft: over the verb's own colour. */
+.sf-container-take-all.owned .sf-carry-verb {
+    color: var(--mw-owned);
 }
 
 /* ---------------------------------------------------------------- map

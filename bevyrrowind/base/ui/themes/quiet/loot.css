@@ -1,2 +1,33 @@
 /* Theme `quiet`: crate and body, amount box, tooltip, bag and worn view. Kept by lane `items`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* ---------------------------------------------------------------- crate and body
+   The focused item's panel and the verbs are the bag's (`carry.rs`), here in the three text sizes. The bag follows with its own slice: then
+   `.sf-container` goes from these selectors. */
+
+.sf-container .sf-carry-name,
+.sf-container .sf-carry-delta {
+    font-size: var(--text-title);
+}
+
+/* The one headline number of an item: twice the title. The rules have no size for it yet (asked of `menu`, docs/briefs/ui/loot.md). */
+.sf-container .sf-carry-number {
+    font-size: 72px;
+}
+
+.sf-container-empty,
+.sf-container .sf-carry-line,
+.sf-container .sf-carry-facts,
+.sf-container .sf-carry-verb,
+.sf-container .sf-carry-glyph {
+    font-size: var(--text-body);
+}
+
+.sf-container .sf-carry-count {
+    font-size: var(--text-small);
+}
+
+.sf-container-take-all:hover,
+.sf-container-close:hover {
+    background-color: var(--quiet-hover);
+}

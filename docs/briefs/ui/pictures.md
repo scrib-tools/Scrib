@@ -16,7 +16,7 @@ terminal), `--list` all names. Without `--theme` both looks, without `--screen` 
 The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25.html --now /tmp/ui/quiet --note "<hash>"`. It keeps its "before" pictures (batch 18, the old look).
 
 ## Handoff (lane playtest)
-Built: the command (78 screens in the quiet look: 2 min 30 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is f929d0c78.
+Built: the command (79 screens in the quiet look: 2 min 30 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is e2bde6a5f, `container` ff60fd7d4. Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
 Next, in this order:
 1. After each merge into `claude/ui`: merge it, run the command with `--theme quiet`, make the page again without `--before`, push. Last one by 13:30 Bangkok, 25 December.
 2. The amounts nothing, one and fifty are in `demo/sizes/amounts.rs` (talk, journal, bag, worn, chest, trade, saves), outside the clip tests; a picture at rest, at
@@ -26,18 +26,17 @@ Next, in this order:
 5. `click` on `wear` finds texts off the screen: the view slides away to the bag, that is meant. `hover` on `list`, `craft` and `service list` says
    that the right side moves: it shows another row's facts, that is meant too.
 
-### Faults to point at, in `claude/ui` with kit, pause, magic, alchemy, repair, books, talk and services (f929d0c78). Fixed on your branch already: ignore it.
+### Faults to point at, in `claude/ui` with kit, pause, magic, alchemy, repair, books, talk, services, HUD and creation (e2bde6a5f). Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
 | menu | `shared parts` | A row's words stand letter under letter ("A / ro / w"), in every state. `kit::row`'s label at its own width; `magic` repaired its list with `flex_grow: 1`, `flex_basis: 0` (`list_screen.rs` `picture_row`) and asks for the same here |
 | climb | `compose` | "Range", "Strength", "Time" letter under letter; at 75 % text the "+" and ">" hang out of the row |
 | gaps | `creation window review` | "Sort" letter under letter beside every button |
 | items | `wear` | "Take off", "See all", "Weight 50/200" break into two lines in the line of keys, at 1920x1080 already; two keys both say "Take off" |
-| items | `container` | The tooltip lies on the next items; an empty chest says nothing, and both sides show a scroll bar with nothing to scroll |
 | items | `inventory`, `inventory count` | The name runs into the count ("bread (10%)" and "5"); "Cancel" hangs 39 px out of the amount box; a long name is cut |
 | answers | `trade` | With nothing on either side no word says so |
 | solid | `load`, `save` | Drawn before their new screen came |
-| tools | `hud`, 1280x720 | The list under the prompt ("Bread") lies on the notices ("The bell rings"); the notices stand on plates of their own in another font |
+| tools | `hud`, 1280x720 | The list under the prompt ("Bread") lies on the notices ("The bell rings") |
 | tools | `hud edit` | "Toasts" is higher than its box |
 
 Not tested: the pictures against the running game, on a graphics card, or on Windows.
