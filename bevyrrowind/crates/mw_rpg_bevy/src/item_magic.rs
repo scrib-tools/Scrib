@@ -15,6 +15,7 @@ use mw_effects::{EnchantTrigger, MwEnchantment};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::ItemStack;
 use sf_ui_inventory::{ItemCatalog, ItemInfo, StatDef};
+use sf_ui_screens::DetailBlock;
 use tes3::esp::Weapon;
 
 use crate::cast::items::{ItemSettings, magic_of};
@@ -69,9 +70,11 @@ impl ItemMagic<'_> {
         WithMagic { items, magic: self.magic() }
     }
 
-    /// The magic of `stack` in words; `None`: it has none.
-    pub(crate) fn of(&self, stack: &ItemStack) -> Option<String> {
-        self.magic()?.of(stack)
+    /// The magic of `stack` in parts: what stops it, and its effects; `None`: it has none.
+    pub(crate) fn detail(&self, stack: &ItemStack) -> Option<(Vec<String>, DetailBlock)> {
+        let all = self.magic()?;
+        let (magic, acts) = all.find(stack)?;
+        Some(all.page.item_detail(magic, acts))
     }
 
     fn magic(&self) -> Option<Magic<'_>> {
@@ -93,10 +96,17 @@ struct Magic<'a> {
 }
 
 impl Magic<'_> {
-    fn of(&self, stack: &ItemStack) -> Option<String> {
+    /// The magic of `stack` and whether something casts it.
+    fn find(&self, stack: &ItemStack) -> Option<(&MwEnchantment, bool)> {
         let magic = magic_of(self.db, self.table, &stack.item)?;
         let ammunition = self.db.get::<Weapon>(&stack.item).is_some_and(|w| is_ammo(w.data.weapon_type));
-        Some(self.page.item(magic, &stack.attrs, self.switches.on(magic.trigger, ammunition)))
+        Some((magic, self.switches.on(magic.trigger, ammunition)))
+    }
+
+    /// The magic of `stack` in words; `None`: it has none.
+    fn of(&self, stack: &ItemStack) -> Option<String> {
+        let (magic, acts) = self.find(stack)?;
+        Some(self.page.item(magic, &stack.attrs, acts))
     }
 }
 

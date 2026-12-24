@@ -77,13 +77,12 @@ fn roles_pause_menu_and_its_question() {
 fn roles_saveload() {
     let mut ui = Ui::new();
     open_saveload(&mut ui, saves(SaveLoadMode::Load));
-    assert_role(&mut ui, "sf-saveload", role::WINDOW);
-    assert_role(&mut ui, "sf-saveload-list", role::BOX);
+    assert_role(&mut ui, "sf-saveload", role::SCREEN);
     assert_role(&mut ui, "sf-saveload-primary", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-delete", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-back", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-confirm", role::WINDOW);
-    assert_bare(&mut ui, "sf-saveload-row");
+    assert_role(&mut ui, "sf-saveload-row", role::ROW);
 }
 
 #[test]
@@ -106,11 +105,10 @@ fn roles_dialogue_survive_the_mode_class() {
     open_dialogue(&mut ui);
     ui.frames(3);
     // The sync rewrites the root's and Goodbye's classes (mode, disabled): the role stays.
-    assert_role(&mut ui, "sf-dialogue", role::WINDOW);
-    assert_role(&mut ui, "sf-dialogue-log", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-side", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-goodbye", role::FRAMED);
-    assert_bare(&mut ui, "sf-dialogue-topic");
+    assert_role(&mut ui, "sf-dialogue", role::SCREEN);
+    assert_role(&mut ui, "sf-dialogue-topic", role::ROW);
+    assert_role(&mut ui, "sf-dialogue-goodbye", role::ROW);
+    assert_bare(&mut ui, "sf-dialogue-log");
 }
 
 #[test]
@@ -139,7 +137,8 @@ fn roles_inventory() {
 #[test]
 fn roles_container() {
     let (mut ui, _) = open_container();
-    assert_role(&mut ui, "sf-container", role::WINDOW);
-    assert_role(&mut ui, "sf-inventory-body", role::BOX);
-    assert_role(&mut ui, "sf-container-take-all", role::FRAMED);
+    // The quiet style: no window, box or framed button, except the amount box.
+    assert_bare(&mut ui, "sf-container");
+    assert_bare(&mut ui, "sf-container-take-all");
+    assert_role(&mut ui, "sf-inventory-split", role::WINDOW);
 }

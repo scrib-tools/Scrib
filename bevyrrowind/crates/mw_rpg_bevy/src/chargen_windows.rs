@@ -18,6 +18,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenFlow, ChargenWalk, StepKind, StepSource, WalkStep, WindowLayout, WindowText};
 use sf_ui::Localizer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
+use sf_ui_screens::chargen_screen::ChargenFacts;
 use sf_ui_screens::{ChargenFigure, ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel};
 use tes3::esp::{Birthsign, Class, Race, Spell, SpellType};
 
@@ -192,7 +193,7 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
         let (below, beside): (Vec<_>, Vec<_>) = given.partition(|g| under.iter().any(|u| u == g.name));
         let first = below.len();
         // Those beside stand under each other in a column of their own.
-        parts.extend(below.into_iter().chain(beside).enumerate().map(|(n, g)| ChargenWindowPart::Lines { title: g.title, text: g.lines.join("\n"), under: n != first }));
+        parts.extend(below.into_iter().chain(beside).enumerate().map(|(n, g)| ChargenWindowPart::Lines { title: g.title, text: joined(&g.lines), under: n != first }));
     }
     let detail = match sheet {
         Some((_, sheet, spells)) => numbers_text(l, stats, &sheet, &spells),
@@ -224,7 +225,7 @@ fn links(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, window: usize
 
 /// What the pick of the step `i` gives, in one text.
 fn about(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> String {
-    let block = |g: Gives| (!g.lines.is_empty()).then(|| format!("{}\n{}", g.title, g.lines.join("\n")));
+    let block = |g: Gives| (!g.lines.is_empty()).then(|| format!("{}\n{}", g.title, joined(&g.lines)));
     gives(db, l, host, i).into_iter().filter_map(block).collect::<Vec<_>>().join("\n\n")
 }
 
@@ -232,21 +233,37 @@ fn about(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> 
 struct Gives {
     name: &'static str,
     title: String,
-    lines: Vec<String>,
+    /// Words, and a value beside them (may be empty).
+    lines: Vec<(String, String)>,
 }
 
-/// What the pick of the step `i` gives, under the headings of the original's window; its description is in none of them.
+/// One line under another: `words value`.
+fn joined(lines: &[(String, String)]) -> String {
+    lines.iter().map(|(words, value)| format!("{words} {value}").trim_end().to_owned()).collect::<Vec<_>>().join("\n")
+}
+
+/// What the pick of the step `i` gives ([`gives_of`]).
 fn gives(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> Vec<Gives> {
     let step = &host.flow.steps[i];
     let (Some(StepSource::Host(provider)), Some(pick)) = (&step.source, host.choices.get(&step.id)) else { return Vec::new() };
-    let pick = RecordId::new(pick);
-    let block = |name: &'static str, key: &str, lines: Vec<String>| Gives { name, title: word(db, l, &host.flow, name, key), lines };
+    gives_of(db, l, &host.flow, provider, &RecordId::new(pick))
+}
+
+/// [`gives_of`] as the tabs show it: no heading without a line.
+pub(crate) fn facts_of(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, provider: &str, pick: &RecordId) -> Vec<ChargenFacts> {
+    gives_of(db, l, flow, provider, pick).into_iter().filter(|g| !g.lines.is_empty()).map(|g| ChargenFacts { title: g.title, lines: g.lines }).collect()
+}
+
+/// What `pick` of `provider` gives, under the headings of the original's window; its description is in none of them.
+fn gives_of(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, provider: &str, pick: &RecordId) -> Vec<Gives> {
+    let valued = |name: &'static str, key: &str, lines: Vec<(String, String)>| Gives { name, title: word(db, l, flow, name, key), lines };
+    let block = |name: &'static str, key: &str, lines: Vec<String>| valued(name, key, lines.into_iter().map(|words| (words, String::new())).collect());
     let ids = |spells: &[String]| spells.iter().map(|s| RecordId::new(s)).collect::<Vec<_>>();
-    let blocks = match provider.as_str() {
-        "race" => db.get::<Race>(&pick).map(|r| {
-            vec![block("race_skills", "chargen-skills", bonuses_of(db, r)), block("race_powers", "chargen-gives", spell_names(db, ids(&r.spells).iter()))]
+    let blocks = match provider {
+        "race" => db.get::<Race>(pick).map(|r| {
+            vec![valued("race_skills", "chargen-skills", bonuses_of(db, r)), block("race_powers", "chargen-gives", spell_names(db, ids(&r.spells).iter()))]
         }),
-        "class" => db.get::<Class>(&pick).map(|c| {
+        "class" => db.get::<Class>(pick).map(|c| {
             let d = &c.data;
             vec![
                 block("specialization", "chargen-specialization", specialization_of(db, c)),
@@ -255,7 +272,7 @@ fn gives(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> 
                 block("minor", "chargen-minor", skills_of(db, [d.minor1, d.minor2, d.minor3, d.minor4, d.minor5])),
             ]
         }),
-        "birthsign" => db.get::<Birthsign>(&pick).map(|b| {
+        "birthsign" => db.get::<Birthsign>(pick).map(|b| {
             let kinds = [(SpellType::Ability, "sign_abilities"), (SpellType::Power, "sign_powers"), (SpellType::Spell, "sign_spells")];
             let of = |kind| {
                 let ids: Vec<RecordId> = ids(&b.spells).into_iter().filter(|id| db.get::<Spell>(id).is_some_and(|s| s.data.spell_type == kind)).collect();
