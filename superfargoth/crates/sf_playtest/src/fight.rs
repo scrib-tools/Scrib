@@ -3,7 +3,7 @@
 //! Where the foe is is known at once (eyes follow a body well), but a change in what it does only after the player's reaction
 //! time. So a foe that winds up is still "recovering" to a slow player, who walks into the blow.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use glam::Vec2;
 use serde::Deserialize;
@@ -32,6 +32,9 @@ pub struct FightArgs {
     /// all, it fails. None: until the first of them is dead.
     #[serde(default)]
     pub for_ticks: Option<u32>,
+    /// With `for_ticks`: so many of them there are, so the fight is over as soon as that many lie dead. Else it ends after a look all round.
+    #[serde(default)]
+    pub of: Option<usize>,
 }
 
 /// A change in what the foe does, and when the player will have noticed it.
@@ -61,12 +64,14 @@ pub struct Fight {
     began: Option<Tick>,
     /// When a living foe was last in view, in a fight for a time.
     saw: Option<Tick>,
+    /// Who was seen dead, in a fight for a time.
+    fallen: BTreeSet<CharacterId>,
 }
 
 impl Fight {
     #[must_use]
     pub fn new(args: FightArgs, skill: Skill, dice: Dice) -> Self {
-        Self { args, skill, dice, foe: None, changes: VecDeque::new(), answered: None, opening: None, pressed: None, next_press: None, aim_error: 0.0, began: None, saw: None }
+        Self { args, skill, dice, foe: None, changes: VecDeque::new(), answered: None, opening: None, pressed: None, next_press: None, aim_error: 0.0, began: None, saw: None, fallen: BTreeSet::new() }
     }
 
     /// One tick: what the hands do, and how far the fight is.
@@ -78,6 +83,10 @@ impl Fight {
         if let Some(most) = self.args.for_ticks {
             if sight.seen.iter().any(|s| s.name == self.args.foe && s.doing != Doing::Dead) {
                 self.saw = Some(sight.tick);
+            }
+            self.fallen.extend(sight.seen.iter().filter(|s| s.name == self.args.foe && s.doing == Doing::Dead).map(|s| s.id));
+            if self.args.of.is_some_and(|of| self.fallen.len() >= of) {
+                return (hands, Progress::Done);
             }
             let up = sight.tick.since(*self.began.get_or_insert(sight.tick)) >= most;
             match self.saw {

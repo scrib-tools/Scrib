@@ -12,6 +12,8 @@ const AROUND: u8 = 16; // tunables: const (a body's width apart at arm's length)
 const RINGS: [f64; 3] = [0.9, 0.65, 0.4]; // tunables: const (a search order)
 /// The floor next to somebody is so much higher or lower at most, m; the floor under a thing on a table comes after.
 const LEVEL_M: f64 = 0.4; // tunables: const (a step)
+/// The floor at a place on the map, which has no height, is looked for so far above and below the player, storey by storey, m.
+const SLOPE_M: f64 = 60.0; // tunables: const (a hill between two places of one part of the world)
 
 /// A place in the world.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +49,8 @@ pub struct JumpTo {
     near: f64,
     /// Where it asked to be, and whether that is only the goal itself: its ground must load before a free place is looked for.
     asked: Option<(Spot, bool)>,
+    /// Where the player stood as it asked.
+    from: (String, DVec3),
     waits: String,
 }
 
@@ -58,7 +62,7 @@ impl JumpTo {
     /// `by` is for who walks.
     #[must_use]
     pub fn new(args: GoToArgs) -> Self {
-        Self { to: args.to, near: f64::from(args.near), asked: None, waits: String::new() }
+        Self { to: args.to, near: f64::from(args.near), asked: None, from: (String::new(), DVec3::ZERO), waits: String::new() }
     }
 
     /// What it waits for.
@@ -81,7 +85,10 @@ impl JumpTo {
         let (me, here) = (sight.me.at, land.here());
         let mut rough = false;
         if let Some((spot, only_near)) = &self.asked {
-            if spot.space != here || flat(spot.at, me) > THERE_M || (spot.at.y - me.y).abs() > STOREY_M {
+            let there = spot.space == here && flat(spot.at, me) <= THERE_M && (spot.at.y - me.y).abs() <= STOREY_M;
+            // The game may put a body whose goal has no floor aside: near enough to go on from, once it has moved at all.
+            let aside = *only_near && spot.space == here && (self.from.0 != here || flat(self.from.1, me) > THERE_M);
+            if !there && !aside {
                 self.waits = format!("the jump to {spot:?}");
                 return Progress::Going;
             }
@@ -104,17 +111,24 @@ impl JumpTo {
                 return Progress::Done;
             }
             if land.loaded(goal.at) {
-                let Some(spot) = self.beside(goal.at, me, here, land) else {
+                let Some(spot) = self.heights().find_map(|up| self.beside(goal.at + DVec3::Y * up, me, here.clone(), land)) else {
                     return Progress::Failed(format!("no free floor within {} m of {:?}", self.near, self.to));
                 };
-                return self.ask(spot, false, hands);
+                return self.ask(spot, false, (here, me), hands);
             }
         }
         let rough = goal.yaw.is_none();
-        self.ask(goal, rough, hands)
+        self.ask(goal, rough, (here, me), hands)
     }
 
-    fn ask(&mut self, spot: Spot, rough: bool, hands: &mut Hands) -> Progress {
+    /// What is tried above and below a goal: a thing is where it is, a place on the map is on whatever floor is there, the nearest first.
+    fn heights(&self) -> impl Iterator<Item = f64> + use<> {
+        let most = if matches!(self.to, Place::At(..)) { SLOPE_M } else { 0.0 };
+        std::iter::successors(Some(0.0), |up: &f64| Some(if *up > 0.0 { -up } else { STOREY_M - up })).take_while(move |up| up.abs() <= most)
+    }
+
+    fn ask(&mut self, spot: Spot, rough: bool, from: (String, DVec3), hands: &mut Hands) -> Progress {
+        self.from = from;
         self.waits = format!("the jump to {spot:?}");
         hands.jump = Some(spot.clone());
         self.asked = Some((spot, rough));

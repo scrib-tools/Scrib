@@ -186,6 +186,27 @@ fn the_job_is_done_with_a_death_by_rule() {
     let last = |log: &EventLog| log.0.iter().rfind(|e| matches!(e.what, sf_playtest::What::Step { .. })).map_or(0, |e| e.tick.0);
     println!("fought and walked: {} ticks; by rule: {}", last(&fought), last(&one.log));
 
+    // One who does not fight dies without a word of the fighting: the log has the death all the same, once.
+    let mut quiet = ruled.clone();
+    quiet.0.steps.truncate(fight + 1);
+    // The sample's job hears only of deaths in a fight: not what this is about.
+    quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_)));
+    let silent = |app: &mut App| {
+        rules(app);
+        let loud = *app.world().resource::<Rule>();
+        app.insert_resource(Rule {
+            kill: |world, name| {
+                let mut all = world.query::<(&Name, &mut Combatant)>();
+                let who = all.iter_mut(world).find(|(n, c)| n.as_str() == name && !c.fighter.dead());
+                if let Some((_, mut fighter)) = who { fighter.fighter.vitals.health.cur = 0.0; }
+            },
+            ..loud
+        });
+    };
+    let run = as_played("quiet", &quiet, Path::new("")).once(host(&quiet.0, silent)).expect("every step has its verb");
+    assert_eq!(run.state, State::Passed, "{}\n{}", run.report.unwrap_or_default(), lines(&run.log));
+    assert_eq!(run.log.0.iter().filter(|e| matches!(e.what, sf_playtest::What::Died { .. })).count(), 1, "{}", lines(&run.log));
+
     // Nobody of that name, a thing the game does not count, a game without the rule: each says so.
     let step = |step: &str| files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));
     let nobody = step(r#"(do: "falls", with: "nobody", limit: 60)"#);
