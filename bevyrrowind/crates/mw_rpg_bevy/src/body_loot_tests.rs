@@ -24,7 +24,7 @@ use tes3::esp::{Armor, ArmorType, Creature, CreatureFlags, FixedString, LeveledC
 use super::{DeadBodies, LootRequest, SEARCHED_BLOB, Searched, apply_loots, dress_bodies, request_loots, searched_again, settle_dead, track_dead};
 use crate::dialogue::{Rpg, RpgState};
 use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource};
-use crate::inventory_ui::{CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, screens, sync_open};
+use crate::inventory_ui::{CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, sync_open};
 
 /// A placement id (a 128-bit hash, as the save keeps: `mw_saves_bevy` `stable`).
 const BODY: u128 = (0xB0D1 << 64) | 7;
@@ -74,7 +74,7 @@ fn app(db: &Arc<RecordDb>) -> App {
         .add_message::<ContainerEvent>()
         .insert_resource(Rpg::new(db.clone()).unwrap())
         .insert_resource(ItemRecords(db.clone()))
-        .insert_resource(UiRegistryRes(screens()))
+        .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
         .init_resource::<ScreenStackRes>()
         .init_resource::<PcSlots>()
         .init_resource::<DeadBodies>()

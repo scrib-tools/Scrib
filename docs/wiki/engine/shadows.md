@@ -32,6 +32,8 @@ Everything else is unshadowed.
   and edges crawled `r x omega` (r from the floating origin's cell centre, the basis pivot: ~15 cascade-0 texels/s at
   100 m at time scale 30). Shading and the sun disk step too (0.1° = 5 % of the 2° disk). A jump turns more than the
   hold's 0.1° sun threshold, so it releases held cascades once. Off (`shadow.sun.step off`) = continuous.
+  `shadow.sun.anchor` (BG-522, off, owner's look open): each turn moves every cascade's texel grid so that it stays put at the camera
+  (`turned_grid`, `sf_sky/src/cascade_hold.rs`; the nearest cascade is refitted for it by `hold_far_cascades`), so small steps or none no longer crawl.
 - **Sun/moon gate (on by default (owner 2026-11-17); ROADMAP 1.25 CW-8).** The light the elevation rule lets cast keeps its
   cascades only while its shadow shows: contrast `c = E_direct / (E_direct + E_fill)` (`sf_sky/src/sun_gate.rs:176`),
   `E_direct` = ground illuminance on a receiver facing the light x the cloud shadow map's mean

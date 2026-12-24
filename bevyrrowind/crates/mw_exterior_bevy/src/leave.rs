@@ -21,7 +21,7 @@ pub(crate) fn add(app: &mut App, release: bool) {
     app.add_message::<LeaveRequest>().add_message::<LeaveEvent>().add_message::<WindowCloseRequested>();
     if release {
         app.insert_resource(ReleaseRun)
-            .add_systems(Update, (close_window, go_on.run_if(resource_exists::<ScreenStackRes>)))
+            .add_systems(Update, (close_window, go_on.run_if(resource_exists::<ScreenStackRes>)).run_if(someone_leaves))
             .add_systems(Update, questions.before(ScreenSystems::Spawn).run_if(any_with_component::<PauseMenuScreen>));
     } else {
         app.world_mut().get_resource_or_init::<Autosave>().enabled = false;
@@ -52,6 +52,10 @@ impl WayOut<'_> {
             self.exit.write(AppExit::Success);
         }
     }
+}
+
+fn someone_leaves(closed: Res<Messages<WindowCloseRequested>>, events: Res<Messages<LeaveEvent>>) -> bool {
+    !closed.is_empty() || !events.is_empty()
 }
 
 fn close_window(mut closed: MessageReader<WindowCloseRequested>, mut out: WayOut) {

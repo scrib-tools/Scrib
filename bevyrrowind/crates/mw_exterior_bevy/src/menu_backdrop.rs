@@ -79,8 +79,9 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&backdrop::SHARP_PX).bind_resource(|l: &mut Limits, v| l.sharp_px = px(v));
     let _ = app.add_tunable(&backdrop::COVER_FROM).bind_resource(|l: &mut Limits, v| l.cover_from = v);
     let _ = app.add_tunable(&backdrop::SHAPE_TOLERANCE).bind_resource(|l: &mut Limits, v| l.shape_tolerance = v);
-    app.add_systems(Update, (live_rows, look, drop_failed, play, choose).chain().after(VideoSystems))
-        .add_systems(PostUpdate, fit.before(bevy::ui::UiSystems::Prepare));
+    // Nothing of it runs in play: records that change meanwhile still count as changed when the menu is back.
+    app.add_systems(Update, (live_rows, look, drop_failed, play, choose).chain().run_if(any_with_component::<MenuBackdrop>).after(VideoSystems))
+        .add_systems(PostUpdate, fit.run_if(any_with_component::<BackdropMedia>).before(bevy::ui::UiSystems::Prepare));
 }
 
 /// The layer under the menu's root, and what is known of the candidates.

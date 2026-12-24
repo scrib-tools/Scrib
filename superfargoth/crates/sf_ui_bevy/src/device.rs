@@ -46,6 +46,7 @@ pub(crate) fn track_input_mode(
     gamepads: Query<(Entity, &Gamepad)>,
     mut edges: Local<PadEdges>,
     focus_visible: Option<ResMut<InputFocusVisible>>,
+    mut keymap: ResMut<UiKeymap>,
 ) {
     // `|`, not `||`: every reader is drained each frame.
     let mouse = buttons.read().any(|b| b.state == ButtonState::Pressed)
@@ -56,7 +57,11 @@ pub(crate) fn track_input_mode(
             .length()
             > MOUSE_USE)
         | (wheel.read().count() > 0);
-    let kbm = keys.read().any(|k| k.state == ButtonState::Pressed) | mouse;
+    let mut kbm = mouse;
+    for key in keys.read().filter(|k| k.state == ButtonState::Pressed) {
+        kbm = true;
+        learn_key_name(key, &mut keymap);
+    }
     let mut pad = false;
     let mut pressed = Vec::new();
     let mut deflected = Vec::new();
@@ -111,7 +116,7 @@ pub fn glyph(
 }
 
 /// The letters of the keyboard layout Windows starts with, for the key glyphs, once there is a real window (a headless run
-/// keeps the US names); other systems learn them by [`learn_key_names`].
+/// keeps the US names); other systems learn them by [`learn_key_name`].
 #[cfg(windows)]
 pub(crate) fn read_key_names(opened: Query<(), Added<bevy_window::RawHandleWrapper>>, mut keymap: ResMut<UiKeymap>) {
     use winreg::{RegKey, enums::HKEY_CURRENT_USER};
@@ -132,11 +137,9 @@ pub(crate) fn read_key_names(opened: Query<(), Added<bevy_window::RawHandleWrapp
 }
 
 /// Each letter typed tells what its key prints (another system, a layout changed while playing).
-pub(crate) fn learn_key_names(mut keys: MessageReader<KeyboardInput>, mut keymap: ResMut<UiKeymap>) {
-    for key in keys.read().filter(|k| k.state == ButtonState::Pressed) {
-        if let bevy_input::keyboard::Key::Character(text) = &key.logical_key {
-            // The bindings are the same: nothing to rebuild.
-            keymap.bypass_change_detection().0.key_names.learn(&format!("{:?}", key.key_code), text);
-        }
+fn learn_key_name(key: &KeyboardInput, keymap: &mut ResMut<UiKeymap>) {
+    if let bevy_input::keyboard::Key::Character(text) = &key.logical_key {
+        // The bindings are the same: nothing to rebuild.
+        keymap.bypass_change_detection().0.key_names.learn(&format!("{:?}", key.key_code), text);
     }
 }

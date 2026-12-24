@@ -14,7 +14,7 @@ use bevy_pbr::MeshMaterial3d;
 use bevy_transform::components::{GlobalTransform, Transform};
 
 use crate::{
-    gate, render, world_box, ClipmapSettings, OceanSpectrum, OceanSurface, WaterBody, WaterCamera, WaterFrame, WaterGate, WaterGateSettings, WaterLook, WaterMaterial, WaterMeshSurface, WaterQuality,
+    gate, render, world_box, ClipmapSettings, OceanSpectrum, OceanSurface, WaterBody, WaterCamera, WaterCascades, WaterFrame, WaterGate, WaterGateSettings, WaterLook, WaterMaterial, WaterMeshSurface, WaterQuality,
     WaterRain, WaterRainSettings, WaterReflections, WaterRegionsInput, WaterShoreInput, WaterSurface, WaterSurfFoam,
 };
 
@@ -59,6 +59,7 @@ pub(crate) fn world() -> (World, Schedule) {
     world.init_resource::<Assets<Mesh>>();
     world.init_resource::<Assets<WaterMaterial>>();
     world.init_resource::<WaterQuality>();
+    world.init_resource::<WaterCascades>();
     world.init_resource::<OceanSpectrum>();
     world.init_resource::<crate::WaterWaveHeight>();
     world.init_resource::<WaterLook>();

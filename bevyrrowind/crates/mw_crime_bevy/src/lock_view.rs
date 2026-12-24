@@ -22,7 +22,6 @@ use sf_crime_bevy::{
 };
 use sf_ids::PlayerId;
 use sf_stats_bevy::{StatTableRes, Stats};
-use sf_ui::UiRegistry;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotScreen};
 
@@ -30,13 +29,6 @@ use crate::rest::hands_awake;
 
 /// The screen's id.
 pub const LOCKPICK: &str = "lockpick";
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "lockpick"
-value = { layer = "Menu", implementation = { Template = "lockpick" } }
-"#;
 
 /// Fluent keys of the five ranks, in order.
 // content: code (`sf_crime::LockTier`'s ranks; the words are in l10n)
@@ -81,8 +73,10 @@ pub(crate) fn tell_attempts(mut attempts: MessageReader<LockAttempted>, localize
 
 /// After the UI registry and `CrimeHostPlugin`; without the UI nothing (module docs).
 pub(crate) fn add(app: &mut App) {
-    let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() else { return };
-    registry.0.extend_screens(&screens());
+    if !app.world().contains_resource::<UiRegistryRes>() {
+        return;
+    }
+    mw_boot_bevy::ui_screens::add(app);
     app.init_resource::<LockHands>()
         .add_message::<SweetSpotEvent>()
         .add_systems(Update, (offer, collect, open, leave_when_hurt).chain().after(ScreenSystems::Input).run_if(hands_awake))
@@ -105,15 +99,6 @@ pub(crate) fn offer(settings: Res<ChallengeSettings>, mut views: ResMut<Challeng
     } else {
         views.0.remove(SWEET_SPOT);
     }
-}
-
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("lockpick screen");
-    assert!(outcome.errors.is_empty(), "lockpick screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 fn text(l: Option<&UiLocalizer>, key: &str) -> String {

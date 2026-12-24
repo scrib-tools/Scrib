@@ -99,6 +99,7 @@ pub use alloc::{
 pub use ambient::{
     AMBIENT_TUNABLES, AiAmbient, AiAmbientEdges, AiAmbientSettings, AiAmbientStats, AiAmbientSystems, AiAmbientTick,
     AmbientEdgeStats, AmbientSeams, TierZeroShelter, add_ambient_tunables, apply_ambient_edges,
+    apply_ambient_edges_noting,
 };
 pub use exec::{
     AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiLinkStats, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
@@ -130,7 +131,7 @@ pub use perception::{
     AiPerceptionStates, AiSeeks, AiSightPoints, AiSightTimer, seeks, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_TUNABLES, Perceivable,
     PerceivablePose, add_perception_tunables, load_perception_states, register_perception_kinds,
 };
-pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
+pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges, apply_schedule_edges_noting};
 pub use errand::{AiErrandSettings, add_errand_tunables};
 pub use follow::{AiEscortSettings, AiFollowSettings, add_follow_tunables};
 pub use slots::{AiSlotSettings, ClaimTier, add_slot_tunables};
@@ -305,14 +306,24 @@ pub struct AiActor(pub ActorKey);
 /// snapshots and replaces this store ([`ai_save`], [`ai_load`]). The fixed-tick systems that
 /// push, advance and finish stacks come with AI6/AI7; today the spawner or a test fills it.
 /// `ai.directives` prints one.
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
+#[derive(Resource, Clone, Debug, Default)]
 pub struct AiDirectives {
     stacks: BTreeMap<ActorKey, DirectiveStack>,
+    /// Counts every stack that came, went or was replaced (an edit of a stack is none).
+    revision: u64,
+}
+
+/// The same stacks, however they got there.
+impl PartialEq for AiDirectives {
+    fn eq(&self, other: &Self) -> bool {
+        self.stacks == other.stacks
+    }
 }
 
 impl AiDirectives {
     /// Adds or replaces the stack of `stack.actor()`; returns the old one.
     pub fn insert(&mut self, stack: DirectiveStack) -> Option<DirectiveStack> {
+        self.revision += 1;
         self.stacks.insert(stack.actor(), stack)
     }
 
@@ -326,6 +337,7 @@ impl AiDirectives {
 
     /// Drops an actor's AI state (it was deleted from the world, not unloaded).
     pub fn remove(&mut self, actor: ActorKey) -> Option<DirectiveStack> {
+        self.revision += 1;
         self.stacks.remove(&actor)
     }
 
@@ -358,6 +370,7 @@ impl AiDirectives {
     /// with an error line; the section's check refuses those before any load applies, so this
     /// only guards a caller that skipped it.
     pub fn restore(&mut self, save: AiSave) -> Vec<(ActorKey, SavedLogical)> {
+        self.revision += 1;
         self.stacks.clear();
         let mut states = Vec::new();
         for (actor, a) in save.actors {

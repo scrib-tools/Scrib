@@ -18,6 +18,8 @@ pub mod chargen;
 pub mod chargen_figure;
 pub mod chargen_screen;
 pub mod container_door;
+#[cfg(test)]
+mod counts;
 pub mod created;
 #[cfg(test)]
 mod created_tests;

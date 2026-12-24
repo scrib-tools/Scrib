@@ -17,7 +17,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Bake** (`sf_nav_bake`): `nav.tiles` (per tile, reads recorded as dynamic inputs so a moved wall re-bakes only its
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
-  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); no queue or worker calls it yet.
+  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;
@@ -35,7 +35,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
-  nearest first; `TileState::Building`, not covered meanwhile); the game passes none yet. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
+  nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
+  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, the executor's `MoveTo` gets `NavMoveState::Waiting` (no stuck timer), and a change of a tile
+  round the path's end or under the goal asks for another path at once; any other mesh change does so once per
+  `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
+  `interact.activity.way_max_s`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
   by `RequestId`, node-budgeted slices on `FixedUpdate`, replies at the next tick. Corridor driver `NavCorridorPlugin`
   (`sf_nav_bevy/src/corridor.rs:189`): `NavCorridor` steps `PathCorridor` in `NavSystems::Corridor` (inside
   `ControllerSystems::Drive`, between `Publish` and `Queries`) and feeds corners into `PathFollower`
@@ -43,7 +47,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Game side** (`mw_walkers_bevy/src/nav.rs:67`, added at `exterior.rs:313`): Recast backend, a mesh for every
   walking agent of the records (shipped: `humanoid`, `bevyrrowind/base/records/nav_agents.ron`; actors path as `humanoid`),
   `NavPlugin`, `NavQueryPlugin`, `NavCorridorPlugin` and `NavRingPlugin`, anchor = the first `Gameplay` streaming
-  anchor, draw frame from the floating origin. A bake without `nav.tiles` logs one line and adds nothing. Debug draw is
+  anchor, draw frame from the floating origin. Tiles the bake left out are built in play
+  (`mw_walkers_bevy/src/nav_tiles.rs` `GameTiles`, kept in `<bake store>/nav-live`): the builder is opened with the first tile that is
+  really missing, never over a whole bake. A bake that can't be built on (older: no `mw.nav.space` or `mw.nav.agents`; another navmesh
+  version) logs one line and its holes stay; one whose tiles have another size than the records' agents now gives a warning
+  to bake again and no navmesh at all; without any `nav.tiles` as well there is no navmesh. Debug draw is
   compiled into every build for now (the crate enables `debug`).
 - **AI core** (`sf_ai`, Bevy-free): ids, decision `trace`, typed `WorldState`, HTN `Library` and planner (`htn`,
   MTR compare, bounded backtracking), per-actor `DirectiveStack` with `ModernPolicy` (`directive`), `AiSave` shape for
@@ -114,7 +122,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Schedules** (AI11, `superfargoth/docs/specs/ai-schedules.md`): an `AiSchedules` resource (rules + calendar) pushes
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
   (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
-  packages and keeps them), a fresh stack on seed. In play the rules are Morrowind's day patterns (MA8,
+  packages and keeps them), a fresh stack on seed. Between edges no stack is walked, there or in the free-time edges
+  (`AiAmbientSystems::Edges`): only when somebody came, went or changed tier, or an edge or key turned. In play the rules are Morrowind's day patterns (MA8,
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
   08-20, commoners 07-21, then home to an owned bed (a shopkeeper has an evening there, 20-22, before it lies down);
   publicans, guards and quest NPCs stay vanilla. Those hours are `Do` windows (LF-3): the NPC does one thing after another that
@@ -188,7 +197,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   takes its own mark (`AiFoe`) back once the fighter has no `AiCombat`, no target and no hostility left; losing sight ends nothing.
 - **Death** (`fighter.rs` `end_fight`, called on `Dead` by `mw_walkers_bevy/src/flee_rating.rs`): the fight's components, hurry and search go,
   or they would keep the AI and the law awake (`rest.rs`). `AiCombat` stays, for hosts that read whom it fought.
-- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
+- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off: whoever would run stands, struck or a witness. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
   actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
   counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, that much farther still when struck from beyond it, on the actor's own
   `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`), or comes more than `ai.morale.nearer_m` nearer to it than they stand, is dropped (struck from afar: asked again for half as much farther, down to `replan_m`, so they run to the end of a street): cornered, as is one already in the farthest corner (the way ends where they stand). Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the
@@ -310,7 +319,12 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 **Idle costs** (`mw_walkers_bevy`): a wanderer asks the navmesh whether it stands on it only when its body, corridor filter or
-the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). A system that waits for an ask or a component
+the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). So does who walks to a place by its directive, once it stands there
+(`directive_drive.rs`, `DirectiveDriveStats::navmesh_asked`). `activity::drive_activities` reads a whole body only of those
+that run an activity or are to start one (`ActivityBodiesRead`); a host (activity, directive walk, lamp round) asks for a body part through
+`performer::ask_for`, which writes `WalkerBody` only for another ask. `slot_use::drive_slot_uses` looks up what seats a body has
+clips for at a pick and on the way in, not while it sits (`SeatListsRead`). `ambient::apply_ambient` gathers the held cover spots only while the weather keys shelter. `crossing::rehome_crossers` compares each body's cell with its own and writes a pose out only for one away from home. `light_inputs.rs` keeps the placed lights between ticks (`PlacedLightsRead`). `greeting::decide` steps a greeting at rest on full updates only (`GreetingsRead`). Key to entity goes through one `ActorIndex`
+(`actor_index.rs`), kept by observers on `AiActor`; the reader's query decides whether the entity counts. A system that waits for an ask or a component
 (`StartErrand`, `WalkerErrand`, `MannerismRun`, `UseAlign`, `AiLinkCrossed`, ...) has a run condition for it; new ones get one too
 and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which reads each system's last run (the ones that would run there without their condition).
 

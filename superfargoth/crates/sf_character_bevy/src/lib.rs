@@ -523,27 +523,50 @@ impl Plugin for SfCharacterPlugin {
             .init_resource::<ClothStats>()
             .add_systems(
                 PostUpdate,
-                (cloth::apply_cloth_settings, cloth::attach_cloth, sync_ragdoll_bounds)
+                (
+                    cloth::apply_cloth_settings.run_if(resource_changed::<ClothSettings>),
+                    cloth::attach_cloth.run_if(any_with_component::<cloth::ClothPending>),
+                    sync_ragdoll_bounds,
+                )
                     .chain()
                     .before(AnimSystems::Evaluate),
             )
-            .add_systems(PostUpdate, cloth::write_cloth_joints.in_set(AnimSystems::Apply))
+            .add_systems(PostUpdate, cloth::write_cloth_joints.in_set(AnimSystems::Apply).run_if(cloth::has_cloth))
             .add_systems(
                 Update,
-                (apply_settings, request_builds, finish_builds, held::sync_held, held::apply_readiness, (view_arms::request_arms, view_arms::finish_arms, view_arms::sync_arms_props).chain()).chain().in_set(CharacterSystems),
+                (
+                    apply_settings.run_if(resource_changed::<CharacterSettings>),
+                    request_builds,
+                    finish_builds,
+                    held::sync_held.run_if(any_with_component::<held::HeldPending>),
+                    held::apply_readiness,
+                    (view_arms::request_arms, view_arms::finish_arms.run_if(view_arms::arms_in_work), view_arms::sync_arms_props)
+                        .chain()
+                        .run_if(any_with_component::<ViewArms>),
+                )
+                    .chain()
+                    .in_set(CharacterSystems),
             )
             .add_systems(PostUpdate, drive_character_morphs.after(AnimSystems::Apply))
             .add_systems(
                 PostUpdate,
-                view_arms::pose_arms.in_set(ViewArmsSystems).after(AnimSystems::Apply).before(bevy_transform::TransformSystems::Propagate),
+                view_arms::pose_arms
+                    .in_set(ViewArmsSystems)
+                    .after(AnimSystems::Apply)
+                    .before(bevy_transform::TransformSystems::Propagate)
+                    .run_if(any_with_component::<ArmsBody>),
             )
             .configure_sets(PostUpdate, CharacterLayerSystems.before(bevy_camera::visibility::VisibilitySystems::CheckVisibility))
-            .add_systems(PostUpdate, (roles::sync_role_layers, roles::follow_view_copies).chain().in_set(CharacterLayerSystems))
+            .add_systems(
+                PostUpdate,
+                (roles::sync_role_layers, roles::follow_view_copies.run_if(any_with_component::<ViewCopy>)).chain().in_set(CharacterLayerSystems),
+            )
             .add_systems(
                 PostUpdate,
                 (stage_double::build_doubles, stage::sync_stage_copies, stage_double::follow_sources, pick::prepare_picks)
                     .chain()
                     .in_set(StageCopySystems)
+                    .run_if(stage::stage_in_use)
                     // A new double is posed and placed on its first frame.
                     .before(AnimSystems::Lod)
                     .before(cloth::attach_cloth)

@@ -45,7 +45,7 @@ fn scene_cells_over_vvardenfell() {
     let mut baker = mw_bake::model_baker(store.clone(), inputs.clone());
     let t = Instant::now();
     baker.bake(&mw_bake::model_keys(&paths));
-    world::bake_exterior(&mut baker, &db, terrain, layers, &paths);
+    world::bake_exterior(&mut baker, &db, terrain, layers, &paths, sf_terrain::LayerCap::preset(None));
     // The texture bake too: its per-texture alpha classes are what tell a cutout candidate
     // (foliage, fences) from a translucent blend, and `bake_scene` requires them (`scene.rs`).
     let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &mw_bake::texture_profiles::TextureSources::default());

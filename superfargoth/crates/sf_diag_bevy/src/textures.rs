@@ -41,6 +41,7 @@ use bevy_render::render_resource::{TextureDimension, TextureFormat};
 use bevy_render::{Render, RenderApp, RenderSystems};
 use bevy_time::{Real, Time};
 
+use crate::gpu_memory::GpuMemory;
 use crate::{DiagCounters, Reveal, RevealWatchPlugin};
 
 /// Seconds between scans.
@@ -285,7 +286,7 @@ impl Plugin for TextureGaugePlugin {
         if !app.is_plugin_added::<RevealWatchPlugin>() {
             app.add_plugins(RevealWatchPlugin);
         }
-        app.init_resource::<MeshAttributeProbe>().init_resource::<TextureGauge>().add_systems(Update, gauge);
+        app.init_resource::<MeshAttributeProbe>().init_resource::<TextureGauge>().add_systems(Update, (gauge, memory).chain());
     }
 
     fn finish(&self, app: &mut App) {
@@ -315,6 +316,31 @@ fn sample_layouts(probe: Res<MeshAttributeProbe>, meshes: Option<Res<RenderAsset
         if !mesh.layout.0.contains(Mesh::ATTRIBUTE_UV_0) {
             l.no_uv0.insert(id);
         }
+    }
+}
+
+/// What wgpu's allocator holds ([`crate::gpu_memory`]), read after each scan of [`gauge`].
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn memory(
+    scanned: Res<TextureGauge>,
+    device: Option<Res<bevy_render::renderer::RenderDevice>>,
+    counters: Option<Res<DiagCounters>>,
+    mut memory: Local<GpuMemory>,
+    mut printed: Local<GpuMemory>,
+) {
+    if scanned.is_changed()
+        && let Some(report) = device.and_then(|d| d.wgpu_device().generate_allocator_report())
+    {
+        let blocks = report.blocks.iter().map(|b| (b.size, b.allocations.clone()));
+        *memory = GpuMemory::of(blocks, |i| (report.allocations[i].name.as_str(), report.allocations[i].size));
+        if memory.differs(&printed) {
+            log::info!("{}", memory.line());
+            *printed = memory.clone();
+        }
+    }
+    if let Some(counters) = counters {
+        counters.set_named("gpu_memory/reserved_mib", "MiB", mib(memory.reserved));
+        counters.set_named("gpu_memory/used_mib", "MiB", mib(memory.used));
     }
 }
 

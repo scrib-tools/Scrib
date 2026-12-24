@@ -115,3 +115,22 @@ fn an_override_of_the_clipmap_reaches_the_settings() {
     assert!((after.base_spacing - 0.0625).abs() < 1e-9);
     assert_eq!(after.rings, 9);
 }
+
+/// BG-523: `water.cascades` overrides the quality tier's cascade count, 0 gives it back.
+#[test]
+fn an_override_of_the_cascades_changes_the_count() {
+    use sf_tunables_bevy::SetBy;
+    use sf_water_bevy::{WaterCascades, WaterQuality, WATER_CASCADES};
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    app.init_resource::<WaterCascades>();
+    let _tier = water::bind_quality(&mut app);
+    let mut count = |asked: Option<u32>| {
+        if let Some(asked) = asked {
+            crate::shadow_tunables::set_layer(&mut app.world_mut().resource_mut::<Tunables>(), &WATER_CASCADES, asked, SetBy::User, "test");
+        }
+        app.update();
+        app.world().resource::<WaterCascades>().count(WaterQuality::Medium, 4)
+    };
+    assert_eq!([count(None), count(Some(4)), count(Some(2)), count(Some(0))], [3, 4, 2, 3]);
+}

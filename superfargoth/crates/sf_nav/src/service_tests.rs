@@ -331,7 +331,7 @@ fn inline_sliced_and_reordered_runs_give_identical_results() {
             for slice in batch.slices_mut().iter_mut().rev() {
                 slice.run(&g);
             }
-            rev.commit(batch);
+            rev.commit(batch, &FullCoverage);
         }
         assert_eq!(by_id(got), want);
     }
@@ -370,7 +370,7 @@ fn cancelled_requests_never_reply() {
     batch.run_serial(&g);
     assert!(s.is_pending(id));
     assert!(s.cancel(id));
-    assert_eq!(s.commit(batch).finished, 0);
+    assert_eq!(s.commit(batch, &FullCoverage).finished, 0);
     assert!(s.drain_ready(5).is_empty());
     assert_eq!(s.queue_len(), 0);
 }
@@ -498,4 +498,66 @@ fn the_ring_covers_resident_and_empty_tiles_only() {
     assert!(covered(1, 1) && covered(5, 1));
     assert!(!covered(1, 5) && !covered(5, 5) && !covered(-2, 1) && !covered(1, -2) && !covered(9, 1));
     assert!(!ring.covers(AgentClassId(1), &at(1, 1)));
+}
+
+#[test]
+fn a_short_answer_names_the_tiles_round_its_end_and_the_goals() {
+    let g = field();
+    let layout = RingLayout {
+        classes: vec![ClassTiling { class: H, tile_size: 4.0 }],
+        regions: BTreeMap::new(),
+        default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
+    };
+    let mut ring = NavRing::new(layout);
+    for x in 0..4 {
+        ring.settle(key(x), TileState::Resident);
+    }
+    ring.settle(key(4), TileState::Building);
+    let ask = |from: i32, goal: i32| {
+        let mut s = QueryService::new(budget(1000, 1000, 1));
+        s.request(actor(1), query(at(from, 1), Goal::Point(at(goal, 1))), PathPriority::Normal, 0);
+        s.run_inline(&g, &ring, 0).remove(0)
+    };
+    assert_eq!(ask(0, 12).near_end, None, "it leads to the goal");
+    let row = |r: &PathReply| {
+        let near = r.near_end.clone().unwrap();
+        near.into_iter().filter(|n| n.key.z == 0).map(|n| (n.key.x, n.state)).collect::<BTreeMap<_, _>>()
+    };
+    let short = ask(0, 30);
+    assert_eq!(short.result.as_ref().unwrap().status, PathStatus::Partial);
+    let (here, building) = (Some(TileState::Resident), Some(TileState::Building));
+    assert_eq!(row(&short), BTreeMap::from([(2, here), (3, here), (4, building), (7, None)]));
+}
+
+#[test]
+fn a_tile_that_comes_in_while_the_search_runs_is_not_told_as_known() {
+    let g = field();
+    let layout = RingLayout {
+        classes: vec![ClassTiling { class: H, tile_size: 4.0 }],
+        regions: BTreeMap::new(),
+        default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
+    };
+    for during in [false, true] {
+        let mut ring = NavRing::new(layout.clone());
+        for x in 0..4 {
+            ring.settle(key(x), TileState::Resident);
+        }
+        ring.settle(key(4), TileState::Building);
+        let mut s = QueryService::new(budget(2, 2, 1));
+        if !during {
+            ring.settle(key(4), TileState::Empty);
+        }
+        s.request(actor(1), query(at(0, 1), Goal::Point(at(30, 1))), PathPriority::Normal, 0);
+        assert_eq!(s.run(&g, &ring, 0).finished, 0, "it takes several ticks");
+        if during {
+            ring.settle(key(4), TileState::Empty);
+        }
+        let reply = (1..500).find_map(|t| {
+            s.run(&g, &ring, t);
+            s.drain_ready(t + 1).pop()
+        });
+        let near = reply.expect("an answer").near_end.expect("it falls short");
+        let four = near.iter().find(|n| n.key == key(4)).expect("beside the goal it was cut to");
+        assert_eq!(four.state, Some(if during { TileState::Building } else { TileState::Empty }));
+    }
 }

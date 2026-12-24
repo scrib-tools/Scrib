@@ -38,7 +38,7 @@ use bevy_ui::prelude::*;
 use bevy_enhanced_input::prelude::{Action, ActionEvents};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, CharacterRpg, Holder, ItemStack, PlayerId, RpgCommand, SlotTable};
-use sf_ui::{Layer, UiRegistry};
+use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::{InventoryData, InventoryTab, InventoryView, ItemCatalog, ItemInfo, StatDef};
 use sf_ui_screens::{
@@ -85,20 +85,6 @@ pub const SCREEN: &str = "inventory";
 /// The container window's id.
 pub const CONTAINER_SCREEN: &str = "container";
 
-/// The inventory and container screen records. TODO(HUD slice): with the other screens, in the
-/// builtin mod's data.
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "inventory"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "inventory" } }
-
-[[define]]
-kind = "ui.screen"
-id = "container"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "container" } }
-"#;
-
 /// On a container window's root: whose store its left pane shows.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct OpenContainer {
@@ -141,8 +127,10 @@ pub fn add(app: &mut App, open_at_start: bool) {
     if !app.world().contains_resource::<ItemRecords>() || !app.world().contains_resource::<Rpg>() {
         return;
     }
-    let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() else { return };
-    registry.0.extend_screens(&screens());
+    if !app.world().contains_resource::<UiRegistryRes>() {
+        return;
+    }
+    mw_boot_bevy::ui_screens::add(app);
     if open_at_start {
         app.insert_resource(OpenAtStart);
     }
@@ -223,15 +211,6 @@ pub(crate) fn shot_of(f: &sf_ui_inventory::FramingDef, bone: impl Fn(&str) -> Op
 /// The player's gold, the footer's money.
 fn gold(pc: &CharacterRpg) -> i64 {
     i64::try_from(pc.loadout.count(&RecordId::new(crate::inventory::GOLD))).unwrap_or(i64::MAX)
-}
-
-pub(crate) fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("inventory screen");
-    assert!(outcome.errors.is_empty(), "inventory screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 // ============================================================ the catalog
@@ -1071,8 +1050,7 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
     fn development_letter_keys_rest_while_a_menu_is_open() {
         #[derive(Resource, Default)]
         struct Ran(u32);
-        let mut registry = crate::dialogue::registry();
-        registry.extend_screens(&screens());
+        let registry = mw_boot_bevy::ui_screens::screens();
         let mut app = App::new();
         app.init_resource::<Ran>()
             .add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).run_if(not(crate::dialogue::menu_has_keyboard)));
@@ -1090,8 +1068,7 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
 
     #[test]
     fn inventory_class_menus_pause_the_world_and_dialogue_does_not() {
-        let mut registry = crate::dialogue::registry();
-        registry.extend_screens(&screens());
+        let registry = mw_boot_bevy::ui_screens::screens();
         for (screen, pauses) in [("inventory", true), ("container", true), ("journal", true), ("dialogue", false), ("trade", false), ("sf.message_box", false)] {
             let mut stack = sf_ui::ScreenStack::default();
             stack.push(&registry, screen).unwrap();

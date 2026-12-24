@@ -71,7 +71,7 @@ use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use mw_rpg::{StolenSale, StolenVet};
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
-use mw_rpg_bevy::breakable::{Broke, CameOut};
+use mw_rpg_bevy::breakable::{BreaksApplied, Broke, CameOut};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use mw_rpg_bevy::inventory_ui::OpenContainer;
 use sf_action_bevy::ActionBody;
@@ -269,7 +269,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             (
                 sync_view,
                 (locks::sync_lock_rules, locks::sync_lock_tools).chain().run_if(rest::tools_awake),
-                (pass_on, forward_takes, forward_breaks, confiscate_vetoed, forget_sold, reconcile_held).chain().run_if(rest::takes_awake),
+                // In the tick of the break: a save right after it has the owner of what spilled.
+                pass_on.after(BreaksApplied).run_if(rest::any::<CameOut>),
+                forward_breaks.run_if(rest::any::<Broke>),
+                (forward_takes, confiscate_vetoed, forget_sold, reconcile_held).chain().run_if(rest::takes_awake),
             )
                 .chain()
                 .before(CrimeHostSystems::Apply),

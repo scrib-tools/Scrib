@@ -48,10 +48,20 @@ fn ws() -> WorldspaceId {
     WorldspaceId::new("yard")
 }
 
-/// A floor of `rows` (`.` walkable, one meter a cell), everyone of the temperament `name`.
+/// `.` is floor, `^` floor that only a link leads over.
+fn cell(c: char) -> Option<GridCell> {
+    let flags = match c {
+        '.' => PolyFlags::WALK,
+        '^' => PolyFlags::WALK | PolyFlags::LINK,
+        _ => return None,
+    };
+    Some(GridCell::new(0.0, sf_nav::AreaId(1), flags))
+}
+
+/// A floor of `rows` ([`cell`], one meter a cell), everyone of the temperament `name`.
 fn app(name: &str, rows: &[&str]) -> App {
     let mut backend = GridBackend::new(GridConfig { cell_size: 1.0, tile_cells: 64 }).unwrap();
-    backend.insert_rows(&ws(), CLASS, 0.5, rows, |c| (c == '.').then_some(GridCell::new(0.0, sf_nav::AreaId(1), PolyFlags::WALK))).unwrap();
+    backend.insert_rows(&ws(), CLASS, 0.5, rows, cell).unwrap();
     let mut app = sight_app(60.0);
     app.add_plugins((TunablesPlugin, NavPlugin, NavQueryPlugin, AiConcernPlugin::<Walls>::default()))
         .insert_resource(NavMeshes(Box::new(backend)));
@@ -197,6 +207,46 @@ fn a_shot_in_a_street_never_sends_it_at_the_archer() {
     assert!(away(&app) > start + 5.0, "it runs what the street leaves: {} m", away(&app));
     let f = app.world().get::<AiFlight>(e).unwrap();
     assert!(f.next().is_none() && !f.waits_for_a_way() && !f.over, "at the end it stands: {f:?}");
+}
+
+/// A street 4 m wide along z that `at_z` says the floor of; the actor at `z`, shot from 35 m farther up. Where it is after 5 s
+/// and the refuge it chose.
+fn shot_with_a_street_behind(z: f32, links: bool, at_z: impl Fn(usize) -> char) -> (f32, Option<f64>) {
+    let rows: Vec<String> = (0..120).map(|z| (0..60).map(|x| if (28..32).contains(&x) { at_z(z) } else { '#' }).collect()).collect();
+    let mut app = app("flee", &rows.iter().map(String::as_str).collect::<Vec<_>>());
+    let e = npc(&mut app);
+    if links {
+        let mut nav = app.world_mut().get_mut::<NavCorridor>(e).unwrap();
+        let filter = nav.filter.clone().with_links();
+        nav.set_filter(filter);
+    }
+    let home = wpos(Vec3::new(30.5, 0.0, z));
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = home;
+    let player = target(&mut app, Vec3::new(28.5, 0.0, z + 35.0));
+    step(&mut app);
+    hit(&mut app, e, player);
+    run(&mut app, e, 60 * 5);
+    let refuge = app.world().get::<AiFlight>(e).and_then(AiFlight::refuge).map(|r| r.to_f64().z);
+    (at(&app, e).delta_f32(home).z, refuge)
+}
+
+#[test]
+fn a_shot_with_a_few_metres_free_behind_still_makes_it_run() {
+    let (went, _) = shot_with_a_street_behind(10.5, false, |z| if z >= 4 { '.' } else { '#' });
+    println!("{went:.1} m along the street");
+    assert!(went.abs() > 4.0, "it stood still with 6 m free: {went}");
+}
+
+#[test]
+fn a_flight_never_leads_over_a_link() {
+    // Ten metres of floor behind it, then a ledge, then the far ground that would be far enough.
+    let floor = |edge: char| move |z| if z == 30 { edge } else { '.' };
+    let (open, _) = shot_with_a_street_behind(40.5, true, floor('.'));
+    let (ledge, refuge) = shot_with_a_street_behind(40.5, true, floor('^'));
+    println!("{open:.1} m on open ground, {ledge:.1} m before a ledge");
+    assert!(open.abs() > 12.0, "the fixture: without the ledge it runs on");
+    assert!(ledge.abs() > 4.0 && ledge.abs() < 10.0, "it went {ledge} m");
+    assert!(refuge.is_none_or(|z| z > 30.0), "{refuge:?}");
 }
 
 #[test]

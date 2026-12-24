@@ -56,8 +56,7 @@ macro_rules! known {
 
 fn fixed() -> Known {
     known![
-        sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on, forward_takes, forward_breaks, confiscate_vetoed,
-        forget_sold, reconcile_held, reload_fences,
+        sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, confiscate_vetoed, reconcile_held, reload_fences,
         publish_vet, log_offences, security_uses, locks::apply_tool_wear, lock_view::tell_attempts, lock_view::send,
         bounty::sync_bounties, arrest::sync_jurisdictions, arrest::settle_dialogue_calls, arrest::arrest_talks,
         bounty::apply_law_effects, arrest::apply_arrest_effects, concern::log_concerns, concern::mirror_concern<AiConcerning>,
@@ -193,7 +192,7 @@ fn counter_set(app: &mut App, value: f32) {
     app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Script, vec![StatOp::CounterSet { stat, value }]));
 }
 
-/// Standing and walking about (3 m of one cell). Before `crate::rest`: all but two in the fixed step, 7 of 7 in `Update`.
+/// Standing and walking about (3 m of one cell). Before `crate::rest`: 29 of 31 in the fixed step, 7 of 7 in `Update`.
 #[test]
 fn a_hundred_quiet_frames_run_only_the_view() {
     let (mut app, me) = town();
@@ -230,32 +229,6 @@ fn a_take_after_a_rest_is_filed_and_judged_on_its_tick() {
     app.update();
     app.update();
     assert_eq!(app.world().resource::<StolenVetNow>().0.ledgers.get(PlayerId::HOST).map_or(0, |l| l.stolen_count(&item)), 0);
-}
-
-/// A crate broken after a rest: vandalism on its tick, what spills is its owner's, and what was sold leaves the ledger.
-#[test]
-fn a_break_and_a_sale_after_a_rest_are_heard_on_their_tick() {
-    let (mut app, _) = town();
-    rest(&mut app);
-    let culprit = UserKey::Player(HOST_KEY);
-    let piece = PlacementId(77);
-    app.world_mut().write_message(Broke { placement: SHELF, culprit, lost: Vec::new() });
-    app.world_mut().write_message(CameOut { from: SHELF, piece });
-    app.update();
-    assert_eq!(filed(&app), [MwOffence::Vandalism.id()]);
-    let owner = app.world().resource::<ObjectLaws>().get(piece).map(|l| l.ownership.owner.clone());
-    assert_eq!(owner, Some(Owner::Actor(BAKER)));
-
-    rest(&mut app);
-    let item = RecordId::new("bread");
-    app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(item.clone(), 1, sf_rpg::Attrs::new()).unwrap();
-    app.world_mut().write_message(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Placement(SHELF), item: item.clone(), count: 1 });
-    app.update();
-    let stolen = |app: &App| app.world().resource::<StolenLedgers>().get(PlayerId::HOST).map_or(0, |l| l.stolen_count(&item));
-    assert_eq!(stolen(&app), 1);
-    app.world_mut().write_message(GoodsSold { player: PlayerId::HOST, item: item.clone(), count: 1, held: 1 });
-    app.update();
-    assert_eq!(stolen(&app), 0);
 }
 
 #[test]

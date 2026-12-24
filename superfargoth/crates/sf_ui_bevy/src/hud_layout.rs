@@ -184,11 +184,11 @@ impl Plugin for HudLayoutPlugin {
         app.init_resource::<HudLayout>().init_resource::<Unfaded>();
         let _ = app.add_tunable(&HUD_SAFE_PCT).bind_resource(|layout: &mut HudLayout, v| layout.safe_pct = v);
         app.register_tunables(&[&HUD_LAYOUT_ACTIVE]);
-        app.add_systems(PreUpdate, load_player.run_if(resource_exists_and_changed::<UiProfile>)).add_systems(Update, follow_choice);
+        app.add_systems(PreUpdate, load_player.run_if(resource_exists_and_changed::<UiProfile>)).add_systems(Update, follow_choice.run_if(resource_changed::<Tunables>));
         app.configure_sets(PostUpdate, HudPlaceSystems.after(UiSystems::Propagate).before(UiSystems::Content))
-            .add_systems(PostUpdate, place_parts.in_set(HudPlaceSystems))
-            .add_systems(First, unfade_parts)
-            .add_systems(Last, fade_parts);
+            .add_systems(PostUpdate, place_parts.run_if(parts_moved).in_set(HudPlaceSystems))
+            .add_systems(First, unfade_parts.run_if(is_faded))
+            .add_systems(Last, fade_parts.run_if(fades));
     }
 }
 
@@ -214,9 +214,6 @@ fn load_player(profile: Res<UiProfile>, mut layout: ResMut<HudLayout>, mut loade
 
 /// `ui.hud.layout` to the arrangement in use.
 fn follow_choice(tunables: Res<Tunables>, mut layout: ResMut<HudLayout>) {
-    if !tunables.is_changed() {
-        return;
-    }
     let Some(id) = tunables.id(HUD_LAYOUT_ACTIVE.name()) else { return };
     // What the framework, the game and its mods set: every layer below the player's.
     let own = tunables.var(id).layers().take_while(|(by, _)| *by < SetBy::User).last();
@@ -431,6 +428,30 @@ type PartNode = (
     &'static ComputedUiRenderTargetInfo,
     Option<&'static mut HudShaped>,
 );
+
+/// A part that is new, or whose place, size or screen changed.
+type MovedPart = Or<(
+    Changed<HudPart>,
+    Changed<Node>,
+    Changed<UiTransform>,
+    Changed<ComputedNode>,
+    Changed<ComputedUiRenderTargetInfo>,
+)>;
+
+/// Run condition of [`place_parts`].
+fn parts_moved(layout: Res<HudLayout>, moved: Query<(), (With<HudPart>, MovedPart)>) -> bool {
+    layout.is_changed() || !moved.is_empty()
+}
+
+/// Run condition of [`unfade_parts`]: a part is drawn less than opaque.
+fn is_faded(kept: Res<Unfaded>) -> bool {
+    !kept.opacity.is_empty()
+}
+
+/// Run condition of [`fade_parts`].
+fn fades(layout: Res<HudLayout>, kept: Res<Unfaded>, parts: Query<(), Changed<HudPart>>) -> bool {
+    layout.is_changed() || is_faded(kept) || !parts.is_empty()
+}
 
 /// Moves and scales the parts (module docs); writes only what differs.
 fn place_parts(mut commands: Commands, layout: Res<HudLayout>, mut parts: Query<PartNode>) {

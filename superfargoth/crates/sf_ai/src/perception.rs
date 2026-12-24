@@ -949,6 +949,31 @@ pub struct PlayerDetection {
     pub band: AwarenessBand,
 }
 
+/// What a sneak eye on the HUD tells the player (crime.md "Prompt and HUD"), least first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exposure {
+    /// Nobody is aware of them.
+    #[default]
+    Hidden,
+    /// Somebody looks, comes nearer or searches.
+    Caution,
+    /// Somebody knows where they are.
+    Detected,
+}
+
+impl AwarenessBand {
+    /// What an observer in this band means to the player.
+    #[must_use]
+    pub fn exposure(self) -> Exposure {
+        match self {
+            Self::Unaware => Exposure::Hidden,
+            Self::Curious | Self::Suspicious | Self::Searching => Exposure::Caution,
+            Self::Alerted => Exposure::Detected,
+        }
+    }
+}
+
 /// `PlayerDetection` for `player` over `meters`: the tier 2 and tier 1 actors that count (the
 /// caller leaves out allies and followers). Spec gap: the band is the max band (hysteresis can
 /// hold one actor's band above another's at a lower level), not the band of the max level.

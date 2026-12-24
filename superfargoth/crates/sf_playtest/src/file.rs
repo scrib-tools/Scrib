@@ -5,7 +5,7 @@ use std::fmt;
 use ron::value::RawValue;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use sf_vfs::{Vfs, VfsPath};
+use sf_vfs::{DirEntry, Vfs, VfsPath};
 
 use crate::{EventLog, Sight};
 
@@ -23,10 +23,23 @@ pub struct Playthrough {
     pub seed: u64,
     /// Who plays: `playtests/skill/<skill>.ron`.
     pub skill: String,
+    /// How `go_to`, and what is made of it, gets there.
+    #[serde(default)]
+    pub travel: Travel,
     /// Buttons, by key or words, that are chosen whenever they come up between other things: a message box to be read and closed.
     #[serde(default)]
     pub dismiss: Vec<String>,
     pub steps: Vec<Step>,
+}
+
+/// How the player gets from place to place. The steps are the same either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum Travel {
+    /// In one step, as through a door: for whatever is not about the way.
+    #[default]
+    Jump,
+    /// On foot.
+    Walk,
 }
 
 /// Where a playthrough begins. The host goes there before the first tick.
@@ -63,6 +76,16 @@ pub enum Expect {
     Screen(String),
     /// These words stand somewhere on the screen, in a line of their own or within one: a key of the player's language, or the words.
     Says(String),
+    /// The player stands in the world and lives.
+    Alive,
+    /// The player is in this part of the world, as the game names it.
+    In(String),
+    /// So many there are of something the game can count, by the game's name for it.
+    Is(String, i64),
+    /// No more than so many.
+    AtMost(String, i64),
+    /// So many more than when the step began (fewer: below 0).
+    Gained(String, i64),
     Not(Box<Self>),
 }
 
@@ -77,6 +100,26 @@ impl Expect {
         }
     }
 
+    /// What the game must count for it.
+    #[must_use]
+    pub fn counted(&self) -> Option<&str> {
+        match self {
+            Self::Is(what, _) | Self::AtMost(what, _) | Self::Gained(what, _) => Some(what),
+            Self::Not(what) => what.counted(),
+            _ => None,
+        }
+    }
+
+    /// Whether it asks in which part of the world the player is.
+    #[must_use]
+    pub fn asks_where(&self) -> bool {
+        match self {
+            Self::In(_) => true,
+            Self::Not(what) => what.asks_where(),
+            _ => false,
+        }
+    }
+
     /// Whether it is so. `before`: the events before the step.
     #[must_use]
     pub fn met(&self, sight: &Sight, log: &EventLog, before: usize) -> bool {
@@ -84,6 +127,11 @@ impl Expect {
             Self::Died(name) => log.died(name, before),
             Self::Screen(name) => sight.screen.open.contains(name),
             Self::Says(words) => sight.screen.says(words),
+            Self::Alive => sight.me.alive,
+            Self::In(place) => sight.here == *place,
+            Self::Is(what, n) => sight.counts.get(what).is_some_and(|c| c.now == *n),
+            Self::AtMost(what, n) => sight.counts.get(what).is_some_and(|c| c.now <= *n),
+            Self::Gained(what, n) => sight.counts.get(what).is_some_and(|c| c.now.saturating_sub(c.before) == *n),
             Self::Not(what) => !what.met(sight, log, before),
         }
     }
@@ -110,13 +158,14 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
-/// Whether a playthrough's name is plain (ASCII letters, digits, `_` and `-`): hosts make folders of it, and empty them.
+/// Whether a playthrough's name is plain (ASCII letters, digits, `_` and `-`; `/` after the folder it lies in): hosts make folders of it, and empty them.
 ///
 /// # Errors
 /// It is not.
 pub fn plain_name(name: &str) -> Result<(), String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    if !name.is_empty() && name.chars().all(plain) { Ok(()) } else { Err(format!("{name:?} is no name of a playthrough: letters, digits, `_` and `-` only")) }
+    let part = |p: &str| !p.is_empty() && p.chars().all(plain);
+    if name.split('/').all(part) { Ok(()) } else { Err(format!("{name:?} is no name of a playthrough: letters, digits, `_` and `-` only, and `/` between folders")) }
 }
 
 pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
@@ -126,6 +175,13 @@ pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
 }
 
 impl Playthrough {
+    /// The names of the playthroughs in the folder `playtests/<folder>/`, in order; those in folders within it are not among them.
+    #[must_use]
+    pub fn names(vfs: &Vfs, folder: &str) -> Vec<String> {
+        let files = vfs.read_dir(&format!("playtests/{folder}"));
+        files.iter().map(DirEntry::name).filter_map(|n| n.strip_suffix(".ron")).map(|n| format!("{folder}/{n}")).collect()
+    }
+
     /// Reads `playtests/<name>.ron`.
     ///
     /// # Errors

@@ -140,6 +140,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &network::NETWORK_REST_SHARE,
     &network::NETWORK_REST_OUTFLOW,
     &network::NETWORK_STEPS,
+    &network::NETWORK_COARSE_STARTS,
     &network::NETWORK_SEARCH_CELLS,
     &solids::SOLID_GAP_M,
     &sea_wind::SEA_WIND_MPS,

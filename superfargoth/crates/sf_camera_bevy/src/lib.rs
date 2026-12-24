@@ -19,13 +19,15 @@
 //!    through the ground probe resource `G` (the mover's statics: same collision as gameplay),
 //!    trauma shake from [`CameraShake`] messages, the first-person eye on its [`EyeAnchor`] with
 //!    the feel layers ([`PlayerCamera::feel_events`]), and the camera's `Transform`, plus its
-//!    `CellCoord` when it sits on a `big_space` grid.
+//!    `CellCoord` when it sits on a `big_space` grid. A [`CameraFrame`] beside it eases all of that onto a flat rectangle.
 
 mod input;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_aim;
+#[cfg(test)]
+mod tests_frame;
 #[cfg(test)]
 mod tests_mantle;
 
@@ -44,8 +46,8 @@ use big_space::prelude::{BigSpaceSystems, CellCoord};
 use sf_action::{Mode, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PlayerAction, PlayerControls, PlayerInput};
 use sf_camera::{
-    AimParams, AimRig, AimStage, ArmCollision, BodyPart, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
-    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, NearDisc, clear_depth, clear_of_body, enters_body, locked_look, recentre_behind,
+    AimParams, AimRig, AimStage, ArmCollision, BodyPart, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, FrameRect, FrameRig, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
+    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, NearDisc, clear_depth, clear_of_body, enters_body, frame_distance, frame_pose, locked_look, recentre_behind,
 };
 use sf_controller::{Gait, GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
@@ -60,6 +62,7 @@ pub use sf_camera::eye::TUNABLES as EYE_TUNABLES;
 pub use sf_camera::feel::TUNABLES as FEEL_TUNABLES;
 /// The player's own view settings (`camera.look.*`, `camera.fov_deg`), for the host to register.
 pub use sf_camera::player::TUNABLES as PLAYER_VIEW_TUNABLES;
+pub use sf_camera::frame;
 pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, CameraZoomHold, CameraZoomStick, LookDevice, LookInput, spawn_camera_actions};
 
 /// The shell's sets (see the crate docs).
@@ -103,7 +106,7 @@ impl<G: GroundProbe + Resource> Plugin for SfCameraPlugin<G> {
             .add_systems(RunFixedMainLoop, (follow_move_look, update_look).chain().in_set(CameraSystems::Look))
             .add_systems(PostUpdate, update_rig::<G>.in_set(CameraSystems::Rig));
         #[cfg(feature = "projection")]
-        app.add_systems(bevy_app::Update, apply_fov.in_set(CameraSystems::Fov)).add_observer(hand_back_fov);
+        app.add_systems(bevy_app::Update, (apply_fov, frame_aspect.run_if(any_with_component::<CameraFrame>)).in_set(CameraSystems::Fov)).add_observer(hand_back_fov);
     }
 }
 
@@ -138,6 +141,26 @@ impl Lockable {
     pub fn of_height(height: f32) -> Self {
         Self { aim_height: Self::default().aim_height * height / 1.8 }
     }
+}
+
+/// The camera looks straight at a flat rectangle (a page held up to be read), beside [`PlayerCamera`]. The host adds it, keeps
+/// `rect` on the thing while it moves, and removes it: the camera eases onto the rectangle and back to the rig, which goes on
+/// underneath. Look, zoom and view input wait meanwhile, and shake and kick fade with the ease.
+///
+/// The body is laid out for the eye that looks: within `near` of the framed pose [`CameraPose::view`] says first person in
+/// either view, so the own head is not in the picture. [`CameraPose::framed`] lets the host give the hands the world's own
+/// projection, or they would not meet what they hold.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct CameraFrame {
+    pub rect: FrameRect,
+    /// The share of the view's height it fills, or of the width where it is too wide for that.
+    pub fill: f32,
+    /// The ease onto it and back, seconds.
+    pub ease_s: [f32; 2],
+    /// Closer than this to the framed pose, metres, the camera counts as the character's own eyes.
+    pub near: f32,
+    /// The view's width over its height. Feature `projection` keeps it current; else the host does.
+    pub aspect: f32,
 }
 
 /// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
@@ -234,6 +257,8 @@ pub struct CameraPose {
     pub in_body: bool,
     /// The framed lock target, if any.
     pub locked: Option<Entity>,
+    /// How much of the pose is a [`CameraFrame`]'s, 0 to 1.
+    pub framed: f32,
 }
 
 /// A player camera, on the camera entity. Presentation state only: nothing here is saved or
@@ -290,6 +315,9 @@ pub struct PlayerCamera {
     shake: TraumaShake,
     /// First-person view kick (C29 hit feel); applied in first person only.
     kick: ViewKick,
+    /// The ease onto a [`CameraFrame`].
+    frame: FrameRig,
+    frame_near: f32,
     pose: Option<CameraPose>,
 }
 
@@ -323,6 +351,8 @@ impl PlayerCamera {
             first_person: FirstPersonLook::new(),
             shake: TraumaShake::new(0x5f3c_a2b1),
             kick: ViewKick::default(),
+            frame: FrameRig::default(),
+            frame_near: 0.0,
             pose: None,
         }
     }
@@ -527,13 +557,13 @@ type Follower<'a> = (
 #[allow(clippy::needless_pass_by_value)]
 fn update_look(
     time: Res<Time<Virtual>>,
-    mut cameras: Query<&mut PlayerCamera>,
+    mut cameras: Query<(&mut PlayerCamera, Has<CameraFrame>)>,
     mut followers: Query<Follower<'_>>,
     camera_actions: Query<(&CameraAction, &ActionValue, &ActionEvents)>,
     player_actions: Query<(&PlayerAction, &ActionValue)>,
 ) {
     let dt = time.delta_secs();
-    for mut cam in &mut cameras {
+    for (mut cam, framed) in &mut cameras {
         let cam = &mut *cam;
         let Ok((body, mut player, actions)) = followers.get_mut(cam.follow) else { continue };
 
@@ -545,6 +575,11 @@ fn update_look(
             } else if let Ok((PlayerAction::Stick, value)) = player_actions.get(entity) {
                 stick = Some(value.as_axis2d());
             }
+        }
+        if framed {
+            // A page before the eyes: nothing turns the view behind it, and a button held into it is no tap.
+            input = input::CameraInput::default();
+            cam.zoom_held = None;
         }
         if input.toggle_view {
             cam.toggle_view();
@@ -616,7 +651,7 @@ fn update_rig<G: GroundProbe + Resource>(
     time: Res<Time<Virtual>>,
     ground: Option<Res<G>>,
     mut shakes: MessageReader<CameraShake>,
-    mut cameras: Query<(&mut PlayerCamera, &mut Transform, Option<&mut CellCoord>)>,
+    mut cameras: Query<(&mut PlayerCamera, &mut Transform, Option<&mut CellCoord>, Option<&CameraFrame>)>,
     characters: Query<&ActionCharacter>,
     bodies: Query<Followed<'_>>,
     lockables: Query<&Lockable>,
@@ -628,7 +663,7 @@ fn update_rig<G: GroundProbe + Resource>(
         Some(g) => &**g,
         None => &NoProbe,
     };
-    for (mut cam, mut transform, cell) in &mut cameras {
+    for (mut cam, mut transform, cell, frame) in &mut cameras {
         let cam = &mut *cam;
         let (Ok((body, lock_on, anchor, drawn)), Some(root)) = (bodies.get(cam.follow), positions.get(cam.follow)) else { continue };
         let p = cam.params;
@@ -735,6 +770,15 @@ fn update_rig<G: GroundProbe + Resource>(
         let kick = cam.kick.update(&cam.settings, dt);
         let kick = if cam.settings.view == ViewChoice::FirstPerson { kick } else { Quat::IDENTITY };
         let rotation = look.rotation() * Quat::from_rotation_x(feel.pitch) * Quat::from_rotation_z(feel.roll) * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
+        let wanted = frame.map(|f| {
+            let fov = sf_camera::feel::widened(cam.settings.fov_world.to_radians(), cam.fov_widening());
+            let (eye, rotation) = frame_pose(&f.rect, frame_distance(&f.rect, f.fill, fov, f.aspect));
+            cam.frame_near = f.near;
+            (eye, rotation, f.ease_s)
+        });
+        let (eye, rotation) = cam.frame.update((eye, rotation), wanted, dt);
+        let at_page = cam.frame.left(eye).is_some_and(|left| left <= cam.frame_near);
+        let (view, fade) = if at_page { (ViewChoice::FirstPerson, 1.0) } else { (cam.settings.view, fade) };
 
         match cell {
             Some(mut cell) => {
@@ -751,13 +795,14 @@ fn update_rig<G: GroundProbe + Resource>(
             eye,
             rotation,
             look,
-            view: cam.settings.view,
+            view,
             mode,
             arm_length,
             blocked,
             fade,
             in_body: on_rig && cam.hidden > 0.0,
             locked: cam.locked,
+            framed: cam.frame.weight(),
         });
     }
 }
@@ -768,6 +813,18 @@ fn update_rig<G: GroundProbe + Resource>(
 fn apply_fov(mut cameras: Query<(&PlayerCamera, &mut bevy_camera::Projection)>) {
     for (cam, mut projection) in &mut cameras {
         set_fov(&mut projection, sf_camera::feel::widened(cam.settings.fov_world.to_radians(), cam.fov_widening()));
+    }
+}
+
+/// A framed rectangle has to fit the view as wide as it is now.
+#[cfg(feature = "projection")]
+fn frame_aspect(mut cameras: Query<(&mut CameraFrame, &bevy_camera::Projection)>) {
+    for (mut frame, projection) in &mut cameras {
+        if let bevy_camera::Projection::Perspective(p) = projection
+            && p.aspect_ratio.to_bits() != frame.aspect.to_bits()
+        {
+            frame.aspect = p.aspect_ratio;
+        }
     }
 }
 
