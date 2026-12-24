@@ -364,7 +364,8 @@ impl Carrier {
             return GrabResult::Nothing;
         };
         let Some(mode) = self.limits.mode_for(mass) else { return GrabResult::TooHeavy { body, mass } };
-        self.lowered = None;
+        // Another thing on its way down is still lowered.
+        self.lowered = self.lowered.filter(|l| l.body != body);
         world.release(body);
         world.wake(body);
         let Some(pose) = world.pose(body) else { return GrabResult::Nothing };
