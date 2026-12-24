@@ -36,7 +36,7 @@ function look() {
   const claims = new Map(); // lane -> the branches of the rows it took
   for (const row of rows.filter((r) => pushed.has(`claude/after-${r}`))) {
     const branch = `claude/after-${row}`;
-    const log = quietly(() => git('log', '--format=%s', '--grep=^Claim: ', `origin/main..origin/${branch}`), '');
+    const log = quietly(() => git('log', '--first-parent', '--format=%s', '--grep=^Claim: ', `origin/main..origin/${branch}`), '');
     const lane = /^Claim: (?:claude\/)?(?:lane-)?([a-z0-9]+)/m.exec(log)?.[1];
     if (lane) claims.set(lane, [...(claims.get(lane) ?? []), branch]);
   }
