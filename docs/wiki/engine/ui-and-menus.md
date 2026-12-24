@@ -269,7 +269,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   (`GridScrollbar.mix`, `ui.inventory.scroll_glide_s`; reduced motion jumps). **See all** (R / pad Y on a slot): `InventoryScreen::see_all`
   -> `InventoryView::set_fit(slot)` (field `fits.<slot>`), chip `sf-carry-fit` (`InventoryButton::ClearFit`), R clears; the Character tab
   returns to the slot. A meal with no effect shows the game's `sNotifyMessage50` as a toast (`mw_rpg_bevy/src/item_use.rs`
-  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `item_drop::drop_place_beside` (`items.drop.spacing_m`).
+  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `drop_place_beside` (`sf_player_bevy/src/drop.rs`, the sample too) (`items.drop.spacing_m`).
 - **Answers:** the host calls `InventoryScreen::answer(stack, InventoryOutcome)`; `Refused(key)` shows on the item's line.
 - **Hold to repeat:** `repeat_held_verb`, only for `Verb::repeats()` (Use). Carry cells act on the press (`ActivateOnPress`).
 - **Wear view** (W1, 2026-12-16): the same `InventoryScreen`, `switch_view()` swaps the parts (`sf_ui_screens/src/wear.rs`) and keeps the model;

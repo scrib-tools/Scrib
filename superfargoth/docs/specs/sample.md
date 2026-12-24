@@ -289,8 +289,9 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
    (`mw_player_bevy/src/lib.rs` `update_focus`, a camera ray; here `src/usable.rs` `aim`, by facing), as are the systems that send candidates, keys and commands
    (`mw_interaction_bevy/src/input.rs` `candidates`, `commands`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records compile (`mw_interaction/src/data.rs:31`, `:107`; here `src/usable.rs:78`).
-9. **Item host:** an item's record, taking it from the world into an `Inventory`, putting it back (`mw_rpg_bevy/src/inventory.rs:302` `apply_takes`, tied to Morrowind's records, gold and crime marks;
-   `item_drop.rs:203` `drop_place` is generic but shares that host's file and tunables; here `src/items.rs:172` `take`, `:194` `put_down`, `:243` `lay`).
+9. **Item host:** putting down is the engine's since 2026-12-24, and both games use it (`sf_player_bevy/src/drop.rs`: `drop_place`, where it lands; `put_down`, out of the bag and into the world in one step).
+   Still each game's: an item's record, what is kept with a piece that lies there, taking it (`mw_rpg_bevy/src/inventory.rs` `apply_takes`, tied to Morrowind's records, gold and crime marks; here
+   `src/items.rs` `take`), and showing it (here `lay`).
 10. **Screens and the game:** the switches are the engine's, and both games use them (`sf_player_bevy`): `Standstill` (time), `Hearing` (the player's keys), `CursorHold`, `MenuCursor`. When each is thrown is
     the game's (`mw_exterior_bevy/src/pause_menu.rs` `pause_time`, `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`; here `src/pause.rs`). Still each game's own: a key that opens a screen
     (`mw_rpg_bevy/src/inventory_ui.rs`; here `src/list.rs`, 24).

@@ -1,6 +1,6 @@
 [package]
 name = "sf_player_bevy"
-description = "The player's host: a keymap's actions onto the player's and the camera's bevy_enhanced_input actions, respawned when the keymap changes; time, keys and cursor under an open screen (sample.md \"What the engine lacks\", 2 and 10)"
+description = "The player's host: a keymap's actions onto the player's and the camera's bevy_enhanced_input actions, respawned when the keymap changes; its body and view; where it puts things down; time, keys and cursor under an open screen (sample.md \"What the engine lacks\", 1, 2, 7, 9 and 10)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
