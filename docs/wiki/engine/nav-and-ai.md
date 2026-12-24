@@ -41,7 +41,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
-  nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
+  nearest first; `TileState::Building`, not covered meanwhile; `ai.nav.rebuild.enabled` off = holes, on again = built). A disk that
+  doesn't answer (`NoTile::Later`) rests them for `retry_s`, `retries` times in a row; a damaged worldspace, a broken kept tile or an
+  agent with another tile size costs only itself. The loading screen and the door/save fade wait for the tiles near the arrival
+  (`sf_nav_bevy/src/arrival.rs`, hold `"nav"` in `RevealHolds`; `ai.nav.arrival.wait_m` 64, `max_wait_s` 5, 0 = never). A path that ends beside such a tile is "not yet":
   `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, an executor's `MoveTo` that stands there gets `NavMoveState::Waiting` (`sf_ai_bevy::nav_move_state`, the game's walks too; no stuck timer), and a change of a tile
   round the path's end or under the goal asks for another path at once; any other mesh change does so once per
   `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than

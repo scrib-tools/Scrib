@@ -30,14 +30,16 @@ use sf_world_bevy::{Streaming, StreamingConfig};
 
 use crate::corridor::CORRIDOR_FAR_RETRY_S;
 use crate::corridor_tests::{FlatFloor, GROUND, H, RoomGround, filter, loc, table, ws, wpos, xyz};
-use crate::rebuild::{REBUILD_BUSY, REBUILD_MAX_SWAPS, REBUILD_WORKERS, REBUILD_WORKERS_LOADING};
+use crate::rebuild::{
+    REBUILD_BUSY, REBUILD_ENABLED, REBUILD_MAX_SWAPS, REBUILD_RETRIES, REBUILD_RETRY_S, REBUILD_WORKERS, REBUILD_WORKERS_LOADING,
+};
 use crate::residency::{RING_LOAD_M, RING_READS_IN_FLIGHT, RING_UNLOAD_M};
 use crate::*;
 
-const TILE: f32 = 8.0;
-const TILES_X: i32 = 7;
+pub(crate) const TILE: f32 = 8.0;
+pub(crate) const TILES_X: i32 = 7;
 /// Longer than any of this takes, on any machine.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 
 struct Strip;
 
@@ -65,28 +67,36 @@ impl NavGeometrySource for Strip {
 }
 
 /// 0.2 m voxels, 40 per tile: 8 m tiles.
-fn cfg() -> BuildConfig {
+pub(crate) fn cfg() -> BuildConfig {
     let class = AgentClass { id: H, radius: 0.3, height: 1.8, max_climb: 0.4, max_slope_deg: 45.0, can_swim: false, links: LinkRules::NONE };
     BuildConfig { class, cell_size: 0.2, cell_height: 0.1, tile_cells: 40 }
 }
 
-fn nav() -> NavBake {
+pub(crate) fn nav() -> NavBake {
     let backend = RecastBackend::new(RecastConfig::new(vec![cfg()])).unwrap();
     NavBake::new(Arc::new(Strip), Arc::new(backend), NavBakeConfig { classes: vec![cfg()], areas: table(), backend_tag: BAKE_TAG.into() }).unwrap()
 }
 
-fn key(x: i32) -> TileKey {
+pub(crate) fn layout() -> RingLayout {
+    RingLayout {
+        classes: vec![ClassTiling::of(&cfg())],
+        regions: BTreeMap::default(),
+        default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
+    }
+}
+
+pub(crate) fn key(x: i32) -> TileKey {
     TileKey { ws: ws(), class: H, region: 0, x, z: 0 }
 }
 
 /// A bake in a temporary folder that made only the tiles `xs`.
-struct Bake {
+pub(crate) struct Bake {
     dir: tempfile::TempDir,
-    manifest: Arc<Manifest>,
+    pub manifest: Arc<Manifest>,
 }
 
 impl Bake {
-    fn of(xs: impl IntoIterator<Item = i32>) -> Self {
+    pub fn of(xs: impl IntoIterator<Item = i32>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut baker = Baker::new(Store::open(dir.path().join("bake")).unwrap(), Arc::new(NoInputs));
         nav().register(&mut baker);
@@ -95,12 +105,12 @@ impl Bake {
         Self { manifest: Arc::new(baker.manifest()), dir }
     }
 
-    fn store(&self) -> Store {
+    pub fn store(&self) -> Store {
         Store::open(self.dir.path().join("bake")).unwrap()
     }
 
     /// A builder of the rest, on the live store every one of this bake's shares.
-    fn shop(&self) -> Arc<Shop> {
+    pub fn shop(&self) -> Arc<Shop> {
         let baker = Baker::new(Store::open(self.dir.path().join("live")).unwrap(), Arc::new(NoInputs));
         let builder = TileBuilder::new(baker, nav(), (self.manifest.clone(), self.store()));
         Arc::new(Shop { builder, desk: Mutex::default(), wake: Condvar::new() })
@@ -108,40 +118,42 @@ impl Bake {
 }
 
 #[derive(Default)]
-struct Desk {
+pub(crate) struct Desk {
     /// Tiles whose build doesn't go on until they are taken out.
-    held: BTreeSet<i32>,
+    pub held: BTreeSet<i32>,
     /// Tiles that fail, and tiles that panic.
-    broken: BTreeSet<i32>,
+    pub broken: BTreeSet<i32>,
     cursed: BTreeSet<i32>,
-    never: bool,
+    pub never: bool,
+    /// The disk doesn't answer.
+    pub deaf: bool,
     /// Tiles that take a tenth of a second.
     slow: BTreeSet<i32>,
-    asked: Vec<i32>,
-    built: Vec<i32>,
+    pub asked: Vec<i32>,
+    pub built: Vec<i32>,
     under_way: usize,
     /// The most under way at once.
-    most: usize,
+    pub most: usize,
 }
 
-struct Shop {
+pub(crate) struct Shop {
     builder: TileBuilder,
     desk: Mutex<Desk>,
     wake: Condvar,
 }
 
 impl Shop {
-    fn set<R>(&self, f: impl FnOnce(&mut Desk) -> R) -> R {
+    pub fn set<R>(&self, f: impl FnOnce(&mut Desk) -> R) -> R {
         let r = f(&mut self.desk.lock().unwrap());
         self.wake.notify_all();
         r
     }
 
-    fn hold(&self, xs: impl IntoIterator<Item = i32>) {
+    pub fn hold(&self, xs: impl IntoIterator<Item = i32>) {
         self.set(|d| d.held.extend(xs));
     }
 
-    fn release(&self) {
+    pub fn release(&self) {
         self.set(|d| d.held.clear());
     }
 
@@ -166,13 +178,16 @@ impl LiveTiles for Shop {
         });
         let desk = self.desk.lock().unwrap();
         let desk = self.wake.wait_while(desk, |d| d.held.contains(&key.x)).unwrap();
-        let (broken, cursed, never, slow) = (desk.broken.contains(&key.x), desk.cursed.contains(&key.x), desk.never, desk.slow.contains(&key.x));
+        let (broken, cursed, slow) = (desk.broken.contains(&key.x), desk.cursed.contains(&key.x), desk.slow.contains(&key.x));
+        let (never, deaf) = (desk.never, desk.deaf);
         drop(desk);
         if slow {
             std::thread::sleep(Duration::from_millis(100));
         }
         let made = if never {
             Err(NoTile::Never("another version".into()))
+        } else if deaf {
+            Err(NoTile::Later("no answer".into()))
         } else if broken {
             Err(NoTile::Failed("made to fail".into()))
         } else {
@@ -190,27 +205,23 @@ impl LiveTiles for Shop {
 }
 
 /// An app with the ring over `bake`, a `shop` for the rest, and a player at `player`.
-struct Rig {
-    app: App,
+pub(crate) struct Rig {
+    pub app: App,
     now: f64,
-    player: Location,
+    pub player: Location,
     /// Every frame is one of a loading screen.
-    loading: bool,
+    pub loading: bool,
 }
 
 impl Rig {
-    fn new(bake: &Bake, shop: &Arc<Shop>, player: Location) -> Self {
+    pub fn new(bake: &Bake, shop: &Arc<Shop>, player: Location) -> Self {
         let mut app = App::new();
         let frame = Duration::from_secs_f64(1.0 / 60.0);
         app.add_plugins((MinimalPlugins, ConsolePlugin, SfControllerPlugin::<RoomGround>::default(), NavPlugin, NavQueryPlugin, NavCorridorPlugin))
             .add_plugins(NavRingPlugin {
                 store: bake.store(),
                 manifest: bake.manifest.clone(),
-                layout: RingLayout {
-                    classes: vec![ClassTiling::of(&cfg())],
-                    regions: BTreeMap::default(),
-                    default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
-                },
+                layout: layout(),
                 live: Some(shop.clone()),
             })
             .insert_resource(Time::<Fixed>::from_hz(60.0))
@@ -227,13 +238,13 @@ impl Rig {
         rig
     }
 
-    fn tune<T: sf_tunables::Type + Sync>(&mut self, def: &Def<T>, value: T) {
+    pub fn tune<T: sf_tunables::Type + Sync>(&mut self, def: &Def<T>, value: T) {
         let mut t = self.app.world_mut().resource_mut::<Tunables>();
         let id = t.id_of(def).unwrap();
         t.write(id, value, SetBy::CommandLine).unwrap();
     }
 
-    fn frame(&mut self) {
+    pub fn frame(&mut self) {
         self.now += 1.0 / 60.0;
         let anchors = [Anchor::new(AnchorId(0), AnchorRole::Gameplay, self.player.clone())];
         let mut streaming = self.app.world_mut().resource_mut::<Streaming>();
@@ -246,7 +257,7 @@ impl Rig {
     }
 
     /// Frames until `so`.
-    fn until(&mut self, what: &str, so: impl Fn(&App) -> bool) {
+    pub fn until(&mut self, what: &str, so: impl Fn(&App) -> bool) {
         let started = Instant::now();
         while !so(&self.app) {
             assert!(started.elapsed() < PATIENCE, "never: {what}; {:?}", self.stats());
@@ -256,16 +267,16 @@ impl Rig {
         }
     }
 
-    fn stats(&self) -> RingStats {
+    pub fn stats(&self) -> RingStats {
         self.app.world().resource::<BakedNavRing>().stats()
     }
 
-    fn threads(&self) -> Option<u32> {
+    pub fn threads(&self) -> Option<u32> {
         self.app.world().resource::<BakedNavRing>().build_threads()
     }
 
     /// Every tile the player's ring wants was read, and `held` of the missing ones are left.
-    fn queued(&mut self, held: usize) {
+    pub fn queued(&mut self, held: usize) {
         self.until("the queue", |app| {
             let ring = app.world().resource::<BakedNavRing>();
             let s = ring.stats();
@@ -274,16 +285,16 @@ impl Rig {
     }
 }
 
-fn resident(app: &App) -> Vec<i32> {
+pub(crate) fn resident(app: &App) -> Vec<i32> {
     let tiles = app.world().resource::<NavMeshes>().0.tile_summaries();
     tiles.iter().map(|t| t.key.x).collect::<BTreeSet<_>>().into_iter().collect()
 }
 
-fn all_resident(app: &App) -> bool {
+pub(crate) fn all_resident(app: &App) -> bool {
     resident(app).len() == usize::try_from(TILES_X).unwrap()
 }
 
-fn state(app: &App, x: i32) -> Option<TileState> {
+pub(crate) fn state(app: &App, x: i32) -> Option<TileState> {
     app.world().resource::<BakedNavRing>().ring().state(&key(x))
 }
 
@@ -690,4 +701,146 @@ fn a_question_taken_back_on_its_way_is_asked_again() {
     rig.frame();
     rig.app.world_mut().entity_mut(person).remove::<sf_controller_bevy::Dormant>();
     rig.until("the goal", |app| nav_of(app, person).is_arrived());
+}
+
+fn all_are(app: &App, xs: impl IntoIterator<Item = i32>, what: TileState) -> bool {
+    xs.into_iter().all(|x| state(app, x) == Some(what))
+}
+
+#[test]
+fn the_switch_makes_missing_tiles_holes_and_has_them_built_when_it_is_on_again() {
+    let bake = Bake::of([0, 6]);
+    let shop = bake.shop();
+    shop.hold(0..TILES_X);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    // Off before anything was read: no thread at all.
+    rig.tune(&REBUILD_ENABLED, false);
+    rig.until("holes", |app| all_are(app, 1..6, TileState::Unbaked));
+    assert_eq!((rig.threads(), shop.set(|d| d.asked.len())), (None, 0));
+    let person = walker(&mut rig, 4.0, 50.0);
+    rig.until("a path to the hole", |app| nav_of(app, person).falls_short().is_some());
+    assert!(!nav_of(&rig.app, person).awaits_tiles(), "nobody waits at a hole");
+
+    rig.tune(&REBUILD_ENABLED, true);
+    rig.until("a build", |app| all_are(app, 1..6, TileState::Building));
+    rig.until("the wait", |app| nav_of(app, person).awaits_tiles());
+    shop.wait("one under way", |d| d.under_way == 1);
+
+    // Off in the middle: the one under way is finished and kept, not added; nobody waits.
+    rig.tune(&REBUILD_ENABLED, false);
+    rig.until("holes again", |app| all_are(app, 1..6, TileState::Unbaked));
+    rig.until("no wait", |app| !nav_of(app, person).awaits_tiles());
+    shop.release();
+    rig.until("the thread's end", |app| app.world().resource::<BakedNavRing>().build_threads() == Some(0));
+    for _ in 0..10 {
+        rig.frame();
+    }
+    assert_eq!((resident(&rig.app), shop.set(|d| d.asked.len())), (vec![0, 6], 1));
+
+    rig.tune(&REBUILD_ENABLED, true);
+    rig.until("every tile", all_resident);
+    rig.until("the goal", |app| nav_of(app, person).is_arrived());
+    assert_eq!(shop.set(|d| d.asked.len()), 5, "each once");
+}
+
+#[test]
+fn a_hole_the_player_left_while_the_switch_was_off_is_not_built() {
+    let bake = Bake::of([]);
+    let shop = bake.shop();
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.tune(&REBUILD_ENABLED, false);
+    rig.until("holes", |app| all_are(app, 0..TILES_X, TileState::Unbaked));
+    rig.player = loc(1000.0, 0.0, 4.0);
+    rig.until("away", |app| state(app, 0).is_none());
+    rig.tune(&REBUILD_ENABLED, true);
+    for _ in 0..60 {
+        rig.frame();
+    }
+    assert_eq!((rig.threads(), shop.set(|d| d.asked.len())), (None, 0));
+}
+
+#[test]
+fn a_disk_that_does_not_answer_for_a_while_costs_no_tile() {
+    let bake = Bake::of([0]);
+    let shop = bake.shop();
+    shop.set(|d| d.deaf = true);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.tune(&REBUILD_RETRY_S, 0.1);
+    rig.until("three tries", |_| shop.set(|d| d.asked.len()) >= 3);
+    assert!(all_are(&rig.app, 1..TILES_X, TileState::Building), "still to come");
+    shop.set(|d| d.deaf = false);
+    rig.until("every tile", all_resident);
+}
+
+#[test]
+fn the_rest_after_a_fault_is_a_tunable_and_everybodys() {
+    let bake = Bake::of([]);
+    let shop = bake.shop();
+    shop.set(|d| d.deaf = true);
+    shop.hold(0..TILES_X);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.tune(&REBUILD_WORKERS, 3);
+    // Those under way together are one fault: a limit of one doesn't end it.
+    rig.tune(&REBUILD_RETRIES, 1);
+    rig.tune(&REBUILD_RETRY_S, 60.0);
+    rig.until("three under way", |app| app.world().resource::<BakedNavRing>().stats().building == 3);
+    shop.release();
+    shop.wait("three faults", |d| d.under_way == 0);
+    for _ in 0..200 {
+        rig.frame();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let s = rig.stats();
+    assert_eq!((shop.set(|d| d.asked.len()), s.building, s.waiting), (3, 0, 7), "all rest, all wait");
+    shop.set(|d| d.deaf = false);
+    rig.tune(&REBUILD_RETRY_S, 0.1);
+    let woken = Instant::now();
+    rig.until("every tile", all_resident);
+    assert!(woken.elapsed() < Duration::from_secs(30), "the minute is not slept through");
+}
+
+#[test]
+fn faults_in_a_row_are_lasting_in_the_end() {
+    let bake = Bake::of([0]);
+    let shop = bake.shop();
+    shop.set(|d| d.deaf = true);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.tune(&REBUILD_RETRY_S, 0.1);
+    rig.tune(&REBUILD_RETRIES, 2);
+    rig.until("holes", |app| all_are(app, 1..TILES_X, TileState::Unbaked));
+    assert_eq!(shop.set(|d| d.asked.len()), 3, "one try and two more");
+}
+
+#[test]
+fn a_tile_left_behind_during_a_fault_is_not_asked_for_again() {
+    let bake = Bake::of([]);
+    let shop = bake.shop();
+    shop.set(|d| d.deaf = true);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.tune(&REBUILD_RETRY_S, 0.5);
+    rig.until("a fault", |_| shop.set(|d| !d.asked.is_empty() && d.under_way == 0));
+    rig.player = loc(1000.0, 0.0, 4.0);
+    rig.until("away", |app| state(app, 0).is_none() && app.world().resource::<BakedNavRing>().stats().waiting == 0);
+    rig.until("the thread's end", |app| app.world().resource::<BakedNavRing>().build_threads() == Some(0));
+    let asked = shop.set(|d| d.asked.len());
+    for _ in 0..100 {
+        rig.frame();
+    }
+    assert_eq!((shop.set(|d| d.asked.len()), rig.stats().waiting), (asked, 0));
+}
+
+#[test]
+fn a_build_that_fails_is_rested_from_too() {
+    let bake = Bake::of([]);
+    let shop = bake.shop();
+    shop.set(|d| (d.slow, d.broken) = ((0..TILES_X).collect(), (0..TILES_X).collect()));
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    // A hundredth of the time: ten seconds of rest after a tenth of a second.
+    rig.tune(&REBUILD_BUSY, 10);
+    rig.until("one refusal", |app| app.world().resource::<BakedNavRing>().stats().failed == 1);
+    for _ in 0..20 {
+        rig.frame();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!((shop.set(|d| d.asked.len()), rig.stats().waiting), (1, 6), "it rests");
 }

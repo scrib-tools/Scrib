@@ -37,6 +37,7 @@ use crate::nav_tiles::GameTiles;
 /// The framework navmesh plugins' tunables this module registers (for the game's tunables catalog).
 pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
 pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
+pub use sf_nav_bevy::arrival::TUNABLES as ARRIVAL_TUNABLES;
 pub use sf_nav_bevy::rebuild::TUNABLES as REBUILD_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;

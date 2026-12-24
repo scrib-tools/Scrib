@@ -228,12 +228,26 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   count: below). Tunables (Guess): `ai.nav.rebuild.workers` 1 (1-8), `workers_loading` 4 (1-32, scheduler burst mode, no
   rests), `busy_ms_per_s` 500 (10-1000: a build can't be sliced, so the thread rests after it), `max_swaps` 4 a frame
   (1-32, not in burst mode). `prefetch_m`, `min_interval_ms` and `cache_mib` are not declared: nothing reads them.
+  *Switch and faults (2026-12-24; decided by the agents, owner to confirm).* `ai.nav.rebuild.enabled` (on): off, missing tiles
+  are holes at once (one under way is kept in the live store, not added); on again, all of them are queued. `NoTile::Later` is a
+  fault that may pass (a file of the bake or the live store's folder didn't open): the tile goes back to the frame, which queues it
+  again only while the ring wants it, and every thread rests `ai.nav.rebuild.retry_s` (2 s, 0.1-60), also behind a cover; faults
+  of jobs under way together count once; after `ai.nav.rebuild.retries` (10, 0-1000) in a row nothing is built this run. A
+  failed build is rested from as a good one. A damaged worldspace is said once and builds nothing; the others do. A live-store
+  file that is cut, garbled or gone is dropped and its tile made again (`TileBuilder::tile`, `Store::discard`).
+  *Waiting at an arrival (2026-12-24; decided by the agents, owner to confirm).* `sf_nav_bevy/src/arrival.rs`: while a
+  `RevealGate` holds (loading screen, door or save fade) the hold `"nav"` is pending until every tile within
+  `ai.nav.arrival.wait_m` (64 m, at most the ring's load radius) of the fade's target, else of `PlayerPlace`, is settled;
+  empty, unbaked and failed count as settled. At most `ai.nav.arrival.max_wait_s` (5 s) after cells and textures are ready,
+  then one warning and the picture; 0 in either = never. Missing tiles are built at the loading pace meanwhile. Over a complete
+  bake it waits for the reads of those tiles, the first the ring asks for, 8 at a time, and for adding them in what the cells
+  leave of the activate budget, one a frame at least. Without a cover the system does not run.
   *As built (3c, 2026-12-23; the game uses it).* `mw_walkers_bevy::nav_tiles::GameTiles` is the game's `LiveTiles`. `exists`
   reads one small product per worldspace (`mw.nav.space`, remembered) and asks `sf_nav_bake::region_has_tile`; it never
   opens the builder, because every room's ring has holes outside the room. The first `make` opens it; if that fails,
   one line and the holes stay. `mw_bake::nav::live::can_build` is asked at start (one small file, `mw.nav.agents`): an
   older bake or another navmesh version gives one line and no builder; another tile size than the records' (looked at
-  before the version) a warning and no navmesh: the bake's tiles would lie at other places of the ring's grid. Open: the
+  before the version) a warning and no navmesh for that agent alone: its tiles would lie at other places of the ring's grid. Open: the
   live store has no size limit.
   *Waiting for a build (2026-12-23).* A reply that failed or fell short lists the tiles round its end and the goal's, with
   what the ring knew of each (`PathReply::near_end`). One of them `Building` makes it "not yet":

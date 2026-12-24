@@ -19,7 +19,8 @@
 //!   into [`NavMeshes`] as a grid product of the world streaming scheduler (every gameplay and
 //!   open-portal anchor, hysteresis, reads on the IO pool, `add_tile`/`remove_tile` in the
 //!   scheduler's budgets); `nav.stats` adds its counts ([`RingStats`]). Tiles the bake left out are
-//!   built off the frame when the host can ([`LiveTiles`], module [`rebuild`], `NV10c`).
+//!   built off the frame when the host can ([`LiveTiles`], module [`rebuild`], `NV10c`), and a loading
+//!   screen or fade waits a moment for those near the arrival (module [`arrival`]).
 //! - NV6, [`NavQueryPlugin`] (module [`queries`]): the path query service on the fixed tick.
 //!   Callers request through [`NavQueries`] and take replies published at the next tick boundary;
 //!   `nav.stats` shows the queue, running jobs and the last tick's run (`queue 3 (1 running), tick
@@ -39,6 +40,7 @@ use sf_coords::WorldPos;
 use sf_nav::{AgentClassId, NavBackend, PathResult};
 use sf_world::{Location, WorldspaceId};
 
+pub mod arrival;
 mod console;
 pub mod corridor;
 #[cfg(feature = "debug")]
@@ -49,6 +51,8 @@ pub mod rebuild;
 pub mod residency;
 pub mod world_graph;
 
+#[cfg(test)]
+mod arrival_tests;
 #[cfg(test)]
 mod corridor_tests;
 #[cfg(test)]
@@ -68,6 +72,7 @@ mod tests;
 #[cfg(test)]
 mod world_graph_tests;
 
+pub use arrival::{NAV_HOLD, NavArrival, NavArrivalSettings};
 pub use corridor::{
     CORRIDOR_LOOKAHEAD_POLYS, CORRIDOR_MAX_CORNERS, CORRIDOR_OPTIMIZE_RANGE_M,
     CORRIDOR_REPAIR_DRIFT_M, CORRIDOR_REPAIR_NODES, CORRIDOR_TOPOLOGY_PERIOD_S, CorridorBody,
