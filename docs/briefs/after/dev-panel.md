@@ -28,10 +28,8 @@ window on a virtual display with a software renderer the program started, took F
 `--set` ends it with code 2 before the first frame. Nobody looked at the picture. `cargo hakari` and `cargo deny` did not run (`sf_sample` gained
 `sf_console_bevy` with its clipboard, `sf_devpanel_bevy`, `sf_scenekit_bevy`). Slices 1 and 2 were not tested again after the merge of the sample.
 
-**Tested, slices 1 and 2,** on Linux, headless: `sf_tunables_bevy` (24), `mw_devtools_bevy` (64), `sf_devpanel_bevy` (63), the
-censuses and the wiki check. Clippy on all three and on the app. `bevyrrowind tunables --md` writes the same file before and after slice 2. The
-refusal's exit and the benchmark's report were moved without a test of their own. No window, no graphics card. `docs/tunables-index.md`
-in the repo was out of date before this branch: regenerate it.
+**Tested, slices 1 and 2,** Linux, headless: `sf_tunables_bevy` (24), `mw_devtools_bevy` (64), `sf_devpanel_bevy` (63), clippy on them and the app;
+`bevyrrowind tunables --md` wrote the same file before and after slice 2. `docs/tunables-index.md` was out of date before this branch: regenerate it.
 
 **Next:**
 1. `--ab <name>=<A>,<B>` for the sample's benchmarks: `sf_devpanel_bevy::flip_ab` `specs`, `schedules`, `fit_scenario` in
@@ -46,6 +44,7 @@ in the repo was out of date before this branch: regenerate it.
 **Lines for the shared files.** CHANGELOG: The perf panel, the Features panel and the console's `ab` / `sweep` are the engine's
 now: any game on it can use them. The sample does (SAMPLE-1).
 
-Merges clean with `main` 01880ee3e (`git merge-tree`, 2026-12-25 00:25). With `claude/after-hosts` it has the same conflicts in `sf_sample` as `claude/after-sample` has.
+Merges clean with `main` 01880ee3e (`git merge-tree`, 2026-12-25 00:25). Conflicts, small, in `sf_sample/src/`: with
+`claude/after-hosts` `list.rs`, `main.rs`, `view.rs`; with `claude/after-level-host` `main.rs`, `view.rs`.
 
 **Lane solid, version 1 (#17):** 38e6cd9a2 is green, reviewed with 0 to fix, and in batch 18. The five "later" points of that review are not touched.
