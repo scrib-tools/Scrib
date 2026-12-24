@@ -185,6 +185,11 @@ pub(crate) fn lies(overlay: &PlacementOverlay, authored: &Authored, thing: &Plac
     }
 }
 
+/// Whether the lying `thing` has nothing of its own on it, such as the powers of a made one.
+pub(crate) fn plain(overlay: &PlacementOverlay, thing: &Placement) -> bool {
+    overlay.state(thing.id, ATTRS).is_none()
+}
+
 /// A used item leaves the world and goes into the inventory.
 fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, authored: Res<Authored>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {

@@ -87,7 +87,7 @@ bag; else the window opens. Which verb a table offers is its record's, by the st
 mixing always gives something.
 
 Mixing never takes lying things by surprise: they go in with a press of their own (`gather`), all that fit, the nearest first, and only
-the next press mixes. What does not fit, or finds no more room, stays where it lies. How near is near is the table's `near`, meters from
+the next press mixes. What does not fit, finds no more room, or has powers of its own (they would be lost) stays where it lies. How near is near is the table's `near`, meters from
 the foot of its middle; left out, nothing lying goes in. `Pot::gather` takes things in the order given and says which went in; distance and
 the world are the game's. Walls are not looked at. (Decided by the agents, owner to confirm.)
 
@@ -182,7 +182,7 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 | CR5a | Tasting: `Staged::taste`, a button beside each item on the screen, the way's `taste` (test `a_taste_costs_a_piece_and_tells_what_the_thing_is`) | built 2026-12-24, not seen |
 | CR5b | Pages as items: `page` on `sample.item`, read when taken in the hand; one lies in the level `making` (test `a_page_found_is_read_once_and_stays_in_the_notebook`: a mod's pages, one lying and one in a chest, are files alone) | built 2026-12-24, not seen |
 | CR6a | In the world: what is in the hand is thrown in and mixed without the window, `sf_crafting::Pot`, `sf_sample/src/pot.rs` (test `what_is_in_the_hand_is_thrown_in_and_made_without_the_window`) | built 2026-12-24, not seen |
-| CR6b | Things lying near a table go in too, with one press: `Pot::gather`, `near` of a table (test `what_lies_near_the_pot_goes_in_with_one_press`) | built 2026-12-24, not seen |
+| CR6b | Things lying near a table go in too, with one press: `Pot::gather`, `near` of a table (test `what_lies_near_the_pot_goes_in_with_one_press`); a made thing with powers stays | built 2026-12-24, not seen |
 | CR6c | The fire under a pot, once fires of `claude/after-particles` are in | open |
 
 Everything visible is off in the game until the owner has seen it.

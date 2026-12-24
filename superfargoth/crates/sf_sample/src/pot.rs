@@ -12,7 +12,7 @@ use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionStateTags, UseApproved};
 use sf_save_bevy::sf_save::{decode, encode};
 use sf_ui_bevy::{Toasts, UiLocalizer};
-use sf_world::{Placement, PlacementId};
+use sf_world::{Placement, PlacementId, PlacementOverlay};
 use sf_world_bevy::WorldOverlay;
 
 use crate::Feel;
@@ -56,10 +56,11 @@ fn keep(overlay: &mut ResMut<WorldOverlay>, table: PlacementId, pot: &Pot) {
     overlay.set_changed();
 }
 
-/// Of `lying`, what is near enough to `table` to go in, the nearest first.
-fn near<'a>(table: &Stands, lying: impl Iterator<Item = &'a Placement>) -> Vec<&'a Placement> {
+/// Of `lying`, what is near enough to `table` to go in, the nearest first. No made thing with powers on it, which would be lost:
+/// that one goes in by hand alone.
+fn near<'a>(table: &Stands, world: &PlacementOverlay, lying: impl Iterator<Item = &'a Placement>) -> Vec<&'a Placement> {
     let far = |thing: &Placement| table.at.delta(thing.transform.pos).length();
-    let mut near: Vec<_> = lying.filter(|p| far(p) < f64::from(table.near)).collect();
+    let mut near: Vec<_> = lying.filter(|p| far(p) < f64::from(table.near) && items::plain(world, p)).collect();
     near.sort_by(|a, b| far(a).total_cmp(&far(b)).then(a.id.cmp(&b.id)));
     near
 }
@@ -91,7 +92,7 @@ fn act(
             pot.throw_in(making, &table.way, held, &mut has.0.loadout).map(|()| inside(&pot))
         } else if verb == gather {
             let mut world = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-            let there = near(table, lying.iter().map(|l| &l.0).filter(|p| items::lies(&world, &authored, p)));
+            let there = near(table, &world, lying.iter().map(|l| &l.0).filter(|p| items::lies(&world, &authored, p)));
             let went = pot.gather(making, &table.way, there.into_iter().map(|p| (p.id, p.base.id.clone())));
             for id in &went {
                 world.remove(*id);
@@ -120,7 +121,7 @@ fn tag(stands: Query<&Stands>, lying: Query<&Lying>, tables: Res<Tables>, has: R
     for table in &stands {
         let pot = pot(&overlay, table.placement);
         let takes = |item| pot.takes(&tables.making, &table.way, item).is_ok();
-        let lies = near(table, lying.iter().map(|l| &l.0)).iter().any(|p| takes(&p.base.id));
+        let lies = near(table, &overlay.0.read().unwrap_or_else(PoisonError::into_inner), lying.iter().map(|l| &l.0)).iter().any(|p| takes(&p.base.id));
         let now = [(TAKES, has.held().is_some_and(|held| takes(&held.item))), (NEAR, lies), (FILLED, !pot.things().is_empty())];
         tags.set(table.placement, now.into_iter().filter(|(_, on)| *on).map(|(tag, _)| TagId::of(tag)));
     }

@@ -396,6 +396,22 @@ fn what_lies_near_the_pot_goes_in_with_one_press() {
     assert_eq!((next.lies(), next.prompt()), (rest.map(str::to_owned).to_vec(), Some(("E", "Make things at Pot"))));
 }
 
+/// The bench takes anything; what was made there keeps its powers and stays out of the next mix.
+#[test]
+fn a_made_thing_with_powers_that_lies_near_is_not_thrown_in() {
+    let mut run = supplied(None);
+    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    run.put(&["Reed", "Barb"]);
+    run.wish(CraftIntent::Make);
+    run.tap(KeyCode::Escape);
+    run.lay_down("sample/arrow", KeyCode::KeyW, "Arrow");
+    run.walk_to(KeyCode::KeyD, "Make things at Bench");
+    run.lay_down("sample/barb", KeyCode::KeyS, "Barb");
+    run.walk_to(KeyCode::KeyD, "Throw in what lies by Bench");
+    assert_eq!(run.told(KeyCode::KeyE), "In there: Barb");
+    assert_eq!(run.lies(), ["sample/arrow", "sample/warmpage"]);
+}
+
 /// Two uses in one frame, before the world follows: a piece is in one place only.
 #[test]
 fn what_was_thrown_in_or_picked_up_is_not_there_a_second_time() {
