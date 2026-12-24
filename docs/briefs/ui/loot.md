@@ -65,3 +65,9 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
 - Picture, 10 s: `cargo run -p mw_boot_bevy --example ui_pictures -- /tmp/ui --theme quiet --screen container` (more: `pictures.md`).
 - In the game: `bash bevyrrowind/tools/owner_launch.sh view "Seyda Neen, Census and Excise Office"`, go outside to the barrel near the office (cell -2,-9) and press E: one
   ring in it, titled "Barrel". The office's own chests and crates show the owned colour. Not tried in this run: no game data in the cloud.
+
+## Handoff (2026-12-25, 04:45 Bangkok)
+The loot screen is in `claude/ui` (1512d9f9a). The next run starts at "Next" 1. Read by ranges: `container.rs`, `inventory.rs` and `tests.rs` fill a context.
+**Red in `claude/ui`, for lane `climb`:** `ui_theme` of `mw_boot_bevy`, `{morrowind,quiet}_windows_on_the_smallest`: the row `craft` / `sf-craft-text` in `RESIZED_SMALLEST`
+(`ui_theme_sizes_tests.rs`:81) is cured, probably by ba84335da, and must go. Still there at your start and nobody at it: delete the line, run `ui_theme`.
+Not rerun after the last two merges: the tests of `mw_rpg_bevy`, `mw_crime_bevy`, `sf_ui_inventory` (green on 81629012b).
