@@ -421,8 +421,8 @@ fn spawn_hint_button(commands: &mut Commands, place: Entity, name: &'static str,
     let (root, word) = spawn_button(commands, Some(place), name, "", colors);
     commands.entity(root).insert((hint_node(), does));
     commands.entity(word).insert((part("sf-carry-verb"), carry::font(SMALL)));
-    let (plate, glyph) = carry::spawn_key(commands, root, colors);
-    commands.entity(root).insert_children(0, &[plate]);
+    let (key, glyph) = carry::spawn_key(commands, root, colors);
+    commands.entity(root).insert_children(0, &[key]);
     Hint { root, glyph, word }
 }
 
@@ -522,6 +522,9 @@ pub(crate) fn spawn_container(
     }
 }
 
+/// What the keys are called: their bindings, the device in use, the pad's family.
+type Keys<'w> = (Option<Res<'w, UiKeymap>>, Option<Res<'w, InputMode>>, Option<Res<'w, GamepadFamily>>);
+
 /// The views → both grids, headings, the focused item's panel, the footer, the count dialog and
 /// `InputFocus`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -535,7 +538,7 @@ pub(crate) fn sync_container(
     mut images: Option<ResMut<RichImages>>,
     computed: Query<&ComputedNode>,
     localizer: Option<Res<UiLocalizer>>,
-    keys: (Option<Res<UiKeymap>>, Option<Res<InputMode>>, Option<Res<GamepadFamily>>),
+    keys: Keys,
     mut screens: Query<(
         Entity,
         &UiScreenRoot,

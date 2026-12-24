@@ -167,6 +167,7 @@ pub struct ScreenLabels {
 }
 
 impl Default for ScreenLabels {
+    #[allow(clippy::too_many_lines)] // one line per word
     fn default() -> Self {
         let s = |t: &str| t.to_owned();
         Self {

@@ -584,7 +584,7 @@ pub fn compare_loot(
 }
 
 /// A saved record file: the open Carry view and an open container take the new tabs, categories, sorts and item texts.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn reload_data(
     live: Option<Res<LiveRecords>>,
     rpg: Res<Rpg>,

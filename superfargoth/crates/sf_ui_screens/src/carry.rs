@@ -685,9 +685,9 @@ impl Detail {
         self.seen = Some(key);
         let row = focus.and_then(|s| shown.view.row(s));
         let image = row.and_then(|r| r.info.icon.as_ref()).and_then(|icon| images.and_then(|images| images.resolve(icon, server)));
-        let shows = set_picture(commands, self.picture, &mut self.shown, row.map(|r| &r.info), image, (PictureRank::Focused, Color::WHITE));
+        let pictured = set_picture(commands, self.picture, &mut self.shown, row.map(|r| &r.info), image, (PictureRank::Focused, Color::WHITE));
         if let Ok(mut node) = nodes.get_mut(self.picture) {
-            show(&mut node, shows);
+            show(&mut node, pictured);
         }
         let name = row.map_or_else(|| shown.nothing.to_owned(), |r| r.info.name.clone());
         commands.entity(self.name).insert(Text::new(name));
