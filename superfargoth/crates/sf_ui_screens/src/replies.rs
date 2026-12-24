@@ -14,6 +14,7 @@
 
 use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
+use bevy_text::TextColor;
 use bevy_time::Time;
 use bevy_ui::prelude::*;
 use sf_rpg::rules::DialogueTick;
