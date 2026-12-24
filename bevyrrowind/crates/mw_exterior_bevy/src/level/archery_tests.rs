@@ -340,14 +340,14 @@ fn a_body_of_the_range_keeps_the_arrow_until_it_is_dead() {
     // As `level::actors` spawns them.
     let place = sf_world::PlacementId(41);
     let id = RecordId::new(&level().actors.iter().find(|a| a.spawn == "near").expect("somebody").id);
-    let who = (sf_character_bevy::CharacterPlacement(place), sf_character_bevy::Character::record(mw_actors::NPC_KIND, id));
+    let who = (sf_character_bevy::CharacterPlacement(place), Character::record(mw_actors::NPC_KIND, id));
     range.app.world_mut().entity_mut(range.near).insert(who);
     let waits = |r: &Range| r.app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap().state(place, LODGED_BLOB).is_some();
     assert_eq!(range.shoot().0, Some(range.near));
     assert!(waits(&range), "the hit was taken");
     range.app.world_mut().entity_mut(range.near).insert(mw_walkers_bevy::physics::Dead);
     range.ticks(1);
-    let rpg = range.app.world().resource::<mw_rpg_bevy::dialogue::Rpg>();
+    let rpg = range.app.world().resource::<Rpg>();
     let store = rpg.state.inventories.get(&sf_rpg::ActorKey(place.0)).expect("its things");
     assert_eq!((store.loadout.count(&RecordId::new(&level().player_equipped[1].0)), waits(&range)), (1, false));
 }
