@@ -36,7 +36,6 @@ const KNOWN: &[Known] = &[
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left on the smallest screen.
@@ -50,7 +49,6 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
