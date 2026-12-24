@@ -186,7 +186,8 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
    Files: the class window's `ways` in `chargen.ron`, the form in `chargen_class.ron`. Made classes are in no list; tabs and review read their name. *Tests:*
    `chargen_ways_tests.rs` (menu to character by directions and confirm, all 8 attributes, 27 skills and health by hand; Back, Cancel, no name; a field more by the
    file), `tests_chargen_windows.rs` (the same screen by keys, mouse and pad). *Other than the original:* OK without a name says what is missing, Back without one takes no class;
-   skills in the chooser stand by name; Escape closes the description and keeps it; no tooltips (piece 5). *Not checked:* the texts of `sCancel`, `sCreateClassMenu1`,
+   the menu has a Done, under the class's name, while the pick is a class of their own (else who came with one could not keep it; decided by the agents, the owner to
+   confirm); skills in the chooser stand by name; Escape closes the description and keeps it; no tooltips (piece 5). *Not checked:* the texts of `sCancel`, `sCreateClassMenu1`,
    `sInputMenu1`, `sAttributesMenu1`, `sSkillsMenu1`, `sSpecializationMenu1` in real data (one that is missing shows its own name or our word), and any look.
 3. **Ten questions.** `chargen/questions.rs`, table rows, ini provider, buttons body, result window. *Tests:* made-up two-question
    record; all 66 tallies against a test-only port of cc:554-648; a fixed seed's order; no ini: way missing. *Player:* all three ways.

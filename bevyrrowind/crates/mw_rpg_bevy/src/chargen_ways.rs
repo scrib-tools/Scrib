@@ -2,7 +2,8 @@
 //! a form whose fields open a chooser, or questions and what the answers come to. Which ways there are, their words, the form's
 //! fields and the questions' results are the flow's files (`base/records/chargen.ron`, `chargen_class.ron`, `chargen_questions.ron`).
 //!
-//! - **Every entry to the window is the menu**, also from a review.
+//! - **Every entry to the window is the menu**, also from a review. It has a Done only while the pick is no line of the list (a class
+//!   of their own): no way but making it again would keep that one ([`kept`]).
 //! - **A form keeps what is in it** while the creation is open.
 //! - **What a form makes** is a class today ([`class_of`]): the pick becomes [`DRAFT`] when one leaves the form.
 //! - **A long text** is a button that opens a window with the text alone.
@@ -16,7 +17,7 @@
 //!
 //! Ours, not the original's: OK without a name says what is missing (there: nothing happens), and Back without one takes no
 //! class; the Back action closes the description, which keeps what was typed; a question has a Back, to the menu (there: one
-//! answers all of them); a result that the player's data does not have is said in the menu and not taken.
+//! answers all of them); the menu's Done over a class of their own; a result that the player's data does not have is said in the menu and not taken.
 
 use std::collections::BTreeMap;
 
@@ -247,6 +248,7 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
             host.refused = Some(Lacking::Step(step));
         }
         (View::Steps, _) | (View::Menu, Back) => return Answer::Unasked,
+        (View::Menu, Done) if kept(host, &stats.db, window).is_some() => return Answer::Done(host.walk.as_mut().map(ChargenWalk::done)),
         (View::Menu, Open { link, .. }) if *link < shown.ways.len() => host.ways.enter(&shown, *link),
         (View::Question(record), Open { link, .. }) => answered(host, stats, window, record, *link),
         (View::Found, Back | Done) => {
@@ -275,6 +277,18 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
         _ => {}
     }
     Answer::Done(None)
+}
+
+/// The name of the window's pick when it stands and is no line of its list: the class the player made here or came with.
+fn kept(host: &ChargenHost, db: &RecordDb, window: usize) -> Option<String> {
+    let step = host.asked(window, 0)?;
+    if host.picked(step).is_some() {
+        return None;
+    }
+    match &host.ways.made {
+        Some(made) if host.choices.get(&host.flow.steps[step].id) == Some(DRAFT) => Some(made.name.clone()),
+        _ => host.picked_name(db, step),
+    }
 }
 
 /// The answer at `place` of the open question is taken; after the last one the result shows, or the menu says that the
@@ -364,7 +378,9 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
         View::Menu => {
             let labels = shown.ways.iter().map(|w| titled(db, l, Some(&w.title))).collect();
             let back = back().filter(|_| window > 0);
-            ChargenWindowsModel { size: shown.size.map(|(w, h)| [w, h]), parts: vec![buttons(String::new(), labels, None, false)], back, ..empty }
+            let kept = kept(host, db, window);
+            let done = kept.is_some().then(|| done_word(db, l, host));
+            ChargenWindowsModel { size: shown.size.map(|(w, h)| [w, h]), detail: kept.unwrap_or_default(), parts: vec![buttons(String::new(), labels, None, false)], back, done, ..empty }
         }
         View::Question(_) => {
             let quiz = host.ways.quiz.as_ref()?;

@@ -13,8 +13,7 @@ Built, all behind options with today's look as the default, none seen running:
   To see them: `show: windows` in `base/records/chargen.ron`, New Game; or `chargen screen windows` in a running game.
   - Left: piece 5 (pictures, voice, tooltips, the review's columns), then slice 2 (the opening by the original's scripts).
   - For the owner: windows as default or not, the suggested name, Back in a question.
-  - Open, only with the windows on in a running game (review of 35e3fc6a1): a player with a class of their own cannot keep it, `chargen_ways.rs` gives the class menu no way on
-    with the present pick and the list refuses it (`answer`, `unlisted`). New Game is not affected.
+  - Repaired (review of 35e3fc6a1): a class of the player's own is kept, the class menu says its name and has a Done then (`chargen_ways.rs` `kept`).
   - Not proven: `sf_ui_screens/src/quest_line.rs:271` reads a text's broken lines the way the size check did before ad278ad3b and may cut a line wrongly.
 
 ## How to work here
