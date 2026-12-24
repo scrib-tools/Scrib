@@ -286,6 +286,35 @@ fn boxes(mods: &Path) -> ModRepository {
 }
 
 #[test]
+fn what_was_not_saved_goes_over_to_the_list_of_another_place() {
+    let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for (dir, names) in [(&dir, ["a", "b", "c", "gone"]), (&other, ["a", "b", "c", "more"])] {
+        names.iter().for_each(|name| put(dir.path(), name, "", &[]));
+    }
+    let (here, there) = (scan(dir.path()), scan(other.path()));
+    // "c" is new, "gone" is on.
+    let mut profile = Profile::new("p", ids(&["core", "a", "b", "gone"]));
+    profile.known = ids(&["core", "old-coast", "old-isle", "a", "b", "gone"]);
+    let made = |repo| ModList::new(repo, &profile, ids(&["core"]));
+    let (mut old, plain) = (made(&here), made(&there));
+    let mut list = made(&there);
+    old.shift(&id("c"), true, &here);
+    old.set(&id("c"), false, &here);
+    old.set(&id("a"), false, &here);
+    old.shift(&id("b"), false, &here);
+    list.carry_over(&old, &there);
+    let (shown_now, was) = (shown(&list), shown(&plain));
+    assert_eq!(was, [("old-coast", false), ("old-isle", false), ("a", true), ("b", true), ("gone", true), ("c", true), ("more", true)]);
+    assert_eq!(shown_now, [("old-coast", false), ("old-isle", false), ("b", true), ("a", false), ("gone", true), ("c", false), ("more", true)]);
+    assert!(list.rows().any(|r| r.id == id("gone") && r.missing) && list.changed());
+    let mut same = made(&there);
+    let mut saved = made(&here);
+    saved.apply(&mut profile.clone());
+    same.carry_over(&saved, &there);
+    assert_eq!(shown(&same), was, "nothing unsaved, nothing taken over");
+}
+
+#[test]
 fn a_folder_without_a_manifest_is_offered_to_the_adapters_and_comes_after_those_with_one() {
     let dir = tempfile::tempdir().unwrap();
     bare(&dir.path().join("a-lamp"), &[("lamp.box", ""), ("art/a", "loose")]);

@@ -193,6 +193,27 @@ fn a_ready_part_is_prepared_again_and_after_a_cancel_it_is_to_check() {
     assert_eq!(harbour_part(&harbour, "ships").state, PartState::Ready);
 }
 
+#[test]
+fn the_folders_row_is_in_details_and_another_folder_leaves_the_parts_to_check() {
+    let mut app = started();
+    let folder = StartAct::Folder("harbour".into());
+    let offered = |app: &mut App, state: &str| {
+        let mut page = go(app, state);
+        page.activate(&StartAct::Details);
+        (page.model.folders[0].lacks.is_empty(), page.lines().concat().contains(&folder))
+    };
+    assert_eq!(offered(&mut app, "Everything ready"), (true, true));
+    assert_eq!(offered(&mut app, "Part failed"), (false, true));
+    assert_eq!(offered(&mut app, "Preparing"), (true, false));
+    let mut harbour = Harbour::new(Scene::read().unwrap(), 5);
+    let (first, change) = (harbour.model(), || StartIntent::ChangeFolder("harbour".into()));
+    harbour.answer(change());
+    let second = harbour.model();
+    assert!(second.folders != first.folders && second.play && states(&second).iter().all(|s| *s == PartState::ToCheck));
+    harbour.answer(change());
+    assert_eq!(harbour.model(), first);
+}
+
 fn harbour_part(harbour: &Harbour, id: &str) -> sf_ui::setup_parts::PartNow {
     harbour.model().parts.into_iter().find(|p| p.id == id).unwrap()
 }

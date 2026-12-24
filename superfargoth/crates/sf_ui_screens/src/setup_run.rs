@@ -145,14 +145,24 @@ impl SetupDriver {
         }
     }
 
+    /// The folder of `step`, when there is one.
+    fn folder(&self, step: &str, text: &dyn Fn(&str) -> String) -> Option<SetupFolder> {
+        let path = self.run.folders().get(step)?.to_path_buf();
+        let label = text(&self.run.step(step)?.def.label);
+        Some(SetupFolder { step: step.to_owned(), label, path, lacks: self.run.lacking(step).iter().map(|what| text(what)).collect() })
+    }
+
+    /// The folders there are, in the order of their steps.
+    pub(crate) fn folders(&self, text: &dyn Fn(&str) -> String) -> Vec<SetupFolder> {
+        self.run.steps().iter().filter_map(|s| self.folder(&s.id, text)).collect()
+    }
+
     fn page(&self, state: &SetupState, text: &dyn Fn(&str) -> String) -> Option<SetupPage> {
         let words = |reason: &SetupReason| match reason {
             SetupReason::Lacks(what) => SetupReason::Lacks(text(what)),
             reason => reason.clone(),
         };
         let label = |id: &str| self.run.step(id).map_or_else(|| id.to_owned(), |s| text(&s.def.label));
-        let lacks = |id: &str| self.run.lacking(id).iter().map(|what| text(what)).collect();
-        let folder = |id: &str| Some(SetupFolder { step: id.to_owned(), label: label(id), path: self.run.folders().get(id)?.to_path_buf(), lacks: lacks(id) });
         Some(match state {
             SetupState::Checking => return None,
             SetupState::Folder { step, refused } => SetupPage::Folder(Box::new(SetupFolderPage {
@@ -169,8 +179,7 @@ impl SetupDriver {
                 ..self.walk.page()
             })),
             SetupState::Ready { why, without } => {
-                let folders = self.run.steps().iter().filter_map(|s| folder(&s.id)).collect();
-                SetupPage::Ready { why: *why, without: *without, folders }
+                SetupPage::Ready { why: *why, without: *without, folders: self.folders(text) }
             }
             SetupState::Working | SetupState::Stopping => {
                 let now = self.run.now().clone();
@@ -178,7 +187,7 @@ impl SetupDriver {
             }
             SetupState::Failed { step, reason, usable, skip } => {
                 let step = if step.is_empty() { String::new() } else { label(step) };
-                let folders = self.run.failed_folders().iter().filter_map(|id| folder(id)).collect();
+                let folders = self.run.failed_folders().iter().filter_map(|id| self.folder(id, text)).collect();
                 SetupPage::Failed { step, reason: words(reason), usable: *usable, skip: *skip, folders }
             }
             SetupState::Finished { .. } => SetupPage::Finished,

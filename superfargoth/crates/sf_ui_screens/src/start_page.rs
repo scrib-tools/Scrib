@@ -2,7 +2,7 @@
 //! that and answers each [`StartPageEvent`]. The page does nothing by itself: it starts no work and writes no file.
 //!
 //! - **Home:** title, version, one status line, Play. While work runs: its percentage, the parts under way, Cancel.
-//! - **Details:** every part with its state, size and clock, why it failed, and its buttons.
+//! - **Details:** the game's folders, each with the button for another one; every part with its state, size and clock, why it failed, and its buttons.
 //! - **Mods:** every mod with its switch, its place and its details. The page only asks: the host changes the list and the rows follow.
 //! - **The large button** is Play while the game can start as it is, else Prepare. It has the focus until the player moves it.
 //! - **Up and down** go from line to line of buttons, **left and right** along one; past the first and the last line they scroll.
@@ -17,6 +17,7 @@ use sf_ui::setup_parts::{PartNow, PartState};
 use sf_ui_bevy::{UiHandlesBack, UiOwnsFocus};
 
 use crate::setup_labels::SetupLabels;
+use crate::setup_screen::SetupFolder;
 use crate::start_labels::StartLabels;
 use crate::start_mods::{StartMod, StartMods};
 
@@ -59,6 +60,8 @@ pub struct StartPageModel {
     /// What is wrong beside the parts, in words for the player.
     pub trouble: Option<String>,
     pub run: Option<StartRun>,
+    /// The game's folders.
+    pub folders: Vec<SetupFolder>,
     pub parts: Vec<PartNow>,
     /// The host can prepare one ready part again: only then is it offered. A failed part's "Try again" always is.
     pub part_by_part: bool,
@@ -87,6 +90,8 @@ pub enum StartAct {
     Again(PartId),
     Leave(PartId),
     TakeBack(PartId),
+    /// Another folder for the step with this id.
+    Folder(String),
     Mods,
     AddMods,
     OpenFolder,
@@ -112,6 +117,8 @@ pub enum StartIntent {
     LeaveForLater(PartId),
     /// No longer for later.
     TakeBack(PartId),
+    /// Another folder for the step with this id.
+    ChangeFolder(String),
     Quit,
     AddMods,
     OpenModsFolder,
@@ -148,6 +155,8 @@ pub struct StartPage {
 /// What a row stands for.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum StartRow {
+    /// By its step.
+    Folder(String),
     Part(PartId),
     /// By its id.
     Mod(String),
@@ -157,6 +166,7 @@ impl StartAct {
     fn row(&self) -> Option<StartRow> {
         match self {
             Self::Again(part) | Self::Leave(part) | Self::TakeBack(part) => Some(StartRow::Part(part.clone())),
+            Self::Folder(step) => Some(StartRow::Folder(step.clone())),
             Self::Switch(id) | Self::Up(id) | Self::Down(id) | Self::About(id) => Some(StartRow::Mod(id.clone())),
             _ => None,
         }
@@ -203,6 +213,11 @@ impl StartPageModel {
         [again, leave, take_back].into_iter().flatten().collect()
     }
 
+    /// The buttons of `folder`'s row. The work under way reads the folder it was begun with.
+    pub(crate) fn folder_acts(&self, folder: &SetupFolder) -> Vec<StartAct> {
+        if self.run.is_some() { Vec::new() } else { vec![StartAct::Folder(folder.step.clone())] }
+    }
+
     pub(crate) fn off(&self, act: &StartAct) -> bool {
         match act {
             StartAct::Quit | StartAct::Back | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) => false,
@@ -230,6 +245,7 @@ impl StartPageModel {
             StartAct::Again(_) => &labels.again,
             StartAct::Leave(_) => &labels.leave,
             StartAct::TakeBack(_) => &labels.take_back,
+            StartAct::Folder(_) => &labels.other_folder,
             StartAct::Mods => &labels.mods,
             StartAct::AddMods => &labels.add_mods,
             StartAct::OpenFolder => &labels.open_folder,
@@ -308,6 +324,11 @@ impl StartPage {
         })
     }
 
+    /// The folders listed.
+    pub(crate) fn folders(&self) -> &[SetupFolder] {
+        if self.view == StartView::Details { &self.model.folders } else { &[] }
+    }
+
     /// The mods listed.
     pub(crate) fn mods(&self) -> &[StartMod] {
         if self.view == StartView::Mods { &self.model.mods.rows } else { &[] }
@@ -347,10 +368,11 @@ impl StartPage {
     /// The lines of buttons, top to bottom.
     #[must_use]
     pub fn lines(&self) -> Vec<Vec<StartAct>> {
+        let folders = self.folders().iter().map(|f| self.model.folder_acts(f));
         let rows: Vec<_> = if self.view == StartView::Details { self.parts().map(|p| self.model.part_acts(p)).collect() } else { Vec::new() };
         let mods = self.mods().iter().map(StartMods::acts);
         let menu = self.menu().into_iter().map(|act| vec![act]);
-        [self.top()].into_iter().chain(rows).chain(mods).chain(menu).chain([self.foot()]).filter(|line| !line.is_empty()).collect()
+        [self.top()].into_iter().chain(folders).chain(rows).chain(mods).chain(menu).chain([self.foot()]).filter(|line| !line.is_empty()).collect()
     }
 
     fn at(lines: &[Vec<StartAct>], act: &StartAct) -> Option<(usize, usize)> {
@@ -452,6 +474,7 @@ impl StartPage {
             StartAct::Again(part) => StartIntent::PrepareAgain(part),
             StartAct::Leave(part) => StartIntent::LeaveForLater(part),
             StartAct::TakeBack(part) => StartIntent::TakeBack(part),
+            StartAct::Folder(step) => StartIntent::ChangeFolder(step),
             StartAct::AddMods => StartIntent::AddMods,
             StartAct::OpenFolder => StartIntent::OpenModsFolder,
             StartAct::Reload => StartIntent::ReloadMods,

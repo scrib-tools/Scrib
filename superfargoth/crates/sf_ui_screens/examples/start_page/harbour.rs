@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use sf_ui::progress::{WorkFailure, minutes_shown};
 use sf_ui::setup_parts::{PartNow, PartState, Stock};
-use sf_ui_screens::{PartId, StartIntent, StartMod, StartMods, StartPageModel, StartRun};
+use sf_ui_screens::{PartId, SetupFolder, StartIntent, StartMod, StartMods, StartPageModel, StartRun};
 
 /// The step all parts are of.
 const STEP: &str = "harbour";
@@ -21,6 +21,8 @@ pub struct Scene {
     at_once: usize,
     stop_seconds: f64,
     parts: Vec<PartDef>,
+    folder_label: String,
+    folders: Vec<FolderDef>,
     mods: Vec<ModDef>,
     pub states: Vec<StateDef>,
 }
@@ -36,6 +38,14 @@ struct PartDef {
     can_wait: bool,
     #[serde(default)]
     without: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+struct FolderDef {
+    path: PathBuf,
+    #[serde(default)]
+    lacks: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -82,6 +92,9 @@ pub struct StateDef {
     /// So many of the mods that come later were added.
     #[serde(default)]
     add_mods: usize,
+    /// The game's folder, by its place in the file.
+    #[serde(default)]
+    folder: usize,
     #[serde(default)]
     on_mods_page: bool,
 }
@@ -112,6 +125,9 @@ impl Scene {
         let mods = self.mods.iter().flat_map(|m| m.needs.iter().chain(&m.refuses));
         if let Some(id) = mods.into_iter().find(|id| self.def(id).is_none()) {
             return Err(format!("no mod {id:?}"));
+        }
+        if self.states.iter().any(|s| s.folder >= self.folders.len()) {
+            return Err("a state's folder is not in the file".into());
         }
         if self.states.is_empty() || self.at_once == 0 { Err("no states, or at_once is 0".into()) } else { Ok(()) }
     }
@@ -169,8 +185,9 @@ pub struct Harbour {
     then_play: bool,
     mods: Vec<Mod>,
     saved: Vec<Mod>,
-    /// The mods the parts were prepared for.
-    prepared: Vec<String>,
+    folder: usize,
+    /// The mods and the folder the parts were prepared for.
+    prepared: (Vec<String>, usize),
 }
 
 fn on(mods: &[Mod]) -> Vec<String> {
@@ -209,8 +226,8 @@ impl Harbour {
         };
         let parts = scene.parts.iter().map(part).collect();
         let mods: Vec<Mod> = scene.mods.iter().filter(|m| !m.comes_later).map(|m| Mod { id: m.id.clone(), on: m.on, new: false }).collect();
-        let (saved, prepared) = (mods.clone(), on(&mods));
-        let mut harbour = Self { scene, on_mods_page: state.on_mods_page, parts, run: None, then_play: false, mods, saved, prepared };
+        let (saved, prepared) = (mods.clone(), (on(&mods), state.folder));
+        let mut harbour = Self { scene, on_mods_page: state.on_mods_page, parts, run: None, then_play: false, mods, saved, folder: state.folder, prepared };
         for _ in 0..state.add_mods {
             harbour.add_mod();
         }
@@ -260,7 +277,7 @@ impl Harbour {
             let Some(next) = under_way().reduce(f64::min) else {
                 self.end();
                 if !self.parts.iter().any(|p| p.state == PartState::ToCheck) {
-                    self.prepared = on(&self.saved);
+                    self.prepared = (on(&self.saved), self.folder);
                 }
                 let line = if std::mem::take(&mut self.then_play) { "Prepared. The game would start here." } else { "Prepared." };
                 return Some(line.into());
@@ -315,13 +332,18 @@ impl Harbour {
         true
     }
 
-    /// The mods are saved: the parts are checked against them.
+    /// The mods are saved.
     fn save(&mut self) {
         for row in &mut self.mods {
             row.new = false;
         }
         self.saved = self.mods.clone();
-        let (from, to) = if on(&self.saved) == self.prepared { (PartState::ToCheck, PartState::Ready) } else { (PartState::Ready, PartState::ToCheck) };
+        self.check();
+    }
+
+    /// The parts are checked against the mods and the folder.
+    fn check(&mut self) {
+        let (from, to) = if (on(&self.saved), self.folder) == self.prepared { (PartState::ToCheck, PartState::Ready) } else { (PartState::Ready, PartState::ToCheck) };
         for part in self.parts.iter_mut().filter(|p| p.state == from) {
             part.state = to;
         }
@@ -369,6 +391,11 @@ impl Harbour {
                 if let Some(part) = self.part(&id) {
                     (part.state, part.in_run) = (if running { PartState::Waiting } else { part.before }, running);
                 }
+            }
+            StartIntent::ChangeFolder(_) => {
+                self.folder = (self.folder + 1) % self.scene.folders.len();
+                self.check();
+                return say("The folder page would open here. The next folder of the file is taken.");
             }
             StartIntent::AddMods => {
                 if !self.add_mod() {
@@ -434,13 +461,15 @@ impl Harbour {
         // Not finer than a bar shows: the page is drawn again with every change.
         #[allow(clippy::cast_possible_truncation, reason = "0 to 1")]
         let fraction = ((self.work(|p, _| p.done) / total * 1000.0).floor() / 1000.0) as f32;
+        let folder = &self.scene.folders[self.folder];
         StartPageModel {
             title: self.scene.title.clone(),
             version: self.scene.version.clone(),
             play: self.can_play(),
             run: self.run.map(|run| StartRun { fraction, minutes: run.minutes, at_most: false, stopping: run.stopping.is_some() }),
             parts: self.parts.iter().zip(&self.scene.parts).map(part).collect(),
-            mods: StartMods { rows: self.rows(), changed: self.mods != self.saved, prepare: on(&self.mods) != self.prepared, locked: false },
+            folders: vec![SetupFolder { step: STEP.into(), label: self.scene.folder_label.clone(), path: folder.path.clone(), lacks: folder.lacks.clone() }],
+            mods: StartMods { rows: self.rows(), changed: self.mods != self.saved, prepare: on(&self.mods) != self.prepared.0, locked: false },
             part_by_part: true,
             ..StartPageModel::default()
         }

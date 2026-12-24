@@ -206,6 +206,29 @@ impl ModList {
         ModChanges { added: ids(&self.rows, &before), gone: ids(&before, &self.rows) }
     }
 
+    /// Takes over what the player changed in `old` and did not save: its switches, and its order of the mods both lists show. For a list made
+    /// anew because the host's own files are others; the same files read again are for [`Self::refresh`].
+    pub fn carry_over(&mut self, old: &Self, repo: &ModRepository) {
+        if !old.changed() {
+            return;
+        }
+        for was in old.rows() {
+            // A new one is not saved as it is shown.
+            let switched = was.new || !old.saved.contains(&(was.id.clone(), was.on));
+            if let Some(row) = self.rows.iter_mut().find(|r| switched && r.id == was.id) {
+                row.on = was.on;
+            }
+        }
+        let place = |id: &ModId| old.rows().position(|o| o.id == *id);
+        let shared: Vec<usize> = (0..self.rows.len()).filter(|&i| !self.fixed.contains(&self.rows[i].id) && place(&self.rows[i].id).is_some()).collect();
+        let mut rows: Vec<ModRow> = shared.iter().map(|&i| self.rows[i].clone()).collect();
+        rows.sort_by_key(|r| place(&r.id));
+        for (i, row) in shared.into_iter().zip(rows) {
+            self.rows[i] = row;
+        }
+        self.look(repo);
+    }
+
     /// Puts the switches and the order into `profile`; the rest of it stays. Every mod shown is known from now on.
     pub fn apply(&mut self, profile: &mut Profile) {
         self.rows.retain(|r| r.on || !r.missing);

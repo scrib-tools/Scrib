@@ -1,7 +1,7 @@
 //! What stands between the setup's steps (`sf_ui::setup::SetupRun`), the mods ([`StartModHost`]) and the start page: [`StartRunPlugin`] fills
 //! [`StartPageModel`] when something is another than before, answers [`StartIntent`] and tells the host the end ([`StartEnd`]).
 //!
-//! - A folder that is wanted, and "Add mods", open the folder page of the setup screen over the start page, in the screen [`FOLDER_SCREEN`].
+//! - A folder that is wanted, "Another folder" and "Add mods" open the folder page of the setup screen over the start page, in the screen [`FOLDER_SCREEN`].
 //! - **Save** writes the profile, then everything is checked again. **Save and play** prepares first when that finds work.
 //! - Play decides nothing for later starts: what failed or is missing is on the page again the next time. **Leave for later** does.
 //!
@@ -102,6 +102,7 @@ impl StartDriver {
             }
             StartIntent::LeaveForLater(part) => _ = run.leave(&part.step, &part.id),
             StartIntent::TakeBack(part) => _ = run.take_back(&part.step, &part.id),
+            StartIntent::ChangeFolder(step) => run.change_folder(&step),
             intent => self.answer_mods(intent, labels),
         }
         None
@@ -203,8 +204,10 @@ impl StartDriver {
             let fraction = (now.fraction * 1000.0).floor() / 1000.0;
             StartRun { fraction, minutes: now.minutes, at_most: now.at_most, stopping: state == SetupState::Stopping }
         });
-        // While it looks, what was there stands; the host's verbs are busy then too.
-        if state != SetupState::Checking {
+        self.model.folders = self.setup.folders(text);
+        // While it looks, what was there stands; the host's verbs are busy then too. So it does while another folder is wanted.
+        let another = matches!(&state, SetupState::Folder { step, .. } if run.folders().get(step).is_some());
+        if state != SetupState::Checking && !another {
             self.model.play = match &state {
                 SetupState::Finished { .. } => true,
                 SetupState::Ready { without, .. } => *without,

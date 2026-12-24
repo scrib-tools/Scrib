@@ -62,6 +62,8 @@ struct Shown {
 pub(crate) struct StartModRun {
     pub host: StartModHost,
     shown: Option<Shown>,
+    /// The list with what the player had not saved when the game's folders became others: the next one takes that over.
+    unsaved: Option<ModList>,
     /// Why there is no list.
     pub unread: Option<String>,
     folders: Folders,
@@ -77,16 +79,17 @@ pub(crate) struct StartModRun {
 
 impl StartModRun {
     pub fn new(host: StartModHost, folders: &Folders) -> Self {
-        let mut run = Self { host, shown: None, unread: None, folders: folders.clone(), reading: None, adding: None, ears: None, heard: None, prepared: None };
+        let mut run = Self { host, shown: None, unsaved: None, unread: None, folders: folders.clone(), reading: None, adding: None, ears: None, heard: None, prepared: None };
         run.read();
         run
     }
 
-    /// The game's folders are others: so may be its own mods.
+    /// The game's folders are others: so may be its own mods. What is changed on the page and not saved goes over to the new list.
     pub fn follow(&mut self, folders: &Folders) {
         if self.folders != *folders {
             self.folders = folders.clone();
-            (self.shown, self.reading) = (None, None);
+            self.unsaved = self.shown.take().map(|shown| shown.list).filter(ModList::changed).or(self.unsaved.take());
+            (self.reading, self.prepared) = (None, None);
             self.read();
         }
     }
@@ -140,7 +143,13 @@ impl StartModRun {
                         list.refresh(&repo);
                         list
                     }
-                    None => ModList::new(&repo, &profile, self.host.fixed.iter().cloned()),
+                    None => {
+                        let mut list = ModList::new(&repo, &profile, self.host.fixed.iter().cloned());
+                        if let Some(unsaved) = self.unsaved.take() {
+                            list.carry_over(&unsaved, &repo);
+                        }
+                        list
+                    }
                 };
                 (self.shown, self.unread) = (Some(Shown { repo, profile, list }), None);
             }

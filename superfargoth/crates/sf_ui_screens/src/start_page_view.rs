@@ -3,7 +3,8 @@
 //! Parts: `sf-start` (the opaque root), `-page`, `-title`, `-version`, `-status`, `-percent`, `-bar`, `-bar-fill`, `-note`, `-top`, `-body`,
 //! `-foot`, `-menu`, `-button`, `-play` (the large one), `-part` with `-part-head`, `-part-name`, `-part-state`, `-part-size`, `-part-clock`,
 //! `-part-cause`, `-part-without`, `-part-buttons`; `-mod` with `-mod-head`, `-mod-name`, `-mod-mark`,
-//! `-mod-buttons`, `-mod-problems`, `-mod-details`.
+//! `-mod-buttons`, `-mod-problems`, `-mod-details`; `-folder` with `-folder-head`, `-folder-name`, `-folder-mark` (empty),
+//! `-folder-buttons`, `-folder-path`, `-folder-lacks`.
 
 use std::collections::HashMap;
 
@@ -20,6 +21,7 @@ use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiNavEvent, UiScreenRo
 
 use crate::keyed::KeyedChildren;
 use crate::setup_labels::SetupLabels;
+use crate::setup_screen::SetupFolder;
 use crate::start_labels::{StartLabels, clock};
 use crate::start_mods::{StartMod, StartMods};
 use crate::start_page::{PartId, StartAct, StartPage, StartPageEvent, StartPageModel, StartRow, StartView};
@@ -48,27 +50,26 @@ struct PartRow {
     acts: KeyedChildren<StartAct>,
 }
 
-/// The nodes of one mod's row.
+/// The nodes of one mod's row or one folder's: name, mark and buttons in a line, the lines `under` it.
 #[derive(Debug)]
-struct ModNodes {
+struct PlainRow {
     name: Entity,
     mark: Entity,
-    problems: Entity,
-    details: Entity,
+    under: [Entity; 2],
     acts: KeyedChildren<StartAct>,
 }
 
 #[derive(Debug)]
 enum RowNodes {
     Part(PartRow),
-    Mod(ModNodes),
+    Plain(PlainRow),
 }
 
 impl RowNodes {
     fn acts(&self) -> &KeyedChildren<StartAct> {
         match self {
             Self::Part(row) => &row.acts,
-            Self::Mod(row) => &row.acts,
+            Self::Plain(row) => &row.acts,
         }
     }
 }
@@ -253,25 +254,40 @@ fn write_part(commands: &mut Commands, row: &mut PartRow, now: &PartNow, screen:
     write_acts(commands, &mut row.acts, &acts, &screen.model, labels, colors, false);
 }
 
-fn spawn_mod(commands: &mut Commands, colors: &ScreenColors) -> (Entity, ModNodes) {
+/// The names of a [`PlainRow`]'s nodes: the row, its head, name, mark, buttons, and the two lines under them.
+type PlainNames = [&'static str; 7];
+const MOD_NAMES: PlainNames = ["sf-start-mod", "sf-start-mod-head", "sf-start-mod-name", "sf-start-mod-mark", "sf-start-mod-buttons", "sf-start-mod-problems", "sf-start-mod-details"];
+const FOLDER_NAMES: PlainNames =
+    ["sf-start-folder", "sf-start-folder-head", "sf-start-folder-name", "sf-start-folder-mark", "sf-start-folder-buttons", "sf-start-folder-path", "sf-start-folder-lacks"];
+
+fn spawn_plain(commands: &mut Commands, [all, head, name, mark, acts, first, second]: PlainNames, colors: &ScreenColors) -> (Entity, PlainRow) {
     let root = Node { padding: UiRect::all(Val::Px(8.0)), flex_shrink: 0.0, ..column(4.0) };
-    let root = commands.spawn((part_as("sf-start-mod", role::BOX), root)).id();
-    let head = commands.spawn((part("sf-start-mod-head"), Node { column_gap: Val::Px(20.0), ..buttons() }, ChildOf(root))).id();
-    let name = text(commands, head, "sf-start-mod-name", 1.0, colors);
+    let root = commands.spawn((part_as(all, role::BOX), root)).id();
+    let head = commands.spawn((part(head), Node { column_gap: Val::Px(20.0), ..buttons() }, ChildOf(root))).id();
+    let name = text(commands, head, name, 1.0, colors);
     commands.entity(name).entry::<Node>().and_modify(|mut node| node.flex_grow = 1.0);
-    let mark = text(commands, head, "sf-start-mod-mark", 1.0, colors);
-    let acts = commands.spawn((part("sf-start-mod-buttons"), Node { flex_shrink: 1.0, ..buttons() }, ChildOf(head))).id();
-    let [problems, details] = ["sf-start-mod-problems", "sf-start-mod-details"].map(|name| text(commands, root, name, 1.0, colors));
-    (root, ModNodes { name, mark, problems, details, acts: KeyedChildren::new(acts) })
+    let mark = text(commands, head, mark, 1.0, colors);
+    let acts = commands.spawn((part(acts), Node { flex_shrink: 1.0, ..buttons() }, ChildOf(head))).id();
+    let under = [first, second].map(|name| text(commands, root, name, 1.0, colors));
+    (root, PlainRow { name, mark, under, acts: KeyedChildren::new(acts) })
 }
 
-fn write_mod(commands: &mut Commands, row: &mut ModNodes, now: &StartMod, screen: &StartPage, labels: &StartLabels, colors: &ScreenColors) {
+fn write_folder(commands: &mut Commands, row: &mut PlainRow, now: &SetupFolder, screen: &StartPage, labels: &StartLabels, colors: &ScreenColors) {
+    let [path, lacks] = row.under;
+    for (entity, words, color) in [(row.name, now.label.clone(), colors.text), (path, now.path.display().to_string(), colors.muted), (lacks, labels.lacks(&now.lacks), colors.worse)] {
+        say(commands, entity, words, color);
+    }
+    write_acts(commands, &mut row.acts, &screen.model.folder_acts(now), &screen.model, labels, colors, false);
+}
+
+fn write_mod(commands: &mut Commands, row: &mut PlainRow, now: &StartMod, screen: &StartPage, labels: &StartLabels, colors: &ScreenColors) {
+    let [problems, about] = row.under;
     let details = if screen.about() == Some(now.id.as_str()) { labels.mod_details(now) } else { String::new() };
     for (entity, words, color) in [
         (row.name, now.name.clone(), if now.on { colors.text } else { colors.muted }),
         (row.mark, labels.mark(now), if now.missing { colors.worse } else { colors.new }),
-        (row.problems, labels.mod_problems(now), colors.worse),
-        (row.details, details, colors.muted),
+        (problems, labels.mod_problems(now), colors.worse),
+        (about, details, colors.muted),
     ] {
         say(commands, entity, words, color);
     }
@@ -372,29 +388,36 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
     write_acts(commands, &mut parts.menu, &screen.menu(), model, labels, colors, true);
     write_acts(commands, &mut parts.foot, &screen.foot(), model, labels, colors, false);
     let rows = &mut parts.nodes;
-    let ids = screen.parts().map(|p| StartRow::Part(PartId::of(p))).chain(screen.mods().iter().map(|m| StartRow::Mod(m.id.clone())));
+    let folders = screen.folders().iter().map(|f| StartRow::Folder(f.step.clone()));
+    let ids = folders.chain(screen.parts().map(|p| StartRow::Part(PartId::of(p)))).chain(screen.mods().iter().map(|m| StartRow::Mod(m.id.clone())));
     let synced = parts.rows.sync(commands, ids, |commands, id| {
         let (entity, row) = match id {
             StartRow::Part(_) => {
                 let (entity, row) = spawn_part(commands, colors);
                 (entity, RowNodes::Part(row))
             }
-            StartRow::Mod(_) => {
-                let (entity, row) = spawn_mod(commands, colors);
-                (entity, RowNodes::Mod(row))
+            StartRow::Mod(_) | StartRow::Folder(_) => {
+                let names = if matches!(id, StartRow::Mod(_)) { MOD_NAMES } else { FOLDER_NAMES };
+                let (entity, row) = spawn_plain(commands, names, colors);
+                (entity, RowNodes::Plain(row))
             }
         };
         rows.insert(id.clone(), row);
         entity
     });
     rows.retain(|id, _| parts.rows.get(id).is_some());
+    for now in screen.folders() {
+        if let Some(RowNodes::Plain(row)) = rows.get_mut(&StartRow::Folder(now.step.clone())) {
+            write_folder(commands, row, now, screen, labels, colors);
+        }
+    }
     for now in screen.parts() {
         if let Some(RowNodes::Part(row)) = rows.get_mut(&StartRow::Part(PartId::of(now))) {
             write_part(commands, row, now, screen, labels, colors);
         }
     }
     for now in screen.mods() {
-        if let Some(RowNodes::Mod(row)) = rows.get_mut(&StartRow::Mod(now.id.clone())) {
+        if let Some(RowNodes::Plain(row)) = rows.get_mut(&StartRow::Mod(now.id.clone())) {
             write_mod(commands, row, now, screen, labels, colors);
         }
     }

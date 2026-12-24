@@ -301,6 +301,57 @@ fn a_file_stands_for_its_folder_and_another_folder_may_be_taken() {
 }
 
 #[test]
+fn another_folder_is_taken_when_all_is_ready_and_back_leaves_everything_as_it_was() {
+    let harbour = Harbour::new();
+    let (own, game, empty) = (harbour.at("own/setup.ron"), harbour.at("game"), harbour.at("empty"));
+    let mut run = harbour.start("game");
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+    let kept = fs::read_to_string(&own).unwrap();
+    let there = |run: &SetupRun| run.folders().get("harbour").map(Path::to_path_buf);
+    run.change_folder("harbour");
+    assert_eq!((run.state(), there(&run)), (&folder(None), Some(game.clone())));
+    run.keep_folder();
+    assert_eq!(*run.state(), DONE);
+    // Refused, twice: the old one is still there to go back to, and nothing was looked at or written.
+    harbour.changed.store(true, SeqCst);
+    run.change_folder("harbour");
+    for _ in 0..2 {
+        run.take_folder(&empty);
+        assert_eq!(settled(&mut run), folder(Some((empty.clone(), SetupReason::Lacks("the bell".into())))));
+    }
+    run.keep_folder();
+    assert_eq!((run.state(), there(&run), fs::read_to_string(&own).unwrap()), (&DONE, Some(game), kept));
+    // A good one: everything is looked at again.
+    fs::write(harbour.at("empty/old.dat"), "").unwrap();
+    run.change_folder("harbour");
+    run.take_folder(&empty);
+    assert_eq!(*run.state(), SetupState::Checking);
+    assert_eq!((settled(&mut run), there(&run)), (SetupState::Ready { why: SetupWhy::Changed, without: true }, Some(empty.clone())));
+    assert_eq!(harbour.start("game").folders().get("harbour"), Some(empty.as_path()), "remembered");
+}
+
+#[test]
+fn back_from_another_folder_is_the_failure_it_was_and_none_is_taken_while_work_runs() {
+    let harbour = Harbour::new();
+    harbour.trouble.store(1, SeqCst);
+    let mut run = harbour.start("game");
+    run.prepare();
+    let failed = settled(&mut run);
+    assert!(matches!(failed, SetupState::Failed { .. }));
+    run.change_folder("harbour");
+    run.keep_folder();
+    assert_eq!(*run.state(), failed);
+    harbour.slow.store(true, SeqCst);
+    run.try_again();
+    run.change_folder("harbour");
+    assert_eq!(*run.state(), SetupState::Working);
+    run.stop();
+    run.change_folder("harbour");
+    assert_eq!(*run.state(), SetupState::Stopping);
+}
+
+#[test]
 fn found_and_one_press_does_it_and_the_next_start_has_nothing_to_do() {
     let harbour = Harbour::new();
     let mut run = harbour.start("game");

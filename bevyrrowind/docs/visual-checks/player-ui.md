@@ -702,6 +702,7 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Kind: test scene over a made-up game, awaiting owner (2026-12-24). No Morrowind needed. The page in the game: UI-START-GAME.
 - Do: Insert opens the panel with one row, State: First time, Preparing, Part left for later, Part failed, Mod added, Everything ready. Click through them and use the page's buttons, also with keys or a pad. Quit ends the example.
 - Look for: one large button (Play, Prepare or Cancel) that Enter presses. Preparing takes about two minutes and moves; Cancel stops it. Details: "Try again" on the failed part, "Leave for later" on Far coast and Night lamps in First time. Mods: "Add mods" brings two more, one press each; moving "Better ropes" under "Full rigging" changes who loses files (Details of a mod).
+- Details starts with the game's folder: "Another folder" takes the next of the file (the second has a long path and lacks something), and every ready part is "To check". No such button in Preparing.
 - What has no place in the example (Play, the mods folder) says so on one line at the bottom.
 - Its texts are in `superfargoth/crates/sf_ui_screens/examples/start_page/harbour.ron`; press a state again after saving the file.
 - Reach: `cargo test -p sf_ui_screens --example start_page` (the panel, all six states, every button).

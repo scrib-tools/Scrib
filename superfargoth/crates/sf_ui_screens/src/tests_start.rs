@@ -24,6 +24,10 @@ fn harbour(play: bool, parts: Vec<PartNow>) -> StartPageModel {
     StartPageModel { title: "Harbour".into(), version: "0.4.2".into(), play, parts, part_by_part: true, ..StartPageModel::default() }
 }
 
+fn quay(path: &str, lacks: &[&str]) -> SetupFolder {
+    SetupFolder { step: "quay".into(), label: "The quay".into(), path: path.into(), lacks: lacks.iter().map(ToString::to_string).collect() }
+}
+
 /// `n` mods that are on, "Net 0" first.
 fn mods(n: usize) -> StartMods {
     let row = |i| StartMod { id: format!("net{i}"), name: format!("Net {i}"), version: "1.0".into(), files: 7, on: true, ..StartMod::default() };
@@ -104,7 +108,8 @@ fn said(ui: &mut Ui, under: Entity) -> String {
 /// The row of `id`, its texts in their order.
 fn row(ui: &mut Ui, root: Entity, id: &str) -> Vec<String> {
     let parts = ui.world().get::<StartPageParts>(root).unwrap();
-    let row = parts.row(&StartRow::Part(of(id))).or_else(|| parts.row(&StartRow::Mod(id.into()))).unwrap_or_else(|| panic!("no row {id}"));
+    let rows = [StartRow::Part(of(id)), StartRow::Mod(id.into()), StartRow::Folder(id.into())];
+    let row = rows.iter().find_map(|row| parts.row(row)).unwrap_or_else(|| panic!("no row {id}"));
     said(ui, row).lines().map(str::to_owned).collect()
 }
 
@@ -234,11 +239,48 @@ fn a_part_is_left_for_later_and_taken_back_on_its_row() {
 }
 
 #[test]
+fn a_folder_has_its_row_over_the_parts_and_another_one_is_asked_for_there() {
+    let folder = StartAct::Folder("quay".into());
+    let (mut ui, root) = open(StartPageModel { folders: vec![quay("/games/quay", &[])], ..harbour(true, vec![part("knots", PartState::Ready)]) });
+    assert!(!said(&mut ui, root).contains("The quay"), "not at home");
+    click(&mut ui, root, &StartAct::Details);
+    assert_eq!(page(&ui, root).lines(), [vec![StartAct::Back], vec![folder.clone()], vec![StartAct::Again(of("knots"))]]);
+    assert_eq!(row(&mut ui, root, "quay"), ["The quay", "Another folder", "/games/quay"]);
+    press(&mut ui, KeyCode::ArrowDown);
+    focused(&ui, root, &folder);
+    enter(&mut ui);
+    let asked_for = StartIntent::ChangeFolder("quay".into());
+    assert_eq!(asked(&mut ui), [asked_for.clone()]);
+    change(&mut ui, root, |m| m.folders[0].lacks = vec!["the lamp".into(), "rope.dat".into()]);
+    assert_eq!(row(&mut ui, root, "quay"), ["The quay", "Another folder", "/games/quay", "Not in this folder: the lamp, rope.dat"]);
+
+    // While the host looks it does not answer, and keeps the focus.
+    change(&mut ui, root, |m| m.busy = true);
+    enter(&mut ui);
+    click(&mut ui, root, &folder);
+    assert_eq!(asked(&mut ui), []);
+    focused(&ui, root, &folder);
+    change(&mut ui, root, |m| (m.busy, m.run) = (false, Some(StartRun::default())));
+    assert_eq!(row(&mut ui, root, "quay")[..2], ["The quay", "/games/quay"], "no button while work runs");
+
+    // However long the path is, the button stays in the row.
+    change(&mut ui, root, |m| (m.run, m.folders[0].path) = (None, format!("/{}/{}", "deep/".repeat(80), "x".repeat(400)).into()));
+    let parts = ui.world().get::<StartPageParts>(root).unwrap();
+    let (button, row) = (parts.entry(&folder).unwrap(), parts.row(&StartRow::Folder("quay".into())).unwrap());
+    let sides = |e: Entity| {
+        let (x, width) = (ui.world().get::<UiGlobalTransform>(e).unwrap().translation.x, ui.world().get::<ComputedNode>(e).unwrap().size().x);
+        (x - width / 2.0, x + width / 2.0)
+    };
+    let ((left, right), (from, to), screen) = (sides(button), sides(row), sides(root));
+    assert!(left < right && from <= left && right <= to && screen.0 <= from && to <= screen.1, "{left} {right} in {from} {to} in {screen:?}");
+}
+
+#[test]
 fn keys_and_pad_reach_every_button() {
     let parts = || vec![part("knots", PartState::Ready), part("tar", PartState::Failed), part("lamps", PartState::Left)];
     for pad in [false, true] {
         for view in [None, Some(StartAct::Details), Some(StartAct::Mods)] {
-            let (mut ui, root) = open(StartPageModel { mods: mods(3), ..harbour(true, parts()) });
+            let (mut ui, root) = open(StartPageModel { mods: mods(3), folders: vec![quay("/quay", &[])], ..harbour(true, parts()) });
             if let Some(view) = view {
                 click(&mut ui, root, &view);
             }

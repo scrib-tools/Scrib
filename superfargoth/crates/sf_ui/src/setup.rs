@@ -397,6 +397,8 @@ pub struct SetupRun {
     /// The required steps and what they need.
     wanted: BTreeSet<String>,
     state: SetupState,
+    /// What [`Self::keep_folder`] goes back to, while another folder is wanted.
+    before: Option<SetupState>,
     job: Option<Job>,
     queue: VecDeque<String>,
     /// The steps of the run under way or the last one, in its order.
@@ -510,6 +512,7 @@ impl SetupRun {
             broken: BTreeMap::new(),
             wanted: BTreeSet::new(),
             state: SetupState::Checking,
+            before: None,
             job: None,
             queue: VecDeque::new(),
             ran: Vec::new(),
@@ -709,6 +712,7 @@ impl SetupRun {
     }
 
     fn settle(&mut self) {
+        self.before = None;
         self.state = self.next();
     }
 
@@ -765,17 +769,21 @@ impl SetupRun {
         needs.iter().filter(|need| self.folders.get(need).is_some()).cloned().collect()
     }
 
-    /// Another folder for `step` is wanted, though it has one.
+    /// Another folder for `step` is wanted, though it has one. Not while anything runs or is looked at.
     pub fn change_folder(&mut self, step: &str) {
-        if matches!(self.state, SetupState::Ready { .. } | SetupState::Failed { .. }) && self.step(step).is_some_and(|s| matches!(s.def.kind, SetupKind::Folder { .. })) {
-            self.state = SetupState::Folder { step: step.into(), refused: None };
+        let still = matches!(self.state, SetupState::Ready { .. } | SetupState::Failed { .. } | SetupState::Finished { .. });
+        if still && self.step(step).is_some_and(|s| matches!(s.def.kind, SetupKind::Folder { .. })) {
+            let wanted = SetupState::Folder { step: step.into(), refused: None };
+            self.before = Some(std::mem::replace(&mut self.state, wanted));
         }
     }
 
-    /// Back from [`Self::change_folder`], where there is a folder already.
+    /// Back from [`Self::change_folder`], where there is a folder already: all is as it was, also after a refused one.
     pub fn keep_folder(&mut self) {
-        if matches!(&self.state, SetupState::Folder { step, .. } if self.done(step)) {
-            self.settle();
+        if matches!(&self.state, SetupState::Folder { step, .. } if self.done(step))
+            && let Some(before) = self.before.take()
+        {
+            self.state = before;
         }
     }
 

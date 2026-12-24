@@ -14,6 +14,12 @@
         (id: "coast", label: "Far coast", seconds: 70, megabytes: 3900, can_wait: true, without: "the coast beyond the bay"),
         (id: "lamps", label: "Night lamps", seconds: 30, megabytes: 95, can_wait: true, without: "light in the windows at night"),
     ],
+    // "Another folder" takes the next one. What is prepared was made from the state's `folder`, else the first.
+    folder_label: "Harbour",
+    folders: [
+        (path: "D:/Games/Harbour"),
+        (path: "D:/Games/Collection of old and new games/Bought in the winter sale/Harbour, the complete edition/Installed by hand/Second copy, kept for the mods/Harbour", lacks: ["the lamps", "Quay/ropes.dat"]),
+    ],
     // As they load: the lower one wins what both touch.
     mods: [
         (id: "ropes", name: "Better ropes", version: "1.2.0", about: "Ropes that hang and swing.", files: 48, touches: ["ropes"]),
@@ -29,7 +35,7 @@
         (name: "Part left for later", ready: ["charts", "ships", "quays", "voices", "lamps"], left: ["coast"]),
         (name: "Part failed", ready: ["charts", "ships", "quays", "voices", "coast"], failed: {
             "lamps": ["The disk is full. Make 95 MB free, then try again."],
-        }),
+        }, folder: 1),
         (name: "Mod added", ready: ["charts", "ships", "quays", "voices", "coast", "lamps"], add_mods: 1, on_mods_page: true),
         (name: "Everything ready", ready: ["charts", "ships", "quays", "voices", "coast", "lamps"]),
     ],

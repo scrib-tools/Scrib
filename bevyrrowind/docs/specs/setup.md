@@ -51,7 +51,7 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 - **The start page over the real work** (2026-12-24, `sf_ui_screens` `start_run.rs`, `start_mod_host.rs`): the checks run off the frame, so the page is there at once and says that it
   looks. Play writes nothing: what failed or is missing is on the page again next time. Save writes the mods into the profile of this start and nothing else, then everything is checked again. "Save and play" prepares
   first when that check finds work (decided by the agents, as the order's row 4 asks for Hookshot's way). A profile that does not read locks the mods page and is never written. The writer keeps settings, bindings and
-  limits, but no comments. Not on the page yet: another game folder once there is one ("Another folder" of today's screen).
+  limits, but no comments. Another game folder can be taken from Details at any time but while work runs or folders are looked at; switches and moves not saved yet stay.
 - **The switch** (2026-12-24, `ui.setup.start_page`, off until the owner passed the page): on, every start without a command opens the start page in place of this screen, "Prepare the world again" too. `--setup page` opens it
   once with the switch off. Play starts the program again with `--setup skip`, so the page never comes twice. Read before the game's app exists: the base records' value, then the player's `tunables.toml`; a mod cannot turn it
   on. A file that does not read turns nothing on, and the game tells of it as before. The mods shown are those of the profile this start selected, and Save writes that file alone.

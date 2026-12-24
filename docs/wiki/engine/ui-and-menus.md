@@ -357,12 +357,14 @@ then `sf_bake` `Store::save_without`: old products of the left steps (`mw_bake::
 Leaving a part after a stop calls the rest ready only where the verb itself said that the work ended (`SetupRun::ended`).
 **The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`): `StartPage` is a view over `StartPageModel`
 (title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
-else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
+else Cancel), Details a row per folder of the game (`SetupFolder`: label, path, what it lacks, "Another folder") and one per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
 All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
 The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.
 To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host with its states on the panel (`examples/start_page/harbour.ron`).
 **The start page's driver** (`sf_ui_screens/src/start_run.rs`, `StartRunPlugin` with the resource `StartDriver`): over a `SetupRun` (`SetupRun::start_looking`: checks off the frame) and a `StartModHost`
-it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder and "Add mods" open the `SetupScreen` folder page as screen `setup` over it. "Save and play" checks,
+it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder, "Another folder" and "Add mods" open the `SetupScreen` folder page as screen `setup` over it.
+"Another folder" is `SetupRun::change_folder`, from `Ready`, `Failed` and `Finished`; Back (`keep_folder`) is the state there was, also after a refused folder. A good one: all is checked again, the mods are read anew
+(`StartModRun::follow`) and take over what was switched or moved and not saved (`ModList::carry_over`). "Save and play" checks,
 prepares what that finds, then plays. `start_mod_host.rs`: the host gives the mods folder, the profiles folder, its own mods (`fixed`), a `read` (run on a thread) and maybe a way to open a folder; the folder is watched
 (`ui.setup.mods_settle_s`). Save reads the profile anew, changes only `enabled` and `known`, writes whole or not at all; one that does not read is told and left alone. "Prepare again" for one part is
 offered where the verb looks over (`SetupRun::part_by_part`), never while something runs.

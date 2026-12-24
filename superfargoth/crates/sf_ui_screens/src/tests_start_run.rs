@@ -37,6 +37,8 @@ struct Harbour {
     slow: Arc<AtomicBool>,
     fail: Arc<AtomicBool>,
     runs: Arc<AtomicU32>,
+    /// How often the mods were read.
+    reads: Arc<AtomicU32>,
 }
 
 impl Harbour {
@@ -44,7 +46,7 @@ impl Harbour {
         let dir = TempDir::new().unwrap();
         fs::create_dir_all(dir.path().join("game")).unwrap();
         fs::write(dir.path().join("game/bell.dat"), "").unwrap();
-        let harbour = Self { dir, made: Arc::default(), slow: Arc::default(), fail: Arc::default(), runs: Arc::default() };
+        let harbour = Self { dir, made: Arc::default(), slow: Arc::default(), fail: Arc::default(), runs: Arc::default(), reads: Arc::default() };
         for name in ["lamp", "rope"] {
             harbour.put("user/mods", name);
         }
@@ -121,7 +123,9 @@ impl Harbour {
 
     fn mods(&self) -> StartModHost {
         let (folder, file) = (self.at("user/mods"), self.profile());
+        let reads = self.reads.clone();
         let read = move |_: &Folders| {
+            reads.fetch_add(1, SeqCst);
             let profile = if file.exists() { Profile::load(&file).map_err(|e| e.to_string())? } else { Profile::new("quay", []) };
             Ok((ModRepository::scan(std::slice::from_ref(&folder), &[]), profile))
         };
@@ -260,17 +264,75 @@ fn a_wanted_folder_is_asked_for_over_the_page_and_leads_back_to_it() {
     assert!(matches!(folder_page(&mut ui).unwrap().page, SetupPage::Folder(p) if p.step == "harbour" && !p.keep));
     let (user, game) = (harbour.at("user"), harbour.at("game"));
     folder_says(&mut ui, at(&user));
-    let start = Instant::now();
-    while !matches!(folder_page(&mut ui).unwrap().page, SetupPage::Folder(p) if p.refused.as_ref().is_some_and(|(path, _)| *path == user)) {
-        assert!(start.elapsed() < Duration::from_secs(60));
-        ui.frames(1);
-    }
+    refused(&mut ui, &user);
     folder_says(&mut ui, at(&game));
     until(&mut ui, root, |m| !m.busy);
     assert_eq!(folder_page(&mut ui), None);
     assert!(ui.world().resource::<ScreenStackRes>().0.input_target().is_some_and(|t| t.id.as_str() == "start"));
     enter(&mut ui);
     until(&mut ui, root, |m| m.play);
+}
+
+/// The folder page once it refused `path`.
+fn refused(ui: &mut Ui, path: &Path) {
+    let start = Instant::now();
+    while !matches!(folder_page(ui).unwrap().page, SetupPage::Folder(p) if p.refused.as_ref().is_some_and(|(refused, _)| refused == path)) {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        ui.frames(1);
+    }
+}
+
+#[test]
+fn another_folder_is_asked_for_when_all_is_ready_and_back_changes_nothing() {
+    let harbour = Harbour::new();
+    let (mut ui, root) = harbour.ready();
+    let folder = StartAct::Folder("harbour".into());
+    press(&mut ui, root, &StartAct::Details);
+    let before = page(&ui, root).model.clone();
+    assert_eq!((before.folders[0].label.as_str(), &before.folders[0].path), ("Where is the harbour?", &harbour.at("game")));
+    press(&mut ui, root, &folder);
+    assert!(matches!(folder_page(&mut ui).unwrap().page, SetupPage::Folder(p) if p.step == "harbour" && p.keep));
+    assert!(page(&ui, root).model == StartPageModel { busy: true, ..before.clone() }, "what stood there stands");
+    folder_says(&mut ui, SetupIntent::Keep);
+    assert_eq!((folder_page(&mut ui), &page(&ui, root).model), (None, &before));
+    // A wrong one is refused, and the old one is there to go back to.
+    let user = harbour.at("user");
+    press(&mut ui, root, &folder);
+    folder_says(&mut ui, at(&user));
+    refused(&mut ui, &user);
+    folder_says(&mut ui, SetupIntent::Keep);
+    assert_eq!((folder_page(&mut ui), &page(&ui, root).model), (None, &before));
+    assert_eq!((page(&ui, root).focus(), ended(&ui), harbour.runs.load(SeqCst)), (Some(&folder), &[][..], 0));
+}
+
+#[test]
+fn a_new_good_folder_is_looked_at_with_its_mods_and_what_was_not_saved_stays() {
+    let harbour = Harbour::new();
+    fs::create_dir_all(harbour.at("other")).unwrap();
+    fs::write(harbour.at("other/bell.dat"), "").unwrap();
+    let (mut ui, root) = harbour.ready();
+    let before = fs::read_to_string(harbour.profile()).unwrap();
+    press(&mut ui, root, &StartAct::Mods);
+    press(&mut ui, root, &StartAct::Switch("lamp".into()));
+    press(&mut ui, root, &StartAct::Up("rope".into()));
+    press(&mut ui, root, &StartAct::Back);
+    press(&mut ui, root, &StartAct::Details);
+    // Other than what the nets were mended for.
+    *harbour.made.lock().unwrap() = Some("nets of the other harbour".into());
+    press(&mut ui, root, &StartAct::Folder("harbour".into()));
+    let (other, reads) = (harbour.at("other"), harbour.reads.load(SeqCst));
+    folder_says(&mut ui, at(&other));
+    until(&mut ui, root, |m| !m.busy && !m.mods.locked);
+    assert_eq!((folder_page(&mut ui), harbour.reads.load(SeqCst)), (None, reads + 1), "its own mods are read");
+    let model = page(&ui, root).model.clone();
+    assert_eq!((&model.folders[0].path, states(&ui, root)), (&other, vec![PartState::ToCheck; 2]));
+    assert!(model.play && model.mods.changed && model.mods.prepare);
+    assert_eq!(mods(&ui, root), [("rope".into(), true), ("lamp".into(), false)]);
+    assert_eq!(fs::read_to_string(harbour.profile()).unwrap(), before, "only Save writes");
+    press(&mut ui, root, &StartAct::Back);
+    press(&mut ui, root, &StartAct::Mods);
+    press(&mut ui, root, &StartAct::Undo);
+    assert_eq!(mods(&ui, root), [("lamp".into(), true), ("rope".into(), true)]);
 }
 
 #[test]

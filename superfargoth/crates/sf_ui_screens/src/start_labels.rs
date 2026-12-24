@@ -18,6 +18,7 @@ pub struct StartLabels {
     pub retry: String,
     pub leave: String,
     pub take_back: String,
+    pub other_folder: String,
     /// The status line (`{part}`, `{parts}`, `{n}` replaced).
     pub ready: String,
     pub looking: String,
@@ -39,6 +40,8 @@ pub struct StartLabels {
     /// A part's row (`{what}`, `{n}` replaced).
     pub without: String,
     pub more_failures: String,
+    /// What a folder has not that a whole one has (`{what}` replaced).
+    pub folder_lacks: String,
     /// The mods page (`{mods}`, `{version}`, `{n}` replaced).
     pub mods: String,
     pub mods_note: String,
@@ -88,6 +91,7 @@ impl Default for StartLabels {
             retry: "Try again".into(),
             leave: "Leave for later".into(),
             take_back: "Take back".into(),
+            other_folder: "Another folder".into(),
             ready: "Ready".into(),
             looking: "Checking what is there".into(),
             first: "Needs to be prepared once".into(),
@@ -106,6 +110,7 @@ impl Default for StartLabels {
             failed: "Failed".into(),
             without: "Missing in the game: {what}".into(),
             more_failures: "{n} more".into(),
+            folder_lacks: "Not in this folder: {what}".into(),
             mods: "Mods".into(),
             mods_note: "If two mods have the same file, the lower one wins.".into(),
             no_mods: "The mods folder is empty".into(),
@@ -165,6 +170,10 @@ impl StartLabels {
             PartState::Left => &self.left,
             PartState::Failed => &self.failed,
         }
+    }
+
+    pub(crate) fn lacks(&self, what: &[String]) -> String {
+        if what.is_empty() { String::new() } else { self.folder_lacks.replace("{what}", &what.join(", ")) }
     }
 
     /// The size of `stock`; nothing where there is none.
