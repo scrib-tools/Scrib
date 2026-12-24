@@ -67,9 +67,12 @@ Level row. Pictures: `docs/briefs/ui/pictures.md`, `--screen sheet`, `rest`, `"l
 
 **Nobody has seen:** any of the three in the running game, with Morrowind's own words and names; the pictures show the demo's words. The class picture of the level-up is tested with made-up files only.
 
+**Faults the owner's build named, closed:** rest and wait: the hours stand over a slider with a button for less and one for more. "You are ready to advance. Level up from the menu."
+goes when the level-up is offered (`R/level_up.rs` `cue`; test `the_word_that_a_level_is_ready_goes_when_the_level_up_is_offered`).
+
 **Next:**
 - The owner looks at the three.
-- 27 skills and three headings are higher than a screen of 1080 lines: the column scrolls, and only a row cut in half says so. `S/scroll_mark.rs` (the talk's thin mark) would say it.
+- The skills are longer than a screen of 1080 lines: the mark that says so comes with `claude/ui-kit` (5114e00c1), for every scrolling list; nothing to do here.
 - At 150 % text on a small screen the right side of the Level row can be longer than the screen: the wheel and the right stick scroll it, the keyboard does not (as in every screen with `write_detail`).
 
 **Tests run on 24 December, before the last merge:** `mw_exterior_bevy` `pause_menu`, `long_life_tests`, `touch_lab_tests`: 50 green, one red that is not this lane's:
