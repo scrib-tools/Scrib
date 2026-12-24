@@ -104,6 +104,7 @@ mod life_joins_measure_tests;
 mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
+pub mod weather_pick;
 pub mod known;
 pub mod land;
 pub mod scatter;
@@ -383,6 +384,8 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     standing::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
+    } else if let Some(weathers) = kit::find(&setup.level.name).ok().flatten().and_then(|k| weather_pick::of_kit(&k)) {
+        weather_pick::add(app, &setup.worldspace, weathers);
     }
     if setup.level.name == water_lab::LEVEL {
         water_lab::add(app);

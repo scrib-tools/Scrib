@@ -132,7 +132,7 @@ fn rain_names_playable_effects_where_it_lands() {
             assert!(e.shape.lands() && matches!(e.spawn, sf_fx::Spawn::Rate(_)), "{}", id.as_str());
             // A stream cut by its capacity would not follow the rain.
             let sf_fx::Spawn::Rate(per_s) = e.spawn else { unreachable!() };
-            assert!(per_s * e.life_s.1 <= e.capacity as f32, "{}: {per_s}/s do not fit {}", id.as_str(), e.capacity);
+            assert!(f64::from(per_s * e.life_s.1) <= f64::from(e.capacity), "{}: {per_s}/s do not fit {}", id.as_str(), e.capacity);
             (instances, particles) = (instances + 1, particles + i64::from(e.capacity));
         }
     }

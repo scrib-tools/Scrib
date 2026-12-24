@@ -1,39 +1,45 @@
 # After particles: rain, smoke and fire on the GPU system
 
-State (2026-12-25 00:30 Bangkok): **row 1 built, off** (`mw.particles.gpu`); **row 2 half**: soft edges and lamp light in the engine, one new smoke
-file; no modern flame. **Row 3**: births where rain lands, and bodies out of the rain's map, are built; who plays them and the files are not, so nothing shows in the game. **Row 4 half**: no rain in the scene. CI and `cargo hakari`
-never ran on this branch (a dev-dependency came in: `sf_precip_bevy` for `sf_fx_bevy`'s tests); nobody has seen it; no milliseconds. Merges clean with main 01880ee3e.
+State (2026-12-24): **row 1 built, off** (`mw.particles.gpu`). **Row 2 half**: soft edges and lamp light in the engine, one new smoke file; no modern flame.
+**Row 3 built, off** (`weather.precip.landing` and `fx.enabled`): splashes, drops on water, drips, a storm's mist. **Row 4**: rain on `level-fire`.
+**Nobody has seen any of it, CI never ran on this branch, no milliseconds.** Everything is proven by headless tests alone; for rain on the real level they end at
+the request, that a real roof reaches the births is another test's (llvmpipe).
 
-## Works (how: wiki particles.md)
-`StandingFx`, the models' emitters on the GPU, soft edges, lamp light, `shape: Landing(..)`, `FxRequest::Amount`; scene `level-fire` (FX-2). Out of the rain's map: skinned meshes, a body's
-rigid parts, loose items, debris (headless tests only).
+## Try
+`bevyrrowind scene level-fire`, Insert, section "Rain": Weather (Clear, Drizzle, Rain, Thunderstorm), "Splashes, drips and mist where the rain lands"
+(off at the start), "New effects at all" (on). Camera `roof`: a roof to walk under, a pool behind it.
+In the game, while it rains: console `fx.enabled true`, then `weather.precip.landing true`. Fire and smoke: `mw.particles.gpu true|false`.
+The values are the files' (`base/records/fx/rain_*.ron`, from which intensity on: `effects` in `base/weather/extra-presets.ron`), all Guesses.
 
-Try: `bevyrrowind scene level-fire`, Insert, "On the graphics card". In the game: a place with torches or a chimney, console `mw.particles.gpu true|false`; `mw.particles.gpu_distance_m`, `fx.share_m 0`.
-`fx.enabled` is not needed. Budget: `fx.max_instances` 64, `fx.max_particles` 20000.
-Tests: `cargo test -p mw_assets --lib gpu_particles`; `cargo test -p sf_fx_bevy --lib -- --include-ignored --test-threads=1`
-(needs a Vulkan adapter; Linux: package `mesa-vulkan-drivers`).
+## How (wiki particles.md "Where rain lands")
+`sf_weather_bevy/src/landing.rs` asks, `Shape::Landing` finds the place. Budget, shared by all: `fx.max_instances` 64, `fx.max_particles` 20000. Rain takes
+6 instances and room for 1120 particles (320 + 256 + 160 + 192 + 128 + 64); for a moment more when the eye moves far.
+A level gets rain by a kit row with `action: "weather"` (`level/weather_pick.rs`, shared with the street).
+
+## Decided here
+- `PrecipKind.splash` is gone. A `define` that says it loads; a mod's *patch* of it is refused with its record file.
+- One instance per effect, the kinds' intensities added up. `CUE_STEP` (0.02) is what counts as a change.
+- `mw_weather/drizzle` is new, for the scene; no region has it. The cloud lab lists it too.
+- The pool: the level's water lies 0.1 m below the floor, a hole shows it. Nothing that burns is under it.
+- The stands of scene `level-particles` leave out what lands: it never rains there, and the budget test would not hold.
 
 ## Look at first
-- How many real emitters are refused, and why: run with `RUST_LOG=mw_assets=debug`, lines "stays on the CPU". Never counted: no install here.
+- Does rain reach the ground effects at all in the real renderer (map picture, matrix, two still frames)?
+- Splashes under a roof or in the air where somebody stood; mist cut at walls; water drops only in the pool.
+- How many real emitters are refused: `RUST_LOG=mw_assets=debug`, lines "stays on the CPU".
+
+## Not done, limits
+- Rain cut by the budget stays away until it is asked again. No flat rings on water. Drip splashes do not wait for their drop.
+- `cargo deny` was not there. No suite ran in full after this, only tests by name in `sf_weather`, `sf_weather_bevy`, `mw_mods`, `mw_fx_bevy`, `mw_weather`,
+  `mw_environment_bevy`, `mw_exterior_bevy` (street tests need an install); none in `sf_surface`, `sf_fx_bevy`, `mw_saves_bevy`, `mw_devtools_bevy`.
 
 ## Next
-1. **Row 3, points 6 and 7** (spec particles.md "Rain on the ground"; 5 is built, `shelter_casters.rs`). No code yet; worked out from the source:
-   - `PrecipKind.effects: Vec<(RecordId, f32, f32)>` for `splash` (nobody sets or reads it). An old `define` that says `splash` loads, serde drops it; an old
-     *patch* of it would fail whole (`sf_records/src/kinds.rs` checks each path): decide, test it.
-   - New system in `sf_weather_bevy`, **after `PrecipSystems`**: before it `Precip::enabled` is still on under water (`weather_site` sets it, `precip_water` takes it away, each frame).
-     Kinds and intensities: `CurrentWeather.frame.precip`, not `Precip.slots`. Eye: `sf_view_bevy::GameView`, the active one, as the pool's `eye`.
-   - One instance per effect, not per kind: add the intensities of the kinds that name it, `from` and `full` their mean by intensity, so a crossfade has no dip.
-   - Ask again (`Play` under the same key ends the old one) when the eye, its topmost parent (a worldspace is one root: no need of `sf_world_bevy`),
-     `WeatherRecords` or `fx.enabled` changed: the pool drops all on each. `fx.enabled` from `Tunables`, as `drawn` in `mw_environment_bevy/src/water_fx.rs`.
-   - No other caller sets an `FxKey` yet: hash a prefix and the effect id. Rain cut by the budget does not come back by itself: a known limit.
-   - The files' home: `effects` in the patch of `mw_precip/rain` in `base/weather/extra-presets.ron` (the kinds are made in `mw_weather`; blight and ash are others).
-2. Rain on `level-fire`, drizzle to storm on the panel: `RainyLevel` makes it fall in a level, `force_everywhere` picks the weather (both in `level/street_life.rs`).
-3. Rest of row 2: read shipped games first (no source opened yet); a flame file with its emitter class by name (`emitters.md`); a record that says which
-   model emitter gets which effect; `soft_m` and wind for the converted ones (both 0 now).
+1. The owner's look at `level-fire`, then `ab weather.precip.landing false,true` in a storm.
+2. Rest of row 2: read shipped games first; a flame file by emitter class (`emitters.md`); a record that says which model emitter gets which effect.
 
 ## Lines to add
-- ROADMAP: `[~]` Morrowind's emitters on the GPU particles built, headless, off (`mw.particles.gpu`); awaiting a scene and the owner's look.
-- visual-checks: FX-2 is in (scene `level-fire`), awaiting owner.
-- CHANGELOG: Smoke fades before walls and is lit by lamps (effect files, off with `fx.enabled`). Particle effects can stand and burn on; the models' flames and smoke can run on the graphics card (`mw.particles.gpu`, off).
-- DECISIONS: Rain's splashes and drips are born on the GPU from the rain's own shelter map, copied into a plain picture (hanabi's depth slot is broken).
+- ROADMAP: `[~]` Morrowind's emitters on the GPU particles, and rain that lands: built, headless, off; awaiting the owner's look.
+- visual-checks: FX-2 (scene `level-fire`) awaits the owner; rain on it needs an entry of its own.
+- CHANGELOG: Rain can splash, drip from roofs and raise mist (`weather.precip.landing`, off). Smoke fades before walls and is lit by lamps (off).
+- DECISIONS: Rain's splashes and drips are born on the GPU from the rain's own shelter map, copied into a plain picture.
 - DECISIONS: Equal standing emitters share one hanabi instance by seats, instead of a higher `fx.max_instances`.

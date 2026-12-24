@@ -80,10 +80,10 @@ fn stands(app: &mut App) -> BTreeMap<String, Vec3> {
 }
 
 fn ids(library: &Library) -> BTreeSet<String> {
-    library.iter().map(|(id, _)| id.as_str().to_owned()).collect()
+    library.iter().filter(|(_, e)| has_stand(e)).map(|(id, _)| id.as_str().to_owned()).collect()
 }
 
-/// Every file of `records/fx/` has a stand, in the first camera's picture and near enough for its effect to start.
+/// Every file of `records/fx/` has a stand (but for what lands with the rain), in the first camera's picture and near enough for its effect to start.
 #[test]
 fn every_shipped_effect_is_on_a_stand() {
     let level = level();
@@ -122,7 +122,7 @@ fn each_effect_is_asked_for_again_and_again_over_its_stand() {
     let mut asked = std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0);
     for _ in 0..3 {
         assert_eq!(asked.iter().map(|p| p.effect.as_str().to_owned()).collect::<BTreeSet<_>>(), ids(&library), "all at once");
-        assert_eq!(asked.len(), library.len(), "once each");
+        assert_eq!(asked.len(), ids(&library).len(), "once each");
         let mut goers = 0;
         let follows: Vec<(PlayFx, Entity)> = asked.iter().map(|p| match p.at {
             FxPlace::Follow { entity, offset } if offset == Vec3::ZERO => (p.clone(), entity),
@@ -170,7 +170,7 @@ fn each_effect_is_asked_for_again_and_again_over_its_stand() {
 #[test]
 fn rounds_that_wait_for_their_shaders_do_not_pile_up() {
     let mut app = show(&level());
-    let emitters: usize = library("").iter().map(|(_, e)| e.emitters.len()).sum();
+    let emitters: usize = library("").iter().filter(|(_, e)| has_stand(e)).map(|(_, e)| e.emitters.len()).sum();
     let mut most = 0;
     for _ in 0..1000 {
         app.update();
@@ -185,7 +185,7 @@ fn rounds_that_wait_for_their_shaders_do_not_pile_up() {
 fn the_shipped_effects_fit_the_games_budget() {
     let every_s = level().effects.unwrap().every_s;
     let (mut instances, mut particles) = (0.0, 0.0);
-    for (_, effect) in library("").iter() {
+    for (_, effect) in library("").iter().filter(|(_, e)| has_stand(e)) {
         for e in &effect.emitters {
             #[allow(clippy::cast_precision_loss)]
             let most = e.most() as f32;

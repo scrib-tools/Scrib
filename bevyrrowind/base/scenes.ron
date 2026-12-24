@@ -1202,7 +1202,7 @@
             name: "level-fire",
             level: "fire-lab",
             hour: 19.0,
-            description: "Greybox for fire and smoke that burn on, at dusk: two torches, one at a wall, a fire, a chimney, a hundred torches behind (cameras: front, torches, chimney, hundred; Insert kit panel: on the graphics card or the old way, limits)",
+            description: "Greybox for fire and smoke that burn on, at dusk: two torches, one at a wall, a fire, a chimney, a hundred torches behind; for rain a roof on posts and a pool (cameras: front, torches, chimney, hundred, roof; Insert kit panel: on the graphics card or the old way, limits, weather from drizzle to storm and what lands)",
             look_for: "the switch on the panel starts every fire anew, and both ways look the same; the hundred torches all burn",
             flags: ["--weather", "clear", "--set", "mw.particles.gpu=true", "--set", "fx.enabled=true"],
             checks: ["FX-2"],

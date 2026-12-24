@@ -87,6 +87,7 @@ fn the_scene_is_there_and_the_panel_binds() {
     let mut app = show(&level());
     app.add_plugins(ScenekitPlugin);
     crate::level::kit::add(&mut app, Some(LEVEL));
+    crate::level::weather_pick::add(&mut app, &crate::level::worldspace(LEVEL), crate::level::weather_pick::of_kit(&kit).expect("a weather row"));
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     let actions = app.world().resource::<KitActions>();
     kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");

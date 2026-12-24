@@ -88,7 +88,7 @@ Kinds in `sf_fx`; no own record = id `default`.
   step. Size `(E/from_j)^¼`: the hollow costs π/4·ρgR⁴. Things: `EnteredWater`, once per floater, all its mass; people:
   the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface.
 
-## Rain on the ground (points 1 to 5 and `Amount` built 2026-12-24, in no file yet; 6 and 7 to do)
+## Rain on the ground (built 2026-12-24, off; nobody has seen it)
 
 **Do the falling drops move to hanabi? No.** They are closed-form in the vertex shader (`sf_precip_bevy/src/shaders/precip.wesl`): no memory, no
 compute pass, no birth or death, and they already read the occlusion map. hanabi would add an init and an update pass to draw the same.
@@ -115,8 +115,8 @@ Tatarchuk 2006, Lagarde 2012 and fxguide on Remember Me could not be opened from
 4. **The map lags a frame** (simulated before the shadow pass draws): no births until matrix and origin were the same for two frames (`HeldMap`).
 5. **Bodies that move leave the map**: it is redrawn every 6 m, so splashes would stand in the air where somebody was. Skinned meshes by themselves; what a body wears or
    holds, loose items and debris by `NoPrecipOcclusion` (`mw_exterior_bevy/src/shelter_casters.rs`). Doors and arrows in flight stay in it until the next redraw.
-6. **How much:** `FxRequest::Amount(FxKey, f32)` (built), times a running stream's births (`Emission::tick` takes an amount already). `sf_weather_bevy/src/fx.rs` plays the effects a
-   precipitation kind names, following the eye, by that kind's intensity: `PrecipKind` gets `effects: [(effect, from, full)]` in place of its unused `splash`. Only while `Precip::enabled`
+6. **How much:** `FxRequest::Amount(FxKey, f32)` (built), times a running stream's births (`Emission::tick` takes an amount already). `sf_weather_bevy/src/landing.rs` plays the effects a
+   precipitation kind names, following the eye, by that kind's intensity: `PrecipKind` has `effects: [(effect, from, full)]` in place of its unused `splash`. Only while `Precip::enabled`
    (roofless interiors, under water: none), behind `weather.precip.landing` (off) and `fx.enabled`.
 7. **Files:** `rain_splash`, `rain_water`, `rain_drip` with `rain_drip_splash`, `rain_mist` (wide `Lit` cards, `soft_m`, wind, from heavy rain on). Snow and ash name none.
 8. **Tests on llvmpipe:** a box over a floor, a made-up map: births on the box's top and round it, none under it; drips only at its rim; none while the map is new or empty.

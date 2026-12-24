@@ -87,7 +87,7 @@ fn arrange(
     for stand in &old {
         commands.entity(stand).despawn();
     }
-    let mut effects: Vec<RecordId> = library.0.iter().map(|(id, _)| id.clone()).collect();
+    let mut effects: Vec<RecordId> = library.0.iter().filter(|(_, e)| has_stand(e)).map(|(id, _)| id.clone()).collect();
     effects.sort_unstable();
     info!("level: {} particle effects on stands", effects.len());
     let [r, g, b] = Material::Grey.srgb();
@@ -145,6 +145,11 @@ fn play(
         let carrier = commands.spawn((Carrier { index, age_s: 0.0, moves: moves(effect), ends: effect.ends() }, at, ChildOf(entry.root)));
         ask.write(PlayFx::new(stand.effect.clone(), FxPlace::Follow { entity: carrier.id(), offset: Vec3::ZERO }).into());
     }
+}
+
+/// What is born where the rain lands would show nothing: it never rains here (those are on `fire-lab`).
+fn has_stand(effect: &EffectDef) -> bool {
+    effect.emitters.iter().any(|e| !e.shape.lands())
 }
 
 /// Moves what is born by the metre along its circle.

@@ -92,16 +92,16 @@ fn street_with_fire() -> Option<LiveLevel> {
 /// files and records are shared, `mw_testkit`) and presses its way from the scene's own state to its.
 fn the_street_shows_its_gestures_in(hour: usize, weather: usize) {
     let Some(mut street) = street_with_fire() else { return };
-    let start = *street.app.world().resource::<StreetLife>();
-    for _ in 0..(hour + HOURS.len() - start.hour) % HOURS.len() {
+    let state = |street: &LiveLevel| (street.app.world().resource::<StreetLife>().hour, street.app.world().resource::<weather_pick::WeatherPick>().now);
+    let start = state(&street);
+    for _ in 0..(hour + HOURS.len() - start.0) % HOURS.len() {
         street.press("hour");
     }
-    for _ in 0..(weather + WEATHERS.len() - start.weather) % WEATHERS.len() {
+    for _ in 0..(weather + WEATHERS.len() - start.1) % WEATHERS.len() {
         street.press("weather");
     }
-    let state = *street.app.world().resource::<StreetLife>();
-    assert_eq!((state.hour, state.weather), (hour, weather), "the keys reach the state");
-    let (weather, hour) = (WEATHERS[state.weather].0, HOURS[state.hour].0);
+    assert_eq!(state(&street), (hour, weather), "the keys reach the state");
+    let (weather, picked_hour, hour) = (WEATHERS[weather].0, hour, HOURS[hour].0);
     let seen = street.watch(WATCH_S);
     println!("{weather}, {hour}: {:?}", street.app.world().resource::<Falling>());
     for ((who, row), s) in &seen {
@@ -123,7 +123,7 @@ fn the_street_shows_its_gestures_in(hour: usize, weather: usize) {
             assert!(!made("", &["shiver.rain", "shiver.snow", "look_sky.falling"]), "nothing falls");
         }
     }
-    let of_the_hour: &[&str] = match (weather, state.hour) {
+    let of_the_hour: &[&str] = match (weather, picked_hour) {
         ("Dry", 0) => &["stretch.morning"],
         ("Dry", 1) => &["wipe_brow.noon", "look_sky.day"],
         ("Dry", _) => &["yawn.late", "nod_off.night"],

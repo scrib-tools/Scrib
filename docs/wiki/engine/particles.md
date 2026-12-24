@@ -30,7 +30,12 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
 - **Where rain lands** (`shape: Landing(..)`): births read the rain's shelter map, its picture and matrix in `Landing`
   (`superfargoth/crates/sf_render_order_bevy/src/landing.rs`, written by `superfargoth/crates/sf_precip_bevy/src/occlusion.rs`): the ground, water, edges, below edges
   (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. What moves is not in the map: skinned meshes, a
-  body's rigid parts, loose items, debris (`bevyrrowind/crates/mw_exterior_bevy/src/shelter_casters.rs`). No effect file uses it yet; not for `StandingFx`.
+  body's rigid parts, loose items, debris (`bevyrrowind/crates/mw_exterior_bevy/src/shelter_casters.rs`). Not for `StandingFx`.
+  Who plays them: `superfargoth/crates/sf_weather_bevy/src/landing.rs`, what the falling kinds name in `PrecipKind.effects` (effect, from, full), around the eye,
+  once per effect with the kinds' intensities added up. Asked after `PrecipSystems` (silent under water and where nothing falls), again when the eye, its topmost
+  parent, the weather records or `fx.enabled` change; a steady rain asks for nothing. Switches: `weather.precip.landing` and `fx.enabled`, both off. Rain's five
+  files are `bevyrrowind/base/records/fx/rain_*.ron`, named in `bevyrrowind/base/weather/extra-presets.ron`. Limits: what the budget cuts stays away until asked
+  again; no flat rings on water; drip splashes do not wait for their drop.
 - **Soft edges** (`soft_m` in a file, metres; 0 = cut hard): the card fades before what is solid or water. hanabi binds no depth, so
   `SceneDepth` (`superfargoth/crates/sf_render_order_bevy/src/scene_depth.rs`) copies the view's into a 960×540 picture that comes in as a texture slot; only
   in frames in which something soft runs (`pool::soft` writes `seen_by`). Any translucent may bind it.

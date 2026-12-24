@@ -738,4 +738,5 @@ camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; 
 Scene `level-fire` (`levels/fire-lab.ron` + `.kit.ron` + `.emitters.ron`): 60 m floor at dusk. `level/burning.rs`, for any level with the word
 `standing`: a loaded effect by its name (needs `fx.enabled`), or with `as_model` an emitter of `levels/<name>.emitters.ron` made into a
 model's own (`mw_assets::gpu_particles::as_model`), so `mw.particles.gpu` compares the two paths without the game's data. Panel: the switch,
-camera, limits, what stands (`burning-load`). Proof: `level/burning_tests.rs`.
+camera, limits, what stands (`burning-load`). Proof: `level/burning_tests.rs`. Rain: a roof, a pool (the level's water 0.1 m below the floor)
+and a weather row from drizzle to storm. Any level gets rain by such a row (`action: "weather"`, options by name; `level/weather_pick.rs`).

@@ -3,17 +3,35 @@
 // one switch moves them all between the processor and the graphics card. Open with `bevyrrowind scene level-fire`.
 (
     name: "fire-lab",
-    description: "60 m floor at dusk: two torches, one close to a wall, a chimney, a fire, and a hundred torches behind",
+    description: "60 m floor at dusk: two torches, one close to a wall, a chimney, a fire, a hundred torches behind; for rain a roof on posts and a pool",
     weather: Some("clear"),
     cameras: [
         (name: "front", eye: (0.0, 2.0, 7.0), target: (0.0, 1.8, -3.0)),
         (name: "torches", eye: (-4.0, 1.8, 1.0), target: (-4.0, 1.7, -3.0)),
         (name: "chimney", eye: (4.5, 2.0, 5.0), target: (4.5, 4.5, -3.0)),
         (name: "hundred", eye: (0.0, 7.0, 4.0), target: (0.0, 1.0, -24.0)),
+        // The roof's near edge, dry ground under it, the pool behind.
+        (name: "roof", eye: (12.0, 1.8, 7.0), target: (12.0, 1.2, 0.0)),
     ],
     spawns: [(name: "start", at: (0.0, 0.0, 6.0))],
     objects: [
-        (name: "floor", shape: Ground(size: (60.0, 60.0))),
+        // The floor, in four pieces round the pool (x 9 to 15, z -8 to -2). The level's water lies under all of it (`water`, 0.1 m
+        // below the floor), so it shows in the pool alone.
+        (name: "floor", shape: Ground(size: (39.0, 60.0)), at: (-10.5, 0.0, 0.0)),
+        (name: "floor_e", shape: Ground(size: (15.0, 60.0)), at: (22.5, 0.0, 0.0)),
+        (name: "floor_n", shape: Ground(size: (6.0, 22.0)), at: (12.0, 0.0, -19.0)),
+        (name: "floor_s", shape: Ground(size: (6.0, 32.0)), at: (12.0, 0.0, 14.0)),
+        (name: "pool", shape: Ground(size: (6.4, 6.4)), at: (12.0, -0.6, -5.0)),
+        (name: "pool_n", shape: Box(size: (6.4, 0.59, 0.2)), at: (12.0, -0.6, -8.1)),
+        (name: "pool_s", shape: Box(size: (6.4, 0.59, 0.2)), at: (12.0, -0.6, -1.9)),
+        (name: "pool_w", shape: Box(size: (0.2, 0.59, 6.0)), at: (8.9, -0.6, -5.0)),
+        (name: "pool_e", shape: Box(size: (0.2, 0.59, 6.0)), at: (15.1, -0.6, -5.0)),
+        // Rain: a roof to walk under; it drips from its edges, under it the ground stays dry.
+        (name: "roof", shape: Box(size: (4.4, 0.15, 3.6)), at: (12.0, 2.7, 1.5)),
+        (name: "roof_nw", shape: Box(size: (0.15, 2.7, 0.15)), at: (10.0, 0.0, -0.1)),
+        (name: "roof_ne", shape: Box(size: (0.15, 2.7, 0.15)), at: (14.0, 0.0, -0.1)),
+        (name: "roof_sw", shape: Box(size: (0.15, 2.7, 0.15)), at: (10.0, 0.0, 3.1)),
+        (name: "roof_se", shape: Box(size: (0.15, 2.7, 0.15)), at: (14.0, 0.0, 3.1)),
         (name: "wall", shape: Box(size: (3.0, 3.0, 0.3)), at: (-4.0, 0.0, -3.4)),
         (name: "post", shape: Box(size: (0.1, 1.5, 0.1)), at: (-5.0, 0.0, -2.0)),
         (name: "chimney", shape: Box(size: (0.8, 3.0, 0.8)), at: (4.5, 0.0, -3.0)),
@@ -32,4 +50,5 @@
         (effect: "smoke_column", at: (-3.0, 0.1, -3.0), lamp_m: 4.0),
         (effect: "old_torch", as_model: true, at: (-9.0, 1.0, -8.0), copies: (10, 10), apart: 2.0),
     ],
+    water: Some((level: -0.1)),
 )

@@ -2,12 +2,11 @@
 //! IN-LIFE): six NPCs who stand about, run by their own AI, and the everyday gestures they make (`mw_walkers_bevy::mannerism`).
 //! The level is the game's own placement, AI and weather; the lab only makes its worldspace count as outdoors (shelter, the
 //! weather's gestures, the drawn rain) and registers the kit's actions (`levels/street-life.kit.ron`):
-//! - `weather` (Alt+5): forces the next of [`WEATHERS`] on every climate at once, no transition;
+//! - `weather` (Alt+5): forces the next of [`WEATHERS`] on every climate at once, no transition (`weather_pick.rs`);
 //! - `hour` (Alt+6): skips the clock forward to the next of [`HOURS`], as the AI lab does;
 //! - the gestures' switch (Alt+7) is the tunable `mw.rules.ai.mannerisms` itself.
 
 use bevy::prelude::*;
-use mw_environment_bevy::weather::force_everywhere;
 use mw_walkers_bevy::ambient::AmbientShelters;
 use mw_weather::WeatherType;
 use sf_scenekit_bevy::KitAppExt;
@@ -15,6 +14,7 @@ use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_world::WorldspaceId;
 
 use super::ai_lab::skip_to_hour;
+use super::weather_pick;
 
 /// The level's name.
 pub const LEVEL: &str = "street-life";
@@ -26,16 +26,15 @@ pub const WEATHERS: [(&str, WeatherType); 3] = [("Dry", WeatherType::Clear), ("R
 // tunables: const (the kit's options state these hours)
 pub const HOURS: [(&str, u64); 3] = [("Morning 07:00", 7), ("Noon 12:00", 12), ("Late 23:00", 23)];
 
-/// What the keys last set: indices into [`WEATHERS`] and [`HOURS`] (the scene starts dry, at noon).
+/// What the hour's key last set: an index into [`HOURS`] (the scene starts dry, at noon). The weather's is [`weather_pick::WeatherPick`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreetLife {
-    pub weather: usize,
     pub hour: usize,
 }
 
 impl Default for StreetLife {
     fn default() -> Self {
-        Self { weather: 0, hour: 1 }
+        Self { hour: 1 }
     }
 }
 
@@ -44,9 +43,8 @@ pub fn add(app: &mut App, worldspace: &WorldspaceId) {
     if let Some(mut shelters) = app.world_mut().get_resource_mut::<AmbientShelters>() {
         shelters.also_outdoors.insert(worldspace.clone());
     }
-    app.insert_resource(crate::exterior::RainyLevel(worldspace.clone())).init_resource::<StreetLife>();
-    app.kit_action("weather", |world, value| set_weather(world, value.as_ref()));
-    app.kit_value("weather", |world| world.get_resource::<StreetLife>().map(|s| KitValue::Index(s.weather)));
+    weather_pick::add(app, worldspace, WEATHERS.iter().map(|(name, ty)| ((*name).to_owned(), ty.preset_id())).collect());
+    app.init_resource::<StreetLife>();
     app.kit_action("hour", |world, value| set_hour(world, value.as_ref()));
     app.kit_value("hour", |world| world.get_resource::<StreetLife>().map(|s| KitValue::Index(s.hour)));
 }
@@ -55,18 +53,6 @@ fn index(value: Option<&KitValue>, len: usize) -> Option<usize> {
     match value {
         Some(KitValue::Index(i)) if *i < len => Some(*i),
         _ => None,
-    }
-}
-
-fn set_weather(world: &mut World, value: Option<&KitValue>) -> String {
-    let Some(i) = index(value, WEATHERS.len()) else { return "no such weather".to_owned() };
-    let (name, ty) = WEATHERS[i];
-    match force_everywhere(world, &ty.preset_id(), Some(0.0)) {
-        Ok(()) => {
-            world.resource_mut::<StreetLife>().weather = i;
-            format!("Weather: {name}")
-        }
-        Err(why) => why.to_owned(),
     }
 }
 

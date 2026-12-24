@@ -7,6 +7,12 @@ Kit(
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Readout( id: "load", label: "On the graphics card", action: "burning-load" ),
     ]),
+    // Rain on the same ground: a roof to walk under and a pool (camera "roof"). Each weather by its name (`mw_weather/<name>`).
+    ( name: "Rain", rows: [
+      Choice( id: "weather", label: "Weather", action: "weather", options: ["Clear", "Drizzle", "Rain", "Thunderstorm"] ),
+      Toggle( id: "landing", label: "Splashes, drips and mist where the rain lands", tunable: "weather.precip.landing" ),
+      Toggle( id: "effects", label: "New effects at all (off: no splashes, no new smoke)", tunable: "fx.enabled" ),
+    ]),
     ( name: "Limits", rows: [
       Slider( id: "far", label: "How far they are seen", tunable: "mw.particles.gpu_distance_m", min: 10, max: 400, step: 10, unit: "m" ),
       Slider( id: "share", label: "How near like ones share", tunable: "fx.share_m", min: 0, max: 40, step: 1, unit: "m" ),
