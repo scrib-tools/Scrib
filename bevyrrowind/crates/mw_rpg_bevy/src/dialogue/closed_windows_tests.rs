@@ -121,6 +121,8 @@ fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
         (WindowWork::SpellRequests, 3),
         (WindowWork::Spellmaking, 3),
         (WindowWork::LevelUp, 2),
+        (WindowWork::RestAsk, 2),
+        (WindowWork::Rest, 2),
     ];
     let members = windows.map(|(window, count)| {
         let systems: Vec<_> = schedule.graph().systems_in_set(window.intern()).expect("registered").iter().copied().collect();

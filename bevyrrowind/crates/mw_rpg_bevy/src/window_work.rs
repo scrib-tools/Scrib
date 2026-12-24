@@ -22,6 +22,9 @@ pub(crate) enum WindowWork {
     SpellRequests,
     Spellmaking,
     LevelUp,
+    /// What asks for a rest, and its screen's opening; the open screen follows after the input.
+    RestAsk,
+    Rest,
 }
 
 /// Whether messages came since the last look. They are read then.
