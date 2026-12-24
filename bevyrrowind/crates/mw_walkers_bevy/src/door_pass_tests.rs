@@ -31,7 +31,7 @@ use sf_script_bevy::{Activated, ActivationOutcome};
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
-use super::drive_tests::{Thinks, app_with, home, nav_ws, spawn_wanderer};
+use super::drive_tests::{app_with, home, nav_ws, run_ai, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
 use crate::door_pass::{NpcRefusedDoors, PassPhase, WalkerDoorPass, WalkerDoorRefused};
 use crate::walkers::WalkerContent;
@@ -259,12 +259,12 @@ fn an_answer_said_while_nobody_thinks_does_not_leave_it_at_the_door() {
         app.update();
         phase(&app, e) == Some(PassPhase::Asking)
     }), "it never asked");
-    app.world_mut().resource_mut::<Thinks>().0 = false;
+    run_ai(&mut app, false);
     for _ in 0..10 {
         app.update();
     }
     assert!(app.world().resource::<Messages<ClaimAnswered>>().is_empty(), "the answer is still there to read");
-    app.world_mut().resource_mut::<Thinks>().0 = true;
+    run_ai(&mut app, true);
     assert_eq!(phase(&app, e), Some(PassPhase::Asking));
     let passed = (0..25 * HZ).any(|_| {
         app.update();
