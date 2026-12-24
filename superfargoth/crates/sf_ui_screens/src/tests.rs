@@ -1252,7 +1252,8 @@ fn visible(ui: &mut Ui, root: Entity) -> Vec<sf_rpg::StackId> {
 struct ContainerIntents(Vec<ContainerIntent>);
 
 fn collect_container(mut events: MessageReader<ContainerEvent>, mut out: ResMut<ContainerIntents>) {
-    out.0.extend(events.read().map(|e| e.intent.clone()));
+    // What moves; the focus is told too.
+    out.0.extend(events.read().map(|e| e.intent.clone()).filter(|i| !matches!(i, ContainerIntent::Focused { .. })));
 }
 
 fn open_container() -> (Ui, Entity) {
@@ -1318,7 +1319,7 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
     let (screen, parts) = container(&ui, root);
     assert_eq!(screen.container.focus(), Some(bread));
     assert_eq!(ui.focus(), parts.cell_of(ContainerSide::Container, bread));
-    assert!(ui.text_of(parts.tooltip()).contains("bread"), "the focused stack is named");
+    assert!(ui.text_of(parts.detail()[1]).contains("bread"), "the focused stack is named");
     assert!(
         ui.class_of(parts.pane(ContainerSide::Container))
             .contains("active")
@@ -1560,10 +1561,11 @@ fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
         assert_eq!(container(&ui, root).0.player.focus(), Some(first), "{rows} rows: the focus stays");
         let cell = container(&ui, root).1.cell_of(ContainerSide::Player, first);
         assert_eq!(ui.focus().is_some() && ui.focus() == cell, seen, "{rows} rows: what Confirm acts on");
-        // A cell cut short is still named, one that is gone is not.
-        let tooltip = container(&ui, root).1.tooltip();
-        let named = ui.world().get::<Node>(tooltip).unwrap().display != Display::None;
-        assert_eq!(named, rows < 1.0, "{rows} rows: the name box");
+        // The panel stands still: it goes on naming the focused item, but no key is offered for one out of view.
+        let (screen, parts) = container(&ui, root);
+        assert_eq!(ui.text_of(parts.detail()[1]), screen.player.row(first).unwrap().info.name, "{rows} rows: the panel");
+        let offered = *ui.world().get::<Visibility>(parts.hints()[0]).unwrap() != Visibility::Hidden;
+        assert_eq!(offered, seen, "{rows} rows: the footer's Put");
         ui.tap(GamepadButton::West);
         let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
         assert_eq!(acted, seen, "{rows} rows: how many");
@@ -2892,6 +2894,10 @@ struct OptionChanges(Vec<OptionsChange>);
 fn collect_options(mut events: MessageReader<OptionsEvent>, mut out: ResMut<OptionChanges>) {
     out.0.extend(events.read().map(|e| e.change.clone()));
 }
+
+/// The container screen: its panel, its footer, nothing moving.
+#[path = "tests_loot.rs"]
+mod loot;
 
 /// What closed screens cost.
 #[path = "tests_idle.rs"]

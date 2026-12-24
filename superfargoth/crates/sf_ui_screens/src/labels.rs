@@ -85,6 +85,11 @@ pub struct ScreenLabels {
     pub container_owned: String,
     pub take_count: String,
     pub inventory: String,
+    /// `container-verb-take`, `container-verb-put`, `container-other-side`: what Confirm does in the container's pane and in
+    /// the player's, and the way to the other pane.
+    pub verb_take: String,
+    pub verb_put: String,
+    pub container_other_side: String,
     /// `saveload-save-title`, `saveload-load-title`: the save/load screen's heading.
     pub save_title: String,
     pub load_title: String,
@@ -213,6 +218,9 @@ impl Default for ScreenLabels {
             take_all: s("Take all"),
             take_all_owned: s("Steal all"),
             container_owned: s("{name} (owned)"),
+            verb_take: s("Take"),
+            verb_put: s("Put"),
+            container_other_side: s("Other side"),
             take_count: s("How many?"),
             inventory: s("Inventory"),
             save_title: s("Save game"),

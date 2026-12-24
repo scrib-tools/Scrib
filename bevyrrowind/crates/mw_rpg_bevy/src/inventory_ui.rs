@@ -793,6 +793,8 @@ pub fn host_containers(
                 }
                 screens.0.close(CONTAINER_SCREEN);
             }
+            // `compare_loot` answers.
+            ContainerIntent::Focused { .. } => {}
         }
     }
 }

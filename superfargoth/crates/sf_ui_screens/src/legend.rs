@@ -235,7 +235,7 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
     } else if let Ok(s) = screens.inventory.get(root) {
         return s.legend(labels, l);
     } else if let Ok(s) = screens.container.get(root) {
-        return s.legend(labels, l);
+        return s.legend(labels);
     } else if let Ok(s) = screens.trade.get(root) {
         return s.legend(labels, l, &screens.service_labels);
     } else if let Ok(s) = screens.services.get(root) {

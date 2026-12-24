@@ -362,13 +362,18 @@ fn inventory_count(w: &mut World, long: bool) -> Entity {
     open(w, "inventory", screen)
 }
 
-fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+/// The bag's records: tabs, and which number and facts a category shows.
+fn bag_data() -> InventoryData {
     let mut db = RecordDb::new();
     sf_ui_inventory::register_kinds(&mut db).expect("the bag's kinds register");
     let source = db.add_source("demo", &[]);
     let outcome = apply_record_file(&mut db, source, TABS, RecordFormat::Ron).expect("the bag's records parse");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let data = InventoryData::from_db(&db);
+    InventoryData::from_db(&db)
+}
+
+fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+    let data = bag_data();
     let bag = bag(w, long);
     let mut view = bag.view();
     view.set_tabs(data.tabs.clone());
@@ -389,7 +394,7 @@ fn wear(w: &mut World, long: bool) -> Entity {
 fn container(w: &mut World, long: bool) -> Entity {
     let bag = bag(w, long);
     let chest = DemoContainer::default();
-    let screen = chest.screen(&bag).with_title(pick(long, "Old chest", LONG_NAME));
+    let screen = chest.screen(&bag).with_data(bag_data()).with_title(pick(long, "Old chest", LONG_NAME));
     w.insert_resource(bag);
     w.insert_resource(chest);
     open(w, "container", screen)

@@ -1,12 +1,12 @@
-//! The container (loot) screen (ui.md "Stock screens"): two icon grids side by side, the
-//! container's stacks on the left and the player's on the right, over two
-//! [`InventoryView`]s, in the Carry view's quiet cells (icon, count, one marker; the name is in the
-//! tooltip of the focused stack, BG-365). It reuses the inventory screen's grid, tooltip, quantity dialog and
-//! drag ghost (`crate::inventory` shared parts), so a theme styles both alike
-//! (`sf-inventory-*` parts inside `sf-container-pane`s).
+//! The container (loot) screen (inventory.md "Container and barter"), full screen in the Carry view's quiet style: the
+//! container's grid on the left, the player's on the right, each under its name, and between them the focused item's
+//! panel (`carry.rs`, compared with what the player wears). One footer: the keys with their words, each on its own fixed
+//! place, and the player's load. Only the panel names an item; every part has a fixed share of the width, so nothing
+//! moves on hover. Two [`InventoryView`]s with the inventory screen's grid, quantity dialog and drag ghost.
 //!
 //! The app owns both holders: this screen sends [`ContainerEvent`]s (move part or all of a
-//! stack to the other side, take all) and the app applies them and re-syncs the views.
+//! stack to the other side, take all) and the app applies them and re-syncs the views. A focus change is reported too
+//! ([`ContainerIntent::Focused`]): the app answers with the [`Comparison`].
 //!
 //! Input (behaviour after Morrowind's container window and Skyrim's two-pane transfer): the
 //! d-pad moves in a grid and crosses to the other pane at the side edge, LB/RB pick the
@@ -16,6 +16,7 @@
 //! the wheel glides through the pane in use, each pane's scrollbar drags its own list.
 
 use bevy_asset::AssetServer;
+use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_input_focus::{FocusCause, InputFocus};
@@ -26,25 +27,23 @@ use bevy_picking::events::{
 use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use bevy_time::{Real, Time};
-use bevy_ui::{ComputedNode, ComputedUiRenderTargetInfo, UiGlobalTransform, UiScale};
+use bevy_ui::{ComputedNode, ComputedUiRenderTargetInfo, UiScale};
 use bevy_ui_widgets::Activate;
-use sf_rpg::{Holder, RecordId, StackId};
+use sf_rpg::{Holder, StackId};
 use sf_ui_bevy::{
-    RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus,
-    UiScreenRoot, WHEEL_LINE,
+    GamepadFamily, InputMode, RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiKeymap, UiLocalizer,
+    UiNavEvent, UiOwnsFocus, UiScreenRoot, WHEEL_LINE,
 };
-use sf_ui_css::UiClass;
-use sf_ui_inventory::{Encumbrance, InventoryGrid, InventoryView, QuantityPicker};
+use sf_ui_inventory::{Comparison, Encumbrance, InventoryData, InventoryGrid, InventoryView, QuantityPicker};
 
+use crate::carry::{self, Detail, HINTS, Hint, NAME, SMALL, Shown};
 use crate::inventory::{
-    GridPane, InventoryCell, InventoryGridStyle, SplitDialog, Tooltip, Tracks, drag_bar, move_ghost,
+    GridPane, InventoryCell, InventoryGridStyle, SplitDialog, Tracks, drag_bar, move_ghost,
     press_bar, spawn_ghost, weight_text,
 };
 use crate::labels::ScreenLabels;
-use crate::legend::{LegendLabels, Words, words};
-use crate::widgets::{
-    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
-};
+use crate::legend::{Words, words};
+use crate::widgets::{ScreenColors, StatBar, classes, part, show, spawn_bar, spawn_button};
 use crate::{is_target, screen_of};
 
 /// Which pane: the container (left) or the player (right).
@@ -85,6 +84,9 @@ pub enum ContainerIntent {
     },
     /// Move every stack of the container to the player.
     TakeAll { from: Holder, to: Holder },
+    /// The pane in use or its focused stack changed: fill [`ContainerScreen::compare`] for it. A stack id belongs to one
+    /// holder, so the side is part of the question.
+    Focused { side: ContainerSide, stack: Option<StackId> },
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -108,8 +110,10 @@ pub struct ContainerScreen {
     /// Taking from it is a crime in the app's rules: the pane and Take all get the `owned` class, colour and words
     /// ([`ScreenLabels::container_owned`]); the screen itself treats it like any other.
     pub owned: bool,
-    /// Display names of stats (the catalog's `StatDef` labels, localized).
-    pub stat_labels: Vec<(RecordId, String)>,
+    /// The bag's records: which number a category shows, the facts under an item.
+    pub data: InventoryData,
+    /// The focused stack against what the player wears, filled by the app on [`ContainerIntent::Focused`].
+    pub compare: Option<Comparison>,
     pub(crate) active: ContainerSide,
     pub(crate) count: Option<(ContainerSide, StackId, QuantityPicker)>,
     held: Option<(ContainerSide, StackId)>,
@@ -128,7 +132,8 @@ impl ContainerScreen {
             ],
             title: String::new(),
             owned: false,
-            stat_labels: Vec::new(),
+            data: InventoryData::default(),
+            compare: None,
             active: ContainerSide::Container,
             count: None,
             held: None,
@@ -149,8 +154,8 @@ impl ContainerScreen {
     }
 
     #[must_use]
-    pub fn with_stat_labels(mut self, labels: Vec<(RecordId, String)>) -> Self {
-        self.stat_labels = labels;
+    pub fn with_data(mut self, data: InventoryData) -> Self {
+        self.data = data;
         self
     }
 
@@ -192,6 +197,11 @@ impl ContainerScreen {
     /// The "how many?" dialog: the stack it moves, from which side, and the count picked.
     pub fn count_dialog(&self) -> Option<&(ContainerSide, StackId, QuantityPicker)> {
         self.count.as_ref()
+    }
+
+    /// The stack the panel is about: the pane in use's.
+    pub fn focused(&self) -> (ContainerSide, Option<StackId>) {
+        (self.active, self.view(self.active).focus())
     }
 
     /// The stack being dragged.
@@ -252,6 +262,9 @@ pub enum ContainerButton {
 struct PaneParts {
     root: Entity,
     title: Entity,
+    /// The words of a pane without stacks, and whether they show.
+    empty: Entity,
+    empty_seen: bool,
     grid: GridPane,
     /// (active, owned, title) shown now.
     seen: Option<(bool, bool, String)>,
@@ -265,14 +278,23 @@ pub struct ContainerParts {
     capacity_text: Entity,
     capacity_seen: Option<(u64, u64)>,
     weight_text: Entity,
+    weight_bar: Entity,
     weight_seen: Option<(u64, u64)>,
-    take_all: Entity,
-    take_all_text: Entity,
-    close: Entity,
-    tooltip: Tooltip,
+    detail: Detail,
+    /// The focus last reported as [`ContainerIntent::Focused`].
+    reported: Option<(ContainerSide, Option<StackId>)>,
+    hints: [Hint; HINTS],
+    hints_seen: Option<[Said; HINTS]>,
     count: SplitDialog,
     ghost: Entity,
 }
+
+/// A footer hint: whether it holds now, its key's glyph, its word.
+type Said = (bool, String, String);
+
+/// The footer's places, in order.
+const TAKE_ALL: usize = 2;
+const CLOSE: usize = 4;
 
 impl ContainerParts {
     /// The pane widget of `side`.
@@ -291,12 +313,12 @@ impl ContainerParts {
     }
 
     pub fn take_all(&self) -> Entity {
-        self.take_all
+        self.hints[TAKE_ALL].root
     }
 
     /// The Take all button's words, and `side`'s heading.
     pub fn take_all_text(&self) -> Entity {
-        self.take_all_text
+        self.hints[TAKE_ALL].word
     }
 
     /// The container's contents over its limit, empty for one without.
@@ -309,11 +331,23 @@ impl ContainerParts {
     }
 
     pub fn close(&self) -> Entity {
-        self.close
+        self.hints[CLOSE].root
     }
 
-    pub fn tooltip(&self) -> Entity {
-        self.tooltip.root
+    /// The words that stand in `side`'s pane while it is empty.
+    pub fn empty(&self, side: ContainerSide) -> Entity {
+        self.panes[side.index()].empty
+    }
+
+    /// The focused item's panel: its root, name, number, difference and line.
+    pub fn detail(&self) -> [Entity; 5] {
+        [self.detail.root, self.detail.name, self.detail.number, self.detail.delta, self.detail.line]
+    }
+
+    /// The footer's hints in their places: Take or Put, How many, Take all, the other side, Back. One that does not hold
+    /// now is hidden and keeps its place.
+    pub fn hints(&self) -> [Entity; HINTS] {
+        std::array::from_fn(|i| self.hints[i].root)
     }
 
     pub fn count_dialog(&self) -> Entity {
@@ -321,7 +355,77 @@ impl ContainerParts {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+/// A pane's share of the width; the panel between them takes the rest.
+// tunables: const (fallback look; a theme sheet sets the sizes)
+const PANE_WIDTH: f32 = 35.0;
+/// Room for a name and the line under it, percent of the screen's height: both grids start at one height.
+// tunables: const (as above)
+const HEAD_HEIGHT: f32 = 7.0;
+/// A footer hint's place, percent of the width.
+// tunables: const (as above)
+const HINT_WIDTH: f32 = 13.0;
+
+/// One pane under `body`: its head with the name, its grid, and the words for an empty one. Also returns the head.
+fn spawn_pane(commands: &mut Commands, body: Entity, side: ContainerSide, colors: &ScreenColors) -> (PaneParts, Entity) {
+    let root = commands
+        .spawn((
+            part("sf-container-pane"),
+            Node {
+                width: Val::Percent(PANE_WIDTH),
+                flex_shrink: 0.0,
+                min_height: Val::Px(0.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Vh(1.2),
+                ..Node::default()
+            },
+            ContainerPane(side),
+            ChildOf(body),
+        ))
+        .id();
+    let head = commands
+        .spawn((
+            part("sf-container-head"),
+            Node { min_height: Val::Vh(HEAD_HEIGHT), flex_shrink: 0.0, flex_direction: FlexDirection::Column, ..Node::default() },
+            ChildOf(root),
+        ))
+        .id();
+    let title = carry::text(commands, head, "sf-container-pane-title", NAME, colors.text);
+    let stage = commands
+        .spawn((
+            part("sf-container-grid"),
+            // The grid scrolls inside it.
+            Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: Val::Vh(0.8), ..Node::default() },
+            ChildOf(root),
+        ))
+        .id();
+    let mut grid = GridPane::spawn_quiet(commands, stage, colors);
+    // A press may become a drag to the other pane.
+    grid.answer_release();
+    let empty = carry::text(commands, stage, "sf-container-empty", SMALL, colors.text);
+    commands.entity(empty).insert(Node {
+        position_type: PositionType::Absolute,
+        width: Val::Percent(100.0),
+        display: Display::None,
+        ..Node::default()
+    });
+    (PaneParts { root, title, empty, empty_seen: false, grid, seen: None }, head)
+}
+
+/// A hint in its place: a word that has no room beside its key (large text, a long key's name) goes under it.
+fn hint_node() -> Node {
+    Node { max_width: Val::Percent(100.0), flex_wrap: FlexWrap::Wrap, column_gap: Val::Vh(0.9), align_items: AlignItems::Center, ..Node::default() }
+}
+
+/// A footer hint that is clicked too.
+fn spawn_hint_button(commands: &mut Commands, place: Entity, name: &'static str, does: ContainerButton, colors: &ScreenColors) -> Hint {
+    let (root, word) = spawn_button(commands, Some(place), name, "", colors);
+    commands.entity(root).insert((hint_node(), does));
+    commands.entity(word).insert((part("sf-carry-verb"), carry::font(SMALL)));
+    let (plate, glyph) = carry::spawn_key(commands, root, colors);
+    commands.entity(root).insert_children(0, &[plate]);
+    Hint { root, glyph, word }
+}
+
 pub(crate) fn spawn_container(
     mut commands: Commands,
     colors: Res<ScreenColors>,
@@ -329,115 +433,64 @@ pub(crate) fn spawn_container(
     roots: Query<Entity, Added<ContainerScreen>>,
 ) {
     for root in &roots {
-        // Its cells are a share of the screen's height, so the window is one too.
-        let (node, centred) = centred_window(Node {
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(Val::Px(12.0)),
-            row_gap: Val::Px(8.0),
-            min_width: Val::Vh(85.0),
-            width: text_px(920.0),
-            max_width: WINDOW_MAX_WIDTH,
-            min_height: Val::Vh(50.0),
-            height: text_px(540.0),
-            max_height: WINDOW_MAX_HEIGHT,
-            ..Node::default()
-        });
-        commands.entity(root).insert((panel_as("sf-container", role::WINDOW, node, &colors), centred));
-        let row = commands
-            .spawn((
-                part("sf-container-panes"),
-                Node {
-                    flex_grow: 1.0,
-                    // The grids scroll inside it.
-                    min_height: Val::Px(0.0),
-                    column_gap: Val::Px(12.0),
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let panes = ContainerSide::BOTH.map(|side| {
-            let pane = commands
-                .spawn((
-                    part("sf-container-pane"),
-                    Node {
-                        flex_grow: 1.0,
-                        flex_basis: Val::Px(0.0),
-                        min_height: Val::Px(0.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(4.0),
-                        ..Node::default()
-                    },
-                    ContainerPane(side),
-                    ChildOf(row),
-                ))
-                .id();
-            let title = commands
-                .spawn((label("sf-container-pane-title", "", &colors), ChildOf(pane)))
-                .id();
-            let body = commands
-                .spawn((
-                    part_as("sf-inventory-body", role::BOX),
-                    Node {
-                        flex_grow: 1.0,
-                        min_height: Val::Px(0.0),
-                        column_gap: Val::Px(4.0),
-                        ..Node::default()
-                    },
-                    ChildOf(pane),
-                ))
-                .id();
-            let mut grid = GridPane::spawn_quiet(&mut commands, body, &colors);
-            // A press may become a drag to the other pane.
-            grid.answer_release();
-            PaneParts {
-                root: pane,
-                title,
-                grid,
-                seen: None,
-            }
-        });
-        let capacity_text = commands
-            .spawn((label("sf-container-capacity", "", &colors), ChildOf(panes[ContainerSide::Container.index()].root)))
-            .id();
-        let footer = commands
-            .spawn((
-                part("sf-container-footer"),
-                Node {
-                    column_gap: Val::Px(12.0),
-                    align_items: AlignItems::Center,
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let weight_text = commands
-            .spawn((label("sf-container-weight", "", &colors), ChildOf(footer)))
-            .id();
-        commands.spawn((
+        commands.entity(root).insert((
+            part("sf-container"),
             Node {
-                flex_grow: 1.0,
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::axes(Val::Vw(4.0), Val::Vh(4.0)),
+                row_gap: Val::Vh(2.5),
                 ..Node::default()
             },
-            ChildOf(footer),
+            BackgroundColor(colors.scrim),
         ));
-        let (take_all, take_all_text) = spawn_framed_button(
-            &mut commands,
-            Some(footer),
-            "sf-container-take-all",
-            labels.take_all.clone(),
-            &colors,
-        );
-        commands.entity(take_all).insert(ContainerButton::TakeAll);
-        let (close, _) = spawn_framed_button(
-            &mut commands,
-            Some(footer),
-            "sf-container-close",
-            labels.back.clone(),
-            &colors,
-        );
-        commands.entity(close).insert(ContainerButton::Close);
-        let tooltip = Tooltip::spawn(&mut commands, root, &colors);
+        let body = commands
+            .spawn((
+                part("sf-container-panes"),
+                Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: Val::Vw(2.0), ..Node::default() },
+                ChildOf(root),
+            ))
+            .id();
+        let (theirs, head) = spawn_pane(&mut commands, body, ContainerSide::Container, &colors);
+        let capacity_text = carry::text(&mut commands, head, "sf-container-capacity", SMALL, colors.text);
+        let detail = carry::spawn_detail(&mut commands, body, &colors);
+        carry::steady_detail(&mut commands, &detail);
+        let (mine, _) = spawn_pane(&mut commands, body, ContainerSide::Player, &colors);
+
+        let footer = Node { width: Val::Percent(100.0), flex_shrink: 0.0, ..Node::default() };
+        let footer = carry::row(&mut commands, root, "sf-container-footer", footer);
+        // Each hint has its own place, so that one that does not hold now moves none of the others.
+        let hints = std::array::from_fn(|i| {
+            let place = Node { width: Val::Percent(HINT_WIDTH), padding: UiRect::right(Val::Vh(1.0)), flex_shrink: 0.0, ..Node::default() };
+            let place = carry::row(&mut commands, footer, "sf-container-hint", place);
+            match i {
+                TAKE_ALL => spawn_hint_button(&mut commands, place, "sf-container-take-all", ContainerButton::TakeAll, &colors),
+                CLOSE => spawn_hint_button(&mut commands, place, "sf-container-close", ContainerButton::Close, &colors),
+                _ => {
+                    let hint = carry::spawn_hint(&mut commands, place, &colors);
+                    commands.entity(hint.root).insert(hint_node());
+                    hint
+                }
+            }
+        });
+        let load = Node {
+            flex_grow: 1.0,
+            flex_basis: Val::Px(0.0),
+            min_width: Val::Px(0.0),
+            flex_wrap: FlexWrap::Wrap,
+            justify_content: JustifyContent::End,
+            column_gap: Val::Vh(1.5),
+            ..Node::default()
+        };
+        let load = carry::row(&mut commands, footer, "sf-container-load", load);
+        let weight_text = carry::text(&mut commands, load, "sf-carry-weight", SMALL, colors.text);
+        let bar = StatBar { current: 0.0, max: 0.0, kind: String::new() };
+        let weight_bar = spawn_bar(&mut commands, load, "sf-carry-load", bar, &colors);
+
         let count = SplitDialog::spawn(
             &mut commands,
             root,
@@ -453,22 +506,23 @@ pub(crate) fn spawn_container(
         );
         let ghost = spawn_ghost(&mut commands, &colors);
         commands.entity(root).insert(ContainerParts {
-            panes,
+            panes: [theirs, mine],
             capacity_text,
             capacity_seen: None,
             weight_text,
+            weight_bar,
             weight_seen: None,
-            take_all,
-            take_all_text,
-            close,
-            tooltip,
+            detail,
+            reported: None,
+            hints,
+            hints_seen: None,
             count,
             ghost,
         });
     }
 }
 
-/// The views → both grids, headings, the player's weight, the tooltip, the count dialog and
+/// The views → both grids, headings, the focused item's panel, the footer, the count dialog and
 /// `InputFocus`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn sync_container(
@@ -480,7 +534,8 @@ pub(crate) fn sync_container(
     server: Option<Res<AssetServer>>,
     mut images: Option<ResMut<RichImages>>,
     computed: Query<&ComputedNode>,
-    geometry: Query<(&ComputedNode, &UiGlobalTransform)>,
+    localizer: Option<Res<UiLocalizer>>,
+    keys: (Option<Res<UiKeymap>>, Option<Res<InputMode>>, Option<Res<GamepadFamily>>),
     mut screens: Query<(
         Entity,
         &UiScreenRoot,
@@ -489,10 +544,13 @@ pub(crate) fn sync_container(
         &mut ContainerParts,
     )>,
     mut nodes: Query<&mut Node>,
+    mut hidden: Query<&mut Visibility>,
     mut bars: Query<&mut StatBar>,
     mut focus: ResMut<InputFocus>,
+    mut out: MessageWriter<ContainerEvent>,
 ) {
     let colors = &*colors;
+    let glyph = carry::glyphs(keys.0.as_deref(), keys.1.as_deref(), keys.2.as_deref());
     for (root_entity, root, target, mut screen, mut parts) in &mut screens {
         // No screen known yet (the first frame): the reference height, fitted again once it is.
         let height = Some(target.logical_size().y).filter(|h| *h > 0.0).unwrap_or(1080.0);
@@ -507,7 +565,6 @@ pub(crate) fn sync_container(
         }
 
         let mut focus_cell = None;
-        let mut named_cell = None;
         for side in ContainerSide::BOTH {
             let i = side.index();
             let is_active = side == screen.active;
@@ -538,10 +595,9 @@ pub(crate) fn sync_container(
                     .entity(pane.title)
                     .insert((Text::new(key.2.clone()), TextColor(color)));
                 if side == ContainerSide::Container {
-                    let (words, color) = if owned { (&labels.take_all_owned, colors.owned) } else { (&labels.take_all, colors.text) };
-                    commands.entity(parts.take_all_text).insert((Text::new(words.clone()), TextColor(color)));
-                    let name = format!("sf-container-take-all {}{}", role::FRAMED, if owned { " owned" } else { "" });
-                    commands.entity(parts.take_all).insert(UiClass(name));
+                    let button = &parts.hints[TAKE_ALL];
+                    commands.entity(button.word).insert(TextColor(if owned { colors.owned } else { colors.text }));
+                    commands.entity(button.root).insert(classes("sf-container-take-all", &[("owned", owned)]));
                 }
                 pane.seen = Some(key);
             }
@@ -551,6 +607,14 @@ pub(crate) fn sync_container(
                 ContainerSide::Container => &mut screen.container,
                 ContainerSide::Player => &mut screen.player,
             };
+            let empty = view.rows().is_empty();
+            if pane.empty_seen != empty
+                && let Ok(mut node) = nodes.get_mut(pane.empty)
+            {
+                show(&mut node, empty);
+                commands.entity(pane.empty).insert(Text::new(labels.inventory_empty.clone()));
+                pane.empty_seen = empty;
+            }
             // Nothing focused yet: the first stack (a pad needs a starting point).
             if view.focus().is_none() {
                 view.move_focus(0);
@@ -571,10 +635,9 @@ pub(crate) fn sync_container(
                 held,
             );
             if is_active {
-                // A focused cell that is clipped away is not there for Confirm either; one cut short is still named.
+                // A focused cell that is clipped away is not there for Confirm either.
                 let index = frame.focus.map(|(index, _)| index);
                 focus_cell = cell.filter(|_| index.is_some_and(|index| screen.grids[i].shows(index)));
-                named_cell = cell.filter(|_| index.is_some_and(|index| screen.grids[i].peeks(index)));
             }
         }
 
@@ -598,24 +661,50 @@ pub(crate) fn sync_container(
             commands
                 .entity(parts.weight_text)
                 .insert(Text::new(weight_text(&labels, enc)));
+            if let Ok(mut bar) = bars.get_mut(parts.weight_bar) {
+                #[allow(clippy::cast_possible_truncation)] // bars are f32; carried weights are small
+                let (current, max) = (enc.carried as f32, enc.capacity.unwrap_or(0.0) as f32);
+                bar.set_if_neq(StatBar { current, max, kind: "encumbrance".into() });
+            }
+            // Without a limit there is nothing to fill up to: the number alone says it.
+            if let Ok(mut node) = nodes.get_mut(parts.weight_bar) {
+                show(&mut node, enc.capacity.is_some());
+            }
         }
 
-        let active = screen.active;
-        let tip = named_cell
-            .filter(|_| screen.count.is_none())
-            .and_then(|cell| Some((cell, parts.panes[active.index()].grid.stack_of(cell)?)));
-        parts.tooltip.sync(
-            &mut commands,
-            &mut nodes,
-            &geometry,
-            root_entity,
-            tip,
-            screen.view(active),
-            None,
-            &screen.stat_labels,
-            &labels,
-            colors,
-        );
+        // Focus changes go to the app (for the comparison); an answer for the stack before says nothing about this one.
+        let focused = screen.focused();
+        if parts.reported != Some(focused) {
+            parts.reported = Some(focused);
+            screen.compare = None;
+            let (side, stack) = focused;
+            out.write(ContainerEvent { screen: root_entity, intent: ContainerIntent::Focused { side, stack } });
+        }
+        let (active, focused) = focused;
+        let shown = Shown {
+            view: screen.view(active),
+            data: &screen.data,
+            focus: focused,
+            compare: screen.compare.as_ref(),
+            refused: None,
+            // Both panes are empty, and each says so itself.
+            nothing: "",
+        };
+        let words_for = |key: &str| carry::words(localizer.as_deref(), key);
+        parts.detail.sync(&mut commands, &shown, &words_for, &labels, colors, &mut nodes, images.as_deref_mut(), server.as_deref());
+
+        let hints = screen.hints(&labels, focus_cell.is_some()).map(|(holds, action, word)| (holds, glyph(action), word.clone()));
+        // Their nodes are there from the frame after the spawn.
+        if parts.hints_seen.as_ref() != Some(&hints) && parts.hints.iter().all(|h| hidden.contains(h.root)) {
+            for (hint, (holds, glyph, word)) in parts.hints.iter().zip(&hints) {
+                if let Ok(mut visibility) = hidden.get_mut(hint.root) {
+                    visibility.set_if_neq(if *holds { Visibility::Inherited } else { Visibility::Hidden });
+                }
+                commands.entity(hint.glyph).insert(Text::new(glyph.clone()));
+                commands.entity(hint.word).insert(Text::new(word.clone()));
+            }
+            parts.hints_seen = Some(hints);
+        }
 
         parts.count.sync(
             &mut commands,
@@ -636,7 +725,7 @@ pub(crate) fn sync_container(
             } else {
                 // Scrolled out of view: its pane, where Confirm does nothing. Both panes empty: the close button.
                 let away = screen.view(active).focus().map(|_| parts.panes[active.index()].root);
-                focus_cell.or(away).unwrap_or(parts.close)
+                focus_cell.or(away).unwrap_or(parts.close())
             };
             if focus.get() != Some(wanted) {
                 focus.set(wanted, FocusCause::Navigated);
@@ -646,24 +735,31 @@ pub(crate) fn sync_container(
 }
 
 impl ContainerScreen {
-    /// What the buttons do now (`legend.rs`; checked against [`container_input`] and [`on_container_button`]).
-    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
-        if self.count.is_some() {
-            return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+    /// What the footer's hints say, in their places, and whether each holds now (checked against [`container_input`] and
+    /// [`on_container_button`]). `shown`: the focused stack's cell is in view.
+    fn hints<'a>(&self, labels: &'a ScreenLabels, shown: bool) -> [(bool, UiAction, &'a String); HINTS] {
+        let (side, stack) = self.focused();
+        let row = stack.filter(|_| shown).and_then(|s| self.view(side).row(s));
+        // While it asks how many, the legend says the box's own keys.
+        let free = self.count.is_none();
+        let theirs = side == ContainerSide::Container;
+        [
+            (free && row.is_some(), UiAction::Confirm, if theirs { &labels.verb_take } else { &labels.verb_put }),
+            // A single piece moves whole, as with Confirm.
+            (free && row.is_some_and(|r| r.stack.count > 1), UiAction::Context1, &labels.take_count),
+            (free && !self.container.rows().is_empty(), UiAction::Context2, if self.owned { &labels.take_all_owned } else { &labels.take_all }),
+            // An emptied pane is never the one in use.
+            (free && !self.view(side.other()).rows().is_empty(), if theirs { UiAction::TabNext } else { UiAction::TabPrev }, &labels.container_other_side),
+            (free, UiAction::Back, if self.held.is_some() { &labels.cancel } else { &labels.back }),
+        ]
+    }
+
+    /// The keys of the "how many?" box; the panes' are in the footer.
+    pub(crate) fn legend(&self, labels: &ScreenLabels) -> Words {
+        if self.count.is_none() {
+            return Words::new();
         }
-        let view = self.view(self.active);
-        // A single piece moves whole, as with Confirm.
-        let counts = view.focus().and_then(|s| view.row(s)).is_some_and(|r| r.stack.count > 1);
-        let theirs = if self.title.is_empty() { &own.previous } else { &self.title };
-        words([
-            // With both panes empty the focus is on Close.
-            (true, UiAction::Confirm, &own.select),
-            (self.active == ContainerSide::Player, UiAction::TabPrev, theirs),
-            (self.active == ContainerSide::Container, UiAction::TabNext, &labels.inventory),
-            (counts, UiAction::Context1, &labels.take_count),
-            (!self.container.rows().is_empty(), UiAction::Context2, if self.owned { &labels.take_all_owned } else { &labels.take_all }),
-            (true, UiAction::Back, if self.held.is_some() { &labels.cancel } else { &labels.back }),
-        ])
+        words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)])
     }
 }
 

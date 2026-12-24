@@ -806,8 +806,20 @@ pub fn host_container(
             continue;
         };
         let (inv, chest) = (&mut *inventory, &mut *container);
+        if let crate::ContainerIntent::Focused { side, stack } = &event.intent {
+            if screen.focused() == (*side, *stack)
+                && let Some(stack) = *stack
+            {
+                let from = if *side == crate::ContainerSide::Player { &inv.loadout } else { &chest.loadout };
+                screen.compare = screen.view(*side).compare_with(stack, from, &screen.player, &inv.loadout, &inv.equip, &inv.catalog);
+            }
+            continue;
+        }
         let (crate::ContainerIntent::Move { from: holder, .. }
-        | crate::ContainerIntent::TakeAll { from: holder, .. }) = &event.intent;
+        | crate::ContainerIntent::TakeAll { from: holder, .. }) = &event.intent
+        else {
+            continue;
+        };
         let (from, to) = if *holder == HOLDER {
             (&mut inv.loadout, &mut chest.loadout)
         } else {
@@ -828,6 +840,7 @@ pub fn host_container(
                     transfer(from, to, stack, count);
                 }
             }
+            crate::ContainerIntent::Focused { .. } => {}
         }
         screen
             .container

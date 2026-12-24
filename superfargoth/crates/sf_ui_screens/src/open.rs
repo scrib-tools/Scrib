@@ -75,7 +75,7 @@ screens! {
         moved laid_out::<crate::InventoryScreen>.or_else(key_pressed).or_else(resource_changed::<crate::InventoryGridStyle>);
     Container: crate::ContainerScreen [crate::container::ContainerParts],
         told crate::container::glides,
-        moved laid_out::<crate::ContainerScreen>.or_else(resource_changed::<crate::InventoryGridStyle>).or_else(crate::container::screen_resized);
+        moved laid_out::<crate::ContainerScreen>.or_else(key_pressed).or_else(resource_changed::<crate::InventoryGridStyle>).or_else(crate::container::screen_resized);
     Trade: crate::TradeScreen [crate::trade::TradeParts], told crate::trade::closes, moved laid_out::<crate::TradeScreen>;
     ServiceList: crate::ServiceListScreen [crate::service_list::ServiceListParts], told crate::service_list::closes;
     Keybinds: crate::KeybindsScreen [crate::keybinds::KeybindsParts], moved resource_changed::<sf_ui_bevy::UiRebinder>;

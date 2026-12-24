@@ -260,7 +260,7 @@ fn a_container_says_what_its_ring_does() {
     let screen = app.world_mut().query_filtered::<Entity, With<ContainerScreen>>().single(app.world()).unwrap();
     app.world_mut().get_mut::<ContainerScreen>(screen).unwrap().view_mut(ContainerSide::Container).set_focus(Some(ring));
     frames(&mut app);
-    let tip = |app: &App| shown(app, app.world().get::<ContainerParts>(screen).unwrap().tooltip());
+    let tip = |app: &App| shown(app, app.world().get::<ContainerParts>(screen).unwrap().detail()[4]);
     let on = tip(&app);
     assert!(on.contains("Cast when used, charge 50 / 50\n") && on.contains("7 points") && !on.contains("nothing yet"), "{on}");
     switch(&mut app, [false, true, true]);

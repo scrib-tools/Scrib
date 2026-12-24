@@ -30,7 +30,7 @@ pub(crate) const COUNT: f32 = 1.6;
 // tunables: const (fallback look, as above)
 pub(crate) const SMALL: f32 = 1.9;
 // tunables: const (fallback look, as above)
-const NAME: f32 = 3.2;
+pub(crate) const NAME: f32 = 3.2;
 // tunables: const (fallback look, as above)
 const NUMBER: f32 = 6.4;
 
@@ -112,6 +112,8 @@ pub(crate) struct Detail {
     pub(crate) picture: Entity,
     pub(crate) name: Entity,
     pub(crate) number: Entity,
+    /// The row of the number, the arrow and the difference.
+    numbers: Entity,
     arrow: Entity,
     pub(crate) delta: Entity,
     pub(crate) line: Entity,
@@ -126,8 +128,8 @@ pub(crate) struct Detail {
 #[derive(Debug)]
 pub(crate) struct Hint {
     pub(crate) root: Entity,
-    glyph: Entity,
-    word: Entity,
+    pub(crate) glyph: Entity,
+    pub(crate) word: Entity,
 }
 
 /// What the Carry view shows, as entities (tests, a game's own decoration).
@@ -177,7 +179,7 @@ pub(crate) fn text(commands: &mut Commands, parent: Entity, name: &'static str, 
     commands.spawn((part(name), Text::new(""), font(size), TextColor(color), Pickable::IGNORE, ChildOf(parent))).id()
 }
 
-fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) -> Entity {
+pub(crate) fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) -> Entity {
     commands.spawn((part(name), Node { align_items: AlignItems::Center, ..node }, ChildOf(parent))).id()
 }
 
@@ -411,7 +413,7 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
     let delta = text(commands, numbers, "sf-carry-delta", NAME, colors.text);
     let line = text(commands, root, "sf-carry-line", SMALL, colors.text);
     let facts = text(commands, root, "sf-carry-facts", SMALL, colors.text);
-    Detail { root, stage, picture, name, number, arrow, delta, line, facts, seen: None, shown: None }
+    Detail { root, stage, picture, name, number, numbers, arrow, delta, line, facts, seen: None, shown: None }
 }
 
 /// The detail panel as the Wear view has it: the picture smaller and the panel only as tall as its content, so that the
@@ -420,6 +422,14 @@ pub(crate) fn compact_detail(commands: &mut Commands, detail: &Detail, stage: f3
     commands.entity(detail.root).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_shrink, n.flex_basis) = (0.0, 0.0, Val::Auto));
     commands.entity(detail.stage).entry::<Node>().and_modify(move |mut n| n.height = Val::Vh(stage));
     commands.entity(detail.picture).entry::<Node>().and_modify(move |mut n| (n.width, n.height) = (Val::Vh(picture), Val::Vh(picture)));
+}
+
+/// The detail panel as the container screen has it: room for a name of two lines and for the number of an item that has
+/// none, so that what stands below keeps its place from item to item.
+pub(crate) fn steady_detail(commands: &mut Commands, detail: &Detail) {
+    // A line of text is 1.2 times its size (Bevy's default line height).
+    commands.entity(detail.name).entry::<Node>().and_modify(|mut n| n.min_height = Val::Vh(NAME * 2.4));
+    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| n.min_height = Val::Vh(NUMBER * 1.2));
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
