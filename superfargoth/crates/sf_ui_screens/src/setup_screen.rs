@@ -1,7 +1,7 @@
 //! The setup screen: what has to be there before the game can start (`sf_ui::setup`), over the whole window. It knows no
 //! rules: a driver (`setup_run.rs`, or a host's own) fills [`SetupScreenModel`] and answers each [`SetupScreenEvent`].
 //!
-//! - **Folder:** a field to type or paste into, the folders of one folder to walk through, "Take this folder" for what the
+//! - **Folder:** a field to type or paste into, the folders of one folder to walk through, "Use this folder" for what the
 //!   field says. A folder dropped on the window counts as one taken, here and while the work waits for its start.
 //! - **Work:** one bar over everything, the stage and the time left in words, "Stop".
 //! - **Up and down** move over the field, the list and the buttons (clamped), and scroll the text where nothing is left to

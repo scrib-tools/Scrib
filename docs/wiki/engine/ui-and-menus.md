@@ -354,6 +354,7 @@ fingerprint away; the bake then makes what is gone. What cannot be read stays an
 **Leave for later:** `SetupRun::leave` / `take_back` for a part with `can_wait`, until its work begins (`PartNow::can_leave`); kept in `SetupChoices::parts` (`PartKept::left`), a wrong entry is told and ignored.
 The verb asks `Progress::wants(work)` right before each work and answers `SetupCheck::DoneButLeft` once it went without some; a stage's `holds` says what each costs the bar. The bake: `Telling::unless_left`,
 then `sf_bake` `Store::save_without`: old products of the left steps (`mw_bake::early::steps_of`) stay listed, a mark only `Store::ended_without` knows stands in place of the fingerprint, no finish is stamped.
+Leaving a part after a stop calls the rest ready only where the verb itself said that the work ended (`SetupRun::ended`).
 **The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`): `StartPage` is a view over `StartPageModel`
 (title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
 else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
@@ -364,7 +365,7 @@ To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host wit
 it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder and "Add mods" open the `SetupScreen` folder page as screen `setup` over it. "Save and play" checks,
 prepares what that finds, then plays. `start_mod_host.rs`: the host gives the mods folder, the profiles folder, its own mods (`fixed`), a `read` (run on a thread) and maybe a way to open a folder; the folder is watched
 (`ui.setup.mods_settle_s`). Save reads the profile anew, changes only `enabled` and `known`, writes whole or not at all; one that does not read is told and left alone. "Prepare again" for one part is
-offered only with `StartPageModel::part_by_part`, which the driver leaves off.
+offered where the verb looks over (`SetupRun::part_by_part`), never while something runs.
 **The game's start page**: off as shipped. A start without a command opens it with `ui.setup.start_page = true` in `<user data>/tunables.toml`, or once with `--setup page`; a start with a command never does
 (`apps/bevyrrowind/src/main.rs` `start_page`, `Setup::opens_page` and `start_page_on` in `mw_boot_bevy/src/first_start.rs`: the base records' value, then the player's file, before there is an app). `setup_app.rs` `add_page` is
 the app: `StartRunPlugin`, the screen record `start`, the player's tunables, and the mods of the selected profile (`mod_host`; the builtin mod, the install's data and weather and `morrowind.esm` are fixed). Play starts the

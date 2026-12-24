@@ -76,7 +76,7 @@ fn a_first_start_shows_its_words_and_one_press_prepares_and_ends_in_the_game() {
     let (mut app, ended) = app(machine.start("game"));
     until(&mut app, |page| matches!(page, SetupPage::Ready { .. }));
     let text = said(&mut app);
-    for word in ["Before the first game", "Prepare", "Quit", "Another folder", &machine.at("game").display().to_string()] {
+    for word in ["First start", "Prepare", "Quit", "Another folder", &machine.at("game").display().to_string()] {
         assert!(text.contains(word), "no `{word}` in:\n{text}");
     }
     assert_eq!(ended.get(), None);
@@ -96,7 +96,7 @@ fn a_copy_without_its_archives_reads_why_it_may_lack_something_and_one_press_goe
     let (mut app, ended) = app(machine.start("half"));
     until(&mut app, |page| matches!(page, SetupPage::Ready { .. }));
     let text = said(&mut app);
-    for word in ["This copy seems incomplete. Not in it: Data Files/Morrowind.bsa. You can go on", "Prepare", "Another folder"] {
+    for word in ["Not in this copy: Data Files/Morrowind.bsa. You can go on", "Prepare", "Another folder"] {
         assert!(text.contains(word), "no `{word}` in:\n{text}");
     }
     press(&mut app, KeyCode::Enter, Key::Enter);
@@ -114,7 +114,7 @@ fn a_start_without_a_copy_says_where_it_looked_in_the_games_look() {
     let (mut app, ended) = app(machine.start("nowhere"));
     until(&mut app, |page| matches!(page, SetupPage::Folder(page) if !page.reading));
     let text = said(&mut app);
-    for word in ["Morrowind", "It was not found", &format!("Steam: {}", machine.at("nowhere").display()), "Take this folder"] {
+    for word in ["Morrowind", "Not found", &format!("Steam: {}", machine.at("nowhere").display()), "Use this folder"] {
         assert!(text.contains(word), "no `{word}` in:\n{text}");
     }
     // The game's own look, not the framework's.
@@ -209,7 +209,7 @@ fn the_start_page_is_there_before_the_content_is_read_and_goes_through_prepare_t
     assert_eq!(first.parts.len(), crate::first_start::tests::shipped_parts().len());
     let text = said(&mut app);
     // The two mods lie in the folder and no profile names them yet.
-    assert!(text.contains("Prepare") && text.contains("Changes to the mods are not saved"), "{text}");
+    assert!(text.contains("Prepare") && text.contains("Unsaved changes"), "{text}");
     press(&mut app, KeyCode::Enter, Key::Enter);
     page_until(&mut app, |m| m.play && m.run.is_none() && !m.busy);
     assert_eq!(ended.get(), None, "the player starts it");
@@ -243,7 +243,7 @@ fn a_start_page_without_the_game_asks_for_its_folder_over_the_page() {
         app.update();
     }
     page_until(&mut app, |m| m.trouble.is_some());
-    assert!(model(&mut app).trouble.unwrap().contains("the folder of Morrowind is not known yet"));
+    assert!(model(&mut app).trouble.unwrap().contains("choose the Morrowind folder first"));
     let screen = app.world_mut().query_filtered::<Entity, With<SetupScreen>>().single(app.world()).unwrap();
     app.world_mut().write_message(sf_ui_screens::SetupScreenEvent { screen, intent: sf_ui_screens::SetupIntent::Take(machine.at("game")) });
     page_until(&mut app, |m| !m.busy && !m.mods.locked && m.trouble.is_none());

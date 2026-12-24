@@ -144,7 +144,7 @@ fn enter_plays_when_everything_is_ready() {
 #[test]
 fn prepare_stands_in_the_place_of_play_until_the_game_can_start() {
     let (mut ui, root) = open(harbour(false, vec![part("knots", PartState::Missing), part("lamps", PartState::Missing)]));
-    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nHas to be prepared once before the first game\nPrepare\nMods\nDetails\nQuit");
+    assert_eq!(said(&mut ui, root), "Harbour\n0.4.2\nNeeds to be prepared once\nPrepare\nMods\nDetails\nQuit");
     enter(&mut ui);
     assert_eq!(asked(&mut ui), [StartIntent::Prepare]);
 
@@ -273,17 +273,17 @@ fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
     click(&mut ui, root, &StartAct::Mods);
     focused(&ui, root, &StartAct::Back);
-    let wrong = ["Net 0", "New", "On", "Up", "Down", "Details", "Needs: Rope, Tar", "Does not run with: Old net", "net.toml cannot be read"];
+    let wrong = ["Net 0", "New", "On", "Up", "Down", "Details", "Needs: Rope, Tar", "Conflicts with: Old net", "net.toml cannot be read"];
     assert_eq!(row(&mut ui, root, "net0"), wrong);
     assert_eq!(row(&mut ui, root, "net1"), ["Net 1", "Not in the folder", "Off", "Up", "Down", "Details"], "off, so what it lacks harms nothing");
     let about = StartAct::About("net2".into());
     click(&mut ui, root, &about);
-    let details = ["Net 2", "On", "Up", "Down", "Details", "Version 1.0", "A finer net.", "Files: 7", "Some of its files are replaced by: Net 1"];
+    let details = ["Net 2", "On", "Up", "Down", "Details", "Version 1.0", "A finer net.", "Files: 7", "Some files replaced by: Net 1"];
     assert_eq!(row(&mut ui, root, "net2"), details);
     enter(&mut ui);
     assert_eq!(row(&mut ui, root, "net2").len(), 5, "closed again");
     let all = said(&mut ui, root);
-    assert!(all.starts_with("Mods\nA mod lower in the list wins a file two mods have.\nBack\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
+    assert!(all.starts_with("Mods\nIf two mods have the same file, the lower one wins.\nBack\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
     assert!(all.ends_with("Reload\nUndo changes\nSave\nSave and play"), "{all}");
     assert_eq!(asked(&mut ui), [], "the page changed nothing and asked for nothing");
 }
@@ -335,7 +335,7 @@ fn the_mods_are_switched_saved_and_undone_by_the_host() {
         (m.mods.changed, m.mods.prepare) = (true, true);
     });
     focused(&ui, root, &switch);
-    assert!(said(&mut ui, root).contains("The game has to be prepared again for these mods"));
+    assert!(said(&mut ui, root).contains("The game has to be prepared for these mods"));
     for act in [switch, StartAct::Undo, StartAct::Save, StartAct::SaveAndPlay, StartAct::Reload, StartAct::AddMods, StartAct::OpenFolder] {
         click(&mut ui, root, &act);
     }
@@ -344,7 +344,7 @@ fn the_mods_are_switched_saved_and_undone_by_the_host() {
     assert_eq!(asked(&mut ui), [vec![on], rest.into()].concat());
     ui.tap(GamepadButton::East);
     focused(&ui, root, &StartAct::Mods);
-    assert!(said(&mut ui, root).contains("Changes to the mods are not saved"));
+    assert!(said(&mut ui, root).contains("Unsaved changes"));
 
     // The work under way was begun with the mods as they are.
     click(&mut ui, root, &StartAct::Mods);
