@@ -15,6 +15,9 @@ look-pitch steering at the surface, the Athletics speed formula, instant breath 
 
 ## Today (from code, 2026-11-27)
 
+- **Since 2026-12-24 the swim and breath systems are `sf_swim_bevy`** (`SwimPlugin<W: SwimWater>`, `BreathPlugin<W>`, `SwimEffects`,
+  `SheetElsewhere`, `Drowns`, `Drowning`); the game's `mw_environment_bevy/src/{swim,breath}.rs` only hand in its water, effects,
+  sheets, who drowns and settings. Line numbers below are from before.
 - Rule `sf_water/src/swim.rs` (`medium`, `:119`) and game systems `mw_environment_bevy/src/swim.rs` (`swim` `:100` for
   `Mover`s, `swim_bodies` `:122` for `ActionBody`s, the player's): `Ground` <-> `Swim { surface }`, `loco.current`.
   `surface` is the water height **above the feet** at the step's start (`sf_controller/src/mover.rs:224-228`).
@@ -145,7 +148,14 @@ pub fn step(b: &mut Breath, input: BreathInput, p: &BreathParams, dt: f32) -> f3
   classic rule). No damage.
 - `hold_s` changed live (a mod layer): `left_s` is clamped to it.
 
-Game system `mw_environment_bevy/src/breath.rs` (`FixedUpdate`, after `swim`/`swim_bodies`): every non-flying
+*The sample (`sf_sample/src/pool.rs`) is the second game on it:* its health is `Combatant`'s, so it reads `Drowning` itself.
+
+*As built since 2026-12-24:* the system is `sf_swim_bevy/src/breath.rs`. Who drowns is the host's marker `Drowns` on the body or a
+child; harm is a message `Drowning { body, damage }`, which `harm` turns into the `StatCommand` below for a body with a sheet, and which a
+game without sheets reads itself. A marked body holds a `Breath` with or without a sheet. One marked `Sinks` never swims (`sf_water::swim::sunk`:
+a wader at any depth), so one that stands under water drowns there instead of floating up. The rest as designed:
+
+Game system (`FixedUpdate`, after `swim`/`swim_bodies`): every non-flying
 `ActionBody` or `Mover` with `Stats` **that is the player or an NPC** gets a `Breath` component the first tick it is
 submerged (removed when full and dry, so the query stays small). **Creatures never drown** (OpenMW calls
 `updateDrowning` only for `isNpc()` actors, `actors.cpp:1663-1667`; the player is an NPC there); SW-8 tells them apart

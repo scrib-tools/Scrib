@@ -8,12 +8,25 @@ Swimming (FL-5c) and floating bodies (buoyancy BY-6) on the water's CPU twin. Ov
 for that step (`superfargoth/crates/sf_water/src/query.rs`, `DueWaves`). Where the shore field has faded the swell to nothing (on land)
 neither the twin nor the shore waves are asked, so a crowd in a town costs no waves. `WorldspaceWater::wave_steps` counts them.
 
-**What people on land cost:** `swim` leaves the bodies that touch water in `InWater` (`mw_environment_bevy/src/swim.rs`); the breath rule
-runs only while somebody is in it or holds a `Breath` (`breath.rs`, `anybody_in_water`). No sheet is looked up for Water Walking or Swift Swim while none anywhere has one running (`swim.rs`, `BodyEffects`).
+**What people on land cost:** `swim` leaves the bodies that touch water in `InWater` (`sf_swim_bevy/src/swim.rs`); the breath rule
+runs only while somebody is in it or holds a `Breath` (`sf_swim_bevy/src/breath.rs`, `anybody_in_water`), the harm only when
+somebody drowns (`harm`). No sheet is looked up for Water Walking or Swift Swim while none anywhere has one running (`swim.rs`, `BodyEffects`).
 
 ## How it works
 
-**Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
+**Whose it is (2026-12-24):** the swim and breath systems are the engine's, `sf_swim_bevy::{SwimPlugin<W>, BreathPlugin<W>}`, each works alone.
+A game hands in: its water (`SwimWater`: the query, and which worldspace; none is dry), its step ordered before `SwimSystems::Swim`;
+the effect keys that change swimming or breathe water (`SwimEffects`, none by default: then no sheet is read); `SheetElsewhere(entity)` on a body whose
+sheet is neither on it nor on a child; `Sinks` on a body that never swims (everybody swims by default): it stands, walks and falls under water
+as on land, slowed and carried as a wader (`sf_water::swim::sunk`), and is still in `InWater`, so it can drown; `Drowns` on who needs air, the body or a child of it (nobody by default). The harm is a message,
+`Drowning { body, damage }`, a tick: `harm` takes it off the sheet's health role before `StatSystems::Apply`; a game that keeps health elsewhere
+reads the message. A second user is the sample, `sf_sample/src/pool.rs`: a level's `water` line, `sample.swimmer` records
+(who `drowns`, who `sinks`), health without a sheet, no systems at all on a dry level (`cargo run -p sf_sample pool`; tests `tests/it/pool.rs`).
+Morrowind's side is `mw_environment_bevy/src/breath.rs` (three observers mark the player's body and `NPC_` records, and unmark
+other kinds; the breath settings) and `swim.rs`: `Water` with the exterior to fall back on,
+`SwiftSwim`, `WaterWalking` and `WaterBreathing`, the player's link to the `PlayerCharacter` (two observers), `fSwimHeightScale`.
+
+**Swimming (FL-5c, 2026-11-26):** `sf_swim_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every
 `sf_action_bevy::ActionBody` not in `Fly` (the player; system `swim_bodies`, before `ActionSystems::Move`, logs
 `swim: body ... starts / stops swimming` only on entering or leaving the water, `swim.rs` `transition`) asks `WaterQuery::immersion` for its capsule in the active
@@ -27,8 +40,8 @@ the drift and the intent stays relative to the water. Wading (WD-1, swimming.md 
 flying), and the mover keeps `1 - water_drag` of a walker's intended horizontal speed (`mover.rs`, after
 `motion.goals`; not on a water floor, not swimming or traversing; the current and root-motion windows unscaled). One rule for every body in the query: sea, flooded interiors (IP-1, IP-2), lab levels with `water` (WL-1, as a flooded interior), guide lakes
 and rivers. Morrowind's `fSwimHeightScale` (0.9) sets `swim.enter_fraction` at the `Mod` layer at start (`water.rs`
-`WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
-below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`mw_environment_bevy/src/swim.rs` `swim` and `swim_bodies`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`
+`WaterInputs::build`, `swim.rs` `add`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
+below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`sf_swim_bevy/src/swim.rs` `swim` and `swim_bodies`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`
 movers (pure-swimmer creature scaffold, noclip) are skipped. Water Walking (WW-1, WW-2): a non-flying body with a running
 `WaterWalking` effect gets `Locomotion::water_floor` (`sf_water::swim::walk_floor`, none deeper than `(enter_fraction + 1)` x
 its height) each tick in `swim`/`swim_bodies`; the mover stands it on the surface as one more ground hit and lifts a swimmer
@@ -45,10 +58,10 @@ Ctrl dives only while held, and the toggle returns on land once the key is up. T
 Jump (or Up) with forward at a quay whose lip is 0.72-1.25 capsule heights over the swimmer's feet (just under the
 waterline to ~0.9 m above it) starts `traverse.swim.climb_out` (`superfargoth/base/framework/rules/traversal.ron`, SW-10): the high
 mantle's clip warped onto the top; the water rule turns the body to `Ground` as the warp lifts it out.
-Breath (`sf_water/src/breath.rs` rule, SW-7; `mw_environment_bevy/src/breath.rs` system, SW-8): a submerged player or
-NPC body (never a creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
+Breath (`sf_water/src/breath.rs` rule, SW-7; `sf_swim_bevy/src/breath.rs` system, SW-8): a submerged body that `Drowns` (the player and NPCs, never a
+creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
 (a `StatCommand` before `StatSystems::Apply`), refills over `swim.breath.refill_s` out of the water; a `Breath`
-component (`mw_game_core/src/breath.rs`, seconds left + hold) exists only while submerged or refilling, and the HUD
+component (`sf_swim_bevy::breath`, seconds left + hold) exists only while submerged or refilling, and the HUD
 (`mw_player_bevy/src/hud.rs`, SW-9) shows a `breath` bar after the vitals while it holds less than a full breath; `fHoldBreathTime`, `fSuffocationDamage`, `fSwimHeightScale` set
 the Mod layer. Water breathing is the running `WaterBreathing` magnitude on the sheet (a magnitude stat in `mw_effects`
 since EF-W). Not built: strokes (ROADMAP 3.6); the bar is teal, OpenMW's drowning colour (owner check WA-18, `scene wa-seyda-swim`). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed

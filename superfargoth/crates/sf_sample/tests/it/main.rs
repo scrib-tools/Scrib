@@ -18,6 +18,7 @@ mod menu;
 mod options;
 mod pause;
 mod playtest;
+mod pool;
 mod save;
 mod search;
 mod start;

@@ -15,7 +15,7 @@ use crate::{Feel, Player};
 
 pub(crate) const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
-const BUTTONS: [&str; 14] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, SECOND, ITEMS, ATTACK, QUICKSAVE, QUICKLOAD];
+const BUTTONS: [&str; 15] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "dive", "sprint", "walk", USE, SECOND, ITEMS, ATTACK, QUICKSAVE, QUICKLOAD];
 const STICKS: [&str; 2] = ["move", "look"];
 
 /// The action that uses the focused object.
@@ -87,6 +87,8 @@ pub(crate) fn spawn(commands: &mut Commands, keymap: &Keymap, body: Entity) {
     spawn_player_controls(commands, keymap, body, &moves, |tag| {
         let name = match tag {
             PlayerAction::Button(ActionClass::Jump) => "jump",
+            // In water down; on land it sneaks.
+            PlayerAction::Button(ActionClass::Sneak) => "dive",
             PlayerAction::Button(ActionClass::Sprint) => "sprint",
             PlayerAction::Button(ActionClass::Interact) => USE,
             PlayerAction::Button(ActionClass::Light) => ATTACK,

@@ -31,8 +31,10 @@ pub const PUT_HEIGHT: Def<f32> = tunable!("sample.items.put_height_m" = 0.9, 0.2
 pub const PUT_GAP: Def<f32> = tunable!("sample.items.put_gap_m" = 0.2, 0.0..2.0, Unit::Meters, Net::Gameplay, "Room between the character and an item it puts down");
 pub const PUT_DEPTH: Def<f32> = tunable!("sample.items.put_depth_m" = 1.0, 0.0..10.0, Unit::Meters, Net::Gameplay, "How far below the feet an item can be put down");
 
+pub const WATER_OPACITY: Def<f32> = tunable!("sample.water.opacity" = 0.45, 0.0..1.0, Unit::Ratio, Net::Presentation, "How much of what is under the water's surface it hides");
+
 /// Every tunable of the sample, for a game's catalog and the tests.
-pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS, &PUT_HEIGHT, &PUT_GAP, &PUT_DEPTH];
+pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS, &PUT_HEIGHT, &PUT_GAP, &PUT_DEPTH, &WATER_OPACITY];
 
 /// The live values.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -90,6 +92,8 @@ impl Feel {
         }
         (c.height, c.radius, c.gravity, c.jump_height) = (self.height, self.radius, self.gravity, self.jump_height);
         (m.height, m.radius, m.gravity) = (self.height, self.radius, self.gravity);
+        // It floats with the same share of itself out of the water, whatever its size.
+        m.swim_depth *= self.height / MoverParams::default().height;
         (c.arrival, c.halflife_velocity) = (m.arrival, m.springs.halflife_velocity);
         (c, m)
     }

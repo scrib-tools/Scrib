@@ -13,7 +13,7 @@
 //!   in the theme sheet. Labels are localized (`hud-bar-<id>`), hidden by the Morrowind theme as
 //!   vanilla draws none.
 //! - **Breath**: a fourth bar, `breath`, while the player's body holds less than a full breath
-//!   ([`Breath`], written by `mw_environment_bevy::breath`; swimming.md SW-9; GTA, Cyberpunk and
+//!   ([`Breath`], written by `sf_swim_bevy::breath`; swimming.md SW-9; GTA, Cyberpunk and
 //!   Skyrim show it only then). Fill = the share left, in whole percent (the HUD resyncs per step).
 //! - **Compass**: the camera's heading (`heading_label`) in the `hud.compass` slot, bottom right
 //!   where vanilla draws its minimap. Scaffold until the local map lands.
@@ -39,7 +39,7 @@ use bevy_math::Vec3;
 use bevy_camera::visibility::Visibility;
 use bevy_transform::prelude::*;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use mw_game_core::breath::Breath;
+use sf_swim_bevy::breath::Breath;
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use sf_camera::{AimStage, ViewChoice};
 use sf_camera_bevy::PlayerCamera;

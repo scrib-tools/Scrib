@@ -1,0 +1,17 @@
+// Who is what in water (a level's `water`, as in levels/pool.ron), and the creatures that stand in the pool there. A `sample.swimmer` has the id
+// of a creature or `sample/player`: `drowns`: it needs air; `sinks`: it never swims and stands on the ground under the water. Who has
+// no such record swims and needs no air. The swimming itself: `swim.*` and `move.swim.*` below or in tunables.ron (names:
+// superfargoth/crates/sf_water/src/swim.rs and breath.rs).
+[
+  define(kind: "sample.swimmer", id: "sample/player", value: (drowns: true)),
+  define(kind: "sample.swimmer", id: "sample/digger", value: (drowns: true, sinks: true)),
+  define(kind: "sample.swimmer", id: "sample/crab", value: (sinks: true)),
+  define(kind: "sample.creature", id: "sample/digger", value: (
+    height: 1.6, radius: 0.35, material: Orange, fight: (moveset: "post", health: 60.0, stamina: 100.0, attack: 0.0),
+  )),
+  define(kind: "sample.creature", id: "sample/crab", value: (
+    height: 0.8, radius: 0.35, material: Yellow, fight: (moveset: "post", health: 30.0, stamina: 100.0, attack: 0.0),
+  )),
+  define(kind: "sf.tunable", id: "swim.breath.hold_s", value: (value: "15", source: "guess: long enough to look round on the bottom")),
+  define(kind: "sf.tunable", id: "swim.breath.damage_per_s", value: (value: "10", source: "guess: ten seconds from full health")),
+]

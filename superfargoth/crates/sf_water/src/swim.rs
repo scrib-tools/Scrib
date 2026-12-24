@@ -180,6 +180,22 @@ impl Medium {
 /// `enter_fraction`, a swimmer stops below `exit_fraction`.
 #[must_use]
 pub fn medium(immersion: &Immersion, swimming: bool, params: &SwimParams) -> Medium {
+    let threshold = if swimming {
+        params.exit_fraction.min(params.enter_fraction)
+    } else {
+        params.enter_fraction
+    };
+    carried(immersion, immersion.fraction >= threshold, params)
+}
+
+/// The rule for a body that sinks: however deep, it wades.
+#[must_use]
+pub fn sunk(immersion: &Immersion, params: &SwimParams) -> Medium {
+    carried(immersion, false, params)
+}
+
+/// What the water does to a capsule in it that swims, or wades.
+fn carried(immersion: &Immersion, swim: bool, params: &SwimParams) -> Medium {
     let Some(sample) = immersion.sample.as_ref() else {
         return Medium::DRY;
     };
@@ -187,13 +203,6 @@ pub fn medium(immersion: &Immersion, swimming: bool, params: &SwimParams) -> Med
         return Medium::DRY;
     }
     let fraction = immersion.fraction;
-    let threshold = if swimming {
-        params.exit_fraction.min(params.enter_fraction)
-    } else {
-        params.enter_fraction
-    };
-    let swim = fraction >= threshold;
-
     let mut gain = params.current_gain;
     if !swim {
         gain *= params.wade_gain * fraction;

@@ -5675,6 +5675,7 @@ dependencies = [
  "sf_records",
  "sf_sky_bevy",
  "sf_stats_bevy",
+ "sf_swim_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
@@ -6122,6 +6123,7 @@ dependencies = [
  "sf_script",
  "sf_script_bevy",
  "sf_stats_bevy",
+ "sf_swim_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_ui_screens",
@@ -10071,6 +10073,7 @@ dependencies = [
  "sf_combat",
  "sf_combat_bevy",
  "sf_controller",
+ "sf_controller_bevy",
  "sf_coords",
  "sf_death_bevy",
  "sf_diag",
@@ -10093,6 +10096,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_script_bevy",
  "sf_sky_bevy",
+ "sf_swim_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_ui",
@@ -10100,6 +10104,7 @@ dependencies = [
  "sf_ui_css",
  "sf_ui_screens",
  "sf_vfs",
+ "sf_water",
  "sf_world",
  "sf_world_bevy",
  "tempfile",
@@ -10528,6 +10533,28 @@ dependencies = [
  "sf_weather_bevy",
  "sf_wind_bevy",
  "wesl",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_swim_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_time",
+ "glam 0.33.12",
+ "sf_action_bevy",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_effects_bevy",
+ "sf_records",
+ "sf_stats_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 

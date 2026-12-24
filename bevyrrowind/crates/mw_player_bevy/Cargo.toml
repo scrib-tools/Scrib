@@ -88,6 +88,8 @@ sf_screen_edges_bevy.workspace = true
 sf_script.workspace = true
 sf_script_bevy.workspace = true
 sf_stats_bevy.workspace = true
+# `Breath`, which the HUD shows.
+sf_swim_bevy.workspace = true
 sf_ui.workspace = true
 # The views' own render layers (`fp_arms.rs`).
 sf_view_bevy.workspace = true

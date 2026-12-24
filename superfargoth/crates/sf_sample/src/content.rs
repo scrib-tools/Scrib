@@ -23,6 +23,7 @@ use crate::foreign::leave_out;
 use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
 use crate::people::{PERSON_KIND, Person};
+use crate::pool::{SWIMMER_KIND, Swimmer};
 use crate::search::{CONTAINER_KIND, Container};
 
 /// The sample's own folder: `base/sample` beside the exe, else this crate's `base/`.
@@ -90,6 +91,7 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
+        db.register_serde::<Swimmer>(SWIMMER_KIND).expect("no other adapter registers the swimmer kind");
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
         sf_rpg::loot::register_kinds(db).expect("no other adapter registers the loot lists");
         db.register_serde::<PlayerFight>(PLAYER_KIND).expect("no other adapter registers the player kind");

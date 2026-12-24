@@ -22,7 +22,7 @@ use sf_tunables_bevy::TunablesPlugin;
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-use super::{WaterWalkEffect, add};
+use super::{add, water_walking};
 use crate::water::Water;
 
 const HZ: f64 = 60.0;
@@ -95,7 +95,7 @@ fn inflict(app: &mut App, entry: EffectEntry, class: SourceClass) {
 /// Water Walking for `duration` s, no magnitude (the no-magnitude effect: the rule reads that it
 /// runs, not a sum).
 fn cast(app: &mut App, duration: f32) {
-    let effect = WaterWalkEffect::default().0;
+    let effect = water_walking();
     inflict(app, EffectEntry { effect, arg: None, range: Range::OnSelf, area: 0.0, duration, magnitude: (0.0, 0.0) }, SourceClass::Consumable);
 }
 
@@ -104,7 +104,7 @@ fn mover(app: &App, e: Entity) -> &Mover {
 }
 
 fn runs(app: &App, e: Entity) -> bool {
-    let key = WaterWalkEffect::default().0;
+    let key = water_walking();
     app.world().get::<Effects>(e).expect("effects").active.sources().iter().flat_map(|s| &s.effects).any(|a| a.effect == key)
 }
 
@@ -262,7 +262,7 @@ fn installed() -> Option<(Vec<tes3::esp::MagicEffect>, Vec<tes3::esp::Alchemy>)>
 fn water_walking_is_reachable() {
     let Some((mgefs, potions)) = installed() else { return };
     let fx = mw_effects::MwEffects::from_records(&mgefs);
-    let key = WaterWalkEffect::default().0;
+    let key = water_walking();
     let carrying: Vec<(String, EffectEntry, SourceClass)> = potions
         .iter()
         .filter_map(|p| {

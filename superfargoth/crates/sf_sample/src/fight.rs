@@ -28,19 +28,20 @@ use sf_level::Material;
 use sf_interaction_bevy::InteractionUser;
 use sf_physics_bevy::{CharacterCapsule, Physics};
 use sf_records::{RecordDb, RecordId};
+use sf_swim_bevy::breath::Breath;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::items::{self, Held};
 use crate::search::Search;
-use crate::{ActiveLevel, Feel, Player, foes};
+use crate::{ActiveLevel, Feel, Player, foes, pool};
 
 /// The record kind of a creature.
 pub const CREATURE_KIND: &str = "sample.creature";
 /// The record kind of how the player fights.
 pub const PLAYER_KIND: &str = "sample.player";
 /// The player's own record.
-const PLAYER: &str = "sample/player"; // content: code (the one record of its kind this module reads)
+pub(crate) const PLAYER: &str = "sample/player"; // content: code (the one record of its kind this module reads)
 /// The character id of the level's first `placed` line; the player's is below it.
 const FIRST: u64 = 2;
 
@@ -350,13 +351,13 @@ fn let_go(mut players: Query<(&mut Combatant, &ActionCharacter), With<Player>>) 
     }
 }
 
-/// The player's health on the engine's HUD.
-fn show_health(players: Query<&Combatant, With<Player>>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
+/// The player's health on the engine's HUD, and their breath under water.
+fn show_health(players: Query<(&Combatant, Option<&Breath>), With<Player>>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
     let bar = |c: &Combatant| {
         let Pool { cur, max } = c.fighter.vitals.health;
         HudBar { id: "health".into(), label: strings.0.text("hud-health").unwrap_or_default(), current: cur, max }
     };
-    let bars: Vec<_> = players.iter().map(bar).collect();
+    let bars: Vec<_> = players.iter().flat_map(|(c, breath)| std::iter::once(bar(c)).chain(pool::breath_bar(breath, &strings))).collect();
     if hud.bars != bars {
         hud.bars = bars;
     }
