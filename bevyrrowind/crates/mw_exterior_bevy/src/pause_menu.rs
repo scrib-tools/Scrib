@@ -146,8 +146,8 @@ fn keep_hud(mut stack: ResMut<ScreenStackRes>, registry: Res<UiRegistryRes>) {
     }
 }
 
-/// The open-menu action on the HUD opens the pause menu in player mode.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// The open-menu action on the HUD opens the pause menu in player mode, never behind a loading screen (BG-536).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn open_pause_menu(
     mut commands: Commands,
     mut actions: MessageReader<UiActionEvent>,
@@ -156,9 +156,10 @@ fn open_pause_menu(
     mode: Option<Res<PlayerMode>>,
     console: Option<Res<ConsoleOpen>>,
     (level_up, front_end): (Option<Res<mw_rpg_bevy::level_up::LevelUpState>>, Option<Res<crate::main_menu::FrontEnd>>),
+    loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
 ) {
     let pressed = actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD);
-    if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() {
+    if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() || !loading.is_empty() {
         return;
     }
     // Esc that just closed the console isn't a menu press.
@@ -537,6 +538,8 @@ pub(crate) mod tests {
             .id();
         frames(&mut app, 2);
         assert!(paused(&app), "the clock waits with the player");
+        tap(&mut app, KeyCode::Escape);
+        assert!(!open(&app, PAUSE), "no menu opens unseen behind it (BG-536)");
         app.world_mut().entity_mut(screen).despawn();
         frames(&mut app, 2);
         assert!(!paused(&app), "the world starts when it is seen");
