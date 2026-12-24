@@ -1,5 +1,5 @@
 # The first fights of a new character (lane combat, `UI-PASS.md` "hits one can feel", point 3)
-State 2026-12-24, 22:50 UTC: **measured once, no number of the game changed.** The rig lacks poise (below); close that first.
+State 2026-12-24, 22:20 UTC: **measured once, no number of the game changed.** The rig lacks poise (below); close that first.
 
 **Run it:** `cargo test -p mw_player_bevy --lib how_often_each_skill_wins -- --ignored --nocapture` (under 2 minutes).
 Code: `mw_player_bevy/src/tests_first_fights.rs`; `Arm` is a row of numbers to try. The player is `sf_playtest`'s own `fight` with the files
