@@ -22,7 +22,7 @@ impl Run {
     }
 
     /// How many of each item the character has.
-    fn has(&self) -> Vec<(String, u32)> {
+    pub(super) fn has(&self) -> Vec<(String, u32)> {
         self.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().map(|s| (s.item.to_string(), s.count)).collect()
     }
 

@@ -8,10 +8,11 @@ use sf_app_bevy::bevy_state::prelude::State;
 use sf_combat_bevy::Combatant;
 use sf_interaction_bevy::{DoorRest, Doors, LightRest, Lights};
 use sf_rpg::rules::DialogueTick;
-use sf_sample::{Creature, Standing, Story};
+use sf_sample::{Creature, Searched, Standing, Story};
 use sf_save_bevy::{SaveConfig, SaveSession};
 use sf_ui_bevy::ScreenStackRes;
 use sf_ui_screens::{MainMenuScreen, PauseMenuScreen, SaveLoadScreen, SheetScreen};
+use sf_world::PlacementId;
 
 use super::death::at_the_brute;
 use super::save::{files, yard};
@@ -111,6 +112,8 @@ fn a_new_game_has_nothing_of_the_old_one_and_leaves_its_saves_alone() {
     run.tap(KeyCode::Enter);
     run.frames(60);
     let first = run.game();
+    let chances = run.app.world().resource::<Searched>().clone();
+    run.app.world_mut().resource_mut::<Searched>().done.insert(PlacementId(7));
 
     run.taps(&[KeyCode::KeyE, KeyCode::KeyI, KeyCode::Enter, KeyCode::KeyI]);
     let post = run.creature(Vec3::new(-2.5, 0.0, -1.0));
@@ -138,6 +141,8 @@ fn a_new_game_has_nothing_of_the_old_one_and_leaves_its_saves_alone() {
     let again = run.game();
     assert_ne!(first, played);
     assert_eq!(again, first);
+    let now = run.app.world().resource::<Searched>();
+    assert!(now.done.is_empty() && now.seed != chances.seed, "another game finds other things: {now:?}");
     assert_eq!(run.told(KeyCode::F5), "Saved");
     assert!(old.iter().all(|(bytes, path)| std::fs::read(path).expect("it is still there") == *bytes));
     let new = files(folder.path()).into_iter().find(|p| old.iter().all(|(_, o)| o != p)).expect("a new file");
