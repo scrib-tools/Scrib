@@ -145,7 +145,7 @@ impl Modifier for Motion {
 /// The seats' properties by number: hanabi has no arrays among them.
 fn seat_text() -> String {
     ["at", "turn"].map(|what| {
-        let cases: String = (0..SEATS).map(|i| format!("        case {i}u: {{ return properties[properties_array_index].{what}_{i}; }}\n")).collect();
+        let cases = (0..SEATS).map(|i| format!("        case {i}u: {{ return properties[properties_array_index].{what}_{i}; }}\n")).collect::<Vec<_>>().concat();
         format!("fn fx_seat_{what}(seat: u32) -> vec4<f32> {{\n    switch (seat) {{\n{cases}        default: {{ return vec4(0.0); }}\n    }}\n}}\n")
     })
     .concat()

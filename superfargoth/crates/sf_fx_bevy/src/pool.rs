@@ -500,16 +500,16 @@ pub(crate) struct Weather<'w, 's> {
     fog: Res<'w, TranslucentFog>,
 }
 
+/// What reaches particles of `def` at `place`, seen from `from`.
+pub(crate) fn light((pairs, ambient): &(Vec<(Vec3, Vec3)>, Vec3), sky_fill: f32, def: &EmitterDef, place: WorldPos, from: WorldPos) -> Vec3 {
+    let to_eye = place.delta_f32(from).normalize_or(Vec3::Y);
+    if def.light == Light::Lit { light_of(pairs, &[], *ambient, sky_fill, to_eye) } else { Vec3::ONE }
+}
+
 impl Weather<'_, '_> {
-    /// The sun, the moon and the sky, for [`Self::light`].
+    /// The sun, the moon and the sky, for [`light`].
     pub(crate) fn sky(&self, ambient: Option<&AmbientLight>) -> (Vec<(Vec3, Vec3)>, Vec3) {
         (light_pairs(self.lights.iter()), view_ambient(ambient, self.global.as_deref()))
-    }
-
-    /// What reaches particles of `def` at `place`, seen from `from`.
-    pub(crate) fn light(&self, (pairs, ambient): &(Vec<(Vec3, Vec3)>, Vec3), sky_fill: f32, def: &EmitterDef, place: WorldPos, from: WorldPos) -> Vec3 {
-        let to_eye = place.delta_f32(from).normalize_or(Vec3::Y);
-        if def.light == Light::Lit { light_of(pairs, &[], *ambient, sky_fill, to_eye) } else { Vec3::ONE }
     }
 
     /// How the air moves there, as far as they go with it.
@@ -592,14 +592,14 @@ pub(crate) fn show(
         run.remember(dt);
 
         let def = run.def();
-        let light = weather.light(&sky, settings.sky_fill, def, run.place, from);
+        let lit = light(&sky, settings.sky_fill, def, run.place, from);
         let wind = weather.wind(def, run.place);
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
             air: wind.extend(def.drag),
             fog: weather.fog.params,
-            ..run.numbers.lit(light)
+            ..run.numbers.lit(lit)
         };
         told.write(properties);
         aabb.set_if_neq(run.bounds(wind));

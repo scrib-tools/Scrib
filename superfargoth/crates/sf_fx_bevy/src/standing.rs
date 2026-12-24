@@ -23,7 +23,7 @@ use sf_world_bevy::to_grid;
 
 use crate::FxSettings;
 use crate::effects::{Numbers, SEATS, Seats, Variant};
-use crate::pool::{Around, Pool, Skin, Weather, around, eye, picture};
+use crate::pool::{Around, Pool, Skin, Weather, around, eye, light, picture};
 
 /// Farther in one frame it was put there, not moved: what it left goes with it.
 const JUMP_M: f32 = 4.0; // tunables: const (error handling: a teleport)
@@ -262,13 +262,13 @@ impl Standing {
     fn look(&mut self, entity: Entity, effect: &Arc<EffectDef>, place: Place, pool: &mut Pool, around: &Around) {
         let settings = *around.settings;
         let sat = self.on.get(&entity).and_then(|s| s.0.first()).and_then(|(id, seat)| self.groups.get(id).map(|g| (g, *seat)));
-        let Some((group, seat)) = sat.filter(|(g, _)| Arc::ptr_eq(&g.effect, effect) || g.effect == *effect) else {
+        let Some((group, own)) = sat.filter(|(g, _)| Arc::ptr_eq(&g.effect, effect) || g.effect == *effect) else {
             self.leave(entity, Leaves::Gone);
             self.join(entity, effect, place, true, pool, around);
             return;
         };
         let (at, turn) = (group.anchor.delta_f32(place.at), Vec4::from(place.turn));
-        let (was, was_turned) = (group.told.at[seat], group.told.turn[seat]);
+        let (was, was_turned) = (group.told.at[own], group.told.turn[own]);
         let way = at.distance(was.truncate());
         if way < STILL_M && (place.size - was.w).abs() < 1e-3 * was.w && turn.abs_diff_eq(was_turned, 1e-4) {
             return;
@@ -365,22 +365,21 @@ pub(crate) fn stand(
             .location(entity)
             .filter(|l| l.worldspace == eye.worldspace && shown.is_none_or(|v| v.get()) && scale.is_finite() && turn.is_finite() && scale.max_element() > 0.0)
             .map(|l| Place { at: l.pos.offset(turn * (scale * asked.offset)), turn: (turn * asked.turn).normalize(), size: scale.max_element() });
-        match effect.zip(place) {
-            Some((effect, place)) => standing.look(entity, &effect, place, pool, &around),
-            None => {
-                standing.leave(entity, Leaves::Gone);
-                standing.on.insert(entity, Sits::default());
-            }
+        if let Some((effect, place)) = effect.zip(place) {
+            standing.look(entity, &effect, place, pool, &around);
+        } else {
+            standing.leave(entity, Leaves::Gone);
+            standing.on.insert(entity, Sits::default());
         }
     }
 
     // Nobody left: gone at once, with what burnt.
     standing.groups.retain(|_, g| {
-        let stays = g.seats.iter().any(|s| matches!(s, Seat::Live { .. } | Seat::Left(_)));
-        if !stays {
+        let burns = g.seats.iter().any(|s| matches!(s, Seat::Live { .. } | Seat::Left(_)));
+        if !burns {
             g.rest(&mut commands);
         }
-        stays
+        burns
     });
     // Whoever else despawns an instance only makes it rest.
     for group in standing.groups.values_mut().filter(|g| g.entity.is_some_and(|e| !instances.contains(e))) {
@@ -456,9 +455,8 @@ pub(crate) fn stand(
                 *seat = match *seat {
                     Seat::Live { .. } => Seat::Live { fresh: false },
                     Seat::Left(s) if s > 0.0 => Seat::Left(s - time.delta_secs()),
-                    Seat::Left(_) => Seat::Free,
                     Seat::Empty(n) if n < EMPTY_FRAMES => Seat::Empty(n + 1),
-                    Seat::Empty(_) | Seat::Free => Seat::Free,
+                    Seat::Left(_) | Seat::Empty(_) | Seat::Free => Seat::Free,
                 };
             }
         }
@@ -466,7 +464,7 @@ pub(crate) fn stand(
             warm.0 = told.warm;
             wrote = true;
         }
-        let rate = stream_rate(group.def()) * settings.amount.max(0.0) * told.live.count_ones() as f32;
+        let rate = stream_rate(group.def()) * settings.amount.max(0.0) * f32::from(u8::try_from(told.live.count_ones()).unwrap_or(u8::MAX));
         if (rate - group.rate).abs() > 0.0 {
             *spawner = EffectSpawner::new(&stream(rate));
             group.rate = rate;
@@ -484,8 +482,8 @@ pub(crate) fn stand(
             commands.entity(entity).insert(stands);
             wrote = true;
         }
-        let light = weather.light(&sky, settings.sky_fill, group.def(), middle, eye.pos);
-        let numbers = Numbers { place: group.middle, air: wind.extend(group.def().drag), fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(light) };
+        let lit = light(&sky, settings.sky_fill, group.def(), middle, eye.pos);
+        let numbers = Numbers { place: group.middle, air: wind.extend(group.def().drag), fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit) };
         if numbers != group.numbers {
             numbers.write(properties.reborrow());
             group.numbers = numbers;

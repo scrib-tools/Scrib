@@ -49,7 +49,9 @@ impl Stage {
 #[derive(Resource, Default)]
 struct Touched(usize);
 
-fn count(q: Query<(), Or<(Changed<EffectProperties>, Changed<Aabb>, Changed<Transform>, Changed<Visibility>)>>, mut touched: ResMut<Touched>) {
+type Written = Or<(Changed<EffectProperties>, Changed<Aabb>, Changed<Transform>, Changed<Visibility>)>;
+
+fn count(q: Query<(), Written>, mut touched: ResMut<Touched>) {
     touched.0 += q.iter().count();
 }
 
@@ -141,13 +143,14 @@ fn born_burning_and_gone_at_once() {
 fn every_shared_shader_draws() {
     let mut stage = Stage::new(Vec::new());
     let mut places = Vec::new();
+    let mut right = -4.2;
     for blend in [Blend::Blend, Blend::Add] {
         for facing in [Facing::Camera, Facing::Velocity] {
             for texture in [None, Some("half.png".to_owned())] {
-                let right = places.len() as f32 * 1.2 - 4.2;
                 let fire = effect(EmitterDef { blend, facing, texture, speed: (0.0, 0.0), size_m: vec![(0.0, 0.5)], ..torch() });
                 stage.stand(&fire, DVec3::new(f64::from(right), 0.0, -10.0));
                 places.push((right, fire));
+                right += 1.2;
             }
         }
     }
@@ -158,4 +161,34 @@ fn every_shared_shader_draws() {
     for (right, fire) in places {
         assert!(shot.at(right - 0.1, 0.0, 1)[1] > 60, "{:?}: nothing drawn", fire.emitters[0]);
     }
+}
+
+/// Carried from one cube into the next it goes on burning, and what it left lives out on the old instance; then only one is left. Put
+/// somewhere else at once, nothing of it stays behind.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn carried_and_put_elsewhere() {
+    let mut stage = Stage::new(Vec::new());
+    stage.tune("fx.share_m", "2");
+    let fire = effect(EmitterDef { speed: (0.0, 0.0), ..torch() });
+    let hand = stage.stand(&fire, DVec3::new(-5.0, 0.0, -10.0));
+    stage.settle();
+    let mut most = 0;
+    for i in 0..60 {
+        let to = to_grid(there(f64::from(i) * 0.05 - 5.0, 0.0));
+        stage.app.world_mut().entity_mut(hand).insert(to);
+        stage.run(1);
+        assert_eq!(stage.standing().emitters, 1);
+        most = most.max(stage.standing().groups);
+    }
+    assert!(most >= 2, "never two: {most}");
+    stage.run(80);
+    assert_eq!((stage.standing().groups, stage.standing().burning), (1, 1));
+    assert!(stage.shoot().at(-2.0, 0.0, 3)[1] > 60);
+    let to = to_grid(there(4.0, 0.0));
+    stage.app.world_mut().entity_mut(hand).insert(to);
+    stage.run(4);
+    let shot = stage.shoot();
+    assert_eq!(shot.at(-2.0, 0.0, 8)[1], 0, "left behind");
+    assert!(shot.at(4.0, 0.0, 4)[1] > 60, "not there at once");
 }
