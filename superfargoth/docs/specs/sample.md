@@ -6,6 +6,7 @@ a new game copies. ROADMAP: SAMPLE-1.
 
 `cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
 `cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
+`cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` ("Benchmark").
 
 ## What starter templates ship (read 2026-12-22)
 
@@ -186,12 +187,36 @@ Starter guide (decided by the agents, owner to confirm):
   `interact` that names no kind stops the start (before: a thing one could not use, and a line in the log).
 - Tests, `tests/it/guide.rs`: read the files and the messages out of the guide. A block's file is the path on the line above it.
 
+Benchmark (decided by the agents, owner to confirm):
+
+- `cargo run --release -p sf_sample -- --bench town`: warm-up, a fixed way of the camera, the report, and out. It prints where the report
+  is: `benchmarks/` in the sample's data folder, a mod's below `mods/<id>/`; a new run replaces the last one's. It is `sf_diag`'s own
+  ([diag](diag.md)): `<name>.md`, `.json`, `.csv` with one row a frame, `.warmup.csv`. Exit code 0: measured and written. Not 0: a wrong
+  file or name, a report that could not be written, the window closed before the end, or a gate the file itself asks for. Ours asks for none.
+- **A benchmark is a file, `benchmarks/<name>.ron`** (`src/bench.rs` `File`): the level, the window's size, the warm-up and what is measured
+  (`sf_diag`'s `Measure`: a way, seconds or frames). A mod brings its own the same way, or replaces a level of ours to fly our way through it.
+- **`town`** is 400 m wide: 1976 objects (64 houses with a door and a lamp each, 49 lit lanterns, 900 boxes, 400 pillars, 25 ramps, 25
+  stairs), 208 items, 64 chests, 72 people, 36 posts, 16 brutes. The way is about 690 m at 10 m/s, 70 s, after 5 s of warm-up.
+  **All of these are a guess** at a small place in an open world, taken from no game. The first 280 m are at the height of a rider, the rest from above.
+- The level is laid out by `repeat` lines ([format](test-levels.md) "Repeats"), new in the engine's level format, so 60 lines are enough.
+- The camera flies, the player stands at the start. Everything runs as in play. The brutes see nobody from their places; a test goes the whole way to make sure.
+- Nothing of the player's counts: the saves' folder is not opened, so neither the kept options nor the kept keys are read (stronger than
+  `IgnoreKeptOptions`, which reads them and holds the rows back), nothing is saved, and chances are the same each time.
+- The window does not wait for the screen (`AutoNoVsync`) nor sleep behind another one.
+- Without `--bench` no plugin, system or resource of it is there.
+- **No numbers yet:** only the owner's laptop can measure. Known: the way goes on in real time, so a slow machine draws fewer frames of the
+  same way; a key pressed meanwhile still reaches the game; every object is drawn with a mesh and a material of its own (`src/view.rs`
+  `draw_level`), and that is part of what is measured.
+- Tests: `tests/it/bench.rs`; the format's: `sf_level/src/repeat_tests.rs`.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
 | `mod.toml` | name, version, where the files are; a mod of one's own has one too ([starter guide](../starter-guide.md)) |
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, containers, people and creatures (`placed`) ([format](test-levels.md)) |
+| `assets/benchmarks/town.ron` | a benchmark: its level, the window's size, warm-up, the camera's way and speed, or seconds or frames |
+| `assets/levels/town.ron` | the level it measures: what is repeated, how often, how far apart |
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
@@ -209,7 +234,7 @@ Starter guide (decided by the agents, owner to confirm):
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more benchmark, box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
@@ -227,7 +252,7 @@ One more box, lamp, door, item, container, loot list, person, job, creature, mov
     awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
     one item and one person, by files alone; a test follows its files.
-12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
+12. **Benchmark scene** (built, awaiting the owner's look and the laptop's numbers): `--bench town`, a big level from a short file, with `sf_diag`'s report.
 
 ## What the engine lacks
 
@@ -284,4 +309,6 @@ Found only in the game part, so every new game writes it again. Most useful firs
     first line needs a words file as well. A name that is not in it is shown as it is; nothing says so at the start.
 21. **A level is one file, not records:** a mod that wants one more box in someone else's level has to replace all of it
     (here `Content::over`), and a level file in the wrong folder shows the other one without a word.
-22. **A level has to name a camera** (`sf_level/src/lib.rs:571`), also where the host has its own.
+22. **A level has to name a camera** (`sf_level/src/lib.rs:633`), also where the host has its own.
+23. **Benchmark host:** the window for a measured run, the machine in the report, the camera on `FlyThroughPose`
+    (`bevyrrowind/crates/mw_devtools_bevy/src/perf.rs:185`, `:271`, `mw_exterior_bevy/src/exterior.rs:1527`; here `src/bench.rs`).

@@ -3,7 +3,7 @@
 //! player and every creature get a fresh body, as after a death.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
@@ -69,12 +69,15 @@ struct QuickSave;
 #[action_output(bool)]
 struct QuickLoad;
 
-/// Saves of `level` go below `root`; one of another level is not this game's. A mod's `game` has a folder of its own there.
+/// Where a game keeps its files below `root`: a mod's `game` has a folder of its own there.
+pub(crate) fn place(root: &Path, game: Option<&ModId>) -> PathBuf {
+    game.map_or_else(|| root.to_owned(), |id| root.join("mods").join(id.as_str()))
+}
+
+/// Saves of `level` go below `root`; one of another level is not this game's.
 pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &str) {
-    let (root, content_id) = match game {
-        Some(id) => (root.join("mods").join(id.as_str()), format!("sf_sample/{id}/{level}")),
-        None => (root, format!("sf_sample/{level}")),
-    };
+    let root = place(&root, game);
+    let content_id = game.map_or_else(|| format!("sf_sample/{level}"), |id| format!("sf_sample/{id}/{level}"));
     app.add_plugins(SfSavePlugin { config: SaveConfig { root, ..default() } })
         .insert_resource(SaveIdentity { content_id, ..default() })
         // Only what the player asks for.

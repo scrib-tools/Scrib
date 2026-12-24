@@ -22,7 +22,7 @@ impl Run {
     }
 
     /// The pause menu's options.
-    fn open_options(&mut self, down: usize) {
+    pub(super) fn open_options(&mut self, down: usize) {
         self.tap(KeyCode::Escape);
         self.taps(&vec![KeyCode::ArrowDown; down]);
         self.tap(KeyCode::Enter);
@@ -39,12 +39,12 @@ impl Run {
         panic!("no way to {focus:?} from {:?}", self.options().focus());
     }
 
-    fn step_row(&mut self, key: &str, direction: KeyCode) {
+    pub(super) fn step_row(&mut self, key: &str, direction: KeyCode) {
         self.go_to(&OptionsFocus::Row(key.to_owned()));
         self.tap(direction);
     }
 
-    fn close_all(&mut self) {
+    pub(super) fn close_all(&mut self) {
         for _ in 0..4 {
             if self.menu_open() {
                 self.tap(KeyCode::Escape);

@@ -37,6 +37,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which moveset and which draw and sheathe clips a held weapon type plays | none (a table; one more class = one more row) | `bevyrrowind/base/combat/weapon_classes.ron` |
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
+| A big level out of repeated pieces; a benchmark of the sample | none (`repeat:` in the level; a file) | any level file; `superfargoth/crates/sf_sample/base/assets/benchmarks/<name>.ron` |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
 | The order of the options screen's pages; where a mod's own page stands | `ui.option_page` | `superfargoth/base/framework/records/option_pages.ron` |
 | The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
