@@ -4,6 +4,9 @@
 `sf_controller/src/standing.rs`), the row "Ground relief" (`TERRAIN_RELIEF`) beside "Blend objects into the ground". READY as abb426e29, CI green.
 **19:20: the six later points of its review are repaired, tests by name green** (a second press leads out of a pit, a save made in a wall, an arrival spot whose ground is not loaded, the fall that went on, seated or climbing = grey,
 the lost line in the wiki). Left from it: a grate of thin bars may let the way through (the test for a wall is one ray).
+**21:20: the review of eba37d0e2 has nothing to fix and one later point, left open:** a save made in a pit, loaded, is not led out by any number of presses (the arrival spot is the pit too).
+The review's cure (`Way::Any` on a repeated press) is not enough by reading: `nearest_free_place` allows no place more than a step above the body, and a real pit's rim is higher. It also would lead out of a locked
+room. What fits: a third way, up, across and down, only where nothing is overhead. Version 1 stays at abb426e29.
 
 Built, all behind options with today's look as the default, none seen running:
 - Row 1, main menu: `ui.main_menu.look`.
