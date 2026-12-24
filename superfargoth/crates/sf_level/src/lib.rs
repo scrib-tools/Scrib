@@ -99,6 +99,10 @@ pub struct Level {
     /// The host's weather name (e.g. "clear") it pins, unless told otherwise; opaque here.
     #[serde(default)]
     pub weather: Option<String>,
+    /// The host's name of a drawing of climates that lies under the level instead of the climates of the host's own world, so
+    /// that weather can travel over it; opaque here. `None`: the host's own.
+    #[serde(default)]
+    pub climates: Option<String>,
     /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
     #[serde(default)]
     pub water: Option<LevelWater>,

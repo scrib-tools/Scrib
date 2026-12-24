@@ -3,13 +3,11 @@
 //! The world is a drawing: one letter per square, a legend from letters to climates. A new one needs
 //! two text files, no code.
 
-use std::collections::BTreeMap;
-
 use glam::DVec2;
 use serde::Deserialize;
-use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_weather::chart::{ChartInput, page};
-use sf_weather::{BORDER_BAND_M, ClimateRaster, WeatherBook, WeatherState};
+use sf_weather::{ClimateDrawing, WeatherBook, WeatherState};
 
 #[derive(Deserialize)]
 struct World {
@@ -18,10 +16,7 @@ struct World {
     seed: u64,
     days: f64,
     table_days: f64,
-    cell_m: f64,
-    legend: BTreeMap<char, String>,
-    /// North to south, west to east; any letter not in the legend is sea.
-    squares: Vec<String>,
+    land: ClimateDrawing,
     /// Column and row.
     places: Vec<(String, (f64, f64))>,
 }
@@ -45,20 +40,14 @@ fn main() -> Result<(), Failed> {
     }
     let mut book = WeatherBook::from_db(&db);
 
-    let width = world.squares.iter().map(|r| r.chars().count()).max().unwrap_or(0);
-    let mut cells = Vec::new();
-    for r in &world.squares {
-        let row = r.chars().chain(std::iter::repeat(' ')).take(width);
-        cells.extend(row.map(|c| world.legend.get(&c).and_then(|id| book.climate(&RecordId::new(id)))));
-    }
-    let raster = ClimateRaster::new(DVec2::ZERO, world.cell_m, u32::try_from(width)?, u32::try_from(world.squares.len())?, &cells, BORDER_BAND_M).ok_or("the world has no land")?;
+    let raster = world.land.raster(&book)?;
     if !book.set_moving(Some(&raster)) {
         return Err("the records have no weather.main".into());
     }
     for w in &book.warnings {
         eprintln!("warning: {w}");
     }
-    let places: Vec<_> = world.places.iter().map(|(n, (x, z))| (n.clone(), DVec2::new(*x, *z) * world.cell_m)).collect();
+    let places: Vec<_> = world.places.iter().map(|(n, (x, z))| (n.clone(), DVec2::new(*x, *z) * world.land.cell_m)).collect();
     let html = page(&ChartInput {
         title: &world.title,
         note: &world.note,

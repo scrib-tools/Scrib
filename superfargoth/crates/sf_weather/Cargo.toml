@@ -13,6 +13,8 @@ glam = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
+# Climate drawings (`drawing.rs`).
+ron.workspace = true
 sf_atmos.workspace = true
 sf_records.workspace = true
 sf_sky.workspace = true
@@ -22,7 +24,6 @@ sf_wind.workspace = true
 # Headless compute run of `src/map.wgsl` against the CPU twin (tests/map_gpu_twin.rs).
 futures-lite.workspace = true
 wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
-ron.workspace = true
 sf_coords.workspace = true
 
 [lints]

@@ -6,6 +6,7 @@
     seed: 7,
     days: 10.0,
     table_days: 100.0,
+    land: (
     cell_m: 250.0,
     legend: { 'w': "made_up/wet_west", 'p': "made_up/plain", 'h': "made_up/high_ground", 'd': "made_up/dry_east", 'n': "made_up/cold_north", 'm': "made_up/marsh" },
     squares: [
@@ -40,6 +41,6 @@
         "                                    pp          ",
         "                                                ",
         "                                                ",
-    ],
+    ]),
     places: [("West Harbour", (5.0, 13.5)), ("Crossways", (21.0, 18.5)), ("Reedbank", (13.5, 24.5)), ("Dunmouth", (38.0, 14.5)), ("Icefoot", (20.0, 5.5))],
 )

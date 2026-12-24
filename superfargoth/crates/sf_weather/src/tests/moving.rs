@@ -377,3 +377,37 @@ fn a_storm_that_drifts_brings_its_own_lightning() {
     }
     assert!(run(&held, e.mid - 0.5, e.mid + 0.5).is_empty());
 }
+
+/// The next shower over a place is found before it is there, and it comes; a climate drawing is the same land as a raster made by hand.
+#[test]
+fn the_next_shower_over_a_place_is_known() {
+    let (b, _) = island();
+    let (s, p) = (WeatherState::new(3), DVec2::new(-2000.0, 0.0));
+    let shower = b.patch_rows().find(|r| b.climate_id(*r) == &id("shower")).unwrap();
+    let over = |t: f64| s.patches(&b, t).iter().filter(|e| e.row == shower).map(|e| e.weight_at(p)).fold(0.0, f32::max);
+    let mut from = 0.0;
+    for _ in 0..5 {
+        let t = s.next_over(&b, shower, p, from, 60.0 * DAY).expect("a wet place has showers");
+        assert!(t > from && over(t) > 0.0);
+        assert!((0..200).any(|i| over(t + f64::from(i) * 0.05) >= 0.6), "the shower at {t} covers the place");
+        from = t;
+    }
+    assert_eq!(s.next_over(&b, shower, DVec2::new(1.0e6, 0.0), 0.0, 60.0 * DAY), None, "none far out at sea");
+}
+
+#[test]
+fn climates_are_drawn_as_letters() {
+    let b = WeatherBook::new(presets(), island_climates(), precip());
+    let drawn = |letters: [(char, &str); 2], rows: [&str; 2]| ClimateDrawing {
+        cell_m: 100.0,
+        corner: (-150.0, -100.0),
+        legend: letters.into_iter().map(|(l, c)| (l, id(c).as_str().to_owned())).collect(),
+        squares: rows.map(str::to_owned).to_vec(),
+    };
+    let r = drawn([('w', "west"), ('e', "east")], ["wwe", " w"]).raster(&b).unwrap();
+    assert_eq!((r.squares(), r.bounds().0), ((3, 2), DVec2::new(-150.0, -100.0)));
+    assert_eq!((r.climate(0, 0), r.climate(2, 0)), (b.climate(&id("west")), b.climate(&id("east"))));
+    assert!(r.is_land(DVec2::new(0.0, 50.0)) && !r.is_land(DVec2::new(-100.0, 50.0)) && !r.is_land(DVec2::new(100.0, 50.0)));
+    assert!(drawn([('w', "west"), ('e', "east")], ["wx", "w"]).raster(&b).is_err_and(|e| e.contains("'x'")), "a letter nobody explains");
+    assert!(drawn([('w', "west"), ('e', "nowhere")], ["w", "w"]).raster(&b).is_err_and(|e| e.contains("nowhere")), "a climate nobody has");
+}

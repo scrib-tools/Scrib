@@ -473,6 +473,22 @@ impl WeatherState {
         site
     }
 
+    /// When the next patch of the kind `row` ([`WeatherBook::patch_rows`]) starts to lie over world X, Z `p`: after `from`, within
+    /// `hours`, and one that comes to cover the place, not one that grazes it. For a jump to it, or a forecast.
+    pub fn next_over(&self, book: &WeatherBook, row: ClimateIx, p: DVec2, from: f64, hours: f64) -> Option<f64> {
+        /// Its weight at the place where it begins, and what it has to come to.
+        const BEGINS: f32 = 0.02; // tunables: const (what counts as arrived)
+        const COVERS: f32 = 0.6; // tunables: const (what counts as over the place)
+        const STEP: f64 = 0.05; // tunables: const (three game minutes: finer than any patch moves)
+        let first = |e: &PatchEvent| {
+            let mut weights = std::iter::successors(Some(e.birth()), |t| Some(t + STEP)).take_while(|t| *t < e.death()).map(|t| (t, e.at(t).weight_at(p)));
+            let (begins, w) = weights.find(|(_, w)| *w > BEGINS)?;
+            (w >= COVERS || weights.any(|(_, w)| w >= COVERS)).then_some(begins)
+        };
+        let events = self.patches_between(book, from, from + hours);
+        events.iter().filter(|e| e.row == row).filter_map(first).filter(|t| *t > from && *t <= from + hours).min_by(f64::total_cmp)
+    }
+
     /// The patches over the world at `t` that bring precipitation.
     pub fn rain_patches(&self, book: &WeatherBook, t: f64) -> Vec<LivePatch> {
         let mut live = self.patches(book, t);
