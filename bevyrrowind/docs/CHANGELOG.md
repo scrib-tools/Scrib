@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Loading a save shows the loading picture, its bar and what is left to prepare; it was black for about ten seconds (BG-536). Seen in the game.
 - 2026-12-23 Somebody who sees you hit another person attacks you only if they are the kind who would (BG-491). What the player aims at is the engine's code (BG-418). 17 forgotten settings show in the console's list. Headless.
 - 2026-12-23 Every screen of the game (which layer, does the world wait) is a line in `base/records/screens.ron`; a mod changes or adds one (BG-401). Headless.
 - 2026-12-23 First person: a stop after a run pulls the view back 8 cm instead of 26, walking and running shake it about a third as much (BG-529). Measured headless, not seen yet.

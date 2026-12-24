@@ -74,6 +74,7 @@
 </table>
 <h2>Bugs fixed</h2>
 <ul>
+<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version that goes to <code>main</code> next.</li>
 <li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
 <li>Quests did not know who had died, so no job that asks for a kill could be finished.</li>
 <li>After saving indoors and coming back, walking out put you under the ground (BG-404).</li>
@@ -90,7 +91,6 @@
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (last on 23 December, 17:27) and lost it eight times in the logs that are kept, six on earlier versions and the last two of them (23:25 and 00:42) on the seventh version. In those two it cast its spell within her reach and took three blows, 32 of its 45 health, before its first swing. Her blows are worth the same as in the fights that were won. Tonight the script guarded first and cast in the pause, as a careful player would, and still lost seven of seven: three on the seventh version, three on the main version before it, one on the eighth. So the seventh is no worse, but <b>a new character does not get through this fight</b>. It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456).</li>
 <li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). On Medium they are rare now (above); High has not been measured since.</li>
-<li><b>Loading a game shows a black window</b> instead of the loading picture and its bar (about ten seconds, measured while a build ran beside it); they are there, under the black (BG-536). The cause is known, not repaired yet.</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>
