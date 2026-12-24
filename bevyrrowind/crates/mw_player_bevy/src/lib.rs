@@ -66,6 +66,7 @@ pub mod grip;
 pub mod held;
 pub mod held_page;
 mod flinch;
+mod blow_sounds;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
@@ -1794,6 +1795,8 @@ mod tests_files;
 mod tests_combat;
 #[cfg(test)]
 mod tests_hit_fx;
+#[cfg(test)]
+mod tests_guarded;
 #[cfg(test)]
 mod tests_surface_fx;
 #[cfg(test)]

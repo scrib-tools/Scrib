@@ -74,7 +74,6 @@ const RESIZED_SMALLEST: &[KnownResized] = &[
     ("compose", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
     ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
     ("level up", "sf-level-up-note", 150, 100, Long), // the note leaves the list less than a line
-    ("options", "sf-options-pane-description", 150, 100, Long), // the pane is lower on 675 px
 ];
 
 /// An app with every screen of the crate on a `screen` of that size, the sheet read.
