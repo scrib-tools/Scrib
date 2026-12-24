@@ -65,6 +65,7 @@ pub mod fp_feel;
 pub mod grip;
 pub mod held;
 pub mod held_page;
+mod flinch;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
@@ -451,6 +452,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     surface_fx::add::<Physics>(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);
+    flinch::add(app);
     poise::add(app, db.clone());
     defense::add(app, db.clone());
     skill_use::add(app);

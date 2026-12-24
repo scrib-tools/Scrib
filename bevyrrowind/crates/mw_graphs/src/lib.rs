@@ -28,7 +28,7 @@ use std::fmt::Write as _;
 
 pub use names::{Stance, Template, asset};
 use sf_anim_graph::CompiledGraph;
-pub use source::{ATTACK_SUBPARTS, AnimSet, ClipPart, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations};
+pub use source::{ATTACK_SUBPARTS, AnimSet, ClipPart, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations, offset_part};
 
 /// The game's base content folder as a VFS layer (graphs, key-pose moves, the clip slot manifest): the lowest layer, a
 /// mod file at the same path replaces any. For tests and tools; the game mounts it through `mw_mods`.
