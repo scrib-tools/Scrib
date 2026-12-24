@@ -34,11 +34,6 @@ const KNOWN: &[Known] = &[
     ("inventory count", "sf-inventory-split-cancel", 75, Everyday), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory count", "sf-inventory-split-cancel", 75, Long), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("journal", "sf-journal-filter", 75, Long), // as the tabs
-    ("journal", "sf-journal-page-number", 150, Long), // long words on both sides; one line of 48 px on the page
-    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
-    ("journal", "sf-reader-next", 150, Long), // as the page number
-    ("journal", "sf-reader-prev", 150, Long), // as the page number
     ("main menu classic", "sf-main-menu-version", 75, Long), // its box is 280x50 as in OpenMW, a higher one moves the text at 100 %
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
@@ -55,11 +50,6 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("inventory count", "sf-inventory-split-cancel", 75, Everyday), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory count", "sf-inventory-split-cancel", 75, Long), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("journal", "sf-journal-filter", 75, Long), // as the tabs
-    ("journal", "sf-journal-page-number", 150, Long), // long words on both sides; one line of 48 px on the page
-    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
-    ("journal", "sf-reader-next", 150, Long), // as the page number
-    ("journal", "sf-reader-prev", 150, Long), // as the page number
     ("main menu classic", "sf-main-menu-title", 150, Long), // pushed out by the entries below it
     ("main menu classic", "sf-main-menu-version", 75, Long), // its box is 280x50 as in OpenMW, a higher one moves the text at 100 %
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
@@ -203,7 +193,10 @@ fn the_screens_of_the_check_wear_the_shipped_sheet() {
         let mut texts = app.world_mut().query_filtered::<&TextFont, With<Text>>();
         let fonts: Vec<&TextFont> = texts.iter(app.world()).collect();
         assert!(fonts.len() > 10, "{}", fonts.len());
-        assert!(fonts.iter().all(|f| f.font != FontSource::default() && f.font_size == FontSize::Px(30.0)), "{theme}");
+        // The screen's own words, and the page's: 2.2 % of the screen's height, half as large again.
+        let sizes = [FontSize::Px(30.0), FontSize::Vh(2.2 * 1.5)];
+        assert!(fonts.iter().all(|f| f.font != FontSource::default() && sizes.contains(&f.font_size)), "{theme}: {:?}", fonts.iter().map(|f| f.font_size).collect::<Vec<_>>());
+        assert!(sizes.iter().all(|s| fonts.iter().any(|f| f.font_size == *s)), "{theme}");
         let issues = &app.world().resource::<UiCssReport>().issues;
         assert!(issues.is_empty(), "{issues:?}");
     }
