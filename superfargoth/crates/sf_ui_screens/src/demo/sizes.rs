@@ -608,7 +608,8 @@ fn start(w: &mut World, long: bool, run: bool, pressed: &[StartAct]) -> Entity {
         version: "0.4.2".into(),
         play: !run,
         run: run.then_some(StartRun { fraction: 0.4, minutes: Some(12), ..StartRun::default() }),
-        mods: StartMods { rows: (0..12).map(|i| start_mod(long, i)).collect(), changed: true, prepare: true },
+        mods: StartMods { rows: (0..12).map(|i| start_mod(long, i)).collect(), changed: true, prepare: true, locked: false },
+        part_by_part: true,
         parts: states.into_iter().enumerate().map(part).collect(),
         ..StartPageModel::default()
     };

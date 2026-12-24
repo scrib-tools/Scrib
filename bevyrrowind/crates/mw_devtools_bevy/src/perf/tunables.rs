@@ -187,6 +187,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ui_screens::stealth_eye", mw_player_bevy::hud::STEALTH_EYE_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
     ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
+    ("sf_ui_screens::start_page", mw_rpg_bevy::player_options::START_TUNABLES),
     ("sf_ui::sizes", mw_rpg_bevy::player_options::SIZE_TUNABLES),
     ("sf_ui::theme", mw_rpg_bevy::player_options::THEME_TUNABLES),
     ("mw_player_bevy::use_gesture", mw_player_bevy::use_gesture::TUNABLES),

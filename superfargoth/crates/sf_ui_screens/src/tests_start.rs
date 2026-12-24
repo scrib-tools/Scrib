@@ -21,7 +21,7 @@ fn of(id: &str) -> PartId {
 }
 
 fn harbour(play: bool, parts: Vec<PartNow>) -> StartPageModel {
-    StartPageModel { title: "Harbour".into(), version: "0.4.2".into(), play, parts, ..StartPageModel::default() }
+    StartPageModel { title: "Harbour".into(), version: "0.4.2".into(), play, parts, part_by_part: true, ..StartPageModel::default() }
 }
 
 /// `n` mods that are on, "Net 0" first.

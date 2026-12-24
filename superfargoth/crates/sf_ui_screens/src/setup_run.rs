@@ -31,10 +31,9 @@ pub enum SetupEvent {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct SetupRules(pub EstimateRules);
 
-/// The run the screen shows.
-#[derive(Resource)]
-pub struct SetupDriver {
-    run: SetupRun,
+/// The folder list and the field of a [`SetupFolderPage`].
+#[derive(Default)]
+pub(crate) struct FolderWalk {
     browser: FolderBrowser,
     /// What the field is to say.
     path: String,
@@ -42,6 +41,49 @@ pub struct SetupDriver {
     follow: bool,
     /// The player asked for it: a page of the list, or the answer to a folder taken.
     walked: bool,
+}
+
+impl FolderWalk {
+    /// The first page: the nearest folder there is.
+    pub fn begin(&mut self, near: PathBuf) {
+        self.path.clear();
+        (self.follow, self.walked) = (true, false);
+        self.browser.open(FolderSpot::Near(near));
+    }
+
+    pub fn go(&mut self, spot: FolderSpot) {
+        (self.follow, self.walked) = (true, true);
+        self.browser.open(spot);
+    }
+
+    /// The one just given is not the one: it stays in the field, to be mended.
+    pub fn refused(&mut self, path: PathBuf) {
+        self.path = path.display().to_string();
+        (self.follow, self.walked) = (false, true);
+        self.browser.open(FolderSpot::Near(path));
+    }
+
+    /// Takes a list that is ready; whether the page is another one than at the last look.
+    pub fn poll(&mut self) -> bool {
+        let reading = self.browser.reading();
+        if self.browser.poll() && self.follow {
+            self.path = self.browser.page().and_then(|p| p.at.as_ref()).map(|at| at.display().to_string()).unwrap_or_default();
+        }
+        // Also a read that began since the last look.
+        reading
+    }
+
+    pub fn page(&self) -> SetupFolderPage {
+        let list = self.browser.page().cloned();
+        SetupFolderPage { path: self.path.clone(), walked: self.walked, list, reading: self.browser.reading(), ..SetupFolderPage::default() }
+    }
+}
+
+/// The run the screen shows.
+#[derive(Resource)]
+pub struct SetupDriver {
+    run: SetupRun,
+    walk: FolderWalk,
     seen: Option<(SetupState, SetupNow)>,
     model: SetupScreenModel,
     ended: bool,
@@ -50,7 +92,7 @@ pub struct SetupDriver {
 impl SetupDriver {
     #[must_use]
     pub fn new(run: SetupRun) -> Self {
-        Self { run, browser: FolderBrowser::default(), path: String::new(), follow: false, walked: false, seen: None, model: SetupScreenModel::default(), ended: false }
+        Self { run, walk: FolderWalk::default(), seen: None, model: SetupScreenModel::default(), ended: false }
     }
 
     #[must_use]
@@ -58,7 +100,15 @@ impl SetupDriver {
         &self.run
     }
 
-    fn answer(&mut self, intent: SetupIntent) -> Option<SetupEvent> {
+    pub(crate) fn run_mut(&mut self) -> &mut SetupRun {
+        &mut self.run
+    }
+
+    pub(crate) fn model(&self) -> &SetupScreenModel {
+        &self.model
+    }
+
+    pub(crate) fn answer(&mut self, intent: SetupIntent) -> Option<SetupEvent> {
         match intent {
             SetupIntent::Take(path) => {
                 let first = self.run.steps().iter().find(|s| matches!(s.def.kind, SetupKind::Folder { .. })).map(|s| s.id.clone());
@@ -68,10 +118,7 @@ impl SetupDriver {
                 }
                 self.run.take_folder(path);
             }
-            SetupIntent::Open(spot) => {
-                (self.follow, self.walked) = (true, true);
-                self.browser.open(spot);
-            }
+            SetupIntent::Open(spot) => self.walk.go(spot),
             SetupIntent::ChangeFolder(step) => self.run.change_folder(&step),
             SetupIntent::Keep => self.run.keep_folder(),
             SetupIntent::Skip => self.run.skip(),
@@ -89,18 +136,12 @@ impl SetupDriver {
 
     /// The list's folder for a step that is asked for now: the one refused, the one there is, the first place looked at.
     fn browse(&mut self, step: &str) {
-        self.walked = false;
         let refused = if let SetupState::Folder { refused: Some((path, _)), .. } = self.run.state() { Some(path.clone()) } else { None };
         if let Some(path) = refused {
-            self.path = path.display().to_string();
-            (self.follow, self.walked) = (false, true);
-            self.browser.open(FolderSpot::Near(path));
+            self.walk.refused(path);
         } else {
             let there = self.run.folders().get(step).map(PathBuf::from);
-            let near = there.or_else(|| self.run.places(step).into_iter().next().map(|p| p.path)).unwrap_or_default();
-            self.path.clear();
-            self.follow = true;
-            self.browser.open(FolderSpot::Near(near));
+            self.walk.begin(there.or_else(|| self.run.places(step).into_iter().next().map(|p| p.path)).unwrap_or_default());
         }
     }
 
@@ -123,12 +164,9 @@ impl SetupDriver {
                     place
                 }).collect(),
                 refused: refused.as_ref().map(|(path, reason)| (path.clone(), words(reason))),
-                path: self.path.clone(),
-                walked: self.walked,
-                list: self.browser.page().cloned(),
-                reading: self.browser.reading(),
                 skip: self.run.may_skip(),
                 keep: self.run.folders().get(step).is_some(),
+                ..self.walk.page()
             })),
             SetupState::Ready { why, without } => {
                 let folders = self.run.steps().iter().filter_map(|s| folder(&s.id)).collect();
@@ -145,6 +183,33 @@ impl SetupDriver {
             }
             SetupState::Finished { .. } => SetupPage::Finished,
         })
+    }
+}
+
+impl SetupDriver {
+    /// Takes what the run and the list have ready and brings the model up to it; whether anything is another now. `again`: the words are.
+    pub(crate) fn look(&mut self, again: bool, text: &dyn Fn(&str) -> String) -> bool {
+        self.run.poll();
+        for (step, reason) in self.run.take_issues() {
+            warn!("setup: {step}: {reason}");
+        }
+        let (state, now) = (self.run.state().clone(), self.run.now().clone());
+        let before = self.seen.take();
+        let mut news = again || before.as_ref().is_none_or(|(s, n)| *s != state || *n != now);
+        if let SetupState::Folder { step, .. } = &state {
+            if before.as_ref().is_none_or(|(s, _)| *s != state) {
+                self.browse(step);
+            }
+            news |= self.walk.poll();
+        }
+        if news {
+            if let Some(page) = self.page(&state, text) {
+                self.model.page = page;
+            }
+            self.model.busy = state == SetupState::Checking;
+        }
+        self.seen = Some((state, now));
+        news
     }
 }
 
@@ -182,41 +247,14 @@ fn drive_setup(
             out.write(event);
         }
     }
-    driver.run.poll();
-    for (step, reason) in driver.run.take_issues() {
-        warn!("setup: {step}: {reason}");
-    }
-    let (state, now) = (driver.run.state().clone(), driver.run.now().clone());
-    if let SetupState::Finished { complete } = state
+    let words = |key: &str| strings.as_ref().and_then(|s| s.0.text(key)).unwrap_or_else(|| key.to_owned());
+    let news = driver.look(strings.as_ref().is_some_and(DetectChanges::is_changed), &words);
+    if let SetupState::Finished { complete } = *driver.run.state()
         && !driver.ended
     {
         driver.ended = true;
         out.write(SetupEvent::Finished { complete });
     }
-    let before = driver.seen.take();
-    let mut news = before.as_ref().is_none_or(|(s, n)| *s != state || *n != now) || strings.as_ref().is_some_and(DetectChanges::is_changed);
-    if let SetupState::Folder { step, .. } = &state {
-        if before.as_ref().is_none_or(|(s, _)| *s != state) {
-            driver.browse(step);
-        }
-        let reading = driver.browser.reading();
-        if driver.browser.poll() {
-            news = true;
-            if driver.follow {
-                driver.path = driver.browser.page().and_then(|p| p.at.as_ref()).map(|at| at.display().to_string()).unwrap_or_default();
-            }
-        }
-        // A read that began since the last look.
-        news |= reading;
-    }
-    if news {
-        let text = |key: &str| strings.as_ref().and_then(|s| s.0.text(key)).unwrap_or_else(|| key.to_owned());
-        if let Some(page) = driver.page(&state, &text) {
-            driver.model.page = page;
-        }
-        driver.model.busy = state == SetupState::Checking;
-    }
-    driver.seen = Some((state, now));
     for mut screen in &mut screens {
         if news || screen.is_added() {
             screen.model = driver.model.clone();

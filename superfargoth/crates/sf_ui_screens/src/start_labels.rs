@@ -62,6 +62,14 @@ pub struct StartLabels {
     pub mod_version: String,
     pub mod_files: String,
     pub mod_loses: String,
+    /// What the mods page's buttons answer (`{mods}`, `{words}`, `{path}` replaced).
+    pub add_mods_note: String,
+    pub no_mod_there: String,
+    pub mods_there: String,
+    pub mods_unread: String,
+    pub mods_not_saved: String,
+    pub folder_shut: String,
+    pub folder_by_hand: String,
     /// Sizes (`{n}` replaced).
     pub megabytes: String,
     pub gigabytes: String,
@@ -120,6 +128,13 @@ impl Default for StartLabels {
             mod_version: "Version {version}".into(),
             mod_files: "Files: {n}".into(),
             mod_loses: "Some of its files are replaced by: {mods}".into(),
+            add_mods_note: "A mod's folder, or a folder with several mods in it. They are copied into the mods folder.".into(),
+            no_mod_there: "No mod is in this folder".into(),
+            mods_there: "Already in the mods folder, left as they are: {mods}".into(),
+            mods_unread: "The list of mods could not be read, its file stays as it is: {words}".into(),
+            mods_not_saved: "The mods were not saved: {words}".into(),
+            folder_shut: "The mods folder could not be opened: {words}".into(),
+            folder_by_hand: "The mods folder is {path}. It has to be opened by hand here.".into(),
             megabytes: "{n} MB".into(),
             gigabytes: "{n} GB".into(),
         }

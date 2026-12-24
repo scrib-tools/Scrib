@@ -1098,6 +1098,13 @@ start-mod-refuses = Does not run with: { $mods }
 start-mod-version = Version { $version }
 start-mod-files = Files: { $n }
 start-mod-loses = Some of its files are replaced by: { $mods }
+start-add-mods-note = A mod's folder, or a folder with several mods in it. They are copied into the mods folder.
+start-no-mod-there = No mod is in this folder
+start-mods-there = Already in the mods folder, left as they are: { $mods }
+start-mods-unread = The list of mods could not be read, its file stays as it is: { $words }
+start-mods-not-saved = The mods were not saved: { $words }
+start-folder-shut = The mods folder could not be opened: { $words }
+start-folder-by-hand = The mods folder is { $path }. It has to be opened by hand here.
 start-megabytes = { $n } MB
 start-gigabytes = { $n } GB
 

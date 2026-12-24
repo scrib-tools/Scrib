@@ -26,7 +26,7 @@ impl SetupRun {
         self.plan.steps.iter().filter(|step| !self.left_out(step)).flat_map(|step| self.parts_of(step)).collect()
     }
 
-    fn parts_of(&self, step: &SetupStep) -> Vec<PartNow> {
+    pub(super) fn parts_of(&self, step: &SetupStep) -> Vec<PartNow> {
         let defs = part_defs(step);
         let busy = matches!(self.state, SetupState::Working | SetupState::Stopping);
         let working = busy && self.now.step == step.id;

@@ -448,6 +448,30 @@ impl SetupRun {
     /// Looks at every step, on this thread. Nothing to do: [`SetupState::Finished`] at once.
     #[must_use]
     pub fn start(plan: SetupPlan) -> Self {
+        let (mut run, mut refused) = Self::with_folders(plan);
+        run.saw(look_at(&run.plan, &run.folders));
+        run.settle();
+        if let SetupState::Folder { step, refused: why } = &mut run.state {
+            *why = refused.remove(step);
+        }
+        run
+    }
+
+    /// As [`Self::start`], but the checks run off the frame: it begins in [`SetupState::Checking`], unless a folder is wanted first.
+    #[must_use]
+    pub fn start_looking(plan: SetupPlan) -> Self {
+        let (mut run, mut refused) = Self::with_folders(plan);
+        run.state = run.next();
+        if let SetupState::Folder { step, refused: why } = &mut run.state {
+            *why = refused.remove(step);
+        } else {
+            run.look_again();
+        }
+        run
+    }
+
+    /// The plan with the folders that serve, and those that were given and do not.
+    fn with_folders(plan: SetupPlan) -> (Self, BTreeMap<String, (PathBuf, SetupReason)>) {
         let mut issues = Vec::new();
         let read = plan.choices.as_deref().map(SetupChoices::read).transpose();
         let choices = read.unwrap_or_else(|e| {
@@ -505,12 +529,7 @@ impl SetupRun {
                 run.folders.set(&step.id, path);
             }
         }
-        run.saw(look_at(&run.plan, &run.folders));
-        run.settle();
-        if let SetupState::Folder { step, refused: why } = &mut run.state {
-            *why = refused.remove(step);
-        }
-        run
+        (run, refused)
     }
 
     fn saw(&mut self, looked: Looked) {
@@ -627,12 +646,12 @@ impl SetupRun {
     }
 
     /// The work to do, what others need first; `again` is done over.
-    fn to_do(&self, again: Option<&str>) -> VecDeque<String> {
+    fn to_do(&self, again: &[String]) -> VecDeque<String> {
         let mut queue = VecDeque::new();
         let next = |queue: &VecDeque<String>| {
             self.plan.steps.iter().find(|s| {
                 let SetupKind::Work { needs, .. } = &s.def.kind else { return false };
-                let open = matches!(self.checks.get(&s.id), Some(Ok(SetupCheck::Missing | SetupCheck::Changed { .. }))) || again == Some(s.id.as_str());
+                let open = matches!(self.checks.get(&s.id), Some(Ok(SetupCheck::Missing | SetupCheck::Changed { .. }))) || again.contains(&s.id);
                 open && !queue.contains(&s.id) && !self.left_out(s) && needs.iter().all(|need| self.done(need) || queue.contains(need))
             })
         };
@@ -680,7 +699,7 @@ impl SetupRun {
         if let Some((step, reason)) = fault {
             return self.failed(&step.id, reason.clone());
         }
-        let work = self.to_do(None);
+        let work = self.to_do(&[]);
         if work.is_empty() {
             return match self.wanted.iter().find(|id| !self.done(id)) {
                 Some(step) => self.failed(step, SetupReason::Unfinished),
@@ -753,10 +772,37 @@ impl SetupRun {
         }
     }
 
+    /// Checks every step again, off the frame: something they are made from may be another now. Not while work runs or a folder is wanted.
+    pub fn look_again(&mut self) {
+        let busy = self.job.is_some() || matches!(self.state, SetupState::Folder { .. } | SetupState::Working | SetupState::Stopping);
+        if !busy {
+            let (plan, folders) = (self.plan.clone(), self.folders.clone());
+            self.look(None, move || Ok(look_at(&plan, &folders)));
+        }
+    }
+
+    /// Everything that is not ready is made, whatever [`SetupState`] has no work or failed: also a part that failed in work that ended.
+    pub fn prepare_open(&mut self) {
+        match self.state {
+            SetupState::Ready { .. } => self.prepare(),
+            SetupState::Failed { .. } => self.try_again(),
+            SetupState::Finished { .. } => {
+                let open = |step: &&SetupStep| self.parts_of(step).iter().any(|p| p.state != crate::setup_parts::PartState::Ready);
+                let work = self.plan.steps.iter().filter(|s| matches!(s.def.kind, SetupKind::Work { .. }) && !self.left_out(s));
+                let again: Vec<String> = work.filter(open).map(|s| s.id.clone()).collect();
+                let work = self.to_do(&again);
+                if !work.is_empty() {
+                    self.begin(work);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// [`SetupState::Ready`]: starts the work.
     pub fn prepare(&mut self) {
         if matches!(self.state, SetupState::Ready { .. }) {
-            self.begin(self.to_do(None));
+            self.begin(self.to_do(&[]));
         }
     }
 
@@ -764,12 +810,11 @@ impl SetupRun {
     pub fn try_again(&mut self) {
         let SetupState::Failed { step, .. } = &self.state else { return };
         let ran = matches!(self.checks.get(step), Some(Ok(_)));
-        let work = self.to_do(ran.then_some(step.as_str()));
+        let work = self.to_do(if ran { std::slice::from_ref(step) } else { &[] });
         if ran && !work.is_empty() {
             return self.begin(work);
         }
-        let (plan, folders) = (self.plan.clone(), self.folders.clone());
-        self.look(None, move || Ok(look_at(&plan, &folders)));
+        self.look_again();
     }
 
     /// Starts the game as it is, where [`SetupState`] allows it. Optional work never done is not asked for again, nor is a failure, as long
@@ -777,7 +822,7 @@ impl SetupRun {
     pub fn start_without(&mut self) {
         match &self.state {
             SetupState::Ready { without: true, .. } => {
-                let never: Vec<_> = self.to_do(None).into_iter().filter(|id| self.checks.get(id) == Some(&Ok(SetupCheck::Missing))).collect();
+                let never: Vec<_> = self.to_do(&[]).into_iter().filter(|id| self.checks.get(id) == Some(&Ok(SetupCheck::Missing))).collect();
                 self.choices.skipped.extend(never);
                 self.remember();
             }

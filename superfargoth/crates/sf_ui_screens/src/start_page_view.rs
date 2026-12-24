@@ -328,6 +328,7 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
     let (title, note) = match screen.view() {
         StartView::Home => (&model.title, ""),
         StartView::Details => (&labels.details, ""),
+        StartView::Mods if model.mods.locked => (&labels.mods, ""),
         StartView::Mods if model.mods.rows.is_empty() => (&labels.mods, labels.no_mods.as_str()),
         StartView::Mods => (&labels.mods, labels.mods_note.as_str()),
     };

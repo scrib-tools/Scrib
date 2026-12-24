@@ -37,6 +37,8 @@ pub struct StartMods {
     pub changed: bool,
     /// The game has to be prepared for the mods as they are here.
     pub prepare: bool,
+    /// The list is not read yet, or could not be: nothing in it can be changed.
+    pub locked: bool,
 }
 
 impl StartMods {

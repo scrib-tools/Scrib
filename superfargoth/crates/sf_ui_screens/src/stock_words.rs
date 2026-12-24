@@ -293,6 +293,13 @@ stock_words!(StartLabels {
     mod_version: "start-mod-version",
     mod_files: "start-mod-files",
     mod_loses: "start-mod-loses",
+    add_mods_note: "start-add-mods-note",
+    no_mod_there: "start-no-mod-there",
+    mods_there: "start-mods-there",
+    mods_unread: "start-mods-unread",
+    mods_not_saved: "start-mods-not-saved",
+    folder_shut: "start-folder-shut",
+    folder_by_hand: "start-folder-by-hand",
     megabytes: "start-megabytes",
     gigabytes: "start-gigabytes",
 });

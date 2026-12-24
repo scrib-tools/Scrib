@@ -96,9 +96,11 @@ mod setup_labels;
 mod setup_run;
 pub mod setup_screen;
 mod start_labels;
+mod start_mod_host;
 mod start_mods;
 pub mod start_page;
 mod start_page_view;
+mod start_run;
 pub mod sheet_screen;
 pub mod slide;
 pub mod stealth_eye;
@@ -184,9 +186,11 @@ pub use setup_screen::{
     SetupAct, SetupFolder, SetupFolderPage, SetupIntent, SetupPage, SetupPart, SetupScreen, SetupScreenEvent, SetupScreenModel, SetupScreenParts,
 };
 pub use start_labels::StartLabels;
+pub use start_mod_host::{MODS_SETTLE_S, START_TUNABLES, StartModHost};
 pub use start_mods::{StartMod, StartMods};
 pub use start_page::{PartId, StartAct, StartIntent, StartPage, StartPageEvent, StartPageModel, StartRow, StartRun, StartView};
 pub use start_page_view::StartPageParts;
+pub use start_run::{StartDriver, StartEnd, StartRunPlugin};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{

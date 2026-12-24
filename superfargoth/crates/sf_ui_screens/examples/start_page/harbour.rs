@@ -428,7 +428,8 @@ impl Harbour {
             play: self.can_play(),
             run: self.run.map(|run| StartRun { fraction, minutes: run.minutes, at_most: false, stopping: run.stopping.is_some() }),
             parts: self.parts.iter().zip(&self.scene.parts).map(part).collect(),
-            mods: StartMods { rows: self.rows(), changed: self.mods != self.saved, prepare: on(&self.mods) != self.prepared },
+            mods: StartMods { rows: self.rows(), changed: self.mods != self.saved, prepare: on(&self.mods) != self.prepared, locked: false },
+            part_by_part: true,
             ..StartPageModel::default()
         }
     }

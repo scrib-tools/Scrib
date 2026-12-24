@@ -15,6 +15,8 @@ pub use sf_ui::BACKDROP_TUNABLES;
 pub use sf_ui::MAIN_MENU_TUNABLES;
 /// The tunables of the first start's bar and time left, for the game catalog.
 pub use sf_ui::progress::PROGRESS_TUNABLES;
+/// The tunables of the start page, for the game catalog.
+pub use sf_ui_screens::START_TUNABLES;
 /// The tunables of the theme, for the game catalog.
 pub use sf_ui::{SIZE_TUNABLES, THEME_TUNABLES};
 

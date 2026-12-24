@@ -48,6 +48,10 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 - **The start page** (2026-12-24, framework only, `sf_ui_screens` `start_page.rs`; no game opens it): Play has the focus while the game can start as it is, else Prepare. With both possible (a mod
   was switched, a part that can wait is missing) both are there. Details lists the parts with their buttons; none of them while work runs. A failed part shows each cause once, three at most.
   Mods: the lower one wins; a switch or a move only asks the host, Save writes. A mod that is off shows nothing wrong. Nothing can be changed while work runs, since it read the mods as they were.
+- **The start page over the real work** (2026-12-24, framework only, `sf_ui_screens` `start_run.rs`, `start_mod_host.rs`; no game opens it yet): the checks run off the frame, so the page is there at once and says that it
+  looks. Play writes nothing: what failed or is missing is on the page again next time. Save writes the mods into the profile of this start and nothing else, then everything is checked again. "Save and play" prepares
+  first when that check finds work (decided by the agents, as the order's row 4 asks for Hookshot's way). A profile that does not read locks the mods page and is never written. The writer keeps settings, bindings and
+  limits, but no comments. Not on the page yet: another game folder once there is one ("Another folder" of today's screen).
 - **An own small app**, run before the game's: the game's app is built from the finished data (index, terrain, records), and one process can
   hold only one window event loop. So when all is ready the program **starts itself again** with the same arguments and
   ends; the menu opens. Not the seamless change the owner asked for first; they allowed this if it proves too large.

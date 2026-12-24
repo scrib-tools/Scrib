@@ -46,6 +46,11 @@ sf_tunables_bevy.workspace = true
 # The demo screens' records (`demo`, always compiled: a test-only feature made `test --workspace` build this
 # crate and the game crates above it differently from the game; build-perf.md "Feature unification").
 sf_records.workspace = true
+# The start page's mods (`start_mod_host.rs`); in the graph through `sf_ui`.
+sf_mods.workspace = true
+sf_tunables.workspace = true
+# Their folder is watched: Bevy's own watcher crate and version.
+notify-debouncer-full.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
@@ -53,7 +58,6 @@ bevy = { workspace = true, features = ["ui"] }
 ron.workspace = true
 # The start page's test scene: its panel, and its file.
 serde.workspace = true
-sf_mods.workspace = true
 sf_scenekit_bevy.workspace = true
 tempfile.workspace = true
 

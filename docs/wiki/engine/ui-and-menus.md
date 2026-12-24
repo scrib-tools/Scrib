@@ -349,7 +349,12 @@ clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::faile
 and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`. A new chain or step of the bake needs its name in one part: `bake_tests.rs` runs a whole bake of an empty game and says which has none.
 **The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`; no game opens it yet): `StartPage` is a view over `StartPageModel`
 (title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
-else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows, so the crate needs no `sf_mods`: a host maps `ModRow`, with names for ids).
+else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
 All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
 The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.
 To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host with its states on the panel (`examples/start_page/harbour.ron`).
+**The start page's driver** (`sf_ui_screens/src/start_run.rs`, `StartRunPlugin` with the resource `StartDriver`): over a `SetupRun` (`SetupRun::start_looking`: checks off the frame) and a `StartModHost`
+it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder and "Add mods" open the `SetupScreen` folder page as screen `setup` over it. "Save and play" checks,
+prepares what that finds, then plays. `start_mod_host.rs`: the host gives the mods folder, the profiles folder, its own mods (`fixed`), a `read` (run on a thread) and maybe a way to open a folder; the folder is watched
+(`ui.setup.mods_settle_s`). Save reads the profile anew, changes only `enabled` and `known`, writes whole or not at all; one that does not read is told and left alone. "Leave for later" and "Prepare again" for one part are
+offered only with `StartPageModel::part_by_part`, which the driver leaves off.
