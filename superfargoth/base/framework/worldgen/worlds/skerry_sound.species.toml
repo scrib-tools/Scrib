@@ -7,6 +7,10 @@
 # A smaller calibration sample than the declared one: a map this size has about a thousand tiles in all.
 "scatter.calib_area_ha" = { v = 100, unit = "ha", min = 10, max = 2000, source = "Guess" }
 "scatter.calib_tiles_max" = { v = 80, unit = "count", min = 50, max = 4000, source = "Guess" }
+# Few rock groups, each of many stones: see the tiers under [rocks].
+"scatter.rock.outcrop_parent_per_ha" = { v = 0.6, unit = "1/ha", min = 0, max = 50, source = "Guess" }
+"scatter.rock.talus_parent_per_ha" = { v = 6, unit = "1/ha", min = 0, max = 500, source = "Guess" }
+"scatter.rock.sort_beta" = { v = 0.8, unit = "ratio", min = 0, max = 1, source = "Guess" }
 
 [columns]
 parent_per_ha = { unit = "1/ha", min = 0, max = 100, source = "Guess" }
@@ -25,6 +29,10 @@ align = { unit = "ratio", min = 0, max = 1, source = "Guess" }
 tilt_jitter_deg = { unit = "deg", min = 0, max = 30, source = "Guess" }
 field_stone_per_ha = { unit = "1/ha", min = 0, max = 500, source = "Guess" }
 rockfall = { unit = "ratio", min = 0, max = 4, source = "Guess" }
+size_scale = { unit = "ratio", min = 0.3, max = 3, source = "Guess" }
+count_mean = { unit = "count", min = 0, max = 60, source = "Guess" }
+ring = { unit = "ratio", min = 0, max = 8, source = "Guess" }
+downslope = { unit = "ratio", min = 0, max = 1, source = "Guess" }
 hat_temperature_c = { unit = "C", min = -30, max = 50, source = "Guess" }
 hat_moisture = { unit = "ratio", min = -1, max = 2, source = "Guess" }
 hat_slope_deg = { unit = "deg", min = 0, max = 90, source = "Guess" }
@@ -319,20 +327,46 @@ hat_temperature_c = [1, 4, 30, 40]
 "temperate rainforest" = "wet"
 "rainforest" = "wet"
 
-# Longest axis of the blocks under cliffs, of the blocks standing out of the ground, and of loose stones.
-[rocks.talus]
-size_min_m = 0.4
-size_max_m = 14
-[rocks.outcrop]
-size_min_m = 1
-size_max_m = 18
-[rocks.field]
-size_min_m = 0.3
-size_max_m = 3.5
+# Rocks lie in groups: one leading rock (the first tier), middle ones leaning on it, small ones at its foot, and no
+# size between the tiers. size_m: longest axis, before the unit's size_scale; ring: gap to the leading rock's edge, in
+# its radii; downslope: share of the stones above it that lie below it instead. Every number is a Guess.
+# Under cliffs: one fall.
+[[rocks.talus.tier]]
+size_m = [5, 9]
+[[rocks.talus.tier]]
+size_m = [1.3, 2.2]
+count_mean = 6
+ring = [0, 1.5]
+downslope = 0.6
+[[rocks.talus.tier]]
+size_m = [0.35, 0.55]
+count_mean = 20
+ring = [0, 2]
+downslope = 0.6
+# Standing out of the ground.
+[[rocks.outcrop.tier]]
+size_m = [6, 14]
+[[rocks.outcrop.tier]]
+size_m = [1.4, 2.6]
+count_mean = 4
+ring = [0, 0.5]
+[[rocks.outcrop.tier]]
+size_m = [0.3, 0.6]
+count_mean = 16
+ring = [0, 1]
+downslope = 0.6
+# Loose stones on open ground.
+[[rocks.field.tier]]
+size_m = [1.2, 2]
+[[rocks.field.tier]]
+size_m = [0.3, 0.5]
+count_mean = 6
+ring = [0, 2]
 
 [rock_units.gneiss]
 field_stone_per_ha = 25
 rockfall = 0.8
+size_scale = 1.3
 talus = [{ kind = "class", class = "talus", weight = 2 }, { kind = "class", class = "block", weight = 2 }, { kind = "class", class = "jagged", weight = 1 }]
 outcrop = [{ kind = "class", class = "block", weight = 2 }, { kind = "class", class = "chipped", weight = 1 }]
 field = [{ kind = "class", class = "cobble", weight = 2 }, { kind = "class", class = "chipped", weight = 1 }]
@@ -358,6 +392,7 @@ field_stone_per_ha = 12
 [rock_units.slate]
 field_stone_per_ha = 30
 rockfall = 1.5
+size_scale = 0.6
 talus = [{ kind = "class", class = "slab", weight = 2 }, { kind = "class", class = "platy", weight = 2 }]
 outcrop = [{ kind = "class", class = "bedded", weight = 2 }, { kind = "class", class = "slab", weight = 1 }]
 field = [{ kind = "class", class = "platy", weight = 1 }]
@@ -370,7 +405,9 @@ field = [{ kind = "class", class = "platy", weight = 2 }, { kind = "class", clas
 [rock_units.till]
 field_stone_per_ha = 60
 rockfall = 0.2
+size_scale = 0.8
 talus = [{ kind = "class", class = "cobble", weight = 1 }]
-field = [{ kind = "class", class = "river_cobble", weight = 2 }, { kind = "class", class = "cobble", weight = 2 }, { kind = "class", class = "block", weight = 1 }]
+# Carried in ice: mixed, only partly rounded.
+field = [{ kind = "class", class = "block", weight = 2 }, { kind = "class", class = "cobble", weight = 2 }, { kind = "class", class = "river_cobble", weight = 1 }]
 [rock_units.till.regime.wet]
 field_stone_per_ha = 40
