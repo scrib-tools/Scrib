@@ -19,7 +19,11 @@ def go(cell, someone):
 
 def beside(who):
     """Jumps next to somebody through the free camera: a cell's jump may land behind a locked trapdoor (BG-500)."""
-    x, y, z = nearest(who)[1]
+    beside_place(nearest(who)[1])
+
+
+def beside_place(at):
+    x, y, z = at
     press('F11')
     time.sleep(.3)
     call('bevyrrowind/set', {'camera': f'{x - 1.2},{y + 1.7},{z + 1.2},{x},{y + 1.6},{z}'})
