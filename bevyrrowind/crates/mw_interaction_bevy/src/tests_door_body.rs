@@ -134,7 +134,8 @@ fn a_pivot_shows_its_body_in_every_frame_of_a_swing_and_after_it() {
         app.update();
         let alpha = app.world().resource::<Time<Fixed>>().overstep_fraction();
         let shown = app.world().resource::<Physics>().world(&ws()).and_then(|w| w.pose_at(body, alpha)).expect("a live body");
-        assert!(same_rotation(pivot(&app).rotation, shown.rotation), "frame {n}");
+        // By component: an angle between equal f32 rotations reads as up to 0.0014.
+        assert!(pivot(&app).rotation.abs_diff_eq(shown.rotation, 1e-6), "frame {n}");
         turned += before.angle_between(pivot(&app).rotation);
     }
     assert!(!moving(&app) && turned.to_degrees() > 80.0, "it swung: {} degrees", turned.to_degrees());
