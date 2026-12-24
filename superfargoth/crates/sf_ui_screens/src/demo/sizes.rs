@@ -36,7 +36,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, SheetTone,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -263,6 +263,11 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
     SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
     SizeCase { name: "keybinds", open: keybinds },
+    SizeCase { name: "keybinds page", open: |w, long| keybinds_page(w, long, 0) },
+    SizeCase { name: "keybinds press", open: |w, long| keybinds_page(w, long, 1) },
+    SizeCase { name: "keybinds question", open: |w, long| keybinds_page(w, long, 2) },
+    SizeCase { name: "keybinds changed", open: keybinds_changed },
+    SizeCase { name: "keybinds reset all", open: |w, long| keybinds_page(w, long, 3) },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
     SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
@@ -649,10 +654,32 @@ fn sweet_spot(w: &mut World, long: bool) -> Entity {
     open(w, "lockpick", SweetSpotScreen { model, feel: SweetSpotFeel { mouse_deg_per_px: 0.5, stick_deg_per_s: 90.0 } })
 }
 
+/// Two columns as the character's sheet has them; the first row can be chosen and tells of numbers with a bar and of parts, values stand over and under their base.
 fn sheet(w: &mut World, long: bool) -> Entity {
-    let row = |i: usize| SheetRow { name: name(long, i, "Craft"), value: (i * 7).to_string(), detail: pick(long, "About it", &description()), progress: Some(0.4), ..SheetRow::default() };
+    let line = |i: usize, value: &str, fraction| DetailLine { name: name(long, i, "Reach"), value: value.into(), fraction, ..DetailLine::default() };
+    let row = |i: usize| SheetRow {
+        name: name(long, i, "Craft"),
+        value: match i % 4 {
+            1 => format!("{} (+5)", i * 7),
+            3 => format!("{} (-5)", i * 7),
+            _ => (i * 7).to_string(),
+        },
+        tone: match i % 4 {
+            1 => SheetTone::Better,
+            3 => SheetTone::Worse,
+            _ => SheetTone::Plain,
+        },
+        over: pick(long, "Few", LONG_BUTTON),
+        detail: pick(long, "About it", &description()),
+        blocks: std::iter::once(DetailBlock { title: String::new(), lines: vec![line(i, "", Some(0.4)), line(i + 1, "35", None)] })
+            .chain((i == 0).then(|| DetailBlock { title: pick(long, "The next one brings", LONG_NAME), lines: (0..8).map(|k| line(k, "40 → 45", None)).collect() }))
+            .collect(),
+        progress: Some(0.4),
+        key: if i == 0 { "first".into() } else { String::new() },
+        ..SheetRow::default()
+    };
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
-    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 2)], vec![section(2, 30)], vec![section(1, 4)]] };
+    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]] };
     open(w, "lockpick", SheetScreen::new(model))
 }
 
@@ -918,9 +945,51 @@ fn setup_failed(w: &mut World, long: bool) -> Entity {
 fn keybinds(w: &mut World, long: bool) -> Entity {
     let mut keymap = w.resource_mut::<UiKeymap>();
     super::register_gameplay(&mut keymap.0);
-    let more = sf_ui::ActionDef::button("gameplay", "sneak", ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
-    let _ = keymap.0.register(more.label(name(long, 0, "Sneak")));
+    // The demo ships no strings, so an action shows its id made readable.
+    let more = sf_ui::ActionDef::button("gameplay", &name(long, 0, "sneak"), ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
+    let _ = keymap.0.register(more);
     open(w, "keybinds", KeybindsScreen::new(Some("gameplay")))
+}
+
+/// Four actions of the play, one changed.
+fn play_actions(w: &mut World, long: bool) {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    for (i, word) in ["whistle", "wave", "sit", "sing"].into_iter().enumerate() {
+        let word = if i < 2 { word.to_owned() } else { name(long, i, word) };
+        let def = sf_ui::ActionDef::button("play", &word, if i == 0 { vec!["key:KeyH", "pad:LeftThumb"] } else { Vec::new() });
+        let _ = keymap.0.register(def.press(sf_ui::PressMode::Hold));
+    }
+    let whistle = sf_ui::ActionRef::new("play", "whistle");
+    let _ = keymap.0.set(&whistle, sf_ui::Device::Kbm, &["key:Ctrl+Shift+KeyH", "mouse:Middle"]);
+}
+
+/// Enough actions to scroll, in the play's and the menus' groups, one changed; `ask`: 1 waits for a key, 2 asks about one in use, 3 about "reset all".
+fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    super::register_gameplay(&mut keymap.0);
+    play_actions(w, long);
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    let mut rebinder = sf_ui_bevy::UiRebinder::default();
+    if ask == 1 || ask == 2 {
+        let slot = sf_ui::SlotRef { action: sf_ui::ActionRef::new("play", "wave"), device: sf_ui::Device::Kbm, slot: 0 };
+        let _ = rebinder.start(&keymap, slot);
+    }
+    if ask == 2 {
+        let key = ["mouse:Middle".to_owned()];
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame::default());
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame { pressed: &key, held: &key });
+    }
+    w.insert_resource(rebinder);
+    let screen = KeybindsScreen::new(None);
+    open(w, "keybinds", if ask == 3 { screen.asking_reset() } else { screen })
+}
+
+/// What the player changed: other keys, one key for two actions, hold and toggle, empty slots.
+fn keybinds_changed(w: &mut World, long: bool) -> Entity {
+    play_actions(w, long);
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    let _ = keymap.0.set(&sf_ui::ActionRef::new("play", "wave"), sf_ui::Device::Kbm, &["mouse:Middle"]);
+    open(w, "keybinds", KeybindsScreen::new(Some("play")))
 }
 
 fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
