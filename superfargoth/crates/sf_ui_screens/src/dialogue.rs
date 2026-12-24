@@ -49,7 +49,7 @@ use sf_ui_bevy::{
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::kit::{GAP, SMALL, full_screen, row, tab, tabs};
+use crate::kit::{GAP, Row, SMALL, full_screen, tab, tabs};
 use crate::widgets::{
     ScreenColors, StatBar, breaks_words, classes, label, label_in, line, part, part_as, part_with, relabel, role,
     set_disabled, show, spawn_bar_in, text_px,
@@ -255,6 +255,14 @@ fn spawn_submenu(commands: &mut Commands, parent: Entity, action: &DialogueActio
         options.push((option.id.clone(), line.button));
     }
     SubmenuParts { shown: action.clone(), page, options }
+}
+
+/// [`crate::kit::row`], its words as wide as the row leaves them: at their own width words that may break anywhere are measured one
+/// letter wide.
+fn row(commands: &mut Commands, parent: Entity, name: &'static str, text: impl Into<String>, value: impl Into<String>, colors: &ScreenColors) -> Row {
+    let row = crate::kit::row(commands, parent, name, text, value, colors);
+    commands.entity(row.label).insert(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() });
+    row
 }
 
 /// A column as high as its rows, less where there is no room: then it scrolls.
