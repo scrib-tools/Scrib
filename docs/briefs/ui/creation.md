@@ -15,7 +15,7 @@ Branch `claude/ui-creation`. Order: `docs/briefs/lanes/UI-PASS.md` on `claude/or
 | Place | What |
 |---|---|
 | Head | the step's question as the title ("What people do you come from?"), a line of steps under it: the step's name and, small, what was picked |
-| Left | the step's list (`kit::row`), or the name's field with its button; under it, never scrolled away, what is missing and "Go on" ("Begin" on the last step) |
+| Left | the step's list (`kit::row`), or the name's field with its button; under it, never scrolled away, what is missing, "Go on" (not on the last step) and "Begin" (every step) |
 | Middle | the body, as large as the room gives; it turns by wheel, drag and the right stick |
 | Right | the name of the chosen one, its picture (class, sign), its description, then groups of short lines with a small heading (skills, powers, ...) |
 
@@ -45,7 +45,7 @@ The test files, `widgets.rs` and `ui-style.md` by grep. Reading all of it whole 
 - `navigate` returns the intent: coming onto an option that is not the pick picks it. Up from "Go on" goes to the pick, else it would pick the last one. Left and right change the step.
 - `activate(part, click)`, `click` from `InputFocusVisible` as in `on_chargen_windows_part`: Enter on the pick, or the second click on it, goes on; a first click on a pick only focuses it.
 - Enter in the field goes on; on the last step it moves to "Begin" and does not confirm: a letter of the same frame is in the field only at the frame's end.
-- "Go on" on the last step is Confirm, `must_see` before it, disabled while not `ready`.
+- "Go on" is a part of its own (`ChargenPart::Next`, class `sf-chargen-next`), absent on the last step. "Begin" stays `ChargenPart::Confirm` / `sf-chargen-confirm` on every step, last in the order, `must_see` before it, disabled while not `ready`.
 - A click into the field after "Suggest a name" is taken back by the sync (it follows `screen.focus`): an observer for `PointerPress` on the field sets the focus.
 
 **Drawing**
@@ -68,10 +68,9 @@ The scroll stick moves a long text without anything to press before the list (`s
 - Fluent: questions, "Go on", headings for the numbers; `chargen-heading` and `chargen-note-ready` go.
 - Questions: What people do you come from? Are you a man or a woman? Which face is yours? How do you wear your hair? What is your trade? Under which sign were you born? Is all of this right? What is your name?
 
-## This breaks the test players: for the lanes that own the files
-"Begin" is only on the last step then, but five scripts press `chargen-confirm` twice from the first: `bevyrrowind/base/playtests/m1.ron`, `m3.ron`, `quests/m2.ron`, and twice in `bevyrrowind/apps/bevyrrowind/tests/made_up_install.rs`.
-Theirs, or the coordination's word that this lane may: instead of the first `chargen-confirm`, seven times `(do: "press", with: Key("ui.tab_next"), limit: 600)` (check the action's name), then `chargen-confirm` as now. Walking down to the button would pick
-the last of the list on the way. Without this the change must not go into `claude/ui`.
+## The test players stay as they are
+Decided: "Begin" stands on every step, as today. Whoever is in a hurry presses it and is asked for the name; the scripts that press `chargen-confirm` twice from the first step
+(`playtests/m1.ron`, `m3.ron`, `quests/m2.ron`, `made_up_install.rs`) keep working, and no other lane's file is touched.
 
 ## How other games do it
 No page was read: `eip.gg` and `gamerant.com` are outside this cloud session's allowed network. Whoever has the network adds the lines, or the owner allows the two hosts in the session's settings.
