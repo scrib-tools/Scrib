@@ -278,6 +278,8 @@ pub struct PlayerFiles {
     /// The creature tactics files by lowercase skeleton name (`combat/creatures/<skeleton>.ron`,
     /// [`mw_combat::creature::tactics_path`]); a rig with one fights by it, else by the generated default.
     pub creature_tactics: std::collections::BTreeMap<String, String>,
+    /// [`sf_combat::difficulty::BUILTIN_PATH`]: the difficulty steps of the options screen (story, normal, hard) and what each changes.
+    pub difficulty: String,
 }
 
 impl PlayerFiles {
@@ -371,6 +373,9 @@ impl PlayerFiles {
                     Some((p.file_name().trim_end_matches(".ron").to_ascii_lowercase(), t))
                 })
                 .collect(),
+            difficulty: sound(sf_combat::difficulty::BUILTIN_PATH, &shipped.difficulty, &|t| {
+                sf_combat::difficulty::DifficultyTable::from_ron(t).map(drop)
+            }),
         }
     }
 
@@ -404,6 +409,7 @@ impl PlayerFiles {
             first_person: mw_graphs::first_person::builtin_first_person(),
             creature_sheet: mw_combat::CREATURE_SHEET.clone(),
             creature_tactics: mw_combat::creature::shipped_tactics(),
+            difficulty: mw_base::GAME.text(sf_combat::difficulty::BUILTIN_PATH),
         }
     }
 }

@@ -6,9 +6,8 @@
 //! `docs/ledger/combat-feel.md` BG-123), every other clip's length (0.5 s), both hold the same sword and deal the flat 10, the foes
 //! come straight on (no navmesh, no walls), nobody wears armour, and there are no models.
 //!
-//! **Not yet as in the game: poise.** Nobody has a poise pool here (`poise::add` needs records), so every unguarded blow staggers; in
-//! the game the first light ones of a chain only flinch. That favours whoever strikes first: the wins of `careless` against one foe are
-//! this rig's, not the cave's.
+//! Poise as in the game ([`base_mod_poise`]): everybody has the pool of a bare body of average Strength and Endurance, so the first
+//! light blows only flinch.
 
 use sf_action::SlotKey;
 use sf_anim::{SocketTrack, Trs};
@@ -34,10 +33,18 @@ const LIMIT_S: u32 = 90;
 const SEEDS: u64 = 40;
 
 /// What is tried: a name, and the numbers in play.
+#[derive(Clone)]
 struct Arm {
     name: &'static str,
     row: DifficultyRow,
     cooldown_s: f32,
+}
+
+/// The base mod's `combat.poise.*` (`base/records/tunables.ron`). The rig's sheets have no attributes, so the pool of 50 a bare body of
+/// Strength and Endurance 50 has stands in the formula's base.
+fn base_mod_poise() -> mw_combat::poise::PoiseParams {
+    let shipped = mw_combat::poise::PoiseParams::default();
+    mw_combat::poise::PoiseParams { base: shipped.pool_max(&[], 50.0, 50.0), per_mv: 20.0, regen_delay: 1.0, regen_per_s: 0.1, broken_s: 1.5, ..shipped }
 }
 
 #[derive(Clone, Copy)]
@@ -82,7 +89,11 @@ fn level(slope: bool) -> String {
 fn fight(case: Case, arm: &Arm, seed: u64) -> Fought {
     let (mut app, player) = armed_as(&level(case.slope), PLAYER, |app| {
         app.add_plugins(PlaytestPlugin::<Statics>::default());
+        // No records: everybody is bare.
+        crate::poise::add(app, Some(Arc::new(RecordDb::new())));
     });
+    app.world_mut().resource_mut::<crate::combat::CombatTuning>().poise = base_mod_poise();
+    app.world_mut().spawn((Character::record(mw_actors::NPC_KIND, RecordId::new("player")), ChildOf(player)));
     blade_paths(&mut app);
     tap_f(&mut app);
     frames(&mut app, 30);
@@ -115,6 +126,11 @@ fn fight(case: Case, arm: &Arm, seed: u64) -> Fought {
         case.skill, case.foes
     );
     sf_playtest_bevy::begin(app.world_mut(), &Playthrough::parse("first-fight", &steps).unwrap(), &skill(case.skill)).unwrap();
+    frames(&mut app, 2);
+    for fighter in foes.iter().copied().chain([player]) {
+        let pool = app.world().get::<sf_combat_bevy::Combatant>(fighter).and_then(|c| c.fighter.vitals.poise);
+        assert!(pool.is_some_and(|p| (p.max - 50.0).abs() < 1e-3), "a bare body's poise: {pool:?}");
+    }
     let mut out = Fought { won: false, lost: false, secs: 0.0, health: 0.0, taken: 0, dealt: 0, above: Vec::new() };
     let mut heard = 0;
     #[allow(clippy::cast_precision_loss)] // seconds
@@ -158,10 +174,24 @@ fn median(mut of: Vec<f32>) -> f32 {
 #[allow(clippy::cast_precision_loss)] // counts of blows
 fn how_often_each_skill_wins_its_first_fights() {
     let normal = DifficultyTable::builtin().row("normal").clone();
-    let arms = [Arm { name: "as shipped", row: normal, cooldown_s: NpcTuning::default().tokens.cooldown_s }];
+    let shipped = Arm { name: "as shipped", row: normal, cooldown_s: NpcTuning::default().tokens.cooldown_s };
+    let with = |name, damage: f32, melee: i8, cooldown_s: f32| Arm {
+        name,
+        row: DifficultyRow { damage_to_player: damage, tokens: (melee, 0, 0), ..shipped.row.clone() },
+        cooldown_s,
+    };
+    let arms = [
+        shipped.clone(),
+        with("takes 0.7", 0.7, 0, shipped.cooldown_s),
+        with("one at a time", 1.0, -1, shipped.cooldown_s),
+        with("pause 1.6 s", 1.0, 0, 1.6),
+        with("takes 0.7, one at a time", 0.7, -1, shipped.cooldown_s),
+    ];
     println!("| numbers | skill | foes | ground | won | 95 % | median s | health left (wins) | blows taken / dealt | undecided | height between, m |");
-    for arm in &arms {
-        for (skill, foes, slope) in ["careful", "careless"].into_iter().flat_map(|s| [1, 2].into_iter().flat_map(move |f| [false, true].map(move |g| (s, f, g)))) {
+    // `FIRST_FIGHTS="takes 0.7"` measures the arms so named only.
+    let only = std::env::var("FIRST_FIGHTS").unwrap_or_default();
+    for arm in arms.iter().filter(|a| a.name.contains(&only)) {
+        for (skill, foes, slope) in ["careful", "careless"].into_iter().flat_map(|s| [1, 2].into_iter().flat_map(move |f| [false].map(move |g| (s, f, g)))) {
             let case = Case { skill, foes, slope };
             let next = std::sync::atomic::AtomicU64::new(0);
             let done = std::sync::Mutex::new(Vec::new());

@@ -732,6 +732,14 @@ pub fn load_class_tactics(app: &mut App, classes: &[ArmedClass], files: &crate::
     }
 }
 
+/// The difficulty steps of `text` ([`crate::PlayerFiles::difficulty`]) into what the options and the fight read.
+pub fn load_difficulty(app: &mut App, text: &str) {
+    match sf_combat::difficulty::DifficultyTable::from_ron(text) {
+        Ok(table) => app.world_mut().get_resource_or_init::<sf_combat_bevy::settings::CombatDifficulty>().table = table,
+        Err(e) => warn!("combat: {}: {e}; the framework's steps are used", sf_combat::difficulty::BUILTIN_PATH),
+    }
+}
+
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].
 pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<SfCombatPlugin<ModernRules>>() {
@@ -760,7 +768,9 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<sf_combat_bevy::EnemyBarsPlugin>() {
         app.add_plugins(sf_combat_bevy::EnemyBarsPlugin);
     }
-    // Difficulty and assists from the options screen (C28c).
+    // Difficulty and assists from the options screen (C28c): the steps are the game's file (a mod's layer wins), there before the
+    // plugin makes the options rows of them.
+    load_difficulty(app, &clips.files.difficulty);
     if !app.is_plugin_added::<sf_combat_bevy::settings::CombatSettingsPlugin>() {
         app.add_plugins(sf_combat_bevy::settings::CombatSettingsPlugin);
     }
