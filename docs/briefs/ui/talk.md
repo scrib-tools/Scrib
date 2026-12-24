@@ -25,11 +25,9 @@ panel of `talk-lab`. All its numbers are guesses, nobody has seen it: check DJ-8
 
 ## Open
 1. The bar of how much they like you is still off in the game (`ui.dialogue.standing`): persuading without it shows its effect only in words. The owner's choice.
-2. The old look (theme `morrowind`) not drawn.
+2. In the old look (theme `morrowind`) an open Persuade has no mark of its own; the rest is drawn there and readable.
 3. The new camera in the real game, first and third person (DJ-8a): small creatures, people who sit, narrow rooms, bystanders in between (it looks for walls only).
 4. A very long single word in a quick reply is not broken, it runs out of the plate.
-5. The wheel can scroll a list of `kit::row` past its last row into nothing: Bevy counts a text that may break inside a word (`breaks_words`) far taller than it is
-   (`ComputedNode::content_size`, 410 px for rows of 160). Found while drawing the mark, which measures the rows themselves. Of all lists, so for `menu`.
 
 ## State
 In `claude/ui`: the talk, the quick replies, and since 06:35 Bangkok the camera. Green here on the merge before the character sheet (after it only compiled):
