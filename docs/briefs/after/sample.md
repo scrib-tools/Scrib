@@ -1,7 +1,7 @@
 # Handoff: `sample` (lane `answers`, branch `claude/after-sample`)
 
-**State, 2026-12-24, 21:15 (Bangkok):** the row is built: options and keys, the benchmark scene, the list. CI never ran on this branch. Nobody has seen any
-of it in a window. Spec: `superfargoth/docs/specs/sample.md`, "Options", "Benchmark", "What the engine lacks".
+**State, 2026-12-24, 21:15 (Bangkok):** the row is built: options and keys, the benchmark scene, the list. CI never ran on this branch. Nobody has looked
+at any of it. Spec: `superfargoth/docs/specs/sample.md`, "Options", "Benchmark", "What the engine lacks".
 `claude/after-hosts` (up to 7f29f9e46) is merged in, because a changed key reaches the character through its `sf_player_bevy`.
 
 ## Built
@@ -13,7 +13,8 @@ of it in a window. Spec: `superfargoth/docs/specs/sample.md`, "Options", "Benchm
    camera path, about 75 s, then the report's place and the end. All its numbers are guesses. One more benchmark: `base/assets/benchmarks/<name>.ron` and a level. Engine: `repeat:` in level files.
 4. **The list:** 30 points with their places as of today; 2 is gone, 24 to 30 are new. The five that matter most are named at its top.
 
-**For the laptop:** the first run of `--bench town` in a window. Nothing was measured here.
+`--bench town` ran once to its end here, dev build, in a window on a virtual display with a software renderer: no error in the log, report, CSV and Markdown written, exit code 0. Its times say
+nothing about a real card. **For the laptop:** the first run on one.
 
 **To try it:** `cargo run -p sf_sample`. Options in the main menu, then in the pause (Esc). Change the mouse speed: the camera follows it at once. Bind Jump to another key: it works at
 once, the old one no longer. Reset: the old one is back. Quit, start again: the choices are kept. In the other game: its options screen, one slider, as before.
@@ -29,8 +30,7 @@ Not run: the other tests of `bevyrrowind/`, `cargo deny`, hakari (`sf_sample` ga
 - A mod's value finer than its row's step is shown rounded.
 - The keys screen lists the game's actions only, not the windows' own.
 - The benchmark: a new run overwrites the last report; keys still reach the game while it measures; every object has its own mesh and material, which is part of what is
-  measured; the warm-up is a fixed time and does not wait for shaders. The builder's two starts here ended in a panic before a window opened: without a display that is
-  winit's own error; the second, under a virtual display, was not looked into.
+  measured; the warm-up is a fixed time and does not wait for shaders.
 
 ## Next
 - The row has nothing left. What comes next is moving the hosts, rows `hosts`, `people-host`, `dev-panel`; add `GameKeys` (point 24) and the options host (25) to `hosts`.
