@@ -147,7 +147,7 @@ impl StandingEffect {
         let named = |what: &str| Some(format!("standing {:?}: {what}", self.effect));
         if self.effect.trim().is_empty() {
             named("no effect")
-        } else if !self.at.is_finite() || !positive(self.size) || !positive(self.apart) || !(self.lamp_m.is_finite() && self.lamp_m >= 0.0) {
+        } else if !self.at.is_finite() || ![self.size, self.apart].into_iter().all(positive) || !self.lamp_m.is_finite() || self.lamp_m < 0.0 {
             named("at must be finite, size and apart > 0, lamp_m 0 or more")
         } else if !(1..=64).contains(&self.copies.0) || !(1..=64).contains(&self.copies.1) {
             named("copies outside 1..=64")

@@ -42,6 +42,7 @@ struct Burning;
 fn models(name: &str) -> Result<HashMap<String, EffectDef>, String> {
     let file = format!("{name}.emitters.ron");
     let Some((path, text)) = super::file_text(&file) else { return Ok(HashMap::new()) };
+    let path = path.display();
     let models: HashMap<String, EffectDef> = ron::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
     for (id, effect) in &models {
         effect.check().map_err(|e| format!("{path}: {id}: {e}"))?;
