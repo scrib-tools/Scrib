@@ -7,9 +7,9 @@ use glam::DVec2;
 use crate::book::{ClimateIx, WeatherBook};
 use crate::frame::{LIGHTNING_BUCKET_HOURS, LIGHTNING_CAP_PER_HOUR, LightningStrike, StrikeGround, WORLD_STRIKE_RADIUS_M, cloud_base, poisson, thunder};
 use crate::hash::{self, salt};
-use crate::map::{ClimateRaster, Site};
-use crate::patch::{LivePatch, PatchEvent, add_patches, over};
-use crate::state::{PRECIP, WeatherState};
+use crate::map::ClimateRaster;
+use crate::patch::{LivePatch, PatchEvent};
+use crate::state::WeatherState;
 
 /// Most strikes tried per bucket on average; a patch that needs more has shorter buckets.
 const BUCKET_MEAN: f64 = 16.0; // tunables: const (far below what `poisson` counts to; changes no rate)
@@ -31,15 +31,9 @@ impl<'a> Storms<'a> {
         self.patches.iter().map(|e| e.at(t)).filter(|p| p.weight > 0.0).collect()
     }
 
-    fn site(&self, live: &[LivePatch], p: DVec2, t: f64) -> Site {
-        let mut site = self.raster.site_at(p);
-        add_patches(&mut site, live, p, |c| self.state.forced_share(self.book, c, t));
-        site
-    }
-
-    /// The share of the precipitation that `of` brings at a place.
-    fn share(&self, site: &[(ClimateIx, f32)], of: impl Fn(ClimateIx) -> bool) -> f32 {
-        over(site, |c| self.book.patch_windows(c)).iter().filter(|e| of(e.0)).map(|e| e.1[PRECIP]).sum()
+    /// The share of the precipitation at `p` that `of` brings.
+    fn share(&self, live: &[LivePatch], p: DVec2, t: f64, of: impl Fn(ClimateIx) -> bool) -> f32 {
+        self.state.precipitation_shares(self.book, &self.raster.site_at(p), live, p, t).iter().filter(|e| of(e.0)).map(|e| e.1).sum()
     }
 
     /// How much of the climates' own strikes the patches at `p` leave, 0..1.
@@ -47,7 +41,7 @@ impl<'a> Storms<'a> {
         if self.patches.is_empty() {
             return 1.0;
         }
-        self.share(&self.site(&self.live(t), p, t), |c| self.book.patch_preset(c).is_none())
+        self.share(&self.live(t), p, t, |c| self.book.patch_preset(c).is_none())
     }
 
     /// The patches' strikes in `[from, to)` within [`WORLD_STRIKE_RADIUS_M`] of `camera`.
@@ -77,14 +71,14 @@ impl<'a> Storms<'a> {
                         continue;
                     }
                     let live = self.live(time);
-                    let site = self.site(&live, pos, time);
                     // Where patches of one kind overlap, each strikes for its part of the storm.
                     let kind: f32 = live.iter().filter(|p| p.row == e.row).map(|p| p.weight_at(pos)).sum();
-                    let share = self.share(&site, |c| c == e.row) * own / kind.max(own);
+                    let share = self.share(&live, pos, time, |c| c == e.row) * own / kind.max(own);
                     if hash::unit(hash::mix(h ^ 1)) >= f64::from(share) {
                         continue;
                     }
                     let Some(climate) = self.raster.site_at(pos).iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|e| e.0) else { continue };
+                    let site = self.state.site_under_patches(self.book, &self.raster.site_at(pos), pos, time);
                     let cloud_base_m = cloud_base(self.book, &self.state.blend_at(self.book, &site, time)) + ground.cloud_base_lift_m;
                     let foot = ground.land.and_then(|land| crate::strike::pick(&l.bolt.seek, land, h, pos, cloud_base_m));
                     let mut strike = LightningStrike {

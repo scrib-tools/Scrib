@@ -95,6 +95,6 @@ impl SurfaceState {
             })
             .filter(|(_, m)| !m.is_empty())
             .collect();
-        Self { t_h: save.t_h, climates, cells }
+        Self { t_h: save.t_h, climates, cells, rained: crate::Rained::default() }
     }
 }

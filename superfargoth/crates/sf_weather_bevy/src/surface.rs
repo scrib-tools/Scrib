@@ -203,6 +203,8 @@ pub(crate) fn advance(
         c.add_named("surface/advance_cpu_ms", sf_diag_bevy::sf_diag::unit::MS, t0.elapsed().as_secs_f64() * 1000.0);
         #[expect(clippy::cast_precision_loss, reason = "cell counts fit f64")]
         c.add_named("surface/active_cells", "count", state.active_cells() as f64);
+        #[expect(clippy::cast_precision_loss, reason = "cell counts fit f64")]
+        c.add_named("surface/rained_nodes", "count", state.rained.len() as f64);
         c.add_named("surface/steps", "count", f64::from(steps));
     }
     if before != (*generation, state.t_h.to_bits()) {
@@ -366,6 +368,9 @@ pub fn dump(world: &World) -> Vec<String> {
         }
     }
     out.push(if any { wet } else { "climates: all dry".into() });
+    if !s.rained.is_empty() {
+        out.push(format!("drifting rain: {} places of 128 m wet", s.rained.len()));
+    }
     for (ws, cells) in &s.cells {
         let (snow, ash) = cells.values().fold((0, 0), |(a, b), c| (a + usize::from(c.snow > 0.0), b + usize::from(c.ash > 0.0)));
         out.push(format!("cells {ws}: {} active ({snow} snow, {ash} ash)", cells.len()));

@@ -7,7 +7,7 @@ use glam::camera::rh::{proj::directx::orthographic, view::look_to_mat4};
 use glam::{DVec3, IVec2, Mat4, UVec2, Vec3};
 use sf_weather::ClimateIx;
 
-use crate::{CellGrid, SurfaceState, Worldspace};
+use crate::{CellGrid, ClimateSurface, SurfaceState, Worldspace};
 
 /// Cell window edge, cells (texels): 128 × 32 m = 4 km around the camera.
 pub const WINDOW_CELLS: i32 = 128;
@@ -152,7 +152,7 @@ fn unorm8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// One cell's texel, RGBA8 unorm: R wet, G puddle (the cell's climate blend), B snow, A ash.
+/// One cell's texel, RGBA8 unorm: R wet, G puddle (the cell's climate blend, or the drifting rain on it where that is wetter), B snow, A ash.
 #[allow(clippy::implicit_hasher)]
 pub fn cell_texel(
     state: &SurfaceState,
@@ -160,16 +160,17 @@ pub fn cell_texel(
     cover: Option<&std::collections::HashMap<IVec2, crate::CellSurface>>,
     cell: IVec2,
 ) -> [u8; 4] {
-    let (mut wet, mut puddle) = (0.0, 0.0);
+    let mut ground = ClimateSurface::default();
     let mut add = |c: ClimateIx, w: f32| {
         let s = state.climate(c);
-        wet += s.wet * w;
-        puddle += s.puddle * w;
+        ground.wet += s.wet * w;
+        ground.puddle += s.puddle * w;
     };
     match sites {
         CellSites::Grid(g) => {
             if let Some(ix) = g.index(cell) {
                 g.site(ix).iter().for_each(|e| add(e.climate, e.weight));
+                ground = state.rained.over(g.worldspace(), cell, ground);
             }
         }
         CellSites::Uniform(site) => site.iter().for_each(|&(c, w)| add(c, w)),
@@ -178,7 +179,7 @@ pub fn cell_texel(
         .and_then(|m| m.get(&cell))
         .copied()
         .unwrap_or_default();
-    [unorm8(wet), unorm8(puddle), unorm8(cs.snow), unorm8(cs.ash)]
+    [unorm8(ground.wet), unorm8(ground.puddle), unorm8(cs.snow), unorm8(cs.ash)]
 }
 
 /// The texels of `r` (row-major from `r.first_cell`), appended to `out`; returns the per-channel

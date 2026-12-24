@@ -473,6 +473,21 @@ impl WeatherState {
         site
     }
 
+    /// The patches over the world at `t` that bring precipitation.
+    pub fn rain_patches(&self, book: &WeatherBook, t: f64) -> Vec<LivePatch> {
+        let mut live = self.patches(book, t);
+        live.retain(|p| book.patch_windows(p.row).is_some_and(|w| w[PRECIP].is_some()));
+        live
+    }
+
+    /// Whose precipitation falls at world X, Z `p` and what share each has: of the climates there (`climates`, adding up to
+    /// 1) and of the patches of `live` (those at `t`) over them. The rows of patches are [`WeatherBook::patch_rows`].
+    pub fn precipitation_shares(&self, book: &WeatherBook, climates: &[(ClimateIx, f32)], live: &[LivePatch], p: DVec2, t: f64) -> Site {
+        let mut site = Site::from_slice(climates);
+        add_patches(&mut site, live, p, |c| self.forced_share(book, c, t));
+        over(&site, |c| book.patch_windows(c)).into_iter().map(|(c, share)| (c, share[PRECIP])).collect()
+    }
+
     /// The presets at a place and how much each counts per blend channel: every entry of `site` (climates, patches over
     /// them) blended. Empty without a climate that has presets.
     pub fn blend_at(&self, book: &WeatherBook, site: &[(ClimateIx, f32)], t: f64) -> Blend {

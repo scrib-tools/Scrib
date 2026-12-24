@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15; WP1 is built (2026-12-24, "As built"), WP2 and WP3 are not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; WP1 and WP2 but for parked patches and a test level are built (2026-12-24, "As built"), WP3 is not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -56,7 +56,11 @@ calls it, and the game's switch does (`weather.moving`, off). Where it differs f
 - **Edges** use the preset's own lead and lag: clouds reach farther than rain. `parts: [Fog]` brings fog without a cloud deck.
 - **Patches are rows** of the table after the climates, one per kind that has a patch out (so a kind far from its time costs nothing and does not
   widen the clouds' envelope). The CPU map and `map.wgsl` (binding 4, `WeatherMap::gpu_patches`) blend them alike: twin test
-  `gpu_patches_match_the_cpu_twin`, 1e-3 on a software driver. **Not yet:** `world_strikes`, surface wetness.
+  `gpu_patches_match_the_cpu_twin`, 1e-3 on a software driver.
+- **Lightning** (`storm.rs`): a patch strikes inside its own reach at its preset's rate, thinned by its share of the precipitation there; the
+  climates' strikes (`world_strikes`) are thinned by what patches leave.
+- **Wet ground** (`sf_surface::Rained`): wetness and puddles on nodes of 128 m, blended; what shows is the wetter of it and the climates'. Not
+  saved: loading steps the last hours again. Patches' snow and ash go into the 32 m cells, and their rain washes those.
 - **The map is drawn anew only when patches have moved enough to show** (`patch::same_picture`, 1/256 of a weight): one frame in three at 60 fps
   and thirty game seconds to the second. What else is made from the map (fog map) follows its redraws. No milliseconds measured.
 - **The switch** `weather.moving` (`sf_weather_bevy`, off, live) turns the book's travelling weather on for the map's world, again after a hot
