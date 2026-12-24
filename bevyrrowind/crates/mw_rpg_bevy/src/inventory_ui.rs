@@ -42,7 +42,7 @@ use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::{InventoryData, InventoryTab, InventoryView, ItemCatalog, ItemInfo, StatDef};
 use sf_ui_screens::{
-    ContainerEvent, ContainerIntent, ContainerScreen, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout,
+    ContainerEvent, ContainerIntent, ContainerScreen, ContainerSide, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout,
     InventoryScreen, ScreenSystems, TradeScreen,
 };
 use sf_stage_bevy::StageShot;
@@ -139,7 +139,7 @@ pub fn add(app: &mut App, open_at_start: bool) {
         Update,
         (
             (open_at_start_once, toggle_inventory, open_containers).chain().before(ScreenSystems::Spawn),
-            (host_containers, sync_open, feed_capacity, reload_data, compare_focus, remember).chain().before(ScreenSystems::Sync),
+            (host_containers, sync_open, feed_capacity, reload_data, compare_focus, compare_loot, remember).chain().before(ScreenSystems::Sync),
             note_new.before(toggle_inventory),
             centre_inventory.after(ScreenSystems::Spawn),
         ),
@@ -231,7 +231,7 @@ fn name_soul(db: &RecordDb, stack: &ItemStack, info: ItemInfo) -> ItemInfo {
 impl ItemCatalog for ItemRecords {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
         // The bag's model and keywords: a chest's cells show the same rendered picture from the same side. Without the
-        // numbers and the line, which these windows have no words for.
+        // numbers and the line, which the trade window has no words for.
         let info = ItemInfo { stats: Vec::new(), line: None, ..carry_info(&self.0, &InventoryData::default(), &stack.item) };
         name_soul(&self.0, stack, info)
     }
@@ -309,7 +309,7 @@ pub fn tabs(db: &RecordDb) -> Vec<InventoryTab> {
 }
 
 /// The Carry view's catalog: [`item_info`] with the category's rank, the one line of text and the numbers the
-/// `inv.stat` rows name. The container and trade windows keep the plain one; what an item's magic does is added to both
+/// `inv.stat` rows name (the bag and a container's two panes). The trade window keeps the plain one; what an item's magic does is added to both
 /// ([`ItemMagic::over`]).
 pub struct CarryCatalog<'a> {
     pub db: &'a RecordDb,
@@ -558,7 +558,32 @@ pub fn compare_focus(
     }
 }
 
-/// A saved record file: the open Carry view takes the new tabs, categories, sorts and item texts.
+/// Compares the focused item of an open container, on either side, with what the player wears: as [`compare_focus`].
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn compare_loot(
+    mut events: MessageReader<ContainerEvent>,
+    rpg: Res<Rpg>,
+    records: CarryRecords,
+    mut screens: Query<(&mut ContainerScreen, &OpenContainer)>,
+) {
+    let focused = events.read().filter(|e| matches!(e.intent, ContainerIntent::Focused { .. })).count() > 0;
+    let Some(equip) = records.equip().filter(|_| focused || rpg.is_changed()) else { return };
+    let worn = &rpg.state.pc.loadout;
+    for (mut screen, open) in &mut screens {
+        let catalog = CarryCatalog { db: records.db(), data: &screen.data, equip: None };
+        let (side, stack) = screen.focused();
+        let from = match side {
+            ContainerSide::Container => rpg.state.inventories.get(&open.key).map(|store| &store.loadout),
+            ContainerSide::Player => Some(worn),
+        };
+        let compare = stack.zip(from).and_then(|(s, from)| screen.view(side).compare_with(s, from, &screen.player, worn, equip, &catalog));
+        if screen.compare != compare {
+            screen.compare = compare;
+        }
+    }
+}
+
+/// A saved record file: the open Carry view and an open container take the new tabs, categories, sorts and item texts.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn reload_data(
     live: Option<Res<LiveRecords>>,
@@ -568,8 +593,18 @@ fn reload_data(
     tunables: Option<Res<sf_tunables_bevy::Tunables>>,
     magic: ItemMagic,
     mut screens: Query<&mut InventoryScreen>,
+    mut containers: Query<(&mut ContainerScreen, &OpenContainer)>,
 ) {
     let Some(live) = live.filter(DetectChanges::is_changed) else { return };
+    for (mut screen, open) in &mut containers {
+        let data = inventory_data(&live.0);
+        let catalog = CarryCatalog { db: &live.0, data: &data, equip: None };
+        screen.player.refresh(&rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
+        if let Some(store) = rpg.state.inventories.get(&open.key) {
+            screen.container.refresh(&store.loadout, &slots.0, &magic.over(&catalog));
+        }
+        screen.data = data;
+    }
     for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
         let mut data = inventory_data(&live.0);
         offer_switched(&mut data, tunables.as_deref());
@@ -651,8 +686,10 @@ pub fn sync_open(
         sync(&mut screen.view, &rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
         screen.money = gold(&rpg.state.pc);
     }
-    let items = magic.over(&*records);
     for (mut screen, open) in &mut containers {
+        let screen = &mut *screen;
+        let catalog = CarryCatalog { db, data: &screen.data, equip: None };
+        let items = magic.over(&catalog);
         sync(&mut screen.player, &rpg.state.pc.loadout, &slots.0, &items);
         if let Some(store) = rpg.state.inventories.get(&open.key) {
             sync(&mut screen.container, &store.loadout, &slots.0, &items);
@@ -687,7 +724,7 @@ pub fn feed_capacity(
 }
 
 /// The windows [`centre_inventory`] centres (the trade window too: `dialogue/trade_screen.rs`).
-type CentredWindow = Or<(With<InventoryScreen>, With<ContainerScreen>, With<TradeScreen>)>;
+type CentredWindow = Or<(With<InventoryScreen>, With<TradeScreen>)>;
 
 /// Centres the window once the stock screen gave its root the panel `Node` (it replaces the
 /// spawn's): absolute at the middle, offset by half the panel's fixed size.
@@ -715,7 +752,7 @@ pub(crate) fn open_containers(
     mut opened: MessageReader<ContainerOpened>,
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
-    records: Res<ItemRecords>,
+    records: CarryRecords,
     slots: Res<PcSlots>,
     rpg: Res<Rpg>,
     magic: ItemMagic,
@@ -730,13 +767,17 @@ pub(crate) fn open_containers(
             warn!("open {}: no store {:032x}", o.record, key.0);
             continue;
         };
-        let catalog = magic.over(&*records);
-        let mut contents = container_view(&records.0, &catalog, &slots.0, key, store);
+        let db = records.db();
+        let data = inventory_data(db);
+        let catalog = CarryCatalog { db, data: &data, equip: None };
+        let mut contents = container_view(db, &magic.over(&catalog), &slots.0, key, store);
         // Contents / limit where the player can put something in.
-        contents.set_capacity(store_limit(&records.0, &o.record).filter(|_| !is_organic(&records.0, &o.record)).map(f64::from));
-        let screen = ContainerScreen::new(contents, player_view(&records.0, &catalog, &slots.0, &rpg.state.pc))
-            .with_title(container_title(&records.0, &o.record));
-        let source = TakenSource::of_store(&records.0, key, &o.record);
+        contents.set_capacity(store_limit(db, &o.record).filter(|_| !is_organic(db, &o.record)).map(f64::from));
+        let bag = player_view(db, &magic.over(&catalog), &slots.0, &rpg.state.pc);
+        let screen = ContainerScreen::new(contents, bag)
+            .with_title(container_title(db, &o.record))
+            .with_data(data);
+        let source = TakenSource::of_store(db, key, &o.record);
         let open = OpenContainer { key, record: o.record.clone(), source };
         commands.spawn((UiScreenRoot(CONTAINER_SCREEN.into()), screen, open));
         if let Err(e) = stack.0.push(&registry.0, CONTAINER_SCREEN) {

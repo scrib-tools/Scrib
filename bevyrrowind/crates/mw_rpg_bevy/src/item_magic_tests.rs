@@ -15,7 +15,7 @@ use tes3::esp::{
     Weapon,
 };
 
-use super::{CarryMemory, CarryRecords, PcSlots, carry_screen, compare_focus, open, open_containers, remember, sync_open};
+use super::{CarryMemory, CarryRecords, PcSlots, carry_screen, compare_focus, compare_loot, open, open_containers, remember, sync_open};
 use crate::cast::bolts::BoltSettings;
 use crate::cast::items::ItemSettings;
 use crate::cast::items_tests::{RING, SCROLL};
@@ -74,7 +74,7 @@ pub(crate) fn playing_with(define: impl FnOnce(&mut RecordDb)) -> App {
     app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&mw_boot_bevy::ui_screens::screens());
     app.add_message::<ContainerOpened>().init_resource::<PcSlots>().init_resource::<CarryMemory>().add_systems(
         bevy_app::Update,
-        (open_containers.before(sf_ui_screens::ScreenSystems::Spawn), (sync_open, compare_focus, remember).chain().before(sf_ui_screens::ScreenSystems::Sync)),
+        (open_containers.before(sf_ui_screens::ScreenSystems::Spawn), (sync_open, compare_focus, compare_loot, remember).chain().before(sf_ui_screens::ScreenSystems::Sync)),
     );
     switch(&mut app, [true; 3]);
     app
@@ -266,6 +266,41 @@ fn a_container_says_what_its_ring_does() {
     switch(&mut app, [false, true, true]);
     frames(&mut app);
     assert!(tip(&app).contains("This does nothing yet.\nCast when used"), "{}", tip(&app));
+}
+
+/// A chest's weapon: its number in the panel, and the difference to the one the player holds, though both have one id.
+#[test]
+fn a_chests_weapon_is_compared_with_the_held_one() {
+    let mut app = playing_with(|db| {
+        super::tests::shipped_rows(db);
+        let src = db.add_source("weapons", &[]);
+        for (id, slash) in [("short", 5), ("long", 9)] {
+            let mut w = sword(id, "");
+            w.data.slash_max = slash;
+            db.define(src, RecordId::new(id), w).unwrap();
+        }
+    });
+    let held = give(&mut app, &RecordId::new("short"), None);
+    let rules = mw_rpg::MwEquipRules::from_records(&app.world().resource::<crate::inventory::ItemRecords>().0);
+    rules.equip(&mut app.world_mut().resource_mut::<Rpg>().state.pc.loadout, held).unwrap();
+    app.insert_resource(crate::item_use::PcEquip(rules));
+    let mut store = CharacterRpg::default();
+    let long = store.loadout.add(RecordId::new("long"), 1, Attrs::new()).unwrap();
+    assert_eq!(long, held, "the same id on both sides");
+    app.world_mut().resource_mut::<Rpg>().state.inventories.insert(CHEST, store);
+    app.world_mut().write_message(ContainerOpened { player: PlayerId::HOST, target: PlacementId(CHEST.0), record: RecordId::new("chest") });
+    frames(&mut app);
+    frames(&mut app);
+    let screen = app.world_mut().query_filtered::<Entity, With<ContainerScreen>>().single(app.world()).unwrap();
+    let panel = |app: &App| {
+        let [_, name, number, delta, line] = app.world().get::<ContainerParts>(screen).unwrap().detail();
+        assert!(!shown(app, line).is_empty(), "what kind of weapon it is");
+        [name, number, delta].map(|e| shown(app, e))
+    };
+    assert_eq!(panel(&app), ["The long", "9", "+4"]);
+    app.world_mut().get_mut::<ContainerScreen>(screen).unwrap().set_active(ContainerSide::Player);
+    frames(&mut app);
+    assert_eq!(panel(&app), ["The short", "5", ""], "the held one, against nothing");
 }
 
 /// A thing is drawn from the same side in a chest as in the bag: the picture rules see the same item.
