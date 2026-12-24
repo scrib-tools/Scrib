@@ -171,3 +171,15 @@ fn a_name_that_is_not_there_stops_the_start() {
     let e = refused(sheet("slots: [\"stick.left\"]", "slots: [\"post.hit\"]"));
     assert!(e.contains("weapon.ron") && e.contains("post.hit"), "{e}");
 }
+
+/// There is no log yet when the files are read: whoever starts the game tells it.
+#[test]
+fn a_windup_too_short_to_see_is_told_and_stops_nothing() {
+    let mut content = Content::load("start").expect("the sample's files load");
+    let sheet = content.moves.sheets.get_mut("combat/brute.ron").expect("the brute's sheet");
+    let short = sheet.replacen("window: (0.55, 0.72)", "window: (0.05, 0.72)", 1);
+    assert_ne!(*sheet, short);
+    *sheet = short;
+    let game = SamplePlugin::new(content).expect("it starts");
+    assert!(matches!(game.warnings(), [one] if one.contains("tactics/brute.ron") && one.contains("move swipe winds up 0.050 s")), "{:?}", game.warnings());
+}

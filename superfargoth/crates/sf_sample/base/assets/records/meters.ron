@@ -1,0 +1,18 @@
+// What an item does by itself while it is in the hand (the record's id is the item's). One more item that wears, burns or grows
+// is one more record here or in a mod. All fields: superfargoth/docs/specs/rpg.md "Meters".
+// `meters`: by their names. `title` and `unit`: keys of l10n/ or the words themselves. `max`, `starts` (not named: full),
+// `warn_below` (one line says so), `at_zero`: Stay, TakeOff (out of the hand) or UseUp (gone). `gives`: from empty to full,
+// `damage` (times the player's attack) and `light` (times the brightness of a lamp).
+// `changes`: `on` Strikes, Struck or Every(seconds), the `meter`, and `by` how much: below 0 it empties, above it fills.
+[
+  // Sharp it hits harder; dull, as hard as the bare hand, never less.
+  define(kind: "sf.effects.item", id: "sample/blade", value: (
+    meters: { "edge": (title: "meter-edge", max: 20.0, warn_below: 5.0, gives: { "damage": (1.0, 1.5) }) },
+    changes: { "dulls": (on: Strikes, meter: "edge", by: -1.0) },
+  )),
+  // It burns only in the hand, and not while a screen that waits is open.
+  define(kind: "sf.effects.item", id: "sample/lamp", value: (
+    meters: { "fuel": (title: "meter-fuel", unit: "unit-seconds", max: 300.0, warn_below: 60.0, gives: { "light": (0.0, 1.0) }) },
+    changes: { "burns": (on: Every(1.0), meter: "fuel", by: -1.0) },
+  )),
+]
