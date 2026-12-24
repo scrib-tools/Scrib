@@ -1,5 +1,5 @@
-//! The journal (journal-ui.md) over `sf_rpg_ui::JournalScreen`: the book on the left, the
-//! quest list and the topic index (letter tabs) on the right.
+//! The journal (journal-ui.md) over `sf_rpg_ui::JournalScreen`: an open book; the quest list and the topic index (letter
+//! tabs) lie on its left page while they are open, and what is read on the right one.
 //!
 //! The book is the same kind of view as `sf_ui_bevy`'s book reader (ui-text.md): pages are
 //! measured on the laid-out page body node, and lines come from Bevy's own text layout
@@ -11,10 +11,10 @@
 //! Game data comes through a [`JournalSource`] resource ([`JournalUiPlugin`] is generic over
 //! it). "New" markers clear when the player leaves a spread (turns the page, opens something
 //! else); every change of the seen state goes out as [`JournalSeenChanged`] for the profile.
-//! While a quest that can be followed is open, a button under the list follows it or stops ([`TrackAsked`]).
+//! While a quest that can be followed is open, a button under it follows it or stops ([`TrackAsked`]).
 //!
-//! [`JournalLayout`] says where the parts lie: in a window over the game, or as an open book that fills what it is drawn on
-//! (`journal/book.rs`). It is laid out again when the content is another one ([`JournalSource`]), not when the resource is
+//! [`JournalLayout`] says where the book lies: on a dark ground over the whole screen, its tabs above it, or on a page in the
+//! world that it fills, its ribbons at the edge (`journal/book.rs`). It is laid out again when the content is another one ([`JournalSource`]), not when the resource is
 //! marked changed.
 
 mod book;
@@ -28,9 +28,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, ScrollPosition};
+use bevy_ui::ComputedNode;
 use bevy_input_focus::InputFocus;
-use bevy_ui_widgets::{Activate, ScrollArea};
+use bevy_ui_widgets::Activate;
 use sf_rpg::tracked::TrackCommand;
 use sf_rpg::{RecordId, WorldRpg};
 use sf_rpg_ui::{
@@ -40,7 +40,7 @@ use sf_rpg_ui::{
 use sf_ui::{Inline, Paragraph, RunStyle, TextMeasure};
 use sf_ui_bevy::{
     DOC_LINE_BREAK, MeasureScale, ParleyMeasure, RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, UiAction,
-    UiActionEvent, UiDefaultFocus, UiScreenRoot, UiSettings, spawn_sheet_probe,
+    UiActionEvent, UiScreenRoot, UiSettings,
 };
 
 use crate::keyed::KeyedChildren;
@@ -48,8 +48,7 @@ use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::open::{self, New, Open, Told};
 use crate::widgets::{
-    ScreenColors, centred_window, classes, panel_as, part, part_with, relabel, role, set_disabled,
-    show, spawn_button,
+    ScreenColors, classes, part, part_with, relabel, set_disabled, show, spawn_button,
 };
 use crate::{ScreenSystems, screen_of};
 
@@ -99,11 +98,12 @@ impl<R: JournalSource> Plugin for JournalUiPlugin<R> {
         app.add_message::<JournalSeenChanged>()
             .add_message::<TrackAsked>()
             .add_observer(on_journal_button)
+            .add_observer(book::on_close)
             .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn).in_set(New::Journal))
             .add_systems(Update, journal_input.in_set(ScreenSystems::Input).in_set(Told::Journal))
             .add_systems(
                 Update,
-                (wrap_tabs, layout_journal::<R>).chain().in_set(ScreenSystems::Sync).in_set(Open::Journal).run_if(
+                layout_journal::<R>.in_set(ScreenSystems::Sync).in_set(Open::Journal).run_if(
                     open::moved::<JournalUi, Or<(Changed<JournalUi>, Added<JournalParts>)>>.or_else(
                         any_with_component::<JournalUi>.and_then(
                             open::laid_out::<JournalUi>
@@ -149,10 +149,10 @@ pub enum JournalIntent {
 /// Where the journal's parts lie.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JournalLayout {
-    /// A window: the book, the lists beside it.
+    /// Over the whole screen: the tabs, the book under them, room for the line of buttons.
     #[default]
-    Window,
-    /// An open book that fills what it is drawn on; a list takes the left page.
+    Screen,
+    /// It fills what it is drawn on and draws no ground.
     Book,
 }
 
@@ -163,18 +163,18 @@ pub struct JournalUi {
     pub screen: JournalScreen,
     layout: JournalLayout,
     panel: JournalPanel,
-    /// The book shows [`Self::panel`]'s list; the window always does.
+    /// The left page is [`Self::panel`]'s list.
     list_open: bool,
     intents: Vec<JournalIntent>,
     opened: bool,
 }
 
 impl JournalUi {
-    /// In a window ([`JournalLayout::Window`]).
+    /// Over the whole screen ([`JournalLayout::Screen`]).
     pub fn new(screen: JournalScreen) -> Self {
         Self {
             screen,
-            layout: JournalLayout::Window,
+            layout: JournalLayout::Screen,
             panel: JournalPanel::default(),
             list_open: false,
             intents: Vec::new(),
@@ -182,7 +182,7 @@ impl JournalUi {
         }
     }
 
-    /// As an open book ([`JournalLayout::Book`]). It says itself how many pages are shown at a time.
+    /// On a page in the world ([`JournalLayout::Book`]).
     pub fn book(screen: JournalScreen) -> Self {
         Self { layout: JournalLayout::Book, ..Self::new(screen) }
     }
@@ -205,19 +205,15 @@ impl JournalUi {
         self.list_open
     }
 
-    /// Pages shown at a time, where the window shows `window`.
-    fn pages(&self, window: usize) -> usize {
-        match (self.layout, self.list_open) {
-            (JournalLayout::Window, _) => window,
-            (JournalLayout::Book, false) => 2,
-            (JournalLayout::Book, true) => 1,
-        }
+    /// Pages shown at a time.
+    fn pages(&self) -> usize {
+        if self.list_open { 1 } else { 2 }
     }
 
-    /// The list of `panel`. In the book it covers the left page, and the right one stays.
+    /// The list of `panel` covers the left page, and the right one stays.
     fn open_list(&mut self, panel: JournalPanel) {
         self.panel = panel;
-        if self.layout == JournalLayout::Book && !self.list_open {
+        if !self.list_open {
             let first = self.screen.first_visible_page();
             let shown = self.screen.visible_pages().len();
             self.screen.set_pages_per_spread(1);
@@ -226,12 +222,12 @@ impl JournalUi {
         self.list_open = true;
     }
 
-    /// What Context1 does: the other list of the window, the next ribbon of the book.
+    /// What Context1 does: the next ribbon.
     fn next_view(&self) -> JournalIntent {
-        match (self.layout, self.list_open, self.panel) {
-            (JournalLayout::Book, false, _) | (JournalLayout::Window, _, JournalPanel::Topics) => JournalIntent::Panel(JournalPanel::Quests),
-            (_, _, JournalPanel::Quests) => JournalIntent::Panel(JournalPanel::Topics),
-            (JournalLayout::Book, true, JournalPanel::Topics) => JournalIntent::Open(BookContent::Journal),
+        match (self.list_open, self.panel) {
+            (false, _) => JournalIntent::Panel(JournalPanel::Quests),
+            (true, JournalPanel::Quests) => JournalIntent::Panel(JournalPanel::Topics),
+            (true, JournalPanel::Topics) => JournalIntent::Open(BookContent::Journal),
         }
     }
 
@@ -261,7 +257,6 @@ pub struct JournalFragment(pub usize);
 struct MadeFor {
     size: (u32, u32),
     scale: MeasureScale,
-    pages: usize,
     sheet: SheetFont,
 }
 
@@ -303,18 +298,11 @@ struct RowView {
     tracked: bool,
 }
 
-/// What each layout has of its own.
-#[derive(Debug)]
-enum Frame {
-    Window { right_page: Entity, page_label: Entity },
-    Book(book::BookParts),
-}
-
 /// The journal's parts.
 #[derive(Component, Debug)]
 pub struct JournalParts {
     bodies: [Entity; 2],
-    frame: Frame,
+    book: book::BookParts,
     prev: Entity,
     next: Entity,
     filters: Entity,
@@ -364,7 +352,6 @@ impl JournalParts {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn spawn_journal(
     mut commands: Commands,
     colors: Res<ScreenColors>,
@@ -372,221 +359,8 @@ pub(crate) fn spawn_journal(
     roots: Query<(Entity, &JournalUi), Added<JournalUi>>,
 ) {
     for (root, ui) in &roots {
-        if ui.layout == JournalLayout::Book {
-            let parts = book::spawn(&mut commands, root, &labels, &colors);
-            commands.entity(root).insert(parts);
-            continue;
-        }
-        commands.entity(root).insert((
-            part("sf-journal"),
-            centred_window(Node {
-                column_gap: Val::Px(16.0),
-                padding: UiRect::all(Val::Px(12.0)),
-                ..Node::default()
-            }),
-            BackgroundColor(colors.panel),
-        ));
-        let book = commands
-            .spawn((
-                part("sf-journal-book"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let pages = commands
-            .spawn((
-                part("sf-reader-pages"),
-                Node {
-                    column_gap: Val::Px(32.0),
-                    ..Node::default()
-                },
-                ChildOf(book),
-            ))
-            .id();
-        let mut bodies = [Entity::PLACEHOLDER; 2];
-        let mut right_page = Entity::PLACEHOLDER;
-        for (index, body) in bodies.iter_mut().enumerate() {
-            let page = commands
-                .spawn((
-                    part("sf-reader-page"),
-                    Node {
-                        width: Val::Px(340.0),
-                        height: Val::Px(460.0),
-                        padding: UiRect::all(Val::Px(20.0)),
-                        ..Node::default()
-                    },
-                    BackgroundColor(bevy_color::Color::srgb(0.86, 0.8, 0.66)),
-                    ChildOf(pages),
-                ))
-                .id();
-            if index == 1 {
-                right_page = page;
-            }
-            *body = commands
-                .spawn((
-                    part("sf-reader-page-body"),
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        ..Node::default()
-                    },
-                    JournalPageBody(index),
-                    ChildOf(page),
-                ))
-                .id();
-            spawn_sheet_probe(&mut commands, *body);
-        }
-        let controls = commands
-            .spawn((
-                part("sf-reader-controls"),
-                Node {
-                    column_gap: Val::Px(16.0),
-                    align_items: AlignItems::Center,
-                    ..Node::default()
-                },
-                ChildOf(book),
-            ))
-            .id();
-        let (prev, _) = spawn_button(
-            &mut commands,
-            Some(controls),
-            "sf-reader-prev",
-            labels.prev.clone(),
-            &colors,
-        );
-        commands
-            .entity(prev)
-            .insert(JournalButton(JournalIntent::Prev));
-        let page_label = commands
-            .spawn((
-                part("sf-journal-page-number"),
-                Text::new(""),
-                colors.font(0.9),
-                TextColor(colors.text),
-                ChildOf(controls),
-            ))
-            .id();
-        let (next, _) = spawn_button(
-            &mut commands,
-            Some(controls),
-            "sf-reader-next",
-            labels.next.clone(),
-            &colors,
-        );
-        commands
-            .entity(next)
-            .insert((JournalButton(JournalIntent::Next), UiDefaultFocus));
-
-        let side = commands
-            .spawn((
-                panel_as(
-                    "sf-journal-index",
-                    role::WINDOW,
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        width: Val::Px(280.0),
-                        row_gap: Val::Px(6.0),
-                        ..Node::default()
-                    },
-                    &colors,
-                ),
-                ChildOf(root),
-            ))
-            .id();
-        let tabs = commands
-            .spawn((
-                part("sf-journal-tabs"),
-                TabRow,
-                Node {
-                    column_gap: Val::Px(4.0),
-                    ..Node::default()
-                },
-                ChildOf(side),
-            ))
-            .id();
-        for (name, text, intent) in [
-            (
-                "sf-journal-tab",
-                labels.journal.clone(),
-                JournalIntent::Open(BookContent::Journal),
-            ),
-            (
-                "sf-journal-tab",
-                labels.quests.clone(),
-                JournalIntent::Panel(JournalPanel::Quests),
-            ),
-            (
-                "sf-journal-tab",
-                labels.topics.clone(),
-                JournalIntent::Panel(JournalPanel::Topics),
-            ),
-        ] {
-            let (e, _) = spawn_button(&mut commands, Some(tabs), name, text, &colors);
-            commands.entity(e).insert(JournalButton(intent));
-        }
-        let filters = commands
-            .spawn((
-                part("sf-journal-filters"),
-                TabRow,
-                Node {
-                    column_gap: Val::Px(4.0),
-                    ..Node::default()
-                },
-                ChildOf(side),
-            ))
-            .id();
-        spawn_filters(&mut commands, filters, &labels, &colors);
-        let letters_box = commands
-            .spawn((
-                part("sf-journal-letters"),
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    column_gap: Val::Px(2.0),
-                    display: Display::None,
-                    ..Node::default()
-                },
-                ChildOf(side),
-            ))
-            .id();
-        let list = commands
-            .spawn((
-                part("sf-journal-list"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    overflow: Overflow::scroll_y(),
-                    ..Node::default()
-                },
-                ScrollPosition::default(),
-                ScrollArea,
-                ChildOf(side),
-            ))
-            .id();
-        let (track, _) = spawn_button(&mut commands, Some(side), "sf-journal-track", "", &colors);
-        commands.entity(track).entry::<Node>().and_modify(|mut n| n.display = Display::None);
-        commands.entity(root).insert(JournalParts {
-            bodies,
-            frame: Frame::Window { right_page, page_label },
-            prev,
-            next,
-            filters,
-            letters: KeyedChildren::new(letters_box),
-            letters_box,
-            rows: KeyedChildren::new(list),
-            row_shown: HashMap::new(),
-            track,
-            rows_for: None,
-            index_seen: None,
-            made_for: None,
-            data: None,
-            shown: None,
-            generation: 0,
-        });
+        let parts = book::spawn(&mut commands, root, ui.layout, &labels, &colors);
+        commands.entity(root).insert(parts);
     }
 }
 
@@ -664,28 +438,6 @@ impl BookMeasure for JournalMeasure<'_> {
     }
 }
 
-/// A row of tabs beside the book. The book's art gives the panel its width, so larger text takes more lines; at 100 % and
-/// below the tabs stay in one.
-#[derive(Component)]
-pub(crate) struct TabRow;
-
-pub(crate) fn wrap_tabs(settings: Res<UiSettings>, rows: Query<(Entity, &Children), With<TabRow>>, new: Query<(), Added<TabRow>>, mut nodes: Query<&mut Node>) {
-    if !settings.is_changed() && new.is_empty() {
-        return;
-    }
-    let larger = settings.text_scale > 1.0;
-    for (row, tabs) in &rows {
-        if let Ok(mut node) = nodes.get_mut(row) {
-            node.flex_wrap = if larger { FlexWrap::Wrap } else { FlexWrap::NoWrap };
-        }
-        for tab in tabs {
-            if let Ok(mut node) = nodes.get_mut(*tab) {
-                node.max_width = if larger { Val::Percent(100.0) } else { Val::Auto };
-            }
-        }
-    }
-}
-
 /// Run condition: a book was measured while its fonts were loading, or the sheet writes its texts differently now.
 fn measures_again(books: Query<&JournalParts>, sheets: SheetFonts) -> bool {
     books.iter().any(|parts| parts.made_for.as_ref().is_none_or(|made| made.sheet != sheets.of(parts.bodies[0])))
@@ -715,21 +467,12 @@ pub(crate) fn layout_journal<R: JournalSource>(
     let data = DataKey::of(&*source);
     let theme_changed = theme.is_changed();
     let text_scale = settings.as_ref().map_or(1.0, |s| s.text_scale);
-    let window_pages = if settings
-        .as_ref()
-        .is_some_and(|s| s.preset.as_str() == "controller")
-    {
-        1
-    } else {
-        2
-    };
     for (entity, mut ui, mut parts) in &mut journals {
         // What was asked is taken and laid out right here: no change that anyone waits for.
         let ui = ui.bypass_change_detection();
         let parts = &mut *parts;
-        let as_book = ui.layout == JournalLayout::Book;
-        // The book's left body is not laid out while a list lies on it.
-        let measured = parts.bodies[usize::from(as_book)];
+        // The left body is not laid out while a list lies on it.
+        let measured = parts.bodies[1];
         let Ok(body) = computed.get(measured) else {
             continue;
         };
@@ -744,11 +487,9 @@ pub(crate) fn layout_journal<R: JournalSource>(
         let made_for = MadeFor {
             size: (size.x.to_bits(), size.y.to_bits()),
             scale,
-            pages: if as_book { 2 } else { window_pages },
             sheet: sheets.of(measured),
         };
-        let inks = as_book.then(|| book::ink(&colors));
-        let colors = inks.as_ref().unwrap_or(&*colors);
+        let colors = &book::ink(&colors);
         let fresh = parts.made_for.as_ref() != Some(&made_for);
         let theme = theme.under(made_for.sheet.clone());
         let gap = theme.gap(text_scale) * scale.scale_factor;
@@ -756,7 +497,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
         let refresh = fresh || parts.data != Some(data) || theme_changed;
         let changed = !ui.opened || refresh || !ui.intents.is_empty();
         if changed {
-            let size = if as_book { book::page_size(size) } else { size };
+            let size = book::page_size(size);
             let measure = JournalMeasure {
                 inner: RefCell::new(measure.at(&theme, scale)),
                 width: size.x,
@@ -777,7 +518,8 @@ pub(crate) fn layout_journal<R: JournalSource>(
                 paginator: &paginator,
             };
             parts.data = Some(data);
-            apply_journal(entity, ui, window_pages, refresh, &ctx, &mut seen_out, &mut track_out);
+            let followed = ui.screen.quest_list().iter().find(|q| source.is_tracked(q)).cloned();
+            apply_journal(entity, ui, followed, refresh, &ctx, &mut seen_out, &mut track_out);
             parts.made_for = if paginator.measure.incomplete() {
                 None // fonts still loading: measure again next frame
             } else {
@@ -799,7 +541,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
             }
             let blocks = ui.screen.blocks();
             for (i, page) in ui.screen.visible_pages().iter().enumerate() {
-                let body = if as_book && ui.list_open { parts.bodies[1] } else { parts.bodies[i] };
+                let body = if ui.list_open { parts.bodies[1] } else { parts.bodies[i] };
                 for (n, slice) in page.slices.iter().enumerate() {
                     let block = &blocks[slice.block];
                     spawn_slice(
@@ -815,31 +557,19 @@ pub(crate) fn layout_journal<R: JournalSource>(
                     );
                 }
             }
+            if blocks.is_empty() {
+                book::say_empty(&mut commands, parts.bodies[usize::from(ui.list_open)], &labels, colors);
+            }
             let spread = ui.screen.spread_index();
             let count = ui.screen.spread_count();
-            match &parts.frame {
-                Frame::Window { page_label, .. } => {
-                    let spread = if count == 0 { 0 } else { spread + 1 };
-                    commands.entity(*page_label).insert(Text::new(format!("{spread} / {count}")));
-                }
-                Frame::Book(book) => book.number(&mut commands, &ui.screen, ui.list_open),
-            }
+            parts.book.number(&mut commands, &ui.screen, ui.list_open);
             set_disabled(&mut commands, parts.prev, spread == 0);
             set_disabled(&mut commands, parts.next, spread + 1 >= count);
         }
-        match &mut parts.frame {
-            Frame::Window { right_page, .. } => {
-                if let Ok(mut node) = nodes.get_mut(*right_page) {
-                    show(&mut node, ui.screen.pages_per_spread() == 2);
-                }
-            }
-            Frame::Book(book) => book.sync(&mut commands, ui, parts.bodies[0], &mut nodes),
-        }
+        parts.book.sync(&mut commands, ui, &labels, parts.bodies[0], &mut nodes);
 
         sync_index(&mut commands, ui, parts, &*source, &labels, colors, &mut nodes);
-        if as_book {
-            book::keep_focus_in_sight(&mut focus, entity, parts.next, &parents, &nodes);
-        }
+        book::keep_focus_in_sight(&mut focus, entity, parts.next, &parents, &nodes);
     }
 }
 
@@ -848,18 +578,18 @@ pub(crate) fn layout_journal<R: JournalSource>(
 fn apply_journal(
     entity: Entity,
     ui: &mut JournalUi,
-    window_pages: usize,
+    followed: Option<RecordId>,
     refresh: bool,
     ctx: &JournalCtx<'_>,
     seen_out: &mut MessageWriter<JournalSeenChanged>,
     track_out: &mut MessageWriter<TrackAsked>,
 ) {
     if !ui.opened {
-        ui.screen.set_pages_per_spread(ui.pages(window_pages));
+        ui.screen.set_pages_per_spread(ui.pages());
         ui.screen.open(ctx, BookContent::Journal);
         ui.opened = true;
     } else if refresh {
-        ui.screen.set_pages_per_spread(ui.pages(window_pages));
+        ui.screen.set_pages_per_spread(ui.pages());
         ui.screen.refresh(ctx);
     }
     let intents = std::mem::take(&mut ui.intents);
@@ -880,11 +610,21 @@ fn apply_journal(
                 ui.screen.mark_visible_seen(ctx);
                 if content == BookContent::Journal {
                     ui.list_open = false;
-                    ui.screen.set_pages_per_spread(ui.pages(window_pages));
+                    ui.screen.set_pages_per_spread(ui.pages());
                 }
                 ui.screen.open(ctx, content);
             }
-            JournalIntent::Panel(panel) => ui.open_list(panel),
+            JournalIntent::Panel(panel) => {
+                ui.open_list(panel);
+                // A list of quests with none of them open says nothing: the followed one, else the first.
+                if panel == JournalPanel::Quests
+                    && !matches!(ui.screen.content(), BookContent::Quest(_))
+                    && let Some(quest) = followed.clone().or_else(|| ui.screen.quest_list().first().cloned())
+                {
+                    ui.screen.mark_visible_seen(ctx);
+                    ui.screen.open(ctx, BookContent::Quest(quest));
+                }
+            }
             JournalIntent::QuestFilter(filter) => {
                 ui.open_list(JournalPanel::Quests);
                 ui.screen.set_quest_filter(filter);
@@ -1011,7 +751,7 @@ fn spawn_slice(
     }
 }
 
-/// The side panel: quest filters or letter tabs, and the keyed rows.
+/// The list's page: quest filters or letter tabs, and the keyed rows.
 fn sync_index(
     commands: &mut Commands,
     ui: &mut JournalUi,

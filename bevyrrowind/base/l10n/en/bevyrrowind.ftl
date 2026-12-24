@@ -923,6 +923,8 @@ legend-auto = Try your luck
 # screen above).
 dialogue-goodbye = Goodbye
 dialogue-journal-updated = Your journal has been updated.
+journal-empty = Nothing written yet.
+journal-none = Nothing here yet.
 journal-tab-journal = Journal
 journal-tab-quests = Quests
 journal-tab-topics = Topics

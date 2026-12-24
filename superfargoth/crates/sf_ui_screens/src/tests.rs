@@ -1834,7 +1834,8 @@ fn journal_indexes_open_quests_and_topics() {
     assert!(ui.class_of(parts.row(&quest).unwrap()).contains("selected"));
     assert_eq!(parts.row(&quest), Some(row), "row kept");
 
-    // Context1 (X): the topic index; letter tabs, empty ones disabled.
+    // Context1 (X): the quests, then the topic index; letter tabs, empty ones disabled.
+    ui.tap(GamepadButton::West);
     ui.tap(GamepadButton::West);
     let (state, parts) = journal(&ui, root);
     assert_eq!(state.panel(), JournalPanel::Topics);

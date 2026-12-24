@@ -65,19 +65,19 @@ fn texts(app: &mut App) -> Vec<(f32, Vec<f32>)> {
     texts.iter(app.world()).map(|(n, b)| (if let Val::Px(h) = n.height { h } else { f32::NAN }, lines(b))).collect()
 }
 
-/// The sheet's font and its 20 px go on every text (CSS inherits them), whatever size and face the code gave a run: the code's
+/// The sheet's font and its size for a page (2.2 % of the screen's height) go on every text (CSS inherits them), whatever size and face the code gave a run: the code's
 /// own 18 px of the built-in face must not decide where a page ends. So at every text size the player picks.
 #[test]
 fn a_book_is_cut_for_the_letters_the_sheet_draws() {
     let mut app = app();
     let root = app.world_mut().spawn((UiScreenRoot("reading".into()), Node::default())).id();
-    let paper = app.world_mut().spawn((Name::new("sf-reading-book"), UiClass::new("sf-reading-book"), Node::default(), ChildOf(root))).id();
-    let reader = app.world_mut().spawn((RichReader::book(book()), ChildOf(paper))).id();
+    let paper = app.world_mut().spawn((Name::new("sf-reading-book"), UiClass::new("sf-reading-book"), Node { height: Val::Vh(84.0), ..default() }, ChildOf(root))).id();
+    let reader = app.world_mut().spawn((RichReader::book(book()).filling(), ChildOf(paper))).id();
     let views = [1.0, 1.5, 0.75, 1.0].map(|factor| {
         let mut tunables = app.world_mut().resource_mut::<Tunables>();
         let id = tunables.id("ui.size.text").unwrap();
         tunables.set_noted(id, Value::Float(f64::from(factor)), SetBy::User, None).unwrap();
-        views_when_drawn(&mut app, reader, 20.0 * factor)
+        views_when_drawn(&mut app, reader, 0.022 * 1080.0 * factor)
     });
     assert!(views[1] > views[0] && views[0] > views[2] && views[0] == views[3], "bigger text, more pages: {views:?}");
 }
@@ -90,12 +90,13 @@ fn views_when_drawn(app: &mut App, reader: Entity, px: f32) -> usize {
     for _ in 0..1000 {
         app.update();
         let mut runs = app.world_mut().query_filtered::<&TextFont, (With<TextSpan>, Without<ReaderFragment>)>();
-        let themed = runs.iter(app.world()).all(|f| f.font_size == FontSize::Px(px) && f.font != FontSource::default());
+        let themed = runs.iter(app.world()).all(|f| (f.font_size.eval(TARGET.as_vec2(), bevy::text::RemSize::default()) - px).abs() < 0.01 && f.font != FontSource::default());
         seen = texts(app);
         if themed && !seen.is_empty() && seen.iter().all(fits) {
             let state = app.world().get::<ReaderState>(reader).unwrap();
-            let filled: f32 = state.pagination().unwrap().pages()[0].items.iter().map(|i| i.height).sum();
-            assert!((380.0..=480.0).contains(&filled), "{px}: {filled} of 480 px");
+            let pagination = state.pagination().unwrap();
+            let (filled, page): (f32, f32) = (pagination.pages()[0].items.iter().map(|i| i.height).sum(), pagination.format().height);
+            assert!(filled <= page && filled > page * 0.75, "{px}: {filled} of {page} px");
             return state.view_count();
         }
         std::thread::sleep(Duration::from_millis(2));

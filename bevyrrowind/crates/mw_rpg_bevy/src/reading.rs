@@ -4,7 +4,8 @@
 //! - **Ask** ([`ReadOpen`]): an approved use of a book in the world on its primary use or `read` ([`request_reads`];
 //!   `take` still picks it up, `inventory.rs`), or Use on one in the bag (`item_use.rs`).
 //! - **Text**: the record's, with the text macros expanded for the reader (`%PCName`; nobody speaks, so `%Name` is the
-//!   reader too) and the key names (`%ActionJournal`) as bound, then `mw_ui::book::parse`. The record's scroll flag picks one long page, else two facing pages.
+//!   reader too) and the key names (`%ActionJournal`) as bound, then `mw_ui::book::parse`. The record's scroll flag picks one sheet, else two facing pages.
+//! - **Place**: an open book or a sheet on a dark ground over the whole screen, a share of the screen's height, so it is as large on every screen.
 //! - **Images**: the first path of `image_candidates` the VFS has, from the UI content source.
 //! - **Take** (a book in the world only): the same [`TakeRequest`] as a plain take, so theft and quest hooks see it.
 //! - **In the hands** (`reading.hand.enabled`, off; `superfargoth/docs/specs/journal-in-hand.md` point 11): a text of the world
@@ -41,9 +42,9 @@ use sf_stats_bevy::{StatCommand, StatSystems, Stats};
 use sf_rpg_ui::READING_IN_HAND;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::{ImageRef, PageView};
-use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, ReaderLayout, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::ScreenSystems;
-use sf_ui_screens::widgets::part;
+use sf_ui_screens::widgets::{ScreenColors, part};
 use sf_vfs::VfsPath;
 use sf_world::PlacementId;
 use tes3::esp::{Book, BookType};
@@ -62,6 +63,11 @@ pub const READING_PAGE: &str = "reading_page";
 /// The page records (`sf.interact.page`) of a book and of a note or scroll.
 pub const BOOK_PAGE: &str = "book";
 pub const NOTE_PAGE: &str = "note";
+
+// The paper over the whole screen, in shares of the screen's height: an open book as the journal's, a sheet.
+const BOOK_WIDTH: Val = Val::Vh(122.0); // tunables: const (layout)
+const SHEET_WIDTH: Val = Val::Vh(74.0); // tunables: const (layout)
+const PAPER_HEIGHT: Val = Val::Vh(84.0); // tunables: const (layout)
 
 /// `reading.hand.enabled`.
 #[derive(Resource, Default)]
@@ -199,9 +205,8 @@ fn request_reads(mut approved: MessageReader<UseApproved>, placements: Option<Re
 
 /// The reader for `record`'s text, read by the host player.
 fn reader(record: &Book, text: &str, from: ReadFrom) -> RichReader {
-    let doc = book::parse(text).0;
-    let reader = if record.data.book_type == BookType::Scroll { RichReader::scroll(doc) } else { RichReader::book(doc) };
-    reader.takeable(matches!(from, ReadFrom::World(_)))
+    let view = if record.data.book_type == BookType::Scroll { PageView::Single } else { PageView::Spread };
+    RichReader::book(book::parse(text).0).with_view(view).filling().takeable(matches!(from, ReadFrom::World(_)))
 }
 
 /// A [`ReadOpen`] → the reading screen, over whatever is open.
@@ -221,6 +226,7 @@ fn open_text(
     mut opened: MessageWriter<BookOpened>,
     in_hand: Res<InHand>,
     mut hands: PlayerHands,
+    colors: Res<ScreenColors>,
 ) {
     let Some(ask) = asks.read().last().cloned() else { return };
     if stack.0.is_open(READING) || stack.0.is_open(READING_PAGE) {
@@ -249,8 +255,6 @@ fn open_text(
     {
         info!("read: {} ({} letters, in the hands)", ask.item, text.len());
         opened.write(BookOpened(ask.item.clone()));
-        let view = if scroll { PageView::Single } else { PageView::Spread };
-        let reader = RichReader { layout: ReaderLayout::Book, ..reader }.with_view(view).filling();
         let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() };
         let root = (UiScreenRoot(READING_PAGE.into()), UiTargetCamera(page.camera), OpenText(ask), part("sf-reading-page"), fill, children![reader]);
         let screen = commands.spawn(root).id();
@@ -258,20 +262,17 @@ fn open_text(
         push(&mut stack, &registry, READING_PAGE);
         return;
     }
-    let paper = if scroll { "sf-reading-scroll" } else { "sf-reading-book" };
+    let (paper, width) = if scroll { ("sf-reading-scroll", SHEET_WIDTH) } else { ("sf-reading-book", BOOK_WIDTH) };
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
-    let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
+    let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
     opened.write(BookOpened(ask.item.clone()));
     commands.spawn((
         UiScreenRoot(READING.into()),
         OpenText(ask),
         part("sf-reading"),
         fill,
-        children![(
-            part(paper),
-            Node { flex_direction: FlexDirection::Column, ..Node::default() },
-            children![(reader, Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..Node::default() })],
-        )],
+        BackgroundColor(colors.scrim),
+        children![(part(paper), Node { width, max_width: Val::Vw(96.0), height: PAPER_HEIGHT, ..Node::default() }, BackgroundColor(colors.map_cover), children![reader])],
     ));
     push(&mut stack, &registry, READING);
 }

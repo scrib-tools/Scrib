@@ -316,60 +316,41 @@
     justify-content: center;
 }
 
-/* ---------------------------------------------------------------- journal
-   Geometry from OpenMW's `files/data/mygui/openmw_journal.layout` (commit c47a48e2), in its
-   565x390 book units, drawn here at x1.5: tx_menubook stretched over 705x390 at x = -70 (the
-   art's side margins hang outside the book), pages 240x320 at (30, 22) and (295, 22), the
-   prev / next row at y = 350. So: image 1057.5x585 with -105 px side margins (the book takes
-   847.5 px in the row), pages 360x480 at (150, 33) and (547.5, 33), 37.5 px apart, nav row
-   48 px high from y = 525, centred under the spread. The window gets its full size (an absolute
-   box at left: 50% would otherwise shrink to the half screen) and nothing in it shrinks. */
+/* ---------------------------------------------------------------- books, notes and the journal
+   Over the whole screen on a dark ground. The framework gives the paper its size (shares of the screen's height); this sheet has the
+   art and the inks. tx_menubook is 705x390 with 70 clear at each side and its text 30 further in (OpenMW `files/data/mygui/openmw_journal.layout`,
+   commit c47a48e2), so the art's edges are padding here. scroll.dds: `openmw_scroll.layout`, 512x372, text from (60, 84). */
 
-.sf-journal {
+.sf-journal,
+.sf-reading {
+    background-color: rgba(4, 4, 6, 0.92);
+}
+
+.sf-journal-head {
+    color: var(--mw-normal);
+}
+
+.sf-journal-spread,
+.sf-reading-book,
+.sf-reading-scroll {
     background-color: transparent;
-    align-items: center;
-    width: 1167.5px;
-    height: 609px;
-}
-
-.sf-journal-book {
-    width: 1057.5px;
-    height: 585px;
-    flex-shrink: 0;
-    margin: 0px -105px;
-    padding: 33px 150px 12px 150px;
-    row-gap: 12px;
-    background-image: url("sf_ui_content://textures/tx_menubook.dds");
     -bevy-image-mode: stretch;
-    /* Bevy draws a node image in its content box by default: the art spans the whole box. */
     -bevy-image-visual-box: border-box;
     color: var(--mw-journal-topic);
+    font-size: 2.2vh;
 }
 
-/* ---------------------------------------------------------------- reading
-   A book is drawn as the journal is (the same art and pages). A scroll's geometry is OpenMW's
-   `files/data/mygui/openmw_scroll.layout` (commit c47a48e2), 512x372 drawn at x1.5: text 615x352 at (90, 126). */
-
+.sf-journal-spread,
 .sf-reading-book {
-    width: 1057.5px;
-    height: 585px;
-    flex-shrink: 0;
-    padding: 33px 150px 12px 150px;
+    width: 146vh;
+    padding: 3vh 14.5vh 1vh 14.5vh;
     background-image: url("sf_ui_content://textures/tx_menubook.dds");
-    -bevy-image-mode: stretch;
-    -bevy-image-visual-box: border-box;
-    color: var(--mw-journal-topic);
 }
 
 .sf-reading-scroll {
-    width: 768px;
-    height: 558px;
-    flex-shrink: 0;
-    padding: 126px 63px 12px 90px;
+    width: 108vh;
+    padding: 24vh 9vh 2vh 12vh;
     background-image: url("sf_ui_content://textures/scroll.dds");
-    -bevy-image-mode: stretch;
-    -bevy-image-visual-box: border-box;
-    color: var(--mw-journal-topic);
 }
 
 .sf-reader-scroll {
@@ -425,15 +406,6 @@
     &:active {
         color: var(--mw-journal-link-pressed);
     }
-}
-
-/* The index / quest panel beside the book, as tall as the spread and its nav row. */
-.sf-journal-index {
-    width: 280px;
-    height: 525px;
-    flex-shrink: 0;
-    padding: 10px;
-    color: var(--mw-normal);
 }
 
 /* A step that still needs a pick; the open tab keeps the "selected" colour. */
