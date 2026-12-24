@@ -80,9 +80,10 @@ function numbers(report) {
 function readSuite(dir) {
   const kept = new Map(), out = [];
   let stopped = false;
-  if (!existsSync(join(dir, "summary.md"))) { // no run was kept: the log says whether the game failed or the machine was in use
+  if (!existsSync(join(dir, "summary.md"))) {
+    // No run was kept. Only a game that ended with an error has failed; closed by hand (exit 0) or anything unknown has not.
     const file = join(dir, "suite.log"), text = existsSync(file) ? readFileSync(file, "utf8") : "";
-    return { kept, out, stopped, failed: !/^ *(not started|stopped): |; dropped after /m.test(text) };
+    return { kept, out, stopped, failed: /^ *failed: .*exit (?!.*\((exit code: )?0\))/m.test(text) };
   }
   const summary = readFileSync(join(dir, "summary.md"), "utf8");
   stopped = summary.includes("\n- **stopped early**: ");
@@ -321,7 +322,7 @@ function selfTest() {
         const arms = args.flatMap((a, i) => (a === "--arm" ? [args[i + 1].split(":")[0]] : []));
         const names = args.slice(3, args.indexOf("--resolution"));
         if (w.busy) return writeFileSync(logFile, "    not started: the machine stayed busy (GPU 80%); the suite ends here\n");
-        if (w.broken || w.crash?.(measured, arms.length > 0)) return writeFileSync(logFile, w.broken ? "error: no such flag\n" : "    failed: no report (exit 101)\n");
+        if (w.broken || w.crash?.(measured, arms.length > 0)) return writeFileSync(logFile, w.broken ? "error: no such flag\n" : `    failed: no report (exit ExitStatus(ExitStatus(${w.exit ?? 101}))); see log.txt\n`);
         const lost = w.lostFocus?.(w.launches.length) ? ["- **stopped early**: the window lost the focus, 1 times in a row"] : [];
         if (lost.length && !arms.length) return writeFileSync(logFile, "    stopped: the window lost the focus; giving up the suite after 0 retries\n");
         for (const s of names) for (const p of arms.length ? arms : [args.at(-1).split("=")[1]]) {
@@ -430,6 +431,9 @@ function selfTest() {
     w.ms = () => 10;
     w.build("one"); night(w);
     w.build("two"); w.ms = (p) => (p === "two" ? 12 : 10); w.crash = (p, whole) => p === "one" && !whole;
+    w.exit = 0;
+    is("a window closed by hand is no broken program", [w.next(), w.launches.length], ["disturbed", 3]);
+    w.exit = 101; w.launches.length = 1;
     is("the old program no longer runs", [w.next(), w.launches.length, brief(w.root).includes("no longer runs")], ["unconfirmed", 4, true]);
     is("and is not tried every night", [w.next(), w.launches.length], ["same", 4]);
     w.build("three"); w.crash = (p, whole) => p === "three" && !whole; w.ms = (p) => (p === "three" ? 14 : 12);
