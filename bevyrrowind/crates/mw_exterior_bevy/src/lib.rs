@@ -23,7 +23,6 @@ pub mod groundcover;
 pub mod groundcover_statics;
 mod intro;
 pub use intro::SEEN_FILE as INTRO_SEEN_FILE;
-mod leave;
 mod teardown;
 pub mod level;
 mod loading_screen;

@@ -16,18 +16,18 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, info, warn};
 use bevy_time::Time;
-use mw_game_core::player::{ButtonEdges, HOST_KEY, InteractButtons, InteractListOpen, PlayerBody, PlayerMode};
+use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerMode};
 use mw_interaction::activation::{Availability, DefaultAction, ROWS, RecordClass, verb};
 use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras, UsePresses};
 use sf_interaction::data::Vocabulary;
 use sf_interaction::{
-    Button, Commit, CommitMode, CommitRules, GestureInput, GestureModes, InteractParams, LIT, ListMode, TagId, UserKey,
-    VerbTarget, list_too_long,
+    Commit, CommitRules, InteractParams, LIT, TagId, UserKey, VerbTarget, list_too_long,
 };
 use sf_interaction_bevy::{
     ActivateCommand, FocusCandidates, FocusState, InteractInput, InteractionClaims, InteractionCommits, InteractionData,
     InteractionDefs, InteractionSettings, InteractionStateTags, InteractionUser, PlayerFocus,
 };
+use sf_player_bevy::{InteractButtons, InteractLatch, InteractListOpen};
 use sf_records::RecordId;
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_world::PlacementId;
@@ -112,19 +112,7 @@ pub(crate) fn lint_lists(defs: Res<crate::FurnitureDefs>, claims: Res<Interactio
     }
 }
 
-/// The interact keys since the last fixed tick (module docs): edges add up, `down` is the latest.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct InteractLatch(pub GestureInput);
-
-fn merge(into: &mut Button, edges: ButtonEdges) {
-    into.down = edges.down;
-    into.pressed |= edges.pressed;
-    into.released |= edges.released;
-}
-
-/// This frame's [`InteractButtons`] into the latch (before the fixed loop, so this frame's ticks
-/// see them); while paused, no key and Back. The list pointer's mouse travel and stick tilt (for
-/// this frame's time) add up as cursor travel (`InteractParams::focus_point`, `IN47h`).
+/// This frame's [`InteractButtons`] into the latch, before the fixed loop, so this frame's ticks see them.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn latch(
     buttons: Res<InteractButtons>,
@@ -132,26 +120,8 @@ pub(crate) fn latch(
     (claims, time): (Res<InteractionClaims>, Option<Res<Time>>),
     mut latch: ResMut<InteractLatch>,
 ) {
-    let l = &mut latch.0;
-    l.modes = GestureModes {
-        list: if buttons.list_toggle { ListMode::Toggle } else { ListMode::Hold },
-        commit: if buttons.commit_press { CommitMode::Press } else { CommitMode::Hold },
-    };
-    if mode.is_some_and(|m| m.paused) {
-        l.use_btn = Button::IDLE;
-        l.secondary_btn = Button::IDLE;
-        l.scroll = 0;
-        l.point = 0;
-        l.back = true;
-        return;
-    }
-    merge(&mut l.use_btn, buttons.use_btn);
-    merge(&mut l.secondary_btn, buttons.secondary);
-    l.scroll = l.scroll.saturating_add(buttons.scroll);
-    let dt = time.map_or(0.0, |t| t.delta_secs());
-    let point = claims.0.params().focus_point(buttons.point_mouse_px, buttons.point_stick, dt);
-    l.point = l.point.saturating_add(point);
-    l.back |= buttons.back;
+    let hears = mode.is_none_or(|m| !m.paused);
+    latch.gather(&buttons, hears, claims.0.params(), time.map_or(0.0, |t| t.delta_secs()));
 }
 
 /// The controls' list keys are live while the player's list is open.
@@ -374,7 +344,7 @@ pub(crate) fn candidates(
         // An owned item's Take sits on the secondary ([`prompt`] moved it there last frame, Carry
         // on the primary: no row has its word).
         .and_then(|t| [t.verb.as_deref(), t.extras.secondary.as_deref()].into_iter().flatten().find_map(prompt_verb));
-    let input = latch.0;
+    let input = latch.take();
     let class_second = crate::carry::class_second(class_verb);
     keys.write(InteractInput { player: PLAYER_USER, input, class_verb, class_second });
     out.write(FocusCandidates {
@@ -384,8 +354,6 @@ pub(crate) fn candidates(
         priority: settings.0.priority_player,
         tags: users.iter().next().map(|u| u.tags.clone()).unwrap_or_default(),
     });
-    let held = |b: Button| Button { down: b.down, ..Button::IDLE };
-    latch.0 = GestureInput { use_btn: held(input.use_btn), secondary_btn: held(input.secondary_btn), scroll: 0, point: 0, back: false, ..input };
 }
 
 /// This tick's gesture becomes one [`ActivateCommand`] ([`FocusState::gesture_command`]: the

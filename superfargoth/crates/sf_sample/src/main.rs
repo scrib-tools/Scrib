@@ -1,9 +1,11 @@
-//! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`.
+//! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`;
+//! with a file named (`<path>.ron`, another game's level say), into that one. The log says what of it the sample does not have.
 //! `cargo run -p sf_sample -- --mod <folder> [level]` plays the mod in that folder over the sample (`docs/starter-guide.md`).
+//! `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` and prints where its report is.
 
 use std::error::Error;
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process::{ExitCode, Termination};
 
 use bevy::prelude::*;
 use sf_sample::{Content, SamplePlugin, ViewPlugin};
@@ -21,40 +23,57 @@ fn seed() -> u64 {
     sf_rpg::loot::seed(&[since.as_secs(), since.subsec_nanos().into()])
 }
 
-const USAGE: &str = "usage: sf_sample [--mod <folder>] [level]";
+const USAGE: &str = "usage: sf_sample [--mod <folder>] [<level> | <file>.ron | --bench <name>]";
 
-/// The mod's folder and the level.
-fn asked(mut args: impl Iterator<Item = String>) -> Result<(Option<PathBuf>, Option<String>), String> {
-    let (mut folder, mut level) = (None, None);
+/// What the command line asks for.
+#[derive(Default)]
+struct Asked {
+    /// The mod's folder.
+    folder: Option<PathBuf>,
+    level: Option<String>,
+    benchmark: Option<String>,
+}
+
+fn asked(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
+    let mut asked = Asked::default();
     while let Some(arg) = args.next() {
+        let free = asked.level.is_none() && asked.benchmark.is_none();
         match arg.as_str() {
-            "--mod" if folder.is_none() => folder = Some(args.next().ok_or(USAGE)?.into()),
-            word if level.is_none() && !word.starts_with('-') => level = Some(arg),
+            "--mod" if asked.folder.is_none() => asked.folder = Some(args.next().ok_or(USAGE)?.into()),
+            "--bench" if free => asked.benchmark = Some(args.next().ok_or(USAGE)?),
+            word if free && !word.starts_with('-') => asked.level = Some(arg),
             _ => return Err(format!("{arg}?\n{USAGE}")),
         }
     }
-    Ok((folder, level))
+    Ok(asked)
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
-    let (folder, level) = asked(std::env::args().skip(1))?;
+fn run() -> Result<AppExit, Box<dyn Error>> {
+    let Asked { folder, level, benchmark } = asked(std::env::args().skip(1))?;
     let name = level.as_deref().unwrap_or("start");
-    let content = folder.map_or_else(|| Content::load(name), |f| Content::load_mod(&f, name))?;
+    let content = match (&folder, &benchmark) {
+        (_, Some(benchmark)) => Content::load_benchmark(folder.as_deref(), benchmark),
+        (Some(folder), None) => Content::load_mod(folder, name),
+        (None, None) => Content::load(name),
+    }?;
     for warning in &content.warnings {
         eprintln!("{warning}");
     }
-    let styles = content.styles();
-    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed());
+    let (styles, window) = (content.styles(), content.window());
+    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed()).with_loading();
     if level.is_none() {
         game = game.with_menu();
     }
-    App::new().add_plugins((styles, DefaultPlugins, game, ViewPlugin)).run();
-    Ok(())
+    Ok(App::new().add_plugins((styles, DefaultPlugins.set(window).disable::<TransformPlugin>(), game, ViewPlugin)).run())
 }
 
 fn main() -> ExitCode {
-    let Err(e) = run() else { return ExitCode::SUCCESS };
-    // As it is written, line by line: it says which file to look at.
-    eprintln!("{e}");
-    ExitCode::FAILURE
+    match run() {
+        Ok(exit) => exit.report(),
+        Err(e) => {
+            // As it is written, line by line: it says which file to look at.
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
 }

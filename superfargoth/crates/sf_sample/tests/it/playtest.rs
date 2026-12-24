@@ -582,7 +582,7 @@ fn the_game_is_quit_and_started_again_within_a_playthrough() {
         (do: "wait_for", with: Not(Says("menu-continue")), limit: 60),
         (do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600),
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
-        (do: "choose", with: (row: "menu-quit"), expect: [Says("pause-leave-saves")], limit: 600),
+        (do: "choose", with: (row: "menu-quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "yes"), limit: 600),
         (do: "start_again", with: (), expect: [Screen("main_menu"), Says("menu-continue")], limit: 600),
         (do: "choose", with: (row: "menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200)])"#);

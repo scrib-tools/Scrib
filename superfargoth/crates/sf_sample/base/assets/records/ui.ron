@@ -11,6 +11,16 @@
   define(kind: "ui.screen", id: "main_menu", value: (layer: Menu, pause: WhileOpen, implementation: Template("main_menu"))),
   define(kind: "ui.screen", id: "pause", value: (layer: Menu, pause: WhileOpen, implementation: Template("pause"))),
   define(kind: "ui.screen", id: "saveload", value: (layer: Menu, pause: WhileOpen, implementation: Template("saveload"))),
+  // The options (their rows: options.ron) and the keys, over either menu.
+  define(kind: "ui.screen", id: "options", value: (layer: Menu, pause: WhileOpen, implementation: Template("options"))),
+  define(kind: "ui.screen", id: "keybinds", value: (layer: Menu, pause: WhileOpen, implementation: Template("keybinds"))),
+  // The pause menu's entries, lower first; without saves, only those that need none. A mod adds, moves (`patch`) or removes (`delete`) one.
+  define(kind: "ui.menu_entry", id: "pause.resume", value: (menu: "pause", entry: "resume", order: 10)),
+  define(kind: "ui.menu_entry", id: "pause.save", value: (menu: "pause", entry: "save", order: 70)),
+  define(kind: "ui.menu_entry", id: "pause.load", value: (menu: "pause", entry: "load", order: 80)),
+  define(kind: "ui.menu_entry", id: "pause.options", value: (menu: "pause", entry: "options", order: 90)),
+  define(kind: "ui.menu_entry", id: "pause.main_menu", value: (menu: "pause", entry: "main-menu", order: 110)),
+  define(kind: "ui.menu_entry", id: "pause.quit", value: (menu: "pause", entry: "quit", order: 120)),
   // `modern` is the engine's default theme id.
   define(kind: "ui.theme", id: "modern", value: (name: "theme-modern", stylesheet: "ui/theme.css")),
 ]

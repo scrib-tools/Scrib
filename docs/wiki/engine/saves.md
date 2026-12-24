@@ -31,7 +31,7 @@ screen and Continue.
 - **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
   (Desktop: `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by
   `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
-  waits, as long, for a save being written (an autosave without its picture) and a quick or manual one asked for before. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
+  waits, as long, for a save being written (an autosave without its picture) and a quick or manual one asked for before. Game: `sf_menu_bevy/src/leave.rs` (pause menu,
   window close; a promised save that did not happen is told in the menu; release start only).
 - **Pictures** (`sf_save_bevy/src/picture.rs`; `save.thumbnail.on`, off until the owner has seen it): optional section `sf/thumbnail`, an RGB PNG, 16:9, `save.thumbnail.width` 256, `.color_bits` 6. `start_save`
   snapshots, asks (`SavePictures`) and holds the write; `start_held` starts it with the answer, or without one: declined, no

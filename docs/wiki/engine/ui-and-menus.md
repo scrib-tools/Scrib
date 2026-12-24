@@ -11,7 +11,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   model; `input_target` `stack.rs:148`, `pauses_game` `:157`), `ViewModel`/`ListModel`, settings store, keymap, l10n.
 - **Bevy glue**: `SfUiPlugin` (`sf_ui_bevy/src/lib.rs:204`): resources `UiRegistryRes`, `ScreenStackRes`,
   `UiSettingsStore`; input router (`router.rs`) gives one `bevy_enhanced_input` context per screen and activates only
-  the stack target's, above gameplay priority; named UI actions and rebinding (`actions.rs`, `keybinds.rs`); toasts
+  the stack target's, above gameplay priority; named UI actions and rebinding (`actions.rs`, `keybinds.rs`); a game's own keys beside an open window, at rest while a key is chosen (`game_keys.rs`); toasts
   (`notify.rs`; the column rises above a shown node marked `UnderToasts`, such as the quick replies); profile sync (`profile.rs`).
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
@@ -169,7 +169,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   - *Edit mode* (`sf_ui_screens/src/hud_edit.rs` `HudEditScreen`, draft and undo in `sf_ui/src/hud_edit.rs` `HudEdit`): spawn it on
     the record `hud_edit` (`bevyrrowind/base/records/screens.ron`). Shows its draft by `HudLayout::set_player`, writes by `keep`, puts
     back on removal (`on_hud_edit_gone`). Boxes: `HudBoxes::arranged` (physical pixels). `UiNavEvent::repeated` tells a held
-    direction. Opened by `PauseChoice::HudLayout` (`mw_exterior_bevy/src/pause_menu.rs` `open_hud_edit`), the pause menu stays under it.
+    direction. Opened by `PauseChoice::HudLayout` (`sf_menu_bevy/src/pause.rs` `open_hud_edit`), the pause menu stays under it.
     Mouse: observers on `HudEditBox`; a pointer's `distance` is in window pixels, times `scale_factor() / UiScale` it is physical.
     Lining up: `sf_ui/src/hud_edit.rs` `snapped`. HUD nodes over a menu (toasts) are `Pickable::IGNORE`, or they take its presses.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
@@ -178,6 +178,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
+- **Pause menu's host** (`sf_menu_bevy/src/pause.rs` `add`, both games): keeps the play screen open if the game wants it, opens the menu on its
+  `OpenMenu` when the game's condition says yes, lists the `ui.menu_entry` records (`UiRegistry::menu_entries`), carries out Quit, Main menu,
+  Options, HUD layout. A game leaves out or greys an entry in `PauseMenuSystems::Offer`, carries out its own in `::Answer`.
+- **Leaving** (`sf_menu_bevy/src/leave.rs` `add`, both games): exit save, its notices, the window's close button (`close_when_requested` off).
 
 - **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
@@ -192,7 +197,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
   (`sf_ui_bevy/src/scroll.rs`). `scroll_areas` moves any `Overflow::scroll_y` node of the open screen: a text without focusable
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
-  `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `mw_player_bevy/src/menu_cursor.rs`.
+  `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `sf_player_bevy/src/pause.rs` `MenuCursor`.
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
@@ -234,7 +239,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
   `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
-  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
+  (`mw_rpg_bevy/src/player_options.rs` gives the rows, `sf_ui_bevy/src/tunable_rows.rs` `TunableRowsPlugin` sets the tunables, for any game; `keep_tunable_rows` leaves only rows with a declared tunable, each at the value in force, as `sf_sample/src/options.rs` does); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
   (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.
 - **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
   `read_key_names` (Windows layout, real window only) and `learn_key_name`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
@@ -269,7 +274,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   (`GridScrollbar.mix`, `ui.inventory.scroll_glide_s`; reduced motion jumps). **See all** (R / pad Y on a slot): `InventoryScreen::see_all`
   -> `InventoryView::set_fit(slot)` (field `fits.<slot>`), chip `sf-carry-fit` (`InventoryButton::ClearFit`), R clears; the Character tab
   returns to the slot. A meal with no effect shows the game's `sNotifyMessage50` as a toast (`mw_rpg_bevy/src/item_use.rs`
-  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `item_drop::drop_place_beside` (`items.drop.spacing_m`).
+  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `drop_place_beside` (`sf_player_bevy/src/drop.rs`, the sample too) (`items.drop.spacing_m`).
 - **Answers:** the host calls `InventoryScreen::answer(stack, InventoryOutcome)`; `Refused(key)` shows on the item's line.
 - **Hold to repeat:** `repeat_held_verb`, only for `Verb::repeats()` (Use). Carry cells act on the press (`ActivateOnPress`).
 - **Wear view** (W1, 2026-12-16): the same `InventoryScreen`, `switch_view()` swaps the parts (`sf_ui_screens/src/wear.rs`) and keeps the model;
@@ -320,6 +325,8 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 
+**Loading screen**: the host is `sf_menu_bevy/src/loading.rs` (`LoadingScreenPlugin`: a random picture of `LoadingPictures`' folder, progress from streaming or, without it, from the reveal gate, silence, its place under the fade's black). The game hands in `splash/` (`mw_exterior_bevy/src/loading_screen.rs`) and ends the phase itself (`phase.rs`); a game that does not stream uses `ends_when_drawn` with `sf_world_bevy::RevealGatePlugin`, as the sample does.
+
 **Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic (columns of sections of rows, a progress line, one detail line); the host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`). Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).
 
 **Magic window** (U-P6): the same `sheet_screen`, with rows that can be chosen: a `SheetRow` with a `key` sends `SheetRowChosen { screen, key }` on click or confirm; `chosen` draws the mark at its start (`sf-sheet-mark`, class `chosen`), `muted` makes it quiet (class `muted`, colour in the theme sheet). The mouse focuses the row it comes over, not one that scrolls under it at rest. Host `mw_rpg_bevy::magic_window`, opened by the pause menu's Magic entry, no key; the world pauses. Groups are `sf.effects.book_section` records (`sf_effects::page::arrange`, `bevyrrowind/base/records/magic_window.ron`), the screen's record is `bevyrrowind/base/records/screens.ron`. A pick is `PickSpell` (`mw_rpg_bevy::cast::readied`): `Readied` shows it at once, the book's selection follows on the next fixed tick (after closing). A quiet row's first line says why: it only flies (`magic-not-yet`, cannot be picked), no effect of it is built (`magic-no-effect`), or the caster is refused now (`spell-*`); the last two can be picked. Items cast by hand (`CastItems::iter`, none while `magic.items.enabled` is off) are listed by the sections that name what a cast costs (`items: [Charge]` or `[Piece]`), a row per stack with the charge left of the full one or the count; the pick is `PickItem`, which wears the item in the paused world too. Their row key is `ITEM <stack>`: ids are lower case, so no spell has it. Several `SheetScreen`s can exist: each host filters on its `UiScreenRoot` id.
@@ -332,7 +339,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **An action in the options** (`ui.setting` with `kind: Action`): a row with its label and description and no value; pad, keys or a click send
 `OptionsChange::Activate(<key>)` (`sf_ui_screens/src/options.rs`), and the app does what the key stands for. The options opened from the main menu and
-from the pause menu tell their phase (`mw_exterior_bevy/src/pause_menu.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
+from the pause menu tell their phase (`sf_ui_screens/src/open_options.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
 game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), with the trait `setup` that only a run without a command sets.
 
 **The first start** (opened by a start without a command, `bevyrrowind/apps/bevyrrowind/src/setup_window.rs`; Morrowind's half: `mw_boot_bevy` `first_start.rs`, `setup_app.rs`, `base/records/setup_steps.ron`; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records

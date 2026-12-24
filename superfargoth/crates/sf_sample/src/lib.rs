@@ -1,20 +1,25 @@
 //! The engine's plain starter sample (spec: `superfargoth/docs/specs/sample.md`).
 //!
-//! [`SamplePlugin`] is the whole game without a window: the level's colliders, one character on the engine's
+//! [`SamplePlugin`] is the whole game without a window: the level, one character on the engine's
 //! chooser and mover, and the engine's third-person camera. [`ViewPlugin`] draws it, with the engine's HUD ([`HudPlugin`]). The level, the speeds and
 //! the keys are text files under `base/` ([`Content`]).
 
+mod bench;
 mod content;
 mod controls;
 mod death;
 mod doors;
 mod fight;
 mod foes;
+mod foreign;
 mod hud;
 mod items;
 mod jobs;
+mod lamps;
 mod list;
 mod menu;
+mod options;
+mod pause;
 mod people;
 mod player;
 mod save;
@@ -31,27 +36,28 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_app_bevy::{AppPhase, AppPhasePlugin};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
-use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
+use sf_camera_bevy::{CameraSystems, PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
 use sf_combat_bevy::Combatant;
-use sf_controller::{CollisionMesh, SurfaceId};
-use sf_coords::{WorldPos, WorldTransform};
-use sf_level::Level;
-use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
+use sf_level::{Level, Shape};
+use sf_level_bevy::place::{self, LevelHost, PlacedAs};
+use sf_menu_bevy::loading::LoadingScreenPlugin;
 use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsSystems};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
 use sf_world::WorldspaceId;
-use sf_world_bevy::ActiveWorldspace;
+use sf_world_bevy::{ActiveWorldspace, WorldspacePlugin};
 
 use fight::Fights;
 use search::Loot;
 use talk::Known;
 
+pub use bench::Benchmark;
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime};
 pub use hud::HudPlugin;
 pub use jobs::Jobs;
+pub use lamps::LampPlugin;
 pub use items::{Belongings, Held, Item, Items, Look, Lying};
 pub use people::{People, Person, Standing};
 pub use player::Player;
@@ -64,11 +70,13 @@ pub use view::ViewPlugin;
 #[derive(Resource)]
 pub struct ActiveLevel(pub Level);
 
-/// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins.
+/// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins, and no `TransformPlugin`: the level
+/// stands under a worldspace's root, whose transforms are `big_space`'s ([`WorldspacePlugin`]).
 pub struct SamplePlugin {
     parts: Mutex<Option<Parts>>,
     saves: Option<PathBuf>,
     menu: bool,
+    loading: bool,
     seed: u64,
 }
 
@@ -88,10 +96,11 @@ impl SamplePlugin {
         let loot = Loot::read(&content.records, &known)?;
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0 })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, loading: false, seed: 0 })
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
+    /// A benchmark ([`Content::load_benchmark`]) saves nothing and reads nothing there: only its report goes there.
     #[must_use]
     pub fn saving_in(self, folder: impl Into<PathBuf>) -> Self {
         Self { saves: Some(folder.into()), ..self }
@@ -108,30 +117,53 @@ impl SamplePlugin {
     pub fn with_menu(self) -> Self {
         Self { menu: true, ..self }
     }
+
+    /// Begins behind the loading screen, until the level can be drawn whole. Needs [`HudPlugin`]. A benchmark has its own warm-up.
+    #[must_use]
+    pub fn with_loading(self) -> Self {
+        Self { loading: true, ..self }
+    }
 }
 
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        for line in &content.left_out {
+            warn!("{line}");
+        }
+        // Measured, it is the same game for everyone: no saves, so no options kept beside them and no main menu, and the same chances.
+        let benchmark = content.benchmark.take();
+        let (saves, seed) = if benchmark.is_some() { (None, 0) } else { (self.saves.as_ref(), self.seed) };
+        let first = if self.menu && saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame };
+        let loading = self.loading && benchmark.is_none();
+        if loading {
+            sf_menu_bevy::loading::ends_when_drawn(app, first);
+            app.add_plugins(LoadingScreenPlugin).insert_resource(content.pictures());
+        }
         app.add_plugins((
-            AppPhasePlugin { after_boot: if self.menu && self.saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
+            AppPhasePlugin { after_boot: if loading { AppPhase::Loading } else { first } },
             TunablesPlugin,
+            WorldspacePlugin,
             EnhancedInputPlugin,
             PhysicsPlugin::default(),
             SfActionPlugin::<Physics>::default(),
             ActionInputPlugin,
             SfCameraPlugin::<Physics>::default(),
         ));
+        place::add(app);
+        // The window's close button too ([`Content::window`]), whether there is anything to save or not.
+        sf_menu_bevy::leave::add(app, benchmark.is_none());
         tunables::add(app);
+        controls::add(app);
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
         jobs::add(app, jobs);
         doors::add(app);
-        search::add(app, loot, self.seed);
+        search::add(app, loot, seed);
         fights.add(app);
-        if let Some(folder) = &self.saves {
+        if let Some(folder) = saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
@@ -146,25 +178,32 @@ impl Plugin for SamplePlugin {
             .insert_resource(keymap)
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
-            .add_systems(Startup, (collide, player::enter, people::stand, search::stand, fight::place).chain())
-            .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind));
+            .add_systems(Startup, (build, player::enter, people::stand, search::stand, fight::place).chain())
+            .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind).before(CameraSystems::Input))
+            .add_systems(Update, controls::rebind);
+        options::add(app);
+        if let Some(benchmark) = benchmark {
+            bench::add(app, benchmark, self.saves.as_deref(), content.game.as_ref());
+        }
     }
 }
 
-/// The level's fixed colliders: the same triangles the view draws.
-fn collide(level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut physics: ResMut<Physics>, mut usables: ResMut<usable::Usables>) {
+/// The level in its worldspace: the engine places it (`sf_level_bevy::place`), and what can be used learns its body.
+fn build(mut host: LevelHost, level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut usables: ResMut<usable::Usables>) {
     let Some(ws) = &active.0 else { return };
-    for (i, object) in level.0.objects.iter().enumerate().filter(|(_, o)| o.collide) {
-        if object.dynamic.is_some() {
-            warn!("level {}: `dynamic` objects stand still in the sample for now ({:?})", level.0.name, object.name);
+    for placed in host.place(&level.0, ws) {
+        let Some(point) = &placed.point else { continue };
+        // The host stands a prop about its middle, everything else as the level has it.
+        let lift = match &level.0.objects[placed.index].shape {
+            Shape::Box { size } if placed.kind == PlacedAs::Prop => 0.5 * size.y,
+            _ => 0.0,
+        };
+        host.commands.entity(placed.entity).insert(lamps::Shines { placement: point.placement, object: point.object, lift });
+        if let Some(body) = placed.body {
+            usables.set_body(placed.index, body, (placed.kind == PlacedAs::Prop).then_some(lift));
         }
-        let mesh = object.mesh();
-        let (triangles, surfaces) = (mesh.triangles(), vec![SurfaceId::DEFAULT; mesh.indices.len() / 3]);
-        let Some(shape) = MeshShape::new(&CollisionMesh { positions: mesh.positions, triangles, surfaces }) else { continue };
-        let pose = WorldTransform { pos: WorldPos::from_f64(object.at.as_dvec3()), rotation: object.rotation(), scale: Vec3::ONE };
-        let body = physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
-        usables.set_body(i, body);
     }
+    host.place_land(&level.0, ws);
 }
 
 /// A changed tunable reaches the characters and the camera at once.

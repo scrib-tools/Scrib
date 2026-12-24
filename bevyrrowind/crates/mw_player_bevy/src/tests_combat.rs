@@ -575,7 +575,7 @@ fn first_person_light_attack_soft_aims_at_the_dummy_in_its_turn_window_only() {
         } else {
             if after.is_empty() {
                 // The window has closed: the player looks 60 deg away and the dummy steps to 40 deg.
-                app.world_mut().get_mut::<PlayerInput>(player).unwrap().sampler.set_view(sf_action::ViewDir { yaw: 60f32.to_radians(), pitch: 0.0 });
+                app.world_mut().get_mut::<sf_action_bevy::PlayerInput>(player).unwrap().sampler.set_view(sf_action::ViewDir { yaw: 60f32.to_radians(), pitch: 0.0 });
                 let (s, c) = 40f32.to_radians().sin_cos();
                 let at = feet(&app, player).offset(Vec3::new(2.5 * s, 0.0, 2.5 * c));
                 app.world_mut().get_mut::<ActionBody>(d).unwrap().loco.position = at;

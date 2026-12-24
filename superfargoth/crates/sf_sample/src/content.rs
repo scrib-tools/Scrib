@@ -6,16 +6,20 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
+use bevy::window::WindowPlugin;
 use sf_base::BaseFolder;
 use sf_level::Level;
+use sf_menu_bevy::loading::LoadingPictures;
 use sf_mods::{ContentAdapter, LoadedProfile, ModId, ModRepository, NativeRecords, Profile, Severity, load_profile};
 use sf_records::RecordDb;
 use sf_rpg::rules::{RULE_RECORD, RuleDef};
 use sf_tunables::presets::TunableRecord;
 use sf_ui::{Localizer, UiRegistry};
-use sf_ui_css::UiCssSourcePlugin;
+use sf_ui_css::{CONTENT_SOURCE, UiCssSourcePlugin};
 use sf_vfs::{Vfs, VfsPath};
 
+use crate::bench::Benchmark;
+use crate::foreign::leave_out;
 use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
 use crate::people::{PERSON_KIND, Person};
@@ -31,6 +35,8 @@ const LOCALE: &str = "en";
 const MOVESETS: &str = "combat/";
 /// Every file here says how one with a moveset picks its moves.
 const TACTICS: &str = "tactics/";
+/// Every image here may stand on the loading screen; the sample brings none, a mod can.
+const PICTURES: &str = "loading/";
 
 /// Everything the sample reads from disk.
 pub struct Content {
@@ -38,7 +44,11 @@ pub struct Content {
     pub game: Option<ModId>,
     /// What is odd in the files, but stops nothing; each line names the file or the record.
     pub warnings: Vec<String>,
+    /// What the level asks for and the sample does not have, a line each; the game says it in its log at the start.
+    pub left_out: Vec<String>,
     pub level: Level,
+    /// The game measures itself in this level and ends ([`Self::load_benchmark`]).
+    pub benchmark: Option<Benchmark>,
     /// `sf.tunable` records: name, record, the mod that wrote it.
     pub tunables: Vec<(String, TunableRecord, String)>,
     /// Key bindings: context, action, devices (the profile tables of `sf_ui::Keymap`).
@@ -54,6 +64,16 @@ pub struct Content {
     /// The HUD screen and the theme (`records/ui.ron`).
     pub screens: UiRegistry,
     vfs: Arc<Vfs>,
+}
+
+/// The end of a level's file: a level called by a word with it is that file, not one of the mods' levels.
+const FILE: &str = ".ron"; // content: code (the level format's file ending)
+
+/// Which level is asked for.
+#[derive(Clone, Copy)]
+enum Asked<'a> {
+    Level(&'a str),
+    Benchmark(&'a str),
 }
 
 /// The record kinds the sample's files use.
@@ -94,22 +114,34 @@ fn issues(loaded: &LoadedProfile, least: Severity) -> Vec<String> {
 impl Content {
     /// Loads the level `levels/<level>.ron` and the files beside it.
     ///
+    /// A `level` that ends in `.ron` is a file anywhere, such as another game's: absolute, or from the folder the program runs
+    /// in. What it asks for and the sample lacks is left out ([`Self::left_out`]).
+    ///
     /// # Errors
     /// A file is missing or wrong; the message names it.
     pub fn load(level: &str) -> Result<Self, Box<dyn Error>> {
-        Self::over(None, level)
+        Self::over(None, Asked::Level(level))
     }
 
     /// Loads the mod in `folder` (its `mod.toml`) over the sample: a file of the same path replaces the sample's, records and
-    /// words come on top.
+    /// words come on top. A `level` that ends in `.ron` is a file, as in [`Self::load`], but from `folder`.
     ///
     /// # Errors
     /// As [`Self::load`]; also when `folder` holds no mod.
     pub fn load_mod(folder: &Path, level: &str) -> Result<Self, Box<dyn Error>> {
-        Self::over(Some(folder), level)
+        Self::over(Some(folder), Asked::Level(level))
     }
 
-    fn over(folder: Option<&Path>, level: &str) -> Result<Self, Box<dyn Error>> {
+    /// Loads the benchmark `benchmarks/<name>.ron` and its level, with the mod in `folder` over the sample if there is one.
+    /// Its level can be a file too, absolute or from `folder`, without a mod from the sample's own folder.
+    ///
+    /// # Errors
+    /// As [`Self::load_mod`]; also when there is no such benchmark: the message says which there are.
+    pub fn load_benchmark(folder: Option<&Path>, name: &str) -> Result<Self, Box<dyn Error>> {
+        Self::over(folder, Asked::Benchmark(name))
+    }
+
+    fn over(folder: Option<&Path>, asked: Asked) -> Result<Self, Box<dyn Error>> {
         let mut repo = ModRepository::new();
         repo.add_folder(BASE.dir()?);
         let base = repo.manifests().len();
@@ -131,8 +163,28 @@ impl Content {
         if loaded.report.has_errors() {
             return Err(issues(&loaded, Severity::Warning).join("\n").into());
         }
-        let path = format!("levels/{level}.ron");
-        let level = Level::parse(&text(&loaded.vfs, &path)?).map_err(|e| format!("{path}: {e}"))?;
+        let benchmark = if let Asked::Benchmark(name) = asked { Some(Benchmark::read(&loaded.vfs, name)?) } else { None };
+        let level = match (asked, &benchmark) {
+            (_, Some(benchmark)) => &benchmark.level,
+            (Asked::Level(name) | Asked::Benchmark(name), None) => name,
+        };
+        let named = !level.ends_with(FILE);
+        let (path, words) = if named {
+            let path = format!("levels/{level}.ron");
+            let words = text(&loaded.vfs, &path)?;
+            (path, words)
+        } else {
+            let from = match (folder, asked) {
+                (Some(folder), _) => folder,
+                (None, Asked::Benchmark(_)) => BASE.dir()?,
+                (None, Asked::Level(_)) => Path::new(""),
+            };
+            let path = from.join(level);
+            let words = std::fs::read_to_string(&path).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("{}: no such file", path.display()) } else { format!("{}: {e}", path.display()) })?;
+            (path.display().to_string(), words)
+        };
+        let mut level = Level::parse(&words).map_err(|e| format!("{path}: {e}"))?;
+        let left_out = leave_out(&mut level, &loaded.records, named);
         let folder = |folder: &str| -> Result<BTreeMap<String, String>, Box<dyn Error>> {
             loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(folder)).map(|p| Ok((p.to_owned(), text(&loaded.vfs, p)?))).collect()
         };
@@ -156,7 +208,9 @@ impl Content {
         Ok(Self {
             game,
             warnings: issues(&loaded, Severity::Warning),
+            left_out,
             level,
+            benchmark,
             strings,
             screens,
             vfs: Arc::clone(&loaded.vfs),
@@ -172,6 +226,18 @@ impl Content {
     #[must_use]
     pub fn vfs(&self) -> &Vfs {
         &self.vfs
+    }
+
+    /// The window the game opens in. Set it on Bevy's `DefaultPlugins`. Its close button is the game's, which saves first
+    /// (`sf_menu_bevy::leave`); a benchmark's window closes at once.
+    #[must_use]
+    pub fn window(&self) -> WindowPlugin {
+        self.benchmark.as_ref().map_or_else(|| WindowPlugin { close_when_requested: false, ..WindowPlugin::default() }, Benchmark::window)
+    }
+
+    /// The loading screen's pictures.
+    pub(crate) fn pictures(&self) -> LoadingPictures {
+        LoadingPictures::new(Arc::clone(&self.vfs), PICTURES).from_source(CONTENT_SOURCE)
     }
 
     /// Where the HUD's stylesheet is read from. Add it before Bevy's asset plugin.
