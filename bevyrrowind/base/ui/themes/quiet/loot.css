@@ -1,0 +1,2 @@
+/* Theme `quiet`: crate and body, amount box, tooltip, bag and worn view. Kept by lane `items`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */

@@ -1,0 +1,74 @@
+/* Theme `quiet`: the shared parts, by role (superfargoth/docs/specs/ui-style.md; the parts: sf_ui_screens `kit.rs`, `widgets.rs`). Kept by
+   lane `menu`. Every size, gap and colour a screen may use is a token here or in theme.css; a screen's own file sets none of its own. */
+
+:root {
+    /* The three text sizes. */
+    --text-title: 36px;
+    --text-body: 20px;
+    --text-small: 17px;
+
+    /* The ground of a full screen, the plate of a thing on it, the plate under the pointer. */
+    --quiet-ground: rgba(8, 8, 12, 0.94);
+    --quiet-raised: rgba(238, 240, 244, 0.06);
+    --quiet-hover: rgba(238, 240, 244, 0.1);
+}
+
+.sf-screen {
+    background-color: var(--quiet-ground);
+}
+
+.sf-title {
+    color: var(--mw-header);
+    font-size: var(--text-title);
+}
+
+.sf-small {
+    color: var(--quiet-muted);
+    font-size: var(--text-small);
+}
+
+/* Hover: a plate, no other colour. Focus: the accent, by the rule for every button in theme.css. Neither moves anything. */
+.sf-row:hover,
+.sf-tab:hover,
+.sf-framed:hover {
+    background-color: var(--quiet-hover);
+}
+
+.sf-row-value {
+    color: var(--quiet-muted);
+}
+
+.sf-row.selected {
+    color: var(--mw-normal-over);
+    background-color: var(--quiet-raised);
+}
+
+.sf-tab {
+    color: var(--quiet-muted);
+}
+
+.sf-tab.selected {
+    color: var(--mw-normal-over);
+    background-image: linear-gradient(to top, var(--quiet-text) 0px, var(--quiet-text) 2px, transparent 2px, transparent 100%);
+}
+
+.sf-tab:focus-visible {
+    color: var(--quiet-accent);
+    background-image: linear-gradient(to right, var(--quiet-accent) 0px, var(--quiet-accent) 3px, transparent 3px, transparent 100%);
+}
+
+.sf-row.disabled,
+.sf-tab.disabled {
+    color: var(--mw-dead);
+}
+
+.sf-cell {
+    background-color: var(--quiet-cell);
+}
+
+.sf-tip {
+    background-color: var(--mw-panel);
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
