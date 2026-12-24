@@ -30,19 +30,14 @@ host `bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs`. Wiki: `docs/wiki/engi
 ## Still to do from the order
 Two or three games for this very screen, from sources opened in the run, one line each here; what is asked of `menu`; the state per item.
 
-## Notes for whoever builds (from the code, 2026-12-25, untested). Read by small line ranges, never whole files
-**Slice 1, the screen.** `carry.rs`: `Detail::sync`, `headline`, `facts_line` take a borrowed `Shown { view, data, focus, compare, refused, nothing }`
-(other caller: `wear.rs:913`). `DetailKey` needs `view.holder()`: a stack id belongs to one loadout, so a crate's and the bag's can be equal.
-`write_hints` packs to the left; the loot footer needs fixed places (`[Option<(glyph, word)>; HINTS]`), Take all and Back being clickable. `Footer` keeps its root, to wrap.
-- `sf_ui_inventory/src/compare.rs`: `compare` takes candidate and worn from one loadout; add `compare_with(stack, from_loadout, wearer_view, worn_loadout, rules, catalog)`; `worn` only with the same holder.
-- `container.rs`: `data`, `compare`, `ContainerIntent::Focused { side, stack }` sent when (side, focus) changes (`compare` cleared first); full-screen absolute root with the
-  scrim; both heads one minimum height; `close` stays focusable (the focus when both sides are empty). New arm in `host_containers`, `demo::host_container`; test recorders
-  `collect_container`, `tests_pad.rs`, `tests_ways_out.rs` see every event. `open.rs`: `key_pressed` among the row's `moved` causes. Legend: nothing for the panes, OK and Cancel for the amount box.
-- Theme: `.sf-container-take-all.owned .sf-carry-verb`, or the verb's own colour wins. Words Take and Put: label field, `stock_words.rs` row, `.ftl` line (only `en`).
-- Host `inventory_ui.rs`: `CarryCatalog` in `open_containers` and `sync_open`, inside `magic.over(..)` with `refresh` on a switch; `reload_data` and `compare_focus` skip containers today.
-  `ItemRecords::describe` stays: the trade window relies on it.
-- Tests that change: `tests.rs` 1321 and 1564 (tooltip; the panel goes on naming the focused item), `tests_legend.rs` (three), `tests_roles.rs` `roles_container`.
+## State (2026-12-24)
+- **Slice 1, the screen: built, no picture seen yet.** `container.rs`, `carry.rs` (`Shown`, `steady_detail`), `compare_with` in
+  `sf_ui_inventory`, the game's `compare_loot`. Tests: `tests_loot.rs`, `item_magic_tests.rs`. The "other side" hint has its own fixed word,
+  not the container's name (a long name would change the footer's height).
+- Open for the picture: shares of the width (35 / rest / 35 %), the height of the heads, whether the panel stands too high beside the grids.
+- Not done: the sources for two or three games, what is asked of `menu`.
 
+## Notes for whoever builds (from the code, 2026-12-25, untested). Read by small line ranges, never whole files
 **Slice 2, amount box and tooltip.** `trade.rs` (lane answers) calls `SplitDialog::spawn`, `::sync`, `Tooltip::sync`: keep the signatures. `spawn_slider` fits; a drag comes as
 `On<ValueChange<f32>>` (`chargen_figure.rs:129`), `QuantityPicker::set` takes it, one observer per screen; the trade window needs its own from its lane. `Tooltip::sync`: limit the top to `root_h - tip_h`.
 Then the four `inventory count` rows of `ui_theme_sizes_tests.rs` go, if cured. **Slice 3:** pictures, wiki, spec.
