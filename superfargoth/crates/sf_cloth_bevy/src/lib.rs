@@ -5,7 +5,7 @@
 //!   the new numbers. Tunables likewise ([`ClothSettings`]).
 //! - **Where** too: nothing hangs that the host did not put there, in whatever world and on whatever render layer its entity is.
 //! - **Shared**: cloths of one kind, scale and look have one mesh and one material; per cloth there is a transform and a [`tag`].
-//! - **Near the camera** a cloth swings by itself and [`ClothPusher`]s push it (`near`; `cloth.touch`).
+//! - **Near the camera** a cloth swings by itself and [`ClothPusher`]s and [`ClothPushes`] push it (`near`; `cloth.touch`).
 //! - **Cost**: the vertex shader does the work. Per frame the main world only looks which cloths' transforms changed, and with
 //!   `cloth.enabled` off nothing runs and nothing is drawn.
 //! - **Scale**: a uniform one gives a larger cloth, with the waves and the weight of one that size. One that stretches or mirrors is refused.
@@ -41,7 +41,7 @@ use sf_wind_bevy::WindSystems;
 
 pub use hang::{Cloth, ClothLook, ClothPiece, Hung};
 pub use material::{ATTRIBUTE_CLOTH, ClothMaterial, ClothUniform, ClothWind, tag};
-pub use near::{ClothPusher, NearCloths};
+pub use near::{ClothPush, ClothPusher, ClothPushes, NearCloths};
 pub use piece::fit_mesh;
 pub use settings::ClothSettings;
 pub use sf_cloth;
@@ -88,9 +88,11 @@ impl Plugin for ClothPlugin {
         app.init_resource::<ClothLibrary>()
             .init_resource::<hang::Drawn>()
             .init_resource::<NearCloths>()
+            .init_resource::<ClothPushes>()
             .configure_sets(PostUpdate, ClothSystems::Hang.after(TransformSystems::Propagate).before(VisibilitySystems::CalculateBounds))
             .configure_sets(PostUpdate, ClothSystems::Near.after(ClothSystems::Hang).after(WindSystems::Advance).before(VisibilitySystems::CalculateBounds))
             .add_systems(PostUpdate, near::swing.in_set(ClothSystems::Near).run_if(|s: Res<ClothSettings>, near: Res<NearCloths>| s.enabled && (s.touch || near.count() > 0)))
+            .add_systems(PostUpdate, near::forget.in_set(ClothSystems::Near).after(near::swing))
             .add_systems(
                 PostUpdate,
                 (

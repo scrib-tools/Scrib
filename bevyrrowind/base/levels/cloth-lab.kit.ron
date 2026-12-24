@@ -9,6 +9,8 @@ Kit(
       Readout( id: "load", label: "Hanging", action: "cloth-load" ),
     ]),
     ( name: "Near the camera", rows: [
+      // A button for each line of the level's `movers`.
+      Choice( id: "send", label: "Send through the cloth", action: "mover-send", options_from: "movers" ),
       Toggle( id: "touch", label: "Swings by itself when near", tunable: "cloth.touch" ),
       Slider( id: "touch-distance", label: "How near", tunable: "cloth.touch_distance_m", min: 0, max: 30, step: 1, unit: "m" ),
       Slider( id: "flutter-near", label: "Flutter when near", tunable: "cloth.sim.flutter", min: 0, max: 2, step: 0.1, unit: "x" ),
@@ -22,11 +24,11 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "CLO-1", look_for: "cameras overview, flag, banner, tent wall, sail, lamp, corner; slide the wind from 0 to 25 m/s and turn it", questions: [
-      "Does each look like cloth of its kind (the flag flutters, the banner swings, tent wall and sail bulge), and do flag and banner hang well in no wind and lift smoothly with more?",
+    ( id: "CLO-1", look_for: "cameras overview, flag, banner, tent wall, sail, lamp, corner; slide the wind from 0 to 25 m/s and turn it; camera banner, Near the camera, Send through the cloth: each a few times (a strong gust can lift the banner over the walker)", questions: [
+      "Does each look like cloth of its kind (the flag flutters, the banner swings, tent wall and sail bulge), do flag and banner hang well in no wind and lift smoothly with more, and is the flag in the corner calm while the other flies?",
       "Does the low sun, and the lamp in the booth, shine through the cloth, and do the shadows move with it?",
-      "Does the flag in the corner hang calm while the other flies?",
       "Walk up to the flag and the banner and away again: can you not tell where one passes into the near cloth?",
+      "Do ball, arrow and walker push the banner as you would expect, none passes without a trace, and it shows no holes?",
     ]),
   ],
 )

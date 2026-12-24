@@ -1,6 +1,7 @@
 //! The near half without a renderer: who gets a slot and when it is given back, what pushes, and that nothing runs with none near.
 #![allow(clippy::float_cmp)] // values handed on, not computed
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use sf_coords::WorldPos;
 use sf_wind_bevy::WindOrigin;
@@ -126,12 +127,25 @@ fn nothing_runs_with_none_near() {
     assert!(points[0] <= 6, "{points:?}");
 }
 
+/// How a thing's way ends.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// It flies on.
+    Stays,
+    /// It is taken away in the frame of its way.
+    Gone,
+    /// So, and whoever took it away told the way.
+    Told,
+}
+
 /// Where a flag is a few frames after a thing went `way` metres in one frame, from before it to behind it, while the origin moved.
-fn pushed(thing: Option<ClothPusher>, way: f32, shift: Vec3) -> Vec<Vec3> {
+fn pushed(thing: Option<ClothPusher>, way: f32, shift: Vec3, end: End) -> Vec<Vec3> {
     let (mut app, eye) = near_app();
     let one = flag(&mut app, 4.0);
     let still = |app: &App| app.world().resource::<NearCloths>().of(one).unwrap().0.positions().to_vec();
-    let thing = thing.map(|p| app.world_mut().spawn((p, Transform::from_xyz(0.0, 0.0, -4.0 + 0.5 * way))).id());
+    let from = Vec3::new(0.0, 0.0, -4.0 + 0.5 * way);
+    let pusher = thing;
+    let thing = thing.map(|p| app.world_mut().spawn((p, Transform::from_translation(from))).id());
     // A wind along the sheet, so that it is where the thing goes.
     app.world_mut().resource_mut::<sf_wind_bevy::WindField>().state.wind.velocity = Vec2::new(12.0, 0.0);
     for _ in 0..60 {
@@ -143,8 +157,16 @@ fn pushed(thing: Option<ClothPusher>, way: f32, shift: Vec3) -> Vec<Vec3> {
         app.world_mut().get_mut::<Transform>(entity).unwrap().translation -= shift;
     }
     app.world_mut().resource_mut::<WindOrigin>().0 = WorldPos::default().offset(shift);
-    if let Some(thing) = thing {
+    if let Some((thing, pusher)) = thing.zip(pusher) {
         app.world_mut().get_mut::<Transform>(thing).unwrap().translation.z -= way;
+        if end != End::Stays {
+            app.world_mut().despawn(thing);
+        }
+        if end == End::Told {
+            let was = pusher.ends.map(|p| WorldPos::default().offset(from + p));
+            let push = ClothPush { was, now: was.map(|p| p.offset(Vec3::NEG_Z * way)), radius: pusher.radius, firmness: pusher.firmness, layers: None };
+            app.world_mut().resource_mut::<ClothPushes>().0.push(push);
+        }
     }
     for _ in 0..4 {
         app.update();
@@ -152,21 +174,99 @@ fn pushed(thing: Option<ClothPusher>, way: f32, shift: Vec3) -> Vec<Vec3> {
     still(&app)
 }
 
+/// The farthest any point is from where it is in the other.
+fn apart(a: &[Vec3], b: &[Vec3]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max)
+}
+
+fn arrow() -> ClothPusher {
+    ClothPusher::capsule(Vec3::ZERO, Vec3::Z * 0.7, 0.01)
+}
+
 #[test]
 fn a_way_pushes_an_origin_shift_and_a_jump_do_not() {
-    let arrow = Some(ClothPusher::capsule(Vec3::ZERO, Vec3::Z * 0.7, 0.01));
     let ball = Some(ClothPusher::ball(0.3));
-    let apart = |a: &[Vec3], b: &[Vec3]| a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+    let pushed = |thing, way, shift| pushed(thing, way, shift, End::Stays);
     let (none, shift) = (pushed(None, 0.0, Vec3::ZERO), Vec3::new(1000.0, 0.0, -500.0));
-    let flies = pushed(arrow, 2.0, Vec3::ZERO);
+    let flies = pushed(Some(arrow()), 2.0, Vec3::ZERO);
     let arrow_moves = apart(&none, &flies);
-    let over_a_shift = apart(&flies, &pushed(arrow, 2.0, shift));
-    let jumps = apart(&none, &pushed(arrow, 40.0, Vec3::ZERO));
+    let over_a_shift = apart(&flies, &pushed(Some(arrow()), 2.0, shift));
+    let jumps = apart(&none, &pushed(Some(arrow()), 40.0, Vec3::ZERO));
     let (rests, rests_shifted) = (pushed(ball, 0.0, Vec3::ZERO), pushed(ball, 0.0, shift));
     let (held, held_over_a_shift) = (apart(&none, &rests), apart(&rests, &rests_shifted));
     println!("m from where it were: an arrow {arrow_moves:.4}, over a shift {over_a_shift:.4} more, put across {jumps:.4}; a resting ball {held:.4}, over a shift {held_over_a_shift:.4} more");
     assert!(arrow_moves > 0.02 && over_a_shift < 0.2 * arrow_moves && jumps < 1e-4);
     assert!(held > 0.05 && held_over_a_shift < 0.2 * held);
+}
+
+/// An arrow that is taken away in the frame it went through the cloth: its last piece of way is lost, unless it is told. Then it pushes
+/// as if it had flown on, over an origin shift in that frame too, and however fast it is.
+#[test]
+fn the_last_way_of_what_is_gone_counts_when_told() {
+    let shift = Vec3::new(1000.0, 0.0, -500.0);
+    let none = pushed(None, 0.0, Vec3::ZERO, End::Stays);
+    let flies = pushed(Some(arrow()), 2.0, Vec3::ZERO, End::Stays);
+    let gone = apart(&none, &pushed(Some(arrow()), 2.0, Vec3::ZERO, End::Gone));
+    let told = pushed(Some(arrow()), 2.0, Vec3::ZERO, End::Told);
+    let (moves, unlike) = (apart(&none, &told), apart(&flies, &told));
+    let (none_there, there) = (pushed(None, 0.0, shift, End::Stays), pushed(Some(arrow()), 2.0, shift, End::Told));
+    let moves_over_a_shift = apart(&none_there, &there);
+    let fast = apart(&none, &pushed(Some(arrow()), 40.0, Vec3::ZERO, End::Told));
+    println!("m from where it were: gone {gone:.4}, told {moves:.4} ({unlike:.4} from one that flies on), over a shift {moves_over_a_shift:.4}, 40 m in a frame {fast:.4}");
+    assert!(gone < 1e-5 && moves > 0.02 && unlike < 1e-4);
+    assert!((moves_over_a_shift - moves).abs() < 0.2 * moves && fast > 0.02);
+}
+
+fn tell(app: &mut App, layers: Option<&RenderLayers>) {
+    let at = |z: f32| [WorldPos::default().offset(Vec3::new(0.0, 0.0, z)); 2];
+    let push = ClothPush { was: at(-3.0), now: at(-5.0), radius: 0.2, firmness: 1.0, layers: layers.cloned() };
+    app.world_mut().resource_mut::<ClothPushes>().0.push(push);
+}
+
+/// Told ways last a frame: with a cloth near, with none, and with cloth switched off.
+#[test]
+fn the_list_is_empty_after_every_frame() {
+    let (mut app, eye) = near_app();
+    let one = flag(&mut app, 4.0);
+    let empties = |app: &mut App| {
+        for _ in 0..100 {
+            tell(app, None);
+        }
+        app.update();
+        app.world().resource::<ClothPushes>().0.is_empty()
+    };
+    app.update();
+    assert!(weight(&app, one).is_some() && empties(&mut app));
+    look_from(&mut app, eye, 60.0);
+    for _ in 0..60 {
+        app.update();
+    }
+    assert!(weight(&app, one).is_none() && empties(&mut app));
+    tune(&mut app, "cloth.touch", "false");
+    assert!(empties(&mut app));
+    tune(&mut app, "cloth.enabled", "false");
+    assert!(empties(&mut app));
+}
+
+/// A told way with layers pushes only cloth on one of them; without, every cloth.
+#[test]
+fn a_told_way_keeps_to_its_layers() {
+    let after = |tells: Option<Option<RenderLayers>>| {
+        let (mut app, _) = near_app();
+        let one = flag(&mut app, 4.0);
+        app.world_mut().resource_mut::<sf_wind_bevy::WindField>().state.wind.velocity = Vec2::new(12.0, 0.0);
+        for _ in 0..60 {
+            app.update();
+        }
+        if let Some(layers) = tells {
+            tell(&mut app, layers.as_ref());
+        }
+        app.update();
+        app.world().resource::<NearCloths>().of(one).unwrap().0.positions().to_vec()
+    };
+    let none = after(None);
+    let [all, own, other] = [None, Some(RenderLayers::layer(0)), Some(RenderLayers::layer(3))].map(|layers| apart(&none, &after(Some(layers))));
+    assert!(all > 0.05 && own > 0.05 && other < 1e-6, "{all} {own} {other}");
 }
 
 /// However it is pushed, it stays in its bounds.

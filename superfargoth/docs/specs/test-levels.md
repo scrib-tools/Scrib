@@ -215,3 +215,10 @@ For any level (`sf_level/src/cloth.rs`), all of it plain data, one more is one m
   toward +z, `color` sRGB (white), `scale` times the kind's size (1), `name` written under it.
 - `wind: Some((speed, toward, gustiness))`: held fast against the host's weather; `toward` in degrees as a spawn's `yaw` (0 = -z, 90 = -x).
 - `shelters: [(at, size, yaw, factor, edge)]`: a box, `at` the middle of its foot, with `factor` of the wind left inside, back to all of it over `edge` metres.
+
+## Movers
+
+`movers: [(name, from, to, speed, shape, firmness, material)]` for any level (`sf_level/src/movers.rs`): things sent on a straight way when asked, one
+more is one more line. `from` and `to` are the middle, metres; `speed` m/s; `shape` is `Ball(radius)` or `Capsule(radius, length, points)`, `length` from
+tip to tip, `points` `Along` its way (default) or `Upright`; `firmness` above 0 to 1 (1). They stop for nothing. The host offers them and decides
+what they push: here a choice row with `options_from: "movers"`, `action: "mover-send"` has a button for each.

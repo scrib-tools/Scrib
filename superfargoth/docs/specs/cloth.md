@@ -73,7 +73,7 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
 `cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built). 6. The near half in
-`sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (open). 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
+`sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (built, awaits the owner, CLO-1). 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
 which model parts are cloth.
 
 ## As built (slice 2: `sf_cloth`)
@@ -216,7 +216,7 @@ pushers at it 97-118. Not measured in a release build.
   begins at 0 and a slot is given back when this and last frame's weight are 0. A cloth that is gone or hung anew loses it at once.
 - **Out of view** nothing changes: its shadow may be in view, and it must not have stood still when the camera turns back. `max_near` bounds the cost.
 - **Pushers:** place now and at the last update, each less the cloth's corner of the same frame, so an origin shift cancels out. No way in the first frame, nor
-  above `push_fastest_mps`. What is despawned pushes no more: its last piece of way, into what stopped it, is not seen. One with its own `RenderLayers` pushes only cloth on one of them.
+  above `push_fastest_mps`. What is despawned pushes no more: its last piece of way, into what stopped it, is told by hand (`ClothPushes`, 6b). One with its own `RenderLayers` pushes only cloth on one of them.
 - **Buffer:** binding 102, room for 16 slots (131 kB) of a header and 2 × 256 points, this and last frame's; only slots up to the last used are
   written, and its size never changes, so Bevy writes in place (`bevy_render/src/storage.rs` `prepare_asset`) and no bind group is rebuilt.
 - **Shader:** Catmull-Rom through the points, straight on beyond the edges; its slopes and the bend's differences are mixed by the weight, then the normal is
@@ -226,6 +226,17 @@ pushers at it 97-118. Not measured in a release build.
 
 **Measured on a software driver** (llvmpipe): motion vectors of a carried near flag at weight 0.2, 0.8 and 1 are at most 0.06 pixels off the CPU's, at 0.7-1.2 pixels a
 frame. The seam's look and the cost in the game: not measured, not seen.
+
+## As built (slice 6b: what pushes in `cloth-lab`)
+
+- **`ClothPushes`** (a public list, `near.rs`): whole ways of this frame for what is no entity or is gone by its end. `ClothPush { was, now, radius, firmness,
+  layers }`, the two ends of the middle line before and after. Add before `ClothSystems::Near`; read once, emptied every frame, cloth near or not, on or off.
+- **Its places are absolute** (`WorldPos`), so no frame's origin has to be named; `was` is turned to last frame's, `now` to this one's (`WindOrigin`), which the
+  host must keep current. No speed limit: a told way is a way. One thing never comes both ways in a frame.
+- **In the level:** `movers` (test-levels.md "Movers"), a frame at each end, so their whole way pushes. The player's body pushes with its
+  `CharacterCapsule`, in levels with cloth only (`level/cloth.rs` `bodies_push`; goes when slice 7 does it for the whole game).
+- **The banner hangs 0.8 m lower** (2.6 m): at 3.4 m the level's gusts held it over a walker's head. 28 starts, 5 s apart: ball and arrow met it 28 times, the
+  walker 26, the ball at the flag 25. One start each, farthest a point got from where it is without them: ball 0.97 m, arrow 0.20 m, walker 1.39 m, flag 0.56 m.
 
 ## Tests
 

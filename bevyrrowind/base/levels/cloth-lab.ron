@@ -10,7 +10,7 @@
     cameras: [
         (name: "overview", eye: (16.0, 5.0, -3.0), target: (0.0, 2.2, -3.0)),
         (name: "flag", eye: (5.0, 2.4, 9.5), target: (0.0, 3.2, 10.2)),
-        (name: "banner", eye: (4.5, 1.8, 5.5), target: (0.0, 2.2, 6.5)),
+        (name: "banner", eye: (4.5, 1.8, 5.5), target: (0.0, 1.8, 6.5)),
         (name: "tent wall", eye: (4.0, 1.7, 0.5), target: (0.0, 1.3, 1.5)),
         (name: "sail", eye: (6.5, 1.8, -3.0), target: (0.0, 2.9, -4.0)),
         (name: "lamp", eye: (4.5, 1.7, -9.5), target: (0.0, 1.2, -10.5)),
@@ -19,11 +19,18 @@
     spawns: [(name: "start", at: (9.0, 0.0, -3.0), yaw: 90.0)],
     cloths: [
         (name: Some("flag"), kind: "flag", at: (0.0, 4.2, 11.0), yaw: 90.0, color: (0.75, 0.12, 0.10)),
-        (name: Some("banner"), kind: "banner", at: (0.0, 3.4, 6.95), yaw: 90.0, color: (0.15, 0.25, 0.60)),
+        (name: Some("banner"), kind: "banner", at: (0.0, 2.6, 6.95), yaw: 90.0, color: (0.15, 0.25, 0.60)),
         (name: Some("tent wall"), kind: "tent_wall", at: (0.0, 2.3, 3.0), yaw: 90.0, color: (0.80, 0.70, 0.50)),
         (name: Some("sail"), kind: "sail", at: (0.0, 4.5, -2.25), yaw: 90.0, color: (0.85, 0.82, 0.74)),
         (name: Some("lamp behind cloth"), kind: "tent_wall", at: (0.0, 2.3, -9.0), yaw: 90.0, color: (0.80, 0.55, 0.35)),
         (name: Some("the same flag, sheltered"), kind: "flag", at: (0.0, 4.2, -17.0), yaw: 90.0, color: (0.75, 0.12, 0.10)),
+    ],
+    // Sent by the panel, straight on at any height: `from` and `to` are its middle. The banner's opening is z 5.84 to 7.16, under 2.6 m.
+    movers: [
+        (name: "thrown ball", from: (6.0, 2.0, 6.4), to: (-4.0, 2.0, 6.4), speed: 12.0, shape: Ball(radius: 0.12), material: Orange),
+        (name: "arrow", from: (8.0, 2.1, 6.4), to: (-6.0, 2.1, 6.4), speed: 60.0, shape: Capsule(radius: 0.005, length: 0.8), material: Red),
+        (name: "walker", from: (-3.0, 0.9, 6.5), to: (3.5, 0.9, 6.5), speed: 1.4, shape: Capsule(radius: 0.3, length: 1.8, points: Upright), material: Green),
+        (name: "ball at the flag", from: (6.0, 3.6, 10.8), to: (-4.0, 3.6, 10.8), speed: 12.0, shape: Ball(radius: 0.12), material: Orange),
     ],
     // The corner's lee, between its two walls.
     shelters: [(at: (0.0, 0.0, -17.0), size: (5.0, 6.0, 6.0), factor: 0.1, edge: 1.0)],
@@ -33,10 +40,10 @@
         (name: "floor", shape: Ground(size: (60.0, 60.0))),
         // The flag's pole.
         (name: "pole", shape: Cylinder(radius: 0.04, height: 4.4), at: (0.0, 0.0, 11.0), material: Dark),
-        // The banner's two posts and its bar.
-        (shape: Box(size: (0.08, 3.5, 0.08)), at: (0.0, 0.0, 7.2), material: Dark),
-        (shape: Box(size: (0.08, 3.5, 0.08)), at: (0.0, 0.0, 5.8), material: Dark),
-        (shape: Box(size: (0.06, 0.06, 1.5)), at: (0.0, 3.4, 6.5), material: Dark),
+        // The banner's two posts and its bar, so low that in the level's gusts its end still hangs to a walker's head.
+        (shape: Box(size: (0.08, 2.7, 0.08)), at: (0.0, 0.0, 7.2), material: Dark),
+        (shape: Box(size: (0.08, 2.7, 0.08)), at: (0.0, 0.0, 5.8), material: Dark),
+        (shape: Box(size: (0.06, 0.06, 1.5)), at: (0.0, 2.6, 6.5), material: Dark),
         // The tent wall's frame.
         (shape: Box(size: (0.08, 2.4, 0.08)), at: (0.0, 0.0, 3.04), material: Dark),
         (shape: Box(size: (0.08, 2.4, 0.08)), at: (0.0, 0.0, -0.04), material: Dark),

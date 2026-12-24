@@ -6,7 +6,8 @@
 //! - **Out of view** changes nothing: its shadow may be in view, and it must not have stood still when the camera turns back. The number of
 //!   slots bounds the cost.
 //! - **Pushers**: their places are kept relative to the origin of their frame, and only ever subtracted from the cloth's corner of the same
-//!   frame, so a moving origin is nothing.
+//!   frame, so a moving origin is nothing. Ways without an entity come in absolute places ([`ClothPushes`]), each end turned to the origin
+//!   of its own frame.
 //! - **Nothing near**: one distance a frame for each cloth that can be touched; no simulation, no upload.
 
 use std::collections::HashMap;
@@ -22,8 +23,9 @@ use bevy_render::storage::ShaderBuffer;
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_cloth::{ClothAir, ClothFit, ClothFrame, ClothKind, ClothSim, MAX_PARTICLES, MAX_SLOTS, Pusher};
+use sf_coords::WorldPos;
 use sf_view_bevy::GameView;
-use sf_wind_bevy::WindField;
+use sf_wind_bevy::{WindField, WindOrigin};
 
 use crate::hang::{Drawn, bounds, sheet};
 use crate::{Cloth, ClothLibrary, ClothSettings, Hung};
@@ -36,6 +38,7 @@ const OVER: f32 = 0.25; // tunables: const (maths: twice the 1/8 of a Catmull-Ro
 
 /// Pushes cloth: a ball or a capsule in the entity's own space. The host puts it on whatever should. Its way since the last frame counts;
 /// in its first frame, or after a jump (`cloth.push_fastest_mps`), it has none. One with `RenderLayers` pushes only what shares one of them.
+/// One that is gone when the cloth moves has no last piece of way either: whoever takes it away hands that to [`ClothPushes`].
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 #[require(Transform)]
 pub struct ClothPusher {
@@ -60,6 +63,27 @@ impl ClothPusher {
     }
 }
 
+/// The whole way one thing went since the last frame, for what is no entity or is gone by the end of this one ([`ClothPushes`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClothPush {
+    /// The ends of its middle line before and after its way, in absolute places; alike for a ball.
+    pub was: [WorldPos; 2],
+    pub now: [WorldPos; 2],
+    pub radius: f32,
+    /// 0-1: how firmly ([`Pusher::firmness`]).
+    pub firmness: f32,
+    /// Pushes only cloth on one of these; `None`: all.
+    pub layers: Option<RenderLayers>,
+}
+
+/// Ways of this frame that push cloth, besides the [`ClothPusher`]s. A host adds to it before [`crate::ClothSystems::Near`], each way once and
+/// whole: it is taken as told, however fast. Read once and emptied every frame, whether any cloth is near or not.
+///
+/// **Places** are absolute, so an origin shift in between is nothing; the origin of this frame is [`WindOrigin`]. A host with last frame's
+/// `GlobalTransform`s adds last frame's origin to them, not this one's.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ClothPushes(pub Vec<ClothPush>);
+
 #[derive(Debug)]
 struct Slot {
     cloth: Entity,
@@ -78,6 +102,8 @@ pub struct NearCloths {
     slots: [Option<Slot>; MAX_SLOTS],
     /// Where each pusher's ends were at the last update, around that frame's origin.
     went: HashMap<Entity, [Vec3; 2]>,
+    /// That frame's origin.
+    origin: WorldPos,
 }
 
 impl NearCloths {
@@ -156,6 +182,24 @@ impl Place {
     }
 }
 
+/// What pushes in this frame: the ends of its middle line around this frame's origin, and before around the last one's.
+struct Body<'a> {
+    entity: Option<Entity>,
+    /// None: it has no way.
+    was: Option<[Vec3; 2]>,
+    now: [Vec3; 2],
+    radius_m: f32,
+    firmness: f32,
+    layers: Option<&'a RenderLayers>,
+}
+
+/// Empties the list, also in a frame without [`swing`].
+pub(crate) fn forget(mut pushes: ResMut<ClothPushes>) {
+    if !pushes.0.is_empty() {
+        pushes.0.clear();
+    }
+}
+
 type Cloths<'w, 's> =
     Query<'w, 's, (Entity, &'static Cloth, &'static Hung, &'static GlobalTransform, &'static mut MeshTag, &'static mut Aabb, Option<&'static RenderLayers>)>;
 
@@ -170,6 +214,7 @@ pub(crate) fn swing(
     eyes: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>), GameView>,
     mut cloths: Cloths,
     pushers: Query<(Entity, &ClothPusher, &GlobalTransform, Option<&RenderLayers>)>,
+    (told, origin): (Res<ClothPushes>, Option<Res<WindOrigin>>),
 ) {
     let everywhere = RenderLayers::default();
     let on = |a: Option<&RenderLayers>, b: Option<&RenderLayers>| a.unwrap_or(&everywhere).intersects(b.unwrap_or(&everywhere));
@@ -198,14 +243,18 @@ pub(crate) fn swing(
     }
 
     let near = &mut *near;
-    let bodies: Vec<_> = pushers
-        .iter()
-        .map(|(entity, p, at, layers)| {
-            let m = at.affine().matrix3;
-            let scale = m.x_axis.length().max(m.y_axis.length()).max(m.z_axis.length());
-            (entity, p.ends.map(|end| at.transform_point(end)), p.radius * scale, p.firmness, layers)
-        })
-        .collect();
+    let origin = origin.map_or(WorldPos::ORIGIN, |o| o.0);
+    let mut bodies: Vec<Body> = Vec::with_capacity(told.0.len());
+    bodies.extend(pushers.iter().map(|(entity, p, at, layers)| {
+        let m = at.affine().matrix3;
+        let scale = m.x_axis.length().max(m.y_axis.length()).max(m.z_axis.length());
+        let now = p.ends.map(|end| at.transform_point(end));
+        Body { entity: Some(entity), was: near.went.get(&entity).copied(), now, radius_m: p.radius * scale, firmness: p.firmness, layers }
+    }));
+    bodies.extend(told.0.iter().map(|p| {
+        let (was, now) = (p.was.map(|end| near.origin.delta_f32(end)), p.now.map(|end| origin.delta_f32(end)));
+        Body { entity: None, was: Some(was), now, radius_m: p.radius, firmness: p.firmness, layers: p.layers.as_ref() }
+    }));
     let air = (field.as_deref(), settings.strength, time.elapsed_secs_wrapped());
     let remake = library.is_changed() || settings.is_changed();
     for (i, held) in near.slots.iter_mut().enumerate() {
@@ -243,16 +292,18 @@ pub(crate) fn swing(
         let (middle, reach) = (at.transform_point(ball.center.into()), ball.half_extents.x * scale);
         let push: Vec<Pusher> = bodies
             .iter()
-            .filter(|b| b.4.is_none() || on(b.4, layers))
-            .filter_map(|(entity, ends, radius_m, firmness, _)| {
-                let now = ends.map(|p| p - place.corner);
-                let was = near.went.get(entity).map_or(now, |was| was.map(|p| p - slot.corner));
-                let jumped = (0..2).any(|k| was[k].distance(now[k]) > settings.push_fastest_mps * dt);
+            .filter(|b| b.layers.is_none() || on(b.layers, layers))
+            .filter_map(|b| {
+                let now = b.now.map(|p| p - place.corner);
+                let was = b.was.map_or(now, |was| was.map(|p| p - slot.corner));
+                // An entity may have been put elsewhere; a way that was told is one.
+                let jumped = b.entity.is_some() && (0..2).any(|k| was[k].distance(now[k]) > settings.push_fastest_mps * dt);
                 let was = if jumped { now } else { was };
                 // Its whole way against the ball the cloth never leaves.
                 let (low, high) = (was[0].min(was[1]).min(now[0]).min(now[1]), was[0].max(was[1]).max(now[0]).max(now[1]));
                 let middle = middle - place.corner;
-                (middle.distance(middle.clamp(low, high)) < reach + radius_m).then_some(Pusher { was, now, radius_m: *radius_m, firmness: *firmness })
+                let meets = middle.distance(middle.clamp(low, high)) < reach + b.radius_m;
+                meets.then_some(Pusher { was, now, radius_m: b.radius_m, firmness: b.firmness })
             })
             .collect();
         slot.then.clear();
@@ -280,7 +331,8 @@ pub(crate) fn swing(
         near.slots[i] = Some(Slot { cloth: *entity, sim, then, weight: 0.0, weight_then: 0.0, corner: place.corner });
     }
     near.went.clear();
-    near.went.extend(bodies.iter().map(|b| (b.0, b.1)));
+    near.went.extend(bodies.iter().filter_map(|b| Some((b.entity?, b.now))));
+    near.origin = origin;
     if near.count() > 0
         && let Some(mut gpu) = drawn.slots.as_ref().zip(buffers).and_then(|(slots, buffers)| buffers.into_inner().get_mut(slots))
     {
