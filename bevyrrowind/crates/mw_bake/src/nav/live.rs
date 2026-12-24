@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::ErrorKind;
 use std::sync::Arc;
 
 use glam::Vec2;
@@ -15,7 +16,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sf_bake::{BakeError, Baker, Manifest, NoInputs, PlanCx, ProductKey, RunCx, Step, Store};
 use sf_controller::steps::COLLISION_COOK;
-use sf_nav::{BuildConfig, NavError};
+use sf_nav::{AgentClassId, BuildConfig, NavError};
 use sf_nav_bake::{NavBake, NavBakeConfig, NavRegion, TileBuilder};
 use sf_terrain::bake::TILE_STEP;
 use sf_world::WorldspaceId;
@@ -129,19 +130,25 @@ impl Step for AgentsStep {
     }
 }
 
-/// Why no tile can be built over a bake. The tiles the bake has are still good, but for [`Self::OtherTiles`].
+/// Why no tile can be built over a bake. The tiles the bake has are still good.
 #[derive(Debug)]
 pub enum CannotBuild {
     /// The bake stored no such product: it is of a build that made every tile ahead, or had no navmesh pass.
     OlderBake { missing: &'static str },
     /// The bake's tiles are of another navmesh version, so new ones would not fit beside them.
     OtherVersion { bake: String },
-    /// A product is there and can't be read.
+    /// A product is gone or its bytes are no such product.
     Damaged { product: ProductKey, why: String },
+    /// The file of a product didn't open or read, and may the next time.
+    Unreadable { product: ProductKey, why: String },
     Config(NavError),
-    /// The records now cut a walking agent's tiles in another size than the bake did, so a place has another tile number
-    /// and the bake's own tiles don't fit a mesh of now either.
-    OtherTiles { agent: u8, now: f32, baked: f32 },
+}
+
+impl CannotBuild {
+    /// Whether it may be otherwise in a moment.
+    pub fn passes(&self) -> bool {
+        matches!(self, Self::Unreadable { .. })
+    }
 }
 
 impl fmt::Display for CannotBuild {
@@ -150,73 +157,97 @@ impl fmt::Display for CannotBuild {
         match self {
             Self::OlderBake { missing } => write!(f, "the bake has no {missing}; a new bake adds it"),
             Self::OtherVersion { bake } => write!(f, "the bake is of another version ({bake}); bake again"),
-            Self::Damaged { product, why } => write!(f, "{product} of the bake: {why}"),
+            Self::Damaged { product, why } | Self::Unreadable { product, why } => write!(f, "{product} of the bake: {why}"),
             Self::Config(e) => write!(f, "{e}"),
-            Self::OtherTiles { agent, now, baked } => {
-                write!(f, "tiles of walking agent {agent} are {now} m now and {baked} m in the bake; bake again")
-            }
         }
     }
 }
 
 impl std::error::Error for CannotBuild {}
 
-/// The worldspaces in `products` and what the bake says of each.
+/// A walking agent whose tiles the records now cut in another size than the bake did: a place has another tile number, so
+/// neither the bake's tiles nor new ones fit a mesh of now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OtherTiles {
+    pub agent: AgentClassId,
+    pub now: f32,
+    pub baked: f32,
+}
+
+impl fmt::Display for OtherTiles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "tiles of walking agent {} are {} m now and {} m in the bake; bake again", self.agent.0, self.now, self.baked)
+    }
+}
+
+/// Those of the agents `now` that the bake has with tiles of another size. None when the bake doesn't say (an older one, or
+/// one that can't be read).
+pub fn other_tiles(products: &Manifest, bake: &Store, now: &[BuildConfig]) -> Vec<OtherTiles> {
+    let Ok(baked) = agents(products, bake) else { return Vec::new() };
+    let size = |id| baked.classes.iter().find(|b| b.class.id == id).map(BuildConfig::tile_size);
+    let both = now.iter().filter_map(|n| Some(OtherTiles { agent: n.class.id, now: n.tile_size(), baked: size(n.class.id)? }));
+    both.filter(|o| o.now.to_bits() != o.baked.to_bits()).collect()
+}
+
+/// The worldspaces in `products` and what the bake says of each; a damaged one is left out, so nothing is built there.
 fn spaces(products: &Manifest, bake: &Store) -> Result<BTreeMap<WorldspaceId, SpaceFacts>, CannotBuild> {
     let first = ProductKey::new(SPACE_STEP, "");
     let listed: Vec<_> = products.products.range(first..).take_while(|(k, _)| k.step == SPACE_STEP).collect();
     if listed.is_empty() {
         return Err(CannotBuild::OlderBake { missing: SPACE_STEP });
     }
-    let facts = |(key, _): &(&ProductKey, _)| Ok((WorldspaceId::new(&key.subject), read(products, bake, key)?));
-    listed.par_iter().map(facts).collect()
+    let facts = |(key, _): &(&ProductKey, _)| match read(products, bake, key) {
+        Ok(space) => Some(Ok((WorldspaceId::new(&key.subject), space))),
+        Err(CannotBuild::Damaged { .. }) => None,
+        Err(why) => Some(Err(why)),
+    };
+    listed.par_iter().filter_map(facts).collect()
 }
 
 fn read<T: DeserializeOwned>(products: &Manifest, bake: &Store, key: &ProductKey) -> Result<T, CannotBuild> {
     let damaged = |why: String| CannotBuild::Damaged { product: key.clone(), why };
     let digest = products.products.get(key).ok_or_else(|| damaged("not in the bake".into()))?;
-    let bytes = bake.get(digest).map_err(|e| damaged(e.to_string()))?;
+    let bytes = bake.get(digest).map_err(|e| match e.kind() {
+        ErrorKind::NotFound | ErrorKind::InvalidData => damaged(e.to_string()),
+        _ => CannotBuild::Unreadable { product: key.clone(), why: e.to_string() },
+    })?;
     let value = decode(&bytes).map_err(|e| damaged(e.to_string()))?;
     value.ok_or_else(|| CannotBuild::OtherVersion { bake: format!("another layout of {}", key.step) })
 }
 
-/// The agents the bake made tiles for, as it made them. Those `now` must have tiles of the same size.
-fn baked_agents(products: &Manifest, bake: &Store, now: &[BuildConfig]) -> Result<Vec<BuildConfig>, CannotBuild> {
+fn agents(products: &Manifest, bake: &Store) -> Result<BakedAgents, CannotBuild> {
     let agents = ProductKey::new(AGENTS_STEP, AGENTS_SUBJECT);
     if !products.products.contains_key(&agents) {
         return Err(CannotBuild::OlderBake { missing: AGENTS_STEP });
     }
-    let BakedAgents { backend_tag, classes } = read(products, bake, &agents)?;
-    // Before the version: tiles of another size are not even good to read.
-    for (now, baked) in now.iter().filter_map(|n| Some((n, classes.iter().find(|b| b.class.id == n.class.id)?))) {
-        let (now, size) = (now.tile_size(), baked.tile_size());
-        if now.to_bits() != size.to_bits() {
-            return Err(CannotBuild::OtherTiles { agent: baked.class.id.0, now, baked: size });
-        }
-    }
+    read(products, bake, &agents)
+}
+
+/// The agents the bake made tiles for, as it made them.
+fn baked_agents(products: &Manifest, bake: &Store) -> Result<Vec<BuildConfig>, CannotBuild> {
+    let BakedAgents { backend_tag, classes } = agents(products, bake)?;
     if backend_tag != sf_nav_recast::BAKE_TAG {
         return Err(CannotBuild::OtherVersion { bake: backend_tag });
     }
     Ok(classes)
 }
 
-/// Whether [`tile_builder`] can add to this bake the tiles a run with the agents `now` asks for; the agents as the bake has
-/// them. Cheap enough for a start: one small file, and no worldspace is looked at (a damaged one shows in [`space_of`]).
+/// Whether [`tile_builder`] can add tiles to this bake; the agents as the bake has them. Cheap enough for a start: one small file, and no worldspace is looked at (a damaged one shows in [`space_of`]).
 ///
 /// # Errors
 /// [`CannotBuild`].
-pub fn can_build(products: &Manifest, bake: &Store, now: &[BuildConfig]) -> Result<Vec<BuildConfig>, CannotBuild> {
+pub fn can_build(products: &Manifest, bake: &Store) -> Result<Vec<BuildConfig>, CannotBuild> {
     let space = products.products.range(ProductKey::new(SPACE_STEP, "")..).next();
     if space.is_none_or(|(k, _)| k.step != SPACE_STEP) {
         return Err(CannotBuild::OlderBake { missing: SPACE_STEP });
     }
-    baked_agents(products, bake, now)
+    baked_agents(products, bake)
 }
 
 /// What the bake says of one worldspace (one small file); `None` when it has no navmesh there.
 ///
 /// # Errors
-/// [`CannotBuild::Damaged`] and [`CannotBuild::OtherVersion`].
+/// [`CannotBuild::Damaged`], [`CannotBuild::Unreadable`] and [`CannotBuild::OtherVersion`].
 pub fn space_of(products: &Manifest, bake: &Store, ws: &WorldspaceId) -> Result<Option<SpaceFacts>, CannotBuild> {
     let key = ProductKey::new(SPACE_STEP, ws.as_str());
     if products.products.contains_key(&key) { read(products, bake, &key).map(Some) } else { Ok(None) }
@@ -228,10 +259,10 @@ pub fn space_of(products: &Manifest, bake: &Store, ws: &WorldspaceId) -> Result<
 /// Slow (one file per worldspace, on rayon's pool): not for a frame. What it returns is `Send + Sync`.
 ///
 /// # Errors
-/// [`CannotBuild`]: a bake of an older build, or a damaged one.
+/// [`CannotBuild`]: a bake of an older build, a damaged one, or one that can't be read just now.
 pub fn tile_builder(products: Arc<Manifest>, bake: Store, live: Store) -> Result<TileBuilder, CannotBuild> {
     let source = MwNavSource::baked(spaces(&products, &bake)?);
-    let classes = baked_agents(&products, &bake, &[])?;
+    let classes = baked_agents(&products, &bake)?;
     let recast = sf_nav_recast::RecastConfig::new(classes.clone());
     let backend = sf_nav_recast::RecastBackend::new(recast).map_err(CannotBuild::Config)?;
     let cfg = NavBakeConfig { classes, areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };

@@ -323,11 +323,44 @@ fn an_older_bake_is_refused_by_name_and_its_tiles_stay_hits() {
         products.products.insert(ProductKey::new(step, subject), digest);
         refused(&Arc::new(products))
     };
-    assert!(matches!(with(SPACE_STEP, "Test Shore", b""), CannotBuild::Damaged { product, .. } if product.subject == "Test Shore"));
     assert!(matches!(with(SPACE_STEP, "Test Shore", &[99, 0]), CannotBuild::OtherVersion { .. }));
     let other = postcard::to_stdvec(&(1u32, "another navmesh", Vec::<BuildConfig>::new())).unwrap();
     assert!(matches!(with(AGENTS_STEP, AGENTS_SUBJECT, &other), CannotBuild::OtherVersion { bake } if bake == "another navmesh"));
     let mut none = (*new).clone();
     none.products.retain(|k, _| k.step != AGENTS_STEP);
     assert!(matches!(refused(&Arc::new(none)), CannotBuild::OlderBake { missing: AGENTS_STEP }));
+}
+
+#[test]
+fn a_damaged_worldspace_loses_its_own_tiles_only_and_one_that_does_not_read_passes() {
+    let dirs = Dirs::new();
+    let (whole, _) = bake(&dirs.bake(), both(&SHORE));
+    let key = ProductKey::new(SPACE_STEP, shore().as_str());
+    let store = Store::open(dirs.bake()).unwrap();
+    let hex = whole.products[&key].hex();
+    let file = dirs.bake().join("objects").join(&hex[..2]).join(&hex[2..]);
+    let good = std::fs::read(&file).unwrap();
+    let products = without_tiles(&whole);
+
+    for bytes in [None, Some(&b"?"[..]), Some(&[0][..])] {
+        std::fs::remove_file(&file).unwrap();
+        if let Some(b) = bytes {
+            std::fs::write(&file, b).unwrap();
+        }
+        let why = live::space_of(&products, &store, &shore()).unwrap_err();
+        assert!(matches!(why, CannotBuild::Damaged { .. }) && !why.passes(), "{why}");
+        let builder = open(&dirs, &products);
+        let rooms = builder.bake().tile_keys(&ws(), HUMANOID);
+        assert!(builder.bake().tile_keys(&shore(), HUMANOID).is_empty() && !rooms.is_empty());
+        assert_eq!(builder.tile(&rooms[0]).unwrap().digest, offline(&whole, &rooms[0]));
+        std::fs::write(&file, b"").unwrap();
+    }
+    // A folder in its place opens as no file does: not gone, not other bytes.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let opened = |live: Store| tile_builder(products.clone(), store.clone(), live);
+    assert!(opened(Store::open(dirs.live()).unwrap()).err().is_some_and(|e| e.passes()));
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, good).unwrap();
+    assert!(opened(Store::open(dirs.live()).unwrap()).is_ok());
 }

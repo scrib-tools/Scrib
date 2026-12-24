@@ -17,7 +17,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_math::Vec3;
 use bevy_transform::components::GlobalTransform;
-use mw_bake::nav::live::CannotBuild;
+use mw_bake::nav::live::other_tiles;
 use mw_bake::nav::{REGION, REGION_ORIGIN, agents, build_configs};
 use sf_bake::{Manifest, ProductKey, Store};
 use sf_coords::WorldPos;
@@ -76,8 +76,8 @@ fn layout(classes: &[BuildConfig]) -> RingLayout {
 }
 
 /// Adds the navmesh and its baked ring for the walking agents of `db` (the shipped ones without it), and a builder of the
-/// tiles the bake left out. Over a bake that has no tiles and can't have any built (an incomplete one), over one whose tiles
-/// have another size than the records' agents now, or without an agent, it logs one line and adds nothing.
+/// tiles the bake left out. An agent whose tiles have another size now than in the bake is left out with a warning. Over a bake
+/// that has no tiles and can't have any built (an incomplete one), or without an agent, it logs one line and adds nothing.
 pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, db: Option<&RecordDb>) {
     register(app);
     let agents = agents(db);
@@ -88,14 +88,18 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, db: Option<&Rec
         warn!("nav: no walking agent in the records ({}): no navmesh this run", sf_nav::agents::KIND);
         return;
     }
-    let classes = build_configs(&agents.list, None);
+    let mut classes = build_configs(&agents.list, None);
+    // The ring would put the bake's tiles where the records' grid has other places.
+    for other in other_tiles(&manifest, &store, &classes) {
+        warn!("nav: no navmesh for a walking agent this run: {other}");
+        classes.retain(|c| c.class.id != other.agent);
+    }
+    if classes.is_empty() {
+        warn!("nav: no navmesh this run: no walking agent has tiles that fit");
+        return;
+    }
     let live = match GameTiles::new(manifest.clone(), store.clone(), &classes) {
         Ok(tiles) => Some(Arc::new(tiles) as Arc<dyn LiveTiles>),
-        // The ring would put the bake's tiles where the records' grid has other places.
-        Err(why @ CannotBuild::OtherTiles { .. }) => {
-            warn!("nav: no navmesh this run: {why}");
-            return;
-        }
         Err(why) if has_tiles(&manifest) => {
             info!("nav: navmesh tiles the bake left out stay missing this run: {why}");
             None
