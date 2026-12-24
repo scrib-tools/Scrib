@@ -15,6 +15,12 @@ fn user_folder() -> PathBuf {
     data.map_or_else(|| PathBuf::from("userdata"), |d| d.join("sf_sample"))
 }
 
+/// Another number at every start: the clock's.
+fn seed() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    sf_rpg::loot::seed(&[since.as_secs(), since.subsec_nanos().into()])
+}
+
 const USAGE: &str = "usage: sf_sample [--mod <folder>] [level]";
 
 /// The mod's folder and the level.
@@ -38,7 +44,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("{warning}");
     }
     let styles = content.styles();
-    let mut game = SamplePlugin::new(content)?.saving_in(user_folder());
+    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed());
     if level.is_none() {
         game = game.with_menu();
     }
