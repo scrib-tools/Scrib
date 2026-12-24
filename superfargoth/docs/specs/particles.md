@@ -88,6 +88,37 @@ Kinds in `sf_fx`; no own record = id `default`.
   step. Size `(E/from_j)^¼`: the hollow costs π/4·ρgR⁴. Things: `EnteredWater`, once per floater, all its mass; people:
   the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface.
 
+## Rain on the ground (design 2026-12-24, nothing built)
+
+**Do the falling drops move to hanabi? No.** They are closed-form in the vertex shader (`sf_precip_bevy/src/shaders/precip.wesl`): no memory, no
+compute pass, no birth or death, and they already read the occlusion map. hanabi would add an init and an update pass to draw the same.
+**Splashes, drips and mist do go on `sf_fx`**: their look belongs in a file. An earlier handoff doubted that a birth can read the map. It can: hanabi
+0.20.0 gives all passes the effect's pictures, depth ones too ([changelog](https://github.com/djeedai/bevy_hanabi/blob/v0.20.0/CHANGELOG.md), "from all
+passes", `SlotDimension::DepthD2`; bound for compute in its `src/render/property.rs`). Read in its source, not run yet.
+
+**How others do it** (code opened 2026-12-24): Source SDK 2013 moves drops on the processor, traces a share (20 %) of those that end and puts at most 20 water
+ripples in its queue ([c_effects.cpp](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/client/c_effects.cpp)). Skyrim Community Shaders draws splashes and
+rings into the wet surface itself, a hashed grid with a time step per cell
+([WetnessEffects.hlsli](https://github.com/doodlum/skyrim-community-shaders/blob/dev/features/Wetness%20Effects/Shaders/WetnessEffects/WetnessEffects.hlsli)); our puddles have such rings. OpenMW
+hides rain under roofs with a depth map from above, 256 texels ([precipitationocclusion.cpp](https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwrender/precipitationocclusion.cpp)).
+Tatarchuk 2006, Lagarde 2012 and fxguide on Remember Me could not be opened from the cloud (hosts blocked): not cited.
+
+1. **`Shape::Landing { half_m, on: Ground | Water | Edge | UnderEdge, angle_deg }`** in `sf_fx`: born where what falls from the sky lands, within `half_m` of the place, leaving
+   along the surface's normal. As many at each distance from the place (radius = `half_m` x random), so that most are near the eye.
+2. **A resource `Landing`** beside `SceneDepth` in `sf_render_order_bevy` (map picture, its matrix, depth range, water height), written by `sf_precip_bevy` from `PrecipOcclusion` and
+   `Precip::floor`. So `sf_fx_bevy` knows no rain, and `sf_precip_bevy` no hanabi. The matrix is in render space: to the anchor's with the wind's origin, as `Weather::wind` does.
+3. **Birth** (new `Variant` flag, slot `DepthD2`, four more properties as `Seats` has them): a random texel in the map's plane, its depth back to a place; normal and exact height
+   from the neighbour texels nearer in depth. No neighbour on either side within 0.5 m (a leaf, a twig): nothing is born. `Water`: the ray meets the floor first. `Edge`: up to
+   some 24 tries for a texel with a neighbour over 0.5 m deeper; a drip's life ends where it meets that ground, `sqrt(2h/g)`. `UnderEdge`: the ground there, for its splash.
+   Found nothing: a life of 1 ms.
+4. **The map lags a frame** (simulated before the shadow pass draws): no births in a frame whose matrix is new, nor the one after.
+5. **Bodies that move must leave the map** (`NoPrecipOcclusion`, twin of `mw_exterior_bevy/src/shelter_casters.rs`): it is redrawn every 6 m, so splashes would stand in the air where somebody was.
+6. **How much:** `FxRequest::Amount(FxKey, f32)`, times a running stream's births (`Emission::tick` takes an amount already). `sf_weather_bevy/src/fx.rs` plays the effects a
+   precipitation kind names, following the eye, by that kind's intensity: `PrecipKind` gets `effects: [(effect, from, full)]` in place of its unused `splash`. Only while `Precip::enabled`
+   (roofless interiors, under water: none), behind `weather.precip.landing` (off) and `fx.enabled`.
+7. **Files:** `rain_splash`, `rain_water`, `rain_drip` with `rain_drip_splash`, `rain_mist` (wide `Lit` cards, `soft_m`, wind, from heavy rain on). Snow and ash name none.
+8. **Tests on llvmpipe:** a box over a floor, a made-up map: births on the box's top and round it, none under it; drips only at its rim; none while the map is new or empty.
+
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (llvmpipe too).
 3-5. **Spells**, **hits**, **splashes**: built; `R/fx_tests.rs`, `tests_{hit,surface}_fx.rs`, `water_fx_tests.rs`.
