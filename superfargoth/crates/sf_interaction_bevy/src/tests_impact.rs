@@ -8,13 +8,15 @@
 //! `IN4c`: a body thrown by a user carries that user as the culprit on both sides of its hits (its
 //! own and what it lands on) until it rests; dropped again after resting, or thrown by a holder
 //! that is no user, it has none.
+//!
+//! What breaks is put down whole ([`Carrier::put_down`]) and breaks when it is let go.
 
 use bevy_app::First;
 use glam::Vec3;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::PlayerKey;
 use sf_interaction::{BreakAction, DAMAGE_IMPACT, DestructibleDef, Stage, UserKey, impact_damage};
-use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, PhysicsEvent, ShapeRef};
+use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Carrier, GrabResult, HolderLimits, Layer, PhysicsEvent, PhysicsWorld, ShapeRef};
 use sf_physics_bevy::{CarryFeedback, CarryOutcome, Physics, PhysicsBody, PhysicsEvents, PhysicsStreaming, PhysicsSystems};
 use sf_script_bevy::PLAYER;
 use sf_records::RecordId;
@@ -352,4 +354,49 @@ fn a_throw_by_a_holder_that_is_no_user_or_none_at_all_has_no_culprit() {
     let hits = run_checked(&mut app, 90, 1, &[(jar, PlacementId(1)), (crate_, PlacementId(2))]);
     assert!(hits.iter().any(|h| h.placement == PlacementId(2)), "the jar lands on the crate");
     assert!(app.world().resource::<Thrown>().is_empty());
+}
+
+/// Carries a pot of `health` hp, level with the eyes, for a second, lets go of it by `end` and says whether it is whole
+/// once it has landed.
+fn whole_after(health: f32, end: impl FnOnce(&mut Carrier, &mut PhysicsWorld)) -> bool {
+    let mut app = app();
+    register(&mut app, PlacementId(1), health);
+    let pot = body(&mut app, dynamic(Vec3::new(0.0, 0.1, -0.8), ShapeRef::Box(Vec3::splat(0.1)), Layer::DEBRIS, 1.0));
+    place(&mut app, PlacementId(1), pot);
+    let mut carrier = Carrier::new(HolderLimits::default());
+    let eyes = at(Vec3::new(0.0, 1.6, 0.0));
+    let mut end = Some(end);
+    for tick in 0..300u32 {
+        let time = f64::from(tick) / 60.0;
+        carrier.record_view(time, eyes);
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.worlds.active_world_mut().expect("active");
+        if tick == 0 {
+            let on = w.pose(pot).expect("it lies there").pos;
+            assert!(matches!(carrier.grab_body(w, pot, on), GrabResult::Grabbed { .. }));
+        }
+        if tick == 60 {
+            assert_eq!(carrier.held(), Some(pot));
+            assert!(w.pose(pot).expect("in the hand").pos.to_f64().y > 1.0, "carried at the height of the eyes");
+            end.take().expect("once")(&mut carrier, w);
+        }
+        carrier.before_step(w, time + 1.0 / 60.0);
+        frame(&mut app, 1);
+        if let Some(w) = app.world_mut().resource_mut::<Physics>().worlds.active_world_mut() {
+            carrier.after_step(w);
+        }
+        if tick == 60 {
+            assert!(live(&app, PlacementId(1)), "whole in the hand");
+        }
+    }
+    live(&app, PlacementId(1))
+}
+
+/// Pottery (2 hp) and glass (1 hp) of a kilo: put down from the height of the eyes they stay whole, let go they break.
+#[test]
+fn what_breaks_is_put_down_whole_and_breaks_when_let_go() {
+    for health in [1.0, 2.0] {
+        assert!(whole_after(health, |c, w| assert!(c.put_down(w).is_some())), "{health} hp, put down");
+        assert!(!whole_after(health, |c, w| assert!(c.drop(w).is_some())), "{health} hp, let go");
+    }
 }
