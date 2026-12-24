@@ -96,6 +96,14 @@ pub const POINT_HOLD: Def<f32> = def!(float "cloth.bend.point_hold" = 0.35)
     .source(Source::Guess)
     .group(Group::Effects);
 
+/// `cloth.bend.along_grip`.
+pub const ALONG_GRIP: Def<f32> = def!(float "cloth.bend.along_grip" = 0.17)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Cloth not held at its side: how the air grips it along the sheet, as a share of its grip across (near and far alike)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// `cloth.mesh.cells_per_wave`.
 pub const CELLS_PER_WAVE: Def<f32> = def!(float "cloth.mesh.cells_per_wave" = 12.0)
     .range(3.0, 24.0)
@@ -158,6 +166,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &FOLD_TURN_DEG,
     &SHIVER,
     &POINT_HOLD,
+    &ALONG_GRIP,
     &CELLS_PER_WAVE,
     &MAX_CELLS,
 ];
@@ -177,6 +186,7 @@ pub struct BendSettings {
     pub fold_turn_deg: f32,
     pub shiver: f32,
     pub point_hold: f32,
+    pub along_grip: f32,
     pub cells_per_wave: f32,
     pub max_cells: i64,
 }
@@ -199,6 +209,7 @@ impl BendSettings {
             fold_turn_deg: float(&FOLD_TURN_DEG),
             shiver: float(&SHIVER),
             point_hold: float(&POINT_HOLD),
+            along_grip: float(&ALONG_GRIP),
             cells_per_wave: float(&CELLS_PER_WAVE),
             max_cells: store.id_of(&MAX_CELLS).map_or(MAX_CELLS.default_value(), |id| store.read(id)),
         }

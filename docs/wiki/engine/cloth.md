@@ -19,6 +19,9 @@ shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`).
 - **Shadows.** Its transform rests while its shape moves, so the game plugin gives every `Cloth` `LampShadowMobility::Movable` (else the lamps'
   shadow cache freezes it) and `MovesInPlace` (`superfargoth/crates/sf_sky_bevy/src/cascade_hold.rs`: a mover to the sun's held cascades).
 
+- **Simulation, built, not run by anything yet:** `ClothSim` (`superfargoth/crates/sf_cloth/src/sim.rs`), one cloth as up to 256 points that starts
+  from the bend, swings and is pushed by `Pusher`s. Its tunables `cloth.sim.*` (`superfargoth/crates/sf_cloth/src/sim/settings.rs`) are not registered yet.
+
 ### In a level
 
 Any level file may have `cloths`, `wind` and `shelters` (`superfargoth/crates/sf_level/src/cloth.rs`); `level/cloth.rs` and `level/wind.rs` in

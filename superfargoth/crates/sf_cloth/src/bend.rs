@@ -71,7 +71,8 @@ fn shares(p: &ClothParams, speed: f32) -> Vec3 {
     Vec3::new(1.0 - middling, middling * (1.0 - strong), strong)
 }
 
-fn phases(p: &ClothParams, air: &ClothAir) -> Vec3 {
+/// Where the three waves are now, in turns.
+pub(crate) fn phases(p: &ClothParams, air: &ClothAir) -> Vec3 {
     let fract = |x: f32| x - x.floor();
     Vec3::new(
         air.seed - fract(p.hertz.x * air.time_s),
@@ -87,6 +88,31 @@ fn sines(p: &ClothParams, phases: Vec3, way: f32) -> Vec3 {
 fn wave_angle(p: &ClothParams, shares: Vec3, phases: Vec3, x: f32, y: f32) -> f32 {
     let grown = x * (2.0 - x);
     p.waves.w * grown * shares.dot(sines(p, phases, x * p.crest.x + y * p.crest.y))
+}
+
+/// How far each of the three waves turns the cloth in this air where it is grown (rad); what the near simulation is shaken with.
+pub(crate) fn wave_turns(p: &ClothParams, air: &ClothAir) -> Vec3 {
+    let wind = air.wind * air.strength;
+    let speed = wind.length();
+    let load = p.force.x * speed / weight_left(p, wind, speed);
+    let lift = if p.size.z < 0.5 {
+        let push = load * Vec2::new(wind.x, wind.z).length();
+        push / (1.0 + push * push).sqrt()
+    } else if p.size.z < 1.5 {
+        balance(load * speed)
+    } else {
+        balance(p.force.x * speed * speed) * p.force.w
+    };
+    shares(p, speed) * (lift * p.waves.w)
+}
+
+/// How far along the waves a place of the cloth is (as a share of the length they are counted on), and how much of a wave is grown there.
+pub(crate) fn wave_way(p: &ClothParams, uv: Vec2) -> (f32, f32) {
+    if p.size.z > 1.5 {
+        return (uv.x * p.crest.x + uv.y * p.crest.y, 1.0);
+    }
+    let (x, y) = if p.size.z < 0.5 { (mix(uv.x, 1.0 - uv.x, p.size.w), uv.y) } else { (uv.y, uv.x) };
+    (x * p.crest.x + y * p.crest.y, x * (2.0 - x))
 }
 
 fn carried(side: Vec3, lean: Vec3) -> Vec3 {
@@ -149,12 +175,16 @@ fn from_top(p: &ClothParams, uv: Vec2, frame: &ClothFrame, air: &ClothAir) -> Ve
     let hang = (1.0 - swing * swing).max(0.0).sqrt();
     let shares = shares(p, speed) * balance(p.force.x * speed * speed / weight);
     let phases = phases(p, air);
+    let along = p.crest.w * p.force.x * speed / weight;
+    let pull = Vec2::new((hang + along * through * swing).max(1e-6), along * wind.dot(frame.across));
+    let slope = pull / pull.length();
 
     let step = uv.y / f32::from(STEPS);
     let mut sum = Vec3::ZERO;
     for at in samples(step) {
         let wave = wave_angle(p, shares, phases, at, uv.x);
-        sum += DOWN * (hang * wave.cos() - swing * wave.sin()) + front * (swing * wave.cos() + hang * wave.sin());
+        let down = DOWN * (hang * wave.cos() - swing * wave.sin()) + front * (swing * wave.cos() + hang * wave.sin());
+        sum += down * slope.x + frame.across * slope.y;
     }
     frame.across * (uv.x * p.size.x) + sum * (0.5 * step * p.size.y)
 }

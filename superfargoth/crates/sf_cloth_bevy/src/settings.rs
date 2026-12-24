@@ -34,7 +34,7 @@ pub(crate) fn bind(app: &mut App) {
     app.init_resource::<S>();
     let _bound = app.add_tunable(&sf_cloth::ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_CELLS).bind_resource(|s: &mut S, v| s.bend.max_cells = v);
-    let floats: [(_, Field); 16] = [
+    let floats: [(_, Field); 17] = [
         (&sf_cloth::STRENGTH, |s| &mut s.strength),
         (&sf_cloth::ROUGHNESS, |s| &mut s.roughness),
         (&sf_cloth::THICKNESS_M, |s| &mut s.thickness_m),
@@ -45,6 +45,7 @@ pub(crate) fn bind(app: &mut App) {
         (&sf_cloth::WAVE_SPEED, |s| &mut s.bend.wave_speed),
         (&sf_cloth::MAX_HZ, |s| &mut s.bend.max_hz),
         (&sf_cloth::CREST_SLANT, |s| &mut s.bend.crest_slant),
+        (&sf_cloth::ALONG_GRIP, |s| &mut s.bend.along_grip),
         (&sf_cloth::FOLDS, |s| &mut s.bend.folds),
         (&sf_cloth::FOLD_DEG, |s| &mut s.bend.fold_deg),
         (&sf_cloth::FOLD_TURN_DEG, |s| &mut s.bend.fold_turn_deg),

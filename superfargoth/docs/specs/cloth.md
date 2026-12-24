@@ -72,7 +72,7 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 ## Slices
 
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
-`cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers. 6. The near half in
+`cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built, nothing runs it yet). 6. The near half in
 `sf_cloth_bevy`, thrown things and an arrow in the level. 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
 which model parts are cloth.
 
@@ -109,8 +109,9 @@ nothing, at one point or along the bottom only; `billow` on loose cloth.
   both keep their length by construction (measured with waves, 0-40 m/s: within 1.1 %) and the held line cannot move.
 - *From a side:* a thread pulled by its weight and an equal push along the wind is straight: tan(angle) = load. In calm it hangs in folds
   (`fold_deg` off straight down, turning back and forth by `fold_turn_deg`) that fade as it lifts.
-- *From the top:* only the wind across the sheet counts, across the thread too: sin(angle) / cos²(angle) = load, solved in closed form
-  (`cloth_balance`). The law of the force is MoorDyn's transverse drag (`source/Line.cpp:1535` at bfc8a99); the balance is ours.
+- *From the top:* the wind across the sheet lifts it, across the thread too: sin(angle) / cos²(angle) = load, solved in closed form
+  (`cloth_balance`). The air's grip along the sheet (`cloth.bend.along_grip`, a share of `air_grip`) slants the threads along the bar, so a
+  banner edge-on to a storm streams along it (since slice 5; before, it hung straight down in any wind along its wall). The law of the force is MoorDyn's transverse drag (`source/Line.cpp:1535` at bfc8a99); the balance is ours.
 - *Tight:* depth = `billow` · shorter side · `cloth_balance(load through it)` · a share that is 0 at every held edge and point and 1 where it is
   freest. A level one sags by its weight. It does get longer, 3.2 % at the deepest allowed (`billow` 0.1).
 - *Waves:* three, light, middling and strong wind's, each at a fixed frequency (whole cycles an hour); only their shares change with the wind,
@@ -144,6 +145,56 @@ reach what hangs in place. Off: no system runs, no mesh or material is left.
 `GameClothPlugin` (`mw_fx_bevy`) fills the library and marks every `Cloth` as moving for the lamps' and the sun's kept shadows. A level's `cloths`,
 `wind` and `shelters`: `test-levels.md` "Cloth and wind". How to use both: the wiki page `docs/wiki/engine/cloth.md`. Motion vectors against the CPU
 twin on a software driver, still and carried: at most 0.06 pixels off at 1.0-1.3 pixels a frame.
+
+## As built (slice 5: the solver)
+
+**API** (`sf_cloth/src/sim.rs`). `ClothSim::new(kind, size_m, &BendSettings, &SimSettings)`; `seed(&frame, &air)` starts from the bend's place and speed;
+`update(dt, &frame, &air, &[Pusher])`; `positions()` (metres from the corner (0, 0), world axes, row by row from the top), `points()` across and down,
+`at(uv)` between them. `Pusher { was, now, radius_m, firmness }`: the two ends of a middle line (alike for a ball) at the last update and now, from the
+same corner. At most `MAX_PARTICLES` (256) points. A changed kind or tunable: a new `ClothSim`, seeded again. `cloth.sim.*` = `SIM_TUNABLES`, read by
+`SimSettings::read`: **the host of slice 6 registers them**.
+
+**Method.**
+
+- XPBD, 240 steps a second, at most 16 a frame, one pass over bending, shear and length in each. Compliance and the pull to the hold ("long range
+  attachment") are done as Jolt does them (MIT, `SoftBodyMotionProperties.cpp` at f1b2b0a); nothing ported. What stretch is left goes outwards from
+  the hold, three times, and takes speed away but never gives any.
+- Air per face, across it and along it, by the wind relative to its own motion; never more than takes the face along. NvCloth's drag goes to nothing
+  edge-on (`SwSolverKernel.cpp:457` at 6e86b18), so the share along the sheet is ours: for a flag the kind's `air_grip`, for a banner
+  `along_grip` of it. Both then rest where the bend hangs. Eddies press from side to side in step with the bend's waves (`cloth.sim.flutter`).
+- Stiffness 0-1 runs from soft to stiff evenly in the exponent, for shear and for bending. Shear is soft, as the bend has it free.
+- Thick bodies: their way in a step is cut into pieces of half a radius; no point ends a step inside. Thin ones (radius + gap under 0.71 of the
+  spacing): a face they come to stick in, or pass, takes a share of the difference in speed, once.
+
+**Near against far**, `near_and_far_hang_alike` (24 s at 60 frames a second, the last 16 s averaged). Mean distance (m), then the angle from hanging near / far:
+
+| m/s | flag 1.5 × 1 m | banner 0.8 × 2 m, wind across | banner, wind along it |
+|---|---|---|---|
+| 0 | 0.183, 1° / 11° | 0.009, 0° / 0° | 0.009, 0° / 0° |
+| 1.5 | 0.076, 17° / 19° | 0.011, 21° / 21° | 0.011, 4° / 4° |
+| 3 | 0.021, 45° / 44° | 0.012, 48° / 48° | 0.016, 16° / 16° |
+| 5 | 0.017, 69° / 69° | 0.012, 64° / 64° | 0.014, 38° / 39° |
+| 8 | 0.027, 81° / 82° | 0.082, 80° / 74° | 0.015, 64° / 64° |
+| 12 | 0.018, 86° / 86° | 0.102, 84° / 79° | 0.011, 77° / 78° |
+| 18 | 0.027, 88° / 88° | 0.036, 85° / 83° | 0.011, 84° / 85° |
+| 25 | 0.016, 88° / 89° | 0.114, 88° / 85° | 0.010, 87° / 87° |
+
+The banner edge-on was 1.3 m off at 25 m/s before the bend got its grip along the sheet.
+
+**Known.**
+
+- *Calm flag:* the bend hangs in folds, the simulation in a narrow bundle at the pole: 0.18 m off on average, 0.34 at most.
+- *How far the end sways* does not agree: a flag near sways less than far (3 m/s: 0.01 against 0.15 m), a banner across a strong wind flaps by itself
+  (0.3-0.6 against 0.05-0.07 m) at some speeds and hardly at others.
+- *Tight cloth* stretches too much between its holds (single links +12 % at 8 m/s, +27 % at 25) and hangs 0.05-0.11 m from the bend. Not for touch as is.
+- *Length:* whole threads within 1.5 % up to 8 m/s, 4.3 % at 25 (a banner); single links up to 7 %.
+- A holder that moves takes the cloth along without a swing (as the bend does); one that turns swings it, over `snap_deg` in a frame it goes along.
+- A held point sits at the nearest grid point. No cloth against cloth, no friction on a body, a face between points can dip into a small body.
+- A body standing in the cloth when it starts pushes it out in one step, neighbours then move at up to 7 m/s.
+- Positions move in whole steps: above 240 frames a second some frames repeat.
+
+**Cost** (`what_it_costs`, one cloth of 176 or 189 points, 1/60 s, test profile (opt-level 1, debug assertions), a cloud machine): 93 µs, with four
+pushers at it 97-118. Not measured in a release build.
 
 ## Tests
 

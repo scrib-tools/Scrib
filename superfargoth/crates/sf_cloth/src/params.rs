@@ -9,9 +9,9 @@ use crate::{BendSettings, ClothKind, Edge, Hold, MAX_POINTS};
 // tunables: const (the engine's fixed wrap period of its shader clock)
 pub const TIME_WRAP_S: f32 = 3600.0;
 /// Air's density at sea level and 15 °C, kg/m³.
-const AIR_KG_M3: f32 = 1.225; // tunables: const (physics)
+pub(crate) const AIR_KG_M3: f32 = 1.225; // tunables: const (physics)
 /// Gravity, m/s².
-const G_MPS2: f32 = 9.81; // tunables: const (physics)
+pub(crate) const G_MPS2: f32 = 9.81; // tunables: const (physics)
 
 /// `hz` rounded to whole cycles per [`TIME_WRAP_S`], so a wave does not jump when the shader clock starts again.
 #[must_use]
@@ -34,7 +34,7 @@ pub struct ClothParams {
     /// Wind speeds of the three waves (m/s); how far a calm fold turns (rad).
     pub bands: Vec4,
     /// How a wave's phase runs over the cloth: per share of the way out from the hold and per share across it (tight cloth: per `u`
-    /// and per `v`); the length the waves are counted on (m); unused.
+    /// and per `v`); the length the waves are counted on (m); the air's grip along the sheet over its grip across it.
     pub crest: Vec4,
     /// Tight cloth, 1 or 0: held left, right, top, bottom.
     pub edges: Vec4,
@@ -84,7 +84,7 @@ impl ClothParams {
             waves: Vec4::new(waves[0], waves[1], waves[2], kind.flutter_deg.to_radians() * (1.0 - kind.stiffness)),
             hertz: Vec4::new(hertz(0), hertz(1), hertz(2), s.folds * longer),
             bands: Vec4::new(bands[0], bands[1], bands[2], s.fold_turn_deg.to_radians()),
-            crest: Vec4::new(crest.x, crest.y, length, 0.0),
+            crest: Vec4::new(crest.x, crest.y, length, s.along_grip),
             edges: Vec4::new(edge(Edge::Left), edge(Edge::Right), edge(Edge::Top), edge(Edge::Bottom)),
             tight: Vec4::new(count, 1.0, (s.point_hold * span).powi(2), 0.0),
             points,

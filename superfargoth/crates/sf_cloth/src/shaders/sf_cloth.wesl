@@ -13,7 +13,9 @@
 //   direction of their sum: tan(angle from hanging) = air force / weight.
 // - Held at the top: the wind presses across the sheet, with the square of the speed across it (the law marine cables are computed with:
 //   MoorDyn, BSD-3-Clause, source/Line.cpp:1535 at bfc8a99, "transverse drag"). Weight across the thread against that pressure:
-//   sin(angle) / cos(angle)^2 = air force / weight, solved by `cloth_balance`.
+//   sin(angle) / cos(angle)^2 = air force / weight, solved by `cloth_balance`. The air also drags it along the sheet, by a small share
+//   of that grip: down the slope it only adds to the pull, sideways it slants the threads (tan = drag / pull), so a banner edge-on to a
+//   strong wind streams along its bar.
 // - Held all round: the same balance is how far it bulges, times a share that is 0 at whatever holds it.
 // Waves run out from the hold. Their frequencies are fixed and only their share changes with the wind, so no phase ever jumps; whatever has
 // a direction (the wind's, a wave's side) goes to 0 with the speed squared, before the direction is lost.
@@ -30,7 +32,7 @@ struct ClothParams {
     // Wind speeds of the three waves (m/s); how far a calm fold turns (rad).
     bands: vec4<f32>,
     // How a wave's phase runs: per share of the way out from the hold and per share across it (tight cloth: per u and per v); the
-    // length the waves are counted on (m); unused.
+    // length the waves are counted on (m); the air's grip along the sheet over its grip across it.
     crest: vec4<f32>,
     // Tight cloth, 1 or 0: held left, right, top, bottom.
     edges: vec4<f32>,
@@ -184,6 +186,9 @@ fn cloth_from_top(p: ClothParams, uv: vec2<f32>, frame: ClothFrame, air: ClothAi
     let hang = sqrt(max(1.0 - swing * swing, 0.0));
     let shares = cloth_shares(p, speed) * cloth_balance(p.force.x * speed * speed / weight);
     let phases = cloth_phases(p, air);
+    let along = p.crest.w * p.force.x * speed / weight;
+    let pull = vec2<f32>(max(hang + along * through * swing, 1e-6), along * dot(wind, frame.across));
+    let slope = normalize(pull);
 
     let step = uv.y / f32(CLOTH_STEPS);
     var sum = vec3<f32>(0.0);
@@ -191,7 +196,8 @@ fn cloth_from_top(p: ClothParams, uv: vec2<f32>, frame: ClothFrame, air: ClothAi
         let within = mix(CLOTH_GAUSS, 1.0 - CLOTH_GAUSS, f32(i % 2u));
         let at = (f32(i / 2u) + within) * step;
         let wave = cloth_wave_angle(p, shares, phases, at, uv.x);
-        sum += CLOTH_DOWN * (hang * cos(wave) - swing * sin(wave)) + front * (swing * cos(wave) + hang * sin(wave));
+        let down = CLOTH_DOWN * (hang * cos(wave) - swing * sin(wave)) + front * (swing * cos(wave) + hang * sin(wave));
+        sum += down * slope.x + frame.across * slope.y;
     }
     return frame.across * (uv.x * p.size.x) + sum * (0.5 * step * p.size.y);
 }

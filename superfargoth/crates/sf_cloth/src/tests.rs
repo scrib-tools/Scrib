@@ -43,7 +43,7 @@ fn read(texts: &[&str]) -> (RecordDb, Vec<String>) {
     (db, errors)
 }
 
-fn kind(name: &str) -> ClothKind {
+pub(crate) fn kind(name: &str) -> ClothKind {
     read(&[KINDS]).0.get::<ClothKind>(&RecordId::new(name)).unwrap().clone()
 }
 
@@ -52,16 +52,16 @@ fn pack(kind: &ClothKind) -> ClothParams {
 }
 
 /// A wind of `speed` blowing towards `degrees` around +Y from +X, at `time_s`.
-fn air(speed: f32, degrees: f32, time_s: f32) -> ClothAir {
+pub(crate) fn air(speed: f32, degrees: f32, time_s: f32) -> ClothAir {
     let a = degrees.to_radians();
     ClothAir { wind: Vec3::new(a.cos(), 0.0, -a.sin()) * speed, strength: 1.0, time_s, seed: 0.3 }
 }
 
-fn front() -> ClothFrame {
+pub(crate) fn front() -> ClothFrame {
     ClothFrame::upright(0.0)
 }
 
-fn uvs(n: u16) -> impl Iterator<Item = Vec2> {
+pub(crate) fn uvs(n: u16) -> impl Iterator<Item = Vec2> {
     let share = move |i: u16| f32::from(i) / f32::from(n);
     (0..=n).flat_map(move |i| (0..=n).map(move |j| Vec2::new(share(i), share(j))))
 }
