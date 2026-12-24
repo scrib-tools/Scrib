@@ -22,6 +22,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use mw_boot_bevy::bake::cache_root;
 use mw_boot_bevy::first_start::{self, Setup};
+use mw_devtools_bevy::perf::tunables::{OverrideSet, run_overrides};
 use mw_boot_bevy::{load, mount};
 use mw_devtools_bevy::perf::{Off, Part, Perf, PerfFlags};
 use mw_environment_bevy::render::{RenderSettings, parse_sun_cascades};
@@ -1057,8 +1058,9 @@ fn run(cli: Cli) -> Result {
     {
         mw_devtools_bevy::perf::tunables::set_user_file(dir.join(mw_devtools_bevy::perf::tunables::USER_FILE_NAME));
     }
+    let page = start_page(cli.command.as_ref(), cli.setup, mw_devtools_bevy::perf::tunables::user_file());
     let Some(command) = cli.command else {
-        return start(cli.morrowind.as_deref(), cli.setup);
+        return start(cli.morrowind.as_deref(), cli.setup, page.as_deref());
     };
     let command = match command {
         Command::Detect => return detect(cli.morrowind.as_deref()),
@@ -1477,7 +1479,7 @@ fn delight_from_env(install: &MorrowindInstall, vfs: Vfs, cache: Option<PathBuf>
 
 /// The `bake` command, and the setup screen's work (then without flags, as [`Command::Bake`]'s defaults): `full` looks at every product.
 fn bake(install: &MorrowindInstall, cache: Option<PathBuf>, full: bool, quality: Option<Quality>, set: &[String], tunables: &[PathBuf], progress: &sf_ui::progress::Progress) -> Result {
-    use mw_devtools_bevy::perf::tunables::{USER_FILE_NAME, run_overrides, store_with};
+    use mw_devtools_bevy::perf::tunables::{USER_FILE_NAME, store_with};
     let store = store_with(&run_overrides(set, tunables, true, None)?)?;
     // The next start reads the user's own file too.
     let user_file = mw_boot_bevy::mods::user_data().map(|dir| dir.join(USER_FILE_NAME));
@@ -1495,15 +1497,31 @@ fn opens_the_game(state: &SetupState) -> bool {
     matches!(state, SetupState::Finished { .. } | SetupState::Ready { why: SetupWhy::Changed, without: true })
 }
 
-/// No subcommand: the setup screen when the game cannot run with what is prepared (`docs/specs/setup.md`), else the game, over the
-/// content the look has read.
-fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
+/// The values of the player's own `file`, when this start opens the start page: never one with a command.
+fn start_page(command: Option<&Command>, setup: Setup, file: Option<&std::path::Path>) -> Option<Vec<OverrideSet>> {
+    if command.is_some() || setup == Setup::Skip {
+        return None;
+    }
+    // A file that does not read is no reason to stop here: the game stops at it.
+    let own = run_overrides(&[], &[], false, file).unwrap_or_else(|e| {
+        eprintln!("warning: {e}");
+        Vec::new()
+    });
+    setup.opens_page(|| first_start::start_page_on(&own)).then_some(own)
+}
+
+/// No subcommand: the start page with `page` (the player's values for it), else the setup screen when the game cannot run with what is
+/// prepared (`docs/specs/setup.md`), else the game, over the content the look has read.
+fn start(morrowind: Option<&std::path::Path>, setup: Setup, page: Option<&[OverrideSet]>) -> Result {
     if setup == Setup::Skip {
         return play(&detect_install(morrowind)?.0, None);
     }
     // "Prepare again" looks at everything, also when nothing changed since the last finished bake.
     let again = setup == Setup::Again;
     let (plan, prepared) = first_start::plan(morrowind, again, move |install, progress| bake(install, None, again, None, &[], &[], progress));
+    if let Some(own) = page {
+        return setup_window::show_page(plan, own);
+    }
     let run = SetupRun::start(plan);
     match run.folders().get(first_start::FOLDER_STEP) {
         Some(folder) if opens_the_game(run.state()) => {
@@ -1954,10 +1972,42 @@ mod tests {
     }
 
     #[test]
+    fn the_setup_page_opens_when_asked_for_and_never_beside_a_command() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = |text: &str| {
+            let path = folder.path().join("tunables.toml");
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let opens = |args: &[&str], text: Option<&str>| {
+            let cli = parse(args);
+            start_page(cli.command.as_ref(), cli.setup, text.map(file).as_deref()).is_some()
+        };
+        let on = Some("ui.setup.start_page = true\n");
+        // Off, as shipped: the flag alone opens it.
+        for text in [None, Some(""), Some("shadow.lamp.count = 4\n"), Some("ui.setup.start_page = false\n")] {
+            assert!(!opens(&[], text) && !opens(&["--setup", "again"], text) && !opens(&["--setup", "skip"], text), "{text:?}");
+            assert!(opens(&["--setup", "page"], text), "{text:?}");
+        }
+        // On: also "Prepare the world again", but what the page itself starts goes to the game.
+        assert!(opens(&[], on) && opens(&["--setup", "again"], on) && opens(&["--setup", "page"], on));
+        assert!(!opens(&["--setup", "skip"], on));
+        // Another line of the file that is wrong is the game's to tell, and so is a file that does not read.
+        assert!(opens(&[], Some("no.such = 4\nui.setup.start_page = true\n")));
+        for broken in ["ui.setup.start_page = \"often\"\n", "ui.setup.start_page =\n"] {
+            assert!(!opens(&[], Some(broken)) && opens(&["--setup", "page"], Some(broken)), "{broken}");
+        }
+        for command in [&["detect"][..], &["scene", "water"], &["view", "-2,-9"], &["playtest", "walk"], &["bake"]] {
+            assert!(!opens(command, on), "{command:?}");
+            assert!(!opens(&[&["--setup", "page"], command].concat(), on), "{command:?}");
+        }
+    }
+
+    #[test]
     fn the_setup_flag_is_hidden_and_for_the_start_alone() {
         use clap::CommandFactory;
         assert_eq!(parse(&[]).setup, Setup::Look);
-        for (word, setup) in [("skip", Setup::Skip), ("again", Setup::Again)] {
+        for (word, setup) in [("skip", Setup::Skip), ("again", Setup::Again), ("page", Setup::Page)] {
             let cli = parse(&["--morrowind", "x", "--setup", word]);
             assert_eq!((cli.setup, cli.command.is_none()), (setup, true));
         }

@@ -38,20 +38,23 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 - **Read before any game data exists**, so from the base folders, not through a profile. A mod cannot change them on a first start.
 - **Progress** (`sf_ui` `Progress`): the worker says begin, count, end and asks whether to stop. Time left = weight left x (seconds spent / weight
   done); parts that were ready count in neither, and then the text says "at most", since more may be ready.
-- **Parts of the work** (2026-12-24, for the new start page, which no game opens yet; `sf_ui` `setup_parts.rs`): data beside the stages of a `Work` step: the work it is made of, the kinds of
+- **Parts of the work** (2026-12-24, for the start page; `sf_ui` `setup_parts.rs`): data beside the stages of a `Work` step: the work it is made of, the kinds of
   product it owns, whether the game starts without it and what is missing then. A part that ended before a stop reads ready at the next start as long as the content is the same
   (`SetupVerbs::made_from`); other content makes every part read "to check". A failure stays on its part until that part runs again.
 - **The game's parts** (2026-12-24, `setup_steps.ron` `parts`, `mw_boot_bevy` `parts.rs`): eleven, in the order they begin. The bake says when each work runs and tells each failure as it is found, all
   of them; a model that is not in the content is no failure, as in the bake's own report. Distant land, the map and the rivers can wait (`mw_bake::early::LATER`). The rock libraries count to the distant
   land: only generated worlds read them. Sizes are the lengths of the stored files, read from the folders' listing at every start: 0.11 s for 100,000 small files on a Linux machine with four threads, the
   files just written (`cargo test -p sf_bake measure_the_sizes -- --ignored --nocapture`); not measured on Windows. The solved waters lie beside the store and are not in the size of theirs.
-- **The start page** (2026-12-24, framework only, `sf_ui_screens` `start_page.rs`; no game opens it): Play has the focus while the game can start as it is, else Prepare. With both possible (a mod
+- **The start page** (2026-12-24, `sf_ui_screens` `start_page.rs`): Play has the focus while the game can start as it is, else Prepare. With both possible (a mod
   was switched, a part that can wait is missing) both are there. Details lists the parts with their buttons; none of them while work runs. A failed part shows each cause once, three at most.
   Mods: the lower one wins; a switch or a move only asks the host, Save writes. A mod that is off shows nothing wrong. Nothing can be changed while work runs, since it read the mods as they were.
-- **The start page over the real work** (2026-12-24, framework only, `sf_ui_screens` `start_run.rs`, `start_mod_host.rs`; no game opens it yet): the checks run off the frame, so the page is there at once and says that it
+- **The start page over the real work** (2026-12-24, `sf_ui_screens` `start_run.rs`, `start_mod_host.rs`): the checks run off the frame, so the page is there at once and says that it
   looks. Play writes nothing: what failed or is missing is on the page again next time. Save writes the mods into the profile of this start and nothing else, then everything is checked again. "Save and play" prepares
   first when that check finds work (decided by the agents, as the order's row 4 asks for Hookshot's way). A profile that does not read locks the mods page and is never written. The writer keeps settings, bindings and
   limits, but no comments. Not on the page yet: another game folder once there is one ("Another folder" of today's screen).
+- **The switch** (2026-12-24, `ui.setup.start_page`, off until the owner passed the page): on, every start without a command opens the start page in place of this screen, "Prepare the world again" too. `--setup page` opens it
+  once with the switch off. Play starts the program again with `--setup skip`, so the page never comes twice. Read before the game's app exists: the base records' value, then the player's `tunables.toml`; a mod cannot turn it
+  on. A file that does not read turns nothing on, and the game tells of it as before. The mods shown are those of the profile this start selected, and Save writes that file alone.
 - **An own small app**, run before the game's: the game's app is built from the finished data (index, terrain, records), and one process can
   hold only one window event loop. So when all is ready the program **starts itself again** with the same arguments and
   ends; the menu opens. Not the seamless change the owner asked for first; they allowed this if it proves too large.

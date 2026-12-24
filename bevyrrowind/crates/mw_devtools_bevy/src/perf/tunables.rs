@@ -17,9 +17,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info, warn};
 use sf_diag_bevy::DiagSettings;
-use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides, parse_file, parse_set};
+pub use sf_tunables_bevy::overrides::OverrideSet;
+use sf_tunables_bevy::overrides::{apply_overrides, parse_file, parse_set};
 use sf_tunables_bevy::sf_tunables::{self, AnyDef, SetBy};
-use sf_tunables_bevy::{CommandLineOverrides, OverrideRefusals, Tunables};
+use sf_tunables_bevy::{CommandLineOverrides, OverrideRefusals, Tunables, TunablesAppExt};
 
 /// Report metadata key: every tunable not at its default, `name=value (layer: note)`, `; `-separated
 /// (`none` when all are defaults), so a ledger line can be reproduced.
@@ -186,6 +187,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ui::hud_layout", mw_player_bevy::hud::HUD_TUNABLES),
     ("sf_ui_screens::stealth_eye", mw_player_bevy::hud::STEALTH_EYE_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
+    ("mw_boot_bevy::first_start", mw_rpg_bevy::player_options::SETUP_TUNABLES),
     ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
     ("sf_ui_screens::start_page", mw_rpg_bevy::player_options::START_TUNABLES),
     ("sf_ui::sizes", mw_rpg_bevy::player_options::SIZE_TUNABLES),
@@ -343,6 +345,11 @@ pub fn store_with(sets: &[OverrideSet]) -> Result<sf_tunables::Tunables, String>
 
 /// The run's overrides, the refusal check, the catalog check and (benchmarks) the report section.
 pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
+    // What the start before the game reads, in an app of its own: the player's file may name it, so every app that reads the file knows it.
+    use mw_rpg_bevy::player_options::{PROGRESS_TUNABLES, SETUP_TUNABLES, START_TUNABLES};
+    for known in [SETUP_TUNABLES, START_TUNABLES, PROGRESS_TUNABLES] {
+        app.register_tunables(known);
+    }
     // Plugin order is `finish` order: apply, then check.
     app.add_plugins((CommandLineOverrides(sets), FailOnRefusals));
     if bench {
@@ -557,6 +564,20 @@ mod tests {
             .filter(|name| store.id(name).is_none())
             .collect();
         assert!(missing.is_empty(), "not in CATALOG: {missing:?}");
+    }
+
+    /// A refused value would end the run (here: the test program).
+    #[test]
+    fn a_players_own_value_for_the_start_page_does_not_end_the_game() {
+        let user = temp("start", "ui.setup.start_page = true\nui.setup.mods_settle_s = 2.0\nui.setup.known_after_s = 9.0\n");
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false);
+        app.finish();
+        assert!(app.world().resource::<OverrideRefusals>().0.is_empty());
+        let tunables = app.world().resource::<Tunables>();
+        assert!(tunables.flag(tunables.id("ui.setup.start_page").unwrap()));
+        assert!(!catalog_store().unwrap().flag(catalog_store().unwrap().id("ui.setup.start_page").unwrap()), "off as shipped");
     }
 
     #[test]

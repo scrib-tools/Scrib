@@ -107,7 +107,7 @@ pub fn select(selection: Selection) {
     let _ = SELECTION.set(selection);
 }
 
-fn selection() -> Selection {
+pub(crate) fn selection() -> Selection {
     SELECTION.get().cloned().unwrap_or_else(|| Selection { user_data: None, profile: mw_mods::DEFAULT_PROFILE.into() })
 }
 
@@ -126,7 +126,11 @@ fn builtin_layers(install: &MorrowindInstall) -> Vec<Arc<dyn VfsSource>> {
 /// Scans mods and the install and selects the profile. `records: false`
 /// mounts only (content files aren't parsed).
 pub fn open(install: &MorrowindInstall, records: bool) -> Result<Mods> {
-    let selection = selection();
+    open_as(&selection(), install, records)
+}
+
+/// [`open`] with another selection than this process has.
+pub(crate) fn open_as(selection: &Selection, install: &MorrowindInstall, records: bool) -> Result<Mods> {
     let user = UserDirs::detect(selection.user_data.as_deref()).ok_or("no user data folder; pass --user-data")?;
     // Without the base content there is no game: stop here, before a window opens.
     mw_mods::base_folders()?;

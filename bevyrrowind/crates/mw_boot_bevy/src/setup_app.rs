@@ -1,24 +1,35 @@
 //! The setup screen's own small app (`bevyrrowind/docs/specs/setup.md`): the framework's screen under the game's theme, words and records,
-//! before any of the game's data is there. The binary brings the window ([`add_source`], `DefaultPlugins`, [`add`], a camera).
+//! before any of the game's data is there. The binary brings the window ([`add_source`], `DefaultPlugins`, [`add`], a camera). With
+//! [`add_page`] in place of [`add`] it is the start page, over the same work and the player's mods.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bevy_app::{App, AppExit, Startup, Update};
+use bevy_app::{App, AppExit, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use bevy_log::warn;
+use mw_install::MorrowindInstall;
+use sf_tunables_bevy::overrides::OverrideSet;
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
-use sf_ui::setup::SetupRun;
+use sf_ui::setup::{Folders, SetupPlan, SetupRun};
 use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiLocalizer, UiRegistryRes, UiScreenRoot, UiTextPlugin};
-use sf_ui_screens::{SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin};
+use sf_ui_screens::{SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin, StartDriver, StartEnd, StartModHost, StartPage, StartRunPlugin};
 use sf_vfs::{DirSource, Vfs};
 
-use crate::first_start::FOLDER_STEP;
+use crate::first_start::{FOLDER_STEP, values_over};
+use crate::mods::{self, Selection};
 use crate::{Result, ui_screens, ui_theme};
 
 /// The screen's record (`records/screens.ron`).
 const SCREEN: &str = "setup";
+/// The start page's.
+const START_SCREEN: &str = "start";
+/// What stands over the start page.
+const TITLE: &str = "Bevyrrowind";
+/// The content file no Morrowind runs without: no mod of the player's.
+const GAME_FILE: &str = "Morrowind.esm";
 
 /// How the player left the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,41 +65,107 @@ pub fn add_source(app: &mut App) -> Result {
 
 /// After `DefaultPlugins`: the screen over `run`, in the game's `strings`. The app exits when the player leaves it, and says how.
 pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
+    app.insert_resource(SetupDriver::new(run)).add_systems(Startup, open).add_systems(Update, end);
+    under(app, SetupPlugin, strings, &[])
+}
+
+/// As [`add`], but the start page, with the mods of the profile this start selected ([`mods::select`]). It is there at once: `plan` is
+/// looked at and the mods are read off the frame. `own`: the player's values for tunables; those of the game's systems do nothing here.
+pub fn add_page(app: &mut App, plan: SetupPlan, strings: UiLocalizer, version: &str, own: &[OverrideSet]) -> SetupEnded {
+    page_over(app, plan, mods::selection(), strings, version, own)
+}
+
+fn page_over(app: &mut App, plan: SetupPlan, selection: Selection, strings: UiLocalizer, version: &str, own: &[OverrideSet]) -> SetupEnded {
+    let no_game = strings.0.text("start-mods-no-game").unwrap_or_default();
+    let driver = StartDriver::new(SetupRun::start_looking(plan), mod_host(selection, no_game), TITLE, version);
+    app.insert_resource(driver).add_systems(Startup, open_page).add_systems(Update, end_page);
+    under(app, StartRunPlugin, strings, own)
+}
+
+/// What both screens stand on; `plugin` has the systems of one.
+fn under(app: &mut App, plugin: impl Plugin, strings: UiLocalizer, own: &[OverrideSet]) -> SetupEnded {
     let ended = SetupEnded::default();
     let (db, faults) = mw_mods::read_base_records();
     for fault in faults {
         warn!("{fault}");
     }
-    app.add_plugins((EnhancedInputPlugin, TunablesPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin, SetupPlugin))
+    app.add_plugins((EnhancedInputPlugin, TunablesPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin, plugin))
         .insert_resource(UiRegistryRes(ui_screens::screens()))
         .insert_resource(strings)
-        .insert_resource(SetupDriver::new(run))
         .insert_resource(ended.clone());
     ui_theme::add(app, &db);
-    let values = sf_tunables_bevy::presets::mod_values(&db);
-    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner.as_str()));
-    // Most are the game's systems', which are not here.
-    let _ = sf_tunables::presets::apply_mod_values(&mut app.world_mut().resource_mut::<Tunables>(), values);
-    app.add_systems(Startup, open).add_systems(Update, end);
+    values_over(&mut app.world_mut().resource_mut::<Tunables>(), &db, own);
     ended
 }
 
-fn open(mut commands: Commands, registry: Res<UiRegistryRes>, mut stack: ResMut<ScreenStackRes>) {
-    commands.spawn((UiScreenRoot(SCREEN.into()), SetupScreen::default()));
-    if let Err(e) = stack.0.push(&registry.0, SCREEN) {
-        warn!("screen {SCREEN}: {e}");
+/// The mods of the page: those of `selection`'s user folder, in its profile. None: there is no user folder.
+fn mod_host(selection: Selection, no_game: String) -> Option<StartModHost> {
+    let user = mw_mods::UserDirs::detect(selection.user_data.as_deref())?;
+    let read = move |folders: &Folders| {
+        let folder = folders.get(FOLDER_STEP).ok_or_else(|| no_game.clone())?;
+        let install = MorrowindInstall::open(folder).map_err(|e| e.to_string())?;
+        let read = mods::open_as(&selection, &install, false).map_err(|e| e.to_string())?;
+        Ok((read.repo, read.profile))
+    };
+    let game_file = mw_records::mod_id_for(GAME_FILE).expect("a mod's id");
+    Some(StartModHost {
+        folder: user.mods(),
+        profiles: user.profiles(),
+        fixed: vec![mw_mods::builtin_id(), mw_mods::data_id(), mw_mods::weather_id(), game_file],
+        read: Arc::new(read),
+        show: Some(Arc::new(show)),
+    })
+}
+
+/// Opens a folder in the system's file window.
+fn show(folder: &Path) -> std::result::Result<(), String> {
+    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    // Not waited for: Windows' own answers with a failure when it worked.
+    Command::new(program).arg(folder).spawn().map(drop).map_err(|e| format!("{program}: {e}"))
+}
+
+fn open(commands: Commands, registry: Res<UiRegistryRes>, stack: ResMut<ScreenStackRes>) {
+    push(commands, &registry, stack, SCREEN, SetupScreen::default());
+}
+
+fn open_page(commands: Commands, registry: Res<UiRegistryRes>, stack: ResMut<ScreenStackRes>) {
+    push(commands, &registry, stack, START_SCREEN, StartPage::default());
+}
+
+fn push(mut commands: Commands, registry: &UiRegistryRes, mut stack: ResMut<ScreenStackRes>, id: &str, screen: impl Component) {
+    commands.spawn((UiScreenRoot(id.into()), screen));
+    if let Err(e) = stack.0.push(&registry.0, id) {
+        warn!("screen {id}: {e}");
     }
 }
 
 fn end(mut events: MessageReader<SetupEvent>, driver: Res<SetupDriver>, ended: Res<SetupEnded>, mut exit: MessageWriter<AppExit>) {
     for event in events.read() {
         let end = match event {
-            SetupEvent::Finished { .. } => SetupEnd::Start(driver.run().folders().get(FOLDER_STEP).map(PathBuf::from)),
+            SetupEvent::Finished { .. } => start_with(driver.run()),
             SetupEvent::Quit => SetupEnd::Quit,
         };
-        ended.0.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(end);
-        exit.write(AppExit::Success);
+        leave(&ended, &mut exit, end);
     }
+}
+
+fn end_page(mut events: MessageReader<StartEnd>, driver: Res<StartDriver>, ended: Res<SetupEnded>, mut exit: MessageWriter<AppExit>) {
+    for event in events.read() {
+        let end = match event {
+            StartEnd::Play => start_with(driver.run()),
+            StartEnd::Quit => SetupEnd::Quit,
+        };
+        leave(&ended, &mut exit, end);
+    }
+}
+
+fn start_with(run: &SetupRun) -> SetupEnd {
+    SetupEnd::Start(run.folders().get(FOLDER_STEP).map(PathBuf::from))
+}
+
+fn leave(ended: &SetupEnded, exit: &mut MessageWriter<AppExit>, end: SetupEnd) {
+    ended.0.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(end);
+    exit.write(AppExit::Success);
 }
 
 #[cfg(test)]

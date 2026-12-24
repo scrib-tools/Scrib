@@ -60,7 +60,7 @@ impl Machine {
         self.dir.path().join(path)
     }
 
-    fn plan(&self, candidates: &[(Origin, &str)], again: bool) -> (SetupPlan, Prepared) {
+    pub(crate) fn plan(&self, candidates: &[(Origin, &str)], again: bool) -> (SetupPlan, Prepared) {
         let (cache, baked, fault) = (self.at("bake"), self.baked.clone(), self.fault);
         let store = cache.clone();
         let bake = move |install: &MorrowindInstall, progress: &Progress| -> Result {
@@ -324,8 +324,36 @@ fn the_next_start_gets_the_same_arguments_and_goes_round_no_circle() {
     // One start after the other: nothing doubles.
     assert_eq!(next(&chosen, Setup::Skip, Some("D:/new one")), chosen);
     assert_eq!(next(&["--setup=again", "--morrowind=old"], Setup::Skip, Some("new")), ["--morrowind", "new", "--setup", "skip"]);
-    for setup in [Setup::Look, Setup::Again, Setup::Skip] {
+    for setup in [Setup::Look, Setup::Again, Setup::Page, Setup::Skip] {
         assert_eq!(Setup::parse(setup.word()), Ok(setup));
     }
     assert!(Setup::parse("twice").is_err());
+}
+
+/// Off as shipped; a record of the game's turns it on, and the player's own value counts more than that.
+#[test]
+fn the_start_pages_switch_is_the_games_then_the_players() {
+    let own = |value: &str| {
+        let overrides = sf_tunables_bevy::overrides::parse_file(&format!("other.thing = 3\nui.setup.start_page = {value}\n")).unwrap();
+        vec![OverrideSet { origin: "tunables.toml".into(), overrides }]
+    };
+    assert!(!start_page_on(&[]) && start_page_on(&own("true")) && !start_page_on(&own("7")));
+    let mut db = RecordDb::new();
+    sf_tunables_bevy::presets::register_kinds(&mut db).unwrap();
+    let game = db.add_source("game", &[]);
+    let line = r#"[define(kind: "sf.tunable", id: "ui.setup.start_page", value: (value: true, source: "a test"))]"#;
+    let outcome = sf_records::apply_record_file(&mut db, game, line, sf_records::RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert!(switched(&db, &[]) && !switched(&db, &own("false")));
+    // Where it is asked: never after the page itself, always with the flag.
+    let way = |setup: Setup| (setup.opens_page(|| false), setup.opens_page(|| true));
+    assert_eq!([Setup::Look, Setup::Again, Setup::Page, Setup::Skip].map(way), [(false, true), (false, true), (true, true), (false, false)]);
+}
+
+#[test]
+#[ignore = "measurement: what the switch costs a start"]
+fn measure_the_start_pages_switch() {
+    let start = Instant::now();
+    let on = start_page_on(&[]);
+    println!("start page: {on}, read in {:?}", start.elapsed());
 }

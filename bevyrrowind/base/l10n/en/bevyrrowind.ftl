@@ -1102,6 +1102,7 @@ start-add-mods-note = A mod's folder, or a folder with several mods in it. They 
 start-no-mod-there = No mod is in this folder
 start-mods-there = Already in the mods folder, left as they are: { $mods }
 start-mods-unread = The list of mods could not be read, its file stays as it is: { $words }
+start-mods-no-game = the folder of Morrowind is not known yet
 start-mods-not-saved = The mods were not saved: { $words }
 start-folder-shut = The mods folder could not be opened: { $words }
 start-folder-by-hand = The mods folder is { $path }. It has to be opened by hand here.

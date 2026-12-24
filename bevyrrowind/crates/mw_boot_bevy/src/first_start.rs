@@ -9,6 +9,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use mw_install::{Candidate, MorrowindInstall, Origin};
 use mw_records::LoadedContent;
 use sf_bake::{Digest, Store};
+use sf_records::RecordDb;
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Tunables, def};
+use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
+use sf_tunables_bevy::SetBy;
 use sf_ui::progress::Progress;
 use sf_ui::setup::{Folders, SETUP_STEP_KIND, SetupCheck, SetupChoices, SetupError, SetupPlace, SetupPlan, SetupVerbs, setup_steps};
 use sf_ui::setup_parts::Stocks;
@@ -24,6 +28,17 @@ pub const BAKE_VERB: &str = "bake";
 /// The player's choices, in the user data folder.
 pub const CHOICES_FILE: &str = "setup.ron";
 
+/// Whether a start without a command opens the start page.
+pub const START_PAGE: Def<bool> = def!(bool "ui.setup.start_page" = false)
+    .help("A start without a command opens the start page (Play, the parts of the prepared world, the mods) before the game")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Restart);
+
+/// Every tunable of the start.
+pub const TUNABLES: &[&dyn AnyDef] = &[&START_PAGE];
+
 /// The hidden flag a start gives the next one.
 pub const FLAG: &str = "--setup";
 const INSTALL_FLAG: &str = "--morrowind";
@@ -36,6 +51,8 @@ pub enum Setup {
     Look,
     /// Shows it and does finished work over ("Prepare again").
     Again,
+    /// Opens the start page, with or without [`START_PAGE`].
+    Page,
     /// The screen was just left: the game, whatever a look would say. So a start can never go round in a circle.
     Skip,
 }
@@ -45,6 +62,7 @@ impl Setup {
         match self {
             Self::Look => "look",
             Self::Again => "again",
+            Self::Page => "page",
             Self::Skip => "skip",
         }
     }
@@ -54,8 +72,42 @@ impl Setup {
     /// # Errors
     /// Another word.
     pub fn parse(text: &str) -> std::result::Result<Self, String> {
-        let all = [Self::Look, Self::Again, Self::Skip];
-        all.into_iter().find(|s| s.word() == text).ok_or_else(|| format!("`{text}`: expected look, again or skip"))
+        let all = [Self::Look, Self::Again, Self::Page, Self::Skip];
+        all.into_iter().find(|s| s.word() == text).ok_or_else(|| format!("`{text}`: expected look, again, page or skip"))
+    }
+
+    /// Whether this start opens the start page. `switch`: what [`start_page_on`] says, asked only where it counts.
+    pub fn opens_page(self, switch: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Skip => false,
+            Self::Page => true,
+            Self::Look | Self::Again => switch(),
+        }
+    }
+}
+
+/// [`START_PAGE`] as this start has it, before there is an app: the game's own value, then the player's `own`. What else is in `own`, and
+/// a value the switch does not take, is told by the game.
+#[must_use]
+pub fn start_page_on(own: &[OverrideSet]) -> bool {
+    switched(&mw_mods::read_base_records().0, own)
+}
+
+fn switched(db: &RecordDb, own: &[OverrideSet]) -> bool {
+    let mut store = Tunables::default();
+    let id = store.register_any(&START_PAGE).expect("a store of its own");
+    values_over(&mut store, db, own);
+    store.flag(id)
+}
+
+/// The values of the game's records, then the player's, over those tunables that `store` has.
+pub(crate) fn values_over(store: &mut Tunables, db: &RecordDb, own: &[OverrideSet]) {
+    let values = sf_tunables_bevy::presets::mod_values(db);
+    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner.as_str()));
+    // Most are the game's systems', which are not here.
+    let _ = sf_tunables::presets::apply_mod_values(store, values);
+    for set in own {
+        let _ = apply_overrides(store, &set.overrides, SetBy::CommandLine, Some(&set.origin));
     }
 }
 
@@ -85,7 +137,7 @@ fn places(candidates: Vec<Candidate>) -> Vec<SetupPlace> {
 
 /// What a check found, and the content it read for that, which the game takes over ([`Prepared::take`]).
 #[derive(Default)]
-struct Found {
+pub(crate) struct Found {
     folder: PathBuf,
     fingerprint: Option<[u8; 32]>,
     content: Option<(Vfs, LoadedContent)>,
@@ -98,7 +150,7 @@ struct Found {
 pub struct Prepared(Arc<Mutex<Found>>);
 
 impl Prepared {
-    fn found(&self) -> MutexGuard<'_, Found> {
+    pub(crate) fn found(&self) -> MutexGuard<'_, Found> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -127,8 +179,19 @@ fn made_before(store: &Store) -> bool {
 /// How the bake stands for the folder; the content is read only where there are products to compare it with. What cannot be read is work
 /// to do: the work says why it fails.
 fn check(folders: &Folders, prepared: &Prepared, cache: Option<PathBuf>) -> SetupCheck {
-    let mut found = prepared.found();
-    let before = std::mem::take(&mut *found);
+    let before = {
+        let mut found = prepared.found();
+        found.content = None;
+        // The start page asks for the fingerprint on the frame: it is not held up while the content is read.
+        Found { folder: found.folder.clone(), fingerprint: found.fingerprint, content: None, fresh: std::mem::take(&mut found.fresh) }
+    };
+    let mut found = Found::default();
+    let check = compare(folders, before, &mut found, cache);
+    *prepared.found() = found;
+    check
+}
+
+fn compare(folders: &Folders, before: Found, found: &mut Found, cache: Option<PathBuf>) -> SetupCheck {
     let Some(folder) = folders.get(FOLDER_STEP) else { return SetupCheck::Missing };
     folder.clone_into(&mut found.folder);
     let Some(store) = crate::bake::cache_root(cache).ok().and_then(|root| Store::open(&root).ok()) else { return SetupCheck::Missing };

@@ -347,7 +347,7 @@ finished work over; no step records is a failure (`SetupPlan::faults`).
 clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::failed(step, line)` goes to the part that owns the kind). The last time and the failures are kept in
 `SetupChoices::parts`. A step without parts is listed as one. The game's parts: `base/records/setup_steps.ron`; `mw_boot_bevy/src/parts.rs` `Telling::during` wraps each work in `bake.rs` `run`
 and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`. A new chain or step of the bake needs its name in one part: `bake_tests.rs` runs a whole bake of an empty game and says which has none.
-**The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`; no game opens it yet): `StartPage` is a view over `StartPageModel`
+**The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`): `StartPage` is a view over `StartPageModel`
 (title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
 else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
 All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
@@ -358,3 +358,7 @@ it writes the model when something differs, answers the presses and sends `Start
 prepares what that finds, then plays. `start_mod_host.rs`: the host gives the mods folder, the profiles folder, its own mods (`fixed`), a `read` (run on a thread) and maybe a way to open a folder; the folder is watched
 (`ui.setup.mods_settle_s`). Save reads the profile anew, changes only `enabled` and `known`, writes whole or not at all; one that does not read is told and left alone. "Leave for later" and "Prepare again" for one part are
 offered only with `StartPageModel::part_by_part`, which the driver leaves off.
+**The game's start page**: off as shipped. A start without a command opens it with `ui.setup.start_page = true` in `<user data>/tunables.toml`, or once with `--setup page`; a start with a command never does
+(`apps/bevyrrowind/src/main.rs` `start_page`, `Setup::opens_page` and `start_page_on` in `mw_boot_bevy/src/first_start.rs`: the base records' value, then the player's file, before there is an app). `setup_app.rs` `add_page` is
+the app: `StartRunPlugin`, the screen record `start`, the player's tunables, and the mods of the selected profile (`mod_host`; the builtin mod, the install's data and weather and `morrowind.esm` are fixed). Play starts the
+program again with `--setup skip`, which goes to the game whatever the switch says. The page's tunables are known to every app that reads the player's file (`mw_devtools_bevy/src/perf/tunables.rs` `add`), or a value there would end the game.
