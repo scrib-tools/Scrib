@@ -21,6 +21,7 @@ pub mod map;
 pub mod place;
 pub mod portal;
 pub mod source;
+pub mod start;
 pub mod terrain;
 pub mod worldspaces;
 

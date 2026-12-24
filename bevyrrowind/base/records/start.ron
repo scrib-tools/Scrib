@@ -1,0 +1,15 @@
+// Where a new game begins (record kind `mw.start_place`). The game puts the player at the one with `new_game: true` (of
+// several, the last mod's); `bevyrrowind bake` can prepare the walking ground around each of them before the rest
+// (`ai.nav.bake.start_first`).
+//
+// One more = one more `define`, here or in a mod's own file; a mod patches or deletes these by id.
+//   at: DoorOut(cell, door): outside, where that door of the interior leads (any of its doors out when it has none such);
+//   at: Cell(name, pos, yaw): an exact place in the interior `name` (left out: outdoors); pos: metres east, north, up;
+//   yaw: degrees clockwise from north.
+[
+    // Vanilla character generation hands control to the player as they leave the office into Seyda Neen, through this door.
+    define(kind: "mw.start_place", id: "new_game", value: (
+        at: DoorOut(cell: "Seyda Neen, Census and Excise Office", door: "CharGen Exit Door"),
+        new_game: true,
+    )),
+]
