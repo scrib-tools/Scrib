@@ -209,3 +209,43 @@ fn a_death_by_rule_takes_the_nearest_who_lives() {
     assert_eq!(count("bag:zz coin"), Ok(0), "no game yet");
     assert!(count("purse:zz coin").unwrap_err().contains("journal:") && count("zz coin").is_err());
 }
+
+/// The door's own save, or one that failed, is not the save the player asked for.
+#[test]
+fn only_a_written_save_by_hand_is_counted_as_one() {
+    use std::collections::BTreeMap;
+    use std::time::Duration;
+
+    use sf_save_bevy::sf_save::SaveReason;
+    use sf_save_bevy::{SaveDone, SaveError, SaveReport};
+
+    let written = |reason| {
+        SaveDone(Ok(SaveReport {
+            path: "a".into(),
+            reason,
+            sequence: 1,
+            save_id: 1,
+            bytes: 1,
+            per_owner: BTreeMap::default(),
+            sections: 1,
+            snapshot: Duration::ZERO,
+            snapshot_by_family: BTreeMap::default(),
+            encode: Duration::ZERO,
+            write: Duration::ZERO,
+            rotated: Vec::new(),
+            durable: true,
+        }))
+    };
+    let mut app = App::new();
+    app.add_message::<SaveDone>().init_resource::<crate::rule::SavesByHand>().add_systems(bevy_app::PreUpdate, crate::rule::count_saves);
+    let counted = |app: &mut App, done: SaveDone| {
+        app.world_mut().write_message(done);
+        app.update();
+        (crate::rule::TALLY.count)(app.world(), "saves:by_hand")
+    };
+    assert_eq!(counted(&mut app, written(SaveReason::Auto)), Ok(0));
+    assert_eq!(counted(&mut app, SaveDone(Err(SaveError::Cancelled("a test")))), Ok(0));
+    assert_eq!(counted(&mut app, written(SaveReason::Manual)), Ok(1));
+    app.update();
+    assert_eq!((crate::rule::TALLY.count)(app.world(), "saves:by_hand"), Ok(1));
+}

@@ -10,6 +10,7 @@ use bevy::winit::{UpdateMode, WinitSettings};
 use mw_game_core::exterior::Settled;
 use mw_install::MorrowindInstall;
 use sf_app_bevy::AppPhase;
+use sf_diag_bevy::sf_diag::crash;
 use sf_playtest::{About, Playthrough, Skill, Start, State as Played, Target, Travel};
 use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
 use sf_playtest_bevy::{Host, LOADS_MOST, Listed, Outcome, Play, Playtest, batch, begin, leave_unsaved};
@@ -148,7 +149,7 @@ impl Host for Game<'_> {
     }
 
     fn panics(&self) -> u64 {
-        sf_diag_bevy::sf_diag::crash::panics()
+        crash::panics()
     }
 
     /// The menu of the same game: its content is not loaded again. A level has none, it is opened anew.
@@ -199,14 +200,14 @@ fn waits_for(world: &World) -> String {
 }
 
 /// Without a window nobody sees a fade: a travel is over when its place is there. Its patience is counted in the game's time, which runs
-/// ahead of the disk here, so the runner's own (`loads`) takes its place. Nothing compiles or draws either: a loading screen waits for the
-/// cells alone. A new world has the fade's defaults again, and the gate its tunables' values (BG-539): each frame.
+/// ahead of the disk here, so the runner's own (`loads`) takes its place. Nothing compiles pipelines either: the loading screen does not wait
+/// for them. A new world has the defaults of both again: each frame.
 fn unseen(fade: Option<ResMut<FadeTransition>>, gate: Option<ResMut<RevealGate>>) {
+    if let Some(mut gate) = gate.filter(|g| g.precompile_max_secs > 0.0) {
+        gate.precompile_max_secs = 0.0;
+    }
     if let Some(mut fade) = fade.filter(|f| f.fade_secs > 0.0) {
         (fade.fade_secs, fade.max_hold_secs) = (0.0, f32::INFINITY);
-    }
-    if let Some(mut gate) = gate.filter(|g| g.max_secs > 0.0 || g.precompile_max_secs > 0.0) {
-        (gate.max_secs, gate.precompile_max_secs) = (0.0, 0.0);
     }
 }
 
@@ -271,6 +272,7 @@ fn unpaced(test: Option<Res<Playtest>>, mut windows: Query<&mut bevy::window::Wi
 fn watched(install: Baked, todo: Play, window: Window) -> crate::Result {
     let (vfs, options) = options(install, &todo.play.start)?;
     let preset = format!("{:?}", options.quality);
+    let panics = crash::panics();
     let mut app = mw_exterior_bevy::exterior::build(vfs, options, false)?;
     let (play, skill, name, page) = (todo.play.clone(), todo.skill.clone(), todo.name.to_owned(), todo.report(false));
     let frames = todo.frames(false);
@@ -306,6 +308,10 @@ fn watched(install: Baked, todo: Play, window: Window) -> crate::Result {
         } else if *test.state() == Played::Running && loads_since.get_or_insert_with(Instant::now).elapsed() > LOADS_MOST {
             let why = format!("the game loads and loads: {}", waits_for(world));
             world.resource_mut::<Playtest>().give_up(&why);
+        }
+        // Once it has passed the keys may be a person's: what breaks then is not the playthrough's.
+        if crash::panics() > panics && *world.resource::<Playtest>().state() == Played::Running {
+            world.resource_mut::<Playtest>().broke("something in the game panicked on another thread: see the log");
         }
         let test = world.resource::<Playtest>();
         let now = Watched { state: Some(test.state().clone()), step: test.step(), waits_for_a_new_start: test.waits_for_a_new_start() };
@@ -348,6 +354,9 @@ fn watched(install: Baked, todo: Play, window: Window) -> crate::Result {
     if let AppExit::Error(code) = exit {
         return Err(format!("{}: the game ended with an error ({code})", todo.name).into());
     }
+    if !window.stay && crash::panics() > panics {
+        return Err(format!("{}: something in the game panicked on another thread: see the log", todo.name).into());
+    }
     println!("playtest {}: {end}", todo.name);
     Ok(())
 }
@@ -376,17 +385,18 @@ mod tests {
 
     /// A new world brings the fade back, and it is off again before the next frame's travel.
     #[test]
-    fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk_alone() {
+    fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk() {
         let mut app = App::new();
-        app.init_resource::<FadeTransition>().init_resource::<RevealGate>().add_systems(First, unseen);
+        app.init_resource::<FadeTransition>().add_systems(First, unseen);
         for _ in 0..2 {
+            let mut gate = RevealGate::default();
+            gate.precompile_max_secs = 120.0;
+            app.insert_resource(gate);
             app.update();
+            assert!(app.world().resource::<RevealGate>().precompile_max_secs <= 0.0, "the loading screen waits for pipelines nobody makes");
             let fade = app.world().resource::<FadeTransition>();
             assert_eq!((fade.fade_secs, fade.max_hold_secs), (0.0, f32::INFINITY));
-            let gate = app.world().resource::<RevealGate>();
-            assert_eq!((gate.max_secs, gate.precompile_max_secs), (0.0, 0.0), "no wait for pictures nobody draws");
             FadeTransition::reset(app.world_mut());
-            app.world_mut().insert_resource(RevealGate::default()); // as the tunables write it back
         }
     }
 

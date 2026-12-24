@@ -152,25 +152,25 @@ impl Play<'_> {
     /// # Errors
     /// The game can't be built, or a step's verb or arguments are wrong.
     pub fn once(&self, mut host: impl Host) -> Result<Run, String> {
+        let panics = host.panics();
         let app = host.app()?;
-        Ok(self.play_in(app, &mut host)?.0)
+        Ok(self.play_in(app, &mut host, panics)?.0)
     }
 
     /// One run in `app`, which stands at the start; it comes back as the last step left it, or as `None` if the game has ended itself.
-    fn play_in(&self, mut app: App, host: &mut impl Host) -> Result<(Run, Option<App>), String> {
+    /// `panics`: how many the host had counted before this run, a fresh game's start included.
+    fn play_in(&self, mut app: App, host: &mut impl Host, panics: u64) -> Result<(Run, Option<App>), String> {
         app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
         begin(app.world_mut(), self.play, self.skill)?;
         let mut left = self.play.steps.iter().map(|s| u64::from(s.limit) + 1).sum::<u64>() + SPARE;
         let mut loads_since = None;
         let mut told = Duration::ZERO;
-        let panics = host.panics();
         let from = app.world().resource::<Playtest>().sight.tick;
         while *app.world().resource::<Playtest>().state() == State::Running {
             let loads = host.loads(app.world());
             app.world_mut().resource_mut::<Playtest>().waits = loads;
             app.update();
             if host.panics() > panics {
-                app.world_mut().resource_mut::<Playtest>().give_up("something in the game panicked on another thread: see the log");
                 break;
             }
             if loads {
@@ -202,6 +202,9 @@ impl Play<'_> {
         let to = app.world().resource::<Playtest>().sight.tick;
         for _ in 0..self.after {
             app.update();
+        }
+        if host.panics() > panics {
+            app.world_mut().resource_mut::<Playtest>().broke(ELSEWHERE);
         }
         let test = app.world_mut().remove_resource::<Playtest>().ok_or("no playthrough")?;
         let run = Run { state: test.state().clone(), log: test.log().clone(), report: test.report(self.name), frames: test.frames().clone(), ticks: to.0.wrapping_sub(from.0), from };
@@ -324,6 +327,9 @@ impl fmt::Display for Line {
     }
 }
 
+/// Why a run is red whose own thread went on.
+const ELSEWHERE: &str = "something in the game panicked on another thread: see the log";
+
 /// What a panic said.
 fn said(panic: &(dyn Any + Send)) -> String {
     let text = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
@@ -345,20 +351,26 @@ pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, alone: bool,
         let mut play_it = |(play, skill): (Playthrough, Skill)| {
             let todo = Play { name, play: &play, skill: &skill, reports, after };
             todo.forget();
-            let (mut life, app, mut played) = if let Some(again) = kept.take() {
-                again
+            let (mut life, app, mut played, panics) = if let Some((life, app, played)) = kept.take() {
+                let panics = life.panics();
+                (life, app, played, panics)
             } else {
                 let mut life = host(&play);
+                let panics = life.panics();
                 let app = life.app()?;
-                (life, app, Vec::new())
+                (life, app, Vec::new(), panics)
             };
             before.clone_from(&played);
-            let (run, left) = todo.play_in(app, &mut life)?;
+            let (run, left) = todo.play_in(app, &mut life, panics)?;
             ticks = run.ticks;
             if let Some(app) = left.filter(|_| run.state == State::Passed && shares(plays.get(at + 1), &play.start)) {
                 played.push(name.clone());
                 // Still this one's: a panic of its world on the way out is not the next one's.
-                match life.back(app) {
+                let back = life.back(app);
+                if life.panics() > panics {
+                    return Ok(Outcome::Panics(ELSEWHERE.to_owned()));
+                }
+                match back {
                     Ok(app) => kept = Some((life, app, played)),
                     Err(e) => warn!("playtest: a fresh game after {name}: {e}"),
                 }

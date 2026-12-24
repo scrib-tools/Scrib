@@ -146,10 +146,17 @@ impl Runner {
 
     /// The step that is on fails, for a reason its verb does not know of.
     pub fn fail(&mut self, tick: Tick, why: String) {
-        if self.state != State::Running {
+        if self.state == State::Running {
+            self.break_off(tick, why);
+        }
+    }
+
+    /// Red for what is no step's fault, even once all steps have passed; a run that is red already keeps its first reason.
+    pub fn break_off(&mut self, tick: Tick, why: String) {
+        if matches!(self.state, State::Failed(_)) {
             return;
         }
         let verb = self.steps.get(self.at).map(|s| s.verb.clone()).unwrap_or_default();
-        self.state = State::Failed(Failure { step: self.at + 1, verb, tick, why });
+        self.state = State::Failed(Failure { step: (self.at + 1).min(self.steps.len()), verb, tick, why });
     }
 }
