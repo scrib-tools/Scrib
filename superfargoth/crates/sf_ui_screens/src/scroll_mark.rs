@@ -38,7 +38,7 @@ pub(crate) fn sync(mut marks: Query<(&ChildOf, &mut Node), With<ScrollMark>>, li
     for (list, mut node) in &mut marks {
         let (Ok(parts), Ok((list, at))) = (lists.get(list.parent()), places.get(list.parent())) else { continue };
         let top = at.translation.y - list.size().y / 2.0;
-        let ends = places.iter_many(parts).filter(|(part, _)| part.size().y > 0.0).map(|(part, at)| at.translation.y + part.size().y / 2.0);
+        let ends = places.iter_many(parts).flatten().filter(|(part, _)| part.size().y > 0.0).map(|(part, at)| at.translation.y + part.size().y / 2.0);
         let whole = ends.fold(top, f32::max) - top + list.scroll_position.y;
         let place = place(list.size().y, whole, list.scroll_position.y);
         show(&mut node, place.is_some());
