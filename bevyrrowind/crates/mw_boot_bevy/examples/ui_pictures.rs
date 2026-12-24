@@ -411,14 +411,14 @@ fn broken_words(world: &mut World) -> Vec<String> {
     for e in shown_texts(world) {
         let (Some(text), lines) = (world.get::<Text>(e), drawn_lines(world, e)) else { continue };
         let inside = |c: &char| c.is_alphanumeric();
-        let word = lines.iter().skip(1).filter_map(|line| text.0.split_at_checked(line.range.start)).find_map(|(before, after)| {
+        let found = lines.iter().skip(1).filter_map(|line| text.0.split_at_checked(line.range.start)).find_map(|(before, after)| {
             let head: Vec<char> = before.chars().rev().take_while(inside).collect();
             let tail: String = after.chars().take_while(inside).collect();
-            let word: String = head.iter().rev().copied().chain(tail.chars()).collect();
-            (!head.is_empty() && !tail.is_empty() && word.chars().count() <= WHOLE_WORD).then_some(word)
+            let whole: String = head.iter().rev().copied().chain(tail.chars()).collect();
+            (!head.is_empty() && !tail.is_empty() && whole.chars().count() <= WHOLE_WORD).then_some(whole)
         });
-        if let Some(word) = word {
-            broken.push(format!("{word:?} in {:?}, {} lines", text.0.chars().take(40).collect::<String>(), lines.len()));
+        if let Some(whole) = found {
+            broken.push(format!("{whole:?} in {:?}, {} lines", text.0.chars().take(40).collect::<String>(), lines.len()));
         }
     }
     broken
