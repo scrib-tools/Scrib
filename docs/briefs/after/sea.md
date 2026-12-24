@@ -1,5 +1,5 @@
 # After version 1: a stormy sea (row `sea`, lane playtest)
-Branch `claude/after-sea`, from `main` 01880ee3e; merges clean with it. CI never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
+Branch `claude/after-sea`, from `main` 01880ee3e; merges clean with it and with `origin/ci/batch18` (0 conflicts). CI never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
 
 ## What works (2 to 5 of six slices are looks; all off in the game, on in the scenes)
 - 1, whitecaps: on `main` before, waits for the owner's look (WA-47).
