@@ -14,8 +14,8 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   named readiness sources in `RevealHolds` (`reveal.rs:124`, e.g. GI: `sf_gi_bevy::GiReadiness`,
   `superfargoth/crates/sf_gi_bevy/src/lib.rs:68`, bridged by `bevyrrowind/crates/mw_exterior_bevy/src/gi_volume.rs:37`).
   Cap 10 s after the cells (`reveal.rs:30`), with a `warn!` naming what was pending.
-- **Without a renderer** (tests, playtests) `PrecachePlugin::finish` finds no `RenderApp`: requests are dropped and never pending
-  (`superfargoth/crates/sf_world_bevy/src/precache.rs`, `never_rendered`). Before, every reveal ran to its 10 s cap (BG-539).
+- **Without a renderer** (tests, playtests) `PrecachePlugin::finish` finds no `RenderApp`: a reveal's shown set is not requested,
+  so nothing of it is pending (`superfargoth/crates/sf_world_bevy/src/precache.rs`, `is_rendered`); the catalog still counts. Before, every reveal ran to its 10 s cap (BG-539).
 - **First-load precompile** (W7, BG-230): the `Loading` hold asks `RevealAsk::precompile`, so it also waits for the
   catalog (both view looks) behind the loading screen, on its own cap (`stream.warmup.precompile_max_s`, 120 s); the
   release loading screen shows the count left (`RevealGate::precompiling`, Fluent `loading-shaders`). Doors don't.

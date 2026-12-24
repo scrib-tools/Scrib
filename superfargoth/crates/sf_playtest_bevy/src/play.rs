@@ -176,7 +176,8 @@ impl Play<'_> {
             if loads {
                 let since = loads_since.get_or_insert_with(Instant::now).elapsed();
                 if since > LOADS_MOST {
-                    app.world_mut().resource_mut::<Playtest>().give_up(&format!("the game loads and loads: {}", host.waits_for(app.world())));
+                    let why = format!("the game loads and loads: {}", host.waits_for(app.world()));
+                    app.world_mut().resource_mut::<Playtest>().give_up(&why);
                 } else if since > told + TELLS {
                     told = since;
                     warn!("playtest: loading for {} s: {}", since.as_secs(), host.waits_for(app.world()));
