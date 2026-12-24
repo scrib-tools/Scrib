@@ -31,7 +31,7 @@ pub use ring::{Ring, RingDelta, RingSettings, ring_radii};
 pub use source::{InstanceSource, SyntheticForest, Thinned};
 pub use stand_in::{StandInMesh, StandInShape, stand_in};
 pub use tile::TileKey;
-pub use variants::Variants;
+pub use variants::{Variants, Varied};
 
 #[cfg(test)]
 mod tests;

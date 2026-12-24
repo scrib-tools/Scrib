@@ -3,6 +3,7 @@
 //! kind. So all tiers show one tree as the same variant without knowing of variants.
 
 use crate::hash::Stream;
+use crate::{Instance, InstanceSource, TileKey};
 
 /// The kinds of a list of species.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -57,9 +58,31 @@ impl Variants {
     }
 }
 
+/// `source`, whose instances name their species, with instances that name their kind.
+#[derive(Clone, Debug)]
+pub struct Varied<S> {
+    pub source: S,
+    pub variants: Variants,
+}
+
+impl<S: InstanceSource> InstanceSource for Varied<S> {
+    fn tile(&self, key: TileKey, tile_m: f32, out: &mut Vec<Instance>) {
+        let first = out.len();
+        self.source.tile(key, tile_m, out);
+        for t in &mut out[first..] {
+            t.species = self.variants.kind(t.species, t.seed);
+        }
+    }
+
+    fn max_scale(&self) -> f32 {
+        self.source.max_scale()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SyntheticForest;
     use crate::canopy_math::rank;
 
     #[test]
@@ -74,5 +97,23 @@ mod tests {
             assert!(left.iter().all(|k| [1, 2].contains(k)) && (share - 0.75).abs() < 0.02, "{share} of {keep}");
         }
         assert_eq!(v.kind(9, 1), u16::MAX);
+    }
+
+    #[test]
+    fn only_the_species_change_and_none_without_models() {
+        let source = SyntheticForest { seed: 5, density_per_ha: 90.0, species_count: 2, scale: [0.7, 1.3], relief_m: 9.0, relief_wavelength_m: 300.0 };
+        let trees = |weights: [Vec<f32>; 2]| {
+            let mut out = Vec::new();
+            Varied { source, variants: Variants::new(weights).expect("few") }.tile(TileKey::new(3, -4), 256.0, &mut out);
+            out
+        };
+        let mut plain = Vec::new();
+        source.tile(TileKey::new(3, -4), 256.0, &mut plain);
+        assert_eq!(trees([vec![], vec![]]), plain);
+        let varied = trees([vec![1.0, 1.0], vec![]]);
+        assert!([0, 1, 2].iter().all(|k| varied.iter().any(|t| t.species == *k)));
+        for (v, p) in varied.iter().zip(&plain) {
+            assert_eq!((Instance { species: p.species, ..*v }, v.species == 2), (*p, p.species == 1));
+        }
     }
 }
