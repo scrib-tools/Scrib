@@ -18,6 +18,7 @@ pub struct MeshRevision(u64);
 
 impl MeshRevision {
     /// Call once per run of the system that keeps it.
+    #[must_use = "this run's revision"]
     pub fn note(&mut self, meshes: Option<&Res<NavMeshes>>) -> Self {
         if meshes.is_some_and(DetectChanges::is_changed) {
             self.0 += 1;
