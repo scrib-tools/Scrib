@@ -523,7 +523,7 @@ fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
         life.begin(NEW_GAME);
         if stood {
             let w = life.world();
-            let mut body = w.query_filtered::<&mut sf_controller_bevy::ActionBody, With<PlayerBody>>().single_mut(w).expect("one body");
+            let mut body = w.query_filtered::<&mut sf_action_bevy::ActionBody, With<PlayerBody>>().single_mut(w).expect("one body");
             body.loco.grounded = Some(sf_controller::GroundHit::new(body.loco.position, Vec3::Y, 0.1, sf_controller::SurfaceId(0)));
             life.0.update();
         }
