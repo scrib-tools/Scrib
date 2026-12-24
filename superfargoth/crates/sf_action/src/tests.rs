@@ -712,6 +712,23 @@ fn the_dodge_sprint_threshold_is_its_tunable_in_ticks() {
 }
 
 /// The sampler of a body the stick steers, its stick at `stick`, with the Dodge/Sprint button bound.
+/// Where a swing goes up or down is the look's pitch, sampled every tick, while the view choice asks for it; a command
+/// written before the field was there says nothing.
+#[test]
+fn a_swing_goes_with_the_view_only_when_asked() {
+    let mut s = InputSampler::new();
+    let mut at = |pitch: f32, by_view: bool| {
+        s.set_swing_by_view(by_view);
+        s.set_view(ViewDir { yaw: 0.3, pitch });
+        s.sample(Tick(1), None)
+    };
+    assert_eq!([at(-0.5, true), at(0.2, true), at(0.2, false)].map(|c| c.swing_pitch), [Some(-0.5), Some(0.2), None]);
+    let mut old = ron::to_string(&Command { swing_pitch: None, ..at(0.2, false) }).expect("written");
+    let from = old.find(",swing_pitch:None").expect("the field");
+    old.replace_range(from..from + ",swing_pitch:None".len(), "");
+    assert_eq!(ron::from_str::<Command>(&old).expect("an old command").swing_pitch, None);
+}
+
 fn moving(stick: Vec2) -> (InputSampler, usize) {
     let mut s = InputSampler::new();
     let b = s.bind(TapHold::DODGE_SPRINT);

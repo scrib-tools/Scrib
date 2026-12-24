@@ -480,6 +480,26 @@ hit-stop, first person), `sf_combat` `a_step_window_compiles_into_its_slot_and_b
 `mw_exterior_bevy` `the_step_in_closes_only_the_gap_beyond_the_blade` (BG-123: never past the stop or the cap, lands,
 no step inside the stop or without a target) and `bg123_landing_reach_without_step` (measurement).
 
+## Blows up and down (the lean and the look)
+
+One fight, two ways to say where a blow goes; both end in the same `FightState.lean`, which bends blade, trunk and sweep, so
+nothing in the fight asks which view it is. (decided by the agents, owner to confirm)
+
+- **Toward a target** (`combat.lean.enabled`, off): third person, NPCs, scripts. The smallest bend with which the move's own blade
+  goes its radius deep into the target, where the target will be by then at its present speed; solved until the first hit window
+  opens, then held, so a target that turns off in the window is not chased.
+- **Where the command points** (`Command::swing_pitch`; `combat.lean.view_pitch.enabled`, off): the first-person input shell
+  writes the look's pitch, nobody else writes it. The blow follows it to the end of its last window, at `combat.lean.rate_deg_s`
+  like every lean and as far as the sheet's `lean` bends (sword: 55 degrees down, 25 up; an attack's `look` keeps the view within -45
+  and 20). Nothing is held: the player aims. Source: Team Fortress 2 reads the view pitch at the moment a melee hit lands
+  ([source-sdk-2013 `tf_weaponbase_melee.cpp`](https://github.com/ValveSoftware/source-sdk-2013/blob/20709ee115/src/game/shared/tf/tf_weaponbase_melee.cpp#L423)).
+  Elden Ring, Dark Messiah, Chivalry 2, Mordhau and Avowed were not sourced.
+- **Drawn:** the trunk's `AimPitch` for everybody but the own eyes, whose arms hang on the look already. The trunk bends at 0.78 of the
+  height, the eye sits higher and does not sink with the knees, so the blade passes somewhat under the crosshair; how much on the real clips is
+  not measured.
+
+Tests: `sf_combat/tests/combat/lean.rs`; the walk to both dummies of `level-sparring` in both views, `sparring_heights_tests.rs`.
+
 ## Reactions, ragdoll and Delirium
 
 `Tier { Additive, Small, Medium, Large, Knockdown, Death }` x `Side { Front, Back, Left, Right }` (ER four tiers plus SK's

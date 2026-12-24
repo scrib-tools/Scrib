@@ -146,11 +146,12 @@ fn bent(ctx: &CombatCtx<'_>, u: &Unit<'_>, point: Vec3, lean: f32) -> Vec3 {
     ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean).map_or(point, |l| l.bend(point, lean, hurt.top.y + hurt.radius))
 }
 
-/// Item 4b: every fighter's lean ([`crate::lean`]) toward its lock-on target, else the swing's soft-aim one.
+/// Item 4b: every fighter's lean ([`crate::lean`]) where its command points the swing, else toward its lock-on target, else
+/// the swing's soft-aim one.
 fn lean(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]) {
     #[allow(clippy::cast_precision_loss)]
-    let step = ctx.lean_rate / TICK_HZ as f32;
-    if step <= 0.0 {
+    let step = ctx.lean.rate / TICK_HZ as f32;
+    if step <= 0.0 || !(ctx.lean.to_target || ctx.lean.by_view) {
         for u in units.iter_mut() {
             u.fight.lean = crate::Lean::default();
         }
@@ -163,7 +164,8 @@ fn lean(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]) {
     }
 }
 
-/// The lean unit `ai`'s swing goes to: solved each tick until the first window opens, then held to the end of the last.
+/// The lean unit `ai`'s swing goes to: where its command points it, each tick; else solved each tick until the first window
+/// opens, then held to the end of the last.
 fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
     let u = &units[ai];
     let t1 = u.output.clock.1;
@@ -171,6 +173,12 @@ fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
     let Some(def) = ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean) else { return 0.0 };
     let Some(spec) = ctx.movesets.spec(u.fighter.moveset, u.action.mov) else { return 0.0 };
     if spec.hits.iter().all(|h| t1 > h.end) {
+        return 0.0;
+    }
+    if let Some(pitch) = u.swing_pitch.filter(|_| ctx.lean.by_view) {
+        return def.pointed(pitch);
+    }
+    if !ctx.lean.to_target {
         return 0.0;
     }
     // Committed: held through the windows.
@@ -276,8 +284,8 @@ pub struct CombatCtx<'a> {
     pub difficulty: Option<&'a DifficultyRow>,
     /// What struck someone in flight since the last step, in the bodies' frame.
     pub shots: &'a [ShotContact],
-    /// How fast a fighter leans toward a lower or higher target, rad/s ([`crate::lean`]); 0: never.
-    pub lean_rate: f32,
+    /// Whether and how fast fighters lean into their swings ([`crate::lean`]); the default: never.
+    pub lean: crate::LeanRules,
     /// Record each open hit row's blade sub-steps into [`CombatOutput::trails`] (debug drawing).
     pub trace: bool,
 }
@@ -312,6 +320,8 @@ pub struct Unit<'a> {
     /// This tick's `sf_action::step` output.
     pub output: &'a ActionOutput,
     pub body: Body,
+    /// This tick's [`sf_action::Command::swing_pitch`].
+    pub swing_pitch: Option<f32>,
     /// A player character (the difficulty's damage scales, C28).
     pub player: bool,
 }

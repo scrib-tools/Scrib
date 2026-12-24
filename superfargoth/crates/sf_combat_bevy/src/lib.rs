@@ -166,8 +166,8 @@ pub struct CombatData {
     pub sockets: SocketTracks,
     /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no damage scaling.
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
-    /// How fast fighters lean toward a lower or higher target, rad/s (`combat.lean.*`, copied in by the host); 0: never.
-    pub lean_rate: f32,
+    /// Whether and how fast fighters lean into their swings (`combat.lean.*`, copied in by the host); the default: never.
+    pub lean: sf_combat::LeanRules,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
     /// Record the swept blades ([`CombatData::trails`]); the gizmo toggle sets it.
@@ -436,7 +436,7 @@ fn step<R: CombatRules + Resource>(
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
             combatant.last = Some((pos, yaw));
             let (combatant, character) = (&mut **combatant, &mut **character);
-            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
+            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, swing_pitch: character.command.swing_pitch, player: *player }
         })
         .collect();
     let mut shooters: HashMap<_, Entity> = HashMap::new();
@@ -448,7 +448,7 @@ fn step<R: CombatRules + Resource>(
             Some(sf_combat::ShotContact { shot: l.shot.clone(), defender: units[i].fighter.id, point: anchor.delta_f32(l.at), direction: l.direction })
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, shots: &shots, trace: data.trace };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean: data.lean, shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
     // What each fighter was doing as the blow came (a hit's log line): the step forces its reaction over it.
     let doing: Vec<_> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();

@@ -119,7 +119,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
   speed, solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
-  foe before a bystander); `level-sparring` has a target 0.75 m above and one below to try it on. The blade is
+  foe before a bystander). With `combat.lean.view_pitch.enabled` a command that
+  points its swing (`Command::swing_pitch`, written in first person only) bends it to the look's pitch instead, followed through the
+  windows, never held; spec combat.md "Blows up and down". `level-sparring` has a target 0.75 m above and one below to try both on. The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). An NPC picks a move from as far as that blade lands on its
   target's limbs (`sf_combat/src/npc.rs` `blade_reach`, less `combat.npc.pick.reach_inset_m`; a tactics row's own `reach` wins). Up and down it goes as far as the blade does (`blade_heights`), at least `combat.npc.pick.height_reach_m`. A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade

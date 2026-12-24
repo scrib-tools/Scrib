@@ -2,7 +2,7 @@
 //! sword: its blade crosses level at [`BLADE_Y`], from 0.3 to 1.3 m ahead.
 
 use super::*;
-use sf_combat::LeanDef;
+use sf_combat::{LeanDef, LeanRules};
 
 const DEF: LeanDef = LeanDef { pivot: 0.68, down: 55.0, up: 25.0, sink: 0.1, seek: 2.4, cone: 50.0 };
 /// `combat.lean.rate_deg_s`, rad/s.
@@ -20,7 +20,7 @@ fn pair_with(sheet: &CompiledSheet, up: f32, dist: f32) -> World {
     w.spawn(Vec3::ZERO, 0.0);
     w.spawn(Vec3::new(0.0, up, dist), std::f32::consts::PI);
     w.settle();
-    w.lean_rate = RATE;
+    w.lean = LeanRules { rate: RATE, to_target: true, by_view: false };
     w
 }
 
@@ -57,7 +57,7 @@ fn a_graze_is_not_taken_for_a_hit() {
     assert!(hit, "{:?}", w.whiffs);
     // The same upright.
     let mut w = pair(0.0, 0.9);
-    w.lean_rate = 0.0;
+    w.lean.to_target = false;
     w.actors[1].fighter.hurt = low(under + 0.005);
     assert!(blow(&mut w, |_, _, _| ()), "the graze lands on a body that stands still");
 }
@@ -107,4 +107,78 @@ fn a_low_target_is_struck_out_of_the_step_in() {
             assert!(hit, "{up} m up, {dist} m away: {:?}", w.whiffs);
         }
     }
+}
+
+/// A pair whose attacker's swings go where the command points them, with the solver for the rest off.
+fn pointing(up: f32, dist: f32) -> World {
+    let mut w = pair(up, dist);
+    w.lean = LeanRules { rate: RATE, to_target: false, by_view: true };
+    w
+}
+
+fn pointed(up: f32, pitch: Option<f32>) -> bool {
+    let mut w = pointing(up, 0.9);
+    blow(&mut w, |_, _, cmds| cmds[0].swing_pitch = pitch.map(f32::to_radians))
+}
+
+/// A blow goes up and down with the look, on whoever stands there, and nowhere else.
+#[test]
+fn a_blow_goes_where_its_command_points() {
+    let short = |w: &mut World| w.actors[1].fighter.hurt = low(0.5);
+    assert_eq!([Some(-40.0), Some(-20.0), Some(0.0), Some(20.0), None].map(|p| pointed(-0.75, p)), [true, true, false, false, false], "0.75 m lower");
+    assert_eq!([-45.0, 0.0].map(|p: f32| {
+        let mut w = pointing(0.0, 0.9);
+        short(&mut w);
+        blow(&mut w, |_, _, cmds| cmds[0].swing_pitch = Some(p.to_radians()))
+    }), [true, false], "something small on the ground");
+    // Feet above the level blade.
+    assert_eq!([Some(20.0), Some(0.0), Some(-20.0)].map(|p| pointed(1.35, p)), [true, false, false], "1.35 m higher");
+    // The same size on level ground: looked at anywhere from the head to the knees.
+    for pitch in [15.0, 0.0, -23.0, -45.0] {
+        assert!(pointed(0.0, Some(pitch)), "level, {pitch} degrees");
+    }
+}
+
+/// The pitch is read as the blow goes, not held from the window's start: looked down only after it opened, it still goes down.
+#[test]
+fn a_blow_follows_the_look_through_its_window() {
+    // The thrust's window is half a second long.
+    let mut w = pointing(-0.75, 0.9);
+    let hit = blow(&mut w, |_, t, cmds| {
+        cmds[0].buttons = if t == 0 { press(ActionClass::Heavy).buttons } else { Command::default().buttons };
+        cmds[0].swing_pitch = Some(if t < 14 { 0.0 } else { -0.6 });
+    });
+    assert!(hit, "{:?}", w.whiffs);
+    assert!(w.landings()[0].0.0 > 14, "after the look went down");
+}
+
+/// Whoever the command does not point fights as before, whatever it says about facing the view: nobody's blow differs by
+/// how it is looked at.
+#[test]
+fn without_a_pitch_nothing_changes() {
+    let run = |by_view: bool, face_view: bool, pitch: f32| {
+        let mut w = pair(-0.75, 1.0);
+        w.lean.by_view = by_view;
+        blow(&mut w, |_, _, cmds| {
+            cmds[0].face_view = face_view;
+            cmds[0].view.pitch = pitch;
+        });
+        (w.landings(), w.actors[0].fight.clone(), w.actors[0].body)
+    };
+    let plain = run(false, false, 0.0);
+    assert_eq!(plain.0.len(), 1);
+    for other in [run(true, false, 0.0), run(true, true, 0.0), run(true, true, -0.7)] {
+        assert_eq!(other, plain);
+    }
+}
+
+/// The switch off: the pitch in the command is not read; the swing finds its target if it may, else goes level.
+#[test]
+fn a_pitch_counts_only_with_its_switch() {
+    let run = |to_target: bool| {
+        let mut w = pair(-0.75, 0.9);
+        w.lean = LeanRules { rate: RATE, to_target, by_view: false };
+        blow(&mut w, |_, _, cmds| cmds[0].swing_pitch = Some(0.3))
+    };
+    assert_eq!((run(true), run(false)), (true, false));
 }

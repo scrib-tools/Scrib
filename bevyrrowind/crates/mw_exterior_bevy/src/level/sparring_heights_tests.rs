@@ -16,6 +16,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, InputTaken, PlayerControls, Pl
 use sf_anim::{SocketTrack, Trs};
 use sf_camera::{Look, ViewChoice};
 use sf_camera_bevy::PlayerCamera;
+use sf_combat::LeanRules;
 use sf_combat_bevy::{CombatData, HitLanded};
 use sf_controller::Locomotion;
 use sf_coords::WorldPos;
@@ -165,12 +166,20 @@ impl Lab {
 
     /// Walks `way` and swings once at who stands there, looking at their chest.
     fn walk_and_strike(&mut self, way: &Way) -> Blow {
+        self.walk_and_strike_looking(way, None)
+    }
+
+    /// [`Self::walk_and_strike`], the look `pitch` degrees up instead of at them.
+    fn walk_and_strike_looking(&mut self, way: &Way, pitch: Option<f32>) -> Blow {
         let target = self.dummy(way.to);
         for at in way.by {
             self.walk(*at);
         }
         let (me, them) = (self.feet(self.body), self.feet(target));
         self.look(them - me);
+        if let Some(pitch) = pitch {
+            self.look((them - me).with_y(0.0).normalize() + Vec3::Y * pitch.to_radians().tan());
+        }
         self.ticks(20);
         self.app.world_mut().resource_mut::<Hits>().0.clear();
         let press = |lab: &mut Self, down: bool| {
@@ -194,6 +203,7 @@ fn both_heights(view: ViewChoice) {
         for (way, above) in [(&HIGH, -HEIGHT), (&LOW, HEIGHT)] {
             let mut lab = Lab::new(view);
             lab.scene();
+            lab.set("combat.lean.view_pitch.enabled", "false");
             lab.set("combat.lean.enabled", if lean { "true" } else { "false" });
             let blow = lab.walk_and_strike(way);
             assert!((blow.above - above).abs() < 0.05 && blow.away < 1.1, "{}: {blow:?}", way.to);
@@ -215,19 +225,38 @@ fn from_the_start_the_higher_and_the_lower_dummy_are_walked_to_and_struck_first_
     both_heights(ViewChoice::FirstPerson);
 }
 
-/// Off in the game, on in the scene: the lean, the wider turn and the early click reach the fight itself; the click without a
-/// change of the player's own option.
+/// First person: the blow goes where the look goes, so the low one is struck looking at them and missed looking ahead, the
+/// high one looking at them; third person looks where it likes and the blow finds its target. The lean toward a target stands
+/// as the scene has it.
+#[test]
+fn a_blow_goes_up_and_down_with_the_look_in_first_person_only() {
+    use ViewChoice::{FirstPerson, ThirdPerson};
+    let blow = |view, way: &Way, pitch: Option<f32>| {
+        let mut lab = Lab::new(view);
+        lab.scene();
+        let blow = lab.walk_and_strike_looking(way, pitch);
+        println!("{} {pitch:?}: {blow:?}", way.to);
+        let command = lab.app.world().get::<ActionCharacter>(lab.body).unwrap().command;
+        assert_eq!(command.swing_pitch, (view == FirstPerson).then_some(command.view.pitch));
+        blow.landed
+    };
+    assert_eq!([(&LOW, None), (&LOW, Some(0.0)), (&HIGH, None)].map(|(way, pitch)| blow(FirstPerson, way, pitch)), [true, false, true]);
+    assert!(blow(ThirdPerson, &LOW, Some(0.0)));
+}
+
+/// Off in the game, on in the scene: the lean, the blow with the look, the wider turn and the early click reach the fight
+/// itself; the click without a change of the player's own option.
 #[test]
 fn the_scene_turns_on_what_the_game_has_off() {
     let mut lab = Lab::new(ViewChoice::ThirdPerson);
     let live = |lab: &Lab| {
         let world = lab.app.world();
         let cone = world.resource::<sf_combat_bevy::LockConfig>().soft.cone.to_degrees().round();
-        (world.resource::<CombatData>().lean_rate > 0.0, cone, world.get::<ActionCharacter>(lab.body).unwrap().params.accept_early_ticks > 0)
+        (world.resource::<CombatData>().lean, cone, world.get::<ActionCharacter>(lab.body).unwrap().params.accept_early_ticks > 0)
     };
-    assert_eq!(live(&lab), (false, 30.0, false));
+    assert!(matches!(live(&lab), (LeanRules { to_target: false, by_view: false, .. }, 30.0, false)));
     lab.scene();
-    assert_eq!(live(&lab), (true, 45.0, true));
+    assert!(matches!(live(&lab), (LeanRules { to_target: true, by_view: true, .. }, 45.0, true)));
     let world = lab.app.world();
     assert_eq!(world.resource::<UiSettingsStore>().0.get_bool(sf_combat_bevy::settings::EARLY_BUFFER_KEY), Some(false));
     let (level, tunables) = (crate::level::kit::find(LEVEL).unwrap().expect("a kit"), world.resource::<Tunables>());

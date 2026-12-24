@@ -175,8 +175,8 @@ struct World {
     tick: Tick,
     /// The active difficulty row (C28).
     difficulty: Option<sf_combat::difficulty::DifficultyRow>,
-    /// How fast fighters lean toward a lower or higher target, rad/s (0: never).
-    lean_rate: f32,
+    /// Whether and how fast fighters lean into their swings (default: never).
+    lean: sf_combat::LeanRules,
     /// Every combat event with its tick, but whiffs.
     log: Vec<(Tick, CombatEvent)>,
     /// Every whiff (diagnostics) with its tick.
@@ -199,7 +199,7 @@ impl World {
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, lean_rate: 0.0, log: Vec::new(), whiffs: Vec::new(), shots: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, lean: sf_combat::LeanRules::default(), log: Vec::new(), whiffs: Vec::new(), shots: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -306,11 +306,12 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), lean_rate: self.lean_rate, shots: &std::mem::take(&mut self.shots), trace: false };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), lean: self.lean, shots: &std::mem::take(&mut self.shots), trace: false };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
-            .map(|a| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, player: a.player })
+            .enumerate()
+            .map(|(i, a)| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, swing_pitch: cmds.get(i).and_then(|c| c.swing_pitch), player: a.player })
             .collect();
         let mut out = CombatOutput::default();
         sf_combat::step(&ctx, &mut units, &*self.combat, &mut out);
@@ -895,7 +896,7 @@ fn a_swing_leans_down_to_a_low_target() {
         w.spawn(Vec3::ZERO, 0.0);
         w.spawn(Vec3::new(0.0, 0.0, 1.1), std::f32::consts::PI);
         w.settle();
-        w.lean_rate = rate;
+        w.lean = sf_combat::LeanRules { rate, to_target: true, by_view: false };
         w.actors[0].soft_aim = soft_aim;
         if let Some(h) = hurt {
             w.actors[1].fighter.hurt = h;

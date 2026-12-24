@@ -20,6 +20,7 @@ Kit(
     ( name: "Blows", rows: [
       Toggle( id: "partner_fights", label: "Sparring partner fights", tunable: "mw.combat.sparring.enabled" ),
       Toggle( id: "lean", label: "Lean to a lower or higher target", tunable: "combat.lean.enabled" ),
+      Toggle( id: "blow_pitch", label: "First person: blows go up and down with the look", tunable: "combat.lean.view_pitch.enabled" ),
       Slider( id: "cone", label: "Turn to a foe this far beside", tunable: "combat.soft_aim.cone_deg", min: 30, max: 45, step: 5, unit: "deg" ),
       Toggle( id: "early_click", label: "Early click counts", tunable: "combat.assist.early_buffer.enabled" ),
     ]),

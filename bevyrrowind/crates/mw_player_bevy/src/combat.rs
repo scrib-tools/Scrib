@@ -375,9 +375,13 @@ pub fn read_tunables(
     next.read_tunables(read);
     let switch = |d: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
     if let Some(mut data) = data {
-        let rate = if switch(&sf_combat::lean::ENABLED) { read(&sf_combat::lean::RATE).to_radians() } else { 0.0 };
-        if data.lean_rate.to_bits() != rate.to_bits() {
-            data.lean_rate = rate;
+        let lean = sf_combat::LeanRules {
+            rate: read(&sf_combat::lean::RATE).to_radians(),
+            to_target: switch(&sf_combat::lean::ENABLED),
+            by_view: switch(&sf_combat::lean::VIEW_PITCH),
+        };
+        if data.lean != lean {
+            data.lean = lean;
         }
     }
     if let Some(mut difficulty) = difficulty {
@@ -789,7 +793,7 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
 
 /// Frame rate, before the fixed loop: the followed body's commands face the view while its camera
 /// is in first person (`Command::face_view`: attacks square up to the view and soft-aim around
-/// it, no hard lock-on; camera.md "First person"), and while it walks and stands too with the new
+/// it, no hard lock-on; camera.md "First person"; `Command::swing_pitch`: up and down too), and while it walks and stands too with the new
 /// eye on (`camera.fp.rig`; `Command::turn_with_view`, first-person-eye.md FE2). The view choice
 /// reaches gameplay only as these input bits, as the look does through `Command::view`.
 pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
@@ -797,6 +801,7 @@ pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut P
         if let Ok(mut input) = players.get_mut(cam.follow) {
             let first_person = cam.view() == ViewChoice::FirstPerson;
             input.sampler.set_face_view(first_person);
+            input.sampler.set_swing_by_view(first_person);
             input.sampler.set_turn_with_view(first_person && cam.params.eye.is_some());
             view.set_if_neq(PlayerView { first_person });
         }
