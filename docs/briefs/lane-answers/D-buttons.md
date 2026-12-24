@@ -92,3 +92,20 @@ box can hang a script: do 2 and 3 back to back.
   from its parsed calls): that script reads the last answer to an asker-less box, once. Everybody else reads only their own.
 - **No "yes" for a script that cannot finish:** a script with another call that does not run (`GlobalScripts::missing`: a shrine's
   `Cast`) reads -1 always, logged once. The box shows, choosing does nothing, no offering is lost. It ends by itself once the call is bound.
+
+
+## Built (2026-12-24): slices 1 and 2; slice 3 (saving) is open
+- **State:** `mw_rpg/questions.rs` `ScriptQuestions`, in `GlobalScripts::questions` (`pub(super)`). `open()`: every question without an answer
+  in the order asked (asker, text with names filled in, buttons, `heard`: its asker still runs); `answers()`: every unread one. `asker: None`
+  is a dialogue result's or the console's. A script's question goes there in the tick itself, not through `Rpg`'s events.
+- **For slice 3:** save `open()` where `heard`, and `answers()`; both also with `None`, or a script that waits for a result's answer hangs.
+  Restore after `scripts_section()` (`GlobalScripts::load` and `restart` clear): `pose` per open question, the box comes in the same frame's
+  `questions::show`; for answers a setter is missing. `close_menus` empties the box queue before the sections apply. `Asker` is serde
+  already. A dialogue result's box waits among `Rpg`'s events until `show_events` of the same frame; `load` drops it there.
+  Of one asker there can be two open for a moment, the box that is up and its replacement: save the last.
+- **Rest:** a -1 lets the script sleep; `GlobalScripts::answer` moves the version (decided by the agents, owner to confirm).
+- **Asked again in the frame of the click:** the same question keeps the answer, else a script asking in every tick would never hear one
+  (decided by the agents, owner to confirm).
+- **A script that does not run whole** reads -1 and its answer is thrown away, not kept for a later build (decided by the agents, owner to confirm).
+- **A box with one button** also closes with Back, a result's too (decided by the agents, owner to confirm).
+- **No test level:** no level carries an MWScript today (they come from content records and cells); it would need a new mechanism.

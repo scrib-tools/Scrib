@@ -51,6 +51,7 @@ const PLACED: &[(&str, &str)] = &[
     ("r_other", "short x\nset x to r_glob.n"),
     ("r_writes", "if ( flag == 5 )\nset r_glob.n to 7\nset flag to 0\nendif"),
     ("r_same", "set still to 1"),
+    ("r_query", "short b\nshort asked\nset b to GetButtonPressed\nif ( b != -1 )\nset tally to tally + b + 1\nendif\nif ( flag == 1 )\nif ( asked == 0 )\nset asked to 1\nMessageBox \"Pull %g?\" tally \"Yes\" \"No\"\nendif\nelse\nset asked to 0\nendif"),
     ("r_mortal", "short d\nif ( OnDeath == 1 )\nset d to d + 1\nset tally to tally + 10\nendif"),
 ];
 const MORTAL: &str = "r_mortal";
@@ -88,7 +89,7 @@ fn numbered(name: &str) -> u128 {
     placement(of(PLACED).or_else(|| of(UNSAID)).unwrap())
 }
 
-fn records(placed: &[(&str, &str)], globals: &[(&str, &str)]) -> RecordDb {
+pub(super) fn records(placed: &[(&str, &str)], globals: &[(&str, &str)]) -> RecordDb {
     let mut db = RecordDb::new();
     mw_records::register_kinds(&mut db).unwrap();
     let src = db.add_source("test", &[]);
@@ -130,13 +131,14 @@ fn records(placed: &[(&str, &str)], globals: &[(&str, &str)]) -> RecordDb {
 }
 
 /// The script tick on `FixedUpdate`, one tick a frame, in the placed things' cell.
-fn app(db: RecordDb, rest: bool) -> App {
+pub(super) fn app(db: RecordDb, rest: bool) -> App {
     let mut rpg = Rpg::new(Arc::new(db)).unwrap();
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Time::<Fixed>::from_hz(60.0));
     super::global_scripts::add(&mut app, &mut rpg);
+    super::questions::add_alone(&mut app);
     app.insert_resource(rpg);
     switch(&mut app, rest);
     app.world_mut().resource_mut::<ScriptRegion>().centre = Some(RegionCell::Exterior(0, 0));
@@ -149,11 +151,11 @@ fn switch(app: &mut App, on: bool) {
     tunables.set_text(rest, if on { "true" } else { "false" }).unwrap();
 }
 
-fn console(app: &mut App, line: &str) {
+pub(super) fn console(app: &mut App, line: &str) {
     app.world_mut().resource_mut::<Rpg>().run_console(line, None, &NoSheets).unwrap();
 }
 
-fn runs(app: &App) -> usize {
+pub(super) fn runs(app: &App) -> usize {
     app.world().resource::<GlobalScripts>().runs()
 }
 
@@ -183,6 +185,7 @@ fn event(app: &mut App, n: u32, menu: &mut bool, saved: &mut Option<ScriptsSave>
         13 => console(app, "set r_glob.n to 7"),
         14 => console(app, "set r_stage.done to 0"),
         15 => *saved = Some(app.world().resource::<GlobalScripts>().snapshot(app.world().resource::<Rpg>())),
+        17 | 18 => drop(super::questions::choose(app, usize::from(n == 18))),
         _ => {
             if let Some(save) = saved {
                 app.world_mut().resource_scope(|world, mut scripts: bevy_ecs::prelude::Mut<GlobalScripts>| {
@@ -253,7 +256,7 @@ fn spawn_player(app: &mut App, personality: f32) {
 
 /// `ticks` of play seeded by `seed`: what each tick left behind, and how many scripts ran.
 fn play(rest: bool, seed: u64, ticks: u32) -> (Vec<String>, usize) {
-    play_of(app(records(PLACED, GLOBALS), rest), PLACED, (17, event), seed, ticks)
+    play_of(app(records(PLACED, GLOBALS), rest), PLACED, (19, event), seed, ticks)
 }
 
 fn play_of(mut app: App, placed: &[(&str, &str)], (kinds, event): Events, seed: u64, ticks: u32) -> (Vec<String>, usize) {
@@ -285,7 +288,8 @@ fn play_of(mut app: App, placed: &[(&str, &str)], (kinds, event): Events, seed: 
         for (i, (name, _)) in placed.iter().enumerate() {
             write!(line, "\n{name} {:?}", rpg.script_locals.object_locals(mw_script::LocalKey::Placement(placement(i)))).unwrap();
         }
-        write!(line, "\n{:?}", app.world().resource::<GlobalScripts>().snapshot(rpg)).unwrap();
+        let scripts = app.world().resource::<GlobalScripts>();
+        write!(line, "\n{:?}\n{:?}", scripts.snapshot(rpg), scripts.questions).unwrap();
         out.push(line);
     }
     (out, total)
@@ -299,18 +303,22 @@ fn open_menu(app: &mut App) {
 fn resting_scripts_play_like_scripts_that_run_in_every_tick() {
     let mut kinds =
         ["Journal", "AddItem", "RemoveItem", "MessageBox", "Activate", "DeathSeen", "SetLocal", "SetGlobal"].map(|k| (k, 0));
+    let mut heard = 0;
     for seed in 1..=6 {
         let (always, all) = play(false, seed, 400);
         let (resting, some) = play(true, seed, 400);
         for (tick, (a, b)) in always.iter().zip(&resting).enumerate() {
             assert_eq!(a, b, "seed {seed}, tick {tick}");
         }
+        heard += always.iter().filter(|t| t.contains("answers: [(")).count();
         for (kind, n) in &mut kinds {
             *n += always.iter().filter(|t| t.lines().next().unwrap_or_default().contains(*kind)).count();
         }
         assert!(some * 10 < all * 7, "seed {seed}: {some} of {all} runs");
         println!("seed {seed}: {some} of {all} runs");
     }
+    println!("heard answers: {heard}");
+    assert!(heard > 0, "nobody heard an answer");
     println!("ticks with an op of each kind: {kinds:?}");
     assert!(kinds.iter().all(|(_, n)| *n > 0), "every kind of op was played: {kinds:?}");
 }

@@ -102,6 +102,7 @@ pub enum Builtin {
     GetPos,
     GetStartingAngle,
     GetStartingPos,
+    GetButtonPressed,
 }
 
 /// A call that turns or slides an object ([`Host::move_object`]): degrees or Morrowind units per second, `SetAngle` degrees.
@@ -174,7 +175,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 49] = [
+    pub const ALL: [Builtin; 50] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -224,6 +225,7 @@ impl Builtin {
         Builtin::GetPos,
         Builtin::GetStartingAngle,
         Builtin::GetStartingPos,
+        Builtin::GetButtonPressed,
     ];
 
     /// The function table's canonical name.
@@ -278,6 +280,7 @@ impl Builtin {
             Builtin::GetPos => "GetPos",
             Builtin::GetStartingAngle => "GetStartingAngle",
             Builtin::GetStartingPos => "GetStartingPos",
+            Builtin::GetButtonPressed => "GetButtonPressed",
         }
     }
 
@@ -556,6 +559,12 @@ pub trait Host {
     /// `GetDisabled`: is `target` out of the world ([`Host::set_enabled`])? `None` and default as [`Host::dead_count`].
     fn disabled(&mut self, target: &Target) -> Option<bool> {
         let _ = target;
+        None
+    }
+
+    /// `GetButtonPressed`: the index of the button chosen on the script's last question, once; -1 before, after and without
+    /// one (`OpenMW` `mwscript/guiextensions.cpp` `OpGetButtonPressed` @ 4e718b50). `None` and default as [`Host::dead_count`].
+    fn button_pressed(&mut self) -> Option<i32> {
         None
     }
 
@@ -996,6 +1005,10 @@ impl Run<'_, '_> {
             }
             Builtin::GetAngle | Builtin::GetPos | Builtin::GetStartingAngle | Builtin::GetStartingPos => return self.place_call(builtin, call),
             Builtin::ShowMap => self.show_map_call(call),
+            Builtin::GetButtonPressed => {
+                let index = self.host.button_pressed().map(f64::from);
+                return self.answer(index, call);
+            }
             Builtin::MenuMode | Builtin::GetSecondsPassed | Builtin::GetPcCell | Builtin::CellChanged | Builtin::GetDistance => {
                 return self.world_call(builtin, &id(0), call);
             }

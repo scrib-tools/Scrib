@@ -8,6 +8,7 @@ use mw_script::{
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, CharacterRpg, ConversationCtx, PlayerId, WorldRpg};
 
+use crate::questions::{AnswerRule, Asker, Question, ScriptQuestions, listens};
 use crate::{
     ActivationFlags, GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptPose, ScriptReport, ScriptReports, ScriptVar, Target,
     UseRule,
@@ -77,6 +78,7 @@ struct Lever {
     reports: ScriptReports,
     missing: Option<String>,
     always: bool,
+    questions: ScriptQuestions,
 }
 
 impl Lever {
@@ -87,7 +89,8 @@ impl Lever {
         let mut locals = LocalInstances::default();
         locals.insert(&set, LocalKey::Placement(LEVER), "dq_lever");
         let missing = first_unbound(set.get("dq_lever").unwrap(), table);
-        Self { set, locals, flags: ActivationFlags::default(), reports: ScriptReports::default(), missing, always: false }
+        let (flags, reports, questions) = (ActivationFlags::default(), ScriptReports::default(), ScriptQuestions::default());
+        Self { set, locals, flags, reports, missing, always: false, questions }
     }
 
     /// One tick's ops.
@@ -103,7 +106,11 @@ impl Lever {
         let rule = |_| UseRule { blocked: self.missing.as_deref(), always: self.always };
         let mut interp = Interpreter::new(FunctionTable::vanilla());
         interp.step_limit = 200;
-        let mut host = ScriptHost::new(view, &mut self.reports).with_uses(&mut self.flags, &rule);
+        let listens = listens(self.set.get("dq_lever").unwrap(), interp.table());
+        let answers = |_: &str| AnswerRule { barred: self.missing.as_deref(), listens };
+        let mut host = ScriptHost::new(view, &mut self.reports)
+            .with_uses(&mut self.flags, &rule)
+            .with_questions(&mut self.questions, &answers);
         self.locals.tick(&self.set, &interp, &mut GlobalInstances::default(), &mut host);
         host.into_ops()
     }
@@ -150,16 +157,16 @@ fn activate_without_a_waiting_use_runs_only_what_holds_things() {
 
 #[test]
 fn a_script_with_a_missing_function_leaves_the_default_alone() {
-    let mut lever = Lever::new("set g_seen to OnActivate\nif ( GetButtonPressed == 1 )\nActivate\nendif");
+    let mut lever = Lever::new("set g_seen to OnActivate\nif ( GetWeaponDrawn == 1 )\nActivate\nendif");
     for _ in 0..2 {
         assert_eq!(lever.tick(), [seen(0.0)]);
         assert!(!lever.flags.press(LEVER, None));
     }
-    let kept = ScriptReport::UseKept { script: "dq_lever".into(), missing: "GetButtonPressed".into() };
+    let kept = ScriptReport::UseKept { script: "dq_lever".into(), missing: "GetWeaponDrawn".into() };
     let reports = lever.reports.drain();
     assert_eq!(reports.iter().filter(|r| **r == kept).count(), 1, "{reports:?}");
 
-    let mut lever = Lever::new("Activate\nset g_seen to GetButtonPressed");
+    let mut lever = Lever::new("Activate\nset g_seen to GetWeaponDrawn");
     lever.always = true;
     assert_eq!(lever.tick(), [seen(0.0)], "a container does not open by a half-working script");
 }
@@ -279,4 +286,95 @@ fn a_carried_item_reads_no_use_and_a_named_object_is_unhandled() {
     lever.missing = None;
     assert_eq!(lever.tick(), []);
     assert_eq!(lever.reports.drain(), [ScriptReport::Unhandled("Activate".into())]);
+}
+
+/// The lever's question, as the game poses it.
+fn asked(text: &str) -> GameOp {
+    let asker = Some(Asker::Local(LocalKey::Placement(LEVER)));
+    GameOp::MessageBox { text: text.into(), buttons: vec!["Yes".into(), "No".into()], asker }
+}
+
+/// The game's side of a tick: the questions among `ops` posed and put on screen, as boxes `from`, `from + 1`, ...
+fn show(lever: &mut Lever, ops: Vec<GameOp>, from: u64) -> u64 {
+    let mut next = from;
+    for op in ops {
+        if let GameOp::MessageBox { text, buttons, asker } = op {
+            lever.questions.pose(asker, Question { text, buttons });
+        }
+    }
+    lever.questions.show_due(|_, _| {
+        next += 1;
+        next - 1
+    });
+    next
+}
+
+const ASKS_ONCE: &str = "short asked\nif ( asked == 0 )\nset asked to 1\nMessageBox \"Pull?\" \"Yes\" \"No\"\nendif\nset g_seen to GetButtonPressed";
+
+#[test]
+fn an_answer_reads_once_then_minus_one() {
+    let mut lever = Lever::new(ASKS_ONCE);
+    let ops = lever.tick();
+    assert_eq!(ops, [asked("Pull?"), seen(-1.0)]);
+    assert_eq!(show(&mut lever, ops, 1), 2);
+    assert_eq!(lever.tick(), [seen(-1.0)], "not chosen yet");
+    assert!(lever.questions.answer(1, 1));
+    assert_eq!(lever.tick(), [seen(1.0)]);
+    assert_eq!(lever.tick(), [seen(-1.0)]);
+    assert!(!lever.questions.answer(1, 0), "the box is answered");
+}
+
+/// Also inside the run that asks.
+#[test]
+fn a_new_question_forgets_the_old_answer() {
+    let mut lever = Lever::new("short n\nset n to n + 1\nMessageBox \"Pull %g?\" n \"Yes\" \"No\"\nset g_seen to GetButtonPressed");
+    let ops = lever.tick();
+    show(&mut lever, ops, 1);
+    assert!(lever.questions.answer(1, 0));
+    assert_eq!(lever.tick(), [asked("Pull 2?"), seen(-1.0)]);
+    assert_eq!(lever.questions.answers(), []);
+}
+
+/// Asked again before the click was heard: the same question keeps its answer, another one does not.
+#[test]
+fn a_question_asked_again_keeps_the_answer_of_its_box() {
+    let me = || Some(Asker::Global("dq_clerk".into()));
+    let of = |text: &str| Question { text: text.into(), buttons: vec!["Yes".into(), "No".into()] };
+    for (again, heard) in [("Pay?", true), ("Pay more?", false)] {
+        let mut questions = ScriptQuestions::default();
+        questions.pose(me(), of("Pay?"));
+        questions.show_due(|_, _| 1);
+        questions.pose(me(), of(again));
+        assert_eq!(questions.answer(1, 1), heard, "{again}");
+        assert_eq!(questions.is_due(), !heard, "{again}");
+        assert_eq!(questions.answers().len(), usize::from(heard));
+    }
+}
+
+/// A "yes" could cost something and give nothing (a shrine's offering).
+#[test]
+fn a_script_that_does_not_run_whole_never_hears_a_yes() {
+    let mut lever = Lever::new(&format!("{ASKS_ONCE}\nif ( GetWeaponDrawn == 1 )\nendif"));
+    let ops = lever.tick();
+    show(&mut lever, ops, 1);
+    lever.questions.answer(1, 0);
+    assert_eq!(lever.tick(), [seen(-1.0)]);
+    assert_eq!(lever.questions.answers(), [], "nothing waits for a build that runs it whole");
+    let kept = ScriptReport::AnswerKept { script: "dq_lever".into(), missing: "GetWeaponDrawn".into() };
+    assert_eq!(lever.reports.drain().iter().filter(|r| **r == kept).count(), 1, "said once");
+}
+
+/// A dialogue result asks, a script that shows no buttons itself reads the answer; one that asks for itself does not.
+#[test]
+fn an_answer_to_nobodys_question_goes_to_who_only_listens() {
+    let reads = "MessageBox \"No %g buttons %s.\" 1 \"here\"\nset g_seen to GetButtonPressed";
+    for (body, hears) in [(reads, 1.0), (ASKS_ONCE, -1.0)] {
+        let mut lever = Lever::new(body);
+        lever.tick();
+        lever.questions.pose(None, Question { text: "Pay?".into(), buttons: vec!["Yes".into(), "No".into()] });
+        lever.questions.show_due(|_, _| 9);
+        assert!(lever.questions.answer(9, 1));
+        assert_eq!(lever.tick().last(), Some(&seen(hears)), "{body}");
+        assert_eq!(lever.tick().last(), Some(&seen(-1.0)), "{body}");
+    }
 }

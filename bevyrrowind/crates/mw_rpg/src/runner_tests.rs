@@ -296,7 +296,8 @@ fn ui_session_and_sound_effects() {
             ]),
             ResultEffect::MessageBox {
                 text: "25 drakes".into(),
-                buttons: vec![]
+                buttons: vec![],
+                asker: None,
             },
             ResultEffect::PlaySound(id("item gold up")),
             ResultEffect::SetDisposition {
@@ -395,14 +396,29 @@ fn message_box_formats_as_openmw() {
         [
             ResultEffect::MessageBox {
                 text: "Hi Fargoth, 5.0 gold".into(),
-                buttons: vec!["Yes".into(), "No".into()]
+                buttons: vec!["Yes".into(), "No".into()],
+                asker: None,
             },
             ResultEffect::MessageBox {
                 text: "Go north?".into(),
-                buttons: vec![]
+                buttons: vec![],
+                asker: None,
             },
         ]
     );
+}
+
+/// The box shows and somebody else may hear it ([`crate::questions`]); the result itself is over before anybody can choose.
+#[test]
+fn a_result_script_reads_minus_one() {
+    let mut f = Fixture::new();
+    let effects = f.run("MessageBox \"Pay?\" \"Yes\" \"No\"\nif ( GetButtonPressed == -1 )\nMessageBox \"Not yet.\"\nendif");
+    let says = |text: &str, buttons: &[&str]| ResultEffect::MessageBox {
+        text: text.into(),
+        buttons: buttons.iter().map(|b| (*b).into()).collect(),
+        asker: None,
+    };
+    assert_eq!(effects, [says("Pay?", &["Yes", "No"]), says("Not yet.", &[])]);
 }
 
 /// `GetPCTraveling` reads the world's answer, 0 or 1.

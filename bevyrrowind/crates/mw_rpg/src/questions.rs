@@ -1,0 +1,201 @@
+//! The questions scripts ask with buttons (`MessageBox "Pull it?" "Yes" "No"`) and the answers `GetButtonPressed` reads.
+//!
+//! - **Who asked.** Each asker (a global script, a placed object's or a carried thing's own script) hears only the answers
+//!   to its own questions. A box nobody of these asked (a dialogue result, the console) answers whoever listens: a script
+//!   that reads `GetButtonPressed` but never shows a box with buttons itself ([`listens`]).
+//! - **Once.** An answer is read once, the index of the button; every other read is -1: nothing asked, not answered yet, or
+//!   read already. A new question of the same asker drops an answer nobody read (`OpenMW` `apps/openmw/mwgui/messagebox.cpp`
+//!   `createInteractiveMessageBox`, `readPressedButton` @ 4e718b50).
+//! - **One box per asker.** The same question asked again keeps the box that is up, or the answer it just got; another one
+//!   replaces it. So a script that asks in every tick has one box, and boxes are never more than askers.
+//! - **An asker that stops** leaves its box up (a script that says "OK" and stops itself is normal), and nobody hears it.
+//!
+//! **Different on purpose:** `OpenMW` has one box and one answer for the whole game: a second question closes the first
+//! unanswered, and any script reads the answer of any other's box.
+//!
+//! The order of things: a run asks ([`ScriptQuestions::asks`], through [`crate::ScriptHost::with_questions`]), the applied
+//! op brings the finished text ([`ScriptQuestions::pose`]), the screen puts up what is due ([`ScriptQuestions::show_due`]) and
+//! reports the choice ([`ScriptQuestions::answer`]). Boxes are known here by the number the screen gave them.
+
+use mw_script::ast::{Arg, Script};
+use mw_script::functions::FunctionTable;
+use mw_script::LocalKey;
+use mw_ui::message::{MessageArg, message_box_from_args};
+use serde::{Deserialize, Serialize};
+
+/// The script a question came from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Asker {
+    /// A global script, by its lower-cased id.
+    Global(String),
+    /// The script of a placed object or of a stack somebody carries.
+    Local(LocalKey),
+}
+
+/// What a box says: the text, its names filled in (key names are the screen's), and the buttons.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Question {
+    pub text: String,
+    pub buttons: Vec<String>,
+}
+
+/// A question nobody answered yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenQuestion {
+    /// `None`: a dialogue result's or the console's.
+    pub asker: Option<Asker>,
+    pub question: Question,
+    /// The box it is on; `None`: not on screen yet.
+    shown: Option<u64>,
+    /// Its asker still runs.
+    pub heard: bool,
+}
+
+/// Every question open and every answer unread (module docs): all there is to know about them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScriptQuestions {
+    /// In the order they were asked. Of one asker at most two: the box that is up and the question to replace it.
+    open: Vec<OpenQuestion>,
+    /// At most one per asker.
+    answers: Vec<(Option<Asker>, i32)>,
+}
+
+impl ScriptQuestions {
+    /// `asker` asks something new, whose text [`Self::pose`] brings: the answer it did not read is gone at once.
+    pub(crate) fn asks(&mut self, asker: Option<&Asker>) {
+        self.answers.retain(|(of, _)| of.as_ref() != asker);
+    }
+
+    /// `asker`'s question, to be shown.
+    pub fn pose(&mut self, asker: Option<Asker>, question: Question) {
+        self.asks(asker.as_ref());
+        let waiting = self.open.iter_mut().find(|o| o.shown.is_none() && asker.is_some() && o.asker == asker);
+        if let Some(waiting) = waiting {
+            waiting.question = question;
+            waiting.heard = true;
+        } else {
+            self.open.push(OpenQuestion { asker, question, shown: None, heard: true });
+        }
+    }
+
+    /// Is there anything for [`Self::show_due`]?
+    pub fn is_due(&self) -> bool {
+        self.open.iter().any(|o| o.shown.is_none())
+    }
+
+    /// Puts the waiting questions on screen: `show` gets the box to take down (the same asker's earlier question), if
+    /// there is one, and the question, and returns the new box's number. Not called for a question whose box is up.
+    pub fn show_due(&mut self, mut show: impl FnMut(Option<u64>, &Question) -> u64) {
+        let mut i = 0;
+        while i < self.open.len() {
+            let waiting = &self.open[i];
+            if waiting.shown.is_some() {
+                i += 1;
+                continue;
+            }
+            let up = self.open.iter().position(|o| o.shown.is_some() && o.asker.is_some() && o.asker == waiting.asker);
+            // The box that is up was asked before: `up < i`.
+            if let Some(up) = up {
+                if self.open[up].question == waiting.question {
+                    self.open[up].heard = waiting.heard;
+                    self.open.remove(i);
+                    continue;
+                }
+                let old = self.open.remove(up).shown;
+                i -= 1;
+                self.open[i].shown = Some(show(old, &self.open[i].question));
+            } else {
+                self.open[i].shown = Some(show(None, &waiting.question));
+            }
+            i += 1;
+        }
+    }
+
+    /// Button `index` was chosen on the box `shown`; `true`: somebody may read it. A box that was replaced, or whose asker
+    /// stopped, answers nobody.
+    pub fn answer(&mut self, shown: u64, index: usize) -> bool {
+        let Some(at) = self.open.iter().position(|o| o.shown == Some(shown)) else { return false };
+        let mut of = self.open.remove(at);
+        // Asked again since: the same question has its answer, another one replaces it.
+        let again = self.open.iter().position(|o| o.shown.is_none() && o.asker.is_some() && o.asker == of.asker);
+        if let Some(again) = again {
+            if self.open[again].question != of.question {
+                return false;
+            }
+            of.heard = self.open.remove(again).heard;
+        }
+        if of.heard {
+            self.asks(of.asker.as_ref());
+            self.answers.push((of.asker, i32::try_from(index).unwrap_or(i32::MAX)));
+        }
+        of.heard
+    }
+
+    /// `GetButtonPressed`: `asker`'s answer, once.
+    pub(crate) fn take(&mut self, asker: Option<&Asker>) -> Option<i32> {
+        let at = self.answers.iter().position(|(of, _)| of.as_ref() == asker)?;
+        Some(self.answers.remove(at).1)
+    }
+
+    /// Forgets what the askers `runs` does not hold for wait for; their boxes stay up.
+    pub fn retain(&mut self, mut runs: impl FnMut(&Asker) -> bool) {
+        self.answers.retain(|(of, _)| of.as_ref().is_none_or(&mut runs));
+        for open in &mut self.open {
+            open.heard = open.heard && open.asker.as_ref().is_none_or(&mut runs);
+        }
+    }
+
+    /// Nothing asked, nothing answered (a load, a new game). The boxes are the screen's to drop.
+    pub fn clear(&mut self) {
+        self.open.clear();
+        self.answers.clear();
+    }
+
+    /// Every question without an answer, in the order they were asked.
+    pub fn open(&self) -> &[OpenQuestion] {
+        &self.open
+    }
+
+    /// Every answer nobody read yet.
+    pub fn answers(&self) -> &[(Option<Asker>, i32)] {
+        &self.answers
+    }
+}
+
+/// How a script reads answers ([`crate::ScriptHost::with_questions`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AnswerRule<'a> {
+    /// The call of it that does not run yet ([`mw_script::first_unbound`]): it could take the price of a "yes" and give
+    /// nothing for it, so it reads -1 whatever is chosen.
+    pub barred: Option<&'a str>,
+    /// It reads the answers to nobody's questions ([`listens`]).
+    pub listens: bool,
+}
+
+/// Does `script` read `GetButtonPressed` without ever showing a box with buttons? Then somebody else asks for it, and it reads
+/// the last answer to a question that no script asked (module docs).
+pub fn listens(script: &Script, table: &FunctionTable) -> bool {
+    let (mut reads, mut asks) = (false, false);
+    script.walk_calls(&mut |call| match table.function(call.function).name.as_str() {
+        "GetButtonPressed" => reads = true,
+        "MessageBox" => asks = asks || has_buttons(&call.args),
+        _ => {}
+    });
+    reads && !asks
+}
+
+/// Whether a `MessageBox` with these arguments has buttons, whatever its numbers are.
+fn has_buttons(args: &[Arg]) -> bool {
+    let Some(Arg::Str(format) | Arg::Word(format)) = args.first() else { return false };
+    let values: Vec<_> = args[1..]
+        .iter()
+        .filter_map(|arg| match arg {
+            Arg::Expr(_) => Some(MessageArg::Num(0.0)),
+            Arg::Str(s) => Some(MessageArg::Str(s.clone())),
+            Arg::Word(s) => Some(MessageArg::Word(s.clone())),
+            Arg::Id(id) => Some(MessageArg::Word(id.text.clone())),
+            Arg::Axis(_) | Arg::Missing => None,
+        })
+        .collect();
+    message_box_from_args(format, &values).is_modal()
+}

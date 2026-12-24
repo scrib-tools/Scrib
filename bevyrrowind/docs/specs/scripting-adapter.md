@@ -324,7 +324,7 @@ schedules them. Reference OpenMW `apps/openmw/mwscript/globalscripts.cpp`, `mwwo
   A script outside `ACTI` with a call that does not run yet keeps the default (it could stop before its `Activate`).
   `mw_rpg::ActivationFlags`, `mw_rpg_bevy/src/dialogue/script_uses.rs`. Open: `ref->Activate`, uses by NPCs.
 - **Message boxes** (DQ-8): a `MessageBox` with buttons opens a modal; the pending choice lives with the
-  instance, so `GetButtonPressed` reads −1 until chosen, then the index once, and survives a save.
+  instance, so `GetButtonPressed` reads −1 until chosen, then the index once, and survives a save (saving: not built).
 - **Saves.** Global instances (id, running, target, locals), GLOB values, pending choices, and inventory instances
   go in the script save section; local placement instances store their locals in the placement overlay's
   per-placement state (blob `mw.script`), so they survive cell unloads and saves. Locals are saved **by name and
@@ -445,7 +445,7 @@ Today, by family:
 | Positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
 | `AddItem`/`RemoveItem`/`GetItemCount` | live in results, console and scripts; a levelled list gives what it rolls, a gold pile is coins (`dialogue/script_items.rs`) | an unknown id is added as named (OpenMW reports it) |
-| `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |
+| `MessageBox` | with buttons a modal; `GetButtonPressed` bound, each script hears its own box (`mw_rpg/src/questions.rs`); a question open during a save is not saved yet | DQ-8 |
 | `Choice`, `Goodbye`, `ModDisposition`/`SetDisposition` | live in results | outside results, `GetDisposition`: DQ-9 |
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |
 | `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | played by `mw_audio_bevy::script_sound` (`audio.script.enabled`, off), `SayDone` waits for the line (`dialogue/script_lines.rs`; 1 when none plays); `PlaySound3D*`, `StopSound` |

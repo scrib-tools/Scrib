@@ -41,7 +41,10 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_time::Time;
 use mw_script::InstanceHost as _;
-use mw_rpg::{ActivationFlags, GameView, NoSheets, ResultEffect, ScriptHost, ScriptReports, Target, UseRule, UseVerb, WorldEnv};
+use mw_rpg::{
+    ActivationFlags, AnswerRule, Asker, GameView, NoSheets, Question, ResultEffect, ScriptHost, ScriptQuestions, ScriptReports, Target,
+    UseRule, UseVerb, WorldEnv,
+};
 use mw_script::ast::VarType;
 use mw_script::{
     FunctionTable, GlobalInstances, GlobalsSnapshot, Interpreter, LoadReport, LocalInstances, LocalKey, LocalsSnapshot,
@@ -267,6 +270,10 @@ pub struct GlobalScripts {
     moved: HashMap<u128, (RegionCell, [f64; 3])>,
     /// The uses the placements' scripts answer ([`super::script_uses`]); not saved.
     uses: ActivationFlags,
+    /// What the scripts asked the player and the answers they have not read ([`super::questions`]); not saved.
+    pub(super) questions: ScriptQuestions,
+    /// Scripts that read answers but never ask with buttons ([`mw_rpg::questions::listens`]).
+    listeners: HashSet<String>,
     /// `mw.script.rest`: scripts whose reads did not change are skipped ([`mw_rpg::ScriptHost::with_rest`]).
     rest: bool,
     /// Moves whenever something a resting script read may have changed; not saved.
@@ -305,6 +312,7 @@ impl GlobalScripts {
         let mut declared = HashMap::new();
         let mut missing = HashMap::new();
         let mut named = HashSet::new();
+        let mut listeners = HashSet::new();
         {
             let view = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &NoSheets };
             let env = WorldEnv(&view);
@@ -318,6 +326,9 @@ impl GlobalScripts {
                 }
                 if let Some(script) = set.get(key.as_str()) {
                     names_in(script, &mut named);
+                    if mw_rpg::questions::listens(script, table) {
+                        listeners.insert(key.as_str().to_lowercase());
+                    }
                 }
                 declared.insert(key.as_str().to_lowercase(), locals.unwrap_or_default());
             }
@@ -348,6 +359,8 @@ impl GlobalScripts {
             moved: HashMap::new(),
             player: None,
             uses: ActivationFlags::default(),
+            questions: ScriptQuestions::default(),
+            listeners,
             rest: mw_script::REST.default_value(),
             version: 0,
             undisturbed: false,
@@ -368,6 +381,7 @@ impl GlobalScripts {
         self.instances = start_list(&self.set, rpg);
         self.locals.clear();
         self.uses.clear();
+        self.forget_questions(rpg);
         rpg.script_uses = ScriptUses::default();
         self.load_reports.clear();
         self.local_load_reports.clear();
@@ -428,6 +442,7 @@ impl GlobalScripts {
         self.local_load_reports = local_reports;
         self.last_centre = None;
         self.uses.clear();
+        self.forget_questions(rpg);
         rpg.script_uses = ScriptUses::default();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
@@ -476,6 +491,18 @@ impl GlobalScripts {
         let answers = self.uses.press(placement, verb);
         self.version += u64::from(answers);
         answers
+    }
+
+    /// Every question is the old game's; the boxes go with the load ([`sf_ui_bevy::MessageBoxes::clear`]).
+    fn forget_questions(&mut self, rpg: &mut Rpg) {
+        self.questions.clear();
+        rpg.events.retain(|e| !matches!(e, ResultEffect::MessageBox { buttons, .. } if !buttons.is_empty()));
+    }
+
+    /// Button `index` was chosen on the box `shown`: its asker, asleep or not, reads it in the next tick.
+    pub(super) fn answer(&mut self, shown: u64, index: usize) {
+        let heard = self.questions.answer(shown, index);
+        self.version += u64::from(heard);
     }
 
     /// Nobody but [`Self::tick`] changed the [`Rpg`] since the last one: for the next tick only, scripts may rest over it.
@@ -574,8 +601,12 @@ impl GlobalScripts {
                 let blocked = missing.get(script).filter(|_| class != UseClass::Activator).map(String::as_str);
                 UseRule { blocked, always: class == UseClass::Holder }
             };
-            let mut host =
-                ScriptHost::new(game, &mut self.reports).with_ref_bases(&bases).with_uses(&mut self.uses, &rule);
+            let listeners = &self.listeners;
+            let answers = |script: &str| AnswerRule { barred: missing.get(script).map(String::as_str), listens: listeners.contains(script) };
+            let mut host = ScriptHost::new(game, &mut self.reports)
+                .with_ref_bases(&bases)
+                .with_uses(&mut self.uses, &rule)
+                .with_questions(&mut self.questions, &answers);
             if self.rest {
                 host = host.with_rest(self.version);
             }
@@ -597,9 +628,24 @@ impl GlobalScripts {
             self.last_ops = format!("{ops:?}");
         }
         for op in ops {
+            // A script's own question waits for the screen here, beside its answer, not among the events.
+            let op = match op {
+                ResultEffect::MessageBox { text, buttons, asker: Some(asker) } => {
+                    let text = rpg.text_for(ctx.player, &text, sheets);
+                    self.questions.pose(Some(asker), Question { text, buttons });
+                    continue;
+                }
+                op => op,
+            };
             // Journal and topic events reach the journal screen on its next change check.
             let _ = rpg.apply(None, &ctx, op, sheets);
         }
+        let (globals, locals) = (&self.instances, &self.locals);
+        self.questions.retain(|asker| match asker {
+            Asker::Global(id) => globals.is_running(id),
+            // Out of the region it waits, a failed one does not.
+            Asker::Local(key) => locals.instances.get(*key).map_or_else(|| locals.has(*key), |i| !i.paused),
+        });
         self.take_writes(rpg);
         self.publish(rpg, false);
         self.log_reports();
