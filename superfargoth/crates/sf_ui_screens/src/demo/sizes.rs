@@ -13,7 +13,7 @@ use bevy_ui::UiScale;
 use bevy_ui::prelude::*;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
-use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
+use sf_rpg::replies::{REPLY_IGNORE, ReplyEnd, ReplyOffer, ReplyOption, ReplyResolved};
 use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceEventKind, ServiceKind, SessionId, Side, TradeConfig, TradeLine};
 use sf_rpg::{Attrs, Deadline, RecordId};
@@ -282,6 +282,8 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
     SizeCase { name: "hud", open: hud },
+    SizeCase { name: "quick replies", open: quick_replies },
+    SizeCase { name: "quick replies picked", open: quick_replies_picked },
     SizeCase { name: "hud edit", open: hud_edit },
 ];
 
@@ -1059,6 +1061,41 @@ fn message_box(w: &mut World, long: bool) -> Entity {
     w.spawn_empty().id()
 }
 
+/// An open offer of three quick replies, the last one too far off to be heard.
+fn reply_panel(w: &mut World, long: bool) {
+    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: value == 2 };
+    let offer = ReplyOffer {
+        id: 9,
+        speaker: ActorKey(7),
+        player: PlayerId::HOST,
+        set: id("guard"),
+        urgency: BarkUrgency::Greet,
+        options: [slot(0, "pass"), slot(1, "retort"), slot(2, "talk")].into_iter().collect(),
+        deadline: Deadline { at_tick: DialogueTick(150), default: REPLY_IGNORE },
+        opened: DialogueTick(100),
+    };
+    let panel = ReplyPanel::new(&offer, &|l: &LineRef| Some(name(long, l.response.as_str().len() % 3, "Just passing through.")), &|action: &str| action.trim_start_matches("reply_").to_owned(), 60.0);
+    w.insert_resource(ReplyPanelView { panel: Some(panel), now: DialogueTick(100), context: "quick_replies".into() });
+}
+
+/// The HUD with nothing but somebody's words and the answers to them.
+fn quick_replies(w: &mut World, long: bool) -> Entity {
+    reply_panel(w, long);
+    let mut toasts = w.resource_mut::<Toasts>();
+    toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
+    toasts.push(pick(long, "Halt. What brings you here?", &description()));
+    open(w, "hud", HudScreen)
+}
+
+/// The same with the second answer chosen, kept long enough to be drawn.
+fn quick_replies_picked(w: &mut World, long: bool) -> Entity {
+    let root = quick_replies(w, long);
+    if let Some(panel) = w.resource_mut::<ReplyPanelView>().panel.as_mut() {
+        panel.resolved(&ReplyResolved { player: PlayerId::HOST, speaker: ActorKey(7), set: id("guard"), end: ReplyEnd::Picked(id("retort")), rule: None, tick: DialogueTick(120) });
+    }
+    root
+}
+
 /// Everything the HUD can show at once: bars, a prompt with rows, a mark, the followed quest, quick replies and a message.
 fn hud(w: &mut World, long: bool) -> Entity {
     let mut db = RecordDb::new();
@@ -1079,19 +1116,7 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
     }
     w.insert_resource(view);
-    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: false };
-    let offer = ReplyOffer {
-        id: 9,
-        speaker: ActorKey(7),
-        player: PlayerId::HOST,
-        set: id("guard"),
-        urgency: BarkUrgency::Greet,
-        options: [slot(0, "pass"), slot(1, "retort"), slot(2, "talk")].into_iter().collect(),
-        deadline: Deadline { at_tick: DialogueTick(150), default: REPLY_IGNORE },
-        opened: DialogueTick(100),
-    };
-    let panel = ReplyPanel::new(&offer, &|l: &LineRef| Some(name(long, l.response.as_str().len() % 3, "Just passing through.")), &|_: &str| "1".to_owned(), 0.1);
-    w.insert_resource(ReplyPanelView { panel: Some(panel), now: DialogueTick(100), context: "quick_replies".into() });
+    reply_panel(w, long);
     let mut toasts = w.resource_mut::<Toasts>();
     toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
     toasts.push(pick(long, "The bell rings", &description()));
