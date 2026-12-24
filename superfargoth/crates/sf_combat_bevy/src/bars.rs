@@ -100,7 +100,7 @@ impl Plugin for EnemyBarsPlugin {
         app.init_resource::<EnemyBars>()
             .init_resource::<CombatHudSettings>()
             .init_resource::<EnemyBarsTuning>()
-            .add_systems(PostUpdate, update_enemy_bars);
+            .add_systems(PostUpdate, update_enemy_bars.run_if(crate::rest::bars_awake));
         crate::bar_nodes::add(app);
     }
 }

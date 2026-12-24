@@ -62,12 +62,14 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_scatter_bevy", sf_scatter_bevy::tunables::TUNABLES),
     ("sf_scenekit", sf_scenekit_bevy::sf_scenekit::TUNABLES),
     ("sf_terrain_bevy", sf_terrain_bevy::TUNABLES),
+    ("sf_bake", sf_bake::TUNABLES),
     ("sf_shore", sf_shore::TUNABLES),
     ("sf_terrain::ground_shapes", sf_terrain_bevy::GROUND_SHAPE_TUNABLES),
     ("sf_surface_bevy", sf_surface_bevy::TUNABLES),
     ("sf_picture_bevy", sf_picture_bevy::TUNABLES),
     ("sf_stage_bevy", sf_stage_bevy::TUNABLES),
     ("sf_groundcover", sf_groundcover::tunables::TUNABLES),
+    ("sf_groundcover::statics", sf_groundcover::tunables::STATICS_TUNABLES),
     ("sf_groundcover_bevy", sf_groundcover_bevy::tunables::TUNABLES),
     ("sf_atmos_bevy", sf_atmos_bevy::TUNABLES),
     ("sf_weather_bevy", sf_weather_bevy::TUNABLES),
@@ -79,6 +81,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky::sun_gate", sf_sky_bevy::sf_sky::sun_gate::TUNABLES),
     ("sf_sky::sun_step", sf_sky_bevy::sf_sky::sun_step::TUNABLES),
     ("sf_sky::cascade_hold", sf_sky_bevy::sf_sky::cascade_hold::TUNABLES),
+    ("sf_sky_bevy::moon", sf_sky_bevy::MOON_TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
@@ -117,10 +120,13 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::errand", sf_ai_bevy::errand::TUNABLES),
     ("sf_ai_bevy::follow", sf_ai_bevy::follow::TUNABLES),
     ("sf_ai_bevy::schedule", sf_ai_bevy::schedule::SCHEDULE_TUNABLES),
+    ("sf_ai_bevy::logical", sf_ai_bevy::PROMOTE_TUNABLES),
     ("sf_ai_bevy::ambient", sf_ai_bevy::AMBIENT_TUNABLES),
     ("sf_crime_bevy", sf_crime_bevy::TUNABLES),
     ("sf_save_bevy", sf_save_bevy::TUNABLES),
     ("sf_death_bevy", sf_death_bevy::TUNABLES),
+    ("mw_walkers_bevy::ambient", mw_walkers_bevy::ambient::SHELTER_TUNABLES),
+    ("mw_walkers_bevy::in_view", mw_walkers_bevy::in_view::TUNABLES),
     ("mw_walkers_bevy::door_openers", mw_walkers_bevy::door_openers::SCHEDULE_TUNABLES),
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::challenge", sf_crime_bevy::CHALLENGE_TUNABLES),
@@ -150,6 +156,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_nav_bevy::corridor", mw_walkers_bevy::nav::CORRIDOR_TUNABLES),
     ("sf_nav_bevy::link_view", mw_walkers_bevy::nav::LINK_VIEW_TUNABLES),
     ("sf_nav_bake::links", mw_walkers_bevy::nav::LINK_BAKE_TUNABLES),
+    ("mw_ai::nav", mw_walkers_bevy::nav::DOOR_APPROACH_TUNABLES),
     ("sf_nav_bake::routes", mw_walkers_bevy::nav::ROUTE_BAKE_TUNABLES),
     ("sf_texture::stream", sf_texture::stream::TUNABLES),
     ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
@@ -169,13 +176,14 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::cast::bolts", mw_rpg_bevy::cast::bolts::TUNABLES),
     ("mw_rpg_bevy::cast::bolt_look", mw_rpg_bevy::cast::bolt_look::TUNABLES),
     ("sf_rpg::level_up", mw_rpg_bevy::level_up::TUNABLES),
-    ("sf_held_page_bevy", mw_player_bevy::held_page::TUNABLES),
     ("mw_player_bevy::dummy", mw_player_bevy::dummy::TUNABLES),
+    ("sf_held_page_bevy", mw_player_bevy::held_page::TUNABLES),
     ("mw_player_bevy::sneak_use", mw_player_bevy::sneak_use::TUNABLES),
     ("sf_ui::legend", mw_rpg_bevy::feel::LEGEND_TUNABLES),
     ("mw_player_bevy::ladder_climb", mw_player_bevy::ladder_climb::TUNABLES),
     ("sf_ui::backdrop", mw_rpg_bevy::player_options::BACKDROP_TUNABLES),
     ("sf_ui::hud_layout", mw_player_bevy::hud::HUD_TUNABLES),
+    ("sf_ui_screens::stealth_eye", mw_player_bevy::hud::STEALTH_EYE_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
     ("sf_ui::sizes", mw_rpg_bevy::player_options::SIZE_TUNABLES),
     ("sf_ui::theme", mw_rpg_bevy::player_options::THEME_TUNABLES),
@@ -448,6 +456,15 @@ mod tests {
         assert!(run_overrides(&[], &[bad], false, None).is_err());
     }
 
+    /// `bevyrrowind bake --set bake.chains_at_once=1`: one chain after another.
+    #[test]
+    fn a_bake_takes_how_many_chains_run_at_once() {
+        let store = |args: &[String]| store_with(&run_overrides(args, &[], true, None).unwrap());
+        let at_once = |args: &[String]| store(args).map(|s| s.read(s.id_of(&sf_bake::CHAINS_AT_ONCE).unwrap()));
+        assert_eq!(at_once(&[]), Ok(sf_bake::CHAINS_AT_ONCE.default_value()));
+        assert_eq!(at_once(&["bake.chains_at_once=1".into()]), Ok(1));
+    }
+
     /// `bevyrrowind bake --set` reaches the link bake, and a misspelt name stops it.
     #[test]
     fn a_bake_reads_its_sets_from_the_catalog() {
@@ -501,7 +518,11 @@ mod tests {
                 assert!(store.id(&name).is_some(), "{name} is not in CATALOG");
             }
         }
-        for name in ["ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s"] {
+        // One of each list a run of 2026-12-23 reported missing.
+        for name in [
+            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "mw.ai.view.max_m",
+            "mw.nav.door_approach_m", "groundcover.statics.reach_m", "sky.lightning.flash_max", "sky.moon.sky_scatter",
+        ] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");
         }
     }

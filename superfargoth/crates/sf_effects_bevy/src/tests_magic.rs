@@ -28,7 +28,7 @@ fn trigger(on: When, then: &str, to: Toward) -> Vec<Trigger> {
 }
 
 /// The hero knows a held spell, a wind-up, a ward that answers blows and an echo that never ends by itself.
-fn app() -> App {
+pub(crate) fn app() -> App {
     let hurt = Archetype::Pool { pool: StatTarget::Fixed("health".into()), mode: PoolMode::Hurt };
     let mut quiet = EffectDef::new("quiet", Archetype::Mark);
     quiet.grants.push(Tag::new(sf_effects::SILENCED));
@@ -87,7 +87,7 @@ fn look(mut steps: MessageReader<CastStepMessage>, mut events: MessageReader<Eff
     }));
 }
 
-fn send(app: &mut App, input: CastInput, target: Option<ActorRef>) {
+pub(crate) fn send(app: &mut App, input: CastInput, target: Option<ActorRef>) {
     app.world_mut().write_message(CastCommand { caster: HERO, input, target });
 }
 

@@ -31,10 +31,10 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use mw_script::ast::{Call, Ident, Target as AstTarget, VarRef};
+use mw_script::ast::{Axis, Call, Ident, Target as AstTarget, VarRef};
 use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, MessageArg, ScriptOp};
-use mw_script::{AiCall, InstanceHost, LocalKey, StatCall, WorldRead};
+use mw_script::{AiCall, InstanceHost, LocalKey, MoveCall, PlaceRead, StatCall, WorldRead};
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
 
@@ -476,6 +476,18 @@ impl Host for ScriptHost<'_> {
     /// No self: nothing is hidden.
     fn disabled(&mut self, target: &AstTarget) -> Option<bool> {
         Some(self.hides(target, "GetDisabled").is_some_and(|t| self.run.disabled(&t)))
+    }
+
+    /// No self: nothing moves. What scripts do not move is unhandled.
+    fn move_object(&mut self, target: &AstTarget, call: MoveCall) -> Option<()> {
+        let Some(t) = self.bind(target, call.name()) else { return Some(()) };
+        self.run.move_object(&t, call)
+    }
+
+    /// No self: 0.
+    fn placed(&mut self, target: &AstTarget, read: PlaceRead, axis: Axis) -> Option<f64> {
+        let Some(t) = self.bind(target, read.name()) else { return Some(0.0) };
+        self.run.placed(&t, read, axis)
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {

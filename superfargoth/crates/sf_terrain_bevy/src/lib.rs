@@ -95,10 +95,7 @@ pub use sf_terrain;
 /// from ~25% of the pixel at 0.5 to ~7% at albedo 0.15 (12% at 0.08); RO-16 measurement test.
 pub const DEFAULT_REFLECTANCE: f32 = 0.3;
 
-/// Default memory budget of the terrain layer arrays, bytes: 1 GiB, an eighth of the 8 GB frame
-/// target GPU (terrain.md "Layer arrays"). A world with many layers keeps a smaller level 0
-/// rather than all of them at full size (until per-layer residency, textures.md S3).
-pub const DEFAULT_LAYER_BUDGET: usize = 1 << 30;
+pub use sf_terrain::DEFAULT_LAYER_BUDGET;
 
 /// Tunables. Defaults follow terrain.md and the streaming budgets.
 #[derive(Resource, Clone, Debug)]
@@ -602,6 +599,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_TWIN_COARSE_LEVEL,
     &TERRAIN_TWIN_LOADS,
     &TERRAIN_LAYER_ANISOTROPY,
+    // Read by the bake (`LayerCap::at_least`).
+    &sf_terrain::LAYERS_BAKE_FLOOR_PX,
     &TERRAIN_DETAIL_ENABLED,
     &TERRAIN_DETAIL_DISPLACEMENT_M,
     &TERRAIN_DETAIL_TRIANGLE_PX,
@@ -781,7 +780,7 @@ impl Default for TerrainSettings {
             splat_range: 1000.0,
             blend_depth: 0.2,
             layer_array_size: None,
-            layer_cap: LayerCap { max_edge: None, budget: Some(DEFAULT_LAYER_BUDGET) },
+            layer_cap: LayerCap::preset(None),
             reflectance: DEFAULT_REFLECTANCE,
             raise_m: 0.0,
             raise_repose_deg: TERRAIN_RAISE_REPOSE_DEG.default_value(),
@@ -1315,6 +1314,15 @@ fn layer_arrays_line(a: &sf_terrain::LayerArrays) -> String {
     format!("terrain layers: {} x {}², {mib:.1} MiB ({} levels)", a.table.layers.len(), a.size, a.mips)
 }
 
+/// What to say when the bake made the arrays `a` smaller than a load of the largest it can make would keep under `cap`: the
+/// texture preset was raised after it. `None` when a new bake would change nothing.
+fn unbaked_layers_line(a: &sf_terrain::LayerArrays, cap: &LayerCap) -> Option<String> {
+    let wanted = cap.edge(&a.table, sf_terrain::LAYER_ARRAY_MAX_EDGE);
+    (wanted > a.size).then(|| {
+        format!("terrain layers: baked at {0}², this texture preset takes {wanted}²; a bake with this preset makes the ground sharper", a.size)
+    })
+}
+
 /// A layer texture array with its mip chain (bake layout: layer-major).
 fn layer_array(size: u32, mips: u32, layers: usize, format: TextureFormat, data: Vec<u8>, anisotropy: u32) -> Image {
     let extent =
@@ -1391,6 +1399,10 @@ fn setup_terrain(
     let (table, [albedo, normal, ao_roughness]) = match tiles.layers_capped(settings.layer_array_size, &settings.layer_cap) {
         Some(Ok(a)) if bc => {
             log::info!("{}", layer_arrays_line(&a));
+            // Arrays asked for by size are what was asked for.
+            if let Some(line) = unbaked_layers_line(&a, &settings.layer_cap).filter(|_| settings.layer_array_size.is_none()) {
+                log::info!("{line}");
+            }
             let images = layer_images(a.size, a.mips, a.table.layers.len(), [a.albedo_height, a.normal, a.ao_roughness], settings.layer_anisotropy);
             (a.table, images)
         }
@@ -2411,6 +2423,25 @@ mod tests {
             ao_roughness: vec![0; 1 << 20],
         };
         assert_eq!(layer_arrays_line(&arrays), "terrain layers: 0 x 1024², 3.0 MiB (11 levels)");
+    }
+
+    /// A load that would keep more than the bake made says so once a new bake would help, and only then.
+    #[test]
+    fn a_preset_above_the_bakes_says_that_a_bake_sharpens_the_ground() {
+        let arrays = |layers: usize, source_edge: u32, size: u32| {
+            let mut table = default_layer_table([128, 128, 128, 255], 0.0);
+            table.layers[0].source_edge = source_edge;
+            table.layers = vec![table.layers[0].clone(); layers];
+            sf_terrain::LayerArrays { table, size, mips: size.trailing_zeros() + 1, albedo_height: Vec::new(), normal: Vec::new(), ao_roughness: Vec::new() }
+        };
+        let line = |a, preset| unbaked_layers_line(&a, &LayerCap::preset(preset));
+        for preset in [Some(2048), None] {
+            let said = line(arrays(8, 2048, 1024), preset).expect("fewer texels than the preset takes");
+            assert!(said.contains("baked at 1024²") && said.contains("takes 2048²"), "{said}");
+            assert_eq!(line(arrays(142, 2048, 1024), preset), None, "the budget leaves no more");
+            assert_eq!(line(arrays(8, 256, 256), preset), None, "the sources hold no more");
+        }
+        assert_eq!(line(arrays(8, 2048, 1024), Some(512)), None, "a lower preset");
     }
 
     /// W6b/SW-5c: the raised cover grows the bounds of the levels it displaces (LOD <=

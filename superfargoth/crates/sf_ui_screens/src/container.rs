@@ -566,7 +566,8 @@ pub(crate) fn sync_container(
                 held,
             );
             if is_active {
-                focus_cell = cell;
+                // A focused cell that is clipped away is not there for Confirm either.
+                focus_cell = cell.filter(|_| frame.focus.is_some_and(|(index, _)| screen.grids[i].shows(index)));
             }
         }
 
@@ -727,7 +728,10 @@ pub(crate) fn container_input(
                     None
                 }
                 UiAction::Context1 if screen.count.is_none() => {
-                    focused.and_then(|stack| screen.ask_count(side, stack))
+                    // As Confirm: nothing for a stack that is scrolled out of view.
+                    let index = screen.view_mut(side).settle_focus();
+                    let shown = index.is_some_and(|index| screen.grids[side.index()].shows(index));
+                    focused.filter(|_| shown).and_then(|stack| screen.ask_count(side, stack))
                 }
                 UiAction::Context2 if screen.count.is_none() => screen.take_all(),
                 UiAction::Back => {

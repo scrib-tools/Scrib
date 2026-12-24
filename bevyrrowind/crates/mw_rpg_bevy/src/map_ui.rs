@@ -43,7 +43,7 @@ use sf_model_bevy::baked_path;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::PlayerId;
 use sf_tunables_bevy::TunableSystems;
-use sf_ui::{Layer, UiRegistry};
+use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{LoadingScreen, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapTiles, ScreenSystems};
 use sf_world_bevy::{FadeTransition, PlayerPlace};
@@ -62,13 +62,6 @@ const PIN_ICON: &str = "map.pin";
 
 /// Whose map it is. TODO(net): the player at this machine.
 const ME: PlayerId = PlayerId::HOST;
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "map"
-value = { layer = "Menu", implementation = { Template = "map" } }
-"#;
 
 /// The map of the outside world, as it was baked.
 #[derive(Resource, Clone, Debug)]
@@ -148,9 +141,7 @@ pub fn add(app: &mut App, data: Option<MapData>) {
     if let Some(mut data) = data {
         app.insert_resource(std::mem::take(&mut data.places)).insert_resource(data);
     }
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>);
     // Once, before anything of the first `Update` (a load) needs the book.
     app.add_systems(PreUpdate, index_places.after(TunableSystems::Bind).run_if(resource_exists::<MapPlaces>));
@@ -169,15 +160,6 @@ pub fn add(app: &mut App, data: Option<MapData>) {
         )
             .chain(),
     );
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("map screen");
-    assert!(outcome.errors.is_empty(), "map screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// The places and the settled tunables (a fog cell's size, the default discovery radius) → the [`MapBookRes`].

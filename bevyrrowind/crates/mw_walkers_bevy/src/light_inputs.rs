@@ -376,10 +376,23 @@ pub fn interior_sky(ambient: Option<[f32; 3]>, settings: &LightInputSettings) ->
 
 // --- The system -------------------------------------------------------------------------------
 
+/// The placed lights in [`AiLightInputs::sources`]: its first `len`, of `worldspace`. The carried ones follow.
+#[derive(Default)]
+pub(crate) struct PlacedPrefix {
+    worldspace: Option<WorldspaceId>,
+    len: usize,
+}
+
+/// Times [`write_light_inputs`] went over every placed light since the start.
+#[derive(Resource, Default)]
+pub(crate) struct PlacedLightsRead(pub(crate) u64);
+
 /// Writes [`AiLightInputs`] from the active worldspace, the sky state, the R0 lights and the
-/// characters' carried lights (module docs).
+/// characters' carried lights (module docs). The placed ones stay from tick to tick, in the order of [`PlacedLights`]
+/// (of two sources that light a target alike the earlier one gets the ray); they are gathered again when one enters or
+/// leaves R0, a setting or the active worldspace changed, or somebody else wrote the inputs.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
-pub fn write_light_inputs(
+pub(crate) fn write_light_inputs(
     settings: Res<LightInputSettings>,
     records: Res<LightRecords>,
     placed: Res<PlacedLights>,
@@ -387,11 +400,12 @@ pub fn write_light_inputs(
     sky: Option<Res<CurrentSky>>,
     sky_config: Option<Res<SkyConfig>>,
     mut inputs: ResMut<AiLightInputs>,
+    (mut kept, mut read): (Local<PlacedPrefix>, ResMut<PlacedLightsRead>),
     carriers: Query<(&HeldProps, Option<&CharacterReadiness>, Option<&Mover>, Option<&ActorSpace>, Option<&ChildOf>)>,
     bodies: Query<&ActionBody>,
 ) {
-    let active = active.and_then(|a| a.0.clone());
-    let interior = active.as_ref().and_then(|ws| records.interiors.get(ws));
+    let active = active.as_deref().and_then(|a| a.0.as_ref());
+    let interior = active.and_then(|ws| records.interiors.get(ws));
     let config = sky_config.as_deref().map(|c| &c.0);
     let (sky_level, is_interior) = match interior {
         Some(ambient) => (interior_sky(*ambient, &settings), true),
@@ -400,23 +414,34 @@ pub fn write_light_inputs(
     };
     let lift = if settings.source_lift_m.is_finite() { settings.source_lift_m.max(0.0) } else { 0.0 };
     let intensity = settings.lamp_intensity;
+    // Compared, not asked whether it changed: a worldspace resource that is gone did not change.
+    let gather = placed.is_changed() || settings.is_changed() || inputs.is_changed() || kept.worldspace.as_ref() != active;
     let inputs = &mut *inputs;
     inputs.sky = sky_level;
     inputs.interior = is_interior;
-    inputs.sources.clear();
-    if let Some(ws) = &active {
-        inputs.sources.extend(placed.0.values().filter(|l| &l.worldspace == ws).map(|l| LightSource {
-            pos: l.origin.offset(Vec3::Y * lift),
-            radius_m: l.record.radius_m,
-            intensity,
-            on: l.record.on,
-        }));
+    if gather {
+        read.0 += 1;
+        inputs.sources.clear();
+        if let Some(ws) = active {
+            inputs.sources.extend(placed.0.values().filter(|l| &l.worldspace == ws).map(|l| LightSource {
+                pos: l.origin.offset(Vec3::Y * lift),
+                radius_m: l.record.radius_m,
+                intensity,
+                on: l.record.on,
+            }));
+        }
+        *kept = PlacedPrefix { worldspace: active.cloned(), len: inputs.sources.len() };
+    } else {
+        inputs.sources.truncate(kept.len);
     }
     for (held, readiness, mover, space, parent) in &carriers {
+        if held.props.iter().all(|p| p.item.light.is_none()) {
+            continue;
+        }
         let readiness = readiness.map_or(Readiness::default(), |r| r.0);
         let carrier = match mover {
             Some(m) => {
-                if space.is_some_and(|s| Some(&s.0) != active.as_ref()) {
+                if space.is_some_and(|s| Some(&s.0) != active) {
                     continue;
                 }
                 Some((m.loco.position, m.params.height))
@@ -448,6 +473,7 @@ pub fn add(app: &mut App) {
         .init_resource::<LightRecords>()
         .init_resource::<PlacedLights>()
         .init_resource::<AiLightInputs>()
+        .init_resource::<PlacedLightsRead>()
         .add_systems(PostStartup, hook_lights)
         .add_systems(
             FixedUpdate,

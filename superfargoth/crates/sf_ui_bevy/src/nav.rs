@@ -73,6 +73,11 @@ impl Default for NavRepeat {
 }
 
 impl NavRepeat {
+    /// A direction was held in the last frame it was fed.
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     /// Feeds this frame's held direction; returns the direction to move now:
     /// at once on a new direction, then after `delay`, then every `interval`.
     pub fn update(&mut self, direction: Option<CompassOctant>, dt: f32) -> Option<CompassOctant> {

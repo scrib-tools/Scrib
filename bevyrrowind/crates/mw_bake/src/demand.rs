@@ -71,10 +71,15 @@ pub fn demand_source(baker: &Baker) -> Result<MwDemandSource, BakeError> {
 }
 
 /// Bakes `texture.demand` for every cell of `worldspaces` (and `mesh.uv_density` for every model
-/// they place). After the texture cook ([`demand_source`]) and the world index.
+/// they place). After the texture cook ([`demand_source`]) and the world index. The last step over many models, so the
+/// decoded ones the static scene and this shared are dropped after it.
 pub fn bake_demand(baker: &mut Baker, worldspaces: &[WorldspaceId]) -> Result<DemandReport, BakeError> {
-    Arc::new(DemandBake::new(Arc::new(demand_source(baker)?))).register(baker);
-    Ok(DemandBake::bake_worldspaces(baker, worldspaces))
+    let report = demand_source(baker).map(|source| {
+        Arc::new(DemandBake::new(Arc::new(source))).register(baker);
+        DemandBake::bake_worldspaces(baker, worldspaces)
+    });
+    baker.drop_shared();
+    report
 }
 
 #[cfg(test)]
@@ -99,5 +104,24 @@ mod tests {
         plain.textures(&Material { base_color_texture: Some("textures/b.dds".into()), ..Material::default() }, &mut out);
         assert_eq!(out, ["textures/b.dds"]);
         assert_ne!(plain.fingerprint(), source.fingerprint());
+    }
+
+    #[test]
+    fn decoded_models_are_dropped_after_the_far_field_and_after_the_demand() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::create_dir(dir.path().join("Data Files")).expect("folder");
+        std::fs::write(dir.path().join("Data Files/Morrowind.esm"), "").expect("file");
+        let inputs = Arc::new(crate::VfsInputs::new(
+            Arc::new(sf_vfs::Vfs::builder().build()),
+            &mw_install::MorrowindInstall::open(dir.path()).expect("install"),
+            dir.path().join("filehash.memo"),
+        ));
+        let mut baker = Baker::new(sf_bake::Store::open(dir.path()).expect("store"), inputs);
+        let held = baker.shared::<sf_model::steps::CookedModels>();
+        crate::far::bake_far(&mut baker, &sf_records::RecordDb::default(), &[]);
+        assert_eq!(Arc::strong_count(&held), 1, "after the far field");
+        let held = baker.shared::<sf_model::steps::CookedModels>();
+        assert!(bake_demand(&mut baker, &[]).is_err(), "no texture cook here");
+        assert_eq!(Arc::strong_count(&held), 1, "after the demand, a failed one too");
     }
 }

@@ -11,7 +11,7 @@
 //!   the primary use as [`VerbClass::Open`], a level-less `Lock` at `mw_crime::SCRIPT_LOCK_LEVEL` (100;
 //!   scripts and the AI's scheduled shop locks send `CrimeCommand`s), the framework's Modern stolen-goods defaults
 //!   (`VetoPolicy::Hot`, cooling from the host tunables), Morrowind's fences (none).
-//! - **The view** ([`sync_view`], each frame before the gate and each fixed tick before the host):
+//! - **The view** ([`sync_view`], each fixed tick before the host, and before the gate in a frame that asks it):
 //!   the host player (key from `PlayerCharacter`, position from its `ActionBody`, place from
 //!   `ActiveWorldspace`, the last exterior position for cooling), the keys it holds, its ranks in
 //!   the factions that own something, the lifting globals whose value is nonzero
@@ -102,6 +102,7 @@ pub mod concern;
 pub mod jail;
 pub mod lock_view;
 pub mod locks;
+mod rest;
 pub mod witness;
 #[cfg(test)]
 mod tests;
@@ -113,6 +114,8 @@ mod tests_bounty;
 mod tests_concern;
 #[cfg(test)]
 mod tests_fence;
+#[cfg(test)]
+mod tests_idle;
 #[cfg(test)]
 mod tests_jail;
 #[cfg(test)]
@@ -259,40 +262,60 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_message::<CameOut>()
         .add_message::<SaleVetoed>()
         .add_message::<GoodsSold>()
-        .add_systems(Update, sync_view.before(ActivationSystems::Gates))
-        // `pass_on` in the tick of the break: a save right after it has the owner of what spilled.
+        .add_message::<mw_rpg_bevy::inventory::ContainerOpened>()
+        .add_systems(Update, sync_view.after(ActivationSystems::Collect).before(ActivationSystems::Gates).run_if(rest::frame_view_awake))
         .add_systems(
             FixedUpdate,
-            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on.after(BreaksApplied), forward_takes, forward_breaks, confiscate_vetoed, forget_sold, reconcile_held).chain().before(CrimeHostSystems::Apply),
+            (
+                sync_view,
+                (locks::sync_lock_rules, locks::sync_lock_tools).chain().run_if(rest::tools_awake),
+                // In the tick of the break: a save right after it has the owner of what spilled.
+                pass_on.after(BreaksApplied).run_if(rest::any::<CameOut>),
+                forward_breaks.run_if(rest::any::<Broke>),
+                (forward_takes, confiscate_vetoed, forget_sold, reconcile_held).chain().run_if(rest::takes_awake),
+            )
+                .chain()
+                .before(CrimeHostSystems::Apply),
         )
-        .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses, locks::apply_tool_wear).after(CrimeHostSystems::Apply))
+        .add_systems(
+            FixedUpdate,
+            (publish_vet, log_offences, security_uses, locks::apply_tool_wear, lock_view::tell_attempts)
+                .after(CrimeHostSystems::Apply)
+                .run_if(rest::applied_awake),
+        )
         .add_systems(
             FixedUpdate,
             bounty::sync_bounties
                 .after(StatSystems::Apply)
                 .after(CrimeHostSystems::Apply)
-                .before(CrimeHostSystems::Reports),
+                .before(CrimeHostSystems::Reports)
+                .run_if(rest::bounty_awake),
         )
-        .add_systems(FixedUpdate, arrest::sync_jurisdictions.before(CrimeHostSystems::Reports))
+        .add_systems(FixedUpdate, arrest::sync_jurisdictions.before(CrimeHostSystems::Reports).run_if(rest::jurisdictions_awake))
         .add_systems(
             FixedUpdate,
             (arrest::settle_dialogue_calls, arrest::arrest_talks, bounty::apply_law_effects, arrest::apply_arrest_effects)
                 .chain()
                 .after(CrimeHostSystems::Arrest)
-                .before(CrimeHostSystems::Concern),
+                .before(CrimeHostSystems::Concern)
+                .run_if(rest::arrest_awake),
         )
-        .add_systems(FixedUpdate, concern::log_concerns.after(CrimeHostSystems::Concern))
-        .add_systems(Update, jail::begin_jail)
-        .add_systems(FixedUpdate, jail::apply_jail_effects.after(CrimeHostSystems::Jail));
+        .add_systems(
+            FixedUpdate,
+            (concern::log_concerns, concern::mirror_concern::<sf_ai_bevy::AiConcerning>)
+                .after(CrimeHostSystems::Concern)
+                .run_if(rest::concern_awake::<sf_ai_bevy::AiConcerning>),
+        )
+        .add_systems(Update, jail::begin_jail.run_if(rest::jail_awake))
+        .add_systems(FixedUpdate, jail::apply_jail_effects.after(CrimeHostSystems::Jail).run_if(rest::any::<sf_crime_bevy::LawEffect>));
     lock_view::add(app);
-    app.add_systems(Update, say_owned.after(ScreenSystems::Spawn).before(ScreenSystems::Sync));
-    app.add_systems(FixedUpdate, concern::mirror_concern::<sf_ai_bevy::AiConcerning>.after(CrimeHostSystems::Concern));
+    app.add_systems(Update, say_owned.after(ScreenSystems::Spawn).before(ScreenSystems::Sync).run_if(any_with_component::<OpenContainer>));
     add_witnesses::<mw_walkers_bevy::walkers::MwGround>(app);
 }
 
 /// The offences seen by the game's people over ground probe `G` ([`witness`]); idle without the AI's sight and combat.
 pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
-    app.add_systems(
+    app.init_resource::<witness::Fights>().add_systems(
         FixedUpdate,
         (
             (witness::mark_people, witness::silence_dead),
@@ -300,26 +323,22 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
         )
             .chain()
             .before(CrimeHostSystems::Assess)
-            .run_if(sf_crime_bevy::witnesses_on),
+            .run_if(rest::people_awake),
     )
     .add_systems(
         FixedUpdate,
         witness::assess_offences::<G>
             .in_set(CrimeHostSystems::Assess)
-            .run_if(sf_crime_bevy::witnesses_on)
-            .run_if(resource_exists::<AiHostilities>)
-            .run_if(resource_exists::<sf_ai_bevy::AiPerceptClock>),
+            .run_if(rest::offence_awake),
     )
     .add_systems(
         FixedUpdate,
-        (
-            witness::mirror_space,
-            witness::mirror_exits.run_if(resource_exists::<sf_nav_bevy::NavWorldGraph>).run_if(resource_exists::<ActiveWorldspace>),
-            witness::silence_downed.run_if(sf_crime_bevy::reports_walked),
-        )
-            .before(CrimeHostSystems::Assess),
+        // Only a walk reads them; what moved while it was off is still a change when it comes on.
+        (witness::mirror_space, witness::mirror_exits, witness::silence_downed)
+            .before(CrimeHostSystems::Assess)
+            .run_if(sf_crime_bevy::reports_walked),
     )
-    .add_systems(FixedUpdate, (witness::tell_bounty, witness::log_reports).after(CrimeHostSystems::Reports));
+    .add_systems(FixedUpdate, (witness::tell_bounty, witness::log_reports).after(CrimeHostSystems::Reports).run_if(rest::told_awake));
 }
 
 /// One log line per filed offence (module docs).
@@ -335,6 +354,8 @@ pub fn log_offences(mut filed: MessageReader<OffenceAttempted>) {
         );
     }
 }
+
+static GOLD_ID: std::sync::LazyLock<RecordId> = std::sync::LazyLock::new(|| RecordId::new(mw_rpg_bevy::inventory::GOLD));
 
 /// Keeps `CrimeView` current (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -371,33 +392,31 @@ pub fn sync_view(
         place: PlaceView { worldspace, pos },
         exterior: last_exterior.0.unwrap_or(pos),
     };
-    view.players = vec![player];
-    view.never_take.clone_from(&content.never_take);
-    view.ranks = content
-        .owning_factions
-        .iter()
-        .filter_map(|f| mw_rpg::player_rank(&sheets, PlayerId::HOST, f).map(|r| ((PlayerId::HOST, f.clone()), r)))
-        .collect();
+    // Written in place, and the lists only when they differ: this runs every tick.
+    if let [p] = view.players.as_mut_slice() {
+        *p = player;
+    } else {
+        view.players = vec![player];
+    }
+    if view.never_take != content.never_take {
+        view.never_take.clone_from(&content.never_take);
+    }
+    let ranks = || content.owning_factions.iter().filter_map(|f| Some((PlayerId::HOST, f, mw_rpg::player_rank(&sheets, PlayerId::HOST, f)?)));
+    if !ranks().eq(view.ranks.iter().map(|((p, f), r)| (*p, f, *r))) {
+        view.ranks = ranks().map(|(p, f, r)| ((p, f.clone()), r)).collect();
+    }
     let Some(rpg) = rpg else { return };
-    let held: Vec<RecordId> = rpg
-        .state
-        .pc
-        .loadout
-        .inventory()
-        .stacks()
-        .iter()
-        .filter(|s| content.keys.contains(&s.item))
-        .map(|s| s.item.clone())
-        .collect();
-    view.keys.insert(PLAYER, held);
-    view.lifted = content
-        .lifting_globals
-        .iter()
-        .filter(|g| rpg.state.globals.get(*g).is_some_and(|v| v.trunc() != 0.0))
-        .cloned()
-        .collect();
+    let bag = rpg.state.pc.loadout.inventory().stacks();
+    let held = || bag.iter().map(|s| &s.item).filter(|i| content.keys.contains(*i));
+    if !view.keys.get(&PLAYER).is_some_and(|keys| held().eq(keys)) {
+        view.keys.insert(PLAYER, held().cloned().collect());
+    }
+    let lifted = || content.lifting_globals.iter().filter(|g| rpg.state.globals.get(*g).is_some_and(|v| v.trunc() != 0.0));
+    if !lifted().eq(&view.lifted) {
+        view.lifted = lifted().cloned().collect();
+    }
     view.day = rpg.game_time().day;
-    let gold = rpg.state.pc.loadout.count(&RecordId::new(mw_rpg_bevy::inventory::GOLD));
+    let gold = rpg.state.pc.loadout.count(&GOLD_ID);
     view.gold.insert(PlayerId::HOST, i32::try_from(gold).unwrap_or(i32::MAX));
 }
 
@@ -509,7 +528,7 @@ fn read_fences(world: &mut World, db: &RecordDb) {
 
 /// Dev builds: the fence rows follow the files. A reload with record errors keeps the rows from before.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn reload_fences(mut commands: Commands, mut changed: MessageReader<RecordsChanged>, live: Option<Res<LiveRecords>>) {
+pub(crate) fn reload_fences(mut commands: Commands, mut changed: MessageReader<RecordsChanged>, live: Option<Res<LiveRecords>>) {
     let clean = changed.read().last().is_some_and(|c| c.errors.is_empty());
     let Some(live) = live.filter(|_| clean) else { return };
     let db = live.0.clone();

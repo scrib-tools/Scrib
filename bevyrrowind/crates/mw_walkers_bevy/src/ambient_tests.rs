@@ -368,3 +368,28 @@ fn picks_past_the_tick_ray_budget_wait_and_resume() {
     assert!(ambient_of(&app, UNDER).is_empty(), "already under the roof");
     assert_eq!(app.world().resource::<CoverSearches>().0.len(), 0);
 }
+
+/// The held spots are gathered only in weather that sends people for cover: none in a hundred calm ticks with two still
+/// held, both on every tick of the storm.
+#[test]
+fn held_spots_are_gathered_only_while_the_weather_shelters() {
+    let (mut app, bodies) = awning(64);
+    place(&mut app, bodies);
+    let gathered = |app: &App| crate::ambient::held_spots(app.world().get_resource::<AiAmbient>(), app.world().resource::<sf_ai_bevy::AiDirectives>()).len();
+    read(&mut app, 1.0, t(13, 0));
+    app.update();
+    let mut stormy = 0;
+    for _ in 0..100 {
+        app.update();
+        stormy += gathered(&app);
+    }
+    assert_eq!(stormy, 200, "two spots a tick");
+    read(&mut app, 0.0, t(13, 0));
+    let mut calm = 0;
+    for _ in 0..100 {
+        app.update();
+        calm += gathered(&app);
+    }
+    assert!(ambient_of(&app, A).contains(&"stay_near"), "the clock stands: A has not left its cover yet");
+    assert_eq!(calm, 0, "gathered in calm weather");
+}

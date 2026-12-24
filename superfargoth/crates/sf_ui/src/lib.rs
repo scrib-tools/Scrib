@@ -40,9 +40,9 @@
 //! - [`hud_edit`]: the player's changes to the HUD's layout before they are kept, and their undo;
 //! - [`hud_layout`]: the HUD's parts and arrangements as records, and where a part stands (ui.md "HUD layout");
 //!   [`hud_file`]: the player's own on disk.
-//! - [`page`]: the tunables of a page lying in the world (`sf_ui_bevy::page`).
 //! - [`setup`]: the steps of the first start as records, and the run through them; [`progress`]: how far long work is, and
 //!   the time left.
+//! - [`page`]: the tunables of a page lying in the world (`sf_ui_bevy::page`).
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 pub mod backdrop;
@@ -60,8 +60,8 @@ mod main_menu;
 mod mods;
 pub mod motion;
 mod notify;
-pub mod page;
 mod own_file;
+pub mod page;
 mod paginate;
 mod presets;
 pub mod progress;
@@ -148,7 +148,7 @@ pub use paginate::{
 };
 pub use presets::{CUSTOM_LEVEL, PresetError, apply_level, derived_level, sync_driver};
 pub use rebind::{CAPTURE_TIMEOUT, CaptureFrame, RebindEvent, Rebinder};
-pub use records::{Covers, Layer, register_kinds, register_look_kinds};
+pub use records::{Covers, Layer, register_kinds, register_look_kinds, register_screen_kind};
 pub use registry::{Def, Severity, UiConflict, UiRegistry};
 pub use rich_text::{
     Align, Block, ImageRef, Inline, OBJECT_REPLACEMENT, Paragraph, Rgba8, RichDoc, RunStyle,

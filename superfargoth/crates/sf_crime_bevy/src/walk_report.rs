@@ -108,7 +108,7 @@ pub(crate) fn add(app: &mut App) {
     app.init_resource::<S>()
         .init_resource::<CrimeReportWalks>()
         .init_resource::<ReportExits>()
-        .add_systems(FixedUpdate, walk_reports.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports));
+        .add_systems(FixedUpdate, walk_reports.in_set(crate::rest::ReportStage).after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports));
     let _ = app.add_tunable(&WALK).bind_resource(|s: &mut S, v| s.walk = v);
     let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut S, v| s.reach_m = v);
     let _ = app.add_tunable(&HURRY).bind_resource(|s: &mut S, v| s.hurry = v);
@@ -162,6 +162,10 @@ impl CrimeReportWalks {
     /// After a load: nobody walks yet, and what the loaded stacks still hold of a walk is dropped on the next tick.
     pub(crate) fn loaded() -> Self {
         Self { loaded: true, ..Self::default() }
+    }
+
+    pub(crate) fn at_rest(&self) -> bool {
+        self.walks.is_empty() && self.failed.is_empty() && self.away.is_empty() && !self.loaded
     }
 
     /// The guard `witness` is walking to (`None`: it does not walk, or walks to a way out).

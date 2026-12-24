@@ -170,7 +170,8 @@ fn game_hours(time: &GameClock) -> f64 {
 }
 
 /// `WeatherSystems::Evaluate`: steps the state to the clock (none most frames: one step per
-/// 10 game minutes).
+/// 10 game minutes). [`WorldSurface`] is marked changed only when something in it is: a step, a
+/// new grid, or a clock set back.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn advance(
     time: Res<GameClock>,
@@ -180,7 +181,8 @@ pub(crate) fn advance(
     mut surface: ResMut<WorldSurface>,
     counters: Option<Res<DiagCounters>>,
 ) {
-    let WorldSurface { state, tuning, grid, generation } = &mut *surface;
+    let WorldSurface { state, tuning, grid, generation } = surface.bypass_change_detection();
+    let before = (*generation, state.t_h.to_bits());
     if let Some(m) = map.as_deref()
         && let Some(ws) = &m.worldspace
         && grid.as_ref().is_none_or(|g| g.worldspace() != ws)
@@ -190,8 +192,8 @@ pub(crate) fn advance(
     }
     let t0 = Instant::now();
     let rates = WeatherRates { book: &records.0, state: &world.0 };
-    let grids: Vec<&CellGrid> = grid.iter().collect();
-    let steps = sf_surface::advance(state, game_hours(&time), &rates, &grids, tuning);
+    let grid = grid.as_ref();
+    let steps = sf_surface::advance(state, game_hours(&time), &rates, grid.as_slice(), tuning);
     if steps > 0 {
         *generation = generation.wrapping_add(1);
     }
@@ -202,6 +204,9 @@ pub(crate) fn advance(
         #[expect(clippy::cast_precision_loss, reason = "cell counts fit f64")]
         c.add_named("surface/active_cells", "count", state.active_cells() as f64);
         c.add_named("surface/steps", "count", f64::from(steps));
+    }
+    if before != (*generation, state.t_h.to_bits()) {
+        surface.set_changed();
     }
 }
 

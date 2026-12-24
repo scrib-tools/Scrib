@@ -262,3 +262,13 @@ fn threads_asking_at_once_all_get_the_product() {
     let sizes = got[0].map(|d| live.store().get(&d).unwrap().len());
     assert_eq!(sizes, [7, 7, 14, 14]);
 }
+
+/// A shared decode ([`Decoded`]) reads a pinned product from the bake that made it, as [`RunCx::product`] does.
+#[test]
+fn a_shared_decode_reads_the_pinned_bake() {
+    let f = Fixture::new();
+    let live = f.live(&f.bake(&[]));
+    let texts = Decoded::<String>::new(1 << 10);
+    let got = texts.read(&mut &live, ("text", "a"), |b| Ok((String::from_utf8(b.to_vec()).unwrap(), b.len())));
+    assert_eq!(got.unwrap().as_str(), "a text ");
+}

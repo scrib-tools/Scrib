@@ -1,0 +1,46 @@
+// The game's own screens (`ui.screen`): the layer each lies on and whether the world waits while it is open. A mod patches
+// one or adds its own; a dev build takes a saved change at once (`mw_boot_bevy` `ui_screens.rs`). `Template` names the code
+// that draws it.
+[
+  // Play itself, under every other screen.
+  define(kind: "ui.screen", id: "hud", value: (layer: Hud, implementation: Template("hud"))),
+  // The HUD's edit mode, over the HUD itself (`mw_player_bevy` `hud.rs` keeps it in view under this one).
+  define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
+
+  // The game's menus.
+  define(kind: "ui.screen", id: "main_menu", value: (layer: Menu, pause: WhileOpen, implementation: Template("main_menu"))),
+  define(kind: "ui.screen", id: "pause", value: (layer: Menu, pause: WhileOpen, implementation: Template("pause"))),
+  define(kind: "ui.screen", id: "options", value: (layer: Menu, pause: WhileOpen, implementation: Template("options"))),
+  define(kind: "ui.screen", id: "keybinds", value: (layer: Menu, implementation: Template("keybinds"))),
+  define(kind: "ui.screen", id: "saveload", value: (layer: Menu, pause: WhileOpen, implementation: Template("saveload"))),
+  define(kind: "ui.screen", id: "death", value: (layer: Menu, implementation: Template("death"))),
+
+  // The character.
+  define(kind: "ui.screen", id: "chargen", value: (layer: Menu, pause: WhileOpen, implementation: Template("chargen"))),
+  define(kind: "ui.screen", id: "character", value: (layer: Menu, pause: WhileOpen, implementation: Template("character"))),
+  define(kind: "ui.screen", id: "level_up", value: (layer: Menu, pause: WhileOpen, implementation: Template("level_up"))),
+  define(kind: "ui.screen", id: "magic", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
+  define(kind: "ui.screen", id: "recharge", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
+  define(kind: "ui.screen", id: "rest", value: (layer: Menu, pause: WhileOpen, implementation: Template("rest"))),
+
+  // What the player carries, reads and works with.
+  define(kind: "ui.screen", id: "inventory", value: (layer: Menu, pause: WhileOpen, implementation: Template("inventory"))),
+  define(kind: "ui.screen", id: "container", value: (layer: Menu, pause: WhileOpen, implementation: Template("container"))),
+  define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
+  define(kind: "ui.screen", id: "journal", value: (layer: Menu, pause: WhileOpen, implementation: Template("journal"))),
+  // The journal on a page in the hands: time runs on.
+  define(kind: "ui.screen", id: "journal_page", value: (layer: Menu, implementation: Template("journal"))),
+  define(kind: "ui.screen", id: "map", value: (layer: Menu, implementation: Template("map"))),
+  define(kind: "ui.screen", id: "alchemy", value: (layer: Menu, pause: WhileOpen, implementation: Template("alchemy"))),
+  define(kind: "ui.screen", id: "self_repair", value: (layer: Menu, pause: WhileOpen, implementation: Template("self_repair"))),
+  define(kind: "ui.screen", id: "lockpick", value: (layer: Menu, implementation: Template("lockpick"))),
+
+  // A conversation and what opens over it; the world goes on.
+  define(kind: "ui.screen", id: "dialogue", value: (layer: Menu, implementation: Template("dialogue"))),
+  define(kind: "ui.screen", id: "trade", value: (layer: Menu, implementation: Template("trade"))),
+  define(kind: "ui.screen", id: "service", value: (layer: Menu, implementation: Template("service"))),
+  define(kind: "ui.screen", id: "spellmaking", value: (layer: Menu, implementation: Template("spellmaking"))),
+
+  // Questions the player must answer.
+  define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
+]

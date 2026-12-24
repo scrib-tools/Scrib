@@ -59,17 +59,28 @@ pub struct MwPerson {
     pub guard: bool,
 }
 
-/// Marks spawned NPCs (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// A body whose record is no NPC's: looked at once, and again when its character or the records change.
+#[derive(Component, Clone, Copy, Debug, Default)]
+#[component(storage = "SparseSet")]
+pub struct NoPerson;
+
+/// Marks spawned NPCs (module docs), and the others so nobody asks again.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 pub fn mark_people(
     mut commands: Commands,
     records: Res<MwCrimeRecords>,
     map: Res<MwJurisdictions>,
-    new: Query<(Entity, &AiActor, &Character, &Mover, &ActorSpace), Without<MwPerson>>,
+    new: Query<(Entity, &AiActor, Ref<Character>, &Mover, &ActorSpace, Has<NoPerson>), Without<MwPerson>>,
 ) {
-    for (e, actor, character, mover, space) in &new {
-        let Character::Record { id, .. } = character else { continue };
-        let Some(npc) = records.0.get::<Npc>(id) else { continue };
+    for (e, actor, character, mover, space, other) in &new {
+        if other && !character.is_changed() && !records.is_changed() {
+            continue;
+        }
+        let npc = if let Character::Record { id, .. } = &*character { records.0.get::<Npc>(id) } else { None };
+        let Some(npc) = npc else {
+            commands.entity(e).try_insert(NoPerson);
+            continue;
+        };
         let law = map.0.of_law(&LawActorView {
             actor: actor.0,
             class: Some(RecordId::new(&clean(&npc.class))),
@@ -101,7 +112,8 @@ pub fn mirror_space(mut commands: Commands, moved: Query<(Entity, &ActorSpace), 
 
 /// The doors out of the interior the player is in (module docs); the exterior has none: there a witness needs a guard.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn mirror_exits(active: Res<ActiveWorldspace>, graph: Res<NavWorldGraph>, mut exits: ResMut<ReportExits>) {
+pub fn mirror_exits(active: Option<Res<ActiveWorldspace>>, graph: Option<Res<NavWorldGraph>>, mut exits: ResMut<ReportExits>) {
+    let (Some(active), Some(graph)) = (active, graph) else { return };
     if !active.is_changed() && !graph.is_changed() {
         return;
     }
@@ -134,6 +146,10 @@ pub struct Fight {
     last: u64,
 }
 
+/// The NPCs the player fights.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Fights(pub(crate) BTreeMap<ActorKey, Fight>);
+
 /// Files assaults and murders (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub fn file_violence(
@@ -147,13 +163,14 @@ pub fn file_violence(
     tick: Res<InteractionTick>,
     cfg: Res<sf_ai_bevy::AiCombatConfig>,
     fixed: Option<Res<bevy_time::Time<bevy_time::Fixed>>>,
-    mut fights: Local<BTreeMap<ActorKey, Fight>>,
+    mut fights: ResMut<Fights>,
     mut out: MessageWriter<OffenceAttempted>,
 ) {
     let Some(me) = view.players.iter().find(|p| p.id == PlayerId::HOST) else {
         damaged.clear();
         return;
     };
+    let fights = &mut fights.0;
     let now = tick.0.0;
     let target = PerceptTarget::Player(me.key);
     let mut file = |kind: MwOffence, victim: ActorKey| {

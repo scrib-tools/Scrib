@@ -6,7 +6,8 @@
 //!   time; any observer within `fSneakUseDist` (game units, the GMST record) who notices the player resets it to 0;
 //!   when one avoided notice and the timer is past `fSneakUseDelay` (seconds, the GMST record), the delay is taken off
 //!   and one use `Sneak_AvoidNotice` (kind 0) is earned. Observers: living, awake (not `Dormant`, the processing range)
-//!   actors that do not side with the player ([`crate::screen_edges::sides_with_host`]).
+//!   actors, walkers and fighters alike ([`AiBody`]), that are not with the player ([`crate::screen_edges::is_ally`]; a
+//!   follower who turned on the player counts, as for the screen edges; `OpenMW` skips it).
 //! - **Noticed** comes from the detection the game runs, not a second roll (`mw_ai::awareness::awareness_check` is not
 //!   called): the observer's `sf_ai` awareness meter toward the player (`sf_ai_bevy` sight, one meter per observer,
 //!   `mw_walkers_bevy::sight::add`). Band Alerted is noticed (`superfargoth/docs/specs/crime.md` "Prompt and HUD": the
@@ -14,6 +15,9 @@
 //!   observer whose meter can climb (`sf_ai_bevy::perception::concerned`: on watch, hostile, or the player is
 //!   concerning). An unconcerned observer's meter never rises (`ai.awareness.unconcerned_cap`): its contact is notice,
 //!   as for the screen edges (`screen_edges.rs` `noticed`), so standing in plain view of a passer-by never trains.
+//! - **The sneak eye** (`sf_ui_screens` [`StealthEyeView`], crime.md "Prompt and HUD"; off: `ui.stealth.enabled`) is
+//!   written from the same pass over the same observers, so it never says hidden while the skill says noticed. It shows
+//!   the worst of them at any distance: whoever sees the player can witness a crime. `fSneakUseDist` bounds only the skill.
 //! - **Decided**: the timer banks at most one delay while nobody avoided notice. `OpenMW` lets it grow without bound
 //!   ("Sneaking time accumulates even with no observer in range") and then pays one use per tick until it drains: a
 //!   minute alone would pay sixty uses at the first observer.
@@ -24,14 +28,17 @@ use bevy_time::{Fixed, Time};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_walkers_bevy::physics::Dead;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_ai::{AwarenessBand, AwarenessMeter, PerceptTarget};
+use sf_ai::{AwarenessBand, AwarenessMeter, Exposure, PerceptTarget};
+use sf_ai_bevy::body::{self, AiBody};
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiHostilities, AiPerceptClock, AiPerceptionSettings, AiPerceptionSystems, perception};
 use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
 use sf_console_bevy::sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_controller::{Gait, MoverMode};
-use sf_controller_bevy::{Dormant, Mover};
+use sf_controller_bevy::Dormant;
+use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::CauseKind;
+use sf_ui_screens::{EyeState, StealthEye, StealthEyeSettings, StealthEyeView};
 use tes3::esp::{GameSetting, GameSettingValue};
 
 use crate::defense::DefenseRecords;
@@ -133,6 +140,38 @@ fn gmst(records: Option<&DefenseRecords>, name: &str, fallback: f32) -> f32 {
     }
 }
 
+/// What the observers together made of the sneaking player: the Sneak skill's [`Notice`] and the sneak eye.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Watched {
+    notice: Notice,
+    exposure: Exposure,
+    /// How aware the most aware is, 0 to 1.
+    level: f32,
+}
+
+impl Watched {
+    const NOBODY: Self = Self { notice: Notice::Unseen, exposure: Exposure::Hidden, level: 0.0 };
+
+    /// With one observer more: the worst of them counts. Who is not `near` means nothing to the skill; the eye shows
+    /// what they know all the same.
+    fn and(self, meter: &AwarenessMeter, notice: Notice, near: bool) -> Self {
+        let (band, level) = meter.get(HOST).map_or((AwarenessBand::Unaware, 0.0), |e| (e.band, e.level));
+        // The eye never says hidden to somebody the skill calls noticed: an unconcerned onlooker's meter stays low.
+        let exposure = if notice == Notice::Noticed { Exposure::Detected } else { band.exposure() };
+        let notice = if near { notice } else { Notice::Unseen };
+        Self { notice: self.notice.max(notice), exposure: self.exposure.max(exposure), level: self.level.max(level) }
+    }
+
+    fn eye(self) -> StealthEye {
+        let state = match self.exposure {
+            Exposure::Hidden => EyeState::Shut,
+            Exposure::Caution => EyeState::Half,
+            Exposure::Detected => EyeState::Open,
+        };
+        StealthEye { state, level: self.level }
+    }
+}
+
 /// The world the observers live in.
 #[derive(bevy_ecs::system::SystemParam)]
 struct Observers<'w, 's> {
@@ -141,45 +180,61 @@ struct Observers<'w, 's> {
     hostilities: Option<Res<'w, AiHostilities>>,
     directives: Option<Res<'w, AiDirectives>>,
     #[allow(clippy::type_complexity)]
-    actors: Query<'w, 's, (&'static AiActor, &'static AiAwareness, &'static Mover, Has<perception::AiWatchful>, Option<&'static perception::AiSeeks>), (Without<Dormant>, Without<Dead>)>,
+    actors: Query<'w, 's, (&'static AiActor, &'static AiAwareness, AiBody, Has<perception::AiWatchful>, Option<&'static perception::AiSeeks>), (Without<Dormant>, Without<Dead>)>,
 }
 
-/// The host player's sneaking each fixed tick into [`SneakClock`] and the Sneak use (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+impl Observers<'_, '_> {
+    /// Everybody who counts, on the player at `at`; `range_m` is how far away one can still be for the skill.
+    fn watch(&self, at: WorldPos, concerning: bool, contact_window_s: f32, range_m: f32) -> Watched {
+        let Some(c) = self.clock.as_deref() else { return Watched::NOBODY };
+        let period = self.perception.as_deref().map_or(1, |s| s.budget.sight_period_ticks(c.tick_s));
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a short window in ticks
+        let window = ((contact_window_s / c.tick_s.max(f32::EPSILON)).ceil() as u64).max(2 * u64::from(period.max(1)));
+        self.actors
+            .iter()
+            .filter(|(actor, ..)| !crate::screen_edges::is_ally(self.directives.as_deref(), self.hostilities.as_deref(), actor.0))
+            .fold(Watched::NOBODY, |all, (actor, meter, body, watchful, sought)| {
+                let near = body::loco(body).position.delta_f32(at).length() <= range_m;
+                let hostile = self.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST)) || perception::seeks(sought, HOST);
+                let notice = observer_notice(&meter.0, perception::concerned(watchful, concerning, hostile), c.tick, window);
+                all.and(&meter.0, notice, near)
+            })
+    }
+}
+
+type Sneaker<'a> = (&'a ActionBody, &'a ActionCharacter, Option<&'a CombatSheet>, Has<perception::AiConcerning>, Has<sf_death_bevy::Dead>);
+
+/// The host player's sneaking each fixed tick into [`SneakClock`] and the Sneak use (module docs), and what the
+/// observers know of it into the HUD's sneak eye while that is on.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn sneak_uses(
     time: Res<Time<Fixed>>,
     settings: Res<SneakUseSettings>,
     records: Option<Res<DefenseRecords>>,
     observers: Observers,
-    bodies: Query<(&ActionBody, &ActionCharacter, &CombatSheet, Has<perception::AiConcerning>), With<PlayerBody>>,
+    bodies: Query<Sneaker, With<PlayerBody>>,
+    (eye_settings, mut eye): (Option<Res<StealthEyeSettings>>, Option<ResMut<StealthEyeView>>),
     mut clock: Local<SneakClock>,
     mut sheets: SheetOps,
 ) {
-    let Some((body, character, link, concerning)) = bodies.iter().next() else { return };
-    let sneaking = character.output.intent.gait == Gait::Sneak && !matches!(body.loco.mode, MoverMode::Swim { .. });
-    let notice = match (sneaking, observers.clock.as_deref()) {
-        (true, Some(c)) => {
-            let period = observers.perception.as_deref().map_or(1, |s| s.budget.sight_period_ticks(c.tick_s));
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a short window in ticks
-            let window = ((settings.contact_window_s / c.tick_s.max(f32::EPSILON)).ceil() as u64).max(2 * u64::from(period.max(1)));
-            #[allow(clippy::cast_possible_truncation)] // a distance
-            let range_m = (f64::from(gmst(records.as_deref(), "fSneakUseDist", SNEAK_USE_DIST)) * mw_world::convert::UNIT_METERS_F64) as f32;
-            observers
-                .actors
-                .iter()
-                .filter(|(actor, ..)| !crate::screen_edges::sides_with_host(observers.directives.as_deref(), actor.0))
-                .filter(|(_, _, mover, ..)| mover.loco.position.delta_f32(body.loco.position).length() <= range_m)
-                .map(|(actor, meter, _, watchful, sought)| {
-                    let hostile = observers.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST)) || perception::seeks(sought, HOST);
-                    observer_notice(&meter.0, perception::concerned(watchful, concerning, hostile), c.tick, window)
-                })
-                .max()
-                .unwrap_or(Notice::Unseen)
+    let mut show = |now: Option<StealthEye>| {
+        if let Some(eye) = eye.as_mut() {
+            eye.set_if_neq(StealthEyeView(now.filter(|_| eye_settings.as_ref().is_some_and(|s| s.enabled))));
         }
-        _ => Notice::Unseen,
     };
+    let Some((body, character, link, concerning, dead)) = bodies.iter().next() else { return show(None) };
+    let sneaking = character.output.intent.gait == Gait::Sneak && !matches!(body.loco.mode, MoverMode::Swim { .. });
+    let watched = if sneaking {
+        #[allow(clippy::cast_possible_truncation)] // a distance
+        let range_m = (f64::from(gmst(records.as_deref(), "fSneakUseDist", SNEAK_USE_DIST)) * mw_world::convert::UNIT_METERS_F64) as f32;
+        observers.watch(body.loco.position, concerning, settings.contact_window_s, range_m)
+    } else {
+        Watched::NOBODY
+    };
+    show((sneaking && !dead).then(|| watched.eye()));
     let delay = gmst(records.as_deref(), "fSneakUseDelay", SNEAK_USE_DELAY);
-    if clock.step(sneaking, notice, time.delta_secs(), delay)
+    if clock.step(sneaking, watched.notice, time.delta_secs(), delay)
+        && let Some(link) = link
         && let Some(op) = sheets.table().and_then(|t| use_op(t, "sneak", kind::AVOID_NOTICE))
     {
         sheets.apply(link.owner, CauseKind::Rules, |_| vec![op]);

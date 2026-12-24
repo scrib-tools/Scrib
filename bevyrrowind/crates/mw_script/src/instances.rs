@@ -23,14 +23,15 @@
 //! apply after the run, not at the call; `ScriptRunning` inside the run sees them, so the run reads
 //! what `OpenMW` would, and a step-limit fault can drop them.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
 use crate::aifn::AiCall;
-use crate::ast::{Call, Ident, Script, Target, VarRef, VarType};
+use crate::ast::{Axis, Call, Ident, Script, Target, VarRef, VarType};
 use crate::functions::{Function, FunctionTable};
-use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, WorldRead, store};
+use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, MoveCall, PlaceRead, RunError, ScriptOp, WorldRead, store};
 use crate::locals::LocalKey;
 use crate::resolve::Env;
 use crate::statfn::StatCall;
@@ -39,6 +40,11 @@ use crate::{Diagnostics, Parsed, SourceKind, parse_and_resolve};
 /// The lookup form of a script id (as [`Ident::key`]).
 pub(crate) fn key(id: &str) -> String {
     id.to_lowercase()
+}
+
+/// [`key`] for a lookup, copied only when it has to be folded: every run looks its script up.
+fn folded(id: &str) -> Cow<'_, str> {
+    if id.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) { Cow::Borrowed(id) } else { Cow::Owned(id.to_lowercase()) }
 }
 
 /// Every live script by lower-cased id, parsed once at content load. Inert scripts are kept apart
@@ -77,7 +83,7 @@ impl ScriptSet {
 
     /// A live script (case-insensitive id).
     pub fn get(&self, id: &str) -> Option<&Script> {
-        self.scripts.get(&key(id))
+        self.scripts.get(&*folded(id))
     }
 
     pub fn is_inert(&self, id: &str) -> bool {
@@ -260,12 +266,12 @@ impl GlobalInstances {
     }
 
     pub fn get(&self, id: &str) -> Option<&GlobalInstance> {
-        self.index.get(&key(id)).map(|&i| &self.instances[i])
+        self.index.get(&*folded(id)).map(|&i| &self.instances[i])
     }
 
     /// For `scriptid.var` writes from other scripts and dialogue.
     pub fn get_mut(&mut self, id: &str) -> Option<&mut GlobalInstance> {
-        self.index.get(&key(id)).map(|&i| &mut self.instances[i])
+        self.index.get(&*folded(id)).map(|&i| &mut self.instances[i])
     }
 
     /// Every instance, in start order.
@@ -314,7 +320,7 @@ impl GlobalInstances {
                 let mut scoped = Scoped {
                     inner: &mut *host,
                     globals: self,
-                    self_target: inst.target.clone(),
+                    me: Me::Global(inst.target.as_deref()),
                     pending: &mut pending,
                 };
                 interp.run(script, &mut locals, &mut scoped)
@@ -499,17 +505,25 @@ pub(crate) fn load_locals(
     locals
 }
 
+/// The implicit `StartScript` reference, looked up only when a script starts another.
+#[derive(Clone, Copy)]
+pub(crate) enum Me<'a> {
+    /// A global's own target.
+    Global(Option<&'a str>),
+    /// A local's object.
+    Local(LocalKey),
+}
+
 /// The host a run sees (global or local): script control goes to the global instance set (as
 /// pending ops), everything else to the game's host.
 pub(crate) struct Scoped<'a, H: ?Sized> {
     pub(crate) inner: &'a mut H,
     pub(crate) globals: &'a GlobalInstances,
-    /// The implicit `StartScript` reference: a global's own target, a local's object.
-    pub(crate) self_target: Option<String>,
+    pub(crate) me: Me<'a>,
     pub(crate) pending: &'a mut Vec<Pending>,
 }
 
-impl<H: Host + ?Sized> Host for Scoped<'_, H> {
+impl<H: InstanceHost + ?Sized> Host for Scoped<'_, H> {
     fn get(&mut self, var: &VarRef) -> f64 {
         self.inner.get(var)
     }
@@ -603,6 +617,12 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn disabled(&mut self, target: &Target) -> Option<bool> {
         self.inner.disabled(target)
     }
+    fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
+        self.inner.move_object(target, call)
+    }
+    fn placed(&mut self, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        self.inner.placed(target, read, axis)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
     }
@@ -611,7 +631,10 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
         match op {
             ScriptOp::Start => {
                 let target = match target {
-                    Target::Implicit => self.self_target.clone(),
+                    Target::Implicit => match self.me {
+                        Me::Global(target) => target.map(str::to_owned),
+                        Me::Local(key) => self.inner.local_self(key),
+                    },
                     Target::Explicit(r) => Some(r.key.clone()),
                 };
                 self.pending.push(Pending::Start { id, target });

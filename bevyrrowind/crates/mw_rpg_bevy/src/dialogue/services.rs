@@ -505,6 +505,11 @@ impl Rpg {
         self.sessions.get(id)
     }
 
+    /// What the prices between the host player and `provider` hang on, now ([`MwTradeHost::barter_terms`]).
+    pub(super) fn barter_terms_with(&self, provider: ActorKey, sheets: &dyn MwSheets) -> Option<BarterTerms> {
+        View { c: &self.content, s: &self.state, g: &self.script_locals, sheets }.barter_terms(PlayerId::HOST, provider)
+    }
+
     /// What the trade screen shows of open session `id` besides its panes (TR2): the
     /// provider's money and both price columns ([`pane_prices`]: the provider's stock on the
     /// buy side, the player's items on the sell side), quoted with `sheets` at tick `tick`.
@@ -549,6 +554,26 @@ impl Rpg {
             provider: pane_prices(&env, Side::Buy, Holder::Actor(ctx.provider)),
             player: pane_prices(&env, Side::Sell, Holder::Player(ctx.player)),
         })
+    }
+
+    /// Quotes the staged lines of open session `id` again with `sheets` at tick `tick`; a changed price queues the
+    /// session's `TradeQuoted`. Returns whether one did.
+    pub(super) fn requote_trade(&mut self, id: SessionId, sheets: &dyn MwSheets, tick: u64) -> bool {
+        let Some(&TradeSession { player, provider, .. }) = self.sessions.get(id) else { return false };
+        let Some(actor) = self.content.actors.get(&provider) else { return false };
+        let provider_base = actor.facts.id.clone();
+        let ctx = ServiceCtx { player, provider, provider_base, now: self.game_time(), tick };
+        let config = trade_config();
+        let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+        let mut rules = MwServiceRules::new(&self.content.records, &self.content.gmst, &self.content.bound, &v);
+        rules.stolen = self.stolen_vet.as_deref();
+        let env = TradeEnv { ctx: &ctx, rules: &rules, holdings: &v, config: &config };
+        let Some(session) = self.sessions.get_mut(id, player).filter(|s| !s.lines.is_empty()) else { return false };
+        if !session.requote_all(&env) {
+            return false;
+        }
+        self.service_events.push(event(&ctx, quoted(session)));
+        true
     }
 
     /// Applies one [`ServiceRequest`] of `talk`'s player at simulation tick `tick` (the haggle
@@ -808,12 +833,7 @@ impl Rpg {
                 _ => unreachable!("routed by service_request"),
             };
             let kind = match &result {
-                Ok(None) => ServiceEventKind::TradeQuoted {
-                    session: id,
-                    lines: session.lines.clone(),
-                    merchant_offer: session.merchant_offer,
-                    balance: session.balance,
-                },
+                Ok(None) => quoted(session),
                 Ok(Some(_)) => ServiceEventKind::TradeDone {
                     session: id,
                     balance: session.balance,
@@ -1172,6 +1192,16 @@ pub(super) fn event(ctx: &ServiceCtx, kind: ServiceEventKind) -> ServiceEvent {
         player: ctx.player,
         provider: ctx.provider,
         kind,
+    }
+}
+
+/// What a session's player sees of its staged lines and offer.
+fn quoted(session: &TradeSession) -> ServiceEventKind {
+    ServiceEventKind::TradeQuoted {
+        session: session.id,
+        lines: session.lines.clone(),
+        merchant_offer: session.merchant_offer,
+        balance: session.balance,
     }
 }
 
@@ -1946,9 +1976,9 @@ pub(super) mod tests {
 
     /// The host player's and the merchant's sheets: Personality 50 for both.
     pub(crate) struct TestSheets {
-        table: MwTable,
-        player: Sheet,
-        npc: Sheet,
+        pub(crate) table: MwTable,
+        pub(crate) player: Sheet,
+        pub(crate) npc: Sheet,
     }
 
     impl MwSheets for TestSheets {
@@ -1970,7 +2000,7 @@ pub(super) mod tests {
     }
 
     /// [`test_sheets`] with the player's base Mercantile at `mercantile`.
-    fn test_sheets_with(mercantile: f32) -> TestSheets {
+    pub(crate) fn test_sheets_with(mercantile: f32) -> TestSheets {
         let table = MwTable::with_skills(std::array::from_fn(|_| SkillInfo {
             governing: 0,
             specialization: 0,

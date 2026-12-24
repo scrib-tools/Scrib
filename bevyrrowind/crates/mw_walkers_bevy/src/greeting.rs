@@ -112,7 +112,7 @@ use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitudes, seen_player, sight_window};
-use crate::performer::{Part, WalkerBody};
+use crate::performer::{Part, WalkerBody, ask_for};
 use crate::physics::{Dead, KnockedDown};
 use crate::reaction::ReactionSystems;
 
@@ -203,6 +203,25 @@ impl Greeting {
     fn ask(&self) -> Option<Ask> {
         let needs = Channels::MOUTH.and(Channels::GAZE).when(self.in_progress()).and(Channels::POSE.when(self.holds()));
         (needs != Channels::NONE).then_some(Ask { strength: Strength::Borrow, needs, keeps: Channels::NONE })
+    }
+
+    /// Between two full updates its step would change nothing and ask for nothing, whatever the world is like: no
+    /// greeting, no turn, and no timer for a fight, a swim or another package to reset ([`greeting_step`]).
+    fn at_rest(&self) -> bool {
+        self.greet.state == GreetingState::None && self.greet.timer == 0 && !self.greet.turning
+    }
+
+    /// Whether [`Self::clear`] would change nothing.
+    fn is_clear(&self) -> bool {
+        self.pending.is_none() && !self.talks && self.hello == HelloAsk::None && self.action == GreetAction::default()
+    }
+
+    /// Nothing asked, nothing done this tick.
+    fn clear(&mut self) {
+        self.pending = None;
+        self.talks = false;
+        self.hello = HelloAsk::None;
+        self.action = GreetAction::default();
     }
 
     /// Takes the step's action, without its stand and turn while the body is busy.
@@ -298,7 +317,7 @@ pub fn insert_records(app: &mut App, db: &Arc<RecordDb>) {
 
 /// Registers the greeting's sets and systems (called by the walkers' drive setup).
 pub(crate) fn add(app: &mut App) {
-    app.init_resource::<GreetSettings>().init_resource::<GreetClock>();
+    app.init_resource::<GreetSettings>().init_resource::<GreetClock>().init_resource::<GreetingsRead>();
     app.configure_sets(
         FixedUpdate,
         (
@@ -335,12 +354,16 @@ struct HostBody {
     hidden: bool,
 }
 
-/// Steps every machine; a greeting that starts asks for its Hello (module docs).
+/// Greetings [`decide`] stepped, with everything a step reads, since the start.
+#[derive(Resource, Default)]
+pub(crate) struct GreetingsRead(pub(crate) u64);
+
+/// Steps every machine but those at rest between two full updates; a greeting that starts asks for its Hello (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn decide(
     time: Res<Time>,
     settings: Res<GreetSettings>,
-    mut clock: ResMut<GreetClock>,
+    (mut clock, mut read_whole): (ResMut<GreetClock>, ResMut<GreetingsRead>),
     mut reach_log: Local<ReachLog>,
     head: Option<Res<HeadTrackSettings>>,
     percept: Option<Res<AiPerceptClock>>,
@@ -367,16 +390,20 @@ fn decide(
     let keys = table.as_deref().map(|t| (t.0.find(HELLO), t.0.find(PARALYZE)));
     let mut reach: ReachCounts = (0, 0, 0, 0, 0, 0);
     for ((actor, mover, mut greeting, sheet, awareness, knocked_down, dormant, pin), mut body) in &mut actors {
-        let greeting = &mut *greeting;
-        greeting.busy = !body.lends(Channels::POSE);
-        greeting.pending = None;
-        greeting.talks = false;
-        greeting.hello = HelloAsk::None;
-        let Some(p) = player.as_ref().filter(|_| !dormant || knocked_down) else {
-            greeting.action = GreetAction::default();
-            body.set(Part::Greeting, greeting.ask());
+        let talked_to = pin.is_some_and(|p| p.0 == Pin::Dialogue);
+        let rests = turn_only && greeting.at_rest() && !talked_to;
+        let Some(p) = player.as_ref().filter(|_| (!dormant || knocked_down) && !rests) else {
+            if !greeting.is_clear() {
+                greeting.clear();
+            }
+            ask_for(&mut body, Part::Greeting, greeting.ask());
             continue;
         };
+        read_whole.0 += 1;
+        let greeting = &mut *greeting;
+        greeting.busy = !body.lends(Channels::POSE);
+        let held_still = greeting.action.hold_still;
+        greeting.clear();
         let read = table.as_deref().zip(sheet).map(|(t, s)| s.view(&t.0));
         let stat = |idx: Option<sf_stats_bevy::sf_stats::StatIdx>| read.as_ref().zip(idx).map_or(0.0, |(r, i)| r.modified(i));
         let (hello_idx, paralyze_idx) = keys.unwrap_or((None, None));
@@ -406,11 +433,11 @@ fn decide(
             turn_only,
         };
         // Someone the player talks to stands and faces them until the talk ends, with no Hello right after it.
-        greeting.talks = pin.is_some_and(|p| p.0 == Pin::Dialogue) && !input.in_combat && !body.aborts(Part::Greeting);
+        greeting.talks = talked_to && !input.in_combat && !body.aborts(Part::Greeting);
         if greeting.talks {
             greeting.greet = GreetState { state: GreetingState::Done, ..GreetState::default() };
             greeting.act(GreetAction { hold_still: true, turn_to: Some(angle_to_player), ..GreetAction::default() });
-            body.set(Part::Greeting, greeting.ask());
+            ask_for(&mut body, Part::Greeting, greeting.ask());
             continue;
         }
         if !turn_only && !dormant && hello > 0 && distance_units <= settings.gmst.hello_distance(hello) {
@@ -421,7 +448,7 @@ fn decide(
         if turn_only && trial.state == GreetingState::InProgress {
             // `turnActorToFacePlayer` runs on full updates only; its stop holds until the next one
             // (`AiWander` keeps a greeting actor idle while the greeting is in progress).
-            action.hold_still |= greeting.action.hold_still;
+            action.hold_still |= held_still;
         }
         if action.say_hello {
             greeting.pending = Some(input);
@@ -431,7 +458,7 @@ fn decide(
             greeting.greet = trial;
             greeting.act(action);
         }
-        body.set(Part::Greeting, greeting.ask());
+        ask_for(&mut body, Part::Greeting, greeting.ask());
     }
     if !turn_only && player.is_some() {
         reach_log.offer(reach, time.elapsed_secs_f64());
@@ -449,12 +476,15 @@ fn apply(
     mut animators: Query<&mut Animator>,
 ) {
     for (mover, mut greeting, mut body) in &mut actors {
+        if greeting.pending.is_none() && !greeting.action.hold_still && !greeting.idle2 {
+            continue;
+        }
         let greeting = &mut *greeting;
         if let Some(mut input) = greeting.pending.take() {
             input.can_say_hello = greeting.hello == HelloAsk::Said;
             let action = greeting_step(&mut greeting.greet, &input, &settings.gmst);
             greeting.act(action);
-            body.set(Part::Greeting, greeting.ask());
+            ask_for(&mut body, Part::Greeting, greeting.ask());
             if greeting.action.say_hello {
                 greeting.stats.greeted += 1;
                 log.greeted += 1;
@@ -525,6 +555,37 @@ mod pure_tests {
         // The heading greet_geometry gives toward a player north of the actor, as a yaw: north.
         let (_, h) = greet_geometry(Vec3::ZERO, Vec3::new(0.0, 0.0, -2.0));
         assert!((yaw_of_heading(h).abs() - PI).abs() < 1e-6);
+    }
+
+    /// What lets [`decide`] skip a greeting at rest: between two full updates no fact about the world moves it.
+    #[test]
+    fn nothing_moves_a_greeting_at_rest_between_two_full_updates() {
+        let gmst = GreetGmst::default();
+        for bits in 0..1_u32 << 10 {
+            let on = |i: u32| bits & (1 << i) != 0;
+            let input = GreetInput {
+                hello: 30,
+                distance_units: if on(0) { 10.0 } else { 10_000.0 },
+                angle_to_player: 2.0,
+                heading: 0.0,
+                in_combat: on(1),
+                swimming: on(2),
+                package_allows: on(3),
+                player_dead: on(4),
+                paralyzed: on(5),
+                player_hidden: on(6),
+                los: on(7),
+                aware: on(7),
+                can_say_hello: on(8),
+                movement_forced: on(9),
+                smooth_movement: SMOOTH_MOVEMENT,
+                turn_only: true,
+            };
+            let rest = Greeting { greet: GreetState { angle_to_player: 1.0, ..GreetState::default() }, ..Greeting::default() };
+            assert!(rest.at_rest());
+            let mut state = rest.greet;
+            assert_eq!((greeting_step(&mut state, &input, &gmst), state), (GreetAction::default(), rest.greet), "{input:?}");
+        }
     }
 
     #[test]

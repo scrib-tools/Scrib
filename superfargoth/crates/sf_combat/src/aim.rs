@@ -12,6 +12,23 @@
 use sf_action::{ActionState, Command, TargetId};
 use sf_camera::{Candidate, SoftAimParams, soft_aim};
 use sf_coords::WorldPos;
+use sf_tunables::{Def, Net, Unit, def};
+
+pub const REACH_M: Def<f32> = def!(float "combat.soft_aim.reach_m" = 3.0)
+    .range(0.0, 8.0)
+    .unit(Unit::Meters)
+    .help("Without a lock-on, a swing turns to the nearest foe at most this far away")
+    .net(Net::Gameplay);
+pub const CONE_DEG: Def<f32> = def!(float "combat.soft_aim.cone_deg" = 30.0)
+    .range(0.0, 180.0)
+    .unit(Unit::Degrees)
+    .help("Without a lock-on, a swing turns to a foe at most this far to either side of where it is aimed")
+    .net(Net::Gameplay);
+pub const WINDOW_S: Def<f32> = def!(float "combat.soft_aim.window_s" = 0.167)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("A swing looks for the foe it turns to only this long after it starts")
+    .net(Net::Gameplay);
 
 use crate::fighter::{FightState, SwingState};
 

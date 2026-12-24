@@ -101,6 +101,11 @@ Materials: the companions (normal, ORM, depth) go into StandardMaterial's bindle
   measures what the texture count of the material slab costs (ledger perf 2026-11-17: >= 1.8 ms render thread).
 - Tunable `render.depth_only.skip_material` (restart, on by default, owner 2026-11-17): opaque StandardMaterial depth-only draws skip the material
   bind group (vendored `bevy_pbr`, marker `superfargoth patch (own: depth-only no material)`); inconclusive so far.
+- Card memory: wgpu's allocator takes blocks from the driver and gives one back only when it is empty; blocks are at most 64 MiB
+  (`render.wgpu.memory_block_mib`, restart; wgpu's own 256 left 2 GiB held and unused after a load, BG-537). Uploads can wait in the computer's memory (`render.wgpu.staging_in_host_memory`, restart, off, no gain measured; vendored
+  `superfargoth/vendor/wgpu-hal/src/vulkan/device.rs` `buffer_memory_selection`, gfx-rs/wgpu#11416); stock wgpu 28 to 30 puts them on a card with
+  Resizable BAR. Log line `gpu.memory:` (held, used, sparse blocks, uploads, largest names) and gauges `gpu_memory/reserved_mib`,
+  `gpu_memory/used_mib`: `superfargoth/crates/sf_diag_bevy/src/gpu_memory.rs`, read with the texture gauge.
 - Tunable `render.wgpu.bind_group_walk_once` (restart, **on** since 2026-11-17): a render pass walks each bind group's textures once
   (vendored `wgpu-core`, `superfargoth/vendor/wgpu-core/src/command/bind_group_walk.rs`; set in
   `mw_exterior_bevy/src/quality_presets.rs` `add_gates`). Stock wgpu re-registers the whole slab at every draw that

@@ -23,7 +23,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
-use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, FluentValue, Localizer};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{HudMarks, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, ScreenSystems};
 pub use sf_rpg::level_up::OfferTrigger;
@@ -39,13 +39,6 @@ use crate::stats::MwStats;
 
 /// The level-up screen's id, also the HUD mark's id.
 pub const LEVEL_UP: &str = "level_up";
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "level_up"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "level_up" } }
-"#;
 
 /// The level-up tunables (the game catalog lists them): the framework's offer rows.
 pub const TUNABLES: &[&dyn AnyDef] = OFFER_TUNABLES;
@@ -104,9 +97,7 @@ pub fn add(app: &mut App) {
     let _ = app.add_tunable(&OFFER_SLEEP).bind_resource(|s: &mut LevelUpSettings, v| s.0.sleep = v);
     let _ = app.add_tunable(&OFFER_WAIT).bind_resource(|s: &mut LevelUpSettings, v| s.0.wait = v);
     let _ = app.add_tunable(&CUE).bind_resource(|s: &mut LevelUpSettings, v| s.0.cue = v);
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     app.init_resource::<HudMarks>().add_message::<LevelUpScreenEvent>();
     app.add_systems(
         Update,
@@ -133,15 +124,6 @@ pub fn fill_tally(world: &mut World) -> String {
     ];
     world.write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops));
     "level tally filled".to_owned()
-}
-
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("level-up screen");
-    assert!(outcome.errors.is_empty(), "level-up screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 pub(crate) fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {

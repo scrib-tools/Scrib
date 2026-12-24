@@ -64,7 +64,7 @@ impl Plugin for DisplaySettingsPlugin {
             sizes_for: None,
             monitors_for: None,
         });
-        app.add_systems(PreUpdate, apply_display.after(settings::tick_setting_trial));
+        app.add_systems(PreUpdate, apply_display.run_if(display_moved).after(settings::tick_setting_trial));
     }
 
     /// Every plugin is built: the machine file is read, the window's entity is there, the OS window not yet.
@@ -120,6 +120,28 @@ fn present(window: &Window) -> PresentWindow {
             PresentMode::Fifo | PresentMode::FifoRelaxed | PresentMode::AutoVsync
         ),
     }
+}
+
+/// The window came, or is on another monitor; a monitor came or changed.
+type NewWindow = (With<PrimaryWindow>, Or<(Added<Window>, Added<PrimaryWindow>, Changed<OnMonitor>)>);
+type NewMonitor = Or<(Changed<Monitor>, Added<PrimaryMonitor>)>;
+
+/// Run condition of [`apply_display`]: the player's choice or what it depends on changed, or the plan has steps left.
+fn display_moved(
+    display: Res<Display>,
+    store: Option<Res<UiSettingsStore>>,
+    windows: Query<(), NewWindow>,
+    monitors: Query<(), NewMonitor>,
+    mut gone: RemovedComponents<Monitor>,
+    mut left: RemovedComponents<OnMonitor>,
+) -> bool {
+    // All of them are read: no `||`.
+    (gone.read().count() > 0)
+        | (left.read().count() > 0)
+        | display.plan.has_steps()
+        | store.is_some_and(|s| s.is_changed())
+        | !windows.is_empty()
+        | !monitors.is_empty()
 }
 
 /// Makes the plan's next change and offers the monitors and the sizes of the window's own.

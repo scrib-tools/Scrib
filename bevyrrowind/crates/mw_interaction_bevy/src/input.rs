@@ -400,13 +400,14 @@ pub(crate) fn commands(
     mode: Option<Res<PlayerMode>>,
     mut out: MessageWriter<ActivateCommand>,
     mut carry: MessageWriter<sf_physics_bevy::CarryInput>,
+    aimed: crate::carry::Aimed,
 ) {
     let state = players.get(PLAYER_USER);
     if let Some(s) = state
         && let Some(cmd) = s.gesture_command(PLAYER_USER, PLAYER)
     {
         info!("interact: {:?} on {:032x} (verb {:?})", s.gesture(), cmd.target.0, cmd.verb);
-        if !crate::carry::grab(cmd.verb, mode.as_deref(), &mut carry) {
+        if !crate::carry::grab(cmd.verb, cmd.target, mode.as_deref(), &aimed, &mut carry) {
             out.write(cmd);
         }
     }
