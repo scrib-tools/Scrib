@@ -1,6 +1,7 @@
 //! What does not start while nothing happens: a hundred ticks of a still world, and the cause that wakes each group.
 
 use bevy_ecs::system::RunSystemOnce;
+use sf_script_bevy::sf_script::Handle;
 
 use super::*;
 use crate::tests_impact::{app, frame};
@@ -36,7 +37,7 @@ fn a_still_world_starts_none_of_them() {
         frame(&mut app, 1);
     }
     assert_eq!(starts(&app), Starts::default());
-    let mut asks = |name: &str, runs: bool| assert!(!runs, "{name}");
+    let asks = |name: &str, runs: bool| assert!(!runs, "{name}");
     asks("rules", app.world_mut().run_system_once(rules::any_cause).unwrap());
     asks("furniture asked", app.world_mut().run_system_once(furniture::any_ask).unwrap());
     asks("furniture moved", app.world_mut().run_system_once(furniture::any_moved).unwrap());
