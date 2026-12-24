@@ -1,6 +1,6 @@
 # Interface pass, part `options` (lane `life`): Options and Key bindings
 
-## Faults (from the code; the pictures were never made here, see "Open")
+## Faults (from the code)
 - Eight pages, three of them about the picture (Display, Graphics, Advanced); field of view stood under Gameplay, vibration under Interface. **Changed.**
 - A "Mute" row under each of seven sliders. **Gone.**
 - Rows of one page ran on without a heading. **Changed.**
@@ -61,6 +61,9 @@ Full screen, groups, one line per action, keyboard and mouse beside the pad; how
   heading did not come back on the way up; now it does, in both screens.
 
 ### Open
+- **Next: a mark that a long list goes on below** (asked by `pictures`): `scroll_mark::spawn` on `sf-options-rows` and `sf-keybinds-rows`. Trap: `KeyedChildren::sync`
+  ends in `replace_children` (`keyed.rs`:115), which takes the mark out of the list at every change of page: keep its entity in the parts and give it
+  `ChildOf(list)` again after each sync. Test as `a_long_list_of_topics_shows_that_there_is_more` (`tests.rs`), with a change of page in it.
 - No key cancels a capture; one waits 5 s (`CAPTURE_TIMEOUT`, `sf_ui/src/rebind.rs`). The words say so. A key for it is a new feature: the owner's.
 - The old look has no plates behind the slots and shows "Reset" in every row, also where there is nothing to reset (the quiet sheet makes it transparent).
 - "Mouse Middle" is `sf_ui`'s own name of the button, not a string of the game.
