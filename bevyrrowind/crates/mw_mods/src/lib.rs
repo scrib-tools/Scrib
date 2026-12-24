@@ -106,9 +106,10 @@ pub fn register_projectile_kind(db: &mut RecordDb) -> Result<(), sf_records::Rec
     db.register_serde::<ProjectileSpec>(PROJECTILE_KIND)
 }
 
-/// Registers the hit feel rows (`sf.combat.hit_feel`).
+/// Registers the hit feel rows (`sf.combat.hit_feel`) and the sounds of the weapons (`sf.combat.weapon_sound`).
 pub fn register_hit_feel_kind(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
-    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)
+    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)?;
+    db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND)
 }
 
 /// [`base_record_db`] with what could not be read, a line each, for a host that must say so instead of ending (the first start). The base

@@ -42,7 +42,11 @@ is an event and an `info!` line.
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
   (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `mw.combat.ranged.enabled`
-  is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall) is not built.
+  is off a bow is of the sword's class, so nothing changes. The whoosh of a blade is a blow's (below).
+- **Cue records** (`sf.audio.cue`, `sf_audio/src/cue_records.rs`, loaded by `mw_audio_bevy/src/cue_records.rs`): sounds under a name of their
+  own with a range of pitch and volume; bus and reach are the first sound's. A cue nothing can play is one warning (`play_cues`).
+- **Blows** (`mw_player_bevy/src/blow_sounds.rs`): swing, hit by material and weapon, guard; `combat.sound.enabled`, `combat.sound.swing.enabled`
+  (on). Rows: `base/records/{hit_feel,blow_sounds}.ron`. A miss is the swing alone. A wall struck is silent.
 - **Music** (`mw_audio_bevy/src/music.rs`): moods from `bevyrrowind/base/records/music.ron` (explore, battle, death; one more is
   one more record, taken live in dev builds). Each frame `facts` says whether somebody fights the player and whether the
   player is dead (`sf_death_bevy::Dead`); `sf_audio_bevy/src/mood.rs` `choose` asks for the mood. A fighter is an `AiCombat` on the

@@ -11,6 +11,8 @@ Kit(
       Toggle( id: "knockdown", label: "Knockdown blow armed", action: "knockdown", key: "Alt+6" ),
       Toggle( id: "lethal", label: "Next hit on me is lethal", action: "lethal" ),
       Toggle( id: "hit_feel", label: "Hit feel", tunable: "combat.feel.enabled" ),
+      Toggle( id: "blow_sounds", label: "Blows are heard", tunable: "combat.sound.enabled" ),
+      Toggle( id: "swing_sounds", label: "Swings are heard", tunable: "combat.sound.swing.enabled" ),
       Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
       Choice( id: "clips", label: "Sword clips", action: "clips", options: ["Morrowind retimed", "Morrowind raw"] ),
       Readout( id: "view", label: "View (Tab)", action: "view" ),

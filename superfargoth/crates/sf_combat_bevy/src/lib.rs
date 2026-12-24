@@ -58,6 +58,7 @@ pub mod projectile;
 mod rest;
 pub mod settings;
 pub mod shot_line;
+pub mod sounds;
 mod standard;
 pub mod strike;
 pub mod swing_path;
@@ -94,6 +95,7 @@ pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlug
 pub use flinch::{FlinchFeel, FlinchSystems, Flinching};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial, StruckMaterial, ThudFeel};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
+pub use sounds::{BlowSounds, SwingCue};
 pub use standard::StandardCombat;
 pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle, LockMarkerTemplate};
 
@@ -148,13 +150,15 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .init_resource::<HitFeelSettings>()
             .init_resource::<ThudFeel>()
             .init_resource::<FlinchFeel>()
+            .init_resource::<BlowSounds>()
+            .add_message::<SwingCue>()
             .add_message::<HitFeelCue>()
             .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
             .configure_sets(FixedUpdate, CombatSystems::Gate.after(ActionSystems::Command).before(ActionSystems::Step))
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles), flinch::start.run_if(rest::struck)).in_set(CombatSystems::Apply))
+            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles), flinch::start.run_if(rest::struck), sounds::swings.run_if(rest::swinging)).in_set(CombatSystems::Apply))
             .add_systems(bevy_app::Update, flinch::run.in_set(FlinchSystems).run_if(any_with_component::<Flinching>));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.

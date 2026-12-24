@@ -159,6 +159,21 @@ light one; does the camera shake support the hit without blurring the target.
 - Not yet: the Morrowind half (weight class from the weapon record, `HitMaterial` from armour, cue -> `PlaySound`) is row
   C29m; the game sheet authors every row's `stop`, so its owner-confirmed beats are unchanged.
 
+## Sounds (2026-12-24)
+
+Owner: a player must know when a blow hit. Layers, as shipped audio middleware does an impact (the surface, the weapon):
+
+- **Struck**: `sound` of a `sf.combat.hit_feel` row is a list of cues, all played on the struck body (`HitFeelTable::sound_names`).
+- **Weapon**: `sf.combat.weapon_sound` (`sf_combat/src/sounds.rs`), a row per word the host has for a weapon: `swing`, and `hit` on top of
+  what was struck. A field left out is the row's without a weapon.
+- **Swing**: `SwingCue` (`sf_combat_bevy/src/sounds.rs`), one per blade, `combat.sound.swing.lead_s` before it can hit, landing or not. A miss
+  is the swing alone. A shot has no `SwingCue` (its clip sounds).
+- **Repeats differ**: `sf.audio.cue` (`sf_audio/src/cue_records.rs`): sounds, a range of pitch and of volume.
+
+`combat.sound.enabled`, `combat.sound.swing.enabled` (both on). The game: `mw_player_bevy/src/blow_sounds.rs`, rows in
+`base/records/{hit_feel,blow_sounds}.ron`; a guarded blow plays the row of the weapon it met, bare hands `guard`, never the wound. Ranges and
+the choice of sounds are Guesses, not heard yet. Not built: a wall or an object struck.
+
 ## Flinch (BG-195, 2026-12-24)
 
 A light hit that poise holds against had no answer on the body. It now has one, behind `combat.flinch.enabled` (off). Decided by the

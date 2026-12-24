@@ -66,6 +66,7 @@ pub mod grip;
 pub mod held;
 pub mod held_page;
 mod flinch;
+mod blow_sounds;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;

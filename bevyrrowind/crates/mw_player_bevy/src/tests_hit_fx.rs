@@ -20,15 +20,17 @@ use crate::tests_npc::{Log, armed_with, creature, creature_asset, frames, strike
 struct Asked(Vec<PlayFx>);
 
 /// The shipped effects and rows with `text` on top, and the weapon records a guard is looked up in.
-fn records(text: &str) -> Arc<RecordDb> {
+pub(crate) fn records(text: &str) -> Arc<RecordDb> {
     let mut db = RecordDb::new();
     sf_fx::register_kinds(&mut db).unwrap();
     db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND).unwrap();
+    db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND).unwrap();
+    sf_audio_bevy::sf_audio::register_kinds(&mut db).unwrap();
     db.register::<tes3::esp::Weapon>("WEAP").unwrap();
     db.register::<tes3::esp::Creature>(mw_actors::CREATURE_KIND).unwrap();
     db.register::<tes3::esp::LeveledCreature>(mw_actors::LEVELED_CREATURE_KIND).unwrap();
     let source = db.add_source("base", &[]);
-    for file in mw_base::GAME.files("records/fx/", "ron").into_iter().chain(["records/hit_feel.ron".into()]) {
+    for file in mw_base::GAME.files("records/fx/", "ron").into_iter().chain(["records/hit_feel.ron", "records/blow_sounds.ron"].map(Into::into)) {
         let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(&file), RecordFormat::Ron).unwrap();
         assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
     }
@@ -282,12 +284,12 @@ fn shipped_rows_change_no_number() {
     assert_ne!(*table, plain, "they are loaded");
     let db = records("[]");
     for (_, row) in db.iter::<sf_combat::HitFeelRowDef>() {
-        assert!(db.get::<EffectDef>(&RecordId::new(row.feel.vfx.as_deref().unwrap())).is_some());
+        assert!(row.feel.vfx.as_deref().is_none_or(|v| db.get::<EffectDef>(&RecordId::new(v)).is_some()));
         for class in [LIGHT, MEDIUM, HEAVY, UNARMED] {
             for tier in [Tier::Additive, Tier::Small, Tier::Medium, Tier::Large, Tier::Knockdown, Tier::Death] {
                 for material in [FLESH, sf_action::TagId::of(&row.material)] {
                     let feel = table.feel(class, tier, material);
-                    assert_eq!(sf_combat::HitFeel { vfx: plain.builtin(class, tier).vfx, ..feel }, plain.feel(class, tier, material));
+                    assert_eq!(sf_combat::HitFeel { vfx: plain.builtin(class, tier).vfx, sound: plain.builtin(class, tier).sound, ..feel }, plain.feel(class, tier, material));
                 }
                 assert!((table.stop_s(class, tier) - plain.stop_s(class, tier)).abs() < 1e-9);
             }

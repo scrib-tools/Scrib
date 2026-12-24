@@ -18,3 +18,14 @@ The owner, after the cave fight: "it also lacks feedback: we don't have a lot of
 | Red edge when hurt | on the attacker's side | yes | confirmed |
 | Bar over the foe | with a trail of what was taken; it shows on a miss too | yes | passed (CB-18) |
 | Cry of pain or death | none | - | - |
+
+## After (`claude/ui-hits`; tested headless, nothing heard or seen yet)
+| What | After | On in the game | Switch |
+|---|---|---|---|
+| Sound of a hit | What was struck (bare skin, light, medium or heavy armour over the wound), then what the weapon adds (a fist's smack, a thud for axes and blunt weapons); pitch and volume differ a little each time | yes | `combat.sound.enabled` |
+| Sound of a swing | A swish just before the blade can hit: high for daggers and fists, low for two-handers; yours, the foe's, a creature's | yes | `combat.sound.swing.enabled` |
+| A miss | The swish alone | yes | the same |
+| Sound of a guarded blow | Metal or wood by the weapon that guards, a dull knock for bare hands; never the wound. Creatures too | yes | `combat.sound.enabled` |
+| A wall struck | none | - | - |
+
+Not started in this session (the agent's context limit): particles on, the flinch and the lean on, the bar's flash, a light hit's shake. These rows stay as in the first table.

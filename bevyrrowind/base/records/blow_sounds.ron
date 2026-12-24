@@ -1,0 +1,40 @@
+// What a fight sounds like (superfargoth/docs/specs/combat-hit-feel.md "Sounds"). A dev build takes a saved file at the next blow.
+//
+// `sf.audio.cue`: a sound under a name of its own. `sounds`: one is picked, never the same twice in a row; `volume` and `pitch`: least and
+// most, so that repeats differ; `max_instances`: at once. A sound the install lacks is one warning, the others play.
+// `sf.combat.weapon_sound`: by the weapon in hand (the words of `combat/weapon_classes.ron`; bare hands and creatures: `none`). `swing`: as
+// the blade starts to move; `hit`: on top of what is struck (`hit_feel.ron` `sound`). Left out: the row without a weapon; []: silent.
+// A miss is the swing alone.
+//
+// Sounds: "Weapon Swish" (OpenMW 1ae3e4ac, apps/openmw/mwmechanics/character.cpp 3097, there at pitch 0.75 to 1.15 by the strength of the
+// blow), "Hand To Hand Hit" and "Hand To Hand Hit 2" (mwmechanics/combat.cpp 527), "Light / Medium / Heavy Armor Hit" (142-148, a shield's
+// too) and "Health Damage" (files/data-mw/scripts/omw/combat/local.lua onHit); "Item Weapon ... Down" as in `impact_sounds.ron`. Every range is a
+// Guess until the owner heard it.
+[
+  define(kind: "sf.audio.cue", id: "blow_swing_light", value: (sounds: ["Weapon Swish"], pitch: (1.12, 1.28), volume: (0.7, 0.85), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_medium", value: (sounds: ["Weapon Swish"], pitch: (0.94, 1.06), volume: (0.8, 0.95), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_heavy", value: (sounds: ["Weapon Swish"], pitch: (0.72, 0.84), volume: (0.9, 1.0), max_instances: 6)),
+
+  define(kind: "sf.audio.cue", id: "blow_wound", value: (sounds: ["Health Damage"], pitch: (0.93, 1.07), volume: (0.9, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_light_armor", value: (sounds: ["Light Armor Hit"], pitch: (0.94, 1.06), volume: (0.85, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_medium_armor", value: (sounds: ["Medium Armor Hit"], pitch: (0.94, 1.06), volume: (0.85, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_heavy_armor", value: (sounds: ["Heavy Armor Hit"], pitch: (0.94, 1.06), volume: (0.85, 1.0))),
+  // What the weapon adds: a fist's smack, the dull thud of weight.
+  define(kind: "sf.audio.cue", id: "blow_fist", value: (sounds: ["Hand To Hand Hit", "Hand To Hand Hit 2"], pitch: (0.95, 1.08), volume: (0.85, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_thud", value: (sounds: ["Hand To Hand Hit", "Hand To Hand Hit 2"], pitch: (0.66, 0.78), volume: (0.85, 1.0))),
+  // A guard: weapon on weapon, brighter than a blow on armour, and no wound under it.
+  define(kind: "sf.audio.cue", id: "blow_guard_metal", value: (sounds: ["Heavy Armor Hit"], pitch: (1.22, 1.38), volume: (0.85, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_guard_ring", value: (sounds: ["Item Weapon Longblade Down", "Item Weapon Shortblade Down"], pitch: (0.95, 1.1), volume: (0.8, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_guard_wood", value: (sounds: ["Item Weapon Blunt Down", "Item Weapon Spear Down"], pitch: (0.95, 1.1), volume: (0.9, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_guard_bare", value: (sounds: ["Light Armor Hit"], pitch: (1.05, 1.2), volume: (0.6, 0.75))),
+
+  define(kind: "sf.combat.weapon_sound", id: "any", value: (swing: ["blow_swing_medium"], hit: [])),
+  define(kind: "sf.combat.weapon_sound", id: "none", value: (weapon: "none", swing: ["blow_swing_light"], hit: ["blow_fist"])),
+  define(kind: "sf.combat.weapon_sound", id: "short_blade_1h", value: (weapon: "short_blade_1h", swing: ["blow_swing_light"])),
+  define(kind: "sf.combat.weapon_sound", id: "long_blade_2h", value: (weapon: "long_blade_2h", swing: ["blow_swing_heavy"])),
+  define(kind: "sf.combat.weapon_sound", id: "blunt_1h", value: (weapon: "blunt_1h", hit: ["blow_thud"])),
+  define(kind: "sf.combat.weapon_sound", id: "blunt_2h_close", value: (weapon: "blunt_2h_close", swing: ["blow_swing_heavy"], hit: ["blow_thud"])),
+  define(kind: "sf.combat.weapon_sound", id: "blunt_2h_wide", value: (weapon: "blunt_2h_wide", swing: ["blow_swing_heavy"], hit: ["blow_thud"])),
+  define(kind: "sf.combat.weapon_sound", id: "axe_1h", value: (weapon: "axe_1h", hit: ["blow_thud"])),
+  define(kind: "sf.combat.weapon_sound", id: "axe_2h", value: (weapon: "axe_2h", swing: ["blow_swing_heavy"], hit: ["blow_thud"])),
+]

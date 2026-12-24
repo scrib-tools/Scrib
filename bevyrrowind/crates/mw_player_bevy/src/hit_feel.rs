@@ -8,9 +8,7 @@
 //!   for an empty slot. The framework picks one per hit, `OpenMW`'s random armour slot (`local.lua`
 //!   20-47 @ `388d36c`). A creature is all of one material, its record's blood type ([`blood_material`]). No guard material yet: the guard is the weapon's (a shield block, C2d,
 //!   would set it).
-//! - **Sounds** ([`play_hit_sounds`], `FixedUpdate` after `CombatSystems::Apply`): each
-//!   `HitFeelCue` plays `mw_combat::feel::hit_sounds` (the armour's hit sound, then `Health Damage`
-//!   unless guarded) on the struck body.
+//! - **Sounds**: [`crate::blow_sounds`].
 //! - **Rows** ([`load_rows`], `Update`): the `sf.combat.hit_feel` records (`base/records/hit_feel.ron`) become the table of
 //!   `Movesets::feel`, again after a saved file. A row that cannot be is one error in the log, the others count.
 //! - **Particles** ([`show_hits`], `FixedUpdate` after `CombatSystems::Apply`; superfargoth `particles.md` "Who asks"): each
@@ -29,13 +27,14 @@ use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, auto_equip, npc
 use mw_actors::held::{LevelledSeed, inventory_items};
 use mw_actors::{CREATURE_KIND, NPC_KIND, leveled_pick};
 use bevy_log::{error, warn};
+use crate::blow_sounds::WeaponRows;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR, hit_sounds};
+use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR};
 use sf_action::TagId;
 use sf_action_bevy::ActionBody;
-use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_character_bevy::Character;
 use sf_combat::feel::FLESH;
+use sf_combat::sounds::{WeaponSoundDef, WeaponSounds};
 use sf_combat::{GuardResult, HitFeelRowDef, HitFeelTable};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, HitFeelCue, HitLanded, HitMaterial, StruckMaterial};
 use sf_fx::{EffectDef, FxPlace, FxRequest, NOTHING, PlayFx};
@@ -154,7 +153,7 @@ pub(crate) fn wake_on_hits(app: &mut App) {
 }
 
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
-    app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.in_set(HitSystems).after(CombatSystems::Apply));
+    crate::blow_sounds::add(app, db.is_some());
     if let Some(db) = db {
         app.add_message::<FxRequest>()
             .insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db })
@@ -165,7 +164,7 @@ pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
 
 /// The rows into the table, at the start and after a saved file (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn load_rows(records: Res<HitFeelRecords>, live: Option<Res<LiveRecords>>, mut data: ResMut<CombatData>) {
+fn load_rows(records: Res<HitFeelRecords>, live: Option<Res<LiveRecords>>, mut data: ResMut<CombatData>, mut weapons: ResMut<WeaponRows>) {
     if !records.is_added() && !live.as_ref().is_some_and(DetectChanges::is_changed) {
         return;
     }
@@ -180,6 +179,19 @@ fn load_rows(records: Res<HitFeelRecords>, live: Option<Res<LiveRecords>>, mut d
         }
     }
     data.movesets.feel = table;
+    let mut rows = WeaponSounds::default();
+    for (id, row) in db.iter::<WeaponSoundDef>() {
+        if let Err(e) = rows.add(row) {
+            error!("{}: {e}; the row is left out", id.as_str());
+        }
+    }
+    weapons.0 = rows;
+}
+
+/// The type word of the weapon the body `who` has in hand, given or its record's own.
+pub(crate) fn held_word(db: &RecordDb, dressed: &crate::npc_fighters::Dressed, shown: &Query<&sf_character_bevy::HeldProps>, who: Entity) -> Option<&'static str> {
+    let (root, character) = dressed.of(who)?;
+    crate::defense::weapon_in_hand(db, character, shown.get(root).ok()).map(|w| crate::defense::type_word(w.data.weapon_type))
 }
 
 /// Each landed hit's particles (module docs).
@@ -195,13 +207,7 @@ pub(crate) fn show_hits(
 ) {
     let db = live.as_ref().map_or(&records.db, |l| &l.0);
     for h in hits.read() {
-        let guard = (h.guard != GuardResult::Unguarded)
-            .then(|| {
-                let (root, character) = dressed.of(h.defender)?;
-                crate::defense::weapon_in_hand(db, character, shown.get(root).ok())
-            })
-            .flatten()
-            .map(|w| TagId::of(crate::defense::type_word(w.data.weapon_type)));
+        let guard = (h.guard != GuardResult::Unguarded).then(|| held_word(db, &dressed, &shown, h.defender)).flatten().map(TagId::of);
         let table = &data.movesets.feel;
         let feel = table.feel(h.feel, h.tier, guard.unwrap_or_else(|| struck.of(h)));
         let Some(effect) = feel.vfx.and_then(|v| table.vfx_name(v)).map(RecordId::new).filter(|id| db.get::<EffectDef>(id).is_some()) else { continue };
@@ -231,18 +237,8 @@ fn dress_materials(
     }
 }
 
-/// Each hit cue's sounds, on the struck body.
-pub(crate) fn play_hit_sounds(mut cues: MessageReader<HitFeelCue>, mut sounds: MessageWriter<PlaySound>) {
-    for cue in cues.read() {
-        for s in hit_sounds(cue.material, cue.guard != GuardResult::Unguarded) {
-            sounds.write(PlaySound { cue: RecordId::new(s), at: SoundAt::Entity(cue.defender) });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use bevy_app::App;
     use tes3::esp::{Armor, ArmorData, ArmorType, Clothing};
 
     use super::*;
@@ -277,35 +273,5 @@ mod tests {
         let f = FLESH;
         assert_eq!(armour_materials(&rules(), &worn), [MEDIUM_ARMOR, LIGHT_ARMOR, f, f, f, HEAVY_ARMOR, f, f]);
         assert_eq!(armour_materials(&rules(), &[]), [f; 8]);
-    }
-
-    /// A cue plays its sounds on the struck body, in order.
-    #[test]
-    fn hit_cues_play_their_sounds_on_the_defender() {
-        #[derive(Resource, Default)]
-        struct Played(Vec<PlaySound>);
-        let mut app = App::new();
-        app.add_message::<HitFeelCue>()
-            .init_resource::<Played>()
-            .add_systems(Update, (play_hit_sounds, |mut m: MessageReader<PlaySound>, mut p: ResMut<Played>| p.0.extend(m.read().cloned())).chain());
-        app.add_message::<PlaySound>();
-        let (a, d) = (app.world_mut().spawn_empty().id(), app.world_mut().spawn_empty().id());
-        let cue = |material, guard| HitFeelCue {
-            attacker: a,
-            defender: d,
-            point: sf_coords::WorldPos::ORIGIN,
-            tier: sf_combat::Tier::Small,
-            guard,
-            class: sf_combat::feel::MEDIUM,
-            material,
-            feel: sf_combat::HitFeel::default(),
-        };
-        app.world_mut().write_message(cue(HEAVY_ARMOR, GuardResult::Unguarded));
-        app.world_mut().write_message(cue(FLESH, GuardResult::Held));
-        app.world_mut().write_message(cue(FLESH, GuardResult::Unguarded));
-        app.update();
-        let played: Vec<_> = app.world().resource::<Played>().0.iter().map(|p| (p.cue.as_str().to_owned(), p.at)).collect();
-        let at = SoundAt::Entity(d);
-        assert_eq!(played, [("heavy armor hit".to_owned(), at), ("health damage".to_owned(), at), ("health damage".to_owned(), at)]);
     }
 }

@@ -195,6 +195,7 @@ pub struct HitFeel {
     /// First-person attacker: pitch-up view kick, degrees, and its return time.
     pub kick_deg: f32,
     pub kick_s: f32,
+    /// The sounds, all at once: their tag ([`HitFeelTable::sound_names`]).
     pub sound: Option<TagId>,
     pub vfx: Option<TagId>,
     pub rumble: Rumble,
@@ -255,7 +256,8 @@ pub struct FeelPatch {
     pub trauma_defender: Option<f32>,
     pub kick_deg: Option<f32>,
     pub kick_s: Option<f32>,
-    pub sound: Option<String>,
+    /// Sound cues, played together (layers: the armour, the wound); an empty list: silent.
+    pub sound: Option<Vec<String>>,
     pub vfx: Option<String>,
     pub rumble: Option<Rumble>,
 }
@@ -317,6 +319,13 @@ pub struct HitFeelTable {
     rows: Vec<Row>,
     /// The `vfx` words of the rows, by their tag.
     vfx: BTreeMap<TagId, String>,
+    /// The `sound` lists of the rows, by their tag ([`sounds_tag`]).
+    sounds: BTreeMap<TagId, Vec<String>>,
+}
+
+/// The tag of a list of sounds, in its order.
+fn sounds_tag(names: &[String]) -> TagId {
+    TagId::of(&names.join("\n"))
 }
 
 fn key(s: &str) -> Option<TagId> {
@@ -375,6 +384,9 @@ impl HitFeelTable {
         if let Some(vfx) = &f.vfx {
             self.vfx.insert(TagId::of(vfx), vfx.clone());
         }
+        if let Some(sound) = &f.sound {
+            self.sounds.insert(sounds_tag(sound), sound.clone());
+        }
         self.rows.push(Row {
             class,
             tier: r.tier,
@@ -385,7 +397,7 @@ impl HitFeelTable {
                 trauma_defender: f.trauma_defender,
                 kick_deg: f.kick_deg,
                 kick_s: f.kick_s,
-                sound: f.sound.as_deref().map(TagId::of),
+                sound: f.sound.as_deref().map(sounds_tag),
                 vfx: f.vfx.as_deref().map(TagId::of),
                 rumble: f.rumble,
             },
@@ -396,6 +408,11 @@ impl HitFeelTable {
     /// The word a row gave for the `vfx` tag `tag`; `None` for the built-in one.
     pub fn vfx_name(&self, tag: TagId) -> Option<&str> {
         self.vfx.get(&tag).map(String::as_str)
+    }
+
+    /// The cues a row gave for the `sound` tag `tag`; none for the built-in one.
+    pub fn sound_names(&self, tag: TagId) -> &[String] {
+        self.sounds.get(&tag).map_or(&[], Vec::as_slice)
     }
 
     fn row(&self, class: Option<TagId>, tier: Option<Tier>, material: Option<TagId>) -> Option<&Row> {
@@ -492,10 +509,10 @@ mod tests {
 
     const TABLE: &str = r#"(
         rows: [
-            (class: "heavy", tier: Large, material: "plate", feel: (sound: "clang", trauma_attacker: 0.5)),
-            (class: "heavy", tier: Large, material: "*", feel: (sound: "thud", stop_s: 0.12)),
-            (class: "*", tier: Large, material: "plate", feel: (sound: "ring")),
-            (class: "*", tier: Large, material: "*", feel: (sound: "any", stop_s: 0.10)),
+            (class: "heavy", tier: Large, material: "plate", feel: (sound: ["clang"], trauma_attacker: 0.5)),
+            (class: "heavy", tier: Large, material: "*", feel: (sound: ["thud"], stop_s: 0.12)),
+            (class: "*", tier: Large, material: "plate", feel: (sound: ["ring"])),
+            (class: "*", tier: Large, material: "*", feel: (sound: ["any"], stop_s: 0.10)),
         ],
     )"#;
 
@@ -536,8 +553,8 @@ mod tests {
     fn a_row_without_a_tier_counts_for_all_under_those_with_one() {
         let t = HitFeelTable::load(
             r#"(rows: [
-                (material: "plate", feel: (vfx: "made_up", sound: "tick")),
-                (class: "*", tier: Large, material: "*", feel: (sound: "boom")),
+                (material: "plate", feel: (vfx: "made_up", sound: ["tick"])),
+                (class: "*", tier: Large, material: "*", feel: (sound: ["boom"])),
                 (class: "heavy", feel: (stop_s: 0.11)),
             ])"#,
         )
@@ -549,6 +566,9 @@ mod tests {
         assert_eq!(of(Tier::Small, "plate"), (Some("made_up"), Some(tag("tick"))));
         assert_eq!(of(Tier::Large, "plate"), (Some("made_up"), Some(tag("boom"))));
         assert_eq!(of(Tier::Small, "cloth"), (None, Some(HIT)), "the built-in tag has no name");
+        let layers = HitFeelTable::load(r#"(rows: [(material: "zorp", feel: (sound: ["a", "b"])), (material: "mute", feel: (sound: []))])"#).unwrap();
+        let heard = |m| layers.feel(LIGHT, Tier::Small, tag(m)).sound.map(|s| layers.sound_names(s).to_vec());
+        assert_eq!((heard("zorp"), heard("mute"), heard("no row")), (Some(vec!["a".into(), "b".into()]), Some(vec![]), Some(vec![])));
         assert_eq!((t.stop_s(HEAVY, Tier::Large), t.stop_s(LIGHT, Tier::Small)), (0.11, t.builtin(LIGHT, Tier::Small).stop_s));
     }
 

@@ -57,6 +57,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | Which items are soul gems | `mw.soul_gems` | `soul_gems.ron` |
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
+| What a fight sounds like: a weapon's swing and what it adds to a hit; a sound under a name of its own, with its range of pitch and volume | `sf.combat.weapon_sound`; `sf.audio.cue` | `blow_sounds.ron` (what the struck material adds: `sound` in `hit_feel.ron`) |
 | What a swing throws up on a wall, a tree or a rock, by the surface's name | `sf.fx.surface` | `surface_fx.ron` |
 | What a landed hit shows (and may override in its feel), by weapon weight, tier and struck material | `sf.combat.hit_feel` | `hit_feel.ron` |
 | Which music plays when (a mood: its folders and tracks, when, priority) | `sf.audio.music` | `music.ron` |
