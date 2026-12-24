@@ -280,8 +280,8 @@ fn the_talk_fills_the_screen_and_the_journal_opens_centred() {
         at.x + side * size.x / 2.0
     };
     let row = parts.topics().next().unwrap().1;
-    assert!(edge(parts.log(), 1.0) < TARGET.x as f32 * 0.42, "the words end before the middle");
-    assert!(edge(row, -1.0) > TARGET.x as f32 * 0.58, "the answers begin after it");
+    assert!(edge(parts.log(), 1.0) < TARGET.as_vec2().x * 0.42, "the words end before the middle");
+    assert!(edge(row, -1.0) > TARGET.as_vec2().x * 0.58, "the answers begin after it");
     // A name stands on one line, not letter under letter.
     let words = ui.world().get::<Children>(row).unwrap()[0];
     let (_, size) = centre_of(&ui, words);
