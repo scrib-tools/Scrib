@@ -1,0 +1,20 @@
+// The weather lab's panel (level `weather-lab`; actions: level/weather_lab.rs). No keys: Insert (pad L3+R3) opens it.
+Kit(
+  title: "Weather that travels",
+  sections: [
+    ( name: "Weather", rows: [
+      Ab( id: "moving", label: "Weather", tunable: "weather.moving", a: ( value: "true", label: "travels over the land" ), b: ( value: "false", label: "each region its own (as now)" ) ),
+      Choice( id: "next", label: "Go to when the next one comes", action: "weather-lab.next", options_from: "weather-lab.kinds" ),
+      Slider( id: "speed", label: "Speed of the day (30 = the game's)", action: "weather-lab.speed", min: 1, max: 600, step: 1 ),
+      Readout( id: "now", label: "Now", action: "weather-lab.now" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WE-27", look_for: "pick the rain under 'Go to when the next one comes' and watch the west for two minutes; step out from under the roof while it passes; then the thunderstorm, then the fog. Last, the speed at 300 from the camera high", questions: [
+      "Does the shower come over the plate as a thing of its own, seen from afar before it is there?",
+      "Is it as wet, dark and foggy when it is over you as it looked from outside, without a jump?",
+      "Does the ground stay wet where it went, and dry where it did not?",
+      "Are they the right size and speed?",
+    ]),
+  ],
+)

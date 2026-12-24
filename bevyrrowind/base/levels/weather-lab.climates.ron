@@ -1,0 +1,25 @@
+// The climates under the weather lab (level field `climates`; superfargoth weather/patches.md): an island of 12 by 8 km around
+// the plate, showers in the west, dry in the east, a marsh in the south. A space is sea. The records: weather/level-climates.ron.
+(
+    cell_m: 500.0,
+    corner: (-6000.0, -4000.0),
+    legend: { 'w': "level/showers", 'd': "level/dry", 'm': "level/marsh" },
+    squares: [
+        "                        ",
+        "      wwwwwwwddddd      ",
+        "    wwwwwwwwwddddddd    ",
+        "   wwwwwwwwwwdddddddd   ",
+        "  wwwwwwwwwwwddddddddd  ",
+        " wwwwwwwwwwwwdddddddddd ",
+        " wwwwwwwwwwwwdddddddddd ",
+        " wwwwwwwwwwwwdddddddddd ",
+        " wwwwwwwwwwwwdddddddddd ",
+        " wwwwwwwwwwwwdddddddddd ",
+        " wwwwwwwwwwwwdddddddddd ",
+        "  mmmmmmmmmmmmmmmmmmmm  ",
+        "   mmmmmmmmmmmmmmmmmm   ",
+        "    mmmmmmmmmmmmmmmm    ",
+        "      mmmmmmmmmmmm      ",
+        "                        ",
+    ],
+)

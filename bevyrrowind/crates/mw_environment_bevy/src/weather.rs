@@ -224,6 +224,15 @@ pub struct WeatherSetup {
     /// The exterior's snow and ash cover looks (surface weather W5a: `mw_weather::cover`'s
     /// pick, resolved; the host decodes their textures for `sf_surface_bevy::CoverLayers`).
     pub cover: [Option<mw_weather::sf_surface::cover::SurfaceLayer>; 2],
+    /// Climates drawn for a level and the worldspace they lie in, instead of the exterior's ([`WeatherSetup::draw`]).
+    drawn: Option<(sf_weather::ClimateRaster, RecordId)>,
+}
+
+/// Holds `preset` on `climates` for good, from long before `hours`.
+fn hold_from_the_start(book: &WeatherBook, state: &mut WeatherState, climates: &[sf_weather::ClimateIx], preset: &RecordId, hours: f64) {
+    for &c in climates {
+        state.force(book.climate_id(c), preset, hours - 1.0e4, Some(0.0), Some(1.0e7));
+    }
 }
 
 impl WeatherSetup {
@@ -251,14 +260,28 @@ impl WeatherSetup {
             let mut climates: Vec<_> = cells.values().copied().chain(fallback).collect();
             climates.sort_unstable();
             climates.dedup();
-            for c in climates {
-                state.force(book.climate_id(c), t, hours - 1.0e4, Some(0.0), Some(1.0e7));
-            }
+            hold_from_the_start(&book, &mut state, &climates, t, hours);
         }
         let start_climate = cells.get(&grid_at(eye)).copied().or(fallback);
         let start = force.cloned().or_else(|| start_climate.and_then(|c| state.current(&book, c, hours)).map(|p| book.preset_id(p).clone())).map(|id| preset_name(&id));
         let cover = mw_weather::cover::active_layers().resolve(db, &mw_world::ids::exterior().0).map(Option::<&mw_weather::sf_surface::cover::SurfaceLayer>::cloned);
-        Self { book: std::sync::Arc::new(book), state, cells, fallback, start, sounds: sf_audio::SoundBank::default(), cover }
+        Self { book: std::sync::Arc::new(book), state, cells, fallback, start, sounds: sf_audio::SoundBank::default(), cover, drawn: None }
+    }
+
+    /// Lays the climates of `drawing` under the level in `worldspace` instead of the exterior's; `force` and `hours` as in
+    /// [`WeatherSetup::build`].
+    pub fn draw(&mut self, drawing: &sf_weather::ClimateDrawing, worldspace: RecordId, force: Option<&RecordId>, hours: f64) -> std::result::Result<(), String> {
+        let raster = drawing.raster(&self.book)?;
+        if let Some(t) = force.filter(|t| self.book.preset(t).is_some()) {
+            hold_from_the_start(&self.book, &mut self.state, raster.climates(), t, hours);
+        }
+        self.drawn = Some((raster, worldspace));
+        Ok(())
+    }
+
+    /// The worldspace the weather map covers: the exterior, or the level with climates of its own.
+    pub fn worldspace(&self) -> RecordId {
+        self.drawn.as_ref().map_or_else(|| mw_world::ids::exterior().0, |d| d.1.clone())
     }
 
     /// The exterior's region raster for the world weather map (WE4c): the
@@ -267,6 +290,9 @@ impl WeatherSetup {
     /// region's climate (`ClimateRaster` dilation, owner decision WE4 1).
     /// Without any region cell: one square of the fallback climate.
     pub fn raster(&self) -> Option<sf_weather::ClimateRaster> {
+        if let Some((raster, _)) = &self.drawn {
+            return Some(raster.clone());
+        }
         let cell = mw_world::convert::CELL_UNITS * mw_world::convert::UNIT_METERS_F64;
         let band = sf_weather::BORDER_BAND_M;
         if self.cells.is_empty() {

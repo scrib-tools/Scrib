@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use mw_exterior_bevy::exterior::ExteriorOptions;
-use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, nav, pick_camera, rock_lab, scatter, texture_lab::{self, LabContent}, texture_stream_lab, worldspace};
+use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, nav, pick_camera, rock_lab, scatter, texture_lab::{self, LabContent}, texture_stream_lab, weather_lab, worldspace};
 use mw_install::MorrowindInstall;
 use sf_level::Level;
 
@@ -49,7 +49,12 @@ pub(crate) fn options(install: &MorrowindInstall, name: &str, mut flags: crate::
     {
         flags.weather = Some(mw_environment_bevy::weather::parse_weather(w)?);
     }
+    let flags_weather = flags.weather.clone();
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - level {}", level.name), start)?;
+    if let (Some(name), Some(weather)) = (&level.climates, options.weather.as_mut()) {
+        let hours = options.day * 24.0 + options.hour;
+        weather_lab::lay(weather, name, &ws, flags_weather.as_ref(), hours)?;
+    }
     let actors = actors::resolve(&level, &content.db);
     scatter::resolve_models(&mut level, &content.db);
     let mut placed = actors::resolve_placed(&level, &content.db);

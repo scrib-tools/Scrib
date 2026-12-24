@@ -661,3 +661,12 @@ weather against RDR2 references by live tuning.
 - What was built: the water level is capped under the tops (default 0.6 of the relief); terrain hollows lift the cap and flood the tops; slider 0..1.5 (1.5 = the old look).
 - Status: passed run 2 (owner 2026-12-15, scene `puddles`: all four questions yes, "everything looks great, well done"); run 1 failed ("water still covers everything and doesn't go in the cracks"), BG-296. Questions: (1) In rain on Caldera's cobbles, do the stone tops stand out of the water with the gaps shining? (2) Does a hollow in the road (a dip) still read as a puddle that covers the stones? (3) With the slider at 1.5 do the cobbles drown as before (proves the control)? (4) Is the default level about right, or which slider value do you want?
 - Run 2 (2026-12-15, **awaiting owner**): `bash bevyrrowind/tools/owner_launch.sh scene puddles` (console `surface set puddle 1` if the street is still dry). Built: the level is a share of the stones' own relief, wet stones keep their relief, only hollows over 10 cm flood. Panel: switch new / old film; old look = switch "old" and water level 1.5. Yes/no: the 4 questions in the kit. Reachable: `mw_exterior_bevy` `puddle_reach_tests` (ignored, needs the bake). Known: with ground relief raised the water surface still follows the stones.
+
+### WE-27: Weather that travels (`scene level-weather-lab`; superfargoth `weather/patches.md`)
+- Kind: synthetic level, climates of its own (`levels/weather-lab.climates.ron`); off in the game (`weather.moving`). Camera `tower`, 10:00.
+- Do: panel (Insert), "Go to when the next one comes": rain, then thunderstorm, then fog; "Now" says what is over you. The camera
+  `ground` starts at a roof on four posts, `high` sees the plate whole (there, speed of the day 300).
+- Look for: the shower is seen before it is there, it is outside what it is inside, the ground is wet only where it went, size and speed.
+- Reachable: `every_travelling_weather_comes_over_the_start_camera` (`mw_exterior_bevy` `level/weather_lab_tests.rs`).
+- Log: no `weather:` warning, no shader error. Cost: `ab weather.moving false,true`, camera still.
+- Status: awaiting owner. Never run in a window.

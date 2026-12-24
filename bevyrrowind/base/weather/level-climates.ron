@@ -1,0 +1,7 @@
+// Made-up climates for test levels (`levels/<name>.climates.ron` draws where they lie). No region of the game has one of them,
+// so nothing here changes the game's weather. One more is one more `define`; the presets are the game's.
+[
+  define(kind: "weather.climate", id: "level/showers", value: (weights: [("mw_weather/clear", 35.0), ("mw_weather/cloudy", 30.0), ("mw_weather/rain", 25.0), ("mw_weather/thunderstorm", 10.0)])),
+  define(kind: "weather.climate", id: "level/dry", value: (weights: [("mw_weather/clear", 75.0), ("mw_weather/cloudy", 20.0), ("mw_weather/rain", 5.0)])),
+  define(kind: "weather.climate", id: "level/marsh", value: (weights: [("mw_weather/clear", 30.0), ("mw_weather/cloudy", 25.0), ("mw_weather/foggy", 35.0), ("mw_weather/rain", 10.0)])),
+]

@@ -638,7 +638,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         };
         // WE4c: the world weather map over the region raster (`sf_weather_bevy::WorldWeatherMap`):
         // distant regions show their own clouds; the camera's site comes from it.
-        let raster = weather.raster();
+        let (raster, covered) = (weather.raster(), weather.worldspace());
         // WE3 part 2b: rain, snow, ash and blight fall from the frame (`sf_precip_bevy`).
         // Surface weather W2-W3: cell window, shelter map, wetness on every lit material
         // (`surface set wet 1`, `surface debug exposure|cells|porosity`; `--off surface|wet|shelter`).
@@ -685,7 +685,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         mw_audio_bevy::merge_bank(&mut app, &weather.sounds);
         if let Some(raster) = raster {
             // Surface weather W1: snow and ash cover per 32 m cell of the exterior.
-            app.insert_resource(sf_weather_bevy::WorldWeatherMap::new(raster).with_worldspace(ids::exterior().0))
+            app.insert_resource(sf_weather_bevy::WorldWeatherMap::new(raster).with_worldspace(covered))
                 .add_systems(Update, weather_site.before(WeatherSystems::Evaluate));
         }
         // WA-10 item 3: no drops under the water (`precip_water`).
@@ -1926,7 +1926,8 @@ pub(crate) struct RainyLevel(pub(crate) sf_world::WorldspaceId);
 /// the nearest region's), so the near weather equals the map's there. Also
 /// places the map's window on the camera. Kept as is in interiors (the
 /// camera there is not on the exterior's grid), where precipitation is off
-/// (no roofs in the occlusion yet: there is none), and in test levels but for the [`RainyLevel`].
+/// (no roofs in the occlusion yet: there is none), and in test levels but for the [`RainyLevel`] and one
+/// with climates of its own (`sf_level::Level::climates`).
 pub(crate) fn weather_site(
     camera: Query<&GlobalTransform, With<ExteriorCamera>>,
     origin: Res<TerrainOrigin>,
@@ -1936,15 +1937,16 @@ pub(crate) fn weather_site(
     precip: Option<ResMut<sf_weather_bevy::sf_precip_bevy::Precip>>,
     rainy: Option<Res<RainyLevel>>,
 ) {
-    let exterior = active.0.as_ref().is_none_or(|ws| ws.as_str() == ids::EXTERIOR);
-    let falls = exterior || rainy.is_some_and(|level| active.0.as_ref() == Some(&level.0));
+    // The world the map is of: the exterior, or a level with climates of its own (`Level::climates`).
+    let covered = active.0.as_ref().is_none_or(|ws| map.worldspace.as_ref().map_or(ws.as_str() == ids::EXTERIOR, |covers| *covers == ws.0));
+    let falls = covered || rainy.is_some_and(|level| active.0.as_ref() == Some(&level.0));
     if let Some(mut precip) = precip
         && precip.enabled != falls
     {
         precip.enabled = falls;
     }
     let Some(camera) = camera.iter().next() else { return };
-    if !exterior && !site.climates.is_empty() {
+    if !covered && !site.climates.is_empty() {
         return;
     }
     let p = WorldPos::new(origin.0.cell, camera.translation()).to_f64();

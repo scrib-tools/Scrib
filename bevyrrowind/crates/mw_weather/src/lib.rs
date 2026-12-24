@@ -157,6 +157,9 @@ pub const CLOUD_RECORDS: &str = "weather/clouds.ron";
 /// weathers and what drifts over it, applied after the presets.
 pub const MOVING_RECORDS: &str = "weather/moving.ron";
 
+/// VFS path of the made-up climates that test levels draw (`levels/<name>.climates.ron`); no region of the game has one.
+pub const LEVEL_CLIMATES: &str = "weather/level-climates.ron";
+
 /// The preset record id of a preset name, `mw_weather/<name>` (lowercase), Morrowind's or an extra.
 pub fn preset_id_of(name: &str) -> RecordId {
     RecordId::new(&format!("mw_weather/{name}"))

@@ -2,6 +2,7 @@
 
 Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner checks are SK-/WE-/FG-/RO-/NS- ids in `bevyrrowind/docs/visual-checks.md`.
 
+2026-12-25 | A test level for weather that travels: climates drawn as letters under a level, a button that jumps to the next patch over the camera (`next_over`) | headless: rain, storm and fog each come over the start camera of `level-weather-lab`, fog there equals the map's; no picture, no ms | open, WE-27 awaits the owner | patches.md "As built"
 2026-12-24 | Ground under rain that drifts: wetness per 32 m cell in a hash map; then on nodes of 128 m, blended | headless, 8 km of land, 40 % rain: 21.7 ms a step and 9.1 s for three days per cell; 1.3 ms and 0.42 s on nodes (cloud machine) | nodes; laptop owed | `sf_surface/src/rained.rs`
 2026-12-24 | Each storm patch has its own lightning, in place of the climates' rate over a disk of 16 km (a patch of 1.4 km had under 1 % of it) | 267 storms at their height: 21.5 strikes an hour each, the weather's record says 30 (the soft edge has less) | in, off with `weather.moving` | `sf_weather/src/storm.rs`
 2026-12-24 | Weather that travels: how often patches come, from each climate's chance (`-ln(1 - chance)` per place) and made up for what drifts off the land, in place of the land's mean chance alone | made-up island, 400 days: 0.157 of the land's time under rain and storms, asked 0.169; the wet west 0.33 under a patch (0.26 before), chance 0.40 | kept, off in the game | `superfargoth/docs/specs/weather/patches.md`

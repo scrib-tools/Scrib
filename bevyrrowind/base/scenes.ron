@@ -1810,6 +1810,17 @@
             look_for: "each weather button shows its own cloud shape and genus (bottom line), Windy moves faster than Clear; a slider edits only the picked weather (line says edited), Reset restores it; domed, crisp-edged billows with dark creases; every shadow lies on the plate along the sun line from its cloud; no shimmer on edges",
             checks: ["WE-20", "FG-13", "WE-22", "WE-26"],
         ),
+        (
+            name: "level-weather-lab",
+            level: "weather-lab",
+            camera: "tower",
+            hour: 10.0,
+            kit: "weather-lab",
+            description: "Weather lab: an 8 km plate with white towers and climates of its own; showers, thunderstorms and fog drift over it with the wind. Panel (Insert): travelling weather on / off, go to when the next shower, storm or fog comes, speed of the day (cameras tower, ground, high)",
+            look_for: "a shower is seen coming, passes over and goes; the ground is wet where it went",
+            flags: ["--set", "weather.moving=true"],
+            checks: ["WE-27"],
+        ),
         // ---- perception lab (levels/perception-lab.ron, AI47) ----
         (
             name: "level-perception",

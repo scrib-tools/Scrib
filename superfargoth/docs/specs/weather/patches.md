@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15; WP1 and WP2 but for parked patches and a test level are built (2026-12-24, "As built"), WP3 is not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; WP1 and WP2 but for parked patches are built (2026-12-25, "As built"), WP3 is not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -73,6 +73,10 @@ calls it, and the game's switch does (`weather.moving`, off). Where it differs f
 - **The page** is `sf_weather::chart` (`chart.html` draws, Rust samples). Made-up world: two text files in `examples/weather_page/`;
   `cargo run -p sf_weather --example weather_page -- <out.html> [world.ron] [records.ron]`. Morrowind: records in `bevyrrowind/base/weather/moving.ron`,
   page by `bevyrrowind weather map --out weather-map.html` (needs the install). Nothing of it has been seen by the owner.
+- **Climates as a drawing** (`drawing.rs` `ClimateDrawing`): letters in a text file, for the page's island and for a level that has climates of its
+  own (`sf_level` `Level::climates`, the host's file name). The weather map then covers the level's worldspace: its rain falls, its ground gets wet.
+- **The next patch over a place** is known ahead (`WeatherState::next_over`): the test level jumps to it; a forecast can use it.
+- **Test level** `weather-lab` (`scene level-weather-lab`, WE-27): one more climate, kind of patch or level is a text file.
 
 ## The weather map
 

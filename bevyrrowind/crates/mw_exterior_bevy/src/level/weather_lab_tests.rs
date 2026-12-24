@@ -1,0 +1,102 @@
+use std::sync::Arc;
+
+use bevy::math::{DVec2, DVec3};
+use bevy::prelude::*;
+use mw_environment_bevy::weather::WeatherSetup;
+use sf_records::{RecordFormat, RecordId, apply_record_file};
+use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue};
+use sf_scenekit_bevy::{ActiveKit, KitActions, KitToast, press};
+use sf_sky_bevy::{GameClock, SkyConfig};
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+use sf_weather_bevy::sf_weather::row;
+use sf_weather_bevy::{CurrentWeather, WeatherPlugin, WeatherRecords, WeatherSite, WorldWeather, WorldWeatherMap};
+use sf_world::WorldspaceId;
+
+use super::super::cloud_lab::tests::{db_with, shipped};
+
+const LEVEL: &str = "weather-lab";
+
+/// The level's weather as the scene starts it: the shipped records and drawing, the real plugin, at the start camera.
+fn lab() -> App {
+    let mut db = db_with(&shipped());
+    let source = db.add_source("level", &[]);
+    for file in [mw_weather::MOVING_RECORDS, mw_weather::LEVEL_CLIMATES] {
+        let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(file), RecordFormat::Ron).unwrap();
+        assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
+    }
+    let level = crate::level::find(LEVEL).expect("the level").1;
+    let ws: WorldspaceId = crate::level::worldspace(LEVEL);
+    let hour = level.hour.expect("the level's hour");
+    let mut setup = WeatherSetup::build(&db, DVec3::ZERO, hour, None, 0);
+    super::lay(&mut setup, level.climates.as_deref().expect("climates of its own"), &ws, None, hour).unwrap();
+    assert_eq!(setup.worldspace(), ws.0);
+    let eye = level.cameras[0].eye;
+    let mut map = WorldWeatherMap::new(setup.raster().unwrap()).with_worldspace(setup.worldspace());
+    let at = DVec2::new(f64::from(eye.x), f64::from(eye.z));
+    map.camera = Some(at);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TunablesPlugin))
+        .init_resource::<SkyConfig>()
+        .insert_resource(GameClock::at(0.0, hour, 24 * super::MS_PER_HOUR))
+        .add_plugins(WeatherPlugin { book: Arc::clone(&setup.book), state: setup.state.clone() })
+        .insert_resource(WeatherSite { climates: map.site_at(at), altitude: 0.0 })
+        .insert_resource(map)
+        .init_resource::<KitToast>()
+        .insert_resource(ActiveKit { scene: format!("level-{LEVEL}"), kit: Kit::parse(&mw_base::GAME.text("levels/weather-lab.kit.ron")).expect("the kit parses") });
+    super::add(&mut app);
+    app.world_mut().write_message(SetTunable::new("weather.moving", "true", SetBy::CommandLine));
+    for _ in 0..3 {
+        app.update();
+    }
+    app
+}
+
+/// WE-27 reach: in the level as it starts, the panel's rows work, every kind of travelling weather comes over the start camera when
+/// asked for, brings its own weather there, and the switch takes it away.
+#[test]
+fn every_travelling_weather_comes_over_the_start_camera() {
+    let mut app = lab();
+    let actions = app.world().resource::<KitActions>().clone();
+    let kit = app.world().resource::<ActiveKit>().kit.clone();
+    kit.check_bindings(|n| n == "weather.moving", |a| actions.has(a)).expect("every row binds something that exists");
+    kit.check_options(|o| actions.has_options(o)).expect("the choice has its provider");
+    let kinds = super::kinds(app.world());
+    assert_eq!(kinds.len(), 3, "{kinds:?}");
+    for (i, (kind, name)) in kinds.iter().enumerate() {
+        let before = app.world().resource::<GameClock>().now;
+        let said = press(app.world_mut(), "next", Some(KitValue::Index(i))).expect("the pick goes through");
+        println!("{said}");
+        assert!(app.world().resource::<GameClock>().now > before, "{name}: {said}");
+        // Within three game hours it covers the place.
+        let covered = (0..60).any(|_| {
+            app.world_mut().resource_mut::<GameClock>().skip(3 * 60 * 1000);
+            app.update();
+            let w = app.world();
+            let (at, now) = super::here(w).unwrap();
+            let (book, state) = (&w.resource::<WeatherRecords>().0, &w.resource::<WorldWeather>().0);
+            let site = state.site_under_patches(book, &w.resource::<WeatherSite>().climates, at, now);
+            site.iter().any(|(c, share)| c == kind && *share > 0.5)
+        });
+        assert!(covered, "{name} never covered the start camera");
+        let text = super::now_text(app.world()).unwrap();
+        assert!(text.contains(name.as_str()), "{text}");
+        let near = app.world().resource::<CurrentWeather>().frame.fog.height_density;
+        let (at, _) = super::here(app.world()).unwrap();
+        let far = app.world().resource::<WorldWeatherMap>().map.sample(at).ch[row::FOG_DENSITY];
+        assert!((near - far).abs() < 1e-4 + 0.01 * near, "{name}: fog here {near}, on the map {far}");
+    }
+    app.world_mut().write_message(SetTunable::new("weather.moving", "false", SetBy::Console));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(super::kinds(app.world()).is_empty() && super::now_text(app.world()).is_none(), "off: nothing travels");
+    assert!(press(app.world_mut(), "next", Some(KitValue::Index(0))).map_or(true, |said| said.contains("switch it on")));
+}
+
+/// Morrowind's own regions have none of the levels' climates.
+#[test]
+fn no_region_has_a_level_climate() {
+    let text = mw_base::GAME.text(mw_weather::LEVEL_CLIMATES);
+    assert!(text.matches("id: \"").count() > 0 && text.matches("id: \"").count() == text.matches("id: \"level/").count());
+    assert!(!mw_weather::climate_id("Bitter Coast Region").as_str().starts_with(RecordId::new("level/").as_str()));
+}
