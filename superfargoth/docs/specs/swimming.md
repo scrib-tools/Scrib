@@ -150,7 +150,8 @@ pub fn step(b: &mut Breath, input: BreathInput, p: &BreathParams, dt: f32) -> f3
 
 *As built since 2026-12-24:* the system is `sf_swim_bevy/src/breath.rs`. Who drowns is the host's marker `Drowns` on the body or a
 child; harm is a message `Drowning { body, damage }`, which `harm` turns into the `StatCommand` below for a body with a sheet, and which a
-game without sheets reads itself. A marked body holds a `Breath` with or without a sheet. The rest as designed:
+game without sheets reads itself. A marked body holds a `Breath` with or without a sheet. One marked `Sinks` never swims (`sf_water::swim::sunk`:
+a wader at any depth), so one that stands under water drowns there instead of floating up. The rest as designed:
 
 Game system (`FixedUpdate`, after `swim`/`swim_bodies`): every non-flying
 `ActionBody` or `Mover` with `Stats` **that is the player or an NPC** gets a `Breath` component the first tick it is

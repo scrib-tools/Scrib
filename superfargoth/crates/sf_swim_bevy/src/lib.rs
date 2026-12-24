@@ -10,6 +10,7 @@
 //! - Which effects change swimming, [`SwimEffects`]: none by default, and then no sheet is looked at.
 //! - Whose sheet: a body's is on the body itself or on a child of it. For a body whose sheet is on some other entity the host puts
 //!   [`SheetElsewhere`] on the body.
+//! - Who sinks, [`Sinks`] on the body: everybody swims by default.
 //! - Who drowns, [`Drowns`] on the body or a child of it: nobody by default. A game without `sf_stats` sheets takes the harm from
 //!   [`Drowning`].
 
@@ -56,6 +57,11 @@ pub struct SwimEffects {
 /// On a body whose sheet (`Stats`, `Effects`) is on this entity, and not on the body or a child of it.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SheetElsewhere(pub Entity);
+
+/// On a body that never swims: water of any depth it wades through on the ground, and where there is none it falls. For who is too heavy,
+/// does not know how, or is dead. It holds its breath as any other ([`Drowns`]).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sinks;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SwimSystems {

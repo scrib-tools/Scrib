@@ -25,6 +25,8 @@
 //! one (its lift blocked) follows the swim rule. When the effect ends the floor goes and the body
 //! falls in (`OpenMW` `apps/openmw/mwphysics/physicssystem.cpp:824-842` @4337f4cd, the plane only its walkers collide with).
 //!
+//! **Who sinks:** a body with [`Sinks`] never swims: it stands, walks and falls under water as on land, slowed and carried as a wader.
+//!
 //! **Who is in the water:** [`swim`], which runs after [`swim_bodies`] where the action bodies move before the movers, leaves
 //! [`InWater`], so that who only cares for those (the breath rule) never asks about anybody on land.
 
@@ -46,12 +48,12 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_water::swim::{CURRENT_GAIN, CURRENT_MAX_MPS, CURRENT_WADE_GAIN, ENTER_FRACTION, EXIT_FRACTION, WADE_MIN_FACTOR, WADE_START};
 /// The swim rule's tunables (`swim.*`), for the app's tunables catalog.
 pub use sf_water::swim::TUNABLES;
-use sf_water::swim::walk_floor;
+use sf_water::swim::{sunk, walk_floor};
 use sf_water::{Capsule, SwimMedium, SwimParams, WaterQuery, swim_medium};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-use crate::{Bodies, SwimEffects, SwimSystems, SwimWater, immersion};
+use crate::{Bodies, Sinks, SwimEffects, SwimSystems, SwimWater, immersion};
 
 #[cfg(test)]
 #[path = "swim_tests.rs"]
@@ -191,13 +193,13 @@ pub(crate) struct BodyWater {
     pub held: bool,
 }
 
-/// The swim rule on one body (`walks`: it walks on water), `None` for a flying one.
-fn water_of(water: &dyn WaterQuery, ws: Option<&WorldspaceId>, settings: &SwimSettings, loco: &Locomotion, params: &MoverParams, walks: bool) -> Option<BodyWater> {
+/// The swim rule on one body (`walks`: it walks on water; `sinks`: it has [`Sinks`]), `None` for a flying one.
+fn water_of(water: &dyn WaterQuery, ws: Option<&WorldspaceId>, settings: &SwimSettings, loco: &Locomotion, params: &MoverParams, walks: bool, sinks: bool) -> Option<BodyWater> {
     if matches!(loco.mode, MoverMode::Fly { .. }) {
         return None;
     }
     let immersion = immersion(water, ws, capsule(loco.position, params));
-    let medium = swim_medium(&immersion, matches!(loco.mode, MoverMode::Swim { .. }), &settings.0);
+    let medium = if sinks { sunk(&immersion, &settings.0) } else { swim_medium(&immersion, matches!(loco.mode, MoverMode::Swim { .. }), &settings.0) };
     let floor = if walks { walk_floor(&immersion, params.height, &settings.0) } else { None };
     let floor = floor.map(|(height, normal)| WaterFloor { height, normal, surface: SurfaceId::DEFAULT });
     let held = floor.is_some() && loco.mode == MoverMode::Ground && immersion.depth <= params.step_up;
@@ -206,25 +208,25 @@ fn water_of(water: &dyn WaterQuery, ws: Option<&WorldspaceId>, settings: &SwimSe
 
 /// Swim state, current, wading drag and water floor of every awake, non-flying mover from the water of the
 /// active worldspace, and [`InWater`]. The action bodies are asked for here and not in [`swim_bodies`]: they have moved since.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(crate) fn swim<W: SwimWater>(
     water: Res<W>,
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
     mut fx: BodyEffects,
     mut in_water: ResMut<InWater>,
-    mut movers: Query<(Entity, &mut Mover, Has<ActionBody>), Without<Dormant>>,
+    mut movers: Query<(Entity, &mut Mover, Has<ActionBody>, Has<Sinks>), Without<Dormant>>,
     bodies: Query<(Entity, &ActionBody)>,
 ) {
     let (query, ws) = (water.query(), water.worldspace(&active));
     fx.renew();
     in_water.0.clear();
-    for (e, mut mover, led) in &mut movers {
+    for (e, mut mover, led, sinks) in &mut movers {
         let Spelled { walks, stroke } = fx.of(e);
         if mover.params.swim_speed_scale.to_bits() != stroke.to_bits() {
             mover.params.swim_speed_scale = stroke;
         }
-        let Some(w) = water_of(query, ws, &settings, &mover.loco, &mover.params, walks) else {
+        let Some(w) = water_of(query, ws, &settings, &mover.loco, &mover.params, walks, sinks) else {
             if mover.loco.water_floor.is_some() {
                 mover.loco.water_floor = None;
             }
@@ -266,16 +268,16 @@ pub(crate) fn swim_bodies<W: SwimWater>(
     active: Res<ActiveWorldspace>,
     settings: Res<SwimSettings>,
     mut fx: BodyEffects,
-    mut bodies: Query<(Entity, &mut ActionBody)>,
+    mut bodies: Query<(Entity, &mut ActionBody, Has<Sinks>)>,
 ) {
     let (query, ws) = (water.query(), water.worldspace(&active));
     fx.renew();
-    for (entity, mut body) in &mut bodies {
+    for (entity, mut body, sinks) in &mut bodies {
         let Spelled { walks, stroke } = fx.of(entity);
         if body.params.swim_speed_scale.to_bits() != stroke.to_bits() {
             body.params.swim_speed_scale = stroke;
         }
-        let Some(w) = water_of(query, ws, &settings, &body.loco, &body.params, walks) else {
+        let Some(w) = water_of(query, ws, &settings, &body.loco, &body.params, walks, sinks) else {
             if body.loco.water_floor.is_some() {
                 body.loco.water_floor = None;
             }

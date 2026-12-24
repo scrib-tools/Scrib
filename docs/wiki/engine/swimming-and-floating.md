@@ -17,7 +17,8 @@ somebody drowns (`harm`). No sheet is looked up for Water Walking or Swift Swim 
 **Whose it is (2026-12-24):** the swim and breath systems are the engine's, `sf_swim_bevy::{SwimPlugin<W>, BreathPlugin<W>}`, each works alone.
 A game hands in: its water (`SwimWater`: the query, and which worldspace; none is dry), its step ordered before `SwimSystems::Swim`;
 the effect keys that change swimming or breathe water (`SwimEffects`, none by default: then no sheet is read); `SheetElsewhere(entity)` on a body whose
-sheet is neither on it nor on a child; `Drowns` on who needs air, the body or a child of it (nobody by default). The harm is a message,
+sheet is neither on it nor on a child; `Sinks` on a body that never swims (everybody swims by default): it stands, walks and falls under water
+as on land, slowed and carried as a wader (`sf_water::swim::sunk`), and is still in `InWater`, so it can drown; `Drowns` on who needs air, the body or a child of it (nobody by default). The harm is a message,
 `Drowning { body, damage }`, a tick: `harm` takes it off the sheet's health role before `StatSystems::Apply`; a game that keeps health elsewhere
 reads the message. Morrowind's side is `mw_environment_bevy/src/breath.rs` (three observers mark the player's body and `NPC_` records, and unmark
 other kinds; the breath settings) and `swim.rs`: `Water` with the exterior to fall back on,

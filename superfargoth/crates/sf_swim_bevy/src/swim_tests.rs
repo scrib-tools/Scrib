@@ -1,12 +1,14 @@
 //! A made-up game's bodies in a made-up lake: one without any effect told of, one whose sheet is on another entity.
 
 use sf_coords::WorldPos;
+use sf_water::swim::WADE_MIN_FACTOR;
 use sf_controller_bevy::{MoverMode, SWIM_SPEED_SCALE};
 
 use super::crowd_tests::{app, drink, loco, looked, made, place, spawn};
 use super::transition;
 use crate::testing::{fins, pond_skater};
-use crate::{SheetElsewhere, SwimEffects};
+use crate::swim::InWater;
+use crate::{SheetElsewhere, Sinks, SwimEffects};
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
 
@@ -70,4 +72,33 @@ fn a_sheet_elsewhere_is_found_by_its_link() {
     app.world_mut().entity_mut(linked).remove::<SheetElsewhere>();
     app.update();
     assert_eq!(made(&app, linked), Some((base.to_bits(), None)), "no link, no sheet");
+}
+
+/// Who sinks stands on the bed however deep, in the water all the same and slowed as the deepest wader; it swims once it no longer
+/// sinks, and a swimmer who begins to sink stops. Movers and action bodies alike.
+#[test]
+fn who_sinks_never_swims() {
+    let mut app = app(false);
+    for n in [1, 3] {
+        let [body, _] = spawn(&mut app, n, -5.0);
+        app.world_mut().entity_mut(body).insert(Sinks);
+        // The first update of an app has no fixed step.
+        app.update();
+        app.update();
+        let drag = |app: &mut bevy_app::App| {
+            let mut drag = 0.0;
+            loco(app, body, |l| drag = l.water_drag);
+            drag
+        };
+        assert_eq!(mode(&mut app, body), MoverMode::Ground, "person {n} stands");
+        assert!((drag(&mut app) - (1.0 - WADE_MIN_FACTOR.default_value())).abs() < 1e-6, "person {n} is slowed");
+        assert!(app.world().resource::<InWater>().0.contains(&body), "person {n} is in the water");
+        app.world_mut().entity_mut(body).remove::<Sinks>();
+        app.update();
+        assert!(matches!(mode(&mut app, body), MoverMode::Swim { .. }), "person {n} swims");
+        assert_eq!(drag(&mut app).to_bits(), 0);
+        app.world_mut().entity_mut(body).insert(Sinks);
+        app.update();
+        assert_eq!(mode(&mut app, body), MoverMode::Ground, "person {n} sinks again");
+    }
 }
