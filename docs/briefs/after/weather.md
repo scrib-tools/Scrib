@@ -1,6 +1,6 @@
 # After V1, the weather map: state (2026-12-25, 04:00 Bangkok)
 
-Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran on this branch. **It waits: the interface pass comes first**
+Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran here. Merges clean (0 conflicts) with main 01880ee3e and `origin/ci/batch18` 250c1871c. **It waits: the interface pass comes first**
 (`UI-PASS.md`; this lane's part is `claude/ui-magic`). Go on here when that is in `claude/ui`.
 
 **Works (rows 1 and 2, WP1, most of WP2 and WP3):** main weathers, drifting patches and the CPU field in `sf_weather`; Morrowind's records in
