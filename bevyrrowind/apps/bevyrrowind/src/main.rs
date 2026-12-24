@@ -33,7 +33,7 @@ use mw_records::{KindVisitor, LoadedContent};
 use mw_viewers_bevy::view::{Baked, SkinnedView, ViewOptions};
 use sf_diag_bevy::sf_diag::crash;
 use sf_records::{RecordDb, RecordId};
-use sf_ui::setup::{SetupRun, SetupState};
+use sf_ui::setup::{SetupRun, SetupState, SetupWhy};
 use sf_vfs::{DirEntry, Vfs, VfsPath};
 
 #[derive(Parser)]
@@ -1519,8 +1519,14 @@ fn bake(install: &MorrowindInstall, cache: Option<PathBuf>, full: bool, quality:
     mw_boot_bevy::bake::run(install, cache, &store, full, ground, progress)
 }
 
-/// No subcommand: the setup screen when something is to be prepared (`docs/specs/setup.md`), else the game, over the content the
-/// look has read.
+/// Whether a start goes to the game without the setup screen: all is ready, or data made from other content is there that the game runs
+/// with. The second is so after every update, for the game's own files count as content (BG-546); "Prepare the world again" is in the menu.
+fn opens_the_game(state: &SetupState) -> bool {
+    matches!(state, SetupState::Finished { .. } | SetupState::Ready { why: SetupWhy::Changed, without: true })
+}
+
+/// No subcommand: the setup screen when the game cannot run with what is prepared (`docs/specs/setup.md`), else the game, over the
+/// content the look has read.
 fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
     if setup == Setup::Skip {
         return play(&detect_install(morrowind)?.0, None);
@@ -1529,8 +1535,11 @@ fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
     let again = setup == Setup::Again;
     let (plan, prepared) = first_start::plan(morrowind, again, move |install, progress| bake(install, None, again, None, &[], &[], progress));
     let run = SetupRun::start(plan);
-    match (run.state(), run.folders().get(first_start::FOLDER_STEP)) {
-        (SetupState::Finished { .. }, Some(folder)) => {
+    match run.folders().get(first_start::FOLDER_STEP) {
+        Some(folder) if opens_the_game(run.state()) => {
+            if !matches!(run.state(), SetupState::Finished { .. }) {
+                println!("setup: the prepared data was made from other content; the game starts with it");
+            }
             let install = MorrowindInstall::open(folder)?;
             name_install(&install);
             play(&install, prepared.take(folder))
@@ -1949,6 +1958,15 @@ mod tests {
             assert_eq!(flags.quality, Some(Quality::ExtremelyLow), "{spelling}");
         }
         assert!(Cli::try_parse_from(["bevyrrowind", "view", "-2,-9", "--quality", "epic"]).is_err());
+    }
+
+    /// BG-546: an update of the game's own files is no reason to stop the player; what the game cannot run with is, and so is "Prepare again".
+    #[test]
+    fn a_start_with_usable_data_goes_to_the_game() {
+        let ready = |why, without| SetupState::Ready { why, without };
+        assert!(opens_the_game(&ready(SetupWhy::Changed, true)));
+        assert!(!opens_the_game(&ready(SetupWhy::Changed, false)));
+        assert!(!opens_the_game(&ready(SetupWhy::Again, true)));
     }
 
     #[test]

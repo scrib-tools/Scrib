@@ -164,6 +164,8 @@ fn it_looks_round_locks_on_and_ends_with_a_death() {
     assert!(hands.lock == LockRequest::None && hands.view.is_none() && progress == Progress::Going);
     assert_eq!(f.tick(&sight(2, 3.0, Doing::Dead, 2)).1, Progress::Done);
     now.me.alive = false;
+    assert_eq!(f.tick(&now), (Hands::default(), Progress::Going), "no body yet, as after a load");
+    now.me.dead = true;
     assert!(matches!(f.tick(&now).1, Progress::Failed(_)));
 }
 

@@ -6158,6 +6158,8 @@ dependencies = [
  "sf_combat_bevy",
  "sf_controller",
  "sf_coords",
+ "sf_crime",
+ "sf_crime_bevy",
  "sf_ids",
  "sf_nav",
  "sf_nav_bevy",

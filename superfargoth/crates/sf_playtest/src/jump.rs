@@ -3,7 +3,7 @@
 
 use glam::DVec3;
 
-use crate::walk::{STOREY_M, THERE_M, dead};
+use crate::walk::{STOREY_M, THERE_M};
 use crate::{GoToArgs, Hands, Place, Progress, Sight};
 
 /// Places tried around a goal, per ring.
@@ -86,8 +86,8 @@ impl JumpTo {
         if sight.typing {
             return Progress::Going;
         }
-        if !sight.me.alive {
-            return dead();
+        if let Some(unable) = sight.me.unable() {
+            return unable;
         }
         let (me, here) = (sight.me.at, land.here());
         let mut rough = false;

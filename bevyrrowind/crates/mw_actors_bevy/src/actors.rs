@@ -189,9 +189,14 @@ pub fn add_content(app: &mut App, content: Arc<MwCharacters>) {
     crate::actor_particles::add(app, Arc::clone(&content.vfs));
     app.add_plugins(SfCharacterPlugin).insert_resource(Characters::new(content)).add_systems(
         Update,
-        ((toggle_bodies, toggle_cloth, crate::faces::talk_key.before(crate::faces::drive_faces)).run_if(a_key_went_down), cloth_log),
+        ((toggle_bodies, toggle_cloth, crate::faces::talk_key.before(crate::faces::drive_faces)).in_set(DevLetterKeys).run_if(a_key_went_down), cloth_log),
     );
 }
+
+/// The developer keys that are plain letters (B, H, Y). Whoever owns the menus rests them while one has the keyboard, or a
+/// typed name switches the cloth off (BG-486).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DevLetterKeys;
 
 /// The developer keys' systems run only in a frame in which some key went down.
 fn a_key_went_down(keys: Option<Res<ButtonInput<KeyCode>>>) -> bool {

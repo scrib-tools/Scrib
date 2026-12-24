@@ -8,7 +8,7 @@ DATA = OUT / time.strftime('m1-%m%d-%H%M%S')
 
 
 def to_menu():
-    step('the game starts', start(DATA))
+    step('the game starts', start(DATA, '--setup', 'skip'))  # what is to be prepared after a new build is no part of the play
     for _ in range(6):
         if find('New Game', True):
             return
