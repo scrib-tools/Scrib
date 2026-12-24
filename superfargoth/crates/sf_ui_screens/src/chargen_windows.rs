@@ -33,6 +33,7 @@ use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::chargen_figure::{ChargenTurnPace, ChargenFigureParts, StepperParts, spawn_figure, spawn_stepper};
+use crate::chargen_screen::ChargenScreenParts;
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
@@ -571,6 +572,8 @@ fn body_node(model: &ChargenWindowsModel) -> Node {
 
 pub(crate) fn spawn_chargen_windows(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<ChargenWindowsScreen>>) {
     for root in &roots {
+        // The question it was opened from stood here (`chargen_screen.rs`).
+        commands.entity(root).despawn_related::<Children>().remove::<ChargenScreenParts>();
         commands.entity(root).insert((
             part("sf-chargen-windows"),
             Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() },

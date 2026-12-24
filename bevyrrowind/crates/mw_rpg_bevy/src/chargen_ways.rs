@@ -9,6 +9,8 @@
 //! - **A long text** is a button that opens a window with the text alone.
 //! - **Questions** start at the first with nothing counted each time they are entered, their answers in another order; the last
 //!   answer opens a window that says the result. Back and OK in it both take it.
+//! - **From the tabs** ([`crate::chargen_screen`]) a way opens without the menu and leads back to the question: Done with what it came to,
+//!   Back always without, as everywhere else on that screen.
 //!
 //! Ported from `OpenMW` @ `00c983a732bc910914db6693f82f9d4a0664ba89` (GPL-3.0), `apps/openmw/mwgui/`: `class.cpp`
 //! (`ClassChoiceDialog`, `CreateClassDialog`, `Select*Dialog`, `DescriptionDialog`), `charactercreation.cpp` (`onClassChoice`,
@@ -25,7 +27,7 @@ use bevy_log::warn;
 use mw_rpg::checks::stat_name;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{
-    Asking, ChargenFlow, ChargenForm, ChargenWalk, ChargenWindow, FieldKind, FormField, FormValues, Question, QuestionSource, Questionnaire, StepKind, StepSource, WalkStep, Way, WindowText,
+    Asking, ChargenFlow, ChargenForm, ChargenWindow, FieldKind, FormField, FormValues, Question, QuestionSource, Questionnaire, StepKind, StepSource, WalkStep, Way, WindowText,
 };
 use sf_rpg::rules::splitmix64;
 use sf_ui::{FluentArgs, Localizer};
@@ -121,7 +123,7 @@ impl Ways {
     }
 
     /// Into the way `way` of `window`; its questions from the first.
-    fn enter(&mut self, window: &ChargenWindow, way: usize) {
+    pub(crate) fn enter(&mut self, window: &ChargenWindow, way: usize) {
         self.leave();
         self.way = Some(way);
         if let Some(Way::Questionnaire(id)) = window.ways.get(way).map(|w| &w.way)
@@ -242,6 +244,7 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
     use ChargenWindowsIntent::{Back, Done, Open, Text};
     let shown = host.flow.windows[window].clone();
     match (host.ways.view(&shown), intent) {
+        (View::Question(_) | View::Found | View::Form(_), Back) if host.is_aside() => host.come_back(false),
         (View::Steps, Back) if host.ways.picking() => to_menu(host, window),
         // A class of their own, or nothing, is no line of the list.
         (View::Steps, Done) if host.ways.picking() => {
@@ -250,7 +253,7 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
             host.refused = Some(Lacking::Step(step));
         }
         (View::Steps, _) | (View::Menu, Back) => return Answer::Unasked,
-        (View::Menu, Done) if kept(host, &stats.db, window).is_some() => return Answer::Done(host.walk.as_mut().map(ChargenWalk::done)),
+        (View::Menu, Done) if kept(host, &stats.db, window).is_some() => return Answer::Done(host.onward()),
         (View::Menu, Open { link, .. }) if *link < shown.ways.len() => {
             let own = kept(host, &stats.db, window).and_then(|_| host.choices.get(&host.flow.steps[host.asked(window, 0)?].id).map(str::to_owned));
             host.ways.enter(&shown, *link);
@@ -264,7 +267,7 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
                 host.choices.set(host.flow.steps[step].id.clone(), pick);
             }
             if *intent == Done {
-                return Answer::Done(host.walk.as_mut().map(ChargenWalk::done));
+                return Answer::Done(host.onward());
             }
             to_menu(host, window);
         }
@@ -321,6 +324,7 @@ fn answered(host: &mut ChargenHost, stats: &MwStats, window: usize, record: &str
     } else {
         warn!("chargen: the answers come to {pick:?}, which is not in the data");
         host.ways.close();
+        host.come_back(false);
         host.ways.gone = pick;
         host.refused = Some(Lacking::Found);
     }
@@ -361,7 +365,7 @@ fn in_form(host: &mut ChargenHost, window: usize, form: &str, intent: &ChargenWi
                 Err(e) => warn!("chargen: no class of one's own: {e}"),
             }
             if *intent == ChargenWindowsIntent::Done {
-                return host.walk.as_mut().map(ChargenWalk::done);
+                return host.onward();
             }
             to_menu(host, window);
         }
@@ -378,7 +382,7 @@ pub(crate) fn missing_field(host: &ChargenHost, db: &RecordDb, l: Option<&Locali
 }
 
 /// A text of a file; without one nothing, without its game setting the setting's name.
-fn titled(db: &RecordDb, l: Option<&Localizer>, title: Option<&WindowText>) -> String {
+pub(crate) fn titled(db: &RecordDb, l: Option<&Localizer>, title: Option<&WindowText>) -> String {
     title.map_or_else(String::new, |t| text(db, l, t, if let WindowText::Host(setting) = t { setting } else { "" }))
 }
 

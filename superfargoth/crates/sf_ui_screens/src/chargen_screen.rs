@@ -6,6 +6,8 @@
 //! - **Steps**: previous and next tab (`UiAction::TabPrev`, `TabNext`), left and right, or a click on one.
 //! - **Options**: up and down move over the options, then "go on" and Confirm (clamped). Coming onto an option picks it. Confirm on
 //!   it, or a second click, goes on to the next step ([`ChargenScreen::activate`]).
+//! - **Ways**: a step may offer other ways to its pick ([`ChargenTab::ways`]), a button each under its list. What one leads to is
+//!   the app's: it takes this screen away, shows its own, and puts it back as it was ([`ChargenScreen::come_back`]).
 //! - **Text**: Bevy's own `TextInput`, focused while its step shows; each change goes out. The framework's router leaves
 //!   the typing keys to it (`sf_ui_bevy` "Typing"). Activating it (Enter, pad confirm) goes on, on the last step to Confirm.
 //!   The app may offer a suggestion button, so a pad alone gets through.
@@ -32,6 +34,7 @@ use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEven
 use sf_ui_css::UiClass;
 
 use crate::chargen_figure::{Turns, on_chargen_drag};
+use crate::chargen_windows::ChargenWindowsParts;
 use crate::keyed::KeyedChildren;
 use crate::kit::{self, GAP};
 use crate::widgets::{ScreenColors, breaks_words, classes, label, part, part_as, relabel, role, set_disabled, set_label, spawn_framed_button, text_px};
@@ -99,6 +102,8 @@ pub struct ChargenTab {
     /// Confirm leads here first while the player never opened it: a text one should be asked for, not only given a default.
     pub must_see: bool,
     pub body: ChargenBody,
+    /// Other ways to this step's pick than its list: a button each.
+    pub ways: Vec<String>,
 }
 
 /// What the app shows (module docs); every string is the app's.
@@ -123,6 +128,8 @@ pub enum ChargenIntent {
     Text { tab: usize, value: String },
     /// A text from the app for this tab.
     Suggest { tab: usize },
+    /// Into another way to this tab's pick.
+    Way { tab: usize, way: usize },
     Confirm,
 }
 
@@ -142,6 +149,8 @@ pub enum ChargenPart {
     Answer(usize),
     Text,
     Suggest,
+    /// Another way to the open step's pick.
+    Way(usize),
     /// To the next step; not on the last one.
     Next,
     Confirm,
@@ -176,6 +185,17 @@ impl ChargenScreen {
         let mut screen = Self { model, ..Self::default() };
         screen.open_tab(0);
         screen
+    }
+
+    /// The screen as it was, back from the way the player left it by, with the app's new model. `taken`: that way led to a pick, and the
+    /// focus is on what leads on; else on the button of that way.
+    pub fn come_back(&mut self, model: ChargenScreenModel, taken: bool) {
+        self.model = model;
+        self.clicked = None;
+        let order = self.order();
+        if taken && let Some(on) = order.iter().find(|p| matches!(p, ChargenPart::Next | ChargenPart::Confirm)) {
+            self.focus = Some(*on);
+        }
     }
 
     #[must_use]
@@ -229,6 +249,7 @@ impl ChargenScreen {
             Some(ChargenBody::Review { rows, .. }) => (0..rows.len()).map(ChargenPart::Answer).collect(),
             None => Vec::new(),
         };
+        order.extend((0..self.model.tabs.get(self.tab).map_or(0, |t| t.ways.len())).map(ChargenPart::Way));
         order.extend(self.has_next().then_some(ChargenPart::Next));
         order.push(ChargenPart::Confirm);
         order
@@ -336,6 +357,10 @@ impl ChargenScreen {
                 self.focus = Some(part);
                 Some(ChargenIntent::Suggest { tab })
             }
+            ChargenPart::Way(way) => {
+                self.focus = Some(part);
+                Some(ChargenIntent::Way { tab, way })
+            }
             ChargenPart::Confirm => {
                 self.focus = Some(part);
                 if !self.model.ready {
@@ -375,6 +400,8 @@ pub struct ChargenScreenParts {
     tabs: KeyedChildren<ChargenPart>,
     /// The open step's entries; the key carries the step, so another step's are new entities.
     entries: KeyedChildren<(usize, ChargenPart)>,
+    /// The open step's other ways, keyed as the entries.
+    ways: KeyedChildren<(usize, ChargenPart)>,
     figure: Entity,
     chosen: Chosen,
     note: Entity,
@@ -417,6 +444,7 @@ impl ChargenScreenParts {
             ChargenPart::Confirm => Some(self.confirm),
             ChargenPart::Next => Some(self.next),
             ChargenPart::Tab(_) => self.tabs.get(&part),
+            ChargenPart::Way(_) => self.ways.get(&(tab, part)),
             _ => self.entries.get(&(tab, part)),
         }
     }
@@ -444,6 +472,8 @@ fn picture_node(pixels: Option<UVec2>, scale: f32) -> Node {
 
 pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<ChargenScreen>>) {
     for root in &roots {
+        // One of its ways stood here ([`ChargenTab::ways`]).
+        commands.entity(root).despawn_related::<Children>().remove::<ChargenWindowsParts>();
         let screen = kit::full_screen(&mut commands, root, "sf-chargen", "", &colors);
         let tabs = kit::tabs(&mut commands, screen.head, "sf-chargen-tabs");
         commands.entity(tabs).entry::<Node>().and_modify(|mut node| {
@@ -466,6 +496,8 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
         let entries = kit::list(&mut commands, left, "sf-chargen-entries", 1.0);
         let style = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), max_height: Val::Percent(FOOT_MOST), overflow: Overflow::scroll_y(), ..whole() };
         let foot = commands.spawn((part("sf-chargen-foot"), style, ScrollArea, ChildOf(left))).id();
+        let style = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), display: Display::None, ..whole() };
+        let ways = commands.spawn((part("sf-chargen-ways"), style, ChildOf(foot))).id();
         let note = commands.spawn((kit::small_text("sf-chargen-note", "", &colors), ChildOf(foot))).id();
         let style = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), ..whole() };
         let buttons = commands.spawn((part("sf-chargen-buttons"), style, ChildOf(foot))).id();
@@ -490,6 +522,7 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
             question: screen.title,
             tabs: KeyedChildren::new(tabs),
             entries: KeyedChildren::new(entries),
+            ways: KeyedChildren::new(ways),
             figure,
             chosen: Chosen { column, name, picture, text, facts },
             note,
@@ -627,7 +660,7 @@ pub(crate) fn sync_chargen_screen(
                 set_classes(&mut commands, entity, classes("sf-chargen-tab", &[(role::TAB, true), ("selected", i == open), ("missing", tab.missing)]));
             }
             let body = model.tabs.get(open).map(|t| &t.body);
-            let keys: Vec<_> = order.iter().filter(|p| !matches!(p, ChargenPart::Next | ChargenPart::Confirm)).map(|p| (open, *p)).collect();
+            let keys: Vec<_> = order.iter().filter(|p| !matches!(p, ChargenPart::Way(_) | ChargenPart::Next | ChargenPart::Confirm)).map(|p| (open, *p)).collect();
             let list = parts.entries.parent();
             parts.entries.sync(&mut commands, keys, |commands, (_, part)| match (part, body) {
                 (ChargenPart::Text, Some(ChargenBody::Text { value, .. })) => text_field(commands, value, &colors),
@@ -687,6 +720,21 @@ pub(crate) fn sync_chargen_screen(
                     }
                 }
                 None => {}
+            }
+            let ways = model.tabs.get(open).map(|t| t.ways.as_slice()).unwrap_or_default();
+            let holder = parts.ways.parent();
+            let any = !ways.is_empty();
+            commands.entity(holder).entry::<Node>().and_modify(move |mut node| crate::widgets::show(&mut node, any));
+            let keys: Vec<_> = (0..ways.len()).map(|i| (open, ChargenPart::Way(i))).collect();
+            parts.ways.sync(&mut commands, keys, |commands, (_, part)| {
+                let (button, _) = spawn_framed_button(commands, None, "sf-chargen-way", "", &colors);
+                commands.entity(button).insert(*part).entry::<Node>().and_modify(|mut node| node.max_width = Val::Percent(100.0));
+                button
+            });
+            for (i, words) in ways.iter().enumerate() {
+                if let Some(entity) = parts.ways.get(&(open, ChargenPart::Way(i))) {
+                    relabel(&mut commands, entity, words.clone(), colors.text);
+                }
             }
             relabel(&mut commands, parts.next, model.next_label.clone(), colors.text);
             let shown = order.contains(&ChargenPart::Next);
@@ -815,7 +863,7 @@ mod tests {
     }
 
     fn screen(ready: bool) -> ChargenScreen {
-        let tab = |body| ChargenTab { title: String::new(), question: String::new(), answer: String::new(), missing: false, must_see: false, body };
+        let tab = |body| ChargenTab { title: String::new(), question: String::new(), answer: String::new(), missing: false, must_see: false, body, ways: Vec::new() };
         let text = ChargenBody::Text { value: "Ash".into(), hint: "hint".into(), suggest: Some("another".into()) };
         let rows = [2, 1].map(|tab| ChargenAnswer { tab, ..ChargenAnswer::default() }).into();
         let facts = vec![ChargenFacts { title: "all".into(), lines: Vec::new() }];
@@ -876,6 +924,23 @@ mod tests {
         assert_eq!((s.activate(ChargenPart::Option(1), true).is_some(), s.tab()), (true, 1), "another one is a first click again");
         assert_eq!((s.activate(ChargenPart::Option(1), true), s.tab()), (None, 2), "the second");
         assert_eq!((s.activate(ChargenPart::Next, true), s.tab()), (None, 3));
+    }
+
+    #[test]
+    fn chargen_other_ways_stand_under_the_list_and_come_back_to_what_leads_on() {
+        let mut s = screen(true);
+        s.model.tabs[1].ways = vec!["ask".into(), "make".into()];
+        s.open_tab(1);
+        assert_eq!(s.order()[3..], [ChargenPart::Way(0), ChargenPart::Way(1), ChargenPart::Next, ChargenPart::Confirm]);
+        assert_eq!(s.activate(ChargenPart::Way(1), false), Some(ChargenIntent::Way { tab: 1, way: 1 }));
+        s.turn(7.0);
+        let model = s.model.clone();
+        s.come_back(model.clone(), false);
+        assert_eq!((at(&s), s.turned), ((1, Some(ChargenPart::Way(1))), 7.0), "left without one: where the player was");
+        s.come_back(model, true);
+        assert_eq!(at(&s), (1, Some(ChargenPart::Next)));
+        s.open_tab(2);
+        assert!(!s.order().iter().any(|p| matches!(p, ChargenPart::Way(_))), "only that step");
     }
 
     #[test]

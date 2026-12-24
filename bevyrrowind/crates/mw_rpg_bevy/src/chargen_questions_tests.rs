@@ -80,7 +80,7 @@ fn ini(edit: impl Fn(String) -> String) -> IniQuestions {
     IniQuestions::from_ini(|section, key| ini.get(section, key))
 }
 
-fn made_up() -> IniQuestions {
+pub(crate) fn made_up() -> IniQuestions {
     ini(|t| t)
 }
 
@@ -121,7 +121,7 @@ fn enter(app: &mut App, screen: Entity) {
 }
 
 /// Answers the open questions with the answers that begin with these words.
-fn reply(app: &mut App, screen: Entity, words: &[(&str, usize)]) {
+pub(crate) fn reply(app: &mut App, screen: Entity, words: &[(&str, usize)]) {
     for word in words.iter().flat_map(|(word, n)| std::iter::repeat_n(*word, *n)) {
         let place = labels(app, screen, 0).iter().position(|l| l.starts_with(word)).unwrap();
         send(app, screen, ChargenWindowsIntent::Open { part: 0, link: place });

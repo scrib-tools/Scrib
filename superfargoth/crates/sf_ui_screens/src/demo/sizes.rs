@@ -837,6 +837,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         missing,
         must_see: false,
         body,
+        ways: Vec::new(),
     };
     let more = |title: &str, i: usize| page(title, i, false, ChargenBody::Text { value: name(long, i, "Ash"), hint: String::new(), suggest: None });
     let mut tabs = vec![
@@ -849,6 +850,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         more("Star", 6),
         more("Home", 7),
     ];
+    tabs[1].ways = ["Ask me something", "Make my own"].map(|words| pick(long, words, LONG_BUTTON)).to_vec();
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
         figure: true,
