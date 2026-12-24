@@ -383,6 +383,12 @@ enum Command {
         /// The window stays open after the end, and the keys are yours.
         #[arg(long, requires = "window")]
         stay: bool,
+        /// Each file of a folder in a start of the game of its own: slower, and none can lean on what another left behind.
+        #[arg(long, conflicts_with = "window")]
+        alone: bool,
+        /// Cache root (default: `<local data dir>/bevyrrowind/bake`).
+        #[arg(long)]
+        cache: Option<PathBuf>,
     },
     /// Render a cell (interior name, or exterior grid as "x,y").
     // A repeated flag replaces the earlier one: `scene <name> --camera ...`
@@ -1018,9 +1024,9 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[allow(clippy::too_many_lines, reason = "the subcommand dispatch: one short arm per command")]
 fn run(cli: Cli) -> Result {
-    if let Some(Command::Playtest { name, window, stay }) = &cli.command {
+    if let Some(Command::Playtest { name, window, stay, alone, cache }) = &cli.command {
         // Before the profile below is chosen: a playthrough never touches the player's own folder.
-        return playtest::run(cli.morrowind.as_deref(), &cli.profile, name, window.then_some(playtest::Window { stay: *stay }));
+        return playtest::run(cli.morrowind.as_deref(), &cli.profile, name, playtest::How { window: window.then_some(playtest::Window { stay: *stay }), alone: *alone, cache: cache.clone() });
     }
     mw_boot_bevy::mods::select(mw_boot_bevy::mods::Selection { user_data: cli.user_data, profile: cli.profile });
     if is_interactive(cli.command.as_ref())
@@ -1452,25 +1458,25 @@ fn delight_from_env(install: &MorrowindInstall, vfs: Vfs, cache: Option<PathBuf>
 /// arrival marker of [`START_CELL`]'s door into the exterior (feet on it, facing its heading),
 /// under the main menu (`mw_exterior_bevy::main_menu`) until New game.
 fn play(install: &MorrowindInstall) -> Result {
-    let (vfs, options) = play_options(install)?;
+    let (vfs, options) = play_options(install, None)?;
     mw_exterior_bevy::exterior::run(vfs, options)
 }
 
 /// The flags of a start without any.
-fn default_flags() -> ViewFlags {
-    DefaultFlags::parse_from(["bevyrrowind"]).flags
+fn default_flags(cache: Option<PathBuf>) -> ViewFlags {
+    ViewFlags { cache, ..DefaultFlags::parse_from(["bevyrrowind"]).flags }
 }
 
 /// The game as a player starts it, on its main menu.
-fn play_options(install: &MorrowindInstall) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
+fn play_options(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = load(install, false)?;
-    let vfs = delight_from_env(install, vfs, None)?;
+    let vfs = delight_from_env(install, vfs, cache.clone())?;
     let office = mw_world::find_cell(&content.db, START_CELL)
         .filter(|c| c.is_interior())
         .map(mw_world::ids::worldspace_of)
         .ok_or_else(|| format!("no interior {START_CELL:?}"))?;
     let (_, center) = exterior_place(&content.db, "Seyda Neen").ok_or("no exterior place \"Seyda Neen\"")?;
-    let flags = default_flags();
+    let flags = default_flags(cache);
     let mut options = flags.exterior_options(install, &content.db, "Bevyrrowind".to_owned(), StreamStart::Exterior(center))?;
     // The office's doors into the exterior: their destination markers (DODT) are the arrivals.
     let exterior = mw_world::ids::exterior();

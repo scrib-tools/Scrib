@@ -57,7 +57,7 @@ fn a_folder_names_its_playthroughs_in_order() {
     let file = |path: &str| (path.to_owned(), Vec::new());
     let source = [file("playtests/odd/b.ron"), file("playtests/odd/a.ron"), file("playtests/odd/notes.txt"), file("playtests/odd/deep/c.ron"), file("playtests/d.ron")];
     let vfs = Vfs::builder().mount(source.into_iter().fold(MemSource::new("made up"), |s, (path, text)| s.with(&path, text))).build();
-    assert_eq!(Playthrough::names(&vfs, "odd"), ["odd/a", "odd/b"]);
+    assert_eq!(Playthrough::names(&vfs, "odd"), ["odd/a", "odd/b", "odd/deep/c"]);
     assert!(Playthrough::names(&vfs, "d").is_empty(), "a file is no folder");
 }
 

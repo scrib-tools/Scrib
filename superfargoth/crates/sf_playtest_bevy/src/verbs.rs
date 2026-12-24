@@ -11,7 +11,7 @@ use sf_action::Tick;
 use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls};
 use sf_coords::WorldPos;
 use sf_controller::{GroundProbe, ProbeQuery, forward};
-use sf_playtest::{Ask, Choose, Eyes, Fight, GoTo, Hands, JumpTo, Land, LookAt, Press, PressArgs, Progress, Sight, Skill, Spot, Travel, Use, WaitFor};
+use sf_playtest::{Ask, Choose, Eyes, Fight, GoTo, Hands, JumpTo, Land, LookAt, Press, PressArgs, Progress, Sight, Skill, Spot, Step, Travel, Use, WaitFor};
 
 use crate::{Guide, Jumps, Now, PlaytestAppExt, Rule, Verb, keys};
 
@@ -57,6 +57,11 @@ enum By {
     Rule,
     /// By the verb `fight`, with what is in the hand: where the fight is the point.
     Fight,
+}
+
+/// Whether the step is a real fight. Its dice come from the clock and the fighters' ids, and neither begins again with a new game in the same app.
+pub(crate) fn fights(step: &Step) -> bool {
+    step.verb == "fight" || (step.verb == "kill" && step.args::<KillArgs>().is_ok_and(|a| a.by == By::Fight))
 }
 
 /// The second half of `kill` with `by: Rule`: until the game counts one more dead.
