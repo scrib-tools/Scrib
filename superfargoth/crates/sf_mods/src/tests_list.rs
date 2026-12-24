@@ -82,7 +82,9 @@ fn a_folder_nobody_decided_about_is_new_and_on_and_the_games_own_files_are_not()
 #[test]
 fn what_is_off_keeps_its_place_and_is_not_new_again() {
     let dir = tempfile::tempdir().unwrap();
-    ["a", "b", "c"].iter().for_each(|n| put(dir.path(), n, "", &["x.png"]));
+    for n in ["a", "b", "c"] {
+        put(dir.path(), n, "", &["x.png"]);
+    }
     let repo = scan(dir.path());
     let mut profile = Profile::new("p", ids(&["core", "a", "b", "c"]));
     let mut page = list(&repo, &profile);
@@ -164,7 +166,9 @@ fn needs_and_refusals_follow_the_switches() {
 #[test]
 fn reading_the_folder_again_keeps_what_was_changed() {
     let dir = tempfile::tempdir().unwrap();
-    ["a", "b"].iter().for_each(|n| put(dir.path(), n, "", &[]));
+    for n in ["a", "b"] {
+        put(dir.path(), n, "", &[]);
+    }
     let repo = scan(dir.path());
     let profile = Profile::new("p", ids(&["core", "a", "b"]));
     let mut page = list(&repo, &profile);

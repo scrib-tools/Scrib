@@ -658,3 +658,9 @@ SOFTWARE.
   `base/framework/ui/fonts/fallback/DejaVuSans.ttf`: the font asked for signs a theme's font lacks (`crates/sf_ui_bevy/src/font_fallback.rs`).
 - Licence: the Bitstream Vera and Arev font licences (free to use, copy, embed and sell as part of a larger package, not by
   itself); DejaVu's own changes are in the public domain. Full text: `base/framework/ui/fonts/DejaVuSans-LICENSE.txt`.
+
+## Hookshot (the mods page's rules)
+
+- Source: Hookshot (https://github.com/ItsNotRexed/hookshot), commit `38b90df`, `builder/HookshotBuilder/ModList.cs`. Its rules for order,
+  switches, clashes, new mods and copying a mod in, written anew in Rust over our manifests and profiles: `crates/sf_mods/src/list.rs`.
+- Licence: GPL-3.0-or-later, as this repository.

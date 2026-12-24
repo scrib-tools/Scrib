@@ -1,7 +1,7 @@
 //! [`ModList`]: the installed mods as a player sees them, switched on and off and put in order, over one [`Profile`]
 //! (mods.md "The mods page"). Nothing is written: [`ModList::apply`] puts the page's state into the profile, the host saves it.
 //!
-//! The rules are those of Hookshot's builder (`builder/HookshotBuilder/ModList.cs` at 38b90dfe7, GPL-3.0): the lower of two mods wins a
+//! The rules are those of Hookshot's builder (`builder/HookshotBuilder/ModList.cs` at 38b90dfe7, GPL-3.0-or-later): the lower of two mods wins a
 //! file both have; a mod put into the folder is new and switched on; reading the folder again keeps what was changed on the page.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -35,8 +35,6 @@ pub struct ModRow {
     pub loses_to: Vec<ModId>,
     /// Why it cannot load, in the report's words.
     pub errors: Vec<String>,
-    /// The host's own: always on, not for a page.
-    fixed: bool,
     /// Made by an adapter.
     adapter: Option<String>,
 }
@@ -54,6 +52,7 @@ pub struct ModList {
     /// First to last as they load, the fixed ones in their places.
     rows: Vec<ModRow>,
     files: BTreeMap<ModId, HashSet<VfsPath>>,
+    /// The host's own: not for a page.
     fixed: BTreeSet<ModId>,
     saved: Vec<(ModId, bool)>,
 }
@@ -100,7 +99,7 @@ impl ModList {
             let (on, new) = state(&manifest.id, is_folder_mod(manifest));
             let row = self.row(repo, &manifest.id, on, new);
             // One more of an adapter's comes behind its others, or before the first folder; a folder last.
-            let beside = |r: &ModRow| !r.fixed && r.adapter.is_some() && r.adapter == row.adapter;
+            let beside = |r: &ModRow| !self.fixed.contains(&r.id) && r.adapter.is_some() && r.adapter == row.adapter;
             let folder = |r: &ModRow| row.adapter.is_some() && r.adapter.is_none();
             let behind = self.rows.iter().rposition(beside).map(|i| i + 1);
             let at = behind.or_else(|| self.rows.iter().position(folder)).unwrap_or(self.rows.len());
@@ -130,7 +129,6 @@ impl ModList {
             refuses: Vec::new(),
             loses_to: Vec::new(),
             errors: errors.map(|i| i.kind.to_string()).collect(),
-            fixed: self.fixed.contains(id),
             adapter: manifest.and_then(|m| m.adapter.clone()),
         };
         self.files.insert(id.clone(), files);
@@ -159,7 +157,7 @@ impl ModList {
 
     /// The player's mods, first to load first: the lower one wins.
     pub fn rows(&self) -> impl Iterator<Item = &ModRow> {
-        self.rows.iter().filter(|r| !r.fixed)
+        self.rows.iter().filter(|r| !self.fixed.contains(&r.id))
     }
 
     /// Whether [`Self::apply`] would change the profile.
@@ -170,7 +168,10 @@ impl ModList {
 
     /// Switches a mod on or off. Returns whether that changed it.
     pub fn set(&mut self, id: &ModId, on: bool, repo: &ModRepository) -> bool {
-        let Some(row) = self.rows.iter_mut().find(|r| r.id == *id && !r.fixed && r.on != on) else { return false };
+        if self.fixed.contains(id) {
+            return false;
+        }
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == *id && r.on != on) else { return false };
         row.on = on;
         self.look(repo);
         true
@@ -178,7 +179,7 @@ impl ModList {
 
     /// Changes places with the next mod a page shows, `down` or up; the host's own between them stay. Returns whether it moved.
     pub fn shift(&mut self, id: &ModId, down: bool, repo: &ModRepository) -> bool {
-        let shown: Vec<usize> = (0..self.rows.len()).filter(|&i| !self.rows[i].fixed).collect();
+        let shown: Vec<usize> = (0..self.rows.len()).filter(|&i| !self.fixed.contains(&self.rows[i].id)).collect();
         let Some(at) = shown.iter().position(|&i| self.rows[i].id == *id) else { return false };
         let other = if down { at + 1 } else { at.wrapping_sub(1) };
         let Some(&other) = shown.get(other) else { return false };
@@ -212,13 +213,11 @@ impl ModList {
 fn merge(order: &mut Vec<ModId>, known: &[ModId]) {
     let mut at = 0;
     for id in known {
-        match order.iter().position(|o| o == id) {
-            Some(i) => at = i + 1,
-            None => {
-                order.insert(at, id.clone());
-                at += 1;
-            }
+        let there = order.iter().position(|o| o == id);
+        if there.is_none() {
+            order.insert(at, id.clone());
         }
+        at = there.unwrap_or(at) + 1;
     }
 }
 

@@ -91,6 +91,9 @@ for pure ordering. `deny_unknown_fields` stays on, so typos are errors.
 - `<user data>/profiles/<name>.toml`: enabled mod ids in the player's preferred order, per-mod
   setting values (settings registry, ui.md), resource limits (scripting.md). The CLI and the
   future mod-manager screen write the same file (ARCHITECTURE §6.4).
+- **The mods page** (`sf_mods::ModList`, no screen yet, 2026-12-24): switches and order over a profile, after Hookshot's builder. The lower mod
+  wins a file two have, unless a mod declares its place. `known` in the profile keeps the place of what is off; a folder in neither list is new and
+  comes in switched on, a game file of the adapter's does not. `add_mods` copies a folder in, whole or not at all. Loading reads `enabled` only.
 - Repository: `ModRepository::scan(dirs, adapters) -> (Vec<ModManifest>, Vec<ModIssue>)`.
 
 ### One mod → one record source, one VFS group, one script context

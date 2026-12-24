@@ -1,27 +1,34 @@
 # The setup screen again (branch `claude/after-setup`): state, 24 December 2026
 
-**Done:** step 1 (look) and step 2 (sheet): `docs/reviews/sheet-setup-2026-12-24.html`. Three layouts that click through, four states, four
-questions, A recommended. The answer comes as an edit of `docs/briefs/lanes/life.md` on `claude/orders`.
-Opened in a browser here: no script error, no sideways scroll at 390 px. Nobody has judged its look. No Rust was changed, nothing compiled, CI never ran.
-Not reachable from the cloud: Longshot's site and new repository (`git.magicbean.dev`). Read instead: its archived GitHub copy, Hookshot, OpenMW, Zelda64Recomp.
+**The owner's answer** (row 4 of `docs/briefs/lanes/life.md` on `claude/orders`): the same as Hookshot, mods included. No second sheet.
 
-**Next, every layout needs it (step 4), read in the code but not begun:**
-1. A part is a set of the bake's steps, declared in `base/records/setup_steps.ron` (id, label, the step ids it owns, what it needs, whether the game can
-   start without it). One more part = a file. `sf_ui/src/setup.rs` `SetupStage` is the nearest thing today; it only has id, label and weight.
-2. State and size per part from the store: `Store::load_manifest` (`Manifest.products`, key = step + subject) grouped by step; the size is the
-   object file's length. An empty group = missing. `save_early` (`sf_bake/src/early.rs`) already separates what the game can start without.
-3. Failures per part: `Baker::failures()` gives key and reason. `Leftovers` keeps them as lines of text only, so the part's id has to be kept too.
-   `bake.rs` joins all errors into one sentence at its end.
-4. Time per part: `ChainTimes` (`sf_bake/src/chains.rs`) has start and end of each chain; `Progress` has one stage at a time. `places` and `distance` run
-   chains side by side, so `Progress` needs several parts at once. Keep each part's last time beside the store for the next estimate.
-5. "Prepare this one": `mw_boot_bevy/src/bake.rs` `run` with a set of parts. Its chains hand results on in `OnceLock` cells and the end reads all of them:
-   a chain left out needs its result to be optional, and the old manifest's products of the parts left out must be merged, never dropped
-   (`run_map` does this for the map alone). A partial run must not write the finish or the profile fingerprint.
-6. "Prepare again" with nothing changed is all cache hits today, and a damaged object is not noticed (`Store::verify` can tell). Decide: verify the
-   part's objects, drop the broken ones, bake.
-Data that a bug can destroy: tests on a made-up store first, then one review.
+**Works (no screen yet, nothing a player can see):** `sf_mods::ModList` (`list.rs`): on and off, order, who wins a file, needs, refusals, new and missing
+mods, the folder read again, `add_mods`; `Profile.known`; profiles are written whole. Tested on Linux: `sf_mods` 33, `mw_mods` 24, clippy clean on
+`sf_mods`. CI never ran. Try it: `cargo test -p sf_mods tests_list`. The first commit, 8526090a8, compiles but fails clippy; the next one repairs it.
 
-**Then:** the texts (`setup-*` in `base/l10n/en/bevyrrowind.ftl`, about lines 996 to 1063) rewritten as the order says. Not begun.
-The screen of today stays until the owner approves a layout.
+**Read, at 38b90dfe7 of `github.com/ItsNotRexed/hookshot` (public, clones from here), `builder/HookshotBuilder/`:**
+- `MainWindow.xaml` 325 to 368, the launcher: small line, big title, version, one status line, then Play (green, large), "Mods + Editor", under them the link
+  to the folder. `ReadyPage` 280 to 325. Building: a ring with the percentage, the rows each with a clock, "Show details", Cancel.
+- `ToolsPage.xaml` 122 to 185, the mods page: Back, title; "Tick a mod to use it. A mod lower in the list wins a file two mods have. Changes apply when the game starts."; "Add
+  mods", "Open mods folder"; the rows; at the foot Reload, Undo changes, Save, Save and play. A bar with Rebuild when a change needs a build. The folder is watched, 600 ms to settle.
+- `ShaderStep.cs`: the one step that may be left for later; its row then says "Left to the game's first start".
 
-**Lines for the shared files:** none yet. For `docs/wiki`: none, no behaviour changed.
+**Next, in this order (a plan, nothing of it begun):**
+1. **Parts as data.** `SetupKind::Work` in `sf_ui/src/setup.rs` gets `parts`: id, label, the names of the chains it is (`work`), the bake steps whose products
+   it owns (`steps`), whether the game can start without it. New code into a file of its own, `setup.rs` is 923 lines. `Progress` gets parts that run at the same time (begin, end, a
+   clock each) and `failed(step, line)`. `SetupChoices` keeps each part's last seconds and its failures. Size and count come from the host: `Store::load_manifest` grouped by step.
+2. **Leave for later.** Only what lies behind `mw_bake::early::may_start` can wait: far, rocks, map, water (`early::LATER`). `run` in `mw_boot_bevy/src/bake.rs`
+   skips those chains; `ended()` panics on an empty cell, so their results become optional. `save_early` already lists the old products; the end must keep them and write
+   neither the finish nor the fingerprint. The parts before that point belong together: preparing one runs them all, and what did not change is found ready.
+3. **Prepare again** for one part: `Store::verify` its products, drop the broken ones, then 2. Today a damaged file is not noticed.
+   2 and 3 can destroy data: tests on a made-up store first, then one review by a fresh agent.
+4. **The screen** in `sf_ui_screens`, a new file beside `setup_screen.rs`, same split (model, events, driver): title and Play, Details with the rows, the mods page. Enter is
+   Play. `setup_screen.rs` has the folder list and the drop on the window to reuse for "Add mods". Strings by row 3 of the order.
+5. **The switch**, off, and the game: `apps/bevyrrowind/src/main.rs` `start`, `setup_window.rs`, `first_start.rs`. With it on the page opens at every start. The host's own
+   mods (`mw`, `morrowind-data`, `morrowind-weather`) and `morrowind.esm` are the `fixed` ones of `ModList`.
+6. **A test scene** with made-up parts and mods in every state, and the texts `setup-*` of `base/l10n/en/bevyrrowind.ftl` rewritten.
+
+**Known limits:** a folder without `mod.toml` (most old Morrowind mods) is not a mod for `add_mods` and is not copied. The fingerprint says only that something changed,
+never which part, so after a mod is switched every part reads "to check" until a run went through.
+
+**Lines for the shared files:** CHANGELOG: "Mods: a list to switch and order mods over a profile (`sf_mods::ModList`), for the new start page; no screen yet."
