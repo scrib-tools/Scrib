@@ -27,9 +27,8 @@ def back_at_the_menu(what, before):
 
 if __name__ == '__main__':
     step('the test level starts', start(m1.DATA, 'scene', 'level-' + LEVEL) and until(lambda: status().get('ready'), 120, 1))
-    time.sleep(3)
-    press('F5')
-    step('saved in the level', until(saves, 15), list(saves()))
+    # Ready comes before the level is shown, and until then a save is refused ("no game is running").
+    step('saved in the level', until(lambda: saves() or press('F5'), 30, 2), list(saves()))
     time.sleep(2)
     stop()
 
@@ -39,18 +38,23 @@ if __name__ == '__main__':
     back_at_the_menu('Continue', before)
 
     m1.new_game()
-    m1.save()  # leaves the pause menu open
+    m1.save()
+    step('the game wrote a save of its own', len(saves()) > 1, list(saves()))
+    stop()
+
+    # In play the Load list holds this character's saves only. F9 in a game that has no save yet takes the newest quick save of
+    # any character: the one of the place that is gone.
+    m1.to_menu()
+    m1.new_game()
     before = saves()
-    step('the game wrote a save of its own', len(before) > 1, list(before))
-    step('the Load list opens', click('Load game', True) and until(lambda: find('level/' + LEVEL), 10), words()[:30])
-    step('the save of the place that is gone is chosen', click('level/' + LEVEL))
-    click('Load', True)
-    if click('Yes', True, wait=1):
-        print('it asked first', flush=True)
+    press('F9')
     back_at_the_menu('Load in play', before)
 
     step('Continue would load the good save', until(lambda: find('Continue', True), 5) and not find('level/' + LEVEL), words()[:20])
     # The newest save by its number is the good one: it loads.
+    if find('Ok', True):  # a tutorial box of the game that was left stands over the menu (BG-563): a player clicks it away
+        print('a box of the old game stands over the menu', flush=True)
+        boxes()
     step('and it does', click('Continue', True) and until(in_world, 120))
     log = re.sub(r'\x1b\[[0-9;]*m', '', (ROOT / 'bevyrrowind/target/run_dev.err.log').read_text('utf8', 'replace'))
     bad = [line[:260] for line in log.splitlines() if ' ERROR ' in line or 'panicked' in line]

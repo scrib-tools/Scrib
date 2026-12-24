@@ -17,7 +17,7 @@ question with yes and no.
 | Ground | whole window | near black, the game barely seen (`--quiet-ground`) |
 | Edge | 6 % of the width at both sides, 6 % of the height at the top | nothing stands in it |
 | Head | one line at the top | the title at the left; tabs, money or a load beside it |
-| Body | the rest | one to three columns (`kit::list`); a list at the left, what is chosen at the right. Too long: the column scrolls, never the screen |
+| Body | the rest | one to three columns (`kit::list`); a list at the left, what is chosen at the right. Too long: the column scrolls, never the screen, and a thin mark at its right edge says that it goes on (`scroll_mark.rs`, on every `ScrollArea` by itself) |
 | Keys | 64 px at the bottom, kept free | the line of keys (`legend.rs`) draws itself there, for mouse, keys and pad; a click on a hint is its key, so no Back button is needed. A screen says its list in `legend_of`, and draws no line of its own |
 
 Gaps, `kit::GAP`: 4 inside a part, 8 between parts, 24 between groups, 48 between columns. No other number.
@@ -33,6 +33,8 @@ on a smaller one it keeps its size. Write px, not `vh`, for anything that holds 
 | Title | `--text-title` 36 px | `kit::title_text` | the screen's name, the name of the thing it is about |
 | Body | `--text-body` 20 px | `label`, rows, buttons | everything one reads |
 | Small | `--text-small` 17 px | `kit::small_text` | a group's heading, a note, a count, a hint |
+
+The one large number of a thing (an item's damage) has its own, `--text-number` 72 px: one on a screen, never words.
 
 One font, the theme's. Running text is at most 640 px wide (`kit::reading_width`). Words wrap; a name is never cut unless the whole name
 stands nearby.
@@ -60,6 +62,7 @@ stands nearby.
 | Button | `spawn_framed_button` | thin line around it; only for an act (Take all, Confirm). Going back is a key, not a button in the middle |
 | Item cell | role `sf-cell`; the bag's grid (`GridPane::spawn_quiet`) | a plate, the icon, a count, one mark at most; the name stands in the tooltip or beside the grid |
 | Tooltip | `kit::tip`, `kit::tip_place` | right of the thing, left where there is no room; never over the thing, never off the screen; at most 360 px wide |
+| Key | `carry::spawn_key` | the key's name in a thin box, never a filled plate |
 | Bar | `spawn_bar` | a thin track with its number beside it |
 | Question | `widgets::Question` | in the middle, what is behind it is dim and takes no click; the harmless answer has the focus |
 

@@ -1165,8 +1165,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The modern look under the shipped sheet: no rule is refused, and the menu's `--menu-*` tokens (shares of the screen's
-    /// height) reach the text, the padding and the scrim.
+    /// The modern look under the shipped sheets (`quiet`): no rule is refused, and the kit's text sizes, the grid's edge and the scrim reach the menu.
     #[test]
     fn the_shipped_sheet_sizes_the_entries_and_draws_the_scrim() {
         use bevy::text::RemSize;
@@ -1180,25 +1179,25 @@ pub(crate) mod tests {
         // The sheet loads on the IO pool.
         for _ in 0..1000 {
             app.update();
-            if (font_px(&app) - 37.0).abs() < 1e-3 {
+            if (font_px(&app) - 36.0).abs() < 1e-3 {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        assert!((font_px(&app) - 37.0).abs() < 1e-3, "3.7vh, not {}", font_px(&app));
+        assert!((font_px(&app) - 36.0).abs() < 1e-3, "--text-title, not {}", font_px(&app));
         frames(&mut app, 3);
 
         let node = |e: Entity| app.world().get::<ComputedNode>(e).expect("laid out");
-        assert!((node(entry).size().y - 55.6).abs() < 1.0, "an entry is 5.56vh high: {}", node(entry).size());
+        assert!((node(entry).size().y - 48.0).abs() < 1.0, "an entry is 48 px high: {}", node(entry).size());
         let inset = node(root).padding;
-        assert!((inset.min_inset.x - 89.0).abs() < 0.01 && (inset.max_inset.y - 50.0).abs() < 0.01, "var() in the padding: {inset:?}");
+        assert!((inset.min_inset.x - 96.0).abs() < 0.01 && (inset.max_inset.y - 56.0).abs() < 0.01, "the grid's edge, room for the keys: {inset:?}");
 
         // A long second line wraps in the column; the picture is 42vh of 16:9, clear of the column and of the version text.
         let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
         let line = "A Town With A Long Name, The House Behind The Old Mill \u{b7} Day 24 - 16 Last Seed 7 p.m. \u{b7} Played 12 h 34 min 56 s";
         {
             let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
-            let new = screen.model.entries[0].clone().detail(line).picture(Some(picture));
+            let new = screen.model.entries[0].clone().detail(format!("{line} \u{b7} {line}")).picture(Some(picture));
             screen.model.entries[0] = new;
         }
         frames(&mut app, 5);
@@ -1207,7 +1206,7 @@ pub(crate) mod tests {
         let rect = |e: Entity| rect(&app, e);
         let (shot, column, version, detail) = (rect(parts.picture()), rect(entry), rect(parts.version()), rect(detail));
         assert!((shot.size() - Vec2::new(420.0, 236.25)).abs().max_element() < 1.0, "{shot:?}");
-        assert!((shot.max.x - 1511.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
+        assert!((shot.max.x - 1504.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
         assert!(shot.min.x > column.max.x && detail.max.x <= column.max.x, "beside the column: {shot:?} {column:?} {detail:?}");
         assert!(detail.height() > 40.0 && column.height() > detail.height(), "two lines, inside the entry: {detail:?} {column:?}");
 
