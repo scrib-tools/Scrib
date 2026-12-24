@@ -59,7 +59,9 @@ mod tests {
         app.update();
         assert_eq!(sea(&app), (true, 512, 128));
         let before = app.world().resource::<Changes>().0;
-        (0..100).for_each(|_| app.update());
+        for _ in 0..100 {
+            app.update();
+        }
         assert_eq!(app.world().resource::<Changes>().0, before, "a sea at rest is not written: no new spectrum each frame");
         app.world_mut().resource_mut::<LongSwellSettings>().on = false;
         app.update();

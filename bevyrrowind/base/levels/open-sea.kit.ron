@@ -20,9 +20,8 @@ Kit(
   ],
   checks: [
     ( id: "WA-47", look_for: "Whitecaps on the open sea: cameras low and high (row Go to camera), whitecaps toggle, wind and threshold sliders", questions: [
-      "Do white caps form on the crests where the swell folds, and fade behind them?",
+      "Do white caps form on the crests where the swell folds, and fade behind them (and does the toggle take them away at once)?",
       "With the wind raised, do more of the crests break; with it at 0, do they stop?",
-      "Does the toggle take them away and bring them back at once?",
       "With 'Waves far out' on, does the swell go on toward the horizon, without flicker or crawling far off?",
       "With 'Room for a storm' on and the wind at 25, is it a storm sea: long, high hills of water, and not only a scaled-up breeze?",
     ]),

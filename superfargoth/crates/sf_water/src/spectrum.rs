@@ -77,7 +77,7 @@ impl Default for SpectrumParams {
                 toward: Vec2::X,
             },
             fetch: 100_000.0,
-            developed: false,
+            developed: false, // tunables: const (the bare spectrum; the host's switch `water.sea_long_swell` sets it)
             depth: None,
             amplitude: 1.0,
             choppiness: 0.8,
@@ -254,7 +254,7 @@ pub const DEFAULT_CASCADES: [u32; 4] = [256, 64, 16, 4];
 
 /// Tile sizes with room for a storm's long waves: only the first differs, so every shorter wave keeps its tile and its noise.
 /// 512 m holds 99.7 % of the height of a 30 m/s sea over 300 km (peak 262 m); 256 m cuts it.
-pub const LONG_CASCADES: [u32; 4] = [512, 64, 16, 4];
+pub const LONG_CASCADES: [u32; 4] = [512, 64, 16, 4]; // tunables: const (layout: the tiles nest, and the noise is keyed by them)
 
 /// Default band boundary divisor.
 pub const DEFAULT_SPLIT: u32 = 2;
