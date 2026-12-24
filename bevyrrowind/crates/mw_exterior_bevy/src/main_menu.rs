@@ -45,13 +45,12 @@ use mw_saves_bevy::menu::{DeferLoads, LoadChosen};
 use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
-use sf_records::RecordDb;
 use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyRequest};
 
 use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_ui::{MainMenuLook, UiRegistry};
+use sf_ui::MainMenuLook;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
@@ -66,14 +65,9 @@ pub const LOAD: &str = "load";
 pub const OPTIONS: &str = "options";
 pub const QUIT: &str = "quit";
 
-/// The game's record of the screen. TODO(ui data): with the other screens, in the builtin
-/// mod's data.
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "main_menu"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "main_menu" } }
-"#;
+/// The start has a front end, so a game can go back to it; dev runs have none.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct FrontEnd;
 
 /// The player's look of the menu, bound to `ui.main_menu.look`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,13 +79,14 @@ pub fn add(app: &mut App, open: bool) {
     if !open {
         return;
     }
-    let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() else { return };
-    registry.0.extend_screens(&screens());
+    if !app.world().contains_resource::<UiRegistryRes>() {
+        return;
+    }
     // Load's screen and its choices (the save menu and `pause_menu` register them too).
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
     app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
-    app.init_resource::<Look>();
+    app.insert_resource(FrontEnd).init_resource::<Look>();
     let _ = app.add_tunable(&sf_ui::MAIN_MENU_LOOK).bind_resource(|l: &mut Look, v| l.0 = MainMenuLook::from_id(v));
     crate::menu_backdrop::add(app);
     crate::menu_saves::add(app);
@@ -155,15 +150,6 @@ fn continue_checked(
             toasts.push(told);
         }
     }
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("main menu screen");
-    assert!(outcome.errors.is_empty(), "main menu screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// `OpenMW`'s art id of an entry (`mainmenu.cpp` `updateMenu`); Continue has none.
@@ -575,7 +561,7 @@ pub(crate) mod tests {
         use sf_records::RecordId;
         use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, Npc, Reference};
         const OFFICER: &str = "chargen captain";
-        let mut db = RecordDb::new();
+        let mut db = sf_records::RecordDb::new();
         mw_records::register_kinds(&mut db).unwrap();
         let src = db.add_source("test", &[]);
         db.define(src, RecordId::new(OFFICER), Npc { id: OFFICER.into(), ..Default::default() }).unwrap();

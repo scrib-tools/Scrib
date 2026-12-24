@@ -48,7 +48,7 @@ use sf_records::RecordDb;
 use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, delete, list_worlds, newest_first, parse_file_name, read_meta};
 use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SavePictures, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
-use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, FluentValue, Localizer};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{SaveEntryView, SaveLoadChoice, SaveLoadEvent, SaveLoadMode, SaveLoadModel, SaveLoadScreen, ScreenSystems};
 use sf_world::WorldspaceId;
@@ -61,13 +61,6 @@ use mw_rpg_bevy::place::{PlayerCell, PlayerCellSystems};
 
 /// The save/load screen's id.
 pub const SAVELOAD: &str = "saveload";
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "saveload"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "saveload" } }
-"#;
 
 /// Opens the save/load screen in this mode (the pause menu's Save and Load).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,9 +90,7 @@ struct LoadCheck {
 /// After `SfSavePlugin` and the UI registry (`dialogue::add`); the app and the headless tests.
 pub fn add(app: &mut App) {
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>().init_resource::<LoadCheck>().init_resource::<Shots>().init_resource::<Checks>().add_message::<VerifyRequest>().add_message::<VerifyDone>().add_message::<SaveLoadEvent>().add_message::<SaveDone>();
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     app.add_systems(
         Update,
         (
@@ -131,15 +122,6 @@ fn menu_waits(registry: Option<Res<UiRegistryRes>>, mut news: MenuNews, screens:
     }
     let told = [news.opens.read().count(), news.choices.read().count(), news.checked.read().count(), news.saved.read().count()];
     told != [0; 4] || !screens.is_empty() || shots.pending() || checks.pending()
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("saveload screen");
-    assert!(outcome.errors.is_empty(), "saveload screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// What the listing reads.

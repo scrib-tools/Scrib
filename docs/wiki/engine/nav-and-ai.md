@@ -36,7 +36,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
   nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
-  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, and a change of a tile
+  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, the executor's `MoveTo` gets `NavMoveState::Waiting` (no stuck timer), and a change of a tile
   round the path's end or under the goal asks for another path at once; any other mesh change does so once per
   `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
   `interact.activity.way_max_s`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
@@ -195,7 +195,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (combat moves them, not `MoveIntent`) are steered out by `fighters_make_way` (`NpcSteer`, over what their fight asks).
 - **Foe or not** (`fighter.rs` `stand_down`): combat marks whoever engages a target `Fighter::hostile` (locks, soft aim). The AI
   takes its own mark (`AiFoe`) back once the fighter has no `AiCombat`, no target and no hostility left; losing sight ends nothing.
-- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
+- **Death** (`fighter.rs` `end_fight`, called on `Dead` by `mw_walkers_bevy/src/flee_rating.rs`): the fight's components, hurry and search go,
+  or they would keep the AI and the law awake (`rest.rs`). `AiCombat` stays, for hosts that read whom it fought.
+- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off: whoever would run stands, struck or a witness. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
   actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
   counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, that much farther still when struck from beyond it, on the actor's own
   `NavCorridor` class and filter, but over no link: `opt_in` in `mw_player_bevy/src/link_bodies.rs` keeps a walker's own corridor off them too), again when the threat moved `ai.morale.replan_m` or a replaced tile broke the search (`NavError::MeshChanged`); a way that leads past the threat (`ai.morale.clear_m`), or comes more than `ai.morale.nearer_m` nearer to it than they stand, is dropped (struck from afar: asked again for half as much farther, down to `replan_m`, so they run to the end of a street): cornered, as is one already in the farthest corner (the way ends where they stand). Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the

@@ -54,7 +54,7 @@ use bevy_enhanced_input::prelude::*;
 use bevy_input::{ButtonInput, keyboard::KeyCode};
 use bevy_log::warn;
 pub use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, UsePressed};
-use sf_ui::{ActionDef, ActionRef, Keymap, L10nSource, LanguageIdentifier, Layer, Localizer, PressMode, UiRegistry};
+use sf_ui::{ActionDef, ActionRef, Keymap, L10nSource, LanguageIdentifier, Layer, Localizer, PressMode};
 use sf_ui_bevy::{
     HUD_SCOPE, ScreenStackRes, UiKeymap, UiLocalizer, UiProfile, UiRegistryRes, UiScreenRoot, keymap_bindings,
     press_condition,
@@ -67,15 +67,6 @@ pub const CONTEXT: &str = "gameplay";
 pub const KEYBINDS_KEY: KeyCode = KeyCode::F10;
 /// The keybinds screen's id.
 pub const KEYBINDS_SCREEN: &str = "keybinds";
-
-/// The keybinds screen record. TODO(HUD slice): with `dialogue.rs`' screens, in the builtin
-/// mod's data once more screens land (everything is a mod).
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "keybinds"
-value = { layer = "Menu", implementation = { Template = "keybinds" } }
-"#;
 
 /// The player's rebindable gameplay actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -476,7 +467,7 @@ pub fn add(app: &mut App) {
         }
     }
     if let Some(mut registry) = world.get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
+        registry.0.extend_screens(&mw_boot_bevy::ui_screens::screens());
         if let Some((dir, profile)) = profile
             && !world.contains_resource::<UiProfile>()
         {
@@ -586,15 +577,6 @@ pub fn strings() -> UiLocalizer {
         warn!("ui strings: {}: {}", issue.path, issue.message);
     }
     UiLocalizer(localizer)
-}
-
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("keybinds screen");
-    assert!(outcome.errors.is_empty(), "keybinds screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 fn spawn_use(commands: &mut Commands, keymap: &Keymap) {

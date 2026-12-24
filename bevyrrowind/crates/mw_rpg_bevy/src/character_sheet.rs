@@ -15,7 +15,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::page::SheetSection;
 use sf_stats_bevy::sf_stats::{SheetRead, StatDef, StatIdx, StatOwner};
 use sf_stats_bevy::{StatIndex, Stats};
-use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, FluentValue, Layer, Localizer};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, SheetTone};
 use tes3::esp::{Birthsign, Class, GameSetting, GameSettingValue, Race};
@@ -26,13 +26,6 @@ use crate::stats::MwStats;
 /// The window's screen id.
 pub const CHARACTER: &str = "character";
 
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "character"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "character" } }
-"#;
-
 /// Opens the window (the pause menu's entry).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CharacterOpen;
@@ -40,20 +33,9 @@ pub struct CharacterOpen;
 /// Registers the host (without stats nothing opens).
 pub fn add(app: &mut App) {
     app.add_message::<CharacterOpen>();
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>).and_then(resource_exists::<MwStats>);
     app.add_systems(Update, (toggle.before(ScreenSystems::Spawn), refresh.after(ScreenSystems::Input).before(ScreenSystems::Sync)).run_if(ready));
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("character screen");
-    assert!(outcome.errors.is_empty(), "character screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters

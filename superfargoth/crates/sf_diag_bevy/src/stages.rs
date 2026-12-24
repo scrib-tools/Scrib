@@ -4,6 +4,8 @@
 //! - Main thread, `stage/main/<schedule>`: `first`, `pre_update`, `fixed_main_loop`
 //!   (`RunFixedMainLoop`), `update`, `post_update`, `last`. Marker schedules (one system each,
 //!   single-threaded executor) sit right before and after each schedule in `MainScheduleOrder`.
+//! - `stage/main/extract` (feature `render`): the copy of the world to the render world, on the main thread after its
+//!   schedules (outside `main/busy`) while the render thread waits. A cut here shortens both.
 //! - Render thread (feature `render`), `stage/render/<set>`: completion-to-completion walls of
 //!   the `Render` schedule's sets, in [`render::SETS`] order. A marker system ordered after a set
 //!   (`after_ignore_deferred`: no sync point, nothing waits on it) stamps the set's end; a stage's
@@ -129,6 +131,7 @@ pub(crate) mod render {
         ("stage/render/cleanup", RenderSystems::Cleanup),
     ];
     const CLEANUP: usize = SETS.len() - 1;
+    const EXTRACT: &str = "stage/main/extract";
 
     /// Stamps as f64 ms bits since `base` (NaN = unset). Atomics, so the markers only read the
     /// resource and never conflict with each other or with anything else.
@@ -159,6 +162,15 @@ pub(crate) mod render {
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
         if !render_app.world().contains_resource::<DiagCounters>() {
             return;
+        }
+        if let Some(mut extract) = render_app.take_extract() {
+            render_app.set_extract(move |main, render| {
+                let t = crate::gauges_live().then(Instant::now);
+                extract(main, render);
+                if let (Some(t), Some(counters)) = (t, main.get_resource::<DiagCounters>()) {
+                    counters.add_duration_named(EXTRACT, t.elapsed());
+                }
+            });
         }
         crate::encode::install();
         render_app.insert_resource(Stamps {

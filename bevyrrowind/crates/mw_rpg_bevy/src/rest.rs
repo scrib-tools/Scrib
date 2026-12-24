@@ -40,7 +40,7 @@ use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
-use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, FluentValue, Localizer};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, ScreenSystems};
 use sf_world_bevy::{FadeCutHooks, FadeTransition, StartBlackout};
@@ -50,13 +50,6 @@ use crate::use_outcome::{UseScreenAsked, add_screen};
 
 /// The rest screen's id, and its name in a record's `opens`.
 pub const REST: &str = "rest";
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "rest"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "rest" } }
-"#;
 
 const OPENMW_WAIT: &str = "OpenMW 4e718b5 files/data/mygui/openmw_wait_dialog.layout HourSlider (24 positions, 1-24 h); Skyrim's Wait menu also runs 1-24";
 const OPENMW_RANGE: &str =
@@ -139,9 +132,7 @@ struct RestOpenFor {
 
 /// After the UI registry exists (`inventory_ui::add`).
 pub fn add(app: &mut App) {
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     add_screen(app, REST);
     app.init_resource::<RestSettings>()
         .init_resource::<RestPlace>()
@@ -164,15 +155,6 @@ pub fn add(app: &mut App) {
             apply_pending_rest.run_if(not(resource_exists::<FadeTransition>)).after(host_rest),
         ),
     );
-}
-
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("rest screen");
-    assert!(outcome.errors.is_empty(), "rest screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {

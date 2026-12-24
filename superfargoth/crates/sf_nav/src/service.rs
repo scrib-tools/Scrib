@@ -112,13 +112,24 @@ pub trait NavCoverage {
     fn tile_at(&self, _class: AgentClassId, _at: &Location) -> Option<NearTile> {
         None
     }
+
+    /// A moment for [`Self::came_in`].
+    fn moment(&self) -> u64 {
+        0
+    }
+
+    /// Whether what is known of `key` was found out after `moment`.
+    fn came_in(&self, _key: &TileKey, _moment: u64) -> bool {
+        false
+    }
 }
 
 /// A tile an answer ends near ([`PathReply::near_end`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NearTile {
     pub key: TileKey,
-    /// What was known of it then; `None`: not read, or beyond the ring.
+    /// What was known of it then; `None`: not read, or beyond the ring. One that came in while the search ran is
+    /// [`TileState::Building`]: the answer may not have seen it, so it is worth another question.
     pub state: Option<TileState>,
 }
 
@@ -158,6 +169,14 @@ impl NavCoverage for NavRing {
 
     fn tile_at(&self, class: AgentClassId, at: &Location) -> Option<NearTile> {
         self.near(class, at, 0.0).next()
+    }
+
+    fn moment(&self) -> u64 {
+        NavRing::moment(self)
+    }
+
+    fn came_in(&self, key: &TileKey, moment: u64) -> bool {
+        self.settled_after(key, moment)
     }
 }
 
@@ -218,6 +237,8 @@ struct Pending {
     slices: u32,
     at_ring_edge: bool,
     class: AgentClassId,
+    /// When its search began ([`NavCoverage::moment`]).
+    began: u64,
     /// Where it starts, and the goal it was asked for when that is one place.
     from: Location,
     goal: Option<Location>,
@@ -229,6 +250,11 @@ impl Pending {
         let mut near = coverage.tiles_round(self.class, end)?;
         let goal = self.goal.as_ref().and_then(|g| coverage.tile_at(self.class, g));
         near.extend(goal.filter(|g| near.iter().all(|n| n.key != g.key)));
+        for n in &mut near {
+            if matches!(n.state, Some(TileState::Resident | TileState::Empty)) && coverage.came_in(&n.key, self.began) {
+                n.state = Some(TileState::Building);
+            }
+        }
         Some(near)
     }
 }
@@ -351,6 +377,7 @@ impl QueryService {
                 iterations: 0,
                 slices: 0,
                 at_ring_edge: false,
+                began: 0,
             },
         );
         id
@@ -457,6 +484,7 @@ impl QueryService {
             if let Work::Waiting(q) = &pending.work {
                 let (q, edge) = edge_query(q, coverage, b.edge_radius_m);
                 pending.at_ring_edge = edge;
+                pending.began = coverage.moment();
                 pending.work = Work::Running(PathJob::new(q));
             }
             self.open.insert(id);

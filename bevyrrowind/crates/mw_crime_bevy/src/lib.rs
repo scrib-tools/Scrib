@@ -269,9 +269,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             (
                 sync_view,
                 (locks::sync_lock_rules, locks::sync_lock_tools).chain().run_if(rest::tools_awake),
-                // `pass_on` in the tick of the break: a save right after it has the owner of what spilled. The condition is asked
-                // after the break too.
-                (pass_on.after(BreaksApplied), forward_takes, forward_breaks, confiscate_vetoed, forget_sold, reconcile_held).chain().run_if(rest::takes_awake),
+                // In the tick of the break: a save right after it has the owner of what spilled.
+                pass_on.after(BreaksApplied).run_if(rest::any::<CameOut>),
+                forward_breaks.run_if(rest::any::<Broke>),
+                (forward_takes, confiscate_vetoed, forget_sold, reconcile_held).chain().run_if(rest::takes_awake),
             )
                 .chain()
                 .before(CrimeHostSystems::Apply),

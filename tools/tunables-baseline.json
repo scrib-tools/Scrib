@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4552,
+    "rows": 4558,
     "T": 1173,
-    "C": 2661,
+    "C": 2667,
     "?": 718
   },
   "crates": {
@@ -291,7 +291,7 @@
     "mw_interaction": {
       "T": 0,
       "?": 2,
-      "C": 18,
+      "C": 19,
       "tunables": []
     },
     "mw_interaction_bevy": {
@@ -771,7 +771,7 @@
     "sf_bake": {
       "T": 0,
       "?": 2,
-      "C": 9,
+      "C": 10,
       "tunables": []
     },
     "sf_bigworld": {
@@ -1364,7 +1364,7 @@
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 11,
+      "C": 12,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1455,7 +1455,7 @@
     "sf_rpg": {
       "T": 0,
       "?": 0,
-      "C": 18,
+      "C": 20,
       "tunables": []
     },
     "sf_rpg_ui": {
@@ -2164,7 +2164,7 @@
     "sf_world_bevy": {
       "T": 23,
       "?": 3,
-      "C": 10,
+      "C": 11,
       "tunables": [
         "src/debug.rs StreamingDebug.rings",
         "src/fade.rs FadeTransition.fade_secs",

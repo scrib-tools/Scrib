@@ -9,6 +9,12 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 (`before_*`, `after_*`, `north_1830_on/off.png`). Cost measured +2.5 ms at
 1440p (over budget; being cut).
 
+### SH-53: Sun shadows glide while the sun turns (`bevyrrowind scene level-sun-turn`, 15:30, clear; BG-522, built 2026-12-23, off by default)
+- Kind: test scene. Insert opens the panel: first row = what the shadow texels turn about (`shadow.sun.anchor`), second = how far the sun turns at once (`shadow.sun.step_deg`).
+- Look for: stand still at the posts; first the game as it is (a jump about every second), then the camera setting with 0.02 and with 0.
+- Questions: (1) no jumps left? (2) edges calm, not crawling or jagged? (3) which value is best?
+- Status: awaiting owner. Not run in the game yet.
+
 ### SH-9: Many shadowed lights indoors (shadows F6)
 - Kind: game location. Run: `.\bevyrrowind view "Seyda Neen, Census and Excise Office" --camera "1.0,4.2,5.5,2.7,3.0,-4.0" --point-shadows 8`
   (desk, chair, chandeliers, two NPCs at 6-10 m); compare `--point-shadows 1` (High today) and `--point-shadows 4` (Ultra).

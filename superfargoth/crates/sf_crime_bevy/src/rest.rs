@@ -38,6 +38,7 @@ pub(crate) struct Inputs<'w> {
     commands: Res<'w, Messages<CrimeCommand>>,
     leaves: Res<'w, Messages<ChallengeLeave>>,
     hands: Res<'w, Messages<ChallengeInputSent>>,
+    broken: Res<'w, Messages<ObjectBroken>>,
     taken: Res<'w, Messages<ItemTaken>>,
     held: Res<'w, Messages<HeldChanged>>,
     confiscated: Res<'w, Messages<StolenConfiscated>>,
@@ -56,7 +57,7 @@ pub(crate) fn apply_awake(
     day.replace(view.day) != Some(view.day)
         || !(work.is_empty() && sessions.is_empty() && held.0.is_empty())
         || !(m.bashed.is_empty() && m.locks.is_empty() && m.commands.is_empty() && m.leaves.is_empty())
-        || !(m.hands.is_empty() && m.taken.is_empty() && m.held.is_empty() && m.confiscated.is_empty() && m.broken.is_empty())
+        || !(m.broken.is_empty() && m.hands.is_empty() && m.taken.is_empty() && m.held.is_empty() && m.confiscated.is_empty())
 }
 
 /// An open report, an assessed offence, a law command, or a walk to end.

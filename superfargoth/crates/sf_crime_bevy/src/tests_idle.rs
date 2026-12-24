@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use sf_ids::PlayerId;
 
 use crate::tests_reports::{GUARD, app, jur, place_in, steal_by, tick};
-use crate::{ArrestRequest, CrimeConcerns, CrimeDecayClock, CrimePlayer, CrimeView, JailRequest, LockAction, LockRequest, OffenceAttempted};
+use crate::{ArrestRequest, CrimeConcerns, CrimeDecayClock, CrimePlayer, CrimeView, JailRequest, LockAction, LockRequest, ObjectBroken, OffenceAttempted};
 
 /// The host's systems by type: a system's name is not in a build without Bevy's `debug`.
 macro_rules! known {
@@ -20,7 +20,7 @@ macro_rules! known {
 fn runs(app: &App) -> BTreeMap<String, Tick> {
     let known = known![
         host::judge_focus, save::adopt_held_law, host::apply_locks, challenge::open_sessions, challenge::step_sessions,
-        host::apply_takes, say::say_reactions, walk_report::walk_reports, pursuit::carry_reports, reports::file_assessed,
+        host::file_broken, host::apply_takes, say::say_reactions, walk_report::walk_reports, pursuit::carry_reports, reports::file_assessed,
         reports::advance_reports, arrest::advance_arrests, decay::decay_bounties, pursuit::apply_reactions,
         pursuit::apply_law_fights, pursuit::pursue, pursuit::seek_wanted, concern::update_concerns, jail::advance_jail,
         host::mirror_lock_tags, host::mirror_key_tags,
@@ -77,6 +77,12 @@ fn each_first_cause_after_a_rest_is_handled_on_its_tick() {
         a.world_mut().write_message(LockRequest { player: PlayerId::HOST, action });
     });
     has(&r, &["apply_locks"]);
+    // A broken thing reaches the law too: the stage wakes for it.
+    let (_, r) = woke(|a| {
+        let culprit = sf_interaction::UserKey::Player(sf_ids::PlayerKey(1));
+        a.world_mut().write_message(ObjectBroken { object: sf_world::PlacementId(1), culprit, value: 40 });
+    });
+    has(&r, &["file_broken"]);
     let (_, r) = woke(|a| {
         a.world_mut().write_message(ArrestRequest::Dismiss { player: PlayerId::HOST });
     });

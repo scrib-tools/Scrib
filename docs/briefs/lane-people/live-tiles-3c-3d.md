@@ -40,3 +40,13 @@ Left of the review of 70dc6f86a, with designs:
   6. Full disk: `TilesStep` can keep the bytes it made for the `TileBuilder` alone, no change in `sf_bake`: small. A read-only disk
      without a `nav-live` folder still fails in `Store::open`.
 - 3d: `start-area-plan.md`. Row 6: `items-check-plan.md`; batch 7's `sf_bake/src/decoded.rs` may already be its slice 1.
+
+# Review of f2326446b (2026-12-23 18:05 UTC), what is left
+- Points 1, 2 and 3 are built: an executor's walk waits (`NavMoveState::Waiting`), a request taken back in flight compares the last
+  answer anew (`NavCorridor::take_back`), a tile that came in during the search is told as `Building` (`NavRing::settled_after`).
+- Point 4, not started: `baked_agents` (`mw_bake/src/nav/live.rs`) returns at the first agent whose tile size differs. Leave out that
+  agent alone (its class from the layout, the backend and `GameTiles::classes`), with the warning; no navmesh only when none is left.
+- Point 5: an older bake does not record its size, so only a warning is possible.
+- Then the builder's items 1 to 6 above. A simpler item 2 for the pool: a fault goes back to the frame as "again" with its rank, and
+  the frame queues it only while the ring still wants the tile; the pool keeps `resting_until` and a count of faults in a row.
+- Machine: a cold build of these test programs takes well over 10 minutes on 4 cores. Start it first, in the background.

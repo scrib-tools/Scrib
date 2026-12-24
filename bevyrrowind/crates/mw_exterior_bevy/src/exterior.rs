@@ -448,6 +448,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         plugins = plugins
             .disable::<bevy::winit::WinitPlugin>()
             .set(bevy::render::RenderPlugin { render_creation, ..default() });
+    } else {
+        let memory_hints = crate::quality_presets::memory_hints(start_values.memory_block_mib);
+        let settings = bevy::render::settings::WgpuSettings { memory_hints, ..default() };
+        plugins = plugins.set(bevy::render::RenderPlugin { render_creation: settings.into(), ..default() });
     }
     // Threading A/B switches (M2, `superfargoth/docs/research/cpu-frame-audit-2026-11-15.md`), off by default:
     // `--env BEVYRROWIND_COMPUTE_THREADS=<n>` sizes Bevy's compute pool (default: cores left after IO and async

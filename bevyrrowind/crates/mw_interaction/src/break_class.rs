@@ -53,10 +53,11 @@ pub enum PieceOf {
     Clay,
     Glass,
     Cloth,
+    Metal,
 }
 
 /// How the object's shell is cut ([`crate::debris::shell_pieces`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pieces {
     pub of: PieceOf,
@@ -66,6 +67,51 @@ pub struct Pieces {
     /// Long sides are cut into strips; `false`: every side is one piece.
     #[serde(default = "yes")]
     pub strips: bool,
+    /// It is round, standing on its end; left out: it has four sides.
+    #[serde(default)]
+    pub round: Option<Round>,
+}
+
+/// A round thing's pieces ([`crate::round`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Round {
+    /// Pieces around it, 3 to 32.
+    pub sides: u8,
+    /// Boards its bottom, and its top, fall into, 1 to 32.
+    #[serde(default = "one")]
+    pub ends: u8,
+    #[serde(default)]
+    pub hoops: Option<Hoops>,
+}
+
+/// The hoops about a [`Round`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hoops {
+    /// How many, 1 to 32, at equal distances over the height.
+    pub count: u8,
+    pub of: PieceOf,
+    /// How tall each is, m.
+    pub width_m: f32,
+    /// Arcs each breaks into, at most one a side.
+    #[serde(default = "one")]
+    pub parts: u8,
+}
+
+const fn one() -> u8 {
+    1
+}
+
+/// The most sides, boards and hoops: each is a body.
+const ROUND_CAP: u8 = 32; // tunables: const (capacity of a record's counts)
+
+impl Round {
+    fn is_sound(&self) -> bool {
+        let counts = |n: u8, least: u8| (least..=ROUND_CAP).contains(&n);
+        let hoops = |h: Hoops| counts(h.count, 1) && (1..=self.sides).contains(&h.parts) && h.width_m.is_finite() && h.width_m > 0.0;
+        counts(self.sides, 3) && counts(self.ends, 1) && self.hoops.is_none_or(hoops)
+    }
 }
 
 const fn yes() -> bool {
@@ -181,6 +227,10 @@ impl BreakClasses {
                 Health::Points(v) => v.is_finite() && *v > 0.0,
                 Health::Tunable(name) => tunable(name).is_some(),
             };
+            if c.pieces.round.is_some_and(|r| !r.is_sound()) {
+                issues.push(format!("{CLASS_KIND} `{}`: no such round pieces {:?}", id.as_str(), c.pieces.round));
+                continue;
+            }
             match Material::ALL.into_iter().find(|m| m.name() == c.material) {
                 Some(m) if health => {
                     let class = BreakClass { id: id.clone(), material: m.tag(), health: c.health.clone(), pieces: c.pieces, fragile: c.fragile };

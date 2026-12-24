@@ -149,7 +149,7 @@ pub struct AiLogical {
     /// window edge: their schedule edges), in step order; cleared by the next step, taken by concern
     /// discovery (`AI21`).
     edges: Vec<ActorKey>,
-    /// Counts every change of who is stored ([`Self::revision`]).
+    /// Counts every change of who is stored ([`Self::revision`], [`HeldBodies`] looks again then).
     revision: u64,
 }
 

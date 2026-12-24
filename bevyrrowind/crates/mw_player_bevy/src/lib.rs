@@ -26,8 +26,8 @@
 //! - **Activation.** [`Focus`] is `OpenMW`'s focus ray (`World::getFocusObject`): a camera ray
 //!   through the screen centre, as long as `iMaxActivateDist` plus the camera's arm length, the
 //!   arm subtracted from the hit distance; what has a name is activatable ([`activatable`]).
-//!   The ray is cast on the physics world ([`focus_ray`]: statics, doors, items, the hit body
-//!   mapped back to its placement) plus the actors' capsules ([`ActorShape`]); the nearest hit
+//!   The ray is cast on the physics world ([`aim::by_eye`]: statics, doors, items, the hit body
+//!   mapped back to its placement) plus the actors' capsules ([`AimBody`]); the nearest hit
 //!   is the focus. Its raw hit ([`FocusHit`]) is the player's focus candidate for the
 //!   interaction shell (`mw_interaction_bevy`, `IN32c1`), which also gives furniture its verb
 //!   prompt. `mw_interaction_bevy` latches the interact keys (`IN47c2`; `--activate` presses into [`UsePresses`]), never while paused;
@@ -119,6 +119,7 @@ use sf_camera_bevy::{CameraAction, LookDevice, PlayerCamera, SfCameraPlugin, spa
 use sf_character_bevy::CharacterPlacement;
 use sf_combat::CompiledSheet;
 use sf_console_bevy::ConsoleOpen;
+use sf_interaction_bevy::aim::{self, AimBody};
 use sf_interaction_bevy::sf_interaction::data::ClipFamilies;
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery};
 use sf_controller_bevy::{AvoidObstacle, Mover};
@@ -1553,9 +1554,9 @@ pub(crate) struct Aimable<'w, 's> {
 
 impl Aimable<'_, '_> {
     /// The actors within `near` metres of `here`, and which of them are dead.
-    fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<ActorShape>, Vec<ScriptHandle>) {
+    fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<AimBody<ScriptHandle>>, Vec<ScriptHandle>) {
         let mut dead = Vec::new();
-        let mut shapes: Vec<ActorShape> = self
+        let mut shapes: Vec<AimBody<ScriptHandle>> = self
             .actors
             .iter()
             .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
@@ -1563,13 +1564,13 @@ impl Aimable<'_, '_> {
                 if is_dead {
                     dead.push(ScriptHandle(p.0.0));
                 }
-                ActorShape { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
+                AimBody { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
             })
             .collect();
         for (c, p, space) in &self.corpses {
             if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
                 dead.push(ScriptHandle(p.0.0));
-                shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
+                shapes.push(AimBody { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
             }
         }
         (shapes, dead)
@@ -1589,7 +1590,7 @@ impl Aimable<'_, '_> {
 /// 4e718b50): from the camera through the screen centre, `iMaxActivateDist` plus the camera
 /// distance long; the hit distance minus the camera distance must be within `iMaxActivateDist`.
 /// Ours starts at the player's own depth: somebody between the camera and the player is behind them, not in reach (BG-405).
-/// The first thing the ray hits is the focus ([`focus_ray`]): a wall or a static in front
+/// The first thing the ray hits is the focus ([`aim::by_eye`]): a wall or a static in front
 /// blocks, and what it hits shows a prompt only if it is [`activatable`]. Terrain doesn't
 /// block (`OpenMW`'s default `terrain obstructs focus` is off).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -1634,7 +1635,7 @@ fn update_focus(
         })
     };
     let world = aimable.physics.world(&here.worldspace);
-    let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
+    let picked = aim::by_eye(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
     focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
@@ -1689,101 +1690,6 @@ impl LastName {
         }
         self.0.as_ref().map_or("", |(.., name)| name)
     }
-}
-
-/// What the focus ray hits in the physics world: placed statics, doors and items. Terrain is
-/// left out (see [`update_focus`]), characters are tested as [`ActorShape`]s, and a held item
-/// (`Layer::HELD`) doesn't hide what is behind it.
-const FOCUS_LAYERS: Layer = Layer::STATIC.union(Layer::PROP).union(Layer::DEBRIS);
-
-/// An actor as the focus ray sees it: an upright capsule at the mover's feet. Actors are tested
-/// analytically, not through the physics world: a character's kinematic capsule exists only
-/// while its mover simulates (`sf_physics_bevy` skips `Dormant` movers), a standing NPC out
-/// of processing range must still be talked to, and the player's own capsule must not catch
-/// the third-person ray.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ActorShape {
-    pub handle: ScriptHandle,
-    pub feet: WorldPos,
-    pub radius: f32,
-    pub height: f32,
-}
-
-/// The nearest thing a ray from `eye` along `dir` (normalized) hits past the player, who stands `arm` metres down the ray
-/// (0 in first person), within `max` meters of them:
-/// a physics body of `world` ([`FOCUS_LAYERS`], mapped to its placement by `owner`; a body
-/// with no placement blocks) or an actor. Returns the hit's handle and distance from the player.
-pub(crate) fn focus_ray(
-    world: Option<&PhysicsWorld>,
-    eye: WorldPos,
-    dir: Vec3,
-    arm: f32,
-    max: f32,
-    owner: impl FnOnce(BodyId) -> Option<ScriptHandle>,
-    actors: &[ActorShape],
-) -> Option<(ScriptHandle, f32)> {
-    let (met, distance) = first_met(world, FOCUS_LAYERS, eye.offset(dir * arm), dir, max, actors)?;
-    let handle = match met {
-        Met::Actor(handle) => handle,
-        Met::Body(body) => owner(body)?,
-    };
-    Some((handle, distance))
-}
-
-/// What a ray meets first.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Met {
-    Actor(ScriptHandle),
-    Body(BodyId),
-}
-
-/// The nearest of `world`'s bodies on `layers` and the `actors` along `dir` (normalized) from `origin`, within `max`
-/// meters, and how far it is.
-pub(crate) fn first_met(world: Option<&PhysicsWorld>, layers: Layer, origin: WorldPos, dir: Vec3, max: f32, actors: &[ActorShape]) -> Option<(Met, f32)> {
-    let mut best = world.and_then(|w| w.probe(layers).cast(&ProbeQuery::ray(origin, dir, max))).map(|(body, hit)| (Met::Body(body), hit.distance));
-    for a in actors {
-        let base = origin.delta_f32(a.feet);
-        let r = a.radius.max(0.05);
-        let lo = base + Vec3::Y * r;
-        let hi = base + Vec3::Y * (a.height - r).max(r);
-        if let Some(t) = ray_capsule(dir, lo, hi, r)
-            && t <= max
-            && best.is_none_or(|(_, bt)| t < bt)
-        {
-            best = Some((Met::Actor(a.handle), t));
-        }
-    }
-    best
-}
-
-/// Distance along `dir` (normalized, from the origin) to the capsule around the segment
-/// `lo`-`hi` of radius `r`: the cylinder side and the end spheres, nearest first. `None` when
-/// the ray misses or starts inside.
-fn ray_capsule(dir: Vec3, lo: Vec3, hi: Vec3, r: f32) -> Option<f32> {
-    let sphere = |center: Vec3| {
-        let along = center.dot(dir);
-        let disc = along * along - (center.length_squared() - r * r);
-        (disc >= 0.0).then(|| along - disc.sqrt()).filter(|t| *t >= 0.0)
-    };
-    let mut best = sphere(lo).into_iter().chain(sphere(hi)).reduce(f32::min);
-    let len = (hi - lo).length();
-    if len > 1e-4 {
-        // The infinite cylinder around the axis, in the plane perpendicular to it.
-        let axis = (hi - lo) / len;
-        let flat_dir = dir - axis * dir.dot(axis);
-        let flat_origin = -lo + axis * lo.dot(axis);
-        let qa = flat_dir.length_squared();
-        let qb = flat_dir.dot(flat_origin);
-        let disc = qb * qb - qa * (flat_origin.length_squared() - r * r);
-        if qa > 1e-8 && disc >= 0.0 {
-            let t = (-qb - disc.sqrt()) / qa;
-            let along_axis = (dir * t - lo).dot(axis);
-            if t >= 0.0 && (0.0..=len).contains(&along_axis) {
-                best = Some(best.map_or(t, |s| s.min(t)));
-            }
-        }
-    }
-    best
 }
 
 /// The highest a body starts over the ground when it drops in under the camera, metres: no fall that hurts.

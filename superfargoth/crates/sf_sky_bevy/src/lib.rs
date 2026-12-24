@@ -371,7 +371,7 @@ pub const MOON_SKY_SCATTER: Def<f32> = def!(float "sky.moon.sky_scatter" = 0.15)
     .net(Net::Presentation)
     .group(Group::Sky);
 
-/// The moon light's tunables, for the game catalog.
+/// The moon light's tunables (the game catalog lists them).
 pub const MOON_TUNABLES: &[&dyn AnyDef] = &[&MOON_SKY_SCATTER];
 
 /// The `Atmosphere` entity (spawned by the plugin).

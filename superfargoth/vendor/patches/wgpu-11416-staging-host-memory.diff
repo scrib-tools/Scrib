@@ -1,0 +1,202 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -422,6 +422,21 @@
+     }
+ }
+ 
++// superfargoth patch (gfx-rs/wgpu#11416, the switch is ours): off (default) = stock wgpu-hal.
++static STAGING_IN_HOST_MEMORY: core::sync::atomic::AtomicBool =
++    core::sync::atomic::AtomicBool::new(false);
++
++/// Whether the Vulkan backend puts new staging buffers in host memory or, as stock wgpu-hal 30
++/// (default), where `gpu-allocator` likes them: the card's own memory when Resizable BAR is on.
++pub fn set_staging_in_host_memory(on: bool) {
++    STAGING_IN_HOST_MEMORY.store(on, core::sync::atomic::Ordering::Relaxed);
++}
++
++#[allow(dead_code, reason = "only the Vulkan backend asks")]
++pub(crate) fn staging_in_host_memory() -> bool {
++    STAGING_IN_HOST_MEMORY.load(core::sync::atomic::Ordering::Relaxed)
++}
++
+ // A copy of gpu_allocator::AllocationSizes, allowing to read the configured value for
+ // the dx12 backend, we should instead add getters to gpu_allocator::AllocationSizes
+ // and remove this type.
+--- a/src/vulkan/adapter.rs
++++ b/src/vulkan/adapter.rs
+@@ -2594,6 +2594,9 @@
+                 u
+             }
+         });
++        // superfargoth patch (gfx-rs/wgpu#11416)
++        let host_only_memory_types =
++            compute_host_only_memory_types(memory_types, self.known_memory_flags);
+ 
+         // Note that VK_EXT_debug_utils is an instance extension (enabled at the instance
+         // level) but contains a few functions that can be loaded directly on the Device for a
+@@ -2975,6 +2978,7 @@
+             mem_allocator: Mutex::new(mem_allocator),
+             desc_allocator: Mutex::new(desc_allocator),
+             valid_ash_memory_types,
++            host_only_memory_types, // superfargoth patch (gfx-rs/wgpu#11416)
+             naga_options,
+             #[cfg(feature = "renderdoc")]
+             render_doc: Default::default(),
+@@ -3549,3 +3553,22 @@
+     );
+     result
+ }
++
++// superfargoth patch (gfx-rs/wgpu#11416): the memory types a staging buffer goes to.
++fn compute_host_only_memory_types(
++    memory_types: &[vk::MemoryType],
++    known_memory_flags: vk::MemoryPropertyFlags,
++) -> u32 {
++    let required = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
++    memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
++        let flags = mem.property_flags;
++        if known_memory_flags.contains(flags)
++            && flags.contains(required)
++            && !flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
++        {
++            u | (1 << i)
++        } else {
++            u
++        }
++    })
++}
+--- a/src/vulkan/device.rs
++++ b/src/vulkan/device.rs
+@@ -1002,21 +1002,6 @@
+ 
+         let mut requirements = unsafe { self.shared.raw.get_buffer_memory_requirements(raw) };
+ 
+-        let is_cpu_read = desc.usage.contains(wgt::BufferUses::MAP_READ);
+-        let is_cpu_write = desc.usage.contains(wgt::BufferUses::MAP_WRITE);
+-
+-        let location = match (is_cpu_read, is_cpu_write) {
+-            (true, true) => gpu_allocator::MemoryLocation::CpuToGpu,
+-            (true, false) => gpu_allocator::MemoryLocation::GpuToCpu,
+-            (false, true) => gpu_allocator::MemoryLocation::CpuToGpu,
+-            (false, false) => gpu_allocator::MemoryLocation::GpuOnly,
+-        };
+-
+-        self.error_if_would_oom_on_resource_allocation(location, &requirements)
+-            .inspect_err(|_| {
+-                unsafe { self.shared.raw.destroy_buffer(raw, None) };
+-            })?;
+-
+         let name = desc.label.unwrap_or("Unlabeled buffer");
+ 
+         if desc
+@@ -1029,22 +1014,47 @@
+                 .max(self.shared.private_caps.scratch_buffer_alignment as u64);
+         }
+ 
+-        let allocation = self
+-            .mem_allocator
+-            .lock()
+-            .allocate(&gpu_allocator::vulkan::AllocationCreateDesc {
+-                name,
+-                requirements: vk::MemoryRequirements {
+-                    memory_type_bits: requirements.memory_type_bits & self.valid_ash_memory_types,
+-                    ..requirements
++        // superfargoth patch (gfx-rs/wgpu#11416)
++        let (location, primary_memory_type_bits, fallback_memory_type_bits) =
++            buffer_memory_selection(
++                desc.usage,
++                requirements.memory_type_bits,
++                self.valid_ash_memory_types,
++                if crate::staging_in_host_memory() {
++                    self.host_only_memory_types
++                } else {
++                    0
+                 },
+-                location,
+-                linear: true, // Buffers are always linear
+-                allocation_scheme: gpu_allocator::vulkan::AllocationScheme::GpuAllocatorManaged,
+-            })
+-            .inspect_err(|_| {
+-                unsafe { self.shared.raw.destroy_buffer(raw, None) };
+-            })?;
++            );
++        let allocate_with_mask = |memory_type_bits| -> Result<gpu_allocator::vulkan::Allocation, crate::DeviceError> {
++            let masked_requirements = vk::MemoryRequirements {
++                memory_type_bits,
++                ..requirements
++            };
++            self.error_if_would_oom_on_resource_allocation(location, &masked_requirements)?;
++            Ok(self
++                .mem_allocator
++                .lock()
++                .allocate(&gpu_allocator::vulkan::AllocationCreateDesc {
++                    name,
++                    requirements: masked_requirements,
++                    location,
++                    linear: true, // Buffers are always linear
++                    allocation_scheme: gpu_allocator::vulkan::AllocationScheme::GpuAllocatorManaged,
++                })?)
++        };
++        let allocation = match (
++            allocate_with_mask(primary_memory_type_bits),
++            fallback_memory_type_bits,
++        ) {
++            (Err(crate::DeviceError::OutOfMemory), Some(fallback_bits)) => {
++                allocate_with_mask(fallback_bits)
++            }
++            (result, _) => result,
++        }
++        .inspect_err(|_| {
++            unsafe { self.shared.raw.destroy_buffer(raw, None) };
++        })?;
+ 
+         unsafe {
+             self.shared
+@@ -3114,3 +3124,36 @@
+     raw: vk::Image,
+     requirements: vk::MemoryRequirements,
+ }
++
++// superfargoth patch (gfx-rs/wgpu#11416).
++/// The `gpu-allocator` location of a buffer, the memory types it may use, and the wider set to try once
++/// when those are full. A staging buffer (written by the CPU, read once as a copy source) goes to host
++/// memory: with Resizable BAR `CpuToGpu` alone means the graphics card's own memory.
++fn buffer_memory_selection(
++    usage: wgt::BufferUses,
++    raw_memory_type_bits: u32,
++    valid_ash_memory_types: u32,
++    host_only_memory_types: u32,
++) -> (gpu_allocator::MemoryLocation, u32, Option<u32>) {
++    let is_cpu_read = usage.contains(wgt::BufferUses::MAP_READ);
++    let is_cpu_write = usage.contains(wgt::BufferUses::MAP_WRITE);
++
++    let location = match (is_cpu_read, is_cpu_write) {
++        (true, _) => gpu_allocator::MemoryLocation::GpuToCpu,
++        (false, true) => gpu_allocator::MemoryLocation::CpuToGpu,
++        (false, false) => gpu_allocator::MemoryLocation::GpuOnly,
++    };
++
++    let valid_bits = raw_memory_type_bits & valid_ash_memory_types;
++    let is_staging = is_cpu_write
++        && !is_cpu_read
++        && (wgt::BufferUses::MAP_WRITE | wgt::BufferUses::COPY_SRC).contains(usage);
++    if is_staging {
++        let host_only_bits = valid_bits & host_only_memory_types;
++        if host_only_bits != 0 {
++            let fallback = (host_only_bits != valid_bits).then_some(valid_bits);
++            return (location, host_only_bits, fallback);
++        }
++    }
++    (location, valid_bits, None)
++}
+--- a/src/vulkan/mod.rs
++++ b/src/vulkan/mod.rs
+@@ -559,6 +559,8 @@
+     mem_allocator: Mutex<gpu_allocator::vulkan::Allocator>,
+     desc_allocator: Mutex<descriptor::DescriptorAllocator>,
+     valid_ash_memory_types: u32,
++    /// Host-visible, coherent and not device-local; superfargoth patch (gfx-rs/wgpu#11416).
++    host_only_memory_types: u32,
+     naga_options: naga::back::spv::Options<'static>,
+     #[cfg(feature = "renderdoc")]
+     render_doc: crate::auxil::renderdoc::RenderDoc,

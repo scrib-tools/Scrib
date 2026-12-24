@@ -16,23 +16,28 @@
 //! - **Gaps**: each strip is inset by `gap_m` on its cut sides and on the sides where it meets
 //!   another wall (never through its thickness), so no two boxes touch at spawn (the physics engine
 //!   pushes overlapping bodies apart violently).
+//! - **Round**: a class with `round:` is cut into staves, ends and hoops instead ([`crate::round`]).
 //! - **Mass** = the material's density x the box's volume (the shell clamps it by its physics params).
 
 use glam::Vec3;
 use sf_records::RecordId;
 
-use crate::break_class::Pieces;
+use crate::break_class::{PieceOf, Pieces};
+use crate::round::{Prism, round_pieces};
 use crate::tunables::DebrisParams;
 
-/// One debris piece: a box in the object's frame (model space).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One debris piece in the object's frame (model space): a box, or the prisms in it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShellPiece {
-    /// The box's half extents, m.
+    /// The box's (or the prisms' bounds') half extents, m.
     pub half: Vec3,
     /// The box's centre in the object frame, m.
     pub local: Vec3,
     /// Its mass, kg.
     pub mass: f32,
+    pub of: PieceOf,
+    /// A piece of a round thing: its convex parts, joined, about `local`. Empty: it is the box.
+    pub prisms: Vec<Prism>,
 }
 
 /// The debris set id of a breakable base: `mw_debris:<base id>` (lowercase, as `RecordId`s are).
@@ -120,6 +125,9 @@ fn strip_count(length: f32, piece_m: f32) -> u32 {
 // Strip counts are at most 1024: exact in f32.
 #[allow(clippy::cast_precision_loss)]
 pub fn shell_pieces(half: Vec3, cut: Pieces, p: &DebrisParams) -> Vec<ShellPiece> {
+    if let Some(round) = cut.round {
+        return round_pieces(half, cut, round, p);
+    }
     let m = p.material(cut.of);
     let half = half.abs().to_array();
     let wall = half.map(|h| m.wall_m.min(h));
@@ -167,6 +175,8 @@ pub fn shell_pieces(half: Vec3, cut: Pieces, p: &DebrisParams) -> Vec<ShellPiece
                 half: size * 0.5,
                 local: (min + max) * 0.5,
                 mass: m.density_kg_m3 * size.x * size.y * size.z,
+                of: cut.of,
+                prisms: Vec::new(),
             });
         }
     }

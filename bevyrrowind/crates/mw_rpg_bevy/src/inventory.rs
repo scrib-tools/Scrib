@@ -751,7 +751,7 @@ mod tests {
     /// Returns the RPG host after and the barrel's store key.
     fn ring_through_the_window(db: &Arc<RecordDb>) -> (Rpg, ActorKey) {
         use crate::inventory_ui::{
-            CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, screens, sync_open,
+            CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, sync_open,
         };
         use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
         use sf_ui_screens::{ContainerEvent, ContainerIntent, ContainerScreen};
@@ -767,7 +767,7 @@ mod tests {
             .insert_resource(Rpg::new(db.clone()).unwrap())
             .insert_resource(ItemRecords(db.clone()))
             .insert_resource(RefOwners::from_records(db))
-            .insert_resource(UiRegistryRes(screens()))
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
             .init_resource::<ScreenStackRes>()
             .init_resource::<PcSlots>()
             .add_systems(Update, (apply_takes, open_containers, host_containers, sync_open).chain());

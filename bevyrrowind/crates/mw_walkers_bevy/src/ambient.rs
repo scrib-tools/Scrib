@@ -108,8 +108,8 @@ pub const COVER_SPACING_M: Def<f32> = cover_def(def!(float "ai.shelter.cover_spa
     .unit(Unit::Meters)
     .help("Closest two shelterers' covered spots may be"));
 
-/// The shelter tunables (`ai.shelter.*`), for the game catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&PUBLIC_MAX_S, &COVER_SEARCH_M, &COVER_STEP_M, &COVER_RAYS, &ROOF_MAX_H_M, &COVER_SPACING_M];
+/// The shelter tunables (the game catalog lists them).
+pub const SHELTER_TUNABLES: &[&dyn AnyDef] = &[&PUBLIC_MAX_S, &COVER_SEARCH_M, &COVER_STEP_M, &COVER_RAYS, &ROOF_MAX_H_M, &COVER_SPACING_M];
 
 /// The covered-spot search (module docs), bound from the `ai.shelter.cover_*` tunables.
 #[derive(Clone, Copy, Debug, PartialEq)]

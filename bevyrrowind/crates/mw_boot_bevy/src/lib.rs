@@ -11,6 +11,7 @@ pub mod mods;
 pub mod prepare;
 pub mod setup_app;
 pub mod ui_frames;
+pub mod ui_screens;
 pub mod ui_theme;
 
 use mw_install::MorrowindInstall;

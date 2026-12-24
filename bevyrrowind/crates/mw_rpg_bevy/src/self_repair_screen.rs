@@ -1,6 +1,6 @@
 //! The screen for repairing one's own gear (`docs/specs/crafting-adapter.md` "Repair by the player", slice RP3):
 //! `sf_ui_screens::sheet_screen` over the session of `crate::self_repair`. The world waits while it is open
-//! (`ui/screens.ron`).
+//! (`records/screens.ron`).
 //!
 //! - **Opens** with a session, **closes** with it; leaving the screen by any way (Back, Close, the stack cleared) ends the
 //!   session.
@@ -37,7 +37,7 @@ const PIECES: usize = 0; // tunables: const (layout, a column's index)
 
 /// After `self_repair::add`.
 pub fn add(app: &mut App) {
-    crate::magic_window::add_screens(app);
+    mw_boot_bevy::ui_screens::add(app);
     app.add_message::<SheetRowChosen>();
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>).and_then(resource_exists::<Rpg>);
     app.add_systems(

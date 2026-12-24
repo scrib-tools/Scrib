@@ -20,7 +20,7 @@ use mw_rpg::checks::stat_name;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenWalk, StepKind, StepSource};
 use sf_stats_bevy::Stats;
-use sf_ui::{FluentArgs, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenTab, ChargenWindowsEvent, ChargenWindowsScreen, ScreenSystems};
 use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Spell};
@@ -33,13 +33,6 @@ pub const CHARGEN: &str = "chargen";
 
 /// How many of the character's best skills the preview lists.
 const PREVIEW_SKILLS: usize = 10; // tunables: const (UI layout, rows)
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "chargen"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "chargen" } }
-"#;
 
 /// Opens the creation screen. `new_game`: the main menu starts the game on confirm.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,9 +164,7 @@ fn numbered(l: Option<&Localizer>, provider: &str, n: usize) -> ChargenOptionVie
 /// Registers the host (after `stats::add`; without stats or a flow nothing opens).
 pub fn add(app: &mut App) {
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>().add_message::<ChargenScreenEvent>().add_message::<ChargenWindowsEvent>();
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     let ui = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>);
     app.add_systems(
         Update,
@@ -190,15 +181,6 @@ pub fn add(app: &mut App) {
         ),
     );
     crate::chargen_figure::add(app);
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("creation screen");
-    assert!(outcome.errors.is_empty(), "creation screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// The game has a flow to run and it is not `skip`: New Game asks who the player is.

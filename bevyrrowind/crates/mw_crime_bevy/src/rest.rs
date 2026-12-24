@@ -7,7 +7,6 @@ use bevy_ecs::system::SystemParam;
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_rpg::MwSlot;
 use mw_rpg_bevy::dialogue::crime_hooks::{JailDue, MwCrimeScriptCall};
-use mw_rpg_bevy::breakable::{Broke, CameOut};
 use mw_rpg_bevy::dialogue::{GoodsSold, Rpg, SaleVetoed};
 use mw_rpg_bevy::inventory::{ContainerOpened, ItemsTaken};
 use mw_rpg_bevy::inventory_ui::OpenContainer;
@@ -87,23 +86,15 @@ pub(crate) fn tools_awake(
     other || rules || view.tools.contains_key(&PlayerId::HOST)
 }
 
-#[derive(SystemParam)]
-pub(crate) struct Moved<'w> {
-    taken: Res<'w, Messages<ItemsTaken>>,
-    broken: Res<'w, Messages<Broke>>,
-    spilled: Res<'w, Messages<CameOut>>,
-    vetoed: Res<'w, Messages<SaleVetoed>>,
-    sold: Res<'w, Messages<GoodsSold>>,
-}
-
-/// Something taken, broken, spilled or sold, a deal refused, or the player owns up to stolen goods.
+/// Something taken, sold or refused in a deal, or the player owns up to stolen goods.
 pub(crate) fn takes_awake(
-    m: Moved,
+    taken: Res<Messages<ItemsTaken>>,
+    vetoed: Res<Messages<SaleVetoed>>,
+    sold: Res<Messages<GoodsSold>>,
     mode: Res<MwStolenMode>,
     ledgers: Res<StolenLedgers>,
 ) -> bool {
-    !(m.taken.is_empty() && m.broken.is_empty() && m.spilled.is_empty() && m.vetoed.is_empty() && m.sold.is_empty())
-        || (mode.reconcile && ledgers.get(PlayerId::HOST).is_some_and(|l| l.iter().next().is_some()))
+    !(taken.is_empty() && vetoed.is_empty() && sold.is_empty()) || (mode.reconcile && ledgers.get(PlayerId::HOST).is_some_and(|l| l.iter().next().is_some()))
 }
 
 #[derive(SystemParam)]

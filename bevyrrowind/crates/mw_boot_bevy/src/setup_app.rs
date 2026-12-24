@@ -8,9 +8,7 @@ use bevy_app::{App, AppExit, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use bevy_log::warn;
-use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
-use sf_ui::UiRegistry;
 use sf_ui::setup::SetupRun;
 use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiLocalizer, UiRegistryRes, UiScreenRoot, UiTextPlugin};
 use sf_ui_screens::{SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin};
@@ -19,9 +17,8 @@ use sf_vfs::{DirSource, Vfs};
 use crate::first_start::FOLDER_STEP;
 use crate::{Result, ui_theme};
 
-/// The screen's record (`ui/screens.ron`).
+/// The screen's record (`records/screens.ron`).
 const SCREEN: &str = "setup";
-const SCREENS_FILE: &str = "ui/screens.ron";
 
 /// How the player left the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,17 +52,6 @@ pub fn add_source(app: &mut App) -> Result {
     Ok(())
 }
 
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI kinds register once");
-    let source = db.add_source(mw_mods::BUILTIN, &[]);
-    match mw_base::GAME.read(SCREENS_FILE).map_err(|e| e.to_string()).and_then(|text| apply_record_file(&mut db, source, &text, RecordFormat::Ron).map_err(|e| e.to_string())) {
-        Ok(outcome) => outcome.errors.iter().for_each(|e| warn!("{SCREENS_FILE}: {e:?}")),
-        Err(e) => warn!("{SCREENS_FILE}: {e}"),
-    }
-    UiRegistry::build(&db).0
-}
-
 /// After `DefaultPlugins`: the screen over `run`, in the game's `strings`. The app exits when the player leaves it, and says how.
 pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
     let ended = SetupEnded::default();
@@ -74,7 +60,7 @@ pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
         warn!("{fault}");
     }
     app.add_plugins((EnhancedInputPlugin, TunablesPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin, SetupPlugin))
-        .insert_resource(UiRegistryRes(screens()))
+        .insert_resource(UiRegistryRes(crate::ui_screens::screens()))
         .insert_resource(strings)
         .insert_resource(SetupDriver::new(run))
         .insert_resource(ended.clone());
@@ -90,7 +76,7 @@ pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
 fn open(mut commands: Commands, registry: Res<UiRegistryRes>, mut stack: ResMut<ScreenStackRes>) {
     commands.spawn((UiScreenRoot(SCREEN.into()), SetupScreen::default()));
     if let Err(e) = stack.0.push(&registry.0, SCREEN) {
-        warn!("{SCREENS_FILE}: {e}");
+        warn!("setup screen: {e}");
     }
 }
 
