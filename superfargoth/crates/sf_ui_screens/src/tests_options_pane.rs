@@ -34,11 +34,8 @@ fn pane(ui: &Ui, root: Entity) -> [String; 5] {
         pane.default,
     ]
     .map(|entity| {
-        assert_ne!(
-            ui.world().get::<Node>(entity).unwrap().display,
-            Display::None,
-            "an empty line keeps its place"
-        );
+        let hidden = ui.world().get::<Node>(entity).unwrap().display == Display::None;
+        assert_eq!(hidden, ui.text_of(entity).is_empty(), "an empty line takes no room");
         ui.text_of(entity)
     })
 }
@@ -92,9 +89,10 @@ fn options_pane_shows_the_focused_row_and_follows_the_focus() {
         lines(["Subtitles", "", "", "", "Default: On"]),
         "the reason shows only while disabled"
     );
-    // Key bindings and Back describe nothing.
+    // The acts below the rows describe nothing.
+    ui.tap(GamepadButton::DPadRight);
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(options_parts(&ui, root).keybinds()));
+    assert_eq!(ui.focus(), Some(options_parts(&ui, root).reset_page()));
     assert_eq!(pane(&ui, root), lines(["", "", "", "", ""]));
 }
 
@@ -232,8 +230,8 @@ fn options_window_keeps_its_frame_on_hover_value_and_page_change_and_its_rows_sc
     ui.frames(2);
     let frame = window_rect(&ui, root);
     let viewport = TARGET.as_vec2();
-    assert_eq!(frame.0, Vec2::new(960.0, 700.0), "60% x 70% of 1600 x 1000");
-    assert!((frame.1 - viewport / 2.0).length() < 1.0, "centred: {}", frame.1);
+    assert_eq!(frame.0, viewport, "the whole screen");
+    assert!((frame.1 - viewport / 2.0).length() < 1.0, "{}", frame.1);
 
     let same = |ui: &mut Ui, what: &str| {
         ui.frames(2);
@@ -291,11 +289,8 @@ fn options_window_keeps_its_frame_on_hover_value_and_page_change_and_its_rows_sc
 }
 
 #[test]
-fn keybinds_window_opens_in_the_options_frame_and_its_rows_scroll() {
-    let (ui, options) = open_options();
-    let frame = window_rect(&ui, options);
-    drop(ui);
-
+fn keybinds_window_keeps_its_frame_and_its_rows_scroll() {
+    let frame = (Vec2::new(960.0, 700.0), TARGET.as_vec2() / 2.0);
     // A bare root, as the app spawns it (the screen places its own window); enough actions to
     // overflow any window.
     let mut ui = Ui::new();
@@ -312,7 +307,7 @@ fn keybinds_window_opens_in_the_options_frame_and_its_rows_scroll() {
     assert_eq!(
         window_rect(&ui, root),
         frame,
-        "keybinds opens in the options window's frame"
+        "60% x 70% of 1600 x 1000, centred"
     );
 
     // Focus down the list: the rows scroll, the window stays put.

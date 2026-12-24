@@ -156,7 +156,7 @@ pub use rich_text::{
 };
 pub use settings::{
     AUDIO_BUSES, AUDIO_VOLUME_STEP, MachineFileError, SettingChange, SettingError, SettingOption,
-    SettingValue, INTRO_VIDEOS_KEY, IntroVideos, SettingsStore, audio_muted_key,
+    SettingValue, INTRO_VIDEOS_KEY, IntroVideos, KEYBINDS_KEY, SettingsStore, audio_muted_key,
     audio_volume_key,
 };
 pub use stack::{OpenScreen, ScreenStack, StackError};

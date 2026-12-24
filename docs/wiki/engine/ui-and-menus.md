@@ -16,6 +16,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.
+- **More than is shown**: `sf_ui_screens/src/scroll_mark.rs` `spawn` gives any scrolling list a thin mark at its edge, there only while something is out
+  of sight; it takes no pointer. Used by the talk's list.
 - **Pages in the world** (`sf_ui_bevy/src/page.rs:60` `Page`): any screen on a flat rectangle of an entity. `Pages::open` (`:168`)
   gives a camera (for `UiTargetCamera` on the screen's root) and an image (for the host's material). The page keeps its size in UI
   pixels at any `UiScale` or image size. Drawn only for a while after opening and after a change on it (`draw_on_change` `:336`; the module docs
@@ -92,6 +94,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
   `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
+- **Rest and wait**: `sf_ui_screens/src/rest_screen.rs` on `kit::full_screen`, one column: note, hours over a slider with less and more (`on_rest_slider`, `RestScreenPart`), the rows Rest and
+  Wait; `RestChoice::Cancel` is only the OK of a refusal. Texts: `mw_rpg_bevy/src/rest.rs` (`hours_line` words the time now and the end, `time_in`).
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play), a full-screen column: Resume, Save, Load, Options, Main menu, Quit; aside,
   smaller (`PauseMenuModel::aside`): Level up while one is ready, and the windows the device in hand has no key for (`WINDOWS`, `follow_device`). "I am stuck" and the
   HUD's edit mode are actions of the options (`base/ui/options.ron`, `host_actions`).
@@ -106,8 +110,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Screen flow** (menus.md §7): a Menu screen `covers` the ones below it on its layer: they are hidden and not
   pickable (`sf_ui_bevy` PostUpdate: `despawn_closed_roots`, `order_screen_roots`, `hide_covered_roots`, before UI
   layout); closed roots despawn there (`UiSeenOpen`, also one that opened and closed within the frame; opt-out `UiKeepWhenClosed`); handlers act only on the input target
-  (`sf_ui_screens::on_target`). Windows have a fixed frame (`widgets::framed_window`, `OPTIONS_FRAME` 60% x 70%), the
-  rows scroll; keybinds uses the same frame. Options footer: Key bindings, Reset page (asks first), Apply and Revert (while a row is staged), Back. Rows honour
+  (`sf_ui_screens::on_target`). The options are a full screen of the kit (`options.rs` `spawn_options`): title, tabs and the
+  mouse's Back in the head; the rows at the left with Reset page (asks first), Apply and Revert (while a row is staged) below them; the description
+  at the right. Apply is also `UiAction::Context1` (F, pad West) from any row; its key stands on the button. Key bindings is still a framed window (`OPTIONS_FRAME`, 60% x 70%). Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches
   (`mw_exterior_bevy/src/advanced_page.rs`, [feature-switches](feature-switches.md)).
 - **Apply, keep or revert** (`sf_ui_screens/src/options/apply.rs`): a record with `apply = { Confirm = { keep_seconds = 15 } }` (15 without the
@@ -115,10 +120,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `sf_ui/src/settings.rs`; counted down in real time by `sf_ui_bevy/src/settings.rs` `tick_setting_trial`). The files keep the old value until
   Keep. A consumer only reads `SettingChanged` (apply and revert are both one). Run-time option lists: `options_from = "<id>"` in the
   record, `SettingsStore::offer_options("<id>", list)` from the app, again when it changes. menus.md §7 "MF-5".
-- **Order of the option pages**: `ui.option_page` records (id = the settings' `page`, `order`, lower first) in
-  `superfargoth/base/framework/records/option_pages.ron`; a mod patches or adds one. A page without a record comes last, in load order.
-  `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them from the loaded records in `pause_menu.rs`, again after a saved
-  record file; `OptionsModel::from_settings` sorts.
+- **What stands on which option page**: `ui.option_page` records (id = the settings' `page`): `order` of the tab, `groups` with the setting keys in
+  them, `hidden` (no rows, the values count). A setting named there stands there whatever its own record says (`UiRegistry::option_place`),
+  the others on their own page and group, after those. The game's file `bevyrrowind/base/records/option_pages.ron` stands over the framework's
+  `superfargoth/base/framework/records/option_pages.ron`. Headings: `set-group-<id>`, shown where a page has several groups.
+  `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them in `pause_menu.rs`, again after a saved record file.
+- **A setting without a row** (`SettingDef::replaced_by`): an old file's value goes to the setting that has one. The mutes: a volume of 0.
+- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`), its only way in.
 - **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is
@@ -338,7 +346,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
-**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
+**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 
