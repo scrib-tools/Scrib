@@ -18,7 +18,11 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-1. At work since 2026-12-24 20:25: doors and loose things. An arrow falls off them today; it should move with them.
+The session of 2026-12-24 has ended (its context is full); nobody is at work, whatever the age of the last commit.
+1. **Doors and loose things, the game's half.** The engine's half is built (d33187966): an item placement rides another one (`sf_physics/src/ride.rs`, `sf_physics_bevy/src/rides.rs`, overlay word
+   `physics.rides`), waits while its host is not loaded, falls when it is gone. In the game nothing changed yet: an arrow still falls off a door or a crate. Left (list in `combat-delivery.md`, "Stick, on what moves"):
+   `shot_stick.rs` takes the host's pose on the tick of the hit, calls `PhysicsStreaming::ride_on` and writes the word before `spawn_live`; the switch `mw.combat.ranged.stick.movers.enabled` (off);
+   tests for the switch, the budget and a breakable that breaks; a door and a crate in `level-archery`; the wiki pages. Not checked: whether the take prompt follows a rider that moved, lifts, a crate carried in the hand.
 2. A surface word for the real game's walls, by material in the bake (proposal in section D of the plan below): without it nothing bounces there.
 3. Sounds, B2 to B5 of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`.
 
