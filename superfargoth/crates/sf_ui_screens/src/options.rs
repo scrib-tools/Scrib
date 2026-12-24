@@ -8,22 +8,24 @@
 //! A row that acts at once is not applied here: a change updates the row it shows and goes out as an
 //! [`OptionsEvent`] ([`OptionsChange::Set`]); the app writes the store (`UiSettingsStore`),
 //! saves the profile and applies the value. A "Key bindings" row asks the app to open the
-//! keybinds screen ([`OptionsChange::OpenKeybinds`]); Back (or the back button) sends
+//! keybinds screen ([`OptionsChange::OpenKeybinds`]); Back (or the mouse's way back) sends
 //! [`OptionsChange::Back`] and closes the screen.
 //!
-//! Footer action bar (menus.md §5): Key bindings, Reset page, then Back at the right edge, under
-//! the rows at a fixed height. Reset page asks first (the screen's own yes/no question over the
-//! window, No focused; No or Back answers no), then puts the current page's enabled rows whose
+//! A full screen ([`kit::full_screen`], ui-style.md): in the head the title, the pages as tabs and the mouse's way back at the
+//! right end; in the body the rows at the left, their acts below them, the description at the right.
+//!
+//! Acts below the rows, at a fixed height: Reset page asks first (the screen's own yes/no question over the
+//! screen, No focused; No or Back answers no), then puts the current page's enabled rows whose
 //! record has `reset` (not language, bindings) back to their defaults and sends their keys as
 //! [`OptionsChange::Reset`] (the app resets each in the store). It is disabled (greyed, skipped
 //! by navigation) while no such row differs from its default.
 //!
-//! A row whose record says `apply = Confirm` is staged instead: Apply and Revert join the footer
-//! after Reset page, and the screen itself puts the values in the store ([`apply`]). Reset page
-//! stages such rows at their defaults.
+//! A row whose record says `apply = Confirm` is staged instead: Apply and Revert appear
+//! after Reset page, and the screen itself puts the values in the store ([`apply`]). Apply is also one press away from any row
+//! (`UiAction::Context1`; its key stands on the button). Reset page stages such rows at their defaults.
 //!
-//! Input: up and down move between the page's enabled rows, then "Key bindings", Reset page
-//! (while enabled), Apply and Revert (while a row is staged) and Back (no wrap); left and right change the focused row (a toggle flips, a choice cycles, a slider
+//! Input: up and down move between the page's enabled rows, then Reset page
+//! (while enabled), Apply and Revert (while a row is staged), no wrap; left and right change the focused row (a toggle flips, a choice cycles, a slider
 //! steps, clamped to its range; a preset driver's `custom` option, [`sf_ui::CUSTOM_LEVEL`], is
 //! derived, so it is shown but stepped over); confirm or a click flips a toggle and cycles a
 //! choice forward, and activates an action; the arrow buttons step; tab prev / next (Q / E, the triggers) switch pages, wrapping. A
@@ -37,7 +39,8 @@
 //! when the model was built, the platform traits the app told the store
 //! ([`SettingsStore::set_trait`]) and the phase of [`OptionsModel::set_condition_context`]; a
 //! `phase` or `trait` nobody reported holds. Rows sort within their page by group (in order of
-//! first appearance), then `order` (none counts as 0), then load order. `format`: `percent`
+//! the page record's list ([`sf_ui::records::OptionPageDef::groups`], which may also take a row from another page; then first
+//! appearance), then `order` (none counts as 0), then load order. `format`: `percent`
 //! (0..1 as 0..100 %), `ms` (" ms"), `x` ("1.5x"); `raw` (the default) keeps the plain number,
 //! a 0..1 float slider still reading as a percentage.
 //!
@@ -49,7 +52,7 @@
 //! Description pane (right of the rows): the row under the pointer, else the focused row
 //! ([`OptionsScreen::described`]; hover never moves the focus): its label, the record's
 //! `description`, its `disabled_reason` while disabled, an "Applies after restart" badge for
-//! `apply = Restart`, and the default value; empty lines are hidden.
+//! `apply = Restart`, and the default value; an empty line takes no room.
 //!
 //! Strings: a row's label is its record's Fluent `label`, a choice option's is
 //! `<label>-<option>`, a page's `set-page-<page>`; a missing string reads as the id made
@@ -60,52 +63,59 @@ mod apply;
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
+use bevy_picking::Pickable;
 use bevy_picking::events::{PointerEnter, PointerLeave};
 use bevy_text::{TextColor, TextLayout};
 use bevy_ui::prelude::*;
 use bevy_ui::Checked;
 use bevy_ui_widgets::{
-    Activate, Checkbox, ScrollArea, SliderRange, SliderStep, SliderValue, ValueChange,
+    Activate, Checkbox, SliderRange, SliderStep, SliderValue, ValueChange,
 };
 use sf_ui::records::{SettingApply, SettingDef, SettingKind, ValueFormat};
 use sf_ui::{Condition, Localizer, SettingValue, SettingsStore, UiRegistry};
 use sf_ui_bevy::{
-    ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot,
-    UiSettingsStore,
+    GamepadFamily, InputMode, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiKeymap, UiNavEvent, UiOwnsFocus,
+    UiScreenRoot, UiSettingsStore,
 };
 
 use self::apply::{Ask, Leaving, provided};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::kit::{self, GAP};
 use crate::widgets::{
-    Question, ScreenColors, StatBar, WindowFrame, button, classes, framed_button, framed_window,
-    label, part, part_as, relabel, role, set_disabled, show, spawn_button,
-    spawn_slider, text_px, thumb_left,
+    Question, ScreenColors, StatBar, WindowFrame, breaks_words, classes, part, relabel, role, set_disabled, show, spawn_button,
+    spawn_framed_button, spawn_slider, text_px, thumb_left,
 };
 use crate::{is_target, on_target, screen_of};
 
 /// Steps of a float slider whose record gives no step.
 pub const DEFAULT_FLOAT_STEPS: f64 = 20.0;
 
-/// The description pane's width (px); its height is the body's (the window's frame).
-const PANE_WIDTH: f32 = 280.0;
-
-/// The options window's frame (menus.md §7 "Fixed window frame"): 60% x 70% of the viewport
-/// (1152 x 756 at 1080p, a little larger than the content-sized window it replaces), clamped.
+/// The key bindings window's frame (menus.md §7 "Fixed window frame"): 60% x 70% of the viewport, clamped.
 pub const OPTIONS_FRAME: WindowFrame =
     WindowFrame::share(60.0, 70.0, [720.0, 420.0], [1280.0, 900.0]);
 
-/// The value column's width (px): the longest choice label at 1080p fits; longer ones clip, on
-/// one line, so a value change never resizes its row.
-const VALUE_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
+/// The shares of the body: the rows, the description.
+const SHARES: [f32; 2] = [3.0, 2.0]; // tunables: const (layout grid)
+
+/// The controls of every row, whatever its kind, so they stand in one column (px); a choice longer than its room is cut, on one
+/// line, so a new value never resizes its row.
+const CONTROLS_WIDTH: f32 = 360.0; // tunables: const (UI layout width, px)
+
+/// The room of a slider's number and of "On" and "Off" (px).
+const NUMBER_WIDTH: f32 = 72.0; // tunables: const (UI layout width, px)
 
 /// The room a row's label asks for beside the controls (px); with less left, the controls go on a line below it.
 const LABEL_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
+
+/// An arrow's width and a toggle's box (px).
+const ARROW_WIDTH: f32 = 32.0; // tunables: const (UI layout width, px)
+/// See [`ARROW_WIDTH`].
+const BOX_SIDE: f32 = 18.0; // tunables: const (UI layout width, px)
 
 /// How a row edits its value.
 #[derive(Clone, Debug, PartialEq)]
@@ -342,8 +352,11 @@ fn suffixed(number: String, format: ValueFormat) -> String {
 struct RowRule {
     /// The page the row belongs on.
     page: String,
-    /// Group rank within the page (first appearance), `order` (none: 0), load index.
-    rank: (usize, i32, usize),
+    /// Group rank within the page (the page record's groups, then first appearance), place in the page record's group (none:
+    /// after those), `order` (none: 0), load index.
+    rank: (usize, usize, i32, usize),
+    /// The group's id and heading.
+    group: Option<(String, String)>,
     enabled_if: Vec<Condition>,
     visible_if: Vec<Condition>,
     /// A choice's `options_from` and the options its record names itself, labelled.
@@ -351,16 +364,18 @@ struct RowRule {
 }
 
 impl RowRule {
-    /// The rule of the `load`th record, on `page` whose groups so far are `groups`.
-    fn new(page: &str, groups: &mut Vec<Option<String>>, def: &SettingDef, load: usize) -> Self {
-        let group = groups.iter().position(|g| *g == def.group);
-        let group = group.unwrap_or_else(|| {
-            groups.push(def.group.clone());
+    /// The rule of the `load`th record, in `group` (id, heading) of `page` whose groups so far are `groups`; `place`: where in the
+    /// group the page's record puts it.
+    fn new(page: &str, groups: &mut Vec<Option<String>>, group: Option<(String, String)>, place: Option<usize>, def: &SettingDef, load: usize) -> Self {
+        let id = group.as_ref().map(|(id, _)| id.clone());
+        let at = groups.iter().position(|g| *g == id).unwrap_or_else(|| {
+            groups.push(id);
             groups.len() - 1
         });
         Self {
             page: page.to_owned(),
-            rank: (group, def.order.unwrap_or(0), load),
+            rank: (at, place.unwrap_or(usize::MAX), def.order.unwrap_or(0), load),
+            group,
             enabled_if: def.enabled_if.clone(),
             visible_if: def.visible_if.clone(),
             options_from: None,
@@ -420,6 +435,13 @@ impl OptionsModel {
         let mut groups: HashMap<String, Vec<Option<String>>> = HashMap::new();
         for (load, def) in registry.settings().enumerate() {
             let key = def.id.as_str();
+            // Another setting says the same, or the page is not for players: no row, the value stays.
+            let place = registry.option_place(key);
+            let page_id = place.map(|(page, ..)| page.to_owned()).or_else(|| def.def.page.clone()).unwrap_or_else(|| def.owner.to_string());
+            let page = registry.option_page(&page_id).map(|p| &p.def);
+            if def.def.replaced_by.is_some() || page.is_some_and(|p| p.hidden) {
+                continue;
+            }
             let mut options_from = None;
             let (kind, default) = match &def.def.kind {
                 SettingKind::Bool { default } => (OptionKind::Toggle, SettingValue::Bool(*default)),
@@ -497,15 +519,14 @@ impl OptionsModel {
                 format: def.def.format,
                 reset: def.def.reset,
             };
-            let page_id = def
-                .def
-                .page
-                .clone()
-                .unwrap_or_else(|| def.owner.to_string());
-            let page_groups = groups.entry(page_id.clone()).or_default();
+            let page_groups = groups
+                .entry(page_id.clone())
+                .or_insert_with(|| page.map(|p| p.groups.iter().map(|g| Some(g.id.clone())).collect()).unwrap_or_default());
+            let group = place.map(|(_, group, _)| group.to_owned()).or_else(|| def.def.group.clone());
+            let group = group.map(|id| (id.clone(), text(&format!("set-group-{id}"), &id)));
             let rule = RowRule {
                 options_from,
-                ..RowRule::new(&page_id, page_groups, &def.def, load)
+                ..RowRule::new(&page_id, page_groups, group, place.map(|(.., at)| at), &def.def, load)
             };
             rules.insert(key.to_owned(), rule);
             match pages.iter_mut().find(|p| p.id == page_id) {
@@ -712,6 +733,16 @@ impl OptionsModel {
             .find(|r| r.key == key)
     }
 
+    /// The heading above a row: its group's, on a page of several groups, where the row is the first of its group.
+    pub fn heading(&self, key: &str) -> Option<&str> {
+        let page = self.pages.iter().find(|p| p.rows.iter().any(|r| r.key == key))?;
+        let group = |at: usize| self.rules.get(&page.rows[at].key).and_then(|r| r.group.as_ref());
+        let at = page.rows.iter().position(|r| r.key == key)?;
+        let several = (1..page.rows.len()).any(|i| group(i) != group(0));
+        let first = at == 0 || group(at) != group(at - 1);
+        group(at).filter(|_| several && first).map(|(_, heading)| heading.as_str())
+    }
+
     fn row_mut(&mut self, key: &str) -> Option<&mut OptionRow> {
         self.pages
             .iter_mut()
@@ -769,13 +800,11 @@ pub enum OptionsFocus {
     Start,
     /// A row of the current page, by setting key.
     Row(String),
-    Keybinds,
-    /// The footer's Reset page button.
+    /// Reset page, below the rows.
     ResetPage,
-    /// The footer's Apply and Revert, while a row is staged.
+    /// Apply and Revert, while a row is staged.
     Apply,
     Revert,
-    Back,
     /// An answer of the question that is up: yes (or Keep), no (or Revert).
     Confirm(usize),
 }
@@ -792,6 +821,8 @@ pub struct OptionsScreen {
     hovered: Option<String>,
     /// The question that is up.
     asking: Option<Ask>,
+    /// The row that had the focus when Reset page asked (a click takes no focus), by setting key.
+    before_reset: Option<String>,
     /// Where the focus goes back to after the keep question.
     before_trial: Option<OptionsFocus>,
 }
@@ -831,8 +862,7 @@ impl OptionsScreen {
     }
 
     /// The row the description pane shows: the hovered row of the current page (a disabled
-    /// one included, so its reason can be read), else the focused row; `None` on Key bindings
-    /// and Back.
+    /// one included, so its reason can be read), else the focused row; `None` on the acts below the rows.
     pub fn described(&self) -> Option<&OptionRow> {
         let hovered = self
             .hovered
@@ -870,15 +900,16 @@ impl OptionsScreen {
     }
 
     /// Reset page asks first, No focused (a stray confirm never resets).
-    fn ask_reset(&mut self) {
+    pub(crate) fn ask_reset(&mut self) {
         if self.can_reset() {
             self.asking = Some(Ask::Reset);
+            self.before_reset = if let OptionsFocus::Row(key) = &self.focus { Some(key.clone()) } else { None };
             self.focus = OptionsFocus::Confirm(1);
         }
     }
 
     /// Closes the Reset page question: focus back on Reset page, or once there is nothing left
-    /// on Apply when the reset staged rows, else on Back.
+    /// on Apply when the reset staged rows, else on the row it came from, or the last one.
     fn close_reset(&mut self) {
         self.asking = None;
         self.focus = if self.can_reset() {
@@ -886,7 +917,9 @@ impl OptionsScreen {
         } else if self.can_apply() {
             OptionsFocus::Apply
         } else {
-            OptionsFocus::Back
+            let came = self.before_reset.take().map(OptionsFocus::Row);
+            let stops = self.stops();
+            came.filter(|row| stops.contains(row)).or_else(|| stops.last().cloned()).unwrap_or_default()
         };
     }
 
@@ -902,9 +935,8 @@ impl OptionsScreen {
         (!keys.is_empty()).then_some(OptionsChange::Reset(keys))
     }
 
-    /// The focus stops in order: enabled rows, then Key bindings, Reset page (while it has
-    /// something to reset), Apply and Revert (while a row is staged) and Back; while a question
-    /// is up, its answers.
+    /// The focus stops in order: enabled rows, then Reset page (while it has something to reset), Apply and Revert (while a row
+    /// is staged); while a question is up, its answers. A page may have none.
     fn stops(&self) -> Vec<OptionsFocus> {
         if self.asking.is_some() {
             return vec![OptionsFocus::Confirm(0), OptionsFocus::Confirm(1)];
@@ -916,15 +948,13 @@ impl OptionsScreen {
             .iter()
             .filter(|r| r.enabled)
             .map(|r| OptionsFocus::Row(r.key.clone()))
-            .chain([OptionsFocus::Keybinds])
             .chain(reset)
             .chain(staged)
-            .chain([OptionsFocus::Back])
             .collect()
     }
 
     fn home(&self) -> OptionsFocus {
-        self.stops().swap_remove(0)
+        self.stops().into_iter().next().unwrap_or_default()
     }
 
     fn step(&self, south: bool) -> OptionsFocus {
@@ -980,7 +1010,6 @@ pub enum OptionsPart {
     /// A row's left / right arrow.
     Less(String),
     More(String),
-    Keybinds,
     ResetPage,
     Apply,
     Revert,
@@ -1004,8 +1033,7 @@ struct RowParts {
     checkbox: Option<Entity>,
 }
 
-/// The description pane's text parts (right of the rows). An empty one draws nothing and keeps
-/// its place (never `Display::None`, so the lines never shift).
+/// The description pane's text parts (right of the rows). An empty one is hidden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OptionsPane {
     /// The pane itself.
@@ -1060,21 +1088,32 @@ fn pane_text(row: Option<&OptionRow>, labels: &ScreenLabels) -> PaneText {
     ]
 }
 
+/// A line of the list, by setting key.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Line {
+    /// The heading over that row, and its words.
+    Heading(String, String),
+    Row(String),
+}
+
 /// The screen's parts and what they show.
 #[derive(Component, Debug)]
 pub struct OptionsParts {
     tabs: KeyedChildren<usize>,
-    rows: KeyedChildren<String>,
+    rows: KeyedChildren<Line>,
     row_parts: HashMap<String, RowParts>,
     /// Per row: the value text, enabled and staged state on screen.
     shown: HashMap<String, (String, [bool; 2])>,
     /// The tab shown active.
     active_tab: Option<usize>,
-    keybinds: Entity,
     reset: Entity,
     /// Apply and Revert (hidden while nothing is staged).
     staged: [Entity; 2],
+    /// The key of Apply, on its button.
+    apply_key: Entity,
     back: Entity,
+    /// The key of Apply on screen.
+    key_shown: String,
     /// Reset page's enabled state on screen.
     reset_shown: Option<bool>,
     /// The yes/no question (reset, leave).
@@ -1100,7 +1139,12 @@ impl OptionsParts {
 
     /// A row of the current page.
     pub fn row(&self, key: &str) -> Option<Entity> {
-        self.rows.get(&key.to_owned())
+        self.rows.get(&Line::Row(key.to_owned()))
+    }
+
+    /// The words of the headings shown, in order.
+    pub fn headings(&self) -> Vec<String> {
+        self.rows.iter().filter_map(|(line, _)| if let Line::Heading(_, words) = line { Some(words.clone()) } else { None }).collect()
     }
 
     /// A row's value text (`None` for an action).
@@ -1130,18 +1174,15 @@ impl OptionsParts {
 
     /// The setting keys of the rows shown, in order.
     pub fn row_keys(&self) -> Vec<String> {
-        self.rows.iter().map(|(k, _)| k.clone()).collect()
+        self.rows.iter().filter_map(|(line, _)| if let Line::Row(key) = line { Some(key.clone()) } else { None }).collect()
     }
 
-    pub fn keybinds(&self) -> Entity {
-        self.keybinds
-    }
-
-    /// The footer's Reset page button.
+    /// The Reset page button.
     pub fn reset_page(&self) -> Entity {
         self.reset
     }
 
+    /// The mouse's way back, at the right end of the head; no focus stop, keys and pad have Back itself.
     pub fn back(&self) -> Entity {
         self.back
     }
@@ -1171,7 +1212,7 @@ impl OptionsParts {
         self.keep.buttons
     }
 
-    /// The footer's Apply and Revert buttons.
+    /// The Apply and Revert buttons.
     pub fn staged_buttons(&self) -> [Entity; 2] {
         self.staged
     }
@@ -1185,12 +1226,10 @@ impl OptionsParts {
         let focus = screen.focus();
         match focus {
             OptionsFocus::Start => None,
-            OptionsFocus::Row(key) => self.rows.get(key),
-            OptionsFocus::Keybinds => Some(self.keybinds),
+            OptionsFocus::Row(key) => self.row(key),
             OptionsFocus::ResetPage => Some(self.reset),
             OptionsFocus::Apply => Some(self.staged[0]),
             OptionsFocus::Revert => Some(self.staged[1]),
-            OptionsFocus::Back => Some(self.back),
             OptionsFocus::Confirm(i) => question.buttons.get(*i).copied(),
         }
     }
@@ -1203,84 +1242,40 @@ pub(crate) fn spawn_options(
     roots: Query<Entity, Added<OptionsScreen>>,
 ) {
     for root in &roots {
-        commands.entity(root).insert((
-            part_as("sf-options", role::WINDOW),
-            framed_window(
-                OPTIONS_FRAME,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Stretch,
-                    padding: UiRect::all(Val::Px(16.0)),
-                    row_gap: Val::Px(8.0),
-                    ..Node::default()
-                },
-            ),
-            BackgroundColor(colors.panel),
-        ));
-        commands.spawn((
-            label("sf-options-title", labels.options.clone(), &colors),
-            ChildOf(root),
-        ));
-        let row_of = |commands: &mut Commands, name: &'static str, gap: f32| {
-            commands
-                .spawn((
-                    part(name),
-                    Node {
-                        flex_direction: FlexDirection::Row,
-                        column_gap: Val::Px(gap),
-                        row_gap: Val::Px(4.0),
-                        ..Node::default()
-                    },
-                    ChildOf(root),
-                ))
-                .id()
-        };
-        let tabs = row_of(&mut commands, "sf-options-tabs", 4.0);
-        // The body: the rows, then the description pane to their right (a bottom pane by
-        // layout preset comes with the presets).
-        // It takes the window's height left by the title, tabs and footer; the rows scroll in it.
-        let body = row_of(&mut commands, "sf-options-body", 16.0);
-        commands.entity(body).insert(Node {
-            flex_direction: FlexDirection::Row,
-            column_gap: Val::Px(16.0),
-            flex_grow: 1.0,
+        let c = &mut commands;
+        let screen = kit::full_screen(c, root, "sf-options", labels.options.clone(), &colors);
+        let tabs = kit::tabs(c, screen.head, "sf-options-tabs");
+        // They take the head's middle and wrap there, so Back stays at the right end of the first line.
+        c.entity(tabs).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_basis) = (1.0, Val::Px(0.0)));
+        let back = kit::tab(c, screen.head, "sf-options-back", labels.back.clone(), false, &colors);
+        c.entity(back).insert(OptionsPart::Back);
+
+        let side = Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: SHARES[0],
             flex_basis: Val::Px(0.0),
+            min_width: Val::Px(0.0),
             min_height: Val::Px(0.0),
+            row_gap: text_px(GAP[1]),
             ..Node::default()
-        });
-        let rows = commands
-            .spawn((
-                part_as("sf-options-rows", role::BOX),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    min_width: Val::Px(0.0),
-                    min_height: Val::Px(0.0),
-                    row_gap: Val::Px(4.0),
-                    overflow: Overflow::scroll_y(),
-                    ..Node::default()
-                },
-                // Wheel scrolling; `scroll_to_focus` keeps the focused row in view.
-                ScrollArea,
-                ChildOf(body),
-            ))
-            .id();
-        let pane = spawn_pane(&mut commands, body, &colors);
-        // The footer action bar (menus.md §5): Key bindings and Reset page, Back at the right
-        // edge. Content-sized buttons that never change size, never shrunk by the body.
-        let footer = row_of(&mut commands, "sf-options-footer", 8.0);
-        let ([keybinds, reset, apply, revert, back], [question, keep]) =
-            spawn_footer(&mut commands, root, footer, &labels, &colors);
+        };
+        let side = c.spawn((part("sf-options-side"), side, ChildOf(screen.body))).id();
+        // It scrolls; `scroll_to_focus` keeps the focused row in view.
+        let rows = kit::list(c, side, "sf-options-rows", 1.0);
+        let pane = spawn_pane(c, screen.body, &colors);
+        let ([reset, apply, revert], apply_key) = spawn_acts(c, side, &labels, &colors);
+        let [question, keep] = spawn_questions(c, root, &labels, &colors);
         commands.entity(root).insert(OptionsParts {
             tabs: KeyedChildren::new(tabs),
             rows: KeyedChildren::new(rows),
             row_parts: HashMap::new(),
             shown: HashMap::new(),
             active_tab: None,
-            keybinds,
             reset,
             staged: [apply, revert],
+            apply_key,
             back,
+            key_shown: String::new(),
             reset_shown: None,
             question,
             keep,
@@ -1291,236 +1286,127 @@ pub(crate) fn spawn_options(
     }
 }
 
-/// The footer's buttons under `footer` (Key bindings, Reset page, Apply, Revert, Back at the
-/// right edge) and the questions over the window `root`: yes / no, and Keep / Revert.
-fn spawn_footer(
-    commands: &mut Commands,
-    root: Entity,
-    footer: Entity,
-    labels: &ScreenLabels,
-    colors: &ScreenColors,
-) -> ([Entity; 5], [Question; 2]) {
-    commands.entity(footer).insert(Node {
-        flex_direction: FlexDirection::Row,
-        column_gap: Val::Px(8.0),
-        flex_shrink: 0.0,
-        ..Node::default()
-    });
-    let keybinds = commands
-        .spawn((
-            framed_button("sf-options-keybinds", labels.keybinds.clone(), colors),
-            OptionsPart::Keybinds,
-            ChildOf(footer),
-        ))
-        .id();
-    let reset = commands
-        .spawn((
-            framed_button("sf-options-reset", labels.reset_page.clone(), colors),
-            OptionsPart::ResetPage,
-            ChildOf(footer),
-        ))
-        .id();
-    // After the buttons that are always there, so none of them moves when these come and go.
-    let [apply, revert] = [
-        ("sf-options-apply", &labels.apply, OptionsPart::Apply),
-        ("sf-options-revert", &labels.revert, OptionsPart::Revert),
+/// The acts under the rows: Reset page, Apply, Revert, and the text of Apply's key. Apply and Revert are hidden until something is
+/// staged; they stand after the one that is always there, so nothing moves when they come and go.
+fn spawn_acts(commands: &mut Commands, side: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> ([Entity; 3], Entity) {
+    let foot = Node { flex_shrink: 0.0, column_gap: text_px(GAP[1]), ..Node::default() };
+    let foot = commands.spawn((part("sf-options-acts"), foot, ChildOf(side))).id();
+    let acts = [
+        ("sf-options-reset", &labels.reset_page, OptionsPart::ResetPage, Display::Flex),
+        ("sf-options-apply", &labels.apply, OptionsPart::Apply, Display::None),
+        ("sf-options-revert", &labels.revert, OptionsPart::Revert, Display::None),
     ]
-    .map(|(name, text, part)| {
-        let button = framed_button(name, text.clone(), colors);
-        commands.spawn((button, part, ChildOf(footer))).id()
+    .map(|(name, text, part, display)| {
+        let (button, _) = spawn_framed_button(commands, Some(foot), name, text.clone(), colors);
+        let padding = UiRect::axes(text_px(GAP[1] * 2.0), text_px(GAP[0]));
+        commands.entity(button).insert((
+            part,
+            Node { display, padding, column_gap: text_px(GAP[1]), align_items: AlignItems::Center, flex_shrink: 0.0, ..Node::default() },
+        ));
+        button
     });
-    let back = commands
-        .spawn((
-            framed_button("sf-options-back", labels.back.clone(), colors),
-            OptionsPart::Back,
-            ChildOf(footer),
-        ))
-        .id();
-    commands.queue(move |world: &mut World| {
-        if let Some(mut node) = world.get_mut::<Node>(back) {
-            node.margin.left = Val::Auto;
-        }
-        for button in [apply, revert] {
-            if let Some(mut node) = world.get_mut::<Node>(button) {
-                node.display = Display::None;
-            }
-        }
-    });
-    // Over the window (absolute, so it never moves the rows), hidden until asked.
-    let question = Question::spawn(
-        commands,
-        root,
-        [
-            "sf-options-confirm",
-            "sf-options-confirm-text",
-            "sf-options-confirm-choices",
-        ],
-        [
-            ("sf-options-yes", labels.yes.clone(), OptionsPart::Yes),
-            ("sf-options-no", labels.no.clone(), OptionsPart::No),
-        ],
-        colors,
-    );
-    let keep = Question::spawn(
-        commands,
-        root,
-        [
-            "sf-options-keep",
-            "sf-options-keep-text",
-            "sf-options-keep-choices",
-        ],
-        [
-            ("sf-options-keep-yes", labels.keep.clone(), OptionsPart::Yes),
-            ("sf-options-keep-no", labels.revert.clone(), OptionsPart::No),
-        ],
-        colors,
-    );
-    ([keybinds, reset, apply, revert, back], [question, keep])
+    let key = commands.spawn((kit::small_text("sf-options-key", "", colors), Pickable::IGNORE, ChildOf(acts[1]))).id();
+    (acts, key)
+}
+
+/// The questions over the screen `root`: yes / no, and Keep / Revert.
+fn spawn_questions(commands: &mut Commands, root: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> [Question; 2] {
+    let ask = [
+        ("sf-options-yes", labels.yes.clone(), OptionsPart::Yes),
+        ("sf-options-no", labels.no.clone(), OptionsPart::No),
+    ];
+    let keep = [
+        ("sf-options-keep-yes", labels.keep.clone(), OptionsPart::Yes),
+        ("sf-options-keep-no", labels.revert.clone(), OptionsPart::No),
+    ];
+    [
+        Question::spawn(commands, root, ["sf-options-confirm", "sf-options-confirm-text", "sf-options-confirm-choices"], ask, colors),
+        Question::spawn(commands, root, ["sf-options-keep", "sf-options-keep-text", "sf-options-keep-choices"], keep, colors),
+    ]
 }
 
 /// The description pane under `body`: label, description, disabled reason, restart badge,
-/// default value, each empty until it has text. Fixed width, the body's height, its overflow
-/// clipped: what it shows never resizes it.
+/// default value. A column of its own that scrolls: what it shows never resizes it.
 fn spawn_pane(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> OptionsPane {
-    let root = commands
-        .spawn((
-            part_as("sf-options-pane", role::BOX),
-            Node {
-                flex_direction: FlexDirection::Column,
-                width: text_px(PANE_WIDTH),
-                flex_shrink: 0.0,
-                min_height: Val::Px(0.0),
-                row_gap: Val::Px(6.0),
-                padding: UiRect::all(Val::Px(8.0)),
-                overflow: Overflow::scroll_y(),
-                ..Node::default()
-            },
-            ScrollArea,
-            BackgroundColor(colors.cell),
-            ChildOf(body),
-        ))
-        .id();
-    let mut text = |name: &'static str, color: Color| {
-        commands
-            .spawn((
-                part(name),
-                Text::new(String::new()),
-                colors.font(1.0),
-                TextColor(color),
-                ChildOf(root),
-            ))
-            .id()
+    let root = kit::list(commands, body, "sf-options-pane", SHARES[1]);
+    commands.entity(root).entry::<Node>().and_modify(|mut n| n.row_gap = text_px(GAP[1]));
+    let node = || Node { display: Display::None, flex_shrink: 0.0, ..kit::reading_width() };
+    let label = commands.spawn((kit::title_text("sf-options-pane-label", "", colors), ChildOf(root))).insert(node()).id();
+    let mut body = |name: &'static str, color| {
+        let text = (part(name), Text::default(), colors.font(1.0), TextColor(color), breaks_words());
+        commands.spawn((text, node(), ChildOf(root))).id()
     };
-    OptionsPane {
-        root,
-        label: text("sf-options-pane-label", colors.highlight),
-        description: text("sf-options-pane-description", colors.text),
-        reason: text("sf-options-pane-reason", colors.unavailable),
-        restart: text("sf-options-pane-restart", colors.new),
-        default: text("sf-options-pane-default", colors.muted),
-    }
+    let description = body("sf-options-pane-description", colors.text);
+    let reason = body("sf-options-pane-reason", colors.unavailable);
+    let mut small = |name| commands.spawn((kit::small_text(name, "", colors), ChildOf(root))).insert(node()).id();
+    OptionsPane { root, label, description, reason, restart: small("sf-options-pane-restart"), default: small("sf-options-pane-default") }
 }
 
-/// A row: label, left arrow, value (and a bar for sliders), right arrow; an action's is its label alone.
+/// A row of the kit: the label at the left, which wraps, and the controls at the right, as wide in every row. A toggle has its word
+/// and its box, a choice its value between two arrows, a slider the same with the number beside the bar, an action nothing.
 fn spawn_row(
     commands: &mut Commands,
+    parent: Entity,
     row: &OptionRow,
     labels: &ScreenLabels,
     colors: &ScreenColors,
 ) -> (Entity, RowParts) {
-    let (row_node, text) = spawn_button(commands, None, "sf-options-row", row.label.clone(), colors);
-    commands.entity(row_node).insert((
-        OptionsPart::Row(row.key.clone()),
-        Node {
-            padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
-            column_gap: Val::Px(16.0),
-            row_gap: Val::Px(4.0),
-            flex_wrap: FlexWrap::Wrap,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
-            ..Node::default()
-        },
-    ));
+    let made = kit::row(commands, parent, "sf-options-row", row.label.clone(), "", colors);
+    commands.entity(made.button).insert(OptionsPart::Row(row.key.clone()));
+    commands.entity(made.button).entry::<Node>().and_modify(|mut n| {
+        (n.column_gap, n.row_gap, n.flex_wrap) = (text_px(GAP[2]), text_px(GAP[0]), FlexWrap::Wrap);
+    });
+    commands.entity(made.label).insert(Node { flex_basis: text_px(LABEL_WIDTH), flex_grow: 1.0, min_width: Val::Px(0.0), ..Node::default() });
     if row.kind == OptionKind::Action {
-        return (row_node, RowParts::default());
+        return (made.button, RowParts::default());
     }
-    commands.entity(text).insert(Node { flex_basis: text_px(LABEL_WIDTH), flex_grow: 1.0, ..Node::default() });
-    // The label is the button's first child (relabelled in place); the controls follow it.
-    let controls = commands
-        .spawn((
-            part("sf-options-controls"),
-            Node {
-                column_gap: Val::Px(8.0),
-                align_items: AlignItems::Center,
-                // On a line of their own that is still too short, the slider gives way.
-                min_width: Val::Px(0.0),
-                ..Node::default()
-            },
-            ChildOf(row_node),
-        ))
-        .id();
-    // A toggle: its checkbox, then the value; no arrows.
-    let checkbox = row.checked().map(|_| {
-        commands
-            .spawn((
-                part("sf-options-check"),
-                Checkbox,
-                OptionsCheckbox(row.key.clone()),
-                Node {
-                    width: Val::Px(18.0),
-                    height: Val::Px(18.0),
-                    border: UiRect::all(Val::Px(2.0)),
-                    flex_shrink: 0.0,
-                    ..Node::default()
-                },
-                BorderColor::all(colors.text),
-                BackgroundColor(colors.bar_track),
-                ChildOf(controls),
-            ))
-            .id()
-    });
-    let less = checkbox.is_none().then(|| {
-        let (less, _) = spawn_button(commands, Some(controls), "sf-options-less", &labels.prev, colors);
-        commands
-            .entity(less)
-            .insert(OptionsPart::Less(row.key.clone()));
-        less
-    });
-    let value = commands
-        .spawn((
-            label("sf-options-value", String::new(), colors),
-            TextLayout::no_wrap(),
-            Node {
-                width: text_px(VALUE_WIDTH),
-                flex_shrink: 0.0,
-                overflow: Overflow::clip(),
-                ..Node::default()
-            },
-            ChildOf(controls),
-        ))
-        .id();
+    let controls = Node {
+        width: text_px(CONTROLS_WIDTH),
+        // On a line of their own they keep to the right edge; one that is still too short makes them give way.
+        margin: UiRect::left(Val::Auto),
+        min_width: Val::Px(0.0),
+        column_gap: text_px(GAP[1]),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::End,
+        ..Node::default()
+    };
+    let controls = commands.spawn((part("sf-options-controls"), controls, ChildOf(made.button))).id();
+    let arrow = |commands: &mut Commands, name: &'static str, text: &String, part: OptionsPart| {
+        let (arrow, _) = spawn_button(commands, Some(controls), name, text, colors);
+        let node = Node { width: text_px(ARROW_WIDTH), flex_shrink: 0.0, justify_content: JustifyContent::Center, padding: UiRect::vertical(text_px(GAP[0])), ..Node::default() };
+        commands.entity(arrow).insert((node, part));
+        arrow
+    };
+    let toggle = row.checked().is_some();
+    let less = (!toggle).then(|| arrow(commands, "sf-options-less", &labels.prev, OptionsPart::Less(row.key.clone())));
     let slider = row.fraction().zip(row.slider()).map(|((current, max), widget)| {
         let bar = StatBar { current, max, kind: "setting".into() };
         let made = spawn_slider(commands, controls, ["sf-options-slider", "sf-options-thumb"], bar, widget, colors);
         commands.entity(made.0).insert(OptionsSlider(row.key.clone()));
+        commands.entity(made.0).entry::<Node>().and_modify(|mut n| {
+            (n.width, n.flex_grow, n.flex_basis, n.min_width) = (Val::Auto, 1.0, Val::Px(0.0), Val::Px(0.0));
+        });
         made
     });
-    let arrows = less.map(|less| {
-        let (more, _) = spawn_button(commands, Some(controls), "sf-options-more", &labels.next, colors);
-        commands
-            .entity(more)
-            .insert(OptionsPart::More(row.key.clone()));
-        [less, more]
+    // The value's room; a text longer than it starts at its left edge.
+    let room = if matches!(row.kind, OptionKind::Choice(_)) {
+        Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), overflow: Overflow::clip(), ..Node::default() }
+    } else {
+        Node { width: text_px(NUMBER_WIDTH), flex_shrink: 0.0, overflow: Overflow::clip(), ..Node::default() }
+    };
+    let right = if matches!(row.kind, OptionKind::Choice(_)) { Val::Auto } else { Val::Px(0.0) };
+    let room = commands.spawn((part("sf-options-value-room"), room, Pickable::IGNORE, ChildOf(controls))).id();
+    let node = Node { flex_shrink: 0.0, margin: UiRect { left: Val::Auto, right, ..UiRect::ZERO }, ..Node::default() };
+    commands.entity(made.value).insert((node, TextLayout::no_wrap(), ChildOf(room)));
+    let arrows = less.map(|less| [less, arrow(commands, "sf-options-more", &labels.next, OptionsPart::More(row.key.clone()))]);
+    let checkbox = toggle.then(|| {
+        let side = text_px(BOX_SIDE);
+        // As far from the edge as an arrow's sign.
+        let node = Node { width: side, height: side, border: UiRect::all(Val::Px(2.0)), flex_shrink: 0.0, margin: UiRect::right(text_px(GAP[1])), ..Node::default() };
+        let look = (BorderColor::all(colors.text), BackgroundColor(colors.bar_track));
+        commands.spawn((part("sf-options-check"), Checkbox, OptionsCheckbox(row.key.clone()), node, look, ChildOf(controls))).id()
     });
-    (
-        row_node,
-        RowParts {
-            value: Some(value),
-            arrows,
-            slider,
-            checkbox,
-        },
-    )
+    (made.button, RowParts { value: Some(made.value), arrows, slider, checkbox })
 }
 
 /// The row widgets `sync_options` writes: bars, slider values, thumbs, checkbox states.
@@ -1531,6 +1417,9 @@ type RowWidgets<'w, 's> = (
     Query<'w, 's, &'static mut Node>,
     Query<'w, 's, Has<Checked>, With<Checkbox>>,
 );
+
+/// What the name of an action's key is found by.
+type KeyNames<'w> = (Option<Res<'w, UiKeymap>>, Option<Res<'w, InputMode>>, Option<Res<'w, GamepadFamily>>);
 
 /// Run condition: a setting changed, or one is on trial (its seconds show).
 pub(crate) fn store_moves(store: Option<Res<UiSettingsStore>>) -> bool {
@@ -1549,6 +1438,7 @@ pub(crate) fn sync_options(
     mut screens: Query<(&UiScreenRoot, &mut OptionsScreen, &mut OptionsParts)>,
     (mut bars, sliders, mut nodes, checks): RowWidgets,
     mut focus: ResMut<InputFocus>,
+    (keymap, device, family): KeyNames,
 ) {
     for (root, mut screen, mut parts) in &mut screens {
         let parts = &mut *parts;
@@ -1593,33 +1483,44 @@ pub(crate) fn sync_options(
                 parts.tabs.clear(&mut commands);
                 parts.active_tab = None;
             }
+            let line = parts.tabs.parent();
             parts
                 .tabs
                 .sync(&mut commands, 0..model.pages.len(), |commands, i| {
-                    commands
-                        .spawn((
-                            button("sf-options-tab", model.pages[*i].label.clone(), colors),
-                            OptionsPart::Tab(*i),
-                        ))
-                        .id()
+                    let tab = kit::tab(commands, line, "sf-options-tab", model.pages[*i].label.clone(), false, colors);
+                    commands.entity(tab).insert(OptionsPart::Tab(*i));
+                    tab
                 });
             if parts.active_tab != Some(page) {
                 for (i, tab) in parts.tabs.iter() {
-                    commands
-                        .entity(tab)
-                        .insert(classes("sf-options-tab", &[("active", *i == page)]));
+                    commands.entity(tab).insert(kit::tab_class("sf-options-tab", *i == page));
                 }
                 parts.active_tab = Some(page);
             }
 
             let rows = model.pages.get(page).map_or(&[][..], |p| &p.rows[..]);
             let row_parts = &mut parts.row_parts;
+            let list = parts.rows.parent();
             parts.rows.sync(
                 &mut commands,
-                rows.iter().map(|r| r.key.clone()),
-                |commands, key| {
+                rows.iter().flat_map(|r| {
+                    let heading = model.heading(&r.key).map(|words| Line::Heading(r.key.clone(), words.to_owned()));
+                    heading.into_iter().chain([Line::Row(r.key.clone())])
+                }),
+                |commands, line| {
+                    let key = match line {
+                        Line::Row(key) => key,
+                        Line::Heading(key, words) => {
+                            let heading = kit::group(commands, list, "sf-options-group", words.clone(), colors);
+                            if rows.first().is_some_and(|r| r.key == *key) {
+                                // The first line of the list stands as high as the description beside it.
+                                commands.entity(heading).entry::<Node>().and_modify(|mut n| n.margin.top = Val::Px(0.0));
+                            }
+                            return heading;
+                        }
+                    };
                     let row = rows.iter().find(|r| r.key == *key).expect("synced key");
-                    let (entity, made) = spawn_row(commands, row, labels, colors);
+                    let (entity, made) = spawn_row(commands, list, row, labels, colors);
                     row_parts.insert(key.clone(), made);
                     entity
                 },
@@ -1630,7 +1531,7 @@ pub(crate) fn sync_options(
             parts.shown.retain(|k, _| rows.iter().any(|r| r.key == *k));
             for row in rows {
                 let (Some(entity), Some(made)) = (
-                    parts.rows.get(&row.key),
+                    parts.rows.get(&Line::Row(row.key.clone())),
                     parts.row_parts.get(&row.key).copied(),
                 ) else {
                     continue;
@@ -1684,6 +1585,7 @@ pub(crate) fn sync_options(
                     commands.entity(entity).insert(classes(
                         "sf-options-row",
                         &[
+                            (role::ROW, true),
                             (row.kind_class(), true),
                             ("disabled", !row.enabled),
                             ("staged", row.staged()),
@@ -1712,14 +1614,17 @@ pub(crate) fn sync_options(
         }
         // Focus: a stop of the current page, else its home.
         if !screen.stops().contains(&screen.focus) {
-            screen.focus = screen.home();
+            let home = screen.home();
+            if screen.focus != home {
+                screen.focus = home;
+            }
         }
         let can_reset = screen.can_reset();
         if parts.reset_shown != Some(can_reset) {
             set_disabled(&mut commands, parts.reset, !can_reset);
             commands
                 .entity(parts.reset)
-                .insert(classes("sf-options-reset", &[("disabled", !can_reset)]));
+                .insert(classes("sf-options-reset", &[(role::FRAMED, true), ("disabled", !can_reset)]));
             let color = if can_reset { colors.text } else { colors.muted };
             relabel(&mut commands, parts.reset, labels.reset_page.clone(), color);
             parts.reset_shown = Some(can_reset);
@@ -1728,6 +1633,13 @@ pub(crate) fn sync_options(
         for button in parts.staged {
             if let Ok(mut node) = nodes.get_mut(button) {
                 show(&mut node, staged);
+            }
+        }
+        if staged {
+            let key = crate::carry::glyphs(keymap.as_deref(), device.as_deref(), family.as_deref())(UiAction::Context1);
+            if parts.key_shown != key {
+                commands.entity(parts.apply_key).insert(Text::new(key.clone()));
+                parts.key_shown = key;
             }
         }
         let [question, keep] = screen.questions(left, labels);
@@ -1744,7 +1656,9 @@ pub(crate) fn sync_options(
                 if text == old {
                     continue;
                 }
-                // Never `Display::None`: an empty line draws nothing and keeps its place.
+                if let Ok(mut node) = nodes.get_mut(entity) {
+                    show(&mut node, !text.is_empty());
+                }
                 commands.entity(entity).insert(Text::new(text.clone()));
             }
             parts.pane_shown = Some(pane);
@@ -1784,6 +1698,7 @@ impl OptionsScreen {
             (picks, UiAction::Confirm, &own.select),
             (pages, UiAction::TabPrev, &own.previous),
             (pages, UiAction::TabNext, &own.next),
+            (!asking && self.can_apply(), UiAction::Context1, &labels.apply),
             (true, UiAction::Back, back),
         ])
     }
@@ -1857,6 +1772,10 @@ pub(crate) fn options_input(
                     let page = (screen.page + delta) % pages;
                     screen.leave(Leaving::Page(page))
                 }
+                UiAction::Context1 => {
+                    screen.apply(store.as_mut().map(|s| &mut s.0));
+                    None
+                }
                 UiAction::Back => screen.leave(Leaving::Screen),
                 _ => None,
             };
@@ -1890,8 +1809,7 @@ fn focus_row(screen: &mut OptionsScreen, key: &str) {
     }
 }
 
-/// A part activated (confirm, click): switch page, flip or cycle a row, step it, open the
-/// keybinds or go back.
+/// A part activated (confirm, click): switch page, flip or cycle a row, step it or go back.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn on_options_part(
     activate: On<Activate>,
@@ -1946,6 +1864,7 @@ pub(crate) fn on_options_part(
             // Confirm flips a toggle and cycles a choice; a slider steps with the arrows.
             let row = screen.rows().iter().find(|r| r.key == *key && r.enabled);
             match row.map(|r| &r.kind) {
+                Some(OptionKind::Action) if key == sf_ui::KEYBINDS_KEY => Some(OptionsChange::OpenKeybinds),
                 Some(OptionKind::Action) => Some(OptionsChange::Activate(key.clone())),
                 Some(OptionKind::Toggle | OptionKind::Choice(_)) => screen.change(key, 1),
                 _ => None,
@@ -1958,10 +1877,6 @@ pub(crate) fn on_options_part(
         OptionsPart::More(key) => {
             focus_row(&mut screen, key);
             screen.change(key, 1)
-        }
-        OptionsPart::Keybinds => {
-            screen.focus = OptionsFocus::Keybinds;
-            Some(OptionsChange::OpenKeybinds)
         }
         OptionsPart::Back => screen.leave(Leaving::Screen),
     };
