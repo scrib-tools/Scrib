@@ -38,6 +38,20 @@ pub mod role {
     /// A button drawn with a frame (OK, Back, Goodbye), as opposed to the bare text buttons of
     /// topic lists, rows and tabs.
     pub const FRAMED: &str = "sf-framed";
+    /// The root of a screen that fills the window ([`crate::kit::full_screen`]).
+    pub const SCREEN: &str = "sf-screen";
+    /// A text of the largest size: the name of the screen, the name of the thing it is about.
+    pub const TITLE: &str = "sf-title";
+    /// A text of the smallest size: a group's heading, a note, a count, a hint.
+    pub const SMALL: &str = "sf-small";
+    /// A line of a list: words at the left, at most one value at the right.
+    pub const ROW: &str = "sf-row";
+    /// One of the pages of a screen.
+    pub const TAB: &str = "sf-tab";
+    /// The square of one item.
+    pub const CELL: &str = "sf-cell";
+    /// The box beside a thing that says more about it.
+    pub const TIP: &str = "sf-tip";
 }
 
 /// Name and part of `name`, classed `name role` (a [`role`] class).

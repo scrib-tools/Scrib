@@ -9,7 +9,7 @@
   // The themes are the `ui.theme` records of the game and its mods (`records/ui_themes.ron`); the default as in `records/tunables.ron`.
   define(kind: "ui.setting", id: "ui.theme.active", value: (
     label: "set-theme", description: "set-theme-desc", page: "interface", group: "menu",
-    kind: Choice(default: "morrowind", options_from: "ui.themes"),
+    kind: Choice(default: "quiet", options_from: "ui.themes"),
   )),
   define(kind: "ui.setting", id: "ui.size.text", value: (
     label: "set-text-size", description: "set-text-size-desc", page: "interface", group: "text",
@@ -21,7 +21,7 @@
   )),
   define(kind: "ui.setting", id: "ui.main_menu.look", value: (
     label: "set-menu-look", description: "set-menu-look-desc", page: "interface", group: "menu",
-    kind: Choice(default: "classic", options: ["classic", "modern"]),
+    kind: Choice(default: "modern", options: ["modern", "classic"]),
   )),
   define(kind: "ui.setting", id: "ui.backdrop.mode", value: (
     label: "set-menu-background", description: "set-menu-background-desc", page: "interface", group: "menu",
