@@ -2,7 +2,7 @@
 
 State (2026-12-25 00:30 Bangkok): **row 1 built, off** (`mw.particles.gpu`); **row 2 half**: soft edges and lamp light in the engine, one new smoke
 file; no modern flame. **Row 3, slice A built**: births where rain lands; no file uses them yet, so nothing shows in the game. **Row 4 half**: no rain in the scene. CI and `cargo hakari`
-never ran on this branch (a dev-dependency came in: `sf_precip_bevy` for `sf_fx_bevy`'s tests); nobody has seen it; no milliseconds.
+never ran on this branch (a dev-dependency came in: `sf_precip_bevy` for `sf_fx_bevy`'s tests); nobody has seen it; no milliseconds. Merges clean with main 01880ee3e.
 
 ## Works
 - `StandingFx` (`sf_fx`, `sf_fx_bevy/src/standing.rs`): burns at its entity, rests far away, unseen or over budget; up to 16 equal emitters
