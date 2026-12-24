@@ -25,7 +25,8 @@ sf_anim_graph.workspace = true
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
-sf_ids.workspace = true
+# The game clock as a resource.
+sf_ids = { workspace = true, features = ["bevy"] }
 sf_interaction_bevy.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
