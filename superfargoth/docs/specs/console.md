@@ -233,6 +233,7 @@ taken, nothing or several commands to run, no such command with "did you mean");
 another. Looked up after commands and variables, before the fallback language; offered by completion, explained by `help <name>`.
 The game applies the loaded profile's at `PostStartup`, when every command is registered, and again when a record file is saved
 (dev builds; a file that can't be read changes nothing): `mw_exterior_bevy/src/console_names.rs`. Morrowind's names:
-`bevyrrowind/base/records/console_aliases.ron` (`tcl`, `coc`, `coe`, `centeronexterior`, `twf`, `togglewireframe`).
-`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: god mode, AI off, map fog off
-(`tgm`, `tai`, `tfow`); the plan is `docs/briefs/lane-tools/ROW4-PLAN.md`.
+`bevyrrowind/base/records/console_aliases.ron` (`tcl`, `coc`, `coe`, `centeronexterior`, `twf`, `togglewireframe`,
+`tfow`, `togglefogofwar`: `toggle map.cover.enabled`, the map's cover over unexplored land; what was explored is not changed).
+`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: god mode, AI off
+(`tgm`, `tai`); the plan is `docs/briefs/lane-tools/ROW4-PLAN.md`.

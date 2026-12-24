@@ -719,11 +719,13 @@ pub(super) fn execute(args: &SuiteArgs, exe: &Path, dir: &Path, plan: &[Planned]
             match run_one(args, exe, dir, p, busy) {
                 Ok(Some(_)) => ledger.warmups += 1,
                 Ok(None) => {}
-                Err(e) if e.is::<StillBusy>() => {
-                    println!("    not started: {e}; the suite ends here");
-                    ledger.stopped = Some(e.to_string());
-                }
-                Err(e) => eprintln!("    warm-up failed: {e}"),
+                Err(e) => match warmup_stop(e.as_ref(), args.retries) {
+                    Some(why) => {
+                        println!("    {why}; the suite ends here");
+                        ledger.stopped = Some(e.to_string());
+                    }
+                    None => eprintln!("    warm-up failed: {e}"),
+                },
             }
             continue;
         }
@@ -913,6 +915,17 @@ fn wait_quiet(busy: &suite::BusyRules, max_wait: Duration, no_wait: bool) -> Res
 /// The quiet wait gave up (`note`) and the suite was told not to measure then.
 fn refuses_to_start(note: Option<&str>, stop_when_busy: bool) -> Option<StillBusy> {
     note.filter(|_| stop_when_busy).map(|n| StillBusy(n.to_owned()))
+}
+
+/// Why a failed warm-up ends the suite: the machine stayed busy, or the run was void and nothing may be tried again.
+fn warmup_stop(e: &(dyn std::error::Error + 'static), retries: usize) -> Option<String> {
+    if e.is::<StillBusy>() {
+        Some(format!("not started: {e}"))
+    } else if e.is::<Void>() && retries == 0 {
+        Some(format!("stopped: {e}"))
+    } else {
+        None
+    }
 }
 
 /// Below this graphics clock a GPU's utilisation is idle housekeeping, not
@@ -1433,5 +1446,9 @@ mod ab_tests {
         assert_eq!(refuses_to_start(Some("GPU 80%"), true).map(|b| b.to_string()).as_deref(), Some("the machine stayed busy (GPU 80%)"));
         assert!(refuses_to_start(Some("GPU 80%"), false).is_none());
         assert!(refuses_to_start(None, true).is_none());
+        // The same in the warm-up; a lost focus there ends a suite that must not try again.
+        assert_eq!(warmup_stop(&StillBusy("GPU 80%".into()), 2).as_deref(), Some("not started: the machine stayed busy (GPU 80%)"));
+        assert_eq!(warmup_stop(&Void("the window lost the focus"), 0).as_deref(), Some("stopped: the window lost the focus"));
+        assert_eq!(warmup_stop(&Void("the window lost the focus"), 2), None);
     }
 }

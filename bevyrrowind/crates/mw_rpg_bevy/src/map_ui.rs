@@ -307,12 +307,14 @@ fn toggle(
     }
 }
 
-/// The open map follows the marks, the player's look (the compass's heading) and what the player explored, discovered and pinned.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// The open map follows the marks, the player's look (the compass's heading), what the player explored, discovered and pinned, and
+/// whether unexplored land is covered.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn show(
     marks: Res<MapMarks>,
     book: Option<Res<MapBookRes>>,
     known: Res<MapRevealRes>,
+    settings: Res<MapSettings>,
     localizer: Option<Res<UiLocalizer>>,
     cameras: Query<&PlayerCamera>,
     mut screens: Query<&mut MapScreen>,
@@ -325,6 +327,9 @@ fn show(
         let (here, target) = (on(&marks.here).map(|at| (at, heading)), on(&marks.target));
         if screen.here != here || screen.target != target {
             (screen.here, screen.target) = (here, target);
+        }
+        if screen.params.cover_enabled != settings.0.cover_enabled {
+            screen.params.cover_enabled = settings.0.cover_enabled;
         }
         if known.is_changed() || screen.is_added() {
             let layer = screen.layer.id.clone();

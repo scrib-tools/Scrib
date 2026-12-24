@@ -1492,9 +1492,9 @@ pub struct CorpseShape {
 /// Whose body the focus ray hit last, so that [`update_focus`] walks the loaded placements once per thing looked at and not
 /// once per frame (`PhysicsStreaming` answers placement -> body only).
 #[derive(Default)]
-struct LastOwner(Option<(BodyId, Owner)>);
+pub(crate) struct LastOwner(Option<(BodyId, Owner)>);
 
-enum Owner {
+pub(crate) enum Owner {
     /// Asked again on every use whether it is loaded here and still has this body: a body's id says nothing by itself (each
     /// worldspace counts its own, a rebuilt one starts over), the two maps do.
     Placement(ScriptHandle),

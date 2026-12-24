@@ -282,6 +282,41 @@ fn the_cover_is_made_again_only_when_other_land_is_explored() {
     assert_eq!(made(&mut ui, &|s| s.set_explored(Some(&other))), 1);
 }
 
+/// Switched off, the cover is not drawn and its picture is not made; back on, it lies where the land is now and shows what was
+/// explored meanwhile.
+#[test]
+fn the_cover_goes_when_switched_off_and_comes_back_up_to_date() {
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", screen());
+    let (cover, inside, beside) = (parts(&ui, root).cover, Vec2::new(310.0, -210.0), Vec2::new(310.0, -280.0));
+    assert!(shown(&ui, cover));
+    let mut grid = RevealGrid::new(&layer().bounds_m, 64.0);
+    let (i, j) = grid.cell_of(inside).unwrap();
+    grid.set(i, j);
+    let texels = |ui: &Ui| {
+        let image = &ui.world().get::<ImageNode>(cover).unwrap().image;
+        ui.world().resource::<Assets<Image>>().get(image).unwrap().data.clone().unwrap()
+    };
+    let before = texels(&ui);
+    change(&mut ui, root, |s| {
+        s.params.cover_enabled = false;
+        s.set_explored(Some(&grid));
+        s.zoom(2.0, None);
+        s.pan(Vec2::new(-40.0, 25.0));
+    });
+    assert!(!shown(&ui, cover));
+    assert_eq!(texels(&ui), before, "no picture while nobody sees it");
+    change(&mut ui, root, |s| s.params.cover_enabled = true);
+    assert!(shown(&ui, cover));
+    assert_eq!((covered(&ui, root, inside), covered(&ui, root, beside)), (Some(0), Some(255)));
+    // Off before it opens.
+    let mut off = screen();
+    off.params.cover_enabled = false;
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", off);
+    assert!(!shown(&ui, parts(&ui, root).cover));
+}
+
 /// The notice has its own dark plate; without a notice there is none.
 #[test]
 fn the_notice_stands_on_a_plate_and_an_empty_one_is_gone() {
