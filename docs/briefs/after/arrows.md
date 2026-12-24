@@ -25,12 +25,13 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-1. **The shot host** (`NEXT.md`, row `arrows`, CHANGE of the 25th 01:30), before anything below. The cut and what differs: section F of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`. Done, 3 of 5: the look, the tunables
-   `combat.ranged.*`, what stays in the world and in bodies (`superfargoth/crates/sf_shots_bevy`; the game answers in `mw_rpg_bevy/src/shot_items.rs`).
-   **Step 4 next:** `Flying`, `ShotsInFlight`, `loose`, `land`, `deliver` of `shot.rs` to `flight.rs`, `shot_look.rs` to `hand.rs`, with `ShotItems::shoot`. `loose` must be exclusive to ask the hook; `land` needs something for
-   `Has<PlayerBody>`, `deliver` for `Without<Dead>`; `StruckByShot` goes to `sf_combat_bevy::projectile`. **Step 5:** a made-up thrower and target in the sample.
-   **First:** the test `there_is_always_an_arrow_or_the_item` (`shot_handoff_tests.rs`) failed once, and in 18 of 40 runs with 8 at once. Perhaps only its fixed 200 frames of 1 ms on a busy machine (a guess), perhaps a real gap: find out.
+**Paused 2026-12-25, 03:30 (Bangkok) for the interface pass** (`UI-PASS.md` on `claude/orders`; combat works on `claude/ui-hits`). Go on here when that is in.
+1. **The shot host**: steps 1 to 4 of 5 are done (`c3ddb5bd1`): launch, landing, delivery and the arrow in the hand are in `superfargoth/crates/sf_shots_bevy`; the game answers in `mw_rpg_bevy/src/shot_items.rs` and `shot.rs` `shoot`.
+   **Step 5 next:** a made-up thrower and target in the sample, its projectile a file; it needs a game's `ShotItems` there. `sf_shots_bevy` has no tests of its own until then, the game's cover it. Read "As built, step 4" in section F of
+   `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`. `claude/after-hosts` and `after-sample` change the sample: look there first.
+   The test that failed at times counted from one frame too late; repaired (20 of 120 runs failed before, 0 of 120 after), no gap in the game.
    A value saved under an old name `mw.combat.ranged.*` is refused, there is no "renamed from" (from the spec, not tried).
+   Merges (trial, 2026-12-24, 20:29 UTC): clean with main 01880ee3e; with `ci/batch18` 7 conflicts: `Cargo.lock`, `mw_combat/src/ranged.rs`, `mw_mods/Cargo.toml`, `mw_rpg_bevy/src/lib.rs`, `docs/ledger/physics.md`, `sf_controller/src/lib.rs`, `sf_physics/src/lib.rs`.
 2. A noise nobody can place makes nobody walk to it: `Distraction` (`ai.md` "Perception") is filled and never read by `react` (`mw_walkers_bevy/src/reaction.rs`), for thrown cups as for arrows. Build that first, off in the game.
    Then flights that make noise: loudness by surface as a field of `sf.combat.projectile`, module beside `sf_ai_bevy/src/hearing.rs`; the release names its shooter, a wall hit has no source.
    For the owner: do peaceful people walk to a noise, or only those on watch? Is a bow (10 m) quieter than running (12 m)?
