@@ -169,9 +169,7 @@ fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
     let save = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickSave>::new())).id();
     let load = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickLoad>::new())).id();
     for (action, name) in [(save, controls::QUICKSAVE), (load, controls::QUICKLOAD)] {
-        for binding in controls::inputs(&keys, name) {
-            commands.spawn((BindingOf(action), binding));
-        }
+        controls::bind(&mut commands, &keys, name, action);
     }
 }
 

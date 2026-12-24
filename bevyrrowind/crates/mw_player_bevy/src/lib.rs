@@ -109,11 +109,11 @@ use sf_action::{
 };
 use sf_action_bevy::{
     ActionBody, ActionCharacter, ActionInputPlugin, ActionRules, ActionSystems, AwaitingGround, PhysicsHandBack, PlayerAction, PlayerControls,
-    PlayerId, PlayerInput, SfActionPlugin, spawn_player_actions,
+    PlayerId, PlayerInput, SfActionPlugin,
 };
 use sf_anim::{Clip, Skeleton};
 use sf_camera::Look;
-use sf_camera_bevy::{CameraAction, LookDevice, PlayerCamera, SfCameraPlugin, spawn_camera_actions};
+use sf_camera_bevy::{CameraAction, PlayerCamera, SfCameraPlugin};
 use sf_character_bevy::CharacterPlacement;
 use sf_combat::CompiledSheet;
 use sf_console_bevy::ConsoleOpen;
@@ -124,6 +124,7 @@ use sf_controller_bevy::{AvoidObstacle, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyId, Layer, PhysicsWorld};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
+use sf_player_bevy::{MoveInputs, Rebind, spawn_camera_controls, spawn_player_controls};
 use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
@@ -629,104 +630,55 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
 
 // --- bindings ---------------------------------------------------------------------------------
 
-/// A stick axis binding: a dead zone, and the vertical axis feeds Y.
-fn stick_axis(binding: &Binding, entity: &mut EntityCommands<'_>) {
-    entity.insert(DeadZone::default());
-    if sf_ui_bevy::is_vertical_axis(binding) {
-        entity.insert(SwizzleAxis::YXZ);
-    }
-}
-
-/// No modifiers.
-fn plain(_: &Binding, _: &mut EntityCommands<'_>) {}
-
 /// The player's actions on `body` (its `PlayerControls` context), bound from `keymap`
 /// (`controls.rs`).
 pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity) {
     use mw_controls_bevy::{Control, bind};
-    for (tag, action) in spawn_player_actions(commands, body) {
-        match tag {
-            PlayerAction::Stick => {
-                // `Cardinal` keys: x right, y forward; the pad stick with a dead zone.
-                bind(commands, keymap, Control::MoveRight, action, plain);
-                bind(commands, keymap, Control::MoveLeft, action, |_, e| {
-                    e.insert(Negate::all());
-                });
-                bind(commands, keymap, Control::MoveForward, action, |_, e| {
-                    e.insert(SwizzleAxis::YXZ);
-                });
-                bind(commands, keymap, Control::MoveBack, action, |_, e| {
-                    e.insert((Negate::all(), SwizzleAxis::YXZ));
-                });
-                bind(commands, keymap, Control::Move, action, stick_axis);
-            }
-            PlayerAction::Button(ActionClass::Jump) => bind(commands, keymap, Control::Jump, action, plain),
-            PlayerAction::Button(ActionClass::Sneak) => bind(commands, keymap, Control::Sneak, action, plain),
-            PlayerAction::Button(ActionClass::Light) => bind(commands, keymap, Control::Attack, action, plain),
-            PlayerAction::Button(ActionClass::Heavy) => bind(commands, keymap, Control::HeavyAttack, action, plain),
-            PlayerAction::Button(ActionClass::Guard) => bind(commands, keymap, Control::Guard, action, plain),
+    let moves = MoveInputs {
+        right: Control::MoveRight.id(),
+        left: Control::MoveLeft.id(),
+        forward: Control::MoveForward.id(),
+        back: Control::MoveBack.id(),
+        stick: Control::Move.id(),
+    };
+    spawn_player_controls(commands, keymap, body, &moves, |tag| {
+        let control = match tag {
+            PlayerAction::Button(ActionClass::Jump) => Control::Jump,
+            PlayerAction::Button(ActionClass::Sneak) => Control::Sneak,
+            PlayerAction::Button(ActionClass::Light) => Control::Attack,
+            PlayerAction::Button(ActionClass::Heavy) => Control::HeavyAttack,
+            PlayerAction::Button(ActionClass::Guard) => Control::Guard,
             // One button: tap rolls on release, hold sprints; mid-move, while the move buffers
             // Dodge, the press rolls (the separate Sprint and Dodge buttons stay unbound).
-            PlayerAction::DodgeSprint => bind(commands, keymap, Control::Sprint, action, plain),
-            PlayerAction::Button(ActionClass::Cast) => bind(commands, keymap, Control::Cast, action, plain),
-            PlayerAction::Walk => bind(commands, keymap, Control::Walk, action, plain),
-            PlayerAction::Button(_) => {}
-        }
-    }
+            PlayerAction::DodgeSprint => Control::Sprint,
+            PlayerAction::Button(ActionClass::Cast) => Control::Cast,
+            PlayerAction::Walk => Control::Walk,
+            PlayerAction::Button(_) | PlayerAction::Stick => return None,
+        };
+        Some(control.id())
+    });
     let ready = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::ReadyWeaponAction>::new())).id();
-    bind(commands, keymap, Control::ReadyWeapon, ready, plain);
+    bind(commands, keymap, Control::ReadyWeapon, ready, |_, _| {});
     let next = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::NextSpellAction>::new())).id();
-    bind(commands, keymap, Control::NextSpell, next, plain);
+    bind(commands, keymap, Control::NextSpell, next, |_, _| {});
     combat::spawn_lock(commands, keymap, body);
-    for (tag, action) in spawn_camera_actions(commands, body) {
-        match tag {
-            // Mouse counts are a per-frame delta already; a stick is a rate (times delta time).
-            CameraAction::Look => bind(commands, keymap, Control::Look, action, |b, e| {
-                if matches!(b, Binding::MouseMotion { .. }) {
-                    LookDevice::Mouse.insert_on(e);
-                } else {
-                    stick_axis(b, e);
-                    LookDevice::Stick.insert_on(e);
-                }
-            }),
-            CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
-                e.insert(SwizzleAxis::YXZ);
-            }),
-            CameraAction::ZoomHold => bind(commands, keymap, Control::ZoomHold, action, plain),
-            // The look stick's vertical axis; the sideways one goes to Y, which a single number drops.
-            CameraAction::ZoomStick => bind(commands, keymap, Control::Look, action, |b, e| {
-                e.insert(DeadZone::default());
-                if matches!(b, Binding::MouseMotion { .. }) {
-                    e.insert(Scale::splat(0.0));
-                } else if !sf_ui_bevy::is_vertical_axis(b) {
-                    e.insert(SwizzleAxis::YXZ);
-                }
-            }),
-            CameraAction::ToggleView => bind(commands, keymap, Control::ToggleView, action, plain),
-            CameraAction::SwapShoulder => {}
-        }
-    }
+    spawn_camera_controls(commands, keymap, body, |tag| {
+        let control = match tag {
+            // The look stick zooms too, while the zoom button is held.
+            CameraAction::Look | CameraAction::ZoomStick => Control::Look,
+            CameraAction::Zoom => Control::Zoom,
+            CameraAction::ZoomHold => Control::ZoomHold,
+            CameraAction::ToggleView => Control::ToggleView,
+            CameraAction::SwapShoulder => return None,
+        };
+        Some(control.id())
+    });
 }
 
 /// A keymap change (rebind, hold / toggle) respawns the body's actions with the new bindings.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn rebind(
-    mut commands: Commands,
-    keymap: Res<sf_ui_bevy::UiKeymap>,
-    mode: Res<PlayerMode>,
-    mut seen: Local<Option<u64>>,
-    actions: Query<&Actions<PlayerControls>>,
-) {
-    let version = keymap.0.version();
-    if seen.replace(version).is_none_or(|v| v == version) {
-        return;
-    }
-    let Some(body) = mode.body else { return };
-    let Ok(existing) = actions.get(body) else { return };
-    for action in existing {
-        commands.entity(action).despawn();
-    }
-    spawn_controls(&mut commands, &keymap.0, body);
+fn rebind(mut controls: Rebind, mode: Res<PlayerMode>) {
+    controls.on_change(mode.body, spawn_controls);
 }
 
 // --- mode ---------------------------------------------------------------------------------------

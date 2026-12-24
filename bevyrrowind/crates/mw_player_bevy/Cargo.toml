@@ -81,6 +81,8 @@ sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy = { workspace = true, features = ["controller"] }
+# The keymap onto the player's and the camera's actions.
+sf_player_bevy.workspace = true
 sf_records.workspace = true
 # The pass `screen_edges.rs` drives.
 sf_screen_edges_bevy.workspace = true

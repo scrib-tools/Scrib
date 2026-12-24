@@ -219,8 +219,11 @@ Found only in the game part, so every new game writes it again. Most useful firs
 
 1. **Player host:** spawning a playable character and tying body, input and camera together
    (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:535`; here `src/player.rs`).
-2. **Bindings:** the gameplay actions, their default keys and the keymap-to-action glue
-   (`bevyrrowind/crates/mw_controls_bevy/src/lib.rs:80`, `:309`; here `src/controls.rs`).
+2. **Bindings:** the glue is the engine's since 2026-12-24, and both games use it: `sf_ui_bevy::bind_action` (a keymap action's
+   inputs and its hold / toggle onto an action), `sf_player_bevy` (the player's and the camera's actions by the keymap action the
+   game names for each, all of them anew when the keymap changes). Each game still has its own list of gameplay actions and their
+   default keys (`bevyrrowind/crates/mw_controls_bevy/src/lib.rs` `Control`; here `src/controls.rs`, `controls.toml`). The keys of the
+   list and of saving do not follow a changed keymap here yet.
 3. **Level host:** `sf_level` to meshes, colliders and dynamic props (only its interaction points are shared, `sf_level_bevy`)
    (`bevyrrowind/crates/mw_exterior_bevy/src/level.rs:385`, the metre grid `:587`; here `collide`, `draw_level`).
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants

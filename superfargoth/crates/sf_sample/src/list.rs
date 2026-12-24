@@ -37,9 +37,7 @@ fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
     // Before the open screen's own keys, which would take the press.
     let context = commands.spawn((ScreenKeys, ContextPriority::<ScreenKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
     let action = commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id();
-    for binding in controls::inputs(&keys, controls::ITEMS) {
-        commands.spawn((BindingOf(action), binding));
-    }
+    controls::bind(&mut commands, &keys, controls::ITEMS, action);
 }
 
 fn toggle(mut commands: Commands, keys: Query<&ActionEvents, With<Action<OpenItems>>>, time: Res<Time<Virtual>>, mut screens: UiCommands) {

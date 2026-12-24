@@ -68,6 +68,9 @@ pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, 
 /// The shell's sets (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CameraSystems {
+    /// `PreUpdate`: [`LookInput`] onto the look bindings, before the input is read. A host that writes it in `PreUpdate`
+    /// does it before, so this frame's input is read with it.
+    Input,
     /// `RunFixedMainLoop`, before the fixed loop: the player's look into the sampler.
     Look,
     /// `PostUpdate`: the rig, collision and shake to the camera's transform.
@@ -94,7 +97,7 @@ impl<G: GroundProbe + Resource> Plugin for SfCameraPlugin<G> {
     fn build(&self, app: &mut App) {
         app.add_message::<CameraShake>()
             .init_resource::<LookInput>()
-            .add_systems(bevy_app::PreUpdate, input::apply_look_input.before(EnhancedInputSystems::Update))
+            .add_systems(bevy_app::PreUpdate, input::apply_look_input.in_set(CameraSystems::Input).before(EnhancedInputSystems::Update))
             .configure_sets(
                 RunFixedMainLoop,
                 CameraSystems::Look.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop).after(ActionSystems::Gather),
