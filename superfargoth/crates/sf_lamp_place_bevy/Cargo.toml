@@ -1,0 +1,36 @@
+[package]
+name = "sf_lamp_place_bevy"
+description = "Where the lamps of superfargoth hang (local-shadows.md 3.8): a few rays of the host's ground probe tell the lamp-shadow day gate how much sun and sky reaches what a lamp lights, so a lamp under a roof keeps its shadow by day"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE section 8b rule 6): what a place is and what the gate makes of it is `sf_sky::lamp_sight`,
+# the rays are any `sf_controller::GroundProbe`; this crate only asks them.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_light.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+glam.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
+sf_sky.workspace = true
+sf_sky_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy_camera.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_records.workspace = true
+sf_world.workspace = true
+
+[lints]
+workspace = true

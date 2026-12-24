@@ -356,6 +356,40 @@ mod tests {
         assert!((x - mover.at.x).abs() > 0.0 && (x - mover.at.x).abs() <= BLOCK_SLIDE_M + 1e-4, "it slides within its track: {x}");
     }
 
+    /// SH-55 is reachable (BG-120): over the level's own geometry the noon sun reaches what one lamp of `lamp-porch` lights
+    /// and nothing of what the other does, and its scene switches the gate live.
+    #[test]
+    fn the_porch_lamp_hangs_in_the_shade_and_its_twin_in_the_sun() {
+        use sf_controller::{StaticShape, StaticWorld, SurfaceNames};
+        let level = super::super::find("lamp-porch").expect("lamp-porch parses").1;
+        assert!(level.cameras.iter().any(|c| c.name == "both"), "camera both");
+        let mut world = StaticWorld::new(WorldPos::from_f64(bevy::math::DVec3::ZERO));
+        for object in &level.objects {
+            let mesh = super::super::collision(object, &object.mesh(), &mut SurfaceNames::default());
+            let shape = StaticShape::new(&mesh).expect("a solid object");
+            world.insert(&std::sync::Arc::new(shape), sf_coords::WorldTransform::from_pos(WorldPos::from_f64(object.at.as_dvec3())));
+        }
+        world.rebuild();
+        let sky = sf_sky_bevy::sf_sky::SkySettings::default();
+        let noon = sky.evaluate(&sf_sky_bevy::sf_sky::SkyClock::at(172.0, 12.0, &sky.calendar), &sf_sky_bevy::sf_sky::Weather::default());
+        let settings = sf_lamp_place_bevy::LampPlaceSettings::default();
+        let rig = level.lights.as_ref().expect("two lamps");
+        let mut sun = Vec::new();
+        for at in rig.positions(0.0) {
+            let place = sf_lamp_place_bevy::place_of(&world, WorldPos::from_f64(at.as_dvec3()), 4.0 * rig.radius, Some(noon.sun.direction), &settings);
+            sun.push((at.x > 0.0, place.expect("ground under it").day.beam));
+        }
+        sun.sort_unstable();
+        assert_eq!(sun, [(false, true), (true, false)], "(under the roof, in the sun)");
+
+        let registry = mw_base::GAME.text("scenes.ron");
+        let start = registry.find("name: \"level-lamp-porch\"").expect("scene level-lamp-porch");
+        let entry = &registry[start..start + 1200];
+        for needle in ["level: \"lamp-porch\"", "camera: \"both\"", "hour: 12.0", "set: \"shadow.lamp.day_gate.by_sight\"", "SH-55"] {
+            assert!(entry.contains(needle), "level-lamp-porch lacks {needle}");
+        }
+    }
+
     /// SH-38 is reachable (F4): the cage corner (a wall, a bar lattice, a second placed light, its
     /// camera), the scene that opens it at night with the screen-tier A/B, and that tunable
     /// reaching the lamp atlas live.

@@ -1313,6 +1313,17 @@
             ab: (set: "shadow.lamp.day_gate.by_sight", a: (value: "true", label: "lamps by what the eye sees"), b: (value: "false", label: "old rule")),
         ),
         (
+            name: "level-lamp-porch",
+            level: "lamp-porch",
+            camera: "both",
+            hour: 12.0,
+            description: "BG-120: two equal lamps at clear noon over the same table, post and crate, one under a roof on four posts (right), one in the sun (left); Tab switches live which lamps are worth a shadow map by day",
+            look_for: "under the roof the lamp's own shadows of table, post and crate stay with the new rule (A); in the sun nothing visible goes with it",
+            flags: ["--weather", "clear"],
+            checks: ["SH-55"],
+            ab: (set: "shadow.lamp.day_gate.by_sight", a: (value: "true", label: "lamps by what the eye sees"), b: (value: "false", label: "old rule")),
+        ),
+        (
             name: "level-shadow-lab-lantern-v2",
             level: "shadow-lab",
             camera: "lantern",

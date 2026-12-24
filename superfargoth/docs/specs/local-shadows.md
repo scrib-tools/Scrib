@@ -203,7 +203,15 @@ every lamp for a white one and left the sky's light out, so strong warm lamps pa
 - a lamp ranks by how far its shadows are seen (`seen_to`: where the share falls to the gate's lower bound), not by its range. In the dark
   that is the range, so night and rooms without a sky pick as before.
 
-Not in it: a lamp under a roof is still compared with the open sun, so it can lose a shadow one would see there; the real distance from a lamp to the ground.
+**Where the lamp hangs** (`sf_lamp_place_bevy`, 2026-12-25): under a roof the open sun says nothing. While the switch is on, the gate lists its
+candidates (`LampsAskingPlace`) and `LampPlacePlugin<G>` writes `ShadowPlace` on them, with rays of the host's ground probe: the nearest surface
+(the gate looks no nearer than that), then sun and sky (1 and 5 rays) from the ground under the lamp and four spots around it that the lamp reaches. The
+darkest spot counts, since the shadow shows best there. Looked at again every 2 s, at most two lamps a frame (`shadow.lamp.day_gate.place.*`), so the
+sun's way, a carried lamp and a house that streams in need no events. A lamp not looked at yet counts as in the open. Off, no ray is cast.
+Why not the shelter map of the weather: it lives on the graphics card and is drawn only while the weather wants it; the budget decides on the CPU.
+
+Not in it: light that bounces into a porch; a lantern whose own collision shell surrounds the lamp counts as a surface next to it, so only the
+distance rule falls back to 2 m there.
 Smaller design, decided by the agents, owner to confirm.
 
 ## 4. Deleted (L4)

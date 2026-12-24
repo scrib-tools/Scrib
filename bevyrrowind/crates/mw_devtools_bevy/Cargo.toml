@@ -106,6 +106,7 @@ sf_audio.workspace = true
 sf_effects.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
+sf_lamp_place_bevy.workspace = true
 sf_lod_bevy.workspace = true
 sf_physics_bevy = { workspace = true }
 sf_records.workspace = true
