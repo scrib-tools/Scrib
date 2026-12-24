@@ -15,6 +15,8 @@ use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
 use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{Alphabet, DialogueAction, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
+use sf_ui::progress::WorkFailure;
+use sf_ui::setup_parts::{PartNow, PartState, Stock};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
@@ -29,7 +31,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, StartAct, StartLabels, StartPage, StartPageModel, StartRun,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -44,6 +46,7 @@ pub const LONG_BUTTON: &str = "Something rather longer";
 const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
+  define(kind: "ui.screen", id: "start", value: (layer: Menu, pause: WhileOpen, implementation: Template("start"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -239,6 +242,9 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "setup ready", open: setup_ready },
     SizeCase { name: "setup working", open: setup_working },
     SizeCase { name: "setup failed", open: setup_failed },
+    SizeCase { name: "start home", open: |w, long| start(w, long, false, &[]) },
+    SizeCase { name: "start running", open: |w, long| start(w, long, true, &[]) },
+    SizeCase { name: "start details", open: |w, long| start(w, long, false, &[StartAct::Details]) },
 ];
 /// The small windows, and what stands over the play.
 pub const SMALL: &[SizeCase] = &[
@@ -551,6 +557,47 @@ fn setup(w: &mut World, long: bool, page: SetupPage) -> Entity {
     let mut screen = SetupScreen::default();
     screen.model.page = page;
     open(w, "setup", screen)
+}
+
+/// The start page with a part in every state, `pressed` one after the other.
+fn start(w: &mut World, long: bool, run: bool, pressed: &[StartAct]) -> Entity {
+    if long {
+        let mut labels = w.resource_mut::<StartLabels>();
+        let l = &mut *labels;
+        for word in [&mut l.play, &mut l.prepare, &mut l.cancel, &mut l.details, &mut l.back, &mut l.again, &mut l.retry, &mut l.leave, &mut l.take_back, &mut l.missing, &mut l.failed] {
+            *word = LONG_BUTTON.into();
+        }
+        l.quit = LONG_WORD.into();
+    }
+    let states = if run {
+        [PartState::Ready, PartState::Running, PartState::Running, PartState::Waiting, PartState::Waiting]
+    } else {
+        [PartState::Ready, PartState::ToCheck, PartState::Missing, PartState::Failed, PartState::Left]
+    };
+    let part = |(i, state): (usize, PartState)| PartNow {
+        step: "nets".into(),
+        id: format!("part {i}"),
+        label: name(long, i, ["Knots", "Floats", "Lamps", "Ropes", "Tar"][i]),
+        without: name(long, i + 1, "the lamps on the quay"),
+        can_wait: i > 1,
+        state,
+        seconds: (state != PartState::Missing).then_some(4000.0 * f64::from(u8::try_from(i).unwrap_or(0))),
+        stock: (state != PartState::Missing).then_some(Stock { count: 12, bytes: 700_000_000 * (i as u64 + 1) }),
+        failures: (0..2).map(|n| WorkFailure { step: "ropes".into(), line: name(long, n + 1, ["the rope broke", "the knife is lost"][n]) }).collect(),
+    };
+    let model = StartPageModel {
+        title: name(long, 0, "Harbour"),
+        version: "0.4.2".into(),
+        play: !run,
+        run: run.then_some(StartRun { fraction: 0.4, minutes: Some(12), ..StartRun::default() }),
+        parts: states.into_iter().enumerate().map(part).collect(),
+        ..StartPageModel::default()
+    };
+    let mut page = StartPage::new(model);
+    for act in pressed {
+        page.activate(act);
+    }
+    open(w, "start", page)
 }
 
 /// A folder's path, deep and of long words when `long`.

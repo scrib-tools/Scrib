@@ -42,6 +42,8 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
   product it owns, whether the game starts without it and what is missing then. A part that ended before a stop reads ready at the next start as long as the content is the same
   (`SetupVerbs::made_from`); other content makes every part read "to check". A failure stays on its part until that part runs again. `setup_steps.ron` names no parts yet and
   the bake tells no chains (`Progress::begin_work`), so the game's step is one part.
+- **The start page** (2026-12-24, framework only, `sf_ui_screens` `start_page.rs`; no game opens it): Play has the focus while the game can start as it is, else Prepare. With both possible (a mod
+  was switched, a part that can wait is missing) both are there. Details lists the parts with their buttons; none of them while work runs. A failed part shows each cause once, three at most.
 - **An own small app**, run before the game's: the game's app is built from the finished data (index, terrain, records), and one process can
   hold only one window event loop. So when all is ready the program **starts itself again** with the same arguments and
   ends; the menu opens. Not the seamless change the owner asked for first; they allowed this if it proves too large.

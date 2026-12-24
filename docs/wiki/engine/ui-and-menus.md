@@ -342,7 +342,11 @@ game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), w
 with the resource `SetupDriver` answers it and sends `SetupEvent::{Finished, Quit}`. The page scrolls as one, its buttons stay; a dropped folder comes by `FileDragAndDrop`.
 A folder the host was given comes before the player's own, that before the usual places; work that failed or was stopped stays open whatever its check says, unless the player started with the failure and the content is the same (`SetupVerbs::made_from`); `SetupPlan::again` does
 finished work over; no step records is a failure (`SetupPlan::faults`).
-**Parts of a step's work** (`sf_ui/src/setup_parts.rs`, no screen shows them yet): `Work(parts: [...])` names each part's `work` (a stage, or work the verb tells with
+**Parts of a step's work** (`sf_ui/src/setup_parts.rs`): `Work(parts: [...])` names each part's `work` (a stage, or work the verb tells with
 `Progress::begin_work` / `end_work`, which may run side by side) and `steps` (the kinds of product it owns), `can_wait` and `without`. `SetupRun::parts` gives each its state,
 clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::failed(step, line)` goes to the part that owns the kind). The last time and the failures are kept in
 `SetupChoices::parts`. A step without parts is listed as one.
+**The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`; no game opens it yet): `StartPage` is a view over `StartPageModel`
+(title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
+else Cancel), Details a row per part. All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's id, so one more button is a line there, its text and its intent.
+The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.

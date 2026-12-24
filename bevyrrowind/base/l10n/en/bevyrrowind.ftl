@@ -1047,6 +1047,38 @@ setup-stop = Stop
 setup-try-again = Try again
 setup-quit = Quit
 
+# The start page (sf_ui_screens start_page.rs): its buttons, its status line, how a part stands.
+start-play = Play
+start-prepare = Prepare
+start-cancel = Cancel
+start-details = Details
+start-quit = Quit
+start-back = Back
+start-again = Prepare again
+start-retry = Try again
+start-leave = Leave for later
+start-take-back = Take back
+start-ready = Ready
+start-looking = Checking what is there
+start-first = Has to be prepared once before the first game
+start-some-missing = Not prepared yet: { $parts }
+start-failed-one = Failed: { $part }
+start-failed-many = { $n } parts failed
+start-changed = The game's files or mods have changed
+start-later = Left for later: { $parts }
+start-percent = { $n } %
+start-missing = Not prepared
+start-to-check = To check
+start-waiting = Waiting
+start-running = Running
+start-done = Ready
+start-left = Left for later
+start-failed = Failed
+start-without = Missing in the game: { $what }
+start-more-failures = { $n } more
+start-megabytes = { $n } MB
+start-gigabytes = { $n } GB
+
 # Its steps (records/setup_steps.ron) and where the game was looked for (mw_boot_bevy first_start.rs).
 setup-morrowind = Morrowind
 setup-morrowind-note = This game runs on your own copy of Morrowind. Give the folder it is installed in.

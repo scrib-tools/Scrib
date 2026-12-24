@@ -95,6 +95,9 @@ pub mod map_screen;
 mod setup_labels;
 mod setup_run;
 pub mod setup_screen;
+mod start_labels;
+pub mod start_page;
+mod start_page_view;
 pub mod sheet_screen;
 pub mod slide;
 pub mod stealth_eye;
@@ -179,6 +182,9 @@ pub use setup_run::{SetupDriver, SetupEvent, SetupPlugin, SetupRules};
 pub use setup_screen::{
     SetupAct, SetupFolder, SetupFolderPage, SetupIntent, SetupPage, SetupPart, SetupScreen, SetupScreenEvent, SetupScreenModel, SetupScreenParts,
 };
+pub use start_labels::StartLabels;
+pub use start_page::{PartId, StartAct, StartIntent, StartPage, StartPageEvent, StartPageModel, StartRun, StartView};
+pub use start_page_view::StartPageParts;
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -244,6 +250,7 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<InventoryGridStyle>()
             .init_resource::<ServiceLabels>()
             .init_resource::<SetupLabels>()
+            .init_resource::<StartLabels>()
             .init_resource::<sf_ui_bevy::HudLayout>()
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
@@ -263,6 +270,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
             .add_message::<SetupScreenEvent>()
+            .add_message::<StartPageEvent>()
             .add_message::<sf_ui_bevy::FileDragAndDrop>()
             .add_message::<SheetRowChosen>()
             .add_observer(class_bare_parts)
@@ -300,6 +308,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(compose_screen::on_compose_press)
             .add_observer(setup_screen::on_setup_part)
             .add_observer(setup_screen::on_setup_press)
+            .add_observer(start_page_view::on_start_act)
+            .add_observer(start_page_view::on_start_press)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(main_menu::on_main_menu_point)
             .add_observer(options::on_options_part)
@@ -391,6 +401,7 @@ impl Plugin for SfScreensPlugin {
                         loading::spawn_loading.in_set(New::Loading),
                         hud_edit::spawn_hud_edit.in_set(New::HudEdit),
                         setup_screen::spawn_setup_screen.in_set(New::Setup),
+                        start_page_view::spawn_start_page.in_set(New::Start),
                     ),
                 )
                     .in_set(ScreenSystems::Spawn),
@@ -425,6 +436,7 @@ impl Plugin for SfScreensPlugin {
                         options::options_input.in_set(Told::Options),
                         hud_edit::hud_edit_input.in_set(Told::HudEdit),
                         setup_screen::setup_screen_input.in_set(Told::Setup),
+                        start_page_view::start_page_input.in_set(Told::Start),
                         stick_scroll::scroll_by_stick.run_if(on_message::<sf_ui_bevy::UiScrollEvent>),
                     ),
                 )
@@ -471,6 +483,7 @@ impl Plugin for SfScreensPlugin {
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),
                         setup_screen::sync_setup_screen.in_set(Moved::Setup),
+                        start_page_view::sync_start_page.in_set(Moved::Start),
                     ),
                     main_menu::sync_main_menu.in_set(Moved::MainMenu),
                     main_menu::main_menu_entry_art.run_if(main_menu::art_moved),

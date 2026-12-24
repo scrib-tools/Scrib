@@ -98,6 +98,7 @@ screens! {
     Options: crate::OptionsScreen [crate::options::OptionsParts], moved crate::options::store_moves;
     Loading: crate::LoadingScreen [crate::loading::LoadingParts], moved laid_out::<crate::LoadingScreen>.or_else(crate::loading::picture_or_sweep);
     Setup: crate::SetupScreen [crate::SetupScreenParts], moved resource_changed::<crate::SetupLabels>;
+    Start: crate::StartPage [crate::StartPageParts], moved resource_changed::<crate::StartLabels>.or_else(resource_changed::<crate::SetupLabels>);
 }
 
 /// The messages the screens' input systems read. A closed screen's readers must see them too, or it would answer, once
