@@ -86,7 +86,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play), a full-screen column: Resume, Save, Load, Options, Main menu, Quit; aside,
   smaller (`PauseMenuModel::aside`): Level up while one is ready, and the windows the device in hand has no key for (`WINDOWS`, `follow_device`). "I am stuck" and the
-  HUD's edit mode are actions of the options (`base/records/play_options.ron`, `host_actions`).
+  HUD's edit mode are actions of the options (`base/ui/options.ron`, `host_actions`).
   Main menu and Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too (not `journal_page`, the journal in the hands)
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.

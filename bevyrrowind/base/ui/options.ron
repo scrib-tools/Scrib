@@ -85,6 +85,17 @@
     label: "set-autosave-exit", description: "set-autosave-exit-desc", page: "gameplay", group: "saves",
     kind: Bool(default: true),
   )),
+  // Actions of play (`mw_exterior_bevy` `pause_menu.rs`, `host_actions`).
+  define(kind: "ui.setting", id: "ui.hud.arrange", value: (
+    label: "set-hud-arrange", description: "set-hud-arrange-desc", page: "interface", group: "hud",
+    kind: Action,
+    visible_if: [(phase: "in_game")],
+  )),
+  define(kind: "ui.setting", id: "player.stuck", value: (
+    label: "set-stuck", description: "set-stuck-desc", page: "gameplay", group: "help",
+    kind: Action,
+    visible_if: [(phase: "in_game")],
+  )),
   // An action: it holds no value, and Rust does what its id stands for (`mw_exterior_bevy` `prepare_again.rs`).
   define(kind: "ui.setting", id: "setup.again", value: (
     label: "set-prepare-again", description: "set-prepare-again-desc", page: "gameplay", group: "setup",

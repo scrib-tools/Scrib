@@ -105,7 +105,8 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
                 .after(ScreenSystems::Input),
             pause_time.after(ScreenSystems::Input),
             follow_device
-                .run_if(any_with_component::<PauseMenuScreen>.and(resource_exists_and_changed::<InputMode>.or(resource_exists_and_changed::<UiKeymap>)))
+                .run_if(any_with_component::<PauseMenuScreen>)
+                .run_if(keys_changed)
                 .before(ScreenSystems::Spawn),
         ),
     );
@@ -170,6 +171,10 @@ fn model(front_end: bool, level_up: bool, keys: Option<(&UiKeymap, Device)>) -> 
     let windows = WINDOWS.into_iter().filter(|(_, control)| !control.is_some_and(bound)).map(|(choice, _)| choice);
     model.aside = level_up.then_some(PauseChoice::LevelUp).into_iter().chain(windows).map(sf_ui_screens::PauseEntry::new).collect();
     model
+}
+
+fn keys_changed(keymap: Option<Res<UiKeymap>>, device: Option<Res<InputMode>>) -> bool {
+    keymap.zip(device).is_some_and(|(k, d)| k.is_changed() || d.is_changed())
 }
 
 /// The other device taken up while the menu is open: it lists that one's windows.
@@ -302,7 +307,7 @@ fn host_pause_menu(
     }
 }
 
-/// The options' actions of play (`base/records/play_options.ron`): the HUD's edit mode opens on top; the way out for a stuck
+/// The options' actions of play (`base/ui/options.ron`): the HUD's edit mode opens on top; the way out for a stuck
 /// player closes the menus and puts the body on free ground (`mw_player_bevy::unstuck`), or says why not now.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn host_actions(
@@ -977,6 +982,16 @@ pub(crate) mod tests {
         assert!(app.should_exit().is_none());
     }
 
+    /// The game's own option rows are there, as in the game.
+    fn app_with_rows() -> App {
+        let mut app = app_with(|app| {
+            app.add_plugins((sf_tunables_bevy::TunablesPlugin, mw_rpg_bevy::player_options::PlayerOptionsPlugin));
+        });
+        app.cleanup();
+        app.update();
+        app
+    }
+
     /// The open options screen's focus is put on `key`'s row by keys alone, and confirmed.
     pub(crate) fn activate_row(app: &mut App, key: &str) {
         activate_row_by(app, key, &|app, action| {
@@ -1015,7 +1030,7 @@ pub(crate) mod tests {
     fn a_stuck_player_reaches_the_way_out_and_a_dead_one_does_not() {
         use mw_player_bevy::unstuck::FreePlayer;
         use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
-        let mut app = app();
+        let mut app = app_with_rows();
         let asked = |app: &mut App| app.world_mut().resource_mut::<Messages<FreePlayer>>().drain().count();
         let ask = |app: &mut App| {
             tap(app, KeyCode::Escape);

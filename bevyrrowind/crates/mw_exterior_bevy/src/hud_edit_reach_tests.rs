@@ -21,6 +21,7 @@ const MARKS: &str = "hud.marks";
 fn game(dir: &std::path::Path) -> App {
     let mut app = app_with(|app| {
         app.init_resource::<Focus>();
+        app.add_plugins((sf_tunables_bevy::TunablesPlugin, mw_rpg_bevy::player_options::PlayerOptionsPlugin));
         mw_player_bevy::hud::add(app);
         let body = app.world_mut().spawn_empty().id();
         app.world_mut().resource_mut::<PlayerMode>().body = Some(body);
@@ -32,6 +33,7 @@ fn game(dir: &std::path::Path) -> App {
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         app.world_mut().get_resource_or_init::<HudLayout>().set_records(&db);
     });
+    app.cleanup();
     app.insert_resource(UiProfile { profile: Profile::new("anna", []), dir: Some(dir.to_owned()), dirty: false, last_error: None });
     app.insert_resource(HudMarks([("level".to_owned(), "Ready".to_owned())].into()));
     frames(&mut app, 4);
