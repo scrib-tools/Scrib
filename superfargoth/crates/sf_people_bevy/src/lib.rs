@@ -3,6 +3,9 @@
 //! for a player's body. `npc_hold`: a person picks up, puts down, uses and gives a thing, from where its own arm reaches.
 //! `lead_in`: a piece drawn out before a seat is used. `footing`: where a body stands free beside a slot.
 //! `slot_use`: a person walks to a seat or a bed, gets in, stays and gets out.
+//! `activity`: a person performs an activity record (sits down, takes a cup, drinks, puts it back). `doing`: a schedule's window
+//! picks activities by what a place offers. `standing`: clips on a body that stands at a spot. `body_lost`: what ends when
+//! something else takes the body.
 //! `errand`: fetch a thing, carry it, put it down or hand it over. `stand_in`: a move that has no clip yet. `names`: what a body's animation graph has to offer.
 //!
 //! A game marks who the AI moves ([`Person`]) and whom a script moves ([`Scripted`]); records, clips and dialogue stay its own.
@@ -10,6 +13,9 @@
 use bevy_ecs::prelude::*;
 use sf_physics_bevy::sf_physics::HolderLimits;
 
+pub mod activity;
+pub mod body_lost;
+pub mod doing;
 pub mod errand;
 pub mod footing;
 pub mod held_host;
@@ -19,6 +25,7 @@ pub mod npc_hold;
 pub mod performer;
 pub mod slot_use;
 pub mod stand_in;
+pub mod standing;
 
 /// Somebody the AI moves: the host draws what the hands do and goes on with the next use when one is stopped. The game's
 /// walker component brings it and takes it away with itself.

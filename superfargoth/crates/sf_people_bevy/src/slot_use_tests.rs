@@ -35,7 +35,7 @@ impl CompileSource for OneClip {
 }
 
 /// A body whose one full-body clip is the sitting loop of the chair below.
-fn animator() -> Animator {
+pub(crate) fn animator() -> Animator {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();

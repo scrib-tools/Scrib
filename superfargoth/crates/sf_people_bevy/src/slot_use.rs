@@ -1597,4 +1597,4 @@ pub fn release_on_remove(
 
 #[cfg(test)]
 #[path = "slot_use_tests.rs"]
-mod tests;
+pub(crate) mod tests;

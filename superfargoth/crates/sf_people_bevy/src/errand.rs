@@ -139,6 +139,8 @@ pub struct WalkerErrand {
     spot_here: bool,
     /// The fight's interrupt sent for this pre-emption.
     interrupted: bool,
+    /// How fast its body walked before this errand slowed it: what one without a [`Routine::walk_speed`] goes back to.
+    walk_mps: Option<f32>,
 }
 
 impl WalkerErrand {
@@ -208,6 +210,7 @@ pub fn start_errands(
             released: false,
             spot_here: false,
             interrupted: false,
+            walk_mps: None,
         });
     }
 }
@@ -544,7 +547,8 @@ pub fn drive_errands<W: Routine, F: Fights>(
             e.spot = Some(world.choose_spot(nav, space, key, anchor, &filter, s.spot_radius_m, e.prop));
             e.spot_here = here;
         }
-        let walk_speed = walker.as_deref().and_then(Routine::walk_speed).unwrap_or_else(|| nav.as_deref().map_or(1.0, |n| n.follower.speed));
+        let own_mps = *e.walk_mps.get_or_insert_with(|| nav.as_deref().map_or(1.0, |n| n.follower.speed));
+        let walk_speed = walker.as_deref().and_then(Routine::walk_speed).unwrap_or(own_mps);
         let carry_speed = walk_speed * held.map_or(1.0, |h| h.gates.speed_mul);
         let mut owns = !paused;
         match goal {
@@ -614,4 +618,4 @@ pub fn drive_errands<W: Routine, F: Fights>(
 
 #[cfg(test)]
 #[path = "errand_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1,4 +1,4 @@
-//! Activities on the walker host ([`crate::activity`], activity model 2), headless on the lead-in harness (a flat navmesh room, the claim
+//! Activities on the walker host ([`sf_people_bevy::activity`], activity model 2), headless on the lead-in harness (a flat navmesh room, the claim
 //! table, two chairs, physics, the held host, the base mod's object uses) with the base mod's activities and, per test, a
 //! record of its own. Nothing is driven by hand: a `Custom` directive goes on the stack and the game's schedule runs.
 //! - Role filling: the slot nearest the actor that has the prop near it, one activity per slot and prop, no start without.
@@ -55,7 +55,7 @@ use super::held_real_tests::{SKELETON, baked_humanoid, spawn_item, spawn_table};
 use super::lead_in_tests::{PULL, PUSH, asset as biped_asset, chair_at, setup};
 use super::search_tests::{planar, raise};
 use super::slot_use_tests::HZ;
-use crate::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
+use sf_people_bevy::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
 use crate::directive_drive::DirectiveDrive;
 use sf_people_bevy::held_host::HeldHost;
 use sf_people_bevy::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};

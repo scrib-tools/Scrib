@@ -127,7 +127,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
   08-20, commoners 07-21, then home to an owned bed (a shopkeeper has an evening there, 20-22, before it lies down);
   publicans, guards and quest NPCs stay vanilla. Those hours are `Do` windows (LF-3): the NPC does one thing after another that
-  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`mw_walkers_bevy/src/doing.rs`
+  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`sf_people_bevy/src/doing.rs`
   chooses, `activity.rs` performs; a stay counts from when the body is in place, `ActivityInPlace`). Places and offers are `places.ron`: `mw.ai.place_rule` gives an interior its kind by who is
   placed in it, its furniture and its town, and a street around posts (`mw_ai/src/places.rs`, loaded by
   `mw_exterior_bevy/src/ai_places.rs`); log lines start with `life:`. Nothing refills an emptied cup, so drinks run out.

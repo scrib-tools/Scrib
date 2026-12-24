@@ -48,9 +48,10 @@ use sf_world_bevy::coords::WorldPosOf;
 use crate::ambient::{AmbientShelters, roof_query};
 use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, host_hidden_magnitudes, notices, seen_player, sight_window};
 use crate::in_view::AiViewer;
+use sf_people_bevy::body_lost::BodyLost;
 use sf_people_bevy::performer::{HostSystems, Part, WalkerBody};
+use sf_people_bevy::standing::{self, How};
 use crate::physics::Dead;
-use crate::standing::{self, How};
 use crate::walkers::{ActorSpace, Ground, Walker};
 
 pub const MANNERISMS: Def<bool> = def!(bool "mw.rules.ai.mannerisms" = true)
@@ -424,6 +425,11 @@ pub(crate) fn hold(mut bodies: Query<(&MannerismRun, &mut MoveIntent, Option<&mu
             avoider.travel = Vec3::ZERO;
         }
     }
+}
+
+/// A fight, a death or a knockdown has the body: no gesture goes on.
+pub(crate) fn body_lost(lost: On<BodyLost>, mut commands: Commands) {
+    commands.entity(lost.entity).try_remove::<MannerismRun>();
 }
 
 /// A gesture that is over, cut or lost with its body leaves its clip and its channels; a clip somebody else began in the

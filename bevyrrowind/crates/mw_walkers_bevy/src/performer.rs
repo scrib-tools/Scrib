@@ -8,7 +8,7 @@
 //!   (a level path: while nothing aborts).
 //! - **On the tick** the asks follow the schedule: reaction, the hands ([`ask_hands`]), greeting, directive, then the hosts in
 //!   the order of [`HostSystems`]: activity, slot use, lamp round, errand, everyday gestures, then the wander.
-//! - **A lost body** (a fight's promotion, physics) ends its parts in [`crate::body_lost`]; a removed slot use releases its
+//! - **A lost body** (a fight's promotion, physics) ends its parts in [`sf_people_bevy::body_lost`]; a removed slot use releases its
 //!   channels with its claim.
 
 use bevy_app::prelude::*;
@@ -112,7 +112,7 @@ pub(crate) fn add(app: &mut App) {
 type AtObject = (
     Option<&'static WalkerSlotUse>,
     Option<&'static Holder>,
-    (Has<crate::activity::WalkerActivity>, Has<sf_people_bevy::errand::WalkerErrand>),
+    (Has<sf_people_bevy::activity::WalkerActivity>, Has<sf_people_bevy::errand::WalkerErrand>),
     (Has<ActiveUse>, Has<UseAlign>, Has<PendingHold>, Has<PendingHeldUse>),
 );
 

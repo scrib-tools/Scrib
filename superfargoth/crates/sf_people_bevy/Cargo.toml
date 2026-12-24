@@ -36,13 +36,15 @@ sf_records.workspace = true
 sf_script.workspace = true
 sf_tunables_bevy.workspace = true
 sf_world.workspace = true
+# `activity`: the quantities of things are saved with their placements in the world overlay.
+sf_world_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The `Do` windows of the activity test read a calendar.
+sf_calendar.workspace = true
 # A made-up body for the seat test: its compiled graph names products.
 sf_bake.workspace = true
-# Which worldspace is active: the physics of the errand tests asks.
-sf_world_bevy.workspace = true
 
 [lints]
 workspace = true

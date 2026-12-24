@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use mw_ai::lab::LabDay;
-use mw_walkers_bevy::activity::{Filled, LifeProps, WalkerActivity};
+use sf_people_bevy::activity::{Filled, LifeProps, WalkerActivity};
 use mw_walkers_bevy::walkers::Walker;
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::Homes;

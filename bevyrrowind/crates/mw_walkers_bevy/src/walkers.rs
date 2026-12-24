@@ -459,14 +459,8 @@ pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 pub fn add_held(app: &mut App) {
     use sf_physics_bevy::PhysicsSystems;
     sf_people_bevy::npc_hold::add(app);
-    app.add_systems(
-        Update,
-        crate::body_lost::empty_hands
-            .after(sf_people_bevy::npc_hold::give)
-            .before(PhysicsSystems::Carry)
-            .run_if(any_with_component::<crate::body_lost::EmptyHands>),
-    )
-    .add_systems(FixedUpdate, crate::performer::turn_at_once.after(ControllerSystems::Drive).before(ControllerSystems::Step));
+    sf_people_bevy::body_lost::add_empty_hands(app);
+    app.add_systems(FixedUpdate, crate::performer::turn_at_once.after(ControllerSystems::Drive).before(ControllerSystems::Step));
 }
 
 /// The limits of a walker's carrier (the pack's default Strength until NPC attributes reach physics).
@@ -485,51 +479,22 @@ pub fn add_errands(app: &mut App) {
 
 /// Slot uses (`AI14d`, `sf_people_bevy::slot_use`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the
 /// interaction shell's claim table), after the directives serve and before the wander, which it pauses while it owns the
-/// actor; and their end when the body leaves the walker's hands (`body_lost.rs`).
+/// actor; and their end when the body leaves the walker's hands (`sf_people_bevy::body_lost`).
 pub fn add_slot_uses(app: &mut App) {
     crate::performer::add(app);
-    sf_people_bevy::slot_use::add::<Walker, crate::activity::WalkerActivity>(app);
-    app.add_message::<crate::activity::ActivityOver>()
-        .add_message::<crate::activity::ActivityInPlace>()
-        .add_observer(crate::body_lost::on_mover_gone)
-        .add_observer(crate::body_lost::on_loan_over)
-        .add_observer(crate::body_lost::on_held);
+    sf_people_bevy::slot_use::add::<Walker, sf_people_bevy::activity::WalkerActivity>(app);
+    sf_people_bevy::body_lost::add::<Walker>(app);
+    app.add_observer(crate::mannerism::body_lost);
 }
 
-/// Activities (`activity.rs`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
+/// Activities (`sf_people_bevy::activity`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
 /// directs), the other directive hosts and the wander (which it pauses).
 fn add_activities(app: &mut App) {
     crate::performer::add(app);
-    app.init_resource::<crate::activity::FramesDone>()
-        .init_resource::<crate::activity::ActivityBodiesRead>()
-        .init_resource::<crate::activity::LifeProps>()
-        .init_resource::<crate::doing::LifePlaces>()
-        .add_message::<sf_people_bevy::npc_hold::HoldProp>()
-        .add_message::<sf_people_bevy::npc_hold::UseHeld>()
-        .add_message::<sf_people_bevy::npc_hold::LetGo>()
-        .add_message::<sf_interaction_bevy::InterruptUse>()
-        .add_message::<crate::activity::ActivityOver>()
-        .add_message::<crate::activity::ActivityInPlace>()
-        .add_observer(crate::standing::stop_on_remove)
-        .add_systems(Last, crate::activity::count_frames)
-        .add_systems(
-            FixedUpdate,
-            (crate::activity::drive_activities, crate::standing::play_spot_clips.run_if(any_with_component::<crate::activity::WalkerActivity>))
-                .chain()
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(HostSystems::Activity),
-        )
-        .add_systems(
-            FixedUpdate,
-            // LF-3: what a `Do` window's actors are at, before the directives serve it.
-            crate::doing::decide
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .run_if(resource_exists::<sf_sky_bevy::GameClock>)
-                .after(sf_ai_bevy::AiScheduleSystems::Edges)
-                .before(crate::directive_drive::drive_directives),
-        );
+    sf_people_bevy::activity::add::<Walker, crate::directive_drive::PackageEnds>(app);
+    // LF-3: what a `Do` window's actors are at, before the directives serve it.
+    sf_people_bevy::doing::add::<crate::doing::RecordFacts>(app);
+    app.configure_sets(FixedUpdate, sf_people_bevy::doing::DecideSystems.before(crate::directive_drive::drive_directives));
 }
 
 /// Mover and walker setup for a dressed character's base record.
@@ -1151,14 +1116,14 @@ fn drive(
 #[allow(clippy::type_complexity)]
 fn apply_held_intent(
     mut walkers: Query<
-        (&Walker, &mut MoveIntent, Option<&sf_people_bevy::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, &WalkerBody),
+        (&Walker, &mut MoveIntent, Option<&sf_people_bevy::slot_use::WalkerSlotUse>, Option<&sf_people_bevy::activity::WalkerActivity>, &WalkerBody),
         (Without<Dormant>, Without<Held>),
     >,
 ) {
     for (walker, mut intent, slot, activity, body) in &mut walkers {
         // A slot use walking round its furniture ([`sf_people_bevy::slot_use`]) and an activity's turn before a use
-        // ([`crate::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
-        let own = slot.and_then(sf_people_bevy::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
+        // ([`sf_people_bevy::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
+        let own = slot.and_then(sf_people_bevy::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(sf_people_bevy::activity::WalkerActivity::intent));
         let own = own.filter(|_| !body.aborted());
         if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;

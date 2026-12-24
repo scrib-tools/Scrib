@@ -1,4 +1,4 @@
-//! Where an activity has its body stand, and the walk there ([`crate::activity`], "Jobs"): real Balmora's baked navmesh, and
+//! Where an activity has its body stand, and the walk there ([`sf_people_bevy::activity`], "Jobs"): real Balmora's baked navmesh, and
 //! made-up floors.
 
 use sf_nav::{

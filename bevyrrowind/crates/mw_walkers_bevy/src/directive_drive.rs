@@ -56,7 +56,7 @@
 //!   the retry time.
 //! - **A free-time `Use`** (the lamp round, `AI27e`): its own host ([`crate::lamp_round`]) walks,
 //!   relights and finishes it; the routine stays paused while it walks.
-//! - **`Custom(id)`** where `id` is an activity record: its own host ([`crate::activity`]) runs and finishes it. While
+//! - **`Custom(id)`** where `id` is an activity record: its own host ([`sf_people_bevy::activity`]) runs and finishes it. While
 //!   an activity is still on its way out, a `GoTo` served after it waits, as it does for a reaction.
 //! - **`Follow(who)`** (`AI_F`): the actor walks with its leader ([`crate::follow`]), the routine paused; finished at its
 //!   end point.
@@ -122,6 +122,7 @@ use crate::follow::{self, Following, Leaders};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::mesh_memo::{MeshMemo, MeshRevision};
+use sf_people_bevy::activity::{DirectiveEnds, End, end_directive};
 use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
 use crate::post::{self, Spot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
@@ -422,6 +423,27 @@ pub(crate) fn follow_renewals(
         drive.follow(&renewed, stack);
     }
     renewed
+}
+
+/// What Morrowind keeps beside a stack, when an activity ends its directive ([`DirectiveEnds`]): its packages repeat, their
+/// extras and the drive's homes follow, and the scripts read what ran.
+#[derive(SystemParam)]
+pub struct PackageEnds<'w, 's> {
+    actors: Query<'w, 's, (&'static AiActor, Option<&'static mut DirectiveDrive>, Option<&'static mut AiPackageExtras>)>,
+    runs: Option<ResMut<'w, AiRuns>>,
+}
+
+impl DirectiveEnds for PackageEnds<'static, 'static> {
+    fn end(param: &mut PackageEnds<'_, '_>, body: Entity, stack: &mut DirectiveStack, how: (DirectiveId, End), now: GameTime) {
+        let Ok((actor, mut drive, mut extras)) = param.actors.get_mut(body) else { return };
+        let (policy, mut events) = (Renewing::default(), Vec::new());
+        let served = Served::of(stack);
+        end_directive(stack, how, now, &policy, &mut events);
+        follow_renewals(&policy, drive.as_deref_mut(), extras.as_mut(), stack);
+        if let Some(runs) = param.runs.as_mut().filter(|_| !events.is_empty()) {
+            record_runs(runs, &[(actor.0, served)], &events);
+        }
+    }
 }
 
 /// Whether an actor served `kind` walks with somebody, which it does on as a fighter without a fight.

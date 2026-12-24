@@ -1,7 +1,7 @@
 //! The village (`levels/village.ron`, owner check IN-VILLAGE) over the real install and the last bake (skips without them).
 
 use bevy::math::Vec3;
-use mw_walkers_bevy::doing::LifePlaces;
+use sf_people_bevy::doing::LifePlaces;
 use sf_ai::ActorKey;
 use sf_ai_bevy::{AiActor, AiDirectives, AiSchedules};
 use sf_scenekit_bevy::{ActiveKit, KitActions};

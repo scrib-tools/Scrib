@@ -11,7 +11,8 @@ use sf_interaction_bevy::sf_interaction::life::FactValue;
 use tes3::esp::Npc;
 
 use super::*;
-use crate::doing::{ActorFacts, LifePlaces};
+use crate::doing::ActorFacts;
+use sf_people_bevy::doing::LifePlaces;
 
 /// Sitting, standing about, and sitting by a cup (which this room has no cup near enough a chair for).
 const THINGS: &str = r#"[
@@ -350,7 +351,7 @@ fn the_shipped_offers_can_be_played() {
         for (name, o) in offers {
             let record = uses.life().activities.get(&o.activity).unwrap_or_else(|| panic!("{place}/{name}: no {}", o.activity));
             let Some(animator) = &animator else { continue };
-            let row = |stand_ins| crate::doing::plays(uses.table(), uses.life(), record, stand_ins, animator);
+            let row = |stand_ins| sf_people_bevy::doing::plays(uses.table(), uses.life(), record, stand_ins, animator);
             assert!(row(true).playable, "{place}/{name}");
             println!("{place}/{name}: {}, without a clip {:?}", o.activity, row(true).missing);
         }
@@ -401,7 +402,7 @@ fn the_shipped_standing_activities_play_their_clips() {
         super::super::mannerism_tests::light(&mut app, "light_pitfire00", 900, Vec3::new(-2.0, 0.0, 3.0));
         let uses = app.world().resource::<ObjectUseData>();
         let record = uses.life().activities[&RecordId::new(id)].clone();
-        let row = crate::doing::plays(uses.table(), uses.life(), &record, false, &Animator::new(asset.clone()));
+        let row = sf_people_bevy::doing::plays(uses.table(), uses.life(), &record, false, &Animator::new(asset.clone()));
         assert!(row.playable && row.missing.is_empty(), "{id}: {:?} (a bake without them?)", row.missing);
         let named: BTreeSet<String> = record.entries.iter().filter_map(|e| if let Do::Play(m) = &e.what { Some(m.id.as_str().to_owned()) } else { None }).collect();
         toil(&mut app, 3.0, &format!(r#""x": (activity: "{id}", for: ["toil"])"#));

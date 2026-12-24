@@ -26,7 +26,7 @@
 //!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
 //! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
 //!   among activities only (the component).
-//! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`sf_people_bevy::slot_use`], told the one slot and
+//! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`crate::slot_use`], told the one slot and
 //!   when to leave it, [`ActivitySlot`]). Of a base at a spot (no slot, nothing claimed): the walk to the activity's `spot` and the turn
 //!   ([`Host::spot`]: before a thing, from where its pick-up reaches it or so many metres off it on the side the body comes
 //!   from; some metres away, anywhere the body walks straight to within the area of its choice, facing back the way it came; none: where the
@@ -39,7 +39,7 @@
 //!   put-down where the prop belongs, else where it was taken ([`TakenFrom`]). [`Job::Play`]: [`UseHeld`] of the move;
 //!   its marks fire on the record's timing from the moment the use runs, those left at its end. [`Job::Drop`]: the
 //!   hands emptied ([`EmptyHands`]). [`Job::Clip`]: below. [`Job::Abort`]: the hands emptied and the slot left at once.
-//! - **Stand-ins** ([`sf_people_bevy::stand_in`], `perform.stand_ins`): a move with no clip for this body, and a take or put-back
+//! - **Stand-ins** ([`crate::stand_in`], `perform.stand_ins`): a move with no clip for this body, and a take or put-back
 //!   with none, run on a stand-in (the runtime's reach on the record's timing, no clip). **In a base** (a slot) a take, a
 //!   put-back or a held move does not leave it ([`InPlace`]): when the thing (or where it goes) lies within the arm's reach
 //!   (the arm and the trunk's give, `interact.use.trunk_reach_m`, horizontally from the shoulder over where the body is:
@@ -47,7 +47,7 @@
 //!   upper-body one), else the stand-in; out of reach the job fails with the numbers. Stand-ins off: a move with no clip,
 //!   and any hand use in a base without an upper-body clip, is not playable (`Failed`).
 //!   **A base** with no loop clip for this body is held by a stand-in too, while the slot's family has a base record: the
-//!   body stands on the slot's frame ([`sf_people_bevy::slot_use`]), its riders run over it, and a slot it has the clips for is
+//!   body stands on the slot's frame ([`crate::slot_use`]), its riders run over it, and a slot it has the clips for is
 //!   picked first. Off: such a slot is not offered (the activity does not start, with the reason), a spot whose loop this
 //!   body has no clip for fails.
 //! - **Clips over a spot** ([`crate::standing`], as the everyday gestures play them). The base's loop plays while the body stands
@@ -70,14 +70,16 @@
 
 use std::sync::Arc;
 
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::{StaticSystemParam, SystemParam};
 use bevy_log::info;
 use bevy_math::Vec3;
 use bevy_time::prelude::*;
 use sf_ai::errand::PropState;
 use sf_ai::slot_use::{SlotPhase, SlotStop};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, Doing, ExecConfig, FaceTarget, GameTime};
-use sf_ai_bevy::{AiActor, AiDirectives, AiErrandSettings, AiExecSettings, AiLogicalBody};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, DirectiveStack, Doing, ExecConfig, GameTime, ModernPolicy};
+use sf_ai_bevy::{AiActor, AiDirectives, AiErrandSettings, AiExecSettings, AiLogicalBody, clear_corridor_goal};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
@@ -94,30 +96,27 @@ use sf_interaction_bevy::sf_interaction::{
 use sf_interaction_bevy::object_use::RIGHT;
 use sf_interaction_bevy::sf_interaction::object_use::UseLayer;
 use sf_interaction_bevy::{
-    ActiveUse, ClaimRequest, HeldProp, Homes, InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE,
+    ActiveUse, ClaimRequest, InterruptUse, InteractionClaims, HeldProp, Homes, InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE,
 };
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::Holder;
+use sf_physics_bevy::body_block::BodySpace;
 use sf_physics_bevy::sf_physics::BodyId;
 use sf_records::RecordId;
-use sf_sky_bevy::GameClock;
+use sf_ids::GameClock;
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 
 use crate::body_lost::EmptyHands;
-use crate::directive_drive::{DirectiveDrive, follow_renewals};
-use crate::directives::{AiPackageExtras, Renewing};
 use crate::doing::{LifePlaces, middle, used_up, wants_the_body};
-use sf_people_bevy::errand::{ErrandWorld, WalkerErrand, walk};
-use sf_people_bevy::lead_in::wrap;
-use sf_people_bevy::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
-use sf_people_bevy::performer::{Part, WalkerBody, ask_for, displace};
-use crate::script_ai::{AiRuns, Served, record_runs};
-use sf_people_bevy::held_host::{carrying_side, reach_body};
-use sf_people_bevy::slot_use::{ActivitySlot, BodySeats, Shell, SlotOrder, WalkerSlotUse, goes_to, npc_tags, priority_of};
+use crate::errand::{ErrandWorld, WalkerErrand, walk};
+use crate::lead_in::wrap;
+use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
+use crate::performer::{HostSystems, Part, WalkerBody, ask_for, displace};
+use crate::held_host::{carrying_side, reach_body};
+use crate::slot_use::{ActivitySlot, BodySeats, Routine, Shell, SlotOrder, WalkerSlotUse, goes_to, npc_tags, priority_of};
 use crate::standing::{Once, SpotClips};
-use sf_people_bevy::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
-use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
+use crate::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 
 /// A prop slower than this rests, m/s.
 // tunables: const (solver noise on a settled body, not a feel value)
@@ -147,6 +146,67 @@ pub enum Outcome {
     Preempted,
     /// The rider or the base failed (a move, a job's timeout, the way in), and why.
     Failed(String),
+}
+
+/// How an activity ends its directive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// It failed or did not start.
+    Cancelled,
+    /// It is done.
+    Finished,
+}
+
+/// What a game keeps beside its people's stacks (which rules repeat a directive, what rides on one by its id, what its
+/// scripts read of the last one): told to take a directive off when the activity it names is over. `()`: nothing.
+pub trait DirectiveEnds: SystemParam + 'static {
+    /// Ends directive `id` of `body` on its `stack`.
+    fn end(param: &mut Self::Item<'_, '_>, body: Entity, stack: &mut DirectiveStack, how: (DirectiveId, End), now: GameTime);
+}
+
+/// Takes directive `id` off `stack` under `policy`, into `events`.
+pub fn end_directive<P: sf_ai::StackPolicy>(stack: &mut DirectiveStack, (id, how): (DirectiveId, End), now: GameTime, policy: &P, events: &mut Vec<sf_ai::DirectiveDone>) {
+    match how {
+        End::Cancelled => {
+            stack.cancel_where(now, policy, events, |d| d.id == id);
+        }
+        End::Finished => {
+            stack.finish(id, now, policy, events);
+        }
+    }
+}
+
+impl DirectiveEnds for () {
+    fn end((): &mut (), _: Entity, stack: &mut DirectiveStack, how: (DirectiveId, End), now: GameTime) {
+        end_directive(stack, how, now, &ModernPolicy, &mut Vec::new());
+    }
+}
+
+/// Activities on the fixed tick, in [`HostSystems::Activity`]: their stages, and the clips they play over a spot. `W`: the
+/// person's [`Routine`], `D`: what follows a directive's end. The slot uses take their orders with
+/// `slot_use::add::<W, WalkerActivity>`, the hands with [`crate::npc_hold::add`]; a lost body ends them with
+/// [`crate::body_lost::add`].
+pub fn add<W: Routine, D: DirectiveEnds>(app: &mut App) {
+    app.init_resource::<FramesDone>()
+        .init_resource::<ActivityBodiesRead>()
+        .init_resource::<LifeProps>()
+        .init_resource::<LifePlaces>()
+        .add_message::<HoldProp>()
+        .add_message::<UseHeld>()
+        .add_message::<LetGo>()
+        .add_message::<InterruptUse>()
+        .add_message::<ActivityOver>()
+        .add_message::<ActivityInPlace>()
+        .add_observer(crate::standing::stop_on_remove)
+        .add_systems(Last, count_frames)
+        .add_systems(
+            FixedUpdate,
+            (drive_activities::<W, D>, crate::standing::play_spot_clips.run_if(any_with_component::<WalkerActivity>))
+                .chain()
+                .run_if(resource_exists::<InteractionClaims>)
+                .run_if(resource_exists::<AiDirectives>)
+                .in_set(HostSystems::Activity),
+        );
 }
 
 /// The quantities of things (activity model 2's state on things), saved with each placement ([`PROPS_STATE_OWNER`]).
@@ -194,7 +254,7 @@ fn decode(bytes: &[u8]) -> Vec<(String, f32)> {
 
 impl LifeProps {
     /// Binds `thing` to its placement and reads its saved quantities, once.
-    pub(crate) fn load(&mut self, overlay: Option<&WorldOverlay>, thing: Thing, id: PlacementId) {
+    pub fn load(&mut self, overlay: Option<&WorldOverlay>, thing: Thing, id: PlacementId) {
         if self.placements.iter().any(|(t, _)| *t == thing) {
             return;
         }
@@ -255,7 +315,7 @@ pub struct WalkerActivity {
     /// This body has none of that base's loop clips: a stand-in for it.
     spot_stand_in: bool,
     /// What plays there.
-    pub(crate) clips: SpotClips,
+    pub clips: SpotClips,
     jobs: Vec<Running>,
     events: Vec<(JobId, JobEvent)>,
     /// Why it ends, once it does.
@@ -264,6 +324,8 @@ pub struct WalkerActivity {
     aborted: bool,
     /// The frame it last wrote a message in ([`FramesDone`]): the links read it before the next one.
     sent: Option<u64>,
+    /// How fast its body walked when it started: what a body without a [`Routine::walk_speed`] goes back to.
+    pub(crate) walk_mps: f32,
     /// What it was doing when its end was asked for.
     stopped_at: Option<String>,
     /// The base holds the body (or none is wanted): between jobs it waits there.
@@ -274,7 +336,7 @@ pub struct WalkerActivity {
 
 /// An activity that has not started yet (module docs, "Roles" and "What it did before").
 #[derive(Component, Clone, Debug, PartialEq)]
-pub(crate) struct ActivitySearch {
+pub struct ActivitySearch {
     directive: DirectiveId,
     choice: Option<Doing>,
     /// Seconds it waited for what the actor did before.
@@ -424,19 +486,19 @@ impl WalkerActivity {
     }
 
     /// Where its spot is, or the one it walks to.
-    pub(crate) fn stands(&self) -> Option<Vec3> {
+    pub fn stands(&self) -> Option<Vec3> {
         let goes = self.jobs.iter().filter(|r| matches!(r.job, Job::Enter { slot: None, .. })).find_map(|r| Some(r.work.stand?.feet));
         self.spot.map(|s| s.0).or(goes)
     }
 
     /// Its turn before a use, restored after the corridor's idle reset.
-    pub(crate) fn intent(&self) -> Option<LocomotionIntent> {
+    pub fn intent(&self) -> Option<LocomotionIntent> {
         let yaw = self.jobs.iter().find_map(|j| j.work.turn)?;
         Some(LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE })
     }
 
     /// Whether `nav` walks where this activity sent it.
-    pub(crate) fn walks(&self, nav: &NavCorridor) -> bool {
+    pub fn walks(&self, nav: &NavCorridor) -> bool {
         self.jobs.iter().any(|j| goes_to(nav, j.work.walk))
     }
 
@@ -501,12 +563,12 @@ impl WalkerActivity {
 }
 
 /// A free prop at rest.
-pub(crate) struct Loose {
-    pub(crate) entity: Entity,
+pub struct Loose {
+    pub entity: Entity,
     /// Its quantities' key.
-    pub(crate) thing: Thing,
-    pub(crate) class: RecordId,
-    pub(crate) at: Vec3,
+    pub thing: Thing,
+    pub class: RecordId,
+    pub at: Vec3,
     /// Where it belongs.
     home: Vec3,
 }
@@ -535,9 +597,9 @@ impl Look {
 
 /// Frames whose `Update` is over.
 #[derive(Resource, Default)]
-pub(crate) struct FramesDone(u64);
+pub struct FramesDone(u64);
 
-pub(crate) fn count_frames(mut frames: ResMut<FramesDone>) {
+pub fn count_frames(mut frames: ResMut<FramesDone>) {
     frames.0 += 1;
 }
 
@@ -655,8 +717,8 @@ fn fill(
 }
 
 /// What the host writes.
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct Asks<'w> {
+#[derive(SystemParam)]
+pub struct Asks<'w> {
     hold: MessageWriter<'w, HoldProp>,
     use_held: MessageWriter<'w, UseHeld>,
     let_go: MessageWriter<'w, LetGo>,
@@ -667,7 +729,7 @@ pub(crate) struct Asks<'w> {
 #[allow(clippy::struct_excessive_bools, reason = "one observation each")]
 struct Body<'a> {
     entity: Entity,
-    space: &'a ActorSpace,
+    space: &'a BodySpace,
     mover: &'a Mover,
     /// Has the routine the held-prop link asks for.
     walker: bool,
@@ -728,7 +790,7 @@ struct Host<'a, 'w, 's, 'm> {
     /// The area of its choice: its middle and reach.
     area: Option<(Vec3, f32)>,
     /// Where activities have their bodies stand, this one's too.
-    standing: &'a [(Entity, ActorSpace, Vec3)],
+    standing: &'a [(Entity, BodySpace, Vec3)],
 }
 
 /// What one tick of a job gives.
@@ -1382,29 +1444,29 @@ fn base_of(lib: &LifeTable, shell: &Shell<'_>, slot: SlotRef, bound: Bound) -> O
     Some(WantBase { base: id, slot: Some(bound) })
 }
 
-type ActivityBody<'a> = (
-    (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, &'a mut DirectiveDrive, Option<&'a mut AiPackageExtras>),
-    (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a WalkerSlotUse>),
+type ActivityBody<'a, W> = (
+    (Entity, &'a AiActor, &'a BodySpace, &'a Mover),
+    (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut W>, Option<&'a WalkerSlotUse>),
     (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, (Has<PendingHold>, Has<EmptyHands>), Option<&'a HoldRefused>, Option<&'a TakenFrom>),
     (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActivitySearch>),
     (Has<StandIn>, Has<InPlace>),
 );
 
 /// Those of [`ActivityBody`] that run an activity (a lent body keeps its activity, but is no walker meanwhile).
-type RunningActivity<'a> = (Entity, &'a ActorSpace, &'a WalkerActivity);
-type OnWalker = (With<AiActor>, With<Mover>, With<DirectiveDrive>, With<WalkerBody>);
+type RunningActivity<'a> = (Entity, &'a BodySpace, &'a WalkerActivity);
+type OnWalker = (With<AiActor>, With<Mover>, With<WalkerBody>);
 
 /// Bodies [`drive_activities`] read whole since the start: those that run an activity or are to start one.
 #[derive(Resource, Default)]
-pub(crate) struct ActivityBodiesRead(pub(crate) u64);
+pub struct ActivityBodiesRead(pub u64);
 
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, runs and ends the
 /// activities (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
-pub(crate) fn drive_activities(
+pub fn drive_activities<W: Routine, D: DirectiveEnds>(
     time: Res<Time>,
     (clock, frames, mut bodies_read): (Option<Res<GameClock>>, Res<FramesDone>, ResMut<ActivityBodiesRead>),
-    (mut store, runs): (ResMut<AiDirectives>, Option<ResMut<AiRuns>>),
+    (mut store, mut ends): (ResMut<AiDirectives>, StaticSystemParam<D>),
     (exec, errand, interact): (Option<Res<AiExecSettings>>, Option<Res<AiErrandSettings>>, Res<InteractionSettings>),
     (defs, slot_frames, stand_ins): (Res<InteractionDefs>, Res<InteractionFrames>, Option<Res<StandInSettings>>),
     (mut life, overlay, places): (ResMut<LifeProps>, Option<Res<WorldOverlay>>, Option<Res<LifePlaces>>),
@@ -1413,7 +1475,7 @@ pub(crate) fn drive_activities(
     mut commands: Commands,
     mut asks: Asks,
     errands: Query<&WalkerErrand>,
-    mut actors: ParamSet<(Query<RunningActivity, OnWalker>, Query<ActivityBody>)>,
+    mut actors: ParamSet<(Query<RunningActivity, OnWalker>, Query<ActivityBody<W>>)>,
     (mut over, mut in_place_now): (MessageWriter<ActivityOver>, MessageWriter<ActivityInPlace>),
 ) {
     let instant = clock.map_or(GameInstant::ZERO, |c| c.now);
@@ -1427,13 +1489,11 @@ pub(crate) fn drive_activities(
     let mut reserved: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
     reserved.extend(actors.p0().iter().flat_map(|(.., w)| w.filled.iter().copied()));
     // Where each activity has its body stand, kept current below.
-    let mut standing: Vec<(Entity, ActorSpace, Vec3)> =
+    let mut standing: Vec<(Entity, BodySpace, Vec3)> =
         actors.p0().iter().filter_map(|(e, space, w)| Some((e, space.clone(), w.stands()?))).collect();
-    let policy = Renewing::default();
-    let (mut events, mut ran) = (Vec::new(), Vec::new());
     for (
-        (entity, actor, space, mover, mut drive, mut extras),
-        (w, mut nav, mut walker, slot_use),
+        (entity, actor, space, mover),
+        (w, mut nav, mut routine, slot_use),
         (held, holder, active, (pending_hold, emptying), refused, taken),
         (mut parts, logical, dormant, search),
         (stood_in, in_place),
@@ -1476,8 +1536,10 @@ pub(crate) fn drive_activities(
             entity,
             space,
             mover,
-            walker: walker.is_some(),
-            walk_mps: walker.as_deref().map_or(nav.as_deref().map_or(1.0, |n| n.follower.speed), |w| w.driver.walk_speed),
+            walker: routine.is_some(),
+            walk_mps: (routine.as_deref().and_then(Routine::walk_speed))
+                .or(w.as_deref().map(|w| w.walk_mps))
+                .unwrap_or_else(|| nav.as_deref().map_or(1.0, |n| n.follower.speed)),
             held,
             holds: holder.is_some_and(|h| h.carrier.held().is_some()),
             active,
@@ -1505,8 +1567,8 @@ pub(crate) fn drive_activities(
             let found = if let Some(why) = busy {
                 if search.busy < params.activity_step_timeout_s {
                     // What it did before is on its way out.
-                    if let Some(w) = walker.as_deref_mut() {
-                        w.release_held_intent();
+                    if let Some(w) = routine.as_deref_mut() {
+                        w.release();
                     }
                     parts.set(Part::Activity, Some(displace(Channels::POSE, Channels::NONE)));
                     search.busy += time.delta_secs();
@@ -1572,8 +1634,8 @@ pub(crate) fn drive_activities(
                         info!("activity: {entity} {name}: none of its bases is its slot's or stands at a spot (the rider will fail)");
                     }
                     info!("activity: {entity} {name} starts with {filled:?}");
-                    if let Some(w) = walker.as_deref_mut() {
-                        w.release_held_intent();
+                    if let Some(w) = routine.as_deref_mut() {
+                        w.release();
                     }
                     parts.set(Part::Activity, Some(RUNNING));
                     reserved.extend(filled.iter().copied());
@@ -1596,6 +1658,7 @@ pub(crate) fn drive_activities(
                         end: None,
                         aborted: false,
                         sent: None,
+                        walk_mps: body.walk_mps,
                         stopped_at: None,
                         ready: false,
                         placed: false,
@@ -1615,9 +1678,7 @@ pub(crate) fn drive_activities(
                     over.write(ActivityOver { actor: entity, directive: id, activity: activity.id.clone(), choice: choice.clone(), result: Err(why) });
                     // A `Do` goes on: its brain picks again.
                     if let Some(stack) = store.get_mut(actor.0).filter(|_| choice.is_none()) {
-                        ran.push((actor.0, Served::of(stack)));
-                        stack.cancel_where(now, &policy, &mut events, |d| d.id == id);
-                        follow_renewals(&policy, Some(&mut drive), extras.as_mut(), stack);
+                        D::end(&mut ends, entity, stack, (id, End::Cancelled), now);
                     }
                 }
             }
@@ -1625,8 +1686,8 @@ pub(crate) fn drive_activities(
         };
         let w = &mut *w;
         ask_for(&mut parts, Part::Activity, Some(w.ask()));
-        if let Some(walker) = walker.as_deref_mut() {
-            walker.release_held_intent();
+        if let Some(r) = routine.as_deref_mut() {
+            r.release();
         }
         let preempt = logical
             || body.reacts
@@ -1767,8 +1828,8 @@ pub(crate) fn drive_activities(
         let at = w.stopped_at.as_ref().map_or_else(String::new, |s| format!(" at {s}"));
         info!("activity: {entity} {name} is over: {outcome:?}{at}");
         over.write(ActivityOver { actor: entity, directive: w.directive, activity: w.activity.id.clone(), choice: w.choice.clone(), result: Ok(outcome.clone()) });
-        if let Some(walker) = walker.as_deref_mut() {
-            walker.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
+        if let Some(r) = routine.as_deref_mut() {
+            r.face(mover.loco.motion.yaw);
         }
         parts.set(Part::Activity, None);
         commands.entity(entity).remove::<(WalkerActivity, StandIn, InPlace)>();
@@ -1776,35 +1837,23 @@ pub(crate) fn drive_activities(
             && stack.get(w.directive).is_some()
             && w.choice.is_none()
         {
-            match outcome {
+            let end = match outcome {
                 Outcome::Preempted => continue,
-                Outcome::Failed(_) => {
-                    ran.push((actor.0, Served::of(stack)));
-                    let id = w.directive;
-                    stack.cancel_where(now, &policy, &mut events, |d| d.id == id);
-                }
-                Outcome::Done | Outcome::Ended => {
-                    ran.push((actor.0, Served::of(stack)));
-                    stack.finish(w.directive, now, &policy, &mut events);
-                }
-            }
-            follow_renewals(&policy, Some(&mut drive), extras.as_mut(), stack);
+                Outcome::Failed(_) => End::Cancelled,
+                Outcome::Done | Outcome::Ended => End::Finished,
+            };
+            D::end(&mut ends, entity, stack, (w.directive, end), now);
         }
-    }
-    if let Some(mut runs) = runs
-        && !events.is_empty()
-    {
-        record_runs(&mut runs, &ran, &events);
     }
 }
 
 /// Whether a `Do`'s choice `now` is the one of `then` (its stay may have been made longer).
-pub(crate) fn same_choice(now: Option<&Doing>, then: Option<&Doing>) -> bool {
+pub fn same_choice(now: Option<&Doing>, then: Option<&Doing>) -> bool {
     now.zip(then).is_some_and(|(a, b)| a.since == b.since && a.area == b.area && a.offer == b.offer && a.activity == b.activity)
 }
 
 /// The free props at rest in `space`, but `reserved`.
-pub(crate) fn loose_props(world: &ErrandWorld<'_, '_>, space: &ActorSpace, reserved: &[Filled]) -> Vec<Loose> {
+pub fn loose_props(world: &ErrandWorld<'_, '_>, space: &BodySpace, reserved: &[Filled]) -> Vec<Loose> {
     let Some(physics) = world.physics.as_deref().and_then(|ph| ph.worlds.get(&space.0)) else { return Vec::new() };
     let held: Vec<BodyId> = world.holders.iter().filter_map(|(_, h)| h.carrier.held()).collect();
     world
@@ -1847,3 +1896,7 @@ fn find_roles(
     let shell = Shell { claims, index, defs, frames, meshes: None, life: world.uses.as_deref().map(|u| &**u.life()) };
     fill(activity, (look, key, priority, &BodySeats::of(animator)), &shell, stand_ins, (&props, &world.homes), &|is| world.landmarks(is).collect(), reserved)
 }
+
+#[cfg(test)]
+#[path = "activity_tests.rs"]
+mod tests;

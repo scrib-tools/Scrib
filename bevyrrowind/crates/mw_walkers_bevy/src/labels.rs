@@ -25,7 +25,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
-use crate::activity::WalkerActivity;
+use sf_people_bevy::activity::WalkerActivity;
 use sf_people_bevy::slot_use::{WalkerSlotUse, npc_tags};
 use sf_people_bevy::stand_in::StandIn;
 

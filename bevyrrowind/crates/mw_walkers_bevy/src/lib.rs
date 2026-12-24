@@ -11,8 +11,8 @@
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
 //! `script_fights`: `StartCombat` and `StopCombat` as hostilities.
-//! `activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
-//! `doing`: a schedule's `Do` window starts activities (LF-3).
+//! `sf_people_bevy::activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
+//! `sf_people_bevy::doing`: a schedule's `Do` window starts activities (LF-3); `doing`: what the records say about who asks.
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
 //! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
@@ -24,15 +24,13 @@
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
 //! `post`: where somebody who keeps a post belongs, and when it turns back to it.
 //! `mannerism`: the everyday gestures of NPCs that stand about (L1).
-//! `body_lost`: what an actor was at ends when a fight, a death or a knockdown takes its body.
+//! `sf_people_bevy::body_lost`: what an actor was at ends when a fight, a death or a knockdown takes its body.
 //! `sf_people_bevy::npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `sf_people_bevy::errand`: fetch, carry, place or give one (`AI31`).
 
-pub mod activity;
 mod actor_index;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
-mod body_lost;
 pub mod concerns;
 pub mod crossing;
 pub mod deaths;
@@ -78,7 +76,6 @@ pub mod script_fights;
 pub mod search;
 pub mod send_to;
 pub mod sight;
-mod standing;
 pub mod use_verb;
 pub mod visibility;
 pub mod walkers;

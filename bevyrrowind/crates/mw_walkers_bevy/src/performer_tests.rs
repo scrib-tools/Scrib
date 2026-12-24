@@ -80,15 +80,16 @@ fn before<A, B>(first: impl IntoSystemSet<A>, then: impl IntoSystemSet<B>) -> bo
 
 #[test]
 fn the_hosts_run_in_the_documented_order() {
-    use crate::{activity, directive_drive, lamp_round};
+    use crate::{directive_drive, lamp_round};
+    use sf_people_bevy::activity::{self, WalkerActivity};
     use sf_people_bevy::errand;
     use sf_people_bevy::slot_use;
-    use crate::{activity::WalkerActivity, walkers::Walker};
+    use crate::walkers::Walker;
     assert!(before(ReactionSystems::React, ask_hands));
     assert!(before(ask_hands, GreetSystems::Decide));
     assert!(before(GreetSystems::Apply, directive_drive::drive_directives));
-    assert!(before(directive_drive::drive_directives, activity::drive_activities));
-    assert!(before(activity::drive_activities, slot_use::drive_slot_uses::<Walker, WalkerActivity>));
+    assert!(before(directive_drive::drive_directives, activity::drive_activities::<Walker, directive_drive::PackageEnds>));
+    assert!(before(activity::drive_activities::<Walker, directive_drive::PackageEnds>, slot_use::drive_slot_uses::<Walker, WalkerActivity>));
     assert!(before(slot_use::drive_slot_uses::<Walker, WalkerActivity>, ask_slots));
     assert!(before(ask_slots, lamp_round::drive_lamp_uses));
     assert!(before(lamp_round::drive_lamp_uses, errand::start_errands));

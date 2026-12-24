@@ -460,7 +460,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
   (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
   (`bevyrrowind/base/records/activities.ron`).
-- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:646` `drive_activities`,
+- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`sf_people_bevy/src/activity.rs:1466` `drive_activities`,
   scheduled by `walkers.rs:508` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
   (`find_roles`, `:876`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
   routine goes on, then the directive is cancelled; still in a slot or with its hands at work, it holds the pose and waits at most

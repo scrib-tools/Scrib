@@ -30,7 +30,7 @@ const RECORDS: &str = r#"[
     define(kind: "sf.interact.bind", id: "use/boxes", value: (match: (prefix: "box"), def: "use/box")),
 ]"#;
 
-fn room() -> WorldspaceId {
+pub(crate) fn room() -> WorldspaceId {
     WorldspaceId::new("made-up room")
 }
 
@@ -47,6 +47,11 @@ fn bones(mut bodies: Query<&mut HolderBones>) {
 }
 
 fn app() -> App {
+    app_with("[]")
+}
+
+/// The room with `more` records (a file of their own).
+pub(crate) fn app_with(more: &str) -> App {
     let mut app = App::new();
     app.add_plugins((bevy_time::TimePlugin, PhysicsPlugin::default(), InteractionPlugin))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
@@ -60,9 +65,11 @@ fn app() -> App {
     app.add_systems(Update, bones.after(crate::npc_hold::link).before(ObjectUseSystems::Step));
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
-    let source = db.add_source("made up", &[]);
-    let read = apply_record_file(&mut db, source, RECORDS, RecordFormat::Ron).expect("parses");
-    assert!(read.errors.is_empty(), "{:?}", read.errors);
+    for (name, text) in [("made up", RECORDS), ("more", more)] {
+        let source = db.add_source(name, &[]);
+        let read = apply_record_file(&mut db, source, text, RecordFormat::Ron).expect("parses");
+        assert!(read.errors.is_empty(), "{:?}", read.errors);
+    }
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     let floor = BodyDesc::new(BodyKind::Fixed, at(Vec3::NEG_Y * 0.5), ShapeRef::Box(Vec3::new(10.0, 0.5, 10.0)), Layer::STATIC);
@@ -74,14 +81,14 @@ fn at(p: Vec3) -> WorldTransform {
     WorldTransform { pos: world_pos(p), ..WorldTransform::IDENTITY }
 }
 
-fn person(app: &mut App, key: u128, feet: Vec3) -> Entity {
+pub(crate) fn person(app: &mut App, key: u128, feet: Vec3) -> Entity {
     let (key, ws) = (ActorKey(key), room());
     let mover = Mover::new(world_pos(feet), 0.0, MoverParams::default(), WorldPos::ORIGIN);
     let nav = NavCorridor::new(key, sf_nav::AgentClassId(0), ws.clone(), 1.5);
     app.world_mut().spawn((Person, sf_ai_bevy::AiActor(key), BodySpace(ws), mover, MoveIntent::default(), WalkerBody::default(), nav, Transform::default())).id()
 }
 
-fn a_box(app: &mut App, p: Vec3) -> Entity {
+pub(crate) fn a_box(app: &mut App, p: Vec3) -> Entity {
     let mut desc = BodyDesc::new(BodyKind::Dynamic { asleep: true }, at(p + Vec3::Y * 0.15), ShapeRef::Box(Vec3::splat(0.15)), Layer::DEBRIS);
     desc.mass = Some(2.0);
     let body = app.world_mut().resource_mut::<Physics>().insert(&room(), &desc);
@@ -89,12 +96,12 @@ fn a_box(app: &mut App, p: Vec3) -> Entity {
     app.world_mut().spawn((ItemPivot { worldspace: room(), id: BOX, origin: WorldPos::ORIGIN }, ItemBase { base: RecordRef::new("THING", "box"), model: None }, Transform::default())).id()
 }
 
-fn lies(app: &App) -> Vec3 {
+pub(crate) fn lies(app: &App) -> Vec3 {
     let body = app.world().resource::<PhysicsStreaming>().body(&room(), BOX).expect("its body");
     app.world().resource::<Physics>().worlds.get(&room()).and_then(|w| w.pose(body)).expect("a pose").pos.to_f64().as_vec3()
 }
 
-fn holds(app: &App, e: Entity) -> bool {
+pub(crate) fn holds(app: &App, e: Entity) -> bool {
     app.world().get::<Holder>(e).is_some_and(|h| h.carrier.held().is_some())
 }
 

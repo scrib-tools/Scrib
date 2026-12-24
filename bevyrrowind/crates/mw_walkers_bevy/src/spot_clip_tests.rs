@@ -1,11 +1,11 @@
-//! Clips over a base at a spot, landmarks and spots a few steps off ([`crate::activity`], "Clips over a spot"), made-up names
+//! Clips over a base at a spot, landmarks and spots a few steps off ([`sf_people_bevy::activity`], "Clips over a spot"), made-up names
 //! on the real walker host.
 
 use sf_interaction_bevy::ACTIVITY_APART_M;
 
 use super::super::mannerism_tests::light;
 use super::*;
-use crate::standing;
+use sf_people_bevy::standing;
 
 /// A base with a loop of its own (`crouch`) and one without (`loiter`), clips over them, and a kind of light that is a `glow`.
 const PEER: &str = r#"[

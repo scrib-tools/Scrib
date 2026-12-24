@@ -209,7 +209,7 @@ define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no re
   The length is rolled from the actor and the minute of its choice, so nothing more is saved; after a load it is
   counted from the new arrival.
 - **Out of view** it is its stay and keeps its choice (LF-12 gives it progress: `LogicalTransitions::transition`, `Do` arm).
-- **As built in a game** (pass B1, `mw_walkers_bevy/src/doing.rs`). `decide` runs on the fixed tick after the schedule edges and
+- **As built in a game** (pass B1, `sf_people_bevy/src/doing.rs`). `decide` runs on the fixed tick after the schedule edges and
   before the directives serve, only for drawn bodies in view whose `Do` has something to decide. The crowd is read off the
   stacks, the offer table is built once per animation asset (again on a records reload or a change of `perform.stand_ins`),
   an area's slots and things are counted when somebody asks. The activity host (`activity.rs`) performs the choice as it does a
