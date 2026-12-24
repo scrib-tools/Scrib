@@ -365,11 +365,11 @@ impl Stage {
             .filter_map(|e| {
                 let (at, node, layout) = (world.get::<UiGlobalTransform>(e)?, world.get::<ComputedNode>(e)?, world.get::<TextLayoutInfo>(e)?);
                 let mut rect = Rect::from_center_size(at.translation, node.size().min(layout.size));
-                if let Some(clip) = world.get::<CalculatedClip>(e) {
-                    // What a list has scrolled away lies over nothing.
-                    for by in clip.rects()? {
-                        let back = by.world_to_clip_local.inverse();
-                        rect = rect.intersect(Rect::from_corners(back.transform_point2(by.rect.min), back.transform_point2(by.rect.max)));
+                // What a list has scrolled away lies over nothing.
+                for up in std::iter::successors(world.get::<ChildOf>(e).map(ChildOf::parent), |e| world.get::<ChildOf>(*e).map(ChildOf::parent)) {
+                    let (Some(style), Some(at), Some(node)) = (world.get::<Node>(up), world.get::<UiGlobalTransform>(up), world.get::<ComputedNode>(up)) else { break };
+                    if style.overflow != Overflow::visible() {
+                        rect = rect.intersect(Rect::from_center_size(at.translation, node.size()));
                     }
                 }
                 let words = &world.get::<Text>(e)?.0;
