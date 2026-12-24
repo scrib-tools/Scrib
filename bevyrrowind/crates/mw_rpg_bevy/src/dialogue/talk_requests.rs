@@ -602,7 +602,7 @@ mod tests {
         let saved = unheard_greetings(app.world());
         assert_eq!(saved, [CLERK, GUARD]);
 
-        app.world_mut().resource_mut::<ScreenStackRes>().0.clear(sf_ui::Layer::Menu);
+        app.world_mut().resource_mut::<ScreenStackRes>().0.clear(Layer::Menu);
         restore_greetings(app.world_mut(), saved);
         assert_eq!((talking(&app), waiting(&app)), (None, 2));
         app.update();
