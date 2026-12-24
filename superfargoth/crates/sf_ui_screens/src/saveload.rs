@@ -21,6 +21,7 @@ use bevy_image::Image;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
 use bevy_picking::Pickable;
+use bevy_text::Justify;
 use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
@@ -36,6 +37,9 @@ use crate::{is_target, screen_of};
 
 /// The shares of the width: the saves, the chosen one.
 const SHARES: [f32; 2] = [2.0, 3.0]; // tunables: const (layout grid)
+
+/// What the kind of a save takes of its row, the words one.
+const KIND_SHARE: f32 = 0.6; // tunables: const (layout grid)
 
 /// What the screen is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -417,9 +421,10 @@ fn draw_row(commands: &mut Commands, row: Entity, entry: Option<&SaveEntryView>,
         commands.spawn((kit::small_text("sf-saveload-subtitle", about, colors), Pickable::IGNORE, ChildOf(text)));
     }
     if !kind.is_empty() {
-        // One line at its own width: with a share as its limit it was measured a line too high, and so was the row.
-        let node = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
-        commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), node, Pickable::IGNORE, ChildOf(row)));
+        // A share from nothing: with its own width and a limit it was measured a line too high, and so was the row.
+        let node = Node { flex_grow: KIND_SHARE, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
+        let right = breaks_words().with_justify(Justify::Right);
+        commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), ChildOf(row))).insert((node, right, Pickable::IGNORE));
     }
 }
 
