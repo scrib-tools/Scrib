@@ -20,7 +20,7 @@ use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
-use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Subtitles, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
@@ -1148,6 +1148,7 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.target = Some(name(long, 0, "Door"));
         prompt.rows = (0..4).map(|i| name(long, i, "Bread")).collect();
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
+        prompt.highlight = Some(1);
     }
     w.insert_resource(view);
     reply_panel(w, long);
@@ -1155,6 +1156,10 @@ fn hud(w: &mut World, long: bool) -> Entity {
     toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
     toasts.push(pick(long, "The bell rings", &description()));
     toasts.push(name(long, 2, "Taken"));
+    let mut subtitles = w.resource_mut::<Subtitles>();
+    let config = sf_ui::ToastConfig { fade_in: 0.0, ..*subtitles.config() };
+    subtitles.set_config(config);
+    subtitles.push(pick(long, "Mind the step, it is wet.", &description()));
     open(w, "hud", HudScreen)
 }
 

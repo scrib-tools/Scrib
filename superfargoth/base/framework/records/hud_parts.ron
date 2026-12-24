@@ -16,9 +16,11 @@
   define(kind: "ui.hud_part", id: "hud.marks", value: (label: "hud-part-marks", sample: (160, 24))),
   define(kind: "ui.hud_part", id: "hud.quest", value: (label: "hud-part-quest", sample: (320, 48))),
   define(kind: "ui.hud_part", id: "hud.replies", value: (label: "hud-part-replies", sample: (320, 80))),
-  // Also the subtitles.
+  // The notices, and what people say.
   define(kind: "ui.hud_part", id: "hud.toasts", value: (label: "hud-part-toasts", sample: (400, 30))),
-  define(kind: "ui.hud_part", id: "hud.boss", value: (label: "hud-part-boss", sample: (560, 30))),
+  define(kind: "ui.hud_part", id: "hud.subtitles", value: (label: "hud-part-subtitles", sample: (560, 34))),
+  // The lower middle is taken: replies, subtitles.
+  define(kind: "ui.hud_part", id: "hud.boss", value: (label: "hud-part-boss", sample: (560, 30), place: (anchor: Top, offset: (0, 24)))),
   // Over the enemy it belongs to.
   define(kind: "ui.hud_part", id: "hud.target", value: (label: "hud-part-target", sample: (96, 6), move: false, resize: false)),
   // Marks where a shot goes; the mark on a locked target is as clear as it.

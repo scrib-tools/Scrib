@@ -52,6 +52,11 @@
   define(kind: "inv.icon_rule", id: "book", value: (order: 10, categories: ["book"], yaw: Some(20.0), pitch: Some(65.0))),
   define(kind: "inv.icon_rule", id: "potion", value: (order: 10, categories: ["potion"], yaw: Some(0.0), pitch: Some(12.0))),
 
+  // Sounds of every other screen. The original has one click for all of them; the quieter ones are the same click.
+  patch(kind: "ui.feel", id: "screen.move", set: { "sound": "Menu Click", "volume": 0.35 }),
+  patch(kind: "ui.feel", id: "screen.choose", set: { "sound": "Menu Click" }),
+  patch(kind: "ui.feel", id: "screen.back", set: { "sound": "Menu Click", "volume": 0.6 }),
+  patch(kind: "ui.feel", id: "screen.refuse", set: { "sound": "Repair Fail", "volume": 0.6 }),
   // Sounds of the inventory (`ui.feel`, the framework's rows with the install's SOUN ids); one more item kind is one more row.
   patch(kind: "ui.feel", id: "inventory.open", set: { "sound": "Item Clothes Up" }),
   patch(kind: "ui.feel", id: "inventory.close", set: { "sound": "Item Clothes Down" }),
