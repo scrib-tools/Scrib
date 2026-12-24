@@ -24,7 +24,7 @@ use sf_tunables_bevy::overrides::OverrideSet;
 
 use crate::ActiveLevel;
 
-/// Every list of tunables a run of the sample registers.
+/// Every list of tunables a run of the sample registers; the sky's only with a window, where the start warns of a missing one.
 const TUNABLES: &[TunableList] = &[
     ("sf_sample", crate::TUNABLES),
     ("sf_ai_bevy::perception", sf_ai_bevy::perception::PERCEPTION_TUNABLES),
@@ -41,6 +41,18 @@ const TUNABLES: &[TunableList] = &[
     ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
     ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
     ("sf_rpg_ui", sf_rpg_ui::TUNABLES),
+    ("sf_save_bevy", sf_save_bevy::TUNABLES),
+    ("sf_sky::cascade_hold", sf_sky_bevy::sf_sky::cascade_hold::TUNABLES),
+    ("sf_sky::exposure", sf_sky_bevy::sf_sky::exposure::TUNABLES),
+    ("sf_sky::fill", sf_sky_bevy::sf_sky::fill::TUNABLES),
+    ("sf_sky::lamp_cache", sf_sky_bevy::sf_sky::lamp_cache::TUNABLES),
+    ("sf_sky::local_shadows", sf_sky_bevy::sf_sky::local_shadows::TUNABLES),
+    ("sf_sky::shadow_atlas", sf_sky_bevy::sf_sky::shadow_atlas::TUNABLES),
+    ("sf_sky::sun_gate", sf_sky_bevy::sf_sky::sun_gate::TUNABLES),
+    ("sf_sky::sun_step", sf_sky_bevy::sf_sky::sun_step::TUNABLES),
+    ("sf_sky_bevy::moon", sf_sky_bevy::MOON_TUNABLES),
+    ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
+    ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
     ("sf_ui::hud_layout", sf_ui::HUD_TUNABLES),
     ("sf_ui::page", sf_ui::page::PAGE_TUNABLES),
     ("sf_ui::sizes", sf_ui::SIZE_TUNABLES),

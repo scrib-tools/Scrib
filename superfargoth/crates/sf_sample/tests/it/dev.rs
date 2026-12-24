@@ -21,9 +21,13 @@ use super::*;
 const DISTANCE: &str = "sample.camera.distance_m";
 
 fn with_tools(content: Content, set: &[&str]) -> Run {
+    saving(content, set, None)
+}
+
+fn saving(content: Content, set: &[&str], folder: Option<&std::path::Path>) -> Run {
     let set: Vec<String> = set.iter().map(|s| (*s).to_owned()).collect();
     let tools = DevTools::new(&set, &[]).expect("they are sound");
-    Run::built(content, None, false, |app| {
+    Run::built(content, folder, false, |app| {
         app.init_asset::<Mesh>().add_plugins(tools);
     })
 }
@@ -152,10 +156,11 @@ fn the_command_line_changes_the_games_numbers() {
     assert!(DevTools::new(&[], &["no/such/file.toml".into()]).is_err());
 }
 
-/// Every tunable of a run is in the list the tools are given, or the start warns about it.
+/// Every tunable of a run is in the list the tools are given, or the start warns about it. The sky's are not here: they need a window.
 #[test]
 fn the_list_has_every_tunable_of_a_run() {
-    let run = start();
+    let user = tempfile::TempDir::new().expect("a folder");
+    let run = saving(Content::load("start").expect("the sample's files load"), &[], Some(user.path()));
     let missing = DevTools::catalog().uncatalogued(run.app.world().resource::<Tunables>());
     assert!(missing.is_empty(), "not in src/dev.rs `TUNABLES`: {missing:#?}");
 }
