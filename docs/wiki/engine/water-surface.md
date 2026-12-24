@@ -53,5 +53,6 @@ under two camera-centred grids (0.25 m and 2 m texels, 512 px); `foam_field.rs` 
 `--water on|scaffold|off` (`mw_environment_bevy/src/water.rs:46`; scaffold is a flat plane, `exterior.rs:881`), `--water-wind`;
 `--off waterssr` (environment map only), `--off shorenormals` (flat normal at the shore, the old look), `--off shorewaves` (no Gerstner shore waves or swash), `--off seawind` (the fixed 7 m/s sea breeze; `--water-wind` pins any speed), `--off shoredepth` (the shore waves over the uniform 1:20 slope proxy), `--off terrain` and `--off far` perf parts (`mw_game_core/src/perf.rs:127`). `TerrainSettings` `upload_budget`, `max_loads`, `splat_range`, `raise_m`, `hex_tiling`.
 `water.quality` (`low|medium|high|ultra`, T5a): the FFT tier, live (`water::bind_quality`; `WaterQuality` re-sizes the wave
-images, `sf_water_bevy/src/lib.rs:529`); the quality level writes it at `Preset`.
+images, `sf_water_bevy/src/lib.rs:529`); the quality level writes it at `Preset`. `water.cascades` (live) overrides the tier's cascade
+count (`WaterCascades::count`; 0 = the tier's own): 4 on Medium adds the 4 m tile's small ripples and moves the caustics to it (BG-523).
 

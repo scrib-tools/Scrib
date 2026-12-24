@@ -117,4 +117,4 @@ fn merged_textures_keep_the_densest_rho() {
 }
 
 #[cfg(feature = "bake")]
-mod bake;
+pub(crate) mod bake;

@@ -1,6 +1,6 @@
 # Map in the hands: the map as an object in the world
 
-Status: **design, 2026-12-16; H2 built 2026-12-22 (the hold, its records and its test level), awaiting the owner's first look.** Replaces only the *presentation* of [map.md](map.md) "Map screen": reveal fog, baked
+Status: **design, 2026-12-16; the held page itself (MAP3b3a) built 2026-12-23, no screen on it yet; H2 built 2026-12-22 (the hold, its records and its test level), awaiting the owner's first look.** Replaces only the *presentation* of [map.md](map.md) "Map screen": reveal fog, baked
 tiles, places, pins and the `MapView` view-model stay as specced there. Research: `../research/map-in-world-2026-12-16.md` (its evidence
 labels apply). Owner, 2026-12-09 and 2026-12-15: interfaces are full screen or in the world; books and maps are in the world; quiet style.
 
@@ -44,7 +44,10 @@ logic in third and first person, with mouse or gamepad. Readable at night and on
 8. **Content is data:** sheet model, folded look, grip, distances, camera framing, light and sounds are records; another game can make it a
    tablet or a globe. The framework names none of them.
 
-## Tunables (`map.hand.*`, all `Guess` until the owner's look)
+## Tunables (all `Guess` until the owner's look)
+
+As built they are the held page's, for every page: `ui.held_page.*` (`lean_s`, `lean_back_s`, `near_m`, `image_px_max`,
+`min_page_luminance`, `close_on_damage`, `start_wait_s`); `page_fill` is the record's `fill`. Only `map.hand.enabled` is the map's. Planned:
 
 `open_s` 0.35, `lean_s` 0.4, `page_fill` 0.85, `image_px_max` 4096, `min_page_luminance`, `close_on_damage` on, `glance_first` off.
 
@@ -57,7 +60,8 @@ logic in third and first person, with mouse or gamepad. Readable at night and on
 | MAP3b2 | Image target, mips, virtual pointer (mouse ray and stick). Test: a click at a known UV hits the pin there, on all three targets | no |
 | H2a (built) | `prop_motion: before_body(point, at)`: a prop held up before the body, both hands on its grips, turned by `keep`; records `map`, `map.read` (Guess; decided by the agents, owner to confirm). `book.read`'s way could not do it: a prop that follows the hand hangs at the hip over the idle | no, exact tests |
 | H2b (built, awaiting owner) | Test level `map-hold`, scene `level-map-hold`, check IN-MAP-hold: a sheet for the player and one for an NPC, one panel switch hold / let go. A level file names any held box (`held:` on an object). The sheet is 0.60 x 0.42 m, goes to and from the hands at once, and the NPC faces the player (decided by the agents, owner to confirm). Known: the player's arms drop at once on letting go (the NPC's ease) | **yes, first look** |
-| MAP3b3 | Hold, glance, lean-in, interruptions, page light | yes |
+| MAP3b3a (built 2026-12-23) | The generic part, `sf_held_page_bevy`: record `sf.interact.page` (use, sheet, UI size, paper, `fill`, cues; read with the uses), `HeldPages::take`, sheet, camera frame, image as sharp as the screen, mouse on the page, page light (a constant emission after the exposure, `ui.held_page.min_page_luminance`: Guess), and all that puts it away. The game's seam is `mw_player_bevy::held_page`. Refused while the body runs another use | no, exact tests |
+| MAP3b3b (built 2026-12-23, awaiting owner) | The map on it: `toggle` in `mw_rpg_bevy/map_ui.rs` behind `map.hand.enabled` (off), page record `map` in `object_use.ron`, the first-person arms in the world's projection by `CameraPose::framed`, check IN-MAP-page in the real game (a test level has no map). No sound: no cue for a book or a sheet exists | **yes** |
 | MAP2b, MAP3c, MAP5 | unchanged (map.md) | MAP2b and MAP5 yes |
 
 H2 comes before MAP3b3: if the hands don't convince, the fallback is the sheet alone rising into view with no hands, known to look like a

@@ -188,7 +188,7 @@ fn bake_all(store: &Store, source: &Arc<Synthetic>) -> (Report, sf_bake::Manifes
     let (baker, bake) = baker(store, source);
     let failed = bake.bake(&baker, &ws(), 16);
     assert!(failed.is_empty(), "{failed:?}");
-    // Every planned product exists, in stage order or not.
+    // Every planned product exists.
     assert_eq!(baker.manifest().products.len(), bake.products(&ws(), 16).len());
     (Report { steps: baker.step_stats() }, baker.manifest(), bake)
 }

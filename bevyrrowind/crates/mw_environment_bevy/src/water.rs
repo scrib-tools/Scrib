@@ -338,13 +338,15 @@ struct Pools {
 }
 
 /// The FFT tier: `water.quality` (the quality preset's level) bound live into `WaterQuality`, which
-/// re-sizes the wave images when it changes. Returns the start's tier (insert it with the plugin).
+/// re-sizes the wave images when it changes, and `water.cascades` over its cascade count (BG-523).
+/// Returns the start's tier (insert it with the plugin).
 pub fn bind_quality(app: &mut App) -> WaterQuality {
     use crate::quality_tunables::{WATER_QUALITY, water_quality};
     use sf_tunables_bevy::TunablesAppExt;
     let id = app.add_tunable(&WATER_QUALITY).id();
     let tier = water_quality(app.world().resource::<sf_tunables_bevy::Tunables>().read(id));
     let _bound = app.add_tunable(&WATER_QUALITY).bind_resource(|q: &mut WaterQuality, v| *q = water_quality(v));
+    let _cascades = app.add_tunable(&sf_water_bevy::WATER_CASCADES).bind_resource(|c: &mut sf_water_bevy::WaterCascades, v| c.0 = v);
     tier
 }
 

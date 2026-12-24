@@ -49,7 +49,7 @@ use sf_action_bevy::ActionBody;
 use sf_ai_bevy::link_cross::{Crossing, LentBody};
 use sf_character_bevy::{CharacterBody, CharacterPlacement, Characters};
 use sf_controller_bevy::{Locomotion, Mover};
-use sf_coords::WorldTransform;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_world::{IndexedPlacement, Location, Placement, PlacementId, PlacementOverlay, WorldspaceId};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, SpawnCx, WorldOverlay, WorldspaceRoot, from_grid};
@@ -247,10 +247,21 @@ pub(crate) fn standing_pose(
     space: &ActorSpace,
     mover: Option<&Mover>,
     action: Option<&ActionBody>,
-    (lent, crossing): (Option<&LentBody>, Option<&Crossing>),
+    loan: (Option<&LentBody>, Option<&Crossing>),
     dead: bool,
     rig: impl FnOnce() -> Option<WorldTransform>,
 ) -> Option<(Location, f32)> {
+    stands_at(mover, action, loan, dead, rig).map(|(pos, yaw)| (Location::new(space.0.clone(), pos), yaw))
+}
+
+/// [`standing_pose`] in the body's own worldspace.
+pub(crate) fn stands_at(
+    mover: Option<&Mover>,
+    action: Option<&ActionBody>,
+    (lent, crossing): (Option<&LentBody>, Option<&Crossing>),
+    dead: bool,
+    rig: impl FnOnce() -> Option<WorldTransform>,
+) -> Option<(WorldPos, f32)> {
     let at = |l: &Locomotion| (l.position, l.motion.yaw);
     let own = || {
         action.map(|a| match (lent, crossing) {
@@ -260,10 +271,7 @@ pub(crate) fn standing_pose(
         })
     };
     let stands = if dead { None } else { mover.map(|m| at(&m.loco)).or_else(own) };
-    match stands {
-        Some((pos, yaw)) => Some((Location::new(space.0.clone(), pos), yaw)),
-        None => rig().map(|f| (Location::new(space.0.clone(), f.pos), Mover::yaw_of(f.rotation))),
-    }
+    stands.or_else(|| rig().map(|f| (f.pos, Mover::yaw_of(f.rotation))))
 }
 
 /// The rig of `root` (its `CharacterBody` child, else itself): the entity a ragdoll moves.

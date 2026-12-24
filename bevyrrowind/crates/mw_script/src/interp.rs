@@ -17,7 +17,7 @@
 //! (`OpenMW`'s formatter and button rule; this crate stays dependency-free).
 
 use crate::ast::{
-    Arg, ArithOp, Call, Expr, Ident, Script, Stmt, StmtKind, Target, VarRef, VarType,
+    Arg, ArithOp, Axis, Call, Expr, Ident, Script, Stmt, StmtKind, Target, VarRef, VarType,
 };
 use crate::functions::{Function, FunctionTable, Returns};
 use crate::lexer::CmpOp;
@@ -83,6 +83,70 @@ pub enum Builtin {
     Enable,
     Disable,
     GetDisabled,
+    Rotate,
+    RotateWorld,
+    Move,
+    MoveWorld,
+    SetAngle,
+    SetAtStart,
+    GetAngle,
+    GetPos,
+    GetStartingAngle,
+    GetStartingPos,
+}
+
+/// A call that turns or slides an object ([`Host::move_object`]): degrees or Morrowind units per second, `SetAngle` degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MoveCall {
+    /// Turns it by its own angle of this axis.
+    Rotate(Axis, f64),
+    /// Turns it about the world's axis.
+    RotateWorld(Axis, f64),
+    /// Slides it along its own axis.
+    Move(Axis, f64),
+    /// Slides it along the world's axis.
+    MoveWorld(Axis, f64),
+    SetAngle(Axis, f64),
+    /// `SetAtStart`: back to where its record has it.
+    AtStart,
+}
+
+impl MoveCall {
+    /// The function's name.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Rotate(..) => "Rotate",
+            Self::RotateWorld(..) => "RotateWorld",
+            Self::Move(..) => "Move",
+            Self::MoveWorld(..) => "MoveWorld",
+            Self::SetAngle(..) => "SetAngle",
+            Self::AtStart => "SetAtStart",
+        }
+    }
+}
+
+/// What a script reads of where an object is ([`Host::placed`]): degrees or Morrowind units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceRead {
+    Angle,
+    Pos,
+    /// Where its record has it.
+    StartAngle,
+    StartPos,
+}
+
+impl PlaceRead {
+    /// The function's name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Angle => "GetAngle",
+            Self::Pos => "GetPos",
+            Self::StartAngle => "GetStartingAngle",
+            Self::StartPos => "GetStartingPos",
+        }
+    }
 }
 
 /// What a script reads of the moment and the place it runs in ([`Host::world`]).
@@ -101,7 +165,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 39] = [
+    pub const ALL: [Builtin; 49] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -141,6 +205,16 @@ impl Builtin {
         Builtin::Enable,
         Builtin::Disable,
         Builtin::GetDisabled,
+        Builtin::Rotate,
+        Builtin::RotateWorld,
+        Builtin::Move,
+        Builtin::MoveWorld,
+        Builtin::SetAngle,
+        Builtin::SetAtStart,
+        Builtin::GetAngle,
+        Builtin::GetPos,
+        Builtin::GetStartingAngle,
+        Builtin::GetStartingPos,
     ];
 
     /// The function table's canonical name.
@@ -185,7 +259,34 @@ impl Builtin {
             Builtin::Enable => "Enable",
             Builtin::Disable => "Disable",
             Builtin::GetDisabled => "GetDisabled",
+            Builtin::Rotate => "Rotate",
+            Builtin::RotateWorld => "RotateWorld",
+            Builtin::Move => "Move",
+            Builtin::MoveWorld => "MoveWorld",
+            Builtin::SetAngle => "SetAngle",
+            Builtin::SetAtStart => "SetAtStart",
+            Builtin::GetAngle => "GetAngle",
+            Builtin::GetPos => "GetPos",
+            Builtin::GetStartingAngle => "GetStartingAngle",
+            Builtin::GetStartingPos => "GetStartingPos",
         }
+    }
+
+    /// It moves an object or reads where one is, which a host answers for the objects it can move only.
+    fn places(self) -> bool {
+        matches!(
+            self,
+            Builtin::Rotate
+                | Builtin::RotateWorld
+                | Builtin::Move
+                | Builtin::MoveWorld
+                | Builtin::SetAngle
+                | Builtin::SetAtStart
+                | Builtin::GetAngle
+                | Builtin::GetPos
+                | Builtin::GetStartingAngle
+                | Builtin::GetStartingPos
+        )
     }
 }
 
@@ -229,7 +330,8 @@ impl Binding {
 
 /// The first call of `script` that does not run as written: a function without a binding, or an
 /// `OnActivate` / `Activate` of another object (`ref->`; hosts answer them for the script's own object
-/// only). `None`: every call is bound. A host asks this before it lets a script take over an object's use.
+/// only), or a call that moves an object or reads where it is (which objects move is the host's to say, and none says so
+/// yet). `None`: every call is bound. A host asks this before it lets a script take over an object's use.
 pub fn first_unbound(script: &Script, table: &FunctionTable) -> Option<String> {
     let mut found = None;
     script.walk_calls(&mut |call| {
@@ -239,6 +341,7 @@ pub fn first_unbound(script: &Script, table: &FunctionTable) -> Option<String> {
         let name = &table.function(call.function).name;
         found = match (Binding::of(name), &call.target) {
             (Binding::Unbound, _) => Some(name.clone()),
+            (Binding::Builtin(b), _) if b.places() => Some(name.clone()),
             (Binding::Builtin(Builtin::OnActivate | Builtin::Activate), Target::Explicit(of)) => {
                 Some(format!("{}->{name}", of.text))
             }
@@ -444,6 +547,21 @@ pub trait Host {
     /// `GetDisabled`: is `target` out of the world ([`Host::set_enabled`])? `None` and default as [`Host::dead_count`].
     fn disabled(&mut self, target: &Target) -> Option<bool> {
         let _ = target;
+        None
+    }
+
+    /// A [`MoveCall`] on `target`, for one script tick (`OpenMW` `mwscript/transformationextensions.cpp` `OpRotate`,
+    /// `OpRotateWorld`, `OpMove`, `OpMoveWorld`, `OpSetAngle`, `OpSetAtStart` @ 4e718b50). `None`: this host does not move
+    /// `target`, and the call goes to [`Host::unhandled`]. Default: `None`.
+    fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
+        let _ = (target, call);
+        None
+    }
+
+    /// Where `target` is or was placed, on `axis`. `None`: this host does not know, and the call goes to
+    /// [`Host::unhandled`]. Default: `None`.
+    fn placed(&mut self, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        let _ = (target, read, axis);
         None
     }
 
@@ -864,6 +982,10 @@ impl Run<'_, '_> {
             | Builtin::GetDisabled => {
                 return self.object_call(builtin, call);
             }
+            Builtin::Rotate | Builtin::RotateWorld | Builtin::Move | Builtin::MoveWorld | Builtin::SetAngle | Builtin::SetAtStart => {
+                self.move_call(builtin, call);
+            }
+            Builtin::GetAngle | Builtin::GetPos | Builtin::GetStartingAngle | Builtin::GetStartingPos => return self.place_call(builtin, call),
             Builtin::ShowMap => self.show_map_call(call),
             Builtin::MenuMode | Builtin::GetSecondsPassed | Builtin::GetPcCell | Builtin::CellChanged | Builtin::GetDistance => {
                 return self.world_call(builtin, &id(0), call);
@@ -887,6 +1009,40 @@ impl Run<'_, '_> {
             Builtin::GetDisabled => self.host.disabled(target).map(|out| f64::from(u8::from(out))),
             _ => None,
         };
+        self.answer(value, call)
+    }
+
+    /// One of the [`MoveCall`]s through [`Host::move_object`], else [`Host::unhandled`] (void); without an axis it does
+    /// nothing, as `OpenMW`.
+    fn move_call(&mut self, builtin: Builtin, call: &Call) {
+        let by = self.num(call, 1);
+        let of: fn(Axis, f64) -> MoveCall = match builtin {
+            Builtin::Rotate => MoveCall::Rotate,
+            Builtin::RotateWorld => MoveCall::RotateWorld,
+            Builtin::Move => MoveCall::Move,
+            Builtin::MoveWorld => MoveCall::MoveWorld,
+            Builtin::SetAngle => MoveCall::SetAngle,
+            _ => |_, _| MoveCall::AtStart,
+        };
+        let axis = match call.args.first() {
+            Some(Arg::Axis(axis)) => *axis,
+            _ if builtin == Builtin::SetAtStart => Axis::X,
+            _ => return,
+        };
+        let done = self.host.move_object(&call.target, of(axis, by)).map(|()| 0.0);
+        self.answer(done, call);
+    }
+
+    /// One of the [`PlaceRead`]s through [`Host::placed`], else [`Host::unhandled`]; 0 without an axis.
+    fn place_call(&mut self, builtin: Builtin, call: &Call) -> f64 {
+        let read = match builtin {
+            Builtin::GetAngle => PlaceRead::Angle,
+            Builtin::GetPos => PlaceRead::Pos,
+            Builtin::GetStartingAngle => PlaceRead::StartAngle,
+            _ => PlaceRead::StartPos,
+        };
+        let Some(Arg::Axis(axis)) = call.args.first() else { return 0.0 };
+        let value = self.host.placed(&call.target, read, *axis);
         self.answer(value, call)
     }
 

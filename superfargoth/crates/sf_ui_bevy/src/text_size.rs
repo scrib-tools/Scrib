@@ -30,8 +30,8 @@ impl Plugin for TextSizePlugin {
                     .before(bevy_ui::UiSystems::Content)
                     .before(detect_text_needs_rerender),
             )
-            .add_systems(First, restore_text)
-            .add_systems(PostUpdate, enlarge_text.in_set(UiTextSizeSystems));
+            .add_systems(First, restore_text.run_if(is_lent))
+            .add_systems(PostUpdate, enlarge_text.run_if(lends).in_set(UiTextSizeSystems));
     }
 }
 
@@ -56,6 +56,16 @@ impl Factors {
 /// The factors the texts were last drawn with.
 #[derive(Resource)]
 struct Lent(Factors);
+
+/// Run condition of [`restore_text`].
+fn is_lent(lent: Res<Lent>) -> bool {
+    !lent.0.are_one()
+}
+
+/// Run condition of [`enlarge_text`]: the texts are drawn larger or smaller, or were until now.
+fn lends(settings: Res<UiSettings>, scale: Res<UiScale>, lent: Res<Lent>) -> bool {
+    !lent.0.are_one() || !Factors { text: settings.text_scale, interface: scale.0 }.are_one()
+}
 
 /// A text's own size and the one lent to it, while it is lent.
 #[derive(Component, Clone, Copy, Debug)]

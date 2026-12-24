@@ -7,7 +7,7 @@ use std::time::Instant;
 use glam::{DVec3, Quat, Vec3};
 use sf_bake::{BakeError, Baker, Digest, Input, Inputs, ProductKey, Store};
 use sf_coords::{WorldPos, WorldTransform};
-use sf_model::steps::{Importers, MeshCookStep};
+use sf_model::steps::{Importers, MeshCookStep, SharedCook};
 use sf_model::uv_density::MeshUvDensityStep;
 use sf_model::{CookSettings, ImportError, Material, MeshData, Model, ModelImporter, Node};
 use sf_vfs::VfsPath;
@@ -50,7 +50,7 @@ impl ModelImporter for QuadImporter {
     }
 }
 
-struct Files(Mutex<HashMap<String, Vec<u8>>>);
+pub(crate) struct Files(pub(crate) Mutex<HashMap<String, Vec<u8>>>);
 
 impl Inputs for Files {
     fn file_fingerprint(&self, path: &str) -> Result<Option<Digest>, BakeError> {
@@ -64,7 +64,7 @@ impl Inputs for Files {
     }
 }
 
-struct World(Vec<Placement>);
+pub(crate) struct World(Vec<Placement>);
 
 impl WorldSource for World {
     fn regions(&self, _: &WorldspaceId, out: &mut dyn FnMut(RegionId, Fingerprint)) {
@@ -75,7 +75,7 @@ impl WorldSource for World {
     }
 }
 
-fn placement(k: u64, model: &str, pos: DVec3, scale: f32) -> Placement {
+pub(crate) fn placement(k: u64, model: &str, pos: DVec3, scale: f32) -> Placement {
     Placement {
         id: PlacementId::from_key("t", &k.to_le_bytes()),
         base: RecordRef::new("t.obj", model),
@@ -87,10 +87,10 @@ fn placement(k: u64, model: &str, pos: DVec3, scale: f32) -> Placement {
 }
 
 /// A fresh store folder under the system temp dir (removed on drop).
-struct TempStore(std::path::PathBuf);
+pub(crate) struct TempStore(pub(crate) std::path::PathBuf);
 
 impl TempStore {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("sf_scene_demand_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Self(dir)
@@ -103,11 +103,11 @@ impl Drop for TempStore {
     }
 }
 
-fn ws() -> WorldspaceId {
+pub(crate) fn ws() -> WorldspaceId {
     WorldspaceId::new("t/ext")
 }
 
-fn baker(store: &TempStore, files: Arc<Files>, world: Vec<Placement>) -> Baker {
+pub(crate) fn baker(store: &TempStore, files: Arc<Files>, world: Vec<Placement>) -> Baker {
     let mut b = Baker::new(Store::open(&store.0).unwrap(), files);
     b.register(MeshCookStep { importers: Importers::new().with(Arc::new(QuadImporter)), settings: CookSettings::default(), tangents: None });
     WorldBake::new(Arc::new(World(world)), IndexParams::default()).register(&mut b);
@@ -184,7 +184,7 @@ fn model_demand_lists_every_texture_once_with_its_densest_use() {
     model.materials.push(Material { base_color_texture: Some("textures/z.dds".into()), ..Material::default() });
     let cooked = sf_model::cook(&model, &CookSettings::default()).unwrap();
     let density = sf_model::uv_density::UvDensity::of(&cooked).unwrap();
-    let demand = model_demand(&BaseTextures, &cooked, &density).unwrap();
+    let demand = model_demand(&BaseTextures, SharedCook::from(cooked).model().unwrap(), &density);
     let a = demand.textures.iter().find(|t| t.id == texture_id("textures/a.dds")).unwrap();
     assert!((a.rho.unwrap() - 3.0).abs() < 1e-5);
     let z = demand.textures.iter().find(|t| t.id == texture_id("textures/z.dds")).unwrap();

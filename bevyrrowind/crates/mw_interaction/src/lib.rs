@@ -47,6 +47,7 @@ pub mod light;
 pub mod material;
 pub mod measure;
 pub mod owner;
+pub mod round;
 pub mod tunables;
 
 pub use activation::{
@@ -63,6 +64,7 @@ pub use breakable::{
     health_loss, kept_count, lost_fraction, scatter, spill_draw, without_disable_calls,
 };
 pub use debris::{ShellPiece, debris_set, shell_pieces};
+pub use round::Prism;
 pub use defs::{
     Basis, CLASS_VERB_PRIORITY, Facing, Measured, POSE_VERB_PRIORITY, Shape, USER_NPC, bed_verb, class_verb, def_for, door_def,
 };
@@ -95,3 +97,5 @@ mod tests_material;
 mod tests_measure;
 #[cfg(test)]
 mod tests_owner;
+#[cfg(test)]
+mod tests_round;

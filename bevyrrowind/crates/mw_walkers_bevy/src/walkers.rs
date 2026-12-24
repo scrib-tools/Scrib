@@ -520,6 +520,7 @@ pub fn add_slot_uses(app: &mut App) {
     sf_ai_bevy::add_slot_tunables(app);
     app.add_message::<crate::activity::ActivityOver>()
         .add_message::<crate::activity::ActivityInPlace>()
+        .init_resource::<crate::slot_use::SeatListsRead>()
         .add_observer(crate::slot_use::release_on_remove)
         .add_observer(crate::body_lost::on_mover_gone)
         .add_observer(crate::body_lost::on_loan_over)
@@ -539,6 +540,7 @@ pub fn add_slot_uses(app: &mut App) {
 fn add_activities(app: &mut App) {
     crate::performer::add(app);
     app.init_resource::<crate::activity::FramesDone>()
+        .init_resource::<crate::activity::ActivityBodiesRead>()
         .init_resource::<crate::activity::LifeProps>()
         .init_resource::<crate::doing::LifePlaces>()
         .add_message::<crate::npc_hold::HoldProp>()

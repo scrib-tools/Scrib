@@ -149,13 +149,16 @@ pub fn weapon_in_hand<'a>(db: &'a RecordDb, character: &sf_character_bevy::Chara
 /// What a character with the stats `sheet` attacks with `w` for (module docs, "Attack"); without one its terms are 1.
 #[must_use]
 pub fn attack_stats(records: &DefenseRecords, w: &Weapon, sheet: Option<(&Stats, &StatTable)>, params: &mw_combat::modern::ModernParams) -> mw_combat::modern::AttackStats {
+    let (str_term, skill_term) = own_terms(records, crate::skill_use::weapon_skill(w.data.weapon_type), sheet, params);
+    mw_combat::modern::AttackStats { weapon: weapon_stats(w), str_term, skill_term }
+}
+
+/// What Strength and the stat `skill` of the sheet multiply a blow by; 1 each without a sheet.
+#[must_use]
+pub fn own_terms(records: &DefenseRecords, skill: &str, sheet: Option<(&Stats, &StatTable)>, params: &mw_combat::modern::ModernParams) -> (f32, f32) {
     let stat = |key: &str| sheet.and_then(|(s, t)| Some(s.view(t).modified(t.find(key)?)));
     let (base, mult) = records.strength;
-    mw_combat::modern::AttackStats {
-        weapon: weapon_stats(w),
-        str_term: stat("strength").map_or(1.0, |s| mw_combat::modern::str_term(s, base, mult)),
-        skill_term: stat(crate::skill_use::weapon_skill(w.data.weapon_type)).map_or(1.0, |s| params.skill_term(s)),
-    }
+    (stat("strength").map_or(1.0, |s| mw_combat::modern::str_term(s, base, mult)), stat(skill).map_or(1.0, |s| params.skill_term(s)))
 }
 
 /// What each of a creature record's own attacks takes, least to most, and how well it aims (`None`: not a creature, or no

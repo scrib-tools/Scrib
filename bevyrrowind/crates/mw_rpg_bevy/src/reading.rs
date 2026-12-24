@@ -32,7 +32,7 @@ use sf_rpg::PlayerId;
 use sf_script_bevy::{PLAYER, ScriptPlacements, ScriptSlot};
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatSystems, Stats};
-use sf_ui::{ImageRef, UiRegistry};
+use sf_ui::ImageRef;
 use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::ScreenSystems;
 use sf_ui_screens::widgets::part;
@@ -47,13 +47,6 @@ use crate::stats::MwStats;
 
 /// The reading screen's id.
 pub const READING: &str = "reading";
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "reading"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "reading" } }
-"#;
 
 /// Where the text being read is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,9 +87,7 @@ pub struct OpenText(pub ReadOpen);
 
 /// After the UI registry and `inventory::add` (`inventory_ui::add`).
 pub fn add(app: &mut App) {
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     if let (Some(vfs), Some(mut images)) =
         (app.world().get_resource::<mw_assets::SharedVfs>().map(|v| v.0.clone()), app.world_mut().get_resource_mut::<RichImages>())
     {
@@ -113,15 +104,6 @@ pub fn add(app: &mut App) {
         )
             .run_if(resource_exists::<UiRegistryRes>),
     );
-}
-
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("reading screen");
-    assert!(outcome.errors.is_empty(), "reading screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// The asset path of a book image: a path with a source is as written, else the first candidate `exists` knows (the

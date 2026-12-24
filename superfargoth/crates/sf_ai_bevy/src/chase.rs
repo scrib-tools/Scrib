@@ -387,7 +387,7 @@ impl AiChase {
 /// Adds the chase (called by [`crate::AiConcernPlugin`] after the fighter glue it steers over). Not after all of
 /// [`crate::AiFighterSystems`]: a fighter that walks follows the corridors' intents, so that part comes later.
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(engage_fighters));
+    app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(engage_fighters).run_if(crate::rest::chase_awake));
 }
 
 /// Whether the mesh leads straight from `from` to `to`, and ends within `ring_m` of it on its level.

@@ -6,7 +6,7 @@ use std::fmt::Write;
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_math::{Rect, Vec2};
-use bevy_text::{ComputedTextBlock, EditableText, TextLayoutInfo};
+use bevy_text::{ComputedTextBlock, EditableText, LineBreak, TextLayout, TextLayoutInfo};
 use bevy_ui::prelude::{Display, Node, PositionType, Text};
 use bevy_ui::{ComputedNode, OverflowAxis, UiGlobalTransform};
 
@@ -89,6 +89,25 @@ pub fn clip_faults(world: &mut World, screen: Vec2) -> Vec<ClipFault> {
     shown_texts(world).into_iter().filter_map(|e| fault_of(world, e, screen)).collect()
 }
 
+/// One line of a text as it is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawnLine {
+    /// Its bytes in the text.
+    pub range: std::ops::Range<usize>,
+    /// Physical pixels, without the space it breaks at.
+    pub width: f32,
+}
+
+/// The lines of the text `entity` as `bevy_ui`'s `text_system` draws them. [`ComputedTextBlock::buffer`] alone does not say: measuring
+/// breaks its lines at other widths, and they stay so when the node comes out as it was (`TextMeasureInfo::compute_size`, `bevy_text` 0.20.1).
+pub fn drawn_lines(world: &World, entity: Entity) -> Vec<DrawnLine> {
+    let (Some(block), Some(node)) = (world.get::<ComputedTextBlock>(entity), world.get::<ComputedNode>(entity)) else { return Vec::new() };
+    let wraps = world.get::<TextLayout>(entity).is_none_or(|t| t.linebreak != LineBreak::NoWrap);
+    let mut lines = block.buffer().clone();
+    lines.break_all_lines(wraps.then(|| node.content_box().width()));
+    lines.lines().map(|l| DrawnLine { range: l.text_range(), width: l.metrics().advance - l.metrics().trailing_whitespace }).collect()
+}
+
 fn fault_of(world: &World, entity: Entity, screen: Vec2) -> Option<ClipFault> {
     let layout = world.get::<TextLayoutInfo>(entity)?;
     let node = world.get::<ComputedNode>(entity)?;
@@ -102,9 +121,9 @@ fn fault_of(world: &World, entity: Entity, screen: Vec2) -> Option<ClipFault> {
     if world.get::<EditableText>(entity).is_some() {
         // A field one types in scrolls along its line.
         ink.x = ink.x.min(content.width());
-    } else if let Some(block) = world.get::<ComputedTextBlock>(entity) {
+    } else {
         // The space a line breaks at hangs out of the box unseen, and the layout's size counts it.
-        ink.x = ink.x.min(block.buffer().lines().map(|l| l.metrics().advance - l.metrics().trailing_whitespace).fold(0.0, f32::max));
+        ink.x = ink.x.min(drawn_lines(world, entity).iter().map(|l| l.width).fold(0.0, f32::max));
     }
     let over = (ink - content.size()).max(Vec2::ZERO);
     if over.max_element() > SLACK {

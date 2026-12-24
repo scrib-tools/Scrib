@@ -49,7 +49,7 @@ pub use catalog_warm::{BuiltinFn, BuiltinOutcome, BuiltinSpecimens, CATALOG_TAG,
 pub use coords::{GRID_SWITCH, WorldPosOf, from_grid, to_grid, transform_to_grid, world_grid};
 #[cfg(feature = "debug")]
 pub use debug::{StreamingDebug, level_color};
-pub use fade::{FadeCutHooks, FadePhase, FadeTransition, StartBlackout, StartTravel, TravelArrived};
+pub use fade::{FADE_Z, FadeCutHooks, FadePhase, FadeTransition, StartBlackout, StartTravel, TravelArrived};
 pub use far::{CellProxies, FarProxies, ProxySpawnCx};
 pub use lod_live::{BlendSubject, EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
 pub use compile_pool::{PipelineCompilePoolPlugin, PipelineCompileThreads, compile_pool_threads, precache_limit};

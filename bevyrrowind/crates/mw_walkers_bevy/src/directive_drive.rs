@@ -120,7 +120,8 @@ use crate::door_openers::{DoorOpeners, Opener};
 use crate::follow::{self, Following, Leaders};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
-use crate::performer::{Part, WalkerBody, displace};
+use crate::mesh_memo::{MeshMemo, MeshRevision};
+use crate::performer::{Part, WalkerBody, ask_for, displace};
 use crate::post::{self, Spot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
@@ -272,6 +273,8 @@ pub struct DirectiveDriveStats {
     pub wander_retargets: u32,
     /// Walkers given to the actor by a `StayNear` (it spawned without one).
     pub walkers_given: u32,
+    /// Times it asked the navmesh whether it stands on it, to walk to a place: once while it stands still ([`MeshMemo`]).
+    pub navmesh_asked: u32,
 }
 
 /// The `GoTo` being served.
@@ -324,6 +327,8 @@ pub struct DirectiveDrive {
     waits: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
     unrouted: Option<(DirectiveId, f32)>,
+    /// What it last asked the navmesh about where it stands.
+    mesh: MeshMemo,
     pub stats: DirectiveDriveStats,
 }
 
@@ -455,7 +460,7 @@ pub(crate) fn drive_directives(
     mut links: GoToLinks,
     mut leaders: Leaders,
     mut commands: Commands,
-    mut logged: Local<BTreeSet<&'static str>>,
+    (mut logged, mut mesh_revision): (Local<BTreeSet<&'static str>>, Local<MeshRevision>),
     mut actors: Query<(
         (
             (Entity, &AiActor, AiBody, &ActorSpace, &mut DirectiveDrive, Option<&mut AiPackageExtras>, Has<Dormant>),
@@ -472,6 +477,8 @@ pub(crate) fn drive_directives(
         ),
     )>,
 ) {
+    // Before any return: each run sees only the changes since the last.
+    let mesh_revision = mesh_revision.note(meshes.as_ref());
     let Some(mut store) = store else {
         return;
     };
@@ -566,7 +573,7 @@ pub(crate) fn drive_directives(
         // MA8g1: what the actor opens locks with, looked up the first time a door asks this tick.
         let opener_cell = OnceCell::new();
         let opener = || opener_cell.get_or_init(|| content.as_deref().zip(character).and_then(|(c, ch)| Opener::of(&c.db, ch))).as_ref();
-        let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone())).filter(|(_, kind)| !fighter || in_company(kind));
+        let serving = stack.serving().map(|d| (d.id, &d.spec.kind)).filter(|(_, kind)| !fighter || in_company(kind));
         let ranged = stack
             .serving()
             .is_none_or(|d| d.spec.source != DirectiveSource::Schedule && !matches!(d.spec.kind, DirectiveKind::Escort { .. }));
@@ -575,8 +582,12 @@ pub(crate) fn drive_directives(
             Some((id, kind @ (DirectiveKind::GoTo(goal) | DirectiveKind::Investigate(goal) | DirectiveKind::Escort { to: goal, .. }))) => {
                 let loc = Location::new(space.0.clone(), pos);
                 let on_navmesh = matches!(loco.mode, MoverMode::Ground)
-                    && nav.as_ref().is_some_and(|n| {
-                        meshes.as_ref().is_some_and(|m| m.0.nearest(&loc, n.class, DEFAULT_EXTENT, &n.filter).is_some())
+                    && nav.as_ref().zip(meshes.as_ref()).is_some_and(|(n, m)| {
+                        let DirectiveDrive { mesh, stats, .. } = &mut *drive;
+                        mesh.on(mesh_revision, &loc, (n.class, &n.filter), || {
+                            stats.navmesh_asked += 1;
+                            m.0.nearest(&loc, n.class, DEFAULT_EXTENT, &n.filter).is_some()
+                        })
                     });
                 if !on_navmesh {
                     if logged.insert("go_to (off the navmesh)") {
@@ -610,7 +621,7 @@ pub(crate) fn drive_directives(
             }
         }
         let following = match serving {
-            Some((id, DirectiveKind::Follow(who))) if follow::follows(loco.mode, nav.as_deref()) => Some((id, who)),
+            Some((id, DirectiveKind::Follow(who))) if follow::follows(loco.mode, nav.as_deref()) => Some((id, *who)),
             _ => None,
         };
         if let Some(f) = drive.follow.take_if(|f| following.is_none_or(|(id, _)| id != f.id))
@@ -621,7 +632,7 @@ pub(crate) fn drive_directives(
             }
             resume_wander(walker.as_deref_mut(), yaw);
         }
-        body.set(Part::Walk, (walkable_goto.is_some() || following.is_some()).then(|| displace(Channels::POSE, Channels::NONE)));
+        ask_for(&mut body, Part::Walk, (walkable_goto.is_some() || following.is_some()).then(|| displace(Channels::POSE, Channels::NONE)));
         if let Some((id, goal, leg)) = walkable_goto {
             let drive = &mut *drive;
             if drive.goto.is_none() {

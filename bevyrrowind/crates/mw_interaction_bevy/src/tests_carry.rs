@@ -169,3 +169,37 @@ fn while_carrying_the_focus_hides_and_interact_puts_down() {
     app.update();
     assert!(!app.world().resource::<Focus>().carrying);
 }
+
+/// BG-525: the bottle under the third-person camera's crosshair is beside the ray from the body's eyes; Carry takes
+/// it all the same, because it grabs the prompt's target.
+#[test]
+fn carry_takes_the_target_the_bodys_own_ray_misses() {
+    let ws = WorldspaceId::new("carry");
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, PhysicsPlugin::default()))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(ActiveWorldspace(Some(ws.clone())))
+        .init_resource::<Focus>()
+        .init_resource::<sf_physics_bevy::PhysicsStreaming>()
+        .init_resource::<Outcomes>()
+        .add_systems(Last, outcomes);
+    let holder = app.world_mut().spawn((PlayerBody, Holder::new(HolderLimits::default()), CellCoord::default(), Transform::from_xyz(0.0, 1.6, 0.0))).id();
+    app.insert_resource(PlayerMode { on: true, paused: false, body: Some(holder), last_ground: None });
+    let at = WorldTransform { pos: from_grid(&CellCoord::default(), &Transform::from_xyz(0.4, 1.6, -1.0)), ..WorldTransform::IDENTITY };
+    let mut desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, at, ShapeRef::Box(Vec3::splat(0.05)), Layer::DEBRIS);
+    desc.mass = Some(0.5);
+    let bottle = app.world_mut().resource_mut::<Physics>().insert(&ws, &desc);
+    app.world_mut().resource_mut::<sf_physics_bevy::PhysicsStreaming>().insert_placed(&ws, BOTTLE, bottle);
+    for _ in 0..3 {
+        app.update();
+    }
+    app.world_mut().write_message(CarryInput::Grab(holder));
+    app.update();
+    assert!(!holds(&app, holder), "the body's own ray passes it by");
+    let press = |mode: Res<PlayerMode>, aimed: crate::carry::Aimed, mut out: MessageWriter<CarryInput>| {
+        assert!(crate::carry::grab(Some(TagId::of("carry")), BOTTLE, Some(&mode), &aimed, &mut out));
+    };
+    app.world_mut().run_system_cached(press).expect("runs");
+    app.update();
+    assert!(holds(&app, holder), "{:?}", app.world().resource::<Outcomes>().0);
+}
