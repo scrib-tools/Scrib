@@ -6,10 +6,10 @@
 //!   ([`Stopping::stop`]); [`stick`] places it, and only runs while something is queued.
 //! - **The piece** is the one that was shot: its condition, charge and other properties lie with it ([`LooseItem`]). One whose
 //!   properties a loose item cannot carry breaks.
-//! - **Tip**: the front bound of the model's body shape, read on the task pool, once a model; the shot waits for it. Without a
+//! - **Tip**: the front bound of the model's body shape (its box also says how far off the wall a bounce starts), read on the task pool, once a model; the shot waits for it. Without a
 //!   shape nobody could take it, so it breaks.
-//! - **Lies as** a placement without a `physics` blob, asleep where it is until something touches it, or one that falls. Both count as
-//!   small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral` like a spill.
+//! - **Lies as** a placement without a `physics` blob, asleep where it is until something touches it, or one that falls, or one that
+//!   leaves the wall with the velocity and spin of its bounce ([`ItemMotion`]): from there it is physics' own. All count as small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral` like a spill.
 //! - **Kept**: what the player would miss (the spill's own question, [`missed`]) lies with no reset stamp and no [`MARK`]: neither time
 //!   nor the cap takes it.
 //! - **Cap**: `mw.combat.ranged.stick.max` over all places, by the number in the [`MARK`] blob, so it survives a load. One whose
@@ -25,6 +25,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::info;
+use bevy_math::Vec3;
 use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use bevy_transform::components::Transform;
 use mw_combat::ranged;
@@ -32,18 +33,18 @@ use mw_interaction::{LooseItem, spill_draw};
 use mw_player_bevy::combat::CombatTuning;
 use sf_action::ClockTime;
 use sf_combat::projectile::{Ended, Impacts};
-use sf_combat::stuck::{Rest, over_cap};
+use sf_combat::stuck::{Leaves, Rest, over_cap};
 use sf_controller::{SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_physics_bevy::{PhysicsBodySource, SMALL_STATE_OWNER};
+use sf_physics_bevy::{ItemMotion, PhysicsBodySource, SMALL_STATE_OWNER, STATE_OWNER};
 use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_vfs::VfsPath;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, OverlayReset, Streaming, WorldOverlay};
 
-use crate::breakable::{lay_loose, loose_attrs, missed, place_loose, remove_broken, spawn_live};
+use crate::breakable::{lay_loose, loose_attrs, missed, remove_broken, spawn_live};
 use crate::flight_look::{FlightLook, HeldLooks};
 use crate::inventory::ItemRecords;
 use crate::shot_body::BodyShots;
@@ -101,12 +102,18 @@ struct Stopped {
     worldspace: WorldspaceId,
 }
 
-/// How far a model reaches ahead of its origin.
+/// How far a model reaches about its origin.
 pub(crate) enum Front {
-    Loading(Task<Option<f32>>),
-    Meters(f32),
+    Loading(Task<Option<[Vec3; 2]>>),
+    /// From min to max.
+    Fills([Vec3; 2]),
     /// It has no body.
     NoBody,
+}
+
+/// How far ahead of its origin a model of `bounds` reaches: models face -Z ([`crate::flight_look`]).
+pub(crate) fn front(bounds: [Vec3; 2]) -> f32 {
+    -bounds[0].z
 }
 
 /// What became of a shot on its way.
@@ -135,13 +142,12 @@ impl Fronts {
     pub(crate) fn of(&mut self, bodies: &PhysicsBodySource, model: &str) -> &Front {
         let front = self.0.entry(model.to_owned()).or_insert_with(|| {
             let (loader, model) = (bodies.loader.clone(), model.to_owned());
-            // Models face -Z (`crate::flight_look`).
-            Front::Loading(AsyncComputeTaskPool::get().spawn(async move { loader(&model).map(|shape| -shape.aabb[0][2]) }))
+            Front::Loading(AsyncComputeTaskPool::get().spawn(async move { loader(&model).map(|shape| shape.aabb.map(Vec3::from)) }))
         });
         if let Front::Loading(task) = front
             && task.is_finished()
         {
-            *front = block_on(task).map_or(Front::NoBody, Front::Meters);
+            *front = block_on(task).map_or(Front::NoBody, Front::Fills);
         }
         front
     }
@@ -269,22 +275,30 @@ fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -
     let Some(model) = model_of(&db, &shot.ammo) else {
         return Fate::Breaks;
     };
-    let front = match fronts.of(bodies, model.as_str()) {
+    let bounds = match fronts.of(bodies, model.as_str()) {
         Front::Loading(_) => return Fate::Waits,
         Front::NoBody => {
             info!("shot: {} breaks: {model} has no body, so it could not be taken", shot.ammo);
             return Fate::Breaks;
         }
-        Front::Meters(front) => *front,
+        Front::Fills(bounds) => *bounds,
     };
     let mut facing = Transform::IDENTITY;
     crate::flight_look::face(&mut facing, shot.rest.dir);
-    let transform = WorldTransform { pos: shot.rest.origin(front), rotation: facing.rotation, ..WorldTransform::IDENTITY };
-    let put = if shot.rest.stuck { lay_loose } else { place_loose };
+    let pos = shot.rest.placed(front(bounds), bounds, facing.rotation);
+    let transform = WorldTransform { pos, rotation: facing.rotation, ..WorldTransform::IDENTITY };
+    let (motion, does) = match shot.rest.how {
+        Leaves::Stuck => (None, "sticks"),
+        Leaves::Falls => (Some(ItemMotion::DROPPED), "falls"),
+        Leaves::Flung(f) => (Some(ItemMotion { asleep: false, linear: f.linear, angular: f.angular }), "bounces"),
+    };
     let placement = {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-        let Some(placement) = put(&mut overlay, &db, &shot.worldspace, &shot.ammo, &shot.piece, transform) else { return Fate::Breaks };
+        let Some(placement) = lay_loose(&mut overlay, &db, &shot.worldspace, &shot.ammo, &shot.piece, transform) else { return Fate::Breaks };
         overlay.set_state(placement.id, SMALL_STATE_OWNER, Vec::new());
+        if let Some(motion) = motion {
+            overlay.set_state(placement.id, STATE_OWNER, motion.encode());
+        }
         if !kept {
             let number = marks(&overlay).map(|(n, _)| n).max().map_or(0, |n| n + 1);
             overlay.set_state(placement.id, MARK, number.to_le_bytes().to_vec());
@@ -294,7 +308,7 @@ fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -
         }
         placement
     };
-    info!("shot: {} {} as {:032x}", shot.ammo, if shot.rest.stuck { "sticks" } else { "falls" }, placement.id.0);
+    info!("shot: {} {} as {:032x}", shot.ammo, does, placement.id.0);
     let fate = Fate::Lies(placement.id, placement.transform.pos);
     spawn_live(world, &shot.worldspace, vec![placement]);
     fate

@@ -54,7 +54,7 @@ use crate::flight_look::{Bodies, HeldLooks, drawable};
 use crate::inventory::{ItemRecords, ItemsTaken, TakenSource};
 use crate::shot::Flying;
 use crate::shot_look::STICK;
-use crate::shot_stick::{Front, Fronts, StickSettings, model_of};
+use crate::shot_stick::{Front, Fronts, StickSettings, front, model_of};
 
 /// The overlay state blob of somebody alive with shots in them to be got back: `postcard` of `(record, LooseItem::encode)` each.
 // content: code (save format word)
@@ -311,7 +311,7 @@ fn hang(
         let measured = shapes.as_ref().zip(model_of(&records.0, &shot.ammo)).map(|(s, model)| fronts.of(s, model.as_str()));
         let front = match measured {
             Some(Front::Loading(_)) => return true,
-            Some(Front::Meters(front)) => *front,
+            Some(Front::Fills(bounds)) => front(*bounds),
             Some(Front::NoBody) | None => FRONT_M,
         };
         held.let_go(*token);

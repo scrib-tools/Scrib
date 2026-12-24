@@ -130,6 +130,9 @@ fn gravity_pulls_an_arc_down_and_speed_follows_strength() {
     let (_, set) = fly(lob, &[], 999.0, 60);
     let drop = 1.0 - WorldPos::ORIGIN.delta_f32(set.iter().next().unwrap().1.pos).y;
     assert!((drop - 9.81 * 0.5 * (1.0 + DT)).abs() < 1e-3, "{drop}");
+    let heavy = Launch { spec: ProjectileSpec { gravity_scale: 1.0, ..spec() }, ..bolt(1, 0.0, 10.0) };
+    let fast = fly(heavy, &[], 999.0, 130).0[0].speed;
+    assert!((fast - 10.0_f32.hypot(9.81 * 2.0)).abs() < 0.2, "as fast as it is then, not as it left: {fast}");
     assert!((spec().speed_at(0.5) - 20.0).abs() < 1e-6 && (spec().speed_at(9.0) - 30.0).abs() < 1e-6);
 }
 
@@ -140,6 +143,7 @@ fn what_strikes_says_where_it_bursts_and_what_does_not_strike_never_bursts() {
     let wall = fly(burst(bolt(1, 0.0, 10.0)), &[], 5.0, 60).0[0];
     assert_eq!((wall.end, wall.normal, wall.burst_m), (End::World, Vec3::NEG_Z, 4.0));
     assert_eq!((wall.surface, wall.on_mover), (4, true), "what it struck is the host's word");
+    assert!((wall.speed - 10.0).abs() < 1e-5, "{}", wall.speed);
     let hit = fly(burst(bolt(1, 0.0, 10.0)), &[body(2, 5.0)], 99.0, 60).0[0];
     assert_eq!((hit.end, hit.normal, hit.burst_m), (End::Character(CharacterId(2)), Vec3::NEG_Z, 4.0));
     assert_eq!((hit.surface, hit.on_mover), (0, false));

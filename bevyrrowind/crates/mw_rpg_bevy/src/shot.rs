@@ -111,7 +111,7 @@ pub(crate) struct Landing {
 /// load clears the flights).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ShotsInFlight {
-    by_token: BTreeMap<u64, Flying>,
+    pub(crate) by_token: BTreeMap<u64, Flying>,
     pub(crate) landing: Vec<Landing>,
 }
 

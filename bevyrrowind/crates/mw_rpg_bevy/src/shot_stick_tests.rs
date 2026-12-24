@@ -171,6 +171,11 @@ fn stream(app: &mut App, body: bool) -> Arc<AtomicBool> {
 impl Field {
     /// A loaded place with a post in it, both switches on. `body`: models have one.
     fn new(body: bool) -> Self {
+        Self::with(body, |_| {})
+    }
+
+    /// [`Self::new`] with what `more` adds.
+    fn with(body: bool, more: impl FnOnce(&mut App)) -> Self {
         let mut surfaces = Surfaces::default();
         let zorpstuff = surfaces.0.id("zorpstuff").0;
         let db = records();
@@ -193,6 +198,7 @@ impl Field {
         crate::inventory::add(&mut app, Some(db.clone()));
         app.insert_resource(Rpg::new(db.clone()).unwrap()).insert_resource(ItemRecords(db));
         add(&mut app);
+        more(&mut app);
         app.finish();
         app.cleanup();
         let mut field = Self { app, open, zorpstuff };
@@ -257,6 +263,7 @@ impl Field {
             owner: CharacterId(1),
             at: here(),
             dir: dir.normalize(),
+            speed: 40.0,
             normal: Vec3::NEG_Z,
             burst_m: 0.0,
             end: End::World,
@@ -480,6 +487,9 @@ fn a_store_gives_the_piece_as_it_was() {
 
 #[path = "shot_handoff_tests.rs"]
 mod handoff;
+
+#[path = "shot_bounce_tests.rs"]
+mod bounce;
 
 /// From the drawn bow of [`crate::shot_tests`] on.
 mod bow {

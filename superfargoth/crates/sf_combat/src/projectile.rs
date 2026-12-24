@@ -56,6 +56,9 @@ pub enum Impact {
     Drop,
     /// It stays in the surface, `depth_m` deep.
     Stick { depth_m: f32 },
+    /// The surface turns it away and it falls as a loose thing ([`crate::stuck::Flung`]): `off` and `along` are the shares (0..1) of
+    /// its speed into and along the surface that it keeps, `spin` how fast it tumbles, rad/s for every m/s the hit changed.
+    Bounce { off: f32, along: f32, spin: f32 },
 }
 
 /// [`Impact`] by surface.
@@ -68,7 +71,7 @@ pub struct Impacts {
     /// By the surface's name, in any case.
     #[serde(default)]
     pub surfaces: BTreeMap<String, Impact>,
-    /// Share of those that would stay (stick or drop) that do; the others break.
+    /// Share of those that would stay whole (stick, drop or bounce) that do; the others break.
     #[serde(default = "all")]
     pub keep: f32,
     /// In a body that really took it.
@@ -96,12 +99,12 @@ impl Default for Impacts {
 
 impl Impacts {
     /// What happens on `surface`, with `roll` in 0..1 for [`Self::keep`]. Nothing stays in what moves away from under it
-    /// (`on_mover`): there it falls.
+    /// (`on_mover`): there it falls. Off that it bounces as off anything.
     #[must_use]
     pub fn on(&self, surface: &str, on_mover: bool, roll: f32) -> Impact {
         let named = self.surfaces.iter().find(|(name, _)| name.eq_ignore_ascii_case(surface)).map(|(_, i)| *i);
         match named.unwrap_or(self.default) {
-            Impact::Drop | Impact::Stick { .. } if roll >= self.keep => Impact::Break,
+            Impact::Drop | Impact::Stick { .. } | Impact::Bounce { .. } if roll >= self.keep => Impact::Break,
             Impact::Stick { .. } if on_mover => Impact::Drop,
             impact => impact,
         }
@@ -225,6 +228,8 @@ pub struct Ended {
     pub at: WorldPos,
     /// Flight direction, unit.
     pub dir: Vec3,
+    /// How fast it was at the touch, m/s.
+    pub speed: f32,
     /// Off what ended it, unit: the world's surface, else back along the flight.
     pub normal: Vec3,
     /// How far a burst reaches around `at`, m; 0 where nothing was struck (expired, cleared).
@@ -344,7 +349,7 @@ fn ended(id: ProjectileId, p: &Projectile, end: End, world: Option<WorldHit>) ->
     let burst_m = if matches!(end, End::Character(_) | End::World) { p.burst_m } else { 0.0 };
     let normal = world.and_then(|h| h.normal.try_normalize()).unwrap_or(-dir);
     let (surface, on_mover) = world.map_or((0, false), |h| (h.surface, h.on_mover));
-    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, normal, burst_m, end, surface, on_mover, touch: None }
+    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, speed: p.vel.length(), normal, burst_m, end, surface, on_mover, touch: None }
 }
 
 /// The share of the way from `p0` to `p1` (relative to the feet) at which a sphere of `radius` first touches `hurt`
