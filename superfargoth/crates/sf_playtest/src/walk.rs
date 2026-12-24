@@ -31,6 +31,13 @@ const PAST_IT: f32 = 0.2; // tunables: const (for eyes that are higher or lower)
 /// The view's tilt in a tick, radians.
 const TILT: f32 = 0.03; // tunables: const (100 degrees a second, a calm look down)
 
+/// The view is as low as the game lets it when it has not moved for so long, ticks.
+const STUCK_TICKS: u32 = 10; // tunables: const (longer than a key's way through the game)
+/// What lies below that view is looked at from so far off, m.
+const BACK_M: f32 = 1.0; // tunables: const (a step back; from there the floor is 60 degrees down)
+/// Having stepped back the player goes nearer only from farther than this, m.
+const STAYS_M: f32 = 1.6; // tunables: const (BACK_M and what it slides on; still within an arm and a stoop)
+
 /// Where something is.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub enum Place {
@@ -245,6 +252,19 @@ pub struct Use {
     pressed: u32,
     /// The search is on its way up again.
     up: bool,
+    /// The view's tilt at the last look down, and for how many ticks it has stood still.
+    tilt: (f32, u32),
+    stand: Stand,
+}
+
+/// From where the player looks down for a thing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stand {
+    /// Beside it.
+    Near,
+    /// It lies lower than the game lets one look: a step back.
+    GoesBack,
+    Back,
 }
 
 impl Use {
@@ -254,7 +274,7 @@ impl Use {
         if args.says.is_empty() {
             return Err("`says` is empty: any prompt would do".to_owned());
         }
-        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0, up: false })
+        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0, up: false, tilt: (0.0, 0), stand: Stand::Near })
     }
 
     /// What it waits for.
@@ -279,8 +299,16 @@ impl Use {
         let way = self.goal.way(sight, eyes);
         if look(sight, &self.skill, way, hands) {
             let far = way.unwrap_or_default().length();
-            if far > ARM_M {
-                hands.stick = way.unwrap_or_default().normalize_or_zero();
+            let ahead = way.unwrap_or_default().normalize_or(Vec2::Y);
+            if self.stand == Stand::GoesBack && far < BACK_M {
+                hands.stick = -ahead;
+                return Progress::Going;
+            }
+            if self.stand == Stand::GoesBack {
+                self.stand = Stand::Back;
+            }
+            if far > if self.stand == Stand::Near { ARM_M } else { STAYS_M } {
+                hands.stick = ahead;
             } else {
                 self.search(sight, far, hands);
             }
@@ -295,7 +323,16 @@ impl Use {
         let lowest = ((height - EYES_M).atan2(far.max(0.1)) - PAST_IT).max(-1.5);
         let Some(view) = &mut hands.view else { return };
         let pitch = sight.me.view.pitch;
-        self.up = if self.up { pitch < 0.0 } else { pitch <= lowest };
+        let still = if (pitch - self.tilt.0).abs() < TILT * 0.1 { self.tilt.1 + 1 } else { 0 };
+        self.tilt = (pitch, still);
+        let stuck = !self.up && still >= STUCK_TICKS;
+        if stuck {
+            self.tilt.1 = 0;
+            if self.stand == Stand::Near {
+                self.stand = Stand::GoesBack;
+            }
+        }
+        self.up = if self.up { pitch < 0.0 } else { pitch <= lowest || stuck };
         view.pitch = (pitch + if self.up { TILT } else { -TILT }).clamp(lowest.min(0.0), 0.0);
     }
 }

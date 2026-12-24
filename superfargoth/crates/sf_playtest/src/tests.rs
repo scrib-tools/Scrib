@@ -345,6 +345,32 @@ fn it_looks_down_at_what_lies_at_its_feet() {
     panic!("it never takes it; lowest {lowest}");
 }
 
+/// Where the game lets nobody look straight down, what lies right at the feet is taken from a step back.
+#[test]
+fn it_steps_back_from_what_lies_lower_than_it_can_look() {
+    const LOWEST: f32 = -1.22;
+    let mut at = DVec3::new(0.0, 0.0, 4.75);
+    let mut verb = Use::new(UseArgs { what: Place::Thing("keg".to_owned()), says: vec!["Take".to_owned()] }, skill("", ""), &str::to_owned).expect("its words");
+    let mut sight = Sight::default();
+    sight.me.alive = true;
+    for _ in 0..600 {
+        sight.me.at = at;
+        let mut hands = Hands::default();
+        verb.tick(&sight, &Wall(at), &mut hands);
+        if hands.held.contains(ActionClass::Interact) {
+            assert!(at.z < 4.6, "from {at}");
+            return;
+        }
+        sight.me.view = hands.view.expect("it looks");
+        sight.me.view.pitch = sight.me.view.pitch.max(LOWEST);
+        at += DVec3::new(f64::from(hands.stick.x), 0.0, f64::from(hands.stick.y)) * 0.05;
+        // Where the eyes' line meets the floor.
+        let meets = at.z + 1.5 / f64::from(-sight.me.view.pitch.min(-0.01)).tan();
+        sight.screen.prompt = ((meets - 5.0).abs() < 0.1).then(|| "Take cup".to_owned());
+    }
+    panic!("it never takes it; it stands at {at}");
+}
+
 const CORNER: DVec3 = DVec3::new(6.0, 0.0, 0.0);
 const DOOR: DVec3 = DVec3::new(6.0, 0.0, 6.0);
 

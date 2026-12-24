@@ -353,7 +353,7 @@ impl Host for Torn<'_> {
         if tears == Tears::WhileItIsBuilt {
             count.fetch_add(1, Ordering::Relaxed);
         }
-        app.add_systems(bevy_app::Last, move |test: Option<Res<Playtest>>| {
+        app.add_systems(Last, move |test: Option<Res<Playtest>>| {
             let now = test.is_some_and(|t| match tears {
                 Tears::InAStep => *t.state() == State::Running,
                 Tears::AfterTheLastStep => *t.state() == State::Passed,

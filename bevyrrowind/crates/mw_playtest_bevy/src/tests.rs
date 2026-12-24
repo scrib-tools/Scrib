@@ -213,6 +213,7 @@ fn a_death_by_rule_takes_the_nearest_who_lives() {
 /// The door's own save, or one that failed, is not the save the player asked for.
 #[test]
 fn only_a_written_save_by_hand_is_counted_as_one() {
+    use std::collections::BTreeMap;
     use std::time::Duration;
 
     use sf_save_bevy::sf_save::SaveReason;
@@ -225,10 +226,10 @@ fn only_a_written_save_by_hand_is_counted_as_one() {
             sequence: 1,
             save_id: 1,
             bytes: 1,
-            per_owner: Default::default(),
+            per_owner: BTreeMap::default(),
             sections: 1,
             snapshot: Duration::ZERO,
-            snapshot_by_family: Default::default(),
+            snapshot_by_family: BTreeMap::default(),
             encode: Duration::ZERO,
             write: Duration::ZERO,
             rotated: Vec::new(),

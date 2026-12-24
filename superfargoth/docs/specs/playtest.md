@@ -208,7 +208,7 @@ as `view level:<name>` does, with the player in it. Neither has run with an inst
 
 **Without an install the game itself plays here too:** `apps/bevyrrowind/tests/made_up_install.rs` writes a content file and box models (one village, two rooms), bakes
 them and runs `bevyrrowind playtest` on them: main menu, character creation, the bag, a door opened by hand, a save, quit, Continue, in under a minute. Found by it: the loading
-screen waited 120 s of game time for pipelines nobody compiles; a Save chosen beside the door's autosave only asked to write over it, and the run was green all the same (review of ad1a230b0; the step makes a new save now); `use` looks down at what lies low (`Use::search`). A second quest there, `errand`,
+screen waited 120 s of game time for pipelines nobody compiles; a Save chosen beside the door's autosave only asked to write over it, and the run was green all the same (review of ad1a230b0; the step makes a new save now); `use` looks down at what lies low (`Use::search`), and takes a step back when that is lower than the game lets one look (the cup on the made-up shop's floor: the camera ends at 70 degrees, the player stood 0.27 m from it). A second quest there, `errand`,
 talks, takes money, rides, opens a door by hand, kills by rule, is paid and waits two hours: `ask`, `talk`, `buy`, `go_in`, `kill` and `rest` against the game's own screens. Its people have
 bones and clips of standing still (without clips the bake makes no graph, and nobody gets a body), no mesh. Open: a cup on the floor gets no prompt although the view is on it.
 
