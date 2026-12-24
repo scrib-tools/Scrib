@@ -16,7 +16,7 @@ level, which are on two render layers now); `cargo run -p sf_sample -- bevyrrowi
 ignored), clippy on the four, both censuses, wiki refs. Not run: the rest of `mw_exterior_bevy`, `cargo deny`, hakari (no new crate or dependency).
 
 ## Limits
-- No picture was drawn: the software renderer here refuses an engine shader (SPIR-V parse error in Mesa) at the first frame. Only the start-up ran in a window.
+- In a window with Mesa's packaged software renderer `start` ran 80 s and `river-lab` 50 s without an error; nobody looked at the picture.
 - Where a prop was pushed is in no save, and a new game does not put it back.
 - No water in the sample. A `Terrain` land is one mesh there, however big: `forest-lab` (32 km) also has no spawn `start`, so it is refused.
 
