@@ -13,7 +13,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
-  seed. No host uses them yet: Morrowind's levelled lists still run on `mw_rpg/src/levelled.rs`.
+  seed. The sample's chest and dead creatures are filled from them (`sf_sample/src/search.rs`); Morrowind's levelled lists still run on `mw_rpg/src/levelled.rs`.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
   concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
   `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in

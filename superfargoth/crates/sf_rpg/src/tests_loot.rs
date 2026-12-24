@@ -149,12 +149,28 @@ fn a_ring_costs_the_one_who_closed_it() {
     assert_eq!(draw(&tables, "outer", 1, "", 1), BTreeMap::from([("saw".to_owned(), 2)]));
 }
 
+/// What is never drawn closes no ring, whichever of the two entries has weight 0.
+#[test]
+fn weight_0_closes_no_ring() {
+    for (ab, ba) in [(0, 1), (1, 0), (0, 0)] {
+        let lists = format!(
+            r#"[
+          define(kind: "sf.rpg.loot", id: "a", value: (entries: {{ "b": (list: "b", weight: {ab}), "saw": (item: "saw") }})),
+          define(kind: "sf.rpg.loot", id: "b", value: (entries: {{ "a": (list: "a", weight: {ba}), "saw": (item: "saw") }})),
+        ]"#
+        );
+        let (tables, issues) = load(&[&lists]);
+        assert_eq!(issues, [], "{ab} {ba}");
+        assert_eq!(often(&tables, "a", 1, 20), BTreeMap::from([("saw".to_owned(), 20)]));
+    }
+}
+
 /// A list that asks for more draws than one opening takes is named, and gives what it has by then.
 #[test]
 fn a_list_too_large_to_draw_is_named() {
     let big = r#"[patch(kind: "sf.rpg.loot", id: "chest", set: {"entries.tool.count": (3000, 3000)})]"#;
     let (tables, issues) = load(&[LISTS, big]);
-    assert!(matches!(&issues[..], [one] if one.id.as_str() == "chest" && one.by == "mod1"), "{issues:#?}");
+    assert!(matches!(&issues[..], [one] if one.id.as_str() == "chest" && one.by == "mod1" && one.harmless), "{issues:#?}");
     let got = draw(&tables, "chest", 1, "", 1);
     let tools: u32 = ["rake", "saw"].iter().filter_map(|t| got.get(*t)).sum();
     assert!((2000..3000).contains(&tools) && got["pearl"] >= 2, "{got:?}");
@@ -179,7 +195,7 @@ fn what_is_wrong_is_left_out_and_named() {
     for (part, n) in [("`never`: nothing", 1), ("`b`: entries.a: `a` leads back", 1), ("`self`: entries.self: `self` leads back", 1), ("`typos`: entries.", 5)] {
         assert_eq!(told.iter().filter(|t| t.contains(part)).count(), n, "{part}");
     }
-    assert!(issues.iter().all(|i| i.by == "mod0"));
+    assert!(issues.iter().all(|i| i.by == "mod0" && !i.harmless) && told.iter().all(|t| t.ends_with("(written by mod0)")));
     assert_eq!(draw(&tables, "typos", 1, "", 1), BTreeMap::from([("key".to_owned(), 1)]));
     assert_eq!(draw(&tables, "a", 1, "", 1), BTreeMap::from([("key".to_owned(), 1), ("pearl".to_owned(), 1)]));
 }

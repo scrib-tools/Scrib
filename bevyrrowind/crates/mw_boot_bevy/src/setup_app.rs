@@ -60,7 +60,7 @@ pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
         warn!("{fault}");
     }
     app.add_plugins((EnhancedInputPlugin, TunablesPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin, SetupPlugin))
-        .insert_resource(UiRegistryRes(crate::ui_screens::screens()))
+        .insert_resource(UiRegistryRes(ui_screens::screens()))
         .insert_resource(strings)
         .insert_resource(SetupDriver::new(run))
         .insert_resource(ended.clone());

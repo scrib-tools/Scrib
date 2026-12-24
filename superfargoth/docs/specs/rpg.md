@@ -122,12 +122,12 @@ define(kind: "sf.rpg.loot", id: "cave-chest", value: (pick: All, entries: {
 - **List:** `rolls: (1, 1)` (how often it is drawn from), `nothing: 0.0` (percent of the draws that give nothing), `pick: One | All |
   Highest` (one by weight, each, or one by weight among those of the highest `level`), `when: []`, `entries`.
 - **Entry:** an `item` or a `list`, `count: (1, 1)` (of a list: how often it is drawn from), `weight: 1`, `level: 0` (from this level on),
-  `when: []` (the condition language of dialogue and magic). Weight 0 is as if the entry were not there, whatever the pick.
+  `when: []` (the condition language of dialogue and magic). Weight 0 is as if the entry were not there, whatever the pick, also for a ring.
 - **A mod** touches one entry by its name: `merge: {"entries": {"drill": (item: "drill")}}`, `set: {"entries.rake.weight": 0}`,
   `remove: ["entries.saw"]`. Two mods that add an entry each do not collide.
 - **Checked at load** (`LootTables::build`): an unknown item or list, a condition that does not read, and an entry that closes a ring of lists
   are left out and named; the rest of the list stays. So a draw cannot fail, and `MAX_ROLLS` ends one whose lists multiply each other;
-  a list that can reach it is named too. A ring costs the source that closed it its entry, and each report names the source that wrote the field.
+  a list that can reach it is named too (`harmless`: a host warns and goes on). A ring costs the source that closed it its entry, and each report names the source that wrote the field.
 - **Seed** (`loot::seed`): the host gives the numbers that tell this draw from every other (the game's own, the chest's id, how often it was
   filled). The same words give the same loot on every machine. Every list draws from its own stream, so a mod that changes one list does
   not move what its neighbours give. The host draws once, at the first opening, and saves what is left, never the seed's result again.
