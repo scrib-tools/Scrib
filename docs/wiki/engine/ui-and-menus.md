@@ -366,3 +366,6 @@ game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), w
 with the resource `SetupDriver` answers it and sends `SetupEvent::{Finished, Quit}`. The page scrolls as one, its buttons stay; a dropped folder comes by `FileDragAndDrop`.
 A folder the host was given comes before the player's own, that before the usual places; work that failed or was stopped stays open whatever its check says, unless the player started with the failure and the content is the same (`SetupVerbs::made_from`); `SetupPlan::again` does
 finished work over; no step records is a failure (`SetupPlan::faults`).
+
+**Barter and the service lists** fill the window: `sf_ui_screens/src/trade.rs` (theirs, the deal, yours) and `service_list.rs` (rows, the focused one), hosts in
+`mw_rpg_bevy/src/dialogue/`. What each part shows: `superfargoth/docs/specs/services.md` "Screens"; state: `docs/briefs/ui/services.md`.
