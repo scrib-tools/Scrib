@@ -9,6 +9,11 @@
 
   define(kind: "sf.interact.verb", id: "talk", value: (label: "Talk to")),
 
+  define(kind: "sf.interact.verb", id: "search", value: (label: "Search")),
+
+  // What holds something, a chest or a dead body: searched once. Which there are is containers.ron and creatures.ron.
+  define(kind: "sf.interact.def", id: "sample/search", value: (verbs: { "search": Some(()) })),
+
   // A person; who there is is people.ron.
   define(kind: "sf.interact.def", id: "sample/person", value: (verbs: { "talk": Some(()) })),
 

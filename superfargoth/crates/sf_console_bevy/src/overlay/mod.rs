@@ -155,8 +155,9 @@ pub struct ConsoleOverlay {
 }
 
 /// Overlay nodes, found by marker.
+/// The whole overlay, as large as the window while the console is open.
 #[derive(Component)]
-struct OverlayRoot;
+pub struct OverlayRoot;
 #[derive(Component)]
 struct Scrollback;
 #[derive(Component)]

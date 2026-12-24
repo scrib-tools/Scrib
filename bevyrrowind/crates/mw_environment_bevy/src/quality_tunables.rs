@@ -149,7 +149,15 @@ pub const MEMORY_BLOCK_MIB: Def<u32> = def!(count "render.wgpu.memory_block_mib"
     .group(Group::Textures)
     .lifetime(Lifetime::Restart);
 
-/// This module's tunables.
+/// `render.submit.single`: the vendored `bevy_render` switch (own patch "O12: one submit",
+/// `bevy::render::gpu_readback::set_single_submit`): what the CPU reads back is copied inside the frame's one submit;
+/// off = stock Bevy, a second submit every frame, also an empty one. Live. Same picture.
+pub const SINGLE_SUBMIT: Def<bool> = def!(bool "render.submit.single" = false)
+    .help("One submit to the graphics card a frame instead of two (vendored bevy_render)")
+    .source(Source::Guess)
+    .group(Group::Lighting)
+    .lifetime(Lifetime::Live);
+
 /// `render.cluster.keep_gpu_buffers`: the vendored `bevy_pbr` switch (own patch "GPU clustering buffers
 /// kept across frames", `bevy::pbr::set_keep_gpu_cluster_buffers`): each view keeps its GPU clustering
 /// buffers while the cluster count and index capacity hold, so only the offsets-and-counts list is zeroed
@@ -162,7 +170,9 @@ pub const KEEP_GPU_CLUSTER_BUFFERS: Def<bool> = def!(bool "render.cluster.keep_g
     .group(Group::Lighting)
     .lifetime(Lifetime::Live);
 
+/// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
+    &SINGLE_SUBMIT,
     &BLOOM,
     &BLOOM_INTENSITY,
     &WATER_QUALITY,

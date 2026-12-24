@@ -24,8 +24,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **A page in the hands** (`sf_held_page_bevy/src/lib.rs` `HeldPages::take`): a `sf.interact.page` record (`sf_interaction/src/held_page.rs`)
   as a sheet both hands hold through its object use, read by the camera (`CameraFrame`) and the mouse. The host puts its screen on
   `surface.camera` and pushes it. Refused while the body runs a use or carries something. The mouse is the window's while a screen above the page's takes
-  the input (a message box) and over a node with `CoversPages` (a tool's panel). Closing the screen, or whatever `hands_busy` and `watch` name, puts it away; despawning the sheet is all
-  of it (`put_away`). The game readies the body on `PageTaken` (`mw_player_bevy/src/held_page.rs`). First screen on one: the [map](map.md), behind `map.hand.enabled`.
+  the input (a message box) and over a node with `CoversPages` (a tool's panel). Closing the screen, or whatever `hands_busy` and `watch` name, puts it away (also another screen above it on its
+  own layer, `Ended::Covered`: a second menu over the map or the journal closes them; a message box is a layer above and does not); despawning the sheet is all of it (`put_away`). The game readies the body on `PageTaken` (`mw_player_bevy/src/held_page.rs`). Screens on one: the [map](map.md) (`map.hand.enabled`), the journal (`journal.hand.enabled`).
 - **Text size** (`ui.size.text`, Options > Interface): one pass over every `TextFont`, `sf_ui_bevy/src/text_size.rs` `enlarge_text`
   (`PostUpdate`, set `UiTextSizeSystems`, after the sheets, before Bevy measures) and `restore_text` (`First`). Never multiply a font by `text_scale` yourself: only a
   measurer that predicts the drawn size does. A box that holds text is `sf_ui_screens/src/widgets.rs` `text_px(px)` (rem, follows `RemSize`), never
@@ -84,7 +84,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Character, Magic, Journal, Rest, Save, Load, Options,
-  Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
+  Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too (not `journal_page`, the journal in the hands)
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
 - **Graphics page** (tunables T5d): `mw_exterior_bevy/src/graphics_page.rs`: rows = `ui.setting` records keyed by the
@@ -140,6 +140,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
 - **Sneak eye** (`sf_ui_screens/src/stealth_eye.rs`, part of `hud.crosshair`): drawn from `StealthEyeView`, which `mw_player_bevy/src/sneak_use.rs`
   writes with the Sneak skill's own look at the observers (walkers and fighters, at any distance for the eye); off (`ui.stealth.enabled`), scene `level-sneak-eye`.
+- **Two layouts of the journal** (`JournalLayout`): `JournalUi::new` is the window, `JournalUi::book` (`journal/book.rs`) an open book that fills
+  what it is drawn on (a page in the world): ribbons Journal / Quests / Topics, an open list on the left page, one page at a time beside it. Its parts have their own names (`sf-journal-open`, `-leaf`, `-foot`, `-ribbon`) because the themes give the window's their pixels.
+  Both follow the world's revisions (`quests`, `journal`, `topics`), the followed quest and `JournalSource::labels_version()`, never `is_changed()`:
+  a source whose words can change must raise that number (`Rpg` does where `dialogue/words.rs` and `services::sync_clock` replace its words and calendar).
+- **The journal in the hands** (`journal.hand.enabled`, live, off; `mw_rpg_bevy/src/dialogue/journal_open.rs` `toggle`): J and the pause menu's Journal put
+  `JournalUi::book` on the page record `journal` (`object_use.ron`, use `book.hold_open`), screen `journal_page`: time runs on. Free camera, no body, or hands that can't
+  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest asked for then is dismissed (`mw_crime_bevy/src/arrest.rs` `arrest_talks`). Nobody has seen it yet (2026-12-24).
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and

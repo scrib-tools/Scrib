@@ -401,6 +401,11 @@ pub(crate) fn pointer_moved(pointers: Query<(), Changed<PointerLocation>>, scale
     !pointers.is_empty() || scale.is_some_and(|s| s.is_changed())
 }
 
+/// Run condition: a map learned which camera draws it. Until then a page's map cannot tell the window's pointer from its own.
+pub(crate) fn camera_found(maps: Query<(), (With<MapScreen>, Changed<ComputedUiTargetCamera>)>) -> bool {
+    !maps.is_empty()
+}
+
 /// Whether the pointer is on the picture this screen's camera draws: a map on a page in the world has the mouse only there, one
 /// on the window only while it is on no page.
 fn is_on(target: Option<&RenderTarget>, pointer: &Location) -> bool {

@@ -515,6 +515,13 @@ pub(crate) fn seat_requests(
     }
 }
 
+/// Run condition: somebody uses a seat, or a claim was answered (read off then, so that a later seat never takes an old
+/// answer for its own).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn any_seat_use(seats: Res<SeatUses>, mut answered: MessageReader<ClaimAnswered>) -> bool {
+    answered.read().count() > 0 || !seats.0.is_empty()
+}
+
 /// Step 2: grants and refusals of this tick's claims, then each held seat into its user's aim.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(crate) fn seat_offers(
