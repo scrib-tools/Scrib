@@ -224,6 +224,47 @@ fn without_lightning_nothing_of_it_runs_and_a_strike_is_drawn_in_its_own_frame()
     assert!(shown(&mut app).is_empty());
 }
 
+/// A door takes the camera of the sky away in the same frame as the precipitation, and the game may start indoors.
+#[test]
+fn indoors_without_the_skys_camera_the_bolts_are_put_away_and_nothing_runs() {
+    let mut app = resting_app();
+    let systems = lightning::resting();
+    let all = systems.len();
+    runs(&mut app, &systems, 1, |app, i| {
+        tick(app, i);
+        aim(app, 7);
+    });
+    assert_eq!(shown(&mut app).len(), 2);
+    // Its thunder comes indoors too.
+    runs(&mut app, &systems, 6_000, |app, i| {
+        tick(app, i);
+        if i == 0 {
+            outdoors(app, false);
+            let camera = app.world_mut().query_filtered::<Entity, With<CloudCamera>>().single(app.world()).unwrap();
+            app.world_mut().despawn(camera);
+        } else if i == 1 {
+            assert!(shown(app).is_empty());
+        }
+    });
+    assert_eq!(runs(&mut app, &systems, 100, tick), 0);
+    // Out again: the pool warms up before the first strike, as with a camera all along.
+    outdoors(&mut app, true);
+    app.world_mut().spawn((Camera::default(), GlobalTransform::default(), CloudCamera));
+    assert_eq!(runs(&mut app, &systems, 1, tick), all);
+    assert_eq!(shown(&mut app).len(), 2, "drawn black");
+    assert_eq!(runs(&mut app, &systems, 100, tick), usize::try_from(lightning::WARM_FRAMES).unwrap() * all);
+
+    let mut app = self::app();
+    app.init_resource::<Time<Real>>();
+    outdoors(&mut app, false);
+    let camera = app.world_mut().query_filtered::<Entity, With<CloudCamera>>().single(app.world()).unwrap();
+    app.world_mut().despawn(camera);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(runs(&mut app, &systems, 100, tick), 0, "started indoors");
+}
+
 /// Everything lightning shows or says after a frame.
 fn seen(app: &mut App) -> String {
     let mut parts: Vec<String> = app.world_mut().query::<(&BoltPart, &Transform, &Visibility)>().iter(app.world()).map(|(p, t, v)| format!("{}{} {:?} {v:?}", p.slot, p.branches, t.translation)).collect();

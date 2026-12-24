@@ -106,6 +106,36 @@ All ids are `RecordId` (case-folded strings) unless noted. All types derive
 - `count(item)`, `stacks()`, `get(StackId)`, `split(StackId, n) -> StackId`. A count past
   `u32::MAX` is an `Overflow` error with no change, never a wrap.
 
+### Loot lists
+
+`sf_rpg/src/loot.rs`, record kind `sf.rpg.loot`: what a chest, a body or a trader holds, from text files. Engine part built 2026-12-24;
+no host fills anything from it yet.
+
+```ron
+define(kind: "sf.rpg.loot", id: "cave-chest", value: (pick: All, entries: {
+  "pearls": (item: "pearl", count: (2, 5)),
+  "tool": (list: "tools"),
+  "key": (item: "key", when: ["player.level >= 3", "quest.gate.stage >= 10"]),
+})),
+```
+
+- **List:** `rolls: (1, 1)` (how often it is drawn from), `nothing: 0.0` (percent of the draws that give nothing), `pick: One | All |
+  Highest` (one by weight, each, or one by weight among those of the highest `level`), `when: []`, `entries`.
+- **Entry:** an `item` or a `list`, `count: (1, 1)` (of a list: how often it is drawn from), `weight: 1`, `level: 0` (from this level on),
+  `when: []` (the condition language of dialogue and magic).
+- **A mod** touches one entry by its name: `merge: {"entries": {"drill": (item: "drill")}}`, `set: {"entries.rake.weight": 0}`,
+  `remove: ["entries.saw"]`. Two mods that add an entry each do not collide.
+- **Checked at load** (`LootTables::build`): an unknown item or list, a condition that does not read, and an entry that closes a ring of lists
+  are left out and named; the rest of the list stays. So a draw cannot fail, and `MAX_ROLLS` ends one whose lists multiply each other.
+- **Seed** (`loot::seed`): the host gives the numbers that tell this draw from every other (the game's own, the chest's id, how often it was
+  filled). The same words give the same loot on every machine. Every list draws from its own stream, so a mod that changes one list does
+  not move what its neighbours give. The host draws once, at the first opening, and saves what is left, never the seed's result again.
+- **Reuse check** (crates.io, 2026-12-24, by their registry entries): `lootr` 0.7.0 (last release 2023), `rna` 0.1.2 (2020, a script language of
+  its own), `praeda` 0.2.1 (generates items' properties), `liblootz` 0.1.1 (a month old). None says it reads our records, our conditions
+  or mod patches, so this is our own code, on `rules::Condition`. The picks are those of the levelled lists that `mw_rpg/src/levelled.rs`
+  ports from OpenMW (chance of none, all or only the highest level, once per piece = `rolls`), named for any game.
+- **Next:** the sample's chest and dead creature name a list (`docs/briefs/lane-items/ROWS-5-6.md`, 2c), then the adapter (2d).
+
 ### Equipment
 
 - Slot set is data: `SlotTable` (ordered slot names from the adapter, ≤ 64). `SlotId(u8)` indexes it.
