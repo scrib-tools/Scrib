@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4626,
-    "T": 1171,
-    "C": 2737,
-    "?": 718
+    "rows": 4644,
+    "T": 1169,
+    "C": 2758,
+    "?": 717
   },
   "crates": {
     "bevyrrowind": {
@@ -213,7 +213,7 @@
     "mw_devtools_bevy": {
       "T": 4,
       "?": 4,
-      "C": 22,
+      "C": 23,
       "tunables": [
         "src/live_ab.rs LiveAb.sun_shadows",
         "src/live_ab.rs TIME_SCALES",
@@ -386,7 +386,7 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 12,
-      "C": 38,
+      "C": 37,
       "tunables": []
     },
     "mw_saves_bevy": {
@@ -1880,7 +1880,7 @@
     "sf_ui": {
       "T": 13,
       "?": 4,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/notify.rs ToastConfig.base",
         "src/notify.rs ToastConfig.fade_in",
@@ -1927,12 +1927,10 @@
       "tunables": []
     },
     "sf_ui_screens": {
-      "T": 5,
-      "?": 16,
-      "C": 88,
+      "T": 3,
+      "?": 15,
+      "C": 108,
       "tunables": [
-        "src/keybinds.rs CELL_WIDTH",
-        "src/keybinds.rs LABEL_WIDTH",
         "src/loading.rs SWEEP_WIDTH",
         "src/options.rs DEFAULT_FLOAT_STEPS",
         "src/widgets.rs ScreenColors.font_size"

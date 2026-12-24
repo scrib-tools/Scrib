@@ -70,8 +70,8 @@ impl ItemMagic<'_> {
         WithMagic { items, magic: self.magic() }
     }
 
-    /// The magic of `stack` in parts: what stops it, and its effects; `None`: it has none.
-    pub(crate) fn detail(&self, stack: &ItemStack) -> Option<(Vec<String>, DetailBlock)> {
+    /// The magic of `stack` in parts: that nothing comes of it (else empty), and its effects; `None`: it has none.
+    pub(crate) fn detail(&self, stack: &ItemStack) -> Option<(String, DetailBlock)> {
         let all = self.magic()?;
         let (magic, acts) = all.find(stack)?;
         Some(all.page.item_detail(magic, acts))
