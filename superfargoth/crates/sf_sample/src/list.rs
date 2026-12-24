@@ -5,13 +5,12 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use sf_death_bevy::DeathSystems;
 use sf_rpg::StackId;
-use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{GameKeys, Spare, UiCommands, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
 use crate::death::alive;
 use crate::items::{Belongings, Items};
 use crate::controls;
-use crate::options::{GameKeys, Spare};
 
 /// The list's screen record.
 const LIST: &str = "items"; // content: code (the screen this module fills)
@@ -33,7 +32,7 @@ pub(crate) fn add(app: &mut App) {
 /// The key that opened the list closes it, unless the list itself needs it; another window has it for itself.
 fn bind(mut keys: GameKeys<ScreenKeys>) {
     keys.bind(|window| (window == LIST).then_some(Spare::OfItsNeeds), |commands, context| {
-        [(commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id(), controls::ITEMS)]
+        [(commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id(), controls::action(controls::ITEMS))]
     });
 }
 

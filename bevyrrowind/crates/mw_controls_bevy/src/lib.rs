@@ -32,21 +32,20 @@
 //!   condition). The verb list has its own context ([`sf_player_bevy::InteractListControls`]: wheel, arrows, d-pad
 //!   up/down, Escape / East back), active only while [`sf_player_bevy::InteractListOpen`], above the UI's priority,
 //!   consuming its inputs.
-//! - **Inventory** (I as Skyrim, The Witcher 3, Cyberpunk 2077, Baldur's Gate 3; gamepad North, Y /
-//!   Triangle, as Fallout 4's Pip-Boy: Select is the framework's `ui.open_map`, Tab is first/third
-//!   person here) shares the use context,
-//!   which stays live while a menu pauses the player, so the same key closes the screen;
-//!   `inventory_ui.rs` reads [`inventory_pressed`].
-//! - **Journal** (J, Morrowind's; no gamepad default, the pause menu opens it) shares the use context the same way;
-//!   `mw_rpg_bevy` `dialogue/journal_open.rs` reads [`JournalAction`].
-//! - **Quicksave / quickload** (F5 / F9, no gamepad default) share the use context too; `saves.rs`
-//!   reads [`QuickSaveAction`] / [`QuickLoadAction`].
+//! - **Keys that open a window or save** have a context of their own ([`sf_ui_bevy::GameKeys`]): live while a menu is open,
+//!   with the keys the window leaves, so the same key closes the screen; at rest while a key is being chosen.
+//!   - **Inventory** (I as Skyrim, The Witcher 3, Cyberpunk 2077, Baldur's Gate 3; gamepad North, Y / Triangle, as Fallout 4's
+//!     Pip-Boy: Select is the framework's `ui.open_map`, Tab is first/third person here): `inventory_ui.rs` reads
+//!     [`inventory_pressed`].
+//!   - **Journal** (J, Morrowind's; no gamepad default, the pause menu opens it): `mw_rpg_bevy` `dialogue/journal_open.rs`
+//!     reads [`JournalAction`].
+//!   - **Quicksave / quickload** (F5 / F9, no gamepad default): `saves.rs` reads [`QuickSaveAction`] / [`QuickLoadAction`].
 //! - **Keybinds screen** (dev): F10 opens the stock `sf_ui_screens` keybinds screen (every
 //!   context) and closes it; Back closes it too. Bindings save into the selected mod profile
 //!   (`profiles/<name>.toml`) when the menu closes (`sf_ui_bevy` `sync_profile`).
 //! - Dev keys outside the keymap: F11 player / free camera (`player::TOGGLE_KEY`), F10 here.
 
-use bevy_app::{App, PreUpdate, Startup, Update};
+use bevy_app::{App, PostUpdate, PreUpdate, Startup, Update};
 use bevy_camera_controller::free_camera::FreeCamera;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::EntityCommands;
@@ -54,20 +53,18 @@ use bevy_enhanced_input::prelude::*;
 use bevy_input::{ButtonInput, keyboard::KeyCode};
 use bevy_log::warn;
 pub use mw_game_core::player::UsePressed;
-use sf_player_bevy::{InteractKeys, ListControl, RebindInteract, UseAction, UseControls, add_interact_controls, spawn_interact_controls};
+use sf_player_bevy::{InteractKeys, ListControl, RebindInteract, UseAction, add_interact_controls, spawn_interact_controls};
 use sf_ui::{ActionDef, ActionRef, Keymap, L10nSource, LanguageIdentifier, Layer, Localizer, PressMode};
 use sf_ui_bevy::{
-    HUD_SCOPE, ScreenStackRes, UiKeymap, UiLocalizer, UiProfile, UiRegistryRes, UiScreenRoot, bind_action,
-    keymap_bindings,
+    GameKeys, HUD_SCOPE, ScreenStackRes, Spare, UiKeymap, UiLocalizer, UiProfile, UiRegistryRes, bind_action, keymap_bindings,
 };
-use sf_ui_screens::KeybindsScreen;
+pub use sf_ui_screens::open_options::KEYBINDS_SCREEN;
+use sf_ui_screens::open_options::open_keybinds;
 
 /// The gameplay keymap context (and profile table).
 pub const CONTEXT: &str = "gameplay";
 /// Opens / closes the keybinds screen (dev; outside the keymap).
 pub const KEYBINDS_KEY: KeyCode = KeyCode::F10;
-/// The keybinds screen's id.
-pub const KEYBINDS_SCREEN: &str = "keybinds";
 
 /// The player's rebindable gameplay actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -277,7 +274,11 @@ pub fn use_pressed(actions: &Query<&ActionEvents, With<Action<UseAction>>>) -> b
     actions.iter().any(|e| e.contains(ActionEvents::START))
 }
 
-/// Open / close the inventory (on the use context: live while a menu is open).
+/// Context of the keys that open a window or save ([`GameKeys`]).
+#[derive(Component, Debug, Default)]
+struct WindowControls;
+
+/// Open / close the inventory (live while a menu is open).
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct InventoryAction;
@@ -287,22 +288,22 @@ pub fn inventory_pressed(actions: &Query<&ActionEvents, With<Action<InventoryAct
     actions.iter().any(|e| e.contains(ActionEvents::START))
 }
 
-/// Open / close the character window (on the use context: live while a menu is open).
+/// Open / close the character window (live while a menu is open).
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct CharacterAction;
 
-/// Open / close the journal (on the use context: live while a menu is open).
+/// Open / close the journal (live while a menu is open).
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct JournalAction;
 
-/// Quicksave (`saves.rs`; on the use context).
+/// Quicksave (`saves.rs`).
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct QuickSaveAction;
 
-/// Quickload (`saves.rs`; on the use context).
+/// Quickload (`saves.rs`).
 #[derive(InputAction)]
 #[action_output(bool)]
 pub struct QuickLoadAction;
@@ -345,7 +346,9 @@ fn add_use(app: &mut App) {
     app.init_resource::<UsePressed>()
         .add_systems(Startup, |mut commands: Commands, keymap: Res<UiKeymap>| spawn_use(&mut commands, &keymap.0))
         .add_systems(PreUpdate, publish_use.after(EnhancedInputSystems::Update))
-        .add_systems(Update, rebind_use);
+        .add_systems(Update, rebind_use)
+        .add_input_context::<WindowControls>()
+        .add_systems(PostUpdate, bind_windows);
 }
 
 /// [`UsePressed`] for this frame (crates below this one read it: doors).
@@ -381,17 +384,23 @@ fn interact_keys() -> InteractKeys {
 }
 
 fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
-    let context = spawn_interact_controls(commands, keymap, &interact_keys());
-    let inventory = commands.spawn((ActionOf::<UseControls>::new(context), Action::<InventoryAction>::new())).id();
-    bind(commands, keymap, Control::Inventory, inventory, |_, _| {});
-    let character = commands.spawn((ActionOf::<UseControls>::new(context), Action::<CharacterAction>::new())).id();
-    bind(commands, keymap, Control::Character, character, |_, _| {});
-    let journal = commands.spawn((ActionOf::<UseControls>::new(context), Action::<JournalAction>::new())).id();
-    bind(commands, keymap, Control::Journal, journal, |_, _| {});
-    let quicksave = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickSaveAction>::new())).id();
-    bind(commands, keymap, Control::QuickSave, quicksave, |_, _| {});
-    let quickload = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickLoadAction>::new())).id();
-    bind(commands, keymap, Control::QuickLoad, quickload, |_, _| {});
+    spawn_interact_controls(commands, keymap, &interact_keys());
+}
+
+/// The keys that open a window or save: beside an open window with what it leaves, so the key that opened one closes it.
+fn bind_windows(mut keys: GameKeys<WindowControls>) {
+    fn action<A: InputAction>(commands: &mut Commands, context: Entity, control: Control) -> (Entity, ActionRef) {
+        (commands.spawn((ActionOf::<WindowControls>::new(context), Action::<A>::new())).id(), control.id())
+    }
+    keys.bind(|_| Some(Spare::OfItsKeys), |commands, context| {
+        [
+            action::<InventoryAction>(commands, context, Control::Inventory),
+            action::<CharacterAction>(commands, context, Control::Character),
+            action::<JournalAction>(commands, context, Control::Journal),
+            action::<QuickSaveAction>(commands, context, Control::QuickSave),
+            action::<QuickLoadAction>(commands, context, Control::QuickLoad),
+        ]
+    });
 }
 
 /// A keymap change respawns the use and list contexts with the new bindings.
@@ -443,8 +452,8 @@ fn toggle_keybinds(
     stack: Option<ResMut<ScreenStackRes>>,
     registry: Option<Res<UiRegistryRes>>,
 ) {
-    let (Some(mut stack), Some(registry)) = (stack, registry) else { return };
-    if !keys.just_pressed(KEYBINDS_KEY) {
+    let Some(mut stack) = stack else { return };
+    if registry.is_none() || !keys.just_pressed(KEYBINDS_KEY) {
         return;
     }
     if stack.0.is_open(KEYBINDS_SCREEN) {
@@ -454,21 +463,7 @@ fn toggle_keybinds(
     if stack.0.top(Layer::Menu).is_some() {
         return;
     }
-    open_keybinds(&mut commands, &mut stack, &registry);
-}
-
-/// Opens the keybinds screen (every context) on top of the stack: F10 here, the options
-/// screen's "Key bindings" row (`pause_menu.rs`). Its Back closes it, back to what was below.
-pub fn open_keybinds(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes) {
-    if stack.0.is_open(KEYBINDS_SCREEN) {
-        return;
-    }
-    // A bare root, as the options root: the screen sizes and places its own window (the
-    // options window's frame).
-    commands.spawn((UiScreenRoot(KEYBINDS_SCREEN.into()), KeybindsScreen::new(None)));
-    if let Err(e) = stack.0.push(&registry.0, KEYBINDS_SCREEN) {
-        warn!("keybinds: {e:?}");
-    }
+    commands.run_system_cached_with(open_keybinds, None);
 }
 
 /// The profile file the bindings save into, reloaded (the app's tests: a restart).
@@ -824,6 +819,50 @@ mod tests {
         let mut fresh = super::keymap();
         assert!(fresh.load_from(&sf_mods::Profile::from_toml("new", "").expect("empty")).is_empty());
         assert!(fresh.rows(None).iter().all(|r| !r.modified), "an unedited profile is today's bindings");
+    }
+
+    /// A key the player is choosing for an action does nothing else meanwhile: F9 did not load a save, nor does the key do its
+    /// new work before it was let go.
+    #[test]
+    fn a_key_that_is_being_chosen_does_nothing_else() {
+        use sf_ui::{Device, SlotRef};
+        use sf_ui_bevy::{SfUiPlugin, UiRebinder};
+
+        #[derive(Resource, Default)]
+        struct Heard([usize; 2]);
+        fn hear(saves: Query<&ActionEvents, With<Action<QuickSaveAction>>>, loads: Query<&ActionEvents, With<Action<QuickLoadAction>>>, mut heard: ResMut<Heard>) {
+            heard.0[0] += saves.iter().filter(|e| e.contains(ActionEvents::START)).count();
+            heard.0[1] += loads.iter().filter(|e| e.contains(ActionEvents::START)).count();
+        }
+        let mut app = App::new();
+        app.add_plugins((bevy_time::TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin, SfUiPlugin))
+            .insert_resource(UiKeymap(keymap()))
+            .init_resource::<Heard>()
+            .add_systems(Update, hear);
+        add_use(&mut app);
+        app.finish();
+        app.cleanup();
+        (0..3).for_each(|_| app.update());
+        let tap = |app: &mut App, key: KeyCode| {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            (0..5).for_each(|_| app.update());
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
+            (0..5).for_each(|_| app.update());
+            std::mem::take(&mut app.world_mut().resource_mut::<Heard>().0)
+        };
+        let choose = |app: &mut App, control: Control| {
+            app.world_mut().resource_scope(|world, mut rebinder: Mut<UiRebinder>| {
+                rebinder.start(world.resource::<UiKeymap>(), SlotRef { action: control.id(), device: Device::Kbm, slot: 0 }).expect("it has a slot");
+            });
+            (0..3).for_each(|_| app.update());
+        };
+        assert_eq!((tap(&mut app, KeyCode::F5), tap(&mut app, KeyCode::F9)), ([1, 0], [0, 1]));
+        choose(&mut app, Control::QuickSave);
+        assert_eq!(tap(&mut app, KeyCode::F6), [0, 0], "it was only chosen");
+        assert_eq!((tap(&mut app, KeyCode::F5), tap(&mut app, KeyCode::F6)), ([0, 0], [1, 0]), "the new key, not the old one");
+        // Taken already, so the player is asked; no save is loaded.
+        choose(&mut app, Control::Jump);
+        assert_eq!(tap(&mut app, KeyCode::F9), [0, 0], "the key of loading was only chosen");
     }
 
     /// Every keybinds row (gameplay and UI actions) has a display name in the builtin strings.

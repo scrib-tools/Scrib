@@ -11,6 +11,7 @@
 //!   rebinds every UI context (menu open included).
 //! - **Keybinds** ([`keybinds`]): [`UiRebinder`] captures an input for a keymap slot from this
 //!   frame's keys, buttons and sticks; UI actions stay quiet while it runs.
+//! - **A game's own keys** ([`game_keys`]): opening a list, saving quickly, beside an open window.
 //! - **Navigation** ([`nav`]): Bevy's `AutoDirectionalNavigator`, kept to the input target's
 //!   screen by moving the `AutoDirectionalNavigation` marker onto its [`UiFocusable`]s only
 //!   (Bevy's navigation is layer-agnostic), held directions repeat; confirm triggers
@@ -43,6 +44,7 @@ pub mod actions;
 pub mod device;
 pub mod display;
 pub mod font_fallback;
+pub mod game_keys;
 pub mod hud_layout;
 pub mod interface_size;
 pub mod keybinds;
@@ -100,6 +102,7 @@ pub use actions::{
     ui_keymap,
 };
 pub use font_fallback::{FallbackFontPlugin, FallbackFonts};
+pub use game_keys::{GameKeys, Spare};
 pub use device::{Device, GamepadFamily, Glyph, InputMode, PadFamily, glyph};
 pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};

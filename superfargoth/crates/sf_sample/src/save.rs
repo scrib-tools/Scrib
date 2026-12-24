@@ -20,14 +20,13 @@ use sf_save_bevy::{
     Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, capture_baseline, read, sections,
 };
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
+use sf_ui_bevy::{GameKeys, ScreenStackRes, Spare, Toasts, UiLocalizer};
 use sf_ui_screens::{DeathScreenEvent, DialogueRequestEvent, SheetRowChosen};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 
 use crate::fight::{self, Placed, Returned};
 use crate::items::Belongings;
-use crate::options::{GameKeys, Spare};
 use crate::player::{self, Entrance};
 use crate::search::Searched;
 use crate::talk::{Story, StorySave};
@@ -172,7 +171,7 @@ fn forget<M: Message>(world: &mut World) {
 fn bind(mut keys: GameKeys<SaveKeys>) {
     keys.bind(|_| Some(Spare::OfItsKeys), |commands, context| {
         let of = ActionOf::<SaveKeys>::new(context);
-        [(commands.spawn((of.clone(), Action::<QuickSave>::new())).id(), controls::QUICKSAVE), (commands.spawn((of, Action::<QuickLoad>::new())).id(), controls::QUICKLOAD)]
+        [(commands.spawn((of.clone(), Action::<QuickSave>::new())).id(), controls::action(controls::QUICKSAVE)), (commands.spawn((of, Action::<QuickLoad>::new())).id(), controls::action(controls::QUICKLOAD))]
     });
 }
 

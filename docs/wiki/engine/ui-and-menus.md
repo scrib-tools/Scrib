@@ -11,7 +11,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   model; `input_target` `stack.rs:148`, `pauses_game` `:157`), `ViewModel`/`ListModel`, settings store, keymap, l10n.
 - **Bevy glue**: `SfUiPlugin` (`sf_ui_bevy/src/lib.rs:204`): resources `UiRegistryRes`, `ScreenStackRes`,
   `UiSettingsStore`; input router (`router.rs`) gives one `bevy_enhanced_input` context per screen and activates only
-  the stack target's, above gameplay priority; named UI actions and rebinding (`actions.rs`, `keybinds.rs`); toasts
+  the stack target's, above gameplay priority; named UI actions and rebinding (`actions.rs`, `keybinds.rs`); a game's own keys beside an open window, at rest while a key is chosen (`game_keys.rs`); toasts
   (`notify.rs`; the column rises above a shown node marked `UnderToasts`, such as the quick replies); profile sync (`profile.rs`).
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
@@ -332,7 +332,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **An action in the options** (`ui.setting` with `kind: Action`): a row with its label and description and no value; pad, keys or a click send
 `OptionsChange::Activate(<key>)` (`sf_ui_screens/src/options.rs`), and the app does what the key stands for. The options opened from the main menu and
-from the pause menu tell their phase (`mw_exterior_bevy/src/pause_menu.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
+from the pause menu tell their phase (`sf_ui_screens/src/open_options.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
 game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), with the trait `setup` that only a run without a command sets.
 
 **The first start** (opened by a start without a command, `bevyrrowind/apps/bevyrrowind/src/setup_window.rs`; Morrowind's half: `mw_boot_bevy` `first_start.rs`, `setup_app.rs`, `base/records/setup_steps.ron`; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records
