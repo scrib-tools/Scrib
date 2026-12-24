@@ -820,9 +820,29 @@ fn rest(w: &mut World, long: bool) -> Entity {
 }
 
 fn level_up(w: &mut World, long: bool) -> Entity {
-    let rows = (0..8).map(|i| LevelUpRow { text: name(long, i, "Strength 40 (x3)"), pickable: i != 3 }).collect();
-    let model = LevelUpScreenModel { heading: name(long, 0, "Level 2"), note: pick(long, "Pick three.", &description()), rows, picks: 3, confirm_label: pick(long, "Done", LONG_BUTTON) };
-    open(w, "lockpick", LevelUpScreen::new(model))
+    let path = "demo/trade.png".to_owned();
+    if let Some(picture) = creation_picture(w)
+        && let Some(mut images) = w.get_resource_mut::<RichImages>()
+    {
+        images.insert(path.clone(), picture);
+    }
+    let rows = (0..8).map(|i| LevelUpRow {
+        name: name(long, i, "Strength"),
+        value: format!("{} → {}", 40 + i, 43 + i),
+        detail: ListDetail { notes: vec![pick(long, "How much one can carry, and how hard one hits.", &description())], ..ListDetail::default() },
+        pickable: i != 3,
+    });
+    let model = LevelUpScreenModel {
+        heading: name(long, 0, "Level 2"),
+        note: pick(long, "3 left to choose", LONG_NAME),
+        rows: rows.collect(),
+        picks: 3,
+        picture: Some(path),
+        confirm_label: pick(long, "Done", LONG_BUTTON),
+    };
+    let mut screen = LevelUpScreen::new(model);
+    screen.toggle(1);
+    open(w, "lockpick", screen)
 }
 
 /// A picture of the shape and size of a sign's or a trade's: no art, only its place.

@@ -695,7 +695,7 @@ level-up-note = { $left ->
     [one] Choose 1 more attribute.
    *[other] Choose { $left } more attributes.
 }
-level-up-row = { $name }   { $value } → { $next }   ×{ $gain }
+level-up-row = { $value } → { $next }
 level-up-confirm = Confirm
 level-up-mark = Ready to advance
 level-up-ready-menu = You are ready to advance. Level up from the menu.
@@ -709,6 +709,20 @@ stat-speed = Speed
 stat-endurance = Endurance
 stat-personality = Personality
 stat-luck = Luck
+# What a stat does, on the level-up and the character sheet (`stat-<key>-about`). A skill's words are the content's.
+stat-strength-about = How hard you hit and how much you can carry. Adds to your fatigue.
+stat-intelligence-about = How much magicka you have, and how much of it comes back when you sleep. Helps with brewing potions and recharging magic items.
+stat-willpower-about = How surely your spells succeed. Adds to your fatigue.
+stat-agility-about = Helps with sneaking and with opening locks. Adds to your fatigue.
+stat-speed-about = How fast you move.
+stat-endurance-about = How much health each new level gives you, and how quickly fatigue and health come back. Adds to your fatigue.
+stat-personality-about = How much people like you. It sways what they tell you and what they charge you.
+stat-luck-about = Helps a little with almost everything you do.
+stat-level-about = Raise your class's skills to come closer to the next level.
+stat-health-about = How much harm you can take. At nothing you die.
+stat-magicka-about = What casting spells uses up. It comes back when you sleep.
+stat-fatigue-about = Your breath. Running, jumping and fighting use it up. The less you have, the worse almost everything goes.
+stat-reputation-about = How well known you are. People who have heard of you like you better.
 lock-novice = Novice lock
 lock-apprentice = Apprentice lock
 lock-adept = Adept lock
