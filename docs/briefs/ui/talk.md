@@ -15,11 +15,16 @@ dead topics stayed under a question; goodbye a framed button in the list.
 Repair: the label's node with `flex_grow: 1.0, flex_basis: Val::Px(0.0)`. Done over it in `dialogue.rs` `row`; that helper goes when `kit::row` has it.
 No headless size test sees this fault; the pictures do.
 
+**Second slice (quick replies, amounts).** The answers to a passer-by stand on one dark plate; they begin under each other; the time left is as wide as the plate and
+no longer red as the health bar; after a pick the others step back, one out of reach is dead. A list that holds more than it shows has a thin mark at
+its edge (`scroll_mark.rs`: `scroll_mark::spawn(commands, list, colors)`, for any scrolling list; for `menu`: a candidate for `kit::list`).
+Drawn and without a fault: no topics, fifty topics, quick replies open and picked. "The last topic is cut by Goodbye" (seen in the game): not so in the pictures of fifty.
+
 ## Open
 1. The bar of how much they like you is still off in the game (`ui.dialogue.standing`): persuading without it shows its effect only in words. The owner's choice.
-2. Quick replies (`replies.rs` panel) are not looked at.
-3. States of step 1 not drawn: no topics, fifty topics. The old look (theme `morrowind`) not drawn.
-4. Whether the person really stands in the clear middle: needs the game, first and third person.
+2. The old look (theme `morrowind`) not drawn.
+3. Whether the person really stands in the clear middle: needs the game, first and third person.
+4. A very long single word in a quick reply is not broken, it runs out of the plate.
 
 ## State
 In `claude/ui` since 25 December, about 04:30 Bangkok. Green here: all of `sf_ui_screens` (361) and the `dialogue` tests of `mw_rpg_bevy` (284), both after
@@ -27,4 +32,4 @@ the merge; the theme tests of `mw_boot_bevy` (36) and the `dialogue` tests of `s
 CI never ran. The pictures (three states of the talk, ten conditions each, theme quiet) were drawn before the last merge and name no fault. Nobody has played it.
 **To try:** talk to anyone; in the level `talk-lab` the panel has the switch for the bar. Persuade: try twice in a row, then press Barter. By pad: up from the first topic, then left and right.
 Named by the owner, closed: persuasion is apart from the topics. Barter and training have their own line here; their screens are lane `answers`.
-**Next for this lane:** 2 and 3 under "Open", then the `kit::row` helper once `menu` has it.
+**Next for this lane:** the `kit::row` helper goes once `menu` has it; then this lane is free for the unfinished row.

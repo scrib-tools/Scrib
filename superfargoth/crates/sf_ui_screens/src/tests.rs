@@ -377,11 +377,11 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
 fn a_long_list_of_topics_shows_that_there_is_more() {
     for (case, more) in [("dialogue empty", false), ("dialogue fifty", true)] {
         let mut ui = Ui::new();
-        let open = demo::sizes::AMOUNTS.iter().find(|c| c.name == case).expect("the demo has it").open;
+        let open = demo::sizes::amounts::AMOUNTS.iter().find(|c| c.name == case).expect("the demo has it").open;
         open(ui.world_mut(), false);
         ui.frames(5);
         let world = ui.world_mut();
-        let (mark, list) = world.query_filtered::<(Entity, &ChildOf), With<crate::scroll_mark::ScrollMark>>().single(world).map(|(m, l)| (m, l.parent())).expect("one mark");
+        let (mark, list) = world.query_filtered::<(Entity, &ChildOf), With<scroll_mark::ScrollMark>>().single(world).map(|(m, l)| (m, l.parent())).expect("one mark");
         assert_eq!(world.get::<Node>(mark).unwrap().display == Display::Flex, more, "{case}");
         if more {
             assert_eq!(world.get::<Node>(mark).unwrap().top, Val::Percent(0.0));

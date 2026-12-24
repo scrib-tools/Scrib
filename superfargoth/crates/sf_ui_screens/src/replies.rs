@@ -118,7 +118,7 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
                     height: Val::Percent(100.0),
                     ..Node::default()
                 },
-                BackgroundColor(colors.bar_fill),
+                BackgroundColor(colors.text),
                 ChildOf(track),
             ))
             .id();
@@ -158,6 +158,8 @@ pub(crate) fn sync_reply_panel(
     mut panels: Query<(Entity, &mut ReplyPanelParts)>,
     mut nodes: Query<&mut Node>,
     mut fills: Query<&mut BackgroundColor>,
+    children: Query<&Children>,
+    mut texts: Query<&mut TextColor>,
 ) {
     let want = view.as_deref().and_then(|v| shown(v, keymap.as_deref(), mode.as_deref(), family.as_deref()));
     for (entity, mut parts) in &mut panels {
@@ -173,16 +175,24 @@ pub(crate) fn sync_reply_panel(
             continue;
         };
         let alpha = f32::from(want.alpha) / 100.0;
-        if parts.shown.as_ref().is_none_or(|s| s.rows != want.rows || s.alpha != want.alpha) {
+        if parts.shown.as_ref().is_none_or(|s| s.rows != want.rows) {
             commands.entity(parts.rows).despawn_related::<Children>();
             let look = RowLook {
-                alpha,
                 answered: want.rows.iter().any(|r| r.picked),
                 keys: want.rows.iter().map(|r| r.glyph.chars().count()).max().unwrap_or(0),
             };
             for row in &want.rows {
-                spawn_row(&mut commands, parts.rows, row, &look, &colors);
+                spawn_row(&mut commands, parts.rows, row, look, &colors);
             }
+        } else if parts.shown.as_ref().is_some_and(|s| s.alpha != want.alpha) {
+            // The rows stay while they fade: a sheet colours a new text, whatever it was given.
+            for part in children.iter_descendants(parts.rows) {
+                if let Ok(mut text) = texts.get_mut(part) {
+                    text.0 = text.0.with_alpha(alpha);
+                }
+            }
+        }
+        if parts.shown.as_ref().is_none_or(|s| s.alpha != want.alpha) {
             if let Ok(mut plate) = fills.get_mut(parts.plate) {
                 plate.0 = faded(colors.scrim, alpha);
             }
@@ -190,7 +200,7 @@ pub(crate) fn sync_reply_panel(
                 track.0 = faded(colors.bar_track, alpha);
             }
             if let Ok(mut fill) = fills.get_mut(parts.fill) {
-                fill.0 = faded(colors.bar_fill, alpha);
+                fill.0 = faded(colors.text, alpha);
             }
         }
         if let Ok(mut track) = nodes.get_mut(parts.track) {
@@ -237,33 +247,33 @@ fn faded(color: Color, alpha: f32) -> Color {
 const KEY_LETTER: f32 = 11.0; // tunables: const (layout, about half the text size)
 
 /// What all rows of a panel share.
+#[derive(Clone, Copy)]
 struct RowLook {
-    /// Opacity.
-    alpha: f32,
     /// One was chosen: the others step back.
     answered: bool,
     /// The letters of the longest key name.
     keys: usize,
 }
 
-/// One row: `<glyph> <label>`, classed `picked` (and highlighted) once chosen, `disabled` (and muted) while too far away.
-fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, look: &RowLook, colors: &ScreenColors) {
+/// One row: `<glyph> <label>`, classed `picked` (and highlighted) once chosen, `passed` (and muted) when another was, `disabled` (and muted) while too far away.
+fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, look: RowLook, colors: &ScreenColors) {
     let ShownRow { glyph, label: text, picked, too_far } = shown;
+    let passed = look.answered && !*picked;
     let row = commands
         .spawn((
             Name::new("sf-hud-replies-row"),
             sf_ui_bevy::UiPart("sf-hud-replies-row"),
-            classes("sf-hud-replies-row", &[("picked", *picked), ("disabled", *too_far)]),
+            classes("sf-hud-replies-row", &[("picked", *picked), ("passed", passed), ("disabled", *too_far)]),
             Node {
                 column_gap: text_px(GAP[1] * 2.0),
                 padding: UiRect::axes(text_px(GAP[1]), text_px(GAP[0])),
                 ..Node::default()
             },
-            BackgroundColor(if *picked { faded(colors.highlight, look.alpha) } else { Color::NONE }),
+            BackgroundColor(if *picked { colors.highlight } else { Color::NONE }),
             ChildOf(rows),
         ))
         .id();
-    let color = faded(if *too_far || (look.answered && !*picked) { colors.muted } else { colors.text }, look.alpha);
+    let color = if *too_far || passed { colors.muted } else { colors.text };
     #[expect(clippy::cast_precision_loss, reason = "a few letters")]
     let keys = Node { flex_shrink: 0.0, min_width: text_px(look.keys as f32 * KEY_LETTER), ..Node::default() };
     commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row))).insert(keys);
