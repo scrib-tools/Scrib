@@ -38,7 +38,10 @@ Facts only, from the stock 0.20.0 source (`~/.cargo/registry/src/*/<crate>-0.20.
 
 - `check_dir_light_mesh_visibility` (`bevy_light/src/lib.rs:342`): per directional light and view, one `par_iter`
   over all `Mesh3d` without `NotShadowCaster` / `NoCpuCulling`, tested against every cascade frustum; results in
-  `CascadesVisibleEntities`, sorted (`lib.rs:493`). It also sets `ViewVisibility` visible (`lib.rs:506`).
+  `CascadesVisibleEntities`, sorted (`lib.rs:493`). It also sets `ViewVisibility` visible (`lib.rs:506`). Our copy
+  (`superfargoth/vendor/bevy_light`, bevyengine/bevy#26962) keeps that query across frames instead of building it anew.
+- Visibility ranges: our `bevy_camera` keeps them in one word per entity index, not a hash map filled each frame
+  (`superfargoth/vendor/bevy_camera/src/visibility/range.rs`); inactive cameras take no slot (#26294).
 - `check_point_light_mesh_visibility` (`lib.rs:517`): for each shadow-mapped point light visible from any view,
   one full `par_iter_mut` over the same caster query (`lib.rs:594`): light sphere vs OBB, then six face frusta;
   results in `CubemapVisibleEntities` (six sorted lists). Spot lights: one pass each (`lib.rs:685`). Cost is

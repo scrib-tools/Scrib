@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use mw_exterior_bevy::exterior::ExteriorOptions;
 use mw_exterior_bevy::level::{LevelSetup, STARTED, actors, find, nav, pick_camera, rock_lab, texture_lab::{self, LabContent}, texture_stream_lab, worldspace};
 use mw_install::MorrowindInstall;
 use sf_level::Level;
@@ -11,7 +12,13 @@ use sf_level::Level;
 /// `view level:<name>`: content (actors and records stay available), then the
 /// streamed viewer in the level's worldspace. `--camera <name>` picks one of
 /// the level's cameras; raw "ex,ey,ez,tx,ty,tz" still works.
-pub(crate) fn view(install: &MorrowindInstall, name: &str, mut flags: crate::ViewFlags) -> crate::Result {
+pub(crate) fn view(install: &MorrowindInstall, name: &str, flags: crate::ViewFlags) -> crate::Result {
+    let (vfs, options) = options(install, name, flags)?;
+    mw_exterior_bevy::exterior::run(vfs, options)
+}
+
+/// What [`view`] opens: the content and the viewer's options in the level.
+pub(crate) fn options(install: &MorrowindInstall, name: &str, mut flags: crate::ViewFlags) -> crate::Result<(Arc<sf_vfs::Vfs>, ExteriorOptions)> {
     let started = *STARTED.get_or_init(Instant::now);
     let (source, mut level) = find(name)?;
     lab_overrides(&mut level, &flags)?;
@@ -44,11 +51,12 @@ pub(crate) fn view(install: &MorrowindInstall, name: &str, mut flags: crate::Vie
     }
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - level {}", level.name), start)?;
     let actors = actors::resolve(&level, &content.db);
-    let placed = actors::resolve_placed(&level, &content.db);
+    let mut placed = actors::resolve_placed(&level, &content.db);
+    nav::stand(&level, &mut placed, &options.store, &options.manifest);
     let solids = nav::solids(&placed, &options.store, &options.manifest);
     options.actors = Some(Arc::new(content.db));
     options.level = Some(LevelSetup { level: Arc::new(level), worldspace: ws, actors: actors.into(), placed, solids, texture_lab, rock_lab, camera: camera.name });
-    mw_exterior_bevy::exterior::run(Arc::new(vfs), options)
+    Ok((Arc::new(vfs), options))
 }
 
 /// The light-lab flags (`--lab-lights`, `--lab-ring`, `--lab-radius`, `--lab-orbit`) edit the

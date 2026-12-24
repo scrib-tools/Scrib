@@ -19,8 +19,8 @@ use crate::{BakeError, Baker, Digest, ProductKey, RunCx};
 pub trait ProductSource {
     /// The product's digest, baking it first if needed.
     fn product_digest(&mut self, step: &str, subject: &str) -> Result<Digest, BakeError>;
-    /// The bytes of a product whose digest came from [`Self::product_digest`].
-    fn product_bytes(&mut self, digest: &Digest) -> Result<Vec<u8>, BakeError>;
+    /// The bytes of a product whose digest came from [`Self::product_digest`], from the store that holds it (a pinned bake's, [`Baker::pin`]).
+    fn product_bytes(&mut self, step: &str, subject: &str, digest: &Digest) -> Result<Vec<u8>, BakeError>;
     /// [`Baker::shared`].
     fn shared<T: Default + Send + Sync + 'static>(&self) -> Arc<T>;
 }
@@ -29,8 +29,8 @@ impl ProductSource for RunCx<'_> {
     fn product_digest(&mut self, step: &str, subject: &str) -> Result<Digest, BakeError> {
         RunCx::product_digest(self, step, subject)
     }
-    fn product_bytes(&mut self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
-        self.product_reader().get(digest)
+    fn product_bytes(&mut self, step: &str, subject: &str, digest: &Digest) -> Result<Vec<u8>, BakeError> {
+        self.baker.read(step, subject, digest)
     }
     fn shared<T: Default + Send + Sync + 'static>(&self) -> Arc<T> {
         self.baker.shared()
@@ -41,8 +41,8 @@ impl ProductSource for &Baker {
     fn product_digest(&mut self, step: &str, subject: &str) -> Result<Digest, BakeError> {
         self.product(&ProductKey::new(step, subject))
     }
-    fn product_bytes(&mut self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
-        Ok(self.store().get(digest)?)
+    fn product_bytes(&mut self, step: &str, subject: &str, digest: &Digest) -> Result<Vec<u8>, BakeError> {
+        self.read(step, subject, digest)
     }
     fn shared<T: Default + Send + Sync + 'static>(&self) -> Arc<T> {
         Baker::shared(self)
@@ -164,7 +164,7 @@ impl<T> Decoded<T> {
             return Ok(v);
         }
         let t = Instant::now();
-        let bytes = from.product_bytes(&digest)?;
+        let bytes = from.product_bytes(step, subject, &digest)?;
         add_nanos(&c.read, t.elapsed());
         let t = Instant::now();
         let (v, size) =

@@ -119,7 +119,7 @@ runtime's behaviour when the product is absent or stale ("Missing or stale at ru
 | Animation (`skeleton.cook`, `rig.profile`, `anim.cook`, `anim.retarget`, `animgraph.compile`, `mw.anim.groups`, `mw.anim.source_clips`) *(tests bake their own cache)* | `sf_anim`, `sf_anim_graph`, `mw_bake::anim` | skeletons, KF files, graphs, BYO clip libraries → clips, compiled graphs | 9.0 s wall (was 13.5) | unmeasured | KF/skeleton bytes, graph files, BYO library contents | G (root motion, hit windows) | required |
 | Legacy scripts (`mwscript.translate`, `mwscript.coverage`) | `mw_bake::script` | MWScript + dialogue results → Luau + bytecode | gate ≤ 2 s, unmeasured | small | script records, translator version | G | required |
 | De-lit albedo + alpha classes (`texture.roles`, `texture.delight(.index)`, `texture.alpha_class(.index)`) | `mw_bake::delight`, `sf_texture` | albedo textures → de-lit BC7 KTX2 with coverage mips | 34 s wall (395 CPU-s) | unmeasured (estimate 0.3-0.6 GB) | texture bytes, strength, cutoff, algorithm version | P | originals (built: fingerprint-gated layer) |
-| Navmesh (`nav.tiles`, `nav.links`, `nav.coarse`) *(framework steps built NV4a; game wiring NV4b)* | `sf_nav_bake` | cooked collision + terrain + water + doors → Detour tiles, links, HPA* graph | estimate 30-60 s, both classes (NV4 measures) | unmeasured | collision products, heights, door records, class config | G | AI without navmesh (nav.md must define: pathgrid or direct steer) |
+| Navmesh (`nav.tiles`, `nav.links`, `nav.routes`) *(framework steps built NV4a; game wiring NV4b)* | `sf_nav_bake` | cooked collision + terrain + water + doors → Detour tiles, links, route graph | estimate 30-60 s, both classes (NV4 measures) | unmeasured | collision products, heights, door records, class config | G | AI without navmesh (nav.md must define: pathgrid or direct steer) |
 | Map tiles (`map.tiles`) *(planned, MAP2a/b)* | `sf_map_bake`, `mw_bake` | terrain height pyramid + layer colour + water mask + route graph + place footprints → BC7 KTX2 tile pyramid per map layer | target 5 s wall | ~52 MiB per 50 km layer (`map.bake.max_mib`) | terrain, water, routes, places, `MapStyle`, step version | P | no world map (screen shows places only) |
 | Reserved: pipeline warm-up *(not built (first-sight specialisation))* | wgpu / Bevy, `pipeline-warmup.md` (parallel session) | material/mesh key catalog → driver pipeline blobs | unmeasured; budget slot 20 s | per GPU | GPU, driver, wgpu version, shader set, material catalog | P, per machine | compile on first sight (hitch) |
 | Planned, unbuilt | | shoreline field (water M6), erosion and PBR maps (M7) | | | | P | |
@@ -273,6 +273,11 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
   skips the traces: `profiles/<p>.finish` holds that stamp, the manifest's hash, the files beside the objects and what was
   refused, written last by a run without a failure and removed before the next one writes. The stamp holds the
   executable's hash, not the step versions: keys and plan parameters are code and bump none. Objects are listed, not read.
+- **Running a step over a finished bake** (`Baker::pin(steps, manifest, store)`, `sf_bake/src/pin.rs`): every product of
+  those steps comes from that manifest and store, read by object name (its trace log is never opened), and is never
+  produced; one the bake lacks is `BakeError::NotInBake`. The baker's own products and traces go to its own store, with
+  the usual keys, so two processes never write one log. `product_inline` works on the calling thread alone. First user:
+  walking tiles built during play (nav.md "Runtime rebuild").
 - **Determinism.** Same inputs give bit-identical outputs (no hash-map order, fixed-order reductions, no thread-count
   dependence, no timestamps); `verify --sample N` re-runs N cached products and compares.
 - **CLI.** `<game> bake [--profile P] [--step S] [--force] [--verify N] [gc]` from the game binary (adapters must be

@@ -10,8 +10,10 @@ use sf_stats::{
 };
 
 use crate::{
-    ActiveSet, ActorRef, Body, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut, EffectRequest,
-    EffectRules, EffectTable, GameMinutes, RollSeed, SourceTable, SpellBook, Tag, apply_book, tick,
+    ActiveSet, ActorRef, Body, CastClock, CastEnv, CastInput, CastStep, CastSteps, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut, EffectRequest,
+    EffectRules, EffectTable, GameMinutes, Released, RollSeed, SourceTable, SpellBook, Tag, TriggerClock, TriggerEnv, TriggerFact,
+    TriggerLimits, apply_book, cast_failed, every, fire, refusal, release_op,
+    run_cast, tick,
 };
 
 pub(crate) const LIFE: StatIdx = StatIdx(0);
@@ -53,6 +55,15 @@ pub(crate) struct Lab {
     ids: EffectIdAlloc,
     pub events: Vec<EffectEvent>,
     pub requests: Vec<EffectRequest>,
+    /// What each is casting.
+    pub casts: BTreeMap<ActorRef, Option<CastClock>>,
+    pub limits: TriggerLimits,
+    clocks: BTreeMap<ActorRef, TriggerClock>,
+    /// What happened since the triggers were last asked.
+    pub facts: Vec<TriggerFact>,
+    /// For the start of the next [`Lab::turn`].
+    pub queue: Vec<(ActorRef, EffectOp)>,
+    pub dropped: usize,
 }
 
 impl Lab {
@@ -80,6 +91,12 @@ impl Lab {
             ids: EffectIdAlloc::default(),
             events: Vec::new(),
             requests: Vec::new(),
+            casts: [ME, FOE].map(|who| (who, None)).into(),
+            limits: TriggerLimits::default(),
+            clocks: [ME, FOE].map(|who| (who, TriggerClock::default())).into(),
+            facts: Vec::new(),
+            queue: Vec::new(),
+            dropped: 0,
         }
     }
 
@@ -89,7 +106,7 @@ impl Lab {
 
     /// Takes `amount` off `who`'s life.
     pub(crate) fn hurt(&mut self, who: ActorRef, amount: f32) {
-        let op = StatOp::PoolAdjust { pool: LIFE, delta: -amount, below_zero: false, above_max: false };
+        let op = StatOp::PoolAdjust { pool: LIFE, delta: -amount, below_zero: true, above_max: false };
         let cause = sf_stats::Cause { kind: sf_stats::CauseKind::Debug, source: None, tick: self.tick };
         self.take(EffectOut { stat_ops: vec![(who, op, cause)], ..EffectOut::default() });
     }
@@ -128,6 +145,88 @@ impl Lab {
         }
         self.events.extend(out.events);
         self.requests.extend(out.requests);
+        self.facts.extend(out.facts);
+    }
+
+    /// The whole tick as the host runs it: what waits, the triggers, the end of the tick; what touches or flies at
+    /// somebody lands on the next.
+    pub(crate) fn turn(&mut self) {
+        for (who, op) in std::mem::take(&mut self.queue) {
+            self.run(who, &[op]);
+        }
+        self.ask_triggers();
+        self.step();
+        for request in std::mem::take(&mut self.requests) {
+            match request {
+                EffectRequest::Touch { target, delivery } => self.queue.push((target, delivery.inflict())),
+                EffectRequest::Launch(d) => self.queue.extend(d.aim.map(|aim| (aim, d.inflict()))),
+                EffectRequest::Effect { .. } => {}
+            }
+        }
+    }
+
+    /// This tick of `who`'s cast, and what it releases at the other; the steps.
+    pub(crate) fn cast(&mut self, who: ActorRef, input: &[CastInput]) -> Vec<CastStep> {
+        let mut clock = self.casts.get_mut(&who).unwrap().take();
+        let steps: CastSteps = {
+            let me = &self.beings[&who];
+            let sheet = me.sheet.view(&self.stats);
+            let env = EffectEnv {
+                tags: &me.tags,
+                ..EffectEnv::new(&self.defs, &self.stats, &self.sources, &self.rules, Some(sheet), GameMinutes::default())
+            };
+            let refusal = |source: &RecordId, pulse| refusal(&env, &me.set, &me.book, source, pulse, self.tick);
+            let silenced = me.set.has_tag(&self.defs, &Tag::new(crate::SILENCED));
+            run_cast(&mut clock, input, &CastEnv { sources: &self.sources, refusal: &refusal, silenced, tick: self.tick, dt: DT })
+        };
+        let mut out: Vec<CastStep> = steps.iter().map(|(_, step)| *step).collect();
+        let before = self.events.len();
+        for (source, step) in steps {
+            if let CastStep::Release { pulse } = step {
+                self.run(who, &[release_op(who, source, pulse, Some(if who == ME { FOE } else { ME }), self.tick)]);
+            }
+        }
+        for event in &self.events[before..] {
+            if let EffectEvent::CastFailed { source, reason, .. } = event {
+                out.extend(cast_failed(&mut clock, source, *reason).map(|(_, step)| step));
+            }
+        }
+        self.casts.insert(who, clock);
+        out
+    }
+
+    pub(crate) fn ask_triggers(&mut self) {
+        let mut out = Released::default();
+        let mut clocks = std::mem::take(&mut self.clocks);
+        {
+            let bodies = |who| {
+                let b: &Being = self.beings.get(&who)?;
+                Some(Body { sheet: Some(b.sheet.view(&self.stats)), tags: &b.tags, active: &b.set })
+            };
+            let (defs, sources, limits, tick) = (&self.defs, &self.sources, self.limits, self.tick);
+            let env = TriggerEnv { defs, sources, bodies: &bodies, limits, tick, dt: DT };
+            for fact in &self.facts {
+                fire(&env, fact, clocks.get_mut(&fact.carrier).unwrap(), &mut out);
+            }
+            for (who, clock) in &mut clocks {
+                every(&env, *who, clock, &mut out);
+            }
+        }
+        self.clocks = clocks;
+        self.facts.clear();
+        self.queue.extend(out.ops);
+        self.dropped += out.dropped;
+    }
+
+    /// On which ticks `effect` landed on `who`.
+    pub(crate) fn landed(&self, who: ActorRef, effect: &str) -> Vec<u32> {
+        self.events
+            .iter()
+            .filter_map(|e| match e {
+                EffectEvent::Applied { target, effect: e, tick, .. } if *target == who && e.as_str() == effect => Some(*tick),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The end of the tick: what runs ages on everybody.

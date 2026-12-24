@@ -71,8 +71,8 @@ fn a_walk_that_cannot_arrive_fails_at_once() {
 /// The baked navmesh of real Balmora, `tiles` tiles round `at`. `None` without an install or a bake.
 fn balmora(at: Vec3, tiles: i32) -> Option<RecastBackend> {
     let mw_testkit::Baked { store, manifest } = mw_testkit::bake()?;
-    let mut nav = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).expect("a navmesh");
-    let size = mw_bake::nav::classes()[0].tile_size();
+    let mut nav = RecastBackend::new(RecastConfig::new(mw_bake::nav::base_classes())).expect("a navmesh");
+    let size = mw_bake::nav::base_classes()[0].tile_size();
     #[allow(clippy::cast_possible_truncation, reason = "tile numbers")]
     let (x, z) = ((at.x / size).floor() as i32, (at.z / size).floor() as i32);
     for (x, z) in (x - tiles..=x + tiles).flat_map(|x| (z - tiles..=z + tiles).map(move |z| (x, z))) {

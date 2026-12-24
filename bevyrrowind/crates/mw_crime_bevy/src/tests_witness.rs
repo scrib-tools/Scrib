@@ -96,12 +96,12 @@ fn person(app: &mut App, key: ActorKey, z: f32, guard: bool) -> Entity {
 
 /// The game's crime wiring, the player's body and the AI's sight and combat.
 fn field() -> (App, Entity) {
-    field_with::<Open>()
+    field_with::<Open>(Arc::default())
 }
 
-/// [`field`] with `G` in the way of sight.
-fn field_with<G: GroundProbe + Resource + Default>() -> (App, Entity) {
-    let mut app = tests::app(Arc::new(RecordDb::default()));
+/// [`field`] with `G` in the way of sight, over the content `db`.
+fn field_with<G: GroundProbe + Resource + Default>(db: Arc<RecordDb>) -> (App, Entity) {
+    let mut app = tests::app(db);
     app.insert_resource(ActiveWorldspace(Some(mw_world::ids::exterior())))
         .init_resource::<G>()
         .init_resource::<Seen>()
@@ -161,6 +161,81 @@ fn a_theft_a_guard_sees_raises_the_bounty_and_an_unseen_one_does_not() {
     let Seen { committed, .. } = app.world().resource::<Seen>();
     assert_eq!(committed.len(), 1);
     assert!(committed[0].0 == MwOffence::Theft.id() && committed[0].1 > 0, "{committed:?}");
+}
+
+/// The whole way from a released break to the law: somebody's box broken in front of a guard is one vandalism worth the
+/// nine jars of ten lost in it, nobody's box is none.
+#[test]
+fn breaking_somebodys_box_before_a_guard_is_one_vandalism_and_nobodys_is_none() {
+    use sf_interaction_bevy::sf_interaction::{self, Tick, UserKey};
+    use sf_world::{Placement, PlacementFlags, RecordRef};
+    let id = RecordId::new;
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source("test", &[]);
+    let inventory = vec![(10, tes3::esp::FixedString("zorp jar".into()))];
+    db.define(src, id("zorp box"), tes3::esp::Container { id: "zorp box".into(), inventory, ..Default::default() }).unwrap();
+    let mut jar = tes3::esp::MiscItem { id: "zorp jar".into(), mesh: "m\\jar.nif".into(), ..Default::default() };
+    jar.data.value = 5;
+    db.define(src, id("zorp jar"), jar).unwrap();
+    let db = Arc::new(db);
+
+    let (mut app, _) = field_with::<Open>(db.clone());
+    app.init_resource::<sf_world_bevy::WorldOverlay>()
+        .insert_resource(mw_rpg_bevy::inventory::ItemRecords(db.clone()))
+        .insert_resource(Rpg::new(db).unwrap());
+    mw_rpg_bevy::breakable::add(&mut app, mw_rpg_bevy::breakable::SpillHost::default());
+    person(&mut app, GUARD, -4.0, true);
+    let place = || {
+        let placement = Placement {
+            id: PlacementId(0),
+            base: RecordRef::new("CONT", "zorp box"),
+            model: None,
+            transform: sf_coords::WorldTransform::IDENTITY,
+            class: mw_world::source::CONTAINER,
+            flags: PlacementFlags::empty(),
+        };
+        let overlay = &app.world().resource::<sf_world_bevy::WorldOverlay>().0;
+        overlay.write().unwrap().spawn(mw_world::ids::exterior(), placement)
+    };
+    let (theirs, in_a_fight, nobodys) = (place(), place(), place());
+    let law = sf_crime::ObjectLaw { ownership: sf_crime::Ownership { owner: Owner::Actor(ActorKey(77)), lifted_by: None }, ..Default::default() };
+    for owned in [theirs, in_a_fight] {
+        app.world_mut().resource_mut::<ObjectLaws>().insert_base(owned, law.clone());
+    }
+    run(&mut app, 2);
+
+    let smash = |app: &mut App, placement, culprit| {
+        let b = sf_interaction::Destroyed {
+            tick: Tick(3),
+            placement,
+            stage: 0,
+            point: glam::Vec3::ZERO,
+            dir: glam::Vec3::ZERO,
+            seed: 7,
+            culprit,
+            overkill: 2.5,
+            removes: true,
+            kind: sf_interaction::DAMAGE_IMPACT,
+        };
+        app.world_mut().write_message(sf_interaction_bevy::Destroyed(b));
+        run(app, 5);
+    };
+    let me = Some(UserKey::Player(PlayerKey(1)));
+    smash(&mut app, nobodys, me);
+    assert!(app.world().resource::<Seen>().filed.is_empty(), "nobody's box");
+    smash(&mut app, theirs, me);
+    let Seen { filed, committed, .. } = app.world().resource::<Seen>();
+    assert_eq!(filed, &[MwOffence::Vandalism.id()]);
+    // Nine of the ten jars were smashed with it: 9 x 5.
+    assert_eq!(committed, &[(MwOffence::Vandalism.id().to_owned(), 45)]);
+    // Broken while somebody fights them: no crime of its own.
+    let cfg = app.world().resource::<AiCombatConfig>().0;
+    let foe = PerceptTarget::Player(PlayerKey(1));
+    let now = app.world().resource::<AiPerceptClock>().clock();
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(ActorKey(30)).add(foe, HostileReason::Rating, now, &cfg);
+    smash(&mut app, in_a_fight, me);
+    assert_eq!(app.world().resource::<Seen>().filed.len(), 1, "in a fight");
 }
 
 /// The whole way from the take to the words: somebody's goods taken in front of a townsperson, the assessment, the cue, and
@@ -338,7 +413,7 @@ fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted()
 /// Walks a guard, who starts 8 m off, up to a player with a bounty; seconds until the chase starts and whether it
 /// confronted the player. The guard is put in reach once it chases.
 fn a_guard_finds_the_wanted_player<G: GroundProbe + Resource + Default>(set: Option<(&'static str, &'static str)>, light: Option<f32>) -> Option<f32> {
-    let (mut app, _) = field_with::<G>();
+    let (mut app, _) = field_with::<G>(Arc::default());
     if let Some((name, value)) = set {
         app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }

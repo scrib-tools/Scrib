@@ -99,7 +99,7 @@ impl LiveLevel {
         crate::ai_schedules::add(&mut app, &db);
         crate::ai_places::add(&mut app, &db);
         mw_walkers_bevy::walkers::add(&mut app, db.clone(), store.clone(), manifest.clone(), true);
-        mw_walkers_bevy::nav::add(&mut app, store.clone(), Arc::new(manifest.clone()));
+        mw_walkers_bevy::nav::add(&mut app, store.clone(), Arc::new(manifest.clone()), Some(&db));
         mw_walkers_bevy::physics::add(&mut app, store.clone(), manifest.clone(), false, Some(db.clone()));
         let weather = mw_environment_bevy::weather::WeatherSetup::build(&db, eye, 36.0, Some(&WeatherType::Clear.preset_id()), 7);
         let raster = weather.raster().expect("the regions' raster");
@@ -108,7 +108,8 @@ impl LiveLevel {
             .init_resource::<Precip>()
             .insert_resource(WorldWeatherMap::new(raster))
             .add_systems(Update, crate::exterior::weather_site.before(WeatherSystems::Evaluate));
-        let placed = actors::resolve_placed(&level, &db);
+        let mut placed = actors::resolve_placed(&level, &db);
+        crate::level::nav::stand(&level, &mut placed, &store, &manifest);
         let setup = LevelSetup {
             actors: actors::resolve(&level, &db).into(),
             solids: crate::level::nav::solids(&placed, &store, &manifest),
@@ -121,7 +122,7 @@ impl LiveLevel {
         };
         let spots = setup.actors.iter().map(|a| a.def.spawn.clone()).collect();
         let lab = crate::level::ai_lab::LabParts::of(&setup);
-        crate::level::nav::with_links(&mut app, &vfs, &[]);
+        crate::level::nav::with_links(&mut app, &vfs, &[], Some(&db));
         crate::level::add(&mut app, setup, &store);
         if let Some(lab) = &lab {
             crate::level::ai_lab::wire(app.world_mut(), &db, &vfs, lab);

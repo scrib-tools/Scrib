@@ -1465,6 +1465,11 @@ fn play(install: &MorrowindInstall) -> Result {
     mw_exterior_bevy::exterior::run(vfs, options)
 }
 
+/// The flags of a start without any.
+fn default_flags() -> ViewFlags {
+    DefaultFlags::parse_from(["bevyrrowind"]).flags
+}
+
 /// The game as a player starts it, on its main menu.
 fn play_options(install: &MorrowindInstall) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = load(install, false)?;
@@ -1474,7 +1479,7 @@ fn play_options(install: &MorrowindInstall) -> Result<(std::sync::Arc<Vfs>, Exte
         .map(mw_world::ids::worldspace_of)
         .ok_or_else(|| format!("no interior {START_CELL:?}"))?;
     let (_, center) = exterior_place(&content.db, "Seyda Neen").ok_or("no exterior place \"Seyda Neen\"")?;
-    let flags = DefaultFlags::parse_from(["bevyrrowind"]).flags;
+    let flags = default_flags();
     let mut options = flags.exterior_options(install, &content.db, "Bevyrrowind".to_owned(), StreamStart::Exterior(center))?;
     // The office's doors into the exterior: their destination markers (DODT) are the arrivals.
     let exterior = mw_world::ids::exterior();

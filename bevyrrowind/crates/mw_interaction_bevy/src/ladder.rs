@@ -21,7 +21,7 @@ pub const IN_USE: &str = "climb_in_use";
 pub const CLIMBING: &str = "climb_climbing";
 
 pub(crate) fn add(app: &mut App) {
-    app.add_message::<PutAway>().add_systems(Update, (gate.in_set(ActivationSystems::Gates), hands_free));
+    app.add_message::<PutAway>().add_systems(Update, (gate.in_set(ActivationSystems::Gates).run_if(crate::uses_wait), hands_free));
 }
 
 /// The player got on a ladder: both hands are needed.
@@ -32,7 +32,7 @@ fn hands_free(mut steps: MessageReader<LadderReport>, mut out: MessageWriter<Put
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn gate(
+pub(crate) fn gate(
     mut pending: ResMut<PendingUses>,
     defs: Res<InteractionDefs>,
     claims: Res<InteractionClaims>,

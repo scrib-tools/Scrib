@@ -17,6 +17,7 @@
 //! [`Play`] does all of it without a window: it has the [`Host`] build the game, plays, writes the page about a step that failed, and
 //! plays a red run once more. A verb `start_again` waits until the game has ended itself (Quit); the host then builds it anew.
 
+mod frames;
 mod keys;
 mod play;
 mod screen;
@@ -28,7 +29,7 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::time::Duration;
 
-use bevy_app::{App, AppExit, FixedLast, FixedPreUpdate, Last, Plugin, PreUpdate};
+use bevy_app::{App, AppExit, First, FixedLast, FixedPreUpdate, Last, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use bevy_enhanced_input::prelude::ContextActivity;
@@ -43,7 +44,8 @@ use sf_combat::npc::TargetPhase;
 use sf_combat_bevy::npc::{NpcTuning, phase_of};
 use sf_combat_bevy::{CombatData, Combatant, CombatantDied, HitLanded, LockOwner};
 use sf_controller::{GroundProbe, ProbeQuery};
-use sf_playtest::{Choose, ChooseArgs, Dice, Doing, EventLog, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
+use sf_playtest::{Choose, ChooseArgs, Dice, Doing, EventLog, Frames, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
+use sf_diag_bevy::{DiagCounters, FramePhasePlugin};
 use sf_ui_bevy::UiLocalizer;
 
 /// For a host that asks which screen hears the keys.
@@ -173,6 +175,8 @@ pub struct Playtest {
     again: bool,
     /// The host loads: the player waits, and their clock with them.
     pub(crate) waits: bool,
+    /// What the frames cost.
+    pub(crate) meter: frames::Meter,
 }
 
 impl Playtest {
@@ -207,10 +211,22 @@ impl Playtest {
     /// Goes on in `world`, a new life of the same game.
     pub(crate) fn go_on(mut self, world: &mut World) {
         (self.ended, self.again, self.owed) = (false, true, Duration::ZERO);
+        self.meter.breaks();
         self.keys = keys::Keys::default();
         self.sight = Sight { tick: self.sight.tick, ..Sight::default() };
         seed_foes(world, self.seed);
         world.insert_resource(self);
+    }
+
+    /// Whether the game loads: the player waits, and their clock with them. For a host that drives the app itself; [`Play`] asks its [`Host`].
+    pub fn set_waits(&mut self, loads: bool) {
+        self.waits = loads;
+    }
+
+    /// What the frames cost so far, up to the end of the last step.
+    #[must_use]
+    pub fn frames(&self) -> &Frames {
+        &self.meter.frames
     }
 
     #[must_use]
@@ -272,6 +288,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         ended: false,
         again: false,
         waits: false,
+        meter: frames::Meter::default(),
     });
     Ok(())
 }
@@ -298,8 +315,17 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
     fn build(&self, app: &mut App) {
         verbs::add::<G>(app);
         let begun = resource_exists::<Playtest>;
+        // The run owns the gauges, as a benchmark does: a panel that finds the counters there leaves them alone.
+        if !app.world().contains_resource::<DiagCounters>() {
+            app.init_resource::<DiagCounters>();
+        }
+        if !app.is_plugin_added::<FramePhasePlugin>() {
+            app.add_plugins(FramePhasePlugin);
+        }
+        sf_diag_bevy::set_gauges_live(true);
         let plays = |test: Option<Res<Playtest>>| test.is_some_and(|t| !t.waits);
         app.init_schedule(PlayerTick)
+            .add_systems(First, frames::measure.run_if(begun))
             .add_systems(PlayerTick, (look::<G>, act, press).chain())
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
