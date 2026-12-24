@@ -31,15 +31,11 @@ const KNOWN: &[Known] = &[
     ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
     ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("inventory count", "sf-inventory-split-cancel", 75, Everyday), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
-    ("inventory count", "sf-inventory-split-cancel", 75, Long), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("main menu classic", "sf-main-menu-version", 75, Long), // its box is 280x50 as in OpenMW, a higher one moves the text at 100 %
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 125, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
-    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left on the smallest screen.
@@ -47,33 +43,20 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
     ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("inventory count", "sf-inventory-split-cancel", 75, Everyday), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
-    ("inventory count", "sf-inventory-split-cancel", 75, Long), // four framed buttons of 136 px in a window of 280 px; smaller or wrapped ones move at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("main menu classic", "sf-main-menu-title", 150, Long), // pushed out by the entries below it
     ("main menu classic", "sf-main-menu-version", 75, Long), // its box is 280x50 as in OpenMW, a higher one moves the text at 100 %
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
-    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
 const RESIZED: &[KnownResized] = &[
-    ("carry", "sf-carry-facts", 150, 150, Everyday), // vh screen: its box is a share of the screen, the words are not
-    ("carry", "sf-carry-facts", 150, 150, Long), // vh screen: its box is a share of the screen, the words are not
-    ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
-    ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
     ("main menu classic", "sf-main-menu-title", 150, 150, Long), // pushed out by the entries below it
     ("main menu modern", "sf-main-menu-detail", 150, 100, Long), // vh screen: six long entries are higher than the screen
     ("main menu modern", "sf-main-menu-entry", 150, 100, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 150, 100, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 150, 100, Long), // Bevy measures a text that has a `min_height` as no higher than that
-    ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money
-    ("wear", "sf-carry-weight", 150, 150, Long), // as the money
 ];
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
@@ -146,8 +129,15 @@ fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
     // What the lists name of this menu is of the old sheet only.
     let mended = |case: &str| theme == "quiet" && case == "main menu modern";
-    let known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
-    let resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    let mut known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
+    let mut resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    // Under the new one six entries of forty letters, each with a long second line, are higher than the screen in the largest text. The game has one second line,
+    // the last save's; it wraps before the picture (menu.css), which matters at every text size.
+    if theme == "quiet" {
+        for node in ["sf-main-menu-title", "sf-main-menu-entry", "sf-main-menu-detail"] {
+            if screen == FULL_HD { resized.push(("main menu modern", node, 150, 150, Long)) } else { known.push(("main menu modern", node, 150, Long)) }
+        }
+    }
     let wrong = sizes::check(cases, screen.as_vec2(), &known, &resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
 }

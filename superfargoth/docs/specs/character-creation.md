@@ -98,8 +98,10 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
   the focus opens on "Go on"; a row opens its step.
 - **Pictures** are the step's `pictures`: files tried in order, `{id}` the option's record id, `{picture}` the file its record names. Never wider than
   twice the picture's own pixels, in its own shape; none, or one still loading, takes no room.
-- **Other ways to a pick** (2026-12-24): a step that is the first of a window with `ways` in the file gets a button for each but `pick`, under its list, in the
-  file's words. The way opens on the screen below in place of the question; Done comes back with its result (focus on "Go on"), Back always with the old pick (focus on
+- **Other ways to a pick** (2026-12-24): a step that is the first of a window with `ways` in the file gets a button for each but `pick`, under its list, in
+  the file's words. Keys and pad reach them by going down through the list. Walking there chooses nothing:
+  the pick is again the one the walk set off from, which is where the step opened, where the player turned round, came into the list, or stood for `ui.chargen.stay_s`.
+  The way opens on the screen below in place of the question; Done comes back with its result (focus on "Go on"), Back always with the old pick (focus on
   the way's button), also from a finished result or form, where `show: windows` takes it as the original does. A form keeps what is in it. What the form
   made stands first in the list: moving through the list picks, so a class that is no line of it would be lost.
 
@@ -128,4 +130,4 @@ A column of the screen shows the body of the picks, in New Game and over a runni
 
 ## Tunables
 
-None expected in slice 1. Slice 2: screen width and preview layout are layout constants; the flow and defaults are records.
+`ui.chargen.stay_s` (above). Else none: slice 2, screen width and preview layout are layout constants; the flow and defaults are records.

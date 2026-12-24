@@ -5,46 +5,46 @@
 # Run, Sneak, Jump, Toggle POV), modern wording otherwise.
 
 ## Gameplay (controls.rs)
-keybind-gameplay-move_forward = Move Forward
-keybind-gameplay-move_back = Move Back
-keybind-gameplay-move_left = Move Left
-keybind-gameplay-move_right = Move Right
+keybind-gameplay-move_forward = Forward
+keybind-gameplay-move_back = Back
+keybind-gameplay-move_left = Left
+keybind-gameplay-move_right = Right
 keybind-gameplay-move = Move
-keybind-gameplay-look = Look
-keybind-gameplay-zoom = Camera Zoom
+keybind-gameplay-look = Look around
+keybind-gameplay-zoom = Zoom
 keybind-gameplay-jump = Jump
-keybind-gameplay-sprint = Dodge / Sprint
+keybind-gameplay-sprint = Dodge (tap) or sprint (hold)
 keybind-gameplay-sneak = Sneak
 keybind-gameplay-walk = Walk
-keybind-gameplay-use = Activate
-keybind-gameplay-use_secondary = Activate Secondary
-keybind-gameplay-toggle_view = Toggle POV
-keybind-gameplay-zoom_hold = Toggle POV (tap), Zoom (hold)
+keybind-gameplay-use = Use
+keybind-gameplay-use_secondary = Second action
+keybind-gameplay-toggle_view = First or third person
+keybind-gameplay-zoom_hold = Change view (tap) or zoom (hold)
 keybind-gameplay-inventory = Inventory
 keybind-gameplay-character = Character
 keybind-gameplay-journal = Journal
 keybind-gameplay-attack = Attack
-keybind-gameplay-heavy_attack = Heavy Attack
+keybind-gameplay-heavy_attack = Heavy attack
 keybind-gameplay-guard = Guard
-keybind-gameplay-ready_weapon = Ready Weapon
-keybind-gameplay-cast = Cast Spell
-keybind-gameplay-next_spell = Next Spell
-keybind-gameplay-lock_on = Lock On
-keybind-gameplay-quicksave = Quicksave
-keybind-gameplay-quickload = Quickload
+keybind-gameplay-ready_weapon = Draw or sheathe weapon
+keybind-gameplay-cast = Cast spell
+keybind-gameplay-next_spell = Next spell
+keybind-gameplay-lock_on = Lock on
+keybind-gameplay-quicksave = Quick save
+keybind-gameplay-quickload = Quick load
 
 ## Interaction list (open while Activate is held)
-keybind-interact_list-scroll = List Scroll
-keybind-interact_list-next = List Next
-keybind-interact_list-previous = List Previous
-keybind-interact_list-back = Close List
-keybind-interact_list-point = List Pointer
+keybind-interact_list-scroll = Scroll
+keybind-interact_list-next = Next choice
+keybind-interact_list-previous = Previous choice
+keybind-interact_list-back = Close the list
+keybind-interact_list-point = Point
 
 ## Quick replies (mw_rpg_bevy dialogue/replies.rs; sf_rpg_ui REPLY_ACTIONS)
-keybind-quick_replies-reply_1 = Reply 1
-keybind-quick_replies-reply_2 = Reply 2
-keybind-quick_replies-reply_3 = Reply 3
-keybind-quick_replies-reply_4 = Reply 4
+keybind-quick_replies-reply_1 = First answer
+keybind-quick_replies-reply_2 = Second answer
+keybind-quick_replies-reply_3 = Third answer
+keybind-quick_replies-reply_4 = Fourth answer
 
 ## Dialogue (mw_rpg_bevy dialogue/words.rs; sf_rpg_ui OptionLabels; the interjection line also
 ## sf_ui_screens ScreenLabels). A check's odds band, its tags, and line templates.
@@ -74,21 +74,21 @@ journal-untrack = Stop tracking
 journal-tracked = { $quest } (tracked)
 
 ## Menus (sf_ui_bevy UI actions)
-keybind-ui-nav_up = Menu Up
-keybind-ui-nav_down = Menu Down
-keybind-ui-nav_left = Menu Left
-keybind-ui-nav_right = Menu Right
-keybind-ui-nav_stick = Menu Navigate
-keybind-ui-scroll_stick = Menu Scroll
+keybind-ui-nav_up = Up
+keybind-ui-nav_down = Down
+keybind-ui-nav_left = Left
+keybind-ui-nav_right = Right
+keybind-ui-nav_stick = Move
+keybind-ui-scroll_stick = Scroll
 keybind-ui-confirm = Select
 keybind-ui-back = Back
-keybind-ui-tab_prev = Previous Tab
-keybind-ui-tab_next = Next Tab
-keybind-ui-context_1 = Menu Action 1
-keybind-ui-context_2 = Menu Action 2
-keybind-ui-context_3 = Menu Action 3
-keybind-ui-context_4 = Menu Action 4
-keybind-ui-switch_view = Switch View
+keybind-ui-tab_prev = Previous tab
+keybind-ui-tab_next = Next tab
+keybind-ui-context_1 = First extra action
+keybind-ui-context_2 = Second extra action
+keybind-ui-context_3 = Third extra action
+keybind-ui-context_4 = Fourth extra action
+keybind-ui-switch_view = Switch view
 keybind-ui-open_menu = Menu
 keybind-ui-open_map = Map
 
@@ -752,8 +752,13 @@ lock-impossible = This lock cannot be picked.
 lock-disarmed = The trap is disarmed.
 lock-trap-sprung = The trap goes off.
 lock-forced = The lock gives way.
-lock-uses = Uses left:
-lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. Esc leaves.
+lock-uses = { $uses ->
+    [one] { $uses } use left
+   *[other] { $uses } uses left
+}
+lock-strain = Strain
+lock-hint = Move the mouse to feel for the spot. Hold the left button to turn.
+lock-hint-pad = Move the left stick to feel for the spot.
 
 ## Crime (mw_crime_bevy witness.rs)
 crime-reported = Your crime has been reported. Bounty: +{ $amount } gold
@@ -776,7 +781,14 @@ character-misc = Miscellaneous skills
 character-pool = { $now } / { $max }
 character-detail-next = { $percent }% of the way to { $next }
 character-detail-level = { $now } of { $total } skill increases towards level { $next }
-character-detail-changed = { $value } now, { $base } without effects
+character-value-changed = { $value } ({ $by })
+character-without-effects = Without effects
+character-governed-by = Governing attribute
+character-level-ready = You are ready to advance. Choose this row to level up.
+character-next-level = { $picks ->
+    [one] The next level raises one of these
+   *[other] The next level raises { $picks } of these
+}
 
 # Recharging with a soul gem (mw_rpg_bevy::recharge)
 recharge-title = Recharge an item
@@ -934,6 +946,7 @@ self-repair-missed = { $item }: { $result }
 self-repair-success = Repair successful.
 self-repair-failed = Repair failed.
 self-repair-used-up = Your { $tool } is used up.
+self-repair-nothing = Nothing you carry needs repair.
 self-repair-nothing-left = You have nothing left that needs repair.
 self-repair-no-tool = You have no other tool of this kind.
 self-repair-impossible = This cannot be repaired.
@@ -1010,24 +1023,39 @@ journal-quests-finished = Finished
 journal-quests-all = All
 book-prev = <
 book-next = >
-keybinds-press = Press an input...
-keybinds-conflict = { $input } is also bound to { $action }.
+keybinds-press = Press a key or button for { $action }, or wait to keep the old one.
+keybinds-conflict = { $input } is already used for { $action }.
 keybinds-swap = Swap
 keybinds-unbind = Unbind the other
 keybinds-keep-both = Keep both
 keybinds-cancel = Cancel
 keybinds-reset = Reset
 keybinds-reset-all = Reset all
+keybinds-confirm-reset-all = Set every key and button back to its default?
 keybinds-hold = Hold
 keybinds-toggle = Toggle
-keybinds-unbound = -
-keybinds-kbm = Keyboard / mouse
-keybinds-gamepad = Gamepad
+keybinds-unbound = ·
+keybinds-kbm = Keyboard and mouse
+keybinds-gamepad = Pad
+keybinds-needed = { $action } needs at least one key or button.
+set-group-bind-walk = Moving
+set-group-bind-look = Looking
+set-group-bind-hands = Using things
+set-group-bind-fight = Fighting and magic
+set-group-bind-windows = Windows and saves
+set-group-bind-answers = Quick answers
+set-group-bind-choices = List of actions
+set-group-bind-menus = In menus
 inventory-split = Split stack
 inventory-split-ok = OK
 inventory-money = Gold
 container-take-all = Take all
 container-take-count = How many?
+count-split = How many to split off?
+count-drop = How many to drop?
+count-take = How many to take?
+count-put = How many to put in?
+count-of = of { $total }
 container-inventory = Inventory
 container-verb-take = Take
 container-verb-put = Put

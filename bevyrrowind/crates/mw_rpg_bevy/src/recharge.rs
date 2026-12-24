@@ -340,14 +340,14 @@ fn refresh(
             fraction: Some((left / kind.max_charge).clamp(0.0, 1.0)),
             ..DetailLine::default()
         };
-        let (notes, effects) = magic.detail(s).unwrap_or_default();
+        let (aside, effects) = magic.detail(s).unwrap_or_default();
         let blocks = vec![DetailBlock { title: String::new(), lines: vec![charge] }, spent.clone(), effects];
         Some(ListRow {
             key: s.id.0.to_string(),
             picture: picture(&s.item),
             name: item_name(db, &s.item).unwrap_or_else(|| s.item.to_string()),
             value,
-            detail: ListDetail { over: String::new(), notes, blocks },
+            detail: ListDetail { blocks, aside, ..ListDetail::default() },
             ..ListRow::default()
         })
     };
