@@ -357,3 +357,27 @@ fn a_fresh_scheduler_starts_the_ring_over() {
     }
     assert_eq!(resident(&app), vec![3, 4, 5, 6]);
 }
+
+/// Who keeps an answer of the navmesh until [`NavMeshes`] changes hears of the tiles a fresh scheduler dropped, although no
+/// tile came or went in the scheduler's own budgets.
+#[test]
+fn a_fresh_scheduler_says_that_the_tiles_are_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, manifest) = bake(dir.path());
+    let mut app = app(store, manifest);
+    for i in 0..30 {
+        step(&mut app, f64::from(i) * 0.01, Some(loc(12.0, 4.0)));
+    }
+    let changed = |app: &App| app.world().resource_ref::<NavMeshes>().last_changed();
+    let settled = changed(&app);
+    step(&mut app, 0.3, Some(loc(12.0, 4.0)));
+    assert_eq!(changed(&app), settled, "nothing came or went");
+
+    app.insert_resource(Streaming::new(StreamingConfig::default()));
+    let before = ring(&app);
+    step(&mut app, 0.0, None);
+    let after = ring(&app);
+    assert!(resident(&app).is_empty());
+    assert_eq!((after.loads, after.drops), (before.loads, before.drops), "neither attached nor detached by the scheduler");
+    assert_ne!(changed(&app), settled, "the tiles are gone");
+}

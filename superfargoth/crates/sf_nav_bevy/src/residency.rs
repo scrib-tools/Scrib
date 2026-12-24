@@ -269,7 +269,8 @@ fn stream_tiles(
     let scheduler = streaming.bypass_change_detection().scheduler_mut();
     let layout = b.layout.clone();
     let created = scheduler.ensure_product(NAV_TILES, settings.product(), || layout.product_grids());
-    if created && b.registered {
+    let reset = created && b.registered;
+    if reset {
         b.reset(backend);
     }
     b.registered = true;
@@ -305,6 +306,8 @@ fn stream_tiles(
     });
     if detached.items + attached.items > 0 {
         b.last_ms = started.elapsed().as_secs_f32() * 1000.0;
+    }
+    if reset || detached.items + attached.items > 0 {
         meshes.set_changed();
     }
     let pending = scheduler.product_counts(NAV_TILES).pending();
