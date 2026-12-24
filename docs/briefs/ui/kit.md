@@ -31,6 +31,8 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 - **The pull request is open: #42**, `claude/ui` into `main`. It stood in conflict with `main` (two docs), and a pull request in conflict starts no CI run.
   `main` is merged in here.
 
+- **One fault stays, on the clip test's list** (`ui_theme_sizes_tests.rs` `check`): a game's name of forty letters runs off the top of the modern main menu with six long entries and text at 150 %.
+
 ## Next, in this order
 1. #42: one run by a push without the mark when the known red tests are in; repair what it names. Its result is due before 13:30.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).

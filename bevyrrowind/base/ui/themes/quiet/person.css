@@ -7,3 +7,12 @@
 .sf-sheet .sf-bar-fill {
     background-color: var(--mw-normal);
 }
+
+/* A value effects have changed; the sign beside it says which way without colour. */
+.sf-sheet .sf-row-value.better {
+    color: var(--quiet-better);
+}
+
+.sf-sheet .sf-row-value.worse {
+    color: var(--quiet-worse);
+}

@@ -3,8 +3,9 @@
 //! (`records/magic_window.ron`). The screen's own record: `records/screens.ron`. Opened by the pause menu ([`MagicOpen`]); the
 //! world pauses.
 //!
-//! A row nothing would come of now is quiet and the words under its name say why: a spell that only flies while no bolts do, one
-//! none of whose effects is built (or whose switch is off, [`EffectsOff`]), one the caster is refused. Only the first cannot be picked. The pick is
+//! A row nothing would come of now is quiet and the words under its name say why: a spell that only flies while no bolts do, one that
+//! the caster is refused. One none of whose effects is built (or whose switch is off, [`EffectsOff`]) is quiet too, and says so once, small,
+//! under its effects ([`ListDetail::aside`]). Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
 //!
 //! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
@@ -239,9 +240,12 @@ pub(crate) fn charge_text(l: Option<&Localizer>, left: f32, full: f32) -> String
     say(l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
 }
 
+/// The text of a source none of whose effects is built.
+const NO_EFFECT: &str = "magic-no-effect"; // tunables: const (a text's key)
+
 /// Why a source the cast press never uses is left out: it only flies, or there is nothing in it.
 fn not_offered(effects: &[EffectEntry]) -> &'static str {
-    if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
+    if effects.is_empty() { NO_EFFECT } else { "magic-not-yet" }
 }
 
 /// The effects that do something in this run: built, and not switched off.
@@ -270,7 +274,7 @@ pub(crate) fn idle(def: &SourceDef, defs: Acting, bolts: bool) -> Option<&'stati
 
 /// As [`idle`], for what an item casts.
 fn idle_by(effects: &[EffectEntry], defs: Acting, bolts: bool) -> Option<&'static str> {
-    if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some("magic-no-effect") }
+    if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some(NO_EFFECT) }
 }
 
 /// [`idle`] in the running game.
@@ -390,13 +394,15 @@ impl Page<'_> {
         effect_picture(&self.fx.info_by_key(&e.effect)?.presentation.icon)
     }
 
-    /// Everything about what the player can cast: that it is the one in use, `why` it is quiet, its numbers, a line per effect.
+    /// Everything about what the player can cast: that it is ready, else `why` it is quiet, its numbers, a line per effect.
     fn detail(&self, effects: &[EffectEntry], why: Option<&str>, facts: Vec<DetailLine>, chosen: bool) -> ListDetail {
         let nothing = nothing(effects, self.defs);
-        let notes = chosen.then_some("magic-is-ready").into_iter().chain(why).map(|key| say(self.l, key, &[])).collect();
+        let (idle, why) = (why == Some(NO_EFFECT), why.filter(|w| *w != NO_EFFECT));
+        let notes = why.or((chosen && !idle).then_some("magic-is-ready")).map(|key| say(self.l, key, &[])).into_iter().collect();
+        let aside = if idle { say(self.l, NO_EFFECT, &[]) } else { String::new() };
         let parts = self.effect_block(effects, nothing, false);
         let blocks = [DetailBlock { title: String::new(), lines: facts }, parts].into_iter().filter(|b| !b.lines.is_empty()).collect();
-        ListDetail { over: String::new(), notes, blocks }
+        ListDetail { notes, blocks, aside, ..ListDetail::default() }
     }
 
     /// A line per effect, with its picture (`all_nothing`, `worn`: [`Page::effect`]).
@@ -408,13 +414,13 @@ impl Page<'_> {
         DetailBlock { title: say(self.l, "magic-effects", &[]), lines: effects.iter().map(line).collect() }
     }
 
-    /// The magic of an item for a list of items ([`Page::item`] in parts): what the notes say of it, how it is cast, its effects.
-    pub(crate) fn item_detail(&self, magic: &MwEnchantment, acts: bool) -> (Vec<String>, DetailBlock) {
+    /// The magic of an item for a list of items ([`Page::item`] in parts): that nothing comes of it (else empty), how it is cast, its effects.
+    pub(crate) fn item_detail(&self, magic: &MwEnchantment, acts: bool) -> (String, DetailBlock) {
         let (nothing, worn) = (self.item_idle(magic, acts), magic.trigger == EnchantTrigger::Constant);
-        let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
+        let idle = if nothing { say(self.l, NO_EFFECT, &[]) } else { String::new() };
         let mut block = self.effect_block(&magic.source.effects, nothing, worn);
         block.title = self.item_how(magic);
-        (idle.into_iter().collect(), block)
+        (idle, block)
     }
 
     /// How the magic of an item is cast.
@@ -450,7 +456,7 @@ impl Page<'_> {
         }
         let effects = &magic.source.effects;
         let nothing = self.item_idle(magic, acts);
-        let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
+        let idle = nothing.then(|| say(self.l, NO_EFFECT, &[]));
         let worn = magic.trigger == EnchantTrigger::Constant;
         let lines = effects.iter().map(|e| self.effect(e, nothing, worn));
         idle.into_iter().chain([how]).chain(lines).collect::<Vec<_>>().join("\n")

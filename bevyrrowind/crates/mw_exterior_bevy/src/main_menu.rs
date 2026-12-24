@@ -1197,7 +1197,7 @@ pub(crate) mod tests {
         let line = "A Town With A Long Name, The House Behind The Old Mill \u{b7} Day 24 - 16 Last Seed 7 p.m. \u{b7} Played 12 h 34 min 56 s";
         {
             let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
-            let new = screen.model.entries[0].clone().detail(line).picture(Some(picture));
+            let new = screen.model.entries[0].clone().detail(format!("{line} \u{b7} {line}")).picture(Some(picture));
             screen.model.entries[0] = new;
         }
         frames(&mut app, 5);

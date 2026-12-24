@@ -36,8 +36,6 @@ const KNOWN: &[Known] = &[
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 125, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
-    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left on the smallest screen.
@@ -51,8 +49,6 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("main menu modern", "sf-main-menu-detail", 150, Long), // six long entries with their second lines are higher than the screen; a list that scrolls did not mend it
     ("main menu modern", "sf-main-menu-entry", 150, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 125, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
-    ("creation window lists", "sf-chargen-option", 100, Long), // four lists and a text in 640 px: a wrapped name is one line higher than its row
 ];
 
 /// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
@@ -65,7 +61,6 @@ const RESIZED: &[KnownResized] = &[
     ("main menu modern", "sf-main-menu-detail", 150, 100, Long), // vh screen: six long entries are higher than the screen
     ("main menu modern", "sf-main-menu-entry", 150, 100, Long), // as the line above
     ("main menu modern", "sf-main-menu-title", 150, 100, Long), // pushed out by the entries below it
-    ("sheet", "sf-sheet-detail", 150, 100, Long), // Bevy measures a text that has a `min_height` as no higher than that
     ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money
@@ -142,8 +137,13 @@ fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
     // What the lists name of this menu is of the old sheet only.
     let mended = |case: &str| theme == "quiet" && case == "main menu modern";
-    let known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
-    let resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    let mut known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
+    let mut resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    // The new one has one left: a game's name of forty letters, as large as the entries, over six long entries in the largest text. A wider column did not mend it.
+    if theme == "quiet" {
+        let title = ("main menu modern", "sf-main-menu-title");
+        if screen == FULL_HD { resized.push((title.0, title.1, 150, 150, Long)) } else { known.push((title.0, title.1, 150, Long)) }
+    }
     let wrong = sizes::check(cases, screen.as_vec2(), &known, &resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
 }

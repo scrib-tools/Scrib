@@ -180,7 +180,7 @@ fn with_no_tool_or_nothing_to_mend_it_says_so() {
 
     let mut app = repairing(&[(SWORD, 1, Attrs::new()), (HAMMER, 1, Attrs::new())]);
     let left = screen(&mut app).model;
-    assert_eq!((left.rows().count(), left.empty.as_str()), (0, "You have nothing left that needs repair."));
+    assert_eq!((left.rows().count(), left.empty.as_str()), (0, "Nothing you carry needs repair."));
     tap(&mut app, South);
     assert!(is_open(&app), "there is nothing to choose");
     tap(&mut app, East);
