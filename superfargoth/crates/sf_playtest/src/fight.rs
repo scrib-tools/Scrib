@@ -77,8 +77,8 @@ impl Fight {
     /// One tick: what the hands do, and how far the fight is.
     pub fn tick(&mut self, sight: &Sight) -> (Hands, Progress) {
         let mut hands = Hands::default();
-        if !sight.me.alive {
-            return (hands, Progress::Failed("the player died".to_owned()));
+        if let Some(unable) = sight.me.unable() {
+            return (hands, unable);
         }
         if let Some(most) = self.args.for_ticks {
             if sight.seen.iter().any(|s| s.name == self.args.foe && s.doing != Doing::Dead) {

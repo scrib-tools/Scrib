@@ -168,3 +168,11 @@ fn an_older_save_still_loads() {
     let (player, has, dead, searched): (Player1, CharacterRpg, Dead1, Searched) = decode(&raw).expect("it reads");
     assert!(moved && (player, has, dead) == old && searched == Searched::default());
 }
+
+/// A list that may ask for more draws than one opening takes still works: the sample says so and starts.
+#[test]
+fn a_list_that_may_be_too_large_stops_nothing() {
+    let mut run = chest(r#"[patch(kind: "sf.rpg.loot", id: "sample/chest", set: {"rolls": (0, 5000)})]"#, 5, None);
+    assert_eq!(run.prompt(), Some(("E", "Search Chest")));
+    assert!(run.told(KeyCode::KeyE).starts_with("You found: "));
+}

@@ -38,7 +38,6 @@
 
 use bevy::prelude::*;
 use mw_game_core::player::HOST_KEY;
-use mw_rpg_bevy::chargen::PlayerIdentity;
 use mw_rpg_bevy::chargen_screen::{self, ChargenConfirmed, OpenChargen};
 use mw_rpg_bevy::stats::MwStats;
 use mw_saves_bevy::menu::{DeferLoads, LoadChosen};
@@ -328,7 +327,7 @@ fn host_main_menu(
             }
             NEW_GAME => {
                 if chargen_screen::available(stats.as_deref()) {
-                    open_chargen.write(OpenChargen { new_game: true });
+                    open_chargen.write(OpenChargen { new_game: true, show: None });
                 } else {
                     start_new_game(&mut commands, &mut stack, &mut phase, None);
                 }
@@ -337,7 +336,7 @@ fn host_main_menu(
                 info!("main menu: load (the save list over the menu)");
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
             }
-            OPTIONS => crate::pause_menu::open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref()),
+            OPTIONS => crate::pause_menu::open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_FRONTEND),
             QUIT => {
                 info!("main menu: quit");
                 exit.write(AppExit::Success);
@@ -348,16 +347,17 @@ fn host_main_menu(
 }
 
 /// Pristine game state and a new save session through the load path (menus.md "App phases"): after Main menu from a
-/// game, its state would carry on otherwise. Then the player as `identity` (`None`: the baseline's).
-fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &mut NextState<AppPhase>, identity: Option<PlayerIdentity>) {
+/// game, its state would carry on otherwise. Then the player as `character` (`None`: the baseline's); a class of
+/// their own is made after the baseline, which empties the list of made records.
+fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &mut NextState<AppPhase>, character: Option<ChargenConfirmed>) {
     commands.queue(move |world: &mut World| {
         match sf_save_bevy::apply_baseline(world) {
             Ok(()) => info!("main menu: new game from baseline"),
             Err(e) => error!("main menu: new game: the baseline did not apply: {e}"),
         }
         mw_rpg_bevy::dialogue::start_calendar(world);
-        if let Some(identity) = identity
-            && let Err(e) = mw_rpg_bevy::stats::apply_identity(world, HOST_KEY, identity)
+        if let Some(c) = character
+            && let Err(e) = mw_rpg_bevy::chargen_made::become_new(world, HOST_KEY, c.identity, c.made.as_ref())
         {
             error!("main menu: new game: the character did not apply: {e}");
         }
@@ -370,7 +370,7 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
 /// The creation screen's confirmed character starts the new game.
 fn start_confirmed(mut commands: Commands, mut confirmed: MessageReader<ChargenConfirmed>, mut stack: ResMut<ScreenStackRes>, mut phase: ResMut<NextState<AppPhase>>) {
     if let Some(c) = confirmed.read().filter(|c| c.new_game).last() {
-        start_new_game(&mut commands, &mut stack, &mut phase, Some(c.identity.clone()));
+        start_new_game(&mut commands, &mut stack, &mut phase, Some(c.clone()));
     }
 }
 
@@ -771,6 +771,39 @@ pub(crate) mod tests {
             frames(&mut app, 4);
             assert_eq!(app.world().resource::<Loads>().0, std::slice::from_ref(&manual), "{other}: asked again");
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A class of one's own in a new game after another one: it is made after the last game's records are gone, and the player
+    /// has it.
+    #[test]
+    fn a_new_game_with_a_class_of_ones_own_has_that_one_and_no_older() {
+        use mw_rpg_bevy::chargen::PlayerIdentity;
+        use mw_rpg_bevy::chargen_made::DRAFT;
+        use mw_rpg_bevy::created::{CreatedRecords, get_or_create};
+        use mw_rpg_bevy::effects::test_records::{CASTER_RACE, people_db};
+        use sf_records::RecordId;
+        use tes3::esp::Class;
+        let root = temp_root("own-class");
+        let class = |name: &str| Class { name: name.into(), ..Class::default() };
+        let mut app = release_with(&root, |app| {
+            let db = people_db();
+            app.insert_resource(mw_rpg_bevy::dialogue::Rpg::new(db.clone()).expect("the talk"));
+            mw_rpg_bevy::inventory::add(app, Some(db.clone()));
+            mw_rpg_bevy::stats::add(app, Some(db));
+        });
+        sf_save_bevy::capture_baseline(app.world_mut());
+        get_or_create(app.world_mut(), "CLAS", "class", &class("Pebble Counter")).expect("the last game's");
+        let identity = PlayerIdentity { name: "Made Up".into(), race: RecordId::new(CASTER_RACE), class: RecordId::new(DRAFT), ..PlayerIdentity::default() };
+        app.world_mut().write_message(ChargenConfirmed { identity, new_game: true, made: Some(class("Reed Counter")) });
+        frames(&mut app, 2);
+        assert_eq!(phase(&app), AppPhase::Loading);
+        let made = &app.world().resource::<CreatedRecords>().overlay().created;
+        assert_eq!(made.len(), 1, "the last game's is gone");
+        let has = &app.world().resource::<PlayerIdentity>().class;
+        assert_eq!(*has, made[0].id);
+        let known = app.world().resource::<MwStats>().db.get::<Class>(has).map(|c| c.name.clone());
+        assert_eq!(known.as_deref(), Some("Reed Counter"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

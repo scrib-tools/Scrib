@@ -472,7 +472,7 @@ fn look<G: GroundProbe + Resource>(
     let (Ok((_, mine, body, fighter, _)), Some(camera)) = (bodies.get(me), cameras.iter().find(|c| c.follow == me)) else { return };
     let look = camera.look();
     let locked = mine.state.lock.map(|t| CharacterId(t.0));
-    test.sight.me = Me { alive: !fighter.fighter.dead(), view: sf_action::ViewDir { yaw: look.yaw, pitch: look.pitch }, can_lock, locked, at: body.loco.position.to_f64() };
+    test.sight.me = Me { alive: !fighter.fighter.dead(), dead: fighter.fighter.dead(), view: sf_action::ViewDir { yaw: look.yaw, pitch: look.pitch }, can_lock, locked, at: body.loco.position.to_f64() };
     let feet = body.loco.position;
     let eye = feet.offset(fighter.fighter.hurt.head);
     let ahead = sf_controller::forward(look.yaw);

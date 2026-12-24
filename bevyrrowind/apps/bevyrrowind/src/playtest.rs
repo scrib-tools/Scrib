@@ -100,7 +100,7 @@ type Baked<'a> = (&'a MorrowindInstall, Option<&'a Path>);
 /// The game where a playthrough starts: its main menu, or a test level (`base/levels/`) with the player in it.
 fn options((install, cache): Baked, start: &Start) -> crate::Result<(Arc<sf_vfs::Vfs>, mw_exterior_bevy::exterior::ExteriorOptions)> {
     match start {
-        Start::MainMenu => crate::play_options(install, cache.map(Path::to_owned)),
+        Start::MainMenu => crate::play_options(install, None, cache.map(Path::to_owned)),
         Start::Level(level) => crate::level::options(install, level, crate::default_flags(cache.map(Path::to_owned))),
     }
 }

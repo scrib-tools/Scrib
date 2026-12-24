@@ -10,9 +10,11 @@ use std::time::Instant;
 use mw_bake::{BakeSummary, VfsInputs, world};
 use mw_install::MorrowindInstall;
 use mw_world::MwTerrainSource;
-use sf_bake::{CHAINS_AT_ONCE, Chain, Store, run_chains};
+use sf_bake::{CHAINS_AT_ONCE, Chain, Store};
+use sf_ui::progress::Progress;
 
 use crate::Result;
+use crate::prepare::{Gate, Stopped, counting, side_by_side};
 
 /// The cache root: `--cache`, else the platform's local data dir.
 pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
@@ -21,7 +23,8 @@ pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
 
 /// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`). `full`: look at every
 /// product even when nothing changed since the last finished bake ([`mw_bake::finish`]). `ground`: the ground texture arrays the
-/// game will load, told once the content's records are there ([`world::ground_cap`]).
+/// game will load, told once the content's records are there ([`world::ground_cap`]). `progress`: told each phase, and asked on the
+/// way whether to stop (`prepare.rs`; [`Stopped`]).
 #[allow(clippy::too_many_lines)]
 pub fn run(
     install: &MorrowindInstall,
@@ -29,8 +32,10 @@ pub fn run(
     tunables: &sf_tunables::Tunables,
     full: bool,
     ground: impl FnOnce(&sf_records::RecordDb) -> sf_terrain::LayerCap,
+    progress: &Progress,
 ) -> Result {
     let started = Instant::now();
+    progress.begin("content", 0);
     let root = cache_root(cache)?;
     let crate::mods::ProfileContent { vfs, content, fingerprint, textures, unread } = crate::mods::load_content(install, false)?;
     let loaded = started.elapsed();
@@ -49,6 +54,7 @@ pub fn run(
     // The ragdoll table is printed by a full look only.
     let full = full || std::env::var_os("BEVYRROWIND_RAGDOLL_REPORT").is_some();
     if let Some(said) = finishing.nothing_to_do(full, || started.elapsed())? {
+        progress.end();
         println!("{said}");
         return Ok(());
     }
@@ -87,19 +93,41 @@ pub fn run(
     );
     let prepared = prepare.elapsed();
 
-    let baker = mw_bake::model_baker(store.clone(), inputs.clone());
+    // A stop: what is made stays and is found by the next bake; neither the finish nor, before the start point, the manifest is written.
+    let leave = |stopped: Stopped| -> Box<dyn std::error::Error> {
+        match inputs.save() {
+            Ok(()) => stopped.into(),
+            Err(e) => e.into(),
+        }
+    };
+    // Each phase asks first. `stops`: also on the way (`Gate`), only for the models, whose steps hand on every error: some steps of the
+    // chains go on without a product and would keep the result.
+    let gate = Arc::new(Gate::new(inputs.clone(), progress.clone()));
+    let phase = |id: &str, total: usize, stops: bool| -> Result {
+        gate.shut(false);
+        if progress.stopped() {
+            return Err(leave(Stopped));
+        }
+        gate.shut(stops);
+        progress.begin(id, total as u64);
+        Ok(())
+    };
+    let baker = mw_bake::model_baker(store.clone(), gate.clone());
     // Meshes + LODs, and each model's static collision source (bake-adapter.md).
     let mut keys = mw_bake::model_keys(&paths);
     keys.extend(mw_bake::collision::collision_keys(&paths));
-    let report = baker.bake(&keys);
+    phase("models", keys.len(), true)?;
+    let report = counting(&baker, &keys, progress, || baker.bake(&keys));
     let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
     let at_once = tunables.id_of(&CHAINS_AT_ONCE).map_or(CHAINS_AT_ONCE.default_value(), |id| tunables.read(id)) as usize;
     let ext = [world::exterior()];
     // Chains side by side (bake.md "Execution"), each after those it names, on its own handle of the one baker; listed in the
-    // order one after another takes. What a chain hands on lies in a cell of its own; nothing is printed before all ended.
+    // order one after another takes. What a chain hands on lies in a cell of its own; nothing is printed before all ended. A stop
+    // leaves cells empty: `side_by_side` gives its error then, before any is read.
+    phase("places", 0, false)?;
     let (exterior, nav, interact, lamps, actors) = (OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new());
     let (items, scripts, images, still, catalog) = (OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new());
-    let (_, before) = run_chains(at_once, vec![
+    let before = side_by_side(progress, at_once, vec![
         Chain::new("ground", &[], || {
             let _ = exterior.set(world::bake_exterior(&mut baker.clone(), &db, terrain, layers, &paths, ground));
         }),
@@ -113,6 +141,9 @@ pub fn run(
             let _ = interact.set(mw_bake::interact::bake_interact(&mut baker, &db));
             // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
             let _ = lamps.set(mw_bake::lamps::bake_lamp_emitters(&mut baker, &db));
+            if progress.stopped() {
+                return;
+            }
             // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
             let _ = actors.set(bake_actors(&mut baker, &db, &vfs, &anim_sources));
         }),
@@ -130,6 +161,9 @@ pub fn run(
             let mut baker = baker.clone();
             // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
             let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
+            if progress.stopped() {
+                return;
+            }
             // Texture cook (textures.md §5): every other referenced texture as BCn KTX2, after de-light (it skips de-lit ones).
             let cook = mw_bake::cook::bake_cook(&mut baker, &vfs, &delight, &textures);
             let _ = images.set((delight, cook));
@@ -140,6 +174,9 @@ pub fn run(
         Chain::new("scene", &["ground", "textures"], || {
             let mut baker = baker.clone();
             let scene = mw_bake::scene::bake_scene(&mut baker, &db, &ext);
+            if progress.stopped() {
+                return;
+            }
             let chains = scene.as_ref().ok().map(|_| mw_bake::scene::bake_chains(&baker, &ext));
             // Texture demand (textures.md §6, S3b): UV density per model + clusters per cell, after the cook (companions). It
             // drops the shared decoded models: no other chain here reads them.
@@ -151,7 +188,8 @@ pub fn run(
             let models = mw_bake::catalog::catalog_models(&db, &paths, &actors.get().expect("the actors ended").rig_keys);
             let _ = catalog.set(mw_bake::catalog::bake_catalog(&mut baker.clone(), mw_bake::catalog::MwCatalogSource::new(models)));
         }),
-    ]);
+    ])
+    .map_err(leave)?;
     let (exterior, nav, interact, lamps, actors) = (ended(exterior), ended(nav), ended(interact), ended(lamps), ended(actors));
     let ((bodies, items), scripts, (delight, cook)) = (ended(items), ended(scripts), ended(images));
     let ((scene, chains, demand), catalog) = (ended(still), ended(catalog));
@@ -167,7 +205,8 @@ pub fn run(
     let mut manifest = baker.manifest();
     let unsolid: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let (far, rocks) = (OnceLock::new(), OnceLock::new());
-    let (_, behind) = run_chains(at_once, vec![
+    phase("distance", 0, false)?;
+    let behind = side_by_side(progress, at_once, vec![
         // Far field (far-field.md): L1-L3 proxies and impostors over the exterior. It drops the shared decoded models at its
         // end: the other chain has none.
         Chain::new("far", &[], || {
@@ -177,11 +216,17 @@ pub fn run(
         Chain::new("rocks, map, water", &[], || {
             // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
             let _ = rocks.set(bake_rock_libraries(&mut baker.clone()));
+            if progress.stopped() {
+                return;
+            }
             // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
             // cannot bake is reported, never a failed bake (the game starts without one).
             let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None, &mut finishing.left);
             if let Some(m) = &map {
                 manifest.merge(m);
+            }
+            if progress.stopped() {
+                return;
             }
             // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
             // store for the game.
@@ -211,7 +256,9 @@ pub fn run(
                 }
             });
         }),
-    ]);
+    ])
+    .map_err(leave)?;
+    phase("finish", 0, false)?;
     let (far, rocks) = (ended(far), ended(rocks));
     // What failed without failing the bake: a step's refusal comes again with the same inputs, the disk's may not.
     finishing.left.products(&baker);

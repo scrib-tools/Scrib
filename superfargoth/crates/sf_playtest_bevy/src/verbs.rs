@@ -227,7 +227,7 @@ macro_rules! walks {
         }
     })* };
 }
-walks!(GoTo: |_| String::new(), LookAt: |_| String::new(), Use: Use::waits_for);
+walks!(GoTo: GoTo::waits_for, LookAt: |_| String::new(), Use: Use::waits_for);
 
 impl Verb for Fight {
     fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {

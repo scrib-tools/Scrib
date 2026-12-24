@@ -176,3 +176,36 @@ fn an_emitter_back_in_view_is_due_at_once() {
         assert_eq!(frame(&mut app, FRAME), 1, "{wait}");
     }
 }
+
+/// A slow frame after skipped ones: no step is longer than the limit.
+#[test]
+fn a_slow_frame_after_a_skipped_one_is_capped() {
+    let (mut app, emitters) = scene(&[100.0; 8], true);
+    set_every(&mut app, 8);
+    for _ in 0..4 {
+        frame(&mut app, FRAME);
+    }
+    let before: Vec<f32> = emitters.iter().map(|&e| age(&app, e)).collect();
+    assert_eq!(frame(&mut app, Duration::from_millis(100)), 8);
+    for (&e, before) in emitters.iter().zip(before) {
+        assert!(age(&app, e) - before <= MAX_STEP_S + 1e-5);
+    }
+}
+
+/// Switched off and on again: the time missed before is not added later.
+#[test]
+fn switching_off_forgets_the_time_missed() {
+    let (mut app, emitters) = scene(&[100.0; 8], true);
+    set_every(&mut app, 8);
+    for _ in 0..4 {
+        frame(&mut app, FRAME);
+    }
+    set_every(&mut app, 1);
+    frame(&mut app, FRAME);
+    let before: Vec<f32> = emitters.iter().map(|&e| age(&app, e)).collect();
+    set_every(&mut app, 8);
+    assert_eq!(frame(&mut app, FRAME), 8, "all are due at once");
+    for (&e, before) in emitters.iter().zip(before) {
+        assert!((age(&app, e) - before - 0.01).abs() < 1e-5, "one frame's time");
+    }
+}

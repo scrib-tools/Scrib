@@ -13,6 +13,8 @@ const BEGIN: &str = r#"(
     steps: [
         (do: "wait_for", with: Screen("main_menu"), expect: [Not(Says("main-menu-continue"))], limit: 1200),
         (do: "choose", with: (row: "main-menu-new"), expect: [Screen("chargen")], limit: 1200),
+        // The first Begin leads to the name, which nobody was asked for yet.
+        (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("chargen")], limit: 600),
         (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200),
         (do: "press", with: Key("gameplay.inventory"), expect: [Screen("inventory")], limit: 600),
         (do: "press", with: Key("ui.back"), expect: [Not(Screen("inventory"))], limit: 600),
@@ -36,6 +38,8 @@ const ERRAND: &str = r#"(
     start: MainMenu, seed: 1, skill: "careful", dismiss: ["Ok"],
     steps: [
         (do: "choose", with: (row: "main-menu-new"), expect: [Screen("chargen")], limit: 1200),
+        // The first Begin leads to the name, which nobody was asked for yet.
+        (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("chargen")], limit: 600),
         (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200),
         (do: "ask", with: (to: "arrille", near: 1.8, says: ["Talk"], about: ["errand"], hears: ["Kill the rat", "journal has been updated"], bye: "Goodbye"), expect: [Is("journal:made_errand", 10), Gained("bag:gold_001", 100)], limit: 2400),
         // It lives: no pay yet.

@@ -222,6 +222,11 @@ fn fill_span(progress: Option<f32>, seconds: f32) -> (f32, f32) {
     }
 }
 
+/// Run condition: the bar sweeps, or a picture came: it may be the one the screen fits.
+pub(crate) fn picture_or_sweep(images: Option<Res<Assets<Image>>>, screens: Query<&LoadingScreen>) -> bool {
+    images.is_some_and(|i| i.is_changed()) || screens.iter().any(|s| s.model.progress.is_none())
+}
+
 /// Model → image, hint, bar class (on change); the fill every frame (the sweep moves); the
 /// image's `cover` fit once its size is known.
 #[allow(clippy::needless_pass_by_value)] // system parameters

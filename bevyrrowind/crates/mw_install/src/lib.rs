@@ -3,8 +3,9 @@
 //! Detection order, first valid hit wins:
 //! 1. an explicit path from the caller (CLI flag, settings file),
 //! 2. the `BEVYRROWIND_MORROWIND` environment variable,
-//! 3. the Windows registry (retail/Bethesda launcher and GOG keys),
-//! 4. every Steam library listed in `libraryfolders.vdf`.
+//! 3. the folder the player chose before ([`remember`]),
+//! 4. the Windows registry (retail/Bethesda launcher and GOG keys),
+//! 5. every Steam library listed in `libraryfolders.vdf`.
 //!
 //! A candidate may point at the install root or at its `Data Files` folder.
 
@@ -14,6 +15,7 @@ mod steam;
 pub use ini::MorrowindIni;
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Environment variable that overrides detection.
 pub const ENV_VAR: &str = "BEVYRROWIND_MORROWIND";
@@ -34,6 +36,8 @@ pub struct MorrowindInstall {
 pub enum Origin {
     Explicit,
     Environment,
+    /// The player's own choice of another day ([`remember`]).
+    Remembered,
     Registry(String),
     Steam,
 }
@@ -116,6 +120,14 @@ impl MorrowindInstall {
     }
 }
 
+static REMEMBERED: OnceLock<PathBuf> = OnceLock::new();
+
+/// The folder the player chose before, for every later [`candidates`] of this process. The host reads it from the player's files, once, before
+/// the first detection; a second call changes nothing.
+pub fn remember(folder: PathBuf) {
+    let _ = REMEMBERED.set(folder);
+}
+
 /// Every location detection would try, in order.
 pub fn candidates(explicit: Option<&Path>) -> Vec<Candidate> {
     let mut out = Vec::new();
@@ -124,6 +136,9 @@ pub fn candidates(explicit: Option<&Path>) -> Vec<Candidate> {
     }
     if let Some(path) = std::env::var_os(ENV_VAR) {
         out.push(Candidate { origin: Origin::Environment, path: path.into() });
+    }
+    if let Some(path) = REMEMBERED.get() {
+        out.push(Candidate { origin: Origin::Remembered, path: path.clone() });
     }
     for (key, path) in registry_installs() {
         out.push(Candidate { origin: Origin::Registry(key), path });
@@ -218,5 +233,19 @@ mod tests {
         let (install, origin) = MorrowindInstall::detect(Some(dir.path())).unwrap();
         assert_eq!(origin, Origin::Explicit);
         assert_eq!(install.root, dir.path());
+    }
+
+    #[test]
+    fn the_remembered_folder_comes_after_what_was_given_and_before_the_usual_places() {
+        let dir = tempfile::tempdir().unwrap();
+        fake_install(dir.path(), None);
+        remember(dir.path().to_path_buf());
+        let given = Path::new("given");
+        let found: Vec<_> = candidates(Some(given)).into_iter().filter(|c| c.origin != Origin::Environment).collect();
+        assert_eq!((&found[0].origin, found[0].path.as_path()), (&Origin::Explicit, given));
+        assert_eq!((&found[1].origin, found[1].path.as_path()), (&Origin::Remembered, dir.path()));
+        if std::env::var_os(ENV_VAR).is_none() {
+            assert_eq!(MorrowindInstall::detect(None).unwrap().1, Origin::Remembered);
+        }
     }
 }
