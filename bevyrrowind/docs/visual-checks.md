@@ -32,7 +32,7 @@ variant (`--off ...`, `--dlss ...`) itself; the owner never types commands or re
    | key | does |
    |---|---|
    | WASD, Q/E, mouse | fly (free camera; Shift runs at 80 m/s) |
-   | F1 | show/hide the help overlay |
+   | F1 | show/hide the developers' text (hidden at the start) |
    | F2 | sun shadows on/off |
    | F3 | perf panel: off, compact, full (frame, main/render/GPU, bound by; CW-17) |
    | Shift+F3 | terrain far shadows on/off (shadows past the cascades) |

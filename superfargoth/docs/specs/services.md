@@ -249,6 +249,10 @@ and parts (two `InventoryView` grids, tooltip, quantity dialog, drag ghost, LB/R
   10%), reset button. Off: the balance is fixed, Accept always settles if money allows.
 - Refusals show as a toast on the bar ("not enough gold", "merchant can't afford", the haggle refusal line).
 
+*Built 2026-12-24, wins over the layout below:* the service list fills the window (`kit::full_screen`): rows (picture, name, price) at the left, the focused one at the
+right (why not, what one gets, price, gold left), one line under both for the last purchase; no Close button. `ListTexts` also has `act` (the word for Confirm) and `note`
+(said of every row); `ServiceListScreen::pictures` is the host's. Barter is still the old window (`docs/briefs/ui/services.md`).
+
 **Service list screen** (`sf_ui_screens::ServiceListScreen`, logic `sf_rpg_ui::ServiceListView`; `ListTexts`: a list's own
 words for "nothing here" and "bought"): a title,
 player gold, a `sf_ui::VirtualList` of entries (label, detail line, price; disabled rows keep their tooltip and
