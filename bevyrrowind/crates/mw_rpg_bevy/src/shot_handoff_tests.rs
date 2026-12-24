@@ -9,7 +9,7 @@ use sf_world_bevy::from_grid;
 use super::*;
 use crate::cast::bolt_look_tests::drawable;
 use crate::shot_look::ArrowLook;
-use crate::shot_tests::{Rig, Yard};
+use crate::shot_tests::{Rig, Yard, sounds};
 
 const WALL_M: f32 = 20.0;
 
@@ -38,6 +38,7 @@ impl Range {
         let mut open = Arc::default();
         let mut rig = Rig::with(true, "blunt_twig", |app, _| {
             drawable(app, &[], &ws());
+            sounds::add(app);
             if streamed {
                 app.add_plugins(MeshPlugin);
                 open = stream(app, body);
@@ -60,6 +61,7 @@ impl Range {
                 world.query::<&Drawn>().iter(world).any(|d| d.0 == POST)
             });
         }
+        sounds::save(&mut range.rig.app, &[sounds::BY_TYPE]);
         range.open.store(false, Ordering::Relaxed);
         range.rig.draw(90);
         assert_eq!((range.rig.flying(), range.frame().looks.len()), (1, 1));
@@ -209,4 +211,13 @@ fn at_zero_the_look_goes_at_once() {
     let mut range = Range::shot(true, true, &[("stick.handoff_s", "0")]);
     range.end();
     assert_eq!((range.frame().looks.len(), range.waiting(), range.held()), (0, 1, 0));
+}
+
+/// The loop is the flight's, not the look's: it ends with the one while the other stays for the item.
+#[test]
+fn a_held_look_is_silent() {
+    let mut range = Range::shot(true, true, &[]);
+    assert_eq!(sounds::loops(&mut range.rig.app), 1);
+    range.end();
+    assert_eq!((range.frame().looks.len(), range.held(), sounds::loops(&mut range.rig.app)), (1, 1, 0));
 }

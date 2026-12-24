@@ -56,6 +56,8 @@ mod people;
 #[allow(clippy::default_trait_access, clippy::needless_for_each)] // test fixtures
 #[path = "prop_attack_tests.rs"]
 mod props;
+#[path = "shot_sound_tests.rs"]
+pub(crate) mod sounds;
 #[path = "throw_tests.rs"]
 mod throw;
 
@@ -77,6 +79,7 @@ impl GroundProbe for Yard {
 
 fn records() -> Arc<RecordDb> {
     let mut db = Arc::try_unwrap(crate::effects::test_records::spell_db(&[("rat", 20)])).unwrap_or_else(|_| panic!("one owner"));
+    sf_audio_bevy::sf_audio::register_kinds(&mut db).unwrap();
     let src = db.add_source("arrows", &[]);
     for (id, weapon_type, chop_min, chop_max) in [
         ("bent_stick", WeaponType::MarksmanBow, 2, 10),

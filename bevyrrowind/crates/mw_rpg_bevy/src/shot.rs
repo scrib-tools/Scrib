@@ -23,6 +23,8 @@
 //!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot;
 //!   what the world stopped may stay there ([`crate::shot_stick`]), and what a body took in it ([`crate::shot_body`]).
 //! - **Look**: [`crate::shot_look`].
+//! - **Sound**: the `sf.audio.flight` record found as its flight's is, sent along with the launch; `sf_audio_bevy::flight` plays it. A body
+//!   hit is hit feel's (`mw_player_bevy::hit_feel`).
 //! - **Clear**: another place or a load ends every flight ([`crate::cast::bolts`] sends it), and with them what waits to land.
 
 use std::collections::BTreeMap;
@@ -49,6 +51,8 @@ use mw_rpg::MwSlot;
 use mw_walkers_bevy::physics::Dead;
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
+use sf_audio_bevy::flight::FlightSound;
+use sf_audio_bevy::sf_audio::FlightSounds;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_combat::lead::Ballistics;
 use sf_combat::projectile::{End, Launch, ProjectileSpec};
@@ -57,7 +61,7 @@ use sf_combat_bevy::npc_shot::Launcher;
 use sf_combat_bevy::projectile::{ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTokens, Projectiles};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, LandShot, ShotReleased};
 use sf_controller::forward;
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, InventoryError, Loadout, StackId};
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
@@ -144,6 +148,7 @@ pub(crate) fn add(app: &mut App) {
         .add_message::<ShotReleased>()
         .add_message::<LandShot>()
         .add_message::<LaunchProjectile>()
+        .add_message::<FlightSound>()
         .add_message::<ProjectileEnded>()
         .add_message::<ClearProjectiles>()
         .add_systems(FixedUpdate, (sync_quivers, ready, write_launchers).chain().before(withhold_shot).before(ActionSystems::Command))
@@ -245,11 +250,27 @@ struct Flights<'w> {
 }
 
 impl Flights<'_> {
+    /// The records as they were last saved.
+    fn db(&self) -> &RecordDb {
+        self.live.as_ref().map_or(&self.records.0, |l| &l.0)
+    }
+
+    /// What the records say of `ammo`: the one named after itself, else after its type.
+    fn record<T: Send + Sync + 'static>(&self, ammo: &RecordId) -> Option<&T> {
+        let kind = || Some(RecordId::new(type_word(self.records.0.get::<Weapon>(ammo)?.data.weapon_type)));
+        self.db().get(ammo).or_else(|| self.db().get(&kind()?))
+    }
+
+    /// How `ammo` sounds; `None`: not at all.
+    fn sounds(&self, ammo: &RecordId) -> Option<FlightSounds> {
+        self.record::<FlightSounds>(ammo).filter(|s| !s.is_silent()).cloned()
+    }
+
     /// `ammo` shot by `class`, drawn to `strength`: its record with the drop of now, and its speed, m/s; the reason when there is none.
     fn of(&self, class: &WeaponClass, ammo: &RecordId, strength: f32) -> Result<(ProjectileSpec, f32), &'static str> {
-        let db = self.live.as_ref().map_or(&self.records.0, |l| &l.0);
-        let arrow = self.records.0.get::<Weapon>(ammo).ok_or("no record of its ammunition")?;
-        let spec = db.get::<ProjectileSpec>(ammo).or_else(|| db.get(&RecordId::new(type_word(arrow.data.weapon_type)))).ok_or("no record says how it flies")?;
+        let db = self.db();
+        self.records.0.get::<Weapon>(ammo).ok_or("no record of its ammunition")?;
+        let spec = self.record::<ProjectileSpec>(ammo).ok_or("no record says how it flies")?;
         let units = || ranged::speed_units(ranged::speed_gmsts(class.own_ammo).map(|(name, default)| gmst(db, name, default)), strength);
         let speed = spec.own_speed_at(strength).unwrap_or_else(|| mw_world::convert::meters(units()));
         if speed <= 0.0 {
@@ -356,7 +377,7 @@ fn loose(
     mut tokens: ResMut<ProjectileTokens>,
     mut shots: ResMut<ShotsInFlight>,
     mut measuring: Measuring,
-    mut out: MessageWriter<LaunchProjectile>,
+    (mut out, mut heard): (MessageWriter<LaunchProjectile>, MessageWriter<FlightSound>),
 ) {
     if projectiles.is_none() {
         released.clear();
@@ -391,6 +412,9 @@ fn loose(
                 let token = tokens.take();
                 info!("shot: {} flies at {:.1} m/s, drawn to {:.2}, {:.1} damage", flying.ammo, launch.vel.length(), r.strength, flying.shot.power.damage);
                 measuring.ask(&making.flights.records.0, &flying);
+                if let Some(sounds) = making.flights.sounds(&flying.ammo) {
+                    heard.write(FlightSound { token, by: r.who, sounds });
+                }
                 shots.by_token.insert(token, flying);
                 out.write(LaunchProjectile(Launch { token, ..launch }));
             }

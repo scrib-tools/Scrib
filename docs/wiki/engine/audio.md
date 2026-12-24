@@ -42,7 +42,13 @@ is an event and an `info!` line.
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
   (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `mw.combat.ranged.enabled`
-  is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall) is not built.
+  is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall): "Flights".
+- **Flights** (`sf_audio_bevy/src/flight.rs`, feature `projectiles`, `FlightAudioPlugin`): any projectile by the record `sf.audio.flight`
+  (`release`, `loop`, `world: {"default": .., "<surface>": ..}`, all optional, `"none"` = silent). Whoever launches it sends the record's
+  `FlightSounds` along as a `FlightSound` message; shots do (`mw_rpg_bevy/src/shot.rs` `loose`: own id, else `arrow`, `bolt`, `thrown`; the
+  live records). Release on the shooter; the loop on an entity of its own that follows the flight, not its look, for the nearest
+  `audio.flight.max_loops`; the world's sound once at the point, by surface, for `End::World` alone. A body hit is hit feel's. An unknown cue
+  warns once a run. Nothing runs while no sounding flight is in the air. `bevyrrowind/base/records/flight_sounds.ron` ships without a sound.
 - **Music** (`mw_audio_bevy/src/music.rs`): moods from `bevyrrowind/base/records/music.ron` (explore, battle, death; one more is
   one more record, taken live in dev builds). Each frame `facts` says whether somebody fights the player and whether the
   player is dead (`sf_death_bevy::Dead`); `sf_audio_bevy/src/mood.rs` `choose` asks for the mood. A fighter is an `AiCombat` on the
@@ -82,6 +88,8 @@ audio. `audio.music.battle` (off): battle and death music; `audio.music.{battle_
 names a sound the install lacks: `sf.audio.impact names sounds that are not there`. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
 
 ## Known limits
+An arrow on a breakable sounds twice while `audio.impact.enabled` is on and its record has a `world`: the blow's material, and its own. A
+flight's loop is cut, not faded, at its end, and plays on while the game is paused, as every loop does.
 An item dropped from the bag sounds twice while impacts are on: the bag's click, then its landing. No slide loop is known yet, so slides are
 silent; a hit's impulse picks no harder sound yet (one per surface).
 Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker not loaded. A voice that never ends (a lost sound device) counts until

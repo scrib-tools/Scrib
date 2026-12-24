@@ -264,7 +264,11 @@ game sheet draws yet and nothing launches a shot.
   - Guesses: `floor` 0.5, gravity 0.2 (an arrow has 0.35), stamina, slowdown, 0.4 s between throws. It flies as an arrow does, no spin.
 - Not yet: an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 - **Sounds of a shot** (2026-12-24): the pull and the release are the clip's own `Sound:` keys, played by the content pack on the shooter's body (wiki audio.md "A shooter's
-  clips"); the parts a shot is cut into keep them. Not built: a record for the flight's loop and the hit on the world.
+  clips"); the parts a shot is cut into keep them.
+  What clips do not say is the record `sf.audio.flight` (`release`, `loop`, `world` by surface), for any projectile: played by
+  `sf_audio_bevy::flight`, sent along by whoever launches (wiki audio.md "Flights"). A shot finds it as it finds `sf.combat.projectile`. A stick,
+  a bounce, a drop and a break all sound once; a body hit is hit feel's; a flight that expires, falls to the cap or is cleared only ends its
+  loop. The shipped `flight_sounds.ron` names no sound yet: they are picked by ear on an install. Not built: the sounds of flying spells.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

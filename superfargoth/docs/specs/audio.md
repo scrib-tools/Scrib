@@ -155,6 +155,8 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   {surface: (hits, slide)}`; `default` speaks for every surface without one. `ImpactMap::load` makes the map, the host gives each
   name its id. Limbs (`Layer::RAGDOLL`, `POWERED`) are silent, and so is what touches them. Switch `audio.impact.enabled` (off):
   off, the bridge reports nothing. The numbers above are the tunables `audio.impact.*`.
+- **Flights** (2026-12-24; `sf_audio::FlightSounds`, record `sf.audio.flight`): a projectile's release, loop and hit on the world, by
+  surface; as built in combat-delivery.md "Sounds of a shot". Tunable `audio.flight.max_loops` (12, Guess): the nearest are heard.
 - **Streaming vs decoded**: `bevy_audio` keeps the encoded bytes in the asset and decodes while
   playing (mp3/wav), so a 5 MB music track costs 5 MB of RAM, not its PCM size. True disk streaming
   is not needed at our sizes.

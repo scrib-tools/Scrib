@@ -131,10 +131,10 @@ B1 (2026-12-24): `mw_audio_bevy/src/clip_sounds.rs`. Where it differs from B: no
 `blend_in` would be lost), but only keys of a montage. The parts keep their keys (`the_parts_of_a_shot_keep_their_sounds`); one exactly on `Max Attack` would be in all
 three and sound again: `sounds_of_the_shooting_clips` (mw_anim, ignored, needs an install) prints how far each is from it.
 
-**Read for B2 and B3, not built:** `sf_audio::register_kinds` is already in both lists of mw_mods, so B2 adds its kind there and needs no edit in mw_mods. Record files take
-`release: "x"` for an option, and patches reach `"world.wool"`. A new look's `GlobalTransform` is still the origin in its first frame: rank loops by distance from the second
-one on. Put the loop on a child of the `FlightLook`, so that it can end while a held look stays. `ProjectileEnded` also comes from the cap and from a clear; `ProjectileSpawned`
-carries the token under which `ShotsInFlight` has the ammunition.
+B2, B3 (2026-12-24): `sf_audio/src/flight_records.rs`, `sf_audio_bevy/src/flight.rs` (feature `projectiles`), the lookup in `RPG/shot.rs`; as built in combat-delivery.md
+"Sounds of a shot". Where it differs from B: the mechanism is the engine's, not `RPG/flight_sound.rs`; the loop is on an entity of its own, placed from the flight itself, not on the
+`FlightLook`, so neither a look's first frame nor a held look matters; the tunable is `audio.flight.max_loops`, beside its record's crate; no `burst` field (B4). The shipped records are
+empty: ids are to be picked on an install.
 
 A5 (2026-12-24): engine `sf_combat_bevy/src/lodge.rs`, game `RPG/shot_body.rs`; as built in combat-delivery.md "Stick, in a body, the game's half".
 
@@ -144,4 +144,4 @@ Stone turns arrows away (2026-12-24): `Impact::Bounce`, as built in combat-deliv
 Name it there from the mesh's texture file by a record table (keyword to word, as `mw_world/src/terrain.rs` `SURFACE_RULES` does for land, but as data; mods patch it) and store the names in the file: `SurfaceId`s count per run, so `COLLISION_FORMAT` goes up by one and loading maps them.
 Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stays for items: one word for a house of stone, wood and straw is wrong, and the bodies of triangle meshes do not ask it.
 
-**Left:** B2 to B5 (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+**Left:** B4, B5 (the sounds of flying spells, noise for the AI), and the ids in `flight_sounds.ron`. The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.

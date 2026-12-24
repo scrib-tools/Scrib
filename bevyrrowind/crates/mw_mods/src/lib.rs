@@ -643,8 +643,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
-        // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
-        // them, audio.md "Moods", "Impacts").
+        // Which music when, how a surface sounds when it is hit, and a projectile as it flies (`sf.audio.music`, `sf.audio.impact`,
+        // `sf.audio.flight`; any mod may add or patch them, audio.md "Moods", "Impacts", "Flights").
         sf_audio::register_kinds(db).expect("audio kinds register once");
     }
 

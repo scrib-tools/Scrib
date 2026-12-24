@@ -69,6 +69,7 @@ fn the_game_adds_impact_sounds() {
         ]"#,
     );
     assert!(app.is_plugin_added::<PhysicsAudioPlugin>(), "the physics' contacts are heard");
+    assert!(app.is_plugin_added::<sf_audio_bevy::flight::FlightAudioPlugin>(), "and flights");
     assert_eq!([hit(&mut app, "gong"), hit(&mut app, "moss"), hit(&mut app, "default")], [["clank"], ["thud"], ["thud"]]);
     // A saved file: another sound, one more surface.
     let saved = r#"[
