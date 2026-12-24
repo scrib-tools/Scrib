@@ -67,14 +67,14 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 ## Tunables (`cloth.`)
 
 `enabled` (off in the game until the owner passed look and cost), `strength` (1 = as in life), `touch` (the near half), `touch_distance_m`, `touch_keep_m`,
-`blend_m`, `blend_s`, `max_near`, `push_fastest_mps`, `sim.*`, all wired live.
+`blend_m`, `blend_s`, `max_near`, `push_fastest_mps`, `push.*`, `sim.*`, all wired live.
 
 ## Slices
 
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
 `cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers (built). 6. The near half in
-`sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (built, awaits the owner, CLO-1). 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
-which model parts are cloth.
+`sf_cloth_bevy` (built). 6b. Thrown things, an arrow and a walking body in the level (built, awaits the owner, CLO-1). 7a. What pushes in a running game (built, off with the rest). 7b. A data file
+that names which model parts are cloth.
 
 ## As built (slice 2: `sf_cloth`)
 
@@ -234,9 +234,24 @@ frame. The seam's look and the cost in the game: not measured, not seen.
 - **Its places are absolute** (`WorldPos`), so no frame's origin has to be named; `was` is turned to last frame's, `now` to this one's (`WindOrigin`), which the
   host must keep current. No speed limit: a told way is a way. One thing never comes both ways in a frame.
 - **In the level:** `movers` (test-levels.md "Movers"), a frame at each end, so their whole way pushes. The player's body pushes with its
-  `CharacterCapsule`, in levels with cloth only (`level/cloth.rs` `bodies_push`; goes when slice 7 does it for the whole game).
+  `CharacterCapsule` (since slice 7a by the engine's plugin, as in the whole game).
 - **The banner hangs 0.8 m lower** (2.6 m): at 3.4 m the level's gusts held it over a walker's head. 28 starts, 5 s apart: ball and arrow met it 28 times, the
   walker 26, the ball at the flag 25. One start each, farthest a point got from where it is without them: ball 0.97 m, arrow 0.20 m, walker 1.39 m, flag 0.56 m.
+
+## As built (slice 7a: what pushes in a running game, `sf_cloth_push_bevy`)
+
+`ClothPushPlugin` reads what the engine itself moves, so any game on it has this without a line of its own. No system of it runs while `NearCloths::count()` is 0.
+
+- **People and creatures:** a `ClothPusher` on every root with a `CharacterCapsule` or a `Mover` (not `Dormant`), as large as that capsule. One the host put there
+  stays. Limbs push nothing by themselves: only the optional Delirium layer writes `BodyProxies`, ordinary characters have none.
+- **Flights** (`Projectiles`), a spell's bolt too, **blows** (`BladeSwept`: from the body's axis to the blade's end, so with the arm) and **loose things** (every awake dynamic body
+  within reach, `NearCloths::reached`: thrown by hand, knocked over, a falling body's limbs; a capsule along its longest side).
+- **In time:** these three move in the fixed step and are drawn between its last two ticks. `track.rs` keeps their places by the time of the tick and tells each frame the way it shows, so
+  the speed is right at any frame rate, and the last piece up to where an arrow struck is told. A frame of several ticks gets the straight line between their ends.
+- **Switches:** `cloth.push.bodies`, `.flying`, `.blades`, `.loose` (0-1, how firmly; 0 = passes through).
+- **Measured headless** (a 1.5 × 1 m flag in 12 m/s, farthest a point got from where it is without them): an arrow at 60 m/s 0.10 / 0.09 / 0.08 m at frames of 4 / 16 / 40 ms, a blow
+  0.11 m, a thrown ball 0.40 m, a body 1.75 m.
+- **Known:** a carried thing pushes only through its holder; a flight that was in the air before a cloth swung begins to push from there on. Cost in the game: not measured.
 
 ## Tests
 

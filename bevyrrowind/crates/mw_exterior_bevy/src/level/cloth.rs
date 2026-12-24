@@ -1,12 +1,11 @@
 //! A level's `cloths` (superfargoth test-levels.md "Cloth and wind"): each line of the file is a [`Cloth`] of a loaded kind, with its
-//! name under it. It hangs while `cloth.enabled` is on. The player's body pushes it ([`bodies_push`]), and what the level sends
-//! ([`super::movers`]). **Kit value** `cloth-load`: how many of them hang.
+//! name under it. It hangs while `cloth.enabled` is on. People, blows and
+//! what flies push it as in the game (`sf_cloth_push_bevy`), and what the level sends ([`super::movers`]). **Kit value** `cloth-load`: how many of them hang.
 
 use bevy::prelude::*;
-use sf_cloth_bevy::{Cloth, ClothLibrary, ClothLook, ClothPusher, Hung};
+use sf_cloth_bevy::{Cloth, ClothLibrary, ClothLook, Hung};
 use sf_coords::WorldPos;
 use sf_level::{Level, LevelCloth};
-use sf_physics_bevy::CharacterCapsule;
 use sf_records::RecordId;
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
@@ -30,7 +29,7 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId) {
         return;
     }
     app.insert_resource(Cloths(level.cloths.clone(), worldspace.clone()))
-        .add_systems(Update, (hang, bodies_push))
+        .add_systems(Update, hang)
         .add_systems(PostUpdate, draw_names.after(TransformSystems::Propagate).run_if(resource_exists::<GizmoConfigStore>))
         .kit_value("cloth-load", |w| {
             let all = w.get_resource::<Cloths>()?.0.len();
@@ -57,28 +56,6 @@ fn hang(mut commands: Commands, registry: Res<WorldspaceRegistry>, cloths: Res<C
         ));
     }
     info!("level: {} cloths", cloths.0.len());
-}
-
-/// A body the host moves (the player's, F11) pushes with the capsule it stands in the physics with, and not while it has none (no-clip).
-/// Its transform is its feet. Only in a level with cloth, until the whole game puts pushers on bodies (superfargoth cloth.md slice 7).
-fn bodies_push(
-    mut commands: Commands,
-    bodies: Query<(Entity, &CharacterCapsule, Option<&ClothPusher>)>,
-    mut without: RemovedComponents<CharacterCapsule>,
-) {
-    for (body, capsule, now) in &bodies {
-        let (radius, height) = (capsule.shape.radius, capsule.shape.height);
-        let low = radius.min(0.5 * height);
-        let pusher = ClothPusher::capsule(Vec3::Y * low, Vec3::Y * (height - low), radius);
-        if now != Some(&pusher) {
-            commands.entity(body).insert(pusher);
-        }
-    }
-    for body in without.read().filter(|b| !bodies.contains(*b)) {
-        if let Ok(mut body) = commands.get_entity(body) {
-            body.try_remove::<ClothPusher>();
-        }
-    }
 }
 
 /// Each cloth's name under its flat sheet, facing the camera.

@@ -12,9 +12,10 @@ use sf_wind_bevy::{WindField, WindPlugin};
 use sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins;
 use sf_world_bevy::big_space::prelude::FloatingOrigin;
 
-use sf_cloth_bevy::NearCloths;
+use sf_cloth_bevy::{ClothPusher, NearCloths};
 use sf_level::{LevelMover, LevelWind, MoverShape, Points};
 use sf_physics::CharacterShape;
+use sf_physics_bevy::CharacterCapsule;
 
 use super::*;
 
@@ -41,7 +42,7 @@ fn show_from(level: &Level, camera: usize) -> App {
         .init_asset::<StandardMaterial>()
         .init_resource::<WorldspaceRegistry>()
         .init_resource::<WeatherOverrides>()
-        .add_plugins((WindPlugin::default(), GameClothPlugin(None)));
+        .add_plugins((WindPlugin::default(), GameClothPlugin(None), sf_cloth_push_bevy::ClothPushPlugin));
     add(&mut app, level, &ws);
     crate::level::wind::add(&mut app, level, &ws);
     crate::level::movers::add(&mut app, level, &ws);

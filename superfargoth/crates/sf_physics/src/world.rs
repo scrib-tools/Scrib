@@ -236,6 +236,11 @@ impl PhysicsWorld {
         self.awake.len()
     }
 
+    /// Those bodies, in no order that lasts.
+    pub fn awake(&self) -> impl Iterator<Item = BodyId> + '_ {
+        self.awake.iter().filter_map(|&i| self.id_at(i))
+    }
+
     pub(crate) fn to_local(&self, p: WorldPos) -> Vec3 {
         self.anchor().delta_f32(p)
     }

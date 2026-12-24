@@ -91,6 +91,7 @@ sf_effects_bevy.workspace = true
 sf_fx_bevy.workspace = true
 # A level's cloths (`level/cloth.rs`); already in the graph through `mw_fx_bevy`.
 sf_cloth_bevy.workspace = true
+sf_cloth_push_bevy.workspace = true
 sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true

@@ -213,6 +213,41 @@ pub const PUSH_FASTEST_MPS: Def<f32> = def!(float "cloth.push_fastest_mps" = 200
 pub const NEAR_TUNABLES: &[&dyn AnyDef] =
     &[&TOUCH, &TOUCH_DISTANCE_M, &TOUCH_KEEP_M, &BLEND_M, &BLEND_S, &MAX_NEAR, &PUSH_FASTEST_MPS];
 
+/// `cloth.push.bodies`.
+pub const PUSH_BODIES: Def<f32> = def!(float "cloth.push.bodies" = 1.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("How firmly people and creatures push cloth near the camera; 0 = they pass through")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.push.flying`.
+pub const PUSH_FLYING: Def<f32> = def!(float "cloth.push.flying" = 1.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("How firmly what is shot or thrown in a fight pushes cloth near the camera; 0 = it passes through")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.push.blades`.
+pub const PUSH_BLADES: Def<f32> = def!(float "cloth.push.blades" = 1.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("How firmly a blow pushes cloth near the camera; 0 = it passes through")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.push.loose`.
+pub const PUSH_LOOSE: Def<f32> = def!(float "cloth.push.loose" = 1.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("How firmly loose things that move (thrown by hand, knocked over, a falling body) push cloth near the camera; 0 = they pass through")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// What of a fight and of the physics pushes, bound by `sf_cloth_push_bevy`.
+pub const PUSH_TUNABLES: &[&dyn AnyDef] = &[&PUSH_BODIES, &PUSH_FLYING, &PUSH_BLADES, &PUSH_LOOSE];
+
 /// The tunables of the shape and the made mesh.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LIGHT_WIND_MPS,

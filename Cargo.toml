@@ -236,6 +236,7 @@ sf_character = { path = "superfargoth/crates/sf_character", version = "0.1.0", f
 sf_character_bevy = { path = "superfargoth/crates/sf_character_bevy", version = "0.1.0" }
 sf_cloth = { path = "superfargoth/crates/sf_cloth", version = "0.1.0" }
 sf_cloth_bevy = { path = "superfargoth/crates/sf_cloth_bevy", version = "0.1.0" }
+sf_cloth_push_bevy = { path = "superfargoth/crates/sf_cloth_push_bevy", version = "0.1.0" }
 sf_combat = { path = "superfargoth/crates/sf_combat", version = "0.1.0" }
 sf_combat_bevy = { path = "superfargoth/crates/sf_combat_bevy", version = "0.1.0" }
 sf_console = { path = "superfargoth/crates/sf_console", version = "0.1.0" }

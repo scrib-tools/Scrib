@@ -3,11 +3,12 @@
 **Decided** (owner, 2026-12-24): option B of `docs/reviews/sheet-cloth-2026-12-24.html`; the order is `gaps.md` on `claude/orders`. Spec and slices:
 `superfargoth/docs/specs/cloth.md`. Wiki: `docs/wiki/engine/cloth.md`. CI never ran on any of this. `main` was last merged on 2026-12-24, 12:45 UTC.
 
-**Works (slices 1-6b), off in the game (`cloth.enabled`)**
+**Works (slices 1-7a), off in the game (`cloth.enabled`)**
 1. All cloth follows the one wind, shelter included: kinds from `bevyrrowind/base/records/cloth/`, light through it, moving shadow.
 2. Near the camera up to six flags and banners swing by themselves (`cloth.touch`, distance, blend). Tents and sails only follow the wind.
 3. `ClothPusher` on an entity, or a way in the list `ClothPushes`, pushes them: thick things shove, thin fast ones drag what they fly through.
-4. Level `cloth-lab`: its file's `movers` (ball, arrow, walker) are sent from the panel; the player's body pushes too.
+4. Level `cloth-lab`: its file's `movers` (ball, arrow, walker) are sent from the panel.
+5. In any running game (`sf_cloth_push_bevy`, engine): people, creatures, blows, arrows, bolts and loose things push. Switches `cloth.push.*`.
 
 **Try it:** `bevyrrowind scene level-cloth-lab`, Insert opens the panel (check CLO-1). Slide the wind 0 to 25 m/s, turn it; camera "banner", then "Send through the
 cloth"; walk up to the flag and away.
@@ -15,15 +16,8 @@ cloth"; walk up to the flag and away.
 **Nobody has seen it.** Named tests and clippy passed; shaders and motion vectors ran on a software driver. All numbers of the kinds are guesses. No cost in the
 game measured. Not run: `cargo deny`, clippy with the `dev` feature, a real install, the real player's body in the level.
 
-**Next: slice 7, the game side.** Nothing of it is begun. Found while looking:
-- *People and creatures:* `BodyProxies` (`superfargoth/crates/sf_physics_bevy/src/proxies.rs`) has every character's posed capsules in the world, each frame. Feed those near
-  a swinging cloth into `ClothPushes`; then `bodies_push` in `mw_exterior_bevy/src/level/cloth.rs` goes.
-- *Thrown things, arrows:* they are no entities but rows of `Projectiles` (`superfargoth/crates/sf_combat_bevy/src/projectile.rs`), moved in the fixed step. Give interpolated
-  places: a whole step's way told in one short frame looks too fast and pushes too hard. The last piece, up to where it struck, is in `ProjectileEnded`.
-- *Blows:* where the blade of a swing is in the world was not looked up yet.
-- *Which model parts are cloth:* a record file (words of the id, as `breakables.ron` has them), `fit_mesh`, hiding the model's own piece. Not looked up: how
-  statics are drawn in the game now, and so where a piece can be taken out.
-- Nothing of it may run while no cloth swings (`NearCloths::count()`).
+**Next: slice 7b, which model parts are cloth.** Nothing of it is begun: a record file (words of the id, as `bevyrrowind/base/records/breakables.ron` has them), `fit_mesh`, hiding the
+model's own piece and showing it when cloth is off. Not looked up: how statics are drawn in the game now, and so where a piece can be taken out.
 
 **Known**
 - Near and far differ in how far the end sways: a flag at 1.5 m/s is nearly dead near; a banner across 12 m/s flaps more near (0.5 against 0.05 m). A calm flag

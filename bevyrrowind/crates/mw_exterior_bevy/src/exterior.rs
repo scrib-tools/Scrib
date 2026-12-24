@@ -883,6 +883,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_environment_bevy::water::add(&mut app, water_inputs, water_parts, &water_worldspaces);
     // Particle effects and cloth from files (particles.md, cloth.md), `fx.enabled` and `cloth.enabled` off until the owner passed them.
     app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_fx_bevy::GameClothPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
+    // Who and what pushes the cloth near the camera; nothing of it runs while none swings.
+    app.add_plugins(sf_cloth_push_bevy::ClothPushPlugin);
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
     // R1: rain rings on the water follow the weather's rain; `--off water_rain` leaves the water dry.

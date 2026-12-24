@@ -5756,6 +5756,7 @@ dependencies = [
  "sf_character",
  "sf_character_bevy",
  "sf_cloth_bevy",
+ "sf_cloth_push_bevy",
  "sf_combat",
  "sf_combat_bevy",
  "sf_console_bevy",
@@ -8945,6 +8946,31 @@ dependencies = [
  "sf_wind_bevy",
  "wesl",
  "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_cloth_push_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "sf_action",
+ "sf_cloth_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_wind_bevy",
+ "sf_world",
  "workspace-hack",
 ]
 

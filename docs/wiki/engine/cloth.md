@@ -22,13 +22,15 @@ shelter included. Presentation only. Built and wired, **off** (`cloth.enabled`).
 - **Near the camera** (`superfargoth/crates/sf_cloth_bevy/src/near.rs`): the nearest cloths whose kind has `touch` (loose ones only) get a slot. There
   `ClothSim` (`superfargoth/crates/sf_cloth/src/sim.rs`, up to 256 points) swings them, starting from the bend, and the shader mixes the two by a weight.
 - **What pushes:** a `ClothPusher` (ball or capsule) on any entity; its way since the last frame counts. What is no
-  entity, or is removed in that frame, goes into `ClothPushes`: whole ways in absolute places, emptied every frame. The game has neither yet.
+  entity, or is removed in that frame, goes into `ClothPushes`: whole ways in absolute places, emptied every frame.
+- **Who tells it** (`superfargoth/crates/sf_cloth_push_bevy/src/lib.rs`, `ClothPushPlugin`): people and creatures, flights, blows and loose physics bodies, from the engine's
+  own components. What moves in the fixed step is told as it is drawn (`track.rs`). Nothing of it runs while no cloth swings near the camera.
 - **Slot in the shader:** `MeshTag` bits 16-23; points and weights of this and last frame are one storage buffer, written in place.
 
 ### In a level
 
 Any level file may have `cloths`, `wind` and `shelters` (`superfargoth/crates/sf_level/src/cloth.rs`), and `movers`, things the panel sends through
-the cloth (`superfargoth/crates/sf_level/src/movers.rs`, the game's `level/movers.rs`). The player's body pushes there too. `level/cloth.rs` and `level/wind.rs` in
+the cloth (`superfargoth/crates/sf_level/src/movers.rs`, the game's `level/movers.rs`). People, blows and arrows push there as in the game. `level/cloth.rs` and `level/wind.rs` in
 `bevyrrowind/crates/mw_exterior_bevy/src/` put them there. The wind is pinned in `WeatherOverrides::wind` (`WindPin`,
 `superfargoth/crates/sf_weather_bevy/src/lib.rs`), term by term, against the weather; the clouds keep theirs. Any scene's kit may have the
 rows `wind.speed`, `wind.gustiness`, `wind.toward` (sliders) and `wind.own` (a button: back to the level's wind).
@@ -40,12 +42,12 @@ rows `wind.speed`, `wind.gustiness`, `wind.toward` (sliders) and `wind.own` (a b
 ## Switches and counters
 
 `cloth.enabled` (false), `cloth.strength`, `cloth.roughness`, `cloth.thickness_m`, `cloth.bend.*`, `cloth.mesh.*`,
-`cloth.touch` (true, under `cloth.enabled`), `cloth.touch_distance_m`, `cloth.blend_m`, `cloth.blend_s`, `cloth.max_near`, `cloth.sim.*`
+`cloth.touch` (true, under `cloth.enabled`), `cloth.touch_distance_m`, `cloth.blend_m`, `cloth.blend_s`, `cloth.max_near`, `cloth.push.*`, `cloth.sim.*`
 (`superfargoth/crates/sf_cloth/src/settings.rs`). `scene level-cloth-lab` (CLO-1), its panel row "Hanging" counts what hangs.
 
 ## Known limits
 
-- Only the test level pushes: no `ClothPusher` in the real game. At 1.5 m/s a flag sways less near than far. A texture's holes are drawn filled. Look not seen by the owner, cost not measured.
+- At 1.5 m/s a flag sways less near than far. A texture's holes are drawn filled. Look not seen by the owner, cost not measured.
 - With the sun's mover rule on (`shadow.sun.hold.movers`), cloth in reach of a held cascade has it redrawn each frame, as a walking person does.
 
 ## Specs

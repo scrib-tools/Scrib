@@ -94,6 +94,8 @@ struct Slot {
     weight_then: f32,
     /// The cloth's corner at the last update, around that frame's origin.
     corner: Vec3,
+    /// The ball the flat cloth's middle and its reach make, at the last update, around that frame's origin.
+    ball: (Vec3, f32),
 }
 
 /// The cloths that swing by themselves now.
@@ -116,6 +118,14 @@ impl NearCloths {
     #[must_use]
     pub fn of(&self, cloth: Entity) -> Option<(&ClothSim, f32)> {
         self.slots.iter().flatten().find(|s| s.cloth == cloth).map(|s| (&s.sim, s.weight))
+    }
+
+    /// Whether a ball of `radius` metres at `at` comes within reach of one of them, as they hung at the last update: for a host that would
+    /// rather not tell of what is far from every cloth.
+    #[must_use]
+    pub fn reached(&self, at: WorldPos, radius: f32) -> bool {
+        let at = self.origin.delta_f32(at);
+        self.slots.iter().flatten().any(|s| s.ball.0.distance(at) < s.ball.1 + radius)
     }
 
     fn pack(&self) -> Vec<[f32; 4]> {
@@ -311,6 +321,7 @@ pub(crate) fn swing(
         slot.sim.update(dt, &place.frame, &place.air, &push);
         slot.then.resize(slot.sim.positions().len(), Vec3::ZERO);
         slot.corner = place.corner;
+        slot.ball = (middle, reach);
         // A push may take it out of that ball by a little.
         #[allow(clippy::cast_precision_loss)] // a small count
         let cell = Vec2::from(place.size) / Vec2::from(slot.sim.points().map(|n| (n - 1) as f32));
@@ -327,8 +338,10 @@ pub(crate) fn swing(
         let mut sim = ClothSim::new(kind, place.size, &settings.bend, &settings.sim);
         sim.seed(&place.frame, &place.air);
         let then = sim.positions().to_vec();
+        let ball = bounds(kind, &fit, scale, &settings);
+        let ball = (at.transform_point(ball.center.into()), ball.half_extents.x * scale);
         give(&mut tag, Some(i));
-        near.slots[i] = Some(Slot { cloth: *entity, sim, then, weight: 0.0, weight_then: 0.0, corner: place.corner });
+        near.slots[i] = Some(Slot { cloth: *entity, sim, then, weight: 0.0, weight_then: 0.0, corner: place.corner, ball });
     }
     near.went.clear();
     near.went.extend(bodies.iter().filter_map(|b| Some((b.entity?, b.now))));

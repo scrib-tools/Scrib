@@ -1,0 +1,38 @@
+[package]
+name = "sf_cloth_push_bevy"
+description = "What of a running game pushes cloth near the camera: people and creatures, blows, what flies in a fight, loose things of the physics (cloth.md slice 7)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Apart from sf_cloth_bevy, so that whoever only hangs cloth compiles neither a fight nor the physics.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_math = { workspace = true, features = ["std"] }
+bevy_time = { workspace = true, features = ["std"] }
+sf_cloth_bevy.workspace = true
+sf_combat_bevy.workspace = true
+sf_controller_bevy.workspace = true
+sf_coords.workspace = true
+# `CharacterCapsule`: bodies that are no movers.
+sf_physics_bevy = { workspace = true, features = ["controller"] }
+sf_tunables_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d"] }
+sf_action.workspace = true
+sf_combat.workspace = true
+sf_controller.workspace = true
+sf_physics.workspace = true
+sf_records.workspace = true
+sf_wind_bevy.workspace = true
+sf_world.workspace = true
+
+[lints]
+workspace = true
