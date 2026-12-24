@@ -13,14 +13,12 @@ use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_ui::UiTargetCamera;
 use mw_controls_bevy::JournalAction;
-use mw_game_core::player::{PlayerBody, PlayerMode};
-use sf_camera_bevy::PlayerCamera;
-use sf_held_page_bevy::HeldPages;
-use sf_records::RecordId;
 use sf_rpg_ui::{Alphabet, JOURNAL_IN_HAND, JournalScreen};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{JournalUi, ScreenSystems};
+
+use crate::player_hands::PlayerHands;
 
 use super::{JournalSeenStore, menu_open, shift, talk_requests};
 
@@ -59,20 +57,14 @@ fn toggle(
     registry: Res<UiRegistryRes>,
     seen: Res<JournalSeenStore>,
     in_hand: Res<InHand>,
-    mode: Option<Res<PlayerMode>>,
-    mut pages: HeldPages,
-    bodies: Query<Entity, With<PlayerBody>>,
-    cameras: Query<(Entity, &PlayerCamera)>,
+    mut hands: PlayerHands,
 ) {
     let asked = asks.read().count() > 0;
     let pressed = actions.iter().any(|e| e.contains(ActionEvents::START)) && !shift(&keys);
     if let Some(open) = [JOURNAL, JOURNAL_PAGE].into_iter().find(|id| pressed && stack.0.is_open(id)) {
         stack.0.close(open);
     } else if (pressed || asked) && !menu_open(&stack) {
-        // The free camera is nobody's eyes.
-        let playing = mode.is_none_or(|m| m.on);
-        let reader = || cameras.iter().find_map(|(eye, c)| bodies.get(c.follow).ok().map(|body| (body, eye)));
-        let page = (in_hand.0 && playing).then(reader).flatten().and_then(|(body, eye)| pages.take(body, eye, &RecordId::new(JOURNAL), JOURNAL_PAGE));
+        let page = if in_hand.0 { hands.take(JOURNAL, JOURNAL_PAGE) } else { None };
         if let Some(page) = page {
             let root = (UiScreenRoot(JOURNAL_PAGE.into()), JournalUi::book(newest(&seen)), UiTargetCamera(page.camera));
             commands.spawn(root);
@@ -101,7 +93,7 @@ pub(super) fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry
 
 #[cfg(test)]
 #[path = "journal_page_tests.rs"]
-mod page_tests;
+pub(crate) mod page_tests;
 
 #[cfg(test)]
 mod tests {

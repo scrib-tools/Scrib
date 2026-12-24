@@ -1895,7 +1895,7 @@ fn track_actors(
 /// A menu (dialogue, journal) or a modal (a message box with buttons) is open: the UI has the
 /// pointer, the player's controls pause and the cursor shows (BG-46: a message box alone, with
 /// no menu under it, left the cursor grabbed and hidden).
-fn menu_open(stack: &ScreenStackRes) -> bool {
+pub(crate) fn menu_open(stack: &ScreenStackRes) -> bool {
     stack.0.top(Layer::Menu).is_some() || stack.0.top(Layer::Modal).is_some()
 }
 

@@ -9,6 +9,9 @@
 //!   (shoulder buttons) and anyone writing [`ReaderEvent`]s.
 //! - **Scroll**: one long page in a scrolling viewport; prev/next scroll by
 //!   most of a viewport, the mouse wheel by lines.
+//! - Either can **fill** what it is drawn on ([`RichReader::filling`]), such as a page in the world: the
+//!   leaves share its width over a row of buttons. These parts have names of their own (`sf-reader-leaf`,
+//!   ...), since a theme gives the others their pixels.
 //!
 //! Pages are measured **from the laid-out page body node**, as browsers
 //! fragment into the real fragmentainer: a CSS theme sizes pages (padding,
@@ -68,6 +71,8 @@ pub struct RichReader {
     pub view: Option<PageView>,
     /// Show a Take button (the book or scroll can be picked up).
     pub takeable: bool,
+    /// As large as the node it is in, whatever the theme's page size. Read once, when the reader appears.
+    pub fills: bool,
     /// Reading position: the first page start of the open view. Kept across
     /// re-pagination; set it to open the document elsewhere.
     pub bookmark: DocPos,
@@ -80,6 +85,7 @@ impl RichReader {
             layout: ReaderLayout::Book,
             view: None,
             takeable: false,
+            fills: false,
             bookmark: DocPos::default(),
         }
     }
@@ -94,6 +100,12 @@ impl RichReader {
     #[must_use]
     pub fn takeable(mut self, takeable: bool) -> Self {
         self.takeable = takeable;
+        self
+    }
+
+    #[must_use]
+    pub fn filling(mut self) -> Self {
+        self.fills = true;
         self
     }
 
@@ -243,6 +255,49 @@ fn part(name: &'static str) -> (Name, UiPart) {
     (Name::new(name), UiPart(name))
 }
 
+/// The margin of a leaf that fills its page, a share of the pages' width.
+const LEAF_MARGIN: Val = Val::Percent(4.0); // tunables: const (layout)
+
+/// The names and nodes of a reader's boxes: at the theme's sizes, or filling ([`RichReader::fills`]).
+struct Boxes {
+    pages: (&'static str, Node),
+    page: (&'static str, Node),
+    scroll: (&'static str, Node),
+    controls: (&'static str, Node),
+}
+
+impl Boxes {
+    fn sized() -> Self {
+        let sheet = |width, height| Node { width: Val::Px(width), height: Val::Px(height), padding: UiRect::all(Val::Px(24.0)), ..Node::default() };
+        Self {
+            pages: ("sf-reader-pages", Node { column_gap: Val::Px(32.0), ..Node::default() }),
+            page: ("sf-reader-page", sheet(360.0, 480.0)),
+            scroll: ("sf-reader-scroll", Node { overflow: Overflow::scroll_y(), ..sheet(480.0, 560.0) }),
+            controls: ("sf-reader-controls", Node { column_gap: Val::Px(16.0), ..Node::default() }),
+        }
+    }
+
+    /// The buttons keep the height they need, the leaves share the rest alike.
+    fn filling() -> Self {
+        let share = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), min_height: Val::Px(0.0), ..Node::default() };
+        let leaf = Node { height: Val::Percent(100.0), padding: UiRect::all(LEAF_MARGIN), ..share.clone() };
+        let controls = Node {
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            justify_content: JustifyContent::Center,
+            column_gap: Val::Px(24.0),
+            padding: UiRect::bottom(Val::Px(8.0)),
+            ..Node::default()
+        };
+        Self {
+            pages: ("sf-reader-open", Node { width: Val::Percent(100.0), ..share }),
+            page: ("sf-reader-leaf", leaf.clone()),
+            scroll: ("sf-reader-leaf-scroll", Node { overflow: Overflow::scroll_y(), ..leaf }),
+            controls: ("sf-reader-foot", controls),
+        }
+    }
+}
+
 /// Spawns the chrome of new readers.
 pub(crate) fn spawn_reader_chrome(
     mut commands: Commands,
@@ -254,32 +309,16 @@ pub(crate) fn spawn_reader_chrome(
         let mut right_page = None;
         let mut viewport = None;
         commands.entity(entity).insert(part("sf-reader"));
-        let pages = commands
-            .spawn((
-                part("sf-reader-pages"),
-                Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: Val::Px(32.0),
-                    ..Node::default()
-                },
-                ChildOf(entity),
-            ))
-            .id();
+        let boxes = if reader.fills { Boxes::filling() } else { Boxes::sized() };
+        if reader.fills {
+            let whole = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..Node::default() };
+            commands.entity(entity).insert(whole);
+        }
+        let pages = commands.spawn((part(boxes.pages.0), boxes.pages.1, ChildOf(entity))).id();
         match reader.layout {
             ReaderLayout::Book => {
                 for index in 0..2 {
-                    let page = commands
-                        .spawn((
-                            part("sf-reader-page"),
-                            Node {
-                                width: Val::Px(360.0),
-                                height: Val::Px(480.0),
-                                padding: UiRect::all(Val::Px(24.0)),
-                                ..Node::default()
-                            },
-                            ChildOf(pages),
-                        ))
-                        .id();
+                    let page = commands.spawn((part(boxes.page.0), boxes.page.1.clone(), ChildOf(pages))).id();
                     bodies.push(spawn_body(&mut commands, page, entity, index));
                     if index == 1 {
                         right_page = Some(page);
@@ -287,35 +326,12 @@ pub(crate) fn spawn_reader_chrome(
                 }
             }
             ReaderLayout::Scroll => {
-                let view = commands
-                    .spawn((
-                        part("sf-reader-scroll"),
-                        Node {
-                            width: Val::Px(480.0),
-                            height: Val::Px(560.0),
-                            padding: UiRect::all(Val::Px(24.0)),
-                            overflow: Overflow::scroll_y(),
-                            ..Node::default()
-                        },
-                        ScrollPosition::default(),
-                        ChildOf(pages),
-                    ))
-                    .id();
+                let view = commands.spawn((part(boxes.scroll.0), boxes.scroll.1, ScrollPosition::default(), ChildOf(pages))).id();
                 bodies.push(spawn_body(&mut commands, view, entity, 0));
                 viewport = Some(view);
             }
         }
-        let controls = commands
-            .spawn((
-                part("sf-reader-controls"),
-                Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: Val::Px(16.0),
-                    ..Node::default()
-                },
-                ChildOf(entity),
-            ))
-            .id();
+        let controls = commands.spawn((part(boxes.controls.0), boxes.controls.1, ChildOf(entity))).id();
         let mut button = |name: &'static str, label: &str, action: ReaderAction| {
             commands
                 .spawn((
