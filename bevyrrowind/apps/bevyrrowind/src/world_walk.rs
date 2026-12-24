@@ -89,10 +89,11 @@ pub(crate) fn own_scatter(
     let start = start.map_or("none".to_owned(), |[x, y]| format!("({x:.0} east, {y:.0} north)"));
     let counts: Vec<String> = out.lists.iter().map(|(name, l)| format!("{name} {}", l.len())).collect();
     println!(
-        "worldgen scatter: seed {seed}, start {start}, {}; {} left out for want of a library, in {:.2} s",
+        "worldgen scatter: seed {seed}, start {start}, {}; {} left out for want of a library, in {:.2} s; the budget keeps {}",
         counts.join(", "),
         out.dropped,
-        began.elapsed().as_secs_f32()
+        began.elapsed().as_secs_f32(),
+        out.cut_line()
     );
     let about = format!("seed {seed}: {}", counts.join(", "));
     Some(WorldgenContent { about, extra: out.lists, models: out.models, rock_libraries: libs, standins: out.looks, ..Default::default() })

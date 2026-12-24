@@ -439,6 +439,17 @@ pub struct Rock {
     pub sink: f64,
 }
 
+/// Instances per budget group (rocks, canopy, understorey, ground plants): what the load cut takes from a bake.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CutCounts {
+    /// In the product.
+    pub baked: [usize; 4],
+    /// Left by the stand cap and `scatter.budget`.
+    pub kept: [usize; 4],
+    /// Of those kept, the ones within the full radius of the focus, kept whatever the budget says.
+    pub inside: [usize; 4],
+}
+
 /// A world folder's `scatter/` product, ready to pose.
 pub struct WorldScatter {
     pub won: LayerWinners,
@@ -545,26 +556,33 @@ impl WorldScatter {
         })
     }
 
-    /// Everything `prm`'s load values keep (stand cap, full radius, `scatter.budget`), posed.
+    /// Everything `prm`'s load values keep (stand cap, full radius, `scatter.budget`), posed, and the counts of that cut.
     #[must_use]
-    pub fn place(&self, prm: &Params) -> (Vec<Plant>, Vec<Rock>) {
+    pub fn place(&self, prm: &Params) -> (Vec<Plant>, Vec<Rock>, CutCounts) {
         let cut = budget_cut_load(&self.won, prm);
+        let rocks = cut.rocks.iter().filter(|k| **k).count();
+        let mut n = CutCounts { baked: [self.won.rocks.len(), 0, 0, 0], kept: [rocks, 0, 0, 0], inside: cut.inside };
+        for (c, k) in self.won.plants.iter().zip(&cut.plants) {
+            let group = 1 + c.key.layer as usize;
+            n.baked[group] += 1;
+            n.kept[group] += usize::from(*k);
+        }
         let plants = self.won.plants.iter().zip(cut.plants).filter(|(_, k)| *k).map(|(c, _)| self.plant(c)).collect();
         let rocks = self.won.rocks.iter().zip(cut.rocks).filter(|(_, k)| *k).filter_map(|(c, _)| self.rock(prm, c)).collect();
-        (plants, rocks)
+        (plants, rocks, n)
     }
 
     /// [`WorldScatter::place`] with `prm.start_clear_m` of free ground round `start` (x, y): a crown or a block that
-    /// reaches into it is left out, whatever the bake put there.
+    /// reaches into it is left out, whatever the bake put there (the counts are the cut's, before that).
     #[must_use]
-    pub fn place_from(&self, prm: &Params, start: Option<[f64; 2]>) -> (Vec<Plant>, Vec<Rock>) {
-        let (mut plants, mut rocks) = self.place(prm);
+    pub fn place_from(&self, prm: &Params, start: Option<[f64; 2]>) -> (Vec<Plant>, Vec<Rock>, CutCounts) {
+        let (mut plants, mut rocks, n) = self.place(prm);
         if let Some(s) = start {
             let free = |p: [f64; 3], r: f64| (p[0] - s[0]).hypot(p[1] - s[1]) >= r + prm.start_clear_m;
             plants.retain(|p| free(p.pos, p.crown_m));
             rocks.retain(|r| free(r.pos, r.size_m / 2.0));
         }
-        (plants, rocks)
+        (plants, rocks, n)
     }
 }
 

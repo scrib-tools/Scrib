@@ -128,9 +128,21 @@ fn a_small_world_holds_its_scatter_rules() {
 
     // Poses: on the ground, unit up axes, a library class each; the budget cuts.
     let all = Params { budget: f64::INFINITY, canopy_stems_per_ha_max: f64::INFINITY, ..Params::default() };
-    let (plants, rocks) = ws.place(&all);
+    let (plants, rocks, n) = ws.place(&all);
     assert_eq!((plants.len(), rocks.len()), (won.plants.len(), won.rocks.len()));
+    assert_eq!((n.baked, n.inside), (n.kept, [0; 4]), "no budget, no focus");
     assert!(plants.iter().all(|p| (p.up.iter().map(|v| v * v).sum::<f64>() - 1.0).abs() < 1e-9 && p.pos[2] >= 0.0));
+
+    // What the budget throws away, per group: the counts are those of the lists, all inside the full radius is kept.
+    let few = Params { budget: 2000.0, focus: Some([0.0, 0.0]), full_radius_m: 100.0, canopy_stems_per_ha_max: f64::INFINITY, ..Params::default() };
+    let (plants, rocks, cut) = ws.place(&few);
+    println!("{cut:?}");
+    let count = |l: Layer| plants.iter().filter(|p| p.key.layer == l).count();
+    assert_eq!(cut.kept, [rocks.len(), count(Layer::Canopy), count(Layer::Understorey), count(Layer::Ground)]);
+    assert_eq!((cut.baked, cut.baked[0], cut.baked[1]), (n.baked, won.rocks.len(), trees.len()));
+    let near = |p: [f64; 2]| p[0].hypot(p[1]) <= 100.0;
+    assert_eq!(cut.inside[0], won.rocks.iter().filter(|r| near(r.pos)).count());
+    assert!(cut.inside[0] > 0 && cut.inside[0] < cut.kept[0] && cut.kept[0] < cut.baked[0]);
 
     // A lake, a river and cleared ground, added to the finished folder.
     let water = r#"{ "format": 1, "sea_level_m": 0, "lakes": [{ "level_m": 50, "outline": [[300, 300], [600, 300], [600, 600], [300, 600]] }],
@@ -216,7 +228,7 @@ fn a_games_models_take_plants_and_rocks_at_load() {
     };
     let (ws, missing) = load().with_models(&rows, &facts).unwrap();
     assert_eq!(missing, ["gone"]);
-    let ((was, rocks_were), (plants, rocks)) = (plain.place(&all), ws.place(&all));
+    let ((was, rocks_were, n_was), (plants, rocks, n_now)) = (plain.place(&all), ws.place(&all));
     assert_eq!((plants.len(), rocks.len()), (was.len(), rocks_were.len()));
     assert!(was.iter().all(|p| p.model.is_none()) && rocks_were.iter().all(|r| matches!(r.mesh, RockMesh::Class { .. })));
     let mut n = [0usize; 2];
@@ -242,10 +254,10 @@ fn a_games_models_take_plants_and_rocks_at_load() {
         }
     }
     assert!(crags > 0);
-    assert_eq!(ws.place(&all), (plants, rocks), "the same again");
+    assert_eq!(ws.place(&all), (plants, rocks, n_now), "the same again");
     // An empty table changes nothing, a wrong name is said.
     let (same, _) = load().with_models(&table("scale = [1, 1]"), &facts).unwrap();
-    assert_eq!(same.place(&all), (was, rocks_were));
+    assert_eq!(same.place(&all), (was, rocks_were, n_was));
     for bad in ["[species]\nnobody = [{ model = \"oak\" }]", "[rocks]\nnothing = [{ model = \"oak\" }]"] {
         let e = load().with_models(&table(&format!("scale = [1, 1]\n{bad}")), &facts).err().unwrap().to_string();
         assert!(e.contains("nobody") || e.contains("nothing"), "{e}");
