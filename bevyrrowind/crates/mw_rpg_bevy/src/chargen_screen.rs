@@ -548,10 +548,9 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
         })
         .collect();
     let titles: Vec<String> = host.flow.steps.iter().filter(|s| missing.contains(&s.id.as_str())).map(|s| tr(l, &s.title)).collect();
-    let mut note = if titles.is_empty() { String::new() } else { format!("{} {}", tr(l, "chargen-note-missing"), titles.join(", ")) };
-    if host.refused == Some(Lacking::Found) {
-        note = format!("{} {note}", crate::chargen_ways::gone(host, l)).trim_end().to_owned();
-    }
+    let missing = if titles.is_empty() { String::new() } else { format!("{} {}", tr(l, "chargen-note-missing"), titles.join(", ")) };
+    let gone = if host.refused == Some(Lacking::Found) { crate::chargen_ways::gone(host, l) } else { String::new() };
+    let note = [gone, missing].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
     ChargenScreenModel {
         tabs,
         figure: host.character.is_some() && world.contains_resource::<sf_character_bevy::Characters>(),

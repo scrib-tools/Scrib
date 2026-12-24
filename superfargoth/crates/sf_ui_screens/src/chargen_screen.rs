@@ -587,8 +587,26 @@ fn set_second(commands: &mut Commands, entity: Entity, text: String) {
     });
 }
 
+/// A row of a list or a review (`answer`: with something at its right).
+pub(crate) fn entry_row(commands: &mut Commands, list: Entity, name: &'static str, answer: bool, colors: &ScreenColors) -> kit::Row {
+    let row = kit::row(commands, list, name, "", "", colors);
+    // Shares of the row, not the words' own width: `kit::row`'s least width of nothing stood them letter under letter. An
+    // answer may be as long as a name gets, so both sides give way.
+    let half = |mut node: Mut<Node>| {
+        node.flex_grow = 1.0;
+        node.flex_shrink = 1.0;
+        node.flex_basis = Val::Px(0.0);
+        node.min_width = Val::Px(0.0);
+    };
+    commands.entity(row.label).entry::<Node>().and_modify(half);
+    if answer {
+        commands.entity(row.value).insert(breaks_words().with_justify(Justify::Right)).entry::<Node>().and_modify(half);
+    }
+    row
+}
+
 /// The classes of `entity`, written only when they differ: a theme looks at each write.
-fn set_classes(commands: &mut Commands, entity: Entity, class: UiClass) {
+pub(crate) fn set_classes(commands: &mut Commands, entity: Entity, class: UiClass) {
     commands.queue(move |world: &mut World| {
         if world.get::<UiClass>(entity).is_some_and(|c| *c != class) {
             world.entity_mut(entity).insert(class);
@@ -674,20 +692,8 @@ pub(crate) fn sync_chargen_screen(
                 }
                 _ => {
                     let name = if matches!(part, ChargenPart::Answer(_)) { "sf-chargen-link" } else { "sf-chargen-option" };
-                    let row = kit::row(commands, list, name, "", "", &colors);
+                    let row = entry_row(commands, list, name, matches!(part, ChargenPart::Answer(_)), &colors);
                     commands.entity(row.button).insert(*part);
-                    // Shares of the row, not the words' own width: `kit::row`'s least width of nothing stood them letter under letter. An
-                    // answer may be as long as a name gets, so both sides give way.
-                    let half = |mut node: Mut<Node>| {
-                        node.flex_grow = 1.0;
-                        node.flex_shrink = 1.0;
-                        node.flex_basis = Val::Px(0.0);
-                        node.min_width = Val::Px(0.0);
-                    };
-                    commands.entity(row.label).entry::<Node>().and_modify(half);
-                    if matches!(part, ChargenPart::Answer(_)) {
-                        commands.entity(row.value).insert(breaks_words().with_justify(Justify::Right)).entry::<Node>().and_modify(half);
-                    }
                     row.button
                 }
             });

@@ -36,7 +36,7 @@ use tes3::esp::Class;
 
 use crate::chargen_made::{DRAFT, class_of};
 use crate::chargen_screen::{ChargenHost, Lacking, SPECIALIZATION_NAMES};
-use crate::chargen_windows::{done_word, notice, text, word};
+use crate::chargen_windows::{done_word, notice, question, text, word};
 use crate::stats::MwStats;
 
 /// Where in the ways of the open window the player is, and what they filled in.
@@ -158,11 +158,6 @@ impl Ways {
             View::Field(_, field, place) => format!("{}/{way}/{field}.{place}", window.id),
             View::Question(_) | View::Found => format!("{}/{way}/{}", window.id, self.quiz.as_ref().map_or(0, Asking::at)),
         }
-    }
-
-    /// The size the window's steps are shown in: the way's own.
-    pub(crate) fn size(&self, window: &ChargenWindow) -> Option<(u16, u16)> {
-        self.way.and_then(|w| window.ways.get(w)).map_or(window.size, |way| way.size)
     }
 
     /// The window's steps are shown by a way: there is a menu to go back to.
@@ -392,7 +387,7 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
     let shown = &host.flow.windows[window];
     let back = || Some(word(db, l, &host.flow, "back", "chargen-back"));
     let buttons = |title, labels, marked, under| ChargenWindowPart::Buttons { title, labels, marked, under };
-    let empty = ChargenWindowsModel { window: host.ways.id(shown), start: host.ways.from, notice: notice(db, l, host, window), ..ChargenWindowsModel::default() };
+    let empty = ChargenWindowsModel { window: host.ways.id(shown), title: question(db, l, host, window), start: host.ways.from, notice: notice(db, l, host, window), ..ChargenWindowsModel::default() };
     Some(match host.ways.view(shown) {
         View::Steps => return None,
         View::Menu => {
@@ -400,7 +395,7 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
             let back = back().filter(|_| window > 0);
             let kept = kept(host, db, window);
             let done = kept.is_some().then(|| done_word(db, l, host));
-            ChargenWindowsModel { size: shown.size.map(|(w, h)| [w, h]), detail: kept.unwrap_or_default(), parts: vec![buttons(String::new(), labels, None, false)], back, done, ..empty }
+            ChargenWindowsModel { detail: kept.unwrap_or_default(), parts: vec![buttons(String::new(), labels, None, false)], back, done, ..empty }
         }
         View::Question(_) => {
             let quiz = host.ways.quiz.as_ref()?;
@@ -410,7 +405,6 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
         View::Found => {
             let said = |name, key| word(db, l, &host.flow, name, key);
             ChargenWindowsModel {
-                size: host.ways.size(shown).map(|(w, h)| [w, h]),
                 detail: format!("{}\n\n{}", said("found", "chargen-found"), host.ways.found.as_ref()?.1),
                 back: Some(said("found_back", "chargen-back")),
                 done: Some(said("found_ok", "chargen-ok")),
@@ -431,8 +425,7 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
                     }
                 }
             };
-            let size = host.ways.size(shown).map(|(w, h)| [w, h]);
-            ChargenWindowsModel { size, parts: form.fields.iter().map(part).collect(), back: back(), done: Some(done_word(db, l, host)), ..empty }
+            ChargenWindowsModel { parts: form.fields.iter().map(part).collect(), back: back(), done: Some(done_word(db, l, host)), ..empty }
         }
         View::Field(form, field, place) => {
             let (form, values) = host.ways.forms.get(form)?;
@@ -441,8 +434,8 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
             let value = values.all(&field.id).get(place).cloned().unwrap_or_default();
             match &field.kind {
                 FieldKind::Text { long, .. } => {
-                    let parts = vec![ChargenWindowPart::Text { title: asks, value, suggest: None, long: *long }];
-                    ChargenWindowsModel { parts, done: Some(word(db, l, &host.flow, "written", "chargen-ok")), ..empty }
+                    let parts = vec![ChargenWindowPart::Text { title: String::new(), value, suggest: None, long: *long }];
+                    ChargenWindowsModel { title: asks, parts, done: Some(word(db, l, &host.flow, "written", "chargen-ok")), ..empty }
                 }
                 FieldKind::Pick { source, .. } => {
                     let groups = groups(stats, source);
@@ -451,7 +444,7 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
                         buttons(title, items.into_iter().map(|i| i.1).collect(), now.filter(|n| n.0 == g).map(|n| n.1), false)
                     };
                     let cancel = Some(word(db, l, &host.flow, "cancel", "chargen-cancel"));
-                    ChargenWindowsModel { detail: asks, parts: groups.into_iter().enumerate().map(part).collect(), back: cancel, ..empty }
+                    ChargenWindowsModel { title: asks, parts: groups.into_iter().enumerate().map(part).collect(), back: cancel, ..empty }
                 }
             }
         }

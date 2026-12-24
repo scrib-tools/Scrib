@@ -70,8 +70,8 @@ fn the_full_chargen_screen_offers_the_files_other_ways() {
     let ways: Vec<Vec<String>> = tabs(&mut app, screen).model.tabs.iter().map(|t| t.ways.clone()).filter(|w| !w.is_empty()).collect();
     assert_eq!(ways, [["sClassChoiceMenu1", "sClassChoiceMenu3"]]);
     // One more step gets them by its window in the file.
-    let sign = r#"(id: "birthsign", title: Host("sBirthSign"), steps: [(id: "birthsign")], ways: [(title: Host("sName"), way: questionnaire("class_questions"))],"#;
-    let (mut app, screen) = at_class(|t| t.replace(r#"(id: "birthsign", title: Host("sBirthSign"), steps: [(id: "birthsign")],"#, sign));
+    let ways = r#"steps: [(id: "birthsign")], ways: [(title: Host("sName"), way: questionnaire("class_questions"))]"#;
+    let (mut app, screen) = at_class(|t| t.replace(r#"steps: [(id: "birthsign")]"#, ways));
     let s = tabs(&mut app, screen);
     assert_eq!(s.model.tabs[s.tab() + 1].ways, ["Called"]);
 }
