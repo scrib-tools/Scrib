@@ -39,6 +39,7 @@ vectors (`local_swell_earlier`) and waterline grid, and `WorldspaceWater::set_lo
 and its `SHORE` vertex path on our material were retired (2026-12-19, `shore-sim.md` R1); the square's level, foam and
 flow are being rehosted as inputs of one water surface drawn by our clipmap (`water-seams.md`, M1-M4; the CPU layout
 `sf_water::LevelMapLayout` — nested snapped toroidal levels, dirty strips after a move, footprint level — is built, M1).
+Each still mesh body has a material of its own, uploaded and bound every frame: about 0.075 ms a frame each on a dev build (BG-542). A host that looks for its bodies must see parked ones too (`Allow<Disabled>`, BG-543).
 **Debug views** (`water.show`, dev; panel "Show only"): each part of the light alone, the largest part, `normals`, `rings and wakes` (only the reactive slope, weak ones turned up, dark = not simulated).
 
 **Carried foam** (FO-2, `water.foam.field`, on): the host hands the active worldspace's water over (`feed_cover`, `mw_environment_bevy/src/water.rs`); `sf_water_bevy/src/water_map.rs` keeps a map of it (level, depth, current, agitation)
