@@ -633,18 +633,21 @@ reading-take-owned = Steal
 reading-close = Close
 
 rest-title = Rest or wait
-rest-heading = It is { $hour }:00
+rest-heading = It is { $time }
 rest-note-sleep = You can rest here, or only let the time pass.
 rest-note-wait-only = You cannot sleep here. You can only wait.
 rest-refused-ground = You cannot rest while swimming or in the air.
 rest-refused-enemies = You cannot rest with enemies nearby.
 rest-rest = Rest
 rest-wait = Wait
-rest-cancel = Cancel
 rest-ok = OK
 rest-hours = { $hours ->
     [one] { $hours } hour
    *[other] { $hours } hours
+}
+rest-until = { $hours ->
+    [one] { $hours } hour, until { $time }
+   *[other] { $hours } hours, until { $time }
 }
 
 # Character creation's steps (records/chargen.ron).
@@ -1039,22 +1042,20 @@ options-on = On
 options-off = Off
 options-reset-page = Reset page
 options-confirm-reset-page = Reset the settings on this page to their defaults?
-service-item = Item
-service-count = Count
+trade-title = Barter
 service-price = Price
 trade-buying = Buying
 trade-selling = Selling
+trade-nothing-chosen = Nothing chosen yet.
+trade-several = { $name } ({ $n })
 trade-not-traded = not traded
-trade-all-staged = on the bar
-trade-buy-total = Buy
-trade-sell-total = Sell
+trade-all-staged = in the deal
 service-your-gold = Your gold
-trade-merchant-gold = Merchant
-trade-unlimited = plenty
+trade-purse = { $n } gold
+trade-unlimited = Plenty of gold
 trade-you-pay = You pay { $n }
 trade-you-receive = You receive { $n }
 trade-even = Even trade
-trade-gold-after = Gold after: { $n }
 trade-reset = Reset
 trade-accept = Accept
 service-cancel = Cancel

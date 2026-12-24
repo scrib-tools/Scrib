@@ -35,7 +35,7 @@
 //! - [`death_screen`]: the death screen over an app-filled [`DeathScreenModel`]: a backdrop the
 //!   app fades in, then load most recent save, choose a save, main menu; no Back, no timeout.
 //!   Choices go out as [`DeathScreenEvent`]s.
-//! - [`rest_screen`]: the rest and wait window over an app-filled [`RestScreenModel`] (hours, Rest / Wait / Cancel);
+//! - [`rest_screen`]: the rest and wait screen over an app-filled [`RestScreenModel`] (hours, Rest, Wait);
 //!   choices go out as [`RestScreenEvent`]s.
 //! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
 //!   the picks go out as a [`LevelUpScreenEvent`].
@@ -280,6 +280,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(pause_menu::on_pause_menu_part)
             .add_observer(death_screen::on_death_screen_part)
             .add_observer(rest_screen::on_rest_screen_part)
+            .add_observer(rest_screen::on_rest_slider)
             .add_observer(level_up_screen::on_level_up_screen_part)
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
