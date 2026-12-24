@@ -1,16 +1,16 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4558,
-    "T": 1173,
-    "C": 2667,
+    "rows": 4590,
+    "T": 1172,
+    "C": 2700,
     "?": 718
   },
   "crates": {
     "bevyrrowind": {
       "T": 2,
       "?": 1,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/perf/cli.rs GPU_BUSY_PCT",
         "src/perf/cli.rs OTHER_CPU_LIMIT"
@@ -62,7 +62,7 @@
     "mw_assets": {
       "T": 10,
       "?": 9,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/cooked.rs CookedLodSettings.max_distance",
         "src/cooked.rs CookedLodSettings.tint_levels",
@@ -130,7 +130,7 @@
     "mw_boot_bevy": {
       "T": 0,
       "?": 1,
-      "C": 0,
+      "C": 1,
       "tunables": []
     },
     "mw_combat": {
@@ -255,14 +255,13 @@
       ]
     },
     "mw_exterior_bevy": {
-      "T": 7,
+      "T": 6,
       "?": 1,
       "C": 73,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
         "src/gi_volume.rs INTERIOR_AMBIENT_SCALE",
-        "src/level.rs SIZE",
         "src/trails.rs DOWN_M",
         "src/trails.rs ON_TERRAIN_M",
         "src/trails.rs TOE_SHIFT_M"
@@ -364,7 +363,7 @@
     "mw_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 1,
+      "C": 2,
       "tunables": []
     },
     "mw_records": {
@@ -386,7 +385,7 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 12,
-      "C": 37,
+      "C": 38,
       "tunables": []
     },
     "mw_saves_bevy": {
@@ -777,13 +776,13 @@
     "sf_bigworld": {
       "T": 0,
       "?": 0,
-      "C": 21,
+      "C": 22,
       "tunables": []
     },
     "sf_bigworld_bevy": {
       "T": 0,
       "?": 0,
-      "C": 14,
+      "C": 15,
       "tunables": []
     },
     "sf_camera": {
@@ -1023,7 +1022,7 @@
     "sf_diag_bevy": {
       "T": 10,
       "?": 2,
-      "C": 5,
+      "C": 7,
       "tunables": [
         "src/lib.rs DiagSettings.apply_transform",
         "src/lib.rs DiagSettings.exit_on_finish",
@@ -1142,13 +1141,19 @@
     "sf_interaction_bevy": {
       "T": 0,
       "?": 3,
-      "C": 10,
+      "C": 12,
       "tunables": []
     },
     "sf_level": {
       "T": 0,
       "?": 1,
-      "C": 5,
+      "C": 6,
+      "tunables": []
+    },
+    "sf_level_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
       "tunables": []
     },
     "sf_lod": {
@@ -1358,13 +1363,13 @@
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 17,
+      "C": 25,
       "tunables": []
     },
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 12,
+      "C": 13,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1881,7 +1886,7 @@
     "sf_ui": {
       "T": 13,
       "?": 4,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/notify.rs ToastConfig.base",
         "src/notify.rs ToastConfig.fade_in",
@@ -1930,7 +1935,7 @@
     "sf_ui_screens": {
       "T": 6,
       "?": 16,
-      "C": 61,
+      "C": 71,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",

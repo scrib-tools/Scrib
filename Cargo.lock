@@ -9429,12 +9429,27 @@ name = "sf_level_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
  "bevy_ecs",
+ "bevy_image",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_render",
+ "bevy_transform",
+ "glam 0.33.12",
  "log",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
  "sf_interaction_bevy",
  "sf_level",
+ "sf_physics",
+ "sf_physics_bevy",
  "sf_records",
  "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 

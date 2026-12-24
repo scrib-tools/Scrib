@@ -165,6 +165,11 @@ The host (an app or a headless test) owns spawning: one render mesh per
 object, one `Fixed` mesh collider on the static layer per `collide` object
 (the same layer world statics use, so the controller's ground and context
 probes see it unchanged), the sky and lighting, and what spawns do.
+For the objects it can call `sf_level_bevy::place::LevelHost`: it builds them
+under the worldspace's root, with a door's leaf and a prop's dynamic body,
+undrawn where the mesh, material and image assets are missing, and returns
+what each object became; marks only the host knows it adds from that list.
+`place::take_down` removes the fixed bodies when the world is left.
 
 ## Land (RF-6b, 2026-12-16; on terrain C1, 2026-12-19)
 
