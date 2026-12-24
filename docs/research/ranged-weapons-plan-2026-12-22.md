@@ -51,6 +51,8 @@ attacker's position, and it applies hit-stop to both. A projectile contact must 
 
 ## 3. Aim style
 
+> Checked 2026-12-24 against opened pages: Elden Ring's hold-to-aim, two-handed (confirmed) and Skyrim's 65 % loss at the least draw (confirmed, secondary). Not sourced: Elden Ring's first-person view, its R1 and its crossbow, Skyrim's 0.2 s. Result: `docs/reviews/sheet-aiming-2026-12-24.html` and `superfargoth/docs/specs/combat-delivery.md`.
+
 Page fetches of eldenring.wiki.fextralife.com, en.uesp.net and dev.epicgames.com all failed (hosts outside this session's network). What follows is **search-result text only**, not opened pages:
 - Elden Ring (https://eldenring.wiki.fextralife.com/Bows): R1 shoots, holding L1 (right mouse) gives first-person aim; bows only fire two-handed. Crossbows (https://eldenring.wiki.fextralife.com/Crossbows): ready, then fire, two presses a bolt.
 - Skyrim (https://en.uesp.net/wiki/Skyrim:Archery): damage grows with how long the bow is drawn; a minimal draw costs up to 65 %; the first 0.2 s is the minimum draw.
