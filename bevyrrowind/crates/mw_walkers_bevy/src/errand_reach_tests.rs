@@ -36,7 +36,7 @@ use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{app_with, home, nav_ws};
 use super::held_real_tests::{current_humanoid, running, spawn_item, spawn_table};
 use crate::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
-use crate::npc_hold::{GiveProp, ReachRefused, UseAlign, UseHeld};
+use sf_people_bevy::npc_hold::{GiveProp, ReachRefused, UseAlign, UseHeld};
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 const KEY: u128 = 0x3a;
@@ -308,7 +308,7 @@ fn a_given_cup_put_down_later_is_set_on_the_surface_below_it() {
         .world_mut()
         .spawn((
             Mover::new(player_at, 0.0, sf_controller_bevy::MoverParams::default(), WorldPos::ORIGIN),
-            Holder::new(crate::npc_hold::walker_limits()),
+            Holder::new(crate::walkers::walker_limits()),
             CellCoord::default(),
             Transform::from_translation(player_at.to_f64().as_vec3() + Vec3::Y * 1.6),
         ))
@@ -328,7 +328,7 @@ fn a_given_cup_put_down_later_is_set_on_the_surface_below_it() {
         running(&app, walker).as_deref() == Some("cup.carry")
     });
     assert!(carried, "the walker carries the given cup");
-    assert!(app.world().get::<crate::npc_hold::TakenFrom>(walker).is_none(), "a given cup was taken from no rest pose");
+    assert!(app.world().get::<sf_people_bevy::npc_hold::TakenFrom>(walker).is_none(), "a given cup was taken from no rest pose");
     app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.put_down") });
     let mut lows = Vec::new();
     for _ in 0..600 {

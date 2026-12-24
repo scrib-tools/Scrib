@@ -28,9 +28,7 @@ use sf_ai::{PerceptTarget, SightPoint};
 use sf_ai_bevy::{AiObserver, AiPerceptionSystems, AiSightPlugin, AiSightPoints, Perceivable, PerceivablePose};
 use sf_controller::GroundProbe;
 
-/// Eye height over standing height (Drillis and Contini 1966 segment ratios, 0.936 H).
-// tunables: const (anthropometry: a body proportion, not a trade-off; the body sets the height)
-pub const EYE_RATIO: f32 = 0.936;
+pub use sf_people_bevy::EYE_RATIO;
 /// Chest (nipple line) height over standing height (Drillis and Contini 1966, 0.720 H).
 // tunables: const (anthropometry: a body proportion, not a trade-off; the body sets the height)
 pub const CHEST_RATIO: f32 = 0.720;

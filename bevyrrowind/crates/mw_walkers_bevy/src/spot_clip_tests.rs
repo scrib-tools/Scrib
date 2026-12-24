@@ -198,7 +198,7 @@ fn a_landmark_says_where_and_several_have_it() {
         let at = home().offset(brazier).to_f64().as_vec3();
         for (feet, yaw, _) in began {
             let to = (at - feet).with_y(0.0);
-            let turn = crate::lead_in::wrap(to.x.atan2(to.z) - yaw).abs().to_degrees();
+            let turn = sf_people_bevy::lead_in::wrap(to.x.atan2(to.z) - yaw).abs().to_degrees();
             println!("measurement: {:.2} m from it, {turn:.0} degrees off facing it", to.length());
             assert!((0.8..=1.6).contains(&to.length()) && turn < 45.0, "{} m from it, {turn} degrees off facing it", to.length());
         }

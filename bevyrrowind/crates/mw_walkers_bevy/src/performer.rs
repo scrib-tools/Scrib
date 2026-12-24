@@ -26,7 +26,8 @@ use sf_people_bevy::held_host::HeldHost;
 use sf_people_bevy::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, displace, hands_ask};
 use sf_records::RecordId;
 
-use crate::npc_hold::UseAlign;
+use sf_controller_bevy::Mover;
+use sf_people_bevy::npc_hold::{PendingHeldUse, PendingHold, UseAlign};
 use crate::slot_use::WalkerSlotUse;
 
 type HandsBody = (
@@ -114,5 +115,28 @@ impl Plugin for PerformerPlugin {
 pub(crate) fn add(app: &mut App) {
     if !app.is_plugin_added::<PerformerPlugin>() {
         app.add_plugins(PerformerPlugin);
+    }
+}
+
+/// What a walker may be at with an object ([`turn_at_once`]).
+type AtObject = (
+    Option<&'static WalkerSlotUse>,
+    Option<&'static Holder>,
+    (Has<crate::activity::WalkerActivity>, Has<crate::errand::WalkerErrand>),
+    (Has<ActiveUse>, Has<UseAlign>, Has<PendingHold>, Has<PendingHeldUse>),
+);
+
+/// `FixedUpdate`, after the walkers' drives and before the movers step: a walker at an object (an activity, an errand, a seat
+/// or a prop) turns with its mover, never by a turn clip, which takes longer than the mover: its hands or its seat would start
+/// from a body still turned away (the round the owner approved 2026-12-07 has no turn clips).
+#[allow(clippy::type_complexity)] // system parameters
+pub(crate) fn turn_at_once(mut walkers: Query<(&mut Mover, AtObject), Without<sf_controller_bevy::Dormant>>) {
+    use sf_ai::slot_use::SlotPhase;
+    for (mut mover, (slot, holder, (activity, errand), (used, aligned, hold, next))) in &mut walkers {
+        let in_slot = slot.is_some_and(|u| !matches!(u.phase(), SlotPhase::Done | SlotPhase::Seeking { .. }));
+        let at_once = in_slot || holder.is_some_and(|h| h.carrier.held().is_some()) || activity || errand || used || aligned || hold || next;
+        if mover.turns_at_once != at_once {
+            mover.turns_at_once = at_once;
+        }
     }
 }

@@ -24,7 +24,7 @@ use sf_physics_bevy::{CarryInput, Holder};
 use crate::activity::{ActivityOver, Outcome, WalkerActivity};
 use crate::errand::WalkerErrand;
 use sf_people_bevy::held_host::HeldHost;
-use crate::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
+use sf_people_bevy::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
 use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::slot_use::WalkerSlotUse;
 use crate::walkers::{Walker, clear_corridor_goal};

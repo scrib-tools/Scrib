@@ -29,7 +29,7 @@ use sf_world_bevy::ActiveWorldspace;
 use sf_world_bevy::big_space::prelude::CellCoord;
 
 use sf_people_bevy::held_host::{HUMANOID_FAMILY, HeldDrawn, joint_world};
-use crate::npc_hold::HoldProp;
+use sf_people_bevy::npc_hold::HoldProp;
 use crate::walkers::test_harness::spawn_wanderer;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
@@ -218,7 +218,7 @@ pub(crate) fn running(app: &App, walker: Entity) -> Option<String> {
 /// capsule (0.3 m) leaves it, 0.35 m from the table's edge.
 #[test]
 fn an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips() {
-    use crate::npc_hold::UseHeld;
+    use sf_people_bevy::npc_hold::UseHeld;
     use sf_records::RecordId;
     let Some(asset) = baked_humanoid() else { return };
     let ws = WorldspaceId::new("held_seq");
@@ -382,7 +382,7 @@ fn trunk_weight(app: &App, walker: Entity) -> f32 {
 /// overrides.
 #[allow(clippy::too_many_lines)] // one round, measured tick by tick
 fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set: &[(&sf_tunables_bevy::sf_tunables::Def<f32>, f64)]) -> ReachPlace {
-    use crate::npc_hold::{ReachRefused, TakenFrom, UseHeld};
+    use sf_people_bevy::npc_hold::{ReachRefused, TakenFrom, UseHeld};
     use sf_interaction_bevy::{UseClock, UseHands};
     use sf_interaction_bevy::sf_interaction::use_run::limb_angle_deg;
     use sf_records::RecordId;
@@ -655,7 +655,7 @@ enum Decided {
 /// clip held at its `attach` mark on the full-body slot meanwhile (the body drawn mid-animation, bent at the hips).
 fn first_decision(app: &mut App, walker: Entity, animator: Entity, cup: Entity, bend: bool) -> (Decided, f32) {
     use sf_people_bevy::held_host::{rest_arms, use_clip};
-    use crate::npc_hold::{ReachRefused, UseAlign, UseHeld};
+    use sf_people_bevy::npc_hold::{ReachRefused, UseAlign, UseHeld};
     use sf_anim_graph::{MontageClip, RootMotionMode, SlotRequest};
     use sf_interaction_bevy::object_use::RIGHT;
     use sf_interaction_bevy::sf_interaction::use_run::MARK_ATTACH;
@@ -729,7 +729,7 @@ fn the_stand_pose_is_the_same_whether_the_body_is_drawn_bent_or_not_at_all() {
 /// joint times the carry's grip offset). Before the fix the carry stopped at the ask and the cup hung in the air.
 #[test]
 fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
-    use crate::npc_hold::LetGo;
+    use sf_people_bevy::npc_hold::LetGo;
     let Some(asset) = current_humanoid() else { return };
     let (mut app, ws, walker, animator, cup) = table_cup(&asset, "", AnimTier::A0, (-0.3, PASS_B_TOP));
     spawn_table(&mut app, &ws, Vec3::new(1.2, PASS_B_TOP / 2.0, 0.0), Vec3::new(0.35, PASS_B_TOP / 2.0, 0.3));
@@ -776,7 +776,7 @@ fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
         ticks += 1;
         false
     });
-    assert!(started, "the put-down started (refused: {:?})", app.world().get::<crate::npc_hold::ReachRefused>(walker));
+    assert!(started, "the put-down started (refused: {:?})", app.world().get::<sf_people_bevy::npc_hold::ReachRefused>(walker));
     let aligned = start.delta(feet(&app)).as_vec3().with_y(0.0).length();
     println!("measurement: aligned {aligned:.3} m over {ticks} ticks; the cup at most {worst:.4} m off the hand's grip");
     assert!(aligned >= 0.5, "the walker aligned at least 0.5 m before the put-down ({aligned} m)");
@@ -788,7 +788,7 @@ fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
 /// hand that took it (the runtime's carrying side) and that hand joint's distance from its grip target then, m.
 fn pick_up_with(asset: &Arc<AnimAsset>, patches: &str) -> (Vec3, usize, f32) {
     use sf_people_bevy::held_host::UseSpace;
-    use crate::npc_hold::UseHeld;
+    use sf_people_bevy::npc_hold::UseHeld;
     use sf_interaction_bevy::UseHands;
     let (mut app, _, walker, animator, cup) = table_cup(asset, patches, AnimTier::A0, (-0.18, 1.2));
     app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
@@ -798,7 +798,7 @@ fn pick_up_with(asset: &Arc<AnimAsset>, patches: &str) -> (Vec3, usize, f32) {
     for _ in 0..900 {
         app.update();
         let w = app.world();
-        assert!(w.get::<crate::npc_hold::ReachRefused>(walker).is_none(), "the pick-up was refused: {:?}", w.get::<crate::npc_hold::ReachRefused>(walker));
+        assert!(w.get::<sf_people_bevy::npc_hold::ReachRefused>(walker).is_none(), "the pick-up was refused: {:?}", w.get::<sf_people_bevy::npc_hold::ReachRefused>(walker));
         if let Some(PropPlacement::InHand { side, .. }) = w.get::<UseProp>(cup).map(|p| p.placement)
             && running(&app, walker).as_deref() == Some("cup.pick_up")
         {

@@ -1,4 +1,4 @@
-//! `IN9b` chair pull-out on the walker host ([`crate::lead_in`]), headless on the slot-use harness
+//! `IN9b` chair pull-out on the walker host ([`sf_people_bevy::lead_in`]), headless on the slot-use harness
 //! ([`super::slot_use_tests`]: the drive's flat navmesh room, the claim table, two chairs) with physics, the held host
 //! and the base pack's object-use data. Chair A is a listed movable piece (class `chair`, a `Fixed` body); the
 //! body's graph carries the seat loop and synthetic `use.pull_out.chair` / `use.push_in.chair` clips with marks.
@@ -471,7 +471,7 @@ fn the_way_round_the_chair_follows_its_tunables() {
 
 const SLOT_A: SlotRef = SlotRef { placement: PlacementId(1), slot: 0 };
 
-/// The harness with [`crate::lead_in::seat_leads`] over walker bodies (the player's host is the same system over its
+/// The harness with [`sf_people_bevy::lead_in::seat_leads`] over walker bodies (the player's host is the same system over its
 /// avatar feed), and a body that plays `uses` with chair A's pull-out asked of it.
 fn seat_lead_setup(uses: &[&str]) -> (App, BodyId, Entity) {
     seat_lead_setup_with(asset(uses))
@@ -479,7 +479,7 @@ fn seat_lead_setup(uses: &[&str]) -> (App, BodyId, Entity) {
 
 fn seat_lead_setup_with(asset: Arc<AnimAsset>) -> (App, BodyId, Entity) {
     let (mut app, body) = setup();
-    app.add_systems(bevy_app::FixedUpdate, crate::lead_in::seat_leads::<Mover>);
+    app.add_systems(bevy_app::FixedUpdate, sf_people_bevy::lead_in::seat_leads::<Mover>);
     let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
     let anim = app.world_mut().spawn(Animator::new(asset)).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
@@ -507,7 +507,7 @@ fn a_seat_lead_runs_the_pull_out_on_the_host_body_and_is_done_once_the_chair_res
     assert!((moved - pull(&app)).length() < 1e-3, "pulled as the data says ({}): {moved}", pull(&app));
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
     assert!((seat_frame(&app) - start.pos.to_f64().as_vec3() - pull(&app)).length() < 1e-3, "the slot followed");
-    assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none(), "the host's run is over");
+    assert!(app.world().get::<sf_people_bevy::lead_in::SeatLeadRun>(e).is_none(), "the host's run is over");
 }
 
 /// BG-219 (the player's second Sit, an NPC's pull-out after its cup), on the baked humanoid (its hand bones are
@@ -518,7 +518,7 @@ fn a_seat_lead_runs_the_pull_out_on_the_host_body_and_is_done_once_the_chair_res
 fn on_the_baked_clips_a_body_that_hosted_before_runs_its_next_leads_on_their_clip_clock() {
     let Some(asset) = super::held_real_tests::baked_humanoid() else { return };
     let (mut app, body) = setup();
-    app.add_plugins(sf_anim_bevy::SfAnimPlugin).add_systems(bevy_app::FixedUpdate, crate::lead_in::seat_leads::<Mover>);
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin).add_systems(bevy_app::FixedUpdate, sf_people_bevy::lead_in::seat_leads::<Mover>);
     let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(1.0, 0.0, 1.0)), 1, 8);
     let anim = app.world_mut().spawn((Animator::new(asset), sf_anim_bevy::AnimLod::forced(sf_anim_bevy::AnimTier::A0))).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
@@ -590,7 +590,7 @@ fn a_seat_lead_removed_mid_use_stops_the_pull_where_it_is() {
     let off = start.pos.delta_f32(chair_at(&app, body).pos).length();
     assert!(off > 0.05 && off < pull(&app).length() - 1e-3, "stopped part way: {off} m");
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "rested where it stopped");
-    assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none());
+    assert!(app.world().get::<sf_people_bevy::lead_in::SeatLeadRun>(e).is_none());
 }
 
 // --- BG-213: the chain on the last bake's clips (the game's graph and marks, posed by the animation plugin) --------

@@ -1,12 +1,12 @@
 //! A slot entered through an object use first, and left through its undo (`IN9b`, superfargoth
-//! `interaction-carry.md` "Chair pull-out", "As built (IN9b)"): the walker host's part ([`crate::slot_use`]).
+//! `interaction-carry.md` "Chair pull-out", "As built (IN9b)"): the walker host's part (the slot host).
 //!
 //! - **Which use.** The slot's object is a listed movable piece (`sf_interaction_bevy::Furniture`, its prop class
 //!   from the game's binding); the class's use whose `then` is the slot's verb leads in
 //!   (`furniture::lead_in`: `chair.pull_out` → `slot:sit`), its `on_leave` (`chair.push_in`) undoes it after the
 //!   exit. Nothing listed, no such use: the walker enters as before.
 //! - **Start.** On arrival (the claim occupied), the walker runs the use on the piece through the shared held host
-//!   (`sf_people_bevy::held_host`: bones, the use clip on the full-body slot, finger poses): the use space is anchored at
+//!   (`crate::held_host`: bones, the use clip on the full-body slot, finger poses): the use space is anchored at
 //!   the piece's body, the prop frame turned to the seat's facing (front +Z, interaction-object-use.md "Seat
 //!   frame"), its bounds the body's box seen from that frame. The prop is a stand-in entity with a
 //!   `FurnitureProp` (`keep_claims`: the walker's own claim is re-anchored, not ended, when the chair rests), so
@@ -61,7 +61,7 @@ use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
 use sf_records::RecordId;
 use sf_world::{PlacementId, WorldspaceId};
 
-use sf_people_bevy::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
+use crate::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
 
 /// A lead-in (or its undo) under way on a walker's slot use.
 #[derive(Clone, Debug)]
@@ -69,7 +69,7 @@ pub struct Lead {
     placement: PlacementId,
     use_id: RecordId,
     /// The use that undoes it after the exit (`on_leave`), for a lead-in.
-    pub(crate) on_leave: Option<RecordId>,
+    pub on_leave: Option<RecordId>,
     prop: Entity,
     stage: Stage,
     /// The runtime ran it (a refused start never did).
@@ -94,7 +94,7 @@ impl Lead {
     }
 
     /// The entity that stands in for the piece while the use runs.
-    pub(crate) fn prop(&self) -> Entity {
+    pub fn prop(&self) -> Entity {
         self.prop
     }
 
@@ -275,13 +275,13 @@ impl LeadIns<'_, '_> {
     }
 
     /// The physics the pieces are in, for a body's footing beside one ([`crate::footing`]): all of it, and `ws`'s.
-    pub(crate) fn physics(&self, ws: &WorldspaceId) -> (Option<&Physics>, Option<&PhysicsWorld>) {
+    pub fn physics(&self, ws: &WorldspaceId) -> (Option<&Physics>, Option<&PhysicsWorld>) {
         let physics = self.physics.as_deref();
         (physics, physics.and_then(|p| p.world(ws)))
     }
 
     /// The body of the object `placement`.
-    pub(crate) fn piece(&self, ws: &WorldspaceId, placement: PlacementId) -> Option<BodyId> {
+    pub fn piece(&self, ws: &WorldspaceId, placement: PlacementId) -> Option<BodyId> {
         self.streaming.as_deref()?.body(ws, placement)
     }
 
@@ -332,7 +332,7 @@ impl LeadIns<'_, '_> {
 /// sides, `margin` clear of it, then `to`, and whether all of it is clear. The side whose every stretch is `clear` (from a
 /// point to the next), else the shorter one; no points when the straight line misses the box. A moved piece of furniture is not in the navmesh (nor its old place carved back),
 /// so the last metres round it are walked on these points, not on a corridor.
-pub(crate) fn round(
+pub fn round(
     (min, max): (Vec3, Vec3),
     frame: &Frame,
     from: Vec3,
@@ -397,12 +397,12 @@ pub struct SeatLeadAlign {
 }
 
 /// An angle wrapped to [-pi, pi).
-pub(crate) fn wrap(a: f32) -> f32 {
+pub fn wrap(a: f32) -> f32 {
     (a + PI).rem_euclid(TAU) - PI
 }
 
 /// One tick of the move onto `to` facing `yaw` at `mps` and `turn` (rad/s); true once there (exactly).
-pub(crate) fn align(loco: &mut Locomotion, to: Vec3, yaw: f32, mps: f32, turn: f32, dt: f32) -> bool {
+pub fn align(loco: &mut Locomotion, to: Vec3, yaw: f32, mps: f32, turn: f32, dt: f32) -> bool {
     let feet = loco.position.to_f64().as_vec3();
     let off = (to - feet).with_y(0.0);
     let dyaw = wrap(yaw - loco.motion.yaw);

@@ -417,7 +417,7 @@ fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
 /// (`from_spawn`: the first; else a later one, from behind the chair).
 fn the_lab_npc_finds_where_to_stand_for_the_cup(from_spawn: bool) {
     use sf_people_bevy::held_host::RestArms;
-    use mw_walkers_bevy::npc_hold::walk_stand;
+    use sf_people_bevy::npc_hold::walk_stand;
     use sf_controller_bevy::Mover;
     use sf_interaction_bevy::sf_interaction::InteractParams;
     use sf_physics::{BodyDesc, Layer, ShapeRef};

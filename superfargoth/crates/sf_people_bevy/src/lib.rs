@@ -1,13 +1,19 @@
 //! The engine's host of people the AI moves (`docs/briefs/after/people-host.md`): what ties an AI order to a drawn body.
 //! `performer`: who has which part of the body. `held_host`: hands that take, hold and use things, for people and
-//! for a player's body. `stand_in`: a move that has no clip yet. `names`: what a body's animation graph has to offer.
+//! for a player's body. `npc_hold`: a person picks up, puts down, uses and gives a thing, from where its own arm reaches.
+//! `lead_in`: a piece drawn out before a seat is used. `footing`: where a body stands free beside a slot.
+//! `stand_in`: a move that has no clip yet. `names`: what a body's animation graph has to offer.
 //!
 //! A game marks who the AI moves ([`Person`]) and whom a script moves ([`Scripted`]); records, clips and dialogue stay its own.
 
 use bevy_ecs::prelude::*;
+use sf_physics_bevy::sf_physics::HolderLimits;
 
+pub mod footing;
 pub mod held_host;
+pub mod lead_in;
 pub mod names;
+pub mod npc_hold;
 pub mod performer;
 pub mod stand_in;
 
@@ -20,3 +26,11 @@ pub struct Person;
 /// neither wanders nor makes gestures of its own.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Scripted;
+
+/// What a [`Person`]'s hands lift, drag and throw; without it an average holder's. The game sets it from its own stats.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct HandLimits(pub HolderLimits);
+
+/// Eye height over standing height (Drillis and Contini 1966 segment ratios, 0.936 H).
+// tunables: const (anthropometry: a body proportion, not a trade-off; the body sets the height)
+pub const EYE_RATIO: f32 = 0.936;

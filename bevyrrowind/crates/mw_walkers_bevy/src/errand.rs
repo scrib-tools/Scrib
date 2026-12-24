@@ -49,7 +49,8 @@ use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
 use sf_people_bevy::held_host::{RestArms, held_prop};
-use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand, walker_limits};
+use sf_people_bevy::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand};
+use crate::walkers::walker_limits;
 use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::reaction::{Phase, Reaction};
 use crate::slot_use::npc_tags;

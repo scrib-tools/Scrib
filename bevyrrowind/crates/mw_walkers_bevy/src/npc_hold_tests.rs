@@ -23,7 +23,7 @@ use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
 
-use crate::npc_hold::{HoldProp, LetGo};
+use sf_people_bevy::npc_hold::{HoldProp, LetGo};
 use crate::walkers::test_harness::spawn_wanderer;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
@@ -45,7 +45,7 @@ fn setup() -> (App, Entity, Entity, Entity) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(ActiveWorldspace(Some(ws.clone())));
     crate::walkers::add_held(&mut app);
-    app.add_systems(Update, bones.after(crate::npc_hold::link).before(ObjectUseSystems::Step));
+    app.add_systems(Update, bones.after(sf_people_bevy::npc_hold::link).before(ObjectUseSystems::Step));
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
@@ -216,7 +216,7 @@ fn the_chairs_mass_is_its_class_data_and_too_heavy_a_chair_is_refused() {
     app.world_mut().write_message(HoldProp { holder: walker2, prop: pivot2 });
     run(&mut app, 8);
     assert!(!holds(&app, walker2), "30 kg is a drag for the walker: let go");
-    assert_eq!(app.world().get::<crate::npc_hold::HoldRefused>(walker2).map(|r| r.prop), Some(pivot2));
+    assert_eq!(app.world().get::<sf_people_bevy::npc_hold::HoldRefused>(walker2).map(|r| r.prop), Some(pivot2));
     let (_, mass, _) = chair_world(&app, body2);
     assert!((mass.unwrap() - 30.0).abs() < 1e-3, "the override's mass: {mass:?}");
 }
@@ -260,7 +260,7 @@ fn the_stand_target_is_the_grip_of_the_carrying_hand() {
 #[test]
 fn the_reach_and_stand_tunables_change_behaviour_through_the_store() {
     use sf_people_bevy::held_host::{past_reach, reach_of};
-    use crate::npc_hold::{Stand, stand};
+    use sf_people_bevy::npc_hold::{Stand, stand};
     use sf_controller::MoverParams;
     use sf_interaction_bevy::sf_interaction::InteractParams;
     use sf_interaction_bevy::{

@@ -25,7 +25,7 @@
 //! `post`: where somebody who keeps a post belongs, and when it turns back to it.
 //! `mannerism`: the everyday gestures of NPCs that stand about (L1).
 //! `body_lost`: what an actor was at ends when a fight, a death or a knockdown takes its body.
-//! `npc_hold` + `sf_people_bevy::held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
+//! `sf_people_bevy::npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
 
 pub mod activity;
 mod actor_index;
@@ -47,11 +47,8 @@ pub mod flee_rating;
 mod follow;
 pub mod follow_doors;
 pub mod follow_ends;
-mod footing;
 pub mod greeting;
 pub mod hidden;
-pub mod lead_in;
-pub mod npc_hold;
 pub mod head_track;
 pub mod hurt;
 pub mod in_view;

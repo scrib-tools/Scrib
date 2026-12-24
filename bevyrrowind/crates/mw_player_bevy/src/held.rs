@@ -7,7 +7,7 @@
 //!
 //! **Seat lead-ins** (`IN9b` player side, superfargoth `interaction-carry.md` "As built (IN9b)"): the player's sit
 //! waits on the chair's pull-out and its exit on the push back (`sf_interaction_bevy::SeatLead`); the body runs
-//! them through the same host as the walkers (`mw_walkers_bevy::lead_in::seat_leads`, its avatar's animator): no
+//! them through the same host as the walkers (`sf_people_bevy::lead_in::seat_leads`, its avatar's animator): no
 //! clip of the use's family on the avatar's graph warns and sits on the unmoved chair.
 
 use bevy_ecs::prelude::*;
@@ -19,7 +19,7 @@ use sf_controller_bevy::Mover;
 
 use mw_game_core::player::PlayerBody;
 use sf_people_bevy::held_host::{HeldDrawn, HeldHost, HeldHostSystems};
-use mw_walkers_bevy::lead_in::{LeadBody, seat_leads};
+use sf_people_bevy::lead_in::{LeadBody, seat_leads};
 
 use crate::avatar::PlayerFeed;
 

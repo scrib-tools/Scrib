@@ -194,7 +194,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_anim_bevy::PoseOverride`; `grip.rs` takes the use's hand IK (ledge > use > brace). First person, a drag or no
   carry use: the spring. A camera switch `StopUse`s / restarts the use; the grab and `HeldProp` stay. A use ending
   on its own releases the prop (`CarryInput::Release`).
-- **NPC held props (IN9a)**: `mw_walkers_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
+- **NPC held props (IN9a)**: `sf_people_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
   `Holder` with a `TickView` (the carrier's view: the mover's tick position at eye height, along its facing,
   `walker_view`, rewritten each fixed tick; a walker has no `CellCoord` of its own, so without it every grab came
   back `Nothing`, BG-216) and grabs the item's body (`CarryInput::GrabBody`; a grab the carrier refuses warns and
@@ -231,7 +231,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`mw_interaction_bevy/src/report.rs:90`). A chair that leads in (IN9b: a listed movable piece whose class has a
   use with `then: slot:<verb>`) is not offered on the grant: a `SeatLead` goes to the host (`lead_step`), the seat
   is offered once its `done`; after the exit its `on_leave` runs the same way before the release. The player's host
-  is `mw_walkers_bevy::lead_in::seat_leads::<PlayerFeed>` (`mw_player_bevy/src/held.rs`). A use with an `approach`
+  is `sf_people_bevy::lead_in::seat_leads::<PlayerFeed>` (`mw_player_bevy/src/held.rs`). A use with an `approach`
   (IN9b2: stand point + yaw in the seat frame; the chair's is 0.85 m behind the backrest, facing +Z) starts from
   there: the host first aligns the body onto it (`SeatLeadAlign`, straight move at `interact.use.align_mps`, turn at
   `interact.use.align_turn_dps`), then the seat is offered from the spot.
@@ -241,7 +241,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   pose (the exit pose seen from the slot frame), the root eases onto the frame over `blend_s` while the loop clip
   blends in, and eases back out on the exit (`WarpOutput::blend`; the avatar keeps foot IK on meanwhile). A baked clip
   still wins. The same rules serve every pose verb: sit, lean and lie only pick the slot and its clip family.
-  **Where an NPC stands beside a slot** (`mw_walkers_bevy/src/footing.rs`, 2026-12-08; spec "Using a slot" 1 and 4, the
+  **Where an NPC stands beside a slot** (`sf_people_bevy/src/footing.rs`, 2026-12-08; spec "Using a slot" 1 and 4, the
   walkers' `EndPoseFree`): an entrance or exit is used only when the mover's capsule fits there over a floor; else the
   nearest free place to it, no farther from the slot, not behind a wall, with a way on to the next spot. The navmesh alone
   cannot say: it is baked with the chairs at home, and a chair drawn out from its table has its Front entrance in the
@@ -451,7 +451,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `LoosenFurniture` -> `GrabBody`; carried or dragged by the class's `mass_kg`; refused while seated, in use, too heavy or stuck
   (words: `mw_rpg_bevy` `use_outcome.rs` `REASONS`); its slots are off until `FurnitureRested`. A record bound to a prop class
   stays out of the near precombine (`mw_bake/src/far.rs` `movable_furniture`, BG-208).
-  An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
+  An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`sf_people_bevy/src/npc_hold.rs`), the class's
   carry use on its hands; `LetGo { at }` puts it down there.
 
 ### Activities (chains of uses as data)

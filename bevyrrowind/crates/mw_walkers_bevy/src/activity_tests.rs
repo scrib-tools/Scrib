@@ -58,7 +58,7 @@ use super::slot_use_tests::HZ;
 use crate::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
 use crate::directive_drive::DirectiveDrive;
 use sf_people_bevy::held_host::HeldHost;
-use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
+use sf_people_bevy::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
 use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
@@ -940,7 +940,7 @@ fn what_the_player_moves_belongs_where_it_is_put() {
     homes::store(app.world().resource::<WorldOverlay>(), PlacementId(0x77), &pose_of(&app, cup));
     let hand = |app: &mut App, to: Vec3, keeps: bool| {
         let view = WorldTransform { pos: home().offset(to + Vec3::Y), ..WorldTransform::IDENTITY };
-        let e = app.world_mut().spawn((Holder::new(crate::npc_hold::walker_limits()), TickView(Some(view)))).id();
+        let e = app.world_mut().spawn((Holder::new(crate::walkers::walker_limits()), TickView(Some(view)))).id();
         if keeps {
             app.world_mut().entity_mut(e).insert(KeepsHome);
         }

@@ -120,7 +120,7 @@ last (IN9).
 
 ### As built (IN9a NPC held props, 2026-12-03)
 
-- **The same link.** A walker asked `mw_walkers_bevy::npc_hold::HoldProp { holder, prop }` gets a physics `Holder`
+- **The same link.** A walker asked `sf_people_bevy::npc_hold::HoldProp { holder, prop }` gets a physics `Holder`
   on first use (limits from the pack's default Strength: NPC attributes do not reach physics yet) and its carrier
   grabs the item's body directly (new `sf_physics_bevy::CarryInput::GrabBody { holder, body }`, no pick ray). The
   link is the player's (`HeldProp`, class and gates from the data); the carry use starts at once and the shared host
@@ -138,7 +138,7 @@ last (IN9).
 
 ### As built (IN45 Give, 2026-12-03)
 
-- **One link, handed over.** `mw_walkers_bevy::npc_hold::GiveProp { giver, receiver }`: the giver's
+- **One link, handed over.** `sf_people_bevy::npc_hold::GiveProp { giver, receiver }`: the giver's
   `CarryInput::Release` (at rest) then the receiver's `CarryInput::GrabBody` of the same body, the same frame
   (`apply_inputs` reads them in order), so the prop is never loose and never held twice. Any two holders: walkers and
   the player body (its `Holder`); the receiver's link (IN35 player, IN9a walker) starts its own carry use, the giver's
@@ -205,7 +205,7 @@ holder are untouched. A cell that is not Active takes nothing: the piece stays i
   `HELD` layer, and asleep is fixed where it lies (mesh and static layer back), `Rested`; then as IN6a: slots follow
   (`IndexChange::Move`; the claims test their tolerances), overlay `move_to`, one `FurnitureRested`. `leave` fixes a
   loose piece where it stands and writes the overlay.
-- **NPC hold** (`mw_walkers_bevy/src/npc_hold.rs`): `HoldProp`'s prop may be a piece's `FurniturePivot`; the
+- **NPC hold** (`sf_people_bevy/src/npc_hold.rs`): `HoldProp`'s prop may be a piece's `FurniturePivot`; the
   pending hold loosens it once and grabs it (`GrabBody`) when it is loose; a refused loosen refuses the hold. The
   link takes the class from the furniture registry (`held_host::class_prop`); the class's `carry` use (pack:
   `chair.carry`, `stool.carry`) puts it on the hands, kinematic. `LetGo { at }` puts it upright on the spot; it
@@ -227,7 +227,7 @@ holder are untouched. A cell that is not Active takes nothing: the piece stays i
   the use's frame is the seat's facing; when the use ends the moves stop and the piece rests. `keep_claims`: the
   rest re-anchors the claims (`InteractionFrames::reanchor`) instead of ending them (`OwnerMoved`, 0.25 m default):
   the user's own claim on the seat survives its own pull.
-- **Walker host** (`mw_walkers_bevy/src/lead_in.rs`, called from `slot_use.rs`): on arrival (claim occupied) the
+- **Walker host** (`sf_people_bevy/src/lead_in.rs`, called from `slot_use.rs`): on arrival (claim occupied) the
   walker runs the lead-in through the shared held host (use space at the chair's body, prop frame = the seat
   slot's facing, bounds = the body's box seen from that frame, `bounds_in`), stands facing the chair, and starts the
   sit pose once the use ended and the chair rested where the index has it (the slot frame moved with it). After the
@@ -240,7 +240,7 @@ holder are untouched. A cell that is not Active takes nothing: the piece stays i
   user (phase `LeadIn`, report `LeadIn`); the seat is offered (entry side picked on the moved chair) once the host
   wrote `done`. A lead-in that ran leaves its `on_leave` for the exit: `SeatExited` puts the undo in a new
   `SeatLead` (phase `LeadOut`, report `LeadOut`) and the `Release` and `Exited` wait for its `done`. A use dropped
-  while a lead runs removes it. The host is the walkers' (`mw_walkers_bevy::lead_in::seat_leads::<B: LeadBody>`, the
+  while a lead runs removes it. The host is the walkers' (`sf_people_bevy::lead_in::seat_leads::<B: LeadBody>`, the
   same `LeadIns` start/poll/stop): the player registers it over its avatar feed (`mw_player_bevy/src/held.rs`), so
   the same no-clip rule holds (warns naming the family, sits on the unmoved chair; `done: Some(false)`, no undo).
   The player's input is not locked while the pull-out plays (the body can walk off; the seat is then offered from
@@ -254,7 +254,7 @@ holder are untouched. A cell that is not Active takes nothing: the piece stays i
   `chair.pull_out` and `chair.push_in` at `(0, 0, -0.85)`, yaw 0, grips swapped for a user behind the backrest
   (`left` at `back_top` +0.18 x, `right` -0.18 x, palm rotations with them), all Guess (clip session 2026-12-03).
   Clips are authored in place: walkers take no clip root motion.
-- **Walkers** (`mw_walkers_bevy/src/slot_use.rs`, `lead_in.rs` `LeadIns::plan`): the lead-in is planned when the
+- **Walkers** (`mw_walkers_bevy/src/slot_use.rs`, `sf_people_bevy/src/lead_in.rs` `LeadIns::plan`): the lead-in is planned when the
   entrance is picked (no clip of its family: no plan, warned, the walker goes straight to the entrance); with a
   spot on the navmesh the approach corridor goes to the spot, the use runs there facing the spot's yaw, then the
   walker walks to the entrance picked again on the moved chair's frame and sits. After the exit it walks to the same

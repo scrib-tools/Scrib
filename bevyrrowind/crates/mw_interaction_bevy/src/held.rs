@@ -7,7 +7,7 @@
 //!   (`mw_walkers_bevy` `carry_commands` applies them). One thing held: the carrier refuses a second grab.
 //! - **Presentation (owner 2026-12-03, grip lab).** The player carries in front of the character on the physics
 //!   spring, in first and third person, and throws from there: no use runs and nothing rides the player's hand.
-//!   NPCs hold in their hands (`mw_walkers_bevy::npc_hold`, the carry use on the shared host).
+//!   NPCs hold in their hands (`sf_people_bevy::npc_hold`, the carry use on the shared host).
 //! - **Ends.** The carrier lets go (put down, thrown, broke, lost, handed over): the link goes.
 
 use bevy_ecs::prelude::*;

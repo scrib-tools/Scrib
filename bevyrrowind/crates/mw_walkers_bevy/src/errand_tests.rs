@@ -35,7 +35,7 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{SPEED, app_with, home, nav_ws};
 use crate::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
-use crate::npc_hold::{GiveProp, HoldProp};
+use sf_people_bevy::npc_hold::{GiveProp, HoldProp};
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 const KEY: u128 = 0x31;
@@ -75,7 +75,7 @@ fn setup(record: &str, offset: Vec3, reach_m: Option<&str>) -> (App, Entity, Ent
             .init_resource::<Ended>()
             .add_systems(Update, gather);
         crate::walkers::add_held(app);
-        app.add_systems(Update, bones.after(crate::npc_hold::link).before(ObjectUseSystems::Step));
+        app.add_systems(Update, bones.after(sf_people_bevy::npc_hold::link).before(ObjectUseSystems::Step));
     });
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
@@ -220,7 +220,7 @@ fn spawn_body(app: &mut App, offset: Vec3) -> Entity {
     app.world_mut()
         .spawn((
             Mover::new(at, 0.0, sf_controller_bevy::MoverParams::default(), WorldPos::ORIGIN),
-            Holder::new(crate::npc_hold::walker_limits()),
+            Holder::new(crate::walkers::walker_limits()),
             CellCoord::default(),
             Transform::from_translation(at.to_f64().as_vec3() + Vec3::Y * 1.6),
         ))

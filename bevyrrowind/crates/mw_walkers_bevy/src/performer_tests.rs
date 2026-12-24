@@ -25,7 +25,7 @@ use super::drive_tests::{app_with, home, nav_ws};
 use super::greeting_tests::{hello_sheet, hello_table_and_voice};
 use super::slot_use_tests::{HZ, using};
 use crate::greeting::{GreetSystems, Greeting};
-use crate::npc_hold::{HoldProp, UseHeld};
+use sf_people_bevy::npc_hold::{HoldProp, UseHeld};
 use sf_people_bevy::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, displace, hands_ask};
 use crate::performer::{ask_hands, ask_slots};
 use crate::reaction::ReactionSystems;

@@ -18,7 +18,7 @@
 //!   check sits in the `terms` lookup, which sees the slot's reference: the index entry the
 //!   `playable` predicate sees carries no clip family.
 //! - **Walk.** The entrance nearest the feet the body can stand at (on the navmesh and free of colliders; else the free
-//!   place nearest to one: [`crate::footing`]), as a [`NavCorridor`] goal; the last steps to a place off the navmesh, or to a
+//!   place nearest to one: [`sf_people_bevy::footing`]), as a [`NavCorridor`] goal; the last steps to a place off the navmesh, or to a
 //!   piece that is out, on checked points; progress renews the claim's lease; arrival asks `Occupy`. No entrance or
 //!   no path: the use releases and seeks again after `ai.slots.repick_s`.
 //! - **Pose.** Enter: the feet move from the approach point onto the slot frame over the enter
@@ -27,7 +27,7 @@
 //!   pinned there (no walk, no avoidance steering) and [`BodyPart::Slot`] has the pose, so the
 //!   wander stays paused; the NPC keeps its senses (not `Held`: that would make it `Dormant`).
 //!   Exit: the exit clip (none when pre-empted), then the feet move to the exit entrance (the
-//!   entry side first, `pick_exit`) or the free place nearest to it ([`crate::footing`]: never into the table), and the
+//!   entry side first, `pick_exit`) or the free place nearest to it ([`sf_people_bevy::footing`]: never into the table), and the
 //!   claim is released.
 //! - **End.** The directive's `until`, a schedule edge or its removal ends the use; a reaction
 //!   owning the actor or a directive pushed above it pre-empts it (out at once, its lead-in not
@@ -102,8 +102,8 @@ use sf_records::RecordId;
 use sf_world::{Location, PlacementId};
 
 use crate::activity::WalkerActivity;
-use crate::footing::{Footing, ring};
-use crate::lead_in::{Lead, LeadIns, LeadPlan};
+use sf_people_bevy::footing::{Footing, ring};
+use sf_people_bevy::lead_in::{Lead, LeadIns, LeadPlan};
 use sf_people_bevy::performer::{Part as BodyPart, WalkerBody, displace};
 use sf_people_bevy::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -125,7 +125,7 @@ pub struct WalkerSlotUse {
     state: SlotUse<SlotRef>,
     /// What the body reports at the next step.
     event: BodyEvent,
-    /// The entrance it walks to, then entered by, and where the body stands for it ([`crate::footing`]).
+    /// The entrance it walks to, then entered by, and where the body stands for it ([`sf_people_bevy::footing`]).
     entry: Option<Entrance>,
     place: Option<Vec3>,
     /// Where the corridor ends and the checked steps to that place begin ([`Beside::gate`]).
@@ -135,7 +135,7 @@ pub struct WalkerSlotUse {
     pose: Option<Pose>,
     /// This use put its user to sleep (a bed): getting up or the use's removal wakes it.
     asleep: bool,
-    /// `IN9b` ([`crate::lead_in`]): the lead-in (or its undo) under way, whether this entry looked for one, the
+    /// `IN9b` ([`sf_people_bevy::lead_in`]): the lead-in (or its undo) under way, whether this entry looked for one, the
     /// undo to run after the exit, and whether the lead under way is that undo.
     lead: Option<Lead>,
     lead_checked: bool,
@@ -242,7 +242,7 @@ impl Round {
         if out.finished || near {
             self.intent.desired_facing = Some(self.facing);
         }
-        let turned = crate::lead_in::wrap(self.facing - yaw).abs() <= exec.face_tolerance_rad;
+        let turned = sf_people_bevy::lead_in::wrap(self.facing - yaw).abs() <= exec.face_tolerance_rad;
         if (feet - self.at).with_y(0.0).length() >= exec.progress_min_m {
             self.at = feet;
             self.still_s = 0.0;
@@ -680,7 +680,7 @@ impl Shell<'_> {
     }
 }
 
-/// A slot and the body beside it: what finding a way in or out of it reads ([`crate::footing`]).
+/// A slot and the body beside it: what finding a way in or out of it reads ([`sf_people_bevy::footing`]).
 struct Beside<'a, 'w, 's> {
     shell: &'a Shell<'a>,
     leads: &'a LeadIns<'w, 's>,
@@ -719,7 +719,7 @@ impl<'a> Beside<'a, '_, '_> {
         if footing.walks(from, to) { (vec![to], true) } else { (way, false) }
     }
 
-    /// Where the corridor goes for the last steps to `place` (module docs of [`crate::footing`]): the nearest place round
+    /// Where the corridor goes for the last steps to `place` (module docs of [`sf_people_bevy::footing`]): the nearest place round
     /// the slot with a clear way on. `None`: the corridor goes all the way (`place` is on the navmesh, its piece not `out`),
     /// or there is none.
     fn gate(&self, place: Vec3, feet: Vec3, out: bool) -> Option<Vec3> {

@@ -85,7 +85,8 @@ use sf_world_bevy::coords::WorldPosOf;
 use crate::mesh_memo::{MeshMemo, MeshRevision};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::world::DeferredWorld;
-use sf_people_bevy::Person;
+use sf_people_bevy::{HandLimits, Person};
+use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_people_bevy::performer::{HostSystems, Part, WalkerBody};
 use crate::reaction::Reaction;
 use sf_world_bevy::{
@@ -402,7 +403,7 @@ pub struct WanderVocab(pub Arc<WanderVocabulary>);
 /// A wandering character's HTN wander driver (`mw_ai`, `MA3`), a routine: the perception-reaction
 /// layer ([`crate::reaction::Reaction`], `AI8i`: the search, `AI8f2`) pauses it while it owns the actor.
 #[derive(Component)]
-#[require(Reaction, Person)]
+#[require(Reaction, Person, HandLimits(walker_limits()))]
 #[component(on_remove = no_person)]
 pub struct Walker {
     pub driver: WanderDriver,
@@ -434,62 +435,24 @@ impl Walker {
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
 pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 
-/// NPC held props (IN9, `npc_hold.rs`): the shared host, the asks, the link and the walkers' drawn bodies.
+/// NPC held props (IN9): the engine's host ([`sf_people_bevy::npc_hold`]) and what the walkers' other hosts do to it.
 pub fn add_held(app: &mut App) {
-    use sf_interaction_bevy::{ObjectUseData, ObjectUseSystems};
     use sf_physics_bevy::PhysicsSystems;
-    sf_people_bevy::held_host::add(app);
-    // LF-2: stand-ins for moves with no clip (`perform.stand_ins`).
-    sf_people_bevy::stand_in::add(app);
-    app.add_message::<crate::npc_hold::HoldProp>()
-        .add_message::<crate::npc_hold::LetGo>()
-        .add_message::<crate::npc_hold::GiveProp>()
-        .add_message::<crate::npc_hold::UseHeld>()
-        .add_message::<sf_interaction_bevy::InterruptUse>()
-        .add_message::<sf_physics_bevy::CarryInput>()
-        .add_systems(
-            Update,
-            (
-                crate::npc_hold::use_held.run_if(on_message::<crate::npc_hold::UseHeld>),
-                crate::npc_hold::hold,
-                crate::npc_hold::give.run_if(on_message::<crate::npc_hold::GiveProp>.or_else(any_with_component::<crate::npc_hold::PendingGive>)),
-                crate::body_lost::empty_hands.run_if(any_with_component::<crate::body_lost::EmptyHands>),
-            )
-                .chain()
-                .before(PhysicsSystems::Carry),
-        )
-        // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
-        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step).after(sf_action_bevy::ActionSystems::Move))
-        // A held use's stand pose (reach and place): the walker aligns onto it before the use starts.
-        .add_systems(
-            FixedUpdate,
-            crate::npc_hold::align_uses
-                .before(ControllerSystems::Step)
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>)
-                .run_if(any_with_component::<crate::npc_hold::UseAlign>),
-        )
-        .add_systems(
-            FixedUpdate,
-            (crate::npc_hold::follow_through, crate::npc_hold::turn_at_once).after(ControllerSystems::Drive).before(ControllerSystems::Step),
-        )
-        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry).run_if(any_with_component::<sf_people_bevy::held_host::PendingPlace>))
-        .add_systems(
-            Update,
-            crate::npc_hold::link
-                .after(PhysicsSystems::Carry)
-                .after(sf_people_bevy::held_host::ends)
-                .before(ObjectUseSystems::Step)
-                .run_if(resource_exists::<ObjectUseData>),
-        )
-        .add_systems(PostUpdate, sf_people_bevy::held_host::walker_drawn.in_set(sf_people_bevy::held_host::HeldHostSystems::Drawn))
-        // The use's hands into the walker's graph, on the frame drawn now (reach and place).
-        .add_systems(
-            PostUpdate,
-            sf_people_bevy::held_host::walker_hands
-                .in_set(sf_anim_bevy::AnimSystems::Probe)
-                .after(ControllerSystems::Feed)
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
-        );
+    sf_people_bevy::npc_hold::add(app);
+    app.add_systems(
+        Update,
+        crate::body_lost::empty_hands
+            .after(sf_people_bevy::npc_hold::give)
+            .before(PhysicsSystems::Carry)
+            .run_if(any_with_component::<crate::body_lost::EmptyHands>),
+    )
+    .add_systems(FixedUpdate, crate::performer::turn_at_once.after(ControllerSystems::Drive).before(ControllerSystems::Step));
+}
+
+/// The limits of a walker's carrier (the pack's default Strength until NPC attributes reach physics).
+#[must_use]
+pub fn walker_limits() -> HolderLimits {
+    mw_physics::holder_limits(mw_physics::DEFAULT_STRENGTH)
 }
 
 /// NPC errands over a held prop (`AI31`, `errand.rs`): the asks, the `ai.errand.*` tunables and the stages on the
@@ -501,9 +464,9 @@ pub fn add_errands(app: &mut App) {
     // The asks the stages write (registered again by `add_held` and the interaction shell: idempotent).
     app.add_message::<crate::errand::StartErrand>()
         .add_message::<crate::errand::ErrandDone>()
-        .add_message::<crate::npc_hold::HoldProp>()
-        .add_message::<crate::npc_hold::LetGo>()
-        .add_message::<crate::npc_hold::GiveProp>()
+        .add_message::<sf_people_bevy::npc_hold::HoldProp>()
+        .add_message::<sf_people_bevy::npc_hold::LetGo>()
+        .add_message::<sf_people_bevy::npc_hold::GiveProp>()
         .add_message::<sf_interaction_bevy::InterruptUse>()
         .add_systems(
         FixedUpdate,
@@ -547,9 +510,9 @@ fn add_activities(app: &mut App) {
         .init_resource::<crate::activity::ActivityBodiesRead>()
         .init_resource::<crate::activity::LifeProps>()
         .init_resource::<crate::doing::LifePlaces>()
-        .add_message::<crate::npc_hold::HoldProp>()
-        .add_message::<crate::npc_hold::UseHeld>()
-        .add_message::<crate::npc_hold::LetGo>()
+        .add_message::<sf_people_bevy::npc_hold::HoldProp>()
+        .add_message::<sf_people_bevy::npc_hold::UseHeld>()
+        .add_message::<sf_people_bevy::npc_hold::LetGo>()
         .add_message::<sf_interaction_bevy::InterruptUse>()
         .add_message::<crate::activity::ActivityOver>()
         .add_message::<crate::activity::ActivityInPlace>()
