@@ -26,3 +26,6 @@ something with several verbs, open the HUD layout (Messages, Subtitles, Boss hea
 7. Boss health at the top was not drawn: the demo has no enemy bars.
 
 ## State
+2026-12-25, 05:45 (Bangkok). On the merge with `claude/ui`: tests of `sf_ui_bevy` whole; `sf_ui_screens` HUD, HUD layout, idle, sizes; `mw_rpg_bevy` barks, exchanges,
+replies, script voices, notices; `mw_player_bevy` HUD. Clippy of those four crates. Pictures of HUD and message box read. No CI run, not seen in the game.
+Next, if somebody goes on: "Not done" 5, 6, 3.
