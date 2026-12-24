@@ -540,16 +540,16 @@ fn service_list_uses_its_own_words() {
         }
     }
     let view = || ServiceListView::new(ActorKey(7), kind(), LabelRef(RecordId::new("trainer")), 1.0, 10.0);
-    let texts = ListTexts { empty: key("none-left"), bought: key("done") };
+    let texts = ListTexts { empty: key("none-left"), bought: key("done"), ..ListTexts::default() };
     let root = ui.open("inventory", ServiceListScreen::new(view()).with_texts(texts));
     let parts = |ui: &Ui| {
         let p = ui.world().get::<ServiceListParts>(root).unwrap();
-        (p.empty_label(), p.note(), p.close())
+        (p.empty_label(), p.note())
     };
-    let (empty, note, close) = parts(&ui);
+    let (empty, note) = parts(&ui);
     assert_eq!(ui.text_of(empty), "All sold.");
     assert_eq!(ui.world().get::<Node>(empty).unwrap().display, Display::Flex);
-    assert_eq!(ui.focus(), Some(close), "a pad can still leave");
+    assert_eq!(ui.focus(), None, "nothing to press");
     let mut screen = ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap();
     screen.view.apply_event(&ServiceEventKind::EntriesListed { kind: kind(), entries: entries() });
     screen.view.apply_event(&ServiceEventKind::EntryBought { kind: kind(), entry: EntryId(RecordId::new("cheap")), price: 10 });
@@ -557,6 +557,44 @@ fn service_list_uses_its_own_words() {
     assert_eq!(ui.text_of(note), "Cheap Thing done for 10.");
     assert_eq!(ui.world().get::<Node>(empty).unwrap().display, Display::None);
     ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap().texts = ListTexts::default();
+    ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap().view.set_entries(Vec::new());
     ui.frames(1);
     assert_eq!(ui.text_of(empty), general);
+}
+
+/// What is dead text in the list says why at the right, and is not said to leave gold over.
+#[test]
+fn the_detail_says_why_a_row_is_refused() {
+    let mut ui = Ui::new();
+    let root = ui.open("inventory", list_screen());
+    let labels = ServiceLabels::default();
+    let detail = |ui: &Ui| ui.text_of(ui.world().get::<ServiceListParts>(root).unwrap().detail());
+    let first = detail(&ui);
+    assert!(first.contains("cheap") && first.contains(&format!("{}90", labels.gold_left)), "{first}");
+    assert!(!first.contains(&labels.too_expensive), "{first}");
+    ui.tap(GamepadButton::DPadDown);
+    let dear = detail(&ui);
+    assert!(dear.contains(&labels.too_expensive) && !dear.contains(&labels.gold_left), "{dear}");
+    ui.tap(GamepadButton::DPadDown);
+    let trip = detail(&ui);
+    assert!(trip.contains("town") && trip.contains("2 h"), "{trip}");
+}
+
+#[test]
+fn an_empty_list_can_be_left_by_pad_and_key() {
+    for pad in [true, false] {
+        let mut ui = Ui::new();
+        let mut screen = list_screen();
+        screen.view.set_entries(Vec::new());
+        ui.open("inventory", screen);
+        assert_eq!(ui.focus(), None);
+        if pad {
+            ui.tap(GamepadButton::East);
+        } else {
+            ui.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+            ui.frames(2);
+        }
+        assert_eq!(ui.take_intents(), vec![ServiceIntent::Close], "pad: {pad}");
+        assert!(!ui.is_open("inventory"), "pad: {pad}");
+    }
 }

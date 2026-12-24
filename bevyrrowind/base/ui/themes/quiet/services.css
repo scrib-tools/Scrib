@@ -1,2 +1,7 @@
 /* Theme `quiet`: barter, training, repair, spells, travel. Kept by lane `answers`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* The price of what cannot be had is as dead as its name. */
+.sf-service-row.disabled .sf-row-value {
+    color: var(--mw-dead);
+}

@@ -815,6 +815,11 @@ item-magic-constant = Works while worn
 item-magic-charge = { $how }, charge { $charge }
 
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
+service-train-act = Learn
+service-train-note = Training takes { $n } hours.
+service-travel-act = Travel
+service-repair-act = Repair
+service-spells-act = Buy
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.
 service-spells-empty = This person has nothing more to teach you.
@@ -1018,6 +1023,11 @@ service-confirm-buy = Buy { $entry } for { $price }?
 service-bought = { $entry } bought for { $price }.
 service-too-expensive = Too expensive
 service-hours = { $n } h
+service-travel-time = Travel time
+service-level = Level
+service-level-change = { $from } to { $to }
+service-condition = Condition
+service-gold-left = Gold left
 service-empty = Nothing on offer.
 service-close = Close
 
