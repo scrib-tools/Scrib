@@ -151,12 +151,13 @@ impl Runner {
         }
     }
 
-    /// Red for what is no step's fault, even once all steps have passed; a run that is red already keeps its first reason.
+    /// Red for what is no step's fault, even once all steps have passed; a run that is red already keeps its first reason. After the last step it is told with that one.
     pub fn break_off(&mut self, tick: Tick, why: String) {
         if matches!(self.state, State::Failed(_)) {
             return;
         }
-        let verb = self.steps.get(self.at).map(|s| s.verb.clone()).unwrap_or_default();
-        self.state = State::Failed(Failure { step: (self.at + 1).min(self.steps.len()), verb, tick, why });
+        self.at = self.at.min(self.steps.len().saturating_sub(1));
+        let verb = self.verb(self.at).to_owned();
+        self.state = State::Failed(Failure { step: self.at + 1, verb, tick, why });
     }
 }

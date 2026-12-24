@@ -171,6 +171,8 @@ impl Play<'_> {
             app.world_mut().resource_mut::<Playtest>().waits = loads;
             app.update();
             if host.panics() > panics {
+                // Now, while its step is still on.
+                app.world_mut().resource_mut::<Playtest>().broke(ELSEWHERE);
                 break;
             }
             if loads {

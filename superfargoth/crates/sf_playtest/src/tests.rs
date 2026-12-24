@@ -371,6 +371,31 @@ fn it_steps_back_from_what_lies_lower_than_it_can_look() {
     panic!("it never takes it; it stands at {at}");
 }
 
+/// With a wall close behind there is no room for the whole step back: it looks from where it got to.
+#[test]
+fn a_wall_behind_ends_the_step_back() {
+    const LOWEST: f32 = -1.22;
+    let mut at = DVec3::new(0.0, 0.0, 4.75);
+    let mut verb = Use::new(UseArgs { what: Place::Thing("keg".to_owned()), says: vec!["Take".to_owned()] }, skill("", ""), &str::to_owned).expect("its words");
+    let mut sight = Sight::default();
+    sight.me.alive = true;
+    let (mut backed, mut looks_up_and_down) = (0, 0);
+    for _ in 0..600 {
+        sight.me.at = at;
+        let mut hands = Hands::default();
+        verb.tick(&sight, &Wall(at), &mut hands);
+        if hands.stick.y < 0.0 {
+            backed += 1;
+        } else if backed > 0 && sight.me.view.pitch < -1.0 {
+            looks_up_and_down += 1;
+        }
+        sight.me.view = hands.view.expect("it looks");
+        sight.me.view.pitch = sight.me.view.pitch.max(LOWEST);
+        at.z = (at.z + f64::from(hands.stick.y) * 0.05).max(4.5);
+    }
+    assert!((1..60).contains(&backed) && looks_up_and_down > 20, "{backed} ticks back, {looks_up_and_down} ticks looking");
+}
+
 const CORNER: DVec3 = DVec3::new(6.0, 0.0, 0.0);
 const DOOR: DVec3 = DVec3::new(6.0, 0.0, 6.0);
 
