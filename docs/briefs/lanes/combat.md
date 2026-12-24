@@ -1,3 +1,15 @@
+# FIRST, since 2026-12-24 afternoon: melee that lands and shows, in first AND third person (owner: "ok go")
+These three rows come before everything below, the optimization pass included. The 12:00 limit of `COMMON.md` does not hold for them; READY by 20:00 today, row by row, in this order. First merge `main`. The aiming sheet (row 2 below) and arrows that stick (row 4 below) wait until after version 1.
+Rule: one fight underneath, two ways of showing it; a row is done only when a headless test covers both views. Look first at how shipped games do it (sources opened in this run: Elden Ring for third person; Dark Messiah, Chivalry 2, Avowed for first person). New behaviour sits behind a live switch, off in the game, on in the scene. Nothing here was run: check each cause in the code first.
+
+A. **The scene that exists, `level-sparring`; no new scene.** Add a standing target clearly lower (0.75 m) and one clearly higher than the player, reachable on foot. On its panel: switches for `combat.lean.enabled` and the early click (`sf.combat_assist_early_buffer`), a slider for `combat.soft_aim.cone_deg` (30 to 45), and the switches of B and C. A test: from the start both targets can be reached and struck.
+B. **Blows that land** (BG-456, BG-434). Third person: the lean (`sf_combat/src/lean.rs`) toward a lower or higher target. It hit every time headless and only 5 of 8 in the game: find out why. First person: the blow follows the view's pitch, up and down (the canonical aim offset, through the graph's `AimPitch`); no use of the view pitch was found in melee. The pitch travels in the command, so that co-op agrees; no enemy behaves differently by view.
+C. **Light hits that show** (BG-195). While poise holds, a light hit plays a short flinch of the upper body on whoever is struck, player and enemy, from the Hit clips that exist; it interrupts no swing and moves no feet. First person: arms and view react, the aim is never pulled away. Check BG-415 (hit-feel numbers may never reach the game) on the way.
+
+In the pull request: how to try each row in both views, what is tested, what nobody has seen. Not now: running and rolling attacks, movesets per weapon, new clips.
+
+---
+
 # Order for the cloud lane `claude/lane-combat`
 
 **First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `sf_ai_bevy` (30 systems in the fixed step), `sf_combat_bevy`, `sf_crime_bevy` (23), `mw_crime_bevy` (28). Nobody fights, steals or watches: nearly nothing runs. Aiming waits; finish its sheet if it is nearly done.
