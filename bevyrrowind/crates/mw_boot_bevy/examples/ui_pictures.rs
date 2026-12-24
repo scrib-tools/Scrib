@@ -33,6 +33,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, T
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::text::{FontSource, TextLayoutInfo};
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui::ComputedStackIndex;
 use bevy::ui_widgets::Button;
 use bevy::window::{ExitCondition, PrimaryWindow};
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
@@ -44,6 +45,7 @@ use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin, Value};
 use sf_ui_bevy::{RichImages, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{clip_faults, places, shown_texts};
+use sf_ui_screens::demo::sizes::amounts::AMOUNTS;
 use sf_ui_screens::demo::sizes::{self, MENUS, SMALL, SizeCase, VIEWS, WINDOWS};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 use sf_vfs::{DirSource, MemSource, Vfs};
@@ -88,10 +90,18 @@ const STATES: &[State] = &[
     State { long: true, ..state("long", Does::Nothing) },
 ];
 
+/// The states an amount is worth a picture in: what the mouse and the keys do is seen on the screen's own row.
+const AMOUNT_STATES: [&str; 3] = ["rest", "1280x720", "text-150"];
+
+fn states(case: &SizeCase) -> impl Iterator<Item = &'static State> {
+    let amount = AMOUNTS.iter().any(|a| a.name == case.name);
+    STATES.iter().filter(move |s| !amount || AMOUNT_STATES.contains(&s.name))
+}
+
 static RECORDS: LazyLock<RecordDb> = LazyLock::new(mw_mods::base_record_db);
 
 fn cases() -> impl Iterator<Item = &'static SizeCase> {
-    [WINDOWS, VIEWS, MENUS, SMALL].into_iter().flatten()
+    [WINDOWS, VIEWS, MENUS, SMALL, AMOUNTS].into_iter().flatten()
 }
 
 // ---------------------------------------------------------------- stand-ins for the original's art
@@ -357,10 +367,10 @@ impl Stage {
         }
     }
 
-    /// Texts whose letters lie over another's.
+    /// Texts whose letters lie over another's, with nothing solid between them: a tooltip on its own ground is meant to cover.
     fn texts_over_texts(&mut self) -> Vec<String> {
         let world = self.app.world_mut();
-        let boxes: Vec<(Rect, String)> = shown_texts(world)
+        let boxes: Vec<(Entity, Rect, String)> = shown_texts(world)
             .into_iter()
             .filter_map(|e| {
                 let (at, node, layout) = (world.get::<UiGlobalTransform>(e)?, world.get::<ComputedNode>(e)?, world.get::<TextLayoutInfo>(e)?);
@@ -373,20 +383,31 @@ impl Stage {
                     }
                 }
                 let words = &world.get::<Text>(e)?.0;
-                (!words.trim().is_empty()).then(|| (rect, words.chars().take(40).collect()))
+                (!words.trim().is_empty()).then(|| (e, rect, words.chars().take(40).collect()))
             })
             .collect();
         let mut over = Vec::new();
-        for (i, (a, first)) in boxes.iter().enumerate() {
-            for (b, second) in &boxes[i + 1..] {
+        for (i, (one, a, first)) in boxes.iter().enumerate() {
+            for (other, b, second) in &boxes[i + 1..] {
                 let shared = a.intersect(*b);
-                if shared.width() > 4.0 && shared.height() > 6.0 {
+                if shared.width() > 4.0 && shared.height() > 6.0 && !is_covered(world, *one, *other, shared) {
                     over.push(format!("{first:?} and {second:?} by {:.0}x{:.0}", shared.width(), shared.height()));
                 }
             }
         }
         over
     }
+}
+
+/// Whether the upper of two texts stands on a solid ground of its own that hides the lower one in `shared`.
+fn is_covered(world: &World, one: Entity, other: Entity, shared: Rect) -> bool {
+    let depth = |e| world.get::<ComputedStackIndex>(e).map_or(0, |i| i.0);
+    let (lower, upper) = if depth(one) < depth(other) { (one, other) } else { (other, one) };
+    std::iter::successors(Some(upper), |e| world.get::<ChildOf>(*e).map(ChildOf::parent)).take_while(|e| depth(*e) > depth(lower)).any(|e| {
+        let (Some(ground), Some(at), Some(node)) = (world.get::<BackgroundColor>(e), world.get::<UiGlobalTransform>(e), world.get::<ComputedNode>(e)) else { return false };
+        let rect = Rect::from_center_size(at.translation, node.size());
+        ground.0.alpha() >= 0.85 && rect.contains(shared.min) && rect.contains(shared.max)
+    })
 }
 
 /// What changed its place or size between two lists of [`places`], as the first of its lines.
@@ -408,7 +429,7 @@ fn pictures(folder: &Path, theme: &str, case: &SizeCase, only: Option<&str>) {
     std::fs::create_dir_all(&folder).expect("the folder is made");
     let mut findings = String::new();
     let mut stages: BTreeMap<bool, Stage> = BTreeMap::new();
-    for state in STATES.iter().filter(|s| only.is_none_or(|o| o == s.name)) {
+    for state in states(case).filter(|s| only.is_none_or(|o| o == s.name)) {
         let opened = |screen| {
             let mut stage = Stage::new(theme, screen);
             (case.open)(stage.app.world_mut(), state.long);

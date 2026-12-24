@@ -34,6 +34,8 @@ use crate::{
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
+pub mod amounts;
+
 /// A name of 60 letters and spaces.
 pub const LONG_NAME: &str = "The weathered lantern of the seventh keeper at Harrow Bridge";
 /// One word of 30 letters, which cannot wrap at a space.

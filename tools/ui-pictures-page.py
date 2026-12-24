@@ -57,7 +57,7 @@ def page(quality):
         src = shots.get(f"{side}/{screen}/{state}")
         name = WORDS.get(state, state)
         if not src:
-            return f"<figure><p>no picture</p><figcaption>{name}</figcaption></figure>"
+            return f"<figure><p>{'new in the pictures' if side == 'before' else 'no picture'}</p><figcaption>{name}</figcaption></figure>"
         return f'<figure><img loading="lazy" alt="{screen}, {name}" data-key="{side}/{screen}/{state}" src="{src}"><figcaption>{name}</figcaption></figure>'
 
     rows, total = [], 0
