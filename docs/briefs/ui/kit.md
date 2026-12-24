@@ -27,6 +27,7 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
+In `claude/ui` as 60d4a2588 (2026-12-25, with save and load, death and the pictures of the other lanes merged in).
 Green in the cloud, by name: `sf_ui`, `sf_ui_bevy`, `sf_ui_screens` whole; `mw_boot_bevy` `ui_theme`; the settings test of the line of keys in `mw_rpg_bevy`; the perf panel's
 scale in `mw_devtools_bevy`. Clippy: `sf_ui_bevy`, `sf_ui_screens`, `mw_boot_bevy`, `mw_devtools_bevy`. Not run: CI, the game, `cargo hakari` (`mw_devtools_bevy` has `sf_ui_bevy` as a normal
 dependency now). The clip tests' lists of the main menu count for the old look only; in the quiet one it fits everywhere. **Nobody has seen any of it in the game.**
