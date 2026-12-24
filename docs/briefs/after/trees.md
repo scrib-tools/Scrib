@@ -24,6 +24,7 @@ How shipped games do it: not read (blocked in the cloud).
 **Row 2, second half, built: the shade of a crown on itself.** `bigworld.impostor.crown_shade`, live, off in the game, on in `level-forest`; panel, "Tree pictures": "Crowns shade themselves in the
 pictures". Card / mesh in a sun with shadows: 0.84 to 1.21, without it 1.12 to 2.45 (same GPU test, which now checks it). Spec "Shade of a crown on itself". Try it: `glade`, hour 7 or 18, towards the
 sun: are the far trees as dark as the near ones? Nobody has seen it; no ms and no capture time measured. Open: far cards still cast nothing on each other or the ground.
+Checked: clippy and the tests of `sf_lod`, `sf_lod_bevy`, `sf_bigworld_bevy`; `forest_lab` in `mw_exterior_bevy`. Merges clean with main 01880ee3e.
 
 **Row 4, next:** near trees have no wind. Read in the code: the shared wind is `sf_wind_bevy` (`WindBuffer`, `wind_sample`, `wind_sample_prev`); the cloth lane adds shelter on `claude/lane-gaps`. Spec:
 `weather/wind.md`, "Consumers" and "Bake-time wind data". The near trees are plain `StandardMaterial`s (`near.rs` `Part`), so wind needs a material of their own (an `ExtendedMaterial` with vertex stages for main,
