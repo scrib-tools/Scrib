@@ -289,7 +289,9 @@ fn boxes(mods: &Path) -> ModRepository {
 fn what_was_not_saved_goes_over_to_the_list_of_another_place() {
     let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     for (dir, names) in [(&dir, ["a", "b", "c", "gone"]), (&other, ["a", "b", "c", "more"])] {
-        names.iter().for_each(|name| put(dir.path(), name, "", &[]));
+        for name in names {
+            put(dir.path(), name, "", &[]);
+        }
     }
     let (here, there) = (scan(dir.path()), scan(other.path()));
     // "c" is new, "gone" is on.

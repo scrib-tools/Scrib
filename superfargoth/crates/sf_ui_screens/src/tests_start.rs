@@ -249,8 +249,7 @@ fn a_folder_has_its_row_over_the_parts_and_another_one_is_asked_for_there() {
     press(&mut ui, KeyCode::ArrowDown);
     focused(&ui, root, &folder);
     enter(&mut ui);
-    let asked_for = StartIntent::ChangeFolder("quay".into());
-    assert_eq!(asked(&mut ui), [asked_for.clone()]);
+    assert_eq!(asked(&mut ui), [StartIntent::ChangeFolder("quay".into())]);
     change(&mut ui, root, |m| m.folders[0].lacks = vec!["the lamp".into(), "rope.dat".into()]);
     assert_eq!(row(&mut ui, root, "quay"), ["The quay", "Another folder", "/games/quay", "Not in this folder: the lamp, rope.dat"]);
 

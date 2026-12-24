@@ -138,18 +138,15 @@ impl StartModRun {
         let Some(read) = self.reading.take_if(|r| r.is_finished()) else { return false };
         match read.join().unwrap_or_else(|_| Err("?".into())) {
             Ok((repo, profile)) => {
-                let list = match self.shown.take() {
-                    Some(Shown { mut list, .. }) => {
-                        list.refresh(&repo);
-                        list
+                let list = if let Some(Shown { mut list, .. }) = self.shown.take() {
+                    list.refresh(&repo);
+                    list
+                } else {
+                    let mut list = ModList::new(&repo, &profile, self.host.fixed.iter().cloned());
+                    if let Some(unsaved) = self.unsaved.take() {
+                        list.carry_over(&unsaved, &repo);
                     }
-                    None => {
-                        let mut list = ModList::new(&repo, &profile, self.host.fixed.iter().cloned());
-                        if let Some(unsaved) = self.unsaved.take() {
-                            list.carry_over(&unsaved, &repo);
-                        }
-                        list
-                    }
+                    list
                 };
                 (self.shown, self.unread) = (Some(Shown { repo, profile, list }), None);
             }
