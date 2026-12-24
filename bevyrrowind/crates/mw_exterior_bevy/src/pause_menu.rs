@@ -182,7 +182,7 @@ fn open_pause_menu(
     console: Option<Res<ConsoleOpen>>,
     (level_up, front_end): (Option<Res<mw_rpg_bevy::level_up::LevelUpState>>, Option<Res<crate::main_menu::FrontEnd>>),
     loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
-    (fights, dead): (mw_rpg_bevy::fight_gate::FightGate, Query<(), (With<mw_player_bevy::PlayerBody>, With<mw_player_bevy::unstuck::Dead>)>),
+    (fights, bodies): (mw_rpg_bevy::fight_gate::FightGate, Query<(Has<mw_player_bevy::unstuck::Dead>, Option<&sf_action_bevy::ActionCharacter>), With<mw_player_bevy::PlayerBody>>),
 ) {
     let pressed = actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD);
     if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() || !loading.is_empty() {
@@ -192,7 +192,7 @@ fn open_pause_menu(
     if console.is_some_and(|c| c.0 || c.is_changed()) {
         return;
     }
-    let may_free = dead.is_empty() && !fights.fighting();
+    let may_free = !fights.fighting() && !bodies.iter().any(|(dead, character)| dead || character.is_some_and(mw_player_bevy::unstuck::held));
     commands.spawn((UiScreenRoot(PAUSE.into()), PauseMenuScreen::new(model(front_end.is_some(), level_up.is_some_and(|l| l.menu_entry), may_free))));
     if let Err(e) = stack.0.push(&registry.0, PAUSE) {
         warn!("pause menu: {e:?}");
@@ -929,7 +929,7 @@ pub(crate) mod tests {
     }
 
     /// BG-421: by keys alone from Esc to "I am stuck", which asks first; Yes closes the menu and asks for the body to be freed, once.
-    /// With the player dead the entry is grey.
+    /// With the player dead or seated the entry is grey.
     #[test]
     fn a_stuck_player_reaches_the_way_out_and_a_dead_one_does_not() {
         use mw_player_bevy::unstuck::FreePlayer;
@@ -947,7 +947,21 @@ pub(crate) mod tests {
         assert!(!open(&app, PAUSE) && !paused(&app));
         assert_eq!(asked(&mut app), 1);
 
-        app.world_mut().spawn((mw_player_bevy::PlayerBody, sf_death_bevy::Dead));
+        let body = app.world_mut().spawn((mw_player_bevy::PlayerBody, sf_death_bevy::Dead)).id();
+        tap(&mut app, KeyCode::Escape);
+        assert!(!menu(&mut app).model.is_enabled(PauseChoice::Stuck));
+        tap(&mut app, KeyCode::Escape);
+
+        // Alive: open again; seated: one stands up first.
+        use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
+        let mut who = sf_action_bevy::ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+        app.world_mut().entity_mut(body).remove::<sf_death_bevy::Dead>().insert(who.clone());
+        tap(&mut app, KeyCode::Escape);
+        assert!(menu(&mut app).model.is_enabled(PauseChoice::Stuck));
+        tap(&mut app, KeyCode::Escape);
+        let (target, pose) = (TargetId(1), default());
+        who.state.seat = Some(SeatState { target, slot: 0, back: pose, yaw: 0.0, entered: true, stand: pose, blend_s: 0.0 });
+        app.world_mut().entity_mut(body).insert(who);
         tap(&mut app, KeyCode::Escape);
         assert!(!menu(&mut app).model.is_enabled(PauseChoice::Stuck));
     }

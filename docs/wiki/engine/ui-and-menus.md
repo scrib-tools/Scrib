@@ -147,11 +147,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   a source whose words can change must raise that number (`Rpg` does where `dialogue/words.rs` and `services::sync_clock` replace its words and calendar).
 - **The journal in the hands** (`journal.hand.enabled`, live, off; `mw_rpg_bevy/src/dialogue/journal_open.rs` `toggle`): J and the pause menu's Journal put
   `JournalUi::book` on the page record `journal` (`object_use.ron`, use `book.hold_open`), screen `journal_page`: time runs on. Free camera, no body, or hands that can't
-  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest asked for then is dismissed (`mw_crime_bevy/src/arrest.rs` `arrest_talks`). Nobody has seen it yet (2026-12-24).
-- **I am stuck** (`PauseChoice::Stuck`, asks first; grey while dead or fought): message `FreePlayer`, `mw_player_bevy/src/unstuck.rs`.
+  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest puts what is in the hands away and talks (`talk_requests.rs` `talk_on_request`; under the window it is dismissed). Nobody has seen it yet (2026-12-24).
+- **I am stuck** (`PauseChoice::Stuck`, asks first; grey while dead, fought, seated or climbing): message `FreePlayer`, `mw_player_bevy/src/unstuck.rs`.
   The place comes from `sf_nav_bevy/src/free_place.rs` (`nearest_free_place`: rings around the body, the navmesh's nearest point, room for
   the capsule, `sf_controller/src/standing.rs` `open_way` back to the body: no wall between, no gap in the ground). Without a mesh the ground
-  alone decides. None: `last_ground` if elsewhere, else the arrival spot, else a message. Tunables `nav.free_place.*`.
+  alone decides. None: `last_ground` if elsewhere, else the arrival spot, else (came in right here) the nearest place through anything (`Way::Any`), else a message.
+  Asked again within `again_s` near where it was put (a pit): the arrival spot first. The fall one was in is forgotten (`put_back`, the fall guards' too). Tunables `nav.free_place.*`.
 - **A book or note of the world in the hands** (`reading.hand.enabled`, live, off; `mw_rpg_bevy/src/reading.rs` `open_text`): `RichReader::filling`
   (`sf_ui_bevy/src/reader.rs`: as large as its node, own part names `sf-reader-leaf`, `-foot`) on the page record `book` or `note`, screen `reading_page`: time
   runs on. The copy is not drawn meanwhile (`Lifted`, given back when the screen goes). From the bag or without free hands: the window. Nobody has seen it yet (2026-12-24).
