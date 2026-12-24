@@ -74,8 +74,19 @@ frames from pictures, no small video behind a menu.
 
 ## Motion and sound
 
-Nothing moves on hover or focus. A screen's own motion takes at most 0.2 s, and none runs with "Reduce motion". Still to be built by `menu`, so no screen builds its
-own: the shared way in and out, and the sounds for moving, choosing, going back and a refusal.
+Nothing moves on hover or focus. **No screen has sounds or a way in of its own**: `sf_ui_screens/src/feel.rs` tells what happened, and a
+`ui.feel` row says what it plays.
+
+| Row | When |
+|---|---|
+| `screen.open` | a screen on `kit::full_screen` came: its body glides up `ui.screen.open_px` in `ui.screen.open_s` (0.2 s at most); ground and title stand still |
+| `screen.move` | the focus went to another part |
+| `screen.choose` | something was pressed; what follows from it (the focus moves, the screen closes) is not told again |
+| `screen.back` | the screen closed by a key |
+| `screen.refuse` | something that is off was pressed |
+
+`screen.open.<screen id>` changes one screen. With "Reduce motion" nothing moves. A screen goes at once: the next key must never wait for it.
+A screen without the kit's grid puts `ScreenBody` on its root. The bag keeps its rows (`inventory.*`).
 
 ## Files
 

@@ -18,6 +18,7 @@ use bevy_text::{ComputedTextBlock, Justify, TextColor, TextFont, TextLayout};
 use bevy_time::Time;
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, UiSystems};
+use sf_ui_bevy::HUD_EDGE_PERCENT;
 use sf_rpg_ui::tracked_line::{FADE_S, FLASH_S, LINES, LineLook, TRACKED_LINE, TrackedLine};
 
 use crate::ScreenSystems;
@@ -61,11 +62,12 @@ impl Default for QuestLineSettings {
     }
 }
 
-/// Where the line stands before a theme or a layout moves it, in logical pixels.
+/// Where the line stands before a theme or a layout moves it: `right` in percent of the screen's width, the rest in logical
+/// pixels.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct QuestLineStyle {
     pub right: f32,
-    /// Below two quiet marks (`HudMarks`: a ready level, the readied spell).
+    /// Under the HUD's upper edge: below two quiet marks (`HudMarks`: a ready level, the readied spell).
     pub top: f32,
     pub width: f32,
     pub gap: f32,
@@ -74,8 +76,8 @@ pub struct QuestLineStyle {
 impl Default for QuestLineStyle {
     fn default() -> Self {
         Self {
-            right: 16.0,
-            top: 80.0,
+            right: HUD_EDGE_PERCENT,
+            top: 64.0,
             width: 320.0, // tunables: const (UI layout width, px)
             gap: 2.0,
         }
@@ -154,8 +156,9 @@ fn spawn(
     for root in &roots {
         let node = Node {
             position_type: PositionType::Absolute,
-            right: Val::Px(style.right),
-            top: Val::Px(style.top),
+            right: Val::Percent(style.right),
+            top: Val::Percent(HUD_EDGE_PERCENT),
+            margin: UiRect::top(Val::Px(style.top)),
             width: text_px(style.width),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(style.gap),
