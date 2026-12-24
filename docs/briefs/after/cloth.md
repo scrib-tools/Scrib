@@ -17,7 +17,8 @@ cloth"; walk up to the flag and away.
 game measured. Not run: `cargo deny`, clippy with the `dev` feature, a real install.
 
 **Slice 7b, in the world** (`sf_cloth_world_bevy`): with `cloth.enabled` on, streamed models that a rule in `bevyrrowind/base/records/cloth/parts.ron` names hang real cloth in place of their
-cloth parts. Headless tests with made-up models only. The words in the rules are guesses. No test: sleeping worldspaces, an origin shift. Next: the owner's look.
+cloth parts. Headless tests with made-up models only. The words in the rules are guesses. No test: sleeping worldspaces, an origin shift. Clippy also clean on `mw_exterior_bevy`, `mw_devtools_bevy`,
+`sf_scene_bevy`, `sf_lod_bevy`, `sf_interaction_bevy`. Merges clean with main 01880ee3e. **The row is built; next is the owner's look.** The lane goes on with `claude/after-lamps`.
 
 **Known**
 - Near and far differ in how far the end sways (table in the spec); `cloth.sim.flutter` is on the panel.
