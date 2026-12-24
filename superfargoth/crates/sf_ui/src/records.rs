@@ -219,6 +219,9 @@ pub struct ThemeDef {
     pub name: String,
     /// VFS path of the theme stylesheet (`ui/themes/<id>/theme.css`).
     pub stylesheet: String,
+    /// More sheets of this theme, after [`Self::stylesheet`] and in this order: a theme may keep one file per screen.
+    #[serde(default)]
+    pub sheets: Vec<String>,
     /// The theme this one changes: its sheets apply first, then this one's, so a rule here replaces a rule there of the same
     /// weight. An unknown one is left out, a circle ends where it closes ([`crate::UiConflict::ThemeBase`]).
     #[serde(default)]

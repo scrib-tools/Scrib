@@ -334,7 +334,7 @@ fn the_classic_entries_are_there_at_once() {
     std::fs::write(&saves[1], b"not a save").expect("damage the save");
     let slow = Arc::new(Slow::default());
     slow.let_go();
-    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    let mut app = start_over(&slow, &root, 10.0, |app| set(app, "ui.main_menu.look", Value::Str("classic".into())));
     assert_eq!(menu(&mut app).model.ids(), ALL);
     assert!(slow.read.lock().unwrap().is_empty(), "names only");
 
