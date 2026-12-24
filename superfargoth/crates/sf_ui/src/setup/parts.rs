@@ -163,8 +163,9 @@ impl SetupRun {
         }
         let kept = self.choices.parts.entry(step.to_owned()).or_default().entry(part.to_owned()).or_default();
         (kept.left, kept.again, kept.made_from) = (true, false, None);
-        // A failure or a stop that is about nothing but what is left now: the player goes on without it, as in `start_without`.
-        let open = !self.plan.again && self.checks.get(step) == Some(&Ok(SetupCheck::Changed { usable: true }));
+        // A failure or a stop that is about nothing but what is left now: the player goes on without it, as in `start_without`. Not where the
+        // work broke off before its end: the parts that were made are not listed for the game then, and a short run has to do that.
+        let open = !self.plan.again && self.ended.contains(step) && self.checks.get(step) == Some(&Ok(SetupCheck::Changed { usable: true }));
         if open && !self.at_work_on(step) && self.rest_made(step, true) && let Some(content) = self.made_from(step) {
             self.choices.begun.remove(step);
             self.choices.accepted.insert(step.to_owned(), content);

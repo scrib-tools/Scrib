@@ -518,7 +518,10 @@ impl TraceLog {
         };
         if !bytes.starts_with(LOG_MAGIC) {
             bytes = LOG_MAGIC.to_vec();
-            write_atomic(&path, &bytes)?;
+            if let Err(e) = write_atomic(&path, &bytes) {
+                // Another bake began the log meanwhile and holds it open: go on with that one.
+                bytes = fs::read(&path).ok().filter(|there| there.starts_with(LOG_MAGIC)).ok_or(e)?;
+            }
         }
         let (mut index, mut records, valid) = parse_log(&bytes);
         // Mostly superseded records: keep the live ones only. Done before

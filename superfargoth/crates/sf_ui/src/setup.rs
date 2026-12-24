@@ -387,6 +387,9 @@ pub struct SetupRun {
     choices: SetupChoices,
     folders: Folders,
     checks: Checks,
+    /// The steps whose verb itself says that the work came to its end, whatever became of that in `checks`: only then is what a part
+    /// made also where the game finds it.
+    ended: BTreeSet<String>,
     lacking: BTreeMap<String, Vec<String>>,
     stocks: BTreeMap<String, Stocks>,
     /// Steps that cannot work as their records are.
@@ -501,6 +504,7 @@ impl SetupRun {
             choices: choices.flatten().unwrap_or_default(),
             folders: Folders::default(),
             checks: Checks::new(),
+            ended: BTreeSet::new(),
             lacking: BTreeMap::new(),
             stocks: BTreeMap::new(),
             broken: BTreeMap::new(),
@@ -560,6 +564,8 @@ impl SetupRun {
         if news > 0 {
             self.remember();
         }
+        let ended = looked.checks.iter().filter(|(_, check)| matches!(check, Ok(SetupCheck::Done | SetupCheck::DoneButLeft)));
+        self.ended = ended.map(|(step, _)| step.clone()).collect();
         self.checks = self.not_left_open(looked.checks);
         self.lacking = looked.lacking;
         self.stocks = looked.stocks;
@@ -989,6 +995,11 @@ impl SetupRun {
         self.past.extend(ended.into_iter().map(|stage| StageDone { id: format!("{step}/{}", stage.id), ..stage }));
         let done = matches!(check, Ok(SetupCheck::Done | SetupCheck::DoneButLeft));
         let whole = check == Ok(SetupCheck::Done);
+        if done {
+            self.ended.insert(step.to_owned());
+        } else {
+            self.ended.remove(step);
+        }
         // What failed or was stopped stays begun, whatever its check says: it may keep what it has before it tells.
         let check = if done && result.is_err() { Ok(SetupCheck::Changed { usable: true }) } else { check };
         if done && result.is_ok() {

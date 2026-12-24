@@ -28,9 +28,12 @@ const PLAIN: &str = r#"
 /// A yard: how its next run goes, and what is there.
 #[derive(Clone, Default)]
 struct Yard {
-    /// 0: to its end, 1: waits for a stop with "sew" and "knot" open, 2: breaks off there, 3: a net fails and a kind no part has.
+    /// 0: to its end, 1: waits for a stop with "sew" and "knot" open, 2: breaks off there, 3: a net fails and a kind no part has, 4: as 1, with "sew" ended
+    /// before the stop.
     how: Arc<AtomicU32>,
     waits: Arc<AtomicBool>,
+    /// There is something from before, made from other wood.
+    old: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
     /// What it is made from.
     wood: Arc<AtomicU32>,
@@ -47,8 +50,12 @@ impl Yard {
         let source = db.add_source("harbour", &[]);
         let out = apply_record_file(&mut db, source, &format!("[{steps}]"), RecordFormat::Ron).unwrap();
         assert!(out.errors.is_empty(), "{:?}", out.errors);
-        let (yard, done, wood) = (self.clone(), self.done.clone(), self.wood.clone());
-        let check = move |_: &_| if done.load(SeqCst) { SetupCheck::Done } else { SetupCheck::Missing };
+        let (yard, done, old, wood) = (self.clone(), self.done.clone(), self.old.clone(), self.wood.clone());
+        let check = move |_: &_| match (done.load(SeqCst), old.load(SeqCst)) {
+            (true, _) => SetupCheck::Done,
+            (_, true) => SetupCheck::Changed { usable: true },
+            _ => SetupCheck::Missing,
+        };
         let action = move |_: &_, progress: &Progress| yard.fit(progress);
         let stock = Stock { count: 2, bytes: 100 };
         let stocks = move |_: &_| [("plank", stock), ("keel", stock), ("cloth", stock), ("rust", stock)].map(|(k, s)| (k.to_owned(), s)).into();
@@ -77,13 +84,18 @@ impl Yard {
         progress.end_work("cut");
         progress.begin_work("sew");
         progress.begin_work("knot");
+        if self.how.load(SeqCst) == 4 {
+            progress.end_work("sew");
+        }
         self.waits.store(true, SeqCst);
         match self.how.load(SeqCst) {
-            1 => {
+            how @ (1 | 4) => {
                 while !progress.stopped() {
                     std::thread::yield_now();
                 }
-                progress.end_work("sew");
+                if how == 1 {
+                    progress.end_work("sew");
+                }
                 return Err(SetupError::Stopped);
             }
             2 => {
@@ -332,6 +344,27 @@ fn leaving_the_part_a_run_failed_on_ends_the_matter() {
     assert!(matches!(run.state(), SetupState::Failed { usable: false, .. }), "nothing to start with, so leaving does not hide it");
     assert!(run.leave("fleet", "nets"));
     assert!(matches!(run.state(), SetupState::Ready { without: false, .. }), "{:?}", run.state());
+}
+
+/// The sails were made before the stop, but the yard wrote nothing down: the old ones hang on the masts until a run ends.
+#[test]
+fn leaving_what_a_stop_cut_short_does_not_call_the_rest_ready() {
+    let (dir, yard) = (TempDir::new().unwrap(), Yard::default());
+    yard.old.store(true, SeqCst);
+    yard.how.store(4, SeqCst);
+    let mut run = yard.start(&dir, PARTS);
+    run.prepare();
+    until(&mut run, |_| yard.waits.load(SeqCst));
+    run.stop();
+    until(&mut run, |run| !matches!(run.state(), SetupState::Working | SetupState::Stopping));
+    assert!(run.leave("fleet", "nets"));
+    let open = |run: &SetupRun| matches!(run.state(), SetupState::Ready { without: true, .. });
+    assert!(open(&run), "{:?}", run.state());
+    let mut run = yard.start(&dir, PARTS);
+    assert!(open(&run), "after a restart: {:?}", run.state());
+    yard.how.store(0, SeqCst);
+    worked(&mut run);
+    assert!(matches!(run.state(), SetupState::Finished { .. }), "{:?}", run.state());
 }
 
 #[test]

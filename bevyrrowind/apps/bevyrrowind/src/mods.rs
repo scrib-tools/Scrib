@@ -48,6 +48,7 @@ fn bake_status(install: &MorrowindInstall, fingerprint: &[u8; 32]) -> String {
             "baked, but something failed or could not be read (`bevyrrowind bake` looks again)".into()
         }
         Some(stored) if stored.0 == *fingerprint => "up to date".into(),
+        Some(_) if store.ended_without(&profile, &sf_bake::Digest(*fingerprint)) => "up to date, but for what was left for later (`bevyrrowind bake` makes it)".into(),
         Some(_) => "stale (run `bevyrrowind bake`)".into(),
         None => "no fingerprint stored (run `bevyrrowind bake`)".into(),
     }
